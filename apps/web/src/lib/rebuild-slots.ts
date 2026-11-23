@@ -145,10 +145,10 @@ const roundOf = (k: Pick<SlotKey, "pool_id" | "round_no">) => `${k.pool_id ?? ""
  * W4 T3 clear and forbid them). A bye is never in `unscheduled` either — it
  * needs no slot. A line that BECOMES a bye frees the slot its position held.
  *
- * A knockout, a stepladder and a page playoff match by bracket role instead of
- * position (`keys`, W4 T4 K3, T26c): the final keeps the final's slot whatever
- * size the bracket is rebuilt to. A double elimination still matches by
- * position (owed to W6).
+ * A knockout, a stepladder, a page playoff and a double elimination match by
+ * bracket role instead of position (`keys`, W4 T4 K3, T26c, W6 Task 8): the
+ * final keeps the final's slot whatever size the bracket is rebuilt to. A double
+ * elimination's stored void line is a `bye` row too, on both sides.
  *
  * Positions are unique per pool by construction (every generator numbers
  * `seq_in_round` per pool and round; `addFixture` takes the round's next seq).

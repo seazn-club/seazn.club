@@ -20,6 +20,10 @@ import { sql } from "@/lib/db";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import { roundRoleKey } from "@seazn/engine/competition";
 import { isByeLine } from "@/lib/bye-line";
+import { isDrawMark } from "@/lib/draw-dead-seats";
+import { expectedDeRoles } from "@/lib/__tests__/double-elim-roles";
+import { builtinModules } from "@seazn/engine/sports";
+import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { roundRoleFor } from "@/lib/round-role-label";
 import { holdsSlot } from "@/lib/rebuild-slots";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -461,6 +465,64 @@ async function laidOutKnockout(n: number, kind: "knockout" | "double_elim" = "kn
   return { auth, divisionId, entrants, stageId: stage!.id, before, written };
 }
 
+// ─── W6 app PR A Task 8: a double elimination carries by lane role ────────────────────────────────────────────────────────
+/** The reference's dead lines for n, as `{ext_key -> dead seats (1 = bye line, 2 = void)}` (`LB a.b` is `lb-r{a-1}-i{b-1}`). Empty for a power of two. */
+const deadLinesOf = (n: number): Map<string, 1 | 2> => new Map(doubleElimDeadLines(n).map((d) => [`lb-r${d.round - 1}-i${d.game - 1}`, d.dead]));
+
+/** A badminton double elimination of `n`, generated, with a distinct time and court on every line that can take one (not a bye line, not a
+ *  line the reference calls dead). `before` is read AFTER the layout. */
+async function laidOutDoubleElim(n: number, config: Record<string, unknown> = {}) {
+  const { auth } = await seedOrg();
+  const { divisionId, entrants } = await seedDivision(auth, BADMINTON, n);
+  const [stage] = await createStages(auth, divisionId, { seq: 1, kind: "double_elim", name: "DE", config, progression: null });
+  await generateStageFixtures(auth, stage!.id);
+  const dead = deadLinesOf(n);
+  const rows = await fullRowsOf(stage!.id);
+  const { venueId, courts } = await twoCourts(auth);
+  await layOut(rows.filter((r) => !isByeLine(r) && !dead.has(r.ext_key!)), venueId, courts);
+  return { auth, divisionId, entrants, stageId: stage!.id, n, before: await fullRowsOf(stage!.id) };
+}
+
+/** After a Rebuild to `to` entrants: every new line holds the slot of the OLD line with the same role (RB6-P2, a test-local function of
+ *  `ext_key`), unless it takes none (a bye line, or a line the reference calls dead: RB6-P3); and `out.slots` is exactly the counts that
+ *  follow. Returns what it computed for the case's own assertions. */
+async function expectRoleCarry(
+  rig: { stageId: string; n: number; before: FullRow[] },
+  to: number,
+  out: { slots: { kept: number; freed: number; unscheduled: number } },
+) {
+  const after = await fullRowsOf(rig.stageId);
+  const oldDead = deadLinesOf(rig.n);
+  const newDead = deadLinesOf(to);
+  const oldRole = expectedDeRoles(rig.before);
+  const newRole = expectedDeRoles(after);
+  const takesNone = (dead: Map<string, unknown>, r: FullRow) => isByeLine(r) || dead.has(r.ext_key!);
+  const oldSlotByRole = new Map<string, ReturnType<typeof slotOf>>();
+  for (const r of rig.before) if (!takesNone(oldDead, r) && holdsSlot(r)) oldSlotByRole.set(oldRole.get(r.ext_key!)!, slotOf(r));
+  expect(oldSlotByRole.size, "anti-vacuity: some old line holds a slot").toBeGreaterThan(0);
+  let kept = 0;
+  let checked = 0;
+  const unscheduledIds = new Set<string>();
+  const claimed = new Set<string>();
+  for (const r of after) {
+    checked++;
+    if (takesNone(newDead, r)) {
+      expect(slotOf(r), `${r.ext_key} takes no slot`).toEqual(NO_SLOT);
+      continue;
+    }
+    const role = newRole.get(r.ext_key!)!;
+    const want = oldSlotByRole.get(role);
+    expect(slotOf(r), `${r.ext_key} holds the slot of role ${role}`).toEqual(want ?? NO_SLOT);
+    if (want) {
+      kept++;
+      claimed.add(role);
+    } else unscheduledIds.add(r.id);
+  }
+  const freedSlots = [...oldSlotByRole].filter(([role]) => !claimed.has(role)).map(([, slot]) => slot);
+  expect(out.slots, `Rebuild ${rig.n}→${to}: kept, freed, unscheduled follow from the roles`).toEqual({ kept, freed: freedSlots.length, unscheduled: unscheduledIds.size });
+  return { after, checked, kept, freed: freedSlots.length, freedSlots, unscheduled: unscheduledIds.size, unscheduledIds };
+}
+
 describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4, K3)", () => {
   it("X-RB-1 knockout 8→9 Rebuild: the final keeps the final's slot", async () => {
     const rig = await laidOutKnockout(8);
@@ -543,35 +605,229 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(out.slots, "five kept, none freed, the two former byes unscheduled").toEqual({ kept: 5, freed: 0, unscheduled: 2 });
   });
 
-  it("X-RB-1 a double-elimination Rebuild still carries by position (knockout, stepladder and page playoff read roles; double elimination does not)", async () => {
-    // 4 → 5 changes the lanes' depth, so position and role disagree here: a role carry would move every lower-bracket
-    // and grand-final slot. Expected = the rule as it stood (position), with a bye line holding nothing (X-SD-5).
-    // KNOWN DEFECT PINNED (B1a review #6, parked): this freezes today's position carry for double elimination, which is
-    // K3's own defect — the new grand final does NOT inherit the old grand final's slot. It flips when double
-    // elimination gets role keys; until then a red here means the carry changed, not that it was fixed or broke.
-    const rig = await laidOutKnockout(4, "double_elim");
+  it("W6 a double-elimination Rebuild 4→5 carries by role", async () => {
+    // 4 → 5 changes the lanes' depth, so position and role disagree here: by position the new grand final would take a lower-bracket
+    // line's slot. Expected = each new line holds the slot of the old line with the SAME ROLE (RB6-P2), a line a draw leaves dead or a
+    // bye holds none (RB6-P3, X-SD-5), and the counts follow from that.
+    // differential: today position
+    const rig = await laidOutDoubleElim(4);
     await createEntrants(rig.auth, rig.divisionId, [{ kind: "individual", display_name: "E5", seed: 5, members: [] }]);
 
     const out = await rebuildStageFixtures(rig.auth, rig.stageId);
 
+    const r = await expectRoleCarry(rig, 5, out);
+    expect(r.checked, "anti-vacuity: every rebuilt line checked").toBe(r.after.length);
+    expect(r.checked, "premise: 14 lines at 5").toBe(14);
+    expect([r.kept, r.freed, r.unscheduled], "the planner's cross-check: kept 6, freed 0, unscheduled 2").toEqual([6, 0, 2]);
+    // Position and role really disagree on this rig, or the case could not tell them apart.
+    const oldGf = rig.before.filter((x) => x.is_final).map(position);
+    const newGf = r.after.filter((x) => x.is_final).map(position);
+    expect(newGf, "premise: the grand final moved position").not.toEqual(oldGf);
+    const gf = r.after.find((x) => x.ext_key === "gf")!;
+    expect(slotOf(gf), "the new grand final holds the old grand final's slot").toEqual(slotOf(rig.before.find((x) => x.ext_key === "gf")!));
+    const lbFinal = r.after.find((x) => x.ext_key === "lb-r3-i0")!;
+    expect(slotOf(lbFinal), "the new losers' final holds the old losers' final's slot").toEqual(slotOf(rig.before.find((x) => x.ext_key === "lb-r1-i0")!));
+  });
+
+  it("W6 Rebuild 8→5: a void line takes no carried slot, and its old slot is counted freed", async () => {
+    // differential: today position; and with role alone the void line would take the slot
+    const rig = await laidOutDoubleElim(8);
+    expect(rig.before.every((x) => holdsSlot(x)), "premise: every old line is on a court").toBe(true);
+    for (const e of rig.entrants.slice(5)) await patchEntrant(rig.auth, e, { status: "withdrawn" });
+
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+
+    const r = await expectRoleCarry(rig, 5, out);
+    const dead = deadLinesOf(5);
+    expect(dead.size, "anti-vacuity: the reference's dead lines at 5").toBeGreaterThan(0);
+    expect([...dead.values()].filter((d) => d === 2).length, "premise: one void line at 5").toBe(1);
+    const void_ = r.after.find((x) => x.ext_key === "lb-r0-i1")!;
+    expect([void_.status, void_.outcome], "premise: lb-r0-i1 is stored void").toEqual(["abandoned", null]);
+    expect(slotOf(void_), "the void line holds no time and no court").toEqual(NO_SLOT);
+    for (const k of ["lb-r0-i0", "lb-r1-i1"]) expect(slotOf(r.after.find((x) => x.ext_key === k)!), `${k} (a bye line) holds none`).toEqual(NO_SLOT);
+    const oldSlotOfVoidRole = slotOf(rig.before.find((x) => x.ext_key === "lb-r0-i1")!);
+    expect(out.slots.freed, "the old lb-r0-i1's slot, and the other dead roles', are freed").toBeGreaterThanOrEqual(1);
+    expect(r.freedSlots, "the void role's old slot is among the freed").toContainEqual(oldSlotOfVoidRole);
+    expect(r.after.some((x) => x.id !== void_.id && holdsSlot(x) && iso(x.scheduled_at) === oldSlotOfVoidRole.scheduled_at), "no other line took it").toBe(false);
+  });
+
+  it("W6 Rebuild 16→9: void lines reached through a winner edge take no slot", async () => {
+    const rig = await laidOutDoubleElim(16);
+    for (const e of rig.entrants.slice(9)) await patchEntrant(rig.auth, e, { status: "withdrawn" });
+
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+
+    const r = await expectRoleCarry(rig, 9, out);
+    const dead = deadLinesOf(9);
+    expect(dead.size, "anti-vacuity: dead lines at 9").toBeGreaterThan(0);
+    const voids = [...dead].filter(([, d]) => d === 2).map(([k]) => k);
+    expect(voids.length, "premise: three void lines at 9").toBe(3);
+    const viaWinnerEdge = [...dead.keys()].filter((k) => !k.startsWith("lb-r0-"));
+    expect(viaWinnerEdge.length, "premise: a dead line past round 1, reached through a winner edge").toBeGreaterThan(0);
+    for (const k of dead.keys()) expect(slotOf(r.after.find((x) => x.ext_key === k)!), `${k} holds no slot`).toEqual(NO_SLOT);
+  });
+
+  it("W6 Rebuild 8→5: no stale draw mark survives", async () => {
+    const rig = await laidOutDoubleElim(8);
+    for (const e of rig.entrants.slice(5)) await patchEntrant(rig.auth, e, { status: "withdrawn" });
+    await rebuildStageFixtures(rig.auth, rig.stageId);
+    const after = await fullRowsOf(rig.stageId);
+    const marks = after
+      .flatMap((x) => [isDrawMark(x.home_slot_label) ? `${x.ext_key}:home` : null, isDrawMark(x.away_slot_label) ? `${x.ext_key}:away` : null])
+      .filter((x): x is string => x !== null)
+      .sort();
+    // The reference's set: each dead seat is a draw mark; a one-dead line has one mark, a void line two.
+    const want = [...deadLinesOf(5).values()].reduce((a, b) => a + b, 0); // one mark per dead seat: 1 + 2 + 1
+    expect(want, "anti-vacuity: the reference's marks at 5").toBeGreaterThan(0);
+    expect(marks.length, "the marks after the Rebuild are the reference's count (1 + 2 + 1)").toBe(want);
+    expect(new Set(marks.map((m) => m.split(":")[0])), "and sit on exactly the reference's lines").toEqual(new Set(deadLinesOf(5).keys()));
+  });
+
+  it("W6 Rebuild 5→8: the line a void role held is flagged unscheduled", async () => {
+    // differential: with the old side untaught the line is matched to a slotless old row and silently dropped from both lists
+    const rig = await laidOutDoubleElim(5);
+    const oldDead = deadLinesOf(5);
+    expect([...oldDead.values()].filter((d) => d === 2).length, "premise: one old void line (lb-r0-i1)").toBe(1);
+    expect(rig.before.filter((x) => isByeLine(x)).length, "premise: old bye lines (the three with a dead seat or a structural bye)").toBeGreaterThan(0);
+    await createEntrants(rig.auth, rig.divisionId, [6, 7, 8].map((k) => ({ kind: "individual" as const, display_name: `E${k}`, seed: k, members: [] })));
+
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+
+    const r = await expectRoleCarry(rig, 8, out);
+    expect(r.unscheduled, "anti-vacuity: some real line held no old slot").toBeGreaterThan(0);
+    for (const k of ["lb-r0-i1", "lb-r0-i0", "lb-r1-i1"]) {
+      const line = r.after.find((x) => x.ext_key === k)!;
+      expect(r.unscheduledIds.has(line.id) || holdsSlot(line), `${k}: carried a slot or flagged unscheduled, never neither`).toBe(true);
+    }
+    expect(r.unscheduledIds.has(r.after.find((x) => x.ext_key === "lb-r0-i1")!.id), "the line a void role held is flagged").toBe(true);
+  });
+
+  it("W6 Rebuild 9→16: every line an old void role held is flagged unscheduled", async () => {
+    const rig = await laidOutDoubleElim(9);
+    const oldDead = deadLinesOf(9);
+    const oldVoids = [...oldDead].filter(([, d]) => d === 2).map(([k]) => k);
+    expect(oldVoids.length, "premise: three old void lines (lb-r0-i1..3)").toBe(3);
+    expect([...oldDead.values()].filter((d) => d === 1).length, "premise: four one-dead lines").toBe(4);
+    await createEntrants(rig.auth, rig.divisionId, [10, 11, 12, 13, 14, 15, 16].map((k) => ({ kind: "individual" as const, display_name: `E${k}`, seed: k, members: [] })));
+
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+
+    const r = await expectRoleCarry(rig, 16, out);
+    let flagged = 0;
+    for (const k of oldVoids) {
+      const line = r.after.find((x) => x.ext_key === k)!;
+      expect(r.unscheduledIds.has(line.id), `${k} held a void role and is flagged unscheduled`).toBe(true);
+      flagged++;
+    }
+    expect(flagged, "anti-vacuity: void roles checked").toBe(3);
+  });
+
+  it("W6 Rebuild 3→4 and 4→3 on the smallest frame", async () => {
+    // k = 2: the losers' bracket is lb-r0-i0 and lb-r1-i0; at 3 lb-r0-i0 is a bye line, at 4 a match.
+    const up = await laidOutDoubleElim(3);
+    expect(up.before.some((x) => x.ext_key === "lb-r0-i0" && isByeLine(x)), "premise: lb-r0-i0 is a bye line at 3").toBe(true);
+    await createEntrants(up.auth, up.divisionId, [{ kind: "individual", display_name: "E4", seed: 4, members: [] }]);
+    const outUp = await rebuildStageFixtures(up.auth, up.stageId);
+    const ru = await expectRoleCarry(up, 4, outUp);
+    expect(ru.unscheduledIds.has(ru.after.find((x) => x.ext_key === "lb-r0-i0")!.id), "3 → 4: lb-r0-i0 is flagged unscheduled").toBe(true);
+
+    const down = await laidOutDoubleElim(4);
+    await patchEntrant(down.auth, down.entrants[3]!, { status: "withdrawn" });
+    const outDown = await rebuildStageFixtures(down.auth, down.stageId);
+    const rd = await expectRoleCarry(down, 3, outDown);
+    const oldSlot = slotOf(down.before.find((x) => x.ext_key === "lb-r0-i0")!);
+    expect(rd.freedSlots, "4 → 3: lb-r0-i0's slot is freed").toContainEqual(oldSlot);
+    expect(outDown.slots.freed, "and counted").toBeGreaterThanOrEqual(1);
+    expect(rd.checked, "lines checked").toBeGreaterThan(0);
+  });
+
+  it("W6 a second double-elimination Rebuild with no roster change keeps every slot", async () => {
+    const rig = await laidOutDoubleElim(5);
+    const laidOut = rig.before.filter((x) => holdsSlot(x)).length;
+    expect(laidOut, "premise: placeable lines laid out").toBeGreaterThan(0);
+    const first = await rebuildStageFixtures(rig.auth, rig.stageId);
+    expect(first.slots, "the first, with no change").toEqual({ kept: laidOut, freed: 0, unscheduled: 0 });
+    const second = await rebuildStageFixtures(rig.auth, rig.stageId);
+    expect(second.slots, "a second one too").toEqual({ kept: laidOut, freed: 0, unscheduled: 0 });
+  });
+
+  it("W6 a double-elimination Rebuild 5→4 releases the roles that disappear and counts them", async () => {
+    const rig = await laidOutDoubleElim(5);
+    await patchEntrant(rig.auth, rig.entrants[4]!, { status: "withdrawn" });
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+    const r = await expectRoleCarry(rig, 4, out);
+    expect(r.freed, "roles that disappear are counted freed").toBeGreaterThan(0);
+  });
+
+  it("W6 a double-elimination Rebuild 8→9 with the reset on keeps the reset's slot", async () => {
+    const rig = await laidOutDoubleElim(8, { bracketReset: true });
+    const oldReset = rig.before.find((x) => x.ext_key === "gf-reset");
+    expect(oldReset, "premise: the reset is generated").toBeDefined();
+    expect(holdsSlot(oldReset!), "premise: it is on a court").toBe(true);
+    await createEntrants(rig.auth, rig.divisionId, [{ kind: "individual", display_name: "E9", seed: 9, members: [] }]);
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+    const r = await expectRoleCarry(rig, 9, out);
+    expect(slotOf(r.after.find((x) => x.ext_key === "gf-reset")!), "gf-reset keeps gf-reset's slot").toEqual(slotOf(oldReset!));
+    expect(slotOf(r.after.find((x) => x.ext_key === "gf")!), "gf keeps gf's slot").toEqual(slotOf(rig.before.find((x) => x.ext_key === "gf")!));
+  });
+
+  it("W6 a double-elimination Rebuild in a second sport (teams) carries by role", async () => {
+    const { auth } = await seedOrg();
+    const m = builtinModules.find((x) => x.entrantModel?.defaultKind === "team")!;
+    const variant = Object.keys(m.variants)[0]!;
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Rebuild " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + randomUUID().slice(0, 6), sport_key: m.key, variant_key: variant, config: m.variants[variant] as Record<string, unknown> });
+    const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "team" as const, display_name: `T${i + 1}`, seed: i + 1, members: [] }));
+    const created = await createEntrants(auth, division.id, mk(4) as never);
+    const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
+    await generateStageFixtures(auth, stage!.id);
+    const before = await fullRowsOf(stage!.id);
+    const { venueId, courts } = await twoCourts(auth);
+    await layOut(before, venueId, courts);
+    const laid = await fullRowsOf(stage!.id);
+    await createEntrants(auth, division.id, [{ kind: "team", display_name: "T5", seed: 5, members: [] }] as never);
+    const out = await rebuildStageFixtures(auth, stage!.id);
+    expect(created.length, "premise").toBe(4);
+    const after = await fullRowsOf(stage!.id);
+    expect(slotOf(after.find((x) => x.ext_key === "gf")!), `${m.key}: gf keeps gf's slot`).toEqual(slotOf(laid.find((x) => x.ext_key === "gf")!));
+    expect(out.slots.kept, "kept six").toBe(6);
+  });
+
+  // pins (green before and after): the void reading is for a double elimination ONLY. A knockout's and a round robin's stored void line
+  // (`abandoned`, no outcome) keeps carrying its slot exactly as on main. Raw SQL names the state: no product path leaves a slot on a voided row.
+  it("W6 Rebuild leaves a knockout's void line's slot alone", async () => {
+    const rig = await laidOutKnockout(4);
+    const target = rig.before.find((x) => x.ext_key !== null && !x.is_final && x.round_no === 1)!;
+    await sql`update fixtures set status = 'abandoned', outcome = null where id = ${target.id}`; // raw SQL, named: the void state
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
     const after = await fullRowsOf(rig.stageId);
     let checked = 0;
-    let carried = 0;
-    let unscheduled = 0;
     for (const r of after) {
-      const want = isByeLine(r) ? undefined : rig.written.get(position(r));
-      expect(slotOf(r), `${position(r)} ${r.ext_key}`).toEqual(want ?? NO_SLOT);
-      if (want) carried++;
-      else if (!isByeLine(r)) unscheduled++;
+      expect(slotOf(r), `${position(r)}`).toEqual(rig.written.get(position(r)));
       checked++;
     }
-    expect(checked, "anti-vacuity: every rebuilt line checked").toBe(after.length);
-    expect(carried, "premise: some positions survive").toBeGreaterThan(0);
-    expect(out.slots).toEqual({ kept: carried, freed: rig.before.length - carried, unscheduled });
-    // Position and role really disagree on this rig, or the case could not tell them apart.
-    const oldGf = rig.before.filter((r) => r.is_final).map(position);
-    const newGf = after.filter((r) => r.is_final).map(position);
-    expect(newGf, "premise: the grand final moved position").not.toEqual(oldGf);
+    expect(checked, "lines checked").toBe(rig.before.length);
+    expect(out.slots, "main: every slot kept (a knockout line with no bye reading keeps the voided line's slot)").toEqual({ kept: rig.before.length, freed: 0, unscheduled: 0 });
+  });
+
+  it("W6 Rebuild leaves a round robin's void line's slot alone", async () => {
+    const { auth } = await seedOrg();
+    const { divisionId } = await seedDivision(auth, GENERIC, 4);
+    const [stage] = await createStages(auth, divisionId, { seq: 1, kind: "league", name: "L", config: {}, progression: null });
+    await generateStageFixtures(auth, stage!.id);
+    const { venueId, courts } = await twoCourts(auth);
+    const before = await rowsOf(stage!.id);
+    const written = await layOut(before, venueId, courts);
+    await sql`update fixtures set status = 'abandoned', outcome = null where id = ${before[0]!.id}`; // raw SQL, named: the void state
+    const out = await rebuildStageFixtures(auth, stage!.id);
+    const after = await rowsOf(stage!.id);
+    let checked = 0;
+    for (const r of after) {
+      expect(slotOf(r), position(r)).toEqual(written.get(position(r)));
+      checked++;
+    }
+    expect(checked, "lines checked").toBe(before.length);
+    expect(out.slots, "main: every slot kept").toEqual({ kept: before.length, freed: 0, unscheduled: 0 });
   });
 });
 

@@ -46,3 +46,54 @@ export function bracketRoleKey(row: BracketRoleRow, finalRound: number): string 
   if (isThirdPlace(row)) return `${pool}:3p`;
   return `${pool}:${finalRound - row.round_no}:${row.seq_in_round}`;
 }
+
+// W6 app PR A Task 8 (carried 2): a double elimination has two brackets, so "rounds before THE final" is not one number. A line's role is
+// its LANE (winners' or losers'), how many rounds before THAT lane's own final it sits, and its game number (RB6-P1, P2); the grand final
+// and the reset have one line each and are fixed roles. Counted per lane because the losers' bracket is twice as long as the winners'
+// and neither lane's round_no moves with the other's: a field that grows by one entrant moves both finals.
+
+export type DoubleElimLane = "WB" | "LB" | "GF" | "RESET";
+
+/** A stored line outside the four a double elimination names (`wb-…`, `lb-…`, `gf`, `gf-reset`): a third place, a Swiss shell, no key at
+ *  all. Named, so a caller and a test can tell it from any other failure: an assumption made a guard, never a comment. */
+export class UnknownDoubleElimLineError extends Error {
+  constructor(extKey: string | null) {
+    super(`doubleElimLane: ${JSON.stringify(extKey)} is not a winners', losers', grand-final or reset line of a double elimination`);
+    this.name = "UnknownDoubleElimLineError";
+  }
+}
+
+/** The lane, from the stored `ext_key` (the engine's own line id, kept as `ext_key` by `bracketToGen`). */
+export function doubleElimLane(extKey: string | null): DoubleElimLane {
+  if (extKey === "gf") return "GF";
+  if (extKey === "gf-reset") return "RESET";
+  if (extKey !== null && extKey.startsWith("wb-r")) return "WB";
+  if (extKey !== null && extKey.startsWith("lb-r")) return "LB";
+  throw new UnknownDoubleElimLineError(extKey);
+}
+
+/** Each lane's own final round: the highest `round_no` among that lane's lines; null when the lane has none (a field of 2 has no losers'
+ *  bracket, and no rows have no lane at all). */
+export function doubleElimLaneFinals(rows: readonly BracketRoleRow[]): { WB: number | null; LB: number | null } {
+  const finals: { WB: number | null; LB: number | null } = { WB: null, LB: null };
+  for (const r of rows) {
+    const lane = doubleElimLane(r.ext_key);
+    if (lane !== "WB" && lane !== "LB") continue;
+    if (finals[lane] === null || r.round_no > finals[lane]) finals[lane] = r.round_no;
+  }
+  return finals;
+}
+
+/** A line's role key: `<pool>:WB:<d>:<seq>` / `<pool>:LB:<d>:<seq>` with `d` = its lane's final round minus its own; `<pool>:gf`;
+ *  `<pool>:gf-reset`. `finals` is the row's OWN stage's (`doubleElimLaneFinals`), so the rows before and after a Rebuild are each keyed
+ *  against their own finals. */
+export function doubleElimRoleKey(row: BracketRoleRow, finals: { WB: number | null; LB: number | null }): string {
+  const pool = row.pool_id ?? "";
+  const lane = doubleElimLane(row.ext_key);
+  if (lane === "GF") return `${pool}:gf`;
+  if (lane === "RESET") return `${pool}:gf-reset`;
+  const final = finals[lane];
+  // The finals are read off the same rows, so a keyed row's own lane always has one: a stale `finals` is refused, not guessed at.
+  if (final === null) throw new UnknownDoubleElimLineError(row.ext_key);
+  return `${pool}:${lane}:${final - row.round_no}:${row.seq_in_round}`;
+}
