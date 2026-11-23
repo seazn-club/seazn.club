@@ -375,7 +375,8 @@ describe("W6 every refusal on a running double elimination carries a named code 
     for (const [code, { why, suite }] of Object.entries(EXCLUDED)) {
       expect(universe.has(code), `${code} is excluded but nothing raises it (${why})`).toBe(true);
       expect(armed.has(code), `${code} is both an arm and excluded`).toBe(false);
-      expect(readFileSync(join(USECASES, "__tests__", suite), "utf8"), `${suite} drives ${code}`).toContain(code);
+      // An ASSERTED code, not a mention: every named suite asserts it as `code: "X"` (a toMatchObject / error-shape field).
+      expect(readFileSync(join(USECASES, "__tests__", suite), "utf8"), `${suite} asserts code: "${code}"`).toMatch(new RegExp(`\\bcode:\\s*"${code}"`));
     }
     expect(ARMS.length, "arms listed").toBeGreaterThanOrEqual(8);
   });
