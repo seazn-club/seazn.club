@@ -2967,6 +2967,7 @@
   "withdrawal.owed.action": "Ouvrir les participants",
   "knockout.refusal.STEPLADDER_NEEDS_TABLE_SOURCE": "Les finales en escalier ont besoin d'un classement pour placer les participants. Ajoutez d'abord une ligue ou des groupes.",
   "knockout.refusal.PAGE_PLAYOFF_NEEDS_TABLE_SOURCE": "Les playoffs (style IPL) ont besoin d'un classement pour placer les participants. Ajoutez d'abord une ligue, des groupes ou une phase en système suisse.",
+  "doubleElim.refusal.DE_TOO_FEW_ENTRANTS": "Une double élimination nécessite au moins 2 participants.",
   "roundrobin.refusal.RR_GENERATE_AFTER_START": "Le jeu a commencé : Générer ne modifiera pas les matchs. Les joueurs en attente sont listés sur cette phase : utilisez Ajouter au classement.",
   "roundrobin.refusal.RR_LATE_ENTRY_STAGE_COMPLETE": "Ce classement est terminé. Les joueurs en retard ne peuvent plus le rejoindre.",
   "roundrobin.refusal.RR_LATE_ENTRY_NOTHING_TO_ADD": "Ce joueur a déjà un match contre chaque joueur de la poule.",

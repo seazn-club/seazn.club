@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { HttpError } from "@/lib/errors";
 import { knockoutRefusal } from "../knockout-refusal";
+import { doubleElimRefusal } from "../double-elim-refusal";
 import { swissRoundsNoticeOf, type SwissRoundsNotice } from "@/lib/swiss-rounds";
 import { EngineError } from "@seazn/engine/core";
 import { pinStageTableRules } from "@/server/engine-db/table-rules";
@@ -398,6 +399,11 @@ export async function generateStageFixturesTx(
   }
   // RB4-D4: the seed is recorded on this Generate's ledger row only when the draw was used.
   const knockoutDrawSeed = stage.kind === "knockout" && qualified === null && knockoutDraws(active, stage.config) ? swissDrawSeed(stageId) : null;
+  // W6 Task 11 (RB6-E1, RB6-E2): a double elimination below 2 is refused by NAME, before any generator call (the installed engine returns the
+  // winners' fixtures and no grand final below 2 and throws nothing). The generic check below still refuses every other kind.
+  if (stage.kind === "double_elim" && entrants.length < 2) {
+    throw doubleElimRefusal("DE_TOO_FEW_ENTRANTS", { entrants: entrants.length, stage_id: stageId });
+  }
   if (entrants.length < 2) {
     throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", {
       stageId,

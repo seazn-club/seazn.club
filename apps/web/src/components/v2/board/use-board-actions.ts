@@ -12,6 +12,7 @@ import { acquireDivisionRealtime, type DivisionRealtimeSession } from "@/lib/div
 import { PLAYED_REFUSAL_CODE } from "@/lib/played-fixture-statuses";
 import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
+import { isDoubleElimRefusalCode, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
@@ -432,6 +433,9 @@ export function useBoardActions(
         // W4 B1a review #1: a knockout refusal (BYE_LINE_NOT_PLACEABLE — a drag onto a bye line) in the reader's
         // language, from the refusal table's own key (lib/knockout-refusals.ts), never the server's English sentence.
         setError(knockoutRefusalText(err.code, err.extra, msg));
+      } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
+        // W6 T11 (RB6-E1, RB6-E2): the board's Start draws the first stage; a double elimination of 0 or 1 entrants is refused by name.
+        setError(doubleElimRefusalText(err.code, err.extra, msg) ?? err.message);
       } else {
         // Never surface raw codes/stack text; fall back to a friendly line.
         const raw = err instanceof Error ? err.message : "";

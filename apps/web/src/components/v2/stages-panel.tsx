@@ -36,6 +36,7 @@ import { pointsAdjustmentOffered } from "@/lib/points-adjustment-offer";
 import { PointsAdjustmentDialog, type AdjustmentsRead } from "@/components/v2/points-adjustment-dialog";
 import { completedSeedingFailedText } from "@/lib/completed-seeding-failed";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
+import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
 import { swissRoundsWarnNotice, type SwissRoundsNotice } from "@/lib/swiss-rounds";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
@@ -3188,6 +3189,10 @@ export function classifyActError(
   if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) {
     return { tone: "warning", text: knockoutRefusalText(err.code, err.extra, msg), refresh: false };
   }
+  // W6 T11 (RB6-E1, RB6-E2): Generate on a double elimination of 0 or 1 entrants, by name (never the generic "isn't ready yet"). Amber: nothing
+  // broke; the field is what to mend.
+  const deText = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
+  if (deText !== null) return { tone: "warning", text: deText, refresh: false };
   // W5 T12b (X-BD-8, RB5-E6): a cut the field cannot supply, refused at Generate before Start or at an on_complete completion, says so
   // in the reader's language, naming the largest cut that works. Amber: the stage stands, the format or the field is what to mend. A
   // setup-timing completion whose proposal trips it arrives wrapped as STAGE_COMPLETED_SEEDING_FAILED, carrying the code as `cause`
@@ -3285,6 +3290,9 @@ export function rebuildErrorText(err: unknown, msg: Msg, msgPlural: MsgPlural, l
   if (err instanceof ApiV1Error && isSwissRefusalCode(err.code)) return swissRefusalText(err.code, err.extra, msg, msgPlural);
   // W4 T15 (X-PL-1, X-QM-5): a Rebuild draws the root again, so it can be refused for the field's size.
   if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) return knockoutRefusalText(err.code, err.extra, msg);
+  // W6 T11: and a double elimination redrawn on 0 or 1 entrants.
+  const deRebuild = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
+  if (deRebuild !== null) return deRebuild;
   // W5 B4 review I-1: and for the format's max entrants or the line budget (FORMAT_TOO_MANY_ENTRANTS, DRAW_TOO_LARGE) - or any other
   // round-robin refusal a redraw meets - in the reader's language, its numbers grouped their way.
   if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) return undoRefusalText(err.code, err.extra, msg, locale);
@@ -3295,6 +3303,9 @@ export function rebuildErrorText(err: unknown, msg: Msg, msgPlural: MsgPlural, l
  *  X-QM-2) is said in the reader's language; any other refusal keeps its own message. */
 export function addStageErrorText(err: unknown, msg: Msg, locale: Locale): string {
   if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) return knockoutRefusalText(err.code, err.extra, msg);
+  // W6 T11: and the Generate that follows the add, on a double elimination of 0 or 1 entrants.
+  const deAdd = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
+  if (deAdd !== null) return deAdd;
   // W5 B4 review I-1: a division's first stage on a field past its max entrants (FORMAT_TOO_MANY_ENTRANTS, the create door), and the
   // Generate that follows the add (FORMAT_TOO_MANY_ENTRANTS / DRAW_TOO_LARGE at the first draw), in the reader's language.
   if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) return undoRefusalText(err.code, err.extra, msg, locale);
