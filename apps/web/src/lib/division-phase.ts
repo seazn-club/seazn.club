@@ -153,8 +153,10 @@ export function isHeldFixture(f: { status: string; awaitsSettle: boolean }): boo
  *    destination `destinationSlotsBySeed` fills and `fillSlot` clears at
  *    confirm — so it is genuinely owed until the draw lands, and reads
  *    correctly here either way. Every other sibling-fed slot is unlabelled
- *    and fills when its feeder is decided: normal progression, nothing owed,
- *    nothing an organiser can do.
+ *    (W6: except a DRAW MARK on a seat a double elimination's draw can never
+ *    fill, `isDrawMark`; it is labelled, and not owed) and fills when its
+ *    feeder is decided: normal progression, nothing owed, nothing an
+ *    organiser can do.
  *
  *    Note what this does NOT make redundant: after that confirm the BYE LINE
  *    itself still sits there with one empty seat and `bracket.slot.bye` on

@@ -724,6 +724,10 @@ export async function generateStageFixturesTx(
         // `abandoned` is in the desk's own VOID_STATUSES. There is no
         // `void` status in the fixtures table — that word is the ENGINE's
         // vocabulary for the verdict, not the column's value.
+        // W6 Task 5: the `drawDead ... === 2` clause is REDUNDANT here, kept as a belt. `resolveBracketSeats` (called unconditionally below, in
+        // this transaction) voids the same line first: a scheduled line whose two seats are draw-marked is dead on both sides and no departure
+        // (bracket-seats.ts, the open/open branch), and nothing reads status between this insert and that call. No test can kill it on this
+        // path (mutant measured equivalent); the setup path's own twin (setup-fixtures.ts) has no resolver before the confirm and IS killed.
         status: voidedExtKeys.has(g.extKey) || drawDead.lines.get(g.extKey) === 2
           ? "abandoned"
           : g.award !== undefined

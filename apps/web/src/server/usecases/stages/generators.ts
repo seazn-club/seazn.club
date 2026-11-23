@@ -232,6 +232,15 @@ export function drawDeadSeatsOfGen(kind: string, gen: readonly GenFixture[]): Dr
   if (kind === "double_elim" && dead.size === 0 && drawLinesOfGen(gen).some((l) => l.bye) && gen.some((g) => g.lane === "LB")) {
     throw new Error("generateStageFixtures: a double elimination with byes drew no dead seat");
   }
+  // Guard (an assumption made an assertion): a dead seat is a seat the generator left UNSEATED (it waits on a loser or a winner that never
+  // comes; the fixpoint only ever adds a seat that has a feed). A seat that already holds an entrant or a seed slot is a real seat: marking it
+  // would overwrite its label, so the draw is refused by name instead.
+  const byKey = new Map(gen.map((g) => [g.extKey, g]));
+  for (const key of dead.seats) {
+    const at = key.lastIndexOf(":");
+    const g = byKey.get(key.slice(0, at))!;
+    if ((key.slice(at + 1) === "home" ? g.home : g.away) !== null) throw new Error(`generateStageFixtures: the draw-dead seat ${key} is seated`);
+  }
   return dead;
 }
 

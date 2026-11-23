@@ -32,6 +32,7 @@ import { applySchedule, autoSchedule, putScheduleSettings, startDivision } from 
 import { completeStage, confirmSeedProposal, createStages, generateStageFixtures, getSeedProposal } from "../stages";
 import { drawDeadSeatsOfGen, generate } from "../stages/generators";
 import { createCourt, createVenue } from "../venues";
+import { withdrawEntrantCascade } from "../withdrawal";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -105,7 +106,7 @@ interface SetupRig extends Base {
 }
 
 /** A league of six feeding a double elimination of the top five, `timing: "setup"`; the division is started and the finals drawn day-one. */
-async function setupRig(sport: SportPick = GENERIC): Promise<SetupRig> {
+async function setupRig(sport: SportPick = GENERIC, take = 5): Promise<SetupRig> {
   const b = await base(6, sport);
   const [league] = await createStages(b.auth, b.divisionId, { seq: 1, kind: "league", name: "League", config: {}, progression: null });
   const [finals] = await createStages(b.auth, b.divisionId, {
@@ -113,7 +114,7 @@ async function setupRig(sport: SportPick = GENERIC): Promise<SetupRig> {
     kind: "double_elim",
     name: "Finals",
     config: {},
-    progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 5 }] }], placement: "rank_order", timing: "setup" },
+    progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: take }] }], placement: "rank_order", timing: "setup" },
   });
   await generateStageFixtures(b.auth, league!.id);
   await startDivision(b.auth, b.divisionId);
@@ -169,6 +170,12 @@ const linesOf = (stageId: string) =>
 const lbKey = (round: number, game: number) => `lb-r${round - 1}-i${game - 1}`;
 /** The reference's dead lines for n, as `{ext_key -> 1 | 2}`. */
 const referenceDead = (n: number) => new Map(doubleElimDeadLines(n).map((d) => [lbKey(d.round, d.game), d.dead]));
+/** The ENGINE's own structural byes for a draw of `n` named E1..En (seed i): the lines it awards over exactly one seat and who holds each. */
+const byeLinesOf = (n: number): { ext_key: string; holder: string }[] =>
+  generate("double_elim", {}, Array.from({ length: n }, (_, i) => ({ id: `E${i + 1}`, seed: i + 1, swiss_first_round: null })), new Map())
+    .filter((g) => g.award !== undefined && (g.home === null) !== (g.away === null))
+    .map((g) => ({ ext_key: g.extKey, holder: g.award! }));
+const byeHolders = (n: number): string[] => byeLinesOf(n).map((b) => b.holder);
 const marksOf = (l: Line) => (isDrawMark(l.home_label) ? 1 : 0) + (isDrawMark(l.away_label) ? 1 : 0);
 const markSet = (lines: readonly Line[]) =>
   lines
@@ -201,7 +208,7 @@ function expectMarksAre(lines: readonly Line[], n: number, label: string): numbe
 // ─── pure: the setup generator's shape ─────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 fed draw (pure)", () => {
-  it("W6 fed draw: the setup path's dead set is 3 lines at n=5, read before any write", () => {
+  it("W6 fed draw: the generator's setup output (slot ids in the seats) yields the reference's dead set at n=5", () => {
     // The setup path draws over synthetic seats (`slot:N` in the seats, as writeProgressionSetupFixtures' generator call returns them).
     const gen = generate("double_elim", {}, Array.from({ length: 5 }, (_, i) => ({ id: `slot:${i + 1}`, seed: i + 1, swiss_first_round: null })), new Map());
     const dead = drawDeadSeatsOfGen("double_elim", gen);
@@ -211,6 +218,22 @@ describe("W6 fed draw (pure)", () => {
     expect(new Map(dead.lines), "by ext_key, the reference's").toEqual(ref);
     expect(dead.size, "four dead seats").toBe([...ref.values()].reduce((s, v) => s + v, 0));
     expect(dead.size).toBeGreaterThan(0);
+  });
+
+  // The guard (M-6): a dead seat is unseated. A doctored draw that seats a seed slot on a dead losers'-bracket seat reaches it.
+  it("W6 fed draw: a draw-dead seat that already holds a seat is refused by name", () => {
+    const gen = () => generate("double_elim", {}, Array.from({ length: 5 }, (_, i) => ({ id: `slot:${i + 1}`, seed: i + 1, swiss_first_round: null })), new Map());
+    const dead = drawDeadSeatsOfGen("double_elim", gen());
+    expect(dead.size, "premise: the n=5 draw has dead seats").toBeGreaterThan(0);
+    let reached = 0;
+    for (const key of dead.seats) {
+      const line = key.slice(0, key.lastIndexOf(":"));
+      const side = key.slice(key.lastIndexOf(":") + 1);
+      const seated = gen().map((g) => (g.extKey === line ? { ...g, [side]: "slot:1" } : g));
+      expect(() => drawDeadSeatsOfGen("double_elim", seated), `${key} seated`).toThrow(/is seated/);
+      reached++;
+    }
+    expect(reached, "anti-vacuity: every dead seat of n=5 doctored").toBe(dead.size);
   });
 });
 
@@ -260,18 +283,21 @@ describe("W6 fed draw: a timing-setup stage", () => {
     const lines = await linesOf(r.finalsId);
     const ref = referenceDead(5);
     const open = lines.filter(unplayed);
-    // Before the confirm the WB structural byes (bye lines, unsettled until a seat is filled) are unplaced too: they are bye lines to the one predicate.
-    const byeKeys = open.filter((l) => !ref.has(l.ext_key) && isByeLine(byeRowOf(l))).map((l) => l.ext_key);
-    expect(byeKeys.length, "the three WB byes of n=5 are bye lines").toBeGreaterThan(0);
+    // Before the confirm the WB structural byes (bye lines, unsettled until a seat is filled) are unplaced too. Which lines they are comes from the
+    // ENGINE's own generator output (an award over exactly one seat), never from the stored rows or `isByeLine`: the exact set, three lines at n=5.
+    const byeKeys = byeLinesOf(5).map((b) => b.ext_key);
+    expect(byeKeys.length, "the engine draws three structural byes at n=5").toBe(3);
+    expect(open.length, "every stored line is unplayed before the confirm").toBe(lines.length);
     const unplaced = open.filter((l) => !placed(l)).map((l) => l.ext_key).sort();
-    expect(unplaced, "the unplaced unplayed lines are the reference's dead lines plus the structural byes").toEqual([...ref.keys(), ...byeKeys].sort());
+    expect(unplaced, "the unplaced unplayed lines are exactly the reference's dead lines plus the engine's structural byes").toEqual([...ref.keys(), ...byeKeys].sort());
     for (const k of ref.keys()) {
       const l = lines.find((x) => x.ext_key === k)!;
       expect(l.court_id, `${k} holds no court`).toBeNull();
       expect(l.scheduled_at, `${k} holds no time`).toBeNull();
     }
     const rest = open.filter((l) => !ref.has(l.ext_key) && !byeKeys.includes(l.ext_key));
-    expect(rest.length, "some other unplayed line exists").toBeGreaterThan(0);
+    expect(rest.length, "the other unplayed lines: 14 lines - 3 dead - 3 byes").toBe(lines.length - ref.size - byeKeys.length);
+    expect(rest.length).toBeGreaterThan(0);
     expect(assigned, "BUILD placed exactly the lines that are neither dead nor a bye").toBe(rest.length);
     for (const l of rest) expect(placed(l), `${l.ext_key} is placed`).toBe(true);
   }, 240_000);
@@ -309,8 +335,10 @@ describe("W6 fed draw: a timing-setup stage", () => {
     const r = await setupRig();
     const proposalId = await playLeagueAndComplete(r);
     const before = await linesOf(r.finalsId);
-    // E2 qualifies at rank 2, so they hold a seed in the finals: they leave before the draw is confirmed.
-    await patchEntrant(r.auth, r.entrants[1]!.id, { status: "withdrawn" });
+    // Rank i of the strict league is E{i} and slot:i of the finals is that rank, so the engine's bye holder named `E2` (seed 2) is this entrant:
+    // they hold a structural bye in the draw and leave before it is confirmed.
+    expect(byeHolders(5), "premise: E2 holds a structural bye at n=5 (the engine's own draw)").toContain("E2");
+    await patchEntrant(r.auth, r.entrants.find((e) => e.display_name === "E2")!.id, { status: "withdrawn" });
     // the withdrawal replaced the proposal (a newer draft); the old one is refused, the current one is confirmed
     const stale = await confirmSeedProposal(r.auth, r.finalsId, { proposalId }).then(() => "accepted", (e: unknown) => (e as Error).message);
     expect(stale, "premise: the withdrawal made the earlier proposal stale").toMatch(/newer proposal/);
@@ -322,6 +350,58 @@ describe("W6 fed draw: a timing-setup stage", () => {
     expect(markSet(before).length, "marks counted").toBeGreaterThan(0);
     expect(markSet(after), "a departure moves no draw mark").toEqual(markSet(before));
     expectMarksAre(after, 5, "after a departure and the confirm");
+  }, 300_000);
+});
+
+describe("W6 fed draw: after the confirm (the un-fill) and the empty case", () => {
+  dbIt("W6 fed draw: a bye holder withdrawn after the confirm un-fills the draw and the marks and the void line come back, no dead line takes a slot", async () => {
+    const r = await setupRig();
+    await buildAndApply(r.auth, r.finalsId); // courts given before the draw stand through the un-fill (nothing is regenerated)
+    const proposalId = await playLeagueAndComplete(r);
+    await confirmSeedProposal(r.auth, r.finalsId, { proposalId });
+    const confirmed = await linesOf(r.finalsId);
+    expect(confirmed.filter((l) => l.home !== null || l.away !== null).length, "premise: the confirm seated entrants").toBeGreaterThan(0);
+
+    expect(byeHolders(5), "premise: E1 holds a structural bye at n=5").toContain("E1");
+    await withdrawEntrantCascade(r.auth, r.entrants.find((e) => e.display_name === "E1")!.id, {});
+
+    const after = await linesOf(r.finalsId);
+    // premise: the un-fill ran (it wipes every seat and every label, then re-runs the setup writer)
+    expect(after.filter((l) => l.home !== null || l.away !== null).length, "premise: the un-fill emptied every seat").toBe(0);
+    expect((await sql<{ status: string }[]>`select status from stage_seed_proposals where stage_id = ${r.finalsId} and status = 'confirmed'`).length, "premise: no confirmed proposal stands").toBe(0);
+    // the writer re-ran over wiped rows: the reference's marks and the void line are back
+    expectMarksAre(after, 5, "after the un-fill");
+    const ref = referenceDead(5);
+    const voidKey = [...ref].find(([, v]) => v === 2)![0];
+    const v = after.find((l) => l.ext_key === voidKey)!;
+    expect(v.status, `${voidKey} is void again after the un-fill`).toBe("abandoned");
+    expect(v.outcome).toBeNull();
+    // the draw is owed again, and BUILD gives no dead line a time or court
+    const desk = await getCompetitionDesk(r.auth, r.competitionId);
+    expect(desk.divisions.get(r.divisionId)!.needs_draw_stage, "the draw row is back").not.toBeNull();
+    await buildAndApply(r.auth, r.finalsId);
+    const built = await linesOf(r.finalsId);
+    for (const k of ref.keys()) {
+      const l = built.find((x) => x.ext_key === k)!;
+      expect(placed(l), `${k} holds no slot after the un-fill`).toBe(false);
+    }
+    expect(built.filter((l) => !ref.has(l.ext_key) && unplayed(l) && placed(l)).length, "anti-vacuity: some other line is placed").toBeGreaterThan(0);
+  }, 400_000);
+
+  // The empty case (a field that fills its frame): no dead seat, no mark, no void line, on the setup door.
+  dbIt("W6 fed draw: a setup double elimination of four (a power of two) writes no mark and voids no line", async () => {
+    expect(referenceDead(4).size, "the reference's dead set at n=4 is empty").toBe(0);
+    const r = await setupRig(GENERIC, 4);
+    const lines = await linesOf(r.finalsId);
+    expect(lines.length, "anti-vacuity: the draw has lines").toBeGreaterThan(0);
+    expect(lines.reduce((s, l) => s + marksOf(l), 0), "zero draw marks").toBe(0);
+    expect(lines.filter((l) => l.status === "abandoned").length, "zero void lines").toBe(0);
+    // positive pair: the draw is still owed before the confirm, and not after
+    const proposalId = await playLeagueAndComplete(r);
+    expect((await getCompetitionDesk(r.auth, r.competitionId)).divisions.get(r.divisionId)!.needs_draw_stage, "owed before the confirm").not.toBeNull();
+    await confirmSeedProposal(r.auth, r.finalsId, { proposalId });
+    expect((await getCompetitionDesk(r.auth, r.competitionId)).divisions.get(r.divisionId)!.needs_draw_stage, "not owed after the confirm").toBeNull();
+    expect((await linesOf(r.finalsId)).reduce((s, l) => s + marksOf(l), 0), "still zero marks").toBe(0);
   }, 300_000);
 });
 
@@ -339,12 +419,6 @@ async function qualifiedRig(n: number, sport: SportPick = GENERIC): Promise<Qual
 }
 
 describe("W6 fed draw: a stage drawn from config.qualified keeps the draw's marks when a bye holder has departed", () => {
-  // Who holds a structural bye is the ENGINE's own output over the full qualification list: read from it, never typed.
-  const byeHolders = (n: number): string[] =>
-    generate("double_elim", {}, Array.from({ length: n }, (_, i) => ({ id: `E${i + 1}`, seed: i + 1, swiss_first_round: null })), new Map())
-      .filter((g) => g.award !== undefined && (g.home === null) !== (g.away === null))
-      .map((g) => g.award!);
-
   // differential: with the dead-seat read AFTER F14, the departed holder's bye is no bye any more and the marks are not the reference's.
   for (const n of [5, 6, 7]) {
     dbIt(`W6 fed Generate n=${n}: every bye holder departing in turn, the marks are the reference's for the drawn field`, async () => {
@@ -366,6 +440,17 @@ describe("W6 fed draw: a stage drawn from config.qualified keeps the draw's mark
       expect(checked, `n=${n}: anti-vacuity, lines compared`).toBeGreaterThan(0);
     }, 300_000);
   }
+
+  dbIt("W6 fed Generate n=8: a power of two stores no mark and no void line", async () => {
+    expect(referenceDead(8).size, "the reference's dead set at n=8 is empty").toBe(0);
+    expect(byeHolders(8).length, "the engine draws no bye at n=8").toBe(0);
+    const r = await qualifiedRig(8);
+    await generateStageFixtures(r.auth, r.stageId);
+    const lines = await linesOf(r.stageId);
+    expect(lines.length, "anti-vacuity: the draw has lines").toBeGreaterThan(0);
+    expect(lines.reduce((s, l) => s + marksOf(l), 0), "zero draw marks").toBe(0);
+    expect(lines.filter((l) => l.status === "abandoned").length, "zero void lines").toBe(0);
+  }, 300_000);
 
   dbIt("W6 fed Generate n=5 in a second sport: a departed bye holder, the marks are the reference's", async () => {
     const r = await qualifiedRig(5, SECOND);

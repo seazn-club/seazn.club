@@ -157,7 +157,8 @@ export function feedLabels(rows: readonly FeedRow[]): Record<string, FeedLabelPa
  * which is why it has to stay the authority.
  *
  * The feed is consulted at all because that same generator leaves a
- * sibling-fed seat's stored label NULL on purpose — `stageOwesDraw`/
+ * sibling-fed seat's stored label NULL on purpose (W6: except a draw mark,
+ * `isDrawMark`, which a stored label wins over the feeder's name) — `stageOwesDraw`/
  * `fixtureAwaitsSeedDraw` read "no label ⇒ sibling-fed" for `timing:"setup"`
  * stages, so stamping one there would pin a permanent "Needs draw" row.
  */

@@ -358,7 +358,7 @@ export interface PublicFixture {
    *  WHY A PUBLIC SURFACE NEEDS THEM. `publicSlotLabel` turns a STORED
    *  `slot.winner_match` into "Winner of Semi-finals, match 1". A
    *  `timing: "setup"` progression bracket deliberately stores NO label on a
-   *  sibling-fed seat (`generateProgressionSetupFixtures` —
+   *  sibling-fed seat (W6: except a draw mark, `isDrawMark`) (`generateProgressionSetupFixtures` —
    *  `stageOwesDraw`/`awaitsSeedDraw` read "no label ⇒ sibling-fed"), so the
    *  feed edges are the only record of who feeds it. Without them a spectator
    *  read "TBD" on the very match an organiser was shown as

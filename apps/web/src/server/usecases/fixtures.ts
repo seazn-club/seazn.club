@@ -369,7 +369,8 @@ export async function loadFixtureMatchRules(auth: AuthCtx, fixtureId: string, di
  *  `feedLabels()` (lib/schedule-board.ts) turns them into the same
  *  `{key, params}` the schedule board already renders these very fixtures
  *  with. The stored `*_slot_label` cannot answer for them: the SETUP
- *  progression path leaves a sibling-fed seat's label NULL on purpose,
+ *  progression path leaves a sibling-fed seat's label NULL on purpose
+ *  (W6: except a draw mark, `isDrawMark`, on a seat the draw can never fill),
  *  because `stageOwesDraw`/`awaitsSeedDraw` read "no label ⇒ sibling-fed"
  *  for `timing: "setup"` stages.
  *
