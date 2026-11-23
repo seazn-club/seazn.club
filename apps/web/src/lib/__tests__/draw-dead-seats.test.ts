@@ -1,0 +1,176 @@
+// W6 app PR A, Task 3 (RB6-B1, B2, B3, E6; ruling 305(c)): `drawDeadSeats`, the pure fixpoint over both edges of a
+// double elimination's draw, and `isDrawMark`, the draw mark's one spelling.
+// The lines are built from the ENGINE's own `generateDoubleElim` (bye = it carries an `award`; feeds = homeFrom/awayFrom),
+// and every expected set comes from the REFERENCE's dead-seat table (packages/reference, written from the rulebook by a
+// different agent) or from the rulebook's own worked sizes - never from `drawDeadSeats`' output.
+// single-sport: none - the function takes feeds and a bye flag only, no sport input.
+import { describe, expect, it } from "vitest";
+import { generateDoubleElim } from "@seazn/engine/scheduling";
+import { doubleElimDeadLines } from "../../../../../packages/reference/src/index.ts";
+import { BYE_SLOT_LABEL } from "@/lib/bye-line";
+import { DRAW_BYE_SLOT_LABEL, drawDeadSeats, isDrawMark, type DrawLine } from "@/lib/draw-dead-seats";
+
+/** The generator's output as the function's input: the adapter this task's tests stand in for. */
+function drawOf(n: number): DrawLine[] {
+  const entrants = Array.from({ length: n }, (_, i) => `e${i + 1}`);
+  return generateDoubleElim({ entrants }).fixtures.map((f) => ({
+    id: f.id,
+    bye: f.award !== undefined,
+    ...(f.homeFrom ? { homeFrom: { id: f.homeFrom.fixtureId, side: f.homeFrom.side } } : {}),
+    ...(f.awayFrom ? { awayFrom: { id: f.awayFrom.fixtureId, side: f.awayFrom.side } } : {}),
+  }));
+}
+
+/** The rulebook's `LB a.b` is the stored ext_key `lb-r{a-1}-i{b-1}` (plan, "The rules stated once"). */
+const lbKey = (round: number, game: number) => `lb-r${round - 1}-i${game - 1}`;
+
+/** The reference's table for n as `{ext_key -> 1 | 2}`. */
+function referenceTable(n: number): Map<string, 1 | 2> {
+  return new Map(doubleElimDeadLines(n).map((d) => [lbKey(d.round, d.game), d.dead]));
+}
+
+describe("W6 drawDeadSeats", () => {
+  it("W6 drawDeadSeats: an empty draw has no dead seat", () => {
+    const r = drawDeadSeats([]);
+    expect(r.size).toBe(0);
+    expect(r.seats.size).toBe(0);
+    expect(r.lines.size).toBe(0);
+  });
+
+  it("W6 drawDeadSeats: a power of two has none (named: 2, 4, 8, 16)", () => {
+    let checked = 0;
+    for (const n of [2, 4, 8, 16]) {
+      const draw = drawOf(n);
+      expect(draw.length, `n=${n} generated lines`).toBeGreaterThan(0);
+      expect(drawDeadSeats(draw).size, `n=${n} dead seats (RB6-B3)`).toBe(0);
+      expect(doubleElimDeadLines(n), `n=${n} reference table`).toHaveLength(0);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("W6 drawDeadSeats equals the reference's table at every size 2…32", () => {
+    let checkedSizes = 0;
+    let deadLines = 0;
+    let oneDead = 0;
+    let void2 = 0;
+    for (let n = 2; n <= 32; n++) {
+      const want = referenceTable(n);
+      const got = drawDeadSeats(drawOf(n));
+      expect(new Map(got.lines), `n=${n} dead lines and their 1-or-2 count (RB6-B3)`).toEqual(want);
+      // the seat set is consistent with the line map: a line with count k owns exactly k seats
+      const perLine = new Map<string, number>();
+      for (const s of got.seats) perLine.set(s.slice(0, s.lastIndexOf(":")), (perLine.get(s.slice(0, s.lastIndexOf(":"))) ?? 0) + 1);
+      expect(perLine, `n=${n} seats per line`).toEqual(new Map(want));
+      expect(got.size).toBe(got.seats.size);
+      checkedSizes++;
+      deadLines += want.size;
+      for (const d of want.values()) {
+        if (d === 1) oneDead++;
+        else void2++;
+      }
+    }
+    expect(checkedSizes).toBe(31);
+    expect(deadLines, "dead lines summed over the sweep").toBeGreaterThan(0);
+    expect(oneDead, "one-dead lines in the sweep").toBeGreaterThan(0);
+    expect(void2, "void lines in the sweep").toBeGreaterThan(0);
+  });
+
+  it("W6 drawDeadSeats: n=5 marks LB 2.2 through the winner edge", () => {
+    // differential: no function exists today; the brief's own predicate ("a seat fed by a bye line's loser") gives 2 lines at
+    // n=5; the rule gives 3, because LB 1.2 is void and a void line sends no winner on. Rulebook sets on a frame of 8
+    // (RB6-B3): LB 1.1 (1), LB 1.2 (2), LB 2.2 (1).
+    const draw = drawOf(5);
+    const got = drawDeadSeats(draw);
+    expect(new Map(got.lines)).toEqual(
+      new Map<string, 1 | 2>([
+        ["lb-r0-i0", 1],
+        ["lb-r0-i1", 2],
+        ["lb-r1-i1", 1],
+      ]),
+    );
+    // LB 2.2's dead seat is the one fed by the WINNER of the void line, not by a bye line's loser
+    const lb22 = draw.find((l) => l.id === "lb-r1-i1")!;
+    const winnerFedSide = lb22.homeFrom?.id === "lb-r0-i1" ? "home" : "away";
+    expect([...got.seats].filter((s) => s.startsWith("lb-r1-i1:"))).toEqual([`lb-r1-i1:${winnerFedSide}`]);
+    expect(lb22[`${winnerFedSide}From`]?.side).toBe("winner");
+    expect(got.size).toBe(4);
+  });
+
+  it("W6 drawDeadSeats: which seat — n=7 has exactly one, the loser feed from the bye line", () => {
+    const draw = drawOf(7);
+    const byeIds = draw.filter((l) => l.id.startsWith("wb-r0-") && l.bye).map((l) => l.id);
+    expect(byeIds.length, "WB round-1 bye lines at n=7 (frame 8)").toBe(1);
+    const fed = draw.flatMap((l) =>
+      (["home", "away"] as const)
+        .filter((side) => {
+          const f = side === "home" ? l.homeFrom : l.awayFrom;
+          return f !== undefined && f.side === "loser" && f.id === byeIds[0];
+        })
+        .map((side) => `${l.id}:${side}`),
+    );
+    expect(fed.length, "seats fed by the bye line's loser").toBe(1);
+    const got = drawDeadSeats(draw);
+    expect([...got.seats]).toEqual(fed);
+    expect(got.lines.get("lb-r0-i0")).toBe(1);
+  });
+
+  it("W6 drawDeadSeats: the answer does not depend on the order the lines arrive in", () => {
+    let checked = 0;
+    for (const n of [3, 5, 6, 7, 9, 12, 13]) {
+      const draw = drawOf(n);
+      const fwd = drawDeadSeats(draw);
+      const rev = drawDeadSeats([...draw].reverse());
+      expect(fwd.size, `n=${n} has dead seats`).toBeGreaterThan(0);
+      expect(new Set(rev.seats), `n=${n} reversed`).toEqual(new Set(fwd.seats));
+      expect(new Map(rev.lines)).toEqual(new Map(fwd.lines));
+      checked++;
+    }
+    expect(checked).toBe(7);
+  });
+
+  it("W6 drawDeadSeats: a second call on the same lines gives the same answer (no state kept)", () => {
+    const draw = drawOf(9);
+    const a = drawDeadSeats(draw);
+    const b = drawDeadSeats(draw);
+    expect(a.size).toBeGreaterThan(0);
+    expect(new Set(b.seats)).toEqual(new Set(a.seats));
+  });
+
+  it("W6 drawDeadSeats: a feeder outside the draw is not dead", () => {
+    const r = drawDeadSeats([{ id: "x", bye: false, homeFrom: { id: "elsewhere", side: "loser" }, awayFrom: { id: "gone", side: "winner" } }]);
+    expect(r.size).toBe(0);
+  });
+
+  it("W6 drawDeadSeats: a bye line's own winner edge is live, and only its loser edge is dead", () => {
+    const r = drawDeadSeats([
+      { id: "b", bye: true },
+      { id: "w", bye: false, homeFrom: { id: "b", side: "winner" }, awayFrom: { id: "b", side: "loser" } },
+    ]);
+    expect([...r.seats]).toEqual(["w:away"]);
+    expect(r.lines.get("w")).toBe(1);
+  });
+});
+
+describe("W6 isDrawMark", () => {
+  it("W6 isDrawMark: true for the draw mark, false for every other label", () => {
+    expect(isDrawMark(DRAW_BYE_SLOT_LABEL)).toBe(true);
+    expect(isDrawMark(JSON.parse(JSON.stringify(DRAW_BYE_SLOT_LABEL)))).toBe(true); // as read back from jsonb
+    const others: unknown[] = [
+      BYE_SLOT_LABEL,
+      null,
+      undefined,
+      "bracket.slot.bye",
+      { key: "slot.loser_match", params: { from: "draw" } },
+      { key: "bracket.slot.bye" },
+      { key: "bracket.slot.bye", params: { from: "departure" } },
+    ];
+    for (const label of others) expect(isDrawMark(label), JSON.stringify(label)).toBe(false);
+    expect(others.length).toBe(7);
+  });
+
+  it("W6 draw mark shares the bye key, so the bye-line readers see it unchanged", () => {
+    expect(DRAW_BYE_SLOT_LABEL.key).toBe(BYE_SLOT_LABEL.key);
+    expect(DRAW_BYE_SLOT_LABEL.params.from).toBe("draw");
+  });
+});
