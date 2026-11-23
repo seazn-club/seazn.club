@@ -102,5 +102,5 @@ export function doubleElimDeadLines(n: number): readonly DeadLine[] {
     deadOfLine.set(`${l.round}.${l.game}`, dead);
     if (dead !== 0) out.push({ round: l.round, game: l.game, dead });
   }
-  return out.sort((a, b) => a.round - b.round || a.game - b.game);
+  return out; // already in round, then game, order: the losers' bracket is built that way
 }
