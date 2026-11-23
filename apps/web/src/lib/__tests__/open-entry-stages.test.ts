@@ -15,6 +15,7 @@ import {
   isRootTableStage,
   isRunningRootKnockout,
   isRunningRootTable,
+  knockoutLateNoteKey,
   tableLateEntryOffered,
   swissLateEntryOffered,
   startClosesEntrantList,
@@ -22,6 +23,10 @@ import {
   type EntryStage,
 } from "@/lib/open-entry-stages";
 import { STAGE_TEMPLATES, buildTemplateStages } from "@/lib/format-templates";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
 
 /** A stage row as the page holds it: kind, progression, config and status are what the guards read. A stage is
  *  running (`active`) unless a row says otherwise. */
@@ -587,5 +592,28 @@ describe("W5 T4: a root league or group keeps the entrant list open after Start"
     expect(late, "the kind test is the predicate's own (TABLE_STAGE_KINDS), not a second SQL literal").not.toMatch(/kind in \(/);
     const entrants = src("src/server/usecases/entrants.ts");
     expect(entrants, "the Start lock exempts a root table").toMatch(/await hasRootTableStage\(tx, divisionId\)/);
+  });
+});
+
+describe("W6 the Entrants tab's knockout late note names the format it is about", () => {
+  it("W6 a double elimination has its own sentence, every other root knockout the original", () => {
+    const rows: { kind: string | undefined; key: string }[] = [
+      { kind: "double_elim", key: "entrants.doubleElimLate.note" },
+      { kind: "knockout", key: "entrants.knockoutLate.note" },
+      { kind: "stepladder", key: "entrants.knockoutLate.note" },
+      { kind: "page_playoff", key: "entrants.knockoutLate.note" },
+      { kind: undefined, key: "entrants.knockoutLate.note" },
+    ];
+    let checked = 0;
+    for (const r of rows) {
+      expect(knockoutLateNoteKey(r.kind), String(r.kind)).toBe(r.key);
+      checked++;
+    }
+    expect(checked).toBe(rows.length);
+    // the variant exists in every locale and says the winners' bracket (the original does not), so the pair is not one sentence twice
+    for (const [locale, dict] of Object.entries({ en, es, fr, nl } as Record<string, Record<string, string>>)) {
+      expect(dict["entrants.doubleElimLate.note"], `${locale} has the variant`).toBeTruthy();
+      expect(dict["entrants.doubleElimLate.note"], `${locale}: it is not the knockout sentence`).not.toBe(dict["entrants.knockoutLate.note"]);
+    }
   });
 });

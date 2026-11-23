@@ -38,6 +38,8 @@ const PLAN_CODES = [
   "KO_LATE_ENTRY_NOT_UNDOABLE",
   // T11 (X-LE-10): the one-tap place route, on an entrant that does not wait on this stage.
   "KO_LATE_ENTRY_NOT_WAITING",
+  // W6 Task 10 (S3): the Start lock of an add to a started division whose field is closed, named instead of the catch-all `ERROR`.
+  "ENTRANT_LIST_LOCKED",
   // T15 (X-PL-1): Knockout + Plate below 4 entrants.
   "KO_PLATE_TOO_FEW",
   // T15 (X-QM-5): a qualifying draw on a field that cannot fill its cut.

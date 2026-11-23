@@ -55,7 +55,7 @@ export interface LateLine {
    *  names no loser), and a reopened bye does not revive it, so such a bye is never case (1). Reachable only as a bracket
    *  of four with third place that lost a player before Start. */
   loserFed: boolean;
-  /** W6 (RB6-L4, call 25): reopening this bye would empty a losers'-bracket line that has started - the holder a settled draw bye carried on
+  /** W6 (RB6-L4, call 25; Task 10 for a withdrawn line): reopening this bye - or reversing this withdrawn line's walkover - would empty a losers'-bracket line that has started - the holder a settled draw bye carried on
    *  (or an entrant who advanced by bye through an LB line the reopened bye changes) has already started their next match there. Always
    *  false in a single elimination, whose byes feed no losers' bracket. On 10.0.x it cannot fire on its own (the winners'-bracket match
    *  that feeds that seat must be decided first, and that closes the bye by `nextStarted`); PR B's crossed drops make it reachable. */
@@ -112,10 +112,12 @@ function openByes(lines: readonly LateLine[]): (ByeLineCandidate & { seed: numbe
 /** Case (2)'s line: a withdrawn seat on a match nothing was played on (walked over by the withdrawal, or not yet), its
  *  winner not started round 2. Each condition is the ONE guard for its rule (a second covering it would be a guard no
  *  reachable state could kill): a withdrawn bye holder's line is out by `reason === "bye"` alone (X-LE-7); a line played
- *  before its player left is out by `played`; a walkover winner already in round 2 by `nextStarted` (X-LE-9). */
+ *  before its player left is out by `played`; a walkover winner already in round 2 by `nextStarted` (X-LE-9); a line whose reversal
+ *  would empty a losers'-bracket seat that has started by `lbMovedOn` (W6 Task 10, the planner's call: the release plan would refuse it
+ *  409 NEXT_MATCH_STARTED, so the decision asks first and the answer is the next case). */
 function withdrawnSlot(lines: readonly LateLine[]): { line: LateLine; seat: "home" | "away"; reverse: boolean } | null {
   const eligible = lines
-    .filter((l) => l.withdrawnSeat !== null && l.reason !== "bye" && !l.played && !l.nextStarted)
+    .filter((l) => l.withdrawnSeat !== null && l.reason !== "bye" && !l.played && !l.nextStarted && !l.lbMovedOn)
     .sort((a, b) => a.seq - b.seq);
   const line = eligible[0];
   if (line === undefined) return null;
@@ -145,7 +147,7 @@ export function decideKnockoutLateEntry(input: KnockoutLateInput): KnockoutLateD
 export function decideWaitingEntrant(input: KnockoutLateInput & { entrantId: string; holdsSeat: boolean }): KnockoutLateDecision {
   if (!input.holdsSeat) return decideKnockoutLateEntry(input);
   const own = input.lines.find((l) => l.home === input.entrantId || l.away === input.entrantId);
-  if (own !== undefined && own.reason === "withdrew" && own.walkoverLoser === input.entrantId && !own.played && !own.nextStarted) {
+  if (own !== undefined && own.reason === "withdrew" && own.walkoverLoser === input.entrantId && !own.played && !own.nextStarted && !own.lbMovedOn) {
     return { case: "withdrawn_slot", lineId: own.id, seat: own.home === input.entrantId ? "home" : "away", reverse: true };
   }
   return noSlot(input);

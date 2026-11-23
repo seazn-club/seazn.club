@@ -263,6 +263,15 @@ export function divisionTakesKnockoutLateEntry(
 }
 
 /**
+ * W6 Task 10: the Entrants tab's note above the add form on a started root knockout. A knockout's sentence names "This knockout" and a
+ * free place "in round 1"; both are false for a double elimination (it is a double elimination, and the place is round 1 of the winners'
+ * bracket), so it has its own. `kind` is the running root stage's kind (absent: a knockout's, the sentence's original reader).
+ */
+export function knockoutLateNoteKey(kind: string | undefined): "entrants.doubleElimLate.note" | "entrants.knockoutLate.note" {
+  return kind === "double_elim" ? "entrants.doubleElimLate.note" : "entrants.knockoutLate.note";
+}
+
+/**
  * W3 T10: is an add on the Entrants tab a LATE add right now? A started division holding a root Swiss that is still
  * running (not `complete`): the admission (T9) then decides how the entrant joins it. Before Start the ordinary add
  * applies; once every root Swiss is finished the add is refused (SWISS_OVER), and the form says nothing extra.

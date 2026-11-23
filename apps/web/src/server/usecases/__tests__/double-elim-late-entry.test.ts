@@ -26,8 +26,18 @@ import { ByeLineSurgeryError, takeBackDrawBye } from "../bracket-lines";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants, patchEntrant } from "../entrants";
-import { undoDivision } from "../history";
+import { commitImport, createImport } from "../imports";
+import {
+  confirmRegistration,
+  handleRegistrationCheckoutCompleted,
+  openPromotionSeatGate,
+  promoteOldestWaitlisted,
+  putRegistrationSettings,
+} from "../registrations";
+import { fakeSession, seedRegistration } from "./_registration-fixtures";
+import { setDivisionLocks, undoDivision } from "../history";
 import { listCrossPoolDraws, listStageDrawSeeds } from "../knockout-desk";
+import { decideForStage, placeWaitingKnockoutEntrant, rootKnockoutStage } from "../knockout-late-entry";
 import { startDivision } from "../schedule";
 import { createPerson } from "../persons";
 import { DrawReworkBlockedError, createStages, generateStageFixtures, reworkDrawDeadSeats } from "../stages";
@@ -44,6 +54,15 @@ afterAll(async () => {
   g._sql = undefined;
   await client?.end();
 });
+
+// No network on the arrival doors: a Stripe call is a failure (the webhook is fed its session), and mail never leaves.
+const getStripeMock = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("this suite makes no Stripe call");
+  }),
+);
+vi.mock("@/lib/stripe", async (io) => ({ ...(await io<typeof import("@/lib/stripe")>()), getStripe: getStripeMock }));
+vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
 
 /** M5: every `afterScheduleWrite` the late entry sends after its commit, so a test can read WHICH fixtures it told (the cache key and push). */
 const told = vi.hoisted(() => ({ calls: [] as string[][] }));
@@ -489,8 +508,10 @@ describe("W6 late entry into a double elimination", () => {
     expect(loser, "premise: the reopened line has a loser (read from the stored result)").toBeTruthy();
     const lb = (await keyOf(r.stageId)).get(lbKey(1, 1))!;
     expect(lb.status, "LB 1.1 is settled").toBe("forfeited");
-    // The reason is the engine's own, not a walkover label: a departed LOSER's dead loser-edge seat "stays a bye" (X-WD-5, the `awardSeededByes`
-    // doc in stages/bracket-seats.ts) - only a departed WINNER-edge seat words "withdrew". Pre-existing behaviour, unchanged by the re-work.
+    // Source of `reason: "bye"` (R1-m1): owner ruling 116 (X-WD-5, `_INDEX.md`), whose "still holds" is that a withdrawn side is never seated and its
+    // seat stays dead, and whose walkover wording ("w/o", naming who withdrew) is scoped to a departed WINNER-edge seat only. A departed LOSER's dead
+    // loser-edge seat is outside that scope, so it is still awarded as a bye (the `awardSeededByes` doc in stages/bracket-seats.ts says the same).
+    // Pre-existing behaviour, unchanged by the re-work. App PR B later credits this seat as a walkover in a double elimination; not now.
     expect(lb.outcome, "the arriving loser takes the line by an award (never a double walkover)").toMatchObject({ kind: "award", winner: loser, reason: "bye" });
     expect(lb.outcome?.loser ?? null, "nobody is named the loser of the award").toBeNull();
   }, 240_000);
@@ -597,3 +618,288 @@ describe("W6 late entry into a double elimination", () => {
     expect(runs, "runs counted").toBe(10);
   }, 600_000);
 });
+
+/** A played home win in the sport's own vocabulary (the two sports this file drives: badminton and football; any other is a premise failure). */
+async function playHomeWin(sport: string, auth: AuthCtx, id: string): Promise<void> {
+  if (sport === "badminton") {
+    await playBadminton(auth, id, true);
+    return;
+  }
+  if (sport !== "football") throw new Error(`premise: no scorer vocabulary for ${sport}`);
+  const f = await fixtureRow(id);
+  await post(auth, id, "core.start");
+  await post(auth, id, "football.goal", { by: f.home_entrant_id });
+  await post(auth, id, "football.period", { phase: "HT" });
+  await post(auth, id, "football.period", { phase: "FT" });
+}
+
+/** The `ext_key` of every line `entrantId` sits in (home or away), across the whole stage. */
+async function seatKeysOf(stageId: string, entrantId: string): Promise<string[]> {
+  return (await rowsOf(stageId)).filter((f) => f.home_entrant_id === entrantId || f.away_entrant_id === entrantId).map((f) => f.ext_key!);
+}
+
+/** How many entrants a division holds (a refused add rolls its entrant back). */
+async function entrantCount(divisionId: string): Promise<number> {
+  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${divisionId}`;
+  return n;
+}
+const waitingOn = async (entrantId: string) =>
+  (await sql<{ w: string | null }[]>`select knockout_waiting_stage_id as w from entrants where id = ${entrantId}`)[0]!.w;
+
+describe("W6 late entry into a double elimination II: the withdrawn slot, the named refusal, the doors", () => {
+  /** RB6-L2: the newcomer's only seat is on a winners'-bracket round-1 line. Counted so a vacuous run is red. */
+  let seatsChecked = 0;
+  async function onlyWbRoundOne(stageId: string, entrantId: string, why: string) {
+    const keys = await seatKeysOf(stageId, entrantId);
+    expect(keys.length, `${why}: the newcomer holds exactly one seat`).toBe(1);
+    expect(keys[0]!.startsWith("wb-r0-"), `${why}: ${keys[0]} is a winners'-bracket round-1 line`).toBe(true);
+    seatsChecked++;
+  }
+
+  for (const sport of ["badminton", SECOND_SPORT]) {
+    dbIt(`W6 late entry case (2): a withdrawn player's WB round-1 slot is taken, the walkover reversed (${sport})`, async () => {
+      // n=8: no bye, so a withdrawn slot is the only place. differential: today (Task 9's constant) the same rows already answer; red-first
+      // here is the sequence (the LB seat the withdrawal stamped dead is live again), pinned.
+      const r = await rig(8, { sport });
+      const pre = await keyOf(r.stageId);
+      const line = pre.get("wb-r0-i0")!;
+      const leaver = line.home_entrant_id!;
+      const opponent = line.away_entrant_id!;
+      await withdrawEntrantCascade(r.auth, leaver, {});
+      const walked = (await keyOf(r.stageId)).get("wb-r0-i0")!;
+      expect(walked.outcome, "premise: the withdrawal walked the line over").toMatchObject({ kind: "award", reason: "withdrew", winner: opponent });
+      // The neighbour game is played, so the losers' line the withdrawal's dead seat feeds is settled (an award over the dead seat, X-WD-5).
+      await playHomeWin(sport, r.auth, pre.get("wb-r0-i1")!.id);
+      const lbId = line.loser_to_fixture!;
+      const lbSeat = (f: FixtureRow) => (line.loser_to_slot === 1 ? f.home_slot_label : f.away_slot_label);
+      const lbWalked = await fixtureRow(lbId);
+      expect(lbWalked.status, "premise: the losers' line was settled over the dead seat").toBe("forfeited");
+      expect(lbSeat(lbWalked)?.key, "premise: the withdrawal stamped the LB seat dead").toBe("bracket.slot.bye");
+
+      const late = await addLate(r);
+      expect(late.late_entry).toMatchObject({ format: "knockout", case: "withdrawn_slot", fixture_id: line.id, withdrawn_id: leaver, opponent_id: opponent });
+      const after = (await keyOf(r.stageId)).get("wb-r0-i0")!;
+      expect({ status: after.status, outcome: after.outcome }, "the walkover is reversed").toEqual({ status: "scheduled", outcome: null });
+      expect(new Set([after.home_entrant_id, after.away_entrant_id]), "the newcomer plays the walkover's winner").toEqual(new Set([late.id, opponent]));
+      const next = await fixtureRow(line.winner_to_fixture!);
+      expect([next.home_entrant_id, next.away_entrant_id], "the walkover winner is taken back out of round 2").not.toContain(opponent);
+      const lbNow = await fixtureRow(lbId);
+      expect(lbSeat(lbNow), "RB6-L5: the LB seat waits on the line's loser again").toMatchObject({ key: "slot.loser_match", params: { round: line.round_no, seq: line.seq_in_round } });
+      expect({ status: lbNow.status, outcome: lbNow.outcome }, "RB6-L5: the losers' line is no longer settled over a dead seat").toEqual({ status: "scheduled", outcome: null });
+      await onlyWbRoundOne(r.stageId, late.id, "case (2)");
+    }, 240_000);
+  }
+
+  dbIt("W6 late entry case (2) is closed once the LB side has moved on (driven state: the loser line's winner has started)", async () => {
+    // The state is raw SQL (no 10.0.x path starts that LB line while the withdrawn line's winner has not started WB round 2). It proves the
+    // READER: `roundOneLines` sets `lbMovedOn` for a withdrawn slot, and the decision then skips it. A mutant that drops the reader leaves the
+    // decision at `withdrawn_slot`.
+    const r = await rig(8);
+    const pre = await keyOf(r.stageId);
+    const line = pre.get("wb-r0-i0")!;
+    await withdrawEntrantCascade(r.auth, line.home_entrant_id!, {});
+    await playBadminton(r.auth, pre.get("wb-r0-i1")!.id, true);
+    const lb = await fixtureRow(line.loser_to_fixture!);
+    expect(lb.status, "premise: the withdrawal's dead seat settled the LB line by an award").toBe("forfeited");
+    const nextLb = lb.winner_to_fixture!;
+    await sql`update fixtures set status = 'in_play' where id = ${nextLb}`;
+    expect((await keyOf(r.stageId)).get("wb-r1-i0")!.status, "premise: the walkover winner's WB round-2 line has not started").toBe("scheduled");
+    const decision = await withTenant(r.orgId, async (tx) => decideForStage(tx, (await rootKnockoutStage(tx, r.divisionId))!, r.divisionId));
+    expect(decision, "no slot: the only withdrawn slot is closed by the LB condition, and a match has started").toEqual({ case: "refused", canRebuild: false });
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const n = await entrantCount(r.divisionId);
+    const err = await refusal(addLate(r));
+    expect(err).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NO_SLOT", extra: { can_rebuild: false } });
+    expect(await entrantCount(r.divisionId), "the refused entrant is rolled back").toBe(n);
+    expect(JSON.stringify(await rowsOf(r.stageId)), "nothing moved").toBe(before);
+  }, 240_000);
+
+  dbIt("W6 late entry case (3): a full round 1 after play is refused by name, the entrant rolled back", async () => {
+    const r = await rig(8);
+    const first = (await keyOf(r.stageId)).get("wb-r0-i0")!;
+    await post(r.auth, first.id, "core.start");
+    const n = await entrantCount(r.divisionId);
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const err = await refusal(addLate(r));
+    expect(err).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NO_SLOT", extra: { can_rebuild: false, stage_id: r.stageId } });
+    expect(await entrantCount(r.divisionId), "the entrant row rolled back").toBe(n);
+    expect(JSON.stringify(await rowsOf(r.stageId)), "no line changed").toBe(before);
+    // The second call: the same answer, still by name (never a crash, never a placement).
+    expect(await refusal(addLate(r, "Late 2"))).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NO_SLOT" });
+    expect(await entrantCount(r.divisionId)).toBe(n);
+  }, 240_000);
+
+  dbIt("W6 late entry case (3): with nothing started the add is kept and Rebuild offered; with the schedule frozen it is not", async () => {
+    const r = await rig(8);
+    const offered = await addLate(r, "Kept");
+    expect(offered.late_entry).toMatchObject({ format: "knockout", case: "rebuild_offered", reason: "KO_LATE_ENTRY_NO_SLOT" });
+    expect(await waitingOn(offered.id), "the player waits").toBe(r.stageId);
+    expect(await seatKeysOf(r.stageId, offered.id), "seated nowhere").toEqual([]);
+    expect(await setDivisionLocks(r.auth, r.divisionId, { schedule_locked: true }), "premise: frozen").toMatchObject({ schedule_locked: true });
+    const frozen = await addLate(r, "Frozen");
+    expect(frozen.late_entry, "Rebuild would refuse a frozen schedule, so it is not offered").toMatchObject({ case: "refused", reason: "KO_LATE_ENTRY_SCHEDULE_FROZEN" });
+    expect(await waitingOn(frozen.id), "and the player still waits").toBe(r.stageId);
+  }, 240_000);
+
+  dbIt("W6 a fed double elimination never takes a late player", async () => {
+    // A bracket that holds a stored `qualified` field is fed: it has no roster of its own. The add is refused by name (it reached the wire as
+    // the catch-all `ERROR` before Task 10), and nothing is written.
+    const r = await rig(8, { generate: false, start: false });
+    await sql`update stages set config = config || ${sql.json({ qualified: r.entrants } as never)} where id = ${r.stageId}`;
+    await generateStageFixtures(r.auth, r.stageId);
+    await startDivision(r.auth, r.divisionId);
+    const n = await entrantCount(r.divisionId);
+    const err = await refusal(addLate(r));
+    expect(err).toMatchObject({ status: 422, code: "ENTRANT_LIST_LOCKED" });
+    expect(err.code, "never the catch-all").not.toBe("ERROR");
+    expect(await entrantCount(r.divisionId)).toBe(n);
+  }, 240_000);
+
+  dbIt("W6 a double elimination behind a league is fed: the add is the league's, and a tap on the bracket is refused by name", async () => {
+    const { auth } = await seedOrg("pro");
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 fed " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, { name: "Open", slug: "o-" + randomUUID().slice(0, 6), sport_key: "badminton", variant_key: "bwf", config: {} });
+    await createEntrants(auth, division.id, Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `P${i + 1}`, seed: i + 1, members: [] })) as never);
+    const [league] = await createStages(auth, division.id, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null });
+    const [bracket] = await createStages(auth, division.id, { seq: 2, kind: "double_elim", name: "Bracket", config: {}, progression: null });
+    await startDivision(auth, division.id);
+    const [late] = await createEntrants(auth, division.id, [{ kind: "individual", display_name: "Late", seed: null, members: [] }] as never);
+    expect(late!.late_entry?.format ?? null, "the league's own late entry, never the bracket's").not.toBe("knockout");
+    expect(await seatKeysOf(bracket!.id, late!.id), "seated in the bracket nowhere").toEqual([]);
+    expect((await sql`select 1 from fixtures where stage_id = ${league!.id} and ${late!.id} in (home_entrant_id, away_entrant_id)`).length, "the league took them").toBeGreaterThan(0);
+    expect(await refusal(placeWaitingKnockoutEntrant(auth, bracket!.id, late!.id))).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NOT_WAITING" });
+  }, 240_000);
+
+  dbIt("W6 never round 2, never the losers' bracket", async () => {
+    // Every placing case: a bye (n = 3, 5, 6, 7) and a withdrawn slot (n = 8): the newcomer's only seat is on a winners'-bracket round-1 line.
+    seatsChecked = 0;
+    for (const n of [3, 5, 6, 7]) {
+      const r = await rig(n);
+      const late = await addLate(r);
+      expect(late.late_entry, `n=${n}`).toMatchObject({ case: "bye" });
+      await onlyWbRoundOne(r.stageId, late.id, `n=${n} bye`);
+    }
+    const r = await rig(8);
+    await withdrawEntrantCascade(r.auth, (await keyOf(r.stageId)).get("wb-r0-i2")!.home_entrant_id!, {});
+    const late = await addLate(r);
+    expect(late.late_entry).toMatchObject({ case: "withdrawn_slot" });
+    await onlyWbRoundOne(r.stageId, late.id, "n=8 withdrawn slot");
+    expect(seatsChecked, "cases checked").toBe(5);
+  }, 600_000);
+});
+
+describe("W6 an automatic arrival into a double elimination waits and is never placed or refused (RB6-L7)", () => {
+  const ledgerRows = async (divisionId: string) =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from division_events where division_id = ${divisionId} and type = 'knockout_late_entry'`)[0]!.n;
+  let doors = 0;
+
+  /** After a door has waited the entrant: nothing moved, no ledger row, seated nowhere; then ONE tap places them on the bye (n=7 holds one). */
+  async function waitsThenTap(r: Rig, entrantId: string, before: string, door: string) {
+    expect(await waitingOn(entrantId), `${door}: waits on the entry stage`).toBe(r.stageId);
+    expect(await seatKeysOf(r.stageId, entrantId), `${door}: seated nowhere`).toEqual([]);
+    expect(JSON.stringify(await rowsOf(r.stageId)), `${door}: no line changed`).toBe(before);
+    expect(await ledgerRows(r.divisionId), `${door}: the wait is no placement, so no ledger row`).toBe(0);
+    const placed = await placeWaitingKnockoutEntrant(r.auth, r.stageId, entrantId);
+    expect(placed, `${door}: one tap takes the bye`).toMatchObject({ format: "knockout", case: "bye", entrant_id: entrantId });
+    expect(await waitingOn(entrantId), `${door}: the marker clears`).toBeNull();
+    const keys = await seatKeysOf(r.stageId, entrantId);
+    expect(keys.length, `${door}: one seat`).toBe(1);
+    expect(keys[0]!.startsWith("wb-r0-"), `${door}: on a winners'-bracket round-1 line`).toBe(true);
+    // The second call: a second tap on a placed player is refused by name, never a second seat.
+    await expect(placeWaitingKnockoutEntrant(r.auth, r.stageId, entrantId), `${door}: second tap`).rejects.toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NOT_WAITING" });
+    expect((await seatKeysOf(r.stageId, entrantId)).length, `${door}: still one seat`).toBe(1);
+    doors++;
+  }
+
+  dbIt("W6 door: a confirmed registration waits, and one tap takes the bye", async () => {
+    doors = 0;
+    const r = await rig(7);
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${r.divisionId}`;
+    const { registration } = await seedRegistration(competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, { displayName: "Confirmed" });
+    const confirmed = await confirmRegistration(r.auth, registration.id);
+    expect(confirmed.status, "never refused").toBe("confirmed");
+    await waitsThenTap(r, confirmed.entrant_id!, before, "confirmed registration");
+  }, 240_000);
+
+  dbIt("W6 door: a waitlist promotion waits, and one tap takes the bye", async () => {
+    const r = await rig(7);
+    const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${r.divisionId}`;
+    const settings = await putRegistrationSettings(r.auth, r.divisionId, {
+      enabled: true, entrant_kind: "individual", fee_cents: 0, form_fields: [], opens_at: null, closes_at: null, capacity: null, refund_lock_at: null,
+    });
+    const { registration } = await seedRegistration(competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, { status: "waitlisted", displayName: "Waiter" });
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const gate = await openPromotionSeatGate(r.divisionId, settings);
+    const promoted = await sql.begin((tx) => promoteOldestWaitlisted(tx, r.divisionId, settings, undefined, gate));
+    expect(promoted?.id, "premise: the waitlisted registration was promoted").toBe(registration.id);
+    await waitsThenTap(r, promoted!.entrant_id!, before, "waitlist promotion");
+  }, 240_000);
+
+  dbIt("W6 door: a Reinstate after a walkover waits, and the tap gives their own seat back (never a second seat)", async () => {
+    const r = await rig(8);
+    const line = (await keyOf(r.stageId)).get("wb-r0-i1")!;
+    const gone = line.home_entrant_id!;
+    await withdrawEntrantCascade(r.auth, gone, {});
+    await patchEntrant(r.auth, gone, { status: "registered" });
+    expect(await waitingOn(gone), "waits on the entry stage").toBe(r.stageId);
+    const placed = await placeWaitingKnockoutEntrant(r.auth, r.stageId, gone);
+    expect(placed).toMatchObject({ case: "withdrawn_slot", fixture_id: line.id, withdrawn_id: gone });
+    const keys = await seatKeysOf(r.stageId, gone);
+    expect(keys, "their own seat, once").toEqual(["wb-r0-i1"]);
+    doors++;
+  }, 240_000);
+
+  dbIt("W6 door: an import waits, and one tap takes the bye (football teams)", async () => {
+    // single-sport: an import's entrant.create makes TEAM entrants only.
+    const csv = (rows: string[]) => ({
+      filename: "import.csv",
+      contentType: "text/csv",
+      buffer: Buffer.from(["Club,Team,Player,DOB,Number,Position,Captain,Division", ...rows].join("\r\n"), "utf8"),
+    });
+    const { auth } = await seedOrg("pro");
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 import " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
+    const slug = "u12-" + randomUUID().slice(0, 4);
+    const division = await createDivision(auth, comp.id, { name: "U12", slug, sport_key: "football", variant_key: "small-sided", config: {} });
+    const first = await createImport(
+      auth,
+      csv(["A SC,A Team,Ada One,2014-01-01,1,,,", "B SC,B Team,Bo Two,2014-01-02,2,,,", "C SC,C Team,Cy Three,2014-01-03,3,,,"].map((x) => x + slug)),
+    );
+    expect(first.plan.issues, "premise: the roster file plans clean").toEqual([]);
+    await commitImport(auth, first.importId, null);
+    const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
+    await startDivision(auth, division.id);
+    const r: Rig = { auth, orgId: auth.orgId, divisionId: division.id, entrants: [], stageId: stage!.id, kind: "team" };
+    const before = JSON.stringify(await rowsOf(stage!.id));
+    const late = await createImport(auth, csv([`E SC,E Team,Ed Five,2014-01-05,5,,,${slug}`]));
+    expect(late.plan.stats.entrants, "premise: the file makes one entrant").toBe(1);
+    await commitImport(auth, late.importId, null);
+    const [e] = await sql<{ id: string }[]>`select id from entrants where division_id = ${division.id} and display_name = 'E Team'`;
+    await waitsThenTap(r, e!.id, before, "import");
+  }, 240_000);
+
+  dbIt("W6 door: a card payment's webhook waits the player, and its retry flags them once", async () => {
+    const r = await rig(7);
+    const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${r.divisionId}`;
+    await sql`update organizations set stripe_charges_enabled = true, stripe_account_id = ${"acct_" + randomUUID().slice(0, 8)} where id = ${r.orgId}`;
+    const settings = await putRegistrationSettings(r.auth, r.divisionId, {
+      enabled: true, entrant_kind: "individual", payment_method: "stripe", fee_cents: 500, form_fields: [], opens_at: null, closes_at: null, capacity: null, refund_lock_at: null,
+    });
+    const { registration } = await seedRegistration(competitionId, r.divisionId, settings, { displayName: "Paid" });
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const n = await entrantCount(r.divisionId);
+    await handleRegistrationCheckoutCompleted(fakeSession(registration.id, 500));
+    const [reg] = await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${registration.id}`;
+    expect(reg, "premise: the payment confirmed the entry").toMatchObject({ status: "confirmed" });
+    await handleRegistrationCheckoutCompleted(fakeSession(registration.id, 500));
+    expect(await entrantCount(r.divisionId), "one entrant for one payment (the retry flags once)").toBe(n + 1);
+    await waitsThenTap(r, reg!.entrant_id!, before, "card payment");
+    expect(getStripeMock).not.toHaveBeenCalled();
+  }, 240_000);
+
+  dbIt("W6 every door was driven: confirmation, waitlist promotion, Reinstate, import, card payment", () => {
+    // Order-dependent counter: this `it` runs after the four door tests above (vitest runs a file's tests in order). Zero is a failure.
+    expect(doors, "doors checked (confirm, waitlist, reinstate, import, payment = 5 drives)").toBe(5);
+  });
+});
+

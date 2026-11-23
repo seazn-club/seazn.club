@@ -134,6 +134,40 @@ describe("the knockout note above the add form (X-LE-3)", () => {
   });
 });
 
+describe("W6 the note above the add form names a double elimination as one", () => {
+  it("W6 a double elimination's note says so and never 'This knockout'; a knockout still shows its own", () => {
+    const de = mount({ knockoutLateKind: "double_elim" }).byTestId("entrants-knockout-late-note");
+    expect(de).toHaveLength(1);
+    expect(textOf(de[0]!)).toBe(
+      "This double elimination has started. A player you add here takes a free place in round 1 of the winners' bracket: a bye, or a withdrawn player's place.",
+    );
+    expect(textOf(de[0]!), "never the knockout's sentence").not.toContain("This knockout");
+    // the positive pair: a knockout (and an absent kind) keep the original sentence
+    for (const kind of ["knockout", undefined]) {
+      const note = mount({ knockoutLateKind: kind }).byTestId("entrants-knockout-late-note");
+      expect(note).toHaveLength(1);
+      expect(textOf(note[0]!), String(kind)).toContain("This knockout has started");
+    }
+    // not offered at all: no note whichever kind it carries
+    expect(mount({ knockoutLateEntry: false, knockoutLateKind: "double_elim" }).byTestId("entrants-knockout-late-note")).toHaveLength(0);
+  });
+
+  it("W6 a refused add on a closed field says it by its named code, in the organiser's language", async () => {
+    // S3: the closed entrant list reached the organiser as the catch-all ERROR before; now a named code the classifier says.
+    const refuse = () => {
+      throw new ApiV1Error("The server's English", 422, "ENTRANT_LIST_LOCKED", {});
+    };
+    const english = mount();
+    await english.add(refuse);
+    expect(english.error()).toBe("This tournament has started — the entrant list is locked. Withdrawing entrants still works.");
+    active.locale = "fr";
+    const french = mount();
+    await french.add(refuse);
+    expect(french.error(), "French").toBe(fr["knockout.refusal.ENTRANT_LIST_LOCKED"]);
+    expect(french.error()).not.toBe(english.error());
+  });
+});
+
 describe("an add into a started knockout says what it did (X-LE-3), and refusals in the organiser's words", () => {
   it("the bye: who the late player plays; a withdrawn place: whose; an unscheduled match is flagged", async () => {
     const bye = mount();

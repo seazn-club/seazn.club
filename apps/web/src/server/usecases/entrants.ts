@@ -55,6 +55,7 @@ import type { LateEntryResult } from "@/server/api-v1/schemas";
 import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from "./swiss-late-entry";
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
+import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
 import { admitTableLateEntrant, afterTableLateEntry, hasRootTableStage, type TableAdmission } from "./roundrobin-late-entry";
@@ -459,10 +460,8 @@ export async function createEntrants(
         !(await hasRootKnockoutStage(tx, divisionId)) &&
         !(await hasRootTableStage(tx, divisionId))
       ) {
-        throw new HttpError(
-          422,
-          "This tournament has started — the entrant list is locked. Withdrawing entrants still works.",
-        );
+        // W6 Task 10 (S3): named, so the organiser's classifier says it in their language (it reached the wire as the catch-all `ERROR`).
+        throw knockoutRefusal("ENTRANT_LIST_LOCKED");
       }
     }
 

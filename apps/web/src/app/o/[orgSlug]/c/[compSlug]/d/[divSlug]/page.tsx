@@ -92,7 +92,7 @@ import { redirect } from "next/navigation";
 import { resolveLogoUrl } from "@/server/public-site/data";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
 import { EntrantKindsSettings } from "@/components/v2/entrant-kinds-settings";
-import { ROOT_KNOCKOUT_KINDS, TABLE_STAGE_KINDS, divisionTakesKnockoutLateEntry, divisionTakesSwissLateEntry, entrantListLocked } from "@/lib/open-entry-stages";
+import { ROOT_KNOCKOUT_KINDS, TABLE_STAGE_KINDS, divisionTakesKnockoutLateEntry, divisionTakesSwissLateEntry, entrantListLocked, isRunningRootKnockout } from "@/lib/open-entry-stages";
 import { roundOpensOfDivisions } from "@/server/external-play/round-open";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { windowRunSheet } from "@/lib/run-sheet-paging";
@@ -724,6 +724,8 @@ export default async function DivisionPage({
   // W4 T19 (X-LE-3): and on a started division whose entry stage is a root knockout still running, an add takes a free place
   // in round 1 or is refused by name — the same form says so (`divisionTakesKnockoutLateEntry`, the rail's own rule).
   const knockoutLateEntry = tab === "entrants" && editable && divisionTakesKnockoutLateEntry(division.status, stages);
+  // W6 Task 10: its kind, so the note names a double elimination as one (the sentence for a knockout is false for it).
+  const knockoutLateKind = knockoutLateEntry ? stages.find((s) => isRunningRootKnockout(s, stages))?.kind : undefined;
   // W5 T23 (X-CU-7, X-CU-11): and on a started division whose entry stage is a root league or group still running with its fixtures
   // drawn, an add plays catch-up matches — the form says so, and a group of several pools offers its Group field.
   const tableLateEntry =
@@ -1100,6 +1102,7 @@ export default async function DivisionPage({
               divisionStatus={division.status}
               swissLateEntry={swissLateEntry}
               knockoutLateEntry={knockoutLateEntry}
+              knockoutLateKind={knockoutLateKind}
               tableLateEntry={tableLateEntry}
             />
           </div>

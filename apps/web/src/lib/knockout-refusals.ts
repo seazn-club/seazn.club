@@ -41,6 +41,10 @@ export type KnockoutRefusalCode =
   // T10 (X-LE-13): an Undo, Redo or Restore that would step across a knockout late entry (history.ts `UNDO_BARRIER_TYPES`).
   | "KO_LATE_ENTRY_NOT_UNDOABLE"
   | "KO_LATE_ENTRY_NOT_WAITING"
+  // W6 Task 10 (S3): an add to a started division whose field is closed (a fed bracket, a fed table, a league's playoff...) - the Start
+  // lock of `createEntrants`. It reached the wire as the catch-all `ERROR` (422, no code). One code for every closed field, the
+  // sentence it always said; the Entrants tab hides the form there, so this is what an API client or a stale tab reads.
+  | "ENTRANT_LIST_LOCKED"
   // T15 (X-PL-1, owner pick 5A): Start or a root Generate of a Knockout + Plate on a field below 4. Its plate needs two
   // round-one losers; the builder shows the card disabled with the same reason.
   | "KO_PLATE_TOO_FEW"
@@ -159,6 +163,11 @@ export const KNOCKOUT_REFUSALS: Record<KnockoutRefusalCode, KnockoutRefusalRow> 
     status: 409,
     en: "This player isn't waiting to join this bracket.",
     key: "knockout.refusal.KO_LATE_ENTRY_NOT_WAITING",
+  },
+  ENTRANT_LIST_LOCKED: {
+    status: 422,
+    en: "This tournament has started — the entrant list is locked. Withdrawing entrants still works.",
+    key: "knockout.refusal.ENTRANT_LIST_LOCKED",
   },
   KO_PLATE_TOO_FEW: {
     status: 422,
