@@ -1,9 +1,10 @@
 // W6 double elimination, app PR A, Task 11 (RB6-E1, RB6-E2): the stage card says the double elimination's refusal in the reader's language.
 // A wire code of the new family used to fall through `classifyActError` to `seedingErrorMessage` (the server's English sentence in red); the
-// Generate door (`classifyActError`), the Rebuild door (`rebuildErrorText`) and the Add stage door (`addStageErrorText`) now ask the family's own
-// table. Start's two doors (`launch-actions.tsx`, `board/use-board-actions.ts`) are handlers and are covered by the walkthrough, not here.
+// Generate door (`classifyActError`) and the Rebuild door (`rebuildErrorText`) now ask the family's own table. Add stage has no door: it
+// meets STAGE_NOT_READY first (a fed stage's field is the source's), so the family's code never reaches it. Start's two doors are driven in
+// `launch-actions-double-elim-refusal.test.tsx` and `board/__tests__/use-board-actions-double-elim-refusal.test.tsx`.
 import { describe, expect, it } from "vitest";
-import { addStageErrorText, classifyActError, rebuildErrorText } from "@/components/v2/stages-panel";
+import { classifyActError, rebuildErrorText } from "@/components/v2/stages-panel";
 import { ApiV1Error } from "@/lib/client-v1";
 import { msg } from "@/lib/messages";
 import { msgFor } from "@/lib/messages-i18n";
@@ -34,14 +35,13 @@ describe("W6 the stage card says a double elimination needs 2 entrants", () => {
     expect(DICTS.en![KEY]).not.toBe(GENERIC);
   });
 
-  it("W6 Rebuild and Add stage say it the same way, in each locale", () => {
+  it("W6 Rebuild says it the same way, in each locale", () => {
     let checked = 0;
     for (const [locale, dict] of Object.entries(DICTS)) {
       const bound: typeof msg = (key, vars) => msgFor(locale as never, key, vars);
       // The family names no count: a plural lookup here would be a wrong branch, so it throws.
       const noPlural = (() => { throw new Error("a plural lookup is not this refusal's"); }) as never;
       expect(rebuildErrorText(refusal(), bound, noPlural, locale as never), `${locale} rebuild`).toBe(dict[KEY]);
-      expect(addStageErrorText(refusal(), bound, locale as never), `${locale} add stage`).toBe(dict[KEY]);
       checked++;
     }
     expect(checked, "locales checked").toBe(4);

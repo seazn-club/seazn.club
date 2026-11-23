@@ -3303,9 +3303,6 @@ export function rebuildErrorText(err: unknown, msg: Msg, msgPlural: MsgPlural, l
  *  X-QM-2) is said in the reader's language; any other refusal keeps its own message. */
 export function addStageErrorText(err: unknown, msg: Msg, locale: Locale): string {
   if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) return knockoutRefusalText(err.code, err.extra, msg);
-  // W6 T11: and the Generate that follows the add, on a double elimination of 0 or 1 entrants.
-  const deAdd = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
-  if (deAdd !== null) return deAdd;
   // W5 B4 review I-1: a division's first stage on a field past its max entrants (FORMAT_TOO_MANY_ENTRANTS, the create door), and the
   // Generate that follows the add (FORMAT_TOO_MANY_ENTRANTS / DRAW_TOO_LARGE at the first draw), in the reader's language.
   if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) return undoRefusalText(err.code, err.extra, msg, locale);

@@ -167,7 +167,7 @@ export function LaunchActions({
         setError(knockoutRefusalText(err.code, err.extra, msg));
       } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
         // W6 T11 (RB6-E1, RB6-E2): Start draws the first stage, so a double elimination of 0 or 1 entrants is refused here, by name.
-        setError(doubleElimRefusalText(err.code, err.extra, msg) ?? err.message);
+        setError(doubleElimRefusalText(err.code, err.extra, msg));
       } else if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) {
         // W5 stress fix F7: a round-robin refusal (a stored group stage of more pools than A-Z holds, RR_TOO_MANY_POOLS, or a
         // redraw Start would make over setup) - the table's sentence in the reader's language, never the server's English.

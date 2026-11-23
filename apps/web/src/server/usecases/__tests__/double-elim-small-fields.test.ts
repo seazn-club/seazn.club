@@ -126,14 +126,18 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
     expect(await fixtureCount(r.stageId)).toBe(0);
   }, 120_000);
 
-  it("W6 Start with 1 entrant is refused by the same name", async () => {
-    const r = await rig("badminton", 1);
-    const err = await thrown(startDivision(r.auth, r.divisionId));
-    expect(err.code, "Start draws the first stage through Generate: same refusal").toBe(NAME.code);
-    expect(await fixtureCount(r.stageId)).toBe(0);
-    const [d] = await sql<{ status: string }[]>`select status from divisions where id = ${r.divisionId}`;
-    expect(d!.status, "the division did not start").not.toBe("active");
-  }, 120_000);
+  for (const n of [0, 1]) {
+    it(`W6 Start with ${n} entrant${n === 1 ? "" : "s"} is refused by the same name`, async () => {
+      const r = await rig("badminton", n);
+      expect(r.entrants.length, "premise: the field the case names").toBe(n);
+      const err = await thrown(startDivision(r.auth, r.divisionId));
+      expect(err.code, "Start draws the first stage through Generate: same refusal").toBe(NAME.code);
+      expect(err.extra, "the count rides beside the code").toMatchObject({ entrants: n, stage_id: r.stageId });
+      expect(await fixtureCount(r.stageId)).toBe(0);
+      const [d] = await sql<{ status: string }[]>`select status from divisions where id = ${r.divisionId}`;
+      expect(d!.status, "the division did not start").not.toBe("active");
+    }, 120_000);
+  }
 
   for (const sport of SPORTS) {
     it(`W6 a bracket whose roster fell to 1 before Start refuses by name, never patches to empty (${sport})`, async () => {

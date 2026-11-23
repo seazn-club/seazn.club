@@ -45,6 +45,16 @@ export function doubleElimRefusalKey(code: DoubleElimRefusalCode): MessageKey {
  * so the envelope's fields fill nothing; a row that adds a placeholder passes them through here.
  */
 export function doubleElimRefusalText(
+  code: DoubleElimRefusalCode,
+  extra: Readonly<Record<string, unknown>>,
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
+): string;
+export function doubleElimRefusalText(
+  code: unknown,
+  extra: Readonly<Record<string, unknown>>,
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
+): string | null;
+export function doubleElimRefusalText(
   code: unknown,
   extra: Readonly<Record<string, unknown>>,
   msg: (key: MessageKey, vars?: Record<string, string | number>) => string,

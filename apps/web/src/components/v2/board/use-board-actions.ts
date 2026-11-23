@@ -435,7 +435,7 @@ export function useBoardActions(
         setError(knockoutRefusalText(err.code, err.extra, msg));
       } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
         // W6 T11 (RB6-E1, RB6-E2): the board's Start draws the first stage; a double elimination of 0 or 1 entrants is refused by name.
-        setError(doubleElimRefusalText(err.code, err.extra, msg) ?? err.message);
+        setError(doubleElimRefusalText(err.code, err.extra, msg));
       } else {
         // Never surface raw codes/stack text; fall back to a friendly line.
         const raw = err instanceof Error ? err.message : "";
