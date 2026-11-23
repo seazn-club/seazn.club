@@ -41,7 +41,9 @@ export function drawDeadSeats(lines: readonly DrawLine[]): DrawDeadSeats {
   const deadCount = new Map<string, number>();
 
   const feedOf = (l: DrawLine, side: (typeof SIDES)[number]) => (side === "home" ? l.homeFrom : l.awayFrom);
-  /** A line with no loser: drawn as a bye, or holding a dead seat (so it is a bye or void). */
+  /** A line with no loser: drawn as a bye, or holding a dead seat (so it is a bye or void). Today's generator cannot produce
+   *  a loser edge out of a line that holds a dead seat (loser edges leave only WB lines, and a WB line is never dead), so only
+   *  a synthetic chain exercises the second clause; it stays because the rule is stated on the frame for both edges (RB6 §5). */
   const hasNoLoser = (id: string) => byId.get(id)!.bye || (deadCount.get(id) ?? 0) >= 1;
   /** A line with no winner: both seats dead. */
   const hasNoWinner = (id: string) => (deadCount.get(id) ?? 0) >= 2;

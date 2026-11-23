@@ -152,6 +152,39 @@ describe("W6 drawDeadSeats", () => {
   });
 });
 
+describe("W6 drawDeadSeats: the loser edge out of a line that holds a dead seat", () => {
+  // Synthetic chain: today's generator cannot produce this shape (loser edges leave only WB lines, which are never dead), so the
+  // rule's second clause - "a line with a dead seat hands on no loser" (RB6 §5, stated on the frame for both edges) - is proved here.
+  it("W6 drawDeadSeats: a one-dead line hands on no loser but still hands on its winner", () => {
+    const r = drawDeadSeats([
+      { id: "b", bye: true },
+      { id: "one", bye: false, homeFrom: { id: "b", side: "loser" }, awayFrom: { id: "live", side: "winner" } }, // 1 dead seat
+      { id: "live", bye: false },
+      { id: "afterLoser", bye: false, homeFrom: { id: "one", side: "loser" }, awayFrom: { id: "live", side: "loser" } },
+      { id: "afterWinner", bye: false, homeFrom: { id: "one", side: "winner" }, awayFrom: { id: "live", side: "winner" } },
+    ]);
+    expect([...r.seats].sort()).toEqual(["afterLoser:home", "one:home"]);
+    expect(r.lines.get("one")).toBe(1);
+    expect(r.lines.get("afterLoser")).toBe(1);
+    expect(r.lines.has("afterWinner"), "a one-dead line still has a winner").toBe(false);
+    expect(r.size).toBe(2);
+  });
+
+  it("W6 drawDeadSeats: a void line hands on neither its winner nor its loser", () => {
+    const r = drawDeadSeats([
+      { id: "b1", bye: true },
+      { id: "b2", bye: true },
+      { id: "void", bye: false, homeFrom: { id: "b1", side: "loser" }, awayFrom: { id: "b2", side: "loser" } }, // 2 dead seats
+      { id: "afterW", bye: false, homeFrom: { id: "void", side: "winner" } },
+      { id: "afterL", bye: false, homeFrom: { id: "void", side: "loser" } },
+    ]);
+    expect([...r.seats].sort()).toEqual(["afterL:home", "afterW:home", "void:away", "void:home"]);
+    expect(r.lines.get("void")).toBe(2);
+    expect(r.lines.get("afterW")).toBe(1);
+    expect(r.lines.get("afterL")).toBe(1);
+  });
+});
+
 describe("W6 isDrawMark", () => {
   it("W6 isDrawMark: true for the draw mark, false for every other label", () => {
     expect(isDrawMark(DRAW_BYE_SLOT_LABEL)).toBe(true);
@@ -164,9 +197,11 @@ describe("W6 isDrawMark", () => {
       { key: "slot.loser_match", params: { from: "draw" } },
       { key: "bracket.slot.bye" },
       { key: "bracket.slot.bye", params: { from: "departure" } },
+      { key: "bracket.slot.bye", params: null },
+      { key: "bracket.slot.bye", params: "draw" },
     ];
     for (const label of others) expect(isDrawMark(label), JSON.stringify(label)).toBe(false);
-    expect(others.length).toBe(7);
+    expect(others.length).toBe(9);
   });
 
   it("W6 draw mark shares the bye key, so the bye-line readers see it unchanged", () => {
