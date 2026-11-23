@@ -131,7 +131,7 @@
     },
     {
       "id": "MB-009",
-      "title": "double elim withdraw of an entrant waiting for a TBD opponent is refused (422 WRONG_PHASE)",
+      "title": "double elim withdraw of an entrant waiting for a TBD opponent is refused (422 WRONG_PHASE) — NOT REPRODUCED on 2026-11-23: 16 counted combinations all accepted (W6 truth test pin \"MB-009\", double-elim-truth.test.ts); Task 12 closes it",
       "issue": null,
       "cell": "double_elim|generic",
       "variant": "score",

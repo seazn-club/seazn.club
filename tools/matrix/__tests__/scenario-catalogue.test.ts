@@ -419,10 +419,10 @@ describe("regression cases (R29)", () => {
       }
       expect(refused).toBe(8);
     });
-    it("every committed OPEN case on a double elimination cell is owned by W6 (MB-007, MB-009, MB-010 sat open with no wave)", () => {
-      const open = loadRegressions().filter((r) => r.status === "open" && r.cell.startsWith("double_elim|"));
-      expect(open.map((r) => r.id).sort(), "anti-vacuity: the committed file holds open double elimination cases").toEqual(["MB-007", "MB-009", "MB-010"]);
-      expect(open.filter((r) => r.wave !== "W6").map((r) => r.id), "double elimination is W6's").toEqual([]);
+    it("every committed case on a double elimination cell, open or fixed, is owned by W6 (MB-007, MB-009, MB-010 sat open with no wave)", () => {
+      const de = loadRegressions().filter((r) => r.cell.startsWith("double_elim|"));
+      expect(de.length, "anti-vacuity: the committed file holds double elimination cases").toBeGreaterThan(0);
+      expect(de.filter((r) => r.wave !== "W6").map((r) => r.id), "double elimination is W6's, whatever a case's status").toEqual([]);
     });
   });
   it("the Task 14 paste stub, as the plan prints it, is refused until its id, title and date are filled", () => {
