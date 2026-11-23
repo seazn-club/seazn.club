@@ -19,7 +19,7 @@ import { isDrawMark } from "@/lib/draw-dead-seats";
 import { isByeLine } from "@/lib/bye-line";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { bracketStageIsDecided } from "@/server/engine-db/competition";
-import { fixtureRow, playBadminton, rowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
+import { fixtureRow, playBadminton, post, rowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -130,6 +130,9 @@ const marksOf = (l: Line) => (isDrawMark(l.home_label) ? 1 : 0) + (isDrawMark(l.
 /** `ext_key:home|away` of every draw-marked seat, sorted. */
 const markSet = (lines: readonly Line[]) =>
   lines.flatMap((l) => [isDrawMark(l.home_label) ? `${l.ext_key}:home` : null, isDrawMark(l.away_label) ? `${l.ext_key}:away` : null]).filter((x): x is string => x !== null).sort();
+const byeRowOf = (l: Line) => ({
+  ext_key: l.ext_key, status: l.status, outcome: l.outcome, home_entrant_id: l.home, away_entrant_id: l.away, home_slot_label: l.home_label, away_slot_label: l.away_label,
+});
 const scoreEventCount = async (stageId: string, extKey: string) =>
   (await sql<{ n: number }[]>`
     select count(*)::int as n from score_events e join fixtures f on f.id = e.fixture_id where f.stage_id = ${stageId} and f.ext_key = ${extKey}`)[0]!.n;
@@ -289,7 +292,7 @@ describe("W6 dead seats: the stored marks", () => {
       // a one-dead line is a bye line to the one predicate, with no predicate edit (RB6-B4)
       const oneDead = lines.find((l) => ref.get(l.ext_key) === 1)!;
       expect(oneDead.status).toBe("scheduled");
-      expect(isByeLine({ ext_key: oneDead.ext_key, status: oneDead.status, outcome: oneDead.outcome, home_entrant_id: oneDead.home, away_entrant_id: oneDead.away, home_slot_label: oneDead.home_label, away_slot_label: oneDead.away_label })).toBe(true);
+      expect(isByeLine(byeRowOf(oneDead))).toBe(true);
     }, 240_000);
   }
 
@@ -319,21 +322,83 @@ describe("W6 dead seats: the stored marks", () => {
   }, 240_000);
 
   dbIt("W6 a live entrant reaching a draw bye advances with no win credited", async () => {
-    // n=7: lb-r0-i0 holds one mark; its live seat is fed by wb-r0-i1's loser. Deciding wb-r0-i1 seats the loser, who is awarded the line.
+    // n=7: lb-r0-i0 holds one mark; its live seat is fed by wb-r0-i1's loser. The script plays wb-r0-i1 as a HOME win, so the loser is the
+    // AWAY seat read before the play (taken from the script, never from the stored outcome).
     const r = await rig(7);
     await startDivision(r.auth, r.divisionId);
     const wb = (await rowsOf(r.stageId)).find((f) => f.ext_key === "wb-r0-i1")!;
-    const decided = await playBadminton(r.auth, wb.id, true);
-    const loser = decided.outcome!.loser ?? decided.away_entrant_id!;
+    expect(wb.away_entrant_id, "premise: wb-r0-i1 is seated").not.toBeNull();
+    const scriptedLoser = wb.away_entrant_id!;
+    await playBadminton(r.auth, wb.id, true);
     const lb = (await rowsOf(r.stageId)).find((f) => f.ext_key === "lb-r0-i0")!;
     expect(lb.status).toBe("forfeited");
     expect(lb.outcome?.kind).toBe("award");
     expect(lb.outcome?.reason).toBe("bye");
     expect(lb.outcome?.loser ?? null, "a bye names no loser").toBeNull();
-    expect(lb.outcome?.winner).toBe(loser);
+    expect(lb.outcome?.winner, "the scripted loser is the one awarded").toBe(scriptedLoser);
     expect(await scoreEventCount(r.stageId, "lb-r0-i0"), "no score event").toBe(0);
     const next = (await rowsOf(r.stageId)).find((f) => f.ext_key === "lb-r1-i0")!;
-    expect([next.home_entrant_id, next.away_entrant_id], "the entrant sits in the next losers' line").toContain(loser);
+    expect([next.home_entrant_id, next.away_entrant_id], "the entrant sits in the next losers' line").toContain(scriptedLoser);
+  }, 240_000);
+
+  dbIt("W6 a winner-edge dead seat at n=5: lb-r1-i1's mark sits on the seat the void line feeds, and the arriving loser is awarded", async () => {
+    // lb-r1-i1 (LB 2.2) is fed on one seat by the WINNER of the void lb-r0-i1 (a dead seat) and on the other by the LOSER of wb-r1-i1.
+    // Which seat is which comes from the stored feed edges (the generator's own declarations); the script plays wb-r1-i1 as a home win.
+    const r = await rig(5);
+    await startDivision(r.auth, r.divisionId);
+    const rows = await rowsOf(r.stageId);
+    const by = (k: string) => rows.find((f) => f.ext_key === k)!;
+    const voidFeeder = by("lb-r0-i1");
+    const wb = by("wb-r1-i1");
+    const target = by("lb-r1-i1");
+    expect(voidFeeder.winner_to_fixture, "premise: the void line feeds lb-r1-i1 by its winner").toBe(target.id);
+    expect(wb.loser_to_fixture, "premise: wb-r1-i1 feeds lb-r1-i1 by its loser").toBe(target.id);
+    const deadSlot = voidFeeder.winner_to_slot!;
+    const liveSlot = wb.loser_to_slot!;
+    expect(deadSlot, "the two edges name different seats").not.toBe(liveSlot);
+    const labelAt = (f: typeof target, slot: number | null) => (slot === 1 ? f.home_slot_label : f.away_slot_label);
+    expect(isDrawMark(labelAt(target, deadSlot)), "the mark is on the seat the void line feeds").toBe(true);
+    expect(isDrawMark(labelAt(target, liveSlot)), "the live seat carries no mark").toBe(false);
+    expect(wb.home_entrant_id && wb.away_entrant_id, "premise: wb-r1-i1 is seated (two bye winners)").toBeTruthy();
+    const scriptedLoser = wb.away_entrant_id!;
+    await playBadminton(r.auth, wb.id, true);
+    const after = await rowsOf(r.stageId);
+    const lb = after.find((f) => f.ext_key === "lb-r1-i1")!;
+    expect(lb.status).toBe("forfeited");
+    expect(lb.outcome?.kind).toBe("award");
+    expect(lb.outcome?.reason, "a draw bye, not a withdrawal walkover").toBe("bye");
+    expect(lb.outcome?.loser ?? null).toBeNull();
+    expect(lb.outcome?.winner, "the arriving loser is awarded").toBe(scriptedLoser);
+    const nextLb = after.find((f) => f.id === lb.winner_to_fixture)!;
+    expect([nextLb.home_entrant_id, nextLb.away_entrant_id], "and advances").toContain(scriptedLoser);
+    expect(await scoreEventCount(r.stageId, "lb-r1-i1"), "no score event").toBe(0);
+  }, 240_000);
+
+  dbIt("W6 a take-back of the result that fed a one-dead line leaves the draw mark and the line a bye line", async () => {
+    // n=7, the arrival case above, then the feeding result is voided (the take-back): the line goes back to waiting, it is no departure.
+    const r = await rig(7);
+    await startDivision(r.auth, r.divisionId);
+    const wb = (await rowsOf(r.stageId)).find((f) => f.ext_key === "wb-r0-i1")!;
+    const scriptedLoser = wb.away_entrant_id!;
+    await playBadminton(r.auth, wb.id, true);
+    const before = (await linesOf(r.stageId)).find((l) => l.ext_key === "lb-r0-i0")!;
+    expect(before.status, "premise: the line was awarded").toBe("forfeited");
+    const [last] = await sql<{ id: string }[]>`
+      select e.id from score_events e where e.fixture_id = ${wb.id} and e.type = 'badminton.game.summary'
+         and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id)
+       order by e.seq desc limit 1`;
+    await post(r.auth, wb.id, "core.void", { event_id: last!.id });
+    expect((await fixtureRow(wb.id)).status, "premise: the result is taken back").not.toBe("decided");
+    const lines = await linesOf(r.stageId);
+    const lb = lines.find((l) => l.ext_key === "lb-r0-i0")!;
+    expect(lb.status, "the line waits again").toBe("scheduled");
+    expect(lb.outcome).toBeNull();
+    expect(marksOf(lb), "the draw mark is still there").toBe(1);
+    expect(isByeLine(byeRowOf(lb)), "and the line is still a bye line").toBe(true);
+    expect(lb.home ?? lb.away, "nobody holds the released seat").toBeNull();
+    const next = lines.find((l) => l.ext_key === "lb-r1-i0")!;
+    expect([next.home, next.away], "the advanced entrant is released from the next line").not.toContain(scriptedLoser);
+    expect(markSet(lines).length, "no other mark moved").toBe(1);
   }, 240_000);
 });
 
@@ -414,20 +479,15 @@ describe("W6 dead seats: sequences", () => {
     // (Reinstate does not reverse a bracket walkover today: wb-r0-i1 stays forfeited. Not this task's to change; the marks are the claim.)
   }, 240_000);
 
-  dbIt("W6 no both-row missing a side reaches the engine after each step", async () => {
+  dbIt("W6 the completion read does not throw after Generate, a withdrawal and a reinstatement", async () => {
     const r = await rig(5);
     const read = async () => sql.begin((tx) => bracketStageIsDecided(tx as never, r.stageId));
-    let reads = 0;
     expect(await read(), "after Generate").toBe(false);
-    reads++;
     await startDivision(r.auth, r.divisionId);
     const wb = await liveFeeder(r);
     await withdrawEntrantCascade(r.auth, wb.home_entrant_id!, {});
     expect(await read(), "after the withdrawal").toBe(false);
-    reads++;
     await patchEntrant(r.auth, wb.home_entrant_id!, { status: "registered" });
     expect(await read(), "after the reinstatement").toBe(false);
-    reads++;
-    expect(reads, "anti-vacuity: three reads").toBe(3);
   }, 240_000);
 });
