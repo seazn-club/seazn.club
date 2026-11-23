@@ -25,8 +25,8 @@ describe("W4 T3 isByeLine (X-SD-5)", () => {
     }
     // Anti-vacuity: the whole table, and both answers represented — a predicate that always said one thing could not pass.
     expect(checked, "shapes checked").toBe(BYE_LINE_SHAPES.length);
-    expect(checked).toBe(20);
-    expect(yes.length, "bye lines in the table").toBe(8);
+    expect(checked).toBe(21);
+    expect(yes.length, "bye lines in the table").toBe(9);
     expect(no.length, "non-bye lines in the table").toBe(12);
   });
 

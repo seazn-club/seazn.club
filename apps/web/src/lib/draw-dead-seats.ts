@@ -30,6 +30,9 @@ export interface DrawDeadSeats {
 
 const SIDES = ["home", "away"] as const;
 
+/** The one spelling of a seat's key in `DrawDeadSeats.seats`. */
+export const drawSeatKey = (lineId: string, side: (typeof SIDES)[number]): string => `${lineId}:${side}`;
+
 /**
  * The draw's dead seats. A feed naming an id that is not in `lines` (a cross-stage source) is "no feeder I can see": its seat
  * is never dead (the same direction `server/usecases/stages/bracket-seats.ts` documents for a feeder it cannot read).
@@ -53,7 +56,7 @@ export function drawDeadSeats(lines: readonly DrawLine[]): DrawDeadSeats {
     changed = false;
     for (const l of lines) {
       for (const side of SIDES) {
-        const key = `${l.id}:${side}`;
+        const key = drawSeatKey(l.id, side);
         if (seats.has(key)) continue;
         const feed = feedOf(l, side);
         if (!feed || !byId.has(feed.id)) continue;

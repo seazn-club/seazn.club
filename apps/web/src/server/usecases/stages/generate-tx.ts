@@ -13,6 +13,7 @@ import { FIXTURE_DELETED_REASON } from "@/server/email-outbox/cancel";
 import { cancelBoardInvites } from "../external-play/cancel-invites";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
 import { BYE_SLOT_LABEL, isByeLine, type ByeLineRow } from "@/lib/bye-line";
+import { DRAW_BYE_SLOT_LABEL, drawSeatKey } from "@/lib/draw-dead-seats";
 import { bracketRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { courtNamesById, divisionLockState } from "../schedule";
@@ -44,6 +45,7 @@ import { appendFixturesGenerated, divisionHasStarted, recordFixturesCleared } fr
 import {
   americanoGen,
   BRACKET_WALKOVER_KINDS,
+  drawDeadSeatsOfGen,
   EMPTY_ID_SET,
   walkoverDepartedQualifiers,
   generatedAward,
@@ -543,6 +545,10 @@ export async function generateStageFixturesTx(
     gen = generateForStage(stage.id, stage.kind, stage.config, entrants, poolIds);
   }
 
+  // W6 app A Task 4 (RB6-B1..B4): the draw's dead seats, read off the generator's output BEFORE F14 below strips a departed bye holder's
+  // award (a bye in the draw stays a bye). Only a double elimination has any; the insert marks them and never schedules their lines.
+  const drawDead = drawDeadSeatsOfGen(stage.kind, gen);
+
   // F14: the draw above was built over the FULL qualification list, so every
   // survivor sits where the published draw put them. Settle the lines that
   // hold a departed qualifier as walkovers, off the same engine policy the
@@ -679,6 +685,8 @@ export async function generateStageFixturesTx(
   // A fed round robin drawn before the leg was stored holds `rr-r{n}-c{m}`; the line this pass would write is the same one
   // (`rrLegacyExtKey`), so it is not inserted a second time.
   const alreadyDrawn = (g: GenFixture) => byKey.has(g.extKey) || ((stage.kind === "league" || stage.kind === "group") && byKey.has(rrLegacyExtKey(g.extKey)));
+  // (A helper, not an inline template: the row literal below must hold no inner braces, or `status-set-sweep` stops reading its status ternary.)
+  const isDrawDead = (g: GenFixture, side: "home" | "away") => drawDead.seats.has(drawSeatKey(g.extKey, side));
   const newRows = gen
     .filter((g) => !alreadyDrawn(g))
     .map((g) => {
@@ -693,16 +701,22 @@ export async function generateStageFixturesTx(
         seq_in_round: g.seqInRound,
         home_entrant_id,
         away_entrant_id,
+        // Label precedence per empty seat: a departed qualifier's seat (unchanged), then a draw-dead seat (the draw mark, W6 Task 4),
+        // then the existing bye / feeder labels.
         home_slot_label: home_entrant_id
           ? null
           : g.departedSeat === "home"
             ? BYE_SLOT_LABEL
-            : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.homeFrom)),
+            : isDrawDead(g, "home")
+              ? DRAW_BYE_SLOT_LABEL
+              : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.homeFrom)),
         away_slot_label: away_entrant_id
           ? null
           : g.departedSeat === "away"
             ? BYE_SLOT_LABEL
-            : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.awayFrom)),
+            : isDrawDead(g, "away")
+              ? DRAW_BYE_SLOT_LABEL
+              : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.awayFrom)),
         ext_key: g.extKey,
         // `abandoned` is what a VOID line is in this column: the cascade
         // reaches the same state by posting `core.abandon`
@@ -710,7 +724,7 @@ export async function generateStageFixturesTx(
         // `abandoned` is in the desk's own VOID_STATUSES. There is no
         // `void` status in the fixtures table — that word is the ENGINE's
         // vocabulary for the verdict, not the column's value.
-        status: voidedExtKeys.has(g.extKey)
+        status: voidedExtKeys.has(g.extKey) || drawDead.lines.get(g.extKey) === 2
           ? "abandoned"
           : g.award !== undefined
             ? "forfeited"

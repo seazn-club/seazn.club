@@ -32,6 +32,7 @@ import { EngineError } from "@seazn/engine/core";
 import { generateDoubleElim } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
 import { isByeLine } from "@/lib/bye-line";
+import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { formatKnobsShown } from "@/lib/division-builder/format-choice";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
@@ -292,14 +293,16 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     expect(checked, "anti-vacuity: four lines checked").toBe(4);
   });
 
-  it("W6 today: at n=3 only the drawn bye is a bye line - Task 4 flips this to include lb-r0-i0", async () => {
-    // TODAY'S behaviour, not a rulebook truth (this is a defect pin, labelled so). RB6-E4 / RB6-B1: `lb-r0-i0` has one dead seat, so it is
-    // a one-dead line, and the draw mark `bracket.slot.bye` from "draw" that Task 4 writes makes it a bye line as well. When Task 4 lands this
-    // goes red knowingly; flip it to `["lb-r0-i0", "wb-r0-i0"]`. The n=3 rulebook pin above stays green through that PR.
+  it("W6 at n=3 the drawn bye and the one-dead LB 1.1 are the bye lines", async () => {
+    // Flipped by W6 app A Task 4 (it pinned today's defect: only `wb-r0-i0` was a bye line). RB6-E4 / RB6-B1: `lb-r0-i0` (LB 1.1) has one dead
+    // seat, so it is a bye line to the one predicate (it carries the draw mark, the bye key with params.from "draw"); the reference
+    // (`doubleElimDeadLines(3)`) names it as the one dead line. The expected set is the drawn bye plus the reference's lines.
     const r = await rig(3);
     const rows = await rowsOf(r.stageId);
     expect(rows.length, "anti-vacuity: six lines read").toBe(6);
-    expect(rows.filter((x) => isByeLine(x)).map((x) => x.ext_key), "today: the only bye line of the six is the drawn bye").toEqual(["wb-r0-i0"]);
+    const ref = doubleElimDeadLines(3).map((d) => `lb-r${d.round - 1}-i${d.game - 1}`);
+    expect(ref, "premise: the reference names one dead line at n=3").toEqual(["lb-r0-i0"]);
+    expect(rows.filter((x) => isByeLine(x)).map((x) => x.ext_key).sort(), "the drawn bye and the reference's dead line").toEqual(["wb-r0-i0", ...ref].sort());
   }, rigBudget(1));
 
   it("W6 MB-009: an entrant waiting on a TBD seat can be withdrawn, in both lanes, through both doors (pin of today's accepted behaviour)", async () => {

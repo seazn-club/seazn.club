@@ -61,6 +61,9 @@ export const BYE_LINE_SHAPES: readonly ByeLineShape[] = [
   { ...base, name: "a malformed label (a bare string, not {key})", home: "H", away_slot_label: "bracket.slot.bye", expected: false },
   { ...base, name: "a line waiting on a feeder ('Winner of …')", home: "H", away_slot_label: WINNER_OF, expected: false },
 
+  // W6 Task 4: a draw mark is the bye KEY plus params.from "draw", so the one predicate reads it with no arm of its own (RB6-B4).
+  { ...base, name: "both seats open, one carrying the draw label", home_slot_label: { key: "bracket.slot.bye", params: { from: "draw" } }, away_slot_label: { key: "slot.loser_match", params: { round: 1, seq: 2 } }, expected: true },
+
   // System byes (awarded).
   { ...base, name: "system bye, home seated", status: "forfeited", outcome: { kind: "award", winner: "H", loser: null, reason: "bye" }, home: "H", away_slot_label: BYE, expected: true },
   { ...base, name: "system bye, away seated", status: "forfeited", outcome: { kind: "award", winner: "A", loser: null, reason: "bye" }, away: "A", home_slot_label: BYE, expected: true },

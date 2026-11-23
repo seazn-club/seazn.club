@@ -11,6 +11,7 @@ import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { deadSeatLeaverSql } from "@/server/engine-db/system-bye-sql";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
 import { BYE_SLOT_LABEL } from "@/lib/bye-line";
+import { isDrawMark } from "@/lib/draw-dead-seats";
 import type { Tx } from "./types";
 
 /** Fill one side of a fixture (slot 1=home, 2=away) if still open. The ONE
@@ -276,8 +277,8 @@ interface SeatRow {
   id: string;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
-  home_slot_label: { key?: string } | null;
-  away_slot_label: { key?: string } | null;
+  home_slot_label: { key?: string; params?: unknown } | null;
+  away_slot_label: { key?: string; params?: unknown } | null;
   status: string;
   outcome: { kind?: string; winner?: string; method?: string; reason?: string } | null;
   winner_to_fixture: string | null;
@@ -510,7 +511,12 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
         // enough — the other side is still on its way, and stamping now would
         // be exactly the premature hardening the ruling forbids.
         if (!deadHome || !deadAway) continue;
-        if (seatDeparted(byeHome, feedHome, f.third_place) && seatDeparted(byeAway, feedAway, f.third_place)) {
+        // W6 Task 4 (RB6-B3, E6): a draw mark is the bye key on a seat the DRAW left dead - it is dead (`deadHome` above) but nobody
+        // departed from it, so it never counts toward a double walkover; a line whose two seats are marked, or one marked and one
+        // departed, is void. Only the stamp a departure writes (the plain bye label) is a departure.
+        const departedHome = byeHome && !isDrawMark(f.home_slot_label);
+        const departedAway = byeAway && !isDrawMark(f.away_slot_label);
+        if (seatDeparted(departedHome, feedHome, f.third_place) && seatDeparted(departedAway, feedAway, f.third_place)) {
           // W2b X-WD-4: both sides of this line have departed — a double walkover, written as a bye is (no event),
           // which seats nobody and is a dead feeder for the next pass (X-DW-2). A FINAL feeds nothing, and a double
           // walkover needs a next match (D19, X-DW-3): it stays open for W4's vacant title, and nothing is written.

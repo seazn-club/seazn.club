@@ -9,6 +9,7 @@ import { EngineError } from "@seazn/engine/core";
 import { generateRoundRobin, generateSingleElim, generateDoubleElim, generatePagePlayoff, generateStepladder, type BracketFixtureGen, type GeneratedBracket, generateAmericano, pairMexicanoRound, type AmericanoRound } from "@seazn/engine/scheduling";
 import { withdrawBracketEntrant, type BracketFixture } from "@seazn/engine/competition";
 import { byeAward } from "@/lib/fixture-bye";
+import { drawDeadSeats, type DrawDeadSeats, type DrawLine } from "@/lib/draw-dead-seats";
 import { rrExtKey } from "@/lib/roundrobin-reconcile";
 import type { Tx, GenFixture, ActiveEntrant } from "./types";
 import { knockoutRefusal } from "../knockout-refusal";
@@ -208,6 +209,30 @@ function bracketToGen(bracket: GeneratedBracket, laneDepth: number): GenFixture[
       ...(f.conditional ? { conditional: true } : {}),
     };
   });
+}
+
+/** W6 app A Task 4 (RB6-B1..B3): the generator's output as `drawDeadSeats`' input. `bye` is what the DRAW produced - a structural
+ *  bye, an award over exactly one seat. F14's departed-qualifier walkover (an award over TWO seats, `walkoverDepartedQualifiers`)
+ *  is a departure, not the draw, so it is no bye here; and a line F14 stripped of its award was a bye in the draw, so callers pass the
+ *  generator's output from BEFORE `walkoverDepartedQualifiers` ran. A feed names the generator's own `homeFrom` / `awayFrom`. */
+export function drawLinesOfGen(gen: readonly GenFixture[]): DrawLine[] {
+  return gen.map((g) => ({
+    id: g.extKey,
+    bye: g.award !== undefined && (g.home === null) !== (g.away === null),
+    ...(g.homeFrom ? { homeFrom: { id: g.homeFrom.extKey, side: g.homeFrom.side } } : {}),
+    ...(g.awayFrom ? { awayFrom: { id: g.awayFrom.extKey, side: g.awayFrom.side } } : {}),
+  }));
+}
+
+/** The draw's dead seats of a stage's generated lines: the ONE place Generate asks `drawDeadSeats`. Only a double elimination has
+ *  draw-dead seats (the rule needs a loser edge out of a bye); every other kind answers none. Guard (an assumption made an assertion):
+ *  a double elimination drawn with a structural bye and a losers'-bracket line always has a dead seat (the bye's loser seat). */
+export function drawDeadSeatsOfGen(kind: string, gen: readonly GenFixture[]): DrawDeadSeats {
+  const dead = drawDeadSeats(kind === "double_elim" ? drawLinesOfGen(gen) : []);
+  if (kind === "double_elim" && dead.size === 0 && drawLinesOfGen(gen).some((l) => l.bye) && gen.some((g) => g.lane === "LB")) {
+    throw new Error("generateStageFixtures: a double elimination with byes drew no dead seat");
+  }
+  return dead;
 }
 
 /** Spec 05 §5's own stage-kind split FOR THE WITHDRAWAL POLICY: these are the
