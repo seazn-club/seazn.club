@@ -407,6 +407,24 @@ describe("regression cases (R29)", () => {
       expect(new Set(colliding.map((r) => r.trigger)).size).toBe(colliding.length);
     });
   });
+  // W6 app PR A (T6-f): a case a wave has taken on carries that wave, so an `open` case never sits with nobody named.
+  describe("wave (W6 T6-f)", () => {
+    it("a case with no wave parses as before (the field is optional); a wave is `W` and a number, nothing else", () => {
+      expect(parseRegressions(file(base))[0]!.wave).toBeUndefined();
+      expect(parseRegressions(file({ ...base, wave: "W6" }))[0]!.wave).toBe("W6");
+      let refused = 0;
+      for (const bad of ["", "6", "w6", "W", "W6a", "W 6", null, 6]) {
+        expect(() => parseRegressions(file({ ...base, wave: bad })), JSON.stringify(bad)).toThrow();
+        refused++;
+      }
+      expect(refused).toBe(8);
+    });
+    it("every committed OPEN case on a double elimination cell is owned by W6 (MB-007, MB-009, MB-010 sat open with no wave)", () => {
+      const open = loadRegressions().filter((r) => r.status === "open" && r.cell.startsWith("double_elim|"));
+      expect(open.map((r) => r.id).sort(), "anti-vacuity: the committed file holds open double elimination cases").toEqual(["MB-007", "MB-009", "MB-010"]);
+      expect(open.filter((r) => r.wave !== "W6").map((r) => r.id), "double elimination is W6's").toEqual([]);
+    });
+  });
   it("the Task 14 paste stub, as the plan prints it, is refused until its id, title and date are filled", () => {
     // The plan is W1b's record, written while the harness lived at its historical path: every spelling of the file counts.
     const stubs = spellingsOf(REGRESSIONS_PATH).map((p) => `regression stub for ${p}`);

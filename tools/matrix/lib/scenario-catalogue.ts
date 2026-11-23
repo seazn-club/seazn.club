@@ -288,6 +288,9 @@ const RegressionSchema = z.strictObject({
    *  check and match name it alone. Two open cases that share all three must each carry a distinct one
    *  (parseRegressions), or a failure would be named by whichever the file lists first. */
   trigger: z.enum(ROSTER_TRIGGERS).optional(),
+  /** The programme wave that owns closing the case (W6 app PR A, T6-f): a case no wave had taken sat `open` with nobody named.
+   *  Optional: the cases the first waves found carry none, and a wave sets it only when it takes the case on. */
+  wave: z.string().regex(/^W\d+$/).optional(),
   /** Text that must appear in the product's own words (its refusal message,
    *  or a server assertion it carries — never RefusedCall's request line, never
    *  the harness's lines) for this case to name the failure: a failure is
