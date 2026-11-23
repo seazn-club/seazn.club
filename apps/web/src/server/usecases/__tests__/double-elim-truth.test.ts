@@ -183,6 +183,18 @@ async function waiterIn(stageId: string, prefix: "wb-" | "lb-"): Promise<{ line:
 }
 
 type Mb009Result = { combos: number; checked: number; lines: string[]; failures: string[] };
+const MB009_SPORTS = [BADMINTON, GENERIC];
+const MB009_SIZES = [5, 8];
+const MB009_ROLES = ["wb-", "lb-"] as const;
+const MB009_DOORS = ["patchEntrant", "withdrawEntrantCascade"] as const;
+const MB009_COMBOS = MB009_SPORTS.length * MB009_SIZES.length * MB009_ROLES.length * MB009_DOORS.length;
+const MB007_SIZES = [2, 3, 4, 5, 6, 7, 8, 16];
+const MB010_SIZES = [3, 4, 5, 6, 7, 8, 16];
+/** A test's wall-clock budget from the rigs it drives: a floor plus a per-rig cost (a rig is a pro org, a division, a Generate, and
+ *  usually a Start). Measured ~20 s a rig under load; 25 s leaves headroom. A flat number beside a derived count is a latent red. */
+function rigBudget(rigs: number): number {
+  return 60_000 + rigs * 25_000;
+}
 let mb009Memo: Promise<Mb009Result> | undefined;
 /** MB-009 (catalogue: "double elim withdraw of an entrant waiting on a TBD opponent is refused, 422 WRONG_PHASE"). Every combination of
  *  sport (badminton, generic), field size (5, 8), seat role (an entrant waiting on a winners'-bracket seat, one waiting on a losers'-
@@ -190,12 +202,9 @@ let mb009Memo: Promise<Mb009Result> | undefined;
  *  line first when nobody does yet), withdraw them. Memoised: the pin and observation 4 read the same run. */
 function mb009Sweep(): Promise<Mb009Result> {
   mb009Memo ??= (async () => {
-    const sports = [BADMINTON, GENERIC];
-    const sizes = [5, 8];
-    const roles = ["wb-", "lb-"] as const;
-    const doors = ["patchEntrant", "withdrawEntrantCascade"] as const;
-    const out: Mb009Result = { combos: sports.length * sizes.length * roles.length * doors.length, checked: 0, lines: [], failures: [] };
-    for (const sport of sports) for (const n of sizes) for (const role of roles) for (const door of doors) {
+    const out: Mb009Result = { combos: 0, checked: 0, lines: [], failures: [] };
+    for (const sport of MB009_SPORTS) for (const n of MB009_SIZES) for (const role of MB009_ROLES) for (const door of MB009_DOORS) {
+      out.combos++;
       const tag = `${sport.sport_key} n=${n} ${role === "wb-" ? "WB" : "LB"}-waiter via ${door}`;
       const r = await rig(n, { sport });
       await startDivision(r.auth, r.divisionId);
@@ -281,19 +290,29 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
       checked++;
     }
     expect(checked, "anti-vacuity: four lines checked").toBe(4);
-    expect(rows.filter((x) => isByeLine(x)).map((x) => x.ext_key), "the only bye line of the six").toEqual(["wb-r0-i0"]);
   });
+
+  it("W6 today: at n=3 only the drawn bye is a bye line - Task 4 flips this to include lb-r0-i0", async () => {
+    // TODAY'S behaviour, not a rulebook truth (this is a defect pin, labelled so). RB6-E4 / RB6-B1: `lb-r0-i0` has one dead seat, so it is
+    // a one-dead line, and the draw mark `bracket.slot.bye` from "draw" that Task 4 writes makes it a bye line as well. When Task 4 lands this
+    // goes red knowingly; flip it to `["lb-r0-i0", "wb-r0-i0"]`. The n=3 rulebook pin above stays green through that PR.
+    const r = await rig(3);
+    const rows = await rowsOf(r.stageId);
+    expect(rows.length, "anti-vacuity: six lines read").toBe(6);
+    expect(rows.filter((x) => isByeLine(x)).map((x) => x.ext_key), "today: the only bye line of the six is the drawn bye").toEqual(["wb-r0-i0"]);
+  }, rigBudget(1));
 
   it("W6 MB-009: an entrant waiting on a TBD seat can be withdrawn, in both lanes, through both doors (pin of today's accepted behaviour)", async () => {
     // MB-009 ("double elim withdraw of an entrant waiting on a TBD opponent is refused, 422 WRONG_PHASE") did not reproduce through
     // the usecases. This is the counted check behind that verdict, 2 sports x 2 sizes x 2 lanes x 2 doors; if a combination fails it
     // IS the reproduction (the failing lines are the message). A later task that changes withdrawal flips it knowingly.
     const res = await mb009Sweep();
-    expect(res.combos, "anti-vacuity: 16 combinations enumerated").toBe(16);
+    expect(res.combos, "anti-vacuity: every combination of the four lists was enumerated").toBe(MB009_COMBOS);
+    expect(MB009_COMBOS, "anti-vacuity: the lists give 16").toBe(16);
     expect(res.failures, "MB-009: no combination is refused").toEqual([]);
     expect(res.checked, "every enumerated combination was driven and accepted").toBe(res.combos);
     expect(res.checked).toBeGreaterThan(0);
-  }, 400_000);
+  }, rigBudget(MB009_COMBOS));
 
   it("W6 third place is not offered on a double elimination", () => {
     // RB6-M4 (rulebook §5): no third-place match is offered on a double elimination. The builder's knob is shown only for a
@@ -388,7 +407,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
     // regenerated bracket has MORE bye lines than the one stored, i.e. a line that was a real match is redrawn as a bye.
     const byes = (n: number) => { let frame = 1; while (frame < n) frame *= 2; return frame - n; };
     // MB-007: an entrant ADDED after Generate and before Start, then Generate again — a sweep, counted.
-    const ADDED = [2, 3, 4, 5, 6, 7, 8, 16];
+    const ADDED = MB007_SIZES;
     const addedRes: { n: number; error: boolean; says: string }[] = [];
     for (const n of ADDED) {
       const r = await rig(n);
@@ -396,12 +415,17 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
       const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
       addedRes.push({ n, error: !out.ok, says: out.ok ? `ok (${(await rowsOf(r.stageId)).length} lines)` : out.says });
     }
-    expect(addedRes.length, "anti-vacuity: every MB-007 size was driven").toBe(ADDED.length);
+    // Counts against the stated pattern (expected from the bye arithmetic, not from the run): the sizes that threw and the sizes that did not.
+    // Red here means MB-007 changed (Task 12 fixes it) - flip the expected split knowingly then.
+    const addedThrow = ADDED.filter((n) => byes(n + 1) > byes(n));
+    expect(addedRes.filter((x) => x.error).map((x) => x.n), "MB-007: the sizes that threw").toEqual(addedThrow);
+    expect(addedRes.filter((x) => !x.error).map((x) => x.n), "MB-007: the sizes that did not").toEqual(ADDED.filter((n) => !addedThrow.includes(n)));
+    expect(addedThrow.length > 0 && addedThrow.length < ADDED.length, "anti-vacuity: the sweep has both sides").toBe(true);
     const mb007 = `add an entrant before Start, then Generate (${addedRes.length} sizes) -> ${addedRes.map((x) => `n=${x.n}+1: ${x.says}`).join(" | ")}; ` +
       `errors at n=[${addedRes.filter((x) => x.error).map((x) => x.n).join(",")}]; pattern "errors exactly when the new field draws MORE byes than the old": ${addedRes.every((x) => x.error === (byes(x.n + 1) > byes(x.n)))}`;
 
     // MB-010: an entrant WITHDRAWN after Start, then Generate again — a sweep, counted.
-    const WITHDRAWN = [3, 4, 5, 6, 7, 8, 16];
+    const WITHDRAWN = MB010_SIZES;
     const withdrawnRes: { n: number; error: boolean; says: string }[] = [];
     for (const n of WITHDRAWN) {
       const r = await rig(n);
@@ -411,13 +435,16 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
       const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
       withdrawnRes.push({ n, error: !out.ok, says: out.ok ? `Generate ok (${(await rowsOf(r.stageId)).length} lines)` : out.says });
     }
-    expect(withdrawnRes.length, "anti-vacuity: every MB-010 size was driven").toBe(WITHDRAWN.length);
+    const withdrawnThrow = WITHDRAWN.filter((n) => byes(n - 1) > byes(n));
+    expect(withdrawnRes.filter((x) => x.error).map((x) => x.n), "MB-010: the sizes that threw").toEqual(withdrawnThrow);
+    expect(withdrawnRes.filter((x) => !x.error).map((x) => x.n), "MB-010: the sizes that did not").toEqual(WITHDRAWN.filter((n) => !withdrawnThrow.includes(n)));
+    expect(withdrawnThrow.length > 0 && withdrawnThrow.length < WITHDRAWN.length, "anti-vacuity: the sweep has both sides").toBe(true);
     const mb010 = `withdraw an entrant after Start, then Generate (${withdrawnRes.length} sizes) -> ${withdrawnRes.map((x) => `n=${x.n}-1: ${x.says}`).join(" | ")}; ` +
       `errors at n=[${withdrawnRes.filter((x) => x.error).map((x) => x.n).join(",")}]; pattern "errors exactly when the new field draws MORE byes than the old": ${withdrawnRes.every((x) => x.error === (byes(x.n - 1) > byes(x.n)))}`;
 
     const mb009 = await mb009Sweep();
     observe("MB", `MB-007: ${mb007} || MB-010: ${mb010} || MB-009: ${mb009.checked} of ${mb009.combos} combinations accepted (see the pin): ${mb009.lines.join(" | ")}`);
-  }, 600_000);
+  }, rigBudget(MB007_SIZES.length + MB010_SIZES.length + MB009_COMBOS));
 
   it("W6 observation 5 (a fed double elimination): a league of six feeding a double elimination of five, timing setup", async () => {
     const { auth } = await seedOrg("pro");
