@@ -397,11 +397,19 @@ dbDescribe("W6 open count: a knockout advances over a stored void third-place li
   it("W6 open count: a knockout whose third-place line is a level abandon still holds when the final is decided", async () => {
     // A bracket cannot hold a level result, so an abandon that left one is owed the organiser's settle (the engine's `settleOffered`, bracket arm);
     // the same row in a table would be settled. Planted by raw SQL (the bracket's own write refuses a level result), and driven through
-    // `maybeAutoAdvance`. NOTE: `completeStage`'s own guard (read with the real kind) also refuses this stage, so this state pin does not by itself
-    // catch a wrong kind handed to the count; that is the expunge-guard test's job (the guard is the one kind-conditional line).
+    // `maybeAutoAdvance`.
     const { s, third, final } = await knockoutAtFinal();
     await scene(third.id, "abandoned", { kind: "draw" }, ABANDONED_SHAPES.level_abandon.events);
-    await playBadminton(s.auth, final.id, true);
+    // `completeStage`'s own guard would refuse this stage whatever the count said, so the stage status cannot tell a wrong kind handed to the
+    // count; the spy can: the count must answer "owed" and `completeStage` must never be asked.
+    const stages = await import("../stages");
+    const spy = vi.spyOn(stages, "completeStage");
+    try {
+      await playBadminton(s.auth, final.id, true);
+      expect(spy, "the count held the stage: completeStage was never called").not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
     expect(await stageStatus(s.stageId), "the held level abandon keeps the bracket open").toBe("active");
     expect(await autoAdvances(s.divisionId)).toBe(0);
   }, 240_000);
@@ -489,7 +497,29 @@ dbDescribe("W6 open count: a stage advances over an organiser's No result", () =
     expect(await autoAdvances(r.divisionId)).toBe(0);
   }, 180_000);
 
-  it("W6 open count: a No result taken back after the stage advanced does not advance it twice", async () => {
+  it("W6 open count: a badminton league whose last line is a recorded abandon that decided nobody still holds (a second sport)", async () => {
+    // The same pin on a sport that is not chess: badminton's abandon folds to no outcome, so the board stays `abandoned` (cricket's would decide).
+    const { auth } = await seedOrg("pro");
+    const suffix = randomUUID().slice(0, 8);
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 abandon " + suffix, visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + suffix, sport_key: "badminton", variant_key: "bwf", config: {} });
+    await createEntrants(auth, division.id, ["A", "B", "C"].map((n, i) => ({ kind: "individual" as const, display_name: n, seed: i + 1, members: [] })));
+    await patchDivision(auth, division.id, { auto_progress: true });
+    const [stage] = await createStages(auth, division.id, { seq: 1, kind: "league", name: "RR", config: {}, progression: null });
+    await generateStageFixtures(auth, stage!.id);
+    await startDivision(auth, division.id);
+    const lines = await rowsOf(stage!.id);
+    expect(lines.length, "rig: a round robin of three has three lines").toBe(3);
+    await post(auth, lines[0]!.id, "core.start");
+    await post(auth, lines[0]!.id, "core.abandon", { reason: "rain" });
+    expect(await fixtureRow(lines[0]!.id), "rows about: a recorded abandon, no outcome").toMatchObject({ status: "abandoned", outcome: null });
+    await playBadminton(auth, lines[1]!.id, true);
+    await playBadminton(auth, lines[2]!.id, true);
+    expect(await stageStatus(stage!.id), "owed the organiser's settle: the stage holds").not.toBe("complete");
+    expect(await autoAdvances(division.id)).toBe(0);
+  }, 180_000);
+
+  it("W6 open count: a No result taken back after the stage advanced does not advance it twice (today the engine admits the void on a completed stage)", async () => {
     const r = await round("league");
     const [voided, a, b] = r.boards as [SeedRoundBoard, SeedRoundBoard, SeedRoundBoard];
     await resolveExternalPlay(r.owner, voided.fixtureId, "no_result");
@@ -500,7 +530,8 @@ dbDescribe("W6 open count: a stage advances over an organiser's No result", () =
       select id from score_events where fixture_id = ${voided.fixtureId} and type = 'core.abandon'`;
     // The organiser's correction is the existing trigger (`core.void` asks); the engine admits it on a completed stage (observed).
     const taken = await post(r.owner, voided.fixtureId, "core.void", { event_id: abandon!.id }).then(() => "admitted", (e: Error) => `refused: ${e.message}`);
-    expect(taken, "observed: the engine admits the correction on a completed stage").toBe("admitted");
+    // TODAY's engine behaviour, observed, not a rule: if the engine ever refuses a void on a completed stage this line goes red and is the one to revisit.
+    expect(taken, "observed (today): the engine admits the correction on a completed stage").toBe("admitted");
     expect((await fixtureOf(voided.fixtureId)).status, "the corrected board is open again").not.toBe("abandoned");
     expect(await stageStatus(r.stageId), "the stage stays complete (a void's ask finds it complete and does nothing)").toBe("complete");
     expect(await autoAdvances(r.divisionId), "advanced once").toBe(1);

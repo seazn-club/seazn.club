@@ -7,6 +7,7 @@ import { isBracketStageKind, unsettledCount, type StageFinalsRow } from "./stage
 type Tx = postgres.TransactionSql;
 
 interface OpenCountRow extends StageFinalsRow {
+  round_no: number | null;
   ext_key: string | null;
   home_entrant_id: string | null;
 }
@@ -18,6 +19,9 @@ interface OpenCountRow extends StageFinalsRow {
  * So a stored void line (the generator's, a double elimination's draw-dead line, a cascade void, an organiser's online No
  * result) is settled here as it is there; a recorded abandon that decided nobody, and a bracket's held abandon, stay open.
  *
+ * `opts.roundNo` asks the same question of ONE round of the stage (the round recap: a round is complete when nothing in it is owed);
+ * the stage's rows are all read either way, because the reset filter below relates two rows of different rounds.
+ *
  * Two things stay on top of that reading, as they were in `maybeAutoAdvance`'s SQL:
  *  - a double elimination's bracket reset the grand final did not trigger is never played (the winners' champion - the grand
  *    final's HOME entrant - won it), so it is not owed. // deleted in W6 app PR B with settleReset
@@ -25,9 +29,9 @@ interface OpenCountRow extends StageFinalsRow {
  *    bracket: a bracket answers a withdrawal with a walkover. That is an assumption, so it is a guard: a bracket stage that
  *    holds one throws, and the caller logs it and answers "not ready".
  */
-export async function stageOpenCount(tx: Tx, stageId: string, stageKind: string): Promise<number> {
+export async function stageOpenCount(tx: Tx, stageId: string, stageKind: string, opts: { roundNo?: number } = {}): Promise<number> {
   const rows = await tx<OpenCountRow[]>`
-    select f.status, f.outcome, f.ext_key, f.home_entrant_id,
+    select f.status, f.outcome, f.round_no, f.ext_key, f.home_entrant_id,
            ${hasActiveAbandonSql(tx, "f")} as has_active_abandon,
            ${hasActiveAbandonSql(tx, "f", { expunge: true })} as expunged,
            ${hasActiveAbandonSql(tx, "f", { noResult: true })} as no_result
@@ -41,5 +45,6 @@ export async function stageOpenCount(tx: Tx, stageId: string, stageKind: string)
     SETTLED_FIXTURE_STATUSES.has(completionEngineStatus(stageKind, gf)) &&
     gf.home_entrant_id !== null &&
     (gf.outcome as { winner?: string } | null)?.winner === gf.home_entrant_id;
-  return unsettledCount(stageKind, gfChampionIsHome ? rows.filter((r) => r.ext_key !== "gf-reset") : rows);
+  const owed = gfChampionIsHome ? rows.filter((r) => r.ext_key !== "gf-reset") : rows;
+  return unsettledCount(stageKind, opts.roundNo === undefined ? owed : owed.filter((r) => r.round_no === opts.roundNo));
 }
