@@ -398,13 +398,18 @@ describe("regression cases (R29)", () => {
       }
       expect(parsed).toBe(4);
     });
-    it("the committed file passes the guard, and its two colliding cases carry the distinct triggers (the premise for model-run-cell.test.ts)", () => {
+    it("the committed file passes the guard; MB-007 and MB-010 are FIXED (W6 Task 12) so no OPEN case collides, and the pair still carries its distinct triggers (the premise for model-run-cell.test.ts)", () => {
       const rs = loadRegressions();
       const open = rs.filter((r) => r.status === "open");
-      const colliding = open.filter((r) => open.some((o) => o !== r && o.cell === r.cell && o.check === r.check && o.match === r.match));
-      expect(colliding.length, "anti-vacuity: the committed file has colliding cases").toBeGreaterThan(1);
-      expect(colliding.every((r) => r.trigger !== undefined)).toBe(true);
-      expect(new Set(colliding.map((r) => r.trigger)).size).toBe(colliding.length);
+      // The guard is about OPEN cases: closing the pair leaves none that share a cell, a check and a match.
+      expect(open.length, "anti-vacuity: the committed file still holds open cases the guard looked at").toBeGreaterThan(0);
+      const collidingOpen = open.filter((r) => open.some((o) => o !== r && o.cell === r.cell && o.check === r.check && o.match === r.match));
+      expect(collidingOpen.map((r) => r.id), "no open case collides once MB-007 and MB-010 are fixed").toEqual([]);
+      // The pair itself, whatever its status: it shares all three and each names a different roster change.
+      const any = rs.filter((r) => rs.some((o) => o !== r && o.cell === r.cell && o.check === r.check && o.match === r.match));
+      expect(any.map((r) => [r.id, r.status]), "the pair that used to collide, both fixed").toEqual([["MB-007", "fixed"], ["MB-010", "fixed"]]);
+      expect(any.every((r) => r.trigger !== undefined)).toBe(true);
+      expect(new Set(any.map((r) => r.trigger)).size).toBe(any.length);
     });
   });
   // W6 app PR A (T6-f): a case a wave has taken on carries that wave, so an `open` case never sits with nobody named.
@@ -503,9 +508,13 @@ describe("regression cases (R29)", () => {
   const PRE_FIX_HISTORY_RUNS: readonly string[] = ["w1b-model-0928a", "w1b-model-0928b"];
   /** Cases a product fix closed: still committed (their evidence still holds the failure), status `fixed` — and only
    *  these. W4 app-A Task 8 (FX-G2): a knockout's Generate after a roster change reconciles (MB-004, MB-005). W5 app PR A
-   *  Task 2 (X-CU-6): a league's or group's does too, by (pair, leg) (MB-001, #879). */
-  const FIXED_CASES: ReadonlyMap<string, string> = new Map([["MB-001", "W5 app-A T2"], ["MB-004", "W4 app-A T8"], ["MB-005", "W4 app-A T8"]]);
-  it("T15-R5: every new failure in a committed model report is a committed open case — its cell, check, seed, path, replayPath, bound and fences — save the named pre-fix W1b history (T16-R4 m-7)", () => {
+   *  Task 2 (X-CU-6): a league's or group's does too, by (pair, leg) (MB-001, #879). W6 app PR A Task 12: a double elimination's does,
+   *  by lane role (MB-007, MB-010), and MB-009 is closed because it never reproduced (no fix was made for it). */
+  const FIXED_CASES: ReadonlyMap<string, string> = new Map([
+    ["MB-001", "W5 app-A T2"], ["MB-004", "W4 app-A T8"], ["MB-005", "W4 app-A T8"],
+    ["MB-007", "W6 app-A T12"], ["MB-009", "W6 app-A T12 (not reproduced)"], ["MB-010", "W6 app-A T12"],
+  ]);
+  it("T15-R5: every new failure in a committed model report is a committed case (open, or fixed by the named fix in FIXED_CASES) — its cell, check, seed, path, replayPath, bound and fences — save the named pre-fix W1b history (T16-R4 m-7)", () => {
     type Cell = { cell: string; verdict: string; maxCommands: number; fences: boolean; failure: { check: string; seed: number; path: string; replayPath: string | null } | null };
     const found: { runId: string; cell: Cell; failure: NonNullable<Cell["failure"]> }[] = [];
     const exempted = new Map<string, number>(PRE_FIX_HISTORY_RUNS.map((id) => [id, 0]));
@@ -697,9 +706,22 @@ describe("regression cases (R29)", () => {
       expect(witnesses.map((r) => r.id), `fence ${f.id} names no ${lifted ? "fixed" : "open"} committed case`).not.toEqual([]);
       // …and the case and the fence agree on the issue (null when none is filed).
       for (const r of witnesses) expect(r.issue, `${r.id} vs fence ${f.id}`).toBe(f.issue);
+      // …and a lifted fence guards NOTHING: on every stage kind the model has, with a roster change on either branch and lines drawn, it
+      // does not apply (a lifted fence that still fenced a kind would hide the very command its fixed case replays).
+      if (lifted) {
+        const kinds = [...new Set(["knockout", "double_elim", "stepladder", "page_playoff", "league", "group", "swiss", "ladder", "americano"])];
+        let probed = 0;
+        for (const stageKind of kinds) {
+          const state = { stageKind, lateEntry: true, withdrawn: new Set(["e2"]), fixtures: new Map([["f1", {}]]) } as never;
+          expect(f.applies(state, "e1"), `lifted fence ${f.id} on ${stageKind}`).toBe(false);
+          probed++;
+        }
+        expect(probed, "anti-vacuity: every kind probed").toBe(kinds.length);
+      }
       checked++;
     }
     expect(checked).toBe(FENCES.length);
+    expect(LIFTED_FENCES.length, "anti-vacuity: the lifted fences are the ones this test relaxed").toBeGreaterThan(0);
   });
   it("final batch FB-3: every committed match is the product's own words — thrown in its source, and read from the product's message in the committed live evidence", () => {
     /** The product files whose thrown words the committed matches quote (`usecases/stages` is a folder: every module in it). */
@@ -717,7 +739,9 @@ describe("regression cases (R29)", () => {
     };
     walk(resolve(REPO, "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs"));
     expect(live.length, "no committed live failure carries the product's answer").toBeGreaterThan(0);
-    const cases = loadRegressions().filter((r) => r.status === "open" && r.match !== null);
+    // Every committed case, open or FIXED: a closed case's words are still the product's (MB-007/010's "would strand home_slot_label" is
+    // still thrown by usecases/stages, W6 Task 12 made it unreachable, not unwritten) - and `usecases/stages` is backed by no OPEN case now.
+    const cases = loadRegressions().filter((r) => r.match !== null);
     expect(cases.length, "no committed match — the pin would be vacuous").toBeGreaterThan(0);
     const used = new Set<string>();
     for (const r of cases) {

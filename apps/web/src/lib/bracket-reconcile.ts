@@ -14,7 +14,7 @@
 //
 // Client-safe and import-light, like lib/bracket-role.ts. The surgeries and the driver are the server's
 // (server/usecases/bracket-lines.ts, server/usecases/bracket-reconcile.ts).
-import { bracketRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
+import { bracketRoleKey, doubleElimLaneFinals, doubleElimRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
 
 /** What makes two lines "the same line" across a reconcile. */
 export interface LineIdentity<L> {
@@ -56,6 +56,23 @@ export function knockoutLines<R extends BracketRoleRow>(rows: readonly R[]): Kno
  *  at every size, so two brackets of the same size share every key and two of different sizes do not. */
 export const KNOCKOUT_IDENTITY: LineIdentity<KnockoutLine> = {
   key: (line) => bracketRoleKey(line, line.final_round),
+};
+
+/** A double-elimination line stamped with its OWN stage's lane finals, so its role key needs nothing else. */
+export type DoubleElimLine<R extends BracketRoleRow = BracketRoleRow> = R & { finals: ReturnType<typeof doubleElimLaneFinals> };
+
+/** W6 app PR A Task 12 (MB-007, MB-010; design §6.5 "no second identity"): stamp each row with its stage's lane finals
+ *  (`doubleElimLaneFinals`; a stored line outside the four a double elimination names refuses by name, `UnknownDoubleElimLineError`). */
+export function doubleElimLines<R extends BracketRoleRow>(rows: readonly R[]): DoubleElimLine<R>[] {
+  if (rows.length === 0) return [];
+  const finals = doubleElimLaneFinals(rows);
+  return rows.map((r) => ({ ...r, finals }));
+}
+
+/** A double-elimination line's identity: its lane role (`doubleElimRoleKey`, the one Rebuild carries slots by), so two fields of the same
+ *  frame share every key and a frame that grew or shrank shares none of the lanes' depths. */
+export const DOUBLE_ELIM_IDENTITY: LineIdentity<DoubleElimLine> = {
+  key: (line) => doubleElimRoleKey(line, line.finals),
 };
 
 /** The set of keys, or null when a key repeats: a repeated key is no identity, and the planner never guesses which line

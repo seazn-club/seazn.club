@@ -22,25 +22,24 @@ import type { AnyCommandKind, CommandKind, ModelState } from "./state.ts";
  *  case that names the fence (regressions.json `fence`) is its witness. */
 export interface Fence { readonly id: string; readonly issue: string | null; readonly blocks: CommandKind; applies(m: ModelState, subject: string | null): boolean }
 
-/** ko-withdraw-waiting-on-tbd's stage kinds: knockout (MB-002/003),
- *  stepladder (MB-008, w1drv-model-m6) and double elim (MB-009, found by the
- *  T16 run w1drv-t16-model-g1, whose double-elim cell no fence fired on). All
- *  three are usecases/stages/generators.ts BRACKET_WALKOVER_KINDS, the list withdrawal.ts walks
- *  over. */
-const WITHDRAW_ON_TBD_KINDS: readonly string[] = Object.freeze(["knockout", "stepladder", "double_elim"]);
-/** ko-generate-after-roster-change's stage kinds, per trigger branch
- *  (T16-R3): after an ADDED entrant, double elim (MB-007, w1drv-model-m6);
- *  after a WITHDRAWAL, double elim (MB-010, found by w1drv-t16fr1-model-de
- *  once T16-R3 lifted this branch there). Both are generateStageFixtures'
- *  bye-award path, which reads the same BRACKET_WALKOVER_KINDS. Stepladder is
- *  in that list too, but no committed case shows it on either branch, so it
- *  still reports NEW. Knockout (MB-005 added, MB-004 withdrawn) is LIFTED by
- *  W4 app-A Task 8 (FX-G2): a root knockout's Generate over existing lines now
- *  reconciles before Start; after it, an added entrant is refused by name
- *  (KO_GENERATE_AFTER_START — commands.ts Generate expects that refusal) and a
- *  withdrawal is the named no-op, so both cases are `fixed`. */
-const GENERATE_AFTER_ADDED_KINDS: readonly string[] = Object.freeze(["double_elim"]);
-const GENERATE_AFTER_WITHDRAWN_KINDS: readonly string[] = Object.freeze(["double_elim"]);
+/** ko-withdraw-waiting-on-tbd's stage kinds: knockout (MB-002/003) and stepladder (MB-008, w1drv-model-m6). Both are
+ *  usecases/stages/generators.ts BRACKET_WALKOVER_KINDS, the list withdrawal.ts walks over. Double elim (MB-009, found by the T16 run
+ *  w1drv-t16-model-g1) is LIFTED by W6 app PR A Task 12: the case did NOT reproduce on 2026-11-23 (16 counted combinations of
+ *  badminton|generic x n=5|8 x a winners'-bracket or losers'-bracket waiter x the two withdrawal doors, all accepted - the pin
+ *  `W6 MB-009` in apps/web double-elim-truth.test.ts; the model replay with fences off ran 5 Withdraws, 5 accepted), so the model
+ *  offers Withdraw on a double elimination again. MB-009 is `fixed` (no code of W6's closed it: W4's withdrawal rework did). */
+const WITHDRAW_ON_TBD_KINDS: readonly string[] = Object.freeze(["knockout", "stepladder"]);
+/** ko-generate-after-roster-change's stage kinds, per trigger branch (T16-R3). LIFTED on every kind: knockout (MB-005 added, MB-004
+ *  withdrawn) by W4 app-A Task 8 (FX-G2), and double elim (MB-007 added, MB-010 withdrawn) by W6 app PR A Task 12 - a root
+ *  double elimination's Generate over existing lines is a reconcile by lane role (usecases/stages/generate-tx.ts
+ *  `reconcileKnockoutGenerate`, usecases/bracket-reconcile.ts): before Start an added entrant takes a bye in place (or the draw is made
+ *  again when the frame grew) and the draw's dead seats are re-worked; a departure is the draw made again; after Start an added entrant is
+ *  refused by name (KO_GENERATE_AFTER_START - commands.ts Generate expects that refusal) and a withdrawal is the named no-op. All four
+ *  cases are `fixed`. The fence stays DECLARED (the committed cases name it, and parseRegressions holds a case's `fence` to a declared
+ *  one) but guards no kind - see LIFTED_FENCES. Stepladder is in BRACKET_WALKOVER_KINDS too, but no committed case shows it on either
+ *  branch, so it still reports NEW. */
+const GENERATE_AFTER_ADDED_KINDS: readonly string[] = Object.freeze([]);
+const GENERATE_AFTER_WITHDRAWN_KINDS: readonly string[] = Object.freeze([]);
 
 /** late-entry-then-generate's stage kinds (#879; MB-001). LIFTED by W5 app PR A Task 2 (X-CU-6): a root league's or group's
  *  Generate over existing lines no longer inserts by position (`rr-r{round}-c{court}`) - it reconciles by (pair, leg, pool), so an
@@ -50,7 +49,7 @@ const GENERATE_AFTER_WITHDRAWN_KINDS: readonly string[] = Object.freeze(["double
 const LATE_ENTRY_GENERATE_KINDS: readonly string[] = Object.freeze([]);
 /** Fences a product fix lifted: still declared (a committed `fixed` case names one), applying to no kind. scenario-catalogue.test.ts
  *  holds each to a fixed witness and an empty kind list, so a lifted fence is never mistaken for a live one. */
-export const LIFTED_FENCES: readonly string[] = Object.freeze(["late-entry-then-generate"]);
+export const LIFTED_FENCES: readonly string[] = Object.freeze(["late-entry-then-generate", "ko-generate-after-roster-change"]);
 
 export const FENCES: readonly Fence[] = Object.freeze([
   {
@@ -67,7 +66,7 @@ export const FENCES: readonly Fence[] = Object.freeze([
     id: "ko-withdraw-waiting-on-tbd",
     issue: null,
     blocks: "Withdraw",
-    // MB-002/003 (knockout), MB-008 (stepladder), MB-009 (double elim).
+    // MB-002/003 (knockout), MB-008 (stepladder); MB-009 (double elim) is lifted - see WITHDRAW_ON_TBD_KINDS.
     // withdrawal.ts: a bracket withdrawal voids the entrant's pending fixture
     // when its opponent is TBD ("A TBD opponent can't receive a walkover"),
     // and that void rides core.abandon, which append-event.ts refuses on a
@@ -84,12 +83,11 @@ export const FENCES: readonly Fence[] = Object.freeze([
     id: "ko-generate-after-roster-change",
     issue: null,
     blocks: "Generate",
-    // MB-007/010 (double elim; knockout's MB-004/005 fixed by W4 T8). usecases/stages/
-    // generateStageFixtures: a Generate over a bracket whose fixtures exist,
-    // after the roster changed — an entrant added (MB-007, before Start) or one
-    // withdrawn (MB-010, after) — 500s: the bye-award bulk UPDATE would strand
-    // home_slot_label. Each branch only on the kinds its cases show. An added entrant is lifted once an accepted Rebuild or
-    // Generate re-seats the field (lateEntry); a withdrawal is never undone.
+    // MB-007/010 (double elim) and MB-004/005 (knockout): usecases/stages/generateStageFixtures, a Generate over a bracket whose fixtures
+    // exist, after the roster changed - an entrant added (MB-007, before Start) or one withdrawn (MB-010, after) - used to 500: the
+    // bye-award bulk UPDATE would strand home_slot_label. Fixed on every kind (W4 T8, W6 Task 12), so no kind is fenced - see
+    // GENERATE_AFTER_ADDED_KINDS. An added entrant's branch is lifted once an accepted Rebuild or Generate re-seats the field
+    // (lateEntry); a withdrawal is never undone.
     applies: (m: ModelState) => m.fixtures.size > 0 &&
       ((m.lateEntry && GENERATE_AFTER_ADDED_KINDS.includes(m.stageKind)) || (m.withdrawn.size > 0 && GENERATE_AFTER_WITHDRAWN_KINDS.includes(m.stageKind))),
   },

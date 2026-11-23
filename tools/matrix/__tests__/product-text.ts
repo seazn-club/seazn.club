@@ -144,7 +144,12 @@ export interface RosterLockText {
  *  throws. */
 export function rosterLockText(): RosterLockText {
   const src = read("apps/web/src/server/usecases/entrants.ts");
-  const m = /\n\s*if \(((?:division\.status === "[a-z_]+"(?: \|\| )?)+)\) \{\s*const \[openFormat\] = await tx`[\s\S]*?kind in \(([^)]*)\)[\s\S]*?if \(\s*!openFormat((?:\s*&&\s*!\(await hasRoot(?:Swiss|Knockout|Table)Stage\(tx, divisionId\)\))*),?\s*\) \{\s*throw new HttpError\(\s*(\d{3}),\s*"([^"]*)",?\s*(?:("[A-Z_]+"|[A-Za-z_]\w*),?\s*)?\);/.exec(src);
+  // Two spellings of the throw: the original inline `throw new HttpError(status, "message", code?)`, and (W6 Task 10, S3) the named
+  // `throw knockoutRefusal("CODE")`, whose status and sentence are the client-safe table's (lib/knockout-refusals.ts).
+  const head = String.raw`\n\s*if \(((?:division\.status === "[a-z_]+"(?: \|\| )?)+)\) \{\s*const \[openFormat\] = await tx\`[\s\S]*?kind in \(([^)]*)\)[\s\S]*?if \(\s*!openFormat((?:\s*&&\s*!\(await hasRoot(?:Swiss|Knockout|Table)Stage\(tx, divisionId\)\))*),?\s*\) \{\s*(?:\/\/[^\n]*\s*)*`;
+  const inline = new RegExp(head + String.raw`throw new HttpError\(\s*(\d{3}),\s*"([^"]*)",?\s*(?:("[A-Z_]+"|[A-Za-z_]\w*),?\s*)?\);`).exec(src);
+  const named = new RegExp(head + String.raw`throw knockoutRefusal\("([A-Z_]+)"\);`).exec(src);
+  const m = inline ?? named;
   if (m === null) throw new Error("product-text: entrants.ts roster lock not found in the expected shape — re-read it and update the model's ROSTER_LOCK");
   const statuses = [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]);
   const openKinds = [...m[2].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
@@ -161,18 +166,29 @@ export function rosterLockText(): RosterLockText {
   if (rootTable && !/\nimport \{[^}]*\bhasRootTableStage\b[^}]*\} from "\.\/roundrobin-late-entry";/.test(src)) {
     throw new Error("product-text: entrants.ts's hasRootTableStage is not roundrobin-late-entry.ts's — re-read it and update the model's ROSTER_LOCK");
   }
-  const status = Number(m[4]);
-  const arg = m[6];
+  let status: number;
+  let message: string;
   let code: string | null = null;
-  if (arg !== undefined) {
-    if (arg.startsWith("\"")) code = arg.slice(1, -1);
-    else {
-      const def = new RegExp(`\\bconst ${arg} = "([A-Z_]+)"`).exec(src);
-      if (def === null) throw new Error(`product-text: the roster lock's code ${arg} is not a string constant in entrants.ts — resolve it`);
-      code = def[1];
+  if (inline !== null) {
+    status = Number(inline[4]);
+    message = inline[5];
+    const arg = inline[6];
+    if (arg !== undefined) {
+      if (arg.startsWith("\"")) code = arg.slice(1, -1);
+      else {
+        const def = new RegExp(`\\bconst ${arg} = "([A-Z_]+)"`).exec(src);
+        if (def === null) throw new Error(`product-text: the roster lock's code ${arg} is not a string constant in entrants.ts — resolve it`);
+        code = def[1];
+      }
     }
+  } else {
+    code = named![4];
+    const row = new RegExp(String.raw`\n  ${code}: \{\s*status: (\d{3}),\s*en: "([^"]*)",`).exec(read("apps/web/src/lib/knockout-refusals.ts"));
+    if (row === null) throw new Error(`product-text: the roster lock's refusal ${code} is not a row of lib/knockout-refusals.ts in the expected shape`);
+    status = Number(row[1]);
+    message = row[2];
   }
-  return { statuses, openKinds, rootSwiss, rootKnockout, rootTable, status, code, wireCode: code ?? wireCodeFor(status), message: m[5] };
+  return { statuses, openKinds, rootSwiss, rootKnockout, rootTable, status, code, wireCode: code ?? wireCodeFor(status), message };
 }
 
 /** schedule/rounds.ts ROUND_ROBIN_STAGE_KINDS: the stage kinds the product generates

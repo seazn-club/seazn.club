@@ -152,7 +152,13 @@ async function reconcileKnockoutGenerate(
         seq_in_round: g.seqInRound,
         ext_key: g.extKey,
       }));
-  const decision = await reconcileRootBracket(tx, { stageId: stage.id, started, active: entrants, fresh });
+  const decision = await reconcileRootBracket(tx, {
+    stageId: stage.id,
+    kind: stage.kind === "double_elim" ? "double_elim" : "knockout",
+    started,
+    active: entrants,
+    fresh,
+  });
   if (decision.kind === "regenerate") {
     // B2 fix round 2 (item 2): Start reconciles in place only. A redraw deletes every line — the slots move, printed
     // sheets stop, public pages hold the old lines — and Start has no notice to say so; Update draw (this same Generate,
@@ -471,7 +477,9 @@ export async function generateStageFixturesTx(
   // W4 T8 (FX-G2, MB-004/005; spec §6.5): a ROOT knockout that already has its lines is reconciled, never inserted into
   // by `ext_key` (6 → 7 inserted nothing and said "up to date"; 8 → 9 seated the field twice beside a second final; a
   // line that became a bye 500'd on the bye-award bulk update below). Fed stages (`config.qualified`) keep their path.
-  if (stage.kind === "knockout" && qualified === null && stage.progression === null && existing.length > 0) {
+  // W6 Task 12 (MB-007, MB-010; design §6.2, call 18): a ROOT double elimination is reconciled too, by its lane role (`doubleElimRoleKey`), and
+  // never inserted into by `ext_key` - the insert path 500'd on the bye-award bulk update whenever the new field drew more byes than the stored one.
+  if ((stage.kind === "knockout" || stage.kind === "double_elim") && qualified === null && stage.progression === null && existing.length > 0) {
     // A reconcile never asks a seat what it is waiting for, so a progression's label on a stage that no longer has a
     // progression would sit beside an empty seat for good. A root bracket's own are the bye's and the feeder's; anything else
     // is refused before a write, as the bulk updates below refuse theirs.

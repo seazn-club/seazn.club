@@ -7,14 +7,18 @@
 // bye choice from the shared RB4-L4 oracle (`rb4-l4-oracle.ts`, controller ruling 3), never from the code under test.
 import { describe, expect, it } from "vitest";
 import {
+  DOUBLE_ELIM_IDENTITY,
   KNOCKOUT_IDENTITY,
   chooseByeLine,
+  doubleElimLines,
   knockoutLines,
   knockoutUpdateDrawOffered,
   planReconcile,
   type LineIdentity,
   type SeatRef,
 } from "@/lib/bracket-reconcile";
+import { generate } from "@/server/usecases/stages/generators";
+import { expectedDeRoles } from "./double-elim-roles";
 import { engineBracketRows } from "./engine-bracket-rows";
 import { engineLineDrawPosition, rb4L4ExpectedLine, type StoredByeLine } from "./rb4-l4-oracle";
 
@@ -203,5 +207,60 @@ describe("knockoutUpdateDrawOffered", () => {
       checked++;
     }
     expect(checked).toBe(10);
+  });
+});
+
+// W6 app PR A Task 12 (MB-007, MB-010): the double elimination's line identity is its LANE ROLE - the one Rebuild carries slots by - so the
+// planner answers noop / in place for a roster change in the same frame and regenerate for a frame that moved. Rows are the app's own stored
+// numbering (`generate` through `bracketToGen`); expected role keys come from the stored `ext_key` alone (`expectedDeRoles`), never from the key
+// function under test. single-sport: none - a bracket's shape reads no sport field.
+describe("W6 double elimination reconcile identity", () => {
+  const deRows = (n: number) =>
+    generate("double_elim", { bracketReset: false }, Array.from({ length: n }, (_, i) => ({ id: `e${i + 1}`, seed: i + 1 })) as never, new Map()).map((g) => ({
+      pool_id: null as string | null,
+      round_no: g.roundNo,
+      seq_in_round: g.seqInRound,
+      ext_key: g.extKey,
+    }));
+  const idsOf = { existing: DOUBLE_ELIM_IDENTITY, fresh: DOUBLE_ELIM_IDENTITY };
+
+  it("W6 the empty case first: no lines stamp to no lines", () => {
+    expect(doubleElimLines([])).toEqual([]);
+  });
+
+  it("W6 every line's identity is its stored lane role", () => {
+    let checked = 0;
+    for (const n of [2, 3, 4, 5, 8, 9, 16]) {
+      const rows = deRows(n);
+      const want = expectedDeRoles(rows);
+      for (const l of doubleElimLines(rows)) {
+        expect(DOUBLE_ELIM_IDENTITY.key(l), `n=${n} ${l.ext_key}`).toBe(want.get(l.ext_key!));
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: lines keyed").toBeGreaterThan(40);
+  });
+
+  it("W6 a roster change inside one frame is in place; a frame that moved is regenerate; an unchanged roster is noop", () => {
+    const seatedAll = (n: number): [string, SeatRef][] => Array.from({ length: n }, (_, i) => [`e${i + 1}`, { lineId: "l", seat: "home" as const }]);
+    const active = (n: number) => new Set(Array.from({ length: n }, (_, i) => `e${i + 1}`));
+    let checked = 0;
+    // 5 -> 6, 5 -> 7, 3 -> 4 and 7 -> 8 stay in their frame (8, 8, 4, 8); 4 -> 5, 2 -> 3, 8 -> 9, 16 -> 17 do not.
+    for (const [from, to, kind] of [
+      [5, 6, "in_place"],
+      [5, 7, "in_place"],
+      [3, 4, "in_place"],
+      [7, 8, "in_place"],
+      [4, 5, "regenerate"],
+      [2, 3, "regenerate"],
+      [8, 9, "regenerate"],
+      [16, 17, "regenerate"],
+      [5, 5, "noop"],
+    ] as const) {
+      const plan = planReconcile(doubleElimLines(deRows(from)), doubleElimLines(deRows(to)), idsOf, { active: active(to), seated: new Map(seatedAll(from)) });
+      expect(plan.kind, `${from} -> ${to}`).toBe(kind);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every case driven").toBe(9);
   });
 });

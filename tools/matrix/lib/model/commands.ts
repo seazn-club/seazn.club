@@ -406,9 +406,10 @@ class Correct extends Cmd {
   }
 }
 /** The code a Generate after Start is refused with for an entrant added since the lines were drawn: a root knockout's
- *  (W4 T8) and a root league's or group's (W5 T2); null for every other kind, whose Generate the model does not expect refused. */
+ *  (W4 T8), a root double elimination's (W6 Task 12 - the same driver, `reconcileRootBracket`) and a root league's or group's (W5 T2);
+ *  null for every other kind, whose Generate the model does not expect refused. */
 function afterStartCode(stageKind: string): string | null {
-  if (stageKind === "knockout") return "KO_GENERATE_AFTER_START";
+  if (stageKind === "knockout" || stageKind === "double_elim") return "KO_GENERATE_AFTER_START";
   if (stageKind === "league" || stageKind === "group") return "RR_GENERATE_AFTER_START";
   return null;
 }

@@ -25,7 +25,7 @@ import { BUILDER_DEFAULT_KNOBS, ROW_KEYS, SPORT_KEYS, stagesForRow, type RowKey,
 import { RefusedCall, RequestTimedOut, nextMatchFixtureId, type EntrantInput, type EntrantRow, type FixtureRow, type GenerateOut, type LineupChecked, type LineupSlotWire, type OrganiserDriver, type PostedEvent, type StartOut, type WithdrawOut } from "../lib/driver/types.ts";
 import { foldStream } from "../lib/fold.ts";
 import { COMMAND_KINDS, ModelViolation, SWISS_BIAS, checkStep, commandOf, modelCommands, newModelState, type CommandKind, type ModelState } from "../lib/model/commands.ts";
-import { FENCES, fenceBlocking } from "../lib/model/fences.ts";
+import { FENCES, LIFTED_FENCES, ROSTER_TRIGGERS, fenceBlocking } from "../lib/model/fences.ts";
 import { regressionFor, vacuityOf } from "../lib/model/run-cell.ts";
 import { foldLedger, liveEntries, type LedgerEntry } from "../lib/model/ledger-fold.ts";
 import {
@@ -49,7 +49,7 @@ import { loadRegressions, type RegressionCase } from "../lib/scenario-catalogue.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bracketRoundNoText, bracketWalkoverKindsText, nextMatchStartedText, rosterLockText, roundRobinKindsText, withdrawalPendingText, withdrawalReason } from "./product-text.ts";
+import { bracketRoundNoText, bracketWalkoverKindsText, nextMatchStartedText, rosterLockText, roundRobinKindsText, wireCodeFor, withdrawalPendingText, withdrawalReason } from "./product-text.ts";
 
 const I7 = "I7-rr-no-pair-over-legs";
 const I8 = "I8-generate-named";
@@ -80,15 +80,17 @@ async function play(m: ModelState, d: ModelFakeDriver, steps: [CommandKind, numb
   for (const [kind, k, w] of steps) {
     // W5 T4 (X-CU-9): after Start the product keeps a ROOT league or group's list open (its late-entry door answers) and the
     // model does not offer the add there. The roster-lock command these sequences exercise therefore runs against a
-    // closed-field kind (double_elim: no root table, Swiss, knockout or open format), swapped in for that one step and put
-    // back, so every later step still runs the league the cell is about.
+    // closed-field stage (a knockout FED by a cut: no root table, Swiss, knockout or open format - since W6 every ROOT kind keeps
+    // its list open, so the fed stage is the one closed field left), swapped in for that one step and put back, so every later
+    // step still runs the league the cell is about.
     const closed = kind === "AddEntrant" && m.started && modelHoldsRootTable(m);
-    const was = { model: m.stageKind, fake: d.stage?.kind };
+    const was = { model: m.stageKind, modelConfig: m.stageConfig, fake: d.stage?.kind, fakeConfig: d.stage?.config };
     // `stageKind` is read-only to the model's own code; this one test seam swaps it for a step and puts it back.
-    const writable = m as { stageKind: string };
+    const writable = m as { stageKind: string; stageConfig: Readonly<Record<string, unknown>> };
     if (closed) {
-      writable.stageKind = CLOSED_FIELD_KIND;
-      if (d.stage !== null) d.stage.kind = CLOSED_FIELD_KIND;
+      writable.stageKind = CLOSED_FIELD.kind;
+      writable.stageConfig = CLOSED_FIELD.config;
+      if (d.stage !== null) { d.stage.kind = CLOSED_FIELD.kind; d.stage.config = CLOSED_FIELD.config; }
     }
     try {
       const c = commandOf(kind, k, w ?? 0, fences);
@@ -97,13 +99,16 @@ async function play(m: ModelState, d: ModelFakeDriver, steps: [CommandKind, numb
     } finally {
       if (closed) {
         writable.stageKind = was.model;
-        if (d.stage !== null && was.fake !== undefined) d.stage.kind = was.fake;
+        writable.stageConfig = was.modelConfig;
+        if (d.stage !== null && was.fake !== undefined) { d.stage.kind = was.fake; if (was.fakeConfig !== undefined) d.stage.config = was.fakeConfig; }
       }
     }
   }
 }
-/** A stage kind no exemption of entrants.ts's roster lock reads: not an open-window format, a root Swiss, knockout or table. */
-const CLOSED_FIELD_KIND = "double_elim";
+/** A stage no exemption of entrants.ts's roster lock reads: not an open-window format, a root Swiss, knockout or table. Since W6 Task 10
+ *  (RB6-L1) a double elimination is a root knockout kind, so no stage KIND is closed any more: what is left is a stage FED by a cut
+ *  (X-LE-2: `config.qualified`, no root), whose list the product still locks. */
+const CLOSED_FIELD = { kind: "knockout", config: { qualified: [] as unknown[] } };
 const violation = async (p: Promise<unknown>): Promise<ModelViolation> => {
   const e = await p.then(() => null, (x: unknown) => x);
   expect(e).toBeInstanceOf(ModelViolation);
@@ -252,10 +257,11 @@ describe("the roster lock after Start (entrants.ts) — an EXPECTED refusal, nev
     expect([lock.rootSwiss, lock.rootKnockout, lock.rootTable]).toEqual([true, true, true]);
     expect(ROSTER_LOCK.status).toBe(lock.status);
     expect(lock.openKinds.length).toBeGreaterThan(0);
-    // RR-2 tripwire: without it, a product fix silently moves the finding count to 0 and the register never hears.
-    expect(lock.code, "entrants.ts now names the roster lock: CD-T13b is closed — switch this expectation to the code and close CD-T13b in the register").toBeNull();
+    // RR-2 tripwire: without it, a product fix silently moves the finding count to 0 and the register never hears. It fired (W6 Task 10, S3):
+    // entrants.ts now throws the NAMED refusal `ENTRANT_LIST_LOCKED` (lib/knockout-refusals.ts), so CD-T13b is closed in the product.
+    expect(lock.code, "entrants.ts names the roster lock (W6 Task 10, S3): CD-T13b is closed in the product — close it in the register").toBe("ENTRANT_LIST_LOCKED");
   });
-  it("after Start, AddEntrant is refused as expected: the roster is unchanged, the cell goes on, and a code-less refusal is recorded as finding CD-T13b", async () => {
+  it("after Start, AddEntrant is refused as expected: the roster is unchanged, the cell goes on, and the product's own named refusal records no finding", async () => {
     // single-sport: the lock reads the division and stage kinds, not a sport.
     const { m, d } = await fresh();
     await play(m, d, [["Start", 0], ["AddEntrant", 0], ["AddEntrant", 1], ["Score", 0, 0]]);
@@ -264,10 +270,20 @@ describe("the roster lock after Start (entrants.ts) — an EXPECTED refusal, nev
     expect((await d.listEntrants()).length).toBe(4);
     expect(m.lateEntry).toBe(false);
     expect(m.counts.Score.accepted).toBe(1);
-    // The finding exists exactly while the product's refusal carries no domain code (read from the text, so a fix moves it).
-    const unnamed = !isNamedRefusal(lock.status, lock.wireCode);
-    expect(m.findings.get(ROSTER_LOCK_FINDING)?.count ?? 0).toBe(unnamed ? 2 : 0);
-    if (unnamed) expect(m.findings.get(ROSTER_LOCK_FINDING)?.evidence[0]).toContain(`${lock.status} ${lock.wireCode}`);
+    // The finding exists exactly while the product's refusal carries no domain code (read from the text, so a fix moves it): since W6 Task 10
+    // (S3) entrants.ts names the lock, so the fake that speaks the product's own text records none.
+    expect(isNamedRefusal(lock.status, lock.wireCode), "premise: the product's lock is named").toBe(true);
+    expect(m.findings.get(ROSTER_LOCK_FINDING)?.count ?? 0).toBe(0);
+    expect(m.steps.map((s) => s.verdict)).toEqual(["accepted", "expected-refusal", "expected-refusal", "accepted"]);
+  });
+  it("a code-less lock (the product before W6 Task 10) is still recorded as finding CD-T13b, once per refused add", async () => {
+    // single-sport: as above.
+    const { m, d } = await fresh({ rosterLock: "unnamed" });
+    await play(m, d, [["Start", 0], ["AddEntrant", 0], ["AddEntrant", 1], ["Score", 0, 0]]);
+    expect(m.counts.AddEntrant).toEqual(counts(2, { expected: 2 }));
+    expect(isNamedRefusal(lock.status, wireCodeFor(lock.status)), "premise: the status's catch-all code names nothing").toBe(false);
+    expect(m.findings.get(ROSTER_LOCK_FINDING)?.count ?? 0).toBe(2);
+    expect(m.findings.get(ROSTER_LOCK_FINDING)?.evidence[0]).toContain(`${lock.status} ${wireCodeFor(lock.status)}`);
     expect(m.steps.map((s) => s.verdict)).toEqual(["accepted", "expected-refusal", "expected-refusal", "accepted"]);
   });
   it("a product that NAMES the lock records no finding, and the refusal is still expected", async () => {
@@ -334,13 +350,13 @@ describe("the roster lock after Start (entrants.ts) — an EXPECTED refusal, nev
     const { m, d } = await fresh();
     await play(m, d, [["Start", 0]]);
     const at = (over: Partial<ModelState>) => rosterLocked({ ...m, ...over });
-    expect(at({ stageKind: CLOSED_FIELD_KIND }), "premise: a started closed-field stage is locked").toBe(true);
+    expect(at({ stageKind: CLOSED_FIELD.kind, stageConfig: CLOSED_FIELD.config }), "premise: a started closed-field stage is locked").toBe(true);
     expect(at({ stageKind: "swiss", stageConfig: { rounds: 3 } }), "a running root Swiss").toBe(false);
     expect(at({ stageKind: "swiss", stageConfig: { rounds: 3 }, completed: true }), "a complete Swiss").toBe(true);
     expect(at({ stageKind: "swiss", stageConfig: { rounds: 3, qualified: [] } }), "a Swiss seeded by a cut is not a root Swiss").toBe(true);
     expect(at({ stageKind: "swiss", stageConfig: { rounds: 3 }, started: false }), "before Start nothing is locked").toBe(false);
   });
-  it("W4 T9: a started ROOT knockout is not roster-locked (the product's late-entry door answers) and the model does not offer the add there; every other closed kind still is", async () => {
+  it("W4 T9: a started ROOT knockout is not roster-locked (the product's late-entry door answers) and the model does not offer the add there (a double elimination too since W6); a stage fed by a cut still is", async () => {
     // single-sport: the lock reads stage kinds and the stage's state, not a sport.
     const { m, d } = await fresh();
     await play(m, d, [["Start", 0]]);
@@ -362,15 +378,9 @@ describe("the roster lock after Start (entrants.ts) — an EXPECTED refusal, nev
     expect(modelHoldsRootKnockout(fed)).toBe(false);
     expect(rosterLocked(fed)).toBe(true);
     expect(commandOf("AddEntrant", 0, 0, true).check(fed)).toBe(true);
-    // A double elimination stays locked, and the add stays offered (to be refused). (A league is a root TABLE since W5 T4:
-    // its own test below.)
-    for (const kind of ["double_elim"]) {
-      expect(ROOT_KNOCKOUT_KINDS, `premise: ${kind} is no root knockout kind`).not.toContain(kind);
-      const s = at({ stageKind: kind });
-      expect(modelHoldsRootKnockout(s), kind).toBe(false);
-      expect(rosterLocked(s), kind).toBe(true);
-      expect(commandOf("AddEntrant", 0, 0, true).check(s), kind).toBe(true);
-    }
+    // W6 Task 10 (RB6-L1): a double elimination is a root knockout kind too, so the sweep above covered it (its late-entry door places,
+    // parks or refuses); it is no longer a closed kind. (A league is a root TABLE since W5 T4: its own test below.)
+    expect(ROOT_KNOCKOUT_KINDS, "premise: the product declares a double elimination a root knockout kind").toContain("double_elim");
   });
   it("W4 T9: the model's fake refuses loudly, not with a seatless entrant, if a test posts a late add into a started root knockout", async () => {
     // single-sport: the lock reads the stage kind, not a sport.
@@ -411,9 +421,9 @@ describe("W5 T4 (X-CU-9): a started ROOT league or group is not roster-locked", 
     expect(rosterLocked(fed)).toBe(true);
     expect(commandOf("AddEntrant", 0, 0, true).check(fed)).toBe(true);
     // A closed-field kind is no table: locked, and the add is offered.
-    expect(TABLE_STAGE_KINDS).not.toContain(CLOSED_FIELD_KIND);
-    expect(modelHoldsRootTable(at({ stageKind: CLOSED_FIELD_KIND }))).toBe(false);
-    expect(rosterLocked(at({ stageKind: CLOSED_FIELD_KIND }))).toBe(true);
+    expect(TABLE_STAGE_KINDS).not.toContain(CLOSED_FIELD.kind);
+    expect(modelHoldsRootTable(at({ stageKind: CLOSED_FIELD.kind, stageConfig: CLOSED_FIELD.config }))).toBe(false);
+    expect(rosterLocked(at({ stageKind: CLOSED_FIELD.kind, stageConfig: CLOSED_FIELD.config }))).toBe(true);
     // The fake: loud, not a seatless entrant.
     if (d.stage === null) throw new Error("test: no stage");
     const before = (await d.listEntrants()).length;
@@ -613,7 +623,7 @@ describe("final batch F-1(b), widened by G-1: the bracket fences steer the walk 
     expect(checked).toBe(2 * PENDING_STATUSES.length);
     expect(PENDING_STATUSES.length).toBeGreaterThan(0);
   });
-  it("G-1 (T15-R8, T16-R3): each bracket fence applies on exactly the stage kinds × trigger branches its committed cases' finding commands show — withdraw while waiting on a TBD seat: knockout (MB-002/003), stepladder (MB-008), double elim (MB-009); generate after an added entrant: double elim (MB-007); generate after a withdrawal: double elim (MB-010) — knockout's MB-004/005 are fixed (W4 T8), so no open case witnesses it there — each kind one the product's bracket withdrawal and generation share (stages.ts BRACKET_WALKOVER_KINDS)", async () => {
+  it("G-1 (T15-R8, T16-R3): each bracket fence applies on exactly the stage kinds × trigger branches its OPEN committed cases' finding commands show — withdraw while waiting on a TBD seat: knockout (MB-002/003) and stepladder (MB-008); the Generate fence is LIFTED (W6 Task 12: MB-007/010 fixed beside MB-004/005) and guards no kind on either branch — each kind one the product's bracket withdrawal and generation share (stages.ts BRACKET_WALKOVER_KINDS)", async () => {
     const walkover = bracketWalkoverKindsText();
     expect(walkover.length, "BRACKET_WALKOVER_KINDS read empty").toBeGreaterThan(0);
     // A started knockout where e1 waits on a TBD seat in the final. Each
@@ -636,7 +646,10 @@ describe("final batch F-1(b), widened by G-1: the bracket fences steer the walk 
     let probes = 0;
     for (const id of [KO_TBD, KO_GEN]) {
       const want = witnessed(id);
-      expect(want.size, `${id}: no open committed case witnesses it`).toBeGreaterThan(0);
+      // A LIFTED fence is witnessed by FIXED cases and guards nothing: no open case names it, and no branch × kind applies (below).
+      const lifted = LIFTED_FENCES.includes(id);
+      if (lifted) expect(want.size, `${id}: lifted - no OPEN committed case may witness it`).toBe(0);
+      else expect(want.size, `${id}: no open committed case witnesses it`).toBeGreaterThan(0);
       const fence = FENCES.find((f) => f.id === id);
       if (fence === undefined) throw new Error(`no fence ${id}`);
       const branches = BRANCHES[fence.blocks] ?? [];
@@ -669,6 +682,15 @@ describe("final batch F-1(b), widened by G-1: the bracket fences steer the walk 
     }
     expect([...seen.values()].reduce((a, n) => a + n, 0)).toBe(cases.length);
     console.info(`T16-R3: ${cases.length} bracket-fence case(s) by branch ${JSON.stringify(Object.fromEntries(seen))}`);
+    // The lifted Generate fence's FIXED cases (MB-004/005 knockout, MB-007/010 double elim) still yield their branch from their finding
+    // commands, and a case that names a trigger names the one its commands show - so the derivation is exercised on the Generate branch too.
+    const fixedGen = loadRegressions().filter((r) => r.status === "fixed" && r.fence === KO_GEN);
+    expect(fixedGen.map((r) => r.id).sort(), "premise: the lifted Generate fence's fixed cases").toEqual(["MB-004", "MB-005", "MB-007", "MB-010"]);
+    for (const r of fixedGen) {
+      const branch = branchOf(r, "Generate");
+      expect(ROSTER_TRIGGERS as readonly string[], r.id).toContain(branch);
+      if (r.trigger !== undefined) expect(branch, `${r.id}: the trigger it names`).toBe(r.trigger);
+    }
     // The refusals, and one sequence per branch, on synthetic command lists.
     expect(branchFrom("x", ["Generate", "AddEntrant", "Generate"], "Generate")).toBe("added");
     expect(branchFrom("x", ["Start", "Withdraw", "Generate"], "Generate")).toBe("withdrawn");
@@ -697,39 +719,38 @@ describe("final batch F-1(b), widened by G-1: the bracket fences steer the walk 
     expect(checked).toBeGreaterThan(TERMINAL_STATUSES.length + 2);
     expect(s.fenced.get(KO_TBD) ?? 0).toBe(0);
   });
-  it("MB-004/005 FIXED (W4 T8, FX-G2): Generate is offered on a knockout with fixtures once the roster changed — an entrant added (MB-005) or one withdrawn (MB-004) — and double elim keeps the fence (MB-007/010 open)", async () => {
+  it("MB-004/005/007/010 FIXED (W4 T8 FX-G2; W6 Task 12): Generate is offered on a knockout AND a double elimination with fixtures once the roster changed - an entrant added (MB-005, MB-007) or one withdrawn (MB-004, MB-010) - and the fence counts nothing on either", async () => {
     const s = await ko();
     const e2 = s.entrants[1];
     if (e2 === undefined) throw new Error("test: four entrants");
-    // The premise, read from the committed file: both cases are fixed, their double-elim twins open.
+    // The premise, read from the committed file: all four cases are fixed - the knockout pair by W4, the double-elimination pair by W6 Task 12.
     const status = new Map(loadRegressions().map((r) => [r.id, r.status]));
-    expect(["MB-004", "MB-005", "MB-007", "MB-010"].map((id) => status.get(id))).toEqual(["fixed", "fixed", "open", "open"]);
+    expect(["MB-004", "MB-005", "MB-007", "MB-010"].map((id) => status.get(id))).toEqual(["fixed", "fixed", "fixed", "fixed"]);
     let checked = 0;
-    for (const [label, over] of [["added", { lateEntry: true }], ["withdrawn", { withdrawn: new Set([e2]) }]] as const) {
-      const ko2: ModelState = { ...s, ...over, fenced: new Map() };
-      expect(commandOf("Generate", 0, 0, true).check(ko2), `knockout ${label}`).toBe(true);
-      expect(ko2.fenced.get(KO_GEN) ?? 0, `knockout ${label}: not fenced`).toBe(0);
-      const de: ModelState = { ...s, ...over, stageKind: "double_elim", fenced: new Map() };
-      expect(commandOf("Generate", 0, 0, true).check(de), `double elim ${label}`).toBe(false);
-      expect(de.fenced.get(KO_GEN), `double elim ${label}: still fenced`).toBe(1);
-      checked += 2;
+    for (const stageKind of ["knockout", "double_elim"]) {
+      for (const [label, over] of [["added", { lateEntry: true }], ["withdrawn", { withdrawn: new Set([e2]) }]] as const) {
+        const st: ModelState = { ...s, ...over, stageKind, fenced: new Map() };
+        expect(commandOf("Generate", 0, 0, true).check(st), `${stageKind} ${label}`).toBe(true);
+        expect(st.fenced.get(KO_GEN) ?? 0, `${stageKind} ${label}: not fenced`).toBe(0);
+        checked++;
+      }
     }
     expect(checked).toBe(4);
   });
-  it("MB-004/005: on every other kind the Generate fences are what their committed cases witness — the round robins #879's, the open double-elim cases this fence, knockout and the rest none", async () => {
+  it("MB-004/005/007/010: on every other kind the Generate fences are what their committed cases witness - no OPEN case names the fence, so no kind is fenced (the round robins' #879 is lifted too)", async () => {
     const s: ModelState = { ...(await ko()), lateEntry: true };
     expect(commandOf("Generate", 0, 0, true).check({ ...s, fixtures: new Map(), fenced: new Map() }), "no fixtures").toBe(true);
     const rr = roundRobinKindsText();
-    const fencedOn = witnessed(KO_GEN).get("added") ?? [];
-    expect(fencedOn.length, "no committed case shows the added-entrant branch").toBeGreaterThan(0);
-    expect(fencedOn, "knockout's case is fixed: nothing open witnesses the fence there").not.toContain("knockout");
+    expect(witnessed(KO_GEN).size, "the fence is lifted: nothing open witnesses it on any branch").toBe(0);
     let checked = 0;
     for (const stageKind of [...BRACKET_STAGE_KINDS, "swiss", ...rr]) {
-      const want = fencedOn.includes(stageKind) ? KO_GEN : null;
-      expect(fenceBlocking({ ...s, stageKind }, "Generate", true)?.id ?? null, stageKind).toBe(want);
-      checked++;
+      for (const over of [{ lateEntry: true }, { lateEntry: false, withdrawn: new Set([s.entrants[1]!]) }] as const) {
+        expect(fenceBlocking({ ...s, ...over, stageKind }, "Generate", true)?.id ?? null, `${stageKind} ${Object.keys(over)[0]}`).toBeNull();
+        checked++;
+      }
     }
-    expect(checked).toBe(BRACKET_STAGE_KINDS.size + 1 + rr.length);
+    expect(checked).toBe(2 * (BRACKET_STAGE_KINDS.size + 1 + rr.length));
+    expect(BRACKET_STAGE_KINDS.has("double_elim"), "premise: the sweep reaches double elimination").toBe(true);
   });
   it("W4 T8: after Start the model expects a knockout's Generate refused (KO_GENERATE_AFTER_START) exactly when an entrant was added since the lines were drawn — never after a withdrawal (the named no-op), before Start, with no lines, or on another kind", async () => {
     const s = await ko();
@@ -744,7 +765,8 @@ describe("final batch F-1(b), widened by G-1: the bracket fences steer the walk 
       ["started, unchanged", s, false],
       ["not started, added", { ...s, started: false, lateEntry: true }, false],
       ["started, added, no lines", { ...s, lateEntry: true, fixtures: new Map() }, false],
-      ["double elim, started, added", { ...s, stageKind: "double_elim", lateEntry: true }, false],
+      ["double elim, started, added (W6 Task 12: the same KO_GENERATE_AFTER_START as a knockout's)", { ...s, stageKind: "double_elim", lateEntry: true }, true],
+      ["double elim, started, withdrawn only (the named no-op)", { ...s, stageKind: "double_elim", withdrawn: new Set([e2]) }, false],
       ["league, started, added (W5 T2: RR_GENERATE_AFTER_START)", { ...s, stageKind: "league", lateEntry: true }, true],
       ["group, started, added (W5 T2)", { ...s, stageKind: "group", lateEntry: true }, true],
       ["league, started, withdrawn only", { ...s, stageKind: "league", withdrawn: new Set([e2]) }, false],

@@ -13,6 +13,7 @@
 //     the gap it looks at (it must not turn red the day the gap is fixed); it asserts only that it reached the state it
 //     describes (a premise guard), so a rig that silently stopped reaching it fails loudly instead of printing a lie.
 //     The file's last `it` counts the lines: eight.
+//     Task 12 flipped observation 4's MB-007 and MB-010 sweeps: they now assert the FIXED truth (no size throws) and say which sizes used to.
 //
 // Real Postgres; skipped without DATABASE_URL. single-sport notes: badminton carries the bracket observations (the
 // bracket reads no sport field); chess (boardgame) is used once, for the drawn-game observation; generic carries the fed
@@ -405,9 +406,10 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
     observe("small-fields", `Generate at 0 entrants -> ${a.ok ? "no refusal (generated)" : a.says}; at 1 entrant -> ${b.ok ? "no refusal (generated)" : b.says}; fixtures written by the two Generates: ${n}`);
   }, 120_000);
 
-  it("W6 observation 4 (MB-007 / MB-010 / MB-009): the three catalogue refusals, re-driven by hand through the usecases", async () => {
-    // The pattern seen (stated, not asserted - an observation must not turn red when the gap is fixed): the Generate refuses when the
-    // regenerated bracket has MORE bye lines than the one stored, i.e. a line that was a real match is redrawn as a bye.
+  it("W6 observation 4 (MB-007 / MB-010 / MB-009): MB-007 and MB-010 no longer 500 at any size (Task 12); MB-009 was never reproduced", async () => {
+    // Task 1 saw the Generate refuse (HTTP 500) exactly when the regenerated bracket had MORE bye lines than the one stored, i.e. a line that was
+    // a real match is redrawn as a bye. Task 12 FLIPPED the two sweeps below from "these sizes threw" to "no size throws": a Generate over a
+    // double elimination that already has lines is a reconcile (`double-elim-reconcile.test.ts` drives what it WRITES).
     const byes = (n: number) => { let frame = 1; while (frame < n) frame *= 2; return frame - n; };
     // MB-007: an entrant ADDED after Generate and before Start, then Generate again — a sweep, counted.
     const ADDED = MB007_SIZES;
@@ -418,14 +420,14 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
       const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
       addedRes.push({ n, error: !out.ok, says: out.ok ? `ok (${(await rowsOf(r.stageId)).length} lines)` : out.says });
     }
-    // Counts against the stated pattern (expected from the bye arithmetic, not from the run): the sizes that threw and the sizes that did not.
-    // Red here means MB-007 changed (Task 12 fixes it) - flip the expected split knowingly then.
+    // The sizes that threw before Task 12 (expected from the bye arithmetic, not from the run): the sweep still reaches every one of them,
+    // and none throws now.
     const addedThrow = ADDED.filter((n) => byes(n + 1) > byes(n));
-    expect(addedRes.filter((x) => x.error).map((x) => x.n), "MB-007: the sizes that threw").toEqual(addedThrow);
-    expect(addedRes.filter((x) => !x.error).map((x) => x.n), "MB-007: the sizes that did not").toEqual(ADDED.filter((n) => !addedThrow.includes(n)));
-    expect(addedThrow.length > 0 && addedThrow.length < ADDED.length, "anti-vacuity: the sweep has both sides").toBe(true);
+    expect(addedThrow, "anti-vacuity: the sweep still reaches the sizes that used to throw").toEqual([2, 4, 8, 16]);
+    expect(addedRes.length, "MB-007: every size driven").toBe(ADDED.length);
+    expect(addedRes.filter((x) => x.error).map((x) => x.n), "MB-007 closed: no size throws").toEqual([]);
     const mb007 = `add an entrant before Start, then Generate (${addedRes.length} sizes) -> ${addedRes.map((x) => `n=${x.n}+1: ${x.says}`).join(" | ")}; ` +
-      `errors at n=[${addedRes.filter((x) => x.error).map((x) => x.n).join(",")}]; pattern "errors exactly when the new field draws MORE byes than the old": ${addedRes.every((x) => x.error === (byes(x.n + 1) > byes(x.n)))}`;
+      `errors at n=[${addedRes.filter((x) => x.error).map((x) => x.n).join(",")}] (sizes that threw before Task 12: [${addedThrow.join(",")}])`;
 
     // MB-010: an entrant WITHDRAWN after Start, then Generate again — a sweep, counted.
     const WITHDRAWN = MB010_SIZES;
@@ -439,11 +441,11 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
       withdrawnRes.push({ n, error: !out.ok, says: out.ok ? `Generate ok (${(await rowsOf(r.stageId)).length} lines)` : out.says });
     }
     const withdrawnThrow = WITHDRAWN.filter((n) => byes(n - 1) > byes(n));
-    expect(withdrawnRes.filter((x) => x.error).map((x) => x.n), "MB-010: the sizes that threw").toEqual(withdrawnThrow);
-    expect(withdrawnRes.filter((x) => !x.error).map((x) => x.n), "MB-010: the sizes that did not").toEqual(WITHDRAWN.filter((n) => !withdrawnThrow.includes(n)));
-    expect(withdrawnThrow.length > 0 && withdrawnThrow.length < WITHDRAWN.length, "anti-vacuity: the sweep has both sides").toBe(true);
+    expect(withdrawnThrow, "anti-vacuity: the sweep still reaches the sizes that used to throw").toEqual([4, 6, 7, 8, 16]);
+    expect(withdrawnRes.length, "MB-010: every size driven").toBe(WITHDRAWN.length);
+    expect(withdrawnRes.filter((x) => x.error).map((x) => x.n), "MB-010 closed: no size throws").toEqual([]);
     const mb010 = `withdraw an entrant after Start, then Generate (${withdrawnRes.length} sizes) -> ${withdrawnRes.map((x) => `n=${x.n}-1: ${x.says}`).join(" | ")}; ` +
-      `errors at n=[${withdrawnRes.filter((x) => x.error).map((x) => x.n).join(",")}]; pattern "errors exactly when the new field draws MORE byes than the old": ${withdrawnRes.every((x) => x.error === (byes(x.n - 1) > byes(x.n)))}`;
+      `errors at n=[${withdrawnRes.filter((x) => x.error).map((x) => x.n).join(",")}] (sizes that threw before Task 12: [${withdrawnThrow.join(",")}])`;
 
     const mb009 = await mb009Sweep();
     observe("MB", `MB-007: ${mb007} || MB-010: ${mb010} || MB-009: ${mb009.checked} of ${mb009.combos} combinations accepted (see the pin): ${mb009.lines.join(" | ")}`);

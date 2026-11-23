@@ -285,7 +285,8 @@ describe("model.ts", () => {
   it("a fenced run over one cell exits 0 and writes model-report.json with the logged seed, the unknowns, the findings and the informative steps; the known finding is printed and changes nothing", async () => {
     const io = capture();
     const dir = reportDir();
-    expect(await runModel(deps(), ["--run-id", "mr", "--report-dir", dir, ...ONE])).toBe(0);
+    // W6 Task 10 (S3): the product names its roster lock now, so the known CD-T13b finding is driven through a code-less fake.
+    expect(await runModel(deps({ driverFor: () => new ModelFakeDriver({ fedTable: true, rosterLock: "unnamed" }) }), ["--run-id", "mr", "--report-dir", dir, ...ONE])).toBe(0);
     const rep = JSON.parse(readFileSync(join(dir, "mr", "model-report.json"), "utf8")) as {
       runId: string; harnessCommit: string;
       cells: { cell: string; seed: number; failure: unknown; vacuous: string[]; verdict: string; unknowns: Record<string, number>; findings: Record<string, { count: number; evidence: string[] }>; informativeSteps: number; replayOf: string | null }[];
