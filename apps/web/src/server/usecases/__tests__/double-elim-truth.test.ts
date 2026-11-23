@@ -1,0 +1,500 @@
+// W6 double elimination, app PR A, Task 1 (R5, R20): the TRUTH RUN on the `double_elim` row, and the pins that hold today.
+//
+// Two kinds of test live here.
+//
+//  1. PINS (green on main, kept): n=2 and n=3 stay offered (RB6-E3, E4; ruling 304), a double elimination offers no third
+//     place (RB6-M4), the gate still answers one key for double elimination and page playoff (RB6-N1). Expected values are
+//     the rulebook's (`rulebook-W6-double-elim.md` §5) and the engine's own generator output, never a count typed from what
+//     the app stores today.
+//
+//  2. OBSERVATIONS (8, one `it` each): every "today" the W6 design states was a READ of the code. A behavioural gap only
+//     enters the backlog once it is SEEN (R5), so each observation drives the real usecases and prints one
+//     `OBSERVED <id>: <what>` line the controller copies into the truth-run record. An observation asserts nothing about
+//     the gap it looks at (it must not turn red the day the gap is fixed); it asserts only that it reached the state it
+//     describes (a premise guard), so a rig that silently stopped reaching it fails loudly instead of printing a lie.
+//     The file's last `it` counts the lines: eight.
+//
+// Real Postgres; skipped without DATABASE_URL. single-sport notes: badminton carries the bracket observations (the
+// bracket reads no sport field); chess (boardgame) is used once, for the drawn-game observation; generic carries the fed
+// draw (the league feeding it needs a cheap result writer).
+import { afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { EngineError } from "@seazn/engine/core";
+import { generateDoubleElim } from "@seazn/engine/scheduling";
+import { sql } from "@/lib/db";
+import { isByeLine } from "@/lib/bye-line";
+import { formatKnobsShown } from "@/lib/division-builder/format-choice";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { HttpError } from "@/lib/errors";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { ENGINE_HTTP } from "@/server/api-v1/http";
+import { appendEvent } from "@/server/engine-db";
+import { fixtureRow, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
+import { createCompetition } from "../competitions";
+import { createDivision, patchDivision } from "../divisions";
+import { createEntrants, patchEntrant } from "../entrants";
+import { stageNeedsDoubleElimGate } from "../format-gates";
+import { applySchedule, autoSchedule, putScheduleSettings, startDivision } from "../schedule";
+import { completeStage, confirmSeedProposal, createStages, generateStageFixtures } from "../stages";
+import { createCourt, createVenue } from "../venues";
+import { withdrawEntrantCascade } from "../withdrawal";
+import { seedOrg } from "./_seed";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+
+afterAll(async () => {
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = g._sql;
+  g._sql = undefined;
+  await client?.end();
+});
+
+// ─── the OBSERVED ledger ───────────────────────────────────────────────────────────────────────────────────────────────
+
+const observed: string[] = [];
+function observe(id: string, what: string): void {
+  const line = `OBSERVED ${id}: ${what}`;
+  observed.push(line);
+  console.log(line);
+}
+
+/** An error as the answer a caller would get: class, the HTTP status the API would send, the code, the message. */
+function answer(err: unknown): string {
+  if (err instanceof HttpError) {
+    const e = err as HttpError & { code?: string; featureKey?: string; extra?: unknown };
+    return `HttpError status=${e.status} code=${e.code ?? "-"} featureKey=${e.featureKey ?? "-"} message=${JSON.stringify(e.message)}`;
+  }
+  if (EngineError.is(err)) {
+    return `EngineError code=${err.code} httpStatus=${ENGINE_HTTP[err.code] ?? "unmapped"} message=${JSON.stringify(err.message)} data=${JSON.stringify(err.data ?? null)}`;
+  }
+  const e = err as Error;
+  return `${e?.constructor?.name ?? typeof err} message=${JSON.stringify(e?.message ?? String(err))}`;
+}
+
+async function attempt<T>(run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; says: string }> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (err) {
+    return { ok: false, says: answer(err) };
+  }
+}
+
+// ─── the rig ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const BADMINTON = { sport_key: "badminton", variant_key: "bwf", config: {} };
+
+interface Rig {
+  auth: AuthCtx;
+  divisionId: string;
+  competitionId: string;
+  entrants: string[];
+  stageId: string;
+  courts: string[];
+}
+
+/** A pro org, a division of `n` seeded individuals, two courts and saved schedule settings, and one stage of `kind`
+ *  (generated unless `generate` is false). */
+async function rig(
+  n: number,
+  opts: { generate?: boolean; kind?: "double_elim"; config?: Record<string, unknown>; sport?: typeof BADMINTON } = {},
+): Promise<Rig> {
+  const { auth } = await seedOrg("pro");
+  const suffix = randomUUID().slice(0, 8);
+  const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 truth " + suffix, visibility: "private", branding: {} });
+  const sport = opts.sport ?? BADMINTON;
+  const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + suffix, ...sport });
+  const created = await createEntrants(
+    auth,
+    division.id,
+    Array.from({ length: n }, (_, i) => ({ kind: "individual" as const, display_name: `E${i + 1}`, seed: i + 1, members: [] })),
+  );
+  const venue = await createVenue(auth, { name: "Main " + suffix, sort: 0 });
+  const courts = [
+    (await createCourt(auth, venue.id, { name: "Court 1", sort: 0, tags: [] })).id,
+    (await createCourt(auth, venue.id, { name: "Court 2", sort: 1, tags: [] })).id,
+  ];
+  await putScheduleSettings(auth, division.id, {
+    config: { startAt: "2030-08-01T09:00:00.000Z", matchMinutes: 30, gapMinutes: 0, courts, perEntrantMinRest: 0, blackouts: [], sessionWindows: [] },
+    tz: "UTC",
+  });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: opts.kind ?? "double_elim", name: "DE", config: opts.config ?? {}, progression: null });
+  if (opts.generate !== false) await generateStageFixtures(auth, stage!.id);
+  return { auth, divisionId: division.id, competitionId: comp.id, entrants: created.map((e) => e.id), stageId: stage!.id, courts };
+}
+
+/** Generate's rows with the court each holds, keyed by `ext_key`. */
+async function laidOut(stageId: string) {
+  return sql<{ ext_key: string; status: string; court_id: string | null; scheduled_at: Date | null; home: string | null; away: string | null; home_label: string | null; away_label: string | null }[]>`
+    select ext_key, status, court_id, scheduled_at, home_entrant_id as home, away_entrant_id as away,
+           home_slot_label ->> 'key' as home_label, away_slot_label ->> 'key' as away_label
+      from fixtures where stage_id = ${stageId} order by round_no, seq_in_round`;
+}
+
+/** BUILD the whole stage and apply it, the way the Schedule tab's "Build" does. */
+async function buildAndApply(auth: AuthCtx, stageId: string): Promise<number> {
+  const build = await autoSchedule(auth, stageId, { only_unlocked: false, mode: "build" });
+  await applySchedule(auth, stageId, {
+    assignments: build.assignments.map((a) => ({ fixture_id: a.fixture_id, scheduled_at: a.scheduled_at, court_id: a.court_id })),
+    source: "auto",
+  });
+  return build.assignments.length;
+}
+
+const extKeys = async (stageId: string) => (await rowsOf(stageId)).map((r) => r.ext_key!).sort();
+
+// ─── PINS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
+  it("W6 n=2: one winners' match, no losers' match, a grand final of the same pair", async () => {
+    const r = await rig(2);
+    const keys = await extKeys(r.stageId);
+    // RB6-E3 (rulebook §5, "Small fields"): two entrants play one winners' match and a grand final. Both lines are real.
+    expect(keys, "RB6-E3: the stored line set at n=2").toEqual(["gf", "wb-r0-i0"]);
+    // The engine's own declaration of the same shape (derived from the generator, not from the stored rows).
+    const engineKeys = generateDoubleElim({ entrants: ["a", "b"] }).fixtures.map((f) => f.id).sort();
+    expect(engineKeys, "the engine draws the same two lines").toEqual(keys);
+    const rows = await rowsOf(r.stageId);
+    const wb = rows.find((x) => x.ext_key === "wb-r0-i0")!;
+    const gf = rows.find((x) => x.ext_key === "gf")!;
+    expect([wb.home_entrant_id, wb.away_entrant_id].sort(), "RB6-E3: the winners' match seats both entrants").toEqual([...r.entrants].sort());
+    expect(isByeLine(wb), "the winners' match is a real match").toBe(false);
+    expect(wb.winner_to_fixture, "its winner goes to the grand final").toBe(gf.id);
+    expect(wb.loser_to_fixture, "its loser goes to the grand final too (the grand final's other seat)").toBe(gf.id);
+  });
+
+  it("W6 n=3: seed 1 holds the bye; six lines, four of them matches", async () => {
+    const r = await rig(3);
+    const keys = await extKeys(r.stageId);
+    // RB6-E4 and the engine's bracket shape: k = 2 winners' rounds, two losers' rounds, so the losers' final `lb-r1-i0` exists.
+    const SIX = ["gf", "lb-r0-i0", "lb-r1-i0", "wb-r0-i0", "wb-r0-i1", "wb-r1-i0"];
+    expect(keys, "RB6-E4: the stored line set at n=3").toEqual(SIX);
+    expect(generateDoubleElim({ entrants: ["a", "b", "c"] }).fixtures.map((f) => f.id).sort(), "the engine draws the same six").toEqual(SIX);
+
+    const rows = await rowsOf(r.stageId);
+    const by = new Map(rows.map((x) => [x.ext_key!, x]));
+    const seed1 = r.entrants[0]!;
+    // wb-r0-i0 is the bye: seed 1's line, no opponent, decided without play.
+    const bye = by.get("wb-r0-i0")!;
+    expect(isByeLine(bye), "wb-r0-i0 is the bye line").toBe(true);
+    expect([bye.home_entrant_id, bye.away_entrant_id].filter((x) => x !== null), "seed 1 holds the bye").toEqual([seed1]);
+    // Seed 1 already sits in winners' round 2 (the WB final).
+    const wbFinal = by.get("wb-r1-i0")!;
+    expect([wbFinal.home_entrant_id, wbFinal.away_entrant_id].includes(seed1), "RB6-E4: seed 1 sits in the winners' final").toBe(true);
+    // lb-r0-i0 has ONE dead seat: it is fed, on one side, by the LOSER of the bye line (a bye names no loser).
+    const lb0 = by.get("lb-r0-i0")!;
+    expect(bye.loser_to_fixture, "the bye line's loser edge points at lb-r0-i0").toBe(lb0.id);
+    const lb0FedByBye = rows.filter((x) => x.loser_to_fixture === lb0.id || x.winner_to_fixture === lb0.id);
+    expect(lb0FedByBye.map((x) => x.ext_key).sort(), "lb-r0-i0 is fed by the two round-1 lines").toEqual(["wb-r0-i0", "wb-r0-i1"]);
+    // The four matches to play (RB6-E4): 2 v 3, the winners' final, the losers' final, the grand final.
+    const match = new Set(["wb-r0-i1", "wb-r1-i0", "lb-r1-i0", "gf"]);
+    const twoVThree = by.get("wb-r0-i1")!;
+    expect([twoVThree.home_entrant_id, twoVThree.away_entrant_id].sort(), "RB6-E4: the one real round-1 match is 2 v 3").toEqual([r.entrants[1], r.entrants[2]].sort());
+    expect(match.size, "anti-vacuity: four matches named").toBe(4);
+    let checked = 0;
+    for (const k of match) {
+      expect(isByeLine(by.get(k)!), `${k} is not a bye line`).toBe(false);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four lines checked").toBe(4);
+    // and no line of the six but the bye and lb-r0-i0 is outside the match set
+    expect(SIX.filter((k) => !match.has(k)).sort(), "the two lines that are not matches").toEqual(["lb-r0-i0", "wb-r0-i0"]);
+  });
+
+  it("W6 third place is not offered on a double elimination", () => {
+    // RB6-M4 (rulebook §5): no third-place match is offered on a double elimination. The builder's knob is shown only for a
+    // template that draws a `knockout` stage (format-choice.ts `hasKnockoutStage`).
+    expect(formatKnobsShown("double_elim").thirdPlace, "RB6-M4: the double_elim template shows no Third place control").toBe(false);
+    // The positive pair: a knockout template does show it, so the false above is not an artefact of the question.
+    expect(formatKnobsShown("knockout").thirdPlace, "positive pair: the knockout template shows it").toBe(true);
+  });
+
+  it("W6 the stage card mounts Third place for a knockout stage only", async () => {
+    // The second mount (`components/v2/stages-panel.tsx`) cannot render in this node-environment suite, so this is a SOURCE pin:
+    // the one JSX block that mounts <StageThirdPlace> sits directly behind `stage.kind === "knockout" &&`. A mutation that
+    // widens it (to `!== "double_elim"`, or drops the guard) turns this red; the screenshot at n=5 is the rendered witness.
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const src = readFileSync(resolve(__dirname, "../../../components/v2/stages-panel.tsx"), "utf8");
+    const mounts = src.match(/<StageThirdPlace\b/g) ?? [];
+    expect(mounts.length, "anti-vacuity: the panel mounts <StageThirdPlace> exactly once").toBe(1);
+    expect(src, "RB6-M4: the mount sits behind a knockout-only guard").toMatch(/stage\.kind === "knockout" && \(\s*<StageThirdPlace\b/);
+  });
+});
+
+describe("W6 truth run: the gate pin", () => {
+  it("W6 the gate still answers one key for double elimination and page playoff", () => {
+    // RB6-N1 (rulebook §5): one entitlement (`formats.double_elim`) covers the two kinds, on purpose. Nothing in W6 edits it.
+    const gated = ["double_elim", "page_playoff", "knockout", "stepladder", "league", "group", "swiss", "americano", "ladder"].filter((k) => stageNeedsDoubleElimGate(k));
+    expect(gated.sort(), "RB6-N1: exactly these two kinds").toEqual(["double_elim", "page_playoff"]);
+  });
+});
+
+// ─── OBSERVATIONS ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, §9, §11)", () => {
+  it("W6 observation 1 (carried 1): which lines of a field of five hold a court after Generate, BUILD and apply", async () => {
+    const r = await rig(5);
+    const before = await laidOut(r.stageId);
+    const lb = (k: string) => before.find((x) => x.ext_key === k)!;
+    // premise: the three lines the design names are stored, and `lb-r0-i1` (both feeders dead) is already void at Generate
+    expect(before.map((x) => x.ext_key).sort(), "premise: n=5 stores the 5-field double elimination").toContain("lb-r0-i1");
+    const placed = await buildAndApply(r.auth, r.stageId);
+    const after = await laidOut(r.stageId);
+    const held = after.filter((x) => x.court_id !== null).map((x) => x.ext_key);
+    const heldLb = ["lb-r0-i0", "lb-r0-i1", "lb-r1-i0", "lb-r1-i1", "lb-r2-i0", "lb-r3-i0"].filter((k) => after.some((x) => x.ext_key === k));
+    expect(after.length, "premise: the board was read back").toBeGreaterThan(0);
+    observe(
+      "carried-1",
+      `n=5 Generate -> BUILD(${placed} assignments) -> apply: lines holding a court_id = [${held.join(", ")}]; ` +
+        `before BUILD lb-r0-i0=${lb("lb-r0-i0").status}/${lb("lb-r0-i0").home_label ?? "-"}|${lb("lb-r0-i0").away_label ?? "-"}, ` +
+        `lb-r0-i1=${lb("lb-r0-i1").status}/${lb("lb-r0-i1").home_label ?? "-"}|${lb("lb-r0-i1").away_label ?? "-"}, ` +
+        `lb-r1-i1=${lb("lb-r1-i1")?.status ?? "(absent)"}; court held by lb-r0-i0=${after.find((x) => x.ext_key === "lb-r0-i0")?.court_id !== null}, ` +
+        `lb-r0-i1=${after.find((x) => x.ext_key === "lb-r0-i1")?.court_id !== null}, lb-r1-i1=${after.find((x) => x.ext_key === "lb-r1-i1")?.court_id !== null}; ` +
+        `statuses=${after.map((x) => `${x.ext_key}:${x.status}`).join(" ")}; (losers' lines present: ${heldLb.join(",")})`,
+    );
+  }, 180_000);
+
+  it("W6 observation 2 (void lines and auto-advance): a field of five, auto_progress on, every match played", async () => {
+    const r = await rig(5);
+    await patchDivision(r.auth, r.divisionId, { auto_progress: true });
+    await startDivision(r.auth, r.divisionId);
+    let played = 0;
+    for (let pass = 0; pass < 40; pass++) {
+      const next = (await rowsOf(r.stageId)).find((f) => f.status === "scheduled" && f.home_entrant_id !== null && f.away_entrant_id !== null);
+      if (next === undefined) break;
+      await playBadminton(r.auth, next.id, true);
+      played++;
+    }
+    expect(played, "premise: the field of five plays matches").toBeGreaterThan(0);
+    const [stage] = await sql<{ status: string }[]>`select status from stages where id = ${r.stageId}`;
+    const [{ n: advanced }] = await sql<{ n: number }[]>`
+      select count(*)::int as n from division_events where division_id = ${r.divisionId} and type = 'stage_auto_advanced'`;
+    const rows = await rowsOf(r.stageId);
+    const open = rows.filter((f) => !["decided", "forfeited", "finalized", "cancelled"].includes(f.status));
+    observe(
+      "void-lines-auto-advance",
+      `n=5 auto_progress on, ${played} matches played (home wins): stage.status=${stage!.status}, stage_auto_advanced events=${advanced}, ` +
+        `lines still open to the open count = [${open.map((f) => `${f.ext_key}:${f.status}`).join(", ")}]`,
+    );
+  }, 240_000);
+
+  it("W6 observation 3 (small fields): Generate with 0 and with 1 entrant", async () => {
+    const zero = await rig(0, { generate: false });
+    const a = await attempt(() => generateStageFixtures(zero.auth, zero.stageId));
+    const one = await rig(1, { generate: false });
+    const b = await attempt(() => generateStageFixtures(one.auth, one.stageId));
+    expect(zero.entrants.length + one.entrants.length, "premise: the two rigs hold 0 and 1 entrants").toBe(1);
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id in (${zero.stageId}, ${one.stageId})`;
+    observe("small-fields", `Generate at 0 entrants -> ${a.ok ? "no refusal (generated)" : a.says}; at 1 entrant -> ${b.ok ? "no refusal (generated)" : b.says}; fixtures written by the two Generates: ${n}`);
+  }, 120_000);
+
+  it("W6 observation 4 (MB-007 / MB-010 / MB-009): the three catalogue refusals, re-driven by hand through the usecases", async () => {
+    // MB-007: an entrant ADDED after Generate and before Start, then Generate again — at several sizes (one sample is not a sweep).
+    const added: string[] = [];
+    for (const n of [3, 4, 5, 8]) {
+      const r = await rig(n);
+      await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Late", seed: n + 1, members: [] }]);
+      const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
+      added.push(`n=${n}+1: ${out.ok ? `ok (${(await rowsOf(r.stageId)).length} lines)` : out.says}`);
+    }
+    const mb007 = `add an entrant before Start, then Generate -> ${added.join(" | ")}`;
+
+    // MB-010: an entrant WITHDRAWN after Start, then Generate again.
+    const withdrawn: string[] = [];
+    for (const n of [4, 5, 8]) {
+      const r = await rig(n);
+      await startDivision(r.auth, r.divisionId);
+      const ok = await attempt(() => patchEntrant(r.auth, r.entrants[n - 1]!, { status: "withdrawn" }));
+      const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
+      withdrawn.push(`n=${n} (withdraw ${ok.ok ? "ok" : ok.says}): ${out.ok ? `Generate ok (${(await rowsOf(r.stageId)).length} lines)` : out.says}`);
+    }
+    const mb010 = `withdraw an entrant after Start, then Generate -> ${withdrawn.join(" | ")}`;
+
+    // MB-009: withdraw an entrant waiting on a TBD opponent. n=8, decide wb-r0-i0 (home wins): the winner then waits in
+    // wb-r1-i0 against a TBD seat, and the loser waits in lb-r0-i0 against a TBD seat.
+    const waiting: string[] = [];
+    for (const who of ["winner (WB)", "loser (LB)"] as const) {
+      const r = await rig(8);
+      await startDivision(r.auth, r.divisionId);
+      const rows = await rowsOf(r.stageId);
+      const line = rows.find((x) => x.ext_key === "wb-r0-i0")!;
+      await playBadminton(r.auth, line.id, true);
+      const decided = await fixtureRow(line.id);
+      const entrant = who === "winner (WB)" ? decided.outcome!.winner! : (decided.home_entrant_id === decided.outcome!.winner ? decided.away_entrant_id! : decided.home_entrant_id!);
+      const seatLine = (await rowsOf(r.stageId)).find((x) => [x.home_entrant_id, x.away_entrant_id].includes(entrant) && x.id !== line.id)!;
+      const tbd = seatLine.home_entrant_id === null || seatLine.away_entrant_id === null;
+      expect(tbd, `premise: the ${who} entrant waits on a TBD seat in ${seatLine.ext_key}`).toBe(true);
+      // two doors: the cascade directly, and the entrant PATCH (what the Entrants tab and the model's Withdraw call)
+      const patch = who === "winner (WB)";
+      const out = await attempt(async () => (patch ? await patchEntrant(r.auth, entrant, { status: "withdrawn" }) : await withdrawEntrantCascade(r.auth, entrant, {})));
+      const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${entrant}`;
+      waiting.push(`${who} waiting in ${seatLine.ext_key} via ${patch ? "patchEntrant(withdrawn)" : "withdrawEntrantCascade"}: ${out.ok ? "withdrawal ok" : out.says}; entrant.status=${e!.status}`);
+    }
+    observe("MB", `MB-007: ${mb007} || MB-010: ${mb010} || MB-009: withdraw an entrant waiting on a TBD opponent -> ${waiting.join(" | ")}`);
+  }, 480_000);
+
+  it("W6 observation 5 (a fed double elimination): a league of six feeding a double elimination of five, timing setup", async () => {
+    const { auth } = await seedOrg("pro");
+    const suffix = randomUUID().slice(0, 8);
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 fed " + suffix, visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + suffix, sport_key: "generic", variant_key: "score", config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false } });
+    await createEntrants(auth, division.id, Array.from({ length: 6 }, (_, i) => ({ kind: "individual" as const, display_name: `E${i + 1}`, seed: i + 1, members: [] })));
+    const venue = await createVenue(auth, { name: "Main " + suffix, sort: 0 });
+    const courts = [
+      (await createCourt(auth, venue.id, { name: "Court 1", sort: 0, tags: [] })).id,
+      (await createCourt(auth, venue.id, { name: "Court 2", sort: 1, tags: [] })).id,
+    ];
+    await putScheduleSettings(auth, division.id, {
+      config: { startAt: "2030-08-01T09:00:00.000Z", matchMinutes: 30, gapMinutes: 0, courts, perEntrantMinRest: 0, blackouts: [], sessionWindows: [] },
+      tz: "UTC",
+    });
+    const league = await attempt(() => createStages(auth, division.id, { seq: 1, kind: "league", name: "League", config: {}, progression: null }));
+    expect(league.ok, "premise: the league stage is created").toBe(true);
+    const leagueId = (league as { ok: true; value: { id: string }[] }).value[0]!.id;
+    const created = await attempt(() =>
+      createStages(auth, division.id, {
+        seq: 2, kind: "double_elim", name: "Finals", config: {},
+        progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 5 }] }], placement: "rank_order", timing: "setup" },
+      }),
+    );
+    if (!created.ok) {
+      observe("fed-path", `create a double_elim taking 5 with timing "setup" -> REFUSED: ${created.says}`);
+      return;
+    }
+    const finalsId = created.value[0]!.id;
+    await generateStageFixtures(auth, leagueId);
+    await sql`update divisions set status = 'active' where id = ${division.id}`;
+    const gen = await attempt(() => generateStageFixtures(auth, finalsId));
+    const day1 = await laidOut(finalsId);
+    expect(gen.ok || day1.length > 0, "premise: the fed stage drew or refused by name").toBe(true);
+    const beforePlaced = gen.ok ? await attempt(() => buildAndApply(auth, finalsId)) : null;
+    const dayOneHeld = (await laidOut(finalsId)).filter((x) => x.court_id !== null).map((x) => x.ext_key);
+    // Play the league (strict table: lower seed number wins), complete it, confirm the proposal.
+    const lf = await sql<{ id: string; h: string; a: string }[]>`
+      select f.id, h.display_name as h, a.display_name as a from fixtures f
+        join entrants h on h.id = f.home_entrant_id join entrants a on a.id = f.away_entrant_id
+       where f.stage_id = ${leagueId} order by f.fixture_no`;
+    expect(lf.length, "premise: a six-entrant round robin has 15 fixtures").toBe(15);
+    for (const f of lf) {
+      const homeWins = Number(f.h.slice(1)) < Number(f.a.slice(1));
+      await appendEvent(auth.orgId, f.id, 0, { type: "core.start", payload: {} });
+      await appendEvent(auth.orgId, f.id, 1, { type: "generic.result", payload: homeWins ? { p1Score: 2, p2Score: 1 } : { p1Score: 1, p2Score: 2 } });
+    }
+    const done = await attempt(() => completeStage(auth, leagueId));
+    let confirmSays = "league complete refused";
+    let afterHeld: string[] = [];
+    if (done.ok && done.value.seed_proposal) {
+      const c = await attempt(() => confirmSeedProposal(auth, finalsId, { proposalId: done.value.seed_proposal!.id }));
+      confirmSays = c.ok ? `confirm ok (filled ${c.value.filled})` : c.says;
+      const second = await attempt(() => buildAndApply(auth, finalsId));
+      afterHeld = (await laidOut(finalsId)).filter((x) => x.court_id !== null).map((x) => x.ext_key);
+      confirmSays += `; BUILD after confirm ${second.ok ? `placed ${second.value}` : second.says}`;
+    }
+    const final = await laidOut(finalsId);
+    observe(
+      "fed-path",
+      `create double_elim taking 5 timing "setup" -> accepted; day-one Generate -> ${gen.ok ? "ok" : gen.says} (${day1.length} lines: ` +
+        `${day1.map((x) => `${x.ext_key}:${x.status}`).join(" ")}); BUILD before confirm ${beforePlaced === null ? "skipped" : beforePlaced.ok ? `placed ${beforePlaced.value}` : beforePlaced.says}; ` +
+        `lines holding a court BEFORE the confirm = [${dayOneHeld.join(", ")}]; ${confirmSays}; lines holding a court AFTER = [${afterHeld.join(", ")}]; ` +
+        `final statuses = ${final.map((x) => `${x.ext_key}:${x.status}`).join(" ")}`,
+    );
+  }, 300_000);
+
+  it("W6 observation 6 (a live entrant's arrival on a one-dead line): n=7, decide wb-r0-i1, read lb-r0-i0", async () => {
+    const r = await rig(7);
+    await startDivision(r.auth, r.divisionId);
+    const rows = await rowsOf(r.stageId);
+    const lb0Before = rows.find((x) => x.ext_key === "lb-r0-i0")!;
+    const line = rows.find((x) => x.ext_key === "wb-r0-i1")!;
+    expect([line.home_entrant_id !== null, line.away_entrant_id !== null], "premise: wb-r0-i1 is a seated match").toEqual([true, true]);
+    await playBadminton(r.auth, line.id, true);
+    const lb0 = await fixtureRow(lb0Before.id);
+    const events = (await sql<{ n: number }[]>`select count(*)::int as n from score_events where fixture_id = ${lb0.id}`)[0]!.n;
+    observe(
+      "one-dead-line",
+      `n=7 after wb-r0-i1 decided: lb-r0-i0 status=${lb0.status} outcome=${JSON.stringify(lb0.outcome)} home=${lb0.home_entrant_id ?? "-"} away=${lb0.away_entrant_id ?? "-"} ` +
+        `labels=${lb0.home_slot_label?.key ?? "-"}|${lb0.away_slot_label?.key ?? "-"} score_events=${events}; before: status=${lb0Before.status}`,
+    );
+  }, 120_000);
+
+  it("W6 observation 7 (record only): an organiser's award reason, gf-reset settled without a result, a drawn chess game", async () => {
+    // (a) an organiser's walkover: the stored outcome reason.
+    const r = await rig(4);
+    await startDivision(r.auth, r.divisionId);
+    const line = (await rowsOf(r.stageId)).find((x) => x.ext_key === "wb-r0-i0")!;
+    const walk = await attempt(() =>
+      post(r.auth, line.id, "core.forfeit", { by: line.home_entrant_id, reason: "walkover" }),
+    );
+    const afterWalk = await fixtureRow(line.id);
+    // (b) gf-reset: cancel / void / abandon on the reset line of a bracketReset double elimination — first UNSEATED (the
+    // reset's seats are empty until a grand final won from the losers' side), then SEATED (that final played, away wins).
+    const tries: string[] = [];
+    for (const seated of [false, true]) {
+      for (const type of ["core.abandon", "core.void", "core.cancel"] as const) {
+        const rr = await rig(4, { config: { bracketReset: true } });
+        await startDivision(rr.auth, rr.divisionId);
+        if (seated) {
+          for (let pass = 0; pass < 20; pass++) {
+            const next = (await rowsOf(rr.stageId)).find((f) => f.ext_key !== "gf-reset" && f.status === "scheduled" && f.home_entrant_id !== null && f.away_entrant_id !== null);
+            if (next === undefined) break;
+            await playBadminton(rr.auth, next.id, next.ext_key !== "gf");
+          }
+        }
+        const reset = (await rowsOf(rr.stageId)).find((x) => x.ext_key === "gf-reset")!;
+        expect(reset, "premise: a bracketReset stage stores a gf-reset line").toBeDefined();
+        const isSeated = reset.home_entrant_id !== null && reset.away_entrant_id !== null;
+        expect(isSeated, `premise: the reset is ${seated ? "seated" : "unseated"}`).toBe(seated);
+        const out = await attempt(() => post(rr.auth, reset.id, type, type === "core.abandon" ? { reason: "test" } : {}));
+        const row = await fixtureRow(reset.id);
+        tries.push(`${seated ? "seated" : "unseated"} ${type}: ${out.ok ? `accepted -> status=${row.status} outcome=${JSON.stringify(row.outcome)}` : out.says}`);
+      }
+    }
+    // (c) a drawn boardgame (chess) game on a double elimination.
+    const { auth } = await seedOrg("pro");
+    const suffix = randomUUID().slice(0, 8);
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 chess " + suffix, visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + suffix, sport_key: "boardgame", variant_key: "classical", config: {} });
+    await createEntrants(auth, division.id, Array.from({ length: 4 }, (_, i) => ({ kind: "individual" as const, display_name: `E${i + 1}`, seed: i + 1, members: [] })));
+    const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
+    await generateStageFixtures(auth, stage!.id);
+    await startDivision(auth, division.id);
+    const first = (await rowsOf(stage!.id)).find((x) => x.ext_key === "wb-r0-i0")!;
+    await post(auth, first.id, "core.start");
+    const drawn = await attempt(() => post(auth, first.id, "boardgame.result", { winner: null, method: "agreement" }));
+    const drawnRow: FixtureRow = await fixtureRow(first.id);
+    observe(
+      "record-only",
+      `(a) organiser walkover core.forfeit{reason:"walkover"} -> ${walk.ok ? "accepted" : walk.says}; stored status=${afterWalk.status} outcome=${JSON.stringify(afterWalk.outcome)} | ` +
+        `(b) gf-reset ${tries.join("; ")} | (c) chess boardgame.result{winner:null,method:"agreement"} on wb-r0-i0 -> ${drawn.ok ? "accepted" : drawn.says}; status=${drawnRow.status} outcome=${JSON.stringify(drawnRow.outcome)}`,
+    );
+  }, 240_000);
+
+  it("W6 observation 8 (the denied state): creating a double_elim stage with formats.double_elim denied", async () => {
+    const auth = (await seedOrg("pro")).auth;
+    await sql`
+      insert into org_entitlement_overrides (org_id, feature_key, bool_value, reason)
+      values (${auth.orgId}, 'formats.double_elim', false, 'test')
+      on conflict (org_id, feature_key) do update set bool_value = false`;
+    await invalidateOrgEntitlements(auth.orgId);
+    const suffix = randomUUID().slice(0, 8);
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 deny " + suffix, visibility: "private", branding: {} });
+    const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + suffix, ...BADMINTON });
+    const out = await attempt(() => createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null }));
+    expect(out.ok, "the gate refuses a double_elim stage").toBe(false);
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from stages where division_id = ${division.id}`;
+    // the positive pair: a knockout stage is not gated by this key
+    const ko = await attempt(() => createStages(auth, division.id, { seq: 1, kind: "knockout", name: "KO", config: {}, progression: null }));
+    expect(ko.ok, "positive pair: a knockout is not refused by the same denial").toBe(true);
+    observe("denied-gate", `createStages double_elim with formats.double_elim denied -> ${out.ok ? "accepted" : out.says}; stages written by the refused call: ${n}`);
+  }, 120_000);
+
+  it("W6 the truth run printed exactly eight OBSERVED lines", () => {
+    // Anti-vacuity: a rig that stopped before an observation (or an observation that stopped printing) fails here, not silently.
+    const ids = observed.map((l) => l.split(":")[0]!.replace("OBSERVED ", ""));
+    expect(ids.sort(), "one line per observation, by id").toEqual(
+      ["MB", "carried-1", "denied-gate", "fed-path", "one-dead-line", "record-only", "small-fields", "void-lines-auto-advance"].sort(),
+    );
+    expect(observed.length, "eight OBSERVED lines").toBe(8);
+  });
+});
