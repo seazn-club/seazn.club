@@ -3673,7 +3673,7 @@
   "entrants.locked.note": "Dit toernooi is begonnen — de deelnemerslijst is vergrendeld. Afmeldingen werken nog; er kunnen geen nieuwe deelnemers meer worden toegevoegd.",
   "entrants.swissLate.note": "Deze Zwitserse fase is begonnen. Een deelnemer die je hier toevoegt, stroomt laat in.",
   "entrants.knockoutLate.note": "Dit schema is begonnen. Een speler die je hier toevoegt, neemt een vrije plek in ronde 1: een bye, of de plek van een teruggetrokken speler.",
-  "entrants.doubleElimLate.note": "Deze dubbele eliminatie is begonnen. Een speler die je hier toevoegt, neemt een vrije plek in ronde 1 van het winnaarsschema: een bye, of de plek van een teruggetrokken speler.",
+  "entrants.doubleElimLate.note": "Deze dubbele eliminatie is begonnen. Een speler die je hier toevoegt, neemt een vrije plek in ronde 1 van de winnaarsbracket: een bye, of de plek van een teruggetrokken speler.",
   "entrants.lichess.linkRequired.one": "{players} heeft een gekoppeld Lichess-account nodig om aan deze online divisie mee te doen. Vraag om er een te koppelen via de /me-pagina en voeg de speler daarna opnieuw toe.",
   "entrants.lichess.linkRequired.other": "{players} hebben elk een gekoppeld Lichess-account nodig om aan deze online divisie mee te doen. Vraag om er een te koppelen via de /me-pagina en voeg de spelers daarna opnieuw toe.",
   "entrants.lichess.linkRequired.unnamed": "Elke speler heeft een gekoppeld Lichess-account nodig om aan deze online divisie mee te doen. Vraag om er een te koppelen via de /me-pagina en voeg de spelers daarna opnieuw toe.",

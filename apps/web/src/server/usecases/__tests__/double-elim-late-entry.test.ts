@@ -34,6 +34,7 @@ import {
   promoteOldestWaitlisted,
   putRegistrationSettings,
 } from "../registrations";
+import { patchFixture } from "../fixtures";
 import { fakeSession, seedRegistration } from "./_registration-fixtures";
 import { setDivisionLocks, undoDivision } from "../history";
 import { listCrossPoolDraws, listStageDrawSeeds } from "../knockout-desk";
@@ -676,6 +677,11 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
       expect(lbWalked.status, "premise: the losers' line was settled over the dead seat").toBe("forfeited");
       expect(lbSeat(lbWalked)?.key, "premise: the withdrawal stamped the LB seat dead").toBe("bracket.slot.bye");
 
+      // The losers' line's winner-edge successor holds the NEIGHBOUR's loser (advanced over the dead seat): a seat, not a shell count.
+      const neighbourLoser = pre.get("wb-r0-i1")!.away_entrant_id!;
+      const lbNextBefore = await fixtureRow(lbWalked.winner_to_fixture!);
+      expect([lbNextBefore.home_entrant_id, lbNextBefore.away_entrant_id], "premise: the neighbour's loser advanced past the dead seat").toContain(neighbourLoser);
+
       const late = await addLate(r);
       expect(late.late_entry).toMatchObject({ format: "knockout", case: "withdrawn_slot", fixture_id: line.id, withdrawn_id: leaver, opponent_id: opponent });
       const after = (await keyOf(r.stageId)).get("wb-r0-i0")!;
@@ -686,9 +692,36 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
       const lbNow = await fixtureRow(lbId);
       expect(lbSeat(lbNow), "RB6-L5: the LB seat waits on the line's loser again").toMatchObject({ key: "slot.loser_match", params: { round: line.round_no, seq: line.seq_in_round } });
       expect({ status: lbNow.status, outcome: lbNow.outcome }, "RB6-L5: the losers' line is no longer settled over a dead seat").toEqual({ status: "scheduled", outcome: null });
+      const lbNextAfter = await fixtureRow(lbWalked.winner_to_fixture!);
+      expect([lbNextAfter.home_entrant_id, lbNextAfter.away_entrant_id], "RB6-L5: the neighbour's loser is taken back out of the losers' line's next match").not.toContain(neighbourLoser);
       await onlyWbRoundOne(r.stageId, late.id, "case (2)");
     }, 240_000);
   }
+
+  dbIt("W6 late entry case (2) after the line was moved to a later slot before the withdrawal: the reversal still takes the seat and keeps the slot", async () => {
+    // A fixture has no 'postponed' status in this product (FIXTURE_STATUSES, held by the check constraint): postponing a round-1 line is moving it
+    // to a later slot, which the organiser does through patchFixture. `reverseWithdrawnWalkover` refuses a line that is not 'scheduled' once its
+    // walkover is voided, so this is the sequence that would reach that guard if a moved line did not come back 'scheduled'.
+    const r = await rig(8);
+    const line = (await keyOf(r.stageId)).get("wb-r0-i0")!;
+    const slot = new Date(Date.UTC(2031, 5, 1, 9, 0, 0)).toISOString();
+    await patchFixture(r.auth, line.id, { scheduled_at: slot });
+    const slotOf = async (id: string) => {
+      const [row] = await sql<{ at: Date | null }[]>`select scheduled_at as at from fixtures where id = ${id}`;
+      return row!.at === null ? null : row!.at.toISOString();
+    };
+    expect(await slotOf(line.id), "premise: the line sits at the later slot").toBe(slot);
+    const leaver = line.home_entrant_id!;
+    await withdrawEntrantCascade(r.auth, leaver, {});
+    expect((await fixtureRow(line.id)).outcome, "premise: the withdrawal walked the moved line over").toMatchObject({ kind: "award", reason: "withdrew" });
+
+    const late = await addLate(r);
+    expect(late.late_entry, "the moved line is a free slot like any other").toMatchObject({ case: "withdrawn_slot", fixture_id: line.id, withdrawn_id: leaver });
+    const after = await fixtureRow(line.id);
+    expect({ status: after.status, outcome: after.outcome }, "the walkover is reversed on the moved line").toEqual({ status: "scheduled", outcome: null });
+    expect(after.home_entrant_id === late.id || after.away_entrant_id === late.id, "the newcomer sits on the moved line").toBe(true);
+    expect(await slotOf(line.id), "the line keeps its later slot").toBe(slot);
+  }, 240_000);
 
   dbIt("W6 late entry case (2) is closed once the LB side has moved on (driven state: the loser line's winner has started)", async () => {
     // The state is raw SQL (no 10.0.x path starts that LB line while the withdrawn line's winner has not started WB round 2). It proves the

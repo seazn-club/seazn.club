@@ -1,10 +1,12 @@
 // W6 double elimination, app PR A, Task 10 (RB6-L2 to L6, L7; rulings 263, 271, 296; call 25): late entry into a drawn double elimination, as a
 // COUNTED matrix through the real usecases on Postgres. Axes, enumerated and multiplied (the last `it` asserts the product, so a `-t` slice goes red):
-//   n      {3, 5, 6, 7, 8}  - one bye with a one-line losers' bye (3), the rulebook's three byes (5), two (6), one (7), none (8)
+//   n      {2, 3, 5, 6, 7, 8}  - the smallest field: no losers' bracket, an empty lock group, no bye (2); one bye with a one-line losers' bye (3),
+//                               the rulebook's three byes (5), two (6), one (7), none (8)
 //   state  {nothing played, winners'-bracket round 1 played, every bye holder's winners'-bracket next match started}
+//          (n=2 has no "next match of a bye holder" to start - its round 1 is the winners' final and there is no bye - so it runs the first two)
 //   door   {the organiser's add, the organiser's tap on a waiting arrival}
 //   sport  {badminton, football}  - the individual and the team entrant; the placement reads seats, statuses and the ledger
-// 5 x 3 x 2 x 2 = 60 cells.
+// (5 x 3 + 1 x 2) x 2 x 2 = 68 cells.
 //
 // Expected values come from the rulebook over the rig's OWN state, never from `decideKnockoutLateEntry`: a field of n in the next power of two
 // has (frame - n) byes (RB6-L3), the lowest-seeded holder's bye is taken (RB6-L3, the W4 oracle `rb4L4ExpectedLine` over the STORED byes), a
@@ -44,10 +46,12 @@ afterAll(async () => {
   await client?.end();
 });
 
-const SIZES = [3, 5, 6, 7, 8] as const;
+const SIZES = [2, 3, 5, 6, 7, 8] as const;
 const STATES = ["nothing_played", "round_one_played", "byes_closed"] as const;
 const DOORS = ["organiser_add", "tap_on_arrival"] as const;
 const SPORTS = ["badminton", "football"] as const;
+/** The states a field of `n` can be put in: n=2 has no bye holder whose next match could start (see the header). */
+const statesOf = (n: number): readonly (typeof STATES)[number][] => (n === 2 ? STATES.slice(0, 2) : STATES);
 type State = (typeof STATES)[number];
 type SportKey = (typeof SPORTS)[number];
 
@@ -155,7 +159,7 @@ let placedCells = 0;
 describe("W6 late entry matrix: double elimination, n x state x door x sport", () => {
   for (const sport of SPORTS) {
     for (const n of SIZES) {
-      for (const state of STATES) {
+      for (const state of statesOf(n)) {
         for (const door of DOORS) {
           dbIt(`W6 late entry matrix: ${sport} n=${n} ${state} via ${door}`, async () => {
             const r = await rig(n, sport);
@@ -217,8 +221,9 @@ describe("W6 late entry matrix: double elimination, n x state x door x sport", (
   }
 
   dbIt("W6 late entry matrix: every cell ran (the product of the axes), and some placed", () => {
-    expect(SIZES.length * STATES.length * DOORS.length * SPORTS.length, "the product of the axes").toBe(60);
-    expect(cellsRun, "cells run (a `-t` slice goes red here)").toBe(60);
+    const product = SIZES.reduce((sum, n) => sum + statesOf(n).length, 0) * DOORS.length * SPORTS.length;
+    expect(product, "the product of the axes: (5 sizes x 3 states + n=2 x 2 states) x 2 doors x 2 sports").toBe(68);
+    expect(cellsRun, "cells run (a `-t` slice goes red here)").toBe(68);
     expect(placedCells, "cells that placed a player (n=8 and the closed states place none)").toBe(4 * 2 * 2 * 2);
   });
 });

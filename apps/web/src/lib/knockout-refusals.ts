@@ -41,9 +41,11 @@ export type KnockoutRefusalCode =
   // T10 (X-LE-13): an Undo, Redo or Restore that would step across a knockout late entry (history.ts `UNDO_BARRIER_TYPES`).
   | "KO_LATE_ENTRY_NOT_UNDOABLE"
   | "KO_LATE_ENTRY_NOT_WAITING"
-  // W6 Task 10 (S3): an add to a started division whose field is closed (a fed bracket, a fed table, a league's playoff...) - the Start
-  // lock of `createEntrants`. It reached the wire as the catch-all `ERROR` (422, no code). One code for every closed field, the
-  // sentence it always said; the Entrants tab hides the form there, so this is what an API client or a stale tab reads.
+  // W6 Task 10 (S3): an add to a started division none of whose stages takes a late player - the Start lock of `createEntrants`. It is
+  // NOT knockout-specific: it lives in this family only so the organiser's one classifier reads it, and any format raises it (a bracket
+  // whose field was carried over, or a started format with no root Swiss / knockout / table / ladder / americano stage). It reached the
+  // wire as the catch-all `ERROR` (422, no code). One code for every closed field, the sentence it always said; the Entrants tab hides
+  // the form there, so this is what an API client or a stale tab reads.
   | "ENTRANT_LIST_LOCKED"
   // T15 (X-PL-1, owner pick 5A): Start or a root Generate of a Knockout + Plate on a field below 4. Its plate needs two
   // round-one losers; the builder shows the card disabled with the same reason.
