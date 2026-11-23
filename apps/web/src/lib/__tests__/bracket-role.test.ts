@@ -170,6 +170,18 @@ describe("W6 double elimination role keys (Rebuild carries by lane role)", () =>
     }
   });
 
+  it("W6 a key asked for a lane that has no final, and a foreign line read for the finals, are refused by name", () => {
+    const wb = { pool_id: null, round_no: 1, seq_in_round: 1, ext_key: "wb-r0-i0" };
+    // Finals read off other rows (stale): the row's own lane has none. Never a guessed number.
+    expect(() => doubleElimRoleKey(wb, { WB: null, LB: 3 })).toThrow(UnknownDoubleElimLineError);
+    expect(doubleElimRoleKey(wb, { WB: 1, LB: null }), "positive pair: the same row with its lane's final is keyed").toBe(":WB:0:1");
+    // A line that is not a double elimination's, among real ones, refuses the whole read.
+    const foreign = { pool_id: null, round_no: 2, seq_in_round: 1, ext_key: "se-3p" };
+    expect(() => doubleElimLaneFinals([wb, foreign])).toThrow(UnknownDoubleElimLineError);
+    expect(() => doubleElimLaneFinals([foreign])).toThrow(UnknownDoubleElimLineError);
+    expect(doubleElimLaneFinals([wb]), "positive pair: the real line alone reads").toEqual({ WB: 1, LB: null });
+  });
+
   it("W6 n=3: the losers' bracket is two lines, the final is lb-r1-i0, and the two roles differ", () => {
     const rows = deRows(3);
     expect(rows.filter((r) => r.ext_key!.startsWith("lb-")).map((r) => r.ext_key).sort(), "premise: the smallest frame").toEqual(["lb-r0-i0", "lb-r1-i0"]);

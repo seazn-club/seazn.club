@@ -90,6 +90,7 @@ async function seedDivision(
   auth: AuthCtx,
   sport: { sport_key: string; variant_key: string; config: Record<string, unknown> },
   count: number,
+  kind: "individual" | "team" = "individual",
 ): Promise<{ divisionId: string; entrants: string[] }> {
   const comp = await createCompetition(auth, {
     ends_on: "2030-12-31",
@@ -106,11 +107,11 @@ async function seedDivision(
     auth,
     division.id,
     Array.from({ length: count }, (_, i) => ({
-      kind: "individual" as const,
+      kind,
       display_name: `E${i + 1}`,
       seed: i + 1,
       members: [],
-    })),
+    })) as never,
   );
   return { divisionId: division.id, entrants: entrants.map((e) => e.id) };
 }
@@ -471,9 +472,14 @@ const deadLinesOf = (n: number): Map<string, 1 | 2> => new Map(doubleElimDeadLin
 
 /** A badminton double elimination of `n`, generated, with a distinct time and court on every line that can take one (not a bye line, not a
  *  line the reference calls dead). `before` is read AFTER the layout. */
-async function laidOutDoubleElim(n: number, config: Record<string, unknown> = {}) {
+async function laidOutDoubleElim(
+  n: number,
+  config: Record<string, unknown> = {},
+  sport: { sport_key: string; variant_key: string; config: Record<string, unknown> } = BADMINTON,
+  kind: "individual" | "team" = "individual",
+) {
   const { auth } = await seedOrg();
-  const { divisionId, entrants } = await seedDivision(auth, BADMINTON, n);
+  const { divisionId, entrants } = await seedDivision(auth, sport, n, kind);
   const [stage] = await createStages(auth, divisionId, { seq: 1, kind: "double_elim", name: "DE", config, progression: null });
   await generateStageFixtures(auth, stage!.id);
   const dead = deadLinesOf(n);
@@ -771,30 +777,27 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(slotOf(r.after.find((x) => x.ext_key === "gf")!), "gf keeps gf's slot").toEqual(slotOf(rig.before.find((x) => x.ext_key === "gf")!));
   });
 
-  it("W6 a double-elimination Rebuild in a second sport (teams) carries by role", async () => {
-    const { auth } = await seedOrg();
-    const m = builtinModules.find((x) => x.entrantModel?.defaultKind === "team")!;
-    const variant = Object.keys(m.variants)[0]!;
-    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Rebuild " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
-    const division = await createDivision(auth, comp.id, { name: "Open", slug: "open-" + randomUUID().slice(0, 6), sport_key: m.key, variant_key: variant, config: m.variants[variant] as Record<string, unknown> });
-    const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "team" as const, display_name: `T${i + 1}`, seed: i + 1, members: [] }));
-    const created = await createEntrants(auth, division.id, mk(4) as never);
-    const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
-    await generateStageFixtures(auth, stage!.id);
-    const before = await fullRowsOf(stage!.id);
-    const { venueId, courts } = await twoCourts(auth);
-    await layOut(before, venueId, courts);
-    const laid = await fullRowsOf(stage!.id);
-    await createEntrants(auth, division.id, [{ kind: "team", display_name: "T5", seed: 5, members: [] }] as never);
-    const out = await rebuildStageFixtures(auth, stage!.id);
-    expect(created.length, "premise").toBe(4);
-    const after = await fullRowsOf(stage!.id);
-    expect(slotOf(after.find((x) => x.ext_key === "gf")!), `${m.key}: gf keeps gf's slot`).toEqual(slotOf(laid.find((x) => x.ext_key === "gf")!));
-    expect(out.slots.kept, "kept six").toBe(6);
+  it("W6 a double-elimination Rebuild 4→5 in a second sport (teams) carries every line's role as in badminton", async () => {
+    // The carry reads no sport field: the same rig in the first team-default sport must give the same per-line roles and the same counts
+    // as the badminton 4→5 case above (kept 6, freed 0, unscheduled 2).
+    const m = builtinModules.find((x) => x.entrantModel?.defaultKind === "team");
+    expect(m, "premise: the engine declares a team sport").toBeDefined();
+    const variant = Object.keys(m!.variants)[0]!;
+    const rig = await laidOutDoubleElim(4, {}, { sport_key: m!.key, variant_key: variant, config: m!.variants[variant] as Record<string, unknown> }, "team");
+    await createEntrants(rig.auth, rig.divisionId, [{ kind: "team", display_name: "T5", seed: 5, members: [] }] as never);
+
+    const out = await rebuildStageFixtures(rig.auth, rig.stageId);
+
+    const r = await expectRoleCarry(rig, 5, out);
+    expect(r.checked, `${m!.key}: every one of the 14 lines is checked by role`).toBe(14);
+    expect([r.kept, r.freed, r.unscheduled], `${m!.key}: the same counts as badminton`).toEqual([6, 0, 2]);
+    expect(slotOf(r.after.find((x) => x.ext_key === "gf")!), `${m!.key}: gf keeps gf's slot`).toEqual(slotOf(rig.before.find((x) => x.ext_key === "gf")!));
   });
 
   // pins (green before and after): the void reading is for a double elimination ONLY. A knockout's and a round robin's stored void line
-  // (`abandoned`, no outcome) keeps carrying its slot exactly as on main. Raw SQL names the state: no product path leaves a slot on a voided row.
+  // (`abandoned`, no outcome) keeps carrying its slot exactly as on main. The product DOES write `abandoned` without clearing a slot
+  // (the dead-feeder resolver, bracket-seats.ts, and the setup-path label pass, setup-fixtures.ts), but each needs a started stage whose
+  // feeders departed; the row state these pins need (a void line that still holds a time and court) is set by raw SQL, named at each use.
   it("W6 Rebuild leaves a knockout's void line's slot alone", async () => {
     const rig = await laidOutKnockout(4);
     const target = rig.before.find((x) => x.ext_key !== null && !x.is_final && x.round_no === 1)!;
