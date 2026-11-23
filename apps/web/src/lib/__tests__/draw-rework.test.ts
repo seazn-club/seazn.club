@@ -188,7 +188,7 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(lbOnly, "the cell that kills the lbMovedOn mutant is reached").toBeGreaterThan(0);
   });
 
-  it("W6 the wiring fact: the take-back's next line takes the loser of the bye's own next winners'-bracket match", () => {
+  it("W6 the wiring fact (today's truth on 10.0.x, goes red at PR B's crossed-drop bump): the take-back's next line takes the loser of the bye's own next winners'-bracket match", () => {
     // This is why the losers'-bracket condition cannot fire on its own on 10.0.x: that seat is empty until the bye's next winners'-bracket
     // match is decided. It is EXPECTED to go red at PR B's crossed-drop bump - that is its job.
     let pairs = 0;

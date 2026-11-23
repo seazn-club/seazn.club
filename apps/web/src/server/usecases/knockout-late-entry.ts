@@ -229,6 +229,12 @@ export interface KnockoutLateContext {
   now?: Date;
 }
 
+/** W6 Task 9 fix round 1 (M5): the losers'-bracket lines a double elimination's re-work changed, keyed by the result object that
+ *  `applyKnockoutLateDecision` returned. The public result names the placed line only (its shape is the API's), so the after-commit hook reads
+ *  the re-worked ids from here by identity and tells those lines too. A result that was cloned on the way (nothing does today) simply carries
+ *  none, which falls back to the placed line and its next, as before. */
+const reworkedLines = new WeakMap<object, readonly string[]>();
+
 /**
  * Apply a placing decision under the caller's `division:` lock: case (1) reopens the bye (`reopenByeLine`), case (2)
  * reverses the withdrawal's walkover and seats the newcomer (`reverseWithdrawnWalkover`); the line is scheduled
@@ -248,10 +254,11 @@ export async function applyKnockoutLateDecision(
   let fixtureId: string;
   let opponentId: string;
   let withdrawnId: string | undefined;
+  let reworked: string[] = [];
   if (decision.case === "bye") {
     const r = await reopenByeLine(tx, decision.lineId, entrantId);
     // W6 (call 38): the re-work runs LAST, after the surgery, so it is the one writer of the draw marks. Only a double elimination has any.
-    if (reworksDrawOnLateEntry(stage.kind)) await reworkDrawDeadSeats(tx, stage.id, r.fixtureId);
+    if (reworksDrawOnLateEntry(stage.kind)) reworked = await reworkDrawDeadSeats(tx, stage.id, r.fixtureId);
     fixtureId = r.fixtureId;
     opponentId = r.holderId;
   } else {
@@ -275,7 +282,7 @@ export async function applyKnockoutLateDecision(
     { stage_id: stage.id, entrant_id: entrantId, case: decision.case, fixture_id: fixtureId, opponent_id: opponentId, source: ctx.source },
     ctx.actorId,
   );
-  return {
+  const result: KnockoutLateEntryResult = {
     format: "knockout",
     entrant_id: entrantId,
     stage_id: stage.id,
@@ -286,6 +293,8 @@ export async function applyKnockoutLateDecision(
     scheduled,
     ...(frozenOff ? { schedule_frozen: true as const } : {}),
   };
+  if (reworked.length > 0) reworkedLines.set(result, reworked);
+  return result;
 }
 
 /**
@@ -379,10 +388,12 @@ export async function afterKnockoutLateEntry(
 ): Promise<void> {
   const lines = results.flatMap((r) => (r?.format === "knockout" && r.fixture_id !== undefined ? [r.fixture_id] : []));
   if (lines.length === 0) return;
+  // M5: the losers'-bracket lines a double elimination's re-work changed are told as well (their `pub:v1:fixture:{id}` key and push).
+  const reworked = results.flatMap((r) => (r != null ? (reworkedLines.get(r) ?? []) : []));
   const touched = await withTenant(orgId, async (tx) => {
     const rows = await tx<{ id: string; next: string | null }[]>`
       select id, winner_to_fixture as next from fixtures where id = any(${lines})`;
-    return [...new Set(rows.flatMap((r) => (r.next === null ? [r.id] : [r.id, r.next])))];
+    return [...new Set([...rows.flatMap((r) => (r.next === null ? [r.id] : [r.id, r.next])), ...reworked])];
   });
   afterScheduleWrite(divisionId, competitionId, "schedule", touched);
 }

@@ -81,6 +81,9 @@ const FIXTURES = [
 type LaunchProps = Parameters<typeof LaunchActions>[0];
 /** Stage rows as the page passes them: root stages (no progression, empty config). */
 const stagesOf = (...kinds: string[]) => kinds.map((kind) => ({ kind, progression: null, config: {} }));
+/** A double elimination holding a stored `qualified` field: a FED bracket, whose field is fixed, so the list closes.
+ *  // differential: before W6 a plain double elimination was the closed-field example; it is a root bracket now (RB6-L1). */
+const fedDoubleElim = () => [{ kind: "double_elim", progression: null, config: { qualified: [] } }];
 
 const baseProps = (over: Partial<LaunchProps> = {}): LaunchProps => ({
   divisionId: "d1",
@@ -180,8 +183,8 @@ describe("Start tournament confirms first", () => {
     // `enrollEntrants` exempts the WHOLE division when ANY stage is a ladder
     // or americano, so the mixed case is exempt too — the line would be false
     // there, and a dialog that lies once is not read again.
-    // W5 (X-CU-9): a root league no longer closes the list, so the closing line is pinned on a closed-field stage.
-    const closed = renderIsland(LaunchActions, baseProps({ stages: stagesOf("double_elim") }));
+    // W5 (X-CU-9): a root league no longer closes the list, so the closing line is pinned on a closed-field stage (a fed double elimination since W6).
+    const closed = renderIsland(LaunchActions, baseProps({ stages: fedDoubleElim() }));
     await pressStart(closed);
     const closedProps = confirmProps(closed.tree());
     expect(closedProps.entrantsLine).toBe("closes");
@@ -231,7 +234,7 @@ describe("Start tournament confirms first", () => {
     // The negative pair: a Swiss fed by an earlier stage has a fixed field, so the list does close.
     const fed = renderIsland(
       LaunchActions,
-      baseProps({ stages: [{ kind: "double_elim", progression: null, config: {} }, { kind: "swiss", progression: { from: "s1", top: 4 }, config: {} }] }),
+      baseProps({ stages: [{ kind: "double_elim", progression: null, config: { qualified: [] } }, { kind: "swiss", progression: { from: "s1", top: 4 }, config: {} }] }),
     );
     await pressStart(fed);
     expect(confirmProps(fed.tree()).entrantsLine).toBe("closes");
@@ -310,7 +313,7 @@ describe("Start tournament confirms first", () => {
     expect(new Set(Object.values(DICTS).map((d) => d["launch.confirm.entrantsTable"])).size).toBe(4);
 
     // The negative pair: a stage that is neither a root table nor anything else open still closes the list.
-    const closed = renderIsland(LaunchActions, baseProps({ stages: stagesOf("double_elim") }));
+    const closed = renderIsland(LaunchActions, baseProps({ stages: fedDoubleElim() }));
     await pressStart(closed);
     const closedProps = confirmProps(closed.tree());
     expect(closedProps.entrantsLine).toBe("closes");

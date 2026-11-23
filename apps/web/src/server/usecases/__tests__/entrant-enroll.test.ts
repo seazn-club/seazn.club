@@ -298,7 +298,8 @@ describe.skipIf(!HAS_DB)("enroll an existing team", () => {
       branding: {},
     });
 
-    // Fixed-format division (a double elimination — W5 T4: a league is a root table and keeps the list open): active →
+    // Fixed-format division (a double elimination holding a stored `qualified` field, i.e. FED — differential: before W6 a plain
+    // double elimination was the closed-field example; W5 T4: a league is a root table and keeps the list open): active →
     // 422 on add; withdraw untouched.
     const league = await makeDivision(auth, comp.id, "generic");
     await createEntrants(auth, league.id, [
@@ -309,7 +310,7 @@ describe.skipIf(!HAS_DB)("enroll an existing team", () => {
       auth.orgId,
       (tx) => tx`
       insert into stages (division_id, seq, kind, name, config)
-      values (${league.id}, 1, 'double_elim', 'Double elimination', '{}')`,
+      values (${league.id}, 1, 'double_elim', 'Double elimination', '{"qualified": []}')`,
     );
     await withTenant(
       auth.orgId,

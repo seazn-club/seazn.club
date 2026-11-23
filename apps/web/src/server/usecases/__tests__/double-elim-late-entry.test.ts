@@ -12,7 +12,7 @@
 // TO RUN (scoped):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
 //   npx vitest run --reporter=json --outputFile=<tmp>.json src/server/usecases/__tests__/double-elim-late-entry.test.ts
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
@@ -29,7 +29,8 @@ import { createEntrants, patchEntrant } from "../entrants";
 import { undoDivision } from "../history";
 import { listCrossPoolDraws, listStageDrawSeeds } from "../knockout-desk";
 import { startDivision } from "../schedule";
-import { createStages, generateStageFixtures } from "../stages";
+import { createPerson } from "../persons";
+import { DrawReworkBlockedError, createStages, generateStageFixtures, reworkDrawDeadSeats } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { seedOrg } from "./_seed";
 
@@ -42,6 +43,19 @@ afterAll(async () => {
   const client = g._sql;
   g._sql = undefined;
   await client?.end();
+});
+
+/** M5: every `afterScheduleWrite` the late entry sends after its commit, so a test can read WHICH fixtures it told (the cache key and push). */
+const told = vi.hoisted(() => ({ calls: [] as string[][] }));
+vi.mock("../schedule", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../schedule")>();
+  return {
+    ...actual,
+    afterScheduleWrite: (...args: Parameters<typeof actual.afterScheduleWrite>) => {
+      told.calls.push([...args[3]]);
+      return actual.afterScheduleWrite(...args);
+    },
+  };
 });
 
 /** The second sport: the first engine sport (registry order) whose entrants are teams. */
@@ -435,8 +449,8 @@ describe("W6 late entry into a double elimination", () => {
     expect(compared, "anti-vacuity: rows compared").toBeGreaterThan(0);
   }, 240_000);
 
-  dbIt("W6 late entry: two taps at once place both or refuse one by name, and never deadlock", async () => {
-    // Review Focus 3. They serialise on the `division:` lock, so this proves the named outcome, not the lock order.
+  dbIt("W6 late entry n=6: two taps at once place both on the two byes, and never deadlock", async () => {
+    // Review Focus 3. They serialise on the `division:` lock, so this proves the outcome, not the lock order. Fix round 1 (M7): the exact outcome.
     let runs = 0;
     for (let i = 0; i < 10; i++) {
       const r = await rig(6);
@@ -451,12 +465,113 @@ describe("W6 late entry into a double elimination", () => {
           cases.push("refused");
         }
       }
-      expect(cases.filter((c) => c === "bye").length, `run ${i}: at least one is placed`).toBeGreaterThan(0);
-      if (cases.every((c) => c === "bye")) expect(await lbSignature(r.stageId), `run ${i}: both placed: a fresh draw of 8`).toEqual(await freshLb(8));
+      // n=6 has two byes (8-frame minus 6) and the adds serialise on `division:`: the second decides after the first applied, so BOTH place,
+      // whichever order they ran in. A refusal here is a second-tap regression, not a legitimate outcome.
+      expect(cases, `run ${i}: both adds are placed on a bye`).toEqual(["bye", "bye"]);
+      expect(await lbSignature(r.stageId), `run ${i}: both placed: a fresh draw of 8`).toEqual(await freshLb(8));
       runs++;
     }
     expect(runs, "runs counted").toBe(10);
   }, 600_000);
+
+  dbIt("W6 late entry n=7 after a departure: the mark-and-departure line settles by an award to the player who arrives", async () => {
+    // M4. LB 1.1 holds one draw mark AND a departed seat (the withdrawn WB 1.2 player). The add drops the mark and reopens it to `scheduled`;
+    // played to its end, the reopened WB line's loser takes the line by an award for the departed seat, never a double walkover.
+    const r = await rig(7);
+    const feeder = (await keyOf(r.stageId)).get("wb-r0-i1")!;
+    await withdrawEntrantCascade(r.auth, feeder.home_entrant_id!, {});
+    const late = await addLate(r);
+    const placedId = fixtureOf(late);
+    const lbBefore = (await keyOf(r.stageId)).get(lbKey(1, 1))!;
+    expect({ status: lbBefore.status, outcome: lbBefore.outcome }, "premise: LB 1.1 waits, nothing settled").toEqual({ status: "scheduled", outcome: null });
+    const played = await playBadminton(r.auth, placedId, true);
+    const loser = played.outcome?.winner === played.home_entrant_id ? played.away_entrant_id : played.home_entrant_id;
+    expect(loser, "premise: the reopened line has a loser (read from the stored result)").toBeTruthy();
+    const lb = (await keyOf(r.stageId)).get(lbKey(1, 1))!;
+    expect(lb.status, "LB 1.1 is settled").toBe("forfeited");
+    // The reason is the engine's own, not a walkover label: a departed LOSER's dead loser-edge seat "stays a bye" (X-WD-5, the `awardSeededByes`
+    // doc in stages/bracket-seats.ts) - only a departed WINNER-edge seat words "withdrew". Pre-existing behaviour, unchanged by the re-work.
+    expect(lb.outcome, "the arriving loser takes the line by an award (never a double walkover)").toMatchObject({ kind: "award", winner: loser, reason: "bye" });
+    expect(lb.outcome?.loser ?? null, "nobody is named the loser of the award").toBeNull();
+  }, 240_000);
+
+  dbIt("W6 late entry n=7: withdraw, Reinstate, then the add (the plan's order) takes the bye and drops the mark", async () => {
+    // M4: the sequence in the order the plan names it; the earlier test reinstates AFTER the add.
+    const r = await rig(7);
+    const feeder = (await keyOf(r.stageId)).get("wb-r0-i1")!;
+    const leaver = feeder.home_entrant_id!;
+    await withdrawEntrantCascade(r.auth, leaver, {});
+    await patchEntrant(r.auth, leaver, { status: "registered" });
+    const between = (await keyOf(r.stageId)).get(lbKey(1, 1))!;
+    expect(marksOf(between), "premise: Reinstate moved no mark").toBe(1);
+    const late = await addLate(r);
+    expect(late.late_entry, "the add still takes the bye").toMatchObject({ case: "bye" });
+    const lb = (await keyOf(r.stageId)).get(lbKey(1, 1))!;
+    expect(marksOf(lb), "the mark is gone").toBe(0);
+    expect(lb.outcome?.kind ?? null, "never a double walkover").not.toBe("double_walkover");
+  }, 240_000);
+
+  dbIt("W6 late entry n=7: the same person added twice is refused by name before the late admission and moves nothing", async () => {
+    // M2. For a PERSON-linked add the existing duplicate refusal (409 PERSON_ON_OTHER_TEAM, heldMemberships) runs before the admission, so
+    // the same person added twice is refused and the bracket is exactly what the first add left. (A name-only add has no refusal: see the n=7 test.)
+    const r = await rig(7);
+    const ada = (await createPerson(r.auth, { full_name: "Ada Late", consent: {}, dob: null, gender: null, external_ref: null })).id;
+    const member = { person_id: ada, is_captain: false, roles: [] as string[] };
+    const [first] = await createEntrants(r.auth, r.divisionId, [{ kind: r.kind, display_name: "Ada", seed: null, members: [member] }] as never);
+    expect(first!.late_entry, "premise: the first add takes the bye").toMatchObject({ case: "bye" });
+    const after = await lbSignature(r.stageId);
+    await expect(
+      createEntrants(r.auth, r.divisionId, [{ kind: r.kind, display_name: "Ada again", seed: null, members: [member] }] as never),
+    ).rejects.toMatchObject({ status: 409, code: "PERSON_ON_OTHER_TEAM" });
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId} and display_name = 'Ada again'`;
+    expect(n, "the refused entrant was not written").toBe(0);
+    expect(await lbSignature(r.stageId), "nothing moved").toEqual(after);
+  }, 240_000);
+
+  dbIt("W6 reworkDrawDeadSeats refuses a take-back whose next line has started, and writes nothing (the blocked arm)", async () => {
+    // M3. The decision's own guard (`lbMovedOn`) closes this before the re-work runs; this reaches the re-work's second guard by raw SQL
+    // (no product path starts LB 2.1 while the holder's WB line is unplayed on 10.0.x - that is why both guards exist).
+    const r = await rig(7);
+    const k0 = await keyOf(r.stageId);
+    await playBadminton(r.auth, k0.get("wb-r0-i1")!.id, true);
+    const settled = (await keyOf(r.stageId)).get(lbKey(1, 1))!;
+    expect(settled.status, "premise: LB 1.1 is a settled draw bye").toBe("forfeited");
+    await sql`update fixtures set status = 'in_play' where id = ${settled.winner_to_fixture!}`;
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const err = await sql.begin((tx) => reworkDrawDeadSeats(tx as never, r.stageId, k0.get("wb-r0-i0")!.id)).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err, "the re-work refuses by name").toBeInstanceOf(DrawReworkBlockedError);
+    expect((err as DrawReworkBlockedError).lineId, "it names the started line the take-back would have emptied (read from the stored edge)").toBe(settled.winner_to_fixture);
+    expect(JSON.stringify(await rowsOf(r.stageId)), "nothing was written").toBe(before);
+  }, 240_000);
+
+  for (const [n, setup] of [
+    [5, "LB 1.2 reopened and LB 2.2 unmarked"],
+    [6, "a settled bye taken back"],
+  ] as const) {
+    dbIt(`W6 late entry n=${n}: the losers' lines the re-work changed are told, with the placed line (${setup})`, async () => {
+      // M5. The after-commit hook sends `pub:v1:fixture:{id}` and a push per fixture it names; the re-worked losers' lines must be named.
+      const r = await rig(n);
+      if (n === 6) {
+        const real = [...(await keyOf(r.stageId)).values()].filter((f) => f.round_no === 1 && f.ext_key!.startsWith("wb-") && f.home_entrant_id && f.away_entrant_id);
+        for (const f of real) await playBadminton(r.auth, f.id, true);
+      }
+      const snap = async () => new Map((await rowsOf(r.stageId)).map((f) => [f.id, JSON.stringify(f)]));
+      const before = await snap();
+      told.calls.length = 0;
+      const late = await addLate(r);
+      const after = await snap();
+      const changed = [...after].filter(([id, json]) => before.get(id) !== json).map(([id]) => id);
+      const lbChanged = (await rowsOf(r.stageId)).filter((f) => f.ext_key!.startsWith("lb-") && changed.includes(f.id)).map((f) => f.id);
+      expect(lbChanged.length, "anti-vacuity: the re-work changed losers' lines").toBeGreaterThan(0);
+      expect(told.calls.length, "one after-commit write").toBe(1);
+      const sent = new Set(told.calls[0]);
+      expect(sent.has(fixtureOf(late)), "the placed line is told").toBe(true);
+      for (const id of lbChanged) expect(sent.has(id), `re-worked losers' line ${id} is told`).toBe(true);
+    }, 240_000);
+  }
 
   dbIt("W6 late entry n=7: an add against a scorer on a played losers' line takes no deadlock", async () => {
     // The lock-order case the per-round passes exist for: `lb-r0-i1` (LB 1.2) is a played match at n=7 (L of WB 1.3 vs L of WB 1.4).

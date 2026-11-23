@@ -65,7 +65,14 @@ async function seedLeague(request: APIRequestContext, label: string, entrants: s
   expect(div.status, `division: ${JSON.stringify(div.error)}`).toBeLessThan(300);
   const ents = await addEntrantsViaApi(request, div.data!.id, entrants.map((n) => `${n} ${TAG}`));
   expect(ents.ids, "entrants").toHaveLength(entrants.length);
-  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", { seq: 1, kind, name: kind === "league" ? "League" : "Double elimination" });
+  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", {
+    seq: 1,
+    kind,
+    name: kind === "league" ? "League" : "Double elimination",
+    // differential: before W6 a plain double elimination was the closed-field example; it is a root bracket now (RB6-L1) and
+    // takes a late player. The closed field is a FED one: a stored `qualified` list (the entrants, in seed order).
+    ...(kind === "double_elim" ? { config: { qualified: ents.ids } } : {}),
+  });
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
   expect(gen.status, `generate: ${JSON.stringify(gen.error)}`).toBeLessThan(300);
@@ -76,7 +83,7 @@ test.describe("UI5: the division page's owner fixes, walked", () => {
   test("1. no start-locks banner while setting up; Start still names the lock, and the Entrants tab says it after", async ({ page, request }) => {
     test.setTimeout(budget(3, 6));
     // W5 T4 (X-CU-9): a league keeps the entrant list open after Start now, so the locked list this walk is about is a
-    // closed-field stage's — a double elimination.
+    // closed-field stage's — a double elimination holding a stored `qualified` field (W6: a plain one is a root bracket).
     const { divisionId, stageId } = await seedLeague(request, "Banner", ["Ana", "Ben", "Cy", "Di"], "double_elim");
     const base = await divisionPath(request, divisionId);
 
