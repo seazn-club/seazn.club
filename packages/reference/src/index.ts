@@ -93,6 +93,11 @@ export type {
   RankTitle,
 } from "./families/bracket-progression.ts";
 
+// W6 app PR A (Task 2) adds the double-elimination dead-seat table (rulebook-W6-double-elim.md §3 to §5): exported here, not held in
+// FAMILIES. It is an unregistered module with no rule id; its domain is a draw's dead losers'-bracket seats, not a stage kind x sport pair.
+export { NoDoubleElimBracket, doubleElimDeadLines } from "./draw-dead-seats.ts";
+export type { DeadLine } from "./draw-dead-seats.ts";
+
 export type StageKindName = StageKind;
 
 /** What every family declares: where it answers from, and which stage kind × sport pairs it answers. */
