@@ -15,8 +15,10 @@
 //       (the loser of a bye line, of a fated bye, or the winner of a line with both seats dead). A Swiss bye shell is the
 //       one bye the engine does not draw; it is read with the product's `isByeLine` and its COUNT held to the rulebook's.
 //
-// Scope (owner 2026-11-09, T26c brief's SCOPE RULING): double_elim belongs to W6 and americano / mexicano / ladder to W7;
-// each is excluded BY KEY with its wave named, and the exclusion's size is pinned so a new template cannot slip into it.
+// Scope (owner 2026-11-09, T26c brief's SCOPE RULING): americano / mexicano / ladder belong to W7; each is excluded BY KEY with
+// its wave named, and the exclusion's size is pinned so a new template cannot slip into it. double_elim was W6's and is IN
+// SCOPE since W6 app PR A (T6-g): its line fates come from the engine's `generateDoubleElim`, and the lines it keeps off the
+// timetable are cross-checked against the reference's dead-seat table.
 // Combos the builder's size gate refuses (`stageGraphSizeGate`)
 // are not placed - the server's own refusal is asserted to be the gate's named code instead: a root knockout a field of 3
 // cannot fill (ko_plate, qualifying_main) and a page playoff fed by fewer entrants than its size (group_playoffs,
@@ -25,7 +27,7 @@
 // A knockout drawn at 2 or 3 WITH a third-place match is no longer a placement question: engine 5.0.0 (X-TP-5) refuses it at
 // Generate (CONFIG_INVALID `third_place_needs_two_semis`, named KO_THIRD_PLACE_TOO_FEW since B4 T9), so the third-place line that used to be placed although its seat was
 // the bye semi's loser (G1, knockout half) does not exist. The sweep holds those combos as REFUSED, each asserted to be refused
-// by that rule and judged against its arithmetic (fewer than four entrants). G1's double-elimination half is W6's.
+// by that rule and judged against its arithmetic (fewer than four entrants). G1's double-elimination half is swept here since W6 (the double_elim template).
 //
 // A POOLED group stage whose first draw would leave an entrant in a pool of one (groups * 2 > its field) is refused the same
 // way (C38, ST-G5): STAGE_NOT_READY with reason `group_too_few_entrants`, before any fixture is written. Before C38 the n=3
@@ -54,6 +56,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel, type AnySportModule } from "@seazn/engine/sport";
 import { expandTake, type TakeRule } from "@seazn/engine/competition";
 import {
+  generateDoubleElim,
   generatePagePlayoff,
   generateSingleElim,
   generateStepladder,
@@ -61,6 +64,7 @@ import {
   type GeneratedBracket,
 } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
+import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { isByeLine, type ByeLineRow } from "@/lib/bye-line";
 import { STAGE_TEMPLATES, templatesForSport, type StageDraft } from "@/lib/format-templates";
 import { stageGraphSizeGate } from "@/lib/format-size-gates";
@@ -91,13 +95,13 @@ afterAll(async () => {
 
 /** Out of this sweep by owner ruling (2026-11-09), each with the wave that owes its placement proof. */
 const EXCLUDED: Readonly<Record<string, string>> = {
-  double_elim: "W6 (double elimination): G1's losers-bracket half - a line fed by a bye line's loser is placed like a match (W6-double-elim.md)",
   americano: "W7 (americano / mexicano / ladder): placement proof owed - americano takes the league's path",
   mexicano: "W7 (americano / mexicano / ladder): placement proof owed - one round a press, placed per round",
   ladder: "W7 (americano / mexicano / ladder): placement proof owed - its rows come from challenges, none at Generate",
 };
-/** How many keys the exclusion holds. A fifth key is a ruling, not an edit: this pin is what makes it one. */
-const EXCLUDED_COUNT = 4;
+/** How many keys the exclusion holds. A fourth key is a ruling, not an edit: this pin is what makes it one. W6 (T6-g) took
+ *  double_elim out of it: a line fed by a bye line's loser is judged here from the engine's own bracket, like a knockout's. */
+const EXCLUDED_COUNT = 3;
 
 const IN_SCOPE = STAGE_TEMPLATES.filter((t) => !(t.key in EXCLUDED)).map((t) => t.key);
 
@@ -202,18 +206,27 @@ function bracketFates(bracket: GeneratedBracket): Map<string, LineFate> {
   return fates;
 }
 
-/** The engine's bracket for a stage of `kind` drawn over `k` seeded entrants (`config` read for the third-place match).
- *  "Cannot happen" for a kind this sweep's scope does not draw - so it throws. */
+/** One engine generator per bracket kind this sweep draws: the table IS the kind set (`BRACKET_KINDS`), so a kind cannot be
+ *  drawn without its oracle nor named without a generator. `config` is read for the knobs the builder sets (third place;
+ *  W6: the reset line, off in the template's own config). */
+const ENGINE_BRACKETS: Readonly<Record<string, (entrants: string[], seeds: Map<string, number>, config: Record<string, unknown>) => GeneratedBracket>> = {
+  knockout: (entrants, seeds, config) => generateSingleElim({ entrants, seeds, thirdPlace: config.thirdPlace === true }),
+  stepladder: (entrants, seeds) => generateStepladder({ entrants, seeds }),
+  page_playoff: (entrants, seeds) => generatePagePlayoff({ entrants, seeds }),
+  double_elim: (entrants, seeds, config) => generateDoubleElim({ entrants, seeds, bracketReset: config.bracketReset === true }),
+};
+
+/** The engine's bracket for a stage of `kind` drawn over `k` seeded entrants. "Cannot happen" for a kind this sweep's scope
+ *  does not draw - so it throws. */
 function engineBracket(kind: string, k: number, config: Record<string, unknown>): GeneratedBracket {
   const entrants = Array.from({ length: k }, (_, i) => `e${i + 1}`);
   const seeds = new Map(entrants.map((e, i) => [e, i + 1]));
-  if (kind === "knockout") return generateSingleElim({ entrants, seeds, thirdPlace: config.thirdPlace === true });
-  if (kind === "stepladder") return generateStepladder({ entrants, seeds });
-  if (kind === "page_playoff") return generatePagePlayoff({ entrants, seeds });
-  throw new Error(`engineBracket: '${kind}' is no bracket kind an in-scope template draws`);
+  const draw = ENGINE_BRACKETS[kind];
+  if (draw === undefined) throw new Error(`engineBracket: '${kind}' is no bracket kind an in-scope template draws`);
+  return draw(entrants, seeds, config);
 }
 
-const BRACKET_KINDS = new Set(["knockout", "stepladder", "page_playoff"]);
+const BRACKET_KINDS = new Set(Object.keys(ENGINE_BRACKETS));
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
 /** The field a stage is drawn at: the division's for a root stage, else the size of its take (the engine's expansion of
@@ -269,6 +282,8 @@ interface Checked {
   /** Of `off`, the engine's fated byes and dead lines (not its plain byes) - kept off the timetable. A fated line that IS
    *  placed is not counted here: it is a problem (today exactly the owed third-place lines, see the verdict). */
   fated: number;
+  /** The ext_keys of those fated lines, so a verdict can name WHICH lines (a double elimination's are the reference's). */
+  fatedKeys: string[];
 }
 
 /** A division of `n` seeded entrants of the sport's default kind, two courts and saved settings (the stages are the caller's). */
@@ -406,7 +421,7 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
       select id, stage_id, round_no, ext_key, status, outcome, home_entrant_id, away_entrant_id, home_slot_label,
              away_slot_label, scheduled_at, court_id
         from fixtures where division_id = ${divisionId}`;
-    const result: Checked = { label, template, sport: sport.key, rows: rows.length, placed: 0, off: 0, fated: 0 };
+    const result: Checked = { label, template, sport: sport.key, rows: rows.length, placed: 0, off: 0, fated: 0, fatedKeys: [] };
     const judge = (stageName: string, r: Row, playable: boolean, fate: string) => {
       const both = r.scheduled_at !== null && r.court_id !== null;
       const neither = r.scheduled_at === null && r.court_id === null;
@@ -437,7 +452,10 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
         for (const r of mine) {
           const fate = fates.get(r.ext_key!)!;
           judge(draft.name, r, fate === "match", fate);
-          if ((fate === "fated_bye" || fate === "dead") && r.scheduled_at === null && r.court_id === null) result.fated++;
+          if ((fate === "fated_bye" || fate === "dead") && r.scheduled_at === null && r.court_id === null) {
+            result.fated++;
+            result.fatedKeys.push(r.ext_key!);
+          }
         }
       } else if (TABLE_KINDS.has(draft.kind)) {
         const legs = Number(draft.config.legs ?? 1);
@@ -500,11 +518,29 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
     }
     // Byes were kept off (root byes, Swiss bye shells, fed byes).
     expect(checked.reduce((s, c) => s + c.off, 0), "lines kept off the timetable").toBeGreaterThan(0);
-    // Fated lines kept OFF, per template: none. The only fated lines the sweep used to draw were the third-place lines under
-    // two semis (G1), which the engine now refuses to draw at all (X-TP-5, asserted below).
+    // Fated lines kept OFF, per template: none, except a double elimination's. The only fated lines a knockout used to draw were
+    // the third-place lines under two semis (G1), which the engine now refuses to draw at all (X-TP-5, asserted below). A double
+    // elimination at a field that is not a power of two draws losers'-bracket lines no entrant can reach (W6, RB6-B1 to B3, E6);
+    // which lines, and how many, are the REFERENCE's dead-seat table (written from the rulebook), never the sweep's own oracle.
     const fatedBy = (t: string) => checked.filter((c) => c.template === t).reduce((s, c) => s + c.fated, 0);
+    const lbKey = (round: number, game: number) => `lb-r${round - 1}-i${game - 1}`;
+    const refDead = (n: number) => doubleElimDeadLines(n).map((d) => lbKey(d.round, d.game)).sort();
+    const doubleElimSwept = checked.filter((c) => c.template === "double_elim");
+    expect(doubleElimSwept.length, "every (sport, field) of a double elimination was placed and read back").toBe(SPORTS.length * FIELDS.length);
+    expect(doubleElimSwept.reduce((s, c) => s + c.placed, 0), "anti-vacuity: a double elimination put lines on the timetable").toBeGreaterThan(0);
+    let fatedFields = 0;
+    let powerOfTwoFields = 0;
+    for (const c of doubleElimSwept) {
+      const n = Number(/ n=(\d+) /.exec(c.label)![1]);
+      expect(c.fatedKeys.sort(), `${c.label}: the lines kept off the timetable as fated are the reference's dead lines (RB6-B1 to B3, E6)`).toEqual(refDead(n));
+      if (refDead(n).length > 0) fatedFields++;
+      else powerOfTwoFields++; // the named empty case: a field of 8 has no dead line, so nothing is fated and every line is a match or a bye
+    }
+    expect(fatedFields, "anti-vacuity: fields 3 and 5 of every sport had dead lines to keep off").toBe(SPORTS.length * FIELDS.filter((n) => refDead(n).length > 0).length);
+    expect(fatedFields, "anti-vacuity: some double elimination had fated lines").toBeGreaterThan(0);
+    expect(powerOfTwoFields, "the power-of-two field is a named case, swept").toBe(SPORTS.length);
     expect(Object.fromEntries(IN_SCOPE.map((t) => [t, fatedBy(t)])), "fated lines kept off the timetable, per template").toEqual(
-      Object.fromEntries(IN_SCOPE.map((t) => [t, 0])),
+      Object.fromEntries(IN_SCOPE.map((t) => [t, t === "double_elim" ? SPORTS.length * FIELDS.reduce((s, n) => s + refDead(n).length, 0) : 0])),
     );
 
     // The size gate, each combo refused by the server's Generate under the gate's own code: the templates whose root
