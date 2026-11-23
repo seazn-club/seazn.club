@@ -4423,21 +4423,26 @@ in execution (A0 and the task reports in the SDD ledger) and at the fold. The sp
 Driven through the real usecases (`apps/web/src/server/usecases/__tests__/double-elim-truth.test.ts`, one `OBSERVED` line per
 observation) and a local prod server. Verdicts: **reproduced** = seen; **not reproduced** = driven and not seen.
 
-1. **carried 1 — REPRODUCED (and wider than the planner's read).** n=5 Generate → BUILD → apply holds a court on `lb-r0-i0`
+1. **carried 1 — seen.** n=5 Generate → BUILD → apply holds a court on `lb-r0-i0`
    and `lb-r1-i1` (the two one-dead lines, RB6-B1) and on none of the void `lb-r0-i1`; ten lines placed. The fed path is
    worse: before the confirm `lb-r0-i1` is `scheduled` and holds a court too, and after the confirm it is `abandoned` yet
-   keeps the court the earlier apply wrote.
+   keeps the court the earlier apply wrote. (The fed-path findings ran on a division started through the product's Start; the
+   first draft flipped the status by raw SQL and the re-run through Start gave the same lines.)
 2. **void lines and auto-advance — REPRODUCED.** n=5, `auto_progress` on, every match played: stage stays `active`, no
    `stage_auto_advanced` event, the only line open to the open count is `lb-r0-i1` (`abandoned`).
 3. **small fields — REPRODUCED as read.** 0 and 1 entrants: `EngineError STAGE_NOT_READY`, HTTP 422, "need at least 2 active
    entrants to generate", nothing written (the generic `engineError.STAGE_NOT_READY` sentence).
 4. **MB-007 — REPRODUCED.** Add an entrant before Start, then Generate: n=4+1 and n=8+1 throw "bye-award bulk UPDATE would
-   strand home_slot_label" (500 over the API; the matrix replay `--no-fences` shows HTTP 500 INTERNAL); n=3+1 and n=5+1 are
-   fine. **MB-010 — REPRODUCED.** Withdraw after Start, then Generate: n=4 and n=8 throw the same; n=5 is fine (replay: 500).
-   **MB-009 — NOT REPRODUCED.** Withdrawing an entrant waiting on a TBD seat (the WB winner in `wb-r1-i0`, the LB loser in
-   `lb-r0-i0`, n=8) is accepted through `patchEntrant` and through `withdrawEntrantCascade`; the replay with `--no-fences`
-   ran Withdraw 5/5 accepted, 0 refused (the replay itself reports "vacuous": it never reaches Score; the hand drive is the
-   evidence). Task 12 runs for MB-007 and MB-010 only; the catalogue row MB-009 may be closed by that task with a pin.
+   strand home_slot_label" (500 over the API; the matrix replay `--no-fences` shows HTTP 500 INTERNAL). Swept at n in
+   {2,3,4,5,6,7,8,16}: it throws at n=2,4,8,16 and is fine at 3,5,6,7. **MB-010 — REPRODUCED.** Withdraw after Start, then
+   Generate, n in {3,4,5,6,7,8,16}: throws at 4,6,7,8,16, fine at 3 and 5. Pattern seen in both sweeps: it throws exactly
+   when the re-Generated field draws MORE bye lines than the stored one (a line that was a real match is redrawn as a bye),
+   e.g. from a bye-free bracket into a bye-bearing one; Task 12 gets a real differential from it.
+   **MB-009 — NOT REPRODUCED, and counted.** The test file's MB-009 pin drives 16 combinations (badminton and generic x n=5
+   and n=8 x an entrant waiting on a winners'-bracket seat and one on a losers'-bracket seat x `patchEntrant` and
+   `withdrawEntrantCascade`): 16 of 16 accepted with `entrants.status = 'withdrawn'`, none refused. If a later task changes
+   withdrawal the pin goes red knowingly. The matrix replay itself reports "vacuous"; the counted pin is the evidence. Task 12
+   runs for MB-007 and MB-010 only; MB-009 may be closed by that task with the pin.
 5. **fed path — REPRODUCED (create accepted).** A league of six feeding a double elimination taking 5 with `timing: "setup"`
    is accepted; the day-one Generate stores 14 lines all `scheduled`; BUILD before the confirm places 11 including the dead
    ones; the confirm fills 8.
@@ -4447,8 +4452,9 @@ observation) and a local prod server. Verdicts: **reproduced** = seen; **not rep
    `gf-reset`, `core.abandon` is refused 422 WRONG_PHASE and `core.void` 409 UNDO_NOOP; on a SEATED reset `core.abandon`
    is accepted (`abandoned`, no outcome), `core.void` 409 UNDO_NOOP, `core.cancel` is not an event type. A chess game
    recorded `winner:null, method:"agreement"` on `wb-r0-i0` leaves the line `in_play`, outcome null.
-8. **denied state — ⛔ as read.** `createStages` with `formats.double_elim` denied: 402, `featureKey=formats.double_elim`,
-   "Plan upgrade required: formats.double_elim", nothing written.
+8. **denied state — refused 402, guidance copy not driven.** `createStages` with `formats.double_elim` denied: 402,
+   `featureKey=formats.double_elim`, message "Plan upgrade required: formats.double_elim" (the raw feature key, not guidance
+   naming the plan as RB6-N1 asks), nothing written. Only the usecase was driven; finding for Task 11's copy work.
 
 False premises of the plan found while pinning: `pnpm matrix:l3 -- --only double_elim` is refused (`--only` takes ONE cell,
 `double_elim|<sport>`, and needs `--set w1-driving`); the row is eleven runs. The gate grep `^| 30[0-5] ` matches nothing

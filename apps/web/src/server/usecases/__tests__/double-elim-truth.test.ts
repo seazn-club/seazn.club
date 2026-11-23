@@ -3,7 +3,7 @@
 // Two kinds of test live here.
 //
 //  1. PINS (green on main, kept): n=2 and n=3 stay offered (RB6-E3, E4; ruling 304), a double elimination offers no third
-//     place (RB6-M4), the gate still answers one key for double elimination and page playoff (RB6-N1). Expected values are
+//     place (RB6-M4), the gate still covers exactly double elimination and page playoff (RB6-N1). Expected values are
 //     the rulebook's (`rulebook-W6-double-elim.md` §5) and the engine's own generator output, never a count typed from what
 //     the app stores today.
 //
@@ -16,7 +16,16 @@
 //
 // Real Postgres; skipped without DATABASE_URL. single-sport notes: badminton carries the bracket observations (the
 // bracket reads no sport field); chess (boardgame) is used once, for the drawn-game observation; generic carries the fed
-// draw (the league feeding it needs a cheap result writer).
+// draw (the league feeding it needs a cheap result writer); the MB-009 pin runs both badminton and generic (the catalogue
+// cell is `double_elim|generic`).
+//
+// TO RUN (scoped, never the full suite; needs the seazn-local-env label's database):
+//   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
+//   npx vitest run --reporter=default --reporter=json --outputFile.json=<tmp>/t1.json \
+//     src/server/usecases/__tests__/double-elim-truth.test.ts; echo EXIT=$?
+// Read `numPassedTests` / `numTotalTests` / `numFailedTestSuites` from the JSON; the `OBSERVED` lines are `console.log` output,
+// which only the default reporter shows. The last `it` reads the lines the observations printed, so it is red under a `-t`
+// filter and without a database (zero observations is a failure, not a pass).
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { EngineError } from "@seazn/engine/core";
@@ -38,7 +47,7 @@ import { applySchedule, autoSchedule, putScheduleSettings, startDivision } from 
 import { completeStage, confirmSeedProposal, createStages, generateStageFixtures } from "../stages";
 import { createCourt, createVenue } from "../venues";
 import { withdrawEntrantCascade } from "../withdrawal";
-import { seedOrg } from "./_seed";
+import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -82,7 +91,9 @@ async function attempt<T>(run: () => Promise<T>): Promise<{ ok: true; value: T }
 
 // ─── the rig ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const BADMINTON = { sport_key: "badminton", variant_key: "bwf", config: {} };
+interface SportPick { sport_key: string; variant_key: string; config: Record<string, unknown> }
+const BADMINTON: SportPick = { sport_key: "badminton", variant_key: "bwf", config: {} };
+const GENERIC: SportPick = { sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG };
 
 interface Rig {
   auth: AuthCtx;
@@ -97,7 +108,7 @@ interface Rig {
  *  (generated unless `generate` is false). */
 async function rig(
   n: number,
-  opts: { generate?: boolean; kind?: "double_elim"; config?: Record<string, unknown>; sport?: typeof BADMINTON } = {},
+  opts: { generate?: boolean; kind?: "double_elim"; config?: Record<string, unknown>; sport?: SportPick } = {},
 ): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   const suffix = randomUUID().slice(0, 8);
@@ -145,6 +156,70 @@ const extKeys = async (stageId: string) => (await rowsOf(stageId)).map((r) => r.
 
 // ─── PINS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** The decided-by-home-win writer for the two sports the MB-009 sweep runs. */
+async function homeWinsLine(auth: AuthCtx, sport: SportPick, id: string): Promise<void> {
+  if (sport === BADMINTON) {
+    await playBadminton(auth, id, true);
+    return;
+  }
+  await post(auth, id, "core.start");
+  await post(auth, id, "generic.result", { p1Score: 2, p2Score: 1 });
+  const row = await fixtureRow(id);
+  if (row.status !== "decided") throw new Error(`rig: generic line ${row.ext_key} did not decide (${row.status})`);
+}
+
+/** The first scheduled line of `prefix`'s lane with exactly one entrant seated and a real (not bye-stamped) empty seat: the entrant
+ *  there waits on a TBD opponent. */
+async function waiterIn(stageId: string, prefix: "wb-" | "lb-"): Promise<{ line: FixtureRow; entrant: string } | undefined> {
+  for (const f of await rowsOf(stageId)) {
+    if (!f.ext_key?.startsWith(prefix) || f.status !== "scheduled") continue;
+    const homeSeated = f.home_entrant_id !== null;
+    if (homeSeated === (f.away_entrant_id !== null)) continue;
+    const emptyLabel = homeSeated ? f.away_slot_label?.key : f.home_slot_label?.key;
+    if (emptyLabel === "bracket.slot.bye") continue;
+    return { line: f, entrant: (homeSeated ? f.home_entrant_id : f.away_entrant_id)! };
+  }
+  return undefined;
+}
+
+type Mb009Result = { combos: number; checked: number; lines: string[]; failures: string[] };
+let mb009Memo: Promise<Mb009Result> | undefined;
+/** MB-009 (catalogue: "double elim withdraw of an entrant waiting on a TBD opponent is refused, 422 WRONG_PHASE"). Every combination of
+ *  sport (badminton, generic), field size (5, 8), seat role (an entrant waiting on a winners'-bracket seat, one waiting on a losers'-
+ *  bracket seat) and door (`patchEntrant`, `withdrawEntrantCascade`): Start, find who waits on a TBD seat (playing the first seated
+ *  line first when nobody does yet), withdraw them. Memoised: the pin and observation 4 read the same run. */
+function mb009Sweep(): Promise<Mb009Result> {
+  mb009Memo ??= (async () => {
+    const sports = [BADMINTON, GENERIC];
+    const sizes = [5, 8];
+    const roles = ["wb-", "lb-"] as const;
+    const doors = ["patchEntrant", "withdrawEntrantCascade"] as const;
+    const out: Mb009Result = { combos: sports.length * sizes.length * roles.length * doors.length, checked: 0, lines: [], failures: [] };
+    for (const sport of sports) for (const n of sizes) for (const role of roles) for (const door of doors) {
+      const tag = `${sport.sport_key} n=${n} ${role === "wb-" ? "WB" : "LB"}-waiter via ${door}`;
+      const r = await rig(n, { sport });
+      await startDivision(r.auth, r.divisionId);
+      let w = role === "wb-" ? await waiterIn(r.stageId, role) : undefined;
+      if (w === undefined) {
+        const first = (await rowsOf(r.stageId)).find((f) => f.status === "scheduled" && f.home_entrant_id !== null && f.away_entrant_id !== null);
+        if (first === undefined) throw new Error(`rig: ${tag}: no seated line to play`);
+        await homeWinsLine(r.auth, sport, first.id);
+        w = await waiterIn(r.stageId, role);
+      }
+      if (w === undefined) throw new Error(`rig: ${tag}: nobody waits on a TBD ${role} seat`);
+      const target = w.entrant;
+      const res = await attempt(async () => (door === "patchEntrant" ? await patchEntrant(r.auth, target, { status: "withdrawn" }) : await withdrawEntrantCascade(r.auth, target, {})));
+      const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${target}`;
+      const ok = res.ok && e!.status === "withdrawn";
+      out.lines.push(`${tag} (waiting in ${w.line.ext_key}): ${res.ok ? "accepted" : res.says}; status=${e!.status}`);
+      if (ok) out.checked++;
+      else out.failures.push(out.lines[out.lines.length - 1]!);
+    }
+    return out;
+  })();
+  return mb009Memo;
+}
+
 describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
   it("W6 n=2: one winners' match, no losers' match, a grand final of the same pair", async () => {
     const r = await rig(2);
@@ -186,20 +261,39 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     expect(bye.loser_to_fixture, "the bye line's loser edge points at lb-r0-i0").toBe(lb0.id);
     const lb0FedByBye = rows.filter((x) => x.loser_to_fixture === lb0.id || x.winner_to_fixture === lb0.id);
     expect(lb0FedByBye.map((x) => x.ext_key).sort(), "lb-r0-i0 is fed by the two round-1 lines").toEqual(["wb-r0-i0", "wb-r0-i1"]);
-    // The four matches to play (RB6-E4): 2 v 3, the winners' final, the losers' final, the grand final.
-    const match = new Set(["wb-r0-i1", "wb-r1-i0", "lb-r1-i0", "gf"]);
+    // RB6-E4 / rulebook B1: `lb-r0-i0` has exactly ONE dead seat, and it is the seat the bye line's loser edge feeds. Read off the stored
+    // rows and the engine's own feed declaration, not typed: the engine says which two lines feed `lb-r0-i0`, the stored edge says
+    // which seat each feeds, and a feeder that is a bye line names no loser.
+    const engineLb0 = generateDoubleElim({ entrants: ["a", "b", "c"] }).fixtures.find((f) => f.id === "lb-r0-i0")!;
+    expect(engineLb0.homeFrom !== undefined && engineLb0.awayFrom !== undefined, "the engine feeds lb-r0-i0 from two lines").toBe(true);
+    const seatFeeders = rows.filter((x) => x.loser_to_fixture === lb0.id);
+    expect(seatFeeders.map((x) => [x.ext_key, x.loser_to_slot]).sort(), "each seat of lb-r0-i0 is fed by one round-1 loser edge").toEqual([["wb-r0-i0", 1], ["wb-r0-i1", 2]]);
+    expect(seatFeeders.filter((x) => isByeLine(x)).map((x) => x.ext_key), "RB6-E4: exactly one dead seat, fed by the bye").toEqual(["wb-r0-i0"]);
+    expect([lb0.home_entrant_id, lb0.away_entrant_id], "no one sits on lb-r0-i0 before play").toEqual([null, null]);
+    // The four matches to play: 2 v 3, the winners' final, the losers' final, the grand final. Every other line is the bye or the
+    // one-dead line; the bye lines of the whole stage are exactly `wb-r0-i0`.
+    const match = ["wb-r0-i1", "wb-r1-i0", "lb-r1-i0", "gf"];
     const twoVThree = by.get("wb-r0-i1")!;
     expect([twoVThree.home_entrant_id, twoVThree.away_entrant_id].sort(), "RB6-E4: the one real round-1 match is 2 v 3").toEqual([r.entrants[1], r.entrants[2]].sort());
-    expect(match.size, "anti-vacuity: four matches named").toBe(4);
     let checked = 0;
     for (const k of match) {
       expect(isByeLine(by.get(k)!), `${k} is not a bye line`).toBe(false);
       checked++;
     }
     expect(checked, "anti-vacuity: four lines checked").toBe(4);
-    // and no line of the six but the bye and lb-r0-i0 is outside the match set
-    expect(SIX.filter((k) => !match.has(k)).sort(), "the two lines that are not matches").toEqual(["lb-r0-i0", "wb-r0-i0"]);
+    expect(rows.filter((x) => isByeLine(x)).map((x) => x.ext_key), "the only bye line of the six").toEqual(["wb-r0-i0"]);
   });
+
+  it("W6 MB-009: an entrant waiting on a TBD seat can be withdrawn, in both lanes, through both doors (pin of today's accepted behaviour)", async () => {
+    // MB-009 ("double elim withdraw of an entrant waiting on a TBD opponent is refused, 422 WRONG_PHASE") did not reproduce through
+    // the usecases. This is the counted check behind that verdict, 2 sports x 2 sizes x 2 lanes x 2 doors; if a combination fails it
+    // IS the reproduction (the failing lines are the message). A later task that changes withdrawal flips it knowingly.
+    const res = await mb009Sweep();
+    expect(res.combos, "anti-vacuity: 16 combinations enumerated").toBe(16);
+    expect(res.failures, "MB-009: no combination is refused").toEqual([]);
+    expect(res.checked, "every enumerated combination was driven and accepted").toBe(res.combos);
+    expect(res.checked).toBeGreaterThan(0);
+  }, 400_000);
 
   it("W6 third place is not offered on a double elimination", () => {
     // RB6-M4 (rulebook §5): no third-place match is offered on a double elimination. The builder's knob is shown only for a
@@ -223,7 +317,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
 });
 
 describe("W6 truth run: the gate pin", () => {
-  it("W6 the gate still answers one key for double elimination and page playoff", () => {
+  it("W6 the double-elimination gate still covers exactly double elimination and page playoff", () => {
     // RB6-N1 (rulebook §5): one entitlement (`formats.double_elim`) covers the two kinds, on purpose. Nothing in W6 edits it.
     const gated = ["double_elim", "page_playoff", "knockout", "stepladder", "league", "group", "swiss", "americano", "ladder"].filter((k) => stageNeedsDoubleElimGate(k));
     expect(gated.sort(), "RB6-N1: exactly these two kinds").toEqual(["double_elim", "page_playoff"]);
@@ -290,49 +384,40 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
   }, 120_000);
 
   it("W6 observation 4 (MB-007 / MB-010 / MB-009): the three catalogue refusals, re-driven by hand through the usecases", async () => {
-    // MB-007: an entrant ADDED after Generate and before Start, then Generate again — at several sizes (one sample is not a sweep).
-    const added: string[] = [];
-    for (const n of [3, 4, 5, 8]) {
+    // The pattern seen (stated, not asserted - an observation must not turn red when the gap is fixed): the Generate refuses when the
+    // regenerated bracket has MORE bye lines than the one stored, i.e. a line that was a real match is redrawn as a bye.
+    const byes = (n: number) => { let frame = 1; while (frame < n) frame *= 2; return frame - n; };
+    // MB-007: an entrant ADDED after Generate and before Start, then Generate again — a sweep, counted.
+    const ADDED = [2, 3, 4, 5, 6, 7, 8, 16];
+    const addedRes: { n: number; error: boolean; says: string }[] = [];
+    for (const n of ADDED) {
       const r = await rig(n);
       await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Late", seed: n + 1, members: [] }]);
       const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
-      added.push(`n=${n}+1: ${out.ok ? `ok (${(await rowsOf(r.stageId)).length} lines)` : out.says}`);
+      addedRes.push({ n, error: !out.ok, says: out.ok ? `ok (${(await rowsOf(r.stageId)).length} lines)` : out.says });
     }
-    const mb007 = `add an entrant before Start, then Generate -> ${added.join(" | ")}`;
+    expect(addedRes.length, "anti-vacuity: every MB-007 size was driven").toBe(ADDED.length);
+    const mb007 = `add an entrant before Start, then Generate (${addedRes.length} sizes) -> ${addedRes.map((x) => `n=${x.n}+1: ${x.says}`).join(" | ")}; ` +
+      `errors at n=[${addedRes.filter((x) => x.error).map((x) => x.n).join(",")}]; pattern "errors exactly when the new field draws MORE byes than the old": ${addedRes.every((x) => x.error === (byes(x.n + 1) > byes(x.n)))}`;
 
-    // MB-010: an entrant WITHDRAWN after Start, then Generate again.
-    const withdrawn: string[] = [];
-    for (const n of [4, 5, 8]) {
+    // MB-010: an entrant WITHDRAWN after Start, then Generate again — a sweep, counted.
+    const WITHDRAWN = [3, 4, 5, 6, 7, 8, 16];
+    const withdrawnRes: { n: number; error: boolean; says: string }[] = [];
+    for (const n of WITHDRAWN) {
       const r = await rig(n);
       await startDivision(r.auth, r.divisionId);
-      const ok = await attempt(() => patchEntrant(r.auth, r.entrants[n - 1]!, { status: "withdrawn" }));
+      const gone = await attempt(() => patchEntrant(r.auth, r.entrants[n - 1]!, { status: "withdrawn" }));
+      expect(gone.ok, `premise: the withdrawal at n=${n} is accepted`).toBe(true);
       const out = await attempt(() => generateStageFixtures(r.auth, r.stageId));
-      withdrawn.push(`n=${n} (withdraw ${ok.ok ? "ok" : ok.says}): ${out.ok ? `Generate ok (${(await rowsOf(r.stageId)).length} lines)` : out.says}`);
+      withdrawnRes.push({ n, error: !out.ok, says: out.ok ? `Generate ok (${(await rowsOf(r.stageId)).length} lines)` : out.says });
     }
-    const mb010 = `withdraw an entrant after Start, then Generate -> ${withdrawn.join(" | ")}`;
+    expect(withdrawnRes.length, "anti-vacuity: every MB-010 size was driven").toBe(WITHDRAWN.length);
+    const mb010 = `withdraw an entrant after Start, then Generate (${withdrawnRes.length} sizes) -> ${withdrawnRes.map((x) => `n=${x.n}-1: ${x.says}`).join(" | ")}; ` +
+      `errors at n=[${withdrawnRes.filter((x) => x.error).map((x) => x.n).join(",")}]; pattern "errors exactly when the new field draws MORE byes than the old": ${withdrawnRes.every((x) => x.error === (byes(x.n - 1) > byes(x.n)))}`;
 
-    // MB-009: withdraw an entrant waiting on a TBD opponent. n=8, decide wb-r0-i0 (home wins): the winner then waits in
-    // wb-r1-i0 against a TBD seat, and the loser waits in lb-r0-i0 against a TBD seat.
-    const waiting: string[] = [];
-    for (const who of ["winner (WB)", "loser (LB)"] as const) {
-      const r = await rig(8);
-      await startDivision(r.auth, r.divisionId);
-      const rows = await rowsOf(r.stageId);
-      const line = rows.find((x) => x.ext_key === "wb-r0-i0")!;
-      await playBadminton(r.auth, line.id, true);
-      const decided = await fixtureRow(line.id);
-      const entrant = who === "winner (WB)" ? decided.outcome!.winner! : (decided.home_entrant_id === decided.outcome!.winner ? decided.away_entrant_id! : decided.home_entrant_id!);
-      const seatLine = (await rowsOf(r.stageId)).find((x) => [x.home_entrant_id, x.away_entrant_id].includes(entrant) && x.id !== line.id)!;
-      const tbd = seatLine.home_entrant_id === null || seatLine.away_entrant_id === null;
-      expect(tbd, `premise: the ${who} entrant waits on a TBD seat in ${seatLine.ext_key}`).toBe(true);
-      // two doors: the cascade directly, and the entrant PATCH (what the Entrants tab and the model's Withdraw call)
-      const patch = who === "winner (WB)";
-      const out = await attempt(async () => (patch ? await patchEntrant(r.auth, entrant, { status: "withdrawn" }) : await withdrawEntrantCascade(r.auth, entrant, {})));
-      const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${entrant}`;
-      waiting.push(`${who} waiting in ${seatLine.ext_key} via ${patch ? "patchEntrant(withdrawn)" : "withdrawEntrantCascade"}: ${out.ok ? "withdrawal ok" : out.says}; entrant.status=${e!.status}`);
-    }
-    observe("MB", `MB-007: ${mb007} || MB-010: ${mb010} || MB-009: withdraw an entrant waiting on a TBD opponent -> ${waiting.join(" | ")}`);
-  }, 480_000);
+    const mb009 = await mb009Sweep();
+    observe("MB", `MB-007: ${mb007} || MB-010: ${mb010} || MB-009: ${mb009.checked} of ${mb009.combos} combinations accepted (see the pin): ${mb009.lines.join(" | ")}`);
+  }, 600_000);
 
   it("W6 observation 5 (a fed double elimination): a league of six feeding a double elimination of five, timing setup", async () => {
     const { auth } = await seedOrg("pro");
@@ -364,7 +449,12 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
     }
     const finalsId = created.value[0]!.id;
     await generateStageFixtures(auth, leagueId);
-    await sql`update divisions set status = 'active' where id = ${division.id}`;
+    // Activation through the product's Start (the first draft flipped the status by raw SQL, as competition-desk.test.ts does;
+    // Start works on this graph and gives the same lines, so the raw flip is not needed).
+    await startDivision(auth, division.id);
+    const [dv] = await sql<{ status: string }[]>`select status from divisions where id = ${division.id}`;
+    expect(dv!.status, "premise: the product's Start leaves the division active").toBe("active");
+    const activation = "startDivision (the product door)";
     const gen = await attempt(() => generateStageFixtures(auth, finalsId));
     const day1 = await laidOut(finalsId);
     expect(gen.ok || day1.length > 0, "premise: the fed stage drew or refused by name").toBe(true);
@@ -394,7 +484,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
     const final = await laidOut(finalsId);
     observe(
       "fed-path",
-      `create double_elim taking 5 timing "setup" -> accepted; day-one Generate -> ${gen.ok ? "ok" : gen.says} (${day1.length} lines: ` +
+      `[activation: ${activation}] create double_elim taking 5 timing "setup" -> accepted; day-one Generate -> ${gen.ok ? "ok" : gen.says} (${day1.length} lines: ` +
         `${day1.map((x) => `${x.ext_key}:${x.status}`).join(" ")}); BUILD before confirm ${beforePlaced === null ? "skipped" : beforePlaced.ok ? `placed ${beforePlaced.value}` : beforePlaced.says}; ` +
         `lines holding a court BEFORE the confirm = [${dayOneHeld.join(", ")}]; ${confirmSays}; lines holding a court AFTER = [${afterHeld.join(", ")}]; ` +
         `final statuses = ${final.map((x) => `${x.ext_key}:${x.status}`).join(" ")}`,
@@ -470,7 +560,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
     );
   }, 240_000);
 
-  it("W6 observation 8 (the denied state): creating a double_elim stage with formats.double_elim denied", async () => {
+  it("W6 observation 8 (the denied state): the refusal creating a double_elim stage answers with, formats.double_elim denied", async () => {
     const auth = (await seedOrg("pro")).auth;
     await sql`
       insert into org_entitlement_overrides (org_id, feature_key, bool_value, reason)
@@ -486,7 +576,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the driving observations (design §6.2, 
     // the positive pair: a knockout stage is not gated by this key
     const ko = await attempt(() => createStages(auth, division.id, { seq: 1, kind: "knockout", name: "KO", config: {}, progression: null }));
     expect(ko.ok, "positive pair: a knockout is not refused by the same denial").toBe(true);
-    observe("denied-gate", `createStages double_elim with formats.double_elim denied -> ${out.ok ? "accepted" : out.says}; stages written by the refused call: ${n}`);
+    observe("denied-gate", `createStages double_elim with formats.double_elim denied -> ${out.ok ? "accepted" : out.says}; stages written by the refused call: ${n}; the usecase answer carries the raw feature key in its message - the UI guidance copy was NOT driven (finding for Task 11)`);
   }, 120_000);
 
   it("W6 the truth run printed exactly eight OBSERVED lines", () => {
