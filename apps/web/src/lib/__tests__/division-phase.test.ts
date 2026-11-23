@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { DRAW_BYE_SLOT_LABEL } from "@/lib/draw-dead-seats";
 import {
   fixtureAwaitsSeedDraw,
   resolvePhase,
@@ -1384,6 +1385,23 @@ describe("fixtureAwaitsSeedDraw — an unfilled SEED slot, not just an empty sid
       row({ home_entrant_id: "e1", home_slot_label: seedLabel(1), away_entrant_id: "e2" }), false],
   ])("%s", (_name, r, expected) => {
     expect(fixtureAwaitsSeedDraw(r as SlotRow)).toBe(expected);
+  });
+
+  // W6 app A Task 5 (RB6-B3): a draw MARK is the bye key plus `params.from = "draw"` (lib/draw-dead-seats.ts, the one spelling).
+  // It sits on an LB seat the draw can never fill, so nobody owes that seat a draw. Rows go THROUGH `fixtureAwaitsSeedDraw`.
+  it("W6 fixtureAwaitsSeedDraw: a draw-marked empty seat, a plain bye, a mixed pair and a void pair (counted)", () => {
+    const mark = DRAW_BYE_SLOT_LABEL;
+    const cases: [string, SlotRow, boolean][] = [
+      ["a draw-marked empty seat is not owed", row({ home_entrant_id: "e1", away_slot_label: mark }), false],
+      // differential: today every labelled empty seat is owed, so the first case is true today
+      ["a plain bye label on an empty seat with no outcome is still owed (the WB round-1 bye counts until the confirm)",
+        row({ home_entrant_id: "e1", away_slot_label: byeLabel }), true],
+      ["both seats empty, one draw mark and one seed label: owed (the seed label is)",
+        row({ home_slot_label: mark, away_slot_label: seedLabel(3) }), true],
+      ["a void line with two draw marks is not owed", row({ home_slot_label: mark, away_slot_label: mark }), false],
+    ];
+    expect(cases.length, "anti-vacuity: four cases").toBe(4);
+    for (const [name, r, expected] of cases) expect(fixtureAwaitsSeedDraw(r), name).toBe(expected);
   });
 
   // The inert-seam door. `undefined` is not a fixture state — it is a

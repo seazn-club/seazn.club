@@ -2,6 +2,7 @@
 // DERIVED from stage + fixture + status facts, never stored. Pure so the same
 // answer renders on server and client and the matrix is unit-testable.
 import type { NeedsReason } from "@/server/external-play/types";
+import { isDrawMark } from "@/lib/draw-dead-seats";
 
 export type DivisionStatus = "setup" | "scheduled" | "active" | "completed";
 
@@ -191,10 +192,10 @@ export function fixtureAwaitsSeedDraw(f: {
   // A decided row (a baked bye award, a walkover, a played match) is not
   // waiting for anybody, whatever its empty side still says.
   if (f.outcome !== null) return false;
-  return (
-    (f.home_entrant_id === null && f.home_slot_label != null) ||
-    (f.away_entrant_id === null && f.away_slot_label != null)
-  );
+  // W6 app A Task 5 (RB6-B3): a DRAW MARK sits on a losers'-bracket seat the draw can never fill (`lib/draw-dead-seats.ts`), so no
+  // draw is owed for it. Read by the one spelling, never by the bye key alone: the plain bye label keeps counting until the confirm.
+  const owed = (entrant: string | null, label: unknown) => entrant === null && label != null && !isDrawMark(label);
+  return owed(f.home_entrant_id, f.home_slot_label) || owed(f.away_entrant_id, f.away_slot_label);
 }
 
 export interface PhaseInput {
