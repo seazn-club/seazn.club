@@ -10,8 +10,7 @@
 // round-1 gate that skipped auto-advance after a failed refold blocked the only automatic repair).
 //
 // The failures are one-shot and armed per test: the NEXT refold of a stage throws the load run's own error; the next
-// staleness mark throws; or, right after the next staleness mark, the next "fixtures" expunge-abandon fragment (auto-advance's
-// readiness read builds exactly one) throws. Every other call is the real one. Everything else is the product's own: a
+// staleness mark throws; or, right after the next staleness mark, the next open count (auto-advance's readiness read, `stageOpenCount`) throws. Every other call is the real one. Everything else is the product's own: a
 // generic league of three feeding a two-seat knockout, auto_progress on, every result through `scoreEvent`. Expected values
 // come from the rulebook (a decided fixture counts one played match for each side), never from the code under test.
 // Single-sport reason: the change is the post-commit control flow of `onDecided`, which no sport reaches differently.
@@ -98,19 +97,19 @@ vi.mock("../stages", async (orig) => {
     }),
   };
 });
-vi.mock("@/server/engine-db/recorded-abandon", async (orig) => {
-  const real = await orig<typeof import("@/server/engine-db/recorded-abandon")>();
+// W6 Task 6: auto-advance's readiness read is ONE function now (`stageOpenCount`, the completion readers' own reading of every row), so the
+// trap sits there; it used to be the expunge-abandon SQL fragment the old inline count built (`hasActiveAbandonSql(tx, "fixtures", { expunge })`).
+vi.mock("@/server/engine-db/stage-open-count", async (orig) => {
+  const real = await orig<typeof import("@/server/engine-db/stage-open-count")>();
   return {
     ...real,
-    // A plain function, NOT vi.fn: a vitest spy calls `.then` on a thenable it returns (to record the settled result), and a
-    // postgres.js fragment is a thenable query, so a spied fragment is sent on its own and the server refuses it.
-    hasActiveAbandonSql: (...args: Parameters<typeof real.hasActiveAbandonSql>) => {
-      if (inject.trapReady && args[1] === "fixtures" && args[2]?.expunge === true) {
+    stageOpenCount: (...args: Parameters<typeof real.stageOpenCount>) => {
+      if (inject.trapReady) {
         inject.trapReady = false;
         inject.fired++;
         throw new Error("Connection terminated unexpectedly");
       }
-      return real.hasActiveAbandonSql(...args);
+      return real.stageOpenCount(...args);
     },
   };
 });
