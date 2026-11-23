@@ -52,8 +52,8 @@ export function isRootSwissStage(stage: EntryStage): boolean {
 
 /** W4 T9 (X-LE-1, X-LE-8): the stage kinds a late player can join as a division's entry stage. `stepladder` and
  *  `page_playoff` are here for a legacy STANDALONE stage created over the API before X-SP-6's refusal (case (2) only);
- *  `double_elim` is not (W4 scope: late entry is the single-elimination bracket's). */
-export const ROOT_KNOCKOUT_KINDS: readonly string[] = ["knockout", "stepladder", "page_playoff"];
+ *  `double_elim` joined in W6 (RB6-L1: the entrant takes a winners'-bracket round-1 bye, and the losers' bracket is re-worked). */
+export const ROOT_KNOCKOUT_KINDS: readonly string[] = ["knockout", "stepladder", "page_playoff", "double_elim"];
 
 /** The division's ENTRY stage: its lowest `seq`, or — for rows that carry no `seq` — the first in the list. */
 export function divisionEntryStage<T extends EntryStage>(stages: readonly T[]): T | undefined {

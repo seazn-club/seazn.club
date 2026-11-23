@@ -917,8 +917,10 @@ describe.runIf(HAS_DB)("W3 T9 the Start lock's other formats (badminton)", () =>
   }
 
   it("a closed-field started division still refuses with the existing sentence", async () => {
-    // W5 T4 (X-CU-9): a league is a root table now and keeps the list open, so the closed-field example is a double elimination.
+    // W5 T4 (X-CU-9): a league is a root table now and keeps the list open, so the closed-field example was a double elimination. W6 (RB6-L1) opened
+    // that too: the closed field is now a double elimination holding a stored `qualified` field (fed, no roster of its own).
     const { auth, divisionId } = await startedWith("double_elim");
+    await sql`update stages set config = config || '{"qualified": []}'::jsonb where division_id = ${divisionId}`;
     await expect(createEntrants(auth, divisionId, [{ kind: "individual", display_name: "Late", members: [] }])).rejects.toMatchObject({
       status: 422,
       message: LOCKED_SENTENCE,
@@ -941,7 +943,9 @@ describe.runIf(HAS_DB)("W3 T9 the Start lock's other formats (badminton)", () =>
         config: {},
       });
       await createEntrants(auth, division.id, Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `P${i + 1}`, seed: i + 1, members: [] })));
-      await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "Double", config: {}, progression: null });
+      const [de] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "Double", config: {}, progression: null });
+      // W6 (RB6-L1): a plain double elimination at seq 1 takes a late player, so the closed entry stage holds a stored `qualified` field.
+      await sql`update stages set config = config || '{"qualified": []}'::jsonb where id = ${de!.id}`;
       const [swiss] = await createStages(auth, division.id, { seq: 2, kind: "swiss", name: "Swiss", config: { rounds: 3 }, progression: null });
       if (shape === "fed") await sql`update stages set progression = '{"sources": [{"from_seq": 1, "top": 4}], "placement": "snake", "timing": "on_complete"}'::jsonb where id = ${swiss!.id}`;
       else await sql`update stages set config = config || '{"qualified": []}'::jsonb where id = ${swiss!.id}`;

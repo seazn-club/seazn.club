@@ -60,14 +60,17 @@ describe("knockoutLateEntryOffered (T19: the rail's Add to bracket)", () => {
     expect(knockoutLateEntryOffered({ stage: rows[1]!, division: rows, divisionStatus: "active", generated: true })).toBe(false);
   });
 
-  it("not on a root Swiss or a double elimination (their own rules, or none)", () => {
+  it("a root double elimination is offered the add (W6); a root Swiss or league is not (their own rules)", () => {
+    const de: Row[] = [{ kind: "double_elim", progression: null, config: {}, seq: 1, status: "active" }];
+    expect(knockoutLateEntryOffered({ stage: de[0]!, division: de, divisionStatus: "active", generated: true }), "double_elim").toBe(true);
+    expect(knockoutLateEntryOffered({ stage: de[0]!, division: de, divisionStatus: "setup", generated: true }), "before Start").toBe(false);
     let checked = 0;
-    for (const kind of ["swiss", "double_elim", "league"]) {
+    for (const kind of ["swiss", "league"]) {
       const rows: Row[] = [{ kind, progression: null, config: {}, seq: 1, status: "active" }];
       expect(knockoutLateEntryOffered({ stage: rows[0]!, division: rows, divisionStatus: "active", generated: true }), kind).toBe(false);
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
   });
 
   it("a second read of the same facts says the same (no hidden state)", () => {

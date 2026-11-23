@@ -24,7 +24,7 @@ export { chooseByeLine };
 /** A surgery refused: the line is missing or not the shape the surgery changes. */
 export class ByeLineSurgeryError extends Error {
   constructor(
-    readonly surgery: "reopenByeLine" | "vacateLineToBye" | "byeLineCandidates" | "reverseWithdrawnWalkover",
+    readonly surgery: "reopenByeLine" | "vacateLineToBye" | "byeLineCandidates" | "reverseWithdrawnWalkover" | "takeBackDrawBye",
     readonly lineId: string,
     why: string,
   ) {
@@ -97,6 +97,52 @@ export async function reopenByeLine(tx: Tx, lineId: string, newcomerId: string):
     returning id`;
   if (taken.length !== 1) {
     throw new ByeLineSurgeryError("reopenByeLine", lineId, `the holder ${holderId} is not in the seat the line feeds`);
+  }
+  return { fixtureId: lineId, holderId, nextId: next };
+}
+
+/**
+ * W6 Task 9 (RB6-L4, B6): a SETTLED draw bye in a double elimination's losers' bracket becomes a waiting match again - a late player took the
+ * winners'-bracket bye that made one of its seats dead. Status back to `scheduled`, outcome null, and the holder taken out of the next line's
+ * seat, which waits on this line's winner again (`slot.winner_match`, as `reopenByeLine` leaves a winners'-bracket seat). The holder STAYS on this
+ * line: it is the live seat of the match it now is. The line's own formerly-dead seat keeps its draw mark HERE: `reworkDrawDeadSeats` is the
+ * one writer of marks (it relabels the seat to the feeder's match label), so the release plan and the re-work never both write a label.
+ *
+ * Why not `releaseFedSeats` (fed-seats.ts): it takes back what a SCORE EVENT's fold advanced, and a bye award has no event to void
+ * (`awardSeededByes` writes status and outcome only) - the same reason `reopenByeLine` is a guarded UPDATE.
+ *
+ * Refused by name unless the line is an awarded bye with one holder, nothing recorded against it, its holder in the seat it feeds, and that next
+ * line is not itself a settled bye (a chain the late entry's pure sweep proves cannot arise, so a hit is a caller's bug, never a guess).
+ */
+export async function takeBackDrawBye(tx: Tx, lineId: string): Promise<{ fixtureId: string; holderId: string; nextId: string }> {
+  const row = await lockLine(tx, lineId);
+  if (row === undefined) throw new ByeLineSurgeryError("takeBackDrawBye", lineId, "no such line");
+  if (row.status !== "forfeited" || !isByeLine(row)) throw new ByeLineSurgeryError("takeBackDrawBye", lineId, "the line is not a settled bye");
+  if (row.evidence) throw new ByeLineSurgeryError("takeBackDrawBye", lineId, "the line has something recorded against it");
+  if ((row.home_entrant_id === null) === (row.away_entrant_id === null)) {
+    throw new ByeLineSurgeryError("takeBackDrawBye", lineId, "the bye does not have exactly one holder");
+  }
+  const holderId = (row.home_entrant_id ?? row.away_entrant_id)!;
+  const { next, slot } = nextSeatOf("takeBackDrawBye", row);
+  const [nextRow] = await tx<(ByeLineRow & { id: string })[]>`
+    select id, ext_key, status, outcome, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label
+      from fixtures where id = ${next} for update`;
+  if (nextRow === undefined) throw new ByeLineSurgeryError("takeBackDrawBye", lineId, "the line it feeds is gone");
+  if (nextRow.status !== "scheduled" && isByeLine(nextRow)) {
+    throw new ByeLineSurgeryError("takeBackDrawBye", lineId, "the line it feeds is itself a settled bye");
+  }
+  await tx`update fixtures set status = 'scheduled', outcome = null where id = ${lineId}`;
+  const waiting = { key: "slot.winner_match", params: { round: row.round_no, seq: row.seq_in_round } };
+  const taken = await tx`
+    update fixtures set
+      home_entrant_id = case when ${slot}::int = 1 then null else home_entrant_id end,
+      home_slot_label = case when ${slot}::int = 1 then ${tx.json(waiting)} else home_slot_label end,
+      away_entrant_id = case when ${slot}::int = 2 then null else away_entrant_id end,
+      away_slot_label = case when ${slot}::int = 2 then ${tx.json(waiting)} else away_slot_label end
+    where id = ${next} and (case when ${slot}::int = 1 then home_entrant_id else away_entrant_id end) = ${holderId}::uuid
+    returning id`;
+  if (taken.length !== 1) {
+    throw new ByeLineSurgeryError("takeBackDrawBye", lineId, `the holder ${holderId} is not in the seat the line feeds`);
   }
   return { fixtureId: lineId, holderId, nextId: next };
 }

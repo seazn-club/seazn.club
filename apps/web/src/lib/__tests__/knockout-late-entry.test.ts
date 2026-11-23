@@ -27,6 +27,7 @@ function line(size: number, seq: number, o: Partial<LateLine> = {}): LateLine {
     withdrawnSeat: null,
     played: false,
     loserFed: false,
+    lbMovedOn: false,
     walkoverLoser: null,
     ...o,
   };
@@ -165,6 +166,18 @@ describe("decideKnockoutLateEntry (X-LE-3…X-LE-8)", () => {
     {
       name: "B2 m7 a bye whose loser feeds a third-place line is never case (1): its loser seat died at Start",
       lines: [bye(4, 1, "S1", 1, { loserFed: true }), line(4, 2, { loserFed: true })],
+      stageStarted: true,
+      expected: { case: "refused", canRebuild: false },
+    },
+    {
+      name: "W6 a bye whose reopening empties a losers'-bracket match that has started is never case (1); the next bye is",
+      lines: [bye(8, 1, "S1", 1, { lbMovedOn: true }), bye(8, 4, "S2", 2)],
+      stageStarted: true,
+      expected: { case: "bye", lineId: "L4" },
+    },
+    {
+      name: "W6 the only bye is closed by the losers' bracket condition alone: no slot, nothing offered",
+      lines: [bye(8, 1, "S1", 1, { lbMovedOn: true }), line(8, 2)],
       stageStarted: true,
       expected: { case: "refused", canRebuild: false },
     },

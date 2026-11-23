@@ -211,6 +211,9 @@ describe.skipIf(!HAS_DB)("W5 T4: a root league or group keeps the entrant list o
 
   it("X-LE-2 a division with no root table, Swiss, knockout or open format still locks (the guard is not widened)", async () => {
     const rig = await started("badminton", [{ kind: "double_elim", name: "Double", config: {}, progression: null }]);
+    // differential: before W6 a plain double elimination was the closed-field example; it takes a late player now (RB6-L1), so the closed
+    // field is a bracket holding a stored `qualified` field.
+    await sql`update stages set config = config || '{"qualified": []}'::jsonb where id = ${rig.stageIds[0]}`;
     const before = await entrantCount(rig.divisionId);
     const err = await refusal(addLate(rig));
     expect(err).toMatchObject({ status: 422, message: LOCKED });
@@ -266,6 +269,7 @@ describe.skipIf(!HAS_DB)("W5 T4: a root league or group keeps the entrant list o
       { kind: "double_elim", name: "Double", config: {}, progression: null },
       { kind: "league", name: "Behind", config: { legs: 1 }, progression: null },
     ]);
+    await sql`update stages set config = config || '{"qualified": []}'::jsonb where id = ${behind.stageIds[0]}`;
     expect(await sql.begin((tx) => rootTableStages(tx, behind.divisionId)), "a league behind a double elimination is not root").toEqual([]);
     const err = await refusal(addLate(behind));
     expect(err).toMatchObject({ status: 422, message: LOCKED });

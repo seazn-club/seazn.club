@@ -140,7 +140,10 @@ describe.skipIf(!HAS_DB)("W4 T9: the entry stage a late player can join (X-LE-1,
   });
 
   it("a closed-field division (no root table, Swiss, knockout or open format) still locks, with main's sentence", async () => {
+    // differential: before W6 a plain double elimination was the closed-field example. It takes a late player now (RB6-L1), so the closed field is
+    // a bracket that holds a stored `qualified` field: fed by an earlier stage, with no roster of its own to draw from.
     const rig = await started([{ kind: "double_elim", name: "Double", config: {}, progression: null }]);
+    await sql`update stages set config = config || '{"qualified": []}'::jsonb where id = ${rig.stageIds[0]}`;
     const before = await entrantCount(rig.divisionId);
     const err = await refusal(addLate(rig));
     expect(err).toMatchObject({ status: 422, message: LOCKED });

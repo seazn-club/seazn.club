@@ -15,11 +15,13 @@ import type postgres from "postgres";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { KnockoutLateEntryResult } from "@/server/api-v1/schemas";
 import { isByeLine, type ByeLineRow } from "@/lib/bye-line";
+import { reworksDrawOnLateEntry } from "@/lib/draw-rework";
 import {
   KO_LATE_ENTRY_PLAYED_ON,
   KO_LATE_ENTRY_SCHEDULE_FROZEN,
   decideKnockoutLateEntry,
   decideWaitingEntrant,
+  lateEntryLockRounds,
   type KnockoutLateDecision,
   type LateLine,
 } from "@/lib/knockout-late-entry";
@@ -31,7 +33,7 @@ import { DEPARTED_STATUSES } from "./entrants";
 import { fixtureStartedSql, stageHasStarted } from "./fixture-started-sql";
 import { knockoutRefusal } from "./knockout-refusal";
 import { OCCUPYING, afterScheduleWrite, divisionLockState } from "./schedule";
-import { divisionHasStarted, lockSwissBoardAppends } from "./stages";
+import { divisionHasStarted, loadDrawRework, lockSwissBoardAppends, reworkDrawDeadSeats } from "./stages";
 import { appendUndoBarrierRow, nextFreeRoundSlot, placeBoard, type LateEntrySource } from "./swiss-late-entry";
 
 type Tx = postgres.TransactionSql;
@@ -108,6 +110,8 @@ async function roundOneLines(tx: Tx, stage: KnockoutEntryStage): Promise<LateLin
      where f.stage_id = ${stage.id} and f.round_no = 1
      order by f.seq_in_round`;
   const ladder = CASE_TWO_ONLY_KINDS.includes(stage.kind);
+  // W6 (RB6-L4, call 25): a double elimination's bye is a draw bye whose reopening re-works the losers' bracket; read the stage ONCE.
+  const draw = reworksDrawOnLateEntry(stage.kind) ? await loadDrawRework(tx, stage.id) : null;
   return rows.map((r) => {
     const bye = isByeLine(r);
     const outcome = r.outcome as { kind?: unknown; reason?: unknown } | null;
@@ -131,7 +135,10 @@ async function roundOneLines(tx: Tx, stage: KnockoutEntryStage): Promise<LateLin
       nextStarted: r.next_started,
       withdrawnSeat,
       played: r.played,
-      loserFed: r.loser_to_fixture !== null,
+      // A single elimination's bye feeds a third-place line whose loser seat died at Start (B2 m7). A double elimination's loser edge is
+      // every WB round-1 line's, and the re-work (`reworkDrawDeadSeats`) is what revives the seat it feeds, so it never closes the bye.
+      loserFed: !reworksDrawOnLateEntry(stage.kind) && r.loser_to_fixture !== null,
+      lbMovedOn: bye && draw !== null && draw.plan(r.id).blockedBy !== null,
       walkoverLoser: walkoverLoserOf(r.outcome),
     };
   });
@@ -154,6 +161,13 @@ async function roundOneLines(tx: Tx, stage: KnockoutEntryStage): Promise<LateLin
  * does, then asked for the round-2 line to take its seat back: 40P01. Each call sorts by id within its own round.
  */
 async function lockRoundOneAppends(tx: Tx, stage: KnockoutEntryStage): Promise<void> {
+  if (reworksDrawOnLateEntry(stage.kind)) {
+    // W6 Task 9: one call per round in ASCENDING round order (WB 1, WB 2, LB 1, LB 2) - the re-work writes LB rounds 1 and 2 as well.
+    const all = await tx<{ id: string; round_no: number; ext_key: string | null }[]>`
+      select id, round_no, ext_key from fixtures where stage_id = ${stage.id}`;
+    for (const group of lateEntryLockRounds(all)) await lockSwissBoardAppends(tx, group);
+    return;
+  }
   const rows = await tx<{ id: string; next: string | null }[]>`
     select id, winner_to_fixture as next from fixtures where stage_id = ${stage.id} and round_no = 1`;
   await lockSwissBoardAppends(tx, rows.map((r) => r.id));
@@ -236,6 +250,8 @@ export async function applyKnockoutLateDecision(
   let withdrawnId: string | undefined;
   if (decision.case === "bye") {
     const r = await reopenByeLine(tx, decision.lineId, entrantId);
+    // W6 (call 38): the re-work runs LAST, after the surgery, so it is the one writer of the draw marks. Only a double elimination has any.
+    if (reworksDrawOnLateEntry(stage.kind)) await reworkDrawDeadSeats(tx, stage.id, r.fixtureId);
     fixtureId = r.fixtureId;
     opponentId = r.holderId;
   } else {
