@@ -326,6 +326,8 @@ e2e_env() {
   export ANTHROPIC_API_KEY=sk-ant-e2e-fixture
   # e2e.yml's e2e-parallel job sets this for sitemap.spec.ts (server AND runner).
   export SITEMAP_REVALIDATE_SECONDS=20
+  # e2e.yml's e2e-parallel job sets this for player-stats-stale-version.spec.ts (server AND runner).
+  export PLAYER_CARD_REVALIDATE_SECONDS=10
   # Online chess walkthrough (Task 17): the server must point at the local fixture servers the spec starts, with the
   # video fixture's credentials (e2e.yml's e2e-parallel sets these; e2e-ci-wiring.test.ts pins both to the fixture
   # modules). No job here runs the walkthrough leg, but a server this script starts is then the one it needs

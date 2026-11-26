@@ -1,5 +1,6 @@
 import "server-only";
 import { reportsRankOverrides } from "@/lib/rank-override";
+import { playerCardRevalidateSeconds } from "@/lib/player-card-window";
 // Public dashboard read model (doc 09, PROMPT-12). Every query goes through
 // the consent-filtered public_*_v views ONLY — no auth'd query path exists in
 // these pages. Caching is Next's tag-based data cache (unstable_cache; this
@@ -1942,7 +1943,7 @@ export async function getPublicPlayer(
         competitionDivisions.map((d) => d.id),
         { competitionId: shell.competition.id, personId },
       ),
-      revalidate: REVALIDATE_SLOW,
+      revalidate: playerCardRevalidateSeconds(),
     },
   )();
 
