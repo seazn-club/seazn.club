@@ -3,7 +3,11 @@
 // The per-sport overlay builds on this unchanged: it hands back the data and the health, and knows no sport or layout.
 //
 //   one realtime subscription  -> a `state_changed` message makes ONE read; a heartbeat reply only proves life
-//   one read on mount           -> and one after each reconnect (a rejoin), never on a timer
+//   one read on every join      -> the first join and each rejoin: a score that moved while the token and socket were
+//                                  being set up is read on join. Never on a timer.
+//   recovery                    -> once stale (or before the first read has landed), the first proof the socket is alive
+//                                  (a heartbeat reply or any message) makes ONE read: a response to a live socket, never a
+//                                  timer. `fresh` is emitted only when such a read, or a rejoin's, succeeds.
 //   one 1 s clock               -> the health clock (`nextHealth`'s ticks), a clock and never a read
 //   document.title              -> every non-null title `nextHealth` returns: the Android phone's only channel
 //
@@ -35,29 +39,39 @@ const NO_OVERRIDES: Partial<OverlayLiveDeps> = {};
 const CLOCK_MS = 1_000;
 
 export function useOverlayLive(
+  // `host` names the door this module serves; "phone" is the only one today and nothing branches on it.
   opts: { fixtureId: string; overlayKey: string; host: "phone" },
   overrides: Partial<OverlayLiveDeps> = NO_OVERRIDES,
 ): { data: OverlayLiveData | null; health: HealthState["phase"] } {
   const { fixtureId, overlayKey } = opts;
-  // A new object per read, so every applied read is a draw even when two reads carry equal data.
-  const [snap, setSnap] = useState<{ data: OverlayLiveData } | null>(null);
+  // A new object per read, so every applied read is a draw even when two reads carry equal data. `drawable` is false
+  // for a read that began before the latest stale: its answer is shown but proves nothing about recovery.
+  const [snap, setSnap] = useState<{ data: OverlayLiveData; drawable: boolean } | null>(null);
   const [health, setHealth] = useState<HealthState["phase"]>("loading");
   const feedRef = useRef<((e: HealthEvent) => void) | null>(null);
+  // Read through a ref, so an inline overrides object never resubscribes the channel.
+  const overridesRef = useRef(overrides);
+  useEffect(() => {
+    overridesRef.current = overrides;
+  });
 
   useEffect(() => {
-    const deps = { ...BROWSER_DEPS, ...overrides };
+    const deps = { ...BROWSER_DEPS, ...overridesRef.current };
     const target = { fixtureId, overlayKey };
     let cancelled = false;
     let reading = false;
     let again = false;
-    let hasLeft = false;
+    let hasData = false;
+    let staleEpoch = 0; // how many times the page has gone stale; a read that spans a change of it is not a recovery
     let closer: (() => void) | null = null;
     let silenceTimer: ReturnType<typeof setTimeout> | null = null;
     let state: HealthState = initialHealth(deps.now());
 
     const feed = (e: HealthEvent) => {
+      const was = state.phase;
       const out = nextHealth(state, e);
       state = out.state;
+      if (was !== "stale" && state.phase === "stale") staleEpoch += 1;
       if (out.title !== null) deps.setTitle(out.title);
       setHealth(state.phase);
     };
@@ -70,11 +84,15 @@ export function useOverlayLive(
         return;
       }
       reading = true;
+      const epochAtStart = staleEpoch;
       try {
         const data = await deps.read(target);
-        if (!cancelled) setSnap({ data });
+        if (!cancelled) {
+          hasData = true;
+          setSnap({ data, drawable: epochAtStart === staleEpoch });
+        }
       } catch {
-        // No timed retry (owner): the next change or rejoin reads again.
+        // No timed retry (owner): the next message, heartbeat reply or join reads again.
       } finally {
         reading = false;
       }
@@ -82,6 +100,12 @@ export function useOverlayLive(
         again = false;
         void read();
       }
+    };
+
+    // The page needs a read it does not have: stale, or nothing drawn yet. Only a live socket's word starts it.
+    const heardAlive = () => {
+      feed({ kind: "message" });
+      if (!reading && (state.phase === "stale" || !hasData)) void read();
     };
 
     const clearSilence = () => {
@@ -95,7 +119,6 @@ export function useOverlayLive(
 
     const clock = setInterval(() => feed({ kind: "tick", nowMs: deps.now() }), CLOCK_MS);
     armSilence(); // not joined yet: the channel has this long to join
-    void read();
     deps
       .connect(target, {
         changed: () => {
@@ -105,25 +128,22 @@ export function useOverlayLive(
         },
         heard: () => {
           clearSilence();
-          feed({ kind: "message" });
+          heardAlive();
         },
         joined: () => {
           clearSilence();
           feed({ kind: "rejoined" });
-          if (hasLeft) void read(); // one read after a reconnect; the first join is not one
-          hasLeft = false;
+          void read(); // every join reads: the first closes the gap since the page loaded, a rejoin the gap since it left
         },
-        left: () => {
-          hasLeft = true;
-          armSilence();
-        },
+        left: armSilence,
       })
       .then((close) => {
         if (cancelled) close();
         else closer = close;
       })
       .catch(() => {
-        // No channel (not entitled, env missing, socket refused): the one read stands, the silence timer says the rest.
+        // No channel (not entitled, env missing, socket refused): one read is all the page will have.
+        void read();
       });
 
     return () => {
@@ -133,11 +153,11 @@ export function useOverlayLive(
       clearSilence();
       closer?.();
     };
-  }, [fixtureId, overlayKey, overrides]);
+  }, [fixtureId, overlayKey]);
 
   // The draw: committed data is the score on screen, so the health hears of it after the render that painted it.
   useEffect(() => {
-    if (snap) feedRef.current?.({ kind: "drawn" });
+    if (snap?.drawable) feedRef.current?.({ kind: "drawn" });
   }, [snap]);
 
   return { data: snap?.data ?? null, health };

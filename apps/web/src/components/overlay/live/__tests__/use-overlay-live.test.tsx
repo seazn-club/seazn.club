@@ -18,9 +18,10 @@ afterEach(() => {
 
 const data = (seq: number): OverlayLiveData => ({ status: "in_play", summary: null, outcome: null, lastSeq: seq, venueTz: "UTC" });
 
+/** A fake server whose score is `server.seq`; every read answers with the score as it is when the read is MADE. */
 function fakes() {
-  let seq = 0;
-  const read = vi.fn(async () => data(++seq));
+  const server = { seq: 1 };
+  const read = vi.fn(async () => data(server.seq));
   let on!: ChannelEvents;
   const close = vi.fn();
   const connect = vi.fn(async (_t: unknown, events: ChannelEvents) => {
@@ -29,7 +30,7 @@ function fakes() {
   });
   const titles: string[] = [];
   const deps: Partial<OverlayLiveDeps> = { read, connect, setTitle: (t) => titles.push(t) };
-  return { deps, read, connect, close, titles, channel: () => on };
+  return { deps, read, connect, close, titles, server, channel: () => on };
 }
 
 type P = { deps: Partial<OverlayLiveDeps> };
@@ -43,12 +44,15 @@ function mount(deps: Partial<OverlayLiveDeps>) {
   const seen = () => island.tree()[0]!.props as { "data-health": string; "data-seq": string };
   return { ...island, health: () => seen()["data-health"], seq: () => seen()["data-seq"] };
 }
+const settle = () => vi.advanceTimersByTimeAsync(0);
 
 describe("useOverlayLive", () => {
   it("reads once on mount", async () => {
     const f = fakes();
     const island = mount(f.deps);
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    f.channel().joined(); // the mount's read is the first join's: one read, not two
+    await settle();
     expect(f.read).toHaveBeenCalledTimes(1);
     expect(f.read).toHaveBeenCalledWith({ fixtureId: "f1", overlayKey: "k1" });
     expect(f.connect).toHaveBeenCalledTimes(1);
@@ -56,38 +60,53 @@ describe("useOverlayLive", () => {
     expect(island.health()).toBe("ready");
   });
 
+  it("a change before the first join is read on join", async () => {
+    const f = fakes();
+    const island = mount(f.deps);
+    await settle();
+    expect(f.read, "nothing is read before the channel is joined").not.toHaveBeenCalled();
+    f.server.seq = 5; // the score moves while the token and socket are being set up
+    f.channel().joined();
+    await settle();
+    expect(island.seq()).toBe("5");
+    expect(f.read).toHaveBeenCalledTimes(1);
+  });
+
   it("reads once after reconnect", async () => {
     const f = fakes();
     const island = mount(f.deps);
-    await vi.advanceTimersByTimeAsync(0);
-    f.channel().joined(); // the first join is not a reconnect
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    f.channel().joined();
+    await settle();
     expect(f.read).toHaveBeenCalledTimes(1);
     f.channel().left();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(f.read).toHaveBeenCalledTimes(1);
+    f.server.seq = 2;
     f.channel().joined();
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
     expect(f.read).toHaveBeenCalledTimes(2);
     expect(island.seq()).toBe("2");
   });
 
-  it("reads once when the match moves, and never for a heartbeat", async () => {
+  it("reads once when the match moves, and never for a heartbeat while healthy", async () => {
     const f = fakes();
     mount(f.deps);
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    f.channel().joined();
+    await settle();
     f.channel().heard();
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
     expect(f.read).toHaveBeenCalledTimes(1);
     f.channel().changed();
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
     expect(f.read).toHaveBeenCalledTimes(2);
   });
 
   it("never reads on a timer over 5 minutes of fake time", async () => {
     const f = fakes();
     mount(f.deps);
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
     f.channel().joined();
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(f.read).toHaveBeenCalledTimes(1);
@@ -98,9 +117,10 @@ describe("useOverlayLive", () => {
     vi.stubGlobal("document", doc);
     const f = fakes();
     mount({ read: f.deps.read, connect: f.deps.connect });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(doc.title).toBe("seazn-overlay:ready");
+    await settle();
     f.channel().joined();
+    await settle();
+    expect(doc.title).toBe("seazn-overlay:ready");
     f.channel().heard();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(doc.title).toBe("seazn-overlay:alive:1");
@@ -109,21 +129,80 @@ describe("useOverlayLive", () => {
   it("titles stale after 20 s of silence and fresh after a rejoin and one read", async () => {
     const f = fakes();
     const island = mount(f.deps);
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    f.channel().joined();
+    await settle();
     f.channel().left();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(f.titles).toContain("seazn-overlay:stale");
     expect(island.health()).toBe("stale");
     f.channel().joined();
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
     expect(f.titles.at(-1)).toBe("seazn-overlay:fresh");
     expect(island.health()).toBe("ready");
+  });
+
+  it("stale recovers with one read when heartbeats return", async () => {
+    const f = fakes();
+    const island = mount(f.deps);
+    await settle();
+    f.channel().joined();
+    await settle();
+    await vi.advanceTimersByTimeAsync(25_000); // joined, but no reply for 20 s: stale on the clock alone
+    expect(island.health()).toBe("stale");
+    expect(f.read).toHaveBeenCalledTimes(1);
+    f.channel().heard();
+    f.channel().heard(); // a second reply while the recovery read is out is not a second read
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(2);
+    expect(f.titles.at(-1)).toBe("seazn-overlay:fresh");
+    expect(island.health()).toBe("ready");
+    f.channel().heard(); // healthy again: a heartbeat is only proof of life
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("a read already in flight when stale began does not emit fresh", async () => {
+    const f = fakes();
+    const island = mount(f.deps);
+    await settle();
+    f.channel().joined();
+    await settle();
+    let release!: () => void;
+    f.read.mockImplementationOnce(() => new Promise<OverlayLiveData>((r) => (release = () => r(data(9)))));
+    f.channel().changed(); // a read goes out and hangs
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(island.health()).toBe("stale");
+    release();
+    await settle();
+    expect(f.titles).not.toContain("seazn-overlay:fresh");
+    expect(island.health()).toBe("stale");
+    f.channel().heard(); // proof the socket is alive: the recovery read
+    await settle();
+    expect(f.titles.at(-1)).toBe("seazn-overlay:fresh");
+  });
+
+  it("failed first read retries on the next heartbeat reply, not on a timer", async () => {
+    const f = fakes();
+    f.read.mockRejectedValueOnce(new Error("500"));
+    const island = mount(f.deps);
+    await settle();
+    f.channel().joined();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(island.seq()).toBe("none");
+    expect(f.titles).toEqual([]);
+    f.channel().heard();
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(2);
+    expect(island.seq()).toBe("1");
+    expect(f.titles).toEqual(["seazn-overlay:ready"]);
   });
 
   it("closes the channel and stops its clock on unmount", async () => {
     const f = fakes();
     const island = mount(f.deps);
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
     island.unmount();
     expect(f.close).toHaveBeenCalledTimes(1);
     const before = f.titles.length;
@@ -131,20 +210,20 @@ describe("useOverlayLive", () => {
     expect(f.titles.length).toBe(before);
   });
 
-  it("a channel that cannot be had leaves the one read and no read on a timer", async () => {
+  it("a channel that cannot be had still reads once, and never on a timer", async () => {
     const f = fakes();
     mount({ ...f.deps, connect: vi.fn(async () => Promise.reject(new Error("403"))) });
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(f.read).toHaveBeenCalledTimes(1);
   });
 
-  it("a failed read draws nothing and is not retried on a timer", async () => {
+  it("an inline overrides object does not reconnect on every render", async () => {
     const f = fakes();
-    const read = vi.fn(async () => Promise.reject(new Error("500")));
-    const island = mount({ ...f.deps, read });
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(island.seq()).toBe("none");
-    expect(f.titles).toEqual([]);
+    const island = renderIsland<P>(Probe, { deps: { ...f.deps } });
+    await settle();
+    island.rerender({ deps: { ...f.deps } });
+    island.rerender({ deps: { ...f.deps } });
+    await settle();
+    expect(f.connect).toHaveBeenCalledTimes(1);
   });
 });
