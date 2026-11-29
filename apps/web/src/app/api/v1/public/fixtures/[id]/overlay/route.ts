@@ -1,7 +1,7 @@
 import { v1, reply } from "@/server/api-v1/http";
 import { publicPollRateLimit } from "@/server/usecases/public";
 import { loadOverlayLiveData } from "@/server/overlay/load";
-import { readDoor, readsBaseTables, recordsSponsors } from "@/server/overlay/overlay-access";
+import { readDoor, readsBaseTables, sponsorWritesOf } from "@/server/overlay/overlay-access";
 import { OVERLAY_PREVIEW_PARAM, OVERLAY_PREVIEW_VALUE } from "@/lib/overlay-preview";
 import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 
@@ -47,15 +47,15 @@ export async function GET(req: Request, { params }: Ctx) {
     if (door.door !== "public") {
       const data = await loadOverlayLiveData(id, {
         ...(readsBaseTables(door) ? { relay: true } : {}),
-        ...(recordsSponsors(door) ? {} : { recordSponsors: false }),
+        sponsors: sponsorWritesOf(door),
       });
       const phase = door.door === "relay" ? door.access.programmePhase : undefined;
       return reply(200, phase ? { ...data, programmePhase: phase } : data, { "Cache-Control": RELAY_CACHE_CONTROL });
     }
     // R4 S5 fix round 1 (m6): `?preview=1` is the console preview's read-only door — the same answer, but its sponsor
     // plan writes no assignment and mints no short code. Every other poll (OBS, a third-party poller) plans AND writes (P3).
-    const readOnly = single(url, OVERLAY_PREVIEW_PARAM) === OVERLAY_PREVIEW_VALUE;
-    const data = await loadOverlayLiveData(id, { readOnly });
+    const preview = single(url, OVERLAY_PREVIEW_PARAM) === OVERLAY_PREVIEW_VALUE;
+    const data = await loadOverlayLiveData(id, preview ? { sponsors: "read-only" } : {});
     return reply(200, data, { "Cache-Control": LIVE_CACHE_CONTROL });
   });
 }

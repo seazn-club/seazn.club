@@ -193,7 +193,7 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     const after = await loadOverlayLiveData(s.fixtureId);
     // The public door proves a break gone only up to the `last_seq` it folded at (fix round 1, I1) — here the ledger's
     // tip, the void's own seq; and an ordinary poll is never read-only.
-    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ foldedThrough: voided.seq }), { readOnly: false });
+    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ foldedThrough: voided.seq }), { sponsors: "record" });
     const kept = Object.fromEntries(Object.entries(want).filter(([id]) => id !== sponsorMomentId(ft.seq, "shootout_break")));
     expect(Object.keys(kept), "premise: one break removed").toHaveLength(3);
     expect(airedBy(after.sponsorPlan)).toEqual(kept);
@@ -299,11 +299,50 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     const a = await sponsor(s.orgId, "Acme Physio");
     await append(s, "core.start", {});
     const timeout = await append(s, "volleyball.timeout", { by: s.home });
-    const phone = await loadOverlayLiveData(s.fixtureId, { relay: true, recordSponsors: false });
+    const phone = await loadOverlayLiveData(s.fixtureId, { relay: true, sponsors: "mint-only" });
     expect(airedBy(phone.sponsorPlan), "the card the stream would air is still drawn").toEqual({ [sponsorMomentId(timeout.seq, "timeout")]: a });
     expect(phone.sponsorPlan!.cards.map((c) => c.sponsorId)).toEqual([a]);
     expect(await rowsOf(s.fixtureId), "and no assignment is written").toHaveLength(0);
-    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.anything(), { readOnly: true });
+    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.anything(), { sponsors: "mint-only" });
+  });
+
+  // Stage A, Task 3a (owner "A"): minting writes only sponsor_short_codes, so the phone's cards carry their link on a
+  // fresh match with no OBS poll before it. It is not an airing record.
+  async function freshVolleyball() {
+    const s = await seedFixture("volleyball", "indoor");
+    await rotationOn(s.orgId, "busy");
+    const a = await sponsor(s.orgId, "Acme Physio");
+    await append(s, "core.start", {});
+    await append(s, "volleyball.timeout", { by: s.home });
+    return { s, a };
+  }
+  const codesOf = async (fixtureId: string) =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from sponsor_short_codes where fixture_id = ${fixtureId}`)[0]!.n;
+
+  it("phone read on a fresh fixture mints a sponsor short code and the card carries its link", async () => {
+    const { s, a } = await freshVolleyball();
+    expect(await codesOf(s.fixtureId), "premise: nothing minted yet").toBe(0);
+    const phone = await loadOverlayLiveData(s.fixtureId, { relay: true, sponsors: "mint-only" });
+    const card = phone.sponsorPlan!.cards.find((c) => c.sponsorId === a);
+    expect(card?.shortCode).toMatch(SPONSOR_SHORT_CODE_PATTERN);
+    expect(await codesOf(s.fixtureId)).toBe(1);
+  });
+
+  it("phone read still inserts no sponsor_assignments row", async () => {
+    const { s } = await freshVolleyball();
+    await loadOverlayLiveData(s.fixtureId, { relay: true, sponsors: "mint-only" });
+    await loadOverlayLiveData(s.fixtureId, { relay: true, sponsors: "mint-only" });
+    expect(await rowsOf(s.fixtureId)).toHaveLength(0);
+    expect(await codesOf(s.fixtureId), "a second phone read reuses the code").toBe(1);
+  });
+
+  it("preview still mints nothing", async () => {
+    const { s } = await freshVolleyball();
+    const pv = await loadOverlayLiveData(s.fixtureId, { sponsors: "read-only" });
+    expect(pv.sponsorPlan!.cards.length).toBeGreaterThan(0);
+    expect(pv.sponsorPlan!.cards.every((c) => c.shortCode === undefined)).toBe(true);
+    expect(await rowsOf(s.fixtureId)).toHaveLength(0);
+    expect(await codesOf(s.fixtureId)).toBe(0);
   });
 
   it("other hosts still insert", async () => {
@@ -312,7 +351,7 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     await sponsor(s.orgId, "Acme Physio");
     await append(s, "core.start", {});
     await append(s, "volleyball.timeout", { by: s.home });
-    await loadOverlayLiveData(s.fixtureId, { recordSponsors: true });
+    await loadOverlayLiveData(s.fixtureId, { sponsors: "record" });
     expect(await rowsOf(s.fixtureId), "an explicit true writes").toHaveLength(1);
     const s2 = await seedFixture("volleyball", "indoor");
     await rotationOn(s2.orgId, "busy");

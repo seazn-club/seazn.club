@@ -8,12 +8,13 @@
 //  - PHONE: `host=phone` + `key`, the Android app drawing the page into its own video (phone-overlay-key.ts). Reads private
 //    fixtures, only while the code it was derived from is active. The key is a credential: nothing here logs or returns it.
 //
-// The door also says what the read may WRITE: phone mode records no sponsor airing (`recordsSponsors`), every other door
-// does exactly what it did before.
+// The door also says what the read may WRITE: phone mode records no sponsor airing (`sponsorWritesOf`), every other door
+// does exactly what it did before. The phone's read mints sponsor short codes but records no assignment (`sponsorWritesOf`).
 import "server-only";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
 import { log } from "@/server/logger";
+import type { SponsorWrites } from "@/server/sponsors/assign";
 import { phoneKeyReadsFixture } from "./phone-overlay-key";
 import { relayPageAccess, relayParamsOf, type RelayPageAccess } from "./relay-access";
 
@@ -73,12 +74,18 @@ export async function readDoor(fixtureId: string, q: DoorQuery): Promise<Overlay
     }
     return { door: "public" };
   }
-  return (await phoneDoorOpen(fixtureId, q)) ? { door: "phone" } : { door: "public" };
+  try {
+    if (await phoneDoorOpen(fixtureId, q)) return { door: "phone" };
+  } catch (err) {
+    // The error is logged, never the key or the URL it came in on.
+    log.error({ err, fixtureId }, "overlay: phone key check failed, serving the public answer");
+  }
+  return { door: "public" };
 }
 
-/** Does the read of this door write proof of play? Only the phone's page does not: it plans and draws sponsors and leaves
- *  `sponsor_assignments` alone (owner decision 5). */
-export const recordsSponsors = (d: OverlayDoor): boolean => d.door !== "phone";
+/** What the read of this door may write to the sponsor tables. Only the phone's page records no proof of play: it plans
+ *  and draws sponsors, mints their links, and leaves `sponsor_assignments` alone (owner decision 5; "A", Task 3a). */
+export const sponsorWritesOf = (d: OverlayDoor): SponsorWrites => (d.door === "phone" ? "mint-only" : "record");
 
 /** Does the door read off the base tables (visibility not applied, folded under the relay cache namespace)? */
 export const readsBaseTables = (d: OverlayDoor): boolean => d.door !== "public";

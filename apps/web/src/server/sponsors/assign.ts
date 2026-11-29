@@ -240,9 +240,17 @@ export interface LoadSponsorPlanDeps {
   /** The poll's clock, epoch ms (the planner's R2 freshness cut). */
   now?: number;
   draw?: ShortCodeDraw;
-  /** The console's preview (`?preview=1`): plan, never write — no assignment, no delete, no short code. */
-  readOnly?: boolean;
+  /** What the poll may write (default "record"). */
+  sponsors?: SponsorWrites;
 }
+
+/**
+ * What a sponsor plan may write. "record": assignments (proof of play) and short codes — OBS and the compositor.
+ * "mint-only": short codes alone, so a card carries its link; no assignment is inserted or deleted — the phone, which
+ * draws sponsors without being a proof-of-play door (Stage A, owner decision 5). "read-only": nothing — the console's
+ * preview (`?preview=1`).
+ */
+export type SponsorWrites = "record" | "mint-only" | "read-only";
 
 /**
  * The fixture's sponsor plan, writing the assignments it hands out (see the header). Null: no settings row in force,
@@ -252,7 +260,8 @@ export interface LoadSponsorPlanDeps {
 export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan> {
   const source = deps.source ?? sponsorsTableCardSource;
   const now = deps.now ?? Date.now();
-  const readOnly = deps.readOnly === true;
+  const writes = deps.sponsors ?? "record";
+  const writesAssignments = writes === "record";
   const settings = a.settings !== undefined ? a.settings : await resolveStreamSettings(sql, a.orgId, a.competitionId);
   // Off ⇒ nothing read past the settings: the ordinary overlay (no sponsors) pays one read. An undone assignment of a
   // fixture whose rotation is off stays until the rotation is on again; it holds a gap in the positions, nothing more.
@@ -291,8 +300,9 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
     // assigns nothing, and then no position appears in it.
     result = planSponsors(input(stored, assignedCards, 0));
     const toDelete = deletable(result.undone, stored);
-    if (readOnly) {
-      // The preview: the card a writing poll would hand out, from the org's real next position. Nothing is written.
+    if (!writesAssignments) {
+      // The preview and the phone: the card a writing poll would hand out, from the org's real next position. No
+      // assignment is written (short codes are decided below).
       if (result.newAssignments.length > 0) result = planSponsors(input(stored, assignedCards, await nextRotationPosition(sql, a.orgId)));
     } else if (result.newAssignments.length > 0 || toDelete.length > 0) {
       result = await sql.begin(async (tx) => {
@@ -316,7 +326,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
     return null;
   }
   if (result.plan === null) return null;
-  return withShortCodes(result.plan, a, readOnly ? null : (deps.draw ?? drawShortCode));
+  return withShortCodes(result.plan, a, writes === "read-only" ? null : (deps.draw ?? drawShortCode));
 }
 
 export interface FixtureSponsorPlanArgs {

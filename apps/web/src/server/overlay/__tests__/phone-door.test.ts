@@ -19,17 +19,28 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   revalidatePath: vi.fn(),
 }));
-const seams = vi.hoisted(() => ({ mint: vi.fn(async (fixtureId: string) => `token:${fixtureId}`) }));
+const seams = vi.hoisted(() => ({ throwPhoneCheck: false, mint: vi.fn(async (fixtureId: string) => `token:${fixtureId}`) }));
 vi.mock("@/lib/realtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/realtime")>()),
   mintPublicFixtureToken: (fixtureId: string) => seams.mint(fixtureId),
 }));
+vi.mock("@/server/overlay/phone-overlay-key", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/overlay/phone-overlay-key")>();
+  return {
+    ...actual,
+    phoneKeyReadsFixture: (...a: Parameters<typeof actual.phoneKeyReadsFixture>) => {
+      if (seams.throwPhoneCheck) throw new Error("db down while checking the phone key");
+      return actual.phoneKeyReadsFixture(...a);
+    },
+  };
+});
 vi.mock("@/lib/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth")>()),
   getCurrentUser: async () => null,
 }));
 
 import { sql } from "@/lib/db";
+import { log } from "@/server/logger";
 import { OVERLAY_REALTIME_PURPOSE, overlayPollPath, realtimeTokenPath } from "@/components/public-site/live-score-data";
 import { insertStreamCode, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { rigUser } from "@/server/relay/__tests__/_session-rig";
@@ -144,6 +155,21 @@ describe.skipIf(!HAS_DB)("the phone's door into a private fixture's overlay", ()
     expect(await readStatus(pub.fixtureId, "?host=phone&key=not-a-key")).toBe(200);
     const { key } = await phoneKeyFor(pub, pub.fixtureId);
     expect(await pageStatus(pub.fixtureId, phoneQuery(key))).toBe(200);
+  });
+
+  it("a throwing phone check answers the public read, not 500", async () => {
+    const { key } = await phoneKeyFor(pub, pub.fixtureId);
+    const logged = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    seams.throwPhoneCheck = true;
+    try {
+      expect(await readStatus(pub.fixtureId, `?host=phone&key=${encodeURIComponent(key)}`), "public fixture: the public read").toBe(200);
+      expect(await readStatus(priv.fixtureId, `?host=phone&key=${encodeURIComponent(key)}`), "private fixture: the public 404, not a 500").toBe(404);
+      expect(logged, "the failure is logged").toHaveBeenCalled();
+      expect(JSON.stringify(logged.mock.calls).includes(key), "the log never carries the key").toBe(false);
+    } finally {
+      seams.throwPhoneCheck = false;
+      logged.mockRestore();
+    }
   });
 
   it("the entitlement gate still applies to the phone's page and token", async () => {
