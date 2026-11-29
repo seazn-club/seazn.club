@@ -29,8 +29,11 @@ export const connectOverlayChannel: ConnectOverlayChannel = async ({ fixtureId, 
   const { realtimeClient } = await import("@/lib/supabase-browser");
   const sb = realtimeClient("fixture");
   await sb.realtime.setAuth(token.token);
+  // The SDK has a setter and no removal, and the client is shared for the page's life: a per-subscription flag, cleared
+  // by the closer, is what stops a later reply from reaching a page that has gone.
+  let closed = false;
   sb.realtime.onHeartbeat((status: string) => {
-    if (status === "ok") on.heard();
+    if (!closed && status === "ok") on.heard();
   });
   let joined = false;
   const channel = sb
@@ -45,6 +48,7 @@ export const connectOverlayChannel: ConnectOverlayChannel = async ({ fixtureId, 
     if (joined) void sb.realtime.sendHeartbeat();
   }, KEEPALIVE_MS);
   return () => {
+    closed = true;
     clearInterval(keepalive);
     void channel.unsubscribe();
   };

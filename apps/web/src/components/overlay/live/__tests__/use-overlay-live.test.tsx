@@ -199,6 +199,70 @@ describe("useOverlayLive", () => {
     expect(f.titles).toEqual(["seazn-overlay:ready"]);
   });
 
+  it("two failed reads in a row retry only once until a join or a message", async () => {
+    const f = fakes();
+    f.read.mockRejectedValue(new Error("500"));
+    const island = mount(f.deps);
+    await settle();
+    f.channel().joined(); // read 1 fails
+    await settle();
+    for (let i = 0; i < 5; i++) {
+      f.channel().heard(); // heartbeat replies every 10 s, as the transport's keepalive makes them
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(f.read, "one retry, then silence").toHaveBeenCalledTimes(2);
+    f.channel().changed(); // a message reads again
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(3);
+    f.channel().joined(); // so does a join, and it re-arms one heartbeat retry
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(4);
+    f.read.mockResolvedValueOnce(data(1));
+    f.channel().heard();
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(5);
+    expect(island.seq()).toBe("1");
+  });
+
+  it("after unmount a heartbeat reply never reads", async () => {
+    const f = fakes();
+    f.read.mockRejectedValue(new Error("500"));
+    const island = mount(f.deps);
+    await settle();
+    f.channel().joined();
+    await settle();
+    island.unmount();
+    f.channel().heard(); // the shared socket's handler outlives the page
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("a connect failure after unmount does not read", async () => {
+    const f = fakes();
+    let fail!: () => void;
+    const connect = vi.fn(() => new Promise<() => void>((_, rej) => (fail = () => rej(new Error("403")))));
+    const island = mount({ ...f.deps, connect });
+    await settle();
+    island.unmount();
+    fail();
+    await settle();
+    expect(f.read).not.toHaveBeenCalled();
+  });
+
+  it("a closer that throws is not a connect failure", async () => {
+    const f = fakes();
+    let resolve!: (close: () => void) => void;
+    const connect = vi.fn(() => new Promise<() => void>((r) => (resolve = r)));
+    const island = mount({ ...f.deps, connect });
+    await settle();
+    island.unmount();
+    resolve(() => {
+      throw new Error("close");
+    });
+    await settle();
+    expect(f.read).not.toHaveBeenCalled();
+  });
+
   it("closes the channel and stops its clock on unmount", async () => {
     const f = fakes();
     const island = mount(f.deps);

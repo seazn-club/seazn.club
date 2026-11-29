@@ -62,6 +62,7 @@ export function useOverlayLive(
     let reading = false;
     let again = false;
     let hasData = false;
+    let retried = false; // a heartbeat-triggered read has failed since the last success, message or join
     let staleEpoch = 0; // how many times the page has gone stale; a read that spans a change of it is not a recovery
     let closer: (() => void) | null = null;
     let silenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -78,21 +79,25 @@ export function useOverlayLive(
     feedRef.current = feed;
 
     // One read at a time; a change that lands while one is in flight asks for exactly one more after it.
-    const read = async () => {
+    // Resolves whether THIS read succeeded.
+    const read = async (): Promise<boolean> => {
       if (reading) {
         again = true;
-        return;
+        return true;
       }
       reading = true;
       const epochAtStart = staleEpoch;
+      let ok = false;
       try {
         const data = await deps.read(target);
+        ok = true;
         if (!cancelled) {
           hasData = true;
+          retried = false;
           setSnap({ data, drawable: epochAtStart === staleEpoch });
         }
       } catch {
-        // No timed retry (owner): the next message, heartbeat reply or join reads again.
+        // No timed retry (owner): the next message, a join, or ONE heartbeat-reply retry reads again.
       } finally {
         reading = false;
       }
@@ -100,12 +105,19 @@ export function useOverlayLive(
         again = false;
         void read();
       }
+      return ok;
     };
 
-    // The page needs a read it does not have: stale, or nothing drawn yet. Only a live socket's word starts it.
+    // The page needs a read it does not have: stale, or nothing drawn yet. Only a live socket's word starts it, and
+    // only ONCE per failure run: a read that keeps failing (5xx, a bad key) must not become a poll at the keepalive's
+    // pace. A message, a join or a success re-arms it.
     const heardAlive = () => {
+      if (cancelled) return;
       feed({ kind: "message" });
-      if (!reading && (state.phase === "stale" || !hasData)) void read();
+      if (reading || retried || (state.phase !== "stale" && hasData)) return;
+      void read().then((ok) => {
+        if (!ok) retried = true;
+      });
     };
 
     const clearSilence = () => {
@@ -122,6 +134,8 @@ export function useOverlayLive(
     deps
       .connect(target, {
         changed: () => {
+          if (cancelled) return;
+          retried = false;
           clearSilence();
           feed({ kind: "message" });
           void read();
@@ -131,20 +145,33 @@ export function useOverlayLive(
           heardAlive();
         },
         joined: () => {
+          if (cancelled) return;
+          retried = false;
           clearSilence();
           feed({ kind: "rejoined" });
           void read(); // every join reads: the first closes the gap since the page loaded, a rejoin the gap since it left
         },
-        left: armSilence,
+        left: () => {
+          if (!cancelled) armSilence();
+        },
       })
-      .then((close) => {
-        if (cancelled) close();
-        else closer = close;
-      })
-      .catch(() => {
-        // No channel (not entitled, env missing, socket refused): one read is all the page will have.
-        void read();
-      });
+      .then(
+        (close) => {
+          if (!cancelled) {
+            closer = close;
+            return;
+          }
+          try {
+            close();
+          } catch {
+            // Closing a channel nobody waits for is not a failure of anything.
+          }
+        },
+        () => {
+          // No channel (not entitled, env missing, socket refused): one read is all the page will have.
+          if (!cancelled) void read();
+        },
+      );
 
     return () => {
       cancelled = true;
