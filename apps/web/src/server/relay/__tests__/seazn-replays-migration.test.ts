@@ -369,7 +369,8 @@ describe.skipIf(!HAS_DB)("V542__seazn_replays.sql — the replay tables are real
     }
     expect(checked, "discoveries planned").toBe(2);
     const [idx] = await sql<{ def: string }[]>`select pg_get_indexdef('fixture_stream_inputs_seazn_undiscovered_idx'::regclass) as def`;
-    expect(idx!.def).toMatch(/\(session_id\) WHERE \(\(role = 'programme'::text\) AND \(replays_discovered_at IS NULL\) AND \(ingest_input_id IS NOT NULL\)\)$/);
+    // V563 (Stage A, Task 6): the role conjunct is gone — discovery names the session's OUTPUT input itself (output-input.ts).
+    expect(idx!.def).toMatch(/\(session_id\) WHERE \(\(replays_discovered_at IS NULL\) AND \(ingest_input_id IS NOT NULL\)\)$/);
   });
 
   it("the due index holds only rows the claim reads: a SETTLED playable row (verified, Cloudflare copy deleted) and a CLEANED deleted row are outside it — the planner cannot answer either from it", async () => {
@@ -412,15 +413,16 @@ describe.skipIf(!HAS_DB)("V542__seazn_replays.sql — the replay tables are real
       ...[...predicate.matchAll(/\((\w+) IS NULL\)/g)].map((m) => `i.${m[1]} is null`),
       ...[...predicate.matchAll(/\((\w+) IS NOT NULL\)/g)].map((m) => `i.${m[1]} is not null`),
     ];
+    // V563 (Stage A, Task 6): no role conjunct — the pass names the session's OUTPUT input itself (output-input.ts).
     expect(conjuncts.sort(), "the predicate read off the index").toEqual(
-      ["i.ingest_input_id is not null", "i.recordings_locked_at is null", "i.role = 'programme'"],
+      ["i.ingest_input_id is not null", "i.recordings_locked_at is null"],
     );
     let checked = 0;
     for (const c of conjuncts) {
       expect(pass, c).toContain(c);
       checked++;
     }
-    expect(checked, "conjuncts checked").toBe(3);
+    expect(checked, "conjuncts checked").toBe(2);
   });
 
   it("Task 22 m8: stream_provider_calls admits bunny — the real Bunny adapter's record lands, templated; an unknown provider is still refused", async () => {
