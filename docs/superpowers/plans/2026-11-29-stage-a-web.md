@@ -48,6 +48,16 @@ channel and the 60 s / 30 s rules below.
   run. A YouTube test is one run of at least 10 minutes, asked for first.
 - Local checks: `seazn-env` for DB suites (`eval "$(seazn-env env --label stagea)"`), changed tests only plus
   `seazn-env gate`; never a bare `next build`; CI runs the rest. Never print `.env*` values.
+- **Provider-neutral (owner, 2026-11-29: "Write as a adopter, or interface so that we can extend another livestream
+  provider").** Use cases and routes never build a Cloudflare, Bunny or Fly URL or call their APIs: every live-video
+  call goes through `IngestProvider` (`server/relay/ports.ts`, adapter `relay/ingest-cf.ts`, fake `relay/fakes.ts`),
+  every replay call through `ReplayHost` (`server/video/replay-ports.ts`, adapter `replay-bunny.ts`, fake
+  `replay-fake.ts`), every job machine through `RunnerProvider`. A new need adds a method to the port, its adapter and
+  its fake in the same commit, with the provider-neutral wording the ports already use (`uid`, `token`, never `cf_`).
+  Provider words in existing column names stay. Each task's reviewer checks no use case imports an adapter module.
+- Design rules: `apps/web/src/server/MODULARIZATION.md`, root `AGENTS.md` "Standing project rules", and the
+  `mattpocock-skills:codebase-design` skill (deep modules; the interface is the test surface). UI tasks also use
+  `frontend-design:frontend-design` inside the web's own design system and copy rules.
 
 ## Review Focus
 
@@ -208,6 +218,8 @@ paths and exports below.
 **Interfaces:**
 - Produces: `export function outputInputRole(mode: "composed" | "passthrough"): "programme" | "camera"` and
   `export async function outputInputOf(db: Db, sessionId: string): Promise<{ uid: string; role: "programme" | "camera" } | null>`.
+  Signing, allowed origins and low latency for the camera input go through `IngestProvider` (`createLiveInput`'s spec
+  and the adapter), never a Cloudflare call from a use case.
   A Seazn session is no longer forced `composed`; its camera input is provisioned with the access `seaznAccess` gives
   input 2 today (`requireSignedURLs`, `SEAZN_VIDEO_ORIGINS`) and with low latency asked for (the `preferLowLatency`
   rule extended to a passthrough Seazn camera input).
@@ -223,15 +235,18 @@ paths and exports below.
 ### Task 7: A `playbackUrl` the phone can read for a signed camera input (Opus)
 
 **Files:**
-- Modify: `usecases/capture-phone.ts:276-325`, `video/cf-playback.ts:108-125`
-- Test: `usecases/__tests__/capture-get.test.ts`
+- Modify: `relay/ports.ts` (`IngestProvider`), `relay/ingest-cf.ts`, `relay/fakes.ts`,
+  `usecases/capture-phone.ts:276-325` (stop building the URL itself)
+- Test: `usecases/__tests__/capture-get.test.ts`, the adapter's tests
 
 **Interfaces:**
-- Consumes: Task 6's signed camera input.
-- Produces: for a signed camera input, `playbackUrl` is
-  `https://${STREAM_PLAYBACK_HOST}/${signedToken}/manifest/video.m3u8` (Cloudflare puts the token where the uid goes,
-  so the contract's bare manifest form holds and the phone's parser is unchanged), expiring **12 h** after minting
-  (controller's call: longer than any match plus rejoins; each descriptor mints a new one). Unsigned inputs unchanged.
+- Consumes: Task 6's signed camera input; `IngestProvider.playbackToken` (exists).
+- Produces: a new port method `manifestUrl(id: string): string` on `IngestProvider`, where `id` is a uid or a playback
+  token; the Cloudflare adapter returns `https://${STREAM_PLAYBACK_HOST}/${id}/manifest/video.m3u8` (Cloudflare puts
+  the token where the uid goes, so the contract's bare manifest form holds and the phone's parser is unchanged); the
+  fake returns a recognisable fake URL. The use case asks the port for a token (expiring **12 h** after minting;
+  controller's call: longer than any match plus rejoins; each descriptor mints a new one) and for the URL, and never
+  names a host. Unsigned inputs pass the uid.
 
 - [ ] **Step 1: Write failing tests**: `signed camera input gets a token-path playbackUrl with no query`,
   `token expires 12 h after now`, `youtube session playbackUrl unchanged`, `url absent from log calls`.
@@ -244,12 +259,23 @@ paths and exports below.
 
 **Files:**
 - Modify: `usecases/seazn-replays.ts` (`moveSeaznRecordings` :610), new `usecases/seazn-replay-join.ts`
-- Test: `usecases/__tests__/seazn-replay-join.test.ts`
+- Create: the join port (`RecordingJoiner`) in `video/replay-ports.ts`, its fake beside `replay-fake.ts`, and the
+  adapter Step 1 picks, wired in `video/replay-driver.ts`
+- Test: `usecases/__tests__/seazn-replay-join.test.ts` (against the fake), the adapter's own tests
 
 **Interfaces:**
 - Produces: `export async function partsOf(db: Db, sessionId: string): Promise<RecordingPart[]>` (ordered by start)
-  and `export async function joinedReplaySource(parts: RecordingPart[], deps: JoinDeps): Promise<ReplaySource>` —
-  one part returns it unchanged; several return one joined video for the existing Bunny move.
+  and `export async function joinedReplaySource(parts: RecordingPart[], joiner: RecordingJoiner): Promise<ReplaySource>`
+  — one part returns it unchanged without calling the joiner; several return one joined video for the existing Bunny
+  move.
+  ```ts
+  export interface RecordingJoiner {
+    /** Joins parts in the given order into one video the replay host can take. Idempotent per `jobKey`. */
+    join(parts: { uid: string; startedAt: Date }[], o: { jobKey: string } & CallTimeout):
+      Promise<{ state: "ready"; source: ReplaySource } | { state: "inprogress" } | { state: "failed"; reason: string }>;
+  }
+  ```
+  The use case never knows which provider joins (Cloudflare, Bunny or our own job): that is the adapter's.
 
 - [ ] **Step 1 (check, ledger ruling):** read Cloudflare Stream's and Bunny's current docs for a concatenate or clip
   join; if neither has one, the join is ours: download each part's MP4 (Cloudflare downloads), `ffmpeg -f concat -c
