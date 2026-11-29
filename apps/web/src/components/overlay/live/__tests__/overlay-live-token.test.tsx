@@ -142,14 +142,181 @@ describe("the overlay channel's token", () => {
     const on = channelEvents();
     const close = await connect(TARGET, on);
     await joinTurns();
+    const first = rt.joinedToken()!;
     mint.mockRejectedValue(new Error("503"));
 
-    await vi.advanceTimersByTimeAsync(3 * LIFE_SEC * 1000); // three lives with the token route down
+    // Up to the token's expiry, the channel is joined: the try and its one retry, then nothing.
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() - 1000);
     expect(mint.mock.calls.length, "the first mint, one re-mint and ONE retry at the next heartbeat reply").toBe(3);
+    // Past it, the server closes the channel and its replacement needs a token: one try on the close, then only on
+    // heartbeat replies (ruling b, Round 2), never more often than the socket answers.
+    const repliesAtExpiry = rt.log.heartbeatReplies;
+    await vi.advanceTimersByTimeAsync(2 * LIFE_SEC * 1000); // two more lives with the route still down
+    const tries = mint.mock.calls.length - 3;
+    const replies = rt.log.heartbeatReplies - repliesAtExpiry;
+    expect(replies, "the socket kept answering").toBeGreaterThan(0);
+    expect(tries, "one mint at most per heartbeat reply, plus the one on the close").toBeLessThanOrEqual(replies + 1);
     expect(rt.realtime.setAuth, "only the first token was ever applied").toHaveBeenCalledTimes(1);
     expect(on.changed, "a failed re-mint never reads").not.toHaveBeenCalled();
     expect(on.joined).toHaveBeenCalledTimes(1);
     close();
+    rt.stop();
+  });
+
+  it("a server-closed channel stops the page claiming alive", async () => {
+    const { rt, connect } = connectWith(3600);
+    const read = vi.fn(async () => data(1));
+    const titles: string[] = [];
+    const island = renderIsland<P>(Probe, { deps: { read, connect, setTitle: (t) => titles.push(t) } });
+    await joinTurns();
+    await joinTurns();
+    expect(titles.at(-1)).toBe("seazn-overlay:ready");
+    rt.server.closeEveryJoin = true; // the channel cannot be had again: only the health speaks
+    rt.closeChannel();
+    const repliesAtClose = rt.log.heartbeatReplies;
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(titles.at(-1), "stale within 20 s of the close").toBe("seazn-overlay:stale");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(rt.log.heartbeatReplies - repliesAtClose, "the socket kept answering all along").toBeGreaterThanOrEqual(10);
+    const seen = island.tree()[0]!.props as { "data-health": string };
+    expect(seen["data-health"], "a socket's heartbeat is not a channel: still stale").toBe("stale");
+    const afterStale = titles.slice(titles.indexOf("seazn-overlay:stale"));
+    expect(afterStale.length).toBeGreaterThanOrEqual(1);
+    expect(afterStale, "no alive beat and no fresh after the close").toEqual(["seazn-overlay:stale"]);
+    island.unmount();
+    rt.stop();
+  });
+
+  it("a server-closed channel is replaced and reads once on the new join", async () => {
+    const { rt, connect } = connectWith(3600);
+    const server = { seq: 1 };
+    const read = vi.fn(async () => data(server.seq));
+    const island = renderIsland<P>(Probe, { deps: { read, connect, setTitle: () => {} } });
+    await joinTurns();
+    await joinTurns();
+    expect(read).toHaveBeenCalledTimes(1);
+    server.seq = 2; // the score moves while the channel is gone
+    rt.closeChannel();
+    await joinTurns();
+    await joinTurns();
+    expect(rt.log.subscribes, "one fresh subscription").toBe(2);
+    expect(rt.channelStatus()).toBe("joined");
+    expect(read, "one read on the new join").toHaveBeenCalledTimes(2);
+    server.seq = 3;
+    expect(rt.publish(), "the new channel hears changes").toBe(true);
+    await joinTurns();
+    expect(read).toHaveBeenCalledTimes(3);
+    const seen = island.tree()[0]!.props as { "data-health": string; "data-seq": string };
+    expect(seen["data-seq"]).toBe("3");
+    expect(seen["data-health"]).toBe("ready");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(read, "and nothing more without a change").toHaveBeenCalledTimes(3);
+    expect(rt.log.subscribes).toBe(2);
+    island.unmount();
+    rt.stop();
+  });
+
+  it("a failing re-subscribe retries only on heartbeat replies, never on a timer", async () => {
+    const { rt, connect } = connectWith(3600);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    rt.server.closeEveryJoin = true;
+    rt.closeChannel();
+    const repliesAtClose = rt.log.heartbeatReplies;
+    const heardAtClose = on.heard.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    const tries = rt.log.subscribes - 1;
+    const replies = rt.log.heartbeatReplies - repliesAtClose;
+    expect(replies, "the socket answered while the channel was gone").toBeGreaterThanOrEqual(20);
+    expect(tries, "one try on the close, then one per heartbeat reply").toBe(replies + 1);
+
+    rt.drop(); // the socket stops answering: no reply, so no try
+    const triesAtDrop = rt.log.subscribes;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(rt.log.subscribes, "no heartbeat reply, no re-subscribe: nothing runs on a timer").toBe(triesAtDrop);
+    expect(on.joined).toHaveBeenCalledTimes(1);
+    expect(on.heard, "a heartbeat reply with no joined channel is not proof of life").toHaveBeenCalledTimes(heardAtClose);
+    close();
+    rt.stop();
+  });
+
+  it("one replacement at a time, however many heartbeat replies arrive while its token is minted", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    let release!: () => void;
+    const ok = mint.getMockImplementation()!;
+    mint.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(ok());
+        }),
+    );
+    await vi.advanceTimersByTimeAsync((expOf(first) * 1000 - Date.now()) * 0.9); // due, and the slow mint is in flight
+    rt.closeChannel();
+    const repliesAtClose = rt.log.heartbeatReplies;
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(rt.log.heartbeatReplies - repliesAtClose, "replies arrived while the mint waited").toBeGreaterThanOrEqual(4);
+    release();
+    await joinTurns();
+    await joinTurns();
+    expect(rt.log.subscribes, "one fresh subscription, not one per reply").toBe(2);
+    expect(on.joined).toHaveBeenCalledTimes(2);
+    close();
+    rt.stop();
+  });
+
+  it("a replaced channel's late callbacks never speak for the new one", async () => {
+    const { rt, connect } = connectWith(3600);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    rt.closeChannel();
+    await joinTurns();
+    await joinTurns();
+    expect(rt.log.subscribes).toBe(2);
+    const left = on.left.mock.calls.length;
+    rt.lateStatusFrom(0, "CLOSED"); // the old channel's queued close, arriving after its replacement joined
+    rt.lateChangeFrom(0);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(on.left, "the new channel did not leave").toHaveBeenCalledTimes(left);
+    expect(on.changed, "the old channel's change is not this one's").not.toHaveBeenCalled();
+    expect(rt.log.subscribes, "no third subscription").toBe(2);
+    close();
+    rt.stop();
+  });
+
+  it("nothing re-subscribes after unmount", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    // Past the re-mint point, with the route slow: a re-mint is in flight when the server closes the channel.
+    let release!: () => void;
+    const ok = mint.getMockImplementation()!;
+    mint.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(ok());
+        }),
+    );
+    await vi.advanceTimersByTimeAsync((expOf(first) * 1000 - Date.now()) * 0.9);
+    expect(mint, "the re-mint is in flight").toHaveBeenCalledTimes(2);
+    rt.closeChannel();
+    await joinTurns();
+    close(); // the page goes
+    release();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(rt.log.subscribes, "no fresh subscription after close").toBe(1);
+    expect(rt.realtime.setAuth, "a token that lands after close is not applied").toHaveBeenCalledTimes(1);
+    expect(mint, "and nothing more is minted").toHaveBeenCalledTimes(2);
+    expect(on.joined).toHaveBeenCalledTimes(1);
     rt.stop();
   });
 
