@@ -25,7 +25,7 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { overlayStartLabel } from "@/lib/overlay-model";
 import { loadOverlayLiveData } from "@/server/overlay/load";
 import { publicOverlayPageFacts, relayOverlayPageFacts } from "@/server/overlay/page-facts";
-import { relayPageAccess, relayParamsOf, type RelayPageAccess } from "@/server/overlay/relay-access";
+import { pageDoor, readsBaseTables, recordsSponsors } from "@/server/overlay/overlay-access";
 import { COMPOSITOR_HOST, isCompositorHost } from "@/lib/overlay-compositor";
 import { OverlayStage } from "@/components/overlay/overlay-stage";
 import { resolveTemplate, templateParam } from "@/components/overlay/template-registry";
@@ -98,15 +98,13 @@ export default async function OverlayPage({
   // `dynamic = "force-dynamic"` comment above).
   const delayMs = resolveDelayMs(delay);
 
-  // R2005 change 1: both present ⇒ the relay door, and ONLY the relay door — a refusal there is a 404, never a quiet
-  // fall-through to the public read (the compositor's page must not render whatever the public door happens to allow).
-  const relayParams = relayParamsOf(query);
-  let access: RelayPageAccess | null = null;
-  if (relayParams) {
-    access = await relayPageAccess(fixtureId, relayParams);
-    if (!access) notFound();
-  }
-  const facts = access ? await relayOverlayPageFacts(fixtureId) : await publicOverlayPageFacts(fixtureId);
+  // Who may read this page is `overlay-access.ts`'s one decision: the relay door (R2005 change 1, exclusive: a refusal is
+  // a 404, never a quiet fall-through to the public read), the phone's door (Stage A: `host=phone` + its own key, private
+  // fixtures included) or the public gate. The two non-public doors read off the base tables.
+  const door = await pageDoor(fixtureId, query);
+  if (!door) notFound();
+  const access = door.door === "relay" ? door.access : null;
+  const facts = readsBaseTables(door) ? await relayOverlayPageFacts(fixtureId) : await publicOverlayPageFacts(fixtureId);
   if (!facts) notFound();
   const { org, competition, sportKey, fixture, sides, realtime, venueTz, stageName } = facts;
 
@@ -138,7 +136,11 @@ export default async function OverlayPage({
   // the start label because that read already happened for the gate.
   // R2005: the relay door reads the row off the base tables and folds under its own cache namespace, and the first
   // paint carries the stored beat's phase as the route's relay answer does (fallback B).
-  const live = await loadOverlayLiveData(fixture.id, access ? { relay: true } : {});
+  const live = await loadOverlayLiveData(fixture.id, {
+    ...(readsBaseTables(door) ? { relay: true } : {}),
+    // Stage A: the phone draws the page itself, so its read draws sponsors and records no airing.
+    ...(recordsSponsors(door) ? {} : { recordSponsors: false }),
+  });
   const initial = access?.programmePhase ? { ...live, programmePhase: access.programmePhase } : live;
 
   // RT (lane-close fix, ruled 2026-09-29): the signed key the organiser's panel put in this URL (`?key=`). Passed to the

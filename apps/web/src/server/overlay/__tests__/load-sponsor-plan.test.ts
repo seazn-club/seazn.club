@@ -290,4 +290,36 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     expect(await rowsOf(s.fixtureId)).toHaveLength(1);
     expect(await codes()).toBe(1);
   });
+
+  // Stage A, Task 3 (owner decision 5): the phone draws the page itself, so it is not a proof-of-play door. It still
+  // DRAWS sponsors (the cards and the break card are in the answer) but hands out and writes nothing.
+  it("host=phone read draws sponsors and inserts no sponsor_assignments row", async () => {
+    const s = await seedFixture("volleyball", "indoor");
+    await rotationOn(s.orgId, "busy");
+    const a = await sponsor(s.orgId, "Acme Physio");
+    await append(s, "core.start", {});
+    const timeout = await append(s, "volleyball.timeout", { by: s.home });
+    const phone = await loadOverlayLiveData(s.fixtureId, { relay: true, recordSponsors: false });
+    expect(airedBy(phone.sponsorPlan), "the card the stream would air is still drawn").toEqual({ [sponsorMomentId(timeout.seq, "timeout")]: a });
+    expect(phone.sponsorPlan!.cards.map((c) => c.sponsorId)).toEqual([a]);
+    expect(await rowsOf(s.fixtureId), "and no assignment is written").toHaveLength(0);
+    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.anything(), { readOnly: true });
+  });
+
+  it("other hosts still insert", async () => {
+    const s = await seedFixture("volleyball", "indoor");
+    await rotationOn(s.orgId, "busy");
+    await sponsor(s.orgId, "Acme Physio");
+    await append(s, "core.start", {});
+    await append(s, "volleyball.timeout", { by: s.home });
+    await loadOverlayLiveData(s.fixtureId, { recordSponsors: true });
+    expect(await rowsOf(s.fixtureId), "an explicit true writes").toHaveLength(1);
+    const s2 = await seedFixture("volleyball", "indoor");
+    await rotationOn(s2.orgId, "busy");
+    await sponsor(s2.orgId, "Acme Physio");
+    await append(s2, "core.start", {});
+    await append(s2, "volleyball.timeout", { by: s2.home });
+    await loadOverlayLiveData(s2.fixtureId, { relay: true });
+    expect(await rowsOf(s2.fixtureId), "the default, relay door included, writes").toHaveLength(1);
+  });
 });

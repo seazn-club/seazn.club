@@ -310,6 +310,9 @@ export interface OverlayLoadOptions {
   relay?: boolean;
   /** The console's preview (`?preview=1`): the sponsor plan is read-only — no assignment or short code is written. */
   readOnly?: boolean;
+  /** Stage A (owner decision 5): false is the phone's page, which draws sponsors but is not a proof-of-play door — the
+   *  plan is computed exactly as the preview's, nothing inserted, deleted or minted. Default true: every other host. */
+  recordSponsors?: boolean;
 }
 
 export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOptions = {}): Promise<OverlayLiveData> {
@@ -320,7 +323,8 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
   const personOf = await overlayPersonOf(row, bundle);
   const recent = recentOrEmpty(row, bundle, personOf);
   const cricket = cricketBundleNamed(bundle, personOf);
-  const sponsorPlan = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, opts.readOnly === true);
+  const readOnly = opts.readOnly === true || opts.recordSponsors === false;
+  const sponsorPlan = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, readOnly);
   const live = projectOverlayLiveData({
     row,
     folded: bundle.folded,
