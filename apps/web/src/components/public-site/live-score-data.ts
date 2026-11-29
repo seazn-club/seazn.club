@@ -154,7 +154,7 @@ export async function fetchLiveFixture(fixtureId: string): Promise<LiveFixtureDa
 export async function fetchOverlayFixture(
   fixtureId: string,
   relay?: { sid: string; st: string },
-  opts: { preview?: boolean } = {},
+  opts: { preview?: boolean; phoneKey?: string } = {},
 ): Promise<OverlayLiveData> {
   const sentAtMs = Date.now();
   return api<OverlayLiveData>(overlayPollPath(fixtureId, relay, opts), {
@@ -183,8 +183,14 @@ export function sampleServerOffset(offset: ServerOffset, res: Response, sentAtMs
 }
 
 /** The overlay poll's path. Exported for the telemetry scrub's test (`st` is a credential on every poll). */
-export function overlayPollPath(fixtureId: string, relay?: { sid: string; st: string }, opts: { preview?: boolean } = {}): string {
+export function overlayPollPath(
+  fixtureId: string,
+  relay?: { sid: string; st: string },
+  opts: { preview?: boolean; phoneKey?: string } = {},
+): string {
   const path = `/api/v1/public/fixtures/${fixtureId}/overlay`;
+  // Stage A: the phone's door (`host=phone` + its key) — the route's `readDoor` is the one authority for it.
+  if (opts.phoneKey) return `${path}?${new URLSearchParams({ host: "phone", [OVERLAY_KEY_PARAM]: opts.phoneKey }).toString()}`;
   if (relay) return `${path}?${new URLSearchParams({ sid: relay.sid, st: relay.st }).toString()}`;
   return opts.preview === true ? `${path}?${new URLSearchParams({ [OVERLAY_PREVIEW_PARAM]: OVERLAY_PREVIEW_VALUE }).toString()}` : path;
 }

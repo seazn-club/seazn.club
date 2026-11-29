@@ -7,7 +7,8 @@
 // COMPONENT at a smaller scale rather than a picture of it.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sportThemeAttr, sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
-import { useLiveFixture } from "@/components/public-site/match-centre/use-live-fixture";
+import { useLiveFixture, type UseLiveFixtureResult } from "@/components/public-site/match-centre/use-live-fixture";
+import { useOverlayLive } from "./live/use-overlay-live";
 import { maxSeq } from "@/lib/overlay-moments";
 import { closedOverBaselineOf } from "@/lib/overlay-end-of-over";
 import { stageIncoming } from "@/lib/overlay-incoming";
@@ -93,7 +94,7 @@ export interface OverlayStageProps {
   /** R2005: the page's `?host=compositor` — the composed session's `overlayUrl` is its only producer. It turns on the
    *  compositor's console signals (ready, alive, score stale), the phase channel and the scene layer. Absent on every
    *  OBS page, which therefore logs, fetches and shows nothing new. Ignored under `snapshotOnly`. */
-  host?: typeof COMPOSITOR_HOST;
+  host?: typeof COMPOSITOR_HOST | "phone";
   /** R2005: the relay page access (`sid` + `st`) the page verified, passed on with every poll so the overlay route
    *  answers through the same check (fallback B's `programmePhase`, and a fixture that is not public). Absent on the
    *  public path. */
@@ -165,6 +166,10 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+/** Where the stage's score comes from: the one poll+push transport of every host but the phone's, or the phone's live
+ *  module. The stage body below reads only this shape, so it cannot tell which. */
+type StageSource = Pick<UseLiveFixtureResult<OverlayLiveData>, "data" | "transport" | "presentationNowOffsetMs" | "awaitingDelay" | "received">;
+
 export function OverlayStage(props: OverlayStageProps) {
   // One transport, two payloads (Task 1): the overlay endpoint is this
   // stage's fetcher; `MatchCentre` keeps the public JSON. `presentationNowOffsetMs`
@@ -177,7 +182,7 @@ export function OverlayStage(props: OverlayStageProps) {
   // R2005: the compositor host. Never in a preview: a preview has no compositor and must not touch the network.
   const compositor = props.host === COMPOSITOR_HOST && !props.snapshotOnly;
   const relay = props.relay;
-  const { data, transport, presentationNowOffsetMs, awaitingDelay, received } = useLiveFixture(props.fixtureId, props.initial, props.realtime, {
+  const source = useLiveFixture(props.fixtureId, props.initial, props.realtime, {
     // R2007: a preview (`snapshotOnly`) never touches the network — its fetcher hands back the snapshot it was given.
     // The hook holds its fetcher in a ref, so a fresh closure per render is harmless. R2005: a relay page polls with
     // its own access, so the route can answer for a fixture that is not public and add the programme phase.
@@ -193,6 +198,28 @@ export function OverlayStage(props: OverlayStageProps) {
     // compositor host polls at the stream panel's STREAM_POLL_MS (5 s) whatever the status. Recorded choice.
     ...(compositor ? { steadyPollMs: STREAM_POLL_MS } : {}),
   });
+  return useStageElement(props, source);
+}
+
+/** Stage A: the phone's page. The score comes from the sport-free live module (`live/use-overlay-live.ts`): one read on
+ *  load and after each reconnect, a realtime nudge for every change, no poll and no presentation delay. Until the first
+ *  read lands it draws `initial`, the server's own first paint. A page with no key has no phone door, so none reaches here. */
+export function PhoneOverlayStage(props: OverlayStageProps) {
+  const live = useOverlayLive({ fixtureId: props.fixtureId, overlayKey: props.overlayKey ?? "", host: "phone" });
+  const data = live.data ?? props.initial;
+  const source: StageSource = {
+    data,
+    transport: "realtime",
+    presentationNowOffsetMs: 0,
+    awaitingDelay: false,
+    received: { at: 0, snapshot: data },
+  };
+  return useStageElement(props, source);
+}
+
+function useStageElement(props: OverlayStageProps, source: StageSource) {
+  const { data, transport, presentationNowOffsetMs, awaitingDelay, received } = source;
+  const compositor = props.host === COMPOSITOR_HOST && !props.snapshotOnly;
   // R2005 change 6: the programme phase — loopback first, fallback B off the newest RECEIVED snapshot (the phase is
   // the compositor's now, so it never waits out the score's presentation delay). No request without the host.
   const programme = useProgrammePhase({ enabled: compositor, webPhase: received.snapshot.programmePhase ?? null });

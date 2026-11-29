@@ -27,7 +27,7 @@ import { loadOverlayLiveData } from "@/server/overlay/load";
 import { publicOverlayPageFacts, relayOverlayPageFacts } from "@/server/overlay/page-facts";
 import { pageDoor, readsBaseTables, recordsSponsors } from "@/server/overlay/overlay-access";
 import { COMPOSITOR_HOST, isCompositorHost } from "@/lib/overlay-compositor";
-import { OverlayStage } from "@/components/overlay/overlay-stage";
+import { OverlayStage, PhoneOverlayStage } from "@/components/overlay/overlay-stage";
 import { resolveTemplate, templateParam } from "@/components/overlay/template-registry";
 import { resolveDelayMs } from "@/lib/overlay-delay";
 import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
@@ -149,8 +149,11 @@ export default async function OverlayPage({
   // here: one authority for the grant. A repeated `?key=` is not a key.
   const overlayKey = typeof key === "string" && key.length > 0 ? key : undefined;
 
+  // Stage A: the phone's door gets the phone's live module (no poll); every other door keeps today's transport.
+  const Stage = door.door === "phone" ? PhoneOverlayStage : OverlayStage;
+
   return (
-    <OverlayStage
+    <Stage
       fixtureId={fixture.id}
       initial={initial}
       realtime={realtime}
@@ -177,6 +180,7 @@ export default async function OverlayPage({
       // R2005: the relay access rides every poll; `host` only behind it (and the page never passes `sceneOverride`).
       {...(access ? { relay: { sid: access.sid, st: access.st } } : {})}
       {...(access && isCompositorHost(query.host) ? { host: COMPOSITOR_HOST } : {})}
+      {...(door.door === "phone" ? { host: "phone" as const } : {})}
       fit
     />
   );
