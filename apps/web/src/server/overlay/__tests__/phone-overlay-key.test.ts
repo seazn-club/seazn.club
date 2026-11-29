@@ -34,19 +34,19 @@ describe("phoneOverlayKeyFor — the ruled construction", () => {
   it("same scope gives same key", () => {
     const id = randomUUID();
     const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: id });
-    expect(key).toBe(ruled(`code:${id}`));
-    expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(phoneOverlayKeyFor({ kind: "code", streamCodeId: id })).toBe(key);
+    expect(key === ruled(`code:${id}`), "the ruled construction (compared as a boolean: a failure never prints a key)").toBe(true);
+    expect(/^[A-Za-z0-9_-]{22}$/.test(key ?? ""), "22 URL-safe characters").toBe(true);
+    expect(phoneOverlayKeyFor({ kind: "code", streamCodeId: id }) === key, "deterministic").toBe(true);
     const court = randomUUID();
-    expect(phoneOverlayKeyFor({ kind: "court", courtCodeId: court })).toBe(ruled(`court:${court}`));
+    expect(phoneOverlayKeyFor({ kind: "court", courtCodeId: court }) === ruled(`court:${court}`)).toBe(true);
   });
 
   it("different code gives different key", () => {
     const a = randomUUID();
     const b = randomUUID();
-    expect(phoneOverlayKeyFor({ kind: "code", streamCodeId: a })).not.toBe(phoneOverlayKeyFor({ kind: "code", streamCodeId: b }));
+    expect(phoneOverlayKeyFor({ kind: "code", streamCodeId: a }) === phoneOverlayKeyFor({ kind: "code", streamCodeId: b })).toBe(false);
     // The same id under the other kind is another scope, so another key.
-    expect(phoneOverlayKeyFor({ kind: "code", streamCodeId: a })).not.toBe(phoneOverlayKeyFor({ kind: "court", courtCodeId: a }));
+    expect(phoneOverlayKeyFor({ kind: "code", streamCodeId: a }) === phoneOverlayKeyFor({ kind: "court", courtCodeId: a })).toBe(false);
   });
 
   it("no AUTH_SECRET gives null", () => {
@@ -87,11 +87,18 @@ type Rig = Awaited<ReturnType<typeof rig>>;
 const streamCode = (r: Rig, fixtureId: string) =>
   sql.begin((tx) => insertStreamCode(tx, { orgId: r.orgId, fixtureId, code: newCode(), tokHash: tokHash(), tokEnc: SEALED, issuedBy: r.userId }));
 
-async function courtCode(r: Rig, courtId: string, day = "2026-11-15"): Promise<{ linkId: string; codeId: string }> {
+const HOUR = 3_600_000;
+/** A court link and its code. By default the link is open now (opened an hour ago, expires in a day); `expiresAt` in the
+ *  past makes an expired link the sweep has not yet ended. `day` only keeps (court, day) unique when one court has two. */
+async function courtCode(
+  r: Rig, courtId: string, o: { day?: string; expiresAt?: Date } = {},
+): Promise<{ linkId: string; codeId: string }> {
+  const expiresAt = o.expiresAt ?? new Date(Date.now() + 24 * HOUR);
+  const opensAt = new Date(expiresAt.getTime() - 25 * HOUR);
   const [link] = await sql<{ id: string }[]>`
     insert into court_stream_links (org_id, competition_id, court_id, day, tz, opens_at, expires_at, target_id, created_by)
-    values (${r.orgId}, ${r.competitionId}, ${courtId}, ${day}, 'Europe/London',
-            ${day + "T00:00:00Z"}, ${day + "T23:59:59Z"}, ${r.targetId}, ${r.userId})
+    values (${r.orgId}, ${r.competitionId}, ${courtId}, ${o.day ?? "2026-11-15"}, 'Europe/London',
+            ${opensAt}, ${expiresAt}, ${r.targetId}, ${r.userId})
     returning id`;
   const { id } = await sql.begin((tx) => insertCourtStreamCode(tx, {
     orgId: r.orgId, courtLinkId: link!.id, code: newCode(), tokHash: tokHash(), tokEnc: SEALED, issuedBy: r.userId,
@@ -139,6 +146,21 @@ describe.skipIf(!HAS_DB)("phoneKeyReadsFixture — only an active code's key rea
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, codeKey(codeId)), "the court code's id under the code scope").toBe(false);
   });
 
+  it("expired court link key reads nothing", async () => {
+    const r = await rig();
+    // Expired a minute ago, not withdrawn, its code not yet ended: the window between expiry and the sweep.
+    const { codeId } = await courtCode(r, r.courtId, { expiresAt: new Date(Date.now() - 60_000) });
+    await putOnCourt(r.fixtureId, r.courtId);
+    const [state] = await sql<{ ended: boolean; withdrawn: boolean }[]>`
+      select k.ended_at is not null as ended, l.withdrawn_at is not null as withdrawn
+        from fixture_stream_codes k join court_stream_links l on l.id = k.court_link_id where k.id = ${codeId}`;
+    expect(state, "precondition: only the expiry has passed").toEqual({ ended: false, withdrawn: false });
+    expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(codeId))).toBe(false);
+    // `now` is the caller's, as court-streams.ts takes it: the same link read at a time before its expiry still reads.
+    const before = new Date(Date.now() - 2 * 60_000);
+    expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(codeId), before), "before the expiry").toBe(true);
+  });
+
   it("withdrawn court code key reads nothing", async () => {
     const r = await rig();
     const { linkId, codeId } = await courtCode(r, r.courtId);
@@ -159,7 +181,7 @@ describe.skipIf(!HAS_DB)("phoneKeyReadsFixture — only an active code's key rea
     await sql`update court_stream_links set withdrawn_at = now(), withdrawn_by = ${r.userId} where id = ${linkId}`;
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(codeId)), "court code current, link withdrawn").toBe(false);
 
-    const { codeId: wiped } = await courtCode(r, r.courtId, "2026-11-16");
+    const { codeId: wiped } = await courtCode(r, r.courtId, { day: "2026-11-16" });
     await sql`update fixture_stream_codes set tok_enc = null where id = ${wiped}`;
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(wiped)), "court code, tok wiped, not ended").toBe(false);
   });
@@ -177,7 +199,7 @@ describe.skipIf(!HAS_DB)("phoneKeyReadsFixture — only an active code's key rea
     const r = await rig();
     await streamCode(r, r.fixtureId);
     const obs = overlayKeyFor(r.fixtureId)!;
-    expect(obs).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(/^[A-Za-z0-9_-]{22}$/.test(obs), "the OBS key has the phone key's shape").toBe(true);
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, obs)).toBe(false);
   });
 

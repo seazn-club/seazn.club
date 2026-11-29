@@ -53,12 +53,14 @@ function derivesFromAny(secretKey: string, scopes: readonly PhoneKeyScope[], key
 }
 
 /** The read: every ACTIVE code that could hold a key for this fixture — its own stream code, and the court code of every
- *  live link on its court. Shaped like stream-codes.ts `activeCodeOf` (an executor in, rows out). ACTIVE is the repo's own
+ *  live link on its court: not withdrawn and not expired at `now` (`now < expires_at`, court-streams.ts's own test of an
+ *  open link), so a court key dies at its link's expiry even before the sweep ends the code. No `opens_at` bound: the
+ *  ruling has no date window, and a code is only shown to a phone once its link exists. Shaped like stream-codes.ts `activeCodeOf` (an executor in, rows out). ACTIVE is the repo's own
  *  `ended_at is null` (the one-active indexes' predicate; it ends on reissue, expiry and withdraw) AND `tok_enc is not
  *  null` (not wiped). V430's check makes ended ⇒ wiped, so the first is implied by the second; it stays as the repo's
  *  name for the state. No org check: fixtures.court_id is a composite FK on (court_id, org_id) (V367), so a fixture's
  *  court is always its own org's. */
-async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string): Promise<PhoneKeyScope[]> {
+async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string, now: Date): Promise<PhoneKeyScope[]> {
   const rows = await db<{ kind: "code" | "court"; id: string }[]>`
     select 'code' as kind, k.id
       from fixture_stream_codes k
@@ -66,7 +68,7 @@ async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string): Promise<P
     union all
     select 'court' as kind, k.id
       from fixtures f
-      join court_stream_links l on l.court_id = f.court_id and l.withdrawn_at is null
+      join court_stream_links l on l.court_id = f.court_id and l.withdrawn_at is null and ${now} < l.expires_at
       join fixture_stream_codes k on k.court_link_id = l.id and k.ended_at is null and k.tok_enc is not null
      where f.id = ${fixtureId}`;
   return rows.map((r) => (r.kind === "code" ? { kind: "code", streamCodeId: r.id } : { kind: "court", courtCodeId: r.id }));
@@ -74,14 +76,16 @@ async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string): Promise<P
 
 /**
  * Does `key` read this fixture's overlay? True only when an ACTIVE stream code of the fixture, or an ACTIVE court code of
- * a (not withdrawn) link on the fixture's court, derives it. Anything else — no secret, a non-string or wrong-length key,
+ * a link on the fixture's court that is neither withdrawn nor expired at `now`, derives it. Anything else — no secret, a non-string or wrong-length key,
  * an ended or wiped code, another fixture's or court's code, the OBS key — is false, and nothing here throws on the key.
  *
  * `db` must be the non-tenant client (or a transaction on it): fixture_stream_codes and court_stream_links are FORCE RLS
  * with no policy, so a tenant transaction would see no code and answer false.
  */
-export async function phoneKeyReadsFixture(db: Tx | typeof Sql, fixtureId: string, key: string): Promise<boolean> {
+export async function phoneKeyReadsFixture(
+  db: Tx | typeof Sql, fixtureId: string, key: string, now: Date = new Date(),
+): Promise<boolean> {
   const s = secret();
   if (s === null || typeof key !== "string" || key.length === 0) return false;
-  return derivesFromAny(s, await activeScopesOf(db, fixtureId), key);
+  return derivesFromAny(s, await activeScopesOf(db, fixtureId, now), key);
 }
