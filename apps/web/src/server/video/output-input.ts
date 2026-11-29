@@ -26,7 +26,14 @@ export function outputInputRole(mode: StreamMode): OutputInputRole {
 }
 
 /** The SQL condition "input row `input` is the output input of session row `session`" (default aliases `s` and `i`, the ones every
- *  pass uses). A mode outside the two (the column's check forbids one) matches nothing, never a guess. */
+ *  pass uses). A mode outside the two (the column's check forbids one) matches nothing, never a guess.
+ *
+ *  PLANNER WARNING (Task 6, measured on 10.4k inputs): Postgres cannot see through this CASE, so it badly misestimates the
+ *  join — 4 rows estimated against 612 actual on the lock pass. Do not trust its estimate in a future statement built on
+ *  this condition (a nested loop picked for "4 rows" is the trap). Today the passes stay fast on the V563 indexes. If the
+ *  inputs side ever grows enough to hurt, the remedy is a partial index on the sessions side,
+ *  `fixture_stream_sessions (created_at) where destination_kind = 'seazn'`, so the plan starts from the few Seazn sessions
+ *  rather than from the inputs. */
 export function outputInputMatch(db: Db, aliases: { session: string; input: string } = { session: "s", input: "i" }) {
   const s = db(aliases.session), i = db(aliases.input);
   return db`(${i}.role = case ${s}.mode when 'composed' then ${outputInputRole("composed")}::text

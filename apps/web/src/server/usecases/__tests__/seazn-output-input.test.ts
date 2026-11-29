@@ -117,6 +117,21 @@ describe.skipIf(!HAS_DB)("the Seazn passes follow the session's output input", (
     await stopAndSettle(r, f, sid);
     expect(await entries(r, f)).toEqual([onProg]);
     expect(await discovered(r), "discovery lists the programme input, never the camera").toEqual([prog.id]);
+
+    // COST (fix round 1): the live measure asks Cloudflare for the programme's uids — its input and its recording — never the camera's.
+    const cf = fakeLive();
+    const [{ ended_at }] = await sql<{ ended_at: Date }[]>`select ended_at from fixture_stream_sessions where id = ${sid}`;
+    const res = await measureSeaznDelivery({ liveMinutes: cf.read, replay: new FakeReplayHost() }, new Date(ended_at.getTime() + 2 * DAY_MS), { orgIds: [r.auth.orgId] });
+    expect(res.measured, "the session was measured").toBe(1);
+    expect(cf.asked, "one read, of the programme's uids").toEqual([[prog.uid, onProg].sort()]);
+
+    // SWEEP (fix round 1): past retention, the programme's recording is the one HELD, never deleted.
+    r.clock.now += 40 * DAY_MS;
+    const swept = await sweepStreamSessions(r.deps, { orgIds: [r.auth.orgId] });
+    expect(swept.seaznHeld, "the programme's recording alone is held").toBe(1);
+    expect(r.ingest.deletedVideos, "the programme's recording is never deleted by retention; the camera's, not the output, is")
+      .toEqual([onCam]);
+    expect(r.ingest.deletedInputs, "the programme input still names a held recording").not.toContain(prog.uid);
   });
 
   it("a youtube camera input is never locked or discovered", async () => {

@@ -57,6 +57,9 @@ import {
   ACTIVE_STATES, type SessionDeps, createSession as organiserStart, currentSession, heartbeat, stopSession, tickSession,
 } from "../stream-sessions";
 import { outputAccess, seaznAccess } from "../stream-sessions/destination";
+import { chainFor } from "@/lib/stream-chain";
+import { destinationWarning } from "@/lib/stream-session-view";
+import { FAKE_CONNECTING_KEY_PREFIX } from "@/server/relay/fakes";
 import { createStreamTarget } from "../stream-targets";
 import { captureRig, override, phoneId } from "./_capture-rig";
 import { seedOrg, startedDivisionWithFixture } from "./_rig";
@@ -516,6 +519,69 @@ describe.skipIf(!HAS_DB)("Seazn destination — no output, a signed programme in
     await rec.settle();
     expect((await providerOps(sessionId)).map((o) => o.operation), "PREMISE: the switch ran").toContain("setInputEnabled");
     expect(r.ingest.inputAccess(camera!.ingest_input_id), "still signed after the switch").toEqual(SIGNED_FOR_SEAZN_CLUB);
+  });
+
+  // Task 6 fix round 1 (review IMPORTANT): a Seazn session has no destination output to read — Seazn IS the destination, and
+  // it has no stream key. So its tick never asks the provider for outputs, its projection carries no `output`, D3 never
+  // warns, and its chain's destination node is neutral (slate "Sending", as composed). The phone's ingest is still sampled.
+  it("a live seazn passthrough session raises no destination warning", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    expect((await sessionRow(sessionId)).state, "PREMISE: live on the camera's connect").toBe("live");
+    r.tick(40 * SEC);   // past D3's 30 s
+    const view = (await currentSession(r.auth, f1, r.deps))!;
+    expect(view.state).toBe("live");
+    expect(view.output, "no destination output is projected for Seazn").toBeNull();
+    expect(destinationWarning(view), "no D3 warning").toBe(false);
+    expect(chainFor(view)!.dest, "the destination node is neutral, never amber Connecting / Not receiving").toEqual({ tone: "slate", word: "sending", mark: null });
+  });
+
+  it("a seazn passthrough tick never asks the provider for outputs", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    r.calls.length = 0;
+    for (const step of [4, 40]) {
+      r.tick(step * SEC);
+      await tickSession(sessionId, r.deps, "sweep");
+      await currentSession(r.auth, f1, r.deps);
+    }
+    expect(r.calls, "PREMISE: the ticks read the phone").toContain("ingest.inputStatus");
+    expect(r.calls.filter((c) => c === "ingest.outputState"), "never an outputs read").toEqual([]);
+  });
+
+  it("a seazn passthrough tick still records its ingest sample", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    const samples = await sql<{ ingest_state: string | null; output_state: string | null }[]>`
+      select ingest_state, output_state from fixture_stream_samples where session_id = ${sessionId} and source = 'poll' order by sampled_at`;
+    expect(samples.at(-1), "the poll's sample: the phone connected, no output word").toEqual({ ingest_state: "connected", output_state: null });
+    const events = await sql<{ to_state: string | null }[]>`
+      select to_state from fixture_stream_events where session_id = ${sessionId} and type = 'ingest_status'`;
+    expect(events.map((e) => e.to_state), "and its ingest_status event").toContain("connected");
+  });
+
+  it("a youtube passthrough session whose output is not receiving still raises D3 (the control)", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const dialling = await createStreamTarget(r.auth, r.auth.orgId, { kind: "youtube", label: "Dialling", streamKey: `${FAKE_CONNECTING_KEY_PREFIX}${randomUUID()}` });
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: dialling.id });
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    expect((await sessionRow(sessionId)).state, "PREMISE: live").toBe("live");
+    r.calls.length = 0;
+    r.tick(40 * SEC);
+    const view = (await currentSession(r.auth, f1, r.deps))!;
+    expect(r.calls, "the external destination's output IS read").toContain("ingest.outputState");
+    expect(view.output?.state).toBe("connecting");
+    expect(destinationWarning(view), "D3 warns after 30 s not receiving").toBe(true);
+    expect(chainFor(view)!.dest).toEqual({ tone: "amber", word: "notReceiving", mark: "bang" });
   });
 
   it("youtube camera input stays unsigned", async () => {

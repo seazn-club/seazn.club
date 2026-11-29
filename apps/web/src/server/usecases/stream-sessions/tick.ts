@@ -79,6 +79,10 @@ export async function tickSession(sessionId: string, deps: SessionDeps, cause: "
     // 500 on every organiser poll through an outage. Nothing is decided on an unknown; the next poll reads again.
     let read: { status: Awaited<ReturnType<SessionDeps["drivers"]["ingest"]["inputStatus"]>>; output: Awaited<ReturnType<SessionDeps["drivers"]["ingest"]["outputState"]>> } | null = null;
     let coalesced = false;   // I-1: another poll claimed this interval's read
+    // Stage A (Task 6 fix round 1): a Seazn session has no destination output — Seazn IS the destination, with no stream key
+    // to check — so its poll never asks the provider for outputs. That read answered `unknown` and, 30 s after live, put
+    // D3's stream-key box up. Its output is NOT READ (null, recorded as null), never a failed read (m-2 below).
+    const readsOutput = row.destination_kind !== "seazn";
     if (inputId) {
       if (!(await claimIngestPoll(row.id, deps.now()))) coalesced = true;
       else {
@@ -86,7 +90,7 @@ export async function tickSession(sessionId: string, deps: SessionDeps, cause: "
         try {
           const status = await deps.drivers.ingest.inputStatus(inputId, { sessionId: row.id });
           phoneReadFailed = false;
-          read = { status, output: await deps.drivers.ingest.outputState(inputId, { sessionId: row.id }) };
+          read = { status, output: readsOutput ? await deps.drivers.ingest.outputState(inputId, { sessionId: row.id }) : null };
         } catch (err) {
           reportIngestReadFailure(err, { sessionId: row.id, orgId: row.org_id, inputUid: inputId, site: "poll" });
         }
@@ -119,7 +123,9 @@ export async function tickSession(sessionId: string, deps: SessionDeps, cause: "
     if (read) {
       const { status, output } = read;
       // One read of the latest poll sample serves both the change check below and G-a's carry.
-      const prev = output !== null || status.state === null ? await latestPollSample(row.id) : undefined;
+      // `outputSeen`: this poll has an output word to record — one it read, or, for Seazn, none to read (recorded as null).
+      const outputSeen = output !== null || !readsOutput;
+      const prev = outputSeen || status.state === null ? await latestPollSample(row.id) : undefined;
       // G-a (controller ruling 2026-10-01): a read with NO evidence about video (`null`, ports.ts) carries the previous
       // poll's word forward — never `unknown`, which read as No signal, and never a hold on go-live. With nothing to
       // carry (no poll has read the phone yet) the phone is unseen on this poll: `ingest: null`, as for a failed read.
@@ -132,7 +138,7 @@ export async function tickSession(sessionId: string, deps: SessionDeps, cause: "
       // records neither; as `unknown` it was a non-ok word that moved the D3 hold toward the key box. The phone's read
       // still answers the projection and still drives warming → live below. G-a: a carried word is recorded as the
       // reading it carries (the raw status keeps the no-evidence read itself); an unseen phone records nothing.
-      if (output !== null && phone !== null) {
+      if (outputSeen && phone !== null) {
         // R-1 (re-review): the sample and its event commit in ONE transaction. A coalesced poll serves the latest poll
         // sample's word and computes D3's `since` from these events; as two commits, a reader landing between them was
         // served the NEW word with no event behind it, `since` fell back to live_at, and the stream-key box flashed for
