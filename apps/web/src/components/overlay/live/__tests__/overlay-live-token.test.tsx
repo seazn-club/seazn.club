@@ -7,7 +7,8 @@ import { renderIsland } from "@/components/__tests__/_hook-harness";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { createOverlayChannelConnector, type ChannelEvents } from "../overlay-live-transport";
 import { useOverlayLive, type OverlayLiveDeps } from "../use-overlay-live";
-import { remintDueAt } from "../overlay-token-life";
+import { ApiError } from "@/lib/client";
+import { tokenClock } from "../overlay-token-life";
 import { expOf, fakeJwt, fakeMint, fakeRealtime, REJOIN_AFTER_MS } from "./fake-realtime";
 
 const NOW = 1_700_000_000_000;
@@ -21,6 +22,8 @@ afterEach(() => {
 });
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
+/** Long enough for the keepalive's heartbeat reply to arrive while the channel is joined (`KEEPALIVE_MS` is 10 s). */
+const PROVEN_MS = 15_000;
 // A join is two turns of the fake: the server answers, then the channel reports it.
 const joinTurns = () => vi.advanceTimersByTimeAsync(10);
 const data = (seq: number): OverlayLiveData => ({ status: "in_play", summary: null, outcome: null, lastSeq: seq, venueTz: "UTC" });
@@ -195,6 +198,7 @@ describe("the overlay channel's token", () => {
     await joinTurns();
     await joinTurns();
     expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(PROVEN_MS); // a heartbeat reply while joined: the channel is proven alive
     server.seq = 2; // the score moves while the channel is gone
     rt.closeChannel();
     await joinTurns();
@@ -221,6 +225,7 @@ describe("the overlay channel's token", () => {
     const on = channelEvents();
     const close = await connect(TARGET, on);
     await joinTurns();
+    await vi.advanceTimersByTimeAsync(PROVEN_MS); // proven alive: the close earns its one immediate try
     rt.server.closeEveryJoin = true;
     rt.closeChannel();
     const repliesAtClose = rt.log.heartbeatReplies;
@@ -275,6 +280,7 @@ describe("the overlay channel's token", () => {
     const on = channelEvents();
     const close = await connect(TARGET, on);
     await joinTurns();
+    await vi.advanceTimersByTimeAsync(PROVEN_MS);
     rt.closeChannel();
     await joinTurns();
     await joinTurns();
@@ -348,17 +354,118 @@ describe("the overlay channel's token", () => {
   });
 });
 
-describe("remintDueAt", () => {
+describe("review fix round 1", () => {
+  it("a channel the server closes after every join goes stale and never loops", async () => {
+    const { rt, connect } = connectWith(3600);
+    const read = vi.fn(async () => data(1));
+    const titles: string[] = [];
+    const island = renderIsland<P>(Probe, { deps: { read, connect, setTitle: (t) => titles.push(t) } });
+    await joinTurns();
+    await joinTurns();
+    await vi.advanceTimersByTimeAsync(PROVEN_MS); // healthy and proven alive first
+    expect(titles.at(-1)).toMatch(/^seazn-overlay:(ready|alive:\d+)$/);
+    rt.server.closeAfterJoin = true; // every join from now on is closed a round trip after SUBSCRIBED
+    rt.closeChannel();
+    const subscribesAtClose = rt.log.subscribes;
+    const repliesAtClose = rt.log.heartbeatReplies;
+
+    await vi.advanceTimersByTimeAsync(20_500);
+    expect(titles.at(-1), "stale by 20 s of the close").toBe("seazn-overlay:stale");
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 20_500);
+    const tries = rt.log.subscribes - subscribesAtClose;
+    const replies = rt.log.heartbeatReplies - repliesAtClose;
+    expect(replies, "the socket kept answering").toBeGreaterThanOrEqual(20);
+    expect(tries, "joined-then-closed channels were replaced at all").toBeGreaterThanOrEqual(1);
+    expect(tries, "no faster than the heartbeat replies, never at round-trip pace").toBeLessThanOrEqual(replies + 1);
+    expect(read, "a read per join, nothing more").toHaveBeenCalledTimes(rt.log.joins.length);
+    const afterStale = titles.slice(titles.indexOf("seazn-overlay:stale"));
+    expect(afterStale, "a join is not recovery: stale stays the last word").toEqual(["seazn-overlay:stale"]);
+    island.unmount();
+    rt.stop();
+  });
+
+  it("a refused token stops asking", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    mint.mockRejectedValue(new ApiError("realtime not available for this competition", 403));
+    await vi.advanceTimersByTimeAsync(4 * LIFE_SEC * 1000); // the re-mint point, the expiry, the close, and long after
+    expect(mint, "the first mint and the one refused re-mint: never again").toHaveBeenCalledTimes(2);
+    expect(rt.log.closedByServer, "the held token expired and the server closed the channel").toBe(1);
+    expect(rt.log.subscribes, "no replacement on an expired token the route refuses to renew").toBe(1);
+    expect(on.joined).toHaveBeenCalledTimes(1);
+    close();
+    rt.stop();
+  });
+
+  it("a transient mint failure is not a refusal", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const ok = mint.getMockImplementation()!;
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValueOnce(new ApiError("slow down", 429)).mockImplementation(ok);
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() - 1000);
+    expect(mint, "a 429 is retried at the next heartbeat reply").toHaveBeenCalledTimes(3);
+    expect(rt.joinedToken()).not.toBe(first);
+    close();
+    rt.stop();
+  });
+
+  it("a failed re-mint before expiry still replaces the channel with the held token", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValue(new Error("503"));
+    await vi.advanceTimersByTimeAsync((expOf(first) * 1000 - Date.now()) * 0.9); // past the re-mint point, before exp
+    rt.closeChannel();
+    await joinTurns();
+    await joinTurns();
+    expect(rt.log.subscribes, "replaced").toBe(2);
+    expect(rt.channelStatus()).toBe("joined");
+    expect(rt.joinedToken(), "on the token it held, still valid").toBe(first);
+    expect(on.joined).toHaveBeenCalledTimes(2);
+    close();
+    rt.stop();
+  });
+
+  it("the token is re-minted at 80% of its life, not before", async () => {
+    const SPEC_SHARE = 0.8; // the brief: "re-mint ... at 80% of its life"
+    const LIFE_SEC = 1000;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    const connectedAt = Date.now();
+    await joinTurns();
+    const remintAt = connectedAt + SPEC_SHARE * LIFE_SEC * 1000;
+    // Heartbeat replies come every 10 s while joined: the re-mint is asked on the first one at or past the point.
+    await vi.advanceTimersByTimeAsync(remintAt - Date.now() - 1);
+    expect(mint, "not before 80% of the life").toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000 + 100);
+    expect(mint, "on the first heartbeat reply at or after 80%").toHaveBeenCalledTimes(2);
+    close();
+    rt.stop();
+  });
+});
+
+describe("tokenClock", () => {
   const AT = 5_000_000;
   it("reads the life from the token (exp - iat), measured from when the page received it", () => {
     // Issued by a server whose clock is far off the page's: only the life counts, never the absolute exp.
-    expect(remintDueAt(fakeJwt(10_000, 10_000 + 1000), AT)).toBe(AT + 800_000);
-    expect(remintDueAt(fakeJwt(99_000, 99_000 + 3600), AT)).toBe(AT + 2_880_000);
+    expect(tokenClock(fakeJwt(10_000, 10_000 + 1000), AT)).toEqual({ remintAt: AT + 800_000, expiresAt: AT + 1_000_000 });
+    expect(tokenClock(fakeJwt(99_000, 99_000 + 3600), AT)).toEqual({ remintAt: AT + 2_880_000, expiresAt: AT + 3_600_000 });
   });
 
   it("a token with no readable life is never due: renewing it would poll the route", () => {
     const cases = ["", "not-a-jwt", "a.b.c", fakeJwt(100, 100), fakeJwt(200, 100)];
-    for (const t of cases) expect(remintDueAt(t, AT), JSON.stringify(t)).toBe(Infinity);
+    for (const t of cases) expect(tokenClock(t, AT), JSON.stringify(t)).toEqual({ remintAt: Infinity, expiresAt: Infinity });
     expect(cases.length).toBe(5);
   });
 });

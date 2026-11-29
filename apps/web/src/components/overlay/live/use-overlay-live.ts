@@ -5,9 +5,10 @@
 //   one realtime subscription  -> a `state_changed` message makes ONE read; a heartbeat reply only proves life
 //   one read on every join      -> the first join and each rejoin: a score that moved while the token and socket were
 //                                  being set up is read on join. Never on a timer.
-//   recovery                    -> once stale (or before the first read has landed), the first proof the socket is alive
-//                                  (a heartbeat reply or any message) makes ONE read: a response to a live socket, never a
-//                                  timer. `fresh` is emitted only when such a read, or a rejoin's, succeeds.
+//   recovery                    -> once stale (or before the first read has landed), the first proof the channel is alive
+//                                  (a heartbeat reply while joined, or any message) makes ONE read: a response to a live
+//                                  channel, never a timer. `fresh` is emitted only when such a read succeeds; a join's read
+//                                  draws but never lifts stale (a join is not proof of life, Task 4b review fix 1).
 //   one 1 s clock               -> the health clock (`nextHealth`'s ticks), a clock and never a read
 //   document.title              -> every non-null title `nextHealth` returns: the Android phone's only channel
 //
@@ -80,13 +81,16 @@ export function useOverlayLive(
 
     // One read at a time; a change that lands while one is in flight asks for exactly one more after it.
     // Resolves whether THIS read succeeded.
-    const read = async (): Promise<boolean> => {
+    // `proves`: may this read's draw lift a stale page? A change message's or a heartbeat's may; a join's may not, since a
+    // join is not proof of life (Task 4b review fix 1): it reads and draws, but the page leaves stale only on a heartbeat.
+    const read = async (proves = true): Promise<boolean> => {
       if (reading) {
         again = true;
         return true;
       }
       reading = true;
       const epochAtStart = staleEpoch;
+      const liftsStale = proves || state.phase !== "stale";
       let ok = false;
       try {
         const data = await deps.read(target);
@@ -94,7 +98,7 @@ export function useOverlayLive(
         if (!cancelled) {
           hasData = true;
           retried = false;
-          setSnap({ data, drawable: epochAtStart === staleEpoch });
+          setSnap({ data, drawable: liftsStale && epochAtStart === staleEpoch });
         }
       } catch {
         // No timed retry (owner): the next message, a join, or ONE heartbeat-reply retry reads again.
@@ -126,7 +130,10 @@ export function useOverlayLive(
     };
     const armSilence = () => {
       clearSilence();
-      silenceTimer = setTimeout(() => feed({ kind: "silence" }), STALE_AFTER_MS);
+      silenceTimer = setTimeout(() => {
+        silenceTimer = null;
+        feed({ kind: "silence" });
+      }, STALE_AFTER_MS);
     };
 
     const clock = setInterval(() => feed({ kind: "tick", nowMs: deps.now() }), CLOCK_MS);
@@ -147,12 +154,15 @@ export function useOverlayLive(
         joined: () => {
           if (cancelled) return;
           retried = false;
-          clearSilence();
-          feed({ kind: "rejoined" });
-          void read(); // every join reads: the first closes the gap since the page loaded, a rejoin the gap since it left
+          // Every join reads: the first closes the gap since the page loaded, a rejoin the gap since it left. A join is
+          // NOT proof of life (Task 4b review fix 1): a server can close every channel right after its join. So it
+          // clears no silence and lifts no stale; the next heartbeat reply while joined (`heard`) does both.
+          void read(false);
         },
         left: () => {
-          if (!cancelled) armSilence();
+          // Silence counts from the FIRST leave since the last proof of life: a join closed again at once never pushes
+          // the stale point back.
+          if (!cancelled && !silenceTimer) armSilence();
         },
       })
       .then(

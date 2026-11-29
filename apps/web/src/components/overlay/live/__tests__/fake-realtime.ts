@@ -14,6 +14,8 @@ import type { OverlayChannel, OverlayRealtime } from "../overlay-live-transport"
 export const SOCKET_HEARTBEAT_MS = 25_000;
 /** phoenix's first rejoin backoff step. */
 export const REJOIN_AFTER_MS = 1_000;
+/** How long after a join the `closeAfterJoin` server closes the channel: about a round trip. */
+export const CLOSE_AFTER_JOIN_MS = 50;
 
 /** A JWT-shaped token whose payload carries `iat` and `exp`, as `mintRealtimeToken` signs (`setIssuedAt`, `setExpirationTime`). */
 export function fakeJwt(iatSec: number, expSec: number): string {
@@ -43,7 +45,9 @@ export function fakeRealtime() {
   let socketUp = true;
   let heartbeatCb: ((status: string) => void) | null = null;
   const chans: Ch[] = [];
-  const server = { closeEveryJoin: false };
+  // closeEveryJoin: the server closes a channel before it joins. closeAfterJoin: it lets it join, then closes it
+  // CLOSE_AFTER_JOIN_MS later (a channel that SUBSCRIBED and still cannot be kept).
+  const server = { closeEveryJoin: false, closeAfterJoin: false };
   const log = {
     joins: [] as string[],
     refused: 0,
@@ -82,6 +86,11 @@ export function fakeRealtime() {
     log.joins.push(auth!);
     armExpiry(ch, auth!);
     report(ch, "SUBSCRIBED");
+    if (server.closeAfterJoin) {
+      setTimeout(() => {
+        if (ch.status === "joined") serverClose(ch);
+      }, CLOSE_AFTER_JOIN_MS);
+    }
   };
   const reply = () => {
     if (!socketUp) return;

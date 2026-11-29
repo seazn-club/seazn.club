@@ -126,7 +126,9 @@ describe("useOverlayLive", () => {
     expect(doc.title).toBe("seazn-overlay:alive:1");
   });
 
-  it("titles stale after 20 s of silence and fresh after a rejoin and one read", async () => {
+  // Task 4b review fix 1 (coordinator's ruling): a join is not proof of life. A rejoin while stale reads once, and the
+  // page leaves stale only on a heartbeat reply while joined (the transport sends `heard` only then).
+  it("titles stale after 20 s of silence; a rejoin reads once but only a heartbeat while joined makes it fresh", async () => {
     const f = fakes();
     const island = mount(f.deps);
     await settle();
@@ -136,10 +138,50 @@ describe("useOverlayLive", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(f.titles).toContain("seazn-overlay:stale");
     expect(island.health()).toBe("stale");
+    f.server.seq = 2;
     f.channel().joined();
     await settle();
+    expect(f.read, "the rejoin reads").toHaveBeenCalledTimes(2);
+    expect(island.seq(), "and its score is drawn").toBe("2");
+    expect(f.titles.at(-1), "but a join is not recovery").toBe("seazn-overlay:stale");
+    expect(island.health()).toBe("stale");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(island.health(), "nor does time make it so").toBe("stale");
+    f.channel().heard();
+    await settle();
+    expect(f.read, "the heartbeat's one recovery read").toHaveBeenCalledTimes(3);
     expect(f.titles.at(-1)).toBe("seazn-overlay:fresh");
     expect(island.health()).toBe("ready");
+  });
+
+  it("a page whose first join came late still goes stale when its channel keeps closing", async () => {
+    const f = fakes();
+    const island = mount(f.deps);
+    await vi.advanceTimersByTimeAsync(21_000); // the mount's silence runs out before the channel joins
+    f.channel().joined();
+    await settle();
+    expect(island.health()).toBe("ready");
+    f.channel().left(); // closed at once; the health clock has not yet stamped the first draw
+    await vi.advanceTimersByTimeAsync(15_000);
+    f.channel().joined(); // a replacement joins and is closed again; no heartbeat while joined
+    f.channel().left();
+    await vi.advanceTimersByTimeAsync(5_500);
+    // 20.5 s after the first leave: the leave's own silence has run out, though the clock's 20 s from its stamp has not.
+    expect(island.health(), "stale 20 s after the first leave, though the mount's silence had already fired").toBe("stale");
+  });
+
+  it("a second leave does not push the stale point back", async () => {
+    const f = fakes();
+    const island = mount(f.deps);
+    await settle();
+    f.channel().joined();
+    await settle();
+    f.channel().left();
+    await vi.advanceTimersByTimeAsync(15_000);
+    f.channel().joined(); // a join that is closed again at once: not proof of life
+    f.channel().left();
+    await vi.advanceTimersByTimeAsync(5_500);
+    expect(island.health(), "stale 20 s after the FIRST leave").toBe("stale");
   });
 
   it("stale recovers with one read when heartbeats return", async () => {

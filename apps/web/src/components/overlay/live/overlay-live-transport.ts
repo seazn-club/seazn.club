@@ -3,7 +3,9 @@
 // on a timer of its own except the keepalive below, which is a heartbeat on the open socket, never a read.
 //
 // The channel's own I/O is ACCEPTED too (`OverlayChannelDeps`: the token mint, the realtime client and the clock), so a
-// test drives `createOverlayChannelConnector` with a fake client and a fake clock through hours of a match.
+// test drives `createOverlayChannelConnector` with a fake client and a fake clock through hours of a match. Its rules
+// live in two modules this file only wires: `overlay-channel-state.ts` (the channel's life, pure) and
+// `overlay-token-keeper.ts` (the token and the one mint-retry policy).
 import {
   fetchOverlayFixture,
   fetchPublicRealtimeToken,
@@ -11,9 +13,11 @@ import {
   type OverlayLiveData,
   type PublicRealtimeToken,
 } from "@/components/public-site/live-score-data";
-import { remintDueAt } from "./overlay-token-life";
+import { INITIAL_CHANNEL, nextChannel, type ChannelInput, type ChannelState } from "./overlay-channel-state";
+import { tokenKeeper, type TokenKeeper } from "./overlay-token-keeper";
 
-/** What the channel tells the hook. `changed`: the match moved, read again. `heard`: proof of life only (a heartbeat reply). */
+/** What the channel tells the hook. `changed`: the match moved, read again. `heard`: proof of life only (a heartbeat
+ *  reply while the channel is joined). `joined`: a join, which reads; it is NOT proof of life. */
 export type ChannelEvents = { changed: () => void; heard: () => void; joined: () => void; left: () => void };
 
 export type OverlayLiveTarget = { fixtureId: string; overlayKey: string };
@@ -58,15 +62,17 @@ export function createOverlayChannelConnector(deps: OverlayChannelDeps): Connect
     // The SDK has a setter and no removal, and the client is shared for the page's life: a per-subscription flag, cleared
     // by the closer, is what stops a later reply from reaching a page that has gone.
     let closed = false;
-    const remint = tokenKeeper(deps, target, sb.realtime, token.token, () => closed);
-    const sub = channelKeeper(sb, token.channel, on, remint, () => closed);
+    const isClosed = () => closed;
+    const keeper = tokenKeeper({
+      mint: () => deps.mint(target),
+      apply: (t) => sb.realtime.setAuth(t),
+      now: deps.now,
+      first: token.token,
+      isClosed,
+    });
+    const sub = channelKeeper(sb, token.channel, on, keeper, isClosed);
     sb.realtime.onHeartbeat((status: string) => {
-      if (closed || status !== "ok") return;
-      // Liveness is the CHANNEL joined, never the socket answering (Round 2, ruling a): a socket whose channel the server
-      // closed still answers heartbeats, and counting those would keep a score that can no longer move titled alive.
-      if (sub.isJoined()) on.heard();
-      remint.ifDue();
-      sub.replaceIfGone(); // a reply proves the socket alive: the one moment a closed channel's replacement is tried again
+      if (!closed && status === "ok") sub.beat();
     });
     sub.open();
     const keepalive = setInterval(() => {
@@ -81,42 +87,30 @@ export function createOverlayChannelConnector(deps: OverlayChannelDeps): Connect
 }
 
 /**
- * The fixture's channel, kept for the subscription's life. phoenix rejoins a channel that errors (CHANNEL_ERROR,
- * TIMED_OUT) itself, but one the SERVER closes (CLOSED) is removed and never rejoins (`channel.js:66-71`), so it is
- * replaced here with a fresh subscription, on a fresh token if the old one is due. That is a join, which reads once.
- *
- * The replacement is tried at once on the close, then only on a heartbeat reply, one at a time; never on a timer. Each
- * channel's callbacks are fenced by its generation, so a replaced channel can never speak for the current one.
+ * The fixture's channel, kept for the subscription's life by `nextChannel`. A server-closed channel is replaced with a
+ * fresh subscription, on a fresh token when one is due and may be had, else on the token held while it is unexpired.
+ * That is a join, which reads once. Each channel's callbacks are fenced by its generation, so a replaced channel can never
+ * speak for the current one, and the closer ends every generation.
  */
-function channelKeeper(
-  sb: OverlayRealtime,
-  topic: string,
-  on: ChannelEvents,
-  remint: ReturnType<typeof tokenKeeper>,
-  isClosed: () => boolean,
-) {
+function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, keeper: TokenKeeper, isClosed: () => boolean) {
   let generation = 0;
   let channel: OverlayChannel | null = null;
-  let joined = false;
-  let gone = false; // the server closed the channel: only a replacement brings it back
-  let replacing = false;
-  let triedSinceJoin = false; // the close's own immediate try is spent; the rest wait for heartbeat replies
+  let state: ChannelState = INITIAL_CHANNEL;
 
-  const onStatus = (status: string) => {
-    joined = status === "SUBSCRIBED";
-    if (joined) {
-      triedSinceJoin = false;
-      remint.joined();
+  const feed = (input: ChannelInput) => {
+    const out = nextChannel(state, input);
+    state = out.state;
+    if (out.heard) on.heard();
+    if (out.joined) {
+      keeper.joined();
       on.joined();
-      return;
     }
-    if (status === "CLOSED") gone = true;
-    remint.ifDue(); // a rejoin carries the token `setAuth` last set (its join payload), so a due one is renewed first
-    on.left();
-    if (gone && !triedSinceJoin) {
-      triedSinceJoin = true;
-      replaceIfGone();
+    if (out.left) {
+      keeper.ifDue(); // a rejoin carries the token `setAuth` last set (its join payload), so a due one is renewed first
+      on.left();
     }
+    if (input.kind === "beat") keeper.ifDue();
+    if (out.replace) replace();
   };
   const open = () => {
     const mine = ++generation;
@@ -127,86 +121,29 @@ function channelKeeper(
         if (live()) on.changed();
       })
       .subscribe((status: string) => {
-        if (live()) onStatus(status);
+        if (live()) feed({ kind: "status", status });
       });
   };
-  const replaceIfGone = () => {
-    if (isClosed() || !gone || replacing) return;
-    replacing = true;
-    remint
-      .freshIfDue()
-      .then(() => {
+  const replace = () => {
+    void keeper
+      .readyForReplacement()
+      .then((ok) => {
         if (isClosed()) return;
-        gone = false;
+        if (!ok) return feed({ kind: "unopened" }); // the next heartbeat reply tries again
         open();
+        feed({ kind: "opened" });
       })
       .catch(() => {
-        // No token, or no channel: the next heartbeat reply tries again. Nothing is logged.
-      })
-      .finally(() => {
-        replacing = false;
+        if (!isClosed()) feed({ kind: "unopened" }); // no channel could be made: the next heartbeat reply tries again
       });
   };
   return {
     open,
-    replaceIfGone,
-    isJoined: () => joined,
+    beat: () => feed({ kind: "beat" }),
+    isJoined: () => state.kind === "joined",
     close: () => {
       generation += 1;
       void channel?.unsubscribe();
-    },
-  };
-}
-
-/** A failed re-mint is tried once more at the next heartbeat reply; after that, nothing until the next join. */
-const REMINT_TRIES = 2;
-
-/**
- * Keeps the channel's token valid for a whole match. The token is applied with `setAuth(token)`, which the installed
- * realtime-js pushes to the joined channel as `access_token` and writes into the join payload every rejoin sends. A
- * token set that way is "manual", so the client never asks its `accessToken` callback for another: renewing it is ours.
- *
- * It is re-minted once due (`remintDueAt`), on a sign the socket is alive (a heartbeat reply) or a leave, never on a
- * timer of its own. A re-mint is not a change: it never reads and never tells the hook anything.
- */
-function tokenKeeper(
-  deps: OverlayChannelDeps,
-  target: OverlayLiveTarget,
-  socket: OverlaySocket,
-  first: string,
-  isClosed: () => boolean,
-) {
-  let dueAt = remintDueAt(first, deps.now());
-  let inflight: Promise<void> | null = null; // one mint at a time, shared by a re-mint and a replacement
-  let misses = 0;
-  const apply = async (fresh: PublicRealtimeToken) => {
-    if (isClosed()) return;
-    await socket.setAuth(fresh.token);
-    dueAt = remintDueAt(fresh.token, deps.now());
-    misses = 0;
-  };
-  const renew = () =>
-    (inflight ??= deps
-      .mint(target)
-      .then(apply)
-      .finally(() => {
-        inflight = null;
-      }));
-  const due = () => deps.now() >= dueAt;
-  return {
-    ifDue() {
-      if (isClosed() || inflight || misses >= REMINT_TRIES || !due()) return;
-      renew().catch(() => {
-        misses += 1; // the token and the key are never logged; nothing is
-      });
-    },
-    /** For a replacement channel: resolves once the token is not due (re-minting it if it is), rejects if that fails. */
-    freshIfDue(): Promise<void> {
-      return due() ? renew() : Promise.resolve();
-    },
-    /** A join re-arms the tries: a socket event, never a timer. */
-    joined() {
-      misses = 0;
     },
   };
 }
