@@ -7602,6 +7602,7 @@
   "stream.mode.cameraOnlyBody": "El marcador no aparecerá en la emisión.",
   "stream.mode.unavailable": "La emisión con el marcador superpuesto aún no está disponible, así que se emite solo la cámara.",
   "stream.mode.saveFailed": "No se pudo guardar tu elección. Inténtalo de nuevo.",
+  "stream.scoreSource.phoneNote": "La app de Seazn para Android dibuja el marcador en el vídeo. Una cámara o un codificador sin ella emite sin marcador. Los espectadores no ven una pantalla de reconexión si el teléfono se cae. Se muestran los patrocinadores, pero no se guarda ningún registro de emisión.",
   "stream.auto.startsWithScore": "Empieza con el marcador, igual que Emitir.",
   "stream.auto.startsCameraOnly": "Empieza solo con la cámara, igual que Emitir.",
   "stream.live.deliveryUnmonitored": "La entrega a {platform} aún no se supervisa en las emisiones con marcador",

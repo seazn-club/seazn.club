@@ -30,6 +30,11 @@ export function effectiveStreamMode(stored: StreamMode | null, composedAvailable
  *  The compositor stays in the code, compiled and tested, never started by these paths. */
 export const STAGE_A_START_MODE: StreamMode = "passthrough";
 
+/** Stage A, decisions 21 and 22: the organiser's setup offers no score-source choice (the Camera only link, the style and
+ *  timing editor, the composed-start copy) — the phone is the only choice and a note says so. The pieces stay built, behind
+ *  this one switch, for the stage that brings the compositor back; the stream-mode PUT keeps working. */
+export const SCORE_CHOICE_OFFERED = false;
+
 /** Who draws the score for a session of `mode`, as the capture contracts say it (`CaptureScoreSource`): a composed
  *  session's compositor ("server"), else the phone, which draws the overlay page into its own video. */
 export function scoreSourceOf(mode: StreamMode): CaptureScoreSource {

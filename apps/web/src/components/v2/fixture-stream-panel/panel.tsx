@@ -28,7 +28,7 @@ import { StreamTemplatePicker, type TemplatePreviewData } from "../stream-templa
 import { overlayStartLabel, type OverlaySideInput } from "@/lib/overlay-model";
 import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
-import { effectiveDelayMs, effectiveTemplateId, NO_STREAM_PREFS_READ } from "@/lib/stream-settings";
+import { effectiveDelayMs, effectiveTemplateId, NO_STREAM_PREFS_READ, SCORE_CHOICE_OFFERED } from "@/lib/stream-settings";
 import type { MessageKey } from "@/lib/messages";
 import { composedSessionOpen } from "@/lib/stream-session-view";
 import { streamUrlSchema } from "@/lib/stream-url";
@@ -149,7 +149,7 @@ export function FixtureStreamPanel({
   // Task 49: only while a picker (so its thumbnails) can be on screen — the OBS tab, or the Phone tab's Score style row
   // opened AND its editor placed (the relay offered, the score available, and not Camera only: otherwise the card holds no
   // editor, whatever is stored). A closed row loads nothing: the fetch below feeds the previews and nothing else.
-  const phoneEditorPlaced = shownTab === "phone" && stream.relayEntitled && !stream.relayDisabled && stream.composedAvailable && prefs.prefs.streamMode !== "passthrough";
+  const phoneEditorPlaced = shownTab === "phone" && stream.relayEntitled && !stream.relayDisabled && stream.composedAvailable && prefs.prefs.streamMode !== "passthrough" && SCORE_CHOICE_OFFERED;
   const previewsShown = shownTab === "obs" || (phoneEditorPlaced && (changing || overridden));
   useEffect(() => {
     if (!previewsShown) return;
