@@ -49,6 +49,8 @@ export {
   CaptureRealtime, CAPTURE_REALTIME_URL_RE,
   // Task 46 (2026-11-24): the beat answer's delivery facts.
   CaptureDelivery,
+  // Stage A (plan Task 2): who draws the score.
+  CAPTURE_SCORE_SOURCES, CaptureScoreSource,
   // capture-record.v1 (spec 2026-10-12, approved).
   CAPTURE_RECORD_MAX_LINES, CAPTURE_RECORD_MAX_BYTES, CAPTURE_RECORD_REF_RE, CaptureRecordLine, CaptureRecordOk,
   CaptureRecordRefusalCode, CaptureRecordRefusal, CaptureRecordSecretS2, CaptureRecordSecretS3, CaptureRecordSecretS4,

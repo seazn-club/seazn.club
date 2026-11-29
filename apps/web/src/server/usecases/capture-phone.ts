@@ -24,11 +24,15 @@ import { resolveTemplate } from "@/components/overlay/template-registry";
 import { CaptureRefusalError, codeEnded } from "@/server/api-v1/capture-http";
 import {
   CaptureDescriptor, CaptureWaiting, type CaptureBeat, type CaptureBeatAnswer, type CaptureCred, type CaptureStartBody,
-  CaptureScoringLinkOk, type CaptureCourt, type CaptureRealtime, type CaptureStage, type CaptureStartedBy, type CaptureStartOk,
+  CaptureScoringLinkOk, type CaptureCourt, type CaptureRealtime, type CaptureScoreSource, type CaptureStage, type CaptureStartedBy,
+  type CaptureStartOk,
 } from "@/server/api-v1/capture-schemas";
+import type { StreamMode } from "@/server/api-v1/schemas";
 import type { z } from "zod";
+import { STAGE_A_START_MODE, scoreSourceOf } from "@/lib/stream-settings";
 import { log } from "@/server/logger";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
+import { phoneOverlayKeyFor, type PhoneKeyScope } from "@/server/overlay/phone-overlay-key";
 import {
   DEAD_PHONE_TAKEOVER_SECONDS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OWN_ENDING_DRAIN_SECONDS, OWN_ENDING_RETRY_AFTER_MAX_SECONDS,
   PHONE_BEAT_RETENTION_HOURS, POLL_FAR_SECONDS, QR_PREFERRED_DEFAULT, SRT_LATENCY_MS, WARMING_TIMEOUT_MINUTES,
@@ -115,10 +119,12 @@ export const unavailable = (why: string): CaptureRefusalError => new CaptureRefu
 export type LatestSession = {
   id: string; state: SessionState; end_reason: DbEndReason | null; fail_reason: FailReason | null; theme_id: string | null;
   warming_at: Date | null; created_at: Date; max_duration_minutes: number; phone: string | null; phone_slot: number | null;
+  /** Stage A: who draws this session's score (`scoreSourceOf`) — a composed session's compositor, else the phone. */
+  mode: StreamMode;
 };
 export async function latestSession(fixtureId: string): Promise<LatestSession | null> {
   const [row] = await sql<LatestSession[]>`
-    select s.id, s.state, s.end_reason, s.fail_reason, s.theme_id, s.warming_at, s.created_at, s.max_duration_minutes,
+    select s.id, s.state, s.end_reason, s.fail_reason, s.theme_id, s.warming_at, s.created_at, s.max_duration_minutes, s.mode,
            p.phone, p.slot as phone_slot
       from fixture_stream_sessions s
       left join fixture_stream_pairings p on p.id = s.pairing_id and p.ended_at is null
@@ -131,9 +137,15 @@ export async function latestSession(fixtureId: string): Promise<LatestSession | 
 /** The waiting fields (§6.4), shared by the descriptor's every shape and the beat answer's common fields (§6.3.3). */
 export type CaptureCommon = {
   code: string; label: string; venueTimezone: string; scheduledStart: number | null; pollSeconds: number;
-  autoAllowed: boolean; destinationName: string | null; overlayUrl: string | null; scoreUpdates: "realtime" | "polled";
-  heartbeatUrl: string; startUrl: string;
+  autoAllowed: boolean; destinationName: string | null; overlayUrl: string | null; scoreSource: CaptureScoreSource;
+  scoreUpdates: "realtime" | "polled"; heartbeatUrl: string; startUrl: string;
 };
+
+/** What a code's waiting fields know of the session they describe (or of none). `open`: the scope's OPEN session's state
+ *  (its cadence row, §6.6), null when none. `themeId`: the latest session's theme (the overlay opens on the sport's default
+ *  otherwise). `mode`: the mode of the session the answer is ABOUT (open, or the ended one a session shape names), null when
+ *  the answer is about the next start — which streams `STAGE_A_START_MODE`. */
+export type CommonSession = { open: SessionState | null; themeId: string | null; mode: StreamMode | null };
 
 type FixtureCtx = {
   status: string; scheduled_at: Date | null; finished_at: Date | null; competition_id: string;
@@ -145,13 +157,30 @@ type FixtureCtx = {
   club_overlay_template: string | null;
 };
 
+/** Stage A (plan Task 2): the overlay page an answer names, and how its score updates, for who draws the score. The phone's
+ *  page carries `host=phone` and the CODE's own phone key (`phoneOverlayKeyFor`: `code:` for a match's code, `court:` for a
+ *  court's), so it dies with the code; with no key (no AUTH_SECRET) there is no url, fail closed, and the phone draws
+ *  nothing. A composed session's ("server") is the OBS-keyed page the compositor's era served, unchanged. The url is a
+ *  credential: it is never logged and never in an error. */
+function overlayOf(
+  source: CaptureScoreSource, page: { origin: string; fixtureId: string; theme: string }, keyScope: PhoneKeyScope,
+): Pick<CaptureCommon, "overlayUrl" | "scoreUpdates"> {
+  const base = `${page.origin}/overlay/fixtures/${page.fixtureId}?style=${encodeURIComponent(page.theme)}`;
+  if (source === "phone") {
+    const key = phoneOverlayKeyFor(keyScope);
+    return { overlayUrl: key === null ? null : `${base}&host=phone&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}`, scoreUpdates: "realtime" };
+  }
+  const key = overlayKeyFor(page.fixtureId);
+  return { overlayUrl: key === null ? base : `${base}&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}`, scoreUpdates: key === null ? "polled" : "realtime" };
+}
+
 /**
- * The waiting fields, each from its §6.4 source. `open` is the fixture's OPEN session's state (its cadence row, §6.6),
- * null when none; `themeId` the latest session's theme (the overlay opens on the sport's default otherwise).
+ * The waiting fields, each from its §6.4 source (`CommonSession` says what each of `s` is). `keyScope` is the code the
+ * phone holds, for the phone's overlay key.
  */
 export async function captureCommon(
-  c: { orgId: string; fixtureId: string; code: string },
-  s: { open: SessionState | null; themeId: string | null },
+  c: { orgId: string; fixtureId: string; code: string; keyScope: PhoneKeyScope },
+  s: CommonSession,
   deps: SessionDeps,
   now: Date,
 ): Promise<CaptureCommon> {
@@ -178,16 +207,15 @@ export async function captureCommon(
   const label = await matchLabelOf(c.orgId, c.fixtureId);
 
   const origin = captureOrigin(deps);
-  let overlayUrl: string | null = null;
-  let keyed = false;
+  const scoreSource = scoreSourceOf(s.mode ?? STAGE_A_START_MODE);
+  // No streaming.overlay: no page to name. The phone still says it draws (nothing), so its updates stay "realtime".
+  let overlay: Pick<CaptureCommon, "overlayUrl" | "scoreUpdates"> = { overlayUrl: null, scoreUpdates: scoreSource === "phone" ? "realtime" : "polled" };
   if (await hasFeature(c.orgId, "streaming.overlay", ctx.competition_id)) {
-    const key = overlayKeyFor(c.fixtureId);
-    keyed = key !== null;
     // R2004 change 7 (review m10): the session's own copy wins (a running stream's choice), else the fixture's STORED
     // choice — RESOLVED, so a retired or removed id opens on the sport default and never reaches the page raw.
     // Task 38: …else the match's own, else the CLUB's (the order a session started now copies).
     const theme = resolveTemplate(s.themeId ?? ctx.overlay_template ?? ctx.club_overlay_template, ctx.sport_key).id;
-    overlayUrl = `${origin}/overlay/fixtures/${c.fixtureId}?style=${encodeURIComponent(theme)}${key !== null ? `&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}` : ""}`;
+    overlay = overlayOf(scoreSource, { origin, fixtureId: c.fixtureId, theme }, c.keyScope);
   }
 
   return {
@@ -201,8 +229,9 @@ export async function captureCommon(
     }, now),
     autoAllowed: ctx.auto_stream,   // §6.4 / §7.1: the fixture's switch (W7); the phone's own mode is the other half (A4)
     destinationName: target === null ? null : fitText(target.label, DEST_MAX),
-    overlayUrl,
-    scoreUpdates: keyed ? "realtime" : "polled",
+    overlayUrl: overlay.overlayUrl,
+    scoreSource,
+    scoreUpdates: overlay.scoreUpdates,
     heartbeatUrl: `${origin}/api/v1/capture/codes/${c.code}/beats`,
     startUrl: `${origin}/api/v1/capture/codes/${c.code}/start`,
   };
@@ -216,7 +245,7 @@ export function waitingFieldsOf(w: CaptureCommon, stage: CaptureStage | null, co
     code: w.code, label: w.label, venueTimezone: w.venueTimezone,
     ...(w.scheduledStart !== null ? { scheduledStart: w.scheduledStart } : {}),
     pollSeconds: w.pollSeconds, autoAllowed: w.autoAllowed, destinationName: w.destinationName, overlayUrl: w.overlayUrl,
-    heartbeatUrl: w.heartbeatUrl, startUrl: w.startUrl,
+    scoreSource: w.scoreSource, heartbeatUrl: w.heartbeatUrl, startUrl: w.startUrl,
     ...(stage !== null ? { stage } : {}),
     ...(court !== null ? { court: { name: court.name } } : {}),
   };
@@ -239,14 +268,19 @@ export async function getCode(
   if (resolved.kind === "court") return getCourtCode(resolved, code, q, deps, now);
   const latest = await latestSession(resolved.fixtureId);
   const open = latest !== null && isActive(latest.state) ? latest.state : null;
-  const common = await captureCommon({ orgId: resolved.orgId, fixtureId: resolved.fixtureId, code }, { open, themeId: latest?.theme_id ?? null }, deps, now);
-  // W28: the descriptor's own read (the beat answer carries no stage), recomputed on every GET.
-  const stage = await captureStageOf(resolved.orgId, resolved.fixtureId);
-
   const sessionShape = q.phone !== null && latest !== null && (
     latest.state === "warming" || latest.state === "live" || latest.state === "ending"
     || ((latest.state === "completed" || latest.state === "failed") && latest.warming_at !== null)
   );
+  // Stage A: the answer is about the latest session while it is open or named by the session shape; else the next start.
+  const mode = latest !== null && (open !== null || sessionShape) ? latest.mode : null;
+  const common = await captureCommon(
+    { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code, keyScope: { kind: "code", streamCodeId: resolved.codeId } },
+    { open, themeId: latest?.theme_id ?? null, mode }, deps, now,
+  );
+  // W28: the descriptor's own read (the beat answer carries no stage), recomputed on every GET.
+  const stage = await captureStageOf(resolved.orgId, resolved.fixtureId);
+
   if (!sessionShape) return { state: "waiting", ...waitingFieldsOf(common, stage) };
   return sessionDescriptor(resolved, latest!, q, common, stage, deps, now);
 }
@@ -339,6 +373,8 @@ export type OpenRow = {
   id: string; state: SessionState; first_ingest_at: Date | null; start_cause: CaptureStartedBy; pairing_id: string | null;
   /** When ending BEGAN (null unless `ending`): Task 43's `Retry-After` on the phone start is timed from it. */
   ending_at: Date | null;
+  /** Stage A: who draws its score (`scoreSourceOf`), for the beat answer's `scoreSource`. */
+  mode: StreamMode;
 };
 export type PairingRow = { id: string; code_id: string; phone: string; last_beat_at: Date; answered_poll_seconds: number };
 /** The session's phone-live tracker as stored (V476), read under the row lock with the state it is judged against. */
@@ -346,7 +382,7 @@ type TrackerRow = { state: SessionState; phone_live_edge: number | null; phone_l
 
 export async function openSessionOf(exec: Exec, fixtureId: string): Promise<OpenRow | null> {
   const [row] = await exec<OpenRow[]>`
-    select id, state, first_ingest_at, start_cause, pairing_id, ending_at from fixture_stream_sessions
+    select id, state, first_ingest_at, start_cause, pairing_id, ending_at, mode from fixture_stream_sessions
      where fixture_id = ${fixtureId} and state in ${sql([...ACTIVE_STATES])}
      order by created_at desc, id desc limit 1`;
   return row ?? null;
@@ -531,8 +567,8 @@ function fixtureBeatScope(resolved: ResolvedCode, code: string, deps: SessionDep
     answerCommon: async (open) => {
       const latest = await latestSession(resolved.fixtureId);
       return captureCommon(
-        { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code },
-        { open: open?.state ?? null, themeId: latest?.theme_id ?? null }, deps, now,
+        { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code, keyScope: { kind: "code", streamCodeId: resolved.codeId } },
+        { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode: open?.mode ?? null }, deps, now,
       );
     },
   };

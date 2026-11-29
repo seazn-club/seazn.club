@@ -32,6 +32,8 @@ import { CaptureBeat, CaptureBeatAnswer, CaptureDescriptor, CaptureScoringLinkOk
 import { POLL_FAR_SECONDS, POLL_NEAR_SECONDS } from "@/server/relay/config";
 import { tokenTag } from "@/server/relay/domain/capture-record";
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
+import { overlayKeyFor } from "@/server/overlay/overlay-key";
+import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
 import { rigApiTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { connect } from "@/server/youtube/__tests__/_connect-rig";
 import { FakeYouTube } from "@/server/youtube/fake";
@@ -175,6 +177,41 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     expect(a).not.toHaveProperty("next");
   });
 
+  // Stage A (plan Task 2; Global Constraints): the phone draws the score. A court's key is `court:{courtCodeId}`, typed here.
+  it("court with no subject match: overlayUrl null, scoreSource phone (Review Focus 2) — descriptor and beat", async () => {
+    vi.stubEnv("AUTH_SECRET", "capture-court-stage-a-secret");
+    try {
+      const phone = phoneId("idle-a");
+      await claimed(phone);
+      expect(await describeAs(phone)).toMatchObject({ state: "waiting", label: "Court 2", overlayUrl: null, scoreSource: "phone" });
+      expect(await describeAs(null)).toMatchObject({ overlayUrl: null, scoreSource: "phone" });
+      expect(await beat(phone)).toMatchObject({ state: "waiting", overlayUrl: null, scoreSource: "phone" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("court with a subject match uses the court key: host=phone and the COURT code's phone key, never the match code's or the OBS key", async () => {
+    vi.stubEnv("AUTH_SECRET", "capture-court-stage-a-secret");
+    try {
+      await streamed(A, AT_14);
+      const phone = phoneId("subject-a");
+      await claimed(phone);
+      const courtKey = phoneOverlayKeyFor({ kind: "court", courtCodeId: codeId })!;
+      const d = await describeAs(phone);
+      expect(d).toMatchObject({ state: "waiting", scoreSource: "phone" });
+      const url = new URL(d.overlayUrl!);
+      expect(url.origin + url.pathname).toBe(`http://app.test/overlay/fixtures/${A}`);
+      expect(url.searchParams.get("host")).toBe("phone");
+      expect(url.searchParams.get("key")).toBe(courtKey);
+      expect(url.searchParams.get("key"), "never the OBS key").not.toBe(overlayKeyFor(A));
+      expect(d.overlayUrl).toBe(`http://app.test/overlay/fixtures/${A}?style=${url.searchParams.get("style")}&host=phone&key=${encodeURIComponent(courtKey)}`);
+      expect(await beat(phone)).toMatchObject({ state: "waiting", overlayUrl: d.overlayUrl, scoreSource: "phone" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("E1: an archived target (a disconnected channel) is no destination — null on the descriptor and the beat; the live target names itself", async () => {
     await streamed(A, AT_14);
     const phone = phoneId("e1");
@@ -242,7 +279,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     const resolved = await resolveAnyStreamCode(qr.code, qr.tok, "get", null, clock());
     if (resolved.kind !== "court") throw new Error("premise: a court code");
     const view = await courtFocusOf(resolved.link);
-    const common = (starting: string | null) => courtCommon(resolved, qr.code, view, { open: null, themeId: null }, deps, clock(), starting);
+    const common = (starting: string | null) => courtCommon(resolved, qr.code, view, { open: null, themeId: null, mode: null }, deps, clock(), starting);
     expect((await common(null)).autoRefusal, "premise").toBe("unavailable");
     expect((await common(B)).autoRefusal).toBeNull();
   });
@@ -615,7 +652,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
       const resolved = await resolveAnyStreamCode(qr.code, qr.tok, "get", null, clock());
       if (resolved.kind !== "court") throw new Error("premise: a court code");
       const common = async (c: typeof resolved, t: Date) =>
-        (await courtCommon(c, qr.code, await courtFocusOf(c.link), { open: null, themeId: null }, deps, t)).pollSeconds;
+        (await courtCommon(c, qr.code, await courtFocusOf(c.link), { open: null, themeId: null, mode: null }, deps, t)).pollSeconds;
       // Positive control: the same link, live, is capped.
       expect(await common(resolved, clock())).toBe(POLL_NEAR_SECONDS);
       expect(await common({ ...resolved, link: { ...resolved.link, withdrawnAt: clock() } }, clock())).toBe(POLL_FAR_SECONDS);
@@ -904,7 +941,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
 
   // Seazn-hosted Task 43 (stg d908c90c): the court phone's held stop, then its own start. The fixture path, the race and the
   // Retry-After clamp are pinned in capture-start-own-stop.test.ts; here the COURT start (T37's per-match sessions) answers the same
-  // way, on a COMPOSED court session (RELAY_IMAGE set: the score is the default, so the court's start is composed) whose stop leaves
+  // way, on a COMPOSED court session (RELAY_IMAGE set; started composed by `inPlay`, since Stage A's own start is the camera's) whose stop leaves
   // it `ending` while its relay drains — the d908c90c window — and whose completion comes from the start's own observation.
   describe("Task 43: the court phone's held stop, then its own start", () => {
     const savedImage = process.env.RELAY_IMAGE;
@@ -914,11 +951,20 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     const runner = () => deps.drivers.runner as FakeRunner;
     const machineOf = async (sid: string) =>
       (await sql<{ machine_id: string | null; mode: string }[]>`select machine_id, mode from fixture_stream_sessions where id = ${sid}`)[0]!;
+    // Stage A (decision 21): the court phone's own start now streams the camera (`startModeFor`), so the composed court session
+    // these cases need (a relay that drains; Review Focus 5's old row) is started composed through the same `startBroadcast` the
+    // court's start calls, as that phone's pairing and with the start's own options.
     const inPlay = async (phone: string) => {
       await streamed(A, AT_14);
       await setStatus(A, "in_play");
       await claimed(phone);
-      return operatorStart(phone);
+      const [pairing] = await sql<{ id: string }[]>`
+        select id from fixture_stream_pairings where code_id = ${codeId} and phone = ${phone} and ended_at is null`;
+      const { sessionId } = await startBroadcast(
+        { userId: day.auth.userId!, orgId: day.orgId, source: "phone", pairingId: pairing!.id }, A,
+        { targetId, startCause: "operator", phone: "present", mode: "composed", courtLinkId: linkId }, deps,
+      );
+      return sessionId;
     };
     const toEnding = (sid: string) =>
       sql`update fixture_stream_sessions set state = 'ending', desired_state = 'ending', end_reason = 'operator_stopped', ending_at = ${clock()} where id = ${sid}`;

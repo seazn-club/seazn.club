@@ -1,7 +1,9 @@
 // Capture QR v2 §6.3.3 — the beat answer. Pure. `beatAnswer` decides the state (first row that applies wins, the
 // CLAIM_ROWS shape); `wireBeatAnswer` puts it on the wire as capture's R5 union (`CaptureBeatAnswer`, final).
 // The use-case (T8b) sends exactly what wireBeatAnswer returns, and stores ITS pollSeconds as the answered cadence.
-import type { CaptureAutoRefusal, CaptureBeatAnswer, CaptureDelivery, CaptureNext, CaptureRealtime, CaptureStartedBy } from "@/server/api-v1/capture-schemas";
+import type {
+  CaptureAutoRefusal, CaptureBeatAnswer, CaptureDelivery, CaptureNext, CaptureRealtime, CaptureScoreSource, CaptureStartedBy,
+} from "@/server/api-v1/capture-schemas";
 import { POLL_STARTING_SECONDS } from "../config";
 import type { WireEndReason } from "./end-reason";
 import type { ClaimOutcome } from "./pairing";
@@ -64,6 +66,8 @@ export function beatAnswer(i: BeatAnswerInput): BeatAnswerCore {
 export type BeatAnswerCommon = {
   label: string; scheduledStart: number | null; autoAllowed: boolean; destinationName: string | null;
   overlayUrl: string | null; pollSeconds: number;
+  /** Stage A (plan Task 2): who draws the score into the video — sent wherever overlayUrl is. */
+  scoreSource: CaptureScoreSource;
   /** Court stream (§5.3): the court's next streamed match, on a COURT code only. Absent or null → the key is omitted
    *  (never null on the wire), so a fixture code's answer is byte-identical to before. */
   next?: CaptureNext | null;
@@ -92,7 +96,7 @@ function deliveryField(d: CaptureDelivery | null | undefined): { delivery?: Capt
 export function wireBeatAnswer(core: BeatAnswerCore, common: BeatAnswerCommon): CaptureBeatAnswer {
   const fields = {
     label: common.label, scheduledStart: common.scheduledStart, autoAllowed: common.autoAllowed,
-    destinationName: common.destinationName, overlayUrl: common.overlayUrl,
+    destinationName: common.destinationName, overlayUrl: common.overlayUrl, scoreSource: common.scoreSource,
     pollSeconds: core.state === "waiting" && core.starting ? POLL_STARTING_SECONDS : common.pollSeconds,
     ...(common.next != null ? { next: { label: common.next.label, scheduledStart: common.next.scheduledStart } } : {}),
   };

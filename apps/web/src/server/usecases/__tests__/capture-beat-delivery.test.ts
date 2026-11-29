@@ -24,6 +24,14 @@ vi.mock("../capture-delivery", async (importOriginal) => {
   const real = await importOriginal<typeof import("../capture-delivery")>();
   return { ...real, readDeliveryFacts: vi.fn(real.readDeliveryFacts) };
 });
+// Stage A (decision 21): a court's start streams the camera (`startModeFor`). The court case below pins the COMPOSED path, which
+// stays in the code, compiled and tested, so it asks for it through the one seam every start reads.
+const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
+// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
+vi.mock("@/lib/stream-settings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
+  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
+});
 
 import { sql } from "@/lib/db";
 import { captureError } from "@/lib/sentry";
@@ -486,9 +494,10 @@ describe.skipIf(!HAS_DB)("Task 46 — the beat answer's delivery, through the re
       appVersion: "1.0.14-1200", ...over,
     }), deps, new Date(now)));
     await courtBeat({ claim: "new" });
-    const sid = (await postStart(qr.code, qr.tok, { phone }, deps, new Date(now))).sid;
-    // RELAY_IMAGE is set in this file, so the court's start runs composed (stream-codes startModeFor): a relay and a programme,
-    // on the link's YouTube destination. Its Machine plays: live.
+    startMode.forced = "composed";
+    const sid = await postStart(qr.code, qr.tok, { phone }, deps, new Date(now)).then((ok) => ok.sid).finally(() => { startMode.forced = null; });
+    // RELAY_IMAGE is set in this file and the seam asked for composed (`startMode`): a relay and a programme, on the link's
+    // YouTube destination. Its Machine plays: live.
     const spec = runner.created.find((c) => c.sessionId === sid);
     expect(spec, "PREMISE: the court's session is composed (a Machine was created)").toBeDefined();
     await heartbeat(sid, spec!.jobToken, PLAYING, deps);

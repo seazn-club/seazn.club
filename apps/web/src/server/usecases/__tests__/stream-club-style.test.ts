@@ -13,7 +13,7 @@
 //
 // Two sports on the DB rig (generic and cricket, whose own default style DIFFERS: bar against bug); the chain over EVERY sport
 // is lib/__tests__/stream-settings.test.ts's, run through `forEachSport`.
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { sql } from "@/lib/db";
@@ -28,6 +28,14 @@ import { createSession, currentSession, sessionFactsForJob } from "../stream-ses
 import { captureRig, phoneId, type CaptureRig } from "./_capture-rig";
 
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
+// Stage A (decision 21): the phone's own start and the automatic start stream the camera (`startModeFor`). The cases that pin
+// what a COMPOSED session started there copies ask for it through the one seam every start reads; the path stays tested.
+const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
+// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
+vi.mock("@/lib/stream-settings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
+  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -204,6 +212,9 @@ describe.skipIf(!HAS_DB)("the club's defaults are the CLUB's: another org's sess
 });
 
 describe.skipIf(!HAS_DB)("the phone's own start and the automatic start take the club's defaults too (the stored-settings paths, no body)", () => {
+  // Stage A: these paths stream the camera unless the seam says composed; the copy under test is the composed session's.
+  beforeEach(() => { startMode.forced = "composed"; });
+  afterEach(() => { startMode.forced = null; });
   function beatBody(r: CaptureRig, phone: string, over: Partial<CaptureBeat> = {}): CaptureBeat {
     return CaptureBeat.parse({
       code: r.code, slot: 0, phone, claim: null, device: null, sid: null, at: r.now().toISOString(), state: "paired",

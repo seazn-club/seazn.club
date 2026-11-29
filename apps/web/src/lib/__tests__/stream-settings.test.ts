@@ -13,8 +13,30 @@ import { forEachSport } from "@seazn/engine/testkit";
 import { COURT_PHONE_OVERLAY_DELAY_MS, RELAY_OVERLAY_DELAY_DEFAULT_MS, overlayDelayDefaultMs } from "@/server/relay/config";
 import { PutOrgStreamDefaults } from "@/server/api-v1/schemas";
 import {
-  OVERLAY_DELAY_MAX_MS, effectiveDelayMs, effectiveStreamMode, effectiveTemplateId, isKnownTemplate, isPickableTemplate,
+  OVERLAY_DELAY_MAX_MS, STAGE_A_START_MODE, effectiveDelayMs, effectiveStreamMode, effectiveTemplateId, isKnownTemplate, isPickableTemplate,
+  scoreSourceOf,
 } from "@/lib/stream-settings";
+import { CaptureScoreSource } from "@/server/api-v1/capture-schemas";
+
+describe("scoreSourceOf — who draws the score, as the capture contracts name it (Stage A, plan Task 2)", () => {
+  it("each StreamMode option: the compositor's session is the server's, the camera's is the phone's; every answer is a contract word", () => {
+    // Typed from the plan's Global Constraints, never read from the module under test.
+    const want: Record<StreamMode, string> = { composed: "server", passthrough: "phone" };
+    let checked = 0;
+    for (const mode of StreamMode.options) {
+      const got = scoreSourceOf(mode);
+      expect(got, mode).toBe(want[mode]);
+      expect(CaptureScoreSource.options, `${mode}: a contract word`).toContain(got);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("Stage A's start mode is the camera, so a start with no session yet says phone (decision 21)", () => {
+    expect(STAGE_A_START_MODE).toBe("passthrough");
+    expect(scoreSourceOf(STAGE_A_START_MODE)).toBe("phone");
+  });
+});
 
 describe("effectiveStreamMode — the score is the default; only Camera only or an unavailable compositor turns it off", () => {
   it("every stored value (each StreamMode option and never-chosen null) × composed available or not", () => {

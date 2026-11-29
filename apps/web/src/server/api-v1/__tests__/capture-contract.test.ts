@@ -55,11 +55,13 @@ const without = (o: Json, key: string): Json => Object.fromEntries(Object.entrie
  *  same commit, and capture re-vendors the file. */
 const SHA256: Record<string, string> = {
   "capture-qr.v2.json": "0943072e30489dad04822cf266cc62d4e004e3a2ef46fe20e712a274ae272fbe",
-  "capture-descriptor.v1.json": "308d58807d3b3754ccf5b400c18827d09ffb5dd0177aaed7d10b31b307c027f4",
+  // Stage A (plan Task 2): + `scoreSource` ("phone" | "server"), required on every shape; overlayUrl's prose names the phone's url.
+  "capture-descriptor.v1.json": "222ef3744e27d5a60117a54b74a5fb6abec6b4cbf87daf25b5b0289e616351a9",
   // Realtime push nudges (spec 2026-11-24 §2.1, plan Task 4): + the answer's optional `realtime`, additive.
   // Task 46 (owner 2026-11-24): + the answer's optional `delivery`, additive, on go-live and live only (review m1); its prose says
   // any session with a stored fact (review ruling, widened from Seazn-hosted only), unrelated to the request's `delivery` (m3). Re-pinned on the rebase.
-  "capture-beat.v1.json": "6f34d9453195e464fc659d3a030968f380e2c838f35db4630536b339a56b4849",
+  // Stage A (plan Task 2): + the answer's `scoreSource`, a common field (required on waiting, go-live, live and over; optional, never null, on replaced and taken).
+  "capture-beat.v1.json": "3035c47ba70f98edbdad99b86736a03f5cc3393310d443d5ea262dd1f540e798",
   "capture-start.v1.json": "daf6383be934c600c6dbd439e8596f9af01f3d655578fa8b0b771d695672ad64",
   "capture-scoring-link.v1.json": "daa81ed4f907545f0fb1a8265d11011fab3b90a52d880dda8e3839f7651b5032",
   "capture-record.v1.json": "9c51829e4d1e9156cdf8ac19f1335476aa128bab62eaf126b1783fa182da8405",
@@ -86,7 +88,8 @@ const REQ: Cell = "required", OPT: Cell = "optional", NO: Cell = "forbidden";
 
 /** §17.5: "The common fields are label, scheduledStart: epoch-s | null, autoAllowed, destinationName: string | null,
  *  overlayUrl: string | null and pollSeconds." */
-const COMMON = ["label", "scheduledStart", "autoAllowed", "destinationName", "overlayUrl", "pollSeconds"] as const;
+// Stage A (plan Task 2): + scoreSource, required wherever overlayUrl is (never nullable).
+const COMMON = ["label", "scheduledStart", "autoAllowed", "destinationName", "overlayUrl", "pollSeconds", "scoreSource"] as const;
 const COMMON_NULLABLE = new Set<string>(["scheduledStart", "destinationName", "overlayUrl"]);
 // Court stream (spec 2026-11-14 §5.3): `next` is optional on EVERY answer branch, so it is a column of no state.
 // E2 (2026-11-17): `autoRefusal` is optional on the waiting branch only.
@@ -123,13 +126,16 @@ const PHONE_READ_NAMES = [
 const SESSION_ONLY = ["sid", "preferred", "playbackUrl", "holdWindowSeconds", "maxDurationMinutes", "warmingDeadline", "scoreUpdates"] as const;
 // Court stream (spec 2026-11-14 §6.1): `court` is optional on EVERY descriptor shape, like `stage`.
 // E2: `autoRefusal` is optional on the waiting shape only.
-const DESCRIPTOR_FIELDS = ["cred", "endReason", "stage", "court", "autoRefusal", ...SESSION_ONLY] as const;
+// Stage A (plan Task 2): `scoreSource` is REQUIRED on every descriptor shape, the waiting one included.
+const DESCRIPTOR_FIELDS = ["cred", "endReason", "stage", "court", "autoRefusal", "scoreSource", ...SESSION_ONLY] as const;
 type DescriptorField = (typeof DESCRIPTOR_FIELDS)[number];
 /** W28 (2026-10-06): "Optional field `stage` on EVERY descriptor shape, the waiting one included" — so it is optional
  *  in every row, never a column of its own. */
 const descriptorRow = (cred: Cell, endReason: Cell, session: Cell, autoRefusal: Cell = NO): Record<DescriptorField, Cell> => ({
-  cred, endReason, stage: OPT, court: OPT, autoRefusal, ...(Object.fromEntries(SESSION_ONLY.map((f) => [f, session])) as Record<(typeof SESSION_ONLY)[number], Cell>),
+  cred, endReason, stage: OPT, court: OPT, autoRefusal, scoreSource: REQ, ...(Object.fromEntries(SESSION_ONLY.map((f) => [f, session])) as Record<(typeof SESSION_ONLY)[number], Cell>),
 });
+/** Stage A's Global Constraints: the scoreSource wire words, typed. */
+const SCORE_SOURCES = ["phone", "server"];
 const DESCRIPTOR_MATRIX: Record<string, Record<DescriptorField, Cell>> = {
   waiting: descriptorRow(NO, NO, NO, OPT),
   warming: descriptorRow(OPT, NO, REQ),
@@ -332,8 +338,8 @@ type Route = [
 ];
 const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
   "capture-qr.v2": { file: QR, routes: [["", CaptureQrV2, ""]], count: 12 },
-  "capture-descriptor.v1": { file: DESCRIPTOR, routes: [["refusal-", S.CaptureRefusal, "#/$defs/refusal"], ["", S.CaptureDescriptor, ""]], count: 58 },
-  "capture-beat.v1": { file: BEAT, routes: [["beat-", S.CaptureBeat, ""], ["answer-", S.CaptureBeatAnswer, "#/$defs/answer"], ["refusal-", S.CaptureRefusal, "#/$defs/refusal"]], count: 64 },
+  "capture-descriptor.v1": { file: DESCRIPTOR, routes: [["refusal-", S.CaptureRefusal, "#/$defs/refusal"], ["", S.CaptureDescriptor, ""]], count: 60 },
+  "capture-beat.v1": { file: BEAT, routes: [["beat-", S.CaptureBeat, ""], ["answer-", S.CaptureBeatAnswer, "#/$defs/answer"], ["refusal-", S.CaptureRefusal, "#/$defs/refusal"]], count: 67 },
   "capture-start.v1": { file: START, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureStartOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 18 },
   "capture-scoring-link.v1": { file: SCORING, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureScoringLinkOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 20 },
   [RECORD_DIR]: { file: RECORD, routes: [["line-", S.CaptureRecordLine, ""], ["ok-", S.CaptureRecordOk, "#/$defs/ok"], ["", S.CaptureRecordRefusal, "#/$defs/refusal"]], count: 68 },
@@ -456,6 +462,8 @@ const CAPTURE_SCHEMAS_EXPORTS = [
   // Realtime push nudges (spec 2026-11-24 §2.1): the beat answer's realtime object, and its url pattern (the server's
   // guard tests the RAW configured url with it; capture-beat-realtime.test.ts pins it to the file's).
   "CaptureRealtime", "CAPTURE_REALTIME_URL_RE",
+  // Stage A (plan Task 2): the scoreSource words and their enum.
+  "CAPTURE_SCORE_SOURCES", "CaptureScoreSource",
   // capture-record.v1 (2026-10-12).
   "CAPTURE_RECORD_MAX_BYTES", "CAPTURE_RECORD_MAX_LINES", "CAPTURE_RECORD_REF_RE", "CaptureRecordLine", "CaptureRecordOk",
   "CaptureRecordRefusal", "CaptureRecordRefusalCode", "CaptureRecordSecretS2", "CaptureRecordSecretS3",
@@ -667,7 +675,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(checked, `${dir}: fixtures checked`).toBe(count);
       total += checked;
     }
-    expect(total).toBe(12 + 58 + 64 + 18 + 20 + 68 + 15 + 10 + 17 + 26 + 18);
+    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 68 + 15 + 10 + 17 + 26 + 18);
     expect(byFile, "fixtures checked against the published bytes").toBe(total);
     // Every ZOD_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing, silently).
     expect(zodOnlySeen, "ZOD_ONLY fixtures swept").toBe(Object.keys(ZOD_ONLY).length);
@@ -719,6 +727,9 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       ["descriptor state", desc, S.CaptureDescriptor, "state", SPEC_DESCRIPTOR.state, 6, true],
       ["descriptor preferred (5 session states)", desc, S.CaptureDescriptor, "preferred", SPEC_DESCRIPTOR.preferred, 5, false],
       ["descriptor scoreUpdates (5 session states)", desc, S.CaptureDescriptor, "scoreUpdates", SPEC_DESCRIPTOR.scoreUpdates, 5, false],
+      // Stage A: scoreSource on every descriptor shape and every answer branch.
+      ["descriptor scoreSource (6 states)", desc, S.CaptureDescriptor, "scoreSource", SCORE_SOURCES, 6, false],
+      ["answer scoreSource (6 states)", answer, S.CaptureBeatAnswer, "scoreSource", SCORE_SOURCES, 6, false],
       ...[START, DESCRIPTOR, SCORING, BEAT].flatMap((file): [string, Json, Twin, string, string[], number, boolean][] => [
         [`${file} refusal code`, defOf(contract(file), "refusal"), S.CaptureRefusal, "code", SPEC_REFUSAL_CODES, 2, true],
         [`${file} refusal startedBy (already_live only)`, defOf(contract(file), "refusal"), S.CaptureRefusal, "startedBy", SPEC_STARTED_BY, 1, false],
@@ -734,17 +745,18 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
         nodes += found.length;
       }
     }
-    // 9 beat + answer 6 + 1 + descriptor 6 + 5 + 5 + refusal (2 + 1) × 4 files (the beat's own since finding A) = 44 nodes, each
-    // on the file and the twin.
-    expect(nodes).toBe(44 * 2);
+    // 9 beat + answer 6 + 1 + descriptor 6 + 5 + 5 + scoreSource 6 + 6 + refusal (2 + 1) × 4 files (the beat's own since finding A)
+    // = 56 nodes, each on the file and the twin.
+    expect(nodes).toBe(56 * 2);
     // The exported enum twins later tasks import, by their own options.
     const exported: [string, z.ZodEnum, string[]][] = [
       ["CapturePhoneState", CS.CapturePhoneState, SPEC_BEAT.state], ["CaptureCause", CS.CaptureCause, SPEC_BEAT.cause],
       ["CaptureNotReady", CS.CaptureNotReady, SPEC_BEAT.notReady], ["CaptureStartFailed", CS.CaptureStartFailed, SPEC_BEAT.startFailed],
       ["CaptureStartedBy", CS.CaptureStartedBy, SPEC_STARTED_BY], ["CaptureRefusalCode", CS.CaptureRefusalCode, SPEC_REFUSAL_CODES],
+      ["CaptureScoreSource", CS.CaptureScoreSource, SCORE_SOURCES],
     ];
     for (const [name, twin, list] of exported) expect([...twin.options].sort(), name).toEqual([...list].sort());
-    expect(exported).toHaveLength(6);
+    expect(exported).toHaveLength(7);
   });
 
   it("M-3: a takeover (resume), a stop, and both pre-flight failures each have a valid beat request", () => {
@@ -774,7 +786,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect(all.some((b) => b.claim === "resume"), "a valid resume claim").toBe(true);
   });
 
-  it("R5/A21 beat answer: each state admits only its own fields — 6 states × 14 fields (court stream's `next`, the push nudges' `realtime` and Task 46's `delivery` included) against the twin AND the file", () => {
+  it("R5/A21 beat answer: each state admits only its own fields — 6 states × 15 fields (court stream's `next`, the push nudges' `realtime`, Task 46's `delivery` and Stage A's `scoreSource` included) against the twin AND the file", () => {
     const states = Object.keys(ANSWER_MATRIX);
     const valid = Object.fromEntries(states.map((s) => [s, fixture("capture-beat.v1", `answer-valid-${s}`)]));
     const donors = [
@@ -782,20 +794,20 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       fixture("capture-beat.v1", "answer-valid-waiting-autoRefusal"), fixture("capture-beat.v1", "answer-valid-live-realtime"), fixture("capture-beat.v1", "answer-valid-live-delivery"),
     ];
     const twinCells = sweepTwin(ANSWER_MATRIX, ANSWER_FIELDS, valid, donors, S.CaptureBeatAnswer);
-    expect(twinCells).toBe(6 * 14);
+    expect(twinCells).toBe(6 * 15);
     const fileCells = sweepFile(ANSWER_MATRIX, ANSWER_FIELDS, branchesByState(defOf(contract(BEAT), "answer")));
-    expect(fileCells).toBe(6 * 14);
+    expect(fileCells).toBe(6 * 15);
   });
 
-  it("R5/A21 descriptor: each state admits only its own fields — 6 states × 12 fields (W28's stage and the court stream's court included) against the twin AND the file", () => {
+  it("R5/A21 descriptor: each state admits only its own fields — 6 states × 13 fields (W28's stage, the court stream's court and Stage A's scoreSource included) against the twin AND the file", () => {
     const states = Object.keys(DESCRIPTOR_MATRIX);
     const valid = Object.fromEntries(states.map((s) => [s, fixture("capture-descriptor.v1", `valid-${s}`)]));
     // W28: the stage donors — the plain valid-<state> fixtures carry no stage (it is optional), these do.
     const donors = [...Object.values(valid), fixture("capture-descriptor.v1", "valid-waiting-stage"), fixture("capture-descriptor.v1", "valid-live-stage"), fixture("capture-descriptor.v1", "valid-waiting-court"), fixture("capture-descriptor.v1", "valid-waiting-autoRefusal")];
     const twinCells = sweepTwin(DESCRIPTOR_MATRIX, DESCRIPTOR_FIELDS, valid, donors, S.CaptureDescriptor);
-    expect(twinCells).toBe(72);
+    expect(twinCells).toBe(6 * 13);
     const fileCells = sweepFile(DESCRIPTOR_MATRIX, DESCRIPTOR_FIELDS, branchesByState(rootOf(contract(DESCRIPTOR))));
-    expect(fileCells).toBe(72);
+    expect(fileCells).toBe(6 * 13);
   });
 
   it("optional is not nullable: each optional-and-not-`| null` field set to null is refused, and the same fixture without it parses", () => {
@@ -819,8 +831,8 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(parses(twin, without(f, field)), `${name}: the same fixture without ${field} parses`).toBe(true);
       checked++;
     }
-    // 6 scheduledStart + 3 cred + 6 stage (W28) (descriptor) + 2 × {device, label, autoAllowed, pollSeconds} (answer).
-    expect(checked).toBe(23);
+    // 6 scheduledStart + 3 cred + 6 stage (W28) (descriptor) + 2 × {device, label, autoAllowed, pollSeconds, scoreSource} (answer).
+    expect(checked).toBe(25);
     // …and the `| null` common fields on replaced and taken DO admit null (the twin of the refusals above).
     let nullable = 0;
     for (const state of ["replaced", "taken"]) {
@@ -2106,7 +2118,8 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     // The full list, not a name pattern (review fix 8): a twin named, say, CaptureLogLine trips it too.
     expect([...names].sort()).toEqual([...CAPTURE_SCHEMAS_EXPORTS].sort());
     // Task 46: + CaptureDelivery (26 → 27 before the realtime pair).
-    expect(CAPTURE_SCHEMAS_EXPORTS).toHaveLength(27 + 2 + 3 + 11 + 6 + 1 + 3 + 9 + 1);
+    // Stage A: + CAPTURE_SCORE_SOURCES and CaptureScoreSource (the trailing + 2).
+    expect(CAPTURE_SCHEMAS_EXPORTS).toHaveLength(27 + 2 + 3 + 11 + 6 + 1 + 3 + 9 + 1 + 2);
     // Every record-named export that is a SHAPE (a zod object or string) is a twin the parity test compares, by
     // identity — an enum is checked by its options instead, a constant by the contract's prose.
     const twins = new Map(RECORD_TWINS.map(([pointer, twin, name]) => [name, { pointer, twin }]));

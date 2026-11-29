@@ -9,6 +9,10 @@
 //
 // The sequence per path (TEST-STRATEGY: test the sequence): never chosen → Camera only → Add the score back, each a fresh
 // fixture started once, plus the unavailable deployment with the score asked for. Two sports: the mode reads no sport.
+//
+// Stage A (plan Task 2, decision 21: no per-match choice; the phone draws the score) supersedes the ruling's "score is the
+// default" for these two paths: whatever is stored and whatever the deployment can run, a server-side start streams the
+// camera ("passthrough"). The organiser's own Go live still states its mode itself (the composed rows of the later suites).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import { templatesForSport } from "@/components/overlay/template-registry";
@@ -70,11 +74,12 @@ const NEVER_CHOSEN: Choice = { label: "never chosen", writes: [] };
 const CAMERA_ONLY: Choice = { label: "Camera only", writes: [{ streamMode: "passthrough" }] };
 const SCORE_BACK: Choice = { label: "Camera only, then Add the score back", writes: [{ streamMode: "passthrough" }, { streamMode: "composed" }] };
 
-/** The ruling's table: [the organiser's choice, the deployment can run composed, what the start streams]. */
+/** The ruling's table: [the organiser's choice, the deployment can run composed, what the start streams]. Stage A
+ *  (decision 21): the camera on every row — the stored choice and the deployment no longer move it. */
 const TABLE: [Choice, boolean, StreamMode][] = [
-  [NEVER_CHOSEN, true, "composed"],
+  [NEVER_CHOSEN, true, "passthrough"],
   [CAMERA_ONLY, true, "passthrough"],
-  [SCORE_BACK, true, "composed"],
+  [SCORE_BACK, true, "passthrough"],
   [SCORE_BACK, false, "passthrough"],
   [NEVER_CHOSEN, false, "passthrough"],
 ];
@@ -125,12 +130,12 @@ describe.skipIf(!HAS_DB)("R2006: the phone's own start and the automatic start s
       });
     }
   }
-  it("another sport (cricket): the stored mode reads no sport — Camera only stays the camera, the default stays the score", async () => {
+  it("another sport (cricket): the mode reads no sport — Camera only and the default both stream the camera (Stage A)", async () => {
     deployment(true);
     const cam = await phoneStart("cricket", CAMERA_ONLY);
     expect((await sessionsOf(cam.r.fixtureId))[0]!.mode).toBe("passthrough");
     const def = await autoStart("cricket", NEVER_CHOSEN);
-    expect((await sessionsOf(def.r.fixtureId))[0]!.mode).toBe("composed");
+    expect((await sessionsOf(def.r.fixtureId))[0]!.mode).toBe("passthrough");
     checked += 2;
   });
   it("anti-vacuity: every row of the ruling's table ran on both paths", () => {
@@ -139,12 +144,25 @@ describe.skipIf(!HAS_DB)("R2006: the phone's own start and the automatic start s
 });
 
 describe.skipIf(!HAS_DB)("R2006: startModeFor — the one stored-mode reader the two server-side paths share", () => {
-  it("a fixture with NO settings row reads as never chosen: the score when available, the camera when not", async () => {
+  it("a fixture with NO settings row: the camera, whether the deployment can run composed or not (Stage A)", async () => {
     const r = await captureRig();
     expect((await sql`select 1 from fixture_stream_settings where fixture_id = ${r.fixtureId}`).length, "PREMISE: no row").toBe(0);
     deployment(true);
-    expect(await startModeFor(sql, r.fixtureId)).toBe("composed");
+    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
     deployment(false);
+    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
+  });
+
+  it("startModeFor is passthrough for a seazn destination: the Seazn pre-pick with the score stored, on a deployment that can run composed", async () => {
+    const r = await captureRig();
+    const [seazn] = await sql<{ id: string }[]>`select id from org_stream_targets where org_id = ${r.auth.orgId} and kind = 'seazn'`;
+    expect(seazn, "PREMISE: the org's Seazn destination").toBeDefined();
+    await sql`insert into fixture_stream_settings (fixture_id, org_id, target_id, target_chosen, stream_mode)
+              values (${r.fixtureId}, ${r.auth.orgId}, ${seazn!.id}, true, 'composed')`;
+    deployment(true);
+    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
+    // And a YouTube pick (the rig's own target), the score stored: the camera too.
+    await sql`update fixture_stream_settings set target_id = ${r.target.id} where fixture_id = ${r.fixtureId}`;
     expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
   });
 });

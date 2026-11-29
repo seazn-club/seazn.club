@@ -17,14 +17,16 @@ import { resolve } from "node:path";
 import { sql } from "@/lib/db";
 import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { CaptureRefusalError } from "@/server/api-v1/capture-http";
-import { CaptureDescriptor } from "@/server/api-v1/capture-schemas";
+import { CaptureBeat, CaptureDescriptor } from "@/server/api-v1/capture-schemas";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
+import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
+import { log } from "@/server/logger";
 import {
   FAKE_PLAYBACK_HOST, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, POLL_FAR_SECONDS, POLL_NEAR_SECONDS, POLL_STARTING_SECONDS,
   QR_PREFERRED_DEFAULT, SRT_LATENCY_MS, WARMING_TIMEOUT_MINUTES,
 } from "@/server/relay/config";
 import { readFirstInput } from "@/server/relay/secret-columns";
-import { fitText, getCode, holdWindowFor } from "../capture-phone";
+import { fitText, getCode, holdWindowFor, postBeat } from "../capture-phone";
 import { reissueStreamCode, saveStreamSettings } from "../stream-codes";
 import { createSession } from "../stream-sessions";
 import { captureRig, override, phoneId, type CaptureRig } from "./_capture-rig";
@@ -88,17 +90,27 @@ async function moveTo(sid: string, state: "requested" | "provisioning" | "live" 
     await sql`update fixture_stream_sessions set state = ${state}, first_ingest_at = ${state === "live" ? sql`now()` : null} ${warming} where id = ${sid}`;
   }
 }
+/** The fixture's ACTIVE stream code's id: the phone key's scope (Stage A, phone-overlay-key.ts). */
+async function activeCodeId(fixtureId: string): Promise<string> {
+  const [k] = await sql<{ id: string }[]>`select id from fixture_stream_codes where fixture_id = ${fixtureId} and ended_at is null`;
+  return k!.id;
+}
+/** Stage A (Global Constraints): the phone's overlay URL, typed from the plan — `host=phone` and the CODE's phone key, never the OBS key. */
+async function phoneUrl(r: CaptureRig, style: string): Promise<string> {
+  const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: await activeCodeId(r.fixtureId) });
+  return `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${style}&host=phone&key=${encodeURIComponent(key!)}`;
+}
 const get = (r: CaptureRig, phone: string | null, code = r.code, tok = r.tok) => getCode(code, tok, { slot: 0, phone }, r.deps, r.now());
 const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
 const epochS = (d: Date) => Math.floor(d.getTime() / 1000);
 
 /** The waiting fields every shape shares, from their §6.4 sources (rig defaults: generic, A v B, overlay on). */
 async function expectedWaiting(r: CaptureRig, o: { label: string; pollSeconds: number; destinationName: string | null; scheduledStart?: number }) {
-  const key = overlayKeyFor(r.fixtureId);
   return {
     code: r.code, label: o.label, venueTimezone: "UTC", pollSeconds: o.pollSeconds, autoAllowed: false,
     destinationName: o.destinationName,
-    overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(key!)}`,
+    overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")),
+    scoreSource: "phone",
     heartbeatUrl: `${ORIGIN}/api/v1/capture/codes/${r.code}/beats`,
     startUrl: `${ORIGIN}/api/v1/capture/codes/${r.code}/start`,
     ...(o.scheduledStart !== undefined ? { scheduledStart: o.scheduledStart } : {}),
@@ -290,28 +302,84 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(body).toMatchObject({ scheduledStart: epochS(at), pollSeconds: POLL_NEAR_SECONDS });
   });
 
-  it("overlayUrl: filled only with streaming.overlay (W18); without AUTH_SECRET it carries no key and scoreUpdates is polled; the session's theme_id wins over the sport default", async () => {
+  // Stage A (plan Task 2, decision 21): the phone draws the score. Expected values are the plan's Global Constraints, typed
+  // here: wire words "phone" | "server", and the phone's url `{origin}/overlay/fixtures/{id}?style={theme}&host=phone&key={phone key}`.
+  it("waiting answer says phone with a host=phone url: the code's phone key, never the OBS key; null without AUTH_SECRET or without streaming.overlay (W18)", async () => {
+    const r = await captureRig();
+    const body = await get(r, null);
+    expect(body).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+    const params = new URL(body.overlayUrl!).searchParams;
+    expect(params.get("host")).toBe("phone");
+    expect(params.get("key"), "never the OBS key").not.toBe(overlayKeyFor(r.fixtureId));
+    setEnv("AUTH_SECRET", undefined);
+    expect(await get(r, null), "no signing secret: no key, so no url (fail closed)").toMatchObject({ overlayUrl: null, scoreSource: "phone" });
+    setEnv("AUTH_SECRET", "capture-get-test-secret");
+    await override(r.auth.orgId, "streaming.overlay", false);
+    expect(await get(r, null), "no streaming.overlay: no url").toMatchObject({ overlayUrl: null, scoreSource: "phone" });
+  });
+
+  it("live session says phone: scoreSource phone, scoreUpdates realtime, the phone url on the session's own theme", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
     const sid = await r.start(mine);
-    const key = overlayKeyFor(r.fixtureId)!;
-    const on = await get(r, mine);
-    expect(on).toMatchObject({ overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(key)}`, scoreUpdates: "realtime" });
+    await moveTo(sid, "live");
     await sql`update fixture_stream_sessions set theme_id = 'bar' where id = ${sid}`;
-    expect((await get(r, mine)).overlayUrl).toBe(`${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=bar&key=${encodeURIComponent(key)}`);
+    const body = await get(r, mine);
+    expect(body).toMatchObject({ state: "live", scoreSource: "phone", scoreUpdates: "realtime", overlayUrl: await phoneUrl(r, "bar") });
+    expect(CaptureDescriptor.parse(body)).toEqual(body);
     setEnv("AUTH_SECRET", undefined);
-    expect(await get(r, mine)).toMatchObject({ overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=bar`, scoreUpdates: "polled" });
-    setEnv("AUTH_SECRET", "capture-get-test-secret");
-    await override(r.auth.orgId, "streaming.overlay", false);
-    const off = await get(r, mine);
-    expect(off).toMatchObject({ overlayUrl: null, scoreUpdates: "polled" });
-    expect((await get(r, null)).overlayUrl).toBeNull();
+    expect(await get(r, mine), "no signing secret: still the phone, no url").toMatchObject({ state: "live", scoreSource: "phone", overlayUrl: null, scoreUpdates: "realtime" });
+  });
+
+  it("a composed session row still says server (Review Focus 5): scoreSource server and the OBS-keyed page, as before; once it is over the waiting answer says phone", async () => {
+    vi.stubEnv("RELAY_IMAGE", "registry.fly.io/seazn-relay:capture-get-test");
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    await r.pair(mine);
+    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
+    await moveTo(sessionId, "live");
+    const body = await get(r, mine);
+    expect(body).toMatchObject({
+      state: "live", scoreSource: "server", scoreUpdates: "realtime",
+      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`,
+    });
+    expect(CaptureDescriptor.parse(body)).toEqual(body);
+    // Ended before warming (no session shape): the answer is about the next start, the camera's.
+    await moveTo(sessionId, "failed", { fail: "ingest_timeout", warmingAt: null });
+    expect(await get(r, mine)).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+  });
+
+  it("url never appears in the use case's log calls: the phone key is a credential (Global Constraints)", async () => {
+    const r = await captureRig();
+    const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: await activeCodeId(r.fixtureId) })!;
+    expect(key.length, "PREMISE: a real key to look for").toBeGreaterThan(0);
+    const spies = (["trace", "debug", "info", "warn", "error", "fatal"] as const).map((m) => vi.spyOn(log, m));
+    try {
+      const mine = phoneId("mine");
+      expect((await get(r, mine)).overlayUrl, "PREMISE: the waiting answer carries the key").toContain(key);
+      const beat = CaptureBeat.parse({
+        code: r.code, slot: 0, phone: mine, claim: "new", device: null, sid: null, at: r.now().toISOString(), state: "paired",
+        cause: null, notReady: null, startFailed: null, stopped: null, mode: "operator", transport: null, bitrateKbps: null,
+        delivery: "unknown", deliveredLagS: null, audioOk: null, battery: null, thermal: null, dataUsedMB: null, appVersion: "capture-get-test/1",
+      });
+      expect((await postBeat(r.code, r.tok, beat, r.deps, r.now())).overlayUrl, "PREMISE: the beat answer carries the key").toContain(key);
+      const sid = await r.start(mine);
+      await moveTo(sid, "live");
+      expect((await get(r, mine)).overlayUrl, "PREMISE: the session answer carries the key").toContain(key);
+      for (const args of spies.flatMap((s) => s.mock.calls)) {
+        const line = JSON.stringify(args);
+        expect(line).not.toContain(key);
+        expect(line).not.toContain("host=phone");
+      }
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
   });
 
   it("ANOTHER SPORT: a cricket fixture's overlay opens on cricket's own theme (defaultTemplateFor), not the generic one", async () => {
     expect(defaultTemplateFor("cricket"), "PREMISE: the two sports open on different themes").not.toBe(defaultTemplateFor("generic"));
     const r = await captureRig({ sport: "cricket" });
-    expect((await get(r, null)).overlayUrl).toBe(`${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("cricket")}&key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`);
+    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, defaultTemplateFor("cricket")));
   });
 
   // R2004 change 7 (review m10): the descriptor's overlayUrl resolves the fixture's STORED template choice
@@ -319,12 +387,11 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
   // default rule (cricket → bar, every other sport → bug), typed here — never read from the registry.
   it("R2004 test 11: with no session the overlayUrl follows the STORED choice — cricket + 'bug' → style=bug; no choice → cricket's default, bar; a retired id → the default; a session's own copy still wins", async () => {
     const r = await captureRig({ sport: "cricket" });
-    const key = encodeURIComponent(overlayKeyFor(r.fixtureId)!);
     const styleOf = async () => new URL((await get(r, null)).overlayUrl!).searchParams.get("style");
     expect(await styleOf(), "no stored choice: cricket's default").toBe("bar");
     await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_template) values (${r.fixtureId}, ${r.auth.orgId}, 'bug')
               on conflict (fixture_id) do update set overlay_template = excluded.overlay_template`;
-    expect((await get(r, null)).overlayUrl).toBe(`${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=bug&key=${key}`);
+    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, "bug"));
     await sql`update fixture_stream_settings set overlay_template = 'gone' where fixture_id = ${r.fixtureId}`;
     expect(await styleOf(), "an id no registry holds resolves to the sport's default, never the raw id").toBe("bar");
     await sql`update fixture_stream_settings set overlay_template = null where fixture_id = ${r.fixtureId}`;

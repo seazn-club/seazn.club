@@ -71,6 +71,13 @@ export const CAPTURE_AUTO_REFUSALS = ["no_destination", "no_credit", "not_entitl
 export const CaptureAutoRefusal = z.enum(CAPTURE_AUTO_REFUSALS);
 export type CaptureAutoRefusal = z.infer<typeof CaptureAutoRefusal>;
 
+/** Stage A (plan Task 2, decision 21): who draws the score into the viewers' picture. "phone": the phone draws `overlayUrl`
+ *  into its own video; "server": the compositor does (a composed session), and the phone draws nothing. Required wherever
+ *  `overlayUrl` is; a new word is a contract bump. */
+export const CAPTURE_SCORE_SOURCES = ["phone", "server"] as const;
+export const CaptureScoreSource = z.enum(CAPTURE_SCORE_SOURCES);
+export type CaptureScoreSource = z.infer<typeof CaptureScoreSource>;
+
 const WaitingFields = {
   code: Code,
   label: z.string().min(1).max(200),
@@ -80,6 +87,7 @@ const WaitingFields = {
   autoAllowed: z.boolean(),
   destinationName: z.string().min(1).max(80).nullable(),
   overlayUrl: Url.nullable(),
+  scoreSource: CaptureScoreSource,
   heartbeatUrl: Url,
   startUrl: Url,
   /** W28: on the waiting shape and every session state; omitted, never null, when no code can be produced. */
@@ -228,6 +236,7 @@ const AnswerCommon = z.strictObject({
   autoAllowed: z.boolean(),
   destinationName: z.string().min(1).max(80).nullable(),
   overlayUrl: Url.nullable(),
+  scoreSource: CaptureScoreSource,
   pollSeconds: PollSeconds,
   /** Court stream (§5.3): on every branch; omitted, never null, when there is no next streamed match or on a fixture's code. */
   next: CaptureNext.optional(),

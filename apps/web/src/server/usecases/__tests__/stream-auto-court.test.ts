@@ -27,6 +27,14 @@ const tails = vi.hoisted(() => ({ queue: [] as (() => unknown)[] }));
 vi.mock("@/lib/deferred", () => ({ deferred: (fn: () => unknown) => { tails.queue.push(fn); } }));
 // B1: the YouTube end tail waits up to 45 s for its due time; court-stream-youtube-end.test.ts drives it with its own clock.
 vi.mock("../stream-sessions/court-end", () => ({ endCourtBroadcastSoon: () => undefined }));
+// Stage A (decision 21): a court's start streams the camera (`startModeFor`, stream-start-mode.test.ts). The composed court
+// path these cases pin stays in the code, compiled and tested, so they ask for it through the one seam every start reads.
+const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
+// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
+vi.mock("@/lib/stream-settings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
+  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
+});
 /** Runs every queued tail, and the tails those queue, as `after()` would once the response is sent. `deferred` swallows a
  *  tail's error in production; here one FAILS the test (fix round 1, finding 7): the court's tail catches and reports its
  *  own errors, so any error reaching this far is a defect, never an expected outcome. */
@@ -360,13 +368,14 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
     expect(await sessionsOf(A), "no session for a switched-off match").toEqual([]);
   });
 
-  it("a court start with the match's mode never chosen is COMPOSED: a programme input exists and the add_output effect targets it, not the camera (A2)", async () => {
+  it("a court start the seam names COMPOSED: a programme input exists and the add_output effect targets it, not the camera (A2)", async () => {
     // Every other start here runs `passthrough`, as the helpers that call startBroadcast say; the court's own start asks
-    // `startModeFor`, and a fixture whose stream_mode was never stored streams the score whenever the deployment can run it.
+    // `startModeFor`, which in Stage A answers the camera — so this case forces composed through it (`startMode`).
     // A composed deployment: the compositor image configured, and the secret the runner's job token is minted under.
     const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
     process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-composed-test";
     process.env.AUTH_SECRET = "stream-auto-court-composed-test-secret";
+    startMode.forced = "composed";
     try {
       await streamOn(A);
       await kickoff(A, 0);
@@ -386,6 +395,7 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
       expect(ingest.outputsFor(programme!), "the destination is the programme's output").toHaveLength(1);
       expect(ingest.outputsFor(camera!), "the camera input has no output").toEqual([]);
     } finally {
+      startMode.forced = null;
       if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
       if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
     }
@@ -396,6 +406,7 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
       const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
       process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-composed-test";
       process.env.AUTH_SECRET = "stream-auto-court-composed-test-secret";
+      startMode.forced = "composed";
       try {
         await streamOn(A);
         if (stored !== null) await sql`update fixture_stream_settings set overlay_delay_ms = ${stored} where fixture_id = ${A}`;
@@ -407,6 +418,7 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
         expect(s, "premise: a composed court session").toMatchObject({ mode: "composed", court_link_id: linkId });
         return s!.overlay_delay_ms;
       } finally {
+        startMode.forced = null;
         if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
         if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
       }
@@ -428,6 +440,7 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
       const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
       process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-club-style-test";
       process.env.AUTH_SECRET = "stream-auto-court-club-style-test-secret";
+      startMode.forced = "composed";
       try {
         await streamOn(A);
         if (opts.club !== null) await saveOrgStreamDefaults(day.auth, day.orgId, opts.club);
@@ -441,6 +454,7 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
         expect(s, "premise: a composed COURT session").toMatchObject({ mode: "composed", court_link_id: linkId });
         return s!;
       } finally {
+        startMode.forced = null;
         if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
         if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
       }

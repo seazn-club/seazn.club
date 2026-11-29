@@ -8,6 +8,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const tails = vi.hoisted(() => ({ queue: [] as (() => unknown)[] }));
 vi.mock("@/lib/deferred", () => ({ deferred: (fn: () => unknown) => { tails.queue.push(fn); } }));
+// Stage A (decision 21): a court's start streams the camera (`startModeFor`). The C1 cases pin the COMPOSED court path, which
+// stays in the code, compiled and tested, so they ask for it through the one seam every start reads.
+const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
+// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
+vi.mock("@/lib/stream-settings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
+  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
+});
 async function runTails(): Promise<void> {
   while (tails.queue.length > 0) {
     const fn = tails.queue.shift()!;
@@ -256,6 +264,7 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
 
   it("C1 (device check 2): a COMPOSED court session still `ending` at its Stop T, completing at T + 56 s, result at T - 30 s: the end runs at T + 30 s, while the session is still ending", async () => {
     process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-end-test";   // composed: the stop waits on the runner's exit
+    startMode.forced = "composed";
     try {
       sleeps.length = 0;
       const sidA = await autoLive(A, 0, null, true);
@@ -296,12 +305,14 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
       expect(await endDueBroadcasts(deps.youtube!, { now: () => new Date(T + 90 * SEC), budgetMs: 15_000, orgIds: [day.orgId] })).toMatchObject({ ended: 0, failed: 0 });
       expect(completes()).toBe(1);
     } finally {
+      startMode.forced = null;
       delete process.env.RELAY_IMAGE;
     }
   });
 
   it("C1: an unfinished match's `ending` composed court session still holds the end (the tail leaves it to the cron)", async () => {
     process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-end-test";
+    startMode.forced = "composed";
     try {
       sleeps.length = 0;
       const sidA = await autoLive(A, 0, null, true);
@@ -312,6 +323,7 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
       expect(await endTail(sidA)).toBe(false);
       expect(completes()).toBe(0);
     } finally {
+      startMode.forced = null;
       delete process.env.RELAY_IMAGE;
     }
   });

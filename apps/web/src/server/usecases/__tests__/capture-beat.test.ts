@@ -803,13 +803,16 @@ describe.skipIf(!HAS_DB)("postBeat — the answer (§6.3.3, R5)", () => {
       const a = await claimNew(r, A);
       const d = await getCode(r.code, r.tok, { slot: 0, phone: null }, r.deps, r.now());
       expect(d.state).toBe("waiting");
-      for (const k of ["label", "autoAllowed", "destinationName", "overlayUrl", "pollSeconds"] as const) {
+      // Stage A: scoreSource too, and the shared url is the phone's (host=phone).
+      for (const k of ["label", "autoAllowed", "destinationName", "overlayUrl", "pollSeconds", "scoreSource"] as const) {
         expect(a[k as keyof Answer], `${sport}.${k}`).toEqual((d as Record<string, unknown>)[k]);
         compared++;
       }
+      expect(a.scoreSource, `${sport}: the phone draws the score`).toBe("phone");
+      expect(new URL(String(a.overlayUrl)).searchParams.get("host"), `${sport}: the phone's url`).toBe("phone");
       expect(a.scheduledStart ?? null, `${sport}.scheduledStart`).toEqual((d as { scheduledStart?: number }).scheduledStart ?? null);
     }
-    expect(compared).toBe(10);
+    expect(compared).toBe(12);
   });
 });
 
