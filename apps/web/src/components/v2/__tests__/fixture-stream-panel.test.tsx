@@ -3396,7 +3396,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   // the score, the style the picker shows and the timing Score timing shows (PR #989 review m2: carried, so Go live
   // never races the timing's own save; null is the server's default, sent as null). Expected values are the RULING's
   // (a table), never `effectiveStreamMode`.
-  it("R2006: Go live's mode — the score by default (with the shown style and timing), Camera only, the score back, and the camera where the score cannot stream", async () => {
+  it("Stage A: Go live always starts the camera (mode passthrough), whatever mode, style or timing is stored and whether or not the compositor is available", async () => {
     const shown = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!.id;
     const rows: [string, Pick<PhoneScore, "available" | "stored" | "delayMs">, unknown][] = [
       // Stage A (decisions 21, 22): every start names the camera, with no style or timing — the phone draws the score.
@@ -5802,7 +5802,7 @@ describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => 
   });
 
   it("phone note shown in four languages", () => {
-    const EN = "The Seazn Android app draws the score into the video. A camera or encoder without it streams with no score. Viewers see no reconnect screen if the phone drops. Sponsors are shown, but no airing record is kept.";
+    const EN = "The Seazn Android app draws the score into the video. A camera or encoder without it streams with no score. If the phone drops, viewers see no holding screen. Sponsors appear, but their airtime isn't recorded.";
     let checked = 0;
     for (const [name, o] of ROWS) {
       const tree = body({ ...READY, score: score(o) });
@@ -5860,7 +5860,7 @@ describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => 
   });
 });
 
-describe("R2006: ScoreTiming — 0–30 s in tenths, the server's default, Reset; and the panel saves each change", () => {
+describe("The parked score-timing editor (built, not placed in Stage A): 0–30 s in tenths, the server's default, Reset; and the panel still saves each change", () => {
   const timing = (o: Partial<Parameters<typeof ScoreTiming>[0]> = {}) =>
     renderIsland(ScoreTiming, { idPrefix: "t", storedMs: null, defaultMs: RELAY_OVERLAY_DELAY_DEFAULT_MS, onSave: () => {}, saveFailed: false, ...o });
   /** Types `value` and leaves the field. `badInput`: the browser refused the text (`validity.badInput`), so the field
@@ -5985,7 +5985,7 @@ describe("R2006: ScoreTiming — 0–30 s in tenths, the server's default, Reset
   });
 });
 
-describe("R2006: the panel hands the Phone tab the score — availability, the stored mode, the shown style — and saves Camera only", () => {
+describe("The parked stream-mode prefs (the PUT still works, nothing places the control in Stage A): the panel hands the Phone tab availability, the stored mode and the shown style, and saves a mode change", () => {
   const scoreOf = (island: ReturnType<typeof openPanel>) => propsOf(island.tree().find((el) => el.type === PhoneTab)!).score as PhoneScore;
 
   it("availability is the context's (composedAvailable), the stored mode the page's read, the style the picker's", () => {
@@ -6005,7 +6005,7 @@ describe("R2006: the panel hands the Phone tab the score — availability, the s
     expect([none.stored, none.template]).toEqual([null, null]);
   });
 
-  it("the sequence: Camera only → PUT { streamMode: passthrough }, shown at once; Add the score back → PUT { streamMode: composed }; a failed save puts the stored mode back and says so", async () => {
+  it("the sequence (through the prop, no control is rendered): onMode passthrough → PUT { streamMode: passthrough }, shown at once; onMode composed → PUT { streamMode: composed }; a failed save puts the stored mode back and says so", async () => {
     answerSettingsLikeTheRoute({ streamMode: null, overlayTemplate: null, overlayDelayMs: null }, [2, 3]);
     const island = openPanel({ relayEntitled: true, composedAvailable: true });
     scoreOf(island).onMode("passthrough");
@@ -6021,7 +6021,7 @@ describe("R2006: the panel hands the Phone tab the score — availability, the s
     expect(scoreOf(island).stored, "the stored mode again").toBe("composed");
   });
 
-  it("the Phone tab's score card holds the SAME picker the OBS tab shows (one stored style), and only one is ever mounted", () => {
+  it("the Phone tab's editor prop (built, not placed in Stage A) holds the SAME picker the OBS tab shows (one stored style), and only one is ever mounted", () => {
     const island = openPanel({ relayEntitled: true, composedAvailable: true });
     expect(walk(scoreOf(island).editor as ReactElement).filter((el) => el.type === StreamTemplatePicker), "closed: no picker at all").toHaveLength(0);
     const inCard = openScoreEditor(island).filter((el) => el.type === StreamTemplatePicker);
@@ -7363,7 +7363,7 @@ describe("the preview's fetch is the read-only door", () => {
   });
 
   // Review m2: the gate follows whether a picker can be on screen, not just whether something is stored.
-  it("Task 49: a stored override fetches nothing when the card holds no editor (Camera only; the score unavailable; the relay not offered)", () => {
+  it("Task 49: a stored override fetches nothing, with a stored passthrough mode, the compositor unavailable or the relay not offered (the editor is never placed in Stage A)", () => {
     const stored = { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bar", overlayDelayMs: null, revision: 1 } };
     let checked = 0;
     for (const [name, o] of [
