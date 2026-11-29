@@ -1,0 +1,87 @@
+// Stage A (the phone draws the score, plan Task 1): the PHONE's overlay key. The Android app draws the web overlay page into
+// its own video, so it needs a key that reads one fixture's overlay — a private one too — and that dies with the code the
+// phone was paired by. The OBS key (overlay-key.ts) cannot do that: it is fixture-bound and lives as long as AUTH_SECRET.
+//
+// Key = HMAC-SHA256(AUTH_SECRET, `overlay-phone:{scope}`), its first 16 bytes as base64url (22 characters), where scope is
+// `code:{streamCodeId}` (a match's stream code) or `court:{courtCodeId}` (a court's code). Never stored: it is re-derived
+// from the code row's id. The `overlay-phone:` prefix keeps it apart from the OBS key's `overlay:` and every other message
+// AUTH_SECRET signs; the kind in the scope keeps a court code's key from ever reading as a match code's.
+//
+// Revocable because it reads only while its code is ACTIVE — the row is current: `ended_at is null` (not reissued, not
+// withdrawn, not expired) and its sealed tok not wiped (`tok_enc is not null`; secret-columns.ts `wipeStreamCodeTok` sets
+// both in one write). A match code's key reads that code's fixture; a court code's key reads any fixture on that code's
+// court (controller's ruling, 2026-11-29: no date window — the code's own life is the window, and a withdraw ends it).
+import "server-only";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { sql as Sql, Tx } from "@/lib/db";
+import { OVERLAY_KEY_BYTES } from "./overlay-key";
+
+export type PhoneKeyScope = { kind: "code"; streamCodeId: string } | { kind: "court"; courtCodeId: string };
+
+function secret(): string | null {
+  // No dev fallback, as overlay-key.ts: a publicly known key would be a forgeable grant.
+  const s = process.env.AUTH_SECRET;
+  return s ? s : null;
+}
+
+const scopeOf = (scope: PhoneKeyScope): string =>
+  scope.kind === "code" ? `code:${scope.streamCodeId}` : `court:${scope.courtCodeId}`;
+
+function mac(key: string, scope: PhoneKeyScope): string {
+  return createHmac("sha256", key).update(`overlay-phone:${scopeOf(scope)}`).digest().subarray(0, OVERLAY_KEY_BYTES).toString("base64url");
+}
+
+/** The phone's key for this code; null when the server has no signing secret (fail closed). */
+export function phoneOverlayKeyFor(scope: PhoneKeyScope): string | null {
+  const s = secret();
+  return s === null ? null : mac(s, scope);
+}
+
+function sameKey(want: string, got: string): boolean {
+  const a = Buffer.from(want, "utf8");
+  const b = Buffer.from(got, "utf8");
+  // timingSafeEqual throws on a length mismatch; a MAC's length is public, so refusing on it leaks nothing.
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Pure: does `key` derive from any of these scopes? Every scope is compared (no early return), so the time taken does
+ *  not say which one matched. */
+function derivesFromAny(secretKey: string, scopes: readonly PhoneKeyScope[], key: string): boolean {
+  let hit = false;
+  for (const scope of scopes) if (sameKey(mac(secretKey, scope), key)) hit = true;
+  return hit;
+}
+
+/** The read: every ACTIVE code that could hold a key for this fixture — its own stream code, and the court code of every
+ *  live link on its court. Shaped like stream-codes.ts `activeCodeOf` (an executor in, rows out). ACTIVE is the repo's own
+ *  `ended_at is null` (the one-active indexes' predicate; it ends on reissue, expiry and withdraw) AND `tok_enc is not
+ *  null` (not wiped). V430's check makes ended ⇒ wiped, so the first is implied by the second; it stays as the repo's
+ *  name for the state. No org check: fixtures.court_id is a composite FK on (court_id, org_id) (V367), so a fixture's
+ *  court is always its own org's. */
+async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string): Promise<PhoneKeyScope[]> {
+  const rows = await db<{ kind: "code" | "court"; id: string }[]>`
+    select 'code' as kind, k.id
+      from fixture_stream_codes k
+     where k.fixture_id = ${fixtureId} and k.ended_at is null and k.tok_enc is not null
+    union all
+    select 'court' as kind, k.id
+      from fixtures f
+      join court_stream_links l on l.court_id = f.court_id and l.withdrawn_at is null
+      join fixture_stream_codes k on k.court_link_id = l.id and k.ended_at is null and k.tok_enc is not null
+     where f.id = ${fixtureId}`;
+  return rows.map((r) => (r.kind === "code" ? { kind: "code", streamCodeId: r.id } : { kind: "court", courtCodeId: r.id }));
+}
+
+/**
+ * Does `key` read this fixture's overlay? True only when an ACTIVE stream code of the fixture, or an ACTIVE court code of
+ * a (not withdrawn) link on the fixture's court, derives it. Anything else — no secret, a non-string or wrong-length key,
+ * an ended or wiped code, another fixture's or court's code, the OBS key — is false, and nothing here throws on the key.
+ *
+ * `db` must be the non-tenant client (or a transaction on it): fixture_stream_codes and court_stream_links are FORCE RLS
+ * with no policy, so a tenant transaction would see no code and answer false.
+ */
+export async function phoneKeyReadsFixture(db: Tx | typeof Sql, fixtureId: string, key: string): Promise<boolean> {
+  const s = secret();
+  if (s === null || typeof key !== "string" || key.length === 0) return false;
+  return derivesFromAny(s, await activeScopesOf(db, fixtureId), key);
+}
