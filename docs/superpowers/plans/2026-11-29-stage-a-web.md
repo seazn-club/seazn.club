@@ -150,6 +150,28 @@ channel and the 60 s / 30 s rules below.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** — PASS.
 - [ ] **Step 5: Commit** `feat(overlay): phone mode reads with its own key and records no sponsor airing`.
 
+### Task 3a: Phone mode mints sponsor links; a failed phone check degrades like the relay door (Sonnet)
+
+Added 2026-11-29 (owner: "A"). On a new match with no OBS, phone mode never minted a sponsor short code, so the
+phone's cards never showed their link. Minting writes only `sponsor_short_codes`; it is not an airing record.
+
+**Files:**
+- Modify: `apps/web/src/server/overlay/load.ts` (the `recordSponsors` option), `apps/web/src/server/sponsors/` (the
+  short-code mint used by the non-preview path, `short-codes.ts:81`), `apps/web/src/server/overlay/overlay-access.ts`
+  (`readDoor`)
+- Test: the Task 3 phone-door tests
+
+**Interfaces:**
+- Produces: phone mode = mint short codes, insert no `sponsor_assignments` row. Replace the boolean with the smallest
+  shape that says both (e.g. `sponsors: "record" | "mint-only" | "read-only"`; preview keeps `read-only`). `readDoor`
+  wraps the phone check like the relay check: a throw logs (no key, no URL) and falls back to the public door.
+
+- [ ] **Step 1: Write failing tests**: `phone read on a fresh fixture mints a sponsor short code and the card carries
+  its link`, `phone read still inserts no sponsor_assignments row`, `preview still mints nothing`,
+  `a throwing phone check answers the public read, not 500`.
+- [ ] **Step 2–4:** Run FAIL, implement, run PASS. **Step 5: Commit**
+  `feat(overlay): phone mode mints sponsor links without recording airing`.
+
 ### Task 4: One sport-free live module: realtime, keepalive, one read, title health (Sonnet)
 
 This is the seam the per-sport redesign builds on (overlay session, 2026-11-29). After commit, send that session the
