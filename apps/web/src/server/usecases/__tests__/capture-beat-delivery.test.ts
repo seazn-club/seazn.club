@@ -24,14 +24,6 @@ vi.mock("../capture-delivery", async (importOriginal) => {
   const real = await importOriginal<typeof import("../capture-delivery")>();
   return { ...real, readDeliveryFacts: vi.fn(real.readDeliveryFacts) };
 });
-// Stage A (decision 21): a court's start streams the camera (`startModeFor`). The court case below pins the COMPOSED path, which
-// stays in the code, compiled and tested, so it asks for it through the one seam every start reads.
-const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
-// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
-vi.mock("@/lib/stream-settings", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
-  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
-});
 
 import { sql } from "@/lib/db";
 import { captureError } from "@/lib/sentry";
@@ -44,10 +36,10 @@ import { pairPresentPhone, rigUser } from "@/server/relay/__tests__/_session-rig
 import { connect } from "@/server/youtube/__tests__/_connect-rig";
 import { FakeYouTube } from "@/server/youtube/fake";
 import { readDeliveryFacts } from "../capture-delivery";
-import { postBeat, postStart } from "../capture-phone";
+import { postBeat } from "../capture-phone";
 import { linkCourtStream, setCourtStream } from "../court-streams";
 import { grantCredits } from "../stream-credits";
-import { createSession, heartbeat, recordLiveNotification, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
+import { createSession, heartbeat, recordLiveNotification, startBroadcast, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
 import { captureRig, override, phoneId, type CaptureRig } from "./_capture-rig";
 import { at, place, seedDay, setStatus } from "./_match-day-seed";
 
@@ -494,10 +486,16 @@ describe.skipIf(!HAS_DB)("Task 46 — the beat answer's delivery, through the re
       appVersion: "1.0.14-1200", ...over,
     }), deps, new Date(now)));
     await courtBeat({ claim: "new" });
-    startMode.forced = "composed";
-    const sid = await postStart(qr.code, qr.tok, { phone }, deps, new Date(now)).then((ok) => ok.sid).finally(() => { startMode.forced = null; });
-    // RELAY_IMAGE is set in this file and the seam asked for composed (`startMode`): a relay and a programme, on the link's
-    // YouTube destination. Its Machine plays: live.
+    // Stage A (decision 21): the court phone's own start streams the camera (`startModeFor`), so the composed court path this case
+    // pins is started through the one start path that start takes (`startBroadcast`, on the link and the phone's pairing), its
+    // mode stated — capture-court.test.ts's form.
+    const [pairing] = await sql<{ id: string }[]>`select id from fixture_stream_pairings where phone = ${phone} and ended_at is null`;
+    const { sessionId: sid } = await startBroadcast(
+      { userId: day.auth.userId!, orgId: day.orgId, source: "phone", pairingId: pairing!.id }, A,
+      { targetId: yt.targetId, startCause: "operator", phone: "present", mode: "composed", courtLinkId: shown.id }, deps,
+    );
+    // RELAY_IMAGE is set in this file and the start is composed: a relay and a programme, on the link's YouTube destination.
+    // Its Machine plays: live.
     const spec = runner.created.find((c) => c.sessionId === sid);
     expect(spec, "PREMISE: the court's session is composed (a Machine was created)").toBeDefined();
     await heartbeat(sid, spec!.jobToken, PLAYING, deps);

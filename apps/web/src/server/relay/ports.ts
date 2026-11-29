@@ -21,8 +21,9 @@ export interface IngestTarget { url: string; streamKey: string }
  *  (Input B; the compositor publishes to it, and the destination output attaches to it). */
 export type InputRole = "camera" | "programme";
 /** Seazn-hosted video (Task 12, G5): how an input's playback is protected — signed, for these hosts. Only a Seazn session's
- *  programme input carries it; absent is an unsigned input (the camera, whose playback the phone reads, and every external
- *  destination's programme input). */
+ *  OUTPUT input carries it (Stage A Task 6: the programme input of a composed session, the camera of a passthrough one); absent is
+ *  an unsigned input (a composed session's camera, and every external destination's input). A signed input is one viewers play,
+ *  so an adapter that offers a low-latency playback asks for it on a signed input as on a programme input. */
 export interface InputAccess { signed: true; allowedOrigins: string[] }
 /** `role` absent is the camera, so the passthrough create is the call it always was. `access` is sent IN the create (an update
  *  never changes a live input's recording settings: ingest-cf.ts). */
@@ -64,9 +65,9 @@ export interface CallTimeout { timeoutMs?: number }
  *  with the CREATE's own body can re-send the name the create gave it (`meta.name` is built from session, role and slot).
  *  `access` (Task 12) is the signing the input was CREATED with, READ from its row (`fixture_stream_inputs.access`), never from
  *  env — so a change to SEAZN_VIDEO_ORIGINS can never alter an existing input's recording. `null` is the row's explicit
- *  unsigned answer. A PROGRAMME input's switch must carry it (null or a value): the adapter refuses one whose `access` is absent
- *  OR `undefined`, so a caller cannot send an unsigned body to a signed input by forgetting the field. The camera's switch needs
- *  none (it is unsigned). */
+ *  unsigned answer. A switch that names a `role` must carry it (null or a value): the adapter refuses one whose `access` is absent
+ *  OR `undefined`, so a caller cannot send an unsigned body to a signed input by forgetting the field (Stage A Task 6: a camera
+ *  can be signed too, so the camera's switch carries it as the programme's does). */
 export interface InputSwitchMeta extends ProviderCallMeta { slot?: number; role?: InputRole; access?: InputAccess | null }
 export interface StorageUsage { totalStorageMinutes: number; totalStorageMinutesLimit: number; videoCount: number }
 /** Dd — a recording, with every fact Cloudflare's video object carries.

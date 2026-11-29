@@ -22,7 +22,7 @@ import "server-only";
 //   deps          the ports the application layer works through: SessionDeps and the process defaults (the realtime port too)
 //   lookups       shared lookups: a fixture's org and competition, and its active session
 //   destination   where a session streams: destination row, decrypted key, target connection, replay link; is the target
-//                 Seazn (isSeaznTarget), and the signing a Seazn programme input is created with (seaznAccess, programmeAccess)
+//                 Seazn (isSeaznTarget), and the signing a Seazn output input is created with (seaznAccess, outputAccess)
 //   persist       persisting a transition: the aggregate, the facts it made true, the cost estimate
 //   port-effects  port effects that never re-enter apply: recorded outcome, forced destroy, output release, phone-input off
 //   apply         THE seam: apply (lock, decide, persist, consume) and the post-commit effects it feeds back into

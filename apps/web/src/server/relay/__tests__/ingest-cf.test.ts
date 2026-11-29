@@ -381,6 +381,26 @@ describe("CloudflareIngest", () => {
       expect(prog!.recording.requireSignedURLs).toBe(true);
     });
 
+    // Stage A (plan Task 6): a passthrough Seazn session's CAMERA is the output viewers play, created signed for the Seazn hosts — so
+    // it asks for LL-HLS like a programme input; an unsigned camera (a YouTube or pasted passthrough's, read by nobody but the phone
+    // and the relay) never does. Its switch re-sends the flag with the signing its row holds.
+    it("a SIGNED camera create (a passthrough Seazn session's output) carries preferLowLatency when on, and its switch re-sends it; an unsigned camera's never; off omits it", async () => {
+      let checked = 0;
+      for (const [env, access, want] of [["true", SIGNED, true], ["true", null, false], ["false", SIGNED, false]] as const) {
+        vi.stubEnv("STREAM_PROGRAMME_LOW_LATENCY", env);
+        rec.calls.length = 0;
+        await ingest.createLiveInput({ sessionId: "s1", slot: 0, role: "camera", ...(access ? { access } : {}) });
+        await ingest.setInputEnabled("in_abc", false, { sessionId: "s1", slot: 0, role: "camera", access });
+        const [create, put] = rec.calls.map(bodyOf);
+        expect("preferLowLatency" in create!, `create: env ${env}, ${access ? "signed" : "unsigned"}`).toBe(want);
+        expect("preferLowLatency" in put!, `switch: env ${env}, ${access ? "signed" : "unsigned"}`).toBe(want);
+        if (want) expect([create!.preferLowLatency, put!.preferLowLatency]).toEqual([true, true]);
+        expect(create!.recording.requireSignedURLs === true, "the signing rides the create").toBe(access !== null);
+        checked++;
+      }
+      expect(checked).toBe(3);
+    });
+
     it("the switch (PUT) re-sends the flag for a programme input when on, omits it when off, and never puts it on a camera's", async () => {
       let checked = 0;
       for (const [env, role, want] of [["true", "programme", true], ["false", "programme", false], ["true", "camera", false], ["true", undefined, false]] as const) {
@@ -547,9 +567,10 @@ describe("CloudflareIngest", () => {
     vi.stubEnv("STREAM_PROGRAMME_LOW_LATENCY", "true");   // explicit: the default is stg-only (review I3)
     let checked = 0;
     // Every role the create names differently: the camera (the default) and a programme input — Task 12: unsigned (an external
-    // destination's, whose row reads `access` null) and signed (a Seazn session's). The switch is told the access its row holds.
+    // destination's, whose row reads `access` null) and signed (a Seazn session's output; Stage A Task 6: a passthrough Seazn
+    // session's camera is signed too). The switch is told the access its row holds.
     const cases = [
-      { role: undefined, access: undefined }, { role: "camera", access: undefined },
+      { role: undefined, access: undefined }, { role: "camera", access: null }, { role: "camera", access: SIGNED },
       { role: "programme", access: null }, { role: "programme", access: SIGNED },
     ] as const;
     for (const { role, access } of cases) {
@@ -575,17 +596,18 @@ describe("CloudflareIngest", () => {
         expect(body.recording.mode).toBe("automatic");
         expect(body.recording.timeoutSeconds).toBe(INGEST_TIMEOUT_SECONDS);
         expect(body.deleteRecordingAfterDays).toBe(DELETE_RECORDING_AFTER_DAYS);
-        // W-LL: a programme input's switch re-sends the LL-HLS flag its create carried (default on); the camera's never has it.
-        const wantKeys = ["deleteRecordingAfterDays", "enabled", "meta", "recording", ...(role === "programme" ? ["preferLowLatency"] : [])].sort();
+        // W-LL: a programme input's switch re-sends the LL-HLS flag its create carried (default on), and so does a SIGNED camera's
+        // (Stage A Task 6: viewers play it); an unsigned camera's never has it.
+        const wantKeys = ["deleteRecordingAfterDays", "enabled", "meta", "recording", ...(role === "programme" || access ? ["preferLowLatency"] : [])].sort();
         expect(Object.keys(body).sort(), "exactly these keys").toEqual(wantKeys);
         checked++;
       }
     }
-    expect(checked, "four role/access cases x both directions were sent").toBe(8);
+    expect(checked, "five role/access cases x both directions were sent").toBe(10);
     // The names differ by role, so the loop above is not three copies of one case.
     rec.calls.length = 0;
     await ingest.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "programme", access: null });
-    await ingest.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera" });
+    await ingest.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera", access: null });
     const names = rec.calls.map((c) => (JSON.parse(String(c.init.body)) as { meta: { name: string } }).meta.name);
     expect(new Set(names).size, "a programme input and a camera input are not named alike").toBe(2);
   });
@@ -604,22 +626,23 @@ describe("CloudflareIngest", () => {
     expect(unsigned.recording).toEqual({ mode: "automatic", timeoutSeconds: INGEST_TIMEOUT_SECONDS });
   });
 
-  it("Task 12: a PROGRAMME switch whose meta has no `access` — the key absent, or `access: undefined` (review m1: a select that omitted the column) — is refused before any call; the camera's switch (port-effects.ts) needs none", async () => {
+  it("Task 12 (Stage A Task 6: either role): a switch naming a role whose meta has no `access` — the key absent, or `access: undefined` (review m1: a select that omitted the column) — is refused before any call; the camera's switch as port-effects.ts sends it (its row's access) goes out", async () => {
     const port = new FakeRecorder();
     const cf = new CloudflareIngest({ fetchImpl: rec.fetchImpl, accountId: "acct", token: "tok", recorder: port });
-    const metas = [{ sessionId: "s_1", slot: 0, role: "programme" as const }, { sessionId: "s_1", slot: 0, role: "programme" as const, access: undefined }];
     let checked = 0;
-    for (const m of metas) {
-      const err = await cf.setInputEnabled("in_abc", false, m).then(() => null, (e: Error) => e);
-      expect(err?.message, JSON.stringify(Object.keys(m))).toMatch(/programme input .* without its access/);
-      checked++;
+    for (const role of ["programme", "camera"] as const) {
+      for (const m of [{ sessionId: "s_1", slot: 0, role }, { sessionId: "s_1", slot: 0, role, access: undefined }]) {
+        const err = await cf.setInputEnabled("in_abc", false, m).then(() => null, (e: Error) => e);
+        expect(err?.message, `${role} ${JSON.stringify(Object.keys(m))}`).toMatch(new RegExp(`${role} input .* without its access`));
+        checked++;
+      }
     }
-    expect(checked).toBe(2);
+    expect(checked).toBe(4);
     expect(rec.calls, "no request was sent").toHaveLength(0);
     await new Promise((r) => setImmediate(r));
     expect(port.calls, "and none was recorded").toHaveLength(0);
-    // The positive pair: the camera's switch, exactly as port-effects.ts sends it, goes out.
-    await expect(cf.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera" })).resolves.toBeUndefined();
+    // The positive pair: the camera's switch, exactly as port-effects.ts sends it (the row's access: null unsigned), goes out.
+    await expect(cf.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera", access: null })).resolves.toBeUndefined();
     expect(rec.calls).toHaveLength(1);
   });
 

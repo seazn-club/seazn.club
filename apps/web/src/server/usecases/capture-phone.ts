@@ -518,6 +518,8 @@ export async function endReplacedCourtSession(
 /** A session a beat names (`sid` or `stopped`), read only inside the beat's scope. */
 export type NamedRow = {
   id: string; state: SessionState; pairing_id: string | null; fixture_id: string; end_reason: DbEndReason | null; fail_reason: FailReason | null;
+  /** Stage A: the named session's own mode, so an `over` answer about it names ITS score source (`scoreSourceOf`). */
+  mode: StreamMode;
 };
 
 /**
@@ -541,8 +543,9 @@ export type BeatScope = {
   /** The cadence a pairing this beat inserts starts at (`answered_poll_seconds`, the clock silence is judged on until the
    *  answer stores its own). A fixture's code starts at the far cadence; a live court link at the near one (web batch A1). */
   claimPollSeconds?: number;
-  /** Step 7's common fields, read from the rows as they now stand, the open session given. */
-  answerCommon: (open: OpenRow | null) => Promise<BeatAnswerCommon>;
+  /** Step 7's common fields, read from the rows as they now stand, the open session given. `mode` is the mode of the session the
+   *  answer is ABOUT (`CommonSession.mode`): the named ended session's for an `over` answer, else the open one's, else null. */
+  answerCommon: (open: OpenRow | null, mode: StreamMode | null) => Promise<BeatAnswerCommon>;
   /** Court stream §5.4 (plan Task 8): a court's beat that names an ended session of its scope while ANOTHER session of
    *  the scope is armed is handed over to that one (`beatAnswer`'s handover row). A fixture's scope leaves it unset. */
   handsOver?: true;
@@ -559,16 +562,16 @@ function fixtureBeatScope(resolved: ResolvedCode, code: string, deps: SessionDep
     orgId: resolved.orgId, codeId: resolved.codeId, issuedBy: resolved.issuedBy,
     openSession: (exec) => openSessionOf(exec, resolved.fixtureId),
     namedSession: async (exec, sid) => (await exec<NamedRow[]>`
-      select id, state, pairing_id, fixture_id, end_reason, fail_reason from fixture_stream_sessions
+      select id, state, pairing_id, fixture_id, end_reason, fail_reason, mode from fixture_stream_sessions
        where id = ${sid} and fixture_id = ${resolved.fixtureId}`)[0] ?? null,
     autoStart: async (pairingId, phoneMode) => {
       await maybeAutoStart({ orgId: resolved.orgId, fixtureId: resolved.fixtureId, pairingId, phoneMode }, deps, now);
     },
-    answerCommon: async (open) => {
+    answerCommon: async (open, mode) => {
       const latest = await latestSession(resolved.fixtureId);
       return captureCommon(
         { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code, keyScope: { kind: "code", streamCodeId: resolved.codeId } },
-        { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode: open?.mode ?? null }, deps, now,
+        { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode }, deps, now,
       );
     },
   };
@@ -811,10 +814,12 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
   const holder = await holderOf(sql, scope.codeId, open);
   const named = body.sid ?? body.stopped;
   let namedEnded: { sid: string; endReason: ReturnType<typeof wireEndReason> } | null = null;
+  let namedEndedMode: StreamMode | null = null;
   if (named !== null) {
     const x = await scope.namedSession(sql, named);
     if (x && (x.state === "ending" || x.state === "completed" || x.state === "failed")) {
       namedEnded = { sid: x.id, endReason: wireEndReason({ endReason: x.end_reason, failReason: x.fail_reason }) };
+      namedEndedMode = x.mode;
     }
   }
   const slot = slotOf(holder, open, false);
@@ -833,7 +838,9 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
   // Web batch A2: a start this beat claimed and handed to the background has no session yet, so the slot reads `paired`; the
   // phone is told one is starting (row 5's answer and cadence), exactly as it will be once the session's row exists.
   const core = startKicked && judged.state === "waiting" ? { state: "waiting" as const, starting: true } : judged;
-  const common = await scope.answerCommon(open);
+  // Stage A (Task 2 review, deferred to Task 6): an `over` answer is about the ENDED session it names, so its score source is that
+  // session's own (the completed descriptor's), never the next start's; every other answer is about the open session, if any.
+  const common = await scope.answerCommon(open, core.state === "over" ? namedEndedMode : open?.mode ?? null);
   // Push nudges (spec 2026-11-24 §2.1, plan T1.3): the channel goes to the code's CURRENT pairing only. "Current" is `holder`,
   // the post-commit re-read above that the slot is judged on, and the caller must BE it (`decided.mine`): a phone still
   // current after a desk Stop hears `over` WITH the channel; one whose own `ended` (T21) closed its pairing hears `over`

@@ -394,8 +394,13 @@ describe("FakeIngest", () => {
     // signing is not measured; the fake takes the pessimistic reading, so a test that downgrades an input sees it.
     await fake.setInputEnabled(prog.inputId, true, { sessionId: "s1", slot: 0, role: "programme", access: null });
     expect(fake.inputAccess(prog.inputId)).toBeNull();
-    await fake.setInputEnabled(cam.inputId, false, { sessionId: "s1", slot: 0, role: "camera" });   // port-effects.ts's own call
+    // Stage A Task 6: a camera can be signed (a passthrough Seazn session's output), so its switch must name its access too.
+    await expect(fake.setInputEnabled(cam.inputId, false, { sessionId: "s1", slot: 0, role: "camera" })).rejects.toThrow(/camera input .* without its access/);
+    await fake.setInputEnabled(cam.inputId, false, { sessionId: "s1", slot: 0, role: "camera", access: null });   // port-effects.ts's own call
     expect([fake.isEnabled(cam.inputId), fake.inputAccess(cam.inputId)]).toEqual([false, null]);
+    const signedCam = await fake.createLiveInput({ sessionId: "s3", slot: 0, access: signed });
+    await fake.setInputEnabled(signedCam.inputId, false, { sessionId: "s3", slot: 0, role: "camera", access: signed });
+    expect([fake.isEnabled(signedCam.inputId), fake.inputAccess(signedCam.inputId)], "a signed camera's switch keeps its signing").toEqual([false, signed]);
   });
 
   it("listVideos carries Cloudflare's recording facts, and a LIVE recording reads unknown — never a finalised-looking zero (Dd)", async () => {

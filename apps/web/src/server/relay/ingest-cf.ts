@@ -44,7 +44,7 @@ import { NOOP_RECORDER } from "./ports";
 import { redact } from "./sanitise";
 import type {
   CallTimeout, DeleteVideoResult, IngestCapabilities, IngestCreateSpec, IngestCredentials, IngestProvider,
-  IngestState, IngestStatus, IngestTarget, IngestVideo, InputSwitchMeta, OutputState, ProviderCallMeta, ProviderCallRecorder, StorageUsage,
+  IngestState, IngestStatus, IngestTarget, IngestVideo, InputAccess, InputSwitchMeta, OutputState, ProviderCallMeta, ProviderCallRecorder, StorageUsage,
 } from "./ports";
 
 export const CLOUDFLARE_STREAM_BASE = "https://api.cloudflare.com/client/v4/accounts";
@@ -323,15 +323,18 @@ export class CloudflareIngest implements IngestProvider {
    *  guide   https://developers.cloudflare.com/stream/stream-live/start-stream-live/  (default false, BETA, recording `mode` must be
    *          `automatic` — which the one LIVE_INPUT_RECORDING constant always is; B-frames unsupported, GOP 2-4 s, RTMP preferred over SRT).
    *  Nothing there says how it interacts with `requireSignedURLs` (UNMEASURED: the stg trial reads it), and the docs list no extra price.
-   *  Camera: never — the relay pulls it over SRT and LL could change that. Off (config's STREAM_PROGRAMME_LOW_LATENCY false, unset off stg, or malformed): the key is
+   *  An unsigned camera: never — the relay pulls it over SRT and LL could change that. Stage A (plan Task 6): a SIGNED camera is a
+   *  passthrough Seazn session's output, the input viewers play (only an output input is ever signed, stream-sessions/destination.ts
+   *  `outputAccess`), and no relay pulls it: it asks for LL like a programme input. Off (config's STREAM_PROGRAMME_LOW_LATENCY false, unset off stg, or malformed): the key is
    *  omitted, never sent as false. The PUT re-sends the same current value because a PUT's omitted fields are not known to be kept
    *  (C4's lesson about `recording`); a flag flipped between a create and its switch therefore reaches that input at the switch. */
-  private lowLatencyFor(role: IngestCreateSpec["role"]): { preferLowLatency?: true } {
-    return role === "programme" && this.lowLatencyOn() ? { preferLowLatency: true } : {};
+  private lowLatencyFor(role: IngestCreateSpec["role"], access: InputAccess | null | undefined): { preferLowLatency?: true } {
+    const viewersPlayIt = role === "programme" || (access !== null && access !== undefined);
+    return viewersPlayIt && this.lowLatencyOn() ? { preferLowLatency: true } : {};
   }
 
   async createLiveInput(spec: IngestCreateSpec): Promise<IngestCredentials> {
-    const asked = this.lowLatencyFor(spec.role);
+    const asked = this.lowLatencyFor(spec.role, spec.access);
     const r = await this.call<{
       uid: string;
       rtmps: { url: string; streamKey: string };
@@ -576,19 +579,19 @@ export class CloudflareIngest implements IngestProvider {
    *  Task 12 (G5, C8): the re-sent recording carries the signing the input was CREATED with — `meta.access`, read from its
    *  row, never from env — and the echo is read back for it like the mode. */
   async setInputEnabled(inputId: string, enabled: boolean, meta: InputSwitchMeta = {}): Promise<void> {
-    // Only a programme input can be signed, and only its row knows. A switch that does not say — no `access`, or `access:
-    // undefined` (a select that omitted the column; the type allows it) — would re-send the unsigned body over a signed input,
-    // so it is refused before anything is sent; `access: null` is the row's explicit unsigned answer. The camera is never
-    // signed (the phone plays it), so its switch needs none.
-    if (meta.role === "programme" && meta.access === undefined) {
-      throw new Error(this.red(`cloudflare set input enabled: refused a programme input ${inputId} switch without its access (read it from the input's row) — nothing was sent`));
+    // An output input can be signed — a programme input, and (Stage A Task 6) a passthrough Seazn session's camera — and only its
+    // row knows. A switch that names a role and does not say — no `access`, or `access: undefined` (a select that omitted the
+    // column; the type allows it) — would re-send the unsigned body over a signed input, so it is refused before anything is sent;
+    // `access: null` is the row's explicit unsigned answer.
+    if (meta.role !== undefined && meta.access === undefined) {
+      throw new Error(this.red(`cloudflare set input enabled: refused a ${meta.role} input ${inputId} switch without its access (read it from the input's row) — nothing was sent`));
     }
     // The name is the create's, rebuilt from the same three facts; a caller with no session or slot cannot name the input, and
     // then the body carries none (the usecase always passes them).
     const named = meta.sessionId && meta.slot !== undefined ? { meta: { name: inputName({ sessionId: meta.sessionId, slot: meta.slot, ...(meta.role ? { role: meta.role } : {}) }) } } : {};
     const r = await this.call<{ enabled?: boolean; recording?: { mode?: string; requireSignedURLs?: boolean | null; allowedOrigins?: string[] | null } | null }>("PUT", `/live_inputs/${encodeURIComponent(inputId)}`, {
       ...named, enabled, recording: liveInputRecording(meta.access ?? undefined), deleteRecordingAfterDays: DELETE_RECORDING_AFTER_DAYS,
-      ...this.lowLatencyFor(meta.role),
+      ...this.lowLatencyFor(meta.role, meta.access),
     }, { operation: "setInputEnabled", ids: [inputId], subjectId: inputId, sessionId: meta.sessionId ?? null });
     if (r.status === 404 && !enabled) return;
     if (!r.json.success || !r.json.result) this.fail("set input enabled", r);

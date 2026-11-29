@@ -1,19 +1,20 @@
 // Seazn-hosted video, Phase 4 Task 37: a court streams to Seazn. Real Postgres, fake relay on an injected clock; skipped without
 // DATABASE_URL. Every start goes through its REAL producer: the link is minted by `linkCourtStream` on the org's Seazn row, the court
-// phone's beats go through `postBeat` (→ `maybeCourtAutoStart` → `startBroadcast`), the Machine's playing beat through `heartbeat`,
-// the end of a match through the court's own handover (`endOtherCourtSessions`) and the organiser's Stop.
+// phone's beats go through `postBeat` (→ `maybeCourtAutoStart` → `startBroadcast`), the camera's connect through the tick, the end
+// of a match through the court's own handover (`endOtherCourtSessions`) and the organiser's Stop.
 //
 // The rules under test are the brief's and the plan's, typed here, never read back from the code:
-//   - a court's match on Seazn is a COMPOSED session with the link's Seazn target, its own camera and PROGRAMME inputs, the programme
-//     input created SIGNED, no output (G1) and no `youtube_broadcasts` row;
-//   - a handover A→B: B is created, THEN A ends `auto_stopped` (court_handover {to: B}); each session has its own two inputs, and each
-//     fixture lists its own replay part (one session's programme recording each — no split);
+//   - Stage A (plan Task 6, decisions 21 and 22): a court's match on Seazn is a PASSTHROUGH session with the link's Seazn target and
+//     its own CAMERA input — the output, created SIGNED — no output (G1) and no `youtube_broadcasts` row;
+//   - a handover A→B: B is created, THEN A ends `auto_stopped` (court_handover {to: B}); each session has its own input, and each
+//     fixture lists its own replay part (one session's camera recording each — no split);
 //   - the org's switch goes off mid-court-day (T33): the session that is up continues, and the next match's auto start is refused
 //     (`seazn_unavailable` → the court's stored `no_destination`), the live match running on; on again, the same match starts;
 //   - a Seazn court session has no YouTube broadcast, so the court's deferred YouTube end answers `not_court_broadcast` and calls
 //     YouTube not at all;
 //   - T47: the hub's camera icon reads `destination_kind = 'seazn'` off the match's session, court-started or not: live while it is up;
-//   - T45: Cloudflare's camera re-connect raises the phone-live edge of the match whose input it is, and of no other match.
+//   - T45: Cloudflare's camera re-connect raises the phone-live edge of the match whose input it is, and of no other match (a relay's
+//     concern, so its sessions are started COMPOSED explicitly through `startBroadcast` — the compositor path is kept, decision 21).
 //
 // ONE SPORT, on purpose (TEST-STRATEGY rule 6): the destination layer never reads a sport rule; the day rides `generic`.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +57,8 @@ import { linkCourtStream, setCourtStream } from "../court-streams";
 import { grantCredits } from "../stream-credits";
 import { lockSeaznRecordings } from "../seazn-recordings";
 import { discoverSeaznRecordings, moveSeaznRecordings, type SeaznReplayDeps } from "../seazn-replays";
-import { currentSession, heartbeat, recordLiveNotification, stopSession, type SessionDeps } from "../stream-sessions";
+import { endOtherCourtSessions } from "../court-stream-sessions";
+import { currentSession, heartbeat, recordLiveNotification, startBroadcast, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
 import { runCourtBroadcastEnd } from "../stream-sessions/court-end";
 import { override, phoneId } from "./_capture-rig";
 import { at, place, seedDay, setStatus, type Day } from "./_match-day-seed";
@@ -166,41 +168,56 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     await heartbeat(sid, spec!.jobToken, { state: "playing" }, deps);
     expect((await sessionRow(sid)).state, "PREMISE: the session is live").toBe("live");
   }
-  /** A streamed match kicked off at `minute`, started by the court phone's beat, its Machine playing: live on Seazn. */
+  /** A passthrough session goes live on its camera's connect (the fake connects at once), seen by the tick. */
+  async function cameraLive(sid: string) {
+    await tickSession(sid, deps, "sweep");
+    expect((await sessionRow(sid)).state, "PREMISE: the session is live").toBe("live");
+  }
+  /** A streamed match kicked off at `minute`, started by the court phone's beat, its camera connected: live on Seazn. */
   const startedLive = async (fixtureId: string, minute: number, over: Partial<CaptureBeat> = {}): Promise<string> => {
     await streamOn(fixtureId);
     await kickoff(fixtureId, minute);
     await beat(P, over);
     const sid = (await sessionsOf(fixtureId)).at(-1)?.id;
     if (sid === undefined) throw new Error("PREMISE: the court's beat started a session for the match");
-    await machinePlays(sid);
+    await cameraLive(sid);
     return sid;
+  };
+  /** Stage A: the court's own start streams the camera (`startModeFor`). A COMPOSED court match (the relay T45 is about) is started
+   *  through the one start path the court's automatic start takes, its mode stated — capture-court.test.ts's form. */
+  const composedLive = async (fixtureId: string): Promise<string> => {
+    const [pairing] = await sql<{ id: string }[]>`select id from fixture_stream_pairings where phone = ${P} and ended_at is null`;
+    const { sessionId } = await startBroadcast(
+      { userId: day.auth.userId!, orgId: day.orgId, source: "auto", pairingId: pairing!.id }, fixtureId,
+      { targetId: seaznId, startCause: "automatic", phone: "present", mode: "composed", courtLinkId: linkId, autoStartedAt: clock() }, deps,
+    );
+    await machinePlays(sessionId);
+    return sessionId;
   };
   const settle = async (fixtureId: string, sid: string) => {
     for (let i = 0; i < 3 && (await sessionRow(sid)).state !== "completed"; i++) await currentSession(day.auth, fixtureId, deps);
     expect((await sessionRow(sid)).state, "PREMISE: the session completed").toBe("completed");
   };
 
-  it("a streamed match on a Seazn link starts COMPOSED on the link's Seazn row: its own camera and programme inputs (programme created signed), no output, no broadcast row, court_link_id set; one credit when it is live", async () => {
+  it("a streamed match on a Seazn link starts PASSTHROUGH on the link's Seazn row: its own camera input (the output, created signed), no output, no broadcast row, court_link_id set; one credit when it is live", async () => {
     const broadcastsBefore = await broadcasts();
     const sid = await startedLive(A, 0);
     expect(await sessionRow(sid)).toMatchObject({
-      fixture_id: A, court_link_id: linkId, target_id: seaznId, start_cause: "automatic", mode: "composed", destination_kind: "seazn",
+      fixture_id: A, court_link_id: linkId, target_id: seaznId, start_cause: "automatic", mode: "passthrough", destination_kind: "seazn",
       api_backed: false, youtube_broadcast_id: null, output_uid: null,
     });
     const inputs = await inputsOf(sid);
-    expect(inputs.map((i) => i.role), "a composed session has a camera and a programme input").toEqual(["camera", "programme"]);
-    expect(inputs.map((i) => i.access), "the programme input was CREATED signed for the deployment's hosts; the camera stays unsigned").toEqual([null, SIGNED_FOR_SEAZN_CLUB]);
-    const programme = inputs.find((i) => i.role === "programme")!.ingest_input_id;
-    expect(ingest.outputsFor(programme), "G1: no output on the programme input").toEqual([]);
-    expect(ingest.outputsFor(inputs.find((i) => i.role === "camera")!.ingest_input_id), "nor on the camera").toEqual([]);
+    expect(inputs.map((i) => i.role), "a passthrough session has its camera input alone").toEqual(["camera"]);
+    expect(inputs.map((i) => i.access), "the camera input — what viewers play — was CREATED signed for the deployment's hosts").toEqual([SIGNED_FOR_SEAZN_CLUB]);
+    expect(ingest.outputsFor(inputs[0]!.ingest_input_id), "G1: no output on the camera input").toEqual([]);
+    expect(runner.created, "no Machine").toEqual([]);
     expect(await broadcasts(), "no youtube_broadcasts row").toBe(broadcastsBefore);
     expect(youtube.calls, "YouTube is never asked").toEqual([]);
     expect(await netSpend(sid), "one credit consumed at live").toBe(-1);
     expect(await activeOfLink()).toEqual([sid]);
   });
 
-  it("handover A→B: B is created THEN A ends auto_stopped with court_handover {to: B}; each has its own two inputs; each fixture lists its OWN replay part; both are Seazn sessions", async () => {
+  it("handover A→B: B is created THEN A ends auto_stopped with court_handover {to: B}; each has its own camera input; each fixture lists its OWN replay part; both are Seazn sessions", async () => {
     const sidA = await startedLive(A, 0);
     await streamOn(B);
     await decide(A, 10);
@@ -210,34 +227,34 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     const sidB = (await sessionsOf(B)).at(-1)?.id;
     if (sidB === undefined) throw new Error("PREMISE: B started");
     expect(sidB).not.toBe(sidA);
-    expect(await sessionRow(sidB)).toMatchObject({ fixture_id: B, court_link_id: linkId, destination_kind: "seazn", mode: "composed", target_id: seaznId });
+    expect(await sessionRow(sidB)).toMatchObject({ fixture_id: B, court_link_id: linkId, destination_kind: "seazn", mode: "passthrough", target_id: seaznId });
     const a = await sessionRow(sidA);
     expect(a.end_reason).toBe("auto_stopped");
     expect(["ending", "completed"]).toContain(a.state);
     expect((await sql<{ payload: { to: string } }[]>`select payload from fixture_stream_events where session_id = ${sidA} and type = 'court_handover'`).map((e) => e.payload))
       .toEqual([{ to: sidB }]);
-    // A composed session is `ending` until its Machine is gone (the YouTube twin of this test is passthrough and completes at once).
-    expect((await activeOfLink()).sort(), "the court's active sessions are B and, until its Machine is gone, A").toEqual([sidA, sidB].sort());
+    // A passthrough session has no Machine to wait for: A completes at once, and B is the court's only active session.
+    expect(await activeOfLink(), "the court's active session is B alone").toEqual([sidB]);
     expect(["warming", "live", "provisioning", "requested"], "B is the court's session now").toContain((await sessionRow(sidB)).state);
     // Two Seazn sessions of one org overlapped during the handover (Review Focus 1): the credit follows each match's first video.
-    // Each session has ITS OWN inputs: four distinct ingest ids in all.
+    // Each session has ITS OWN input: two distinct ingest ids in all.
     const ia = await inputsOf(sidA);
     const ib = await inputsOf(sidB);
-    expect([ia.length, ib.length]).toEqual([2, 2]);
+    expect([ia.length, ib.length]).toEqual([1, 1]);
     const ids = [...ia, ...ib].map((i) => i.ingest_input_id);
-    expect(new Set(ids).size, "no input is shared between the two matches").toBe(4);
-    expect(ib.map((i) => i.access), "B's programme input is signed as well").toEqual([null, SIGNED_FOR_SEAZN_CLUB]);
+    expect(new Set(ids).size, "no input is shared between the two matches").toBe(2);
+    expect(ib.map((i) => i.access), "B's camera input is signed as well").toEqual([SIGNED_FOR_SEAZN_CLUB]);
 
-    // Replays: B goes live, both end, each programme input has one recording; each fixture lists its own part (one session, no split).
-    await machinePlays(sidB);
+    // Replays: B goes live, both end, each camera input has one recording; each fixture lists its own part (one session, no split).
+    await cameraLive(sidB);
     await stopSession(day.auth, B, sidB, deps);
     await settle(A, sidA);
     await settle(B, sidB);
-    const progA = ia.find((i) => i.role === "programme")!.ingest_input_id;
-    const progB = ib.find((i) => i.role === "programme")!.ingest_input_id;
+    const outA = ia[0]!.ingest_input_id;
+    const outB = ib[0]!.ingest_input_id;
     const base = now;
-    ingest.addVideo({ videoId: `va-${randomUUID()}`, inputId: progA, createdAt: new Date(base).toISOString(), inProgress: false, durationSeconds: 600, height: 1080 });
-    ingest.addVideo({ videoId: `vb-${randomUUID()}`, inputId: progB, createdAt: new Date(base + MIN).toISOString(), inProgress: false, durationSeconds: 600, height: 1080 });
+    ingest.addVideo({ videoId: `va-${randomUUID()}`, inputId: outA, createdAt: new Date(base).toISOString(), inProgress: false, durationSeconds: 600, height: 1080 });
+    ingest.addVideo({ videoId: `vb-${randomUUID()}`, inputId: outB, createdAt: new Date(base + MIN).toISOString(), inProgress: false, durationSeconds: 600, height: 1080 });
     const host = new FakeReplayHost();
     const replayDeps: SeaznReplayDeps = { ingest, replay: host, tokenCache: createPlaybackTokenCache() };
     const opts = (t: number) => ({ now: new Date(t), budgetMs: 8_000, orgIds: [day.orgId] });
@@ -251,11 +268,11 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     const rowsB = await replayRowsOf(B);
     expect([rowsA.length, rowsB.length], "one part each — no split, no sharing").toEqual([1, 1]);
     expect([rowsA[0]!.part_no, rowsB[0]!.part_no]).toEqual([1, 1]);
-    expect(rowsA[0]!.cf_video_id, "each part is its own session's programme recording").not.toBe(rowsB[0]!.cf_video_id);
+    expect(rowsA[0]!.cf_video_id, "each part is its own session's camera recording").not.toBe(rowsB[0]!.cf_video_id);
     const lockedOf = async (cf: string) => (await sql<{ ingest_input_id: string }[]>`
       select i.ingest_input_id from seazn_locked_videos v join fixture_stream_inputs i on i.id = v.input_row_id where v.cf_video_id = ${cf}`)[0]!.ingest_input_id;
-    expect(await lockedOf(rowsA[0]!.cf_video_id), "A's part came off A's programme input").toBe(progA);
-    expect(await lockedOf(rowsB[0]!.cf_video_id), "B's part came off B's programme input").toBe(progB);
+    expect(await lockedOf(rowsA[0]!.cf_video_id), "A's part came off A's camera input").toBe(outA);
+    expect(await lockedOf(rowsB[0]!.cf_video_id), "B's part came off B's camera input").toBe(outB);
   });
 
   it("T45: a court match's camera coming back nudges THAT match's relay only — A's re-connect raises A's counter; after the handover A's (ending) re-connect moves nothing, B's first connect is no edge, and B's own return raises B's alone", async () => {
@@ -270,7 +287,9 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     const cf = (uid: string, event: "connected" | "disconnected", sec: number) => recordLiveNotification(
       { inputUid: uid, event: `live_input.${event}`, word: event, reason: null, at: new Date(at(0).getTime() + sec * SEC) }, clock());
 
-    const sidA = await startedLive(A, 0);
+    await streamOn(A);
+    await kickoff(A, 0);
+    const sidA = await composedLive(A);
     const camA = await cameraOf(sidA);
     await beat(P, { sid: sidA, state: "publishing" });
     expect(await relayReads(sidA), "PREMISE: the court phone's first live sets A's counter at 0").toBe(0);
@@ -279,19 +298,18 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     expect(await cf(camA, "connected", 40), "A's return").toMatchObject({ outcome: "recorded", sessionId: sidA, edge: 1 });
     expect(await relayReads(sidA)).toBe(1);
 
-    // The handover (the test above's sequence): B is created, A ends.
+    // The handover, in the court's own order (start first, then `endOtherCourtSessions`), B started composed as A was: B is
+    // created, A ends.
     await streamOn(B);
     await decide(A, 10);
     atMin(11);
     await kickoff(B, 11);
-    await beat(P, { sid: sidA, state: "publishing" });
-    const sidB = (await sessionsOf(B)).at(-1)?.id;
-    if (sidB === undefined || sidB === sidA) throw new Error("PREMISE: B started");
+    const sidB = await composedLive(B);
+    expect(await endOtherCourtSessions({ linkId, keepSid: sidB, actorUserId: day.auth.userId!, source: "phone" }, deps)).toEqual([sidA]);
     expect(["ending", "completed"], "PREMISE: A is over or going").toContain((await sessionRow(sidA)).state);
     const camB = await cameraOf(sidB);
     expect(camB, "PREMISE: B has its own camera input").not.toBe(camA);
-    // The handover beat came after 11 silent minutes, so the PHONE's own silence rule may have raised A's counter on it (while A
-    // was still up): A's value is read here, after the handover, and must not move from it.
+    // A's value is read here, after the handover, and must not move from it.
     const aAtHandover = await edgeOf(sidA);
     expect(aAtHandover, "PREMISE: A's counter exists, at least the 1 of its return").toBeGreaterThanOrEqual(1);
 
@@ -301,7 +319,6 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     expect(late, "… and no edge").not.toHaveProperty("edge");
     expect(await edgeOf(sidA), "A's counter stands").toBe(aAtHandover);
     expect(await cf(camB, "connected", 11 * 60 + 6), "B's first connect").not.toHaveProperty("edge");
-    await machinePlays(sidB);
     await beat(P, { sid: sidB, state: "publishing" });
     expect(await relayReads(sidB), "PREMISE: B's own counter starts at 0 (per session)").toBe(0);
     await cf(camB, "disconnected", 12 * 60);
@@ -361,15 +378,11 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     expect(tail, "PREMISE: the court's tail is shorter than both the per-fixture code's and the Seazn arm's").toBeLessThan(3 * MIN);
     const sid = await startedLive(A, 0);
     // The session's created_at is the database's real clock, so it is stamped back inside the injected timeline: the result lands
-    // after it (A15: only a session that predates the result is stopped by the tail), and the Machine keeps beating as it would.
+    // after it (A15: only a session that predates the result is stopped by the tail). Passthrough: no Machine; the camera stays connected.
     await sql`update fixture_stream_sessions set created_at = ${at(-1)} where id = ${sid}`;
     await decide(A, 2);
     const finishedAt = at(2).getTime();
-    const jobToken = runner.created.find((c) => c.sessionId === sid)!.jobToken;
-    const tick = async () => {
-      await heartbeat(sid, jobToken, { state: "playing" }, deps);
-      await currentSession(day.auth, A, deps);
-    };
+    const tick = async () => { await currentSession(day.auth, A, deps); };
     now = finishedAt + tail - SEC;
     await tick();
     expect(await sessionRow(sid), "a second before the tail: untouched").toMatchObject({ state: "live", end_reason: null });
@@ -390,7 +403,7 @@ describe.skipIf(!HAS_DB)("a court streams to Seazn", () => {
     await beat(P);
     const sid = (await sessionsOf(A)).at(-1)!.id;
     expect(await sessionRow(sid), "PREMISE: a court-started Seazn session").toMatchObject({ court_link_id: linkId, destination_kind: "seazn" });
-    await machinePlays(sid);
+    await cameraLive(sid);
     expect(await flag(), "live: the camera icon").toBe("live");
   });
 });

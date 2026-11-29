@@ -344,9 +344,41 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
       overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`,
     });
     expect(CaptureDescriptor.parse(body)).toEqual(body);
+    // Fold-in (Task 6): with no signing secret the composed session still says server — no key, so the base page, and the
+    // updates are polled (the "polled" branch of `scoreUpdates`).
+    setEnv("AUTH_SECRET", undefined);
+    expect(await get(r, mine), "no signing secret: still server, the keyless page, polled").toMatchObject({
+      state: "live", scoreSource: "server", scoreUpdates: "polled",
+      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}`,
+    });
+    setEnv("AUTH_SECRET", "capture-get-test-secret");
     // Ended before warming (no session shape): the answer is about the next start, the camera's.
     await moveTo(sessionId, "failed", { fail: "ingest_timeout", warmingAt: null });
     expect(await get(r, mine)).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+  });
+
+  // Fold-in (Task 2 review, deferred to Task 6): an `over` beat answer is ABOUT the ended session it names, so it names that
+  // session's own score source — the same word the completed descriptor gives — never the next start's (the camera's, phone).
+  it("an over answer names the ended session's own score source", async () => {
+    vi.stubEnv("RELAY_IMAGE", "registry.fly.io/seazn-relay:capture-get-test");
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    await r.pair(mine);
+    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
+    await moveTo(sessionId, "live");
+    await sql`update fixture_stream_sessions set warming_at = now() where id = ${sessionId}`;
+    await moveTo(sessionId, "completed", { end: "operator_stopped" });
+    expect(await get(r, mine), "PREMISE: the completed descriptor says server").toMatchObject({ state: "completed", sid: sessionId, scoreSource: "server" });
+    const beat = CaptureBeat.parse({
+      code: r.code, slot: 0, phone: mine, claim: null, device: null, sid: sessionId, at: r.now().toISOString(), state: "publishing",
+      cause: null, notReady: null, startFailed: null, stopped: null, mode: "operator", transport: null, bitrateKbps: null,
+      delivery: "unknown", deliveredLagS: null, audioOk: null, battery: null, thermal: null, dataUsedMB: null, appVersion: "capture-get-test/1",
+    });
+    const over = await postBeat(r.code, r.tok, beat, r.deps, r.now());
+    expect(over).toMatchObject({ state: "over", sid: sessionId, endReason: "stopped", scoreSource: "server" });
+    // The answer after it is about the next start: a passthrough one, the camera's, so phone.
+    const next = await postBeat(r.code, r.tok, CaptureBeat.parse({ ...beat, sid: null, state: "paired" }), r.deps, r.now());
+    expect(next).toMatchObject({ state: "waiting", scoreSource: "phone" });
   });
 
   it("url never appears in the use case's log calls: the phone key is a credential (Global Constraints)", async () => {

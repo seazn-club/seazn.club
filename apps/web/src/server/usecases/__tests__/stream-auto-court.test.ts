@@ -27,14 +27,6 @@ const tails = vi.hoisted(() => ({ queue: [] as (() => unknown)[] }));
 vi.mock("@/lib/deferred", () => ({ deferred: (fn: () => unknown) => { tails.queue.push(fn); } }));
 // B1: the YouTube end tail waits up to 45 s for its due time; court-stream-youtube-end.test.ts drives it with its own clock.
 vi.mock("../stream-sessions/court-end", () => ({ endCourtBroadcastSoon: () => undefined }));
-// Stage A (decision 21): a court's start streams the camera (`startModeFor`, stream-start-mode.test.ts). The composed court
-// path these cases pin stays in the code, compiled and tested, so they ask for it through the one seam every start reads.
-const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
-// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
-vi.mock("@/lib/stream-settings", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
-  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
-});
 /** Runs every queued tail, and the tails those queue, as `after()` would once the response is sent. `deferred` swallows a
  *  tail's error in production; here one FAILS the test (fix round 1, finding 7): the court's tail catches and reports its
  *  own errors, so any error reaching this far is a defect, never an expected outcome. */
@@ -168,6 +160,16 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
     else expect(first, "the claiming beat answers waiting at the starting cadence").toMatchObject({ state: "waiting", pollSeconds: POLL_STARTING_SECONDS });
     return beat(P, over);
   }
+  /** Stage A (decision 21): a court's start streams the camera (`startModeFor`, stream-start-mode.test.ts). The composed court
+   *  path the cases below pin stays in the code, so they start it through the one start path the court's automatic start
+   *  takes (`startBroadcast`, on the court's link and pairing), its mode stated — capture-court.test.ts's form. */
+  const composedCourtGo = async (fixtureId: string): Promise<string> => {
+    const [pairing] = await pairingOf(P);
+    return (await startBroadcast(
+      { userId: day.auth.userId!, orgId: day.orgId, source: "auto", pairingId: pairing!.id }, fixtureId,
+      { targetId, startCause: "automatic", phone: "present", mode: "composed", courtLinkId: linkId, autoStartedAt: clock() }, deps,
+    )).sessionId;
+  };
   /** Kicked off for real: a `core.start` score event at `minute` (the kick-off courtFactsOf reads) and status in_play. */
   const kickoff = async (fixtureId: string, minute: number) => {
     await sql`insert into score_events (fixture_id, org_id, seq, type, payload, recorded_at)
@@ -368,23 +370,21 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
     expect(await sessionsOf(A), "no session for a switched-off match").toEqual([]);
   });
 
-  it("a court start the seam names COMPOSED: a programme input exists and the add_output effect targets it, not the camera (A2)", async () => {
-    // Every other start here runs `passthrough`, as the helpers that call startBroadcast say; the court's own start asks
-    // `startModeFor`, which in Stage A answers the camera — so this case forces composed through it (`startMode`).
+  it("a COMPOSED court start: a programme input exists and the add_output effect targets it, not the camera (A2)", async () => {
+    // Every other start here runs `passthrough`; the court's own start asks `startModeFor`, which in Stage A answers the camera —
+    // so this case starts composed explicitly (`composedCourtGo`).
     // A composed deployment: the compositor image configured, and the secret the runner's job token is minted under.
     const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
     process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-composed-test";
     process.env.AUTH_SECRET = "stream-auto-court-composed-test-secret";
-    startMode.forced = "composed";
     try {
       await streamOn(A);
       await kickoff(A, 0);
       expect((await sql`select 1 from fixture_stream_settings where fixture_id = ${A} and stream_mode is not null`).length, "premise: mode never chosen").toBe(0);
-      const go = await kick();
-      if (go.state !== "go-live") throw new Error(`premise: A starts, got ${go.state}`);
+      const sid = await composedCourtGo(A);
       const inputs = await sql<{ role: string; ingest_input_id: string | null }[]>`
-        select role, ingest_input_id from fixture_stream_inputs where session_id = ${go.sid} order by role`;
-      expect((await sql<{ mode: string }[]>`select mode from fixture_stream_sessions where id = ${go.sid}`)[0]!.mode).toBe("composed");
+        select role, ingest_input_id from fixture_stream_inputs where session_id = ${sid} order by role`;
+      expect((await sql<{ mode: string }[]>`select mode from fixture_stream_sessions where id = ${sid}`)[0]!.mode).toBe("composed");
       expect(inputs.map((i) => i.role), "a composed session has a camera and a programme input").toEqual(["camera", "programme"]);
       const camera = inputs.find((i) => i.role === "camera")!.ingest_input_id;
       const programme = inputs.find((i) => i.role === "programme")!.ingest_input_id;
@@ -395,7 +395,6 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
       expect(ingest.outputsFor(programme!), "the destination is the programme's output").toHaveLength(1);
       expect(ingest.outputsFor(camera!), "the camera input has no output").toEqual([]);
     } finally {
-      startMode.forced = null;
       if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
       if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
     }
@@ -406,19 +405,16 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
       const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
       process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-composed-test";
       process.env.AUTH_SECRET = "stream-auto-court-composed-test-secret";
-      startMode.forced = "composed";
       try {
         await streamOn(A);
         if (stored !== null) await sql`update fixture_stream_settings set overlay_delay_ms = ${stored} where fixture_id = ${A}`;
         await kickoff(A, 0);
-        const go = await kick();
-        if (go.state !== "go-live") throw new Error(`premise: A starts, got ${go.state}`);
+        const sid = await composedCourtGo(A);
         const [s] = await sql<{ mode: string; court_link_id: string | null; overlay_delay_ms: number }[]>`
-          select mode, court_link_id, overlay_delay_ms from fixture_stream_sessions where id = ${go.sid}`;
+          select mode, court_link_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`;
         expect(s, "premise: a composed court session").toMatchObject({ mode: "composed", court_link_id: linkId });
         return s!.overlay_delay_ms;
       } finally {
-        startMode.forced = null;
         if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
         if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
       }
@@ -440,21 +436,18 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
       const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
       process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-club-style-test";
       process.env.AUTH_SECRET = "stream-auto-court-club-style-test-secret";
-      startMode.forced = "composed";
       try {
         await streamOn(A);
         if (opts.club !== null) await saveOrgStreamDefaults(day.auth, day.orgId, opts.club);
         if (opts.stored?.overlayTemplate !== undefined) await sql`update fixture_stream_settings set overlay_template = ${opts.stored.overlayTemplate} where fixture_id = ${A}`;
         if (opts.stored?.overlayDelayMs !== undefined) await sql`update fixture_stream_settings set overlay_delay_ms = ${opts.stored.overlayDelayMs} where fixture_id = ${A}`;
         await kickoff(A, 0);
-        const go = await kick();
-        if (go.state !== "go-live") throw new Error(`premise: A starts, got ${go.state}`);
+        const sid = await composedCourtGo(A);
         const [s] = await sql<{ mode: string; court_link_id: string | null; theme_id: string | null; overlay_delay_ms: number }[]>`
-          select mode, court_link_id, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${go.sid}`;
+          select mode, court_link_id, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`;
         expect(s, "premise: a composed COURT session").toMatchObject({ mode: "composed", court_link_id: linkId });
         return s!;
       } finally {
-        startMode.forced = null;
         if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
         if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
       }

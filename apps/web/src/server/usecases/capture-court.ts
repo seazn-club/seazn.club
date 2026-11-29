@@ -220,7 +220,7 @@ function courtBeatScope(court: ResolvedCourtCode, code: string, deps: SessionDep
     orgId: court.orgId, codeId: court.codeId, issuedBy: court.issuedBy,
     openSession: (exec) => courtOpenSession(exec, court.link.id),
     namedSession: async (exec, sid) => (await exec<NamedRow[]>`
-      select id, state, pairing_id, fixture_id, end_reason, fail_reason from fixture_stream_sessions
+      select id, state, pairing_id, fixture_id, end_reason, fail_reason, mode from fixture_stream_sessions
        where id = ${sid} and court_link_id = ${court.link.id}`)[0] ?? null,
     // §5.4 "Phone Stop hold": the match the court phone stopped is latched, in the beat's own transaction, so the court
     // never offers its sid again (the phone refuses it) and the desk restarts it by hand.
@@ -248,14 +248,14 @@ function courtBeatScope(court: ResolvedCourtCode, code: string, deps: SessionDep
     handsOver: true,
     // Court follow-up (controller ruling, 2026-11-18): a new pairing ends the court session an older pairing left behind.
     endsReplacedSession: true,
-    answerCommon: async (open) => {
+    answerCommon: async (open, mode) => {
       // Read AFTER step 6, so a start the beat made is the answer's subject.
       const view = await courtFocusOf(court.link);
       const subject = subjectOf(view.focus);
       const latest = subject === null ? null : await latestSession(subject);
       // C2: set only while the start is in flight (claimed, no session row, no refusal, inside the starting window); once its session
       // exists the claim answers not-in-flight and the usual `next` comes back.
-      return courtCommon(court, code, view, { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode: open?.mode ?? null }, deps, now, startingFixtureId);
+      return courtCommon(court, code, view, { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode }, deps, now, startingFixtureId);
     },
   };
 }

@@ -46,6 +46,7 @@ import {
   replayFailure, replayFailureOutcome,
 } from "@/server/video/domain/replay-move";
 import { partNumbers } from "@/server/video/domain/replay-parts";
+import { outputInputMatch } from "@/server/video/output-input";
 import { readReplayEntries } from "@/server/video/replay-entries";
 import type { ReplayHost } from "@/server/video/replay-ports";
 import { seaznCostArmed } from "./seazn-cost";
@@ -107,9 +108,10 @@ export async function runSeaznReplays(deps: SeaznReplayDeps, opts: SeaznReplayOp
 
 interface DiscoveryInput { id: string; session_id: string; org_id: string; fixture_id: string; uid: string; session_created_at: Date }
 
-/** The programme inputs discovery lists now (G-A, G-F), oldest session first. The inputs side is V542's discovery index's
- *  predicate (review m4), so it is read through that index rather than scanned every minute (seazn-replays-migration.test.ts
- *  explains this very statement). */
+/** The OUTPUT inputs discovery lists now (G-A, G-F; Stage A Task 6: video/output-input.ts — the programme input of a composed
+ *  session, the camera of a passthrough one), oldest session first. The inputs side is V563's discovery index's predicate (review
+ *  m4), so it is read through that index rather than scanned every minute (seazn-replays-migration.test.ts explains this very
+ *  statement); the role is the session's mode's, a condition on the joined session row. */
 export function replayDiscoveryQuery(exec: typeof sql | Tx, a: { now: Date; orgIds?: readonly string[] }) {
   const graceCut = new Date(a.now.getTime() - FINALISATION_GRACE_SECONDS * 1000);
   const decidedCut = new Date(a.now.getTime() - SEAZN_REPLAY_DELAY_MINUTES * MIN);
@@ -119,7 +121,7 @@ export function replayDiscoveryQuery(exec: typeof sql | Tx, a: { now: Date; orgI
       from fixture_stream_inputs i
       join fixture_stream_sessions s on s.id = i.session_id
       join fixtures f on f.id = s.fixture_id
-     where s.destination_kind = 'seazn' and i.role = 'programme' and i.ingest_input_id is not null
+     where s.destination_kind = 'seazn' and ${outputInputMatch(exec)} and i.ingest_input_id is not null
        and i.replays_discovered_at is null and s.state in ${exec([...TERMINAL_STATES])}
        and coalesce(s.ended_at, s.created_at) < ${graceCut}
        and ((f.finished_at is not null and f.finished_at <= ${decidedCut})

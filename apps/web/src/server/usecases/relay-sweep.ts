@@ -47,6 +47,7 @@ import type { IngestVideo, RunnerListing } from "@/server/relay/ports";
 import { recordEvent, recordStorageSnapshot } from "@/server/relay/telemetry";
 import { framesBucketIsPublic } from "@/lib/supabase-storage";
 import { purgeOrphanFrames } from "@/server/sponsors/airings";
+import { outputInputMatch } from "@/server/video/output-input";
 import { replayDriver } from "@/server/video/replay-driver";
 import { type SeaznCostDeps, measureSeaznDelivery, purgeDeletedOrgReplays, purgeFixturelessReplays, seaznCostArmed } from "./seazn-cost";
 import { purgeBunnyWebhookEvents } from "./seazn-replay-webhook";
@@ -568,18 +569,18 @@ export async function sweepStreamSessions(
     union
     select ingest_input_uid as uid from fixture_stream_sessions where ingest_input_uid in ${sql(namedInputs)}`).map((r) => r.uid));
   const isOwned = (v: RetainedVideo) => v.inputId !== null && owned.has(v.inputId);
-  // Seazn Task 18 (controller ruling 2026-11-20): a recording of a Seazn session's PROGRAMME input is the replay Phase 2
+  // Seazn Task 18 (controller ruling 2026-11-20): a recording of a Seazn session's OUTPUT input (Stage A Task 6,
+  // video/output-input.ts: the programme input of a composed session, the camera of a passthrough one) is the replay Phase 2
   // moves to Bunny, so it is HELD here whatever SEAZN_HOSTED_LIVE / SEAZN_HOSTED_REPLAY say (no flag is read); its deletion
   // is the mover's or the Bunny webhook's once a playable copy exists (Tasks 24, 27), or Cloudflare's own at 30 days. The
   // hold only REMOVES from the owned set — it can never add a video to a delete. Its input stays named by a listed video, so
-  // C2's rule below defers it. Keyed by the programme row's uid and by the session's own output uid (provision.ts: the
-  // programme on a composed session, kept after the input row lets go of its id). The second arm is DEFENSIVE (review m3):
-  // today an input row keeps its uid while any recording names it, so the first arm already covers it. Unscoped, as
-  // ownership is.
+  // C2's rule below defers it. Keyed by the output row's uid and by the session's own output uid (provision.ts, kept after the
+  // input row lets go of its id). The second arm is DEFENSIVE (review m3): today an input row keeps its uid while any recording
+  // names it, so the first arm already covers it. Unscoped, as ownership is.
   const heldBy = new Map(namedInputs.length === 0 ? [] : (await sql<{ uid: string; session_id: string }[]>`
     select i.ingest_input_id as uid, s.id as session_id from fixture_stream_inputs i
       join fixture_stream_sessions s on s.id = i.session_id
-     where s.destination_kind = 'seazn' and i.role = 'programme' and i.ingest_input_id in ${sql(namedInputs)}
+     where s.destination_kind = 'seazn' and ${outputInputMatch(sql)} and i.ingest_input_id in ${sql(namedInputs)}
     union
     select s.ingest_input_uid as uid, s.id as session_id from fixture_stream_sessions s
      where s.destination_kind = 'seazn' and s.ingest_input_uid in ${sql(namedInputs)}`).map((r) => [r.uid, r.session_id] as const));

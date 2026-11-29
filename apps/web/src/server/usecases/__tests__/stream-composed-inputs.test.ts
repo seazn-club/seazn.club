@@ -382,8 +382,9 @@ describe.skipIf(!HAS_DB)("R2004: composed provisioning — two inputs, the outpu
     expect(r.ingest.enabledCalls, "both cameras OFF, in slot order, once each — B never named").toEqual([
       { inputId: a!.inputId, enabled: false }, { inputId: a2.inputId, enabled: false },
     ]);
-    expect(switched.mock.calls.map((c) => c[2]), "each call carries the session, its slot and its role").toEqual([
-      { sessionId, slot: 0, role: "camera" }, { sessionId, slot: 1, role: "camera" },
+    // Stage A Task 6: and its row's access (null: a composed session's cameras are unsigned), so a signed camera is never downgraded.
+    expect(switched.mock.calls.map((c) => c[2]), "each call carries the session, its slot, its role and its access").toEqual([
+      { sessionId, slot: 0, role: "camera", access: null }, { sessionId, slot: 1, role: "camera", access: null },
     ]);
     expect(r.ingest.isEnabled(a!.inputId) || r.ingest.isEnabled(a2.inputId), "no camera is left on").toBe(false);
     expect(r.ingest.isEnabled(b!.inputId), "B is untouched").toBe(true);
@@ -396,7 +397,7 @@ describe.skipIf(!HAS_DB)("R2004: composed provisioning — two inputs, the outpu
     expect((await currentSession(r.auth, r.fixtureId, r.deps))!.state, "premise: the phone connected and the session is live (so the Stop has a replay to fill)").toBe("live");
     sentry.captureError.mockClear();
     dbFault.hits = 0;
-    dbFault.match = /select ingest_input_id as uid, slot from fixture_stream_inputs/;
+    dbFault.match = /select ingest_input_id as uid, slot, access from fixture_stream_inputs/;
     let stopped: Awaited<ReturnType<typeof stopSession>>;
     try {
       stopped = await stopSession(r.auth, r.fixtureId, sessionId, r.deps);
@@ -1308,7 +1309,7 @@ function parkCameraRead() {
   const reached = new Promise<void>((res) => { parked = res; });
   dbGate.open = new Promise<void>((res) => { release = res; });
   dbGate.parked = parked;
-  dbGate.match = /select ingest_input_id as uid, slot from fixture_stream_inputs/;
+  dbGate.match = /select ingest_input_id as uid, slot, access from fixture_stream_inputs/;
   return { reached, release };
 }
 /** Ends a session whose creates are all still held, and resolves when the end's own effects have run. A passthrough Stop

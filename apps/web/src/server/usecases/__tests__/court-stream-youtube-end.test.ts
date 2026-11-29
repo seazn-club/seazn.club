@@ -8,14 +8,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const tails = vi.hoisted(() => ({ queue: [] as (() => unknown)[] }));
 vi.mock("@/lib/deferred", () => ({ deferred: (fn: () => unknown) => { tails.queue.push(fn); } }));
-// Stage A (decision 21): a court's start streams the camera (`startModeFor`). The C1 cases pin the COMPOSED court path, which
-// stays in the code, compiled and tested, so they ask for it through the one seam every start reads.
-const startMode = vi.hoisted(() => ({ forced: null as "composed" | null }));
-// Overridden at the constant `startModeFor` returns (lib/stream-settings, no import cycle), so every start path sees it.
-vi.mock("@/lib/stream-settings", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/stream-settings")>();
-  return { ...real, get STAGE_A_START_MODE() { return startMode.forced ?? real.STAGE_A_START_MODE; } };
-});
 async function runTails(): Promise<void> {
   while (tails.queue.length > 0) {
     const fn = tails.queue.shift()!;
@@ -33,7 +25,7 @@ import { FakeYouTube } from "@/server/youtube/fake";
 import { postBeat } from "../capture-phone";
 import { linkCourtStream, setCourtStream } from "../court-streams";
 import { grantCredits } from "../stream-credits";
-import { stopSession, tickSession, type SessionDeps } from "../stream-sessions";
+import { startBroadcast, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
 import { runCourtBroadcastEnd } from "../stream-sessions/court-end";
 import { endDueBroadcasts } from "@/server/youtube/end-step";
 import { readEndFacts } from "@/server/youtube/end-rule";
@@ -75,6 +67,7 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
   let day: Day;
   let A: string; let B: string; let C: string;
   let targetId: string;
+  let linkId: string;
   let qr: { code: string; tok: string };
   let now: number;
   let deps: SessionDeps;
@@ -99,6 +92,7 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
     (deps.youtube as FakeYouTube).setAutoVideo(true);   // video on the stream takes a ready broadcast live, as YouTube's auto-start does
     const shown = await linkCourtStream(day.auth, day.comp.id, { courtId: day.courts.c2, targetId, day: DAY }, at(0));
     qr = { code: shown.qr!.code, tok: shown.qr!.tok };
+    linkId = shown.id;
     // Three matches on Court 2, 10:00Z, 10:30Z and 11:00Z, none switched on yet.
     await place(day, A, 0, day.courts.c2);
     await place(day, B, 30, day.courts.c2);
@@ -143,7 +137,24 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
     pairing_id: string | null;
   }[]>`select state, end_reason, court_link_id, target_id, start_cause, fixture_id, pairing_id from fixture_stream_sessions where id = ${sid}`)[0]!;
   /** `fixtureId` switched on, kicked off at `minute`, started by the court phone's beat and live on its next one. */
-  const autoLive = async (fixtureId: string, minute: number, named: string | null = null, composed = false): Promise<string> => {
+  /** Stage A (decision 21): a court's start streams the camera (`startModeFor`). The C1 cases pin the COMPOSED court path, which
+   *  stays in the code, so they start it through the one start path the court's automatic start takes (`startBroadcast`, on the
+   *  court's link and P's pairing, the YouTube broadcast prepared there), its mode stated — capture-court.test.ts's form. A
+   *  composed session goes live once its runner is up (not driven here); it is started, which is all C1 needs. */
+  const composedStarted = async (fixtureId: string, minute: number): Promise<string> => {
+    await streamOn(fixtureId);
+    atMin(minute);
+    await kickoff(fixtureId, minute);
+    const [pairing] = await sql<{ id: string }[]>`select id from fixture_stream_pairings where phone = ${P} and ended_at is null`;
+    const { sessionId } = await startBroadcast(
+      { userId: day.auth.userId!, orgId: day.orgId, source: "auto", pairingId: pairing!.id }, fixtureId,
+      { targetId, startCause: "automatic", phone: "present", mode: "composed", courtLinkId: linkId, autoStartedAt: clock() }, deps,
+    );
+    expect((await sessionRow(sessionId)).fixture_id).toBe(fixtureId);
+    now += SEC;
+    return sessionId;
+  };
+  const autoLive = async (fixtureId: string, minute: number, named: string | null = null): Promise<string> => {
     await streamOn(fixtureId);
     atMin(minute);
     await kickoff(fixtureId, minute);
@@ -156,8 +167,7 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
     expect((await sessionRow(go.sid)).fixture_id).toBe(fixtureId);
     now += SEC;
     const next = (await beat(P, { sid: go.sid, state: "publishing" })).state;
-    // A composed session goes live once its runner is up (not driven here); it is started, which is all C1 needs.
-    if (!composed) expect(next, "premise: it went live").toBe("live");
+    expect(next, "premise: it went live").toBe("live");
     return go.sid;
   };
   /** Runs the queued tails with a sleep that moves the test's clock instead of waiting; answers each tail's sleeps (ms). */
@@ -264,10 +274,9 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
 
   it("C1 (device check 2): a COMPOSED court session still `ending` at its Stop T, completing at T + 56 s, result at T - 30 s: the end runs at T + 30 s, while the session is still ending", async () => {
     process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-end-test";   // composed: the stop waits on the runner's exit
-    startMode.forced = "composed";
     try {
       sleeps.length = 0;
-      const sidA = await autoLive(A, 0, null, true);
+      const sidA = await composedStarted(A, 0);
       // The result at T - 30 s, then the stop at T (the court's 30 s auto-stop delay; here through the Stop path, since the fake runner
       // is not driven to live and a sweep would fail the session as a start that never came up).
       await decide(A, 1);
@@ -305,17 +314,15 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
       expect(await endDueBroadcasts(deps.youtube!, { now: () => new Date(T + 90 * SEC), budgetMs: 15_000, orgIds: [day.orgId] })).toMatchObject({ ended: 0, failed: 0 });
       expect(completes()).toBe(1);
     } finally {
-      startMode.forced = null;
       delete process.env.RELAY_IMAGE;
     }
   });
 
   it("C1: an unfinished match's `ending` composed court session still holds the end (the tail leaves it to the cron)", async () => {
     process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-end-test";
-    startMode.forced = "composed";
     try {
       sleeps.length = 0;
-      const sidA = await autoLive(A, 0, null, true);
+      const sidA = await composedStarted(A, 0);
       tails.queue.length = 0;
       await stopSession(day.auth, A, sidA, deps);
       expect((await sessionRow(sidA)).state, "premise: composed, still ending").toBe("ending");
@@ -323,7 +330,6 @@ describe.skipIf(!HAS_DB)("court stream: the YouTube broadcast ends 30 s after a 
       expect(await endTail(sidA)).toBe(false);
       expect(completes()).toBe(0);
     } finally {
-      startMode.forced = null;
       delete process.env.RELAY_IMAGE;
     }
   });

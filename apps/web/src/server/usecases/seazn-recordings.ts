@@ -34,7 +34,8 @@ import "server-only";
 // whatever they are. The pass never throws past one recording; the route wraps the whole pass so a throw (the database down) is
 // one failure and the firing goes on. No token is minted here, and nothing logged holds more than ids and an error's class
 // (a database error can echo a connection string: route.ts `endYoutube`).
-import { sql } from "@/lib/db";
+import { sql, type Tx } from "@/lib/db";
+import { outputInputMatch } from "@/server/video/output-input";
 import { log } from "@/server/logger";
 import { fireStreamPresenceRevalidate } from "@/server/public-site/revalidate";
 import { DELETE_RECORDING_AFTER_DAYS, FINALISATION_GRACE_SECONDS, MAX_DURATION_MINUTES, SEAZN_REPLAY_CALL_TIMEOUT_MS } from "@/server/relay/config";
@@ -58,7 +59,7 @@ export const SEAZN_PASS_LOGGED_IDS_MAX = 10;
  *  - `deferred`: inputs the slice did not reach. */
 export interface SeaznPassResult { locked: number; relocked: number; refused: number; failed: number; deferred: number }
 
-/** Sessions whose programme input may hold a recording: live, ending or ended (brief). Requested, provisioning and warming are
+/** Sessions whose output input may hold a recording: live, ending or ended (brief). Requested, provisioning and warming are
  *  left to the first pass after the session goes live. */
 const RECORDING_STATES: readonly SessionState[] = ["live", "ending", ...TERMINAL_STATES];
 /** Task 39: Cloudflare can play this recording: its state is `ready` and its own `readyToStream` does not say otherwise (null, the
@@ -71,6 +72,20 @@ const finished = (v: IngestVideo): boolean => playable(v) || v.state === "error"
 const RECORDING = "live-inprogress";
 
 interface SeaznInput { id: string; session_id: string; org_id: string; fixture_id: string | null; uid: string; state: SessionState; end_ref: Date }
+
+/** The OUTPUT inputs the pass lists now (Stage A Task 6: video/output-input.ts — the programme input of a composed Seazn session,
+ *  the camera of a passthrough one), oldest session first. The inputs side is V563's unlocked index's predicate, so it is read
+ *  through that index rather than scanned every minute (seazn-replays-migration.test.ts plans this very statement); the role is
+ *  the session's mode's, a condition on the joined session row. */
+export function seaznLockQuery(exec: typeof sql | Tx, a: { orgIds?: readonly string[] }) {
+  return exec<SeaznInput[]>`
+    select i.id, i.session_id, s.org_id, s.fixture_id, i.ingest_input_id as uid, s.state, coalesce(s.ended_at, s.created_at) as end_ref
+      from fixture_stream_inputs i join fixture_stream_sessions s on s.id = i.session_id
+     where s.destination_kind = 'seazn' and ${outputInputMatch(exec)} and i.ingest_input_id is not null
+       and i.recordings_locked_at is null and s.state in ${exec([...RECORDING_STATES])}
+       ${a.orgIds ? exec`and s.org_id in ${exec([...a.orgIds])}` : exec``}
+     order by s.created_at, i.id`;
+}
 
 /** Phase 1 review I3: when Cloudflare is to delete a Seazn recording, sent in the lock's own edit. The input's retention
  *  (DELETE_RECORDING_AFTER_DAYS, which Cloudflare counts from when the recording is READY) from the recording's CREATION, plus the
@@ -135,13 +150,7 @@ export async function lockSeaznRecordings(
   const nowMs = opts.now.getTime();
   const out: SeaznPassResult = { locked: 0, relocked: 0, refused: 0, failed: 0, deferred: 0 };
 
-  const inputs = await sql<SeaznInput[]>`
-    select i.id, i.session_id, s.org_id, s.fixture_id, i.ingest_input_id as uid, s.state, coalesce(s.ended_at, s.created_at) as end_ref
-      from fixture_stream_inputs i join fixture_stream_sessions s on s.id = i.session_id
-     where s.destination_kind = 'seazn' and i.role = 'programme' and i.ingest_input_id is not null
-       and i.recordings_locked_at is null and s.state in ${sql([...RECORDING_STATES])}
-       ${orgIds ? sql`and s.org_id in ${sql(orgIds)}` : sql``}
-     order by s.created_at, i.id`;
+  const inputs = await seaznLockQuery(sql, { orgIds });
 
   for (let n = 0; n < inputs.length; n++) {
     const input = inputs[n]!;
