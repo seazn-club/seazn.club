@@ -83091,7 +83091,7 @@
     },
     "/api/v1/divisions/{id}/undo": {
       "post": {
-        "summary": "Undo the last structural edit: appends the inverse event, moves the watermark (results-guarded). Refused by name at an undo barrier, writing nothing: 409 SEED_CONFIRM_NOT_UNDOABLE (a confirmed seed proposal, `seed_confirmed`); 422 SWISS_LATE_ENTRY_NOT_UNDOABLE, SWISS_ROUNDS_CHANGE_NOT_UNDOABLE",
+        "summary": "Undo the last structural edit: appends the inverse event, moves the watermark (results-guarded). Refused by name at an undo barrier, writing nothing: 409 SEED_CONFIRM_NOT_UNDOABLE (a confirmed seed proposal, `seed_confirmed`); 422 SWISS_LATE_ENTRY_NOT_UNDOABLE, SWISS_ROUNDS_CHANGE_NOT_UNDOABLE; and 422 DE_SNAPSHOT_HAS_NO_LANE when putting a double elimination's lines back would restore one with no lane (its saved copy predates lanes: Rebuild fixtures draws the bracket again), also writing nothing",
         "tags": [
           "history"
         ],
@@ -83392,7 +83392,7 @@
     },
     "/api/v1/divisions/{id}/redo": {
       "post": {
-        "summary": "Redo the next edit (Word-like linear history). Refused by name across an undo barrier, as Undo is (409 SEED_CONFIRM_NOT_UNDOABLE for a confirmed seed proposal)",
+        "summary": "Redo the next edit (Word-like linear history). Refused by name across an undo barrier, as Undo is (409 SEED_CONFIRM_NOT_UNDOABLE for a confirmed seed proposal), and refused by name when a double elimination's saved lines carry no lane (422 DE_SNAPSHOT_HAS_NO_LANE)",
         "tags": [
           "history"
         ],
@@ -84544,7 +84544,7 @@
     },
     "/api/v1/divisions/{id}/restore": {
       "post": {
-        "summary": "Undo back to a checkpoint (confirm: true; results-guarded). A loop of Undos, so it stops at an undo barrier and is refused by name (409 SEED_CONFIRM_NOT_UNDOABLE at a confirmed seed proposal); the steps taken before it stay",
+        "summary": "Undo back to a checkpoint (confirm: true; results-guarded). A loop of Undos, so it stops at an undo barrier and is refused by name (409 SEED_CONFIRM_NOT_UNDOABLE at a confirmed seed proposal); the steps taken before it stay; likewise 422 DE_SNAPSHOT_HAS_NO_LANE when a step would restore a double-elimination line with no lane",
         "tags": [
           "history"
         ],

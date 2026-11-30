@@ -219,9 +219,10 @@ export function HistoryPanel({
         // B4 re-review N-1: with the reader's locale, so the sentence's numbers group their way.
         setError(undoRefusalText(err.code, err.extra, msg, locale));
       } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
-        // W6 app PR B Task 0 Step 6c: an Undo, Redo or Restore that would put back a double-elimination line with no lane
-        // (DE_SNAPSHOT_HAS_NO_LANE), or a Redo whose generator finds fewer than 2 entrants (DE_TOO_FEW_ENTRANTS), said off the code in the
-        // reader's language - never the server's English sentence.
+        // W6 app PR B Task 0 Step 6c: an Undo, Redo or Restore that would put back a double-elimination line with no lane is refused by
+        // DE_SNAPSHOT_HAS_NO_LANE (history/restore.ts). Said off the code, in the reader's language - never the server's English sentence -
+        // and for the whole double-elimination family (lib/double-elim-refusals.ts), not that one code. Only DE_SNAPSHOT_HAS_NO_LANE is proved
+        // to come from a step; DE_TOO_FEW_ENTRANTS is the generator's (a Redo that regenerates a draw would raise it after the step commits).
         setError(doubleElimRefusalText(err.code, err.extra, msg));
       } else {
         // Deliberately NOT blanket-suppressed. Every refusal this client can

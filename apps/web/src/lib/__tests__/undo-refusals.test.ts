@@ -43,8 +43,10 @@ describe("undoRefusalKey — a refusal of either family to its own sentence key"
     expect(rr, "the late entry's barrier is a round-robin code").toContain("RR_LATE_ENTRY_NOT_UNDOABLE");
   });
 
-  // W6 app PR B Task 0 Step 6c: a double elimination's Undo/Redo/Restore can be refused by name too (a snapshot with no lane; a Redo that
-  // re-runs the generator over a field of fewer than 2) - a fourth family, routed to its own table, never to Swiss's fallback.
+  // W6 app PR B Task 0 Step 6c: a double elimination's Undo/Redo/Restore can be refused by name too - `DE_SNAPSHOT_HAS_NO_LANE`, raised by
+  // `restoreFixtures`, is the one a history step is proved to raise (double-elim-ext-key.test.ts); the family's other code, DE_TOO_FEW_ENTRANTS,
+  // is thrown by the generator (Generate, Rebuild) and a Redo that re-runs it is not driven here. A fourth family, routed to its own
+  // table, never to Swiss's fallback: this test proves the routing of every code the table holds, not which door raises which.
   it("W6 routes every double-elimination code to its own table's key", () => {
     const de = Object.keys(DOUBLE_ELIM_REFUSALS) as DoubleElimRefusalCode[];
     let checked = 0;

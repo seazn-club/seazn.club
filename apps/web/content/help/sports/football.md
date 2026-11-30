@@ -51,7 +51,7 @@ In the division's rules, football has settings for extra time, penalty shoot-out
 > **Example**
 > Hawks and Rockets finish level on points. Hawks beat Rockets 2–1 when they met, so Hawks rank above Rockets even if Rockets have the better goal difference overall. Head-to-head is checked before goal difference.
 
-When sides are level, the division's **Standings** tab lists the order under "Tie-break cascade": points, head-to-head, head-to-head difference, head-to-head scoring, goal difference, goals scored, fair play, then a drawing of lots. A shoot-out in a league or group stage counts as a draw for both sides plus a bonus point for the winner on kicks. See [knockout deciders](/help/scoring/knockout-deciders).
+When sides are level, the division's **Standings** tab lists the order under "Tie-break cascade": points, head-to-head, head-to-head difference, head-to-head scoring, head-to-head re-applied, goal difference, goals scored, fair play, then a drawing of lots. "Head-to-head re-applied" repeats the head-to-head checks among only the sides that are still level after they have run, so for two sides left level it is the match they played against each other. A shoot-out in a league or group stage counts as a draw for both sides plus a bonus point for the winner on kicks. See [knockout deciders](/help/scoring/knockout-deciders).
 
 ## Recording level
 

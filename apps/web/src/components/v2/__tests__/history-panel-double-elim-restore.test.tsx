@@ -1,7 +1,8 @@
 // W6 double elimination, app PR B Task 0 Step 6c: the History panel says a double elimination's own refusals in the reader's language.
 //
 // An Undo, Redo or Restore that would put back a double-elimination line with no `ext_key` is refused by name, `DE_SNAPSHOT_HAS_NO_LANE`
-// (`history/restore.ts`), and a Redo whose generator finds fewer than 2 entrants answers `DE_TOO_FEW_ENTRANTS`. Without a branch for the family
+// (`history/restore.ts`); the family's other code, `DE_TOO_FEW_ENTRANTS`, is the generator's and is rendered here only because the panel's
+// branch is by family (nothing here proves a history step raises it). Without a branch for the family
 // the panel falls through to the server's English sentence. Harness: history-panel-roundrobin-late-entry.test.tsx's (no provider tree, so
 // `useMsg` falls back to the English catalogue; every refusal carries a server sentence that DIFFERS from the dictionary's).
 import { describe, expect, it, vi } from "vitest";

@@ -1,8 +1,9 @@
 // W6 double elimination, app PR A, Task 11 (RB6-E1, RB6-E2; design §5.5): a double elimination with 0 or 1 entrants is refused BY NAME.
 //
 // Before this the app already refused (generate-tx.ts `entrants.length < 2`, for every stage kind) but with the generic STAGE_NOT_READY, so the
-// organiser read "This stage isn't ready yet." The refusal now carries `DE_TOO_FEW_ENTRANTS` (422) and is thrown before any generator call, so it
-// holds on the installed engine 10.0.x whatever that engine does below 2 (it returns the winners' fixtures and no grand final, and throws nothing).
+// organiser read "This stage isn't ready yet." The refusal now carries `DE_TOO_FEW_ENTRANTS` (422) and is thrown before any generator call, so
+// the organiser reads the app's own sentence whatever the engine does below 2 (10.x returned the winners' fixtures and no grand final; 11.0.0 on
+// throws CONFIG_INVALID `double_elim_needs_two`, which has no sentence in the reader's language).
 //
 // Every refusal test asserts the CODE, never "refused": the generic STAGE_NOT_READY check still refuses, so a test that only awaited a rejection
 // would stay green with the new throw deleted. Expected values are the rulebook's (the code, its status, "at least 2"); the lines a field of 2 and

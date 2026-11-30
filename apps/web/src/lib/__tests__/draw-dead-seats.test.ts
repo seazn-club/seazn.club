@@ -117,11 +117,32 @@ describe("W6 drawDeadSeats", () => {
   32: { void: [], oneDead: [] },
   };
 
+  /** The sizes' drop lines whose loser feed comes from a winners'-bracket game of a DIFFERENT index than their own: the installed generator's
+   *  crossed wiring, read from its own feeds (a straight drop `lb-r{L}-i{j}` takes the loser of `wb-r*-i{j}`). Drop rounds are the odd
+   *  losers'-bracket rounds of the generator's numbering. */
+  function crossedDropLines(draw: readonly DrawLine[]): string[] {
+    const out: string[] = [];
+    for (const l of draw) {
+      const m = /^lb-r(\d+)-i(\d+)$/.exec(l.id);
+      if (m === null || Number(m[1]) % 2 === 0) continue;
+      const loser = [l.homeFrom, l.awayFrom].find((f) => f?.side === "loser" && f.id.startsWith("wb-"));
+      if (loser === undefined) continue;
+      const from = /-i(\d+)$/.exec(loser.id);
+      if (from !== null && Number(from[1]) !== Number(m[2])) out.push(l.id);
+    }
+    return out;
+  }
+
   it("X-DE-7 the draw-dead set does not depend on the drop order: straight (frozen, engine 10.0.4) = reference table = installed crossed generator, n = 2..32", () => {
+    // differential: the claim is only worth its name where the installed generator's drops are NOT the straight ones, and the field has dead
+    // lines to move. `crossedWithDead` counts those sizes (each is read off the generator's own feeds, never typed); at each of them the wiring
+    // differs from the frozen engine-10 straight draw and the dead set must still be the same one. A set that followed the drop order would
+    // fail there and nowhere else.
     const POWERS = new Set([2, 4, 8, 16, 32]);
     let sizes = 0;
     let withDead = 0;
     let namedEmpty = 0;
+    let crossedWithDead = 0;
     for (let n = 2; n <= 32; n++) {
       const draw = drawOf(n);
       expect(draw.length, `n=${n}: the installed generator drew lines`).toBeGreaterThan(0);
@@ -146,12 +167,14 @@ describe("W6 drawDeadSeats", () => {
       } else {
         expect(got.lines.size, `n=${n}: a field that is not a power of two has dead lines`).toBeGreaterThan(0);
         withDead++;
+        if (crossedDropLines(draw).length > 0) crossedWithDead++;
       }
       sizes++;
     }
     expect(sizes, "anti-vacuity: sizes checked").toBe(31);
     expect(withDead, "sizes that are not a power of two, each with dead lines").toBe(26);
     expect(namedEmpty, "the named empty cases: 2, 4, 8, 16, 32").toBe(5);
+    expect(crossedWithDead, "differential witnesses: sizes with dead lines whose drops the installed generator crosses").toBeGreaterThanOrEqual(1);
   });
 
   it("X-DE-7 W6 drawDeadSeats: n=5 marks LB 2.2 through the winner edge", () => {

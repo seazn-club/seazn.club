@@ -29,7 +29,7 @@ import { snapshotFixtures } from "../fixture-snapshot";
 import { createCheckpoint, restoreCheckpoint, undoDivision } from "../history";
 import { restoreFixtures } from "../history/restore";
 import { startDivision } from "../schedule";
-import { addFixture, createStages, generateStageFixtures } from "../stages";
+import { addFixture, createStages, generateStageFixtures, rebuildStageFixtures } from "../stages";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -143,20 +143,27 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     expect(rowsChecked, "anti-vacuity: rows checked").toBeGreaterThan(brackets);
   }, 240_000);
 
-  dbIt("W6 a Rebuild keeps every double-elimination fixture keyed and laned", async () => {
-    // Rebuild = Generate again after the roster changed, before Start (`regenerateStageInTx`).
-    const r = await seedDe(5, { config: { bracketReset: true } });
-    const before = await expectEveryRowHasALane(r.stageId, "n=5 before");
-    // five -> nine: a frame of 8 becomes a frame of 16, so the Rebuild visibly drew the new field (six would draw the same 15 lines as five).
-    await createEntrants(
-      r.auth,
-      r.divisionId,
-      [6, 7, 8, 9].map((seed) => ({ kind: "individual" as const, display_name: `E${seed}`, seed, members: [] })),
-    );
-    await generateStageFixtures(r.auth, r.stageId);
-    const after = await expectEveryRowHasALane(r.stageId, "n=9 after Rebuild");
-    expect(after, "the Rebuild drew the new field (a frame of 16 holds more lines than a frame of 8)").toBeGreaterThan(before);
-  });
+  // Two doors draw a drawn stage again after the roster changed, before Start: Generate (`generateStageFixtures`, which re-runs the
+  // generator over the stage) and the explicit Rebuild button (`rebuildStageFixtures`, delete + regenerate in one transaction). Both are driven.
+  const DOORS = [
+    ["Generate again (generateStageFixtures)", (auth: AuthCtx, stageId: string) => generateStageFixtures(auth, stageId)],
+    ["an explicit Rebuild (rebuildStageFixtures)", (auth: AuthCtx, stageId: string) => rebuildStageFixtures(auth, stageId)],
+  ] as const;
+  for (const [door, redraw] of DOORS) {
+    dbIt(`W6 ${door} after the roster grew keeps every double-elimination fixture keyed and laned`, async () => {
+      const r = await seedDe(5, { config: { bracketReset: true } });
+      const before = await expectEveryRowHasALane(r.stageId, "n=5 before");
+      // five -> nine: a frame of 8 becomes a frame of 16, so the redraw visibly drew the new field (six would draw the same 15 lines as five).
+      await createEntrants(
+        r.auth,
+        r.divisionId,
+        [6, 7, 8, 9].map((seed) => ({ kind: "individual" as const, display_name: `E${seed}`, seed, members: [] })),
+      );
+      await redraw(r.auth, r.stageId);
+      const after = await expectEveryRowHasALane(r.stageId, `n=9 after ${door}`);
+      expect(after, `${door} drew the new field (a frame of 16 holds more lines than a frame of 8)`).toBeGreaterThan(before);
+    });
+  }
 
   dbIt("W6 a history restore puts back every double-elimination fixture keyed and laned", async () => {
     const r = await seedDe(8, { config: { bracketReset: true }, later: true });
@@ -180,7 +187,12 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     const r = await seedDe(5, { config: { bracketReset: true } });
     await startDivision(r.auth, r.divisionId);
     const before = await expectEveryRowHasALane(r.stageId, "n=5 started");
-    await createEntrants(r.auth, r.divisionId, [{ kind: "individual" as const, display_name: "Late", seed: null, members: [] }]);
+    const [late] = await createEntrants(r.auth, r.divisionId, [{ kind: "individual" as const, display_name: "Late", seed: null, members: [] }]);
+    // Premise guard: the arrival really was seated on a line of the bracket. Without it "no new row, every row keyed" would also hold for a
+    // late entry that placed nobody.
+    const [seated] = await sql<{ n: number }[]>`
+      select count(*)::int as n from fixtures where stage_id = ${r.stageId} and (home_entrant_id = ${late!.id} or away_entrant_id = ${late!.id})`;
+    expect(seated!.n, "premise: the late player sits on a line of the bracket").toBeGreaterThan(0);
     const after = await expectEveryRowHasALane(r.stageId, "n=5 after the late entry");
     expect(after, "a late entry places the newcomer on a reopened line and writes no new row").toBe(before);
   }, 240_000);

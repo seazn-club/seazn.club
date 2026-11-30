@@ -1,7 +1,7 @@
 {
   "facts": {
     "footballFirstTieBreak": "head-to-head",
-    "footballOrder": "head-to-head, head-to-head difference, head-to-head scoring, goal difference, goals scored, fair play, drawing of lots",
+    "footballOrder": "head-to-head, head-to-head difference, head-to-head scoring, head-to-head re-applied, goal difference, goals scored, fair play, drawing of lots",
     "cricketFirstTieBreak": "wins",
     "cricketOrder": "wins, net run rate, head-to-head, seeding, drawing of lots",
     "boardgameFirstTieBreak": "direct encounter",
@@ -61,7 +61,7 @@
       [
         "Football",
         "Points",
-        "head-to-head, head-to-head difference, head-to-head scoring, goal difference, goals scored, fair play, drawing of lots"
+        "head-to-head, head-to-head difference, head-to-head scoring, head-to-head re-applied, goal difference, goals scored, fair play, drawing of lots"
       ],
       [
         "Cricket",

@@ -47,4 +47,6 @@ AI restore points are separate. They are listed under **AI restore points**, the
 
 Undo, redo and restore change the timetable only. If a step would touch a match that already has a result or scoring recorded, it stops and says so: **A match this change touches has a result or scoring recorded, so it can't be undone or redone.** The restore window adds that a change that can't be undone, such as a confirmed draw, stops the restore there.
 
+A double-elimination bracket can stop a step too. If the saved copy of its lines has lines with no place in the bracket, the step stops and writes nothing: **This step can't be undone: the saved copy of this bracket has lines with no place in it. Use Rebuild fixtures to draw the bracket again.**
+
 A frozen schedule switches all of this off until you unfreeze it. See [pinned slots and freezing](/help/scheduling/locks).
