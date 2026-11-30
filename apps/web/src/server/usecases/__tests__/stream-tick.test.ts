@@ -19,6 +19,7 @@ import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { PROGRAMME_PHASES, type ProgrammePhaseWire } from "@/lib/relay-phase";
 import { FIXTURE_CHANGED_EVENT } from "@/lib/realtime-events";
 import { subscribeE2eBus } from "@/lib/e2e-realtime-bus";
+import { flushDeferred } from "@/lib/deferred";
 import { STREAM_POLL_MS } from "@/lib/stream-session-view";
 import { StreamLostCountdown } from "@/server/api-v1/schemas";
 import {
@@ -2258,6 +2259,7 @@ describe.skipIf(!HAS_DB)("per-sport overlay T2: a stored programme-phase change 
     const beat = async (phase: ProgrammePhaseWire | null) => {
       r.tick(1_000);
       await heartbeat(r.sessionId, token, phase === null ? { state: "playing" } : { state: "playing", programmePhase: phase }, r.deps);
+      await flushDeferred(); // the nudge is the beat's tail work (T2 review m2), never on its reply path
     };
     try {
       // The sequence, each step's expected count typed: null → live (a change), live (none), live → frozen (a change the

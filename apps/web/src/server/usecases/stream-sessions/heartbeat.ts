@@ -16,6 +16,7 @@ import { verifyRelayToken } from "@/server/relay/tokens";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
 import { publishFixtureUpdate } from "@/lib/realtime";
+import { deferred } from "@/lib/deferred";
 import { type Row, lockRow, readRow, storedPhaseOf } from "./session-row";
 import type { SessionDeps } from "./deps";
 import { apply } from "./apply";
@@ -130,7 +131,8 @@ export async function heartbeat(sessionId: string, token: string, body: RelayHea
     return { row: cur, superseded: false, previousRung, phaseChanged };
   })) as { row: Row; superseded: boolean; previousRung: unknown; phaseChanged: boolean };
   // After the commit, so a page that reads on the nudge reads the stored beat (the overlay's programme-phase fallback).
-  if (phaseChanged) await publishFixtureUpdate(before.fixture_id, "event");
+  // Tail work, as at the R29 call sites (T2 review m2): the beat's reply never waits on the broadcast.
+  if (phaseChanged) deferred(() => publishFixtureUpdate(before.fixture_id, "event"));
   await sampleBeat(sessionId, before.org_id, beat, deps);
   if (superseded) {
     log.info({ sid: sessionId, state: beat.state, att, attempt: before.runner_attempts }, "stream session: a beat from a superseded attempt's Machine is a sample only — the current attempt is untouched; the Machine is told to drain");
