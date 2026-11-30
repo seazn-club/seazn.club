@@ -25,6 +25,7 @@ import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { publicFixture, publicSchedule } from "@/server/usecases/public";
+import { publicFixtureBoard } from "@/server/usecases/external-play-read";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { CompetitionHubDoc } from "../competition-hub-schema";
@@ -110,6 +111,16 @@ describe.runIf(HAS_DB)("W6 every public reader leaves a stored void line out", (
       expect((err as HttpError).message, "the unknown id's own message").toBe((unknown as HttpError).message);
     }
     expect(await publicFixture(live[0]!.id), "positive pair: a real line answers").toBeTruthy();
+    // The watch island's board poll (`/public/fixtures/{id}/board`): the same 404 as an unknown id, never an empty 200 doc.
+    const unknownBoard = await publicFixtureBoard(randomUUID()).then(() => null, (e: unknown) => e);
+    expect(unknownBoard).toBeInstanceOf(HttpError);
+    for (const v of voids) {
+      const err = await publicFixtureBoard(v.id).then(() => null, (e: unknown) => e);
+      expect(err, "board: a void line is refused").toBeInstanceOf(HttpError);
+      expect((err as HttpError).status).toBe((unknownBoard as HttpError).status);
+      expect((err as HttpError).message).toBe((unknownBoard as HttpError).message);
+    }
+    expect(await publicFixtureBoard(live[0]!.id), "positive pair: a real line's board answers").toBeTruthy();
 
     // The calendar: whole-division and the personal feed of an entrant (the personal feed adds every seatless line by design).
     const [entrant] = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.division.id} order by seed limit 1`;

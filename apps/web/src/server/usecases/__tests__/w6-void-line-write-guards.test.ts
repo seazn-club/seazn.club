@@ -17,6 +17,7 @@ import { createEntrants } from "../entrants";
 import { startDivision, moveFixture } from "../schedule";
 import { createStages, generateStageFixtures } from "../stages";
 import { applyOfficialAssignments, autoAssignOfficials, createOfficial, listOfficials, patchFixtureOfficials } from "../officials";
+import { buildOfficialsPack } from "../officials-ai";
 import { createCourt, createVenue } from "../venues";
 import { seedOrg } from "./_seed";
 
@@ -128,5 +129,22 @@ describe.runIf(HAS_DB)("W6 the writers that reach a fixture by id refuse or skip
     const proposed = new Set(proposal.assignments.map((x) => x.fixtureId));
     expect([...proposed].filter((id) => voidIds.has(id)), "no official for a void line").toEqual([]);
     expect([...proposed].sort(), "every other line is proposed for").toEqual(expected);
+  }, 240_000);
+
+  it("W6 AI officials pack: a void line that holds a time (or is given one by the dry run) is not in the pack; every other open line still is", async () => {
+    const r = await rig();
+    const voidIds = new Set(r.voids.map((x) => x.id));
+    const expected = r.lines.filter((f) => !voidIds.has(f.id) && f.status !== "decided").map((f) => f.id).sort();
+    expect(expected.length, "premise: open lines to staff").toBeGreaterThan(0);
+    const pack = await buildOfficialsPack(r.auth, r.division.id, { instruction: "x", policy: POLICY });
+    expect(pack.fixtures.filter((f) => voidIds.has(f.id)), "no void line in the pack").toEqual([]);
+    expect(pack.fixtures.map((f) => f.id).sort(), "every other open line is").toEqual(expected);
+    // A dry-run time on the void line does not bring it in either.
+    const dry = await buildOfficialsPack(r.auth, r.division.id, {
+      instruction: "x",
+      policy: POLICY,
+      schedule: [...voidIds].map((fixture_id) => ({ fixture_id, scheduled_at: "2030-08-02T09:00:00.000Z", court_label: r.court.id })),
+    });
+    expect(dry.fixtures.filter((f) => voidIds.has(f.id)), "no void line in the dry-run pack").toEqual([]);
   }, 240_000);
 });
