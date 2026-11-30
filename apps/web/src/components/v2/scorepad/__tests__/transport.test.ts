@@ -109,6 +109,39 @@ describe("appendEvent — outcome mapping", () => {
     expect(outcome.data).toEqual({ seq: 8, state_summary: null, outcome: null, status: "in_play" });
   });
 
+  // R55: a Correct's answer names the void its transaction wrote, and the pad acks a QUEUED entry from it — so a value
+  // that is not a usable row must never get that far: absent, the pad sends the void on its own, as before R55.
+  it("a Correct's 201 keeps its void_event on the ok outcome", async () => {
+    const success = {
+      seq: 9,
+      state_summary: null,
+      outcome: null,
+      status: "in_play",
+      event_id: "r-9",
+      void_event: { seq: 8, event_id: "v-8" },
+    };
+    const { fn } = fakeFetch(() => fakeResponse(201, { ok: true, data: success }));
+    const outcome = await sessionTransport({ fetchFn: fn }).appendEvent("fx-1", { ...BODY, replaces_event_id: "e-1" });
+    expect(outcome).toEqual({ kind: "ok", data: success });
+  });
+
+  it.each([
+    ["null", null],
+    ["a string", "v-8"],
+    ["missing its seq", { event_id: "v-8" }],
+    ["a fractional seq", { seq: 8.5, event_id: "v-8" }],
+    ["an empty event_id", { seq: 8, event_id: "" }],
+    ["a numeric event_id", { seq: 8, event_id: 8 }],
+  ])("a void_event that is %s is dropped, so the pad sends that void on its own", async (_label, bad) => {
+    const success = { seq: 9, state_summary: null, outcome: null, status: "in_play", event_id: "r-9", void_event: bad };
+    const { fn } = fakeFetch(() => fakeResponse(201, { ok: true, data: success }));
+    const outcome = await sessionTransport({ fetchFn: fn }).appendEvent("fx-1", BODY);
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind !== "ok") return;
+    expect("void_event" in outcome.data).toBe(false);
+    expect(outcome.data).toEqual({ seq: 9, state_summary: null, outcome: null, status: "in_play", event_id: "r-9" });
+  });
+
   it("a 409 body's current_seq maps onto the conflict outcome's currentSeq", async () => {
     const { fn } = fakeFetch(() =>
       fakeResponse(409, { ok: false, error: { code: "SEQ_CONFLICT", message: "seq conflict", current_seq: 42 } }),

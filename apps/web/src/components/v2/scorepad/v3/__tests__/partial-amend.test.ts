@@ -40,9 +40,6 @@ import { badminton } from "@seazn/engine/sports/setbased";
 import { foldClient } from "../../module-client";
 import type { PadHostView } from "../types";
 import { amendPlan, isPartialDockAnswer, runAmend } from "../pad-host";
-import { enqueue, enqueueHeld, dropHeld, releaseHeld } from "../../queue";
-import { memoryQueueStore, type QueueStore } from "../../queue-store";
-import type { PendingEvent } from "../../types";
 import { canAmendRow, isNewestFoldingEvent, partialBadge, type ActivityEvent } from "../activity";
 import { RALLY_TYPE, badmintonSkinV3, buildDock } from "../skins/badminton";
 import type { TFn } from "../skins/badminton";
@@ -424,130 +421,43 @@ describe("amendPlan", () => {
 });
 
 // ---------------------------------------------------------------------------
-// runAmend — the CRITICAL from fix round 1, driven over a REAL queue
+// runAmend — R55: ONE Correct, never a replacement and then a void
 // ---------------------------------------------------------------------------
 //
-// WHAT THIS BLOCK IS FOR. Round 1 shipped the void as a SIBLING of the held
-// replacement. The drain could not reorder them, but the void sat parked and
-// live while the replacement spent a whole hold window in a DROPPABLE state —
-// and the pad offers the control that drops it (`ribbonUndoTarget` always
-// offers take-back on a held tap; the row's own Void routes to the same place).
-// One ordinary tap and the void drained ALONE: the original struck through with
-// nothing in its place, the score down a point, the pad deleting the very event
-// the scorer opened the amend to repair.
+// Until R55 `runAmend` made two pipeline calls: the held replacement, then a `core.void` of the original bound to it
+// (`dropWith`). The server answered them as two writes, and between the two every reader saw both events. `runAmend` now
+// makes ONE call, `submitCorrection`, and the pipeline sends the pair as one request (`replaces_event_id`) that the server
+// writes in one transaction.
 //
-// So this drives `runAmend` against the REAL `queue.ts` primitives over a REAL
-// `memoryQueueStore` — never a mock of them. The three states below are the
-// whole invariant, and the second one is the defect.
-//
-// It also closes the round's other IMPORTANT: the submit ORDER used to be
-// pinned ONLY by the e2e, and `e2e.yml` runs on push to `main`, so a PR carried
-// no signal on it at all — a reviewer flipped the order and the whole suite
-// stayed green. The release case below reads `store.list()` and fails.
-describe("runAmend — the void is a consequence of the replacement surviving", () => {
+// The binding the two-call design existed for — durable across a reload, cancellable by a take-back, the void never in
+// front of the replacement — now lives in the pipeline, and is pinned over the REAL hook and its real queue in
+// `__tests__/use-pad-pipeline.test.tsx` ("R8/#675" and "R55"). This block pins runAmend's own contract only: one call, the
+// plan verbatim, and the pipeline's refusal passed through.
+describe("runAmend — one Correct", () => {
   const PLAN = { voidId: "e-1", type: RALLY_TYPE, payload: { wonBy: "H" } };
 
-  /**
-   * `pad-host`'s `heldSubmit`/`submit` pair, wired to the real queue.
-   *
-   * KNOWN LIMIT OF THIS HARNESS, stated so nobody over-trusts what it proves.
-   * The queue PRIMITIVES below are the real ones, so the binding semantics
-   * genuinely are tested — but the wiring around them is a hand-written MIRROR
-   * of `use-pad-pipeline.ts`, and a mirror agrees with itself. It is
-   * structurally incapable of reaching the RESUME path (a fresh mount adopting
-   * a queue left in IndexedDB), which is exactly where the round-2 duplicate-
-   * point defect lived: this file was fully green while a reload mid-hold sent
-   * the replacement and dropped the void. That case is pinned in
-   * `__tests__/use-pad-pipeline.test.tsx`, over the REAL hook, and it belongs
-   * there rather than here. Do not add a resume case to this mirror.
-   */
-  function realQueueIo(store: QueueStore, holdMs: number) {
-    let n = 0;
-    const pending = (type: string, payload: unknown): PendingEvent => ({
-      localId: `l-${++n}`,
-      idempotencyKey: `k-${n}`,
-      type,
-      payload,
-      expectedSeq: n,
-      createdAt: new Date(0).toISOString(),
-      attempts: 0,
-    });
-    return {
-      submitHeld: async (type: string, payload: unknown) => {
-        const event = pending(type, payload);
-        await enqueueHeld(store, event, holdMs, () => {});
-        return { heldId: event.idempotencyKey, heldUntil: Date.now() + holdMs };
-      },
-      submit: async (type: string, payload: unknown, opts?: { dropWith?: string }) => {
-        await enqueue(store, { ...pending(type, payload), ...(opts?.dropWith === undefined ? {} : { dropWith: opts.dropWith }) });
-      },
-    };
-  }
-
-  const typesIn = async (store: QueueStore) => (await store.list()).map((e) => e.type);
-
-  it("queues the replacement AND its void immediately, bound by a DURABLE marker", async () => {
-    const store = memoryQueueStore();
-    const heldId = await runAmend(PLAN, realQueueIo(store, 10_000));
-    expect(heldId).not.toBeNull();
-    // Both entries exist from the moment the amendment opens — this is the
-    // DURABLE half. A reload mid-hold finds them both and resumes them in
-    // order; a design that waited for the release (round 2) lost the void to a
-    // reload and doubled the point.
-    expect(await typesIn(store)).toEqual([RALLY_TYPE, "core.void"]);
-    const queued = await store.list();
-    expect(queued[1]?.payload, "the void names the original").toEqual({ event_id: "e-1" });
-    expect(
-      queued[1]?.dropWith,
-      "and it is BOUND to the replacement — a plain sibling is what round 1 shipped, and a take-back stranded it",
-    ).toBe(heldId);
-    expect(queued[0]?.dropWith, "the replacement itself is bound to nothing").toBeUndefined();
-  });
-
-  it("THE CRITICAL: dropping the replacement mid-hold cascades to its void — the original event survives intact", async () => {
-    const store = memoryQueueStore();
-    const heldId = await runAmend(PLAN, realQueueIo(store, 10_000));
-    // Exactly what `handleUndo` does inside the hold window: `decideUndo`
-    // returns {kind:"drop"} and `dropHeldSubmission` calls this.
-    expect(await dropHeld(store, heldId as string), "the replacement must really be droppable").toBe(true);
-    // This is the CANCELLABLE half, and it is the whole reason `dropWith` is a
-    // field rather than a plain queued sibling: a void left behind here drains
-    // alone and DELETES a scored event the scorer never asked to lose.
-    expect(await typesIn(store)).toEqual([]);
-  });
-
-  it("releasing it — Send now, or the hold's own tick — leaves the void BEHIND it, never in front", async () => {
-    const store = memoryQueueStore();
-    const heldId = await runAmend(PLAN, realQueueIo(store, 10_000));
-    await releaseHeld(store, heldId as string);
-    // Order is unchanged by the release: `peekInOrder` stops at a held entry,
-    // so the void can never ack before the replacement and no reader ever sees
-    // the original gone with nothing in its place (the score-dip fix).
-    expect(await typesIn(store)).toEqual([RALLY_TYPE, "core.void"]);
-    const queued = await store.list();
-    expect(queued[0]?.heldUntil, "and the replacement is no longer held").toBeUndefined();
-  });
-
-  it("a replacement the double-submit guard refuses enqueues nothing at all — no orphan void", async () => {
-    const store = memoryQueueStore();
-    // `submitHeld` returning null is the pipeline's own refusal path, and the
-    // round-1 code fired the void straight past it.
+  it("makes ONE call, carrying the replacement and the event it replaces, verbatim", async () => {
+    const calls: unknown[][] = [];
     const heldId = await runAmend(PLAN, {
-      submitHeld: async () => null,
-      submit: async (type, payload) => {
-        await enqueue(store, {
-          localId: "x",
-          idempotencyKey: "x",
-          type,
-          payload,
-          expectedSeq: 0,
-          createdAt: new Date(0).toISOString(),
-          attempts: 0,
-        });
+      submitCorrection: async (...args) => {
+        calls.push(args);
+        return { heldId: "k-1", heldUntil: 1 };
+      },
+    });
+    expect(heldId).toBe("k-1");
+    expect(calls).toEqual([[RALLY_TYPE, { wonBy: "H" }, "e-1"]]);
+  });
+
+  it("a Correct the double-submit guard refuses answers null — nothing was held", async () => {
+    let n = 0;
+    const heldId = await runAmend(PLAN, {
+      submitCorrection: async () => {
+        n += 1;
+        return null;
       },
     });
     expect(heldId).toBeNull();
-    expect(await typesIn(store), "nothing was held, so nothing may be voided").toEqual([]);
+    expect(n).toBe(1);
   });
 });
 

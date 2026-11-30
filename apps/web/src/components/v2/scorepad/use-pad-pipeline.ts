@@ -555,6 +555,20 @@ export interface UsePadPipelineResult {
     holdMs: number,
     onDue: () => void,
   ) => Promise<{ heldId: string; heldUntil: number } | null>;
+  /** R55/R56 — a CORRECT (the v3 pad's amendment, `v3/pad-host.tsx`'s `runAmend`): `submitHeld`'s held replacement,
+   *  naming the event it `replaces`, plus a `core.void` of that event queued right behind it and bound to it
+   *  (`dropWith`), both built, folded and queued in ONE synchronous step. The drain sends the pair as ONE request
+   *  (`replaces_event_id`), which the server writes in one transaction — so no reader ever sees both events, and
+   *  correcting the event that decided the match is accepted. Take-back drops both (`dropHeldSubmission`'s cascade);
+   *  a reload resumes both, in order. The double-submit guard is `submitHeld`'s, on the replacement: `null` when it
+   *  refuses, and then nothing is queued at all. */
+  submitCorrection: (
+    type: string,
+    payload: unknown,
+    replaces: string,
+    holdMs: number,
+    onDue: () => void,
+  ) => Promise<{ heldId: string; heldUntil: number } | null>;
   /** R2 (spec §2.3): undo INSIDE a held tap's window. Drops the entry from
    *  the queue with no network call and no `core.void` (`queue.ts`'s
    *  `dropHeld` — the event never left this device) AND rolls back the
@@ -1762,14 +1776,26 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // `pendingWithLocalVoidTarget`'s own doc for why they diverge after
         // a reload, and the file header's PASS I UPDATE for the full trace.
         let eventToSend = next;
-        if (next.type === "core.void") {
-          const targetId = extractVoidEventId(next.payload);
+        // R55 — a Correct's replacement goes out with its bound void as ONE request: the void entry right behind it
+        // (`submitCorrection` queues the two in one step). It is never sent on its own while the replacement is queued.
+        // Absent (a record from before R55, or a void the tab lost after its pair was answered), the replacement still
+        // carries everything the request needs.
+        const boundVoid =
+          next.replaces !== undefined && queued[1]?.type === "core.void" && queued[1].dropWith === next.idempotencyKey
+            ? queued[1]
+            : undefined;
+        // The event this entry takes back: a void's target, or the event a Correct replaces — resolved to the id the
+        // SERVER holds it under, by the one rule (`resolveVoidTargetId`).
+        const undoTargetId = next.type === "core.void" ? extractVoidEventId(next.payload) : (next.replaces ?? null);
+        const undoTargetSeq = next.type === "core.void" ? next.voidTargetSeq : boundVoid?.voidTargetSeq;
+        if (next.type === "core.void" || next.replaces !== undefined) {
+          const targetId = undoTargetId;
           if (targetId !== null) {
             const resolution = await resolveVoidTargetId(
               transport,
               fixtureId,
               targetId,
-              next.voidTargetSeq,
+              undoTargetSeq,
               ownEventIdsRef.current,
               ledgerEventsRef.current,
               voidTargetServerIdRef.current,
@@ -1827,12 +1853,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               break;
             }
             if (resolution.eventId !== targetId) {
-              eventToSend = { ...next, payload: { event_id: resolution.eventId } };
+              eventToSend =
+                next.type === "core.void" ? { ...next, payload: { event_id: resolution.eventId } } : { ...next, replaces: resolution.eventId };
             }
           }
         }
 
-        const outcome = await sendOne(transport, store, fixtureId, eventToSend, identity, ackedSeqsRef.current);
+        const outcome = await sendOne(
+          transport,
+          store,
+          fixtureId,
+          eventToSend,
+          identity,
+          ackedSeqsRef.current,
+          boundVoid?.idempotencyKey,
+        );
         await refreshDepth();
 
         if (outcome.kind !== "stayed-queued") retryDelayRef.current = null; // an entry went through: the next stall starts from the base
@@ -1933,7 +1968,22 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // no longer fold as a silent no-op. The FIRST leg — `ownEventIds`
           // attribution — is preserved explicitly below instead of by
           // forcing the local copy to win.
-          const withAck = mergeEnvelopesIntoLedger(ledgerEventsRef.current, [acked], {
+          // R55 — a Correct's one answer names the void its transaction wrote (`void_event`): that row joins the ledger
+          // in the same commit as the replacement, at the server's seq under the server's id, and its queue entry is
+          // already gone (`sendOne`). No `void_event` — a server that ignored the link — and the void stays queued, to
+          // go on its own next.
+          const voidEvent = outcome.kind === "acked" && boundVoid !== undefined ? outcome.result.void_event : undefined;
+          const ackedVoid =
+            voidEvent === undefined || boundVoid === undefined
+              ? null
+              : pendingToEnvelope(
+                  fixtureId,
+                  identity,
+                  pendingWithLocalVoidTarget(boundVoid, ledgerEventsRef.current, voidTargetServerIdRef.current),
+                  voidEvent.seq,
+                  voidEvent.event_id,
+                );
+          const withAck = mergeEnvelopesIntoLedger(ledgerEventsRef.current, ackedVoid === null ? [acked] : [ackedVoid, acked], {
             incomingWins: outcome.kind === "acked",
             incomingIsLocal: true,
           });
@@ -1942,6 +1992,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // idempotent — `markOwn` is a set insert.
           const survivor = withAck.find((e) => e.seq === acked.seq);
           if (survivor !== undefined) markOwn(survivor.id);
+          if (ackedVoid !== null) {
+            const voidSurvivor = withAck.find((e) => e.seq === ackedVoid.seq);
+            if (voidSurvivor !== undefined) markOwn(voidSurvivor.id);
+          }
           commitLedgerEvents(withAck);
           // device-void-mine, review round 1 — when the ledger now holds this
           // event under an id other than the key it was queued under (Fix A's
@@ -1957,6 +2011,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           if (rekeyedTo !== null) voidTargetServerIdRef.current.set(next.idempotencyKey, rekeyedTo);
           const remaining = new Map(pendingEnvelopesRef.current);
           remaining.delete(next.idempotencyKey);
+          if (ackedVoid !== null && boundVoid !== undefined) remaining.delete(boundVoid.idempotencyKey);
           if (rekeyedTo !== null) {
             for (const [key, env] of remaining) {
               if (env.type === "core.void" && env.voids === next.idempotencyKey) remaining.set(key, { ...env, voids: rekeyedTo });
@@ -2324,6 +2379,73 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion],
   );
 
+  // R55/R56 — see UsePadPipelineResult.submitCorrection's own doc. `submitHeld`'s replacement and `submit`'s bound void,
+  // built in ONE synchronous section: the double-submit guard (on the replacement, as `submitHeld`'s), both stamps, both
+  // optimistic rows and both queue puts are issued before the first `await`, so no tap or drain can land between the two
+  // halves of a Correct. The replacement takes the next slot and its void the one after: the pair takes exactly two, as
+  // the server's write does (its void first, then the replacement — the acked rows carry the server's own seqs).
+  const submitCorrection = useCallback(
+    async (
+      type: string,
+      payload: unknown,
+      replaces: string,
+      holdMs: number,
+      onDue: () => void,
+    ): Promise<{ heldId: string; heldUntil: number } | null> => {
+      const now = Date.now();
+      const last = lastAccepted.current;
+      if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+        // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
+        setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
+        return null;
+      }
+      lastAccepted.current = { type, payload, at: now };
+      const nextExpectedSeq = ledgerTipSeq(ledgerEventsRef.current) + pendingEnvelopesRef.current.size;
+      const createdAt = new Date().toISOString();
+      const replacement: PendingEvent = {
+        localId: newId(),
+        idempotencyKey: newId(),
+        type,
+        payload,
+        expectedSeq: nextExpectedSeq,
+        createdAt,
+        attempts: 0,
+        replaces,
+        ...(rulesVersion === undefined ? {} : { rulesVersion }),
+      };
+      const voidPayload = { event_id: replaces };
+      // Durable, so a Correct resumed after a reload (which empties `ownEventIds`) still finds its target's server id.
+      const voidTargetSeq = voidTargetSeqAtSubmit("core.void", voidPayload, ownEventIdsRef.current, ledgerEventsRef.current);
+      const boundVoid: PendingEvent = {
+        localId: newId(),
+        idempotencyKey: newId(),
+        type: "core.void",
+        payload: voidPayload,
+        expectedSeq: nextExpectedSeq + 1,
+        createdAt,
+        attempts: 0,
+        dropWith: replacement.idempotencyKey,
+        ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
+        ...(rulesVersion === undefined ? {} : { rulesVersion }),
+      };
+      const withPending = new Map(pendingEnvelopesRef.current);
+      withPending.set(replacement.idempotencyKey, pendingToEnvelope(fixtureId, identity, replacement));
+      withPending.set(boundVoid.idempotencyKey, pendingToEnvelope(fixtureId, identity, boundVoid));
+      commitPendingEnvelopes(withPending); // the original retired and the replacement standing, from this frame
+      markOwn(replacement.idempotencyKey);
+      markOwn(boundVoid.idempotencyKey);
+      setLastRejection(null);
+      const heldUntil = Date.now() + holdMs;
+      // Both puts issued in this tick, the replacement first: the queue holds them in this order (`enqueueHeld`'s note).
+      const held = trackEnqueue(enqueuesInFlight.current, replacement.idempotencyKey, enqueueHeld(store, replacement, holdMs, onDue));
+      const bound = trackEnqueue(enqueuesInFlight.current, boundVoid.idempotencyKey, enqueue(store, boundVoid));
+      await Promise.all([held, bound]);
+      await refreshDepth();
+      return { heldId: replacement.idempotencyKey, heldUntil };
+    },
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion],
+  );
+
   // R2 (spec §2.3) — see UsePadPipelineResult.dropHeldSubmission's own doc.
   const dropHeldSubmission = useCallback(
     async (id: string): Promise<boolean> => {
@@ -2412,6 +2534,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     retryDrain: runDrain,
     queueStore: store,
     submitHeld,
+    submitCorrection,
     dropHeldSubmission,
   };
 }

@@ -186,6 +186,11 @@ export const AppendEventRequest = z.object({
    *  or the last accepted answer's). Sent, it must be the match's: a correction since refuses the tap, 409
    *  FIXTURE_RULES_CHANGED, before anything is written. Omitted, it is never checked (a console, an integration). */
   rules_version: z.number().int().min(0).optional(),
+  /** R55/R56 — a Correct: the event this one replaces. One request, one transaction: the server voids that event and
+   *  records this one in its place (`usecases/scoring.ts`, `engine-db/append-event.ts`). */
+  replaces_event_id: Uuid.optional().describe(
+    "A correction: the id of the event this one replaces. The server writes, in one transaction, a core.void of that event (at expected_seq + 1) and this event (at expected_seq + 2), validated as the stream without the replaced event plus this one, so correcting the event that decided the match is accepted. The replaced event must be live and of this same type, and not a core.* event: 409 UNDO_TARGET_MISSING / UNDO_ALREADY_VOIDED, 422 CORRECTION_TYPE_MISMATCH. The stored event carries replaces_event_id.",
+  ),
 });
 export type AppendEventRequest = z.infer<typeof AppendEventRequest>;
 
@@ -262,6 +267,11 @@ export const ScoreEvent = z.object({
   voids_event_id: Uuid.nullable(),
   /** Doc 13 §7: set when the event arrived via a day-of device link. */
   device_link_id: Uuid.nullable(),
+  /** R56 — set on a correction's replacement only: the event it replaces (the `core.void` one seq before names the same
+   *  id in `voids_event_id`). Null on every other event. */
+  replaces_event_id: Uuid.nullable().describe(
+    "Set on a correction's replacement only: the id of the event it replaces. The core.void one seq before it names the same event. Null on every other event.",
+  ),
 });
 
 export const AppendEventResponse = z.object({
@@ -277,6 +287,11 @@ export const AppendEventResponse = z.object({
   /** W2c Task 15 (X-SR-7) — the match's rules version this answer saw (on a replay, the version now). Higher than the
    *  one the client sent ⇒ the format was corrected: reload it (`GET /fixtures/{id}/rules`) before the next append. */
   rules_version: z.number().int().min(0),
+  /** R55 — a correction's answer only: the `core.void` the same transaction wrote one slot before this event. */
+  void_event: z
+    .object({ seq: z.number().int(), event_id: Uuid })
+    .optional()
+    .describe("Present only on a correction (replaces_event_id): the core.void of the replaced event, written by the same transaction one seq before this event."),
 });
 
 export const FixtureState = z.object({
