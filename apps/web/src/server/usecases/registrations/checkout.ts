@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe";
+import { withSeaznEnv } from "@/lib/stripe-env";
 import { isRegistrationCurrency } from "@/lib/currency";
 import { routes } from "@/lib/routes";
 import { log } from "@/server/logger";
@@ -314,7 +315,7 @@ async function mintRegistrationCheckout(
   // gbp but ₹12.00 in inr, which converts to about 9p and is rejected outright.
   // Mapped narrowly: only `amount_too_small` becomes a clean 422, so any other
   // Stripe failure still surfaces as itself rather than being swallowed.
-  const session = await timed(opts.timer, "stripe", () => mintOrTranslate(() => getStripe().checkout.sessions.create({
+  const session = await timed(opts.timer, "stripe", () => mintOrTranslate(() => getStripe().checkout.sessions.create(withSeaznEnv({
     mode: "payment",
     customer_email: firstEntry.contact_email,
     // fee_percent rides the session so the paid transition can stamp the
@@ -354,7 +355,7 @@ async function mintRegistrationCheckout(
     },
     success_url: `${returnBase}&checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${returnBase}&checkout=cancelled`,
-  })));
+  }))));
   if (!session.url) throw new HttpError(502, "Stripe did not return a checkout URL");
   // checkout_session_id/fee_percent live on the cart (V364) — one row to
   // stamp regardless of how many entries this session covers.

@@ -821,7 +821,8 @@ export const LOCAL_ENV_NAME = "local";
 /** R5: the ENV_NAMEs an explicit RELAY_DRIVERS=fake may run under — a developer's machine and CI. An unset ENV_NAME too,
  *  but outside production only (m2). */
 export const FAKE_DRIVER_ENV_NAMES: readonly string[] = [LOCAL_ENV_NAME, "ci"];
-function envNameOf(env: Record<string, string | undefined>): string | null {
+/** Exported for the Stripe environment tag (lib/stripe-env.ts), which must read this SAME identity, never a copy. */
+export function envNameOf(env: Record<string, string | undefined>): string | null {
   const v = env.ENV_NAME?.trim();
   return v ? v : null;
 }

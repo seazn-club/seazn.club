@@ -19,6 +19,7 @@ import { log } from "@/server/logger";
 import { fireOrgRevalidate } from "@/server/public-site/revalidate";
 import { requireFeature } from "@/lib/entitlements";
 import { getStripe } from "@/lib/stripe";
+import { SEAZN_ENV_KEY, seaznEnvName } from "@/lib/stripe-env";
 import type { AuthCtx } from "@/server/api-v1/auth";
 
 /**
@@ -323,7 +324,8 @@ export async function createConnectOnboardingLink(
         },
         // Unchanged from v1, and load-bearing: the ToS acceptance timestamp
         // lives HERE, not in a DB column (see the gate above).
-        metadata: { org_id: orgId, tos_agreed_at: new Date().toISOString() },
+        // The environment tag (lib/stripe-env.ts): the webhook acks another deployment's account events unprocessed.
+        metadata: { org_id: orgId, tos_agreed_at: new Date().toISOString(), [SEAZN_ENV_KEY]: seaznEnvName() },
       }),
     );
     accountId = account.id;

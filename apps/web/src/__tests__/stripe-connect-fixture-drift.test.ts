@@ -82,8 +82,12 @@ const DELIBERATE = {
    *  other. Production stamps `org_id` (which org owns the account) and
    *  `tos_agreed_at` (the chargeback acceptance — there is no DB column for
    *  it, so the metadata IS the record). The fixture belongs to no org and
-   *  nobody accepted anything, so it stamps its own provenance instead. */
-  metadata: { production: ["org_id", "tos_agreed_at"], fixture: ["created_at", "fixture"] },
+   *  nobody accepted anything, so it stamps its own provenance instead.
+   *  Production also stamps `seazn_env` (lib/stripe-env.ts), the deployment
+   *  that made it, so a webhook acks another deployment's account events. The
+   *  fixture is shared by every environment on the test account, so it is
+   *  untagged on purpose: an untagged account is processed as before. */
+  metadata: { production: ["org_id", "seazn_env", "tos_agreed_at"], fixture: ["created_at", "fixture"] },
   /** Same key, deliberately different value: there is no owner and no org
    *  here to read an email or a name from, so both are fixture constants.
    *  Both are still SENT — v2 requires contact_email whenever

@@ -12,6 +12,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
+import { withSeaznEnv } from "@/lib/stripe-env";
 import { HttpError } from "@/lib/errors";
 import { canonicalJson } from "@/lib/canonical-json";
 import { CHECKOUT_BRANDING, CUSTOMER_UPDATE_FOR_TAX } from "@/lib/billing";
@@ -195,5 +196,6 @@ export async function createRelayCheckout(args: {
     customerId: args.customerId ?? undefined,
     customerEmail: args.customerEmail,
   });
-  return getStripe().checkout.sessions.create(params, { idempotencyKey: relayCheckoutIdempotencyKey(params, bucket) });
+  // Tagged at the call, so the key stays the digest of the purchase itself (the tag is constant per deployment).
+  return getStripe().checkout.sessions.create(withSeaznEnv(params), { idempotencyKey: relayCheckoutIdempotencyKey(params, bucket) });
 }

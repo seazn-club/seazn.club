@@ -392,6 +392,8 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for (v17 #294
       org_id: orgId,
       competition_id: compId,
       pass_key: "event_pass_l",
+      // The deployment's tag (lib/stripe-env.ts; its value is pinned in stripe-env.test.ts).
+      seazn_env: expect.any(String),
     });
     // The buyer's invoice names the rung too — both rungs otherwise render as
     // identical lines on the billing page, differing only in amount.
