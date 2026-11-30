@@ -1012,6 +1012,29 @@ describe("Update draw: a knockout whose roster moved before Start offers Generat
   });
 });
 
+// W6 Task 12b (review I1): a double elimination offers Update draw through the real panel, and its draw-dead (stored void) LB line is no begun
+// match. The void line is stored `abandoned`, no outcome, nobody on it - the shape the generator writes at n=5, 9-11, 17-23 (RB6-B3).
+describe("W6 Update draw: a double elimination whose roster moved before Start - through the real panel", () => {
+  const BYE = { ...fixture(A, 1, { status: "forfeited", outcome: { kind: "award", winner: "e1", loser: null, reason: "bye" } }), away_entrant_id: null };
+  const VOID = { ...fixture(A, 4, { status: "abandoned", outcome: null }), home_entrant_id: null, away_entrant_id: null };
+  const NONE = { officials: 0, lineups: 0, deviceLinks: 0, streams: 0, youtubeBroadcasts: 0, availability: 0, calls: 0 };
+  const drifted = { [A]: { ghosts: [], unplaced: [{ id: "e9", display_name: "New" }], vacantLines: 0, attachments: NONE } };
+  const de = (over: Record<string, unknown>) =>
+    panel({ stages: [stageRow({ kind: "double_elim", name: "Double elimination" })], rosterDrift: drifted, divisionStatus: "setup", stageTableRules: {}, ...over });
+
+  it("with a stored void line on the board, Update draw is offered (the void line is not a begun match)", () => {
+    // differential: today the void line counted as begun and the control was hidden.
+    const html = de({ fixtures: [BYE, fixture(A, 2), VOID] });
+    expect(tag(html, "stage-generate"), "the control is drawn").not.toBeNull();
+    expect(text(html)).toContain(UI["schedule.updateDraw"]!);
+  });
+
+  it("a real match already decided, or a division already started, hides it (the positive pair)", () => {
+    expect(tag(de({ fixtures: [BYE, fixture(A, 2, { status: "decided", outcome: DECIDED }), VOID] }), "stage-generate"), "a decided match").toBeNull();
+    expect(tag(de({ fixtures: [BYE, fixture(A, 2), VOID], divisionStatus: "active" }), "stage-generate"), "a started division").toBeNull();
+  });
+});
+
 describe("the buttons follow the stage's state (item 8) - through the real panel", () => {
   it("the mock's case (1 in play, 2 to schedule): no Generate; Complete present but disabled with its reason; Add match is there", () => {
     const html = panel();

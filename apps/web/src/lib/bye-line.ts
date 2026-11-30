@@ -36,6 +36,13 @@ function isSystemBye(f: ByeLineRow): boolean {
   return seat === null || o.winner === seat;
 }
 
+/** A stored VOID line (W6): `abandoned`, no outcome, both seats empty - a double elimination's draw-dead line (two dead seats, RB6-E6), the one
+ *  shape `draw-dead.ts` reads as void and the desk must never read as a match that has begun. The ONE spelling: the re-work, the desk's begun count
+ *  (`matchesBegun`, run-sheet-groups.ts) and the tests read this, not a copy. Not a bye line (`isByeLine`): a bye holds one seat and an award. */
+export function isStoredVoidLine(f: Pick<ByeLineRow, "status" | "outcome" | "home_entrant_id" | "away_entrant_id">): boolean {
+  return f.status === "abandoned" && f.outcome == null && f.home_entrant_id === null && f.away_entrant_id === null;
+}
+
 /** A bye line's PHANTOM side: the EMPTY side carrying the bye slot label (home first), or null when neither is. A seated
  *  side is no phantom, whatever its label. The other side is the one that sits out — the run sheet's bye row names it
  *  (B1a review N1). */

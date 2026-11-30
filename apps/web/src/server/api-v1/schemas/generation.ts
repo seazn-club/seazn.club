@@ -53,7 +53,7 @@ export const GenerateResult = z.object({
   swiss_next_round: z.enum(["unpairable", "unknown"]).optional(),
   /** The round this Pair seated, sent with `swiss_next_round` so a client names both rounds from one number. */
   swiss_paired_round: z.number().int().optional(),
-  /** W4 T8 (FX-G2; spec 2026-11-04 §6.5): a root knockout's Generate over a bracket that already has its lines — ABSENT
+  /** W4 T8 (FX-G2; spec 2026-11-04 §6.5): a root knockout's or double elimination's Generate (W6 Task 12) over a bracket that already has its lines — ABSENT
    *  on a first Generate and on every other kind. `noop`: nothing changed. `in_place`: each entrant id in `placed` took a
    *  bye, each in `vacated` left and their opponent now holds a bye; no line was inserted or deleted. `regenerated`: the
    *  field crossed a power of two (or a change in place could not express the departures), so the bracket was drawn again,

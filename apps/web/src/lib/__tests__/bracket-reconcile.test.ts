@@ -20,6 +20,9 @@ import {
   type SeatRef,
 } from "@/lib/bracket-reconcile";
 import { generate } from "@/server/usecases/stages/generators";
+import { ROOT_KNOCKOUT_KINDS } from "@/lib/open-entry-stages";
+import { isStoredVoidLine } from "@/lib/bye-line";
+import { matchesBegun, type MatchLineRow } from "@/lib/run-sheet-groups";
 import { expectedDeRoles } from "./double-elim-roles";
 import { engineBracketRows } from "./engine-bracket-rows";
 import { engineLineDrawPosition, rb4L4ExpectedLine, type StoredByeLine } from "./rb4-l4-oracle";
@@ -237,6 +240,42 @@ describe("W6 isReconcilingBracketKind", () => {
     for (const kind of RECONCILING_BRACKET_KINDS) expect(isReconcilingBracketKind(kind), kind).toBe(true);
     for (const kind of others) expect(isReconcilingBracketKind(kind), kind).toBe(false);
     expect(others.length, "anti-vacuity").toBeGreaterThan(0);
+  });
+  it("every reconciling kind is a root knockout kind for late entry (a reconcile that late entry did not know would be a silent hole)", () => {
+    expect(RECONCILING_BRACKET_KINDS.length, "anti-vacuity").toBeGreaterThan(0);
+    for (const kind of RECONCILING_BRACKET_KINDS) expect(ROOT_KNOCKOUT_KINDS, kind).toContain(kind);
+  });
+});
+
+// W6 Task 12b (review I1): the desk's "has a match begun" count must not read a stored void line as one.
+describe("W6 matchesBegun and isStoredVoidLine", () => {
+  const line = (over: Partial<MatchLineRow>): MatchLineRow => ({
+    status: "scheduled", outcome: null, home_entrant_id: "a", away_entrant_id: "b", home_slot_label: null, away_slot_label: null, ext_key: "wb-r0-i0", ...over,
+  });
+  const VOID = { status: "abandoned", outcome: null, home_entrant_id: null, away_entrant_id: null, ext_key: "lb-r0-i1" } as const;
+  it("a draw-dead void line is not a begun match; a played, a live, and a result-bearing abandoned one are", () => {
+    const rows = [
+      line({}), // a match still to play
+      line({ ...VOID }), // the void line
+      line({ status: "decided", outcome: { kind: "result" } as never }),
+      line({ status: "in_play" }),
+      line({ status: "abandoned", outcome: { kind: "result" } as never }), // an abandon that carries a result
+      line({ status: "abandoned", outcome: null, home_entrant_id: "a", away_entrant_id: "b" }), // an abandon with seats: someone started it
+    ];
+    expect(matchesBegun(rows), "differential: today the void line counted too (4 + 1)").toBe(4);
+    expect(matchesBegun([line({ ...VOID })]), "a stage with only a void line").toBe(0);
+    expect(matchesBegun([]), "the empty stage").toBe(0);
+  });
+  it("isStoredVoidLine reads exactly: abandoned, no outcome, nobody on it", () => {
+    expect(isStoredVoidLine(VOID)).toBe(true);
+    const flips: Record<string, Partial<Parameters<typeof isStoredVoidLine>[0]>> = {
+      "a scheduled line": { status: "scheduled" },
+      "an outcome": { outcome: { kind: "award" } },
+      "a home seat": { home_entrant_id: "a" },
+      "an away seat": { away_entrant_id: "b" },
+    };
+    for (const [why, over] of Object.entries(flips)) expect(isStoredVoidLine({ ...VOID, ...over }), why).toBe(false);
+    expect(Object.keys(flips).length, "anti-vacuity").toBe(4);
   });
 });
 

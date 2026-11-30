@@ -532,6 +532,12 @@ describe("regression cases (R29)", () => {
   /** Cases closed WITHOUT a fix: the finding was driven again and did not reproduce, and no code was changed for it (W6 app-A T12, Task 12b M1:
    *  MB-009, the double-elimination withdraw on a TBD - W4's withdrawal rework had already closed it). Status `not_reproduced`, never `fixed`. */
   const NOT_REPRODUCED_CASES: ReadonlyMap<string, string> = new Map([["MB-009", "W6 app-A T12 truth run (16 combinations, pin W6 MB-009)"]]);
+  it("T15-R5: a case is closed by a fix or closed as not reproduced, never both - the two lists share no id", () => {
+    const shared = [...NOT_REPRODUCED_CASES.keys()].filter((id) => FIXED_CASES.has(id));
+    expect(shared, "an id in both lists").toEqual([]);
+    expect(FIXED_CASES.size + NOT_REPRODUCED_CASES.size, "anti-vacuity: both lists are read").toBeGreaterThan(FIXED_CASES.size);
+    expect(new Set([...FIXED_CASES.keys(), ...NOT_REPRODUCED_CASES.keys()]).size, "every id once").toBe(FIXED_CASES.size + NOT_REPRODUCED_CASES.size);
+  });
   it("T15-R5: every new failure in a committed model report is a committed case (open, or fixed by the named fix in FIXED_CASES) — its cell, check, seed, path, replayPath, bound and fences — save the named pre-fix W1b history (T16-R4 m-7)", () => {
     type Cell = { cell: string; verdict: string; maxCommands: number; fences: boolean; failure: { check: string; seed: number; path: string; replayPath: string | null } | null };
     const found: { runId: string; cell: Cell; failure: NonNullable<Cell["failure"]> }[] = [];
@@ -564,7 +570,6 @@ describe("regression cases (R29)", () => {
     // Every fixed case is one a fix names, and every named fix is a committed fixed case; the not-reproduced ones are a separate, disjoint list.
     expect(cases.filter((c) => c.status === "fixed").map((c) => c.id).sort()).toEqual([...FIXED_CASES.keys()].sort());
     expect(cases.filter((c) => c.status === "not_reproduced").map((c) => c.id).sort()).toEqual([...NOT_REPRODUCED_CASES.keys()].sort());
-    expect([...NOT_REPRODUCED_CASES.keys()].filter((id) => FIXED_CASES.has(id)), "a case is fixed or not reproduced, never both").toEqual([]);
     expect(NOT_REPRODUCED_CASES.size, "anti-vacuity: the not-reproduced list is not empty").toBeGreaterThan(0);
     console.info(`T15-R5: ${checked} NEW failure(s), each a committed case; exempt ${JSON.stringify(Object.fromEntries(exempted))}`);
   });

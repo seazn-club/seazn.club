@@ -10,6 +10,7 @@ import "server-only";
 // `drawDeadSeats` itself.
 import type postgres from "postgres";
 import { doubleElimLane } from "@/lib/bracket-role";
+import { isStoredVoidLine } from "@/lib/bye-line";
 import { isDrawMark, type DrawLine } from "@/lib/draw-dead-seats";
 import { planDrawReworkOf, type DrawRework, type ReworkLine, type StoredMark } from "@/lib/draw-rework";
 import { takeBackDrawBye } from "../bracket-lines";
@@ -87,7 +88,7 @@ function readingOf(rows: readonly StageRow[]) {
       bye,
       ...(homeFrom.get(r.id) ? { homeFrom: homeFrom.get(r.id)! } : {}),
       ...(awayFrom.get(r.id) ? { awayFrom: awayFrom.get(r.id)! } : {}),
-      void: r.status === "abandoned" && r.outcome === null && r.home_entrant_id === null && r.away_entrant_id === null,
+      void: isStoredVoidLine(r),
       settledBye,
     };
   });

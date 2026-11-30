@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { withTenant, type Tx } from "@/lib/db";
 import { isSwissBoardSeated, nextUnseatedSwissRound } from "@/lib/swiss-shell";
 import { HttpError } from "@/lib/errors";
+import { isReconcilingBracketKind } from "@/lib/bracket-reconcile";
 import { ROSTER_DRIFT_INELIGIBLE_KINDS } from "@/lib/roster-drift-eligibility";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
@@ -146,8 +147,9 @@ async function generateStageFixturesWrite(
       }
       const rootKnockout = stage.kind === "knockout" && stage.progression === null;
       // W6 Task 12: a root double elimination that already holds its lines is redrawn by this Generate too (`reconcileKnockoutGenerate`), and
-      // refuses over organiser setup the same way, so it reads the sealed counts as well.
-      const rootBracket = rootKnockout || (stage.kind === "double_elim" && stage.progression === null);
+      // refuses over organiser setup the same way, so it reads the sealed counts as well. Task 12b: the kind is the shared list's
+      // (`isReconcilingBracketKind`), so this cannot drift from the branch that reads what is read here.
+      const rootBracket = isReconcilingBracketKind(stage.kind) && stage.progression === null;
       const drawn = rootBracket && (await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`).length > 0;
       readsSealedSetup = drawn && !Array.isArray(stage.config.qualified);
       // W5 T2 fix round 1: a root league or group that already holds its lines can be redrawn by this Generate too

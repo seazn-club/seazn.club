@@ -27,7 +27,7 @@ import { zonedTimeInput } from "@/lib/zoned-datetime";
 import type { FixtureRow } from "@/server/usecases/stages";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { isUnseatedSwissByeShell } from "@/lib/swiss-shell";
-import { isWaitingByeLine } from "@/lib/bye-line";
+import { isStoredVoidLine, isWaitingByeLine } from "@/lib/bye-line";
 import type { CameraPolicy } from "@/lib/camera-policy";
 import type { NeedsReason } from "@/server/external-play/types";
 import { stageCounts } from "@/lib/stage-card/summaries";
@@ -192,6 +192,17 @@ export function isBye(f: MatchLineRow): boolean {
   if (o?.kind !== "award") return false;
   const empty = f.home_entrant_id === null ? "home" : f.away_entrant_id === null ? "away" : null;
   return empty !== null && unseatedForfeitLoser(f, empty) === null;
+}
+
+/**
+ * How many of a stage's lines are a REAL match no longer waiting to be played - what "a draw is never redone under a result" reads
+ * (`knockoutUpdateDrawOffered`'s `matchesBegun`). A bye line is out (`isBye`: it is stored `forfeited` with its award), and so is a stored VOID
+ * line (`isStoredVoidLine`: a double elimination's draw-dead line is stored `abandoned` with no outcome and nobody on it - nobody played it, so a
+ * bracket with one is no more "begun" than a bracket with a bye; counting it hid Update draw at n=5, 9-11, 17-23, W6 Task 12b). A played match, a
+ * live one, and a recorded abandon with a result or seats all still count.
+ */
+export function matchesBegun(rows: readonly MatchLineRow[]): number {
+  return rows.filter((f) => !isBye(f) && !isStoredVoidLine(f) && f.status !== "scheduled").length;
 }
 
 /** The columns `isBye` and `countsAsMatch` read: a run-sheet row has them all, and so does the desk's own fixture read

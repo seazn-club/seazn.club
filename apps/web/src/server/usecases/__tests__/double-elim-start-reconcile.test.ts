@@ -24,6 +24,7 @@ import { HttpError } from "@/lib/errors";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
 import { isDrawMark } from "@/lib/draw-dead-seats";
 import { rosterDriftShown } from "@/lib/roster-drift-eligibility";
+import { matchesBegun, type MatchLineRow } from "@/lib/run-sheet-groups";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { rowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
@@ -34,6 +35,7 @@ import { setDivisionLocks } from "../history";
 import { startDivision } from "../schedule";
 import { createStages, generateStageFixtures, getStageRosterDrift } from "../stages";
 import { seedOrg } from "./_seed";
+import { attachStageSetup } from "./_stage-setup-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const dbIt = HAS_DB ? it : it.skip;
@@ -146,7 +148,8 @@ async function deskOffer(r: Rig, drift: Awaited<ReturnType<typeof getStageRoster
     stage: stage!,
     divisionStatus: d!.status,
     fixtureCount: rows.length,
-    matchesBegun: rows.filter((x) => x.status !== "scheduled" && x.status !== "forfeited" && x.status !== "abandoned").length,
+    // The desk's OWN rule (`matchesBegun`, lib/run-sheet-groups.ts), the function stages-panel.tsx calls - never a count typed here.
+    matchesBegun: matchesBegun(rows as unknown as MatchLineRow[]),
     rosterDrifted: rosterDriftShown(drift),
   });
 }
@@ -319,5 +322,66 @@ describe("W6 the desk over a double elimination whose roster moved since the dra
     const fedLines = (await rowsOf(fed.stageId)).filter((x) => x.round_no === 1 && x.home_entrant_id !== null && x.away_entrant_id !== null);
     await deleteEntrant(fed.auth, fedLines[0]!.away_entrant_id!);
     expect((await getStageRosterDrift(fed.auth, fed.stageId)).vacantLines, "a fed bracket reads no vacant line").toBe(0);
+  }, 240_000);
+
+  for (const n of [5, 9, 17]) {
+    dbIt(`W6 Update draw is offered after a ${n + 1}th entrant is added to a drawn field of ${n}, though the draw holds void lines (RB6-B3)`, async () => {
+      // differential: today the desk counted a stored void line (abandoned, no outcome) as a begun match, so the offer was hidden here while Start's
+      // refusal told the organiser to press it.
+      const r = await rig(n);
+      const want = doubleElimDeadLines(n).filter((d) => d.dead === 2).map((d) => `lb-r${d.round - 1}-i${d.game - 1}`).sort();
+      expect(want.length, `premise: the reference lists a void line at n=${n}`).toBeGreaterThan(0);
+      const stored = (await rowsOf(r.stageId)).filter((f) => f.status === "abandoned" && f.outcome === null).map((f) => f.ext_key!).sort();
+      expect(stored, "the stored void lines are the reference's").toEqual(want);
+      await addLate(r, `E${n + 1}`, n + 1);
+      const drift = await getStageRosterDrift(r.auth, r.stageId);
+      expect(rosterDriftShown(drift), "the banner is shown").toBe(true);
+      expect(await deskOffer(r, drift), `n=${n}: Update draw is offered`).toBe(true);
+    }, 240_000);
+  }
+});
+
+describe("W6 Start over a double elimination: the inherited refusals reach it", () => {
+  for (const [left, why] of [[1, "one"], [0, "no"]] as const) {
+    dbIt(`W6 Start with ${why} active entrant left on a drawn double elimination is refused by name (RB6-E1, E2)`, async () => {
+      const r = await rig(3);
+      for (const id of r.entrants.slice(left)) await patchEntrant(r.auth, id, { status: "withdrawn" });
+      expect((await activeIds(r.divisionId)).length, "premise: the field").toBe(left);
+      const before = await snapshot(r.stageId);
+      const err = await refusal(startDivision(r.auth, r.divisionId));
+      expect(err.status, "a named 4xx, never a 500").toBeLessThan(500);
+      expect(typeof err.code, "named, not a bare ERROR").toBe("string");
+      expect(err.code).not.toBe("ERROR");
+      expect(await snapshot(r.stageId), "nothing was written").toBe(before);
+      const [d] = await sql<{ status: string }[]>`select status from divisions where id = ${r.divisionId}`;
+      expect(d!.status, "the division did not start").not.toBe("active");
+    }, 240_000);
+  }
+
+  dbIt("W6 Start on a frozen board with a departure that needs the draw made again is refused with the FROZEN code, and nobody is marked waiting", async () => {
+    // A newcomer on a frozen board only WAITS (the reconcile is then a no-op for the rest), so the refusal is the departure's: a double elimination
+    // takes none in place. A newcomer is marked in the same Start - the mark must roll back with the refusal.
+    const r = await rig(6);
+    await patchEntrant(r.auth, r.entrants[5]!, { status: "withdrawn" });
+    await addLate(r, "E7", 7);
+    await setDivisionLocks(r.auth, r.divisionId, { schedule_locked: true });
+    const before = await snapshot(r.stageId);
+    const err = await refusal(startDivision(r.auth, r.divisionId));
+    expect([err.status, err.code]).toEqual([409, "KO_START_NEEDS_UPDATE_DRAW_FROZEN"]);
+    expect(await snapshot(r.stageId), "nothing was written").toBe(before);
+    const waiting = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.divisionId} and knockout_waiting_stage_id is not null`;
+    expect(waiting.length, "the mark rolled back with the refusal").toBe(0);
+  }, 240_000);
+
+  dbIt("W6 a redraw over match setup on a double elimination is refused by name, Start first and Update draw after", async () => {
+    const r = await rig(4);
+    const line = (await rowsOf(r.stageId)).find((f) => f.round_no === 1 && f.home_entrant_id !== null && f.away_entrant_id !== null)!;
+    await attachStageSetup(r.auth, "official", line.id);
+    await addLate(r, "E5", 5);
+    const before = await snapshot(r.stageId);
+    expect((await refusal(startDivision(r.auth, r.divisionId))).code, "Start: press Update draw").toBe(NEEDS_UPDATE_DRAW);
+    const err = await refusal(generateStageFixtures(r.auth, r.stageId));
+    expect([err.status, err.code], "Update draw: the redraw would clear the setup").toEqual([409, "KO_REDRAW_WOULD_CLEAR_SETUP"]);
+    expect(await snapshot(r.stageId), "nothing was written by either").toBe(before);
   }, 240_000);
 });

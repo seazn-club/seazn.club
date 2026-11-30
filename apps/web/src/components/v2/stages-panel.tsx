@@ -152,7 +152,7 @@ import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages
 // `BRACKET_STAGE_KINDS`) are the SINGLE authorities now (R2a/R10,
 // docs/superpowers/specs/2026-09-02-competition-desk-prompts/_INDEX.md) —
 // this file's own former copies are deleted below.
-import { buildRunSheet, isBye, latchedOpen, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
+import { buildRunSheet, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { RUN_SHEET_FILTER_LABEL, RunSheet, RunSheetFilterBar, runSheetHasRows, type RunSheetFilter } from "@/components/v2/desk/run-sheet";
 import { foldedTally, type FoldedRunSheetRound } from "@/lib/run-sheet-paging";
@@ -1857,8 +1857,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           stage,
           divisionStatus,
           fixtureCount: stageRowCount,
-          // Byes out: a bye line is stored `forfeited`, so `counts.played` reads every bracket with a bye as begun.
-          matchesBegun: stageFixtures.filter((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled").length + foldedShare.begun,
+          // Byes and stored void lines out (`matchesBegun`, lib/run-sheet-groups.ts - the one rule, which the tests call too): a bye line is
+          // stored `forfeited`, so `counts.played` reads every bracket with a bye as begun, and a double elimination's draw-dead line is stored `abandoned`.
+          matchesBegun: matchesBegun(stageFixtures.map(toRunSheetFixture)) + foldedShare.begun,
           rosterDrifted: hasDrift,
         });
         // The stage's required court tags: built ONCE and drawn once, at the card's foot, for an editor and a viewer alike (Match Day E1
