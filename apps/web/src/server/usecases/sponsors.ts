@@ -47,6 +47,7 @@ import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { placementNeedsTiers, SPONSOR_PLATFORM_FEE_PERCENT } from "@/lib/sponsor-deal-policy";
 import { assertPlacementAllowed } from "@/server/sponsors/deal-gates";
 import { ensureOrgStreamSettings } from "@/server/sponsors/stream-settings";
+import { nudgeSponsorOverlays } from "@/server/sponsors/overlay-nudge";
 import { blocksArchive, DealRuleError, statusAfterPaid, type DealStatus, type PaymentStatus, type SponsorDeal } from "@/lib/sponsor-deals";
 import { captureError } from "@/lib/sentry";
 import {
@@ -189,6 +190,8 @@ async function sponsorCompetitionId(orgId: string, id: string): Promise<string |
  *  every console deal action awaits it after its commit. */
 export async function expirePublicSponsors(orgId: string, op: string): Promise<void> {
   await expireCompetitionShell(orgId, { op });
+  // R29 (per-sport overlay T2): the open overlays re-read their sponsors. Tail work: the author does not wait on it.
+  deferred(() => nudgeSponsorOverlays(orgId));
 }
 
 /** Sponsor changes nobody reads back at once: the same bust as tail work. Its only callers are `handleSponsorDispute`'s
@@ -199,6 +202,7 @@ function bustPublicSponsors(orgId: string): void {
     const [org] = await sql<{ slug: string }[]>`
       select slug from organizations where id = ${orgId}`;
     if (org) fireOrgRevalidate(org.slug);
+    await nudgeSponsorOverlays(orgId); // R29: the open overlays re-read their sponsors
   });
 }
 
@@ -1077,9 +1081,11 @@ export async function handleSponsorPaymentSucceeded(
     alertDealPayment(reason, { orgId: out.orgId, ...at });
   }
   if (out.applied && out.orgId !== null) {
+    const orgId = out.orgId;
     const [org] = await sql<{ slug: string }[]>`
-      select slug from organizations where id = ${out.orgId}`;
+      select slug from organizations where id = ${orgId}`;
     if (org) deferred(() => fireOrgRevalidate(org.slug));
+    deferred(() => nudgeSponsorOverlays(orgId)); // R29: the open overlays re-read their sponsors
   }
 }
 
@@ -1357,6 +1363,7 @@ export async function handleSponsorChargeRefunded(charge: Stripe.Charge): Promis
   const [org] = await sql<{ slug: string }[]>`
     select slug from organizations where id = ${refunded.orgId}`;
   if (org) deferred(() => fireOrgRevalidate(org.slug));
+  deferred(() => nudgeSponsorOverlays(refunded.orgId)); // R29: the open overlays re-read their sponsors
   return refunded.notice;
 }
 

@@ -15,6 +15,7 @@ import "server-only";
 // An online deal adds the session rule (D14, F3, F37; sponsors.ts `retireDealSession`): every path that replaces, abandons or
 // deletes its stored Checkout session retires it first, outside any transaction, so two payable sessions never coexist.
 import { deferred } from "@/lib/deferred";
+import { nudgeSponsorOverlays } from "@/server/sponsors/overlay-nudge";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { sponsorRefusal } from "@/lib/sponsor-refusals";
@@ -771,6 +772,7 @@ export async function sweepSponsorDeals(now: Date = new Date(), opts: { orgIds?:
     deferred(async () => {
       const [org] = await sql<{ slug: string }[]>`select slug from organizations where id = ${orgId}`;
       if (org) fireOrgRevalidate(org.slug);
+      await nudgeSponsorOverlays(orgId); // R29: a deal ended or promoted — the open overlays re-read
     });
   }
   return result;
