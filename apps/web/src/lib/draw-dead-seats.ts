@@ -8,7 +8,7 @@
 //           seat fed by its WINNER is dead too.
 // 0 dead seats = a match, 1 = a draw bye, 2 = draw-dead (void, never a double walkover).
 // Nothing but feeds and "drawn as a bye" is read: no status, outcome or entrant state, so a later departure never changes it.
-import { BYE_SLOT_LABEL } from "@/lib/bye-line";
+import { BYE_SLOT_LABEL } from "./bye-line";
 
 export type DrawFeed = { id: string; side: "winner" | "loser" };
 

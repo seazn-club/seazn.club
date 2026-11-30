@@ -2,7 +2,7 @@
 // DERIVED from stage + fixture + status facts, never stored. Pure so the same
 // answer renders on server and client and the matrix is unit-testable.
 import type { NeedsReason } from "@/server/external-play/types";
-import { isDrawMark } from "@/lib/draw-dead-seats";
+import { isDrawMark } from "./draw-dead-seats";
 
 export type DivisionStatus = "setup" | "scheduled" | "active" | "completed";
 

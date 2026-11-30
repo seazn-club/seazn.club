@@ -2,7 +2,7 @@
 // so it never takes a court or a time. Client-safe (no server import), so the server's placement writers, the board and
 // Rebuild's slot carry can all read the same answer. Its SQL twin is `byeLineSql` (server/engine-db/system-bye-sql.ts);
 // both are held to one table of shapes (lib/__tests__/bye-line-shapes.ts).
-import { isSwissByeShellExtKey } from "@/lib/swiss-shell";
+import { isSwissByeShellExtKey } from "./swiss-shell";
 
 /** The slot label stamped on a bye's PHANTOM side — the seat the bracket pads out and nobody ever occupies (W4 ruling
  *  D7: one authority, in `lib/` so a client-safe reader can import it). Stamped by both generation paths
