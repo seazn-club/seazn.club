@@ -62,7 +62,7 @@ import {
   type StandInOrg,
   type StandInSessionRef,
 } from "./helpers/sponsor-relay-standin";
-import { SCENE_CAROUSEL_MS } from "../src/lib/sponsor-plan";
+import { SCENE_CAROUSEL_MS, type SponsorPlan } from "../src/lib/sponsor-plan";
 import { sponsorClickPath } from "../src/lib/sponsor-clicks";
 import { SPONSOR_SHORT_CODE_ALPHABET, SPONSOR_SHORT_CODE_MAX_LENGTH } from "../src/lib/sponsor-short-code";
 import { CAROUSEL_STYLE, carouselMomentId } from "../src/components/overlay/sponsor-card";
@@ -163,38 +163,39 @@ const reportPath = (url: string): string => {
 };
 /**
  * The PHONE's overlay page on the session's fixture (R53: the phone is the primary host, and every proof runs on
- * `host=phone` first). Per-sport overlay T2's R29 phone row: the plan put it in sponsor-stream-matrix J1, but J1's roster
- * changes come after its set-end breaks, when the fixture is live and a phone page draws no carousel (the phone's phase
- * follows the fixture: Starting soon, and its carousel, only while it is not yet live) — here the fixture never starts,
- * so the phone's carousel runs for the whole test, as the compositor page's does on its scripted Starting soon.
+ * `host=phone` first). Per-sport overlay T2's R29 phone row. The plan put it in sponsor-stream-matrix J1 as "its
+ * carousel catches up"; but a phone page draws the carousel only in the scenes that carry one (`SPONSOR_CAROUSEL_SCENES`:
+ * starting, reconnecting), and its phase follows the fixture — this stand-in fixture is STARTED (`seedStandInFixture`'s
+ * `core.start`), as J1's is, so a healthy phone page is `live` and draws no carousel at all. What R29 owes the phone is
+ * that the roster write's push reaches it and it reads the new roster, so this row is proven at the phone page's OWN
+ * reads: each answer of its door (`host=phone` + key) is recorded with the plan it carried, and the checks ask for an
+ * answer after the write whose plan names the new roster. No poll exists, so a read after the write is the push's.
  *
  * Its URL is the one the capture answer hands a phone that draws the score: `host=phone` and the phone key of the
  * paired phone's ACTIVE match code (`phoneOverlayKeyFor`: HMAC-SHA256(AUTH_SECRET, `overlay-phone:code:<code id>`), its
  * first 16 bytes as base64url). Played by hand, as the compositor's job token is (`jobTokenFor`): a COMPOSED session's
  * answer names the compositor's page, not the phone's. A derivation that drifted from the server's is a refused page
  * (no `ovl-root`), never a pass.
- *
- * The page records every sponsor name its carousel shows, with the browser's time, from before its first script
- * (`__ovlShown`): the checks read that log after the compositor's own wait, so the phone row adds no pool time.
  */
-async function phoneOverlayPage(browser: Browser, fixtureId: string): Promise<{ page: Page; shownSince: (ms: number) => Promise<string[]> }> {
+type PhoneRead = { at: number; ids: string[] };
+async function phoneOverlayPage(browser: Browser, fixtureId: string): Promise<{ page: Page; readsSince: (ms: number) => PhoneRead[] }> {
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error("AUTH_SECRET must be set for the phone's overlay key (the server and this runner share it)");
   const [code] = await withDb((sql) => sql<{ id: string }[]>`select id from fixture_stream_codes where fixture_id = ${fixtureId} and ended_at is null`);
   expect(code, "premise: the session's paired phone holds an active match code").toBeTruthy();
   const key = createHmac("sha256", secret).update(`overlay-phone:code:${code!.id}`).digest().subarray(0, 16).toString("base64url");
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, storageState: EMPTY_JAR });
-  await context.addInitScript(() => {
-    const w = window as unknown as { __ovlShown: { at: number; name: string }[] };
-    w.__ovlShown = [];
-    new MutationObserver(() => {
-      for (const el of document.querySelectorAll('[data-testid="ovl-sponsor-card"] .ovl-sponsor-name')) {
-        const name = el.textContent ?? "";
-        if (w.__ovlShown.at(-1)?.name !== name) w.__ovlShown.push({ at: Date.now(), name });
-      }
-    }).observe(document, { subtree: true, childList: true, characterData: true });
-  });
   const page = await context.newPage();
+  const reads: PhoneRead[] = [];
+  const readPath = `/api/v1/public/fixtures/${fixtureId}/overlay`;
+  page.on("response", (res) => {
+    const url = new URL(res.url());
+    if (url.pathname !== readPath || url.searchParams.get("host") !== "phone" || res.status() !== 200) return;
+    void res
+      .json()
+      .then((body: { data?: { sponsorPlan?: SponsorPlan | null } }) => reads.push({ at: Date.now(), ids: planSponsorIds(body.data?.sponsorPlan ?? null) }))
+      .catch(() => {});
+  });
   const watch = await watchFixtureRealtime(page, fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
   const res = await page.goto(`/overlay/fixtures/${fixtureId}?host=phone&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}`);
   expect(res?.status(), "the phone door opens the page").toBe(200);
@@ -204,11 +205,7 @@ async function phoneOverlayPage(browser: Browser, fixtureId: string): Promise<{ 
     await context.close();
     test.skip(true, "no realtime channel on the phone's page (declared above)");
   }
-  return {
-    page,
-    shownSince: (ms) =>
-      page.evaluate((since) => (window as unknown as { __ovlShown: { at: number; name: string }[] }).__ovlShown.filter((x) => x.at >= since).map((x) => x.name), ms),
-  };
+  return { page, readsSince: (ms) => reads.filter((r) => r.at >= ms) };
 }
 
 const startItem = (momentId: string, cardId: string, atMs: number, over: Record<string, unknown> = {}) => ({
@@ -265,14 +262,12 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
       throw e;
     });
     try {
-      for (const ctx of [phone.page.context(), cef.context]) {
-        await ctx.route(`${new URL(LOGO_URL).origin}/**`, (r) => r.fulfill({ status: 200, contentType: "image/png", body: LOGO_PNG }));
-      }
+      await cef.context.route(`${new URL(LOGO_URL).origin}/**`, (r) => r.fulfill({ status: 200, contentType: "image/png", body: LOGO_PNG }));
       const starts = (after?: number) => cef.sponsorLines(after).filter((l) => l.kind === "start");
-      // E4 — alone, it fills every slot: the phone's carousel shows it, and the compositor's every showing is it.
+      // E4 — alone: the phone's join read carries the one ticked sponsor, and the compositor's every showing is it.
       await expect
-        .poll(async () => [...new Set(await phone.shownSince(0))], { message: "phone: its carousel shows the one ticked sponsor", timeout: TWO_SHOWINGS_MS })
-        .toEqual([plain.name]);
+        .poll(() => phone.readsSince(0).at(-1)?.ids, { message: "phone: its read carries the one ticked sponsor", timeout: ACT_MS })
+        .toEqual([plain.id]);
       await expect.poll(() => starts().length, { message: "two showings", timeout: TWO_SHOWINGS_MS }).toBeGreaterThanOrEqual(2);
       expect(new Set(starts().map((l) => l.json.cardId)), "every showing is the one ticked sponsor").toEqual(new Set([plain.id]));
       // E5 — no logo: the name, and its initial where the logo would be.
@@ -289,14 +284,14 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
       await tapTick(o, logoed.id, true);
       await expect.poll(relayIds, { message: "the mid-stream tick joins the plan", timeout: ACT_MS }).toEqual([plain.id, logoed.id].sort());
       const joined = cef.mark();
-      // R29's phone row: the tick's push reaches the phone's page, and its carousel catches up — then the compositor's,
-      // within the same budget (the phone's log ran meanwhile, so its check adds no pool time).
+      // R29's phone row: the tick's push reaches the phone's page, and the read it brings carries both sponsors — then
+      // the compositor's carousel catches up within its own budget.
       await expect
-        .poll(async () => [...new Set(await phone.shownSince(tickedAt))].sort(), {
-          message: "phone: both sponsors air on its carousel after the tick's push (R29: no poll since T2)",
-          timeout: PUSH_STEP_MS + TWO_SHOWINGS_MS + SCENE_CAROUSEL_MS,
+        .poll(() => phone.readsSince(tickedAt).at(-1)?.ids, {
+          message: "phone: a read after the tick carries both sponsors — the tick's push reached it (R29: no poll since T2)",
+          timeout: ACT_MS + PUSH_STEP_MS,
         })
-        .toEqual([plain.name, logoed.name].sort());
+        .toEqual([plain.id, logoed.id].sort());
       await expect
         .poll(() => new Set(starts(joined).map((l) => String(l.json.cardId))).size, {
           message: "both sponsors air after the tick's push reaches the page (R29: no poll since T2)",
@@ -314,12 +309,16 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
       await expect.poll(relayIds, { message: "the untick drops its card", timeout: ACT_MS }).toEqual([plain.id]);
       // E3 — the rotation switched OFF (on-stream-tab's `saveSettings({ enabled: !on })`): no plan, though a sponsor is
       // still ticked — and the card leaves the stream.
+      const switchedAt = Date.now();
       await tapSwitch(o, false);
       await expect.poll(() => relayPlan(s), { message: "rotation off: no plan", timeout: ACT_MS }).toBeNull();
-      // The phone's card first (its positive pair: it showed both sponsors above), then the compositor's, by the same push.
-      await expect(phone.page.getByTestId("ovl-sponsor-card"), "phone: the card leaves its page by the switch's push").toHaveCount(0, {
-        timeout: PUSH_STEP_MS + SCENE_CAROUSEL_MS,
-      });
+      // The phone first (its positive pair: its reads carried sponsors above), then the compositor's card, by the same push.
+      await expect
+        .poll(() => phone.readsSince(switchedAt).at(-1)?.ids, {
+          message: "phone: a read after the switch-off carries no plan — the switch's push reached it",
+          timeout: PUSH_STEP_MS + 3_000,
+        })
+        .toEqual([]);
       await expect(cef.page.getByTestId("ovl-sponsor-card"), "the card leaves the stream by the switch's push (R29: no poll since T2)").toHaveCount(0, {
         timeout: PUSH_STEP_MS + SCENE_CAROUSEL_MS,
       });
