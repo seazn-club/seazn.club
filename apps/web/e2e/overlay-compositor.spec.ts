@@ -986,7 +986,7 @@ const sessionModeOf = async (sid: string) =>
     select mode, start_cause, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`))[0];
 
 /** What Stage A took off the Phone tab (049acb5974): the score card and its Score style row, picker and timing, and the Camera only link
- *  with its card and its failure line. Each is asserted absent by test id; the note that replaces them is asserted present first. */
+ *  with its card and its failure line. Each is asserted absent by test id; Go live is asserted present first. */
 const REMOVED_CHOICE = [
   "stream-score", "stream-club", "stream-club-change", "stream-template-picker", "stream-timing", "stream-mode-toggle", "stream-camera-only",
   "stream-score-unavailable", "stream-mode-error", "stream-auto-mode",
@@ -1007,7 +1007,7 @@ const storedPrefs = async (fixtureId: string) =>
 // it still holds: the stored choice persists through the settings PUT (the route is kept), a Go live copies the stored style and keeps
 // no delay (R2004 decisions 4 and 7), and the composed path, which Stage A keeps compiled and reachable through the API's own
 // `mode: "composed"`, still streams the style and timing it is given and shows them read-only while live.
-test("R2006 under Stage A: the Phone tab offers no score choice — the phone note above ONE Go live that streams the camera, whatever is stored; a stored style persists and the camera's session copies it; a composed start streams its style and timing; live, both read-only", async ({ page }) => {
+test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live that streams the camera, whatever is stored; a stored style persists and the camera's session copies it; a composed start streams its style and timing; live, both read-only", async ({ page }) => {
   test.setTimeout(SEED_MS + POOL_HOLD.holdMs + 60_000);
   const { rig, path, targetId } = await streamRig(page);
   await pairPhoneOnFixture(page, path);
@@ -1019,10 +1019,11 @@ test("R2006 under Stage A: the Phone tab offers no score choice — the phone no
   });
   await openReady(page, path);
 
-  // 1. Nothing stored: the phone note, in the dictionary's words, above ONE Go live that streams the camera; none of the removed choice.
+  // 1. Nothing stored: ONE Go live that streams the camera; none of the removed choice.
   const goLive = page.getByTestId("stream-go-live");
   const phoneBody = page.locator("[data-phone-body]");
-  await expect(phoneBody.getByTestId("stream-phone-note"), "the one note: the phone draws the score").toHaveText(en("stream.scoreSource.phoneNote"));
+  await expect(phoneBody, "the Phone tab rendered").toBeVisible();
+  await expect(goLive, "Go live is on the tab: the absences below are read on a rendered tab").toBeVisible();
   await expect(goLive).toHaveCount(1);
   await expect(goLive).toHaveAttribute("data-mode", "passthrough");
   const expectNoChoice = async (when: string): Promise<void> => {
@@ -1048,7 +1049,7 @@ test("R2006 under Stage A: the Phone tab offers no score choice — the phone no
   await putSettings(page, rig.fixtureId, { overlayDelayMs: 2500 });
   expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
   await openReady(page, path);
-  await expect(phoneBody.getByTestId("stream-phone-note"), "after a reload: the note still").toBeVisible();
+  await expect(goLive, "after a reload: the tab rendered").toBeVisible();
   await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
   await expectNoChoice("the score stored");
 
@@ -1135,7 +1136,7 @@ test("R2006 under Stage A: the Phone tab offers no score choice — the phone no
 // R2006 brief Step 3 (PR #989 review I3): the Phone tab's Ready card at every width the matrix covers, plus 1280. Before
 // Stage A it walked the score card (every style option, scene, timing control and the Camera only link) and then, at 320,
 // a style and 2.5 s through a reload, Reset and Go live. Stage A (049acb5974) removed every one of those controls from the
-// Phone tab, so what is left to walk at each width is the note that replaced them: drawn in full, Go live reachable (a 44 px
+// Phone tab, so what is left to walk at each width is Go live: reachable (a 44 px
 // target below 768 and 36 px from it, hit-tested with elementFromPoint — paint is not a tap), nothing inside the card
 // clipped (`overflowingIn`'s split: a reachable scrolling box is a feature and must be focusable; any other overhang is a
 // defect), and no page scroll.
@@ -1185,23 +1186,24 @@ const PER_WIDTH_MS = 20_000;
 
 // ONE rig walks every width. Layout is the only thing that varies by width, so each width reloads the card AT that width (mount
 // matches the viewport) and is walked there. Nothing starts, so no stream slot is held.
-test(`R2006 Step 3 under Stage A: the Phone tab's Ready card at ${SCORE_CARD_WIDTHS.join(", ")} px — the phone note drawn in full, no score choice, Go live reachable, nothing clipped`, async ({ page }) => {
+test(`R2006 Step 3 under Stage A: the Phone tab's Ready card at ${SCORE_CARD_WIDTHS.join(", ")} px — no score choice, Go live reachable, nothing clipped`, async ({ page }) => {
   test.setTimeout(SEED_MS + SCORE_CARD_WIDTHS.length * PER_WIDTH_MS + 90_000);
   const { rig, path } = await streamRig(page, { holdPool: false });
   await pairPhoneOnFixture(page, path);
   // The score is stored, so a Phone tab that still read the stored choice would draw the score card here.
   await putSettings(page, rig.fixtureId, { streamMode: "composed" });
   const phoneBody = page.locator("[data-phone-body]");
-  const note = phoneBody.getByTestId("stream-phone-note");
   const goLive = page.getByTestId("stream-go-live");
 
   const walked: number[] = [];
   for (const width of SCORE_CARD_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await openReady(page, path);
-    await expect(note, `${width}px: the phone note`).toHaveText(en("stream.scoreSource.phoneNote"));
+    await expect(phoneBody, `${width}px: the Phone tab rendered`).toBeVisible();
+    await expect(goLive, `${width}px: Go live is on the tab`).toBeVisible();
     await expect(goLive).toHaveAttribute("data-mode", "passthrough");
     let absent = 0;
+    await expect(phoneBody.getByTestId("stream-phone-note"), `${width}px: no help note (owner, 2026-11-30)`).toHaveCount(0);
     for (const id of REMOVED_CHOICE) {
       await expect(phoneBody.getByTestId(id), `${width}px: no ${id} (Stage A)`).toHaveCount(0);
       absent++;

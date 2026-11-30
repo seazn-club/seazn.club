@@ -5801,32 +5801,24 @@ describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => 
     expect(text).not.toContain(m("stream.mode.addScore"));
   });
 
-  it("phone note shown in four languages", () => {
-    const EN = "The Seazn Club Mobile App draws the score into the video. A camera or encoder without it streams with no score. If the phone drops, viewers see no holding screen. Sponsors appear, but their airtime isn't recorded.";
+  it("the Phone tab carries no help note: Go live is there, the note's id and words are not (owner, 2026-11-30)", () => {
     let checked = 0;
     for (const [name, o] of ROWS) {
       const tree = body({ ...READY, score: score(o) });
-      expect(textAt(tree, "stream-phone-note"), name).toBe(EN);
+      // The positive first, so the absences are read on a rendered tab.
+      expect(byTestId(tree, "stream-go-live"), `${name}: the tab rendered`).toBeDefined();
+      expect(byTestId(tree, "stream-phone-note"), `${name}: no note`).toBeUndefined();
+      const text = tree.map((el) => textOf(el)).join(" ");
+      expect(text, `${name}: none of the note's words`).not.toContain("draws the score into the video");
       checked++;
     }
-    expect(checked).toBe(ROWS.length);
-    // On the page, between the destination row and Go live, as the score card was.
-    const tree = body({ ...READY, score: score({ available: true }) });
-    const at = (id: string) => tree.indexOf(byTestId(tree, id)!);
-    expect(tree.indexOf(destPicker(tree)!)).toBeLessThan(at("stream-phone-note"));
-    expect(at("stream-phone-note")).toBeLessThan(at("stream-go-live"));
-    // The four catalogs each carry it, translated (not the English left in place).
+    expect(checked, "anti-vacuity: every row was read").toBe(ROWS.length);
+    // The key is gone from every catalog (the parity and unused-key tests hold the rest).
     const dicts = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as unknown as Record<string, Record<string, string>>;
     for (const lang of ["en", "es", "fr", "nl"]) {
-      const line = dicts[lang]!["stream.scoreSource.phoneNote"];
-      expect(typeof line, lang).toBe("string");
-      expect(line!.length, lang).toBeGreaterThan(40);
-      if (lang !== "en") expect(line, lang).not.toBe(EN);
-      // Final review M6: the app's one name, as help and every other dictionary line give it.
-      expect(line, `${lang}: the app's name`).toContain("Seazn Club Mobile App");
+      expect(dicts[lang]!["stream.scoreSource.phoneNote"], lang).toBeUndefined();
       checked++;
     }
-    expect(dicts.en!["stream.scoreSource.phoneNote"]).toBe(EN);
     expect(checked).toBe(ROWS.length + 4);
   });
 

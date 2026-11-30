@@ -571,14 +571,9 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const autoSeazn = autoStopIsSeazn(p.phone);
   // R2006 (Option C): Ready's score card — the style picker and Score timing while the score is on; one line once the
   // organiser chose Camera only; nothing where the score cannot stream (the reason sits above Go live instead).
-  // Stage A: until the choice comes back, the card is one note saying who draws the score (decision 22: the same for a
-  // Seazn-hosted destination), whatever the deployment's compositor can run.
-  const scoreBlock = !SCORE_CHOICE_OFFERED ? (
-    <p data-testid="stream-phone-note" className="flex min-w-0 gap-1.5 rounded-lg bg-white px-3 py-2.5 text-sm text-slate-700 ring-1 ring-purple-100">
-      <Info aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.8} />
-      <span className="min-w-0">{msg("stream.scoreSource.phoneNote")}</span>
-    </p>
-  ) : !p.score.available ? null : scoreMode === "composed" ? (
+  // Stage A: until the choice comes back there is no card at all (the owner dropped the help note, 2026-11-30; the
+  // facts live in the sponsors help page).
+  const scoreBlock = !SCORE_CHOICE_OFFERED ? null : !p.score.available ? null : scoreMode === "composed" ? (
     <div data-testid="stream-score" className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-purple-100">
       {court ? (p.score.courtEditor ?? p.score.editor) : p.score.editor}
     </div>

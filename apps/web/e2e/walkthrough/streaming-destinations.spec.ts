@@ -1359,8 +1359,8 @@ for (const width of [320, 768, 1280] as const) {
 // stream" (a style that is NOT the sport's default, and a timing), each read back from the API and kept across a reload. Then the match's
 // Stream panel. Before Stage A it showed "Club style: X · 4.5 s — Change for this match" and a per-match override. Stage A (web PR #1328,
 // its commit 049acb5974 "the phone draws the score; setup says so"; decision 21: no per-match choice, the phone is the only score source)
-// took the choice off the setup screen behind `SCORE_CHOICE_OFFERED = false`: the Phone tab shows ONE note saying the phone draws the
-// score, and no style row, override, picker or timing, whatever the match has stored. So this case asserts the note and the absence, with
+// took the choice off the setup screen behind `SCORE_CHOICE_OFFERED = false`: the Phone tab shows no choice (and, since 2026-11-30, no
+// note), no style row, override, picker or timing, whatever the match has stored. So this case asserts the tab rendered (Go live) and the absence, with
 // the score stored on the match to show a stored choice brings nothing back. Nothing starts. Then a member who cannot edit reads the
 // club's facts in words, with no control.
 // The club's Score timing went too (owner, 2026-11-30: "as we are removing this"; the phone draws the score with no delay): the Streaming
@@ -1368,7 +1368,7 @@ for (const width of [320, 768, 1280] as const) {
 // no control or row back.
 const CLUB_SPORT = "generic"; // the seed's one division (seedRig)
 for (const width of CLUB_STYLE_WIDTHS) {
-  test(`13 @${width}: the club's Score style — set on the Streaming page, read back and kept, no Score timing (Stage A); the match's Phone tab offers no style or timing, only the phone note; a viewer reads the style in words`, async ({ page }) => {
+  test(`13 @${width}: the club's Score style — set on the Streaming page, read back and kept, no Score timing (Stage A); the match's Phone tab offers no style or timing; a viewer reads the style in words`, async ({ page }) => {
     // The clock is helpers/seazn-hosted-clock.ts's (the job's timeout in e2e.yml is held to the same sum by e2e-ci-wiring.test.ts).
     test.setTimeout(clubStyleCaseMs());
     await page.setViewportSize({ width, height: 900 });
@@ -1419,7 +1419,8 @@ for (const width of CLUB_STYLE_WIDTHS) {
     //    row, no Change for this match, no picker, no timing and no Camera only link, though the club has a style and a timing and the
     //    match has the score stored. The positive first, so the absences are read on a rendered tab.
     const body = await openPhoneTab(page, rig, f.no);
-    await expect(body.getByTestId("stream-phone-note"), "the one note: the phone draws the score").toHaveText(en("stream.scoreSource.phoneNote"), { timeout: NAV_MS });
+    await expect(body.getByTestId("stream-go-live"), "the Phone tab rendered: Go live is on it").toBeVisible({ timeout: NAV_MS });
+    await expect(body.getByTestId("stream-phone-note"), "no help note on the tab (owner, 2026-11-30)").toHaveCount(0);
     const removed = ["stream-club", "stream-club-text", "stream-club-change", "stream-club-override", "stream-template-picker", "stream-timing", "stream-score", "stream-mode-toggle", "stream-camera-only"];
     let absent = 0;
     for (const id of removed) {

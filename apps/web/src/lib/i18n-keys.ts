@@ -11369,7 +11369,6 @@ export type DictionaryKey =
   | "stream.scene.live"
   | "stream.scene.reconnecting"
   | "stream.scene.starting"
-  | "stream.scoreSource.phoneNote"
   | "stream.step1"
   | "stream.step2"
   | "stream.step3"

@@ -7603,7 +7603,6 @@
   "stream.mode.cameraOnlyBody": "Le score n'apparaîtra pas dans la diffusion.",
   "stream.mode.unavailable": "La diffusion avec le score incrusté n'est pas encore disponible : seule la caméra est diffusée.",
   "stream.mode.saveFailed": "Impossible d'enregistrer votre choix. Réessayez.",
-  "stream.scoreSource.phoneNote": "La Seazn Club Mobile App dessine le score dans la vidéo. Une caméra ou un encodeur sans elle diffuse sans score. Si le téléphone décroche, les spectateurs ne voient aucun écran d'attente. Les sponsors apparaissent, mais leur temps d'affichage n'est pas enregistré.",
   "stream.auto.startsWithScore": "Démarre avec le score, comme Passer en direct.",
   "stream.auto.startsCameraOnly": "Démarre avec la caméra seule, comme Passer en direct.",
   "stream.live.deliveryUnmonitored": "La réception sur {platform} n'est pas encore surveillée pour les diffusions avec score",
