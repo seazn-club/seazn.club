@@ -5802,7 +5802,7 @@ describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => 
   });
 
   it("phone note shown in four languages", () => {
-    const EN = "The Seazn Android app draws the score into the video. A camera or encoder without it streams with no score. If the phone drops, viewers see no holding screen. Sponsors appear, but their airtime isn't recorded.";
+    const EN = "The Seazn Club Mobile App draws the score into the video. A camera or encoder without it streams with no score. If the phone drops, viewers see no holding screen. Sponsors appear, but their airtime isn't recorded.";
     let checked = 0;
     for (const [name, o] of ROWS) {
       const tree = body({ ...READY, score: score(o) });
@@ -5822,6 +5822,8 @@ describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => 
       expect(typeof line, lang).toBe("string");
       expect(line!.length, lang).toBeGreaterThan(40);
       if (lang !== "en") expect(line, lang).not.toBe(EN);
+      // Final review M6: the app's one name, as help and every other dictionary line give it.
+      expect(line, `${lang}: the app's name`).toContain("Seazn Club Mobile App");
       checked++;
     }
     expect(dicts.en!["stream.scoreSource.phoneNote"]).toBe(EN);

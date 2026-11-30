@@ -295,7 +295,9 @@ export async function sessionDescriptor(
   const openState = s.state === "warming" || s.state === "live" || s.state === "ending";
   const wantCred = openState && s.phone !== null && s.phone === q.phone && s.phone_slot === q.slot;
 
-  // The playback address first: an input it cannot be named for refuses BEFORE a credential serve is counted.
+  // The playback address first: an input it cannot be named for refuses BEFORE a credential serve is counted. Read outside
+  // serveCred's lock on purpose: a camera-input switch between the two reads can name the old uid here, and that costs only an
+  // advisory URL (the phone's delivery check), never the credential, which serveCred reads under its lock.
   const input = await cameraInputOf(s.id);
   if (input === null) throw unavailable("no ingest input");
   const playbackUrl = await phonePlaybackUrl(deps.drivers.ingest, input, { streams: openState, now }, { sid: s.id, orgId: resolved.orgId });

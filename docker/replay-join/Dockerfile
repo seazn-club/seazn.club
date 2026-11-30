@@ -10,9 +10,11 @@ FROM ubuntu:24.04
 
 # Pinned to the release lines Ubuntu 24.04 ships (curl 8.5.0, ffmpeg 6.1.1, coreutils 9.4): the revision suffix is matched by
 # `*`, so a security rebuild is taken and a new major line is refused (the build fails instead of drifting).
+# ca-certificates is NOT pinned: its version is the CA bundle's date (a 2024 one at 24.04's release), and a CA security update moves it
+# to a new year, so a pin would break the build on the first one. Taking the newest bundle is the point of the package.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates=2024* \
+      ca-certificates \
       coreutils=9.4-* \
       curl=8.5.0-* \
       ffmpeg=7:6.1.1-* \
