@@ -5,7 +5,11 @@
 //    NO scene is drawn — a page that never joined never shows Reconnecting (C4).
 //  - joined, then left and silent for `STALE_AFTER_MS`: `data-scene="reconnecting"` — the positive pair of the above.
 //  - a cancelled fixture's Starting soon carries no sponsor carousel (T2 m1); a scheduled one's does (the pair).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+//  - mounted on an ENDED fixture → Final on the first render, no clock (§6.3a / R17: `useEndedHold` seeds the hold as
+//    "mounting"); mounted live and then ended → the Result card until RESULT_TO_FINAL_MS (the pair). Phone and browser.
+//    `phase.test.ts` pins `nextEndedSince` on its own; only a row through the core can see the call site's `true`
+//    (T2 review I4: the mutant `true` → `false` survived every other test).
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
@@ -16,7 +20,8 @@ import en from "@/dictionaries/en/public.json";
 import { STALE_AFTER_MS, initialHealth, nextHealth } from "../../live/overlay-health";
 import type { ChannelEvents } from "../../live/overlay-live-transport";
 import type { OverlayLiveDeps } from "../../live/use-overlay-live";
-import { OverlayStage, type OverlayStageProps } from "../../overlay-stage";
+import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../../overlay-stage";
+import { RESULT_TO_FINAL_MS } from "../phase";
 import { SponsorCarousel } from "../../sponsor-card";
 import { GALLERY_CAROUSEL_SPORTS } from "../../gallery-matrix";
 import { expandDesigns } from "../../__tests__/_design-tree";
@@ -146,4 +151,69 @@ describe("a cancelled fixture's scene carries no sponsor carousel (T2 m1)", () =
   it("cancelled: none", () => {
     expect(carouselOn("cancelled")).toBe(false);
   });
+});
+
+describe("an ended fixture's hold, through the core's call site (§6.3a / R17; T2 review I4)", () => {
+  const ENDED: Partial<OverlayLiveData> = {
+    status: "decided",
+    summary: { perSide: [{ entrantId: "home", line: "21" }, { entrantId: "away", line: "15" }] },
+    outcome: { kind: "win", winner: "home" } as never,
+    lastSeq: 9,
+  };
+  // The phone's own door (R53) and an OBS browser source: the two hosts whose phase is the page's own slate.
+  const HOSTS = [
+    { name: "phone", Stage: PhoneOverlayStage, over: { host: "phone", overlayKey: "PHONE-K" } as Partial<OverlayStageProps> },
+    { name: "browser", Stage: OverlayStage, over: { overlayKey: "OBS-K" } as Partial<OverlayStageProps> },
+  ] as const;
+  /** A joined channel whose read answers `answer()` as it is when the read is MADE. */
+  const joinedDeps = (answer: () => OverlayLiveData) => {
+    let on: ChannelEvents | null = null;
+    const deps: Partial<OverlayLiveDeps> = {
+      connect: async (_t, events) => {
+        on = events;
+        return () => {};
+      },
+      read: async () => answer(),
+      setTitle: () => {},
+    };
+    return { deps, channel: () => on! };
+  };
+  let hosts = 0;
+  afterAll(() => {
+    expect(hosts, "every host was driven, twice").toBe(HOSTS.length * 2);
+  });
+
+  for (const { name, Stage, over } of HOSTS) {
+    it(`${name}: MOUNTED on an ended fixture → Final on the first render, before any clock (held at once)`, async () => {
+      const { deps } = joinedDeps(() => live(ENDED));
+      const island = renderIsland<OverlayStageProps>(Stage, props({ ...over, initial: live(ENDED), liveDeps: deps }));
+      expect(sceneOf(html(island)), "the first render, no timer run: Final").toBe("final");
+      await vi.advanceTimersByTimeAsync(0); // the join read lands, same ended answer
+      expect(sceneOf(html(island)), "settled, still no time passed: Final").toBe("final");
+      island.unmount();
+      hosts++;
+    });
+
+    it(`${name}: mounted LIVE, then ended → the Result card until RESULT_TO_FINAL_MS, then Final (the pair)`, async () => {
+      let ended = false;
+      const { deps, channel } = joinedDeps(() => live(ended ? ENDED : { lastSeq: 1 }));
+      const island = renderIsland<OverlayStageProps>(Stage, props({ ...over, liveDeps: deps }));
+      await vi.advanceTimersByTimeAsync(0);
+      channel().joined();
+      channel().heard();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sceneOf(html(island)), "premise: live, no scene").toBeNull();
+      ended = true;
+      channel().changed();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(html(island), "premise: the ended answer was applied (the ended slate card is up)").toContain('data-slate-state="ended"');
+      expect(sceneOf(html(island)), "seen ending on this page: the Result card, not Final").toBeNull();
+      await vi.advanceTimersByTimeAsync(RESULT_TO_FINAL_MS - 1_000);
+      expect(sceneOf(html(island)), "a second before the hold runs out: still no Final").toBeNull();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sceneOf(html(island)), "the hold ran out: Final").toBe("final");
+      island.unmount();
+      hosts++;
+    });
+  }
 });
