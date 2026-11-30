@@ -13,6 +13,7 @@ import {
   type OverlayLiveData,
   type PublicRealtimeToken,
 } from "@/components/public-site/live-score-data";
+import { FIXTURE_CHANGED_EVENT, KEEPALIVE_MS, SPONSORS_CHANGED_EVENT } from "@/lib/realtime-events";
 import { INITIAL_CHANNEL, nextChannel, type ChannelInput, type ChannelState } from "./overlay-channel-state";
 import { tokenKeeper, type TokenKeeper } from "./overlay-token-keeper";
 
@@ -48,8 +49,10 @@ export type OverlayChannelDeps = {
   now: () => number;
 };
 
-/** The socket's own heartbeat is 25 s, longer than the 20 s stale rule, so one is sent on this period while joined. */
-export const KEEPALIVE_MS = 10_000;
+/** The socket's own heartbeat is 25 s, longer than the 20 s stale rule, so one is sent on this period while joined. Declared
+ *  in `lib/realtime-events.ts` (the e2e bridge's liveness frame uses the same period) and re-exported here, so its
+ *  importers are unchanged. */
+export { KEEPALIVE_MS };
 
 export const readOverlayAsPhone: ReadOverlay = ({ fixtureId, overlayKey }) =>
   fetchOverlayFixture(fixtureId, undefined, { phoneKey: overlayKey });
@@ -121,7 +124,12 @@ function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, ke
     const live = () => !isClosed() && mine === generation;
     channel = sb
       .channel(topic, { config: { private: true } })
-      .on("broadcast", { event: "state_changed" }, () => {
+      .on("broadcast", { event: FIXTURE_CHANGED_EVENT }, () => {
+        if (live()) on.changed();
+      })
+      // R29 (per-sport overlay T2 Step 5a): a sponsor roster change is its own event, heard by the overlay alone, and it
+      // reads once like a score change. Behind the SAME generation fence, so a replaced channel never speaks for this one.
+      .on("broadcast", { event: SPONSORS_CHANGED_EVENT }, () => {
         if (live()) on.changed();
       })
       .subscribe((status: string) => {

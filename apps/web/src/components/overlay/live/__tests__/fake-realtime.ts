@@ -8,7 +8,13 @@
 //   token expiry     INFERRED server rule: a channel whose token expires is closed (CLOSED), and a join with an expired
 //                    token is refused
 //   heartbeats       the socket's own every 25 s while up, plus any `sendHeartbeat`; each replies "ok" while up
+//   broadcasts       routed by EVENT, as Supabase routes them: a channel keeps one callback per `.on("broadcast",
+//                    { event })` filter, and a message reaches only its own event's callback (per-sport overlay T2,
+//                    m6-2: the overlay channel listens for two events, and a one-slot fake would let the second `.on`
+//                    overwrite the first). `publish()` with no event is `FIXTURE_CHANGED_EVENT`, so every 4b case means
+//                    what it meant.
 import { vi } from "vitest";
+import { FIXTURE_CHANGED_EVENT } from "@/lib/realtime-events";
 import type { OverlayChannel, OverlayRealtime } from "../overlay-live-transport";
 
 export const SOCKET_HEARTBEAT_MS = 25_000;
@@ -36,7 +42,8 @@ type Ch = {
   status: "closed" | "joining" | "joined" | "errored";
   token: string | null;
   subscribeCb: ((status: string) => void) | null;
-  broadcastCb: (() => void) | null;
+  /** One callback per broadcast filter's event. */
+  broadcastCbs: Map<string, () => void>;
   left: boolean;
 };
 
@@ -110,11 +117,11 @@ export function fakeRealtime() {
   const socketBeat = setInterval(reply, SOCKET_HEARTBEAT_MS);
 
   const makeChannel = (): OverlayChannel => {
-    const ch: Ch = { status: "closed", token: null, subscribeCb: null, broadcastCb: null, left: false };
+    const ch: Ch = { status: "closed", token: null, subscribeCb: null, broadcastCbs: new Map(), left: false };
     chans.push(ch);
     const channel: OverlayChannel = {
-      on: (_type, _filter, cb) => {
-        ch.broadcastCb = cb;
+      on: (_type, filter, cb) => {
+        ch.broadcastCbs.set(filter.event, cb);
         return channel;
       },
       subscribe: (cb) => {
@@ -157,12 +164,13 @@ export function fakeRealtime() {
       const ch = current();
       return ch?.status === "joined" ? ch.token : null;
     },
-    /** The server broadcasts `state_changed`; only a joined channel hears it. */
-    publish: () => {
+    /** The server broadcasts `event` (`state_changed` by default); only a joined channel hears it, and only through the
+     *  callback registered for that event. */
+    publish: (event: string = FIXTURE_CHANGED_EVENT) => {
       const ch = current();
       if (ch?.status !== "joined") return false;
       log.delivered += 1;
-      setTimeout(() => ch.broadcastCb?.(), 0);
+      setTimeout(() => ch.broadcastCbs.get(event)?.(), 0);
       return true;
     },
     /** The server closes the joined channel (an expired token, a policy change, a node restart). */
@@ -185,7 +193,9 @@ export function fakeRealtime() {
     },
     /** A callback the n-th channel had queued, arriving late (after that channel was replaced). */
     lateStatusFrom: (n: number, status: string) => chans[n]?.subscribeCb?.(status),
-    lateChangeFrom: (n: number) => chans[n]?.broadcastCb?.(),
+    lateChangeFrom: (n: number, event: string = FIXTURE_CHANGED_EVENT) => chans[n]?.broadcastCbs.get(event)?.(),
+    /** How many broadcast filters the n-th channel registered (the current one by default). */
+    filtersOn: (n?: number) => (n === undefined ? current() : chans[n])?.broadcastCbs.size ?? 0,
     stop: () => clearInterval(socketBeat),
   };
 }
