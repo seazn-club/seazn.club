@@ -34,9 +34,9 @@ import { log } from "@/server/logger";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
 import { phoneOverlayKeyFor, type PhoneKeyScope } from "@/server/overlay/phone-overlay-key";
 import {
-  DEAD_PHONE_TAKEOVER_SECONDS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OWN_ENDING_DRAIN_SECONDS, OWN_ENDING_RETRY_AFTER_MAX_SECONDS,
-  PHONE_BEAT_RETENTION_HOURS, POLL_FAR_SECONDS, QR_PREFERRED_DEFAULT, SRT_LATENCY_MS, WARMING_TIMEOUT_MINUTES,
-  relayDriverMode, srtEnabled, streamPlaybackHost, tunable,
+  CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS, DEAD_PHONE_TAKEOVER_SECONDS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OWN_ENDING_DRAIN_SECONDS,
+  OWN_ENDING_RETRY_AFTER_MAX_SECONDS, PHONE_BEAT_RETENTION_HOURS, POLL_FAR_SECONDS, QR_PREFERRED_DEFAULT, SRT_LATENCY_MS,
+  WARMING_TIMEOUT_MINUTES, relayDriverMode, srtEnabled, tunable,
 } from "@/server/relay/config";
 import { beatAnswer, wireBeatAnswer, type BeatAnswerCommon } from "@/server/relay/domain/beat-answer";
 import { deliveryOf } from "@/server/relay/domain/delivery";
@@ -49,7 +49,7 @@ import { ACTIVE_STATES, isActive, type FailReason, type SessionState } from "@/s
 import { slotState } from "@/server/relay/domain/slot";
 import { normaliseCode } from "@/server/relay/domain/stream-code";
 import { ingestCred, ingestHostOf } from "@/server/relay/ingest-cred";
-import type { IngestState } from "@/server/relay/ports";
+import { PlaybackHostUnset, type IngestProvider, type IngestState } from "@/server/relay/ports";
 import { readFirstInput } from "@/server/relay/secret-columns";
 import { recordEvent } from "@/server/relay/telemetry";
 import { readDeliveryFacts } from "./capture-delivery";
@@ -291,23 +291,21 @@ export async function sessionDescriptor(
 ): Promise<Descriptor> {
   // A deployment with no relay has no capability to read and no playback to name: the phone waits and retries.
   if (deps.drivers.disabled) throw unavailable("relay_disabled");
-  const playbackHost = streamPlaybackHost();
-  if (playbackHost === null) {
-    log.error({ sid: s.id, orgId: resolved.orgId }, "capture descriptor: STREAM_PLAYBACK_HOST is not set on a real-driver deployment");
-    throw unavailable("playback_unconfigured");
-  }
   const srtOn = srtEnabled();
   const openState = s.state === "warming" || s.state === "live" || s.state === "ending";
   const wantCred = openState && s.phone !== null && s.phone === q.phone && s.phone_slot === q.slot;
 
-  const { uid, cred, preferred } = wantCred
+  // The playback address first: an input it cannot be named for refuses BEFORE a credential serve is counted.
+  const input = await cameraInputOf(s.id);
+  if (input === null) throw unavailable("no ingest input");
+  const playbackUrl = await phonePlaybackUrl(deps.drivers.ingest, input, { sid: s.id, orgId: resolved.orgId }, now);
+  const { cred, preferred } = wantCred
     ? await serveCred(resolved, s.id, srtOn, now)
-    : { uid: await inputUidOf(s.id), cred: null, preferred: srtOn ? QR_PREFERRED_DEFAULT : ("rtmps" as const) };
-  if (uid === null) throw unavailable("no ingest input");
+    : { cred: null, preferred: srtOn ? QR_PREFERRED_DEFAULT : ("rtmps" as const) };
 
   const session = {
     sid: s.id, preferred,
-    playbackUrl: `https://${playbackHost}/${uid}/manifest/video.m3u8`,
+    playbackUrl,
     holdWindowSeconds: holdWindowFor(deps.drivers.ingest.capabilities.holdWindowSeconds),
     maxDurationMinutes: s.max_duration_minutes,
     // A8: the SAME anchor as the warming timeout — warming_at, or created_at for a session opened before V430.
@@ -326,11 +324,38 @@ export async function sessionDescriptor(
   }
 }
 
-/** The input's provider uid, for `playbackUrl` — no secret is opened for it. */
-async function inputUidOf(sessionId: string): Promise<string | null> {
-  const [row] = await sql<{ ingest_input_id: string | null }[]>`
-    select ingest_input_id from fixture_stream_inputs where session_id = ${sessionId} and role = 'camera' order by slot asc limit 1`;   // R2004: the phone's own input, never a composed session's programme
-  return row?.ingest_input_id ?? null;
+/** The phone's camera input, for `playbackUrl`: its provider uid and whether it was created signed (Task 6: a Seazn match's
+ *  camera is the output and plays only with a token). No secret is opened for it. The same row `serveCred` serves. */
+type CameraInput = { uid: string; signed: boolean };
+async function cameraInputOf(sessionId: string): Promise<CameraInput | null> {
+  const [row] = await sql<{ ingest_input_id: string | null; signed: boolean }[]>`
+    select ingest_input_id, access is not null as signed from fixture_stream_inputs
+     where session_id = ${sessionId} and role = 'camera' order by slot asc limit 1`;   // R2004: the phone's own input, never a composed session's programme
+  return row?.ingest_input_id ? { uid: row.ingest_input_id, signed: row.signed } : null;
+}
+
+/** Stage A Task 7: the address the phone's delivery check fetches. An unsigned input is named by its uid; a signed one by a
+ *  token minted for THIS descriptor, living CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS from `now`. The host is the port's, never ours.
+ *  The token and the address are SECRETS: a refusal names its reason and never the error's text, which could quote them. */
+async function phonePlaybackUrl(
+  ingest: IngestProvider, input: CameraInput, at: { sid: string; orgId: string }, now: Date,
+): Promise<string> {
+  let id = input.uid;
+  if (input.signed) {
+    try {
+      id = await ingest.playbackToken(input.uid, { expiresAt: new Date(now.getTime() + CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS * 1000) });
+    } catch (e) {
+      log.error({ ...at, error: e instanceof Error ? e.name : typeof e }, "capture descriptor: the playback token could not be minted");
+      throw unavailable("playback_token");
+    }
+  }
+  try {
+    return ingest.manifestUrl(id);
+  } catch (e) {
+    if (!(e instanceof PlaybackHostUnset)) throw e;
+    log.error(at, "capture descriptor: the ingest provider has no playback host on a real-driver deployment");
+    throw unavailable("playback_unconfigured");
+  }
 }
 
 /** Open the session's ingest secrets and serve them (§6.4), counting the serve under the session row's lock (two

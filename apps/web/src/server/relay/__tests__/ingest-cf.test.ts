@@ -15,7 +15,7 @@ import { OUTPUT_WARNING_AFTER_MS, STREAM_POLL_MS, d3Warning } from "@/lib/stream
 import { FakeIngest, FakeRecorder } from "../fakes";
 import { pathTemplate } from "../sanitise";
 import { LIST_VIDEOS_BY_INPUT_200, LIST_VIDEOS_LIMIT_MAX, LIST_VIDEOS_QUERY } from "./cf-stream-list-videos.fixture";
-import type { IngestState, OutputState, ProviderCallRecord } from "../ports";
+import { PlaybackHostUnset, type IngestState, type OutputState, type ProviderCallRecord } from "../ports";
 import {
   CLOUDFLARE_RETENTION_RANGE, DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OUTPUT_READ_FAILURES_BEFORE_REPORT,
 } from "../config";
@@ -1438,11 +1438,22 @@ describe("server/relay/** static claims (C4, C8, C11, C12, C13)", () => {
     expect(sources.length, "the scan found sources at all").toBeGreaterThan(5);
     const naming = sources.filter((s) => /preferLowLatency/.test(s.text)).map((s) => s.name).sort();
     expect(naming, "the field is named by the adapter and nothing else (config names the env var, not the field)").toEqual(["ingest-cf.ts"]);
+    // Stage A Task 7: the port's `manifestUrl` BUILDS the address a player fetches (the phone's delivery check) and never fetches it.
+    // The manifest literal is allowed inside those bodies alone — one per adapter, each making no call — and nowhere else.
+    const BODY = /manifestUrl\(id: string\): string \{[\s\S]*?\n {2}\}/;
+    let builders = 0;
     for (const s of sources) {
+      const body = BODY.exec(s.text)?.[0];
+      if (body !== undefined) {
+        builders++;
+        expect(body, `${s.name}: builds, never fetches`).not.toMatch(/fetch|\.call\(|await/);
+      }
+      const rest = body === undefined ? s.text : s.text.replace(body, "");
       expect(s.text, s.name).not.toMatch(/\/user\/tokens\/verify/);
-      expect(s.text, s.name).not.toMatch(/\.m3u8/);
+      expect(rest, s.name).not.toMatch(/\.m3u8/);
       expect(s.text, s.name).not.toMatch(/ENDLIST/);
     }
+    expect(builders, "the Cloudflare adapter's and the fake's manifestUrl, found and read").toBe(2);
     // Present twin for the grep's own vacuity: the adapter DOES name its base.
     expect(cf).toContain("client/v4/accounts");
   });
@@ -1645,5 +1656,45 @@ describe("Seazn Task 13: playback tokens and the recording lock", () => {
     expect(byInput.map((v) => [v.videoId, v.signed])).toEqual([["v_cam_live", true], ["v_cam_done", false], ["v_cam_unnamed", null], ["v_cam_queued", true]]);
     // The pair: the fixture really holds the two values and the absence, so the mapping is not answering a constant.
     expect(LIST_VIDEOS_BY_INPUT_200.result.map((v) => ("requireSignedURLs" in v ? v.requireSignedURLs : "absent"))).toEqual([true, false, "absent", true]);
+  });
+});
+
+// Stage A Task 7: the live manifest address is the adapter's, so the host is too. Cloudflare takes a token where the uid goes (C1),
+// so one bare shape serves both, with no query. Expected strings are literals, never built by the adapter.
+describe("Stage A Task 7: manifestUrl", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJpbl9hYmMifQ.c2ln";
+  const build = () => {
+    const rec = recorder(cfReply);
+    return { rec, cf: new CloudflareIngest({ fetchImpl: rec.fetchImpl, accountId: "acct", token: "cf-api-t7" }) };
+  };
+
+  it("builds on STREAM_PLAYBACK_HOST, read at the call: a uid and a token in the same place, with no query and no provider call", () => {
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "customer-test.cloudflarestream.com");
+    const { rec, cf } = build();
+    expect(cf.manifestUrl("in_abc")).toBe("https://customer-test.cloudflarestream.com/in_abc/manifest/video.m3u8");
+    expect(cf.manifestUrl(TOKEN)).toBe(`https://customer-test.cloudflarestream.com/${TOKEN}/manifest/video.m3u8`);
+    expect(new URL(cf.manifestUrl(TOKEN)).search).toBe("");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "customer-other.cloudflarestream.com");
+    expect(cf.manifestUrl("in_abc"), "never cached").toBe("https://customer-other.cloudflarestream.com/in_abc/manifest/video.m3u8");
+    expect(rec.calls, "pure: nothing is fetched").toHaveLength(0);
+  });
+
+  it("a live deployment with no STREAM_PLAYBACK_HOST is refused by name, and the refusal names neither the id nor a token", () => {
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "");
+    const { cf } = build();
+    const err = (() => { try { cf.manifestUrl(TOKEN); return null; } catch (e) { return e; } })();
+    expect(err).toBeInstanceOf(PlaybackHostUnset);
+    expect((err as Error).message).toMatch(/STREAM_PLAYBACK_HOST/);
+    expect((err as Error).message).not.toContain(TOKEN);
+  });
+
+  it("the fake answers its own host whatever STREAM_PLAYBACK_HOST says (that setting is Cloudflare's)", () => {
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "customer-test.cloudflarestream.com");
+    const fake = new FakeIngest();
+    expect(fake.manifestUrl("in-1")).toBe("https://playback.fake.invalid/in-1/manifest/video.m3u8");
+    expect(fake.manifestUrl("fake.in-1.1796000000")).toBe("https://playback.fake.invalid/fake.in-1.1796000000/manifest/video.m3u8");
   });
 });

@@ -46,6 +46,10 @@ export function disabledRelayDrivers(): RelayDrivers {
     createLiveInput: refuse, inputStatus: refuse, addOutput: refuse, outputState: refuse, removeOutput: refuse,
     setInputEnabled: refuse, deleteInput: refuse, storageUsage: refuse, listVideos: refuse, listInputVideos: refuse, deleteVideo: refuse,
     playbackToken: refuse, requireSignedVideo: refuse, createDownload: refuse,
+    // Stage A Task 7: the one synchronous method refuses synchronously — there is no host on a deployment with no provider.
+    manifestUrl: (): never => {
+      throw new RelayDriversDisabled();
+    },
   };
   const runner: RunnerProvider = {
     get listSettleMs(): number {

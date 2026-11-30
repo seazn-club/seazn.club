@@ -138,6 +138,12 @@ export interface IngestProvider {
    *  until `expiresAt` (whole seconds). `downloadable` asks for one that also opens the MP4 download (Phase 2's mover). The
    *  token is a SECRET until it is handed to a viewer inside a playback URL: it never reaches a record, a log or an error. */
   playbackToken(uid: string, o: { expiresAt: Date; downloadable?: boolean } & CallTimeout): Promise<string>;
+  /** Stage A Task 7: the live HLS manifest address a player (the phone's delivery check) fetches for `id`, which is an input's
+   *  uid (an unsigned input) or a token from `playbackToken` (a signed one: the provider takes the token where the uid goes, so
+   *  the address keeps one bare shape with no query, and the phone's parser is unchanged). The adapter alone knows the host; a
+   *  caller never names one. Pure: no provider call is made. Throws `PlaybackHostUnset` when the deployment has no host to
+   *  build on (a guessed host would be a lie). An address built on a token holds a SECRET: never in a record, a log or an error. */
+  manifestUrl(id: string): string;
   /** Seazn Task 13 (C3): make ONE video need a signed token to play, read back from the provider's echo — `set` only when the
    *  echo says so (a 200 that does not is an error). `absent` is a video the provider does not hold (gone between the listing
    *  and this call). The uid comes from a listing item checked against its own input (C6), never from a filtered listing alone.
@@ -172,6 +178,15 @@ export type RunnerSpec = {
   deadlineAt: Date;
 };
 export type RunnerHandle = { runnerId: string };
+
+/** Stage A Task 7: `IngestProvider.manifestUrl`'s one refusal, provider-neutral, so a use case answers it by name (the phone's
+ *  `playback_unconfigured`) without importing an adapter. Its message names the missing setting and never an id or a token. */
+export class PlaybackHostUnset extends Error {
+  override readonly name = "PlaybackHostUnset";
+  constructor(setting: string) {
+    super(`a playback address needs ${setting}, and this deployment has none`);
+  }
+}
 
 /** A23 (lane C, OWNER 2026-09-28): the ONE create failure this port declares — provider-neutral, so the application layer
  *  classifies a failed `create` without importing any adapter (the guard is `__tests__/port-boundary.test.ts`). The two

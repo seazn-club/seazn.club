@@ -29,7 +29,7 @@
 //    "not known yet" — `measured()` maps those to null on the VALUE, never on
 //    the state, because a video that ERRORED is no longer `live-inprogress`
 //    and a state-keyed rule would pass its -1 into recording_bytes.
-import { DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OUTPUT_READ_FAILURES_BEFORE_REPORT, SEAZN_TOKEN_MINT_TIMEOUT_MS } from "./config";
+import { DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OUTPUT_READ_FAILURES_BEFORE_REPORT, SEAZN_TOKEN_MINT_TIMEOUT_MS, streamPlaybackHost } from "./config";
 import { invalidLowLatencyMessage, lowLatencyReader } from "./low-latency";
 // The token is ACCOUNT-owned: /user/tokens/verify says "Invalid API Token"
 // while every Stream endpoint answers 200 (C12) — nothing here calls it.
@@ -38,7 +38,7 @@ import { invalidLowLatencyMessage, lowLatencyReader } from "./low-latency";
 // so it is a plain import; `ProviderCallRecorder` beside it is a type and is
 // erased. The record payload is built inline at the call site, so the
 // `ProviderCallRecord` type itself is never named in this file.
-import { NOOP_RECORDER } from "./ports";
+import { NOOP_RECORDER, PlaybackHostUnset } from "./ports";
 // Review I4: the redaction floor, shared with fly-client.ts and defined in the one pure text module — not a
 // second copy, and not an import of the sibling DRIVER (two adapters must stay independent of each other).
 import { redact } from "./sanitise";
@@ -698,6 +698,15 @@ export class CloudflareIngest implements IngestProvider {
     if (!r.json.success) this.fail("playback token", r, minted);
     if (typeof token !== "string" || token.length === 0) throw new Error(this.red(`cloudflare playback token: the 200 carried no token (HTTP ${r.status})`));
     return token;
+  }
+
+  /** Stage A Task 7: Cloudflare's live manifest, `https://<customer host>/<uid or token>/manifest/video.m3u8` (C1: a signed input
+   *  answers 401 on its uid and 200 on a token in the same place). The host is STREAM_PLAYBACK_HOST, read at the call (config.ts
+   *  `streamPlaybackHost`, never cached); a deployment with none is refused by name. No query: the phone's parser reads the bare form. */
+  manifestUrl(id: string): string {
+    const host = streamPlaybackHost();
+    if (host === null) throw new PlaybackHostUnset("STREAM_PLAYBACK_HOST");
+    return `https://${host}/${encodeURIComponent(id)}/manifest/video.m3u8`;
   }
 
   /** Seazn Task 13 (C3): "Edit video details" — `POST /accounts/{account_id}/stream/{identifier}` with `{ requireSignedURLs: true,

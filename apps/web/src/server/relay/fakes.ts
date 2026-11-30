@@ -18,7 +18,7 @@
 // ruling, 2026-09-16 — no secret ever rides in the URL's query string).
 import { randomBytes } from "node:crypto";
 import {
-  DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS,
+  DELETE_RECORDING_AFTER_DAYS, FAKE_PLAYBACK_HOST, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS,
 } from "./config";
 import { machineNameFor } from "./domain/runner";   // T5-a: the fake names a Machine exactly as FlyRunner does
 import { LIST_VIDEOS_PAGE_LIMIT } from "./ingest-cf"; // m2: the fake lists in the REAL adapter's page size (A13 runs as in production)
@@ -433,6 +433,12 @@ export class FakeIngest implements IngestProvider {
   async playbackToken(uid: string, o: { expiresAt: Date; downloadable?: boolean }): Promise<string> {
     this.record("playbackToken", "POST", `/${uid}/token`, [uid], uid);
     return `fake.${uid}.${Math.floor(o.expiresAt.getTime() / 1000)}${o.downloadable ? ".dl" : ""}`;
+  }
+
+  /** Stage A Task 7: the manifest address on the fake's own host (`.invalid` never resolves), whatever STREAM_PLAYBACK_HOST says —
+   *  that setting is the Cloudflare adapter's. A token id reads `fake.<uid>.<exp>`, so a test reads both back out of the URL. */
+  manifestUrl(id: string): string {
+    return `https://${FAKE_PLAYBACK_HOST}/${encodeURIComponent(id)}/manifest/video.m3u8`;
   }
 
   /** Seazn Task 13 (C3): Cloudflare's `POST /stream/{uid}` with `requireSignedURLs: true` and (review I3) `scheduledDeletion`. A

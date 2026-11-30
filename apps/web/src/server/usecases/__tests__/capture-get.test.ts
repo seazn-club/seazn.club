@@ -25,6 +25,7 @@ import {
   FAKE_PLAYBACK_HOST, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, POLL_FAR_SECONDS, POLL_NEAR_SECONDS, POLL_STARTING_SECONDS,
   QR_PREFERRED_DEFAULT, SRT_LATENCY_MS, WARMING_TIMEOUT_MINUTES,
 } from "@/server/relay/config";
+import { PlaybackHostUnset } from "@/server/relay/ports";
 import { readFirstInput } from "@/server/relay/secret-columns";
 import { fitText, getCode, holdWindowFor, postBeat } from "../capture-phone";
 import { reissueStreamCode, saveStreamSettings } from "../stream-codes";
@@ -485,7 +486,9 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(body.overlayUrl!.startsWith(`https://oauth.example/overlay/fixtures/${r.fixtureId}?`)).toBe(true);
   });
 
-  it("playbackUrl: https://{host}/{ingest input uid}/manifest/video.m3u8 with NO query — the fake's host locally, the environment's when set", async () => {
+  // Stage A Task 7: the URL is the ingest port's (`manifestUrl`), so the host is the ADAPTER's. The environment's host is
+  // the Cloudflare adapter's concern and is pinned in ingest-cf.test.ts; the fake answers its own host whatever is set.
+  it("playbackUrl: https://{host}/{ingest input uid}/manifest/video.m3u8 with NO query — the fake's host locally", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
     const sid = await r.start(mine);
@@ -494,8 +497,6 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(local).toMatchObject({ playbackUrl: `https://${FAKE_PLAYBACK_HOST}/${uid}/manifest/video.m3u8` });
     if (local.state === "waiting") throw new Error("PREMISE: session shape");
     expect(new URL(local.playbackUrl).search).toBe("");
-    setEnv("STREAM_PLAYBACK_HOST", "customer-test.cloudflarestream.com");
-    expect((await get(r, mine))).toMatchObject({ playbackUrl: `https://customer-test.cloudflarestream.com/${uid}/manifest/video.m3u8` });
   });
 
   it("holdWindowSeconds: rtmps from the capability, srt = INGEST_TIMEOUT_SECONDS + HOLD_SLACK_SECONDS (never the capability's null); both within 1..999", async () => {
@@ -633,15 +634,19 @@ describe.skipIf(!HAS_DB)("getCode — the R7 length fit (contract maxima 200 and
 });
 
 describe.skipIf(!HAS_DB)("getCode — refusals and the deployment's settings", () => {
-  it("a REAL-driver deployment without STREAM_PLAYBACK_HOST: the session shape is 503 unavailable (playback_unconfigured); the waiting shape still answers", async () => {
+  // Stage A Task 7: the host is the ingest adapter's. The Cloudflare adapter refuses `manifestUrl` by name (PlaybackHostUnset)
+  // on a real-driver deployment with no STREAM_PLAYBACK_HOST (pinned in ingest-cf.test.ts); here the port refuses the same way.
+  it("a REAL-driver deployment without STREAM_PLAYBACK_HOST: the session shape is 503 unavailable (playback_unconfigured), before any credential serve is counted; the waiting shape still answers", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
-    await r.start(mine);
-    setEnv("RELAY_DRIVERS", "live");
+    const sid = await r.start(mine);
+    const served = (await sessionRow(sid)).credentials_served_count;
+    vi.spyOn(r.ingest, "manifestUrl").mockImplementation(() => { throw new PlaybackHostUnset("STREAM_PLAYBACK_HOST"); });
     const err = await refusal(get(r, mine));
     expect(err).toBeInstanceOf(CaptureRefusalError);
     expect(err).toMatchObject({ status: 503, code: "unavailable" });
     expect((err as Error).message).toMatch(/playback_unconfigured/);
+    expect((await sessionRow(sid)).credentials_served_count, "refused before the serve: nothing counted").toBe(served);
     expect((await get(r, null)).state, "the positive pair: no playback is needed to wait").toBe("waiting");
   });
 
@@ -769,5 +774,109 @@ describe("the two pure guards the descriptor builder owns", () => {
     expect(fitText("abc😀", 4)).toBe("abc…");   // the pair would straddle the cut: dropped whole, never split
     expect(fitText("ab😀cd", 4)).toBe("ab…");
     expect(() => fitText("abc", 0)).toThrow(RangeError);
+  });
+});
+
+// Stage A Task 7: a Seazn-hosted match's camera input is the output, created SIGNED (Task 6). The phone's delivery check fetches
+// `playbackUrl`, so for a signed input the URL carries a playback token where the uid goes (Cloudflare's own form, so the bare
+// manifest shape holds and the phone's parser is unchanged). The use case asks the ingest port for the token and the URL; it
+// names no host. A signed camera is set raw on the row (null → value is the one move V541's trigger allows): only the READ is
+// under test here; Task 6's tests prove a Seazn passthrough camera is created signed.
+describe.skipIf(!HAS_DB)("getCode — Stage A Task 7: playbackUrl for a signed camera input", () => {
+  afterEach(() => { vi.restoreAllMocks(); });   // the log spies are on the process's one logger
+  const TWELVE_HOURS_S = 12 * 60 * 60;   // the controller's ruling: longer than any match plus rejoins
+  const ACCESS = { signed: true, allowedOrigins: ["https://seazn.example"] };
+  async function signCamera(sid: string): Promise<void> {
+    await sql`update fixture_stream_inputs set access = ${sql.json(ACCESS)} where session_id = ${sid} and role = 'camera'`;
+  }
+  /** The fake's token is `fake.<uid>.<exp seconds>` (fakes.ts), read straight back out of the URL's first path segment. */
+  const tokenOf = (url: string): string => new URL(url).pathname.split("/")[1]!;
+  const sessionUrl = async (r: CaptureRig, phone: string): Promise<string> => {
+    const body = await get(r, phone);
+    if (body.state === "waiting") throw new Error(`PREMISE: a session shape, got ${body.state}`);
+    return body.playbackUrl;
+  };
+
+  it("signed camera input gets a token-path playbackUrl with no query", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    const mints = vi.spyOn(r.ingest, "playbackToken");
+    let checked = 0;
+    // Both roads: the session's own phone (served its cred) and another reader of the code (no cred).
+    for (const phone of [mine, phoneId("other")]) {
+      const url = await sessionUrl(r, phone);
+      const exp = epochS(r.now()) + TWELVE_HOURS_S;
+      expect(url, phone).toBe(`https://playback.fake.invalid/fake.${uid}.${exp}/manifest/video.m3u8`);
+      expect(new URL(url).search, "no query: the token is a path segment").toBe("");
+      expect(tokenOf(url), "the token, never the bare uid, is the first segment").not.toBe(uid);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both roads").toBe(2);
+    expect(mints.mock.calls.map((c) => c[0]), "one mint per descriptor, for the camera's uid").toEqual([uid, uid]);
+  });
+
+  it("token expires 12 h after now", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    const mints = vi.spyOn(r.ingest, "playbackToken");
+    const first = tokenOf(await sessionUrl(r, mine));
+    expect(first).toBe(`fake.${uid}.${epochS(r.now()) + 43_200}`);
+    expect(mints.mock.calls[0]![1].expiresAt.getTime(), "exactly now + 12 h, from the injected clock").toBe(r.now().getTime() + 43_200_000);
+    // A later descriptor mints its own token from ITS now — never a reused one.
+    r.tick(60_000);
+    const second = tokenOf(await sessionUrl(r, mine));
+    expect(second).toBe(`fake.${uid}.${epochS(r.now()) + 43_200}`);
+    expect(second).not.toBe(first);
+    expect(mints).toHaveBeenCalledTimes(2);
+  });
+
+  it("youtube session playbackUrl unchanged", async () => {
+    const r = await captureRig();
+    expect(r.target.kind, "PREMISE: the rig's destination is YouTube").toBe("youtube");
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    const [row] = await sql<{ access: unknown }[]>`select access from fixture_stream_inputs where session_id = ${sid} and role = 'camera'`;
+    expect(row!.access, "PREMISE: a YouTube camera is unsigned").toBeNull();
+    const mints = vi.spyOn(r.ingest, "playbackToken");
+    let checked = 0;
+    for (const phone of [mine, phoneId("other")]) {
+      expect(await sessionUrl(r, phone), phone).toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both roads").toBe(2);
+    expect(mints, "an unsigned input mints nothing").not.toHaveBeenCalled();
+  });
+
+  it("url absent from log calls", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    await signCamera(sid);
+    // The REAL logger the use case logs through (capture-phone.ts `import { log } from "@/server/logger"`), every level.
+    const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
+    const spies = levels.map((l) => vi.spyOn(log, l));
+    const logged = () => JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    const url = await sessionUrl(r, mine);
+    const token = tokenOf(url);
+    expect(token.length, "PREMISE: a token was served").toBeGreaterThan(0);
+    // A failed mint whose error quotes a token back: a 503 by name, and neither the token nor a URL reaches a log line or the refusal.
+    const leaked = `fake.leaked-${randomBytes(6).toString("hex")}`;
+    vi.spyOn(r.ingest, "playbackToken").mockRejectedValueOnce(new Error(`cloudflare said ${leaked}`));
+    const refused = await refusal(get(r, mine));
+    expect(refused).toBeInstanceOf(CaptureRefusalError);
+    expect((refused as CaptureRefusalError).status).toBe(503);
+    expect((refused as Error).message).not.toContain(leaked);
+    const errorCalls = spies[levels.indexOf("error")]!.mock.calls.length;
+    expect(errorCalls, "anti-vacuity: the failed mint WAS logged, so the spy sees this logger").toBeGreaterThanOrEqual(1);
+    const text = logged();
+    for (const secret of [url, token, leaked]) expect(text).not.toContain(secret);
+    expect(text).not.toContain("manifest/video.m3u8");
   });
 });
