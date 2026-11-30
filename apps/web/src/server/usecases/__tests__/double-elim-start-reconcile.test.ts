@@ -349,9 +349,7 @@ describe("W6 Start over a double elimination: the inherited refusals reach it", 
       expect((await activeIds(r.divisionId)).length, "premise: the field").toBe(left);
       const before = await snapshot(r.stageId);
       const err = await refusal(startDivision(r.auth, r.divisionId));
-      expect(err.status, "a named 4xx, never a 500").toBeLessThan(500);
-      expect(typeof err.code, "named, not a bare ERROR").toBe("string");
-      expect(err.code).not.toBe("ERROR");
+      expect([err.status, err.code], "RB6-E1/E2: the double elimination's own named refusal").toEqual([422, "DE_TOO_FEW_ENTRANTS"]);
       expect(await snapshot(r.stageId), "nothing was written").toBe(before);
       const [d] = await sql<{ status: string }[]>`select status from divisions where id = ${r.divisionId}`;
       expect(d!.status, "the division did not start").not.toBe("active");

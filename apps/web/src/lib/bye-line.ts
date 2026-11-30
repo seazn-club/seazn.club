@@ -38,7 +38,10 @@ function isSystemBye(f: ByeLineRow): boolean {
 
 /** A stored VOID line (W6): `abandoned`, no outcome, both seats empty - a double elimination's draw-dead line (two dead seats, RB6-E6), the one
  *  shape `draw-dead.ts` reads as void and the desk must never read as a match that has begun. The ONE spelling: the re-work, the desk's begun count
- *  (`matchesBegun`, run-sheet-groups.ts) and the tests read this, not a copy. Not a bye line (`isByeLine`): a bye holds one seat and an award. */
+ *  (`matchesBegun`, run-sheet-groups.ts) and the tests read this. NOT yet the only spelling: `generate-tx.ts` (`takesNoSlot`), `fed-seats.ts` and
+ *  `bracket-seats.ts` still write the shape inline (some without the seat check), and the open count's SQL reading is a different question (settled,
+ *  not begun; `cancelled` is settled there and a begun match here - stored-void-line-shape.test.ts pins both). Not a bye line (`isByeLine`): a bye holds
+ *  one seat and an award. */
 export function isStoredVoidLine(f: Pick<ByeLineRow, "status" | "outcome" | "home_entrant_id" | "away_entrant_id">): boolean {
   return f.status === "abandoned" && f.outcome == null && f.home_entrant_id === null && f.away_entrant_id === null;
 }
