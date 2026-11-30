@@ -4814,6 +4814,88 @@ describe("R55 — a Correct is ONE request", () => {
     pad2.unmount();
   });
 
+  // #1336 round 2 — the reviewer's lost-answer-then-reload probes. A write the server COMMITTED whose answer never
+  // came back, then a reload: the resend carries the same idempotency key and is answered by the server's keyed
+  // replay (the double answers a known key before any other check, as `scoring.ts`'s replay does). Neither a loss
+  // nor a double count is allowed.
+  it("probe D: the ORIGINAL committed with its answer lost, a Correct of it, then a reload — the replay settles it and the Correct names the row", async () => {
+    const server = correctServer();
+    server.script.push("lose-answer");
+    const DB = "r55-r2-probe-d";
+    const { pad } = await queuedOriginalCorrected(server, DB);
+    expect(server.ledger(), "premise: the original committed").toEqual([["srv-1", "generic.score", null]]);
+    expect(
+      (await pad.current.queueStore.list()).map((e) => e.type),
+      "premise: the pad never heard, so all three are still queued",
+    ).toEqual(["generic.score", "generic.score", "core.void"]);
+
+    const pad2 = await reload(pad, server, DB);
+    expect(wire(server), "the original's resend is replayed; the Correct names the row it landed as").toEqual([
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", DETAILED, "srv-1", 1],
+    ]);
+    expect(server.ledger()).toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "core.void", "srv-1"],
+      ["srv-3", "generic.score", null],
+    ]);
+    expect(await pad2.current.queueStore.list()).toEqual([]);
+    expect(pad2.current.state).toEqual(engineState([DETAILED]));
+    expect(pad2.current.lastRejection).toBeNull();
+    pad2.unmount();
+  });
+
+  it("probe E: the original landed, the CORRECT committed with its answer lost, then a reload — the replay answers it, no second void", async () => {
+    const server = correctServer();
+    server.script.push("network-error", "ok", "lose-answer");
+    const DB = "r55-r2-probe-e";
+    const { pad } = await queuedOriginalCorrected(server, DB);
+    await pad.current.retryDrain(); // the original lands as srv-1
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the Correct commits; its answer is lost
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.ledger(), "premise: the Correct committed").toHaveLength(3);
+
+    const pad2 = await reload(pad, server, DB);
+    const corrects = server.appendCalls.filter((c) => c.replaces_event_id !== undefined);
+    expect(corrects.map((c) => [c.replaces_event_id, c.idempotency_key]), "resent once, same key, same target").toEqual([
+      ["srv-1", corrects[0]!.idempotency_key],
+      ["srv-1", corrects[0]!.idempotency_key],
+    ]);
+    expect(server.ledger(), "exactly three rows: no second void, no double").toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "core.void", "srv-1"],
+      ["srv-3", "generic.score", null],
+    ]);
+    expect(await pad2.current.queueStore.list()).toEqual([]);
+    expect(pad2.current.state).toEqual(engineState([DETAILED]));
+    expect(pad2.current.lastRejection).toBeNull();
+    pad2.unmount();
+  });
+
+  it("probe F: the original refused, the PLAIN correction committed with its answer lost, then a reload — resent plain, replayed, one row", async () => {
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" }, "lose-answer");
+    const DB = "r55-r2-probe-f";
+    const { pad } = await queuedOriginalCorrected(server, DB);
+    await pad.current.retryDrain(); // refused
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the correction goes plain, commits, and its answer is lost
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.ledger(), "premise: the plain correction committed").toEqual([["srv-1", "generic.score", null]]);
+
+    const pad2 = await reload(pad, server, DB);
+    const plain = server.appendCalls.filter((c) => JSON.stringify(c.payload) === JSON.stringify(DETAILED));
+    expect(plain.map((c) => [c.replaces_event_id ?? null, c.idempotency_key]), "resent plain under the same key").toEqual([
+      [null, plain[0]!.idempotency_key],
+      [null, plain[0]!.idempotency_key],
+    ]);
+    expect(server.ledger(), "only the correction").toEqual([["srv-1", "generic.score", null]]);
+    expect(await pad2.current.queueStore.list()).toEqual([]);
+    expect(pad2.current.state).toEqual(engineState([DETAILED]));
+    expect(pad2.current.lastRejection).toBeNull();
+    pad2.unmount();
+  });
+
   it("a tap made after a Correct whose original is refused is re-aimed past the unsent void: its first send is at the right slot (review m2)", async () => {
     const server = correctServer();
     server.script.push("network-error", { reject: "INVALID_EVENT" });
