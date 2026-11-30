@@ -9199,6 +9199,7 @@ export type DictionaryKey =
   | "seaznVideo.delay"
   | "seaznVideo.live"
   | "seaznVideo.part"
+  | "seaznVideo.reconnecting"
   | "seaznVideo.startingLive"
   | "seaznVideo.startingReplay"
   | "seaznVideo.unavailable"

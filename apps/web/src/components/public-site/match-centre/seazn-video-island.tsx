@@ -47,6 +47,7 @@ import { SeaznReplayFrame } from "./seazn-replay-frame";
 import { holdWait, parseHold, showsPlayer, waitAfterAnswer, type Wait } from "./seazn-video-hold";
 import type { SeaznVideoLabels } from "./seazn-video-labels";
 import { startVideoPoll, type VideoPoll } from "./seazn-video-poll";
+import { reconnectingAfterAnswer } from "./seazn-video-reconnecting";
 import { BadVideoAnswer, beaconVideoReport, createVideoReporter, type PlayerFatal } from "./seazn-video-report";
 
 export type SeaznVideoEndpoint = "public" | "org";
@@ -132,6 +133,8 @@ interface StageProps {
   onStale: () => void;
   /** A live is what the held box expects next (Task 33c): it keeps the delay line's row, invisible. Absent: no row. */
   liveNext?: boolean;
+  /** R64: the live player says the stream is reconnecting (the island's state, seazn-video-reconnecting.ts). Absent: it does not. */
+  reconnecting?: boolean;
 }
 
 /** The player's box with no player in it (D1, re-capture R2 and R1): the same region and the same frame the player has, so the
@@ -177,7 +180,7 @@ function HeldBox({ starting, labels, picker, liveNext }: { starting: boolean; la
 }
 
 /** Everything the island draws for one answer. Exported for its test (the wiring of its callbacks). */
-export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[] }) {
+export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[] }) {
   if (video !== null && showsPlayer(video)) {
     if (video.live !== null) {
       return (
@@ -187,6 +190,7 @@ export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserv
             src={video.live.src}
             title={labels.live}
             liveLabel={labels.live}
+            reconnecting={reconnecting ? labels.reconnecting : undefined}
             unavailable={labels.unavailable}
             onFatal={(failure, address) => onFatal({ address, source: "live", partNo: null, player: "hls", failure })}
           />
@@ -322,6 +326,9 @@ export function SeaznVideoIsland({
   // Taken from the PROPS alone for the first render, never from the clock, so the server markup and the hydrated one agree.
   const [wait, setWait] = useState<Wait>(() => ({ liveNext: liveExpected, holdUntil: parseHold(holdFromPlan) }));
   const { liveNext, holdUntil } = wait;
+  // R64: whether the live player says the stream is reconnecting (seazn-video-reconnecting.ts): from the props' answer for the first render
+  // (so the server markup and the hydrated one agree), then from EVERY answer, each judged against the one before it.
+  const [reconnecting, setReconnecting] = useState(() => (initial === undefined ? false : reconnectingAfterAnswer(false, initial)));
   const [epoch, setEpoch] = useState(0);
   const pollRef = useRef<VideoPoll | null>(null);
   // One reporter per page view (Task 25): a player's failure once per address, a failed read once per kind, each sent to our server as a
@@ -348,6 +355,7 @@ export function SeaznVideoIsland({
       onVideo: (shown, { rebuild }) => {
         setVideo(shown);
         setWait((w) => waitAfterAnswer(w, shown, Date.now()));
+        setReconnecting((was) => reconnectingAfterAnswer(was, shown));
         if (rebuild) setEpoch((e) => e + 1);
       },
       settledAtMs,
@@ -375,5 +383,5 @@ export function SeaznVideoIsland({
     pollRef.current?.refreshSoon();
   }, [reporter, fixtureId]);
   const readSoon = useCallback(() => pollRef.current?.readSoon(), []);
-  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} />;
+  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} />;
 }

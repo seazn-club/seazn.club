@@ -1785,6 +1785,8 @@ describe("Task 17 — a playing court on air to Seazn plays it in the preview (t
         startingLive: pubFull["seaznVideo.startingLive"],
         startingReplay: pubFull["seaznVideo.startingReplay"],
         delay: pubFull["seaznVideo.delay"],
+        // R64: the line over the live player while its input is disconnected; the preview mounts the same island.
+        reconnecting: pubFull["seaznVideo.reconnecting"],
       });
       expect(labels.delay, `${locale}: premise, the delay line's key reaches the slice`).toEqual(expect.any(String));
       expect([labels.startingLive, labels.startingReplay], `${locale}: premise, both held-box lines reach the slice`).toEqual([expect.any(String), expect.any(String)]);

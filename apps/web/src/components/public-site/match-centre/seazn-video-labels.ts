@@ -19,6 +19,8 @@ export interface SeaznVideoLabels {
   startingReplay: string;
   /** The line under the LIVE player only (Task 33c), a template: `{seconds}` is `SEAZN_LIVE_DELAY_SECONDS`. */
   delay: string;
+  /** R64: the line over the LIVE player while the server says its input is disconnected (seazn-video-reconnecting.ts). */
+  reconnecting: string;
 }
 
 export function seaznVideoLabels(dict: Dict): SeaznVideoLabels {
@@ -30,5 +32,6 @@ export function seaznVideoLabels(dict: Dict): SeaznVideoLabels {
     startingLive: t(dict, "seaznVideo.startingLive"),
     startingReplay: t(dict, "seaznVideo.startingReplay"),
     delay: t(dict, "seaznVideo.delay"),
+    reconnecting: t(dict, "seaznVideo.reconnecting"),
   };
 }

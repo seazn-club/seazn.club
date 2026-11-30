@@ -862,6 +862,7 @@
   "seaznVideo.startingLive": "The live video will start here shortly",
   "seaznVideo.startingReplay": "The replay will be ready here in a few minutes",
   "seaznVideo.delay": "Video runs up to {seconds} seconds behind the live action.",
+  "seaznVideo.reconnecting": "Live stream reconnecting…",
   "paging.search.label": "Find a team",
   "paging.search.clear": "Clear",
   "paging.search.none": "No team called “{query}”",

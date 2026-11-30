@@ -696,7 +696,10 @@ describe("seaznVideoLabels: the page's own strings, in every locale", () => {
     expect(l.startingLive.length * l.startingReplay.length).toBeGreaterThan(0);
     expect(l.startingLive, "two different lines, not one twice").not.toBe(l.startingReplay);
     expect(d["seaznVideo.starting"], "the retired one-line key is gone from this locale (no orphan)").toBeUndefined();
-    expect(Object.keys(l).sort(), "the labels are exactly these (no `starting` left to read)").toEqual(["delay", "live", "part", "replay", "startingLive", "startingReplay", "unavailable"]);
+    // R64: the line over the live player while its input is disconnected.
+    expect(l.reconnecting).toBe(d["seaznVideo.reconnecting"]);
+    expect(l.reconnecting, "premise: the key exists in this locale").toEqual(expect.any(String));
+    expect(Object.keys(l).sort(), "the labels are exactly these (no `starting` left to read)").toEqual(["delay", "live", "part", "reconnecting", "replay", "startingLive", "startingReplay", "unavailable"]);
     expect(l.replay).toBe(dict["overlay.replay"]);
     expect(l.delay).toBe(dict["seaznVideo.delay"]);
     expect(l.delay, "premise: the key exists in this locale").toEqual(expect.any(String));
@@ -1388,5 +1391,124 @@ describe("re-capture R2: the mounted island holds its box across reads, and lets
       expect(warm.mock.calls.length, "no read after unmount").toBe(11);
       expect(vi.getTimerCount(), "and no timer left behind: the box's own goes with the island").toBe(0);
     });
+  });
+});
+
+// R64 (owner 2026-11-30, "apply rec"): a phone stream's network drops, Cloudflare holds the input for about three minutes, and the live
+// player stalls with nothing said. While the server's last word for the input viewers play is `disconnected` (the answer's `session.input`,
+// server/video/seazn-video.ts), the live player says so over its picture; `connected` takes it away; no word keeps what was on screen
+// (seazn-video-reconnecting.ts has the rule, and its own test drives Cloudflare's documented words through the real producers). Only the
+// server's word: the player's own buffering is never evidence. The line is the owner's (R63/R64), typed here, never read back from the labels.
+const OWNER_RECONNECTING_LINE = "Live stream reconnecting…";
+describe("R64: the live player says the stream is reconnecting while the server says the input is disconnected", () => {
+  const MIN = 60_000;
+  const liveAnswer = (input?: "connected" | "disconnected") =>
+    PublicFixtureVideo.parse({ live: signed("live"), replay: [], session: { state: "live", wentLive: true, ...(input === undefined ? {} : { input }) } });
+  /** The reconnecting line(s) drawn, their text decoded (the dot is markup, not text). */
+  const lines = (out: string): string[] =>
+    [...out.matchAll(/<p data-testid="seazn-player-reconnecting"[^>]*>(.*?)<\/p>/g)].map((m) => unescapeHtml(m[1]!.replace(/<[^>]*>/g, "")));
+  /** The player's status region: its opening tag and its contents. */
+  const region = (out: string): { tag: string; body: string } | null => {
+    const m = /(<div data-testid="seazn-player-status"[^>]*>)(.*?)<\/div>/.exec(out);
+    return m === null ? null : { tag: m[1]!, body: m[2]! };
+  };
+
+  it("EMPTY CASE FIRST: a live answer with no word, and one saying connected, draw NO line — the live player keeps an empty status region; a replay player has none", () => {
+    for (const [name, video] of [["no word", liveAnswer()], ["connected", liveAnswer("connected")]] as const) {
+      const out = html(video);
+      expect(count(out, /data-testid="seazn-player"/g), `${name}: premise, the live player is drawn`).toBe(1);
+      expect(lines(out), name).toEqual([]);
+      const r = region(out);
+      expect(r, `${name}: the live player's status region is mounted before any line, so a screen reader hears the line arrive`).not.toBeNull();
+      expect(r!.body, `${name}: and it is empty`).toBe("");
+    }
+    const replay = html(answer({ replay: [part(1)] }));
+    expect(count(replay, /data-testid="seazn-player"/g), "premise: a replay player is drawn").toBe(1);
+    expect(region(replay), "a replay has no live input to wait on: no region").toBeNull();
+    expect(lines(replay)).toEqual([]);
+  });
+
+  it("disconnected: ONE line in the owner's words, inside the player's frame, in a polite status region that never takes a tap; the video keeps its controls and the Live chip stays", () => {
+    const out = html(liveAnswer("disconnected"));
+    expect(labels.reconnecting, "the English dictionary holds the owner's words").toBe(OWNER_RECONNECTING_LINE);
+    expect(lines(out)).toEqual([OWNER_RECONNECTING_LINE]);
+    const r = region(out)!;
+    expect(r, "the line sits in the player's status region").not.toBeNull();
+    expect(r.tag).toContain('role="status"');
+    expect(r.tag.split(/[\s"]/), "laid over the picture, and taps fall through to the player's controls").toEqual(expect.arrayContaining(["absolute", "pointer-events-none"]));
+    expect(r.body).toContain('data-testid="seazn-player-reconnecting"');
+    expect(out, "inside the player's own frame").toMatch(/<div data-testid="seazn-player"[^>]*>[\s\S]*data-testid="seazn-player-status"/);
+    expect(out).toMatch(/<video\b[^>]*\bcontrols=""/);
+    expect(out).toContain(`>${labels.live}<`);
+    expect(out, "the line is not hidden from assistive tech").not.toMatch(/data-testid="seazn-player-reconnecting"[^>]*aria-hidden/);
+    expect(delayLines(out), "the delay line under the player is unchanged").toEqual([OWNER_DELAY_LINE]);
+  });
+
+  it("every locale draws its OWN words, never a key name, and es/fr/nl never the English", () => {
+    const locales = { en: publicEn, es: publicEs, fr: publicFr, nl: publicNl } as Record<string, Record<string, string>>;
+    let checked = 0;
+    for (const [locale, dict] of Object.entries(locales)) {
+      const words = dict["seaznVideo.reconnecting"];
+      expect(words, `${locale}: the key is defined`).toEqual(expect.any(String));
+      const out = html(liveAnswer("disconnected"), seaznVideoLabels(dict));
+      expect(lines(out), locale).toEqual([words]);
+      expect(words, `${locale}: not a key name`).not.toMatch(/^seaznVideo\./);
+      if (locale !== "en") expect(words, `${locale}: not the English`).not.toBe(OWNER_RECONNECTING_LINE);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
+
+  it("MOUNTED, the sequence through the REAL loop: drop → (no word) → return → drop again → the session ends — the line follows the server's word, a no-word answer keeps it, and the end takes it with the live player", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    try {
+      const ENDING = { live: null, replay: [], session: { state: "ending", wentLive: true } };
+      const answers: object[] = [liveAnswer("connected"), liveAnswer("disconnected"), liveAnswer(), liveAnswer("connected"), liveAnswer("disconnected"), ENDING];
+      let i = 0;
+      const fetchMock = vi.fn(async () =>
+        new Response(JSON.stringify({ ok: true, data: answers[Math.min(i++, answers.length - 1)] }), { status: 200, headers: { "content-type": "application/json" } }));
+      vi.stubGlobal("fetch", fetchMock);
+      const island = renderIsland(SeaznVideoIsland, { fixtureId: "f1", labels, reserve: true, liveExpected: true, activeUntil: new Date(NOW + 60 * MIN).toISOString() });
+      const markup = () => renderToStaticMarkup(island.tree()[0]!);
+      const seen: string[][] = [];
+      await vi.advanceTimersByTimeAsync(0);
+      seen.push(lines(markup()));
+      for (let read = 2; read <= answers.length; read++) {
+        await vi.advanceTimersByTimeAsync(SEAZN_VIDEO_POLL_FLOOR_MS);
+        expect(fetchMock.mock.calls.length, `read ${read}: one read per floor, never more (the cadence is the schedule's)`).toBe(read);
+        seen.push(lines(markup()));
+      }
+      expect(seen.length, "anti-vacuity: every answer was looked at").toBe(answers.length);
+      expect(seen).toEqual([
+        [],                          // connected
+        [OWNER_RECONNECTING_LINE],   // the phone's network dropped
+        [OWNER_RECONNECTING_LINE],   // no word: kept
+        [],                          // video is back
+        [OWNER_RECONNECTING_LINE],   // dropped again
+        [],                          // the session is being stopped: the line goes with the live player
+      ]);
+      const end = markup();
+      expect(end, "the ended state shows instead: the held box, waiting for the replay").toContain('data-testid="seazn-video-starting"');
+      expect(statusLines(end)).toEqual([OWNER_REPLAY_LINE]);
+      island.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("MOUNTED: a page opened DURING a drop says so from its first read", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, data: liveAnswer("disconnected") }), { status: 200, headers: { "content-type": "application/json" } })));
+      const island = renderIsland(SeaznVideoIsland, { fixtureId: "f1", labels, reserve: true });
+      expect(lines(renderToStaticMarkup(island.tree()[0]!)), "before the first answer: nothing to say yet").toEqual([]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(lines(renderToStaticMarkup(island.tree()[0]!))).toEqual([OWNER_RECONNECTING_LINE]);
+      island.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

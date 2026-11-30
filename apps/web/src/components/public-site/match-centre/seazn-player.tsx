@@ -23,12 +23,15 @@ export interface SeaznPlayerProps {
   unavailable: string;
   /** Set for a live source: the chip drawn over the picture. */
   liveLabel?: string;
+  /** R64, a live source only: the line laid over the picture while the server says the live input is disconnected (the island decides,
+   *  seazn-video-reconnecting.ts). A live source keeps its status region mounted, empty, so a screen reader hears the line arrive. */
+  reconnecting?: string;
   /** The player gave up on its address (a fatal error): the island reports why (codes only) and reads the route again for a fresh
    *  one. `address` is the address it gave up on, for the island's once-per-address report; it is never sent anywhere. */
   onFatal?: (failure: PlaybackFailure, address: string) => void;
 }
 
-export function SeaznPlayer({ src, title, unavailable, liveLabel, onFatal }: SeaznPlayerProps) {
+export function SeaznPlayer({ src, title, unavailable, liveLabel, reconnecting, onFatal }: SeaznPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playbackRef = useRef<Playback | null>(null);
   const srcRef = useRef(src);
@@ -85,6 +88,25 @@ export function SeaznPlayer({ src, title, unavailable, liveLabel, onFatal }: Sea
           <span aria-hidden className="h-2 w-2 rounded-full bg-emerald-400" />
           {liveLabel}
         </span>
+      ) : null}
+      {/* R64: over the middle of the picture, clear of the chip (top) and the controls (bottom), and never in the way of a tap. The
+          amber dot is the Live chip's own dot turned to "not arriving": the same grammar, so it reads as the live signal's state. */}
+      {liveLabel ? (
+        <div
+          data-testid="seazn-player-status"
+          role="status"
+          className="pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-center"
+        >
+          {reconnecting ? (
+            <p
+              data-testid="seazn-player-reconnecting"
+              className="flex max-w-full items-center gap-2 rounded-2xl bg-black/75 px-4 py-2 text-balance text-center text-sm font-semibold text-white"
+            >
+              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse" />
+              {reconnecting}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {failed ? (
         <p
