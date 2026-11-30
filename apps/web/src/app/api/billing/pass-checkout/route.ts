@@ -3,6 +3,7 @@ import { getActiveOrgId, requireOrgRole } from "@/lib/auth";
 import { handler } from "@/lib/http";
 import { HttpError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe";
+import { withSeaznEnv } from "@/lib/stripe-env";
 import { sql } from "@/lib/db";
 import { baseUrl } from "@/lib/oauth";
 import { buildPassCheckoutParams, competitionHasRefusedPassPayment } from "@/lib/billing";
@@ -206,7 +207,7 @@ export async function POST(req: Request) {
       `?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
 
     const session = await getStripe().checkout.sessions.create(
-      buildPassCheckoutParams({
+      withSeaznEnv(buildPassCheckoutParams({
         priceId: price.price_id,
         // Same rung as the price above, always: the metadata is what the webhook
         // and reconcile-on-return record, so a mismatch entitles the buyer to a
@@ -219,7 +220,7 @@ export async function POST(req: Request) {
         currency: await preferredCurrency(orgId, req),
         customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
         customerEmail: user.email,
-      }),
+      })),
       // Scope the key to the REQUESTING owner (org+comp+user). A double-click /
       // retry of the SAME owner's purchase still reuses one session (dedup,
       // ~24h). But two DIFFERENT owners racing the same comp send different

@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { handler } from "@/lib/http";
 import { HttpError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe";
+import { withSeaznEnv } from "@/lib/stripe-env";
 import { sql } from "@/lib/db";
 import { baseUrl } from "@/lib/oauth";
 import { checkoutSchema } from "@/lib/types";
@@ -80,7 +81,7 @@ export async function POST(req: Request) {
     const requireCard = await orgHoldsAnyPass(orgId);
 
     const session = await getStripe().checkout.sessions.create(
-      buildEmbeddedCheckoutParams({
+      withSeaznEnv(buildEmbeddedCheckoutParams({
         priceId: plan.price_id,
         orgId,
         // The durable webhook key: this subscription pays for THIS group, and
@@ -95,7 +96,7 @@ export async function POST(req: Request) {
         quantity,
         billingScheme,
         requireCard,
-      }),
+      })),
     );
 
     return { client_secret: session.client_secret };

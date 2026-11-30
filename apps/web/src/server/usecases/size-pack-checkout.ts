@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { getActiveOrgId, requireOrgRole } from "@/lib/auth";
 import { HttpError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe";
+import { withSeaznEnv } from "@/lib/stripe-env";
 import { sql } from "@/lib/db";
 import { baseUrl } from "@/lib/oauth";
 import { routes } from "@/lib/routes";
@@ -67,7 +68,7 @@ export async function createSizePackCheckout(args: {
   // moments later (buy +32 twice → +64) is never blocked (mirrors credit packs).
   const bucket = Math.floor(Date.now() / 30_000);
   return getStripe().checkout.sessions.create(
-    buildSizePackCheckoutParams({
+    withSeaznEnv(buildSizePackCheckoutParams({
       priceId,
       sizePackKey: pack.key,
       targetOrgId,
@@ -79,7 +80,7 @@ export async function createSizePackCheckout(args: {
       currency: await preferredCurrency(orgId, args.req),
       customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
       customerEmail: user.email,
-    }),
+    })),
     { idempotencyKey: `size-pack-checkout-${orgId}-${args.competitionId}-${pack.key}-${bucket}` },
   );
 }

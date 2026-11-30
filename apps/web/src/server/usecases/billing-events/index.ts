@@ -22,7 +22,10 @@ import "server-only";
 //   group-resolution  which billing group / org a Stripe object belongs to
 //   lifecycle-mail    the billing lifecycle mails to a group's payer: who the payer is, which mail an event earns, its once-key
 //   staff-alerts      the staff alerts queued on the email outbox
+//   foreign-event     the webhook's screen: another environment's events and orgs this database lacks, acked unprocessed
 export { HANDLED_EVENT_TYPES, CONNECT_SCOPED_EVENT_TYPES } from "./event-types";
+export { screenEvent } from "./foreign-event";
+export type { ForeignEvent } from "./foreign-event";
 export { processStripeEvent } from "./dispatch";
 export {
   eventStatus,

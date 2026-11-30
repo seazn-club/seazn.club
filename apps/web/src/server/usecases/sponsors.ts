@@ -16,6 +16,7 @@ import { requireFeature } from "@/lib/entitlements";
 import { isPosterUrl, isRedirectableUrl, SPONSOR_URL_HTTP_ONLY } from "@/lib/sponsor-clicks";
 import { patchOf } from "@/lib/zod-patch";
 import { getStripe } from "@/lib/stripe";
+import { withSeaznEnv } from "@/lib/stripe-env";
 import {
   sponsorInvoiceEmail,
   sponsorReceiptEmail,
@@ -753,7 +754,7 @@ export async function mintDealCheckout(
   let session: Stripe.Checkout.Session;
   try {
     session = await getStripe().checkout.sessions.create(
-      {
+      withSeaznEnv({
         mode: "payment",
         customer_email: deal.sponsor_email ?? undefined,
         metadata: { kind: "sponsor", order_id: deal.id, org_id: org.id },
@@ -774,7 +775,7 @@ export async function mintDealCheckout(
         },
         success_url: `${returnBase}?sponsorship=success`,
         cancel_url: `${returnBase}?sponsorship=cancelled`,
-      },
+      }),
       { idempotencyKey: `sponsor-deal-${deal.id}-${attempt}` },
     );
   } catch (err) {
