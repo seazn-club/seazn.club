@@ -72168,6 +72168,13 @@
                                 },
                                 "wentLive": {
                                   "type": "boolean"
+                                },
+                                "input": {
+                                  "type": "string",
+                                  "enum": [
+                                    "connected",
+                                    "disconnected"
+                                  ]
                                 }
                               },
                               "required": [
@@ -72178,7 +72185,8 @@
                               "examples": [
                                 {
                                   "state": "live",
-                                  "wentLive": true
+                                  "wentLive": true,
+                                  "input": "connected"
                                 }
                               ]
                             },
@@ -72219,7 +72227,8 @@
                     ],
                     "session": {
                       "state": "live",
-                      "wentLive": true
+                      "wentLive": true,
+                      "input": "connected"
                     }
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -114126,6 +114135,13 @@
                                 },
                                 "wentLive": {
                                   "type": "boolean"
+                                },
+                                "input": {
+                                  "type": "string",
+                                  "enum": [
+                                    "connected",
+                                    "disconnected"
+                                  ]
                                 }
                               },
                               "required": [
@@ -114136,7 +114152,8 @@
                               "examples": [
                                 {
                                   "state": "live",
-                                  "wentLive": true
+                                  "wentLive": true,
+                                  "input": "connected"
                                 }
                               ]
                             },
@@ -114177,7 +114194,8 @@
                     ],
                     "session": {
                       "state": "live",
-                      "wentLive": true
+                      "wentLive": true,
+                      "input": "connected"
                     }
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"

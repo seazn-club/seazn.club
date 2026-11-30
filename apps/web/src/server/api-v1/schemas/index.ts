@@ -208,7 +208,7 @@ export {
   PublicFixtureOutcome, PublicFixtureSummarySchema, PublicFixtureSummary, PublicOrgLive, PublicFixtureVideo, CompetitionRealtimeToken,
 } from "./public.ts";
 export type {
-  PublicOrgLiveT,
+  PublicOrgLiveT, PublicInputWord,
 } from "./public.ts";
 export { CreateQuickMatch } from "./quick-match.ts";
 export {

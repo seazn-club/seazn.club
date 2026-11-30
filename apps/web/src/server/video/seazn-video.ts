@@ -15,6 +15,9 @@ import "server-only";
 // `session` (Task 33g, T33f review m1): the same latest session's own `state` and whether it ever went live (`started_at` set), when it is
 // a Seazn session; null for a session of another kind, none, or a fixture the public may not see. It rides EVERY answer, the empty one
 // too, so an open page can follow a Stop, a cancel (a Go live stopped while warming records nothing) or a live it missed.
+//   R64 (owner 2026-11-30): while that session is LIVE, `session.input` is the last word recorded for the input viewers play
+//   (`connected` / `disconnected`, from Cloudflare's push and the stream tick's poll), so the page can say the stream is reconnecting
+//   over a stalled player. Absent for any other state, and for a word that says nothing about video (`publicInputWord`).
 // `replay`: every recording of the fixture's ENDED Seazn sessions, one part each (domain/replay-parts.ts holds the rules):
 //   * the replay host's copy (Task 25): a recording the replay move made `playable` (`fixture_video_replays`, Task 24) is an
 //     `embed` part, its src the host's signed player URL (`signedEmbed`, REPLAY_EMBED_TOKEN_TTL_SECONDS), IN PLACE of its interim
@@ -53,10 +56,11 @@ import "server-only";
 // in an error. The privileged `sql` client: fixture_stream_*, seazn_locked_videos and fixture_video_replays are FORCE RLS with no
 // policy (V410, V541, V542), the stream pattern (parts.ts).
 import { sql } from "@/lib/db";
-import type { PublicFixtureVideo, StreamSessionState } from "@/server/api-v1/schemas";
+import type { PublicFixtureVideo, PublicInputWord, StreamSessionState } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { REPLAY_EMBED_TOKEN_TTL_SECONDS, SEAZN_TOKEN_FAILURE_CACHE_SECONDS } from "@/server/relay/config";
 import { relayDrivers } from "@/server/relay/drivers";
+import { latestInputWord } from "@/server/usecases/stream-sessions/live-notification";
 import { type PlaybackDeps, PlaybackTokenRecentlyFailed, processPlaybackTokenCache, signLivePlayback, signRecordingPlayback } from "./cf-playback";
 import { type ReplayPart, replayParts } from "./domain/replay-parts";
 import { outputInputOf } from "./output-input";
@@ -94,6 +98,13 @@ export async function seaznFixtureVideoForOrg(orgId: string, fixtureId: string, 
 }
 
 interface LatestSession { id: string; state: StreamSessionState; destination_kind: string; went_live: boolean }
+
+/** R64: the word a recorded input state travels to the page as (`session.input`): only Cloudflare's two definite words. `unknown` (an
+ *  errored input, a word the adapter has never seen), null (nothing recorded) and anything else say nothing about video, and are left
+ *  out, so the page keeps what it had (ingest-cf.ts G-a's carry, on the page's side). */
+export function publicInputWord(word: string | null): PublicInputWord | undefined {
+  return word === "connected" || word === "disconnected" ? word : undefined;
+}
 
 /** What a rejected mint is logged as: its class alone. A message could quote a request, and a request can carry a token. */
 const errorClass = (e: unknown): string => (e instanceof Error ? e.name : typeof e);
@@ -158,17 +169,22 @@ async function videoOf(fixtureId: string, orgId: string | null, now: Date, playb
      limit 1`;
   const parts = await listedParts(fixtureId, orgId, now);
 
-  // Task 33g: what the open page needs to follow the session (its own state, never a new vocabulary), for a Seazn session only: a
-  // session of another kind is not this player's to wait for (the page's plan reads `latest_kind` the same way).
-  const session: PublicFixtureVideo["session"] = latest !== undefined && latest.destination_kind === "seazn" ? { state: latest.state, wentLive: latest.went_live } : null;
   const onAir = latest !== undefined && latest.destination_kind === "seazn" && latest.state === "live";
   // Stage A Task 6: the live is the session's OUTPUT input (output-input.ts: the programme input of a composed session, the camera
   // of a passthrough one), read for its uid alone: nothing sealed is opened on a viewer's request.
-  const liveUid = onAir ? ((await outputInputOf(sql, latest.id))?.uid ?? null) : null;
+  const output = onAir ? await outputInputOf(sql, latest.id) : null;
+  const liveUid = output?.uid ?? null;
   if (onAir && liveUid === null) {
     // A live Seazn session has a provisioned output input; one without a uid has nothing to sign, so it shows no live.
     log.warn({ sessionId: latest.id }, "seazn video: a live Seazn session has no output input uid; no live is shown");
   }
+  // R64: while it is live, the last word recorded for that same input (live-notification.ts `latestInputWord`), so a page can say the
+  // stream is reconnecting over a stalled player. Only the two definite words travel (`publicInputWord`); the key is absent otherwise.
+  const input = output === null ? undefined : publicInputWord(await latestInputWord(latest!.id, output));
+  // Task 33g: what the open page needs to follow the session (its own state, never a new vocabulary), for a Seazn session only: a
+  // session of another kind is not this player's to wait for (the page's plan reads `latest_kind` the same way).
+  const session: PublicFixtureVideo["session"] =
+    latest !== undefined && latest.destination_kind === "seazn" ? { state: latest.state, wentLive: latest.went_live, ...(input === undefined ? {} : { input }) } : null;
   if (liveUid === null && parts.length === 0) return { ...EMPTY(), session };
 
   const interim = parts.filter((p) => p.player === "hls");
