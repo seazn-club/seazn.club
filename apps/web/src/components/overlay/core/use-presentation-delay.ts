@@ -63,6 +63,14 @@ export function usePresentationDelay<T>(latest: { data: T; receivedAt: number },
   const takenRef = useRef<{ data: T; receivedAt: number } | null>(null);
   const [presented, setPresented] = useState<T | null>(delayMs > 0 ? null : latest.data);
   const [awaitingDelay, setAwaitingDelay] = useState(delayMs > 0);
+  // The undelayed path presents `latest.data` straight from render and keeps no state. When a delay turns on (0 → N),
+  // the delayed path starts from what was on screen — `latest.data` — not from the mount-time document: adjusted DURING
+  // render from the previous `delayMs` (React's "store information from previous renders"), never by an effect.
+  const [delayWas, setDelayWas] = useState(delayMs);
+  if (delayWas !== delayMs) {
+    setDelayWas(delayMs);
+    if (delayWas <= 0 && delayMs > 0) setPresented(latest.data);
+  }
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -75,12 +83,8 @@ export function usePresentationDelay<T>(latest: { data: T; receivedAt: number },
     const taken = takenRef.current;
     if (taken !== null && taken.data === latest.data && taken.receivedAt === latest.receivedAt) return;
     takenRef.current = { data: latest.data, receivedAt: latest.receivedAt };
-    // Undelayed: presented the instant it arrives. Kept in state too, so a later non-zero delay starts from what was
-    // on screen rather than from the mount-time document.
-    if (delayMs <= 0) {
-      setPresented(latest.data);
-      return;
-    }
+    // Undelayed: presented the instant it arrives, from render (see `delayWas` above for a later non-zero delay).
+    if (delayMs <= 0) return;
     bufferRef.current.push({ receivedAt: latest.receivedAt, snapshot: latest.data });
   }, [latest.data, latest.receivedAt, delayMs]);
 
