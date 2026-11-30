@@ -37,7 +37,7 @@ function runScript(script: string, env: Record<string, string>, path?: string): 
   const r = spawnSync("bash", [join(ACTION_DIR, script)], {
     cwd: SCRATCH,
     encoding: "utf8",
-    env: { PATH: path ? `${path}:${process.env.PATH ?? ""}` : (process.env.PATH ?? ""), GITHUB_OUTPUT: out, ...env },
+    env: { NODE_ENV: "test", PATH: path ?`${path}:${process.env.PATH ?? ""}` : (process.env.PATH ?? ""), GITHUB_OUTPUT: out, ...env },
   });
   expect(r.error, "bash must be runnable: a script that cannot run proves nothing").toBeUndefined();
   const outputs: Record<string, string> = {};
