@@ -386,6 +386,26 @@ export const DOUBLE_SUBMIT_WINDOW_MS = 250;
  */
 export const HUMAN_FASTEST_REPEAT_MS = 350;
 
+/** The last action the double-submit guard accepted (`admitAction`). */
+type AcceptedAction = { type: string; payload: unknown; at: number };
+
+/**
+ * Review finding 2's double-submit guard, the ONE copy (R55 review M8: `submit`, `submitHeld` and `submitCorrection` each
+ * carried it inline, so a fix to one could miss the others — R7-42 already shipped once against the copy no real tap
+ * reached). Refuses an action identical in (type, payload) — structurally, via pipeline.ts's `deepEqual` — to the last
+ * accepted one within `DOUBLE_SUBMIT_WINDOW_MS`, and otherwise records it as the last accepted. Synchronous: a caller
+ * runs it before its first `await`, so two calls in the SAME tick (two handlers bound to one press) meet the window too.
+ * Returns whether the action may go on; the caller shows a refusal (R7-42/R7-30: never silently).
+ */
+function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, payload: unknown, now: number): boolean {
+  const last = lastAccepted.current;
+  if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+    return false; // identical action accepted too recently — likely one physical tap read twice
+  }
+  lastAccepted.current = { type, payload, at: now };
+  return true;
+}
+
 // A stable module-level fallback, not `params.auth ?? { kind: "session" }`
 // inline at call time — the latter would allocate a NEW object every render
 // whenever a caller omits `auth`, and useFixtureStream's own effect depends
@@ -1371,7 +1391,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // pipeline.ts's own deepEqual (structural, not reference — a fresh object
   // literal per render must still compare equal). ONE mechanism: an identical
   // action within DOUBLE_SUBMIT_WINDOW_MS of the last accepted one is
-  // refused. `submit`/`submitHeld` write `lastAccepted` synchronously, before
+  // refused. `submit`/`submitHeld`/`submitCorrection` write `lastAccepted` (`admitAction`, the one copy) synchronously, before
   // their first `await`, so the window also catches two calls landing in the
   // SAME tick (two bound handlers firing for one press). A same-tick latch
   // (`submitInFlight`) used to sit in front of it and could only ever fire
@@ -1380,7 +1400,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // store was slow (review m-1, removed). The window never fires for two
   // DIFFERENT actions, and is short enough that two genuinely separate
   // identical actions (two dot balls in a row) both still land.
-  const lastAccepted = useRef<{ type: string; payload: unknown; at: number } | null>(null);
+  const lastAccepted = useRef<AcceptedAction | null>(null);
 
   // S12/#421 — the last successfully computed fold, the "last good state" a
   // violating optimistic guess degrades to below rather than ever throwing
@@ -2236,15 +2256,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // ahead of them leaves without landing: `runDrain` for a refusal or a
       // dead-lettered undo (review I-2), `dropHeldSubmission` for a take-back
       // (review I-B).
-      const isSameAction = (o: { type: string; payload: unknown } | null): boolean =>
-        o !== null && o.type === type && deepEqual(o.payload, payload);
-      const now = Date.now();
-      const last = lastAccepted.current;
-      // `last !== null` first, so it narrows `last` for BOTH the isSameAction
-      // call and the `.at` read that follows — `isSameAction`'s own null
-      // check is a plain boolean return, not a type predicate, so it cannot
-      // narrow `last` for TypeScript on its own.
-      if (last !== null && isSameAction(last) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+      if (!admitAction(lastAccepted, type, payload, Date.now())) {
         // R7-42/R7-30 — still refused, but no longer SILENTLY: "the pad
         // silently records less than the scorer did" was the exact defect
         // this guard shipped as. Client-only code, no ENGINE_ERROR_KEY/
@@ -2255,7 +2267,6 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return; // identical action accepted too recently — likely one physical tap read twice
       }
-      lastAccepted.current = { type, payload, at: now };
       // W3 task 1 — the TIP plus what is already in flight, never the
       // count. See `ledgerTipSeq` above: over a sparse {1,2,4} the count
       // claims seq 3, a slot the server already filled, and earns a 409
@@ -2340,11 +2351,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      const isSameAction = (o: { type: string; payload: unknown } | null): boolean =>
-        o !== null && o.type === type && deepEqual(o.payload, payload);
-      const now = Date.now();
-      const last = lastAccepted.current;
-      if (last !== null && isSameAction(last) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+      if (!admitAction(lastAccepted, type, payload, Date.now())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
         // `submitHeld` is the copy every real v3 tap actually calls
         // (createSkinDispatch's `heldSubmit`, pad-host.tsx), so a fix that
@@ -2352,12 +2359,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // same-TICK repeat (two handlers bound to one physical press, a
         // `dblclick`-shaped pair, a re-render that re-invokes the dispatch)
         // is refused HERE too, and just as visibly (R7-46): `lastAccepted`
-        // is written below before the first `await`, so the repeat is
-        // inside the window by construction.
+        // is written by `admitAction` before the first `await`, so the repeat
+        // is inside the window by construction.
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return null; // identical action accepted too recently — same guard submit() uses
       }
-      lastAccepted.current = { type, payload, at: now };
       // W3 task 1 — the SECOND `expected_seq` copy of this cursor, and the
       // one that matters most: `submitHeld` is what `createSkinDispatch`'s
       // `heldSubmit` routes every real v3 tap through (see the R7-42 note
@@ -2411,14 +2417,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      const now = Date.now();
-      const last = lastAccepted.current;
-      if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+      if (!admitAction(lastAccepted, type, payload, Date.now())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return null;
       }
-      lastAccepted.current = { type, payload, at: now };
       const nextExpectedSeq = ledgerTipSeq(ledgerEventsRef.current) + pendingEnvelopesRef.current.size;
       const createdAt = new Date().toISOString();
       const replacement: PendingEvent = {
