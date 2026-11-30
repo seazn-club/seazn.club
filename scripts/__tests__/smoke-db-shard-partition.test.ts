@@ -1,7 +1,8 @@
-// ci.yml splits src/server + src/lib across several DB jobs (five today:
-// smoke-db, smoke-db-ad, smoke-db-app, smoke-db-outliers, smoke-db-usecases) by giving each
-// an exclude-glob, USECASES_EXCLUDE, that drops every src/server/usecases test
-// outside that job's own first-letter range. That split is only safe while the
+// ci.yml splits src/server + src/lib across several DB jobs (six today: smoke-db,
+// smoke-db-ad, smoke-db-app, smoke-db-outliers, smoke-db-st, smoke-db-usecases) by giving
+// each an exclude-glob, USECASES_EXCLUDE, that drops every src/server/usecases test
+// outside that job's own range of first letters (smoke-db-st: of first TWO letters,
+// the `st*` files split off [s-z] on 2026-11-30). That split is only safe while the
 // globs stay exhaustive (no file runs in no job) and disjoint (no file runs in
 // two). Neither property is visible from reading any one job, and a file that
 // runs in NO job is exactly the silent-coverage-loss failure the #339
@@ -14,17 +15,19 @@
 // here would drift from the workflow and then prove a partition nobody runs.
 //
 // Concretely: each glob is a negated class, `[!a-d]*.test.*` — "every usecases
-// test whose name does not start with my letters". A new usecases test named
-// with a leading digit, capital or underscore matches EVERY job's glob, so it
-// runs in NONE. Today zero do. This is what fails when the first one appears;
-// the opposite mistake (two jobs claiming a letter) fails it too.
+// test whose name does not start with my letters" — or a brace of them where a
+// range is cut at a second letter (`{[!s-z]*,st*}.test.*` and `{[!s]*,s[!t]*}.test.*`).
+// A new usecases test named with a leading digit, capital or underscore matches
+// EVERY job's glob, so it runs in NONE. Today zero do. This is what fails when the
+// first one appears; the opposite mistake (two jobs claiming a letter) fails it too.
 //
 // Why the split is cut with --exclude rather than --shard, which would need no
 // globs and rebalance itself: vitest 4.1.9 honours `vitest run --shard` but
 // SILENTLY IGNORES `vitest list --shard` (verified: 247 files for 1/2, for 2/2,
 // and unsharded), and the reconciliation is built on `vitest list`.
-import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -41,6 +44,16 @@ const USECASES = "src/server/usecases/";
  * is still a failure, and so is this job quietly taking letters back.
  */
 const NO_USECASES = ["smoke-db"];
+/**
+ * The job cut by per-file TIME out of a heavier range (2026-11-30: the `st*` files, 58 of [s-z]'s 276 but 913s of its
+ * 2205s), so far smaller in file COUNT on purpose. It is held to a share that is smaller than an even one rather than
+ * counted into it: counting it drags the even share down and trips the tripwire on jobs that did not change.
+ */
+const CARVED_BY_TIME = ["smoke-db-st"];
+/** The two jobs the [s-z] range is split between, and the one file whose solver assertion stays with the first. */
+const SZ = "smoke-db-usecases";
+const ST = "smoke-db-st";
+const SOLVER_FILE = "schedule-solver-telemetry.test.ts";
 
 interface DbJob {
   id: string;
@@ -161,8 +174,9 @@ describe("ci.yml's DB-job partition of src/server + src/lib", () => {
     expect(jobs.length, `DB jobs found: ${jobs.map((j) => j.id).join(", ")}`).toBeGreaterThanOrEqual(2);
     for (const j of jobs) {
       expect(j.reconciledPaths, `${j.id}: reconciles the paths it ran`).toEqual(j.runPaths);
+      // `*.test.*` closes a plain glob; a brace of globs closes with `}.test.*` (the alternatives are bare patterns).
       expect(j.glob, `${j.id}: the .test.* anchor (a bare letter glob prunes whole DIRECTORIES)`).toMatch(
-        /\*\.test\.\*$/,
+        /[*}]\.test\.\*$/,
       );
     }
     // The universe is src/server + src/lib: the paths the split was made over.
@@ -217,13 +231,22 @@ describe("ci.yml's DB-job partition of src/server + src/lib", () => {
 
     const claiming = jobs.filter((j) => !NO_USECASES.includes(j.id));
     expect(jobs.length - claiming.length, "the jobs named as taking no usecases all exist").toBe(NO_USECASES.length);
-    const even = uc / claiming.length;
+    const carved = jobs.filter((j) => CARVED_BY_TIME.includes(j.id));
+    expect(carved.length, "the jobs named as carved out by time all exist").toBe(CARVED_BY_TIME.length);
+    const carvedFiles = carved.reduce((n, j) => n + shares[jobs.indexOf(j)], 0);
+    expect(carvedFiles, "anti-vacuity: the carved-out jobs run usecases files").toBeGreaterThan(0);
+    // The even share is over the jobs cut by LETTER; the carved-out ones are bounded by it below, not counted in it.
+    const even = (uc - carvedFiles) / (claiming.length - carved.length);
     jobs.forEach((j, i) => {
       if (NO_USECASES.includes(j.id)) {
         expect(shares[i], `${j.id} takes no usecases letters`).toBe(0);
         return;
       }
       expect(shares[i], `${j.id}: usecases files`).toBeGreaterThan(0);
+      if (CARVED_BY_TIME.includes(j.id)) {
+        expect(shares[i], `${j.id} was carved out of a heavier range, so it must hold fewer files than an even share`).toBeLessThan(even);
+        return;
+      }
       expect(
         shares[i],
         `${j.id} runs ${shares[i]} of ${uc} usecases files (even share ${even.toFixed(1)}). Recompute the boundary letters from a real run's per-file times (the DB jobs' vitest-results artifacts).`,
@@ -273,5 +296,196 @@ describe("ci.yml's DB-job partition of src/server + src/lib", () => {
     for (const j of [from!, to!]) {
       expect(j.live, `${j.id}: the non-UTC session time zone`).toMatch(/\n {8}command: postgres -c timezone=Etc\/GMT-14\n/);
     }
+  });
+});
+
+// smoke-db-st takes the `st*` usecases files out of smoke-db-usecases ([s-z]) on 2026-11-30: 58 files, 913s of [s-z]'s
+// 2205s of per-file time. It is a copy of [s-z]'s job by design (the env is preserved per file), so this block pins both
+// halves of that: the FILE SET differs exactly by the rule "starts with st", and everything else is identical.
+describe("smoke-db-st: the `st*` usecases files, split off [s-z]", () => {
+  const job = (id: string): DbJob => {
+    const found = dbJobs().find((j) => j.id === id);
+    expect(found, `a ${id} job`).toBeDefined();
+    return found!;
+  };
+  const base = (f: string) => f.split("/").pop()!;
+
+  it("runs exactly the usecases files whose name starts with st, and [s-z] runs none of them and keeps the rest", async () => {
+    const { jobs, full, perJob } = await partition();
+    const share = (id: string) => perJob[jobs.findIndex((j) => j.id === id)];
+    const usecases = [...full].filter((f) => f.startsWith(USECASES));
+
+    // The expected sets come from the file NAMES and the rule (st* | the rest of s-z), never from either job's glob:
+    // a glob read back from ci.yml would prove only that ci.yml agrees with itself.
+    const wantSt = usecases.filter((f) => base(f).startsWith("st")).sort();
+    const wantSz = usecases.filter((f) => /^[s-z]/.test(base(f)) && !base(f).startsWith("st")).sort();
+    expect(wantSt.length, "anti-vacuity: st* usecases files in the tree").toBeGreaterThan(0);
+    expect(wantSz.length, "anti-vacuity: s-z usecases files outside st*").toBeGreaterThan(0);
+
+    expect([...share(ST)].sort(), `${ST} runs every st* file and nothing else`).toEqual(wantSt);
+    expect([...share(SZ)].sort(), `${SZ} runs every s-z file outside st* and nothing else`).toEqual(wantSz);
+
+    // The solver assertion is about one file, which begins `sc`: it stays with [s-z], with its step.
+    expect(
+      wantSz.some((f) => base(f) === SOLVER_FILE),
+      `${SOLVER_FILE} is in the tree and in ${SZ}`,
+    ).toBe(true);
+    expect(job(SZ).live, `${SZ} keeps the solver assertion`).toContain("- name: Assert the solver-dependent telemetry tests actually ran");
+    expect(job(ST).live, `${ST} has no solver assertion (its file is not here)`).not.toContain(SOLVER_FILE);
+  });
+
+  // The two jobs are compared as TEXT with their own names normalised, because a field-by-field check lists only what
+  // someone thought of: a lost service option or a dropped setup step is exactly what a copy loses.
+  it("is a copy of [s-z]: same runner, condition, services, Postgres time zone, job env, and every setup step", () => {
+    const sz = job(SZ);
+    const st = job(ST);
+    // `USECASES_EXCLUDE` and the job's id and display name are the three lines that SHOULD differ.
+    const header = (live: string) =>
+      live
+        .split("\n    steps:\n")[0]
+        .split("\n")
+        .filter((l) => l.trim() !== "" && !/^ {2}[\w-]+:$/.test(l) && !/^ {4}name:/.test(l) && !/^ {6}USECASES_EXCLUDE:/.test(l));
+    const szHeader = header(sz.live);
+    expect(szHeader.length, "anti-vacuity: header lines compared").toBeGreaterThan(15);
+    expect(header(st.live)).toEqual(szHeader);
+    for (const j of [sz, st]) {
+      expect(j.live, `${j.id}: needs changes`).toMatch(/\n {4}needs: changes\n/);
+      expect(j.live, `${j.id}: the non-UTC session time zone`).toMatch(/\n {8}command: postgres -c timezone=Etc\/GMT-14\n/);
+      expect(j.live, `${j.id}: skips on a content-only change`).toContain(
+        "\n    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'\n",
+      );
+    }
+
+    /** Steps keyed by their first line, with this job's own names (container, secret, results file, range) normalised. */
+    const steps = (j: DbJob) =>
+      j.live
+        .split(/\n {6}- /)
+        .slice(1)
+        .map((s) =>
+          s
+            .replace(/placement-(?:usecases|st)\b/g, "placement-X")
+            .replace(/ci-(?:usecases|st)-secret/g, "ci-X-secret")
+            .replace(/vitest-results-usecases(?:-st)?\.json/g, "vitest-results-X.json")
+            .replace(/usecases \[(?:s-z|st)\]/g, "usecases [X]")
+            .replace(/\n\s*\n/g, "\n")
+            .trimEnd(),
+        )
+        // each job's own assertion differs by design and is exercised below
+        .filter((s) => !s.startsWith("name: Assert the "));
+    const szSteps = steps(sz);
+    expect(szSteps.length, "anti-vacuity: steps compared").toBeGreaterThan(10);
+    expect(steps(st).map((s) => s.split("\n")[0])).toEqual(szSteps.map((s) => s.split("\n")[0]));
+    expect(steps(st)).toEqual(szSteps);
+  });
+
+  describe("its anti-vacuity step, run for real against stand-in vitest reports", () => {
+    const STEP = "Assert the st share collected and ran";
+    const RESULTS = "apps/web/vitest-results-usecases-st.json";
+    const UC = "/runner/work/seazn.club/seazn.club/apps/web/src/server/usecases";
+
+    /** The `node -e '...'` argument of the step, exactly as the runner would hand it to node. */
+    const script = (): string => {
+      const live = job(ST).live;
+      const at = live.indexOf(`- name: ${STEP}\n`);
+      expect(at, `a step named "${STEP}" in ${ST}`).toBeGreaterThan(-1);
+      const open = live.indexOf("node -e '\n", at);
+      const next = live.indexOf("\n      - ", at);
+      expect(open, "the step runs a node -e script").toBeGreaterThan(-1);
+      expect(next === -1 || open < next, "that script belongs to THIS step").toBe(true);
+      const close = live.indexOf("\n          '\n", open);
+      expect(close, "the script's closing quote").toBeGreaterThan(open);
+      return live.slice(open + "node -e '\n".length, close);
+    };
+
+    const file = (name: string, statuses: string[]) => ({
+      name: name.startsWith("/") ? name : `${UC}/__tests__/${name}`,
+      status: statuses.includes("failed") ? "failed" : "passed",
+      assertionResults: statuses.map((status, i) => ({ fullName: `case ${i}`, status })),
+    });
+    const report = (files: ReturnType<typeof file>[], over: Record<string, unknown> = {}) => ({
+      numTotalTests: files.reduce((n, f) => n + f.assertionResults.length, 0),
+      numPassedTests: files.reduce((n, f) => n + f.assertionResults.filter((a) => a.status === "passed").length, 0),
+      numFailedTestSuites: files.filter((f) => f.status === "failed").length,
+      testResults: files,
+      ...over,
+    });
+
+    let ran = 0;
+    /** Runs the step's script in a scratch checkout holding `json` (or no file when it is null). */
+    const exec = (json: unknown | null): { status: number; out: string } => {
+      const cwd = mkdtempSync(join(tmpdir(), "st-assert-"));
+      if (json !== null) {
+        mkdirSync(join(cwd, "apps/web"), { recursive: true });
+        writeFileSync(join(cwd, RESULTS), JSON.stringify(json));
+      }
+      ran++;
+      try {
+        const out = execFileSync("node", ["-e", script()], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        return { status: 0, out };
+      } catch (err) {
+        const e = err as { status?: number; stdout?: string; stderr?: string };
+        return { status: e.status ?? -1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
+      }
+    };
+
+    it("passes a share that collected and ran, including a nested st file", () => {
+      const ok = report([
+        file("stream-auto.test.ts", ["passed", "passed"]),
+        file("stage-points.test.ts", ["passed", "skipped"]),
+        file(`${UC}/billing/__tests__/stripe-x.test.ts`, ["passed"]),
+      ]);
+      const r = exec(ok);
+      // The counts are the fixture's own, read off the report built above, not typed a second time.
+      expect(ok.numTotalTests, "anti-vacuity: the fixture has a skipped test, so passed < total").toBeGreaterThan(ok.numPassedTests);
+      expect(r.out).toContain(`usecases [st]: ${ok.numPassedTests}/${ok.numTotalTests} tests passed in ${ok.testResults.length} files`);
+      expect(r.status).toBe(0);
+    });
+
+    it("fails a run that reported no tests, whether or not any file is listed", () => {
+      const none = exec(report([]));
+      expect(none.out).toContain("::error::the st run reported 0 files and 0 tests");
+      expect(none.status).toBe(1);
+      // A file that listed but ran nothing: 0 tests, one empty suite, and numFailedTestSuites held at 0 so ONLY the
+      // zero-tests guard can catch it.
+      const empty = exec(report([{ name: `${UC}/__tests__/stream-x.test.ts`, status: "passed", assertionResults: [] }]));
+      expect(empty.out).toContain("1 files and 0 tests");
+      expect(empty.status).toBe(1);
+    });
+
+    it("fails a suite that failed, and names the one that never collected", () => {
+      const noCollect = file("stream-broken.test.ts", []);
+      noCollect.status = "failed";
+      const r = exec(report([file("stream-auto.test.ts", ["passed"]), noCollect]));
+      expect(r.out).toContain("1 st suite(s) failed");
+      expect(r.out).toContain("Never collected: ");
+      expect(r.out).toContain("stream-broken.test.ts");
+      expect(r.status).toBe(1);
+      // A suite that collected and had a failing test: no uncollected file to name, still a red.
+      const failing = exec(report([file("stream-auto.test.ts", ["passed", "failed"])]));
+      expect(failing.out).toContain("1 st suite(s) failed");
+      expect(failing.out).toContain("Never collected: none named");
+      expect(failing.status).toBe(1);
+    });
+
+    it("fails a glob that let a non-st file in, including an st-named file outside usecases", () => {
+      const leak = exec(report([file("stream-auto.test.ts", ["passed"]), file("schedule-solver-telemetry.test.ts", ["passed"])]));
+      expect(leak.out).toContain("the st glob let non-st files in");
+      expect(leak.out).toContain("schedule-solver-telemetry.test.ts");
+      expect(leak.status).toBe(1);
+      const elsewhere = exec(report([file("/runner/work/seazn.club/seazn.club/apps/web/src/server/lib/stream-x.test.ts", ["passed"])]));
+      expect(elsewhere.out).toContain("the st glob let non-st files in");
+      expect(elsewhere.status).toBe(1);
+    });
+
+    it("fails when the results file was never written", () => {
+      const r = exec(null);
+      expect(r.out).toContain("ENOENT");
+      expect(r.status).not.toBe(0);
+    });
+
+    it("ran every case above through the real script", () => {
+      // Anti-vacuity for the block: zero executions would leave every case above vacuously green.
+      expect(ran, "executions of the step's script").toBeGreaterThanOrEqual(8);
+    });
   });
 });

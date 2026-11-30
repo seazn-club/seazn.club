@@ -391,6 +391,8 @@ job_smoke_db() {
 }
 
 job_smoke_db_usecases() {
+  # Still ONE local pass over usecases [i-z] (it predates the split). CI runs that range as three jobs: smoke-db-outliers
+  # [i-r], smoke-db-usecases [s-z] minus `st*`, and smoke-db-st (`st*`, 2026-11-30), so this pass covers all three.
   smoke_env
   export USECASES_EXCLUDE="**/server/usecases/__tests__/[a-h]*"
   env_up smoke-uc

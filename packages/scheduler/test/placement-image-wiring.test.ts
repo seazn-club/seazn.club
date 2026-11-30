@@ -365,6 +365,7 @@ const RUNNERS = [
   "ci.yml:smoke-db-ad",
   "ci.yml:smoke-db-app",
   "ci.yml:smoke-db-outliers",
+  "ci.yml:smoke-db-st",
   "ci.yml:smoke-db-usecases",
   "ci.yml:smoke-e2e",
   "e2e.yml:e2e-parallel",
