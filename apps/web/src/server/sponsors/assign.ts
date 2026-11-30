@@ -245,12 +245,12 @@ export interface LoadSponsorPlanDeps {
 }
 
 /**
- * What a sponsor plan may write. "record": assignments (proof of play) and short codes — OBS and the compositor.
- * "mint-only": short codes alone, so a card carries its link; no assignment is inserted or deleted — the phone, which
- * draws sponsors without being a proof-of-play door (Stage A, owner decision 5). "read-only": nothing — the console's
- * preview (`?preview=1`).
+ * What a sponsor plan may write. "record": the rotation's assignments and short codes — every overlay read: OBS, the
+ * compositor and the phone (Stage A). An assignment is the rotation's bookkeeping, not airtime: airtime is
+ * `sponsor_airings`, written only from the compositor's heartbeat (airings.ts), so the phone advancing the rotation
+ * records none (owner decision 5; final fix wave I2). "read-only": nothing — the console's preview (`?preview=1`).
  */
-export type SponsorWrites = "record" | "mint-only" | "read-only";
+export type SponsorWrites = "record" | "read-only";
 
 /**
  * The fixture's sponsor plan, writing the assignments it hands out (see the header). Null: no settings row in force,
@@ -301,8 +301,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
     result = planSponsors(input(stored, assignedCards, 0));
     const toDelete = deletable(result.undone, stored);
     if (!writesAssignments) {
-      // The preview and the phone: the card a writing poll would hand out, from the org's real next position. No
-      // assignment is written (short codes are decided below).
+      // The preview: the card a writing poll would hand out, from the org's real next position. Nothing is written.
       if (result.newAssignments.length > 0) result = planSponsors(input(stored, assignedCards, await nextRotationPosition(sql, a.orgId)));
     } else if (result.newAssignments.length > 0 || toDelete.length > 0) {
       result = await sql.begin(async (tx) => {

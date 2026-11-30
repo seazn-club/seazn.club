@@ -25,7 +25,7 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { overlayStartLabel } from "@/lib/overlay-model";
 import { loadOverlayLiveData } from "@/server/overlay/load";
 import { publicOverlayPageFacts, relayOverlayPageFacts } from "@/server/overlay/page-facts";
-import { pageDoor, readsBaseTables, sponsorWritesOf } from "@/server/overlay/overlay-access";
+import { pageDoor, readsBaseTables } from "@/server/overlay/overlay-access";
 import { COMPOSITOR_HOST, isCompositorHost } from "@/lib/overlay-compositor";
 import { OverlayStage, PhoneOverlayStage } from "@/components/overlay/overlay-stage";
 import { resolveTemplate, templateParam } from "@/components/overlay/template-registry";
@@ -136,11 +136,8 @@ export default async function OverlayPage({
   // the start label because that read already happened for the gate.
   // R2005: the relay door reads the row off the base tables and folds under its own cache namespace, and the first
   // paint carries the stored beat's phase as the route's relay answer does (fallback B).
-  const live = await loadOverlayLiveData(fixture.id, {
-    ...(readsBaseTables(door) ? { relay: true } : {}),
-    // Stage A: the phone draws the page itself, so its read draws sponsors with their links and records no airing.
-    sponsors: sponsorWritesOf(door),
-  });
+  // Stage A: the phone's read moves the sponsor rotation as every read does; airtime is the compositor's alone.
+  const live = await loadOverlayLiveData(fixture.id, readsBaseTables(door) ? { relay: true } : {});
   const initial = access?.programmePhase ? { ...live, programmePhase: access.programmePhase } : live;
 
   // RT (lane-close fix, ruled 2026-09-29): the signed key the organiser's panel put in this URL (`?key=`). Passed to the

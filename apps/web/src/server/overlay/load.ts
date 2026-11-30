@@ -308,9 +308,8 @@ async function sponsorPlanOrNull(
 export interface OverlayLoadOptions {
   /** The caller passed `relayPageAccess`: read the row off the base tables and fold under the relay namespace. */
   relay?: boolean;
-  /** What the read may write to the sponsor tables. "read-only" is the console's preview (`?preview=1`); "mint-only" is
-   *  the phone's page (Stage A, owner decision 5): it draws sponsors with their links but records no airing. Default
-   *  "record": every other host. */
+  /** What the read may write to the sponsor tables. "read-only" is the console's preview (`?preview=1`). Default
+   *  "record": every other read, the phone's included (its assignments move the rotation; it records no airing). */
   sponsors?: SponsorWrites;
 }
 

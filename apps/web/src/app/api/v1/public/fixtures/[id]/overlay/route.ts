@@ -1,7 +1,7 @@
 import { v1, reply } from "@/server/api-v1/http";
 import { publicPollRateLimit } from "@/server/usecases/public";
 import { loadOverlayLiveData } from "@/server/overlay/load";
-import { readDoor, readsBaseTables, sponsorWritesOf } from "@/server/overlay/overlay-access";
+import { readDoor, readsBaseTables } from "@/server/overlay/overlay-access";
 import { OVERLAY_PREVIEW_PARAM, OVERLAY_PREVIEW_VALUE } from "@/lib/overlay-preview";
 import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 
@@ -39,16 +39,13 @@ export async function GET(req: Request, { params }: Ctx) {
     // Who reads is `overlay-access.ts`'s one decision (every refusal falls through to the public answer exactly).
     // R2005: a verified composed session's compositor (sid + st) reads through the bypass and gets the phase its last
     // stored beat carried (fallback B, compositor spec §4.3) — absent when the beat had none.
-    // Stage A: the phone (`host=phone` + its key) reads a private fixture too, writes no sponsor airing, and is no more
-    // cacheable by a shared cache than the relay's answer.
+    // Stage A: the phone (`host=phone` + its key) reads a private fixture too, and is no more cacheable by a shared cache
+    // than the relay's answer. Its read moves the sponsor rotation as every poll does; it records no airing.
     const door = await readDoor(id, {
       sid: single(url, "sid"), st: single(url, "st"), host: single(url, "host"), key: single(url, OVERLAY_KEY_PARAM),
     });
     if (door.door !== "public") {
-      const data = await loadOverlayLiveData(id, {
-        ...(readsBaseTables(door) ? { relay: true } : {}),
-        sponsors: sponsorWritesOf(door),
-      });
+      const data = await loadOverlayLiveData(id, readsBaseTables(door) ? { relay: true } : {});
       const phase = door.door === "relay" ? door.access.programmePhase : undefined;
       return reply(200, phase ? { ...data, programmePhase: phase } : data, { "Cache-Control": RELAY_CACHE_CONTROL });
     }

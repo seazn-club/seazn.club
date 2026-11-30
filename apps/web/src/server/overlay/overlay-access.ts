@@ -8,13 +8,12 @@
 //  - PHONE: `host=phone` + `key`, the Android app drawing the page into its own video (phone-overlay-key.ts). Reads private
 //    fixtures, only while the code it was derived from is active. The key is a credential: nothing here logs or returns it.
 //
-// The door also says what the read may WRITE: phone mode records no sponsor airing (`sponsorWritesOf`), every other door
-// does exactly what it did before. The phone's read mints sponsor short codes but records no assignment (`sponsorWritesOf`).
+// Every door writes the sponsor rotation the same way (assignments and short codes). None of them records airtime: that is
+// `sponsor_airings`, written only from the compositor's heartbeat, so the phone's page records no airing (owner decision 5).
 import "server-only";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
 import { log } from "@/server/logger";
-import type { SponsorWrites } from "@/server/sponsors/assign";
 import { phoneKeyReadsFixture } from "./phone-overlay-key";
 import { relayPageAccess, relayParamsOf, type RelayPageAccess } from "./relay-access";
 
@@ -82,10 +81,6 @@ export async function readDoor(fixtureId: string, q: DoorQuery): Promise<Overlay
   }
   return { door: "public" };
 }
-
-/** What the read of this door may write to the sponsor tables. Only the phone's page records no proof of play: it plans
- *  and draws sponsors, mints their links, and leaves `sponsor_assignments` alone (owner decision 5; "A", Task 3a). */
-export const sponsorWritesOf = (d: OverlayDoor): SponsorWrites => (d.door === "phone" ? "mint-only" : "record");
 
 /** Does the door read off the base tables (visibility not applied, folded under the relay cache namespace)? */
 export const readsBaseTables = (d: OverlayDoor): boolean => d.door !== "public";
