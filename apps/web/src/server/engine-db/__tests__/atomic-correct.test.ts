@@ -577,7 +577,7 @@ async function seedTeamSheets(s: Scene): Promise<void> {
 }
 
 describe.skipIf(!HAS_DB)("R55 review M5 — correcting the DECIDING event succeeds in every sport (registry sweep)", () => {
-  it("each sport, played to its first decision by the engine's own generator: the Correct of the deciding event is atomic and the board reads the engine's fold", { timeout: 300_000 }, async () => {
+  it("each sport, played to its first decision by the engine's own generator: the Correct of the deciding event is atomic and the board reads the engine's fold", async () => {
     const checked: string[] = [];
     const visited = await forEachSportAsync(async ({ module: m }) => {
       const s = await scene(m.key);
@@ -678,7 +678,8 @@ describe.skipIf(!HAS_DB)("R55 review M4 — a Correct names an event of THIS fix
       () => null,
       (e: unknown) => e,
     );
-    expect((viaScore as HttpError).code, "scoreEvent's door").toBe("UNDO_TARGET_MISSING");
+    expect(viaScore, "scoreEvent's door refuses").toBeInstanceOf(HttpError);
+    expect([(viaScore as HttpError).status, (viaScore as HttpError).code], "scoreEvent's door").toEqual([409, "UNDO_TARGET_MISSING"]);
     const viaAppend = await appendEvent(s.orgId, s.fixtureId, await tip(s.fixtureId), {
       type: "football.goal",
       payload: { by: s.home },
@@ -687,7 +688,11 @@ describe.skipIf(!HAS_DB)("R55 review M4 — a Correct names an event of THIS fix
       () => null,
       (e: unknown) => e,
     );
-    expect((viaAppend as HttpError).code, "the append's own check, under the lock").toBe("UNDO_TARGET_MISSING");
+    expect(viaAppend, "the append refuses").toBeInstanceOf(HttpError);
+    expect([(viaAppend as HttpError).status, (viaAppend as HttpError).code], "the append's own check, under the lock").toEqual([
+      409,
+      "UNDO_TARGET_MISSING",
+    ]);
     expect((await rowsOf(s.fixtureId)).map((r) => r.id)).toEqual(mine.map((r) => r.id));
     expect((await rowsOf(otherId)).map((r) => [r.id, r.voids_event_id])).toEqual(theirs.map((r) => [r.id, r.voids_event_id]));
   });
