@@ -296,7 +296,9 @@ describe("FlyRecordingJoiner: I4 — the Machine's configuration carries no link
     await w.joiner.join(w.parts, opts(key));
     const config = JSON.stringify(w.api.machines[0]!.config);
     for (const banned of ["downloads/default.mp4", "fake.v-a", "fake.v-b", "Signature", "tusupload", TOKEN]) expect(config, "the Machine's config").not.toContain(banned);
-    const claims = await verifyJoinToken(w.api.machines[0]!.config.env.JOIN_TOKEN!);
+    // The token expires 2 h after the fixed NOW; verify it at NOW, not on the wall clock (CI ran past 12:00Z and saw it expired).
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    const claims = await verifyJoinToken(w.api.machines[0]!.config.env.JOIN_TOKEN!).finally(() => vi.useRealTimers());
     expect(claims).toEqual({ sid: SID, jobKey: key, videoId: VIDEO, uids: ["v-a", "v-b"], exp: Math.floor(NOW.getTime() / 1000) + 7200 });
     const jobToken = w.api.machines[0]!.config.env.JOIN_TOKEN!;
     expect(lines.length, "PREMISE: the start was logged").toBeGreaterThan(0);
