@@ -6,6 +6,7 @@ import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
+import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 
 // THE STAFF OVERLAY GALLERY (R2007; spec 2026-10-15 §4.5 and §4.8). Every sport's design × scene × state, every
 // moment sample and every Result-card variant, drawn through the shared preview render — and this spec reads the
@@ -17,7 +18,9 @@ import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs"
 //   (3. bar lift            DELETED with the bar, per-sport overlay T1 — the sponsor slots' lift is check 9's)
 //   4. safe area            each design stays inside its declared box; every card stays out of it (G2), and fits
 //                           its region without clipping, a wrapped tile score or a pill cut at its first letter; the
-//                           slate's brand stays out of the design's box and off its own card
+//                           slate's brand stays out of the design's box and off its own card; and R14 (T1 Step 9b):
+//                           every cell draws exactly one Seazn watermark and no badge, top-right 48/36, clear of every
+//                           card region, the design's box and the card
 //   5. slab placement       each moment cell draws its slab in exactly one `.ovl-moment-slot--bug`, and nowhere else
 //   6. no transport         the previews never fetch or subscribe (`snapshotOnly`)
 //   7. frames               `?frame=844` / `?frame=390` render each preview at that width
@@ -82,9 +85,11 @@ interface CellProbe {
   emphasisCut: string[];
   templateBox: Box | null;
   cardBox: Box | null;
-  /** 4 — the corner brand badge (owner, 2026-11-17; the slate's own mark is gone): on EVERY cell, and it owes the
-   *  template's box and the match card what the card owes the template. */
-  brandBox: Box | null;
+  /** 4 — R14 (per-sport overlay T1 Step 9b): the core's one Seazn mark (`core/watermark.tsx`), top-right on EVERY
+   *  cell, clear of every card region, the design's declared box and the match card; the bottom-right badge is gone. */
+  markBox: Box | null;
+  marks: number;
+  badges: number;
   /** 4b — the card's own fit: content it clips, a score that wraps in its tile, a pill whose first letter is cut. */
   cardFit: string[];
   pillsChecked: number;
@@ -135,7 +140,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           previewWidth: cell.querySelector('[data-testid="ovl-preview"]')?.getBoundingClientRect().width ?? 0,
         };
         if (!root) {
-          return { ...base, textChecked: 0, violators: [], emphasisChecked: 0, emphasisCut: [], templateBox: null, cardBox: null, brandBox: null, cardFit: [], pillsChecked: 0, slotClasses: [], bugSlotsWithSlab: 0, slabs: 0 };
+          return { ...base, textChecked: 0, violators: [], emphasisChecked: 0, emphasisCut: [], templateBox: null, cardBox: null, markBox: null, marks: 0, badges: 0, cardFit: [], pillsChecked: 0, slotClasses: [], bugSlotsWithSlab: 0, slabs: 0 };
         }
         const canvas = root.getBoundingClientRect();
         const scale = canvas.width / canvasW;
@@ -179,8 +184,9 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
         const templateBox = toCanvas(union(tpl ? [...tpl.children].map((c) => c.getBoundingClientRect()) : []));
         const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"]');
         const cardBox = card ? toCanvas(card.getBoundingClientRect()) : null;
-        const brand = root.querySelector<HTMLElement>('[data-testid="ovl-badge"]');
-        const brandBox = brand ? toCanvas(brand.getBoundingClientRect()) : null;
+        const marks = root.querySelectorAll<HTMLElement>('[data-testid="ovl-watermark"]');
+        const markBox = marks[0] ? toCanvas(marks[0].getBoundingClientRect()) : null;
+        const badges = root.querySelectorAll('[data-testid="ovl-badge"]').length;
         // 4b — a card that fits its region by clipping is not a fit (`.ovl-slate-card` is overflow: hidden, max-height
         // 100%); a tile score on two lines, or a pill centred past its own left edge, is the D9 floor bought badly.
         const cardFit: string[] = [];
@@ -219,7 +225,9 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           emphasisCut,
           templateBox,
           cardBox,
-          brandBox,
+          markBox,
+          marks: marks.length,
+          badges,
           cardFit,
           pillsChecked,
           slotClasses,
@@ -462,15 +470,27 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect.soft(cardless, "a warming, ended or variant cell with no card").toEqual([]);
     expect.soft(outside, "scorebugs outside their design's declared sceneCardSafeArea").toEqual([]);
     expect.soft(overlapping, "cards over the design's declared box").toEqual([]);
-    // The corner brand badge (owner, 2026-11-17 — it replaced the slate's own mark, which once sat inside the bug's
-    // declared box). On every cell it owes the template's box what the card does, and it must not sit on the card.
-    const withBrand = cells.filter((c) => c.brandBox !== null);
-    const brandOver = withBrand
-      .filter((c) => intersects(c.brandBox!, c.safeArea) || (c.cardBox !== null && intersects(c.brandBox!, c.cardBox)))
-      .map((c) => `${c.key}: brand ${fmt(c.brandBox)} meets declared ${fmt(c.safeArea)} or card ${fmt(c.cardBox)}`);
-    console.log(`[4] brand badges checked: ${withBrand.length}, over the template or the card: ${brandOver.length}`);
-    expect(withBrand.length, "anti-vacuity: no brand badge was read").toBeGreaterThan(0);
-    expect.soft(brandOver, "the brand badge over the template's declared box or the match card").toEqual([]);
+    // R14 + R24 (owner 2026-11-29; T1 Step 9b): the core's ONE Seazn mark replaced the bottom-right badge. Every
+    // rendered cell draws exactly one and no badge; it sits top-right, its right edge 48 px in and its top 36 px down
+    // (the pinned placement), and clear of every card region (`cardRegionFor`, the stage's own solver), the design's
+    // declared box and the match card.
+    const rendered = cells.filter((c) => c.roots === 1);
+    const markCount = rendered.filter((c) => c.marks !== 1 || c.badges !== 0).map((c) => `${c.key}: ${c.marks} watermark(s), ${c.badges} badge(s)`);
+    const withMark = rendered.filter((c) => c.markBox !== null);
+    const markOff = withMark
+      .filter((c) => Math.abs(c.markBox!.x + c.markBox!.width - (CANVAS_W - 48)) > TOL || Math.abs(c.markBox!.y - 36) > TOL)
+      .map((c) => `${c.key}: watermark ${fmt(c.markBox)} is not top-right 48/36`);
+    const markOver = withMark
+      .filter((c) => {
+        const region = cardRegionFor(c.safeArea);
+        return intersects(c.markBox!, c.safeArea) || (region !== null && intersects(c.markBox!, region)) || (c.cardBox !== null && intersects(c.markBox!, c.cardBox));
+      })
+      .map((c) => `${c.key}: watermark ${fmt(c.markBox)} meets declared ${fmt(c.safeArea)}, its card region or card ${fmt(c.cardBox)}`);
+    console.log(`[4] watermarks checked: ${withMark.length} of ${rendered.length} cells, miscounted: ${markCount.length}, off its corner: ${markOff.length}, over a card or box: ${markOver.length}`);
+    expect(withMark.length, "anti-vacuity: no watermark was read").toBeGreaterThan(0);
+    expect.soft(markCount, "every cell draws exactly one watermark and no badge").toEqual([]);
+    expect.soft(markOff, "the watermark in its top-right corner").toEqual([]);
+    expect.soft(markOver, "the watermark over a card region, the design's declared box or the match card").toEqual([]);
     const misfit = withCard.flatMap((c) => c.cardFit.map((f) => `${c.key}: ${f}`));
     const pills = cells.reduce((n, c) => n + c.pillsChecked, 0);
     console.log(`[4b] cards checked for fit: ${withCard.length}, pills checked: ${pills}, misfits: ${misfit.length}`);
@@ -527,7 +547,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const card = cards[0];
             const slot = card?.closest<HTMLElement>('[data-testid="ovl-sponsor-slot"]') ?? null;
             const match = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"]');
-            const brand = root.querySelector<HTMLElement>('[data-testid="ovl-badge"]');
+            // R14: the core's one Seazn mark (the bottom-right badge before T1 Step 9b).
+            const brand = root.querySelector<HTMLElement>('[data-testid="ovl-watermark"]');
             const base = {
               key: cell.dataset.galleryCell ?? "",
               design: cell.dataset.design ?? "",

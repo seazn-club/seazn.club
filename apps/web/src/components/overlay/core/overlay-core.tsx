@@ -13,7 +13,7 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { overlayModel, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 import { useOverlayClock } from "../use-overlay-clock";
 import { CLOCK_SPORT_KEYS, useMatchElapsed } from "../use-match-elapsed";
-import { OverlayBrandBadge } from "../overlay-brand-badge";
+import { OverlayWatermark } from "./watermark";
 import { overlayServerOffsetMs } from "@/components/public-site/overlay-server-offset";
 import { t } from "@/lib/i18n-runtime";
 // Per-sport overlay T1: the core knows the design TABLE, never a design. A new design is one row in `designs/index.ts`
@@ -34,7 +34,7 @@ import type { OverlayStageProps } from "../overlay-stage";
 
 /** The card layout's inputs, as the inline custom properties `.ovl-slate-content` reads (R2007 step 9b, decision G2):
  *  the design's declared box and the region `cardRegionFor` leaves beside it, in canvas px. The slate carries no brand mark of its
- *  own (owner, 2026-11-17): the corner badge is the one mark, so no `--ovl-brand-*` is written. */
+ *  own (owner, 2026-11-17): the core's watermark is the one mark (R14), so no `--ovl-brand-*` is written. */
 function cardLayoutVars(box: CanvasBox, region: CanvasBox | null): Record<string, string> {
   const px = (n: number) => `${n}px`;
   return {
@@ -314,6 +314,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
       >
         {/* R2005: the scene's opaque backdrop, FIRST — below the template, so the score bug paints over every scene. */}
         {decision.scene !== null ? <OverlaySceneBackdrop scene={decision.scene} /> : null}
+        {/* R14 + R24: the one Seazn mark, top-right, on every design and scene — above the backdrop, below every card
+            (a scene card carrying its own Seazn logo covers it). */}
+        <OverlayWatermark />
         {/* The sport's design draws the frame: the match card, the scorebug, the item on air (per-sport overlay T1). */}
         <design.Component frame={frame} />
         {/* R4 S7 (spec §3.4): the scene carousel, in the banner slot. It steps aside while any moment is on air — one
@@ -335,8 +338,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
             />
           </div>
         ) : null}
-        {/* The corner brand badge, LAST: above every scene backdrop and card, in a corner none of them reaches. */}
-        <OverlayBrandBadge msg={msg} />
       </div>
     </div>
   );

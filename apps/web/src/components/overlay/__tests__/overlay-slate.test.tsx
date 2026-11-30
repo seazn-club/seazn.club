@@ -112,7 +112,7 @@ describe("OverlayMatchCard — card-only layer (no nested scorebug)", () => {
   ])("%s: .ovl-slate and card mount — never ovl-bar / ovl-bug, and no brand mark of its own", (_label, model) => {
     const tree = render(model).tree();
     expect(tree.some((el) => classesOf(el) === "ovl-slate"), "root").toBe(true);
-    // Owner, 2026-11-17: the corner badge (`overlay-brand-badge.tsx`) is the one brand mark on the picture.
+    // Owner, 2026-11-17: the slate carries no mark of its own; the core's watermark (R14) is the one on the picture.
     expect(tree.some((el) => classesOf(el).includes("ovl-slate-brand")), "no slate brand").toBe(false);
     expect(tree.some((el) => textOf(el) === "seazn"), "no wordmark text").toBe(false);
     expect(byTestId(tree, "ovl-slate-card"), "card").toBeDefined();

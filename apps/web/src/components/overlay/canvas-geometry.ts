@@ -1,5 +1,5 @@
-// The 1920×1080 canvas's geometry: the box type every declared region uses, the card frame's inset and clearance, the
-// corner badge's box, and the two card-region solvers. Moved verbatim out of `template-registry.ts` (per-sport overlay
+// The 1920×1080 canvas's geometry: the box type every declared region uses, the card frame's inset and clearance,
+// and the two card-region solvers (the corner badge's box went with the badge, R14 — the watermark declares its own). Moved verbatim out of `template-registry.ts` (per-sport overlay
 // plan T1 Step 3, MODULARIZATION rule 2): the registry keeps the STORED half (ids a settings row or OBS URL names), and
 // the geometry belongs to whatever declares a box — a design, from T1 on. PURE: no React, no server import.
 /** A box on the 1920×1080 canvas, in canvas px. */
@@ -29,17 +29,6 @@ export const CARD_CLEARANCE_PX = 24;
 export const CARD_MIN_W = 640;
 /** Design rule: a card region shorter than a third of the canvas height is not a card region. */
 export const CARD_MIN_H = 360;
-
-/**
- * The corner brand badge (owner, 2026-11-17): the Seazn Club logo, "Powered by" and the match timer, bottom-right on
- * every template and every scene. DECLARED, like every other box here. It lives wholly inside the canvas's bottom inset
- * (`CARD_INSET.bottom`, y ≥ 1008), which no card region reaches, and is right-aligned on the card frame's own right edge:
- *   x = 1920 − 96 − 640 = 1184, y = 1080 − 72 + 14 = 1022, 640 × 44 (14 px clear of the cards above, 14 off the floor).
- * 640 wide: the longest Powered-by line (nl) at the 30 px floor, the logo, and an `h:mm:ss` timer, with room over.
- * Every scorebug box and sponsor slot ends at 930 or higher, so it shares the corner with nothing
- * (`brand-badge.test.tsx` holds each claim to the registry).
- */
-export const BRAND_BADGE_BOX: CanvasBox = { x: 1184, y: 1022, width: 640, height: 44 };
 
 /**
  * The canvas region where scene and match cards are laid out: the largest, by area, of the four inset-canvas strips

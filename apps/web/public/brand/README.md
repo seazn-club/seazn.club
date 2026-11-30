@@ -30,4 +30,4 @@ hand them the 4K PNG.
 
 | File | Use |
 | --- | --- |
-| `seazn-logo-night-tight.png` | The overlay's corner badge ("Powered by"): `logo-wide-night.png` cropped to its ink, so the wordmark fills a 30 px line |
+| `seazn-logo-night-tight.png` | The overlay's top-right watermark (R14, `core/watermark.tsx`; it replaced the "Powered by" corner badge): `logo-wide-night.png` cropped to its ink, so the wordmark fills a 30 px line |

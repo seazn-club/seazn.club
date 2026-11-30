@@ -538,9 +538,9 @@ describe("projectOverlayLiveData", () => {
   });
 });
 
-// The corner badge's match timer (owner, 2026-11-17): time since the match STARTED, for every sport. The start is the
-// surviving `core.start` — the same event `fixtures.status` is derived from (`fixtureStatusFromFold`) — at the server's
-// `recordedAt`, never the newest event's.
+// The overlay's match timer (owner, 2026-11-17; the bug header's since R25): time since the match STARTED, for every
+// sport. The start is the surviving `core.start` — the same event `fixtures.status` is derived from
+// (`fixtureStatusFromFold`) — at the server's `recordedAt`, never the newest event's.
 describe("projectOverlayLiveData — matchStartedAtMs", () => {
   const START = "2026-09-07T13:10:00.000Z";
   const LATER = "2026-09-07T13:42:30.000Z";

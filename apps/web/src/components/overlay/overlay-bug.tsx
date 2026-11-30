@@ -89,9 +89,9 @@ export function OverlayBug({
           <span className="ovl-bug-context">{model.header.period}</span>
         ) : null}
         {/* Fix round 5, I3 — the football family's clock is its OWN type token (Barlow 33/700 LED), never the
-            brand's. The header's brand word is gone (owner, 2026-11-17): the corner mark
-            (`overlay-brand-badge.tsx`) carries the brand for every template, so a header without a clock ends at
-            its context line. */}
+            brand's. The header's brand word is gone (owner, 2026-11-17): the core's watermark (R14,
+            `core/watermark.tsx`) carries the brand for every design, so a header without a clock ends at its
+            context line — or at the match timer (R25). */}
         {model.header.clock ? <span className="ovl-bug-clock ovl-display">{model.header.clock}</span> : null}
         {/* R25 — one timer per picture: the sport's own clock wins, and the core never hands a clock sport a reading. */}
         {!model.header.clock && elapsed ? (

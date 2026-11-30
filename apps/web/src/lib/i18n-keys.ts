@@ -5213,7 +5213,6 @@ export type DictionaryKey =
   | "overlay.moment.wicket.runout"
   | "overlay.moment.wicket.stumped"
   | "overlay.moment.wicket.timedout"
-  | "overlay.poweredBy"
   | "overlay.replay"
   | "overlay.scene.ended.title"
   | "overlay.scene.reconnecting.line"

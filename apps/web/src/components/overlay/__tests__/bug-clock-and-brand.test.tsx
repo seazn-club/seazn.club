@@ -108,10 +108,11 @@ describe("I3 — the bug's clock is its OWN type token, not the brand's", () => 
   });
 });
 
-describe("owner ruling 2026-11-17 — the scorebug carries NO brand word: the corner badge is the one mark", () => {
-  // The bug used to end in `msg("overlay.brand")`. The corner badge (`overlay-brand-badge.tsx`, mounted by the stage on
-  // every design) took the brand, so a second mark inside the scorebug would show it twice. `brand-badge.test.tsx`
-  // proves the badge mounts; this proves the old cell did not come back. (The bar, its twin, was deleted in per-sport
+describe("owner ruling 2026-11-17 — the scorebug carries NO brand word: the core's watermark is the one mark", () => {
+  // The bug used to end in `msg("overlay.brand")`. The corner badge took the brand (2026-11-17), and the core's
+  // watermark replaced the badge (R14, `core/watermark.tsx`, mounted on every design), so a second mark inside the
+  // scorebug would show it twice. `core/__tests__/watermark.test.tsx` proves the mark mounts; this proves the old cell
+  // did not come back. (The bar, its twin, was deleted in per-sport
   // overlay T1; the bug is the one scorebug.)
   const models: readonly (readonly [string, OverlayModel])[] = [
     ["no clock", BASE_MODEL],

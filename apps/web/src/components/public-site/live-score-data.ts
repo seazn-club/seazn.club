@@ -90,8 +90,9 @@ export interface OverlayLiveData extends LiveFixtureData {
   cricket?: {
     innings: { runs: number; wickets: number; legalBalls: number; ballsLimit: number | null }[];
   };
-  /** The corner badge's match timer (owner, 2026-11-17): the server wall time (ms) of the surviving `core.start`.
-   *  Every sport. ABSENT before the match starts, or when the fold is unavailable — the timer then shows nothing. */
+  /** The overlay's match timer (owner, 2026-11-17; the bug header's since R25): the server wall time (ms) of the
+   *  surviving `core.start`. Every sport. ABSENT before the match starts, or when the fold is unavailable — the timer
+   *  then shows nothing. */
   matchStartedAtMs?: number;
   /** W2 — the last `OVERLAY_RECENT_WINDOW` surviving module events, oldest
    *  first, with the engine's own type strings and a consent-resolved person
