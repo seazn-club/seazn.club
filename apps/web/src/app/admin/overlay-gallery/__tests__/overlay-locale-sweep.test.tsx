@@ -35,11 +35,21 @@ const dictOf = (locale: string): Record<string, string> =>
   Object.assign({}, ...NAMESPACES.map((ns) => JSON.parse(readFileSync(join(DICT, locale, `${ns}.json`), "utf8"))));
 
 const LETTERS = /\p{L}/gu;
-/** A value's literal runs: split at its placeholders, whitespace collapsed, ≥ 2 letters each. */
+/** A word's edge punctuation and symbols (T1 re-review N2): "time:", "(Penalty)" and "runs." are the words "time",
+ *  "Penalty" and "runs". Inner marks stay ("Kick-off", "don't"). */
+const EDGE = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu;
+/** The ONE tokenizer, on both sides (dictionary runs and drawn text): whitespace-split, edge punctuation stripped,
+ *  case-folded — so a design's `.toUpperCase()` (or a CSS-free "HALF TIME" literal) cannot hide an English run. */
+const wordsOf = (text: string): string[] =>
+  text
+    .split(/\s+/)
+    .map((w) => w.replace(EDGE, "").toLowerCase())
+    .filter((w) => w !== "");
+/** A value's literal runs: split at its placeholders, tokenized, ≥ 2 letters each. */
 const runsOf = (value: string): string[] =>
   value
     .split(/\{[^}]*\}/)
-    .map((run) => run.replace(/\s+/g, " ").trim())
+    .map((run) => wordsOf(run).join(" "))
     .filter((run) => (run.match(LETTERS) ?? []).length >= 2);
 
 /** The English runs a `locale` render must not show: from keys whose value differs, less every run the locale itself
@@ -142,7 +152,7 @@ describe("R62 — no English dictionary word on a non-English overlay", () => {
         for (const raw of textsOf(html)) {
           let text = raw;
           for (const name of NAMES) text = text.split(name).join(" ");
-          const words = text.split(" ").filter(Boolean);
+          const words = wordsOf(text);
           texts++;
           for (let i = 0; i < words.length; i++) {
             for (let j = i + 1; j <= Math.min(words.length, i + longest); j++) {
