@@ -12,17 +12,17 @@
 //     assert `getComputedStyle(dot).borderWidth === "1px"` (or a boundingBox
 //     probe) on `[data-testid="ovl-live-dot"]`, and the same on
 //     `[data-testid="ovl-chip"]` once a fixture with a live card exists.
-//  2. `OverlayBar`/`OverlayBug` actually render the chip element (with the
-//     right tone class) for a toned detail line, and render NOTHING for an
-//     untoned one — this half IS provable under node: neither component uses
-//     hooks, so calling them as plain functions and walking the returned
+//  2. `OverlayBug` actually renders the chip element (with the right tone
+//     class) for a toned detail line, and renders NOTHING for an untoned one
+//     (the bar, its twin, was deleted in per-sport overlay T1) — this half IS
+//     provable under node: the bug's chip path uses no hook, so calling it as a
+//     plain function and walking the returned
 //     element tree (the same `walk`/`propsOf` helpers Task 1's tests use) is
 //     a real, non-mocked render of THIS wave's actual production components.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { propsOf, walk } from "@/components/__tests__/_hook-harness";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 
@@ -82,7 +82,7 @@ describe("the discipline chip class exists in source, per _THEMES.md §3/§4 (IM
 });
 
 // ---------------------------------------------------------------------------
-// Component wiring — provable under node: neither renderer uses a hook.
+// Component wiring — provable under node: the bug's chip path uses no hook.
 // ---------------------------------------------------------------------------
 const BASE_MODEL: OverlayModel = {
   live: true,
@@ -103,12 +103,10 @@ function chipsIn(tree: ReturnType<typeof walk>) {
 }
 
 describe.each([
-  // The third case below is per-theme: `_THEMES.md` §4 (product ruling
-  // 2026-09-10) caps the BUG's footer at the two most recent entries, so three
-  // toned lines reach the bug as two chips and the bar as three. The cap
-  // itself, and the bar/bug differential that proves it belongs to one theme,
-  // are `bug-footer-cap.test.tsx`'s subject.
-  ["OverlayBar", OverlayBar, ["ovl-chip ovl-chip-advisory", "ovl-chip ovl-chip-caution", "ovl-chip ovl-chip-dismissal"]],
+  // The third case below: `_THEMES.md` §4 (product ruling 2026-09-10) caps the
+  // BUG's footer at the two most recent entries, so three toned lines reach the
+  // bug as two chips. The cap itself, and the model/bug differential that
+  // proves it belongs to the bug, are `bug-footer-cap.test.tsx`'s subject.
   ["OverlayBug", OverlayBug, ["ovl-chip ovl-chip-caution", "ovl-chip ovl-chip-dismissal"]],
 ] as const)("%s renders the chip for a toned line and nothing for an untoned one", (_name, Component, expectedClasses) => {
   it("a toned detail line renders exactly one ovl-chip, coloured for its tone", () => {

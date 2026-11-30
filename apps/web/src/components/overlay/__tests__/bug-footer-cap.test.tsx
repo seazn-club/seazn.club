@@ -6,10 +6,10 @@
 //
 //  0. The footer is a start-aligned list with `gap: 18`, not `space-between`.
 //  1. A corner bug is not a log — AT MOST THE TWO MOST RECENT detail entries,
-//     on ONE `white-space: nowrap` line. §3's bar keeps the full list (1776 px
-//     and a dedicated 51 px band); the bug has 480 px and 45.
+//     on ONE `white-space: nowrap` line. The MODEL keeps the full list (the
+//     cap is the bug's, not the projection's); the bug has 560 px and 56.
 //  2. An entry is one unit — chip, label and separator in a REAL BOX.
-//     `className="contents"` sat on the per-entry span in BOTH renderers, and
+//     `className="contents"` sat on the per-entry span in the renderers, and
 //     `display: contents` puts all three straight into the flex container, so
 //     they wrap independently: the `·` separators landed on the clipped line
 //     as stray dots, detached from the labels they belong to.
@@ -28,10 +28,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
+import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/testkit";
+import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, textOf, walk } from "@/components/__tests__/_hook-harness";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
-import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
+import { nameLadder, overlayModel, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
+import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { ReactElement } from "react";
 
 const keyMsg: OverlayMsg = (key) => key;
@@ -82,7 +85,7 @@ const FOUR_LINES: OverlayModel["detail"] = [
 const entriesIn = (tree: ReactElement[]) =>
   tree.filter((el) => (propsOf(el).className as string | undefined) === "ovl-detail-entry");
 
-const render = (Component: typeof OverlayBar | typeof OverlayBug, model: OverlayModel) =>
+const render = (Component: typeof OverlayBug, model: OverlayModel) =>
   walk(Component({ model, tick: [false, false], msg: keyMsg }));
 
 const footerOf = (tree: ReactElement[]) =>
@@ -129,12 +132,44 @@ describe("§4 rule 1 — the bug's footer holds at most the two most recent entr
     expect(textOf(entries[1]!)).toContain("AWA Red card");
   });
 
-  it("§3's BAR keeps the full list — the cap is the bug's, not the model's", () => {
-    // The differential that makes the rule above a rule about THIS theme. A cap
-    // pushed into `overlayModel` (or copied into `overlay-bar.tsx`) reds here.
-    const tree = render(OverlayBar, { ...BASE_MODEL, detail: FOUR_LINES });
-    expect(entriesIn(tree).length, "the bar has 1776px and a dedicated band").toBe(4);
-    expect(textOf(footerOf(tree)!)).toContain("11v8");
+  it("the MODEL keeps the full list — the cap is the bug's, not the model's", () => {
+    // The differential that makes the rule above a rule about THIS renderer (it was the bar's full band until per-sport
+    // overlay T1 deleted the bar). Driven through the REAL producer: a real icehockey fold, three suspensions of three
+    // classes, projected by the real `overlayModel`. A cap pushed into `overlayModel` reds the first assertion; a cap
+    // lost from the bug reds the second.
+    const mod = builtinModules.find((m) => m.key === "icehockey")!;
+    const cfg = mod.configSchema.parse(SIM_CONFIGS["icehockey"] ?? {});
+    const events: EventEnvelope[] = (
+      [
+        ["core.start", {}],
+        ["icehockey.suspension.start", { by: "H", class: "minor" }],
+        ["icehockey.suspension.start", { by: "A", class: "major" }],
+        ["icehockey.suspension.start", { by: "A", class: "match" }],
+      ] as const
+    ).map(([type, p], i) => makeEnvelope(i, { type, payload: p } as never));
+    const state = foldMatch(mod as never, cfg as never, defaultLineupPair(mod.positions), events);
+    const summary = (mod as { summary: (s: unknown) => OverlayLiveData["summary"] }).summary(state);
+    const model = overlayModel({
+      sportKey: "icehockey",
+      data: { status: "in_play", summary, outcome: null, lastSeq: null, venueTz: "UTC" },
+      sides: [
+        { id: "H", name: "Milton Keynes Rovers" },
+        { id: "A", name: "Awaydon Athletic" },
+      ],
+      startLabel: null,
+      clockLabel: null,
+      // Renders the vars, so each card line names its side and class — three DISTINCT lines, or the order check
+      // below could not tell the most recent two from any other two.
+      msg: (key, vars) => (vars ? `${key}(${Object.entries(vars).map(([k, v]) => `${k}=${v}`).join(",")})` : key),
+      decidedTemplates: { tie: "TIE", plain: "WIN {winner}", shootoutPlain: "WIN {winner} SO", byMethod: {} },
+    });
+    expect(model.detail.length, "the projection carries every line — three cards at least, uncapped").toBeGreaterThanOrEqual(3);
+    const cards = model.detail.filter((l) => l.tone !== undefined);
+    expect(new Set(cards.map((l) => l.text)).size, "premise: three distinct card lines").toBe(3);
+    const entries = entriesIn(render(OverlayBug, model));
+    expect(entries.length, "the bug draws its two").toBe(2);
+    // …and they are the model's two MOST RECENT, in order.
+    model.detail.slice(-2).forEach((line, i) => expect(textOf(entries[i]!)).toContain(line.text));
   });
 
   it("a chase line LEADS the row and does not spend one of the two slots", () => {
@@ -150,14 +185,13 @@ describe("§4 rule 1 — the bug's footer holds at most the two most recent entr
 });
 
 // ---------------------------------------------------------------------------
-// Rule 2 — an entry is one unit, in BOTH renderers.
+// Rule 2 — an entry is one unit.
 // ---------------------------------------------------------------------------
 describe.each([
-  // The lines each renderer is expected to SHOW, given `FOUR_LINES` — the bug
-  // capped to the two most recent, the bar keeping all four (one of which,
-  // the strength line, carries no tone and so owes no chip).
+  // The lines the bug is expected to SHOW, given `FOUR_LINES` — capped to the
+  // two most recent. (The bar's row, which kept all four, went with the bar in
+  // per-sport overlay T1.)
   ["OverlayBug", OverlayBug, FOUR_LINES.slice(-2)],
-  ["OverlayBar", OverlayBar, FOUR_LINES],
 ] as const)("§4 rule 2 — %s wraps each entry in a real box", (_name, Component, shown) => {
   it("no element in the tree is a `contents` shim", () => {
     const tree = render(Component, { ...BASE_MODEL, detail: FOUR_LINES });
@@ -239,7 +273,7 @@ describe("§4 rule 0 — the footer is a start-aligned gap-18 list, on one line"
 // `stream-overlay.spec.ts`'s "§4's footer ellipses in a long locale", which
 // drives the same hockey seed at `?lang=es` and measures `.ovl-bug` and the
 // labels in Chromium. What IS provable here: the sheet binds it, the CSS
-// declares it on the box that can paint it, and both renderers emit that box.
+// declares it on the box that can paint it, and the bug emits that box.
 // ---------------------------------------------------------------------------
 describe("§4 as corrected — the footer's text ellipses rather than reaching the tile", () => {
   it("the SHEET is the authority, and it binds an ellipsis (not a clip)", () => {
@@ -276,8 +310,6 @@ describe("§4 as corrected — the footer's text ellipses rather than reaching t
     expect(ruleBody(".ovl-chip"), "a shrinking chip is a card with no colour").toMatch(
       /flex-shrink:\s*0/,
     );
-    // The separator is 1.5px and has the least to give, so it is pinned too.
-    expect(ruleBody(".ovl-detail-sep")).toMatch(/flex:\s*none/);
   });
 
   it("the chase/result sentence takes the same guard — it is the longest string either theme carries", () => {
@@ -309,7 +341,6 @@ describe("§4 as corrected — the footer's text ellipses rather than reaching t
 
 describe.each([
   ["OverlayBug", OverlayBug, FOUR_LINES.slice(-2)],
-  ["OverlayBar", OverlayBar, FOUR_LINES],
 ] as const)("§4 as corrected — %s gives the ellipsis something to paint on", (_name, Component, shown) => {
   it("every entry's text sits in its OWN .ovl-detail-label box, inside the entry", () => {
     // The seam. `text-overflow` paints only on a block container whose own
@@ -332,19 +363,14 @@ describe.each([
 });
 
 // ---------------------------------------------------------------------------
-// The context guard §3 already had and §4 was owed.
+// The context guard §4 was owed (copied from the bar's `.ovl-context`, which
+// went with the bar in per-sport overlay T1).
 // ---------------------------------------------------------------------------
-describe("§4 — .ovl-bug-context is guarded like the bar's .ovl-context", () => {
+describe("§4 — .ovl-bug-context is guarded against a long context line", () => {
   it("carries min-width: 0, white-space: nowrap and overflow: hidden", () => {
     const rule = ruleBody(".ovl-bug-context");
     expect(rule, "globals.css declares no .ovl-bug-context rule").not.toBe("");
     expect(rule).toMatch(/min-width:\s*0/);
-    expect(rule).toMatch(/white-space:\s*nowrap/);
-    expect(rule).toMatch(/overflow:\s*hidden/);
-  });
-
-  it("the twin it is copied from still has all three — the guard is the pair", () => {
-    const rule = ruleBody(".ovl-context");
     expect(rule).toMatch(/white-space:\s*nowrap/);
     expect(rule).toMatch(/overflow:\s*hidden/);
   });

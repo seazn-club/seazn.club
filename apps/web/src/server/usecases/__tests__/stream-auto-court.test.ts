@@ -452,18 +452,19 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
         if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
       }
     };
-    it("the club's style 'bar' + timing 4.5 s: the court gets the STYLE and keeps its own 0 s (the premise: 4.5 s is neither 0 nor the match default)", async () => {
+    it("the club's style 'bug' + timing 4.5 s: the court gets the STYLE and keeps its own 0 s (the premise: 4.5 s is neither 0 nor the match default)", async () => {
       expect(COURT_PHONE_OVERLAY_DELAY_MS, "premise").toBe(0);
       expect(4500).not.toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-      const s = await composedCourtSession({ club: { overlayTemplate: "bar", overlayDelayMs: 4500 } });
-      expect(s.theme_id, "the club's style reaches the court").toBe("bar");
+      const s = await composedCourtSession({ club: { overlayTemplate: "bug", overlayDelayMs: 4500 } });
+      expect(s.theme_id, "the club's style reaches the court (a club with none stores null — the next test)").toBe("bug");
       expect(s.overlay_delay_ms, "the club's timing does NOT").toBe(COURT_PHONE_OVERLAY_DELAY_MS);
     });
     it("the club's timing alone, with no style: a court still serves ITS default and no theme", async () => {
       expect(await composedCourtSession({ club: { overlayDelayMs: 4500 } })).toMatchObject({ theme_id: null, overlay_delay_ms: COURT_PHONE_OVERLAY_DELAY_MS });
     });
     it("the match's own timing and style still win on a court, over the club's", async () => {
-      const s = await composedCourtSession({ club: { overlayTemplate: "bar", overlayDelayMs: 4500 }, stored: { overlayTemplate: "bug", overlayDelayMs: 2500 } });
+      const s = await composedCourtSession({ club: { overlayTemplate: "bug", overlayDelayMs: 4500 }, stored: { overlayTemplate: "bug", overlayDelayMs: 2500 } });
+      // T1: one storable style — the match's own style cannot differ from the club's here; T7 deletes this half. The timing still does.
       expect(s.theme_id, "the match's own style").toBe("bug");
       expect(s.overlay_delay_ms, "the match's own timing").toBe(2500);
     });

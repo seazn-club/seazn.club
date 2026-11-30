@@ -23,10 +23,10 @@ describe.skipIf(!HAS_DB)("orgStreamDefaultsOf / saveOrgStreamDefaults", () => {
   it("an org with no row reads nothing set, with a null revision; the first save makes the row at revision 1; a second save of the same body is the same values at revision 2", async () => {
     const { auth } = await seedOrg();
     expect(await orgStreamDefaultsOf(auth.orgId)).toEqual({ overlayTemplate: null, overlayDelayMs: null, revision: null });
-    const first = await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
-    expect(first).toEqual({ overlayTemplate: "bar", overlayDelayMs: 4500, revision: 1 });
-    const second = await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
-    expect(second).toEqual({ overlayTemplate: "bar", overlayDelayMs: 4500, revision: 2 });
+    const first = await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bug", overlayDelayMs: 4500 });
+    expect(first).toEqual({ overlayTemplate: "bug", overlayDelayMs: 4500, revision: 1 });
+    const second = await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bug", overlayDelayMs: 4500 });
+    expect(second).toEqual({ overlayTemplate: "bug", overlayDelayMs: 4500, revision: 2 });
     expect(await orgStreamDefaultsOf(auth.orgId)).toEqual(second);
   });
 
@@ -43,10 +43,10 @@ describe.skipIf(!HAS_DB)("orgStreamDefaultsOf / saveOrgStreamDefaults", () => {
     for (let i = 0; i < 6; i++) {
       const { auth } = await seedOrg();
       await Promise.all([
-        saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bar" }),
+        saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bug" }),
         saveOrgStreamDefaults(auth, auth.orgId, { overlayDelayMs: 4500 }),
       ]);
-      expect(await orgStreamDefaultsOf(auth.orgId), `round ${i}`).toEqual({ overlayTemplate: "bar", overlayDelayMs: 4500, revision: 2 });
+      expect(await orgStreamDefaultsOf(auth.orgId), `round ${i}`).toEqual({ overlayTemplate: "bug", overlayDelayMs: 4500, revision: 2 });
       checked++;
     }
     expect(checked).toBe(6);
@@ -60,15 +60,36 @@ describe.skipIf(!HAS_DB)("orgStreamDefaultsOf / saveOrgStreamDefaults", () => {
       expect((refused as HttpError).status, bad).toBe(400);
     }
     expect((await sql`select 1 from org_stream_defaults where org_id = ${auth.orgId}`).length, "nothing written").toBe(0);
-    await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bar" });
+    await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bug" });
     await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "nope" }).catch(() => undefined);
-    expect((await orgStreamDefaultsOf(auth.orgId)).overlayTemplate).toBe("bar");
+    expect((await orgStreamDefaultsOf(auth.orgId)).overlayTemplate).toBe("bug");
+  });
+
+  // Per-sport overlay T1: the bar entry left the registry, so a NEW write of it is refused like any id the registry does not serve
+  // (a pre-T1 row that already holds it still reads — the readers resolve it to the bug). The positive pair: the bug is accepted.
+  it("T1: the retired bar style is refused, and writes nothing", async () => {
+    const { auth } = await seedOrg();
+    const refusedOf = (body: { overlayTemplate: string; overlayDelayMs?: number }) =>
+      saveOrgStreamDefaults(auth, auth.orgId, body).then(() => null, (e: unknown) => e);
+    // The empty case first: no row yet, and the refusal makes none — not even for the timing the same body names.
+    const fresh = await refusedOf({ overlayTemplate: "bar", overlayDelayMs: 4500 });
+    expect(fresh, "a fresh org").toBeInstanceOf(HttpError);
+    expect((fresh as HttpError).status).toBe(400);
+    expect((fresh as HttpError).message).toBe("overlay template not available");
+    expect((await sql`select 1 from org_stream_defaults where org_id = ${auth.orgId}`).length, "nothing written").toBe(0);
+    // The positive pair: the bug is accepted.
+    const good = await saveOrgStreamDefaults(auth, auth.orgId, { overlayTemplate: "bug", overlayDelayMs: 0 });
+    expect(good).toEqual({ overlayTemplate: "bug", overlayDelayMs: 0, revision: 1 });
+    // After a good save: refused again, and the row — both fields and the revision — is exactly the good save's.
+    const after = await refusedOf({ overlayTemplate: "bar", overlayDelayMs: 4500 });
+    expect((after as HttpError).status, "after a good save").toBe(400);
+    expect(await orgStreamDefaultsOf(auth.orgId), "the row is unmoved: no field, no revision bump").toEqual(good);
   });
 
   it("another org's id is the 404 (the caller's own org is authorised, never another's) and writes nothing to either org", async () => {
     const a = await seedOrg();
     const b = await seedOrg();
-    const refused = await saveOrgStreamDefaults(a.auth, b.auth.orgId, { overlayTemplate: "bar" }).then(() => null, (e: unknown) => e);
+    const refused = await saveOrgStreamDefaults(a.auth, b.auth.orgId, { overlayTemplate: "bug" }).then(() => null, (e: unknown) => e);
     expect(refused).toBeInstanceOf(HttpError);
     expect((refused as HttpError).status).toBe(404);
     expect((await sql`select 1 from org_stream_defaults where org_id in ${sql([a.auth.orgId, b.auth.orgId])}`).length).toBe(0);

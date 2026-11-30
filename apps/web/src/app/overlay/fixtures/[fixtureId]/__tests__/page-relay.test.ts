@@ -239,7 +239,8 @@ describe.skipIf(!HAS_DB)("the overlay page's relay access (R2005 change 1)", () 
   });
 
   it("8. without sid/st the page is unchanged: ?host=compositor alone, or sid alone, renders the SAME markup and props", async () => {
-    const BEFORE = ["decidedTemplates", "delayMs", "dict", "fit", "fixtureId", "initial", "realtime", "sides", "slateMeta", "sportKey", "startLabel", "style"];
+    // Per-sport overlay T1 dropped `style` (the sport picks the design); nothing else moved.
+    const BEFORE = ["decidedTemplates", "delayMs", "dict", "fit", "fixtureId", "initial", "realtime", "sides", "slateMeta", "sportKey", "startLabel"];
     // The corner badge's match timer reads the wall clock (owner, 2026-11-17), and this fixture is started: five renders
     // a DB round-trip apart can straddle a second. Its READING is masked; that it is there (or not) still compares.
     const render = (el: ReactElement) =>

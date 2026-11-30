@@ -1,18 +1,19 @@
 // Fix round 3 (visual-pass-task5.md F3/F4/F5/F6/F8) — the RENDERING half of
 // each finding: `overlay-model.ts`'s own unit tests (`overlay-model.test.ts`)
-// pin what the model COMPUTES; this file pins what `OverlayBar`/`OverlayBug`
-// DO WITH IT, provable under `environment: "node"` the same way
-// `discipline-chip-and-hairline.test.tsx` does — neither renderer uses a
-// hook, so calling them as plain functions and walking the returned element
-// tree is a real, non-mocked render of THIS wave's actual production
-// components.
+// pin what the model COMPUTES; this file pins what `OverlayBug` DOES WITH IT,
+// provable under `environment: "node"` the same way
+// `discipline-chip-and-hairline.test.tsx` does — the bug uses no hook, so
+// calling it as a plain function and walking the returned element tree is a
+// real, non-mocked render of the production component. (Its twin, the bar,
+// was deleted in per-sport overlay T1: the bar-only findings — F6's
+// between-cells LED, F8's `.ovl-team-meta` — went with it; F5's per-side cells
+// are the bug's too and are pinned on the bug below.)
 import { describe, expect, it } from "vitest";
 import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/testkit";
 import { builtinModules } from "@seazn/engine/sports";
 import { propsOf, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { nameLadder, overlayModel } from "@/lib/overlay-model";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
 import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
@@ -46,7 +47,6 @@ function childrenOf(el: ReturnType<typeof walk>[number]): ReactNode {
 }
 
 describe.each([
-  ["OverlayBar", OverlayBar, "ovl-team-cell"],
   ["OverlayBug", OverlayBug, "ovl-bug-row"],
 ] as const)("%s — void, no verdict drops both sides to ink-50%% (F3)", (_name, Component, rowClass) => {
   it("model.voided adds ovl-voided to both side rows", () => {
@@ -61,24 +61,6 @@ describe.each([
     const model: OverlayModel = { ...BASE_MODEL, voided: false };
     const tree = walk(Component({ model, tick: [false, false], msg: keyMsg }));
     for (const el of tree) expect(classesOf(el)).not.toContain("ovl-voided");
-  });
-});
-
-describe("OverlayBar — the live cell splits into a status word and a context line (F4)", () => {
-  it("renders header.context in the live row and header.period as its own .ovl-context line", () => {
-    const tree = walk(OverlayBar({ model: BASE_MODEL, tick: [false, false], msg: keyMsg }));
-    const liveRow = tree.find((el) => classesOf(el) === "ovl-live-row");
-    expect(liveRow, "the dot + status word row must exist").toBeDefined();
-    expect(textOf(liveRow!)).toBe("overlay.header.live");
-    const context = tree.find((el) => classesOf(el) === "ovl-context");
-    expect(context, "a defined header.period must render its own .ovl-context line").toBeDefined();
-    expect(textOf(context!)).toBe("H1");
-  });
-
-  it("the positive/negative pair — an undefined header.period renders no .ovl-context line at all", () => {
-    const model: OverlayModel = { ...BASE_MODEL, header: { context: "overlay.header.live" } };
-    const tree = walk(OverlayBar({ model, tick: [false, false], msg: keyMsg }));
-    expect(tree.find((el) => classesOf(el) === "ovl-context")).toBeUndefined();
   });
 });
 
@@ -100,7 +82,7 @@ describe("OverlayBug — the header splits into a status word and a context line
   });
 });
 
-describe("OverlayBar — per-side set/game cells move into the team cell, not the context line (F5)", () => {
+describe("OverlayBug — per-side set/game cells sit in each side's row, not the context line (F5)", () => {
   const WITH_CELLS: OverlayModel = {
     ...BASE_MODEL,
     cellsKind: "sets",
@@ -111,19 +93,21 @@ describe("OverlayBar — per-side set/game cells move into the team cell, not th
     ],
   };
 
-  it("mounts ovl-cells TWICE — once per side — inside the team cell, never joined in the context line", () => {
-    const tree = walk(OverlayBar({ model: WITH_CELLS, tick: [false, false], msg: keyMsg }));
+  it("mounts ovl-cells TWICE — once per side row — never joined in the context line", () => {
+    const tree = walk(OverlayBug({ model: WITH_CELLS, tick: [false, false], msg: keyMsg }));
     const cellGroups = tree.filter((el) => propsOf(el)["data-testid"] === "ovl-cells");
-    expect(cellGroups.length, "one per side, matching the bug's own mount count").toBe(2);
-    for (const group of cellGroups) expect(classesOf(group)).toBe("ovl-bar-cells");
-    // The old bug: the context line must never carry the raw joined string.
-    const context = tree.find((el) => classesOf(el) === "ovl-context");
+    expect(cellGroups.length, "one per side").toBe(2);
+    for (const group of cellGroups) expect(classesOf(group)).toBe("ovl-bug-cells");
+    // The old defect: the context line must never carry the raw joined string.
+    const context = tree.find((el) => classesOf(el) === "ovl-bug-context");
+    expect(context, "a defined header.period renders its context line").toBeDefined();
     expect(textOf(context!), "the context line is the period, never a joined cell string").toBe("H1");
   });
 
   it("each side shows its OWN half of every cell, and the LAST cell carries the current-cell emphasis class", () => {
-    const tree = walk(OverlayBar({ model: WITH_CELLS, tick: [false, false], msg: keyMsg }));
+    const tree = walk(OverlayBug({ model: WITH_CELLS, tick: [false, false], msg: keyMsg }));
     const cellGroups = tree.filter((el) => propsOf(el)["data-testid"] === "ovl-cells");
+    expect(cellGroups.length, "premise: one group per side").toBe(2);
     const homeCells = walk(childrenOf(cellGroups[0]!));
     const awayCells = walk(childrenOf(cellGroups[1]!));
     const homeValues = homeCells.map((el) => textOf(el));
@@ -135,68 +119,14 @@ describe("OverlayBar — per-side set/game cells move into the team cell, not th
       "19",
     ]);
     expect(homeValues).not.toEqual(awayValues);
-    expect(classesOf(homeCells.at(-1)!), "the LAST cell is the current one").toBe("ovl-bar-cell-current");
-    expect(classesOf(homeCells[0]!), "an earlier cell is NOT current").not.toBe("ovl-bar-cell-current");
+    expect(homeCells.length, "anti-vacuity: one element per cell").toBe(WITH_CELLS.cells.length);
+    expect(classesOf(homeCells.at(-1)!), "the LAST cell is the current one").toBe("ovl-bug-cell-current");
+    expect(classesOf(homeCells[0]!), "an earlier cell is NOT current").not.toBe("ovl-bug-cell-current");
   });
 
   it("the positive/negative pair — no cells at all mounts no ovl-cells anywhere", () => {
-    const tree = walk(OverlayBar({ model: BASE_MODEL, tick: [false, false], msg: keyMsg }));
+    const tree = walk(OverlayBug({ model: BASE_MODEL, tick: [false, false], msg: keyMsg }));
     expect(tree.filter((el) => propsOf(el)["data-testid"] === "ovl-cells").length).toBe(0);
-  });
-});
-
-describe("OverlayBar — the between-cells LED count (F6, corrected round 4 — gated on cellsKind, not on the clock)", () => {
-  const WITH_CELLS_NO_CLOCK: OverlayModel = {
-    ...BASE_MODEL,
-    cellsKind: "sets",
-    cells: [{ key: "1", value: "1–0" }],
-    header: { context: "overlay.header.live" },
-  };
-
-  it("renders sides[0].big : sides[1].big in LED when cellsKind is \"sets\" and there is no clock cell", () => {
-    const tree = walk(OverlayBar({ model: WITH_CELLS_NO_CLOCK, tick: [false, false], msg: keyMsg }));
-    const led = tree.find((el) => classesOf(el) === "ovl-cells-led ovl-display");
-    expect(led, "the between-cells LED element must mount").toBeDefined();
-    expect(textOf(led!).replace(/\s+/g, " ")).toBe("2 : 1");
-  });
-
-  it("round 4, R2 — a clock cell does NOT suppress the between-cells LED when cellsKind is \"sets\": the gate is the breakdown kind, never the clock", () => {
-    const withClock: OverlayModel = {
-      ...WITH_CELLS_NO_CLOCK,
-      header: { context: "overlay.header.live", clock: "12:41" },
-    };
-    const tree = walk(OverlayBar({ model: withClock, tick: [false, false], msg: keyMsg }));
-    expect(
-      tree.find((el) => classesOf(el) === "ovl-cells-led ovl-display"),
-      "the LED still renders — a set-sport carrying a clock is a synthetic case, but it proves the guard reads cellsKind, not header.clock",
-    ).toBeDefined();
-    expect(tree.find((el) => classesOf(el) === "ovl-clock-cell ovl-display")).toBeDefined();
-  });
-
-  it("no between-cells LED when there are no cells at all (cricket/generic, cellsKind \"none\")", () => {
-    const tree = walk(OverlayBar({ model: BASE_MODEL, tick: [false, false], msg: keyMsg }));
-    expect(tree.find((el) => classesOf(el) === "ovl-cells-led ovl-display")).toBeUndefined();
-  });
-});
-
-describe("OverlayBar — an empty meta never occupies the layout (F8)", () => {
-  it("a side with no sub renders no .ovl-team-meta span at all", () => {
-    const tree = walk(OverlayBar({ model: BASE_MODEL, tick: [false, false], msg: keyMsg }));
-    expect(tree.find((el) => classesOf(el) === "ovl-team-meta")).toBeUndefined();
-  });
-
-  it("the positive/negative pair — a side WITH a sub still renders its meta", () => {
-    const model: OverlayModel = {
-      ...BASE_MODEL,
-      sides: [
-        { ...BASE_MODEL.sides[0], sub: "12.3" },
-        BASE_MODEL.sides[1],
-      ],
-    };
-    const tree = walk(OverlayBar({ model, tick: [false, false], msg: keyMsg }));
-    const meta = tree.find((el) => classesOf(el) === "ovl-team-meta");
-    expect(meta).toBeDefined();
-    expect(textOf(meta!)).toBe("12.3");
   });
 });
 
@@ -243,72 +173,41 @@ describe("§3's decided/void context line reaches the rendered second line (I2)"
     });
   }
 
-  const contextLineOf = (Component: typeof OverlayBar | typeof OverlayBug, model: OverlayModel) => {
-    const tree = walk(Component({ model, tick: [false, false], msg: keyMsg }));
-    const cls = Component === OverlayBar ? "ovl-context" : "ovl-bug-context";
-    const el = tree.find((node) => classesOf(node) === cls);
+  const contextLineOf = (model: OverlayModel) => {
+    const tree = walk(OverlayBug({ model, tick: [false, false], msg: keyMsg }));
+    const el = tree.find((node) => classesOf(node) === "ovl-bug-context");
     return el === undefined ? undefined : textOf(el);
   };
 
-  describe("OverlayBar", () => {
-    it("live: the sport's own line", () => {
-      expect(contextLineOf(OverlayBar, modelFor("in_play", null))).toBe("H2");
-    });
-
-    it("decided: the SHORT form of the result sentence, not the phase", () => {
-      const line = contextLineOf(OverlayBar, modelFor("decided", { kind: "win", winner: "H", method: "regulation" }));
-      expect(line, "the winner reduced to the cell's short name").toBe("WIN MIL REG");
-      expect(line, "the phase must not survive under a decided status cell").not.toBe("H2");
-    });
-
-    it("void carrying a verdict: the same short form as decided", () => {
-      const line = contextLineOf(
-        OverlayBar,
-        modelFor("forfeited", { kind: "award", winner: "A", method: "regulation" }),
-      );
-      expect(line).toBe("WIN NOR REG");
-    });
-
-    it("void, no verdict: the sport's own line SURVIVES — the regression this closes", () => {
-      // Before I2 this rendered no second line at all: an abandoned match lost
-      // the phase (or, for tennis, its "Set 3") the instant it ended.
-      expect(contextLineOf(OverlayBar, modelFor("abandoned", null))).toBe("H2");
-    });
-
-    it("the negative pair: a scheduled fixture renders no second line at all", () => {
-      expect(contextLineOf(OverlayBar, modelFor("scheduled", null))).toBeUndefined();
-    });
-  });
-
   // -------------------------------------------------------------------------
   // `_THEMES.md` §4 (product ruling 2026-09-10, review finding IMPORTANT 1).
-  // `header.period` is ONE field and BOTH themes read it, but §4 puts the
-  // bug's result in the FOOTER and specs its 48px header context at 19.5/500
-  // for "2nd half"-sized labels: "NOR won by 8 wickets with 12 balls
-  // remaining" wraps there and clips, and fr/nl run 15-25% longer. So the bug
-  // — and only the bug — ignores the field once `decided`. The four other
-  // cases are unchanged: this is a branch, not a removal.
+  // `header.period` is ONE field (the bar read it too, until per-sport overlay
+  // T1 deleted the bar), but §4 puts the bug's result in the FOOTER and specs
+  // its 48px header context at 19.5/500 for "2nd half"-sized labels: "NOR won
+  // by 8 wickets with 12 balls remaining" wraps there and clips, and fr/nl run
+  // 15-25% longer. So the bug ignores the field once `decided` — while the
+  // MODEL keeps computing it. The four other cases are unchanged: this is a
+  // branch, not a removal.
   // -------------------------------------------------------------------------
   describe("OverlayBug — the same field, minus the decided sentence (§4)", () => {
-    it("live: the sport's own line, exactly as the bar shows it", () => {
-      expect(contextLineOf(OverlayBug, modelFor("in_play", null))).toBe("H2");
+    it("live: the sport's own line", () => {
+      expect(contextLineOf(modelFor("in_play", null))).toBe("H2");
     });
 
     it("decided: the model still CARRIES the sentence and the bug drops it", () => {
       const model = modelFor("decided", { kind: "win", winner: "H", method: "regulation" });
       // The differential that stops this reading as "the projection stopped
-      // computing it": the field is populated, the bar renders it, the bug
-      // does not. Without all three, an empty `header.period` passes too.
+      // computing it": the MODEL's field is populated and the bug does not
+      // draw it. Without both, an empty `header.period` passes too.
       expect(model.header.period, "the projection is unchanged").toBe("WIN MIL REG");
-      expect(contextLineOf(OverlayBar, model), "§3 still shows it").toBe("WIN MIL REG");
-      expect(contextLineOf(OverlayBug, model), "§4 puts the result in the footer instead").toBeUndefined();
+      expect(contextLineOf(model), "§4 puts the result in the footer instead").toBeUndefined();
     });
 
     it("void carrying a verdict: dropped too — `decided` covers both rows", () => {
       const model = modelFor("forfeited", { kind: "award", winner: "A", method: "regulation" });
       expect(model.decided, "a verdict-carrying void IS decided for §3/§4's purposes").toBe(true);
       expect(model.header.period).toBe("WIN NOR REG");
-      expect(contextLineOf(OverlayBug, model)).toBeUndefined();
+      expect(contextLineOf(model)).toBeUndefined();
     });
 
     it("void, no verdict: the sport's own line SURVIVES in the bug as well", () => {
@@ -316,11 +215,11 @@ describe("§3's decided/void context line reaches the rendered second line (I2)"
       // the phase ("Set 3" for tennis) that I2 restored.
       const model = modelFor("abandoned", null);
       expect(model.decided).toBe(false);
-      expect(contextLineOf(OverlayBug, model)).toBe("H2");
+      expect(contextLineOf(model)).toBe("H2");
     });
 
     it("the negative pair: a scheduled fixture renders no second line at all", () => {
-      expect(contextLineOf(OverlayBug, modelFor("scheduled", null))).toBeUndefined();
+      expect(contextLineOf(modelFor("scheduled", null))).toBeUndefined();
     });
   });
 });

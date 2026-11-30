@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
+import { designFor } from "@/components/overlay/designs";
 
 const publicFixtureSlugs = vi.fn();
 const getPublicFixture = vi.fn();
@@ -37,23 +38,6 @@ const loadOverlayLiveData = vi.fn();
 vi.mock("@/server/overlay/load", () => ({
   loadOverlayLiveData: (...a: unknown[]) => loadOverlayLiveData(...a),
 }));
-
-// R2007 (review m5b) — the registry gains a RETIRED entry, so `?template=gone` can prove an OBS URL carrying a retired
-// id keeps working. `resolveTemplate` is the REAL `resolveTemplateFrom` over that registry; bar and bug are untouched,
-// so every other test in this file reads the shipped entries.
-vi.mock("@/components/overlay/template-registry", async (importOriginal) => {
-  const orig = await importOriginal<typeof import("@/components/overlay/template-registry")>();
-  const OVERLAY_TEMPLATES = {
-    ...orig.OVERLAY_TEMPLATES,
-    gone: { ...orig.OVERLAY_TEMPLATES.bug, id: "gone", retired: { replacedBy: "bug" } },
-  } as typeof orig.OVERLAY_TEMPLATES;
-  return {
-    ...orig,
-    OVERLAY_TEMPLATES,
-    resolveTemplate: (requested: string | null | undefined, sportKey: string) =>
-      orig.resolveTemplateFrom(OVERLAY_TEMPLATES, requested, sportKey, orig.defaultTemplateFor(sportKey)),
-  };
-});
 
 const side = (id: string, name: string, short: string) => ({
   entrantId: id,
@@ -205,12 +189,12 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with t
   });
 });
 
-// R2007 decision 2 (spec 2026-10-15 §4.4): `?template=` is read first, `?style=` is the alias forever, and an unknown
-// `template` resolves to the sport default — never to `style`'s value. The page's element is RENDERED, so the
-// assertion reads the `data-style` the OBS page actually carries, anchored on `="` (an omitted prop serialises as
-// "$undefined", AGENTS.md).
-describe("OverlayPage — ?template= wins, ?style= is the alias (R2007)", () => {
-  async function styleOf(sportKey: string, query: Record<string, string>): Promise<string | undefined> {
+// R2007 decision 2 (spec 2026-10-15 §4.4) read `?template=` first and `?style=` as its alias. Per-sport overlay T1 retires
+// both: the OBS page's root names the sport's DESIGN whatever the URL carries — an old URL with either, a retired or an
+// unknown id included. The element is RENDERED, so the assertion reads what the OBS page actually carries, anchored on
+// `="` (an omitted prop serialises as "$undefined", AGENTS.md).
+describe("OverlayPage — the root names the sport's design, whatever ?template= or ?style= says (T1, was R2007)", () => {
+  async function rootOf(sportKey: string, query: Record<string, string>): Promise<string> {
     publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
     const data = baseFixtureData();
     getPublicFixture.mockResolvedValue({ ...data, division: { ...data.division, sport_key: sportKey } });
@@ -222,19 +206,60 @@ describe("OverlayPage — ?template= wins, ?style= is the alias (R2007)", () => 
       searchParams: Promise.resolve(query),
     })) as unknown as ReactElement;
     const html = renderToStaticMarkup(el);
-    return /data-testid="ovl-root" data-style="([^"]*)"/.exec(html)?.[1];
+    const root = /<div data-testid="ovl-root"[^>]*>/.exec(html)?.[0];
+    if (root === undefined) throw new Error(`no ovl-root in:\n${html.slice(0, 400)}`);
+    return root;
   }
 
-  const ROWS: [sport: string, query: Record<string, string>, want: string, why: string][] = [
-    ["football", { template: "bug", style: "bar" }, "bug", "template wins when present"],
-    ["football", { style: "bar" }, "bar", "style is the alias"],
-    ["football", { template: "nope", style: "bar" }, "bug", "an unknown template → the sport default, not style"],
-    ["cricket", {}, "bar", "no params → cricket's default"],
-    ["football", { template: "gone" }, "bug", "a retired id → its replacement (review m5b)"],
+  const QUERIES: Record<string, string>[] = [
+    {},
+    { template: "bug", style: "bar" },
+    { style: "bar" },
+    { template: "nope", style: "bar" },
+    { template: "gone" },
   ];
-  for (const [sport, query, want, why] of ROWS) {
-    it(`${sport} ${JSON.stringify(query)} → data-style="${want}" (${why})`, async () => {
-      expect(await styleOf(sport, query)).toBe(want);
+  for (const sport of ["football", "cricket"]) {
+    it(`${sport}: data-design="${designFor(sport).id}" and no data-style, for every knob (count reported)`, async () => {
+      let checked = 0;
+      for (const q of QUERIES) {
+        const root = await rootOf(sport, q);
+        expect(root, JSON.stringify(q)).toContain(`data-design="${designFor(sport).id}"`);
+        expect(root, JSON.stringify(q)).not.toContain("data-style=");
+        checked++;
+      }
+      expect(checked).toBe(QUERIES.length);
+    });
+  }
+});
+
+// T1 (per-sport overlay plan, Batch 1): one design per sport, so the URL's template knob is dead — `?template=` and
+// `?style=` (an OBS URL written before T1 carries either) change NOTHING the page hands the stage. Deep-equal props,
+// with and without, per sport and per knob value.
+describe("OverlayPage — ?template=bar and ?style=bar change nothing (T1)", () => {
+  async function propsFor(sportKey: string, query: Record<string, string>): Promise<Record<string, unknown>> {
+    publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
+    const data = baseFixtureData();
+    getPublicFixture.mockResolvedValue({ ...data, division: { ...data.division, sport_key: sportKey } });
+    hasFeature.mockResolvedValue(true);
+    loadOverlayLiveData.mockResolvedValue(baseInitial);
+    const { default: OverlayPage } = await import("../page");
+    const el = (await OverlayPage({
+      params: Promise.resolve({ fixtureId: "f1" }),
+      searchParams: Promise.resolve(query),
+    })) as unknown as ReactElement;
+    return el.props as Record<string, unknown>;
+  }
+
+  const QUERIES: Record<string, string>[] = [{ template: "bar" }, { style: "bar" }, { template: "bug" }, { style: "bug" }, { template: "bar", style: "bug" }];
+  for (const sport of ["football", "cricket"]) {
+    it(`${sport}: every template/style knob yields the props of a URL with none`, async () => {
+      const plain = await propsFor(sport, {});
+      let checked = 0;
+      for (const q of QUERIES) {
+        expect(await propsFor(sport, q), JSON.stringify(q)).toEqual(plain);
+        checked++;
+      }
+      expect(checked).toBe(QUERIES.length);
     });
   }
 });

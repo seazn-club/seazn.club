@@ -39,12 +39,13 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { loadOverlayLiveData } from "@/server/overlay/load";
 import { GET as overlayRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/route";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { expandDesigns } from "./_design-tree";
 import { POLL_MS, SETTLED_POLL_MS } from "@/components/public-site/match-centre/use-live-fixture";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayModel } from "@/lib/overlay-model";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { OverlayMatchCard } from "../overlay-slate";
-import { OVERLAY_TEMPLATES, resolveTemplate } from "../template-registry";
+import { OverlayBug } from "../overlay-bug";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -174,7 +175,8 @@ const serverStatus = async (fixtureId: string) =>
 // The stage, mounted exactly as the OBS page mounts it: `initial` from `loadOverlayLiveData`, the sport's own default
 // theme, no realtime (the poll is the transport every overlay falls back to).
 // ---------------------------------------------------------------------------------------------------------------------
-const THEME_COMPONENTS = new Set<unknown>(Object.values(OVERLAY_TEMPLATES).map((t) => t.component));
+// The scorebug every design draws today (per-sport overlay T1: the legacy bug is the only one).
+const THEME_COMPONENTS = new Set<unknown>([OverlayBug]);
 
 async function mountOverlay(r: Rig, extra: Partial<OverlayStageProps> = {}) {
   const props: OverlayStageProps = {
@@ -183,7 +185,6 @@ async function mountOverlay(r: Rig, extra: Partial<OverlayStageProps> = {}) {
     initial: JSON.parse(JSON.stringify(await loadOverlayLiveData(r.fixtureId))),
     realtime: false,
     sportKey: r.sportKey,
-    style: resolveTemplate(undefined, r.sportKey).id,
     sides: [
       { id: r.home, name: "Home" },
       { id: r.away, name: "Away" },
@@ -192,7 +193,7 @@ async function mountOverlay(r: Rig, extra: Partial<OverlayStageProps> = {}) {
     dict: {},
     decidedTemplates: decidedOutcomeTemplates((k) => k),
   };
-  const island = renderIsland<OverlayStageProps>(OverlayStage, props);
+  const island = renderIsland<OverlayStageProps>(OverlayStage, props, expandDesigns);
   await settle(); // the mount-time refresh
   const tree = (): ReactElement[] => island.tree();
   return {
@@ -262,7 +263,7 @@ const CASES: SportCase[] = [
     decide: async (r) => (await score(r, "badminton.rally", { wonBy: r.home })).event_id,
   },
   {
-    // Cricket, the bar style's sport: a T20 whose chase falls short in its full quota. The deciding write is the second
+    // Cricket: a T20 whose chase falls short in its full quota. The deciding write is the second
     // innings' summary — a different shape of decision from a rally, through the same transport.
     sportKey: "cricket",
     variantKey: "t20",
@@ -280,8 +281,9 @@ describe.skipIf(!HAS_DB)("the overlay's end card follows an undo of the deciding
   // transport; the hook-level sweep in `use-live-fixture.test.ts` covers every fixture status.
   it("the rig's two sports really are different decision shapes (anti-vacuity)", () => {
     expect(CASES.map((c) => c.sportKey)).toEqual(["badminton", "cricket"]);
-    // Different default themes, so both of the overlay's scorebug registrations sit under the card at least once.
-    expect(new Set(CASES.map((c) => resolveTemplate(undefined, c.sportKey).id)).size).toBe(2);
+    // Different deciding writes — a rally and an innings summary — through the same transport (per-sport overlay T1: the
+    // two no longer differ by scorebug, every sport draws the legacy bug).
+    expect(new Set(CASES.map((c) => c.decide.toString())).size).toBe(2);
   });
 
   for (const c of CASES) {

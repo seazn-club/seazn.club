@@ -1,9 +1,10 @@
-// Cricket live focus: bar/bug show one batting hero + optional compact strip
-// (closed score · Target N). Decided / dual-side layout is unchanged.
+// Cricket live focus: the bug shows one batting hero + optional compact strip
+// (closed score · Target N). Decided / dual-side layout is unchanged. (The bar,
+// which drew the same focus, was deleted in per-sport overlay T1; the bug is
+// the one scorebug, so every case below renders it.)
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
 
 const msg: OverlayMsg = (key, vars) =>
@@ -32,20 +33,16 @@ const base = (focus?: OverlayModel["focus"]): OverlayModel => ({
   ...(focus === undefined ? {} : { focus }),
 });
 
-describe("cricket innings focus — bar & bug", () => {
-  it("chase: strip + batting hero only on both themes", () => {
+describe("cricket innings focus — the bug", () => {
+  it("chase: strip + batting hero only", () => {
     const model = base({ hero: 1, strip: "SBB 48/3 · Target 49" });
-    for (const html of [
-      renderToStaticMarkup(<OverlayBar model={model} tick={[false, false]} msg={msg} />),
-      renderToStaticMarkup(<OverlayBug model={model} tick={[false, false]} msg={msg} />),
-    ]) {
-      expect(html).toContain('data-testid="ovl-innings-strip"');
-      expect(html).toContain("SBB 48/3 · Target 49");
-      expect(html).toContain('data-testid="ovl-side-away"');
-      expect(html).not.toContain('data-testid="ovl-side-home"');
-      expect(html).toContain("32/2");
-      expect(html).not.toContain("(5.1)"); // closed overs stay off the strip/hero
-    }
+    const html = renderToStaticMarkup(<OverlayBug model={model} tick={[false, false]} msg={msg} />);
+    expect(html).toContain('data-testid="ovl-innings-strip"');
+    expect(html).toContain("SBB 48/3 · Target 49");
+    expect(html).toContain('data-testid="ovl-side-away"');
+    expect(html).not.toContain('data-testid="ovl-side-home"');
+    expect(html).toContain("32/2");
+    expect(html).not.toContain("(5.1)"); // closed overs stay off the strip/hero
   });
 
   it("1st innings: hero only, no strip", () => {
@@ -53,17 +50,17 @@ describe("cricket innings focus — bar & bug", () => {
     model.sides[0] = side({ short: "SBB", name: "Southend Blue Blazers", big: "40/1", sub: "(5)", led: true });
     model.sides[1] = side({ short: "TBT", name: "Thorpe Bay Tigers", big: "—", led: false });
     model.chase = undefined;
-    const bar = renderToStaticMarkup(<OverlayBar model={model} tick={[false, false]} msg={msg} />);
-    expect(bar).not.toContain('data-testid="ovl-innings-strip"');
-    expect(bar).toContain('data-testid="ovl-side-home"');
-    expect(bar).not.toContain('data-testid="ovl-side-away"');
+    const bug = renderToStaticMarkup(<OverlayBug model={model} tick={[false, false]} msg={msg} />);
+    expect(bug).not.toContain('data-testid="ovl-innings-strip"');
+    expect(bug).toContain('data-testid="ovl-side-home"');
+    expect(bug).not.toContain('data-testid="ovl-side-away"');
   });
 
   it("no focus: both sides still render (decided / non-cricket)", () => {
     const model = base(undefined);
-    const bar = renderToStaticMarkup(<OverlayBar model={model} tick={[false, false]} msg={msg} />);
-    expect(bar).toContain('data-testid="ovl-side-home"');
-    expect(bar).toContain('data-testid="ovl-side-away"');
-    expect(bar).not.toContain('data-testid="ovl-innings-strip"');
+    const bug = renderToStaticMarkup(<OverlayBug model={model} tick={[false, false]} msg={msg} />);
+    expect(bug).toContain('data-testid="ovl-side-home"');
+    expect(bug).toContain('data-testid="ovl-side-away"');
+    expect(bug).not.toContain('data-testid="ovl-innings-strip"');
   });
 });

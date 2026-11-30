@@ -124,24 +124,26 @@ describe("OVERLAY_DELAY_MAX_MS — the panel's bound is the write schema's bound
 // choice, then the club's, then the default; and the court rule — the club's STYLE reaches courts, its TIMING does not.
 // ---------------------------------------------------------------------------------------------------------------------
 describe("effectiveTemplateId — match ?? club ?? the sport's default, for EVERY sport", () => {
-  it("each link of the chain on every engine sport, and the sport default differs from the club's choice (not a constant)", () => {
+  // Per-sport overlay T1 (plan ruling: every sport opens on the bug, the one storable style). The expected "bug" is the ruling's,
+  // typed here. A pre-T1 row may still hold "bar" (I1): at every link it reads as the bug, never the raw id.
+  it("T1: each link of the chain on every engine sport answers the bug — the one storable style — and a stored 'bar' or an unknown id reads as it", () => {
     let sports = 0;
     let cells = 0;
     forEachSport(({ module: m }) => {
-      const own = defaultTemplateFor(m.key);
-      // A club style that is NOT this sport's own default, so the right answer differs from the fall-through.
-      const other = own === "bar" ? "bug" : "bar";
-      expect(effectiveTemplateId({ match: null, club: null, sportKey: m.key }), `${m.key}: neither set`).toBe(own);
-      expect(effectiveTemplateId({ match: null, club: other, sportKey: m.key }), `${m.key}: the club's`).toBe(other);
-      expect(effectiveTemplateId({ match: own, club: other, sportKey: m.key }), `${m.key}: the match's own wins over the club's`).toBe(own);
-      expect(effectiveTemplateId({ match: other, club: own, sportKey: m.key }), `${m.key}: the match's own, the other way round`).toBe(other);
-      expect(effectiveTemplateId({ match: null, club: "retired-or-unknown", sportKey: m.key }), `${m.key}: an id the registry lost reads as the sport's default`).toBe(own);
+      expect(defaultTemplateFor(m.key), `${m.key}: T1 — the sport opens on the bug`).toBe("bug");
+      expect(effectiveTemplateId({ match: null, club: null, sportKey: m.key }), `${m.key}: neither set`).toBe("bug");
+      // T1: one storable style — the club-over-default and match-over-club halves cannot differ from the default; T7 deletes them.
+      expect(effectiveTemplateId({ match: null, club: "bug", sportKey: m.key }), `${m.key}: the club's`).toBe("bug");
+      expect(effectiveTemplateId({ match: "bug", club: null, sportKey: m.key }), `${m.key}: the match's own`).toBe("bug");
+      expect(effectiveTemplateId({ match: "bar", club: null, sportKey: m.key }), `${m.key}: a match's pre-T1 'bar' reads as the bug`).toBe("bug");
+      expect(effectiveTemplateId({ match: null, club: "bar", sportKey: m.key }), `${m.key}: a club's pre-T1 'bar' reads as the bug`).toBe("bug");
+      expect(effectiveTemplateId({ match: null, club: "retired-or-unknown", sportKey: m.key }), `${m.key}: an id the registry lost reads as the sport's default`).toBe("bug");
       sports++;
-      cells += 5;
+      cells += 7;
     });
     console.log(`club style: sports ${sports}, cells ${cells}`);
     expect(sports, "anti-vacuity: the engine's sports").toBeGreaterThan(0);
-    expect(cells).toBe(sports * 5);
+    expect(cells).toBe(sports * 7);
   });
 });
 
@@ -206,7 +208,7 @@ describe("PutOrgStreamDefaults — the club write's schema takes V462's bound, a
   it("0, the max and null parse; one past either end, a fraction and an empty body are refused", () => {
     const rows: [Record<string, unknown>, boolean][] = [
       [{ overlayDelayMs: 0 }, true], [{ overlayDelayMs: OVERLAY_DELAY_MAX_MS }, true], [{ overlayDelayMs: null }, true],
-      [{ overlayTemplate: "bar" }, true], [{ overlayTemplate: null }, true], [{ overlayTemplate: null, overlayDelayMs: null }, true],
+      [{ overlayTemplate: "bug" }, true], [{ overlayTemplate: null }, true], [{ overlayTemplate: null, overlayDelayMs: null }, true],
       [{ overlayDelayMs: OVERLAY_DELAY_MAX_MS + 1 }, false], [{ overlayDelayMs: -1 }, false], [{ overlayDelayMs: 2500.5 }, false],
       [{ overlayTemplate: "" }, false], [{}, false], [{ streamMode: "composed" }, false],
     ];

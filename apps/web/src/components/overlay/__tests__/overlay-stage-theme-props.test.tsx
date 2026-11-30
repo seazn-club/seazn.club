@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { defaultTemplateFor } from "../template-registry";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { t } from "@/lib/i18n-runtime";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -45,7 +45,6 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
     initial: SCHEDULED,
     realtime: false,
     sportKey: "football",
-    style: "bug",
     sides: [
       { id: "home", name: "Milton Keynes Rovers" },
       { id: "away", name: "Northbridge Athletic" },
@@ -122,7 +121,7 @@ describe("OverlayStage threads its dictionary to the theme (`msg`)", () => {
       "overlay.slate.warmingLineTossPending": "TOSS|{start}",
     };
     // Cricket: the toss line is a sport WITH a toss's (review d, PR #974) — the only line here a dictionary writes.
-    const html = renderToStaticMarkup(<OverlayStage {...props({ dict: partial, sportKey: "cricket", style: "bar" })} />);
+    const html = renderToStaticMarkup(<OverlayStage {...props({ dict: partial, sportKey: "cricket" })} />);
     expect(headlineOf(html), "the theme reads props.dict").toBe("ZZTOP Milton Keynes Rovers Northbridge Athletic");
     expect(lineOf(html)).toBe("TOSS|Sat 14:30 BST");
     expect(headlineOf(html), "not some other en dictionary").not.toBe(
@@ -135,7 +134,9 @@ describe("OverlayStage threads its dictionary to the theme (`msg`)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Scorebug under the match card — sport default is bar|bug, never slate.
+// Scorebug under the match card — every sport draws its design's scorebug, never slate. Per-sport overlay T1: the
+// stage takes no style any more; `designFor(sportKey)` is the one choice, and every sport's design is the legacy bug
+// until T6 gives cricket its own.
 // ---------------------------------------------------------------------------
 describe("OverlayStage mounts scorebug + match card when scheduled", () => {
   const SPORTS = [
@@ -158,42 +159,22 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
     return match[1]!;
   };
 
-  it.each(SPORTS)("%s with style=default shows that sport's scorebug under the match card", (sportKey) => {
-    const expected = `ovl-${defaultTemplateFor(sportKey)}`;
-    const html = renderToStaticMarkup(
-      <OverlayStage {...props({ sportKey, style: defaultTemplateFor(sportKey) })} />,
-    );
-    expect(scorebugRootOf(html), `${sportKey} scorebug`).toBe(expected);
+  it("PREMISE: the sweep is the design table's own sports — a sport added there and not here reds", () => {
+    expect([...SPORTS].sort()).toEqual(Object.keys(DESIGN_BY_SPORT).sort());
+  });
+
+  it.each(SPORTS)("%s shows its design's scorebug under the match card, the root naming the design", (sportKey) => {
+    const html = renderToStaticMarkup(<OverlayStage {...props({ sportKey })} />);
+    expect(scorebugRootOf(html), `${sportKey} scorebug`).toBe("ovl-bug");
+    expect(html, "the root names the design").toContain(`data-design="${designFor(sportKey).id}"`);
     expect(html, "warming card layer").toContain('data-testid="ovl-slate-card"');
-  });
-
-  it("cricket bar + football bug — and both carry the match card when scheduled", () => {
-    expect(defaultTemplateFor("cricket"), "premise").not.toBe(defaultTemplateFor("football"));
-    const cricket = renderToStaticMarkup(
-      <OverlayStage {...props({ sportKey: "cricket", style: "bar" })} />,
-    );
-    const football = renderToStaticMarkup(
-      <OverlayStage {...props({ sportKey: "football", style: "bug" })} />,
-    );
-    expect(cricket).toContain('class="ovl-bar"');
-    expect(cricket).not.toContain('class="ovl-bug"');
-    expect(football).toContain('class="ovl-bug"');
-    expect(football).not.toContain('class="ovl-bar"');
-    expect(cricket).toContain('data-testid="ovl-slate-card"');
-    expect(football).toContain('data-testid="ovl-slate-card"');
-  });
-
-  it("retired ?style=slate is not a ThemeId — page resolveTheme maps it before the stage", () => {
-    // Stage props are ThemeId only; the page's resolveTheme maps "slate" → default.
-    expect(defaultTemplateFor("cricket")).toBe("bar");
-    expect(defaultTemplateFor("football")).toBe("bug");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Live: no match card, so bar/bug ignore overlay.slate.* dictionary keys.
+// Live: no match card, so the bug ignores overlay.slate.* dictionary keys.
 // ---------------------------------------------------------------------------
-describe("bar and bug ignore slate copy while LIVE (no match card)", () => {
+describe("the bug ignores slate copy while LIVE (no match card)", () => {
   const LIVE: OverlayLiveData = {
     status: "in_play",
     summary: null,
@@ -202,47 +183,38 @@ describe("bar and bug ignore slate copy while LIVE (no match card)", () => {
     venueTz: "Europe/London",
   };
 
-  it.each(["bar", "bug"] as const)(
-    "%s renders BYTE-IDENTICALLY whether or not the dictionary carries the slate copy",
-    (style) => {
-      const withSlate = dictOf("en");
-      const withoutSlate = Object.fromEntries(
-        Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
-      );
-      const a = renderToStaticMarkup(
-        <OverlayStage {...props({ style, dict: withSlate, initial: LIVE })} />,
-      );
-      const b = renderToStaticMarkup(
-        <OverlayStage {...props({ style, dict: withoutSlate, initial: LIVE })} />,
-      );
-      expect(a).toBe(b);
-      expect(a).toContain(`class="ovl-${style}"`);
-      expect(a).not.toContain('data-testid="ovl-slate-card"');
-    },
-  );
+  it("renders BYTE-IDENTICALLY whether or not the dictionary carries the slate copy", () => {
+    const withSlate = dictOf("en");
+    const withoutSlate = Object.fromEntries(
+      Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
+    );
+    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE })} />);
+    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE })} />);
+    expect(a).toBe(b);
+    expect(a).toContain('class="ovl-bug"');
+    expect(a).not.toContain('data-testid="ovl-slate-card"');
+  });
 
   it("the match card, on the SAME pair of dictionaries while scheduled, does move", () => {
     const withSlate = dictOf("en");
     const withoutSlate = Object.fromEntries(
       Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
     );
-    const a = renderToStaticMarkup(<OverlayStage {...props({ style: "bar", dict: withSlate })} />);
-    const b = renderToStaticMarkup(
-      <OverlayStage {...props({ style: "bar", dict: withoutSlate })} />,
-    );
+    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate })} />);
+    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate })} />);
     expect(a).not.toBe(b);
     expect(a).toContain("UPCOMING");
     expect(b).toContain("overlay.slate.pillUpcoming");
   });
 
-  it.each(["bar", "bug"] as const)("%s scorebug subtree is BYTE-IDENTICAL for two sportKeys when live", (style) => {
-    const subtree = (html: string) => html.slice(html.indexOf(`<div class="ovl-${style}"`));
-    const cricket = renderToStaticMarkup(
-      <OverlayStage {...props({ style, sportKey: "cricket", initial: LIVE })} />,
-    );
-    const football = renderToStaticMarkup(
-      <OverlayStage {...props({ style, sportKey: "football", initial: LIVE })} />,
-    );
+  it("the scorebug subtree is BYTE-IDENTICAL for two sportKeys when live", () => {
+    const subtree = (html: string) => {
+      const at = html.indexOf('<div class="ovl-bug"');
+      expect(at, "the bug is drawn").toBeGreaterThan(-1);
+      return html.slice(at);
+    };
+    const cricket = renderToStaticMarkup(<OverlayStage {...props({ sportKey: "cricket", initial: LIVE })} />);
+    const football = renderToStaticMarkup(<OverlayStage {...props({ sportKey: "football", initial: LIVE })} />);
     expect(subtree(cricket)).toBe(subtree(football));
   });
 });

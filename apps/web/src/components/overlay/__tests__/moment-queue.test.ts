@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 import { INITIAL, momentQueueReducer as reduce, nextDeadline } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import type { OverlayMoment } from "@/lib/overlay-moments";
-import { OVERLAY_TEMPLATES } from "../template-registry";
 import { momentsFireIn, OVERLAY_SCENES, type SceneId } from "../overlay-scenes";
 
 const m = (seq: number, kind = "goal"): OverlayMoment => ({
@@ -153,20 +152,8 @@ describe("momentQueueReducer", () => {
   });
 });
 
-describe("slabPlacement — which scorebug the slab attaches to (R2007: the registry entry's own field)", () => {
-  it("bar and bug answer for themselves", () => {
-    expect(OVERLAY_TEMPLATES.bar.slabPlacement).toBe("bar");
-    expect(OVERLAY_TEMPLATES.bug.slabPlacement).toBe("bug");
-  });
-
-  // Placement is by template alone (the sport was a dead second argument before), so the sweep is over every entry
-  // the registry declares.
-  it("every template the registry declares carries a placement the CSS defines", () => {
-    const defs = Object.values(OVERLAY_TEMPLATES);
-    expect(defs.length, "anti-vacuity: the registry declares no templates").toBeGreaterThan(0);
-    for (const def of defs) expect(["bar", "bug"], def.id).toContain(def.slabPlacement);
-  });
-});
+// The slab's placement left the template registry with the bar (per-sport overlay T1): a design draws its own slab,
+// and `designs/__tests__/design-contract.test.tsx` checks every design's slab and slot classes against the stylesheet.
 
 describe("the revision — what stops the queue freezing under reduced motion", () => {
   const R = { foldMs: 0, holdMs: OVERLAY_MOMENT_HOLD_MS };

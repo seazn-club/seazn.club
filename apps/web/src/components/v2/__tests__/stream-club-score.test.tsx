@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
-import { defaultTemplateFor, resolveTemplate, templatesForSport } from "@/components/overlay/template-registry";
+import { resolveTemplate, templatesForSport } from "@/components/overlay/template-registry";
 import { ApiV1Error } from "@/lib/client-v1";
 import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
 import { messages, type MessageKey } from "@/lib/messages";
@@ -117,7 +117,13 @@ async function wire(err: unknown): Promise<ApiV1Error> {
 }
 /** Score timing passed on: Stage A hides it (`SCORE_CHOICE_OFFERED`), the code is kept, so its tests render it on. */
 const ON = { timingOffered: true } as const;
-const OTHER = (sport: string) => templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!;
+// Per-sport overlay T1 leaves ONE storable style, the bug — every sport's default too (the plan's ruling). The club section still has
+// two states for it, none (null: each sport uses its own) and the bug, so a stored style is the one the sport offers, never a second.
+const ONLY = (sport: string) => {
+  const offered = templatesForSport(sport);
+  expect(offered.map((t) => t.id), `T1: ${sport} offers one style, the bug`).toEqual(["bug"]);
+  return offered[0]!;
+};
 
 // ═══ Stage A: what ships ═══════════════════════════════════════════════════════════════════════════════════════════════
 // The phone draws the score with no delay and a match has no choice (decision 21, cb03490fcc; owner, 2026-11-30: "as we are removing this"),
@@ -132,9 +138,9 @@ describe("Stage A: the club sets the style only, no Score timing", () => {
     const h = html({ stored: { overlayTemplate: null, overlayDelayMs: 4500, revision: 1 } });
     expect(h, "nothing of the timing editor").not.toContain("club-timing");
     expect(h).not.toContain(esc(m("stream.timing.title")));
-    const ro = html({ canEdit: false, stored: { overlayTemplate: OTHER(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } });
+    const ro = html({ canEdit: false, stored: { overlayTemplate: ONLY(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } });
     expect(ro).toContain('data-testid="club-score-readonly-style"');
-    expect(ro).toContain(esc(m(resolveTemplate(OTHER(SPORT_A).id, SPORT_A).labelKey as MessageKey)));
+    expect(ro).toContain(esc(m(resolveTemplate(ONLY(SPORT_A).id, SPORT_A).labelKey as MessageKey)));
     expect(ro, "no timing row").not.toContain("club-score-readonly-timing");
     expect(ro).not.toContain(esc(m("stream.timing.title")));
     expect(ro).not.toContain(esc(m("stream.timing.value", { seconds: "4.5" })));
@@ -157,7 +163,7 @@ describe("Stage A: the club sets the style only, no Score timing", () => {
 
   it("picking a style still PUTs { overlayTemplate } alone", () => {
     const island = renderIsland(StreamClubScore, props());
-    const pick = OTHER(SPORT_A).id;
+    const pick = ONLY(SPORT_A).id;
     picker(island.tree()).onPick(pick);
     expect(calls).toEqual([{ url: PATH, method: "PUT", json: { overlayTemplate: pick } }]);
   });
@@ -178,7 +184,7 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
   });
 
   it("a club style and timing: the style's own label and the seconds, not the 'default' marker", () => {
-    const t = OTHER(SPORT_A);
+    const t = ONLY(SPORT_A);
     const h = html({ canEdit: false, ...ON, stored: { overlayTemplate: t.id, overlayDelayMs: 4500, revision: 3 } });
     expect(h).toContain(esc(m(resolveTemplate(t.id, SPORT_A).labelKey as MessageKey)));
     expect(h).toContain(esc(m("stream.timing.value", { seconds: "4.5" })));
@@ -201,7 +207,7 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
     const h = html({ stored: { overlayTemplate: "legacy-gone", overlayDelayMs: null, revision: 2 } });
     expect(h).toContain('data-testid="club-score-style-unavailable"');
     expect(h).toContain(esc(m("streaming.club.style.unavailable", { style: "legacy-gone", sport: "Football" })));
-    const known = html({ stored: { overlayTemplate: OTHER(SPORT_A).id, overlayDelayMs: null, revision: 2 } });
+    const known = html({ stored: { overlayTemplate: ONLY(SPORT_A).id, overlayDelayMs: null, revision: 2 } });
     expect(known, "a style the sport offers").not.toContain("club-score-style-unavailable");
     expect(html(), "nothing stored").not.toContain("club-score-style-unavailable");
   });
@@ -214,7 +220,7 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
     let checked = 0;
     for (const locale of LOCALES) {
       const dict = dictOf(locale);
-      const h = html({ canEdit: false, ...ON, stored: { overlayTemplate: OTHER(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } }, dict, locale);
+      const h = html({ canEdit: false, ...ON, stored: { overlayTemplate: ONLY(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } }, dict, locale);
       // scope.rest carries the court default ({seconds}); the render has the prop's 0 s as the timing field shows it.
       for (const k of KEYS) expect(h, `${locale}: ${k}`).toContain(esc((dict[k] as string).replace("{seconds}", new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(0))));
       expect(h, `${locale}: no raw key`).not.toMatch(/streaming\.club\./);
@@ -245,7 +251,7 @@ describe("the section, driven", () => {
 
   it("picking a style PUTs { overlayTemplate } alone to the org's route, shows it at once, then Clear PUTs null", async () => {
     const island = renderIsland(StreamClubScore, props(ON));
-    const pick = OTHER(SPORT_A).id;
+    const pick = ONLY(SPORT_A).id; // from none (null): a real change
     picker(island.tree()).onPick(pick);
     expect(calls).toEqual([{ url: PATH, method: "PUT", json: { overlayTemplate: pick } }]);
     expect(picker(island.tree()).selected, "shown before the server answers").toBe(pick);
@@ -278,7 +284,7 @@ describe("the section, driven", () => {
   });
 
   it("the stored club style is what the picker opens on, as the previewed sport resolves it", () => {
-    const t = OTHER(SPORT_A);
+    const t = ONLY(SPORT_A);
     const island = renderIsland(StreamClubScore, props({ ...ON, stored: { overlayTemplate: t.id, overlayDelayMs: 2500, revision: 4 } }));
     expect(picker(island.tree()).selected).toBe(resolveTemplate(t.id, SPORT_A).id);
     expect(timing(island.tree()).storedMs).toBe(2500);
@@ -291,6 +297,8 @@ describe("the section, driven", () => {
     expect(byTestId(two.tree(), `club-score-sport-${SPORT_A}`)).toBeDefined();
     expect(propsOf(byTestId(two.tree(), `club-score-sport-${SPORT_A}`)!)["aria-checked"]).toBe(true);
     expect(propsOf(byTestId(two.tree(), `club-score-sport-${SPORT_B}`)!)["aria-checked"]).toBe(false);
+    // T1: both sports offer the same one style, so the options cannot differ between them (T7 deletes this half); the preview's
+    // sport and snapshot below still move.
     expect(picker(two.tree()).templates.map((x) => x.id)).toEqual(templatesForSport(SPORT_A).map((x) => x.id));
     expect(picker(two.tree()).preview.sportKey).toBe(SPORT_A);
     expect(picker(two.tree()).preview.snapshot.lastSeq, "A's snapshot").toBeNull();

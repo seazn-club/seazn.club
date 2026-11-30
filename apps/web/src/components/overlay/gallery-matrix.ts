@@ -2,15 +2,20 @@
 // React — the gallery page builds the cell list on the server and the e2e renders it 1:1, so this file is the gallery's
 // ONE cell source (review I3) and every sweep over the gallery is a sweep over these cells.
 //
-// A cell is one (template × sport × scene × snapshot kind), plus one per moment sample in each scene whose moments
-// fire, plus one per Result-card variant, plus (R4 S7) one per sponsor slot each template declares, per sport, and one
-// per carousel scene for each carousel sport. Templates come from the registry passed IN, never from `OVERLAY_TEMPLATES`
-// directly: `template-extensibility.test.ts` hands it a registry with a throwaway entry and expects that entry's cells.
+// A cell is one (sport's design × scene × snapshot kind), plus one per moment sample in each scene whose moments fire,
+// plus one per Result-card variant, plus (R4 S7) one per sponsor slot the sport's design declares, and one per carousel
+// scene for each carousel sport. The design comes from the lookup passed IN (per-sport overlay T1; the page passes
+// `designFor`), never from the design table directly: `design-extensibility.test.ts` hands it a probe design and
+// expects that design's cells. Type-only, so this file stays free of React.
 import type { RecentEvent } from "@/lib/overlay-recent-types";
 import { SPONSOR_STYLE_BY_SIZE, planSponsors, type SponsorCard, type SponsorPlan, type SponsorStyle } from "@/lib/sponsor-plan";
 import { OVERLAY_SPORT_KEYS } from "./overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef, type SceneId } from "./overlay-scenes";
-import { templatesForSportFrom, type TemplateRegistry } from "./template-registry";
+import type { SportDesign } from "./designs/types";
+
+/** What a cell needs of a sport's design: its id and the sponsor slots it declares. The id is any string here, so the
+ *  extensibility test's probe design (a sport's NEXT design) runs through the same cell source. */
+export type GalleryDesign = { id: string; sponsorSlots: SportDesign["sponsorSlots"] };
 
 export type GallerySnapshotKind = "warming" | "live" | "ended";
 export const GALLERY_SNAPSHOT_KINDS: readonly GallerySnapshotKind[] = ["warming", "live", "ended"];
@@ -164,18 +169,18 @@ export interface ResultVariant {
   sportKey: string;
 }
 
-/** The two sports result variants are drawn for: cricket (the bar default, the longest card text) and badminton (the
- *  bug default). The card layout is sport-agnostic apart from the score line, so two sports cover both templates'
- *  defaults. */
+/** The two sports result variants are drawn for: cricket (the longest card text) and badminton. Chosen when they were
+ *  the two templates' defaults; since per-sport overlay T1 every sport is on its own design, and cricket is the sport
+ *  T6 gives a design of its own, so the pair still covers both designs to come. */
 export const GALLERY_RESULT_VARIANT_SPORTS = ["cricket", "badminton"] as const;
 
-/** R4 S7: the two sports carousel cells are drawn for — the two templates' defaults, as for result variants. The card
+/** R4 S7: the two sports carousel cells are drawn for — the result variants' pair. The card
  *  layout is sport-agnostic apart from the palette, which the sponsor slot cells already sweep across every sport. */
 export const GALLERY_CAROUSEL_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
 
 export interface GalleryCell {
   key: string;
-  templateId: string;
+  designId: string;
   sportKey: string;
   scene: SceneId;
   snapshot: GallerySnapshotKind;
@@ -226,8 +231,8 @@ export const GALLERY_SPONSOR_CARDS: readonly SponsorCard[] = [
 ];
 
 /** Fix round 1 (m3) and round 2: the sports whose sponsor cells pin EVERY gallery card, not only the title — the gold
- *  card's plain face (no logo, so the monogram; no short code, so no link) and the witness's cut name — the two
- *  templates' defaults, as for result variants. */
+ *  card's plain face (no logo, so the monogram; no short code, so no link) and the witness's cut name — the result
+ *  variants' pair. */
 export const GALLERY_SPONSOR_FACE_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
 
 /** The REAL planner's plan for a gallery sponsor cell: one break at the sample seq (41) whose size is the slot's look
@@ -260,19 +265,19 @@ export function gallerySponsorPlan(style: SponsorStyle | null, cardId: string = 
 }
 
 /**
- * Plain cells: every non-retired template suiting the sport × sport × scene × snapshot kind.
- * Moment cells: every non-retired template suiting the sample's sport × sample × every scene whose `momentsFire` is
- * true (snapshot "live"; decision 8). A scene with `momentsFire: false` gets none.
- * Variant cells: every non-retired template suiting the variant's sport × variant (scene "live", snapshot "ended").
- * Sponsor cells (R4 S7, spec 2026-10-27 §3.5): every non-retired template suiting the sport × sport × each slot the
- * template DECLARES (scene "live", snapshot "live"), pinning the title card's full face; for `faceSports`, one more
- * cell per slot per other gallery card: the gold's plain face (no logo, no link; fix round 1, m3) and the witness's
- * cut name (fix round 2).
- * Carousel cells (R4 S7): every non-retired template suiting a carousel sport × each scene in `scenes` that carries the
- * carousel (`SPONSOR_CAROUSEL_SCENES`); Starting soon reads the warming snapshot, any other the live one.
+ * One design per sport (per-sport overlay T1): `designOf(sport)`.
+ * Plain cells: sport × scene × snapshot kind.
+ * Moment cells: the sample's sport × sample × every scene whose `momentsFire` is true (snapshot "live"; decision 8).
+ * A scene with `momentsFire: false` gets none.
+ * Variant cells: the variant's sport × variant (scene "live", snapshot "ended").
+ * Sponsor cells (R4 S7, spec 2026-10-27 §3.5): sport × each slot the sport's design DECLARES (scene "live", snapshot
+ * "live"), pinning the title card's full face; for `faceSports`, one more cell per slot per other gallery card: the
+ * gold's plain face (no logo, no link; fix round 1, m3) and the witness's cut name (fix round 2).
+ * Carousel cells (R4 S7): a carousel sport × each scene in `scenes` that carries the carousel
+ * (`SPONSOR_CAROUSEL_SCENES`); Starting soon reads the warming snapshot, any other the live one.
  */
 export function galleryMatrix(
-  registry: TemplateRegistry,
+  designOf: (sportKey: string) => GalleryDesign,
   sports: readonly string[],
   scenes: readonly OverlaySceneDef[],
   samples: readonly MomentSample[],
@@ -285,12 +290,13 @@ export function galleryMatrix(
   // and those cells are never rendered.
   const sceneId = (scene: OverlaySceneDef) => scene.id as SceneId;
   for (const sportKey of sports) {
-    for (const def of templatesForSportFrom(registry, sportKey)) {
+    {
+      const def = designOf(sportKey);
       for (const scene of scenes) {
         for (const snapshot of GALLERY_SNAPSHOT_KINDS) {
           cells.push({
             key: `${def.id}|${sportKey}|${scene.id}|${snapshot}`,
-            templateId: def.id,
+            designId: def.id,
             sportKey,
             scene: sceneId(scene),
             snapshot,
@@ -307,7 +313,7 @@ export function galleryMatrix(
         for (const [i, face] of faces.entries()) {
           cells.push({
             key: `${def.id}|${sportKey}|live|sponsor|${slot}${i === 0 ? "" : `|${face.tier}`}`,
-            templateId: def.id,
+            designId: def.id,
             sportKey,
             scene: "live",
             snapshot: "live",
@@ -322,12 +328,13 @@ export function galleryMatrix(
     }
   }
   for (const sample of samples) {
-    for (const def of templatesForSportFrom(registry, sample.sportKey)) {
+    {
+      const def = designOf(sample.sportKey);
       for (const scene of scenes) {
         if (!scene.momentsFire) continue;
         cells.push({
           key: `${def.id}|${sample.sportKey}|${scene.id}|moment|${sample.id}`,
-          templateId: def.id,
+          designId: def.id,
           sportKey: sample.sportKey,
           scene: sceneId(scene),
           snapshot: "live",
@@ -341,10 +348,11 @@ export function galleryMatrix(
     }
   }
   for (const variant of variants) {
-    for (const def of templatesForSportFrom(registry, variant.sportKey)) {
+    {
+      const def = designOf(variant.sportKey);
       cells.push({
         key: `${def.id}|${variant.sportKey}|live|result|${variant.status}`,
-        templateId: def.id,
+        designId: def.id,
         sportKey: variant.sportKey,
         scene: "live",
         snapshot: "ended",
@@ -357,12 +365,13 @@ export function galleryMatrix(
     }
   }
   for (const sportKey of carouselSports) {
-    for (const def of templatesForSportFrom(registry, sportKey)) {
+    {
+      const def = designOf(sportKey);
       for (const scene of scenes) {
         if (!SPONSOR_CAROUSEL_SCENES.includes(sceneId(scene))) continue;
         cells.push({
           key: `${def.id}|${sportKey}|${scene.id}|carousel`,
-          templateId: def.id,
+          designId: def.id,
           sportKey,
           scene: sceneId(scene),
           snapshot: scene.id === "starting" ? "warming" : "live",
@@ -379,10 +388,10 @@ export function galleryMatrix(
 }
 
 /** The gallery's ONE cell source (review I3): `galleryMatrix` over the shipped sports, scenes and samples. The page
- *  calls it with `OVERLAY_TEMPLATES`, and the extensibility test with a probe registry. */
-export function galleryCells(registry: TemplateRegistry, variants: readonly ResultVariant[]): GalleryCell[] {
+ *  calls it with `designFor`, and the extensibility test with a probe lookup. */
+export function galleryCells(designOf: (sportKey: string) => GalleryDesign, variants: readonly ResultVariant[]): GalleryCell[] {
   return galleryMatrix(
-    registry,
+    designOf,
     OVERLAY_SPORT_KEYS,
     OVERLAY_SCENES,
     GALLERY_MOMENT_SAMPLES,

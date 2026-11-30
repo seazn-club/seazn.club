@@ -1,7 +1,8 @@
 // The gallery's cell matrix and its moment samples (R2007 step 5.1; spec 2026-10-15 §4.8).
 //
 // Every expected count is computed from the DECLARATIONS — `MOMENT_RULES`, `OVERLAY_SCENES`, `GALLERY_SNAPSHOT_KINDS`,
-// `templatesForSport` — never from `galleryMatrix`'s own output, and every sweep prints what it checked and fails on 0.
+// `designsOf` (the sport's ONE design, through `designFor` — per-sport overlay T1: the cells are per design, no longer per
+// template) — never from `galleryMatrix`'s own output, and every sweep prints what it checked and fails on 0.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,7 +12,11 @@ import { t } from "@/lib/i18n-runtime";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { OVERLAY_SPORT_KEYS } from "../overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef } from "../overlay-scenes";
-import { OVERLAY_TEMPLATES, templatesForSport } from "../template-registry";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+
+/** The designs a sport's cells are drawn in: exactly one, `designFor(sport)`. A list so each count below reads as
+ *  "per design", the sweep it was when a sport had several templates. */
+const designsOf = (sport: string) => [designFor(sport)];
 import { SPONSOR_STYLE_BY_SIZE } from "@/lib/sponsor-plan";
 import { SPONSOR_SHORT_CODE_PATTERN } from "@/lib/sponsor-short-code";
 import {
@@ -93,7 +98,7 @@ describe("galleryMatrix — the size, from the declarations", () => {
 
   it("plain + moment + variant + sponsor + carousel cells, keys unique", () => {
     const cells = galleryMatrix(
-      OVERLAY_TEMPLATES,
+      designFor,
       OVERLAY_SPORT_KEYS,
       OVERLAY_SCENES,
       GALLERY_MOMENT_SAMPLES,
@@ -105,14 +110,14 @@ describe("galleryMatrix — the size, from the declarations", () => {
     const carouselScenes = OVERLAY_SCENES.filter((s) => SPONSOR_CAROUSEL_SCENES.includes(s.id)).length;
     let expected = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
-      expected += templatesForSport(sport).length * OVERLAY_SCENES.length * GALLERY_SNAPSHOT_KINDS.length;
+      expected += designsOf(sport).length * OVERLAY_SCENES.length * GALLERY_SNAPSHOT_KINDS.length;
       // R4 S7: template × sport × each slot the template declares (spec 2026-10-27 §3.5), plus the plain face's (m3).
       const faces = (GALLERY_SPONSOR_FACE_SPORTS as readonly string[]).includes(sport) ? GALLERY_SPONSOR_CARDS.length : 1;
-      for (const def of templatesForSport(sport)) expected += Object.keys(def.sponsorSlots).length * faces;
+      for (const def of designsOf(sport)) expected += Object.keys(def.sponsorSlots).length * faces;
     }
-    for (const s of GALLERY_MOMENT_SAMPLES) expected += templatesForSport(s.sportKey).length * firing;
-    for (const v of VARIANTS) expected += templatesForSport(v.sportKey).length;
-    for (const sport of GALLERY_CAROUSEL_SPORTS) expected += templatesForSport(sport).length * carouselScenes;
+    for (const s of GALLERY_MOMENT_SAMPLES) expected += designsOf(s.sportKey).length * firing;
+    for (const v of VARIANTS) expected += designsOf(v.sportKey).length;
+    for (const sport of GALLERY_CAROUSEL_SPORTS) expected += designsOf(sport).length * carouselScenes;
     expect(carouselScenes, "premise: the shipped scenes carry the carousel somewhere").toBeGreaterThan(0);
     console.log(`cells: ${cells.length}, expected from the declarations: ${expected}`);
     expect(expected, "anti-vacuity").toBeGreaterThan(0);
@@ -121,7 +126,7 @@ describe("galleryMatrix — the size, from the declarations", () => {
   });
 
   it("each cell kind carries exactly its own fields", () => {
-    const cells = galleryCells(OVERLAY_TEMPLATES, VARIANTS);
+    const cells = galleryCells(designFor, VARIANTS);
     const kinds = { plain: 0, moment: 0, variant: 0, sponsor: 0, carousel: 0 };
     const cardIds = GALLERY_SPONSOR_CARDS.map((c) => c.id);
     for (const c of cells) {
@@ -133,7 +138,7 @@ describe("galleryMatrix — the size, from the declarations", () => {
         expect(cardIds, c.key).toContain(c.sponsorCard);
         expect(c.scene, c.key).toBe("live");
         expect(c.snapshot, c.key).toBe("live");
-        expect(Object.keys(OVERLAY_TEMPLATES[c.templateId as "bar" | "bug"].sponsorSlots), c.key).toContain(c.sponsorSlot);
+        expect(Object.keys(designFor(c.sportKey).sponsorSlots), c.key).toContain(c.sponsorSlot);
       } else if (c.carousel) {
         kinds.carousel++;
         expect(SPONSOR_CAROUSEL_SCENES, c.key).toContain(c.scene);
@@ -153,20 +158,20 @@ describe("galleryMatrix — the size, from the declarations", () => {
         kinds.plain++;
         expect(GALLERY_SNAPSHOT_KINDS, c.key).toContain(c.snapshot);
       }
-      expect(templatesForSport(c.sportKey).map((d) => d.id), c.key).toContain(c.templateId);
+      expect(designsOf(c.sportKey).map((d) => d.id), c.key).toContain(c.designId);
     }
     console.log(`plain: ${kinds.plain}, moment: ${kinds.moment}, variant: ${kinds.variant}, sponsor: ${kinds.sponsor}, carousel: ${kinds.carousel}`);
     expect(kinds.plain).toBeGreaterThan(0);
     expect(kinds.moment).toBeGreaterThan(0);
     expect(kinds.sponsor).toBeGreaterThan(0);
     expect(kinds.carousel).toBeGreaterThan(0);
-    expect(kinds.variant).toBe(VARIANTS.reduce((n, v) => n + templatesForSport(v.sportKey).length, 0));
+    expect(kinds.variant).toBe(VARIANTS.reduce((n, v) => n + designsOf(v.sportKey).length, 0));
   });
 
   it("galleryCells is galleryMatrix over the shipped sports, scenes, samples and carousel sports", () => {
-    expect(galleryCells(OVERLAY_TEMPLATES, VARIANTS)).toEqual(
+    expect(galleryCells(designFor, VARIANTS)).toEqual(
       galleryMatrix(
-        OVERLAY_TEMPLATES,
+        designFor,
         OVERLAY_SPORT_KEYS,
         OVERLAY_SCENES,
         GALLERY_MOMENT_SAMPLES,
@@ -178,7 +183,7 @@ describe("galleryMatrix — the size, from the declarations", () => {
   });
 
   it("the empty case: no sports, no samples, no variants, no carousel sports → no cells", () => {
-    expect(galleryMatrix(OVERLAY_TEMPLATES, [], OVERLAY_SCENES, [], [], [])).toEqual([]);
+    expect(galleryMatrix(designFor, [], OVERLAY_SCENES, [], [], [])).toEqual([]);
   });
 });
 
@@ -188,7 +193,7 @@ describe("decision 8 (D14) — a scene's momentsFire is the one authority for mo
       { id: "live", labelKey: "stream.scene.live", momentsFire: true },
       { id: "held", labelKey: "stream.scene.live", momentsFire: false },
     ];
-    const cells = galleryMatrix(OVERLAY_TEMPLATES, OVERLAY_SPORT_KEYS, scenes, GALLERY_MOMENT_SAMPLES, [], []);
+    const cells = galleryMatrix(designFor, OVERLAY_SPORT_KEYS, scenes, GALLERY_MOMENT_SAMPLES, [], []);
     const moments = cells.filter((c) => c.momentSampleId !== null);
     expect(moments.length, "anti-vacuity").toBeGreaterThan(0);
     for (const c of moments) expect(c.scene, c.key).toBe("live");
@@ -198,8 +203,8 @@ describe("decision 8 (D14) — a scene's momentsFire is the one authority for mo
   });
 
   it("for every shipped scene, its moment cells number momentsFire ? the samples' template count : 0", () => {
-    const cells = galleryCells(OVERLAY_TEMPLATES, []);
-    const perScene = GALLERY_MOMENT_SAMPLES.reduce((n, s) => n + templatesForSport(s.sportKey).length, 0);
+    const cells = galleryCells(designFor, []);
+    const perScene = GALLERY_MOMENT_SAMPLES.reduce((n, s) => n + designsOf(s.sportKey).length, 0);
     let scenes = 0;
     let firing = 0;
     for (const scene of OVERLAY_SCENES) {
@@ -216,7 +221,7 @@ describe("decision 8 (D14) — a scene's momentsFire is the one authority for mo
 
 describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport × slot) and the carousel cells", () => {
   it("every template × sport × declared slot has one full-face (title) cell; the face sports one cell per OTHER gallery card too (plain face, witness)", () => {
-    const cells = galleryCells(OVERLAY_TEMPLATES, []);
+    const cells = galleryCells(designFor, []);
     const [full, plain] = GALLERY_SPONSOR_CARDS;
     const witness = GALLERY_SPONSOR_CARDS.find((c) => c.id === GALLERY_SPONSOR_WITNESS_ID);
     expect(witness, "premise: the witness is a gallery card").toBeDefined();
@@ -225,9 +230,9 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
     const witnessTemplates = new Set<string>();
     for (const sport of OVERLAY_SPORT_KEYS) {
       const faceSport = (GALLERY_SPONSOR_FACE_SPORTS as readonly string[]).includes(sport);
-      for (const def of templatesForSport(sport)) {
+      for (const def of designsOf(sport)) {
         for (const slot of Object.keys(def.sponsorSlots)) {
-          const at = (id: string) => cells.filter((c) => c.templateId === def.id && c.sportKey === sport && c.sponsorSlot === slot && c.sponsorCard === id);
+          const at = (id: string) => cells.filter((c) => c.designId === def.id && c.sportKey === sport && c.sponsorSlot === slot && c.sponsorCard === id);
           expect(at(full!.id), `${def.id} × ${sport} × ${slot}: full face`).toHaveLength(1);
           for (const other of GALLERY_SPONSOR_CARDS.slice(1)) {
             expect(at(other.id), `${def.id} × ${sport} × ${slot}: ${other.id}`).toHaveLength(faceSport ? 1 : 0);
@@ -243,7 +248,8 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
     expect(extraChecked, "anti-vacuity: the other faces").toBeGreaterThan(0);
     expect(cells.filter((c) => c.sponsorSlot !== null)).toHaveLength(checked + extraChecked);
     // Round 2: the witness reaches EVERY template's EVERY slot (check 9 holds it cut on each).
-    const everySlot = Object.values(OVERLAY_TEMPLATES).flatMap((def) => Object.keys(def.sponsorSlots).map((slot) => `${def.id}|${slot}`));
+    const designs = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+    const everySlot = [...new Set(designs.flatMap((def) => Object.keys(def.sponsorSlots).map((slot) => `${def.id}|${slot}`)))];
     expect([...witnessTemplates].sort()).toEqual(everySlot.sort());
     // Premise (m3): the second gallery card IS the plain face — no logo, no short code.
     expect(plain!.logoUrl).toBeNull();
@@ -253,12 +259,12 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
   });
 
   it("carousel cells: every template of each carousel sport, once per carousel scene — and only there", () => {
-    const cells = galleryCells(OVERLAY_TEMPLATES, []);
+    const cells = galleryCells(designFor, []);
     let checked = 0;
     for (const sport of GALLERY_CAROUSEL_SPORTS) {
-      for (const def of templatesForSport(sport)) {
+      for (const def of designsOf(sport)) {
         for (const scene of OVERLAY_SCENES) {
-          const hits = cells.filter((c) => c.carousel && c.templateId === def.id && c.sportKey === sport && c.scene === scene.id);
+          const hits = cells.filter((c) => c.carousel && c.designId === def.id && c.sportKey === sport && c.scene === scene.id);
           expect(hits, `${def.id} × ${sport} × ${scene.id}`).toHaveLength(SPONSOR_CAROUSEL_SCENES.includes(scene.id) ? 1 : 0);
           checked++;
         }
@@ -269,9 +275,9 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
   });
 
   it("the empty case: no carousel sports, or no carousel scene in the list → no carousel cell", () => {
-    expect(galleryMatrix(OVERLAY_TEMPLATES, OVERLAY_SPORT_KEYS, OVERLAY_SCENES, [], [], []).filter((c) => c.carousel)).toEqual([]);
+    expect(galleryMatrix(designFor, OVERLAY_SPORT_KEYS, OVERLAY_SCENES, [], [], []).filter((c) => c.carousel)).toEqual([]);
     const live = OVERLAY_SCENES.filter((s) => s.id === "live");
-    expect(galleryMatrix(OVERLAY_TEMPLATES, [], live, [], [], GALLERY_CAROUSEL_SPORTS)).toEqual([]);
+    expect(galleryMatrix(designFor, [], live, [], [], GALLERY_CAROUSEL_SPORTS)).toEqual([]);
   });
 
   it("gallerySponsorPlan: the REAL planner's plan — one airing in the slot's own look, naming the 43-character card", () => {

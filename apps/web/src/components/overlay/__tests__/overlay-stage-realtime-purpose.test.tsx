@@ -34,7 +34,6 @@ function props(realtime: boolean, extra: Partial<OverlayStageProps> = {}): Overl
     initial,
     realtime,
     sportKey: "football",
-    style: "bug",
     sides: [
       { id: "home", name: "Home XI" },
       { id: "away", name: "Away XI" },

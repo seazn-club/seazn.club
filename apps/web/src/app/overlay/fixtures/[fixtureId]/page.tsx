@@ -28,7 +28,6 @@ import { publicOverlayPageFacts, relayOverlayPageFacts } from "@/server/overlay/
 import { pageDoor, readsBaseTables } from "@/server/overlay/overlay-access";
 import { COMPOSITOR_HOST, isCompositorHost } from "@/lib/overlay-compositor";
 import { OverlayStage, PhoneOverlayStage } from "@/components/overlay/overlay-stage";
-import { resolveTemplate, templateParam } from "@/components/overlay/template-registry";
 import { resolveDelayMs } from "@/lib/overlay-delay";
 import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
 
@@ -45,8 +44,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 // components.md`), reading `searchParams` inside a page that stays
 // statically/ISR-cacheable is invalid. That page's fix was to stop reading
 // `searchParams` at all (`?tab=` moved to a client `useSearchParams`) — not
-// available here, because `?style=`/`?lang=` MUST resolve server-side (the
-// theme id and the locale/dict both have to be picked before the client
+// available here, because `?lang=` and the relay access MUST resolve server-side (the
+// locale/dict has to be picked before the client
 // island ever mounts, per owner answer 18 and R1's two 404 gates). So this
 // route takes the OTHER of the two documented escape hatches instead:
 // `dynamic = "force-dynamic"`, which is "equivalent to" reading a dynamic API
@@ -63,11 +62,10 @@ export async function generateStaticParams() {
 type Params = { fixtureId: string };
 /** RT: the signed key rides under the token route's own parameter name, so the panel that writes it, this page that
  *  reads it and the route that verifies it spell it once (lib/realtime-purpose.ts). */
-/** R2007 decision 2: `template` is read first; `style` is the alias every pre-R2007 OBS URL carries, kept forever. */
+/** Per-sport overlay T1: one design per sport, so `?template=` / `?style=` (which OBS URLs written before T1 carry)
+ *  are not read — they change nothing, and are not declared here so nothing can start reading them by accident. */
 /** R2005: `sid` + `st` are the composed session's relay page access, `host=compositor` its signals switch. */
 type Query = {
-  template?: string | string[];
-  style?: string | string[];
   lang?: string;
   delay?: string;
   sid?: string | string[];
@@ -91,9 +89,8 @@ export default async function OverlayPage({
 
   // Task 5d — closes the delay-compensation seam: an unparseable or
   // out-of-range `?delay=` falls back to 0 (undelayed) rather than
-  // throwing, the same stance `resolveTemplate` below documents for `?template=`
-  // ("A 404 or an exception here would take a club off air over a query
-  // string"). Resolved HERE, server-side, beside `style`/`lang` — never on
+  // throwing ("A 404 or an exception here would take a club off air over a
+  // query string"). Resolved HERE, server-side, beside `lang` — never on
   // the client — for the same reason those two are (this route's own
   // `dynamic = "force-dynamic"` comment above).
   const delayMs = resolveDelayMs(delay);
@@ -155,14 +152,6 @@ export default async function OverlayPage({
       initial={initial}
       realtime={realtime}
       sportKey={sportKey}
-      // Owner answer 18 (Q7): resolved against the REGISTRY, and only the id
-      // crosses to the client — never the template's `component`, which would
-      // be a React element type travelling as an RSC prop. R2007 decision 2:
-      // `?template=` wins when present, `?style=` is the alias; an unknown,
-      // misspelt or sport-unsuitable id lands on this sport's default and a
-      // retired one on its replacement, never an error: an OBS browser source
-      // cannot fix a typo mid-match.
-      style={resolveTemplate(templateParam(query), sportKey).id}
       sides={sides}
       startLabel={startLabel}
       slateMeta={{

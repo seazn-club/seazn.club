@@ -1,5 +1,5 @@
 // The corner brand badge (owner, 2026-11-17): the Seazn Club logo and "Powered by" in the canvas's bottom-right
-// corner, with a small match timer — on every template and every scene.
+// corner, with a small match timer — on every design and every scene.
 //
 // `environment: "node"`: this proves the declared geometry, the wiring through the REAL stage, and the copy in four
 // locales. The paint is the browser pass's to sign off.
@@ -9,7 +9,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { BRAND_BADGE_BOX, CARD_CLEARANCE_PX, CARD_INSET, OVERLAY_TEMPLATES, cardRegionFor, type CanvasBox } from "../template-registry";
+import { BRAND_BADGE_BOX, CARD_CLEARANCE_PX, CARD_INSET, cardRegionFor, type CanvasBox } from "../canvas-geometry";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+
+/** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the template registry's
+ *  boxes moved onto the designs). */
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
 import { OVERLAY_SCENES } from "../overlay-scenes";
 import { CLOCK_SPORT_KEYS } from "../use-match-elapsed";
 import { builtinModules } from "@seazn/engine/sports";
@@ -40,7 +45,6 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
     initial: live(),
     realtime: false,
     sportKey: "badminton",
-    style: "bug",
     sides: [
       { id: "home", name: "Dev Patel" },
       { id: "away", name: "Arjun Mehta" },
@@ -81,22 +85,22 @@ describe("BRAND_BADGE_BOX — declared geometry", () => {
     expect(BRAND_BADGE_BOX.y).toBeGreaterThan(1080 / 2);
   });
 
-  it("lies wholly in the canvas's bottom inset, which no card region reaches — for every template", () => {
+  it("lies wholly in the canvas's bottom inset, which no card region reaches — for every design", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
+    for (const def of DESIGNS) {
       const region = cardRegionFor(def.sceneCardSafeArea);
       expect(region, `${def.id} has a card region`).not.toBeNull();
       expect(gap(BRAND_BADGE_BOX, region!), `${def.id} card region`).toBeGreaterThan(0);
       checked++;
     }
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
+    expect(checked).toBe(DESIGNS.length);
     expect(checked).toBeGreaterThan(0);
     expect(BRAND_BADGE_BOX.y).toBeGreaterThan(1080 - CARD_INSET.bottom);
   });
 
-  it("keeps the card clearance from every template's scorebug box and both of its sponsor slots", () => {
+  it("keeps the card clearance from every design's scorebug box and both of its sponsor slots", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
+    for (const def of DESIGNS) {
       for (const [name, box] of [
         ["scorebug", def.sceneCardSafeArea],
         ["lower third", def.sponsorSlots.lower_third],
@@ -106,21 +110,28 @@ describe("BRAND_BADGE_BOX — declared geometry", () => {
         checked++;
       }
     }
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length * 3);
+    expect(checked).toBe(DESIGNS.length * 3);
+    expect(checked).toBeGreaterThan(0);
   });
 });
 
 describe("the stage mounts the badge", () => {
-  it("on both templates, at the declared box, with the logo and the Powered-by line", () => {
-    for (const style of ["bar", "bug"] as const) {
-      const badge = badgeOf(renderToStaticMarkup(<OverlayStage {...props({ style })} />));
-      expect(badge, style).toContain(`left:${BRAND_BADGE_BOX.x}px`);
-      expect(badge, style).toContain(`top:${BRAND_BADGE_BOX.y}px`);
-      expect(badge, style).toContain(`width:${BRAND_BADGE_BOX.width}px`);
-      expect(badge, style).toContain(`height:${BRAND_BADGE_BOX.height}px`);
-      expect(badge, style).toContain('alt="Seazn Club"');
-      expect(badge, style).toContain(dictOf("en")["overlay.poweredBy"]);
+  it("on every design, at the declared box, with the logo and the Powered-by line", () => {
+    // One sport per design: the badge is the core's, drawn whatever the design.
+    const sportOf = new Map(Object.entries(DESIGN_BY_SPORT).map(([sport, d]) => [d, sport]));
+    let checked = 0;
+    for (const [, sportKey] of sportOf) {
+      const badge = badgeOf(renderToStaticMarkup(<OverlayStage {...props({ sportKey })} />));
+      expect(badge, sportKey).toContain(`left:${BRAND_BADGE_BOX.x}px`);
+      expect(badge, sportKey).toContain(`top:${BRAND_BADGE_BOX.y}px`);
+      expect(badge, sportKey).toContain(`width:${BRAND_BADGE_BOX.width}px`);
+      expect(badge, sportKey).toContain(`height:${BRAND_BADGE_BOX.height}px`);
+      expect(badge, sportKey).toContain('alt="Seazn Club"');
+      expect(badge, sportKey).toContain(dictOf("en")["overlay.poweredBy"]);
+      checked++;
     }
+    expect(checked, "one sport per design the table hands out").toBe(new Set(Object.values(DESIGN_BY_SPORT)).size);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("on every scene the compositor can put up", () => {

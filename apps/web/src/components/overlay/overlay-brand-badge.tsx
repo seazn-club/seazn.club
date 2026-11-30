@@ -4,7 +4,7 @@
 // Presentational: the stage decides the timer's reading (`use-match-elapsed.ts`) and hands it in as a string, exactly as
 // it hands the header clock to the model. The box is the registry's (`BRAND_BADGE_BOX`), never a number typed here.
 import type { OverlayMsg } from "@/lib/overlay-model";
-import { BRAND_BADGE_BOX } from "./template-registry";
+import { BRAND_BADGE_BOX } from "./canvas-geometry";
 
 /** The product's name: a proper noun, the same in every locale, and the logo's text alternative. */
 const BRAND_NAME = "Seazn Club";

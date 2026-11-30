@@ -1,89 +1,30 @@
-// The overlay's template registry (owner answer 18 / Q7, 2026-09-06: "we will have multiple theme per sports so make
-// it abstract and use can choose for now apply the default one"; spec 2026-10-15 §4.4 and §4.7, R2007).
+// The overlay's template registry — since the per-sport overlay plan T1, its STORED half only.
 //
-// ONE authority for which SCOREBUG templates exist, which sports each suits, which one a sport opens on, where each
-// one's moment slab attaches, and which box on the canvas each one occupies. Adding a template is ONE entry here plus
-// ONE component file — the route, the stage, the gallery and the card layout are never edited for a template again
-// (`template-extensibility.test.ts` holds that with a throwaway entry). `overlay-model.ts` does not import this file
-// and must not: the projection is template-agnostic, which is what lets eleven sports and N templates meet in one model.
+// What it still is: the ONE authority for which template ids a settings row, a session's copy or an OBS URL may name,
+// which one a sport opens on, and how an old id resolves. What it no longer is: the thing that draws. Drawing moved to
+// the sport's DESIGN (`designs/index.ts`, one row per sport), and with it every box (`sceneCardSafeArea`,
+// `sponsorSlots`), the slab placement and the component. The canvas geometry moved to `canvas-geometry.ts`.
 //
-// Renamed from `theme-registry.ts` (R2007, decision 1: rename, don't wrap). What did NOT rename, deliberately: the
-// component props stay `OverlayThemeProps` (spec §4.7), and the stage's `style` prop and the DOM's `data-style` keep
-// their names, because `?style=` is the alias forever (§4.4) and e2e and OBS-facing tests read `data-style`.
+// One id is left, `bug`. The `bar` entry is GONE, not retired: a stored or URL `"bar"` is an id no registry holds, so it
+// resolves to the sport's default (`bug`) through the ordinary fallback — a pre-T1 row still starts a compositor and a
+// phone (I1) — and a picker never offers it, so `isPickableTemplate` refuses a new write of it. T7 retires the rest.
 //
-// 2026-09-12: the warming/ended MATCH CARD is not a template. It is a layer `OverlayStage` mounts above bar/bug (see
-// `docs/superpowers/specs/2026-09-12-overlay-match-card-layer-design.md`), and since R2007 it is laid out from the
-// template's `sceneCardSafeArea` (`cardRegionFor` below). `?style=slate` is not a key, so it resolves as unknown →
-// the sport default (decision 4) with no special case.
-//
-// NOT a `"use client"` module, deliberately. It imports client components, so it becomes part of the client graph
-// where a client component imports it; the SERVER page imports only `resolveTemplate`/`templateParam` and reads `.id`
-// off the result, never `.component`, so no component reference crosses the RSC boundary as a prop. The stage does
-// the component lookup on the client side of the line.
-import type { ComponentType } from "react";
-import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
-import type { SponsorStyle } from "@/lib/sponsor-plan";
-import { OverlayBar } from "./overlay-bar";
-import { OverlayBug } from "./overlay-bug";
-import type { CanvasBox } from "./canvas-geometry";
-// Moved verbatim to `canvas-geometry.ts` (T1 Step 3); re-exported so this module's export list is unchanged.
-export {
-  type CanvasBox,
-  CARD_INSET,
-  CARD_CLEARANCE_PX,
-  CARD_MIN_W,
-  CARD_MIN_H,
-  BRAND_BADGE_BOX,
-  cardRegionFor,
-  cardRegionBeside,
-} from "./canvas-geometry";
+// NOT a `"use client"` module: the server resolvers (`job-facts.ts`, `capture-phone.ts`) and the settings writer read
+// it. It imports nothing that draws.
 
-/**
- * What EVERY template receives. Widened past `{model, tick}` in the Task 5e fix round, when the match-card layer
- * shipped `public.overlay.slate.*` keys resolved through the same `msg` channel.
- *
- * `msg` is the SAME resolver `overlayModel` receives (`OverlayModelInput.msg`, built once in `overlay-stage.tsx` over
- * the stage's own `dict`) — one dictionary channel for the projection and the templates, never two.
- */
-export interface OverlayThemeProps {
-  model: OverlayModel;
-  /** [home, away] — the ONE `big` that just changed (the stage's 300ms score
-   *  tick), so a template can restart its own animation. */
-  tick: [boolean, boolean];
-  msg: OverlayMsg;
-  /** The fixture's `sport_key`. The PALETTE arrives as CSS custom properties
-   *  the stage sets on the ancestor `.ovl-canvas`, never through this prop. */
-  sportKey: string;
-}
-
-/** Every scorebug template id the overlay can serve. Declared as an explicit union rather than derived with
- *  `keyof typeof OVERLAY_TEMPLATES`, for two reasons: the page, the stage's props and the panel's state all need to
- *  NAME this type without importing the registry's value graph, and an explicit union makes a typo'd registry key a
- *  compile error instead of silently widening `TemplateId`. The match card is not a TemplateId. */
-export type TemplateId = "bar" | "bug";
+/** Every scorebug template id the overlay can serve. Declared as an explicit union so the page, the panel's state and
+ *  the settings writer can NAME this type without importing the registry's value graph. */
+export type TemplateId = "bug";
 
 export interface OverlayTemplateDef<Id extends string = TemplateId> {
-  /** Stable. Used in ?template=, stored choices and OBS URLs. Never changes once shipped. */
+  /** Stable. Used in stored choices and OBS URLs. Never changes once shipped. */
   id: Id;
-  /** `ui` namespace, e.g. `stream.tab.bar`; 4 locales. The panel renders it through `useMsg`; the dictionary coverage
+  /** `ui` namespace, e.g. `stream.tab.bug`; 4 locales. The panel renders it through `useMsg`; the dictionary coverage
    *  test finds it here because `components/overlay` is one of its SCAN_DIRS. Never English. */
   labelKey: string;
-  /** `"all"`, or the exact `sport_key` values this template is designed for. A template is offered in a picker and
-   *  accepted by the route only where this says so — one filter, so the two cannot disagree. */
+  /** `"all"`, or the exact `sport_key` values this template is offered for. A template is offered in a picker and
+   *  accepted by the writer only where this says so — one filter, so the two cannot disagree. */
   sports: "all" | readonly string[];
-  component: ComponentType<OverlayThemeProps>;
-  /** Where the moment slab attaches (`.ovl-moment-slot--<placement>`). Replaces `slabPlacementFor`. */
-  slabPlacement: "bar" | "bug";
-  /** The box scene and match cards must keep clear. DECLARED from the template's CSS layout rule, never copied from
-   *  a measurement (review m1: a measured box passes the e2e's safe-area check by construction). The stage lays every
-   *  card out from it (`cardRegionFor`), and the gallery e2e proves the rendered template stays inside it.
-   *  `overlay-slab-placement.test.tsx` holds each declaration to the custom properties it was derived from. */
-  sceneCardSafeArea: CanvasBox;
-  /** R4 S7 (spec 2026-10-27 §3.5): where each sponsor look draws — the lower third (a minor break, 8 s) and the banner
-   *  (a major break, 15 s; also the scene carousel's). DECLARED, like the safe area: each box keeps `CARD_CLEARANCE_PX`
-   *  from `sceneCardSafeArea`, sits inside the canvas with its bottom ≥ 150 px off the floor (D9), and the banner leaves
-   *  the match card a region (`cardRegionBeside`). `sponsor-slots.test.ts` holds every entry to all four. */
-  sponsorSlots: Readonly<Record<SponsorStyle, CanvasBox>>;
   /** Kept so stored choices and OBS URLs resolve. Hidden from the picker. */
   retired?: { replacedBy: Id };
 }
@@ -91,55 +32,15 @@ export interface OverlayTemplateDef<Id extends string = TemplateId> {
 export type TemplateRegistry<Id extends string = string> = Readonly<Record<Id, OverlayTemplateDef<Id>>>;
 
 export const OVERLAY_TEMPLATES: Readonly<Record<TemplateId, OverlayTemplateDef>> = {
-  bar: {
-    id: "bar",
-    labelKey: "stream.tab.bar",
-    sports: "all",
-    component: OverlayBar,
-    slabPlacement: "bar",
-    // `.ovl-bar` is inset left/right 72 and stands `--ovl-bar-main-h` + `--ovl-bar-band-h` tall with its bottom edge
-    // `--ovl-bar-bottom` above the canvas floor (globals.css, `.ovl-canvas`): 162 + 126 + 60.
-    //   x = 72, width = 1920 − 72 − 72 = 1776
-    //   y = 1080 − 162 − 126 − 60 = 732, height = 126 + 60 = 186
-    // The band is reserved whether or not it renders (a bar without one is 60 px shorter, still inside the box).
-    sceneCardSafeArea: { x: 72, y: 732, width: 1776, height: 186 },
-    // Both above the bar, `CARD_CLEARANCE_PX` (24) clear of its box's top edge (732): bottoms at 708.
-    //   lower third: the bar's own left inset (72), 1000 wide — the slab's corner, which it never shares (one moment
-    //                at a time); 120 tall: an 88 px logo plate and a 48 + 30 px text pair.
-    //   banner:      a 560 × 480 panel flush with the card region's right edge (1920 − 96 = 1824), so the match card
-    //                keeps the 1144 × 636 strip to its left when the carousel shares a scene with it.
-    sponsorSlots: {
-      lower_third: { x: 72, y: 588, width: 1000, height: 120 },
-      banner: { x: 1264, y: 228, width: 560, height: 480 },
-    },
-  },
   bug: {
     id: "bug",
     labelKey: "stream.tab.bug",
     sports: "all",
-    component: OverlayBug,
-    slabPlacement: "bug",
-    // `.ovl-bug` sits at `--ovl-bug-left` 60 / `--ovl-bug-top` 54, `--ovl-bug-w` 560 wide (globals.css, `.ovl-canvas`).
-    // Its tallest state is header + two side rows + footer — every non-cricket sport; cricket's bug is header + innings
-    // strip + ONE hero row + footer, which is shorter:
-    //   height = 60 (`--ovl-bug-header-h`) + 2 × 90 (`--ovl-bug-row-h`) + 56 (`--ovl-bug-footer-h`) = 296
-    sceneCardSafeArea: { x: 60, y: 54, width: 560, height: 296 },
-    // Both on the bug's own left edge (60).
-    //   lower third: at the foot of the canvas, its bottom exactly 150 px off the floor (1080 − 150 = 930).
-    //   banner:      the bug's width, stacked under it (350 + 24 = 374) — and so outside the card region beside the
-    //                bug (x ≥ 644), which a scene's match card keeps whole.
-    sponsorSlots: {
-      lower_third: { x: 60, y: 810, width: 1000, height: 120 },
-      banner: { x: 60, y: 374, width: 560, height: 480 },
-    },
   },
 };
 
-/** Which template a sport OPENS on (spec §3). Cricket's chase and two-innings score want the lower third; a set or
- *  period score wants the tile. */
-export function defaultTemplateFor(sportKey: string): TemplateId {
-  return sportKey === "cricket" ? "bar" : "bug";
-}
+/** Which template a sport OPENS on: the bug, for every sport (per-sport overlay T1 — a sport's look is its design). */
+export const defaultTemplateFor: (sportKey: string) => TemplateId = () => "bug";
 
 function suits(def: OverlayTemplateDef<string>, sportKey: string): boolean {
   return def.sports === "all" || def.sports.includes(sportKey);
@@ -195,16 +96,4 @@ export function resolveTemplateFrom<Id extends string>(
  */
 export function resolveTemplate(requested: string | null | undefined, sportKey: string): OverlayTemplateDef {
   return resolveTemplateFrom(OVERLAY_TEMPLATES, requested, sportKey, defaultTemplateFor(sportKey));
-}
-
-/**
- * Decision 2 (R2007): `template` when present and non-empty, else `style` — the alias every OBS URL written before
- * R2007 carries, kept forever (§4.4). One rule, no fall-through chain: an UNKNOWN `template` is still the request, and
- * resolves to the sport default, never to `style`'s value. Array values (a repeated parameter) take the first element.
- */
-export function templateParam(q: { template?: string | string[]; style?: string | string[] }): string | undefined {
-  const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
-  const template = first(q.template);
-  if (template !== undefined && template !== "") return template;
-  return first(q.style);
 }

@@ -52,7 +52,6 @@ function baseProps(delayMs: number | undefined): OverlayStageProps {
     initial,
     realtime: false,
     sportKey: "football",
-    style: "bug",
     sides: [
       { id: "home", name: "Home XI" },
       { id: "away", name: "Away XI" },

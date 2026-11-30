@@ -11396,7 +11396,6 @@ export type DictionaryKey =
   | "stream.step1"
   | "stream.step2"
   | "stream.step3"
-  | "stream.tab.bar"
   | "stream.tab.bug"
   | "stream.tab.obs"
   | "stream.tab.phone"

@@ -7,7 +7,7 @@ import { overlayStartLabel } from "@/lib/overlay-model";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
-import { OVERLAY_TEMPLATES } from "@/components/overlay/template-registry";
+import { designFor } from "@/components/overlay/designs";
 import { galleryCells } from "@/components/overlay/gallery-matrix";
 import {
   GALLERY_SIDES,
@@ -38,13 +38,13 @@ function galleryData() {
 }
 
 /**
- * The staff overlay gallery (R2007; spec 2026-10-15 §4.8) — every template × sport × scene × state, plus every moment
+ * The staff overlay gallery (R2007; spec 2026-10-15 §4.8) — every sport's design × scene × state, plus every moment
  * sample and every Result-card variant, each drawn through the SAME preview render the organiser's picker uses
  * (`OverlayPreview`). Staff-only — the page asks itself, because a Next layout does not gate its segments — and
  * desktop-only (the `/admin` exemption, owner 2026-09-28).
  *
- * The cells are `galleryCells(OVERLAY_TEMPLATES, …)`, the gallery's ONE cell source: a template added to the registry
- * appears here, and in every e2e sweep over this page, with no edit to this file.
+ * The cells are `galleryCells(designFor, …)`, the gallery's ONE cell source: a design added to the table appears here,
+ * and in every e2e sweep over this page, with no edit to this file.
  */
 export default async function AdminOverlayGalleryPage({
   searchParams,
@@ -85,7 +85,7 @@ export default async function AdminOverlayGalleryPage({
     variants.map(({ variant, snapshot }) => [`${variant.status}:${variant.sportKey}`, snapshot]),
   );
   const cells = galleryCells(
-    OVERLAY_TEMPLATES,
+    designFor,
     variants.map((v) => v.variant),
   ).filter((cell) => sport === null || cell.sportKey === sport);
 

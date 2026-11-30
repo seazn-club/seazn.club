@@ -1,13 +1,14 @@
 // R4 S7 — the staff gallery's sponsor cells, through the REAL page and the REAL client component (spec 2026-10-27 §3.5).
 //
-// `gallery-matrix.test.ts` proves the cell source declares template × sport × slot; this proves each such cell DRAWS
+// `gallery-matrix.test.ts` proves the cell source declares design × sport × slot; this proves each such cell DRAWS
 // it: the page's own props, the gallery's own `cellData`, the stage's own slot placement — rendered to markup, so a cell
 // that lost its plan or its pinned card reads as a cell without a card here, not only in the CI-only e2e (check 9).
 // Expected boxes come from the registry's declarations, the card's name from the gallery's declared cards.
 import { describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OVERLAY_TEMPLATES, type CanvasBox } from "@/components/overlay/template-registry";
+import type { CanvasBox } from "@/components/overlay/canvas-geometry";
+import { designFor } from "@/components/overlay/designs";
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, type GalleryCell } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
@@ -52,7 +53,7 @@ async function renderGallery(keep: (c: GalleryCell) => boolean) {
   return { cells, html: renderToStaticMarkup(<OverlayGallery {...props} cells={cells} />) };
 }
 
-describe("the gallery's sponsor cells draw the card in the template's declared slot", () => {
+describe("the gallery's sponsor cells draw the card in the sport's design's declared slot", () => {
   it("every sponsor-slot cell: one card, in its slot's declared box, its own card's face (name; link and logo when it has them)", async () => {
     const { cells, html } = await renderGallery((c) => c.sponsorSlot !== null);
     const byKey = figures(html);
@@ -66,7 +67,7 @@ describe("the gallery's sponsor cells draw the card in the template's declared s
       const link = sponsorShortLinkText(own!.shortCode);
       const fig = byKey.get(cell.key);
       expect(fig, `${cell.key} is drawn`).toBeDefined();
-      const declared = OVERLAY_TEMPLATES[cell.templateId as keyof typeof OVERLAY_TEMPLATES].sponsorSlots[cell.sponsorSlot!];
+      const declared = designFor(cell.sportKey).sponsorSlots[cell.sponsorSlot!];
       expect(fig!.match(/data-testid="ovl-sponsor-card"/g), `${cell.key}: exactly one card`).toHaveLength(1);
       expect(fig, `${cell.key}: the ${cell.sponsorSlot} slot`).toContain(`data-testid="ovl-sponsor-slot" data-slot="${cell.sponsorSlot}"`);
       expect(fig, `${cell.key}: the declared box`).toContain(slotStyle(declared));
@@ -106,7 +107,7 @@ describe("the gallery's sponsor cells draw the card in the template's declared s
       expect(SPONSOR_CAROUSEL_SCENES).toContain(cell.scene);
       const fig = byKey.get(cell.key);
       expect(fig, `${cell.key} is drawn`).toBeDefined();
-      const banner = OVERLAY_TEMPLATES[cell.templateId as keyof typeof OVERLAY_TEMPLATES].sponsorSlots.banner;
+      const banner = designFor(cell.sportKey).sponsorSlots.banner;
       expect(fig, `${cell.key}: the carousel's slot`).toMatch(/data-testid="ovl-sponsor-slot" data-slot="banner" data-carousel=""/);
       expect(fig, `${cell.key}: the declared banner box`).toContain(slotStyle(banner));
       checked++;

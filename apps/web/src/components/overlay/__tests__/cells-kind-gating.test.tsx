@@ -19,9 +19,12 @@
 // tsx`) so a renderer-gate mutant is caught here independently of
 // `overlay-model.test.ts`'s own `cellsOf`-kind assertions (badminton →
 // "sets", football → "periods") — mutating per surface, not per test.
+//
+// Per-sport overlay T1 deleted the bar (R1's surface, and the only renderer
+// with a between-cells LED, R2); the bug is the one scorebug, so its R3/R4
+// gates are what this file still owns.
 import { describe, expect, it } from "vitest";
 import { propsOf, walk } from "@/components/__tests__/_hook-harness";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 
@@ -74,9 +77,8 @@ const setModel: OverlayModel = {
 };
 
 describe.each([
-  ["OverlayBar", OverlayBar, "ovl-bar-cells"],
   ["OverlayBug", OverlayBug, "ovl-bug-cells"],
-] as const)("%s — cellsKind \"periods\" renders no cell group (R1 bar / R3 bug)", (_name, Component, cellsClass) => {
+] as const)("%s — cellsKind \"periods\" renders no cell group (R3)", (_name, Component, cellsClass) => {
   it("no clock at all — the EXACT state that defeated the round-3 guard (R2)", () => {
     const tree = walk(Component({ model: periodModel(), tick: [false, false], msg: keyMsg }));
     const groups = tree.filter((el) => propsOf(el)["data-testid"] === "ovl-cells");
@@ -93,25 +95,6 @@ describe.each([
     const tree = walk(Component({ model: setModel, tick: [false, false], msg: keyMsg }));
     const groups = tree.filter((el) => propsOf(el)["data-testid"] === "ovl-cells");
     expect(groups.length, "one per side").toBe(2);
-  });
-});
-
-describe("OverlayBar — the between-cells LED is gated on cellsKind, never on header.clock (R2)", () => {
-  it("cellsKind \"periods\", no clock — no LED (this is the regression case: three copies of the score, live)", () => {
-    const tree = walk(OverlayBar({ model: periodModel(), tick: [false, false], msg: keyMsg }));
-    expect(tree.find((el) => classesOf(el) === "ovl-cells-led ovl-display")).toBeUndefined();
-  });
-
-  it("cellsKind \"periods\", WITH a clock — still no LED, and the clock cell renders instead", () => {
-    const tree = walk(OverlayBar({ model: periodModel("12:41"), tick: [false, false], msg: keyMsg }));
-    expect(tree.find((el) => classesOf(el) === "ovl-cells-led ovl-display")).toBeUndefined();
-    expect(tree.find((el) => classesOf(el) === "ovl-clock-cell ovl-display")).toBeDefined();
-  });
-
-  it("the positive/negative pair — cellsKind \"sets\" renders the LED with the sides' scores", () => {
-    const tree = walk(OverlayBar({ model: setModel, tick: [false, false], msg: keyMsg }));
-    const led = tree.find((el) => classesOf(el) === "ovl-cells-led ovl-display");
-    expect(led).toBeDefined();
   });
 });
 

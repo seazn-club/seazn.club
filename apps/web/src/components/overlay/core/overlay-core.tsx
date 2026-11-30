@@ -9,38 +9,31 @@ import { maxSeq } from "@/lib/overlay-moments";
 import { closedOverBaselineOf } from "@/lib/overlay-end-of-over";
 import { stageIncoming } from "@/lib/overlay-incoming";
 import { useMomentQueue } from "../use-moment-queue";
-import { OverlayMomentSlab } from "../overlay-moment";
-import { OverlayEndOfOverCard } from "../overlay-end-of-over";
-import { OverlayTossCard } from "../overlay-toss-card";
-import { OVERLAY_MOMENT_FOLD_MS } from "../moment-timing";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import {
-  hasDetailBand,
-  overlayModel,
-  type OverlayModel,
-  type OverlayMsg,
-} from "@/lib/overlay-model";
+import { overlayModel, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 import { useOverlayClock } from "../use-overlay-clock";
 import { CLOCK_SPORT_KEYS, useMatchElapsed } from "../use-match-elapsed";
 import { OverlayBrandBadge } from "../overlay-brand-badge";
 import { overlayServerOffsetMs } from "@/components/public-site/overlay-server-offset";
 import { t } from "@/lib/i18n-runtime";
-// Owner answer 18 (Q7): the stage knows the REGISTRY, not two components. It
-// imports neither `overlay-bar` nor `overlay-bug` — registering a third template
-// must not touch this file, and an import here would be exactly that edit.
-import { OVERLAY_TEMPLATES, cardRegionBeside, cardRegionFor, type CanvasBox } from "../template-registry";
-import { OverlayMatchCard, slateStateOf } from "../overlay-slate";
+// Per-sport overlay T1: the core knows the design TABLE, never a design. A new design is one row in `designs/index.ts`
+// and never an edit here.
+import { designFor } from "../designs";
+import { cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
+import { sponsorSlotVars } from "../sponsor-slot-vars";
+import { buildFrame } from "./build-frame";
+import { slateStateOf } from "../overlay-slate";
 import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { COMPOSITOR_HOST } from "@/lib/overlay-compositor";
 import { SPONSOR_CAROUSEL_SCENES, momentsFireIn } from "../overlay-scenes";
 import { OverlaySceneBackdrop, phaseForScene, sceneFor } from "../overlay-scene";
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
-import { SponsorCardView, SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
+import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
 import type { OverlayStageProps } from "../overlay-stage";
 
 /** The card layout's inputs, as the inline custom properties `.ovl-slate-content` reads (R2007 step 9b, decision G2):
- *  the template's declared box and the region `cardRegionFor` leaves beside it, in canvas px. The slate carries no brand mark of its
+ *  the design's declared box and the region `cardRegionFor` leaves beside it, in canvas px. The slate carries no brand mark of its
  *  own (owner, 2026-11-17): the corner badge is the one mark, so no `--ovl-brand-*` is written. */
 function cardLayoutVars(box: CanvasBox, region: CanvasBox | null): Record<string, string> {
   const px = (n: number) => `${n}px`;
@@ -59,20 +52,6 @@ function cardLayoutVars(box: CanvasBox, region: CanvasBox | null): Record<string
         }),
   };
 }
-
-/** R4 S7: a sponsor slot's box (`OverlayTemplateDef.sponsorSlots`), as the inline custom properties `.ovl-sponsor-slot`
- *  reads, plus the fold duration the card's slide shares with the slab's (`moment-timing.ts`). */
-function sponsorSlotVars(box: CanvasBox): React.CSSProperties {
-  const px = (n: number) => `${n}px`;
-  return {
-    "--ovl-sponsor-x": px(box.x),
-    "--ovl-sponsor-y": px(box.y),
-    "--ovl-sponsor-w": px(box.width),
-    "--ovl-sponsor-h": px(box.height),
-    "--ovl-slab-fold": `${OVERLAY_MOMENT_FOLD_MS}ms`,
-  } as React.CSSProperties;
-}
-
 
 /**
  * SSR-safe `prefers-reduced-motion`, live if the viewer flips it.
@@ -158,12 +137,11 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
    */
   const [momentBaseline] = useState(() => maxSeq(props.initial.recent));
   const [closedOverBaseline] = useState(() => closedOverBaselineOf(props.initial.lastClosedOver));
-  // The registry entry: the ONE place the template's component, slab placement and card box are read (R2007).
-  const template = OVERLAY_TEMPLATES[props.style];
-  const placement = template.slabPlacement;
-  // Step 9b (G2): cards are laid out beside the template's DECLARED box. No region big enough ⇒ no card at all — a
+  // The sport's design: the ONE place its component, card box and sponsor slots are read (per-sport overlay T1).
+  const design = designFor(props.sportKey);
+  // Step 9b (G2): cards are laid out beside the design's DECLARED box. No region big enough ⇒ no card at all — a
   // card squeezed over the scorebug is the defect this replaced.
-  const cardRegion = cardRegionFor(template.sceneCardSafeArea);
+  const cardRegion = cardRegionFor(design.sceneCardSafeArea);
   const reducedMotion = usePrefersReducedMotion();
 
   const model: OverlayModel = overlayModel({
@@ -193,7 +171,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // The carousel's banner shares the scene with the match card, so the card moves into the region beside the banner
   // (`cardRegionBeside`). No room for the card there ⇒ no carousel: the match card outranks it.
   const carouselRegion =
-    showMatchCard && cardRegion !== null ? cardRegionBeside(cardRegion, template.sponsorSlots.banner) : cardRegion;
+    showMatchCard && cardRegion !== null ? cardRegionBeside(cardRegion, design.sponsorSlots.banner) : cardRegion;
   const showCarousel = carouselScene !== null && ticked.length > 0 && (!showMatchCard || carouselRegion !== null);
   const layoutRegion = showCarousel ? carouselRegion : cardRegion;
   // Fix round 1 (I1): the carousel unmounts whenever its scene leaves or a poll carries no plan, so ITS reducer cannot
@@ -234,16 +212,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // A pinned moment (the gallery's moment cells) replaces the queue's, held in the fully-shown phase.
   const moment = props.pinnedMoment ?? queued.current;
   const phase = props.pinnedMoment ? "hold" : queued.phase;
-  // R4 S7: a sponsor moment draws its card (the plan's, by id) in the slot its template declares for its look. A card
-  // missing from the current plan (an out-fold after the plan dropped it) draws nothing rather than a blank box.
-  const sponsorOnAir =
-    moment !== null && moment.graphic === "sponsor" && moment.sponsor !== undefined
-      ? (() => {
-          const look = moment.sponsor;
-          const card = sponsorPlan?.cards.find((c) => c.id === look.cardId);
-          return card === undefined ? null : { card, style: look.style };
-        })()
-      : null;
 
   // Score tick: the ONE `big` that changed, and only that one (R13). The
   // previous pair lives in a ref that is read AND written only inside this
@@ -279,13 +247,24 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     return () => window.removeEventListener("resize", measure);
   }, [props.fit]);
 
-  // The registry lookup, and the ONLY place a template becomes a component. A
-  // `props.style === "bar" ? <OverlayBar/> : <OverlayBug/>` branch is what the
-  // owner's answer replaces: a third template would have had to edit it.
-  const Theme = template.component;
+  // Everything above, handed to the design as ONE frame (per-sport overlay T1). The design draws; the core decided.
+  const frame = buildFrame({
+    sportKey: props.sportKey,
+    live: data,
+    model,
+    tick,
+    decision,
+    showMatchCard,
+    moment,
+    phase,
+    sponsorPlan,
+    matchElapsed,
+    reducedMotion,
+    msg,
+  });
   const canvasStyle = {
     ...sportThemeStyle(props.sportKey),
-    ...cardLayoutVars(template.sceneCardSafeArea, layoutRegion),
+    ...cardLayoutVars(design.sceneCardSafeArea, layoutRegion),
     transform: `scale(${scale})`,
   } as React.CSSProperties;
 
@@ -309,7 +288,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
       <div className={props.fit ? "ovl-fit" : undefined}>
         <div
           data-testid="ovl-root"
-          data-style={props.style}
+          data-design={design.id}
           data-sport-theme={sportThemeAttr(props.sportKey)}
           data-transport={transport}
           data-awaiting-delay="1"
@@ -325,7 +304,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     <div className={props.fit ? "ovl-fit" : undefined}>
       <div
         data-testid="ovl-root"
-        data-style={props.style}
+        data-design={design.id}
         data-sport-theme={sportThemeAttr(props.sportKey)}
         data-transport={transport}
         data-led={model.sides[0].led ? "home" : model.sides[1].led ? "away" : "none"}
@@ -334,47 +313,8 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
       >
         {/* R2005: the scene's opaque backdrop, FIRST — below the template, so the score bug paints over every scene. */}
         {decision.scene !== null ? <OverlaySceneBackdrop scene={decision.scene} /> : null}
-        {/* Scorebug theme (bar|bug). Match/end card is a LAYER above it when
-            warming or ended — not a third ?style= (2026-09-12). R2005: the scene picks the card when one is active
-            (one card at a time); without one it is exactly the card layer's. */}
-        {showMatchCard ? (
-          <OverlayMatchCard
-            model={model}
-            msg={msg}
-            sportKey={props.sportKey}
-            cricketToss={data.cricketToss}
-            carromToss={data.carromToss}
-            tennisToss={data.tennisToss}
-            {...(decision.scene !== null ? { card: decision.card } : {})}
-          />
-        ) : null}
-        {/* `display: contents`: no box of its own, so the template lays out exactly as before. It exists so the gallery
-            e2e can find THE TEMPLATE'S elements (its children) and measure them against the declared box. */}
-        <div data-testid="ovl-template" data-template={props.style} style={{ display: "contents" }}>
-          <Theme model={model} tick={tick} msg={msg} sportKey={props.sportKey} />
-        </div>
-        {/* W2's slab attaches here (R4). The slot CLIPS: the slab slides out
-            from under the scorebug rather than appearing beside it, so the
-            wrapper owns the `overflow: hidden` and the slab owns the
-            transform. The fold duration crosses into CSS as a custom property
-            from `moment-timing.ts`, so the paint and the state machine cannot
-            disagree about how long a fold takes. */}
-        {/* Toss is a CENTER card (A2), not the anchored moment slot. */}
-        {moment !== null && moment.graphic === "toss" ? (
-          <OverlayTossCard moment={moment} phase={phase} />
-        ) : null}
-        {/* R4 S7: the break's sponsor card, in its template's declared slot for its look. The slot clips, as the slab's
-            does, so the card slides out from under its own edge. */}
-        {sponsorOnAir !== null ? (
-          <div
-            data-testid="ovl-sponsor-slot"
-            data-slot={sponsorOnAir.style}
-            className="ovl-sponsor-slot"
-            style={sponsorSlotVars(template.sponsorSlots[sponsorOnAir.style])}
-          >
-            <SponsorCardView card={sponsorOnAir.card} style={sponsorOnAir.style} phase={phase} />
-          </div>
-        ) : null}
+        {/* The sport's design draws the frame: the match card, the scorebug, the item on air (per-sport overlay T1). */}
+        <design.Component frame={frame} />
         {/* R4 S7 (spec §3.4): the scene carousel, in the banner slot. It steps aside while any moment is on air — one
             card at a time — and logs its showings only at the compositor host. */}
         {showCarousel && carouselScene !== null ? (
@@ -383,7 +323,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
             data-slot="banner"
             data-carousel=""
             className="ovl-sponsor-slot"
-            style={sponsorSlotVars(template.sponsorSlots.banner)}
+            style={sponsorSlotVars(design.sponsorSlots.banner)}
           >
             <SponsorCarousel
               cards={ticked}
@@ -394,24 +334,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
             />
           </div>
         ) : null}
-        <div
-          data-testid="ovl-moment-slot"
-          className={`ovl-moment-slot ovl-moment-slot--${placement}`}
-          /* §3's detail band is CONDITIONAL ("an empty detail band is not
-             rendered"), so the bar is 126 or 177 tall and the slab's underside
-             has to follow it. One authority — `hasDetailBand` — feeds the
-             bar's own render and this attribute; the stylesheet derives both
-             offsets from the two band heights rather than freezing a sum. */
-          data-band={hasDetailBand(model) ? "" : undefined}
-          style={{ "--ovl-slab-fold": `${OVERLAY_MOMENT_FOLD_MS}ms` } as React.CSSProperties}
-        >
-          {moment === null || moment.graphic === "toss" || moment.graphic === "sponsor" ? null : moment.graphic === "endOfOver" &&
-            moment.endOfOver ? (
-            <OverlayEndOfOverCard moment={moment} phase={phase} msg={msg} />
-          ) : (
-            <OverlayMomentSlab moment={moment} phase={phase} placement={placement} />
-          )}
-        </div>
         {/* The corner brand badge, LAST: above every scene backdrop and card, in a corner none of them reaches. */}
         <OverlayBrandBadge msg={msg} elapsed={matchElapsed} />
       </div>

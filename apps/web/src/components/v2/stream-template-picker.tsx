@@ -124,7 +124,6 @@ function TemplateOption(p: {
         style={{ aspectRatio: "1920 / 1080", background: "linear-gradient(180deg, #3d7a3a, #2e6a2d)" }}
       >
         <OverlayPreview
-          template={p.def.id}
           sportKey={p.preview.sportKey}
           scene={p.scene}
           snapshot={p.preview.snapshot}

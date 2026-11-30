@@ -12,7 +12,6 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { OverlayMatchCard, OverlaySlate, slateStateOf } from "../overlay-slate";
-import type { OverlayThemeProps } from "../template-registry";
 import { t } from "@/lib/i18n-runtime";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 
@@ -406,7 +405,7 @@ describe("public.overlay.slate.* actually reaches the screen, in every locale", 
 });
 
 describe("OverlayMatchCard — the state-swap cross-fade", () => {
-  const themeProps = (model: OverlayModel): Pick<OverlayThemeProps, "model" | "msg"> & { sportKey: string } => ({
+  const themeProps = (model: OverlayModel): { model: OverlayModel; msg: OverlayMsg; sportKey: string } => ({
     model,
     msg: msgOf("en"),
     sportKey: "cricket",

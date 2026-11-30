@@ -11,16 +11,13 @@
 //   - the two slot names: `SponsorStyle` (spec §3.2: minor → lower third, major → banner).
 import { describe, expect, it } from "vitest";
 import { SPONSOR_STYLE_BY_SIZE, type SponsorStyle } from "@/lib/sponsor-plan";
-import {
-  CARD_CLEARANCE_PX,
-  CARD_MIN_H,
-  CARD_MIN_W,
-  OVERLAY_TEMPLATES,
-  cardRegionBeside,
-  cardRegionFor,
-  type CanvasBox,
-  type OverlayTemplateDef,
-} from "../template-registry";
+import { CARD_CLEARANCE_PX, CARD_MIN_H, CARD_MIN_W, cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
+import type { SportDesign } from "../designs/types";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+
+/** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
+ *  the template registry onto the designs). */
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
@@ -28,7 +25,7 @@ const FLOOR_LIFT_PX = 150;
 /** Spec §3.2's two looks, read off the planner's own declaration (every size names one). */
 const STYLES: readonly SponsorStyle[] = [...new Set(Object.values(SPONSOR_STYLE_BY_SIZE).map((s) => s.style))];
 
-const ENTRIES = Object.values(OVERLAY_TEMPLATES) as OverlayTemplateDef[];
+const ENTRIES: readonly SportDesign[] = DESIGNS;
 
 /** True when the two boxes are at least `gap` apart on some axis (touching counts as apart at gap 0). */
 const apart = (a: CanvasBox, b: CanvasBox, gap = 0): boolean =>
@@ -37,10 +34,10 @@ const inside = (b: CanvasBox, area: CanvasBox): boolean =>
   b.x >= area.x && b.y >= area.y && b.x + b.width <= area.x + area.width && b.y + b.height <= area.y + area.height;
 const fmt = (b: CanvasBox | null) => (b === null ? "none" : `{${b.x},${b.y},${b.width}×${b.height}}`);
 
-describe("sponsorSlots — every registry entry", () => {
+describe("sponsorSlots — every design (per-sport overlay T1: was every registry entry)", () => {
   it("premise: the spec's two looks, lower third and banner", () => {
     expect([...STYLES].sort()).toEqual(["banner", "lower_third"]);
-    expect(ENTRIES.length, "anti-vacuity: the registry has entries").toBeGreaterThan(0);
+    expect(ENTRIES.length, "anti-vacuity: the design table hands out designs").toBeGreaterThan(0);
   });
 
   it("every registry entry declares both slots, each disjoint from its sceneCardSafeArea (count reported, 0 ⇒ fail)", () => {

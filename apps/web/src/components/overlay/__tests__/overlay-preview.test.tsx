@@ -18,7 +18,11 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { OverlayPreview, type OverlayPreviewProps } from "../overlay-preview";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OVERLAY_TEMPLATES } from "../template-registry";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
+
+/** Per-sport overlay T1: the preview takes no template — the sport picks the design. Swept over every sport the design
+ *  table declares, so a sport added there is previewed here with no edit. */
+const SPORTS = Object.keys(DESIGN_BY_SPORT);
 
 type HookOptions = { fetcher?: (fixtureId: string) => Promise<OverlayLiveData> };
 const hookCalls = vi.hoisted(() => [] as { fixtureId: string; options: unknown }[]);
@@ -71,7 +75,6 @@ const LIVE: OverlayLiveData = {
 const MOMENT: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Ada Okafor", tone: "led", seq: 7 };
 
 const props = (over: Partial<OverlayPreviewProps>): OverlayPreviewProps => ({
-  template: "bug",
   sportKey: "football",
   scene: "live",
   snapshot: LIVE,
@@ -87,23 +90,23 @@ const props = (over: Partial<OverlayPreviewProps>): OverlayPreviewProps => ({
 });
 
 describe("OverlayPreview", () => {
-  it("for every template: its root, its template and scene, the stage's data-style, and the frame's scale", () => {
+  it("for every sport: its root names the sport's design and the scene, the stage names the design, and the frame's scale", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
-      const html = renderToStaticMarkup(<OverlayPreview {...props({ template: def.id })} />);
-      expect(html, def.id).toContain('data-testid="ovl-preview"');
-      expect(html, def.id).toContain(`data-template="${def.id}"`);
-      expect(html, def.id).toContain('data-scene="live"');
-      expect(html, def.id).toContain(`data-style="${def.id}"`);
+    for (const sportKey of SPORTS) {
+      const id = designFor(sportKey).id;
+      const html = renderToStaticMarkup(<OverlayPreview {...props({ sportKey })} />);
+      expect(html, sportKey).toMatch(new RegExp(`data-testid="ovl-preview" data-design="${id}" data-scene="live"`));
+      // The stage's own root carries the same design: the preview draws what the OBS page draws.
+      expect(html, sportKey).toMatch(new RegExp(`data-testid="ovl-root"[^>]*data-design="${id}"`));
+      expect(html, `${sportKey}: no template attribute survives`).not.toContain("data-template=");
+      expect(html, `${sportKey}: no style attribute on the root`).not.toMatch(/data-testid="ovl-root"[^>]*data-style=/);
       // 390 / 1920, the frame's own ratio — the whole 1920×1080 canvas, scaled, never cropped.
-      expect(html, def.id).toContain(`scale(${390 / 1920})`);
+      expect(html, sportKey).toContain(`scale(${390 / 1920})`);
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
-    // The registry's own size (review, PR #974): a third template is swept here with no edit; ≥ 2 is the floor the
-    // spec's bar and bug set, so an emptied registry still fails.
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
-    expect(checked).toBeGreaterThanOrEqual(2);
+    console.log(`sports checked: ${checked}`);
+    expect(checked).toBe(SPORTS.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("the frame's height is width × 1080 / 1920", () => {
@@ -115,16 +118,17 @@ describe("OverlayPreview", () => {
 
   it("asks for a snapshot-only stage: no realtime, no purpose, no key", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
-      const stage = stageElementOf(OverlayPreview(props({ template: def.id })));
-      expect(stage.props.snapshotOnly, def.id).toBe(true);
-      expect(stage.props.realtime, def.id).toBe(false);
-      expect(stage.props.realtimePurpose, def.id).toBeUndefined();
-      expect(stage.props.overlayKey, def.id).toBeUndefined();
+    for (const sportKey of SPORTS) {
+      const stage = stageElementOf(OverlayPreview(props({ sportKey })));
+      expect(stage.props.snapshotOnly, sportKey).toBe(true);
+      expect(stage.props.realtime, sportKey).toBe(false);
+      expect(stage.props.realtimePurpose, sportKey).toBeUndefined();
+      expect(stage.props.overlayKey, sportKey).toBeUndefined();
+      expect(stage.props.sportKey, sportKey).toBe(sportKey);
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
+    console.log(`sports checked: ${checked}`);
+    expect(checked).toBe(SPORTS.length);
     expect(checked).toBeGreaterThan(0);
   });
 

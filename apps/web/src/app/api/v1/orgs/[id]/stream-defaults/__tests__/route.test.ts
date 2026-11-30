@@ -97,12 +97,13 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     expect(await dataOf(first)).toEqual(NONE);
     expect(await rowsOf(o.orgId), "reading makes no row").toBe(0);
     const steps: [string, unknown, { overlayTemplate: string | null; overlayDelayMs: number | null }][] = [
-      ["style only", { overlayTemplate: "bar" }, { overlayTemplate: "bar", overlayDelayMs: null }],
-      ["timing only keeps the style", { overlayDelayMs: 4500 }, { overlayTemplate: "bar", overlayDelayMs: 4500 }],
-      ["the same body again", { overlayDelayMs: 4500 }, { overlayTemplate: "bar", overlayDelayMs: 4500 }],
-      ["a real 0", { overlayDelayMs: 0 }, { overlayTemplate: "bar", overlayDelayMs: 0 }],
+      // T1: one storable style (the bug), so "both at once" follows the style's clear — both fields then really move (null → bug, 0 → 2.5 s).
+      ["style only", { overlayTemplate: "bug" }, { overlayTemplate: "bug", overlayDelayMs: null }],
+      ["timing only keeps the style", { overlayDelayMs: 4500 }, { overlayTemplate: "bug", overlayDelayMs: 4500 }],
+      ["the same body again", { overlayDelayMs: 4500 }, { overlayTemplate: "bug", overlayDelayMs: 4500 }],
+      ["a real 0", { overlayDelayMs: 0 }, { overlayTemplate: "bug", overlayDelayMs: 0 }],
+      ["null clears the style alone (the 0 stays: a real value)", { overlayTemplate: null }, { overlayTemplate: null, overlayDelayMs: 0 }],
       ["both at once", { overlayTemplate: "bug", overlayDelayMs: 2500 }, { overlayTemplate: "bug", overlayDelayMs: 2500 }],
-      ["null clears the style alone", { overlayTemplate: null }, { overlayTemplate: null, overlayDelayMs: 2500 }],
       ["null clears both", { overlayTemplate: null, overlayDelayMs: null }, { overlayTemplate: null, overlayDelayMs: null }],
     ];
     let lastRevision = 0;
@@ -127,13 +128,14 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
 
     authState.userId = viewerId;
     expect(await dataOf(await get(o.orgId)), "a viewer reads the defaults").toEqual(NONE);
-    const denied = await put(o.orgId, { overlayTemplate: "bar" });
+    const denied = await put(o.orgId, { overlayTemplate: "bug" });
     expect(denied.status).toBe(403);
     expect(((await denied.json()) as Envelope).error?.message).toBe("Insufficient permissions");
     expect(await rowsOf(o.orgId), "the viewer wrote nothing").toBe(0);
 
     let granted = 0;
-    for (const [who, userId, template] of [["admin", adminId, "bar"], ["owner", o.ownerId, "bug"]] as const) {
+    // T1: one storable style — the owner's write CLEARS the admin's bug (null), so the second save is visible as a change.
+    for (const [who, userId, template] of [["admin", adminId, "bug"], ["owner", o.ownerId, null]] as const) {
       authState.userId = userId;
       const res = await put(o.orgId, { overlayTemplate: template });
       expect(res.status, who).toBe(200);
@@ -160,7 +162,7 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
   it("a body the schema refuses is 400 and writes nothing; so is a template the registry does not serve — counted, each against the owner's own 200 for a good one", async () => {
     const o = await organiser();
     const bad: unknown[] = [{}, { overlayDelayMs: 30001 }, { overlayDelayMs: -1 }, { overlayDelayMs: 2.5 }, { overlayTemplate: "" }, { overlayTemplate: 7 },
-      { streamMode: "composed" }, { overlayTemplate: "bar", extra: 1 }, "{not json", { overlayTemplate: "no-such-template" }, { overlayTemplate: "toString" }];
+      { streamMode: "composed" }, { overlayTemplate: "bug", extra: 1 }, "{not json", { overlayTemplate: "no-such-template" }, { overlayTemplate: "toString" }];
     let checked = 0;
     for (const body of bad) {
       expect((await put(o.orgId, body)).status, JSON.stringify(body)).toBe(400);
@@ -168,13 +170,32 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     }
     expect(checked).toBe(bad.length);
     expect(await rowsOf(o.orgId), "nothing written by any of them").toBe(0);
-    expect((await put(o.orgId, { overlayTemplate: "bar", overlayDelayMs: 30000 })).status, "the positive pair: the bound itself").toBe(200);
+    expect((await put(o.orgId, { overlayTemplate: "bug", overlayDelayMs: 30000 })).status, "the positive pair: the bound itself").toBe(200);
+  });
+
+  // Per-sport overlay T1: the bar entry left the registry, so the route refuses a NEW write of it (400, the usecase's sentence) and
+  // writes nothing — on a fresh org and after a good save. The positive pair: the bug is accepted.
+  it("T1: the retired bar style is refused, and writes nothing", async () => {
+    const o = await organiser();
+    const fresh = await put(o.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
+    expect(fresh.status, "a fresh org").toBe(400);
+    expect(((await fresh.json()) as Envelope).error?.message).toBe("overlay template not available");
+    expect(await rowsOf(o.orgId), "nothing written, not even the timing the same body names").toBe(0);
+    expect(await dataOf(await get(o.orgId)), "the GET still reads nothing set").toEqual(NONE);
+    const ok = await put(o.orgId, { overlayTemplate: "bug", overlayDelayMs: 0 });
+    expect(ok.status, "the positive pair: the bug").toBe(200);
+    const good = await dataOf(ok);
+    expect(good).toMatchObject({ overlayTemplate: "bug", overlayDelayMs: 0 });
+    const after = await put(o.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
+    expect(after.status, "after a good save").toBe(400);
+    expect(await dataOf(await get(o.orgId)), "the GET reads the good save, revision included").toEqual(good);
+    expect(await orgStreamDefaultsOf(o.orgId), "and so does the usecase").toEqual(good);
   });
 
   it("the door before the body: a viewer's MALFORMED body is 403, a non-member's 401 — never the 400 the owner gets for it (counted)", async () => {
     const o = await organiser();
     const viewerId = await memberOf(o.orgId, "viewer");
-    const bad: unknown[] = [{}, { overlayDelayMs: "no" }, { overlayTemplate: "bar", extra: 1 }, "{not json"];
+    const bad: unknown[] = [{}, { overlayDelayMs: "no" }, { overlayTemplate: "bug", extra: 1 }, "{not json"];
     let checked = 0;
     for (const body of bad) {
       authState.userId = viewerId;
@@ -194,12 +215,12 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     const foreign = await organiser();               // signs in as ANOTHER org's owner
     expect(foreign.orgId).not.toBe(o.orgId);
     expect((await get(o.orgId)).status).toBe(401);
-    expect((await put(o.orgId, { overlayTemplate: "bar" })).status).toBe(401);
+    expect((await put(o.orgId, { overlayTemplate: "bug" })).status).toBe(401);
     expect(await rowsOf(o.orgId)).toBe(0);
-    expect((await put(foreign.orgId, { overlayTemplate: "bar" })).status, "the foreign owner writes ITS OWN org").toBe(200);
+    expect((await put(foreign.orgId, { overlayTemplate: "bug" })).status, "the foreign owner writes ITS OWN org").toBe(200);
     expect(await orgStreamDefaultsOf(o.orgId), "…and this org's defaults are untouched").toEqual(NONE);
     expect((await get("not-a-uuid")).status).toBe(404);
-    expect((await put("not-a-uuid", { overlayTemplate: "bar" })).status).toBe(404);
+    expect((await put("not-a-uuid", { overlayTemplate: "bug" })).status).toBe(404);
   });
 
   it("an API key — even a manage-scoped one — is refused (403, the route ban) for the read and the write, and writes nothing", async () => {
@@ -212,7 +233,7 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     }
     const { secret } = await createApiKey(o.auth, { name: "integration", scopes: ["manage"] });
     const auth = { authorization: `Bearer ${secret}` };
-    for (const res of [await get(o.orgId, auth), await put(o.orgId, { overlayTemplate: "bar" }, auth)]) {
+    for (const res of [await get(o.orgId, auth), await put(o.orgId, { overlayTemplate: "bug" }, auth)]) {
       expect(res.status).toBe(403);
       expect(((await res.json()) as Envelope).error?.message).toMatch(/^API keys cannot access this endpoint/);
     }

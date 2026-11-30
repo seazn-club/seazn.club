@@ -20,14 +20,13 @@ const PREVIEW_DICT = overlayDictOf(PUBLIC);
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
-const render = (outcome: OverlayLiveData["outcome"], style: "bar" | "bug"): string =>
+const render = (outcome: OverlayLiveData["outcome"]): string =>
   renderToStaticMarkup(
     <OverlayStage
       fixtureId="f1"
       initial={{ status: "forfeited", summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
       realtime={false}
       sportKey="football"
-      style={style}
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },
         { id: "away", name: "Northbridge Athletic" },
@@ -55,18 +54,16 @@ describe("the console stream preview's sliced dictionary carries the forfeit wor
     expect(Object.keys(PREVIEW_DICT).length).toBeLessThan(Object.keys(PUBLIC).length / 4);
   });
 
-  it("a walkover and a double walkover read their sentences on air, and no raw `forfeit.` key, in the bar and the bug", () => {
-    let frames = 0;
-    for (const style of ["bar", "bug"] as const) {
-      const loser = style === "bar" ? "NOR" : "Northbridge Athletic";
-      const walkover = render({ kind: "award", winner: "home", loser: "away", reason: "walkover" } as never, style);
-      expect(walkover, style).toContain(esc(PUBLIC["forfeit.sentence.walkover"]!.replace("{loser}", loser)));
-      expect(walkover, `${style}: a raw key on air`).not.toMatch(/forfeit\.(tag|sentence)\./);
-      const dw = render({ kind: "double_walkover" } as never, style);
-      expect(dw, style).toContain(esc(PUBLIC["forfeit.sentence.doubleWalkover"]!));
-      expect(dw, `${style}: a raw key on air`).not.toMatch(/forfeit\.(tag|sentence)\./);
-      frames += 2;
-    }
-    expect(frames).toBe(4);
+  it("a walkover and a double walkover read their sentences on air, and no raw `forfeit.` key, in the bug", () => {
+    // One design pass: the bar (which named the loser by code) was deleted in per-sport overlay T1, so the stage draws
+    // the bug, whose result band names the loser in full.
+    const loser = "Northbridge Athletic";
+    const walkover = render({ kind: "award", winner: "home", loser: "away", reason: "walkover" } as never);
+    expect(walkover).toContain('data-design="default"');
+    expect(walkover).toContain(esc(PUBLIC["forfeit.sentence.walkover"]!.replace("{loser}", loser)));
+    expect(walkover, "a raw key on air").not.toMatch(/forfeit\.(tag|sentence)\./);
+    const dw = render({ kind: "double_walkover" } as never);
+    expect(dw).toContain(esc(PUBLIC["forfeit.sentence.doubleWalkover"]!));
+    expect(dw, "a raw key on air").not.toMatch(/forfeit\.(tag|sentence)\./);
   });
 });

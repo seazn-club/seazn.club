@@ -13,13 +13,13 @@ import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { OverlayStage } from "./overlay-stage";
 import type { SceneId } from "./overlay-scenes";
-import type { TemplateId } from "./template-registry";
+import { designFor } from "./designs";
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
 
 export interface OverlayPreviewProps {
-  template: TemplateId;
+  /** The sport picks the design (per-sport overlay T1): there is no template to choose. */
   sportKey: string;
   scene: SceneId;
   snapshot: OverlayLiveData;
@@ -37,10 +37,11 @@ export interface OverlayPreviewProps {
 
 export function OverlayPreview(props: OverlayPreviewProps) {
   const scale = props.frameWidth / CANVAS_W;
+  const design = designFor(props.sportKey);
   return (
     <div
       data-testid="ovl-preview"
-      data-template={props.template}
+      data-design={design.id}
       data-scene={props.scene}
       className="relative overflow-hidden"
       style={{ width: props.frameWidth, height: (props.frameWidth * CANVAS_H) / CANVAS_W }}
@@ -52,12 +53,11 @@ export function OverlayPreview(props: OverlayPreviewProps) {
       >
         <OverlayStage
           // The fixture id names the cell, never a real fixture: `snapshotOnly` means it is never fetched.
-          fixtureId={`preview-${props.template}-${props.sportKey}`}
+          fixtureId={`preview-${design.id}-${props.sportKey}`}
           initial={props.snapshot}
           realtime={false}
           snapshotOnly
           sportKey={props.sportKey}
-          style={props.template}
           sides={props.sides}
           startLabel={props.startLabel}
           dict={props.dict}

@@ -1,0 +1,33 @@
+// The stage's tree as the hook harness walks it, with each DESIGN element expanded in place (per-sport overlay T1).
+//
+// `renderIsland` never expands a child component, and since T1 everything the stage drew around its scorebug — the
+// match card, the toss card, the sponsor slot, the moment slot — is drawn by `<design.Component frame />`, a child. A
+// stage test passes this as `renderIsland`'s `expand` so it keeps reading those elements where they are drawn. Only the
+// table's design components are expanded (they are hookless: a design only draws its frame); every other child stays an
+// element, exactly as `walk` leaves it.
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import type { OverlayFrame } from "../designs/types";
+
+const DESIGN_COMPONENTS: ReadonlySet<unknown> = new Set(
+  [...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN].map((d) => d.Component),
+);
+
+export function expandDesigns(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
+  if (Array.isArray(node)) {
+    for (const child of node) expandDesigns(child, out);
+    return out;
+  }
+  if (!isValidElement(node)) return out;
+  out.push(node);
+  if (DESIGN_COMPONENTS.has(node.type)) {
+    return expandDesigns((node.type as (p: unknown) => ReactNode)(node.props), out);
+  }
+  return expandDesigns((node.props as { children?: ReactNode }).children, out);
+}
+
+/** The frame the stage handed its design — the one element the core draws the design through. */
+export function frameOf(tree: readonly ReactElement[]): OverlayFrame | undefined {
+  const el = tree.find((e) => DESIGN_COMPONENTS.has(e.type));
+  return el === undefined ? undefined : (el.props as { frame: OverlayFrame }).frame;
+}

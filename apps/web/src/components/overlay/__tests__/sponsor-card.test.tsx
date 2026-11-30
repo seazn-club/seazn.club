@@ -13,7 +13,11 @@ import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepa
 import { SCENE_CAROUSEL_MS, type SponsorCard } from "@/lib/sponsor-plan";
 import { SPONSOR_SHORT_CODE_ALPHABET, SPONSOR_SHORT_CODE_MAX_LENGTH } from "@/lib/sponsor-short-code";
 import { sponsorLinkHost } from "@/lib/sponsor-clicks";
-import { OVERLAY_TEMPLATES } from "../template-registry";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+
+/** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
+ *  the template registry onto the designs). */
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
 import { SponsorCardView, SponsorCarousel, carouselMemoryStore, carouselMomentId } from "../sponsor-card";
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID } from "../gallery-matrix";
 import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
@@ -174,7 +178,7 @@ describe("the stylesheet: truncation chain and the 43-character name (Review Foc
       return { top: parts[0]!, bottom: parts[2] ?? parts[0]! };
     };
     const lineOf = (sel: string, nameSel = sel) => px(nameSel, "font-size") * Number(need(sel, "line-height"));
-    const slots = Object.values(OVERLAY_TEMPLATES);
+    const slots = DESIGNS;
     const lowest = Math.min(...slots.map((t) => t.sponsorSlots.lower_third.height));
     const lowestBanner = Math.min(...slots.map((t) => t.sponsorSlots.banner.height));
 
@@ -249,7 +253,7 @@ describe("the stylesheet: truncation chain and the 43-character name (Review Foc
     const plate = px(".ovl-sponsor-logo", "width");
     expect(px(".ovl-sponsor-mono", "width"), "the monogram is the plate's width too").toBe(plate);
     let checked = 0;
-    for (const t of Object.values(OVERLAY_TEMPLATES)) {
+    for (const t of DESIGNS) {
       // The lower third: one line, beside the plate. The banner: the panel's width, two lines before the clamp.
       const lowerColumn = t.sponsorSlots.lower_third.width - card.left - card.right - plate - px(".ovl-sponsor-card", "gap");
       const bannerColumn = t.sponsorSlots.banner.width - banner.left - banner.right;

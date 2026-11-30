@@ -11,7 +11,6 @@ import { fetchOverlayFixture, type OverlayLiveData, type RealtimePurpose } from 
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
-import type { TemplateId } from "./template-registry";
 import { COMPOSITOR_HOST } from "@/lib/overlay-compositor";
 import { STREAM_POLL_MS } from "@/lib/stream-session-view";
 import type { SceneId } from "./overlay-scenes";
@@ -24,12 +23,6 @@ export interface OverlayStageProps {
   initial: OverlayLiveData;
   realtime: boolean;
   sportKey: string;
-  /** A registry id, already resolved server-side by `resolveTemplate` (Step 6c;
-   *  R2007 kept the prop's NAME — `?style=` is the alias forever, and the DOM's
-   *  `data-style` is what e2e and OBS-facing tests read). The stage never
-   *  validates: by the time a value reaches this prop it has been through the
-   *  resolver, and a `TemplateId` that is not a registry key is a compile error. */
-  style: TemplateId;
   sides: [OverlaySideInput, OverlaySideInput];
   startLabel: string | null;
   /** Competition / stage for the slate card meta pill. */
