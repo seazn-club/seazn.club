@@ -2,6 +2,10 @@
 // locale. A phase token is "a raw token, never copy: callers resolve it through `term.<phase>`" (`lib/public-site.ts`).
 // The expected token set comes from the engine's own declarations — every registry sport's `playPhases(cfg)` over its
 // declared cfgs, less "pre" (no period row is written before the opening whistle) — never from the model under test.
+//
+// T2 (orchestrator recommendation, owner may overrule): the bug header is a narrow strip, so the line resolves the
+// locale's SHORT term first (`term.short.<phase>`, "2nd" / "2.ª" / "ET2"), then the full term (`term.<phase>`), then the
+// raw token. The short set is checked against the same engine-derived tokens, in every locale, counted.
 import { describe, expect, it } from "vitest";
 import { declaredCfgs, forEachSport } from "@seazn/engine/testkit";
 import en from "@/dictionaries/en/public.json";
@@ -71,6 +75,55 @@ function periodLine(sportKey: string, phase: string, dict: Record<string, string
 }
 
 describe("N3 — the period line speaks the locale's term, never the engine's raw token", () => {
+  it("every phase token a registry sport emits has a term.short.<phase> key in all 4 locales", () => {
+    const { tokens } = enginePhaseTokens();
+    expect(tokens.size, "anti-vacuity: the period sports declare phases").toBeGreaterThan(0);
+    let mapped = 0;
+    const missing: string[] = [];
+    for (const phase of tokens.keys()) {
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const word = dict[`term.short.${phase}`];
+        if (typeof word === "string" && word !== "") mapped++;
+        else missing.push(`${locale}: term.short.${phase} (${[...tokens.get(phase)!].join(", ")})`);
+      }
+    }
+    console.log(`short terms mapped: ${mapped} of ${tokens.size * 4} (${[...tokens.keys()].join(", ")})`);
+    expect(missing.length, `short terms mapped ${mapped} of ${tokens.size * 4}; missing: ${missing.join("; ")}`).toBe(0);
+    expect(mapped).toBe(tokens.size * 4);
+  });
+
+  it("the drawn period line is the locale's SHORT term for every engine token, through the real model", () => {
+    const { tokens } = enginePhaseTokens();
+    let checked = 0;
+    let differs = 0;
+    for (const [phase, bySport] of tokens) {
+      const sportKey = [...bySport][0]!;
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        expect(periodLine(sportKey, phase, dict), `${sportKey}/${locale}/${phase}`).toBe(dict[`term.short.${phase}`]);
+        if (dict[`term.short.${phase}`] !== dict[`term.${phase}`]) differs++;
+        checked++;
+      }
+    }
+    expect(checked, "tokens × locales").toBe(tokens.size * 4);
+    // Not vacuous: for most cells the short term is NOT the full one, so a model drawing the full term reds here.
+    expect(differs, "cells whose short term differs from the full term").toBeGreaterThan(0);
+  });
+
+  it("a token with a full term but no short one draws the full term (never the key, never the raw token)", () => {
+    const { tokens } = enginePhaseTokens();
+    let checked = 0;
+    for (const [phase, bySport] of tokens) {
+      const sportKey = [...bySport][0]!;
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const noShort = { ...dict };
+        delete noShort[`term.short.${phase}`];
+        expect(periodLine(sportKey, phase, noShort), `${sportKey}/${locale}/${phase} without its short term`).toBe(dict[`term.${phase}`]);
+        checked++;
+      }
+    }
+    expect(checked, "tokens × locales").toBe(tokens.size * 4);
+  });
+
   it("every phase token a registry sport emits has a term.<phase> key in all 4 locales", () => {
     const { tokens, sports, family, outside } = enginePhaseTokens();
     expect(sports, "the registry was visited").toBeGreaterThan(0);
@@ -89,13 +142,14 @@ describe("N3 — the period line speaks the locale's term, never the engine's ra
     expect(mapped).toBe(tokens.size * 4);
   });
 
-  it("the drawn period line is the locale's term for every engine token, through the real model", () => {
+  it("the full term is there behind every short one: the line's fallback is never the raw token for an engine phase", () => {
     const { tokens } = enginePhaseTokens();
     let checked = 0;
     for (const [phase, bySport] of tokens) {
       const sportKey = [...bySport][0]!;
       for (const [locale, dict] of Object.entries(LOCALES)) {
-        expect(periodLine(sportKey, phase, dict), `${sportKey}/${locale}/${phase}`).toBe(dict[`term.${phase}`]);
+        const fullOnly = Object.fromEntries(Object.entries(dict).filter(([k]) => !k.startsWith("term.short.")));
+        expect(periodLine(sportKey, phase, fullOnly), `${sportKey}/${locale}/${phase}`).not.toBe(phase);
         checked++;
       }
     }
@@ -108,10 +162,12 @@ describe("N3 — the period line speaks the locale's term, never the engine's ra
     expect(periodLine("football", "ZZ9", en)).toBe("ZZ9");
   });
 
-  it("es draws its own words for football's second half, not H2", () => {
+  it("es draws its own short word for football's second half, not H2 and not the full phrase", () => {
     // The re-review's own case: es drew "H2" in 12 gallery cells.
-    expect(es["term.H2" as keyof typeof es], "premise").toBeTruthy();
-    expect(periodLine("football", "H2", es)).toBe(es["term.H2" as keyof typeof es]);
+    const short = es["term.short.H2" as keyof typeof es];
+    expect(short, "premise").toBeTruthy();
+    expect(short, "premise: the short word is not the full one").not.toBe(es["term.H2" as keyof typeof es]);
+    expect(periodLine("football", "H2", es)).toBe(short);
     expect(periodLine("football", "H2", es)).not.toBe("H2");
   });
 });
