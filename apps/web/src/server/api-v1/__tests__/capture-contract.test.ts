@@ -32,6 +32,7 @@ import addFormats from "ajv-formats";
 import * as CS from "../capture-schemas";
 import * as S from "../schemas";
 import { CaptureQrV2, captureQrV2Text, parseCaptureQrV2 } from "@/lib/capture-qr";
+import { CaptureOverlayMomentId, CaptureOverlayTiming, CaptureOverlayTitle } from "@/lib/overlay-title";
 import { CAPTURE_NUDGE_REASONS, MATCH_DAY_NUDGE_REASONS, MATCH_DAY_TOKEN_TTL_SECONDS, captureTopic, divisionTopic, matchDayTopic } from "@/lib/realtime";
 import { contractUrlPatterns } from "@/server/usecases/__tests__/_capture-realtime";
 import { H264_LEVEL_WORDS } from "./_h264-levels";
@@ -80,6 +81,9 @@ const SHA256: Record<string, string> = {
   "capture-matchday-call.v1.json": "0f195d93e2f8cda7cdbaf2c0b84e3f1f3e132e9371c5821201ff86d4f07af796",
   // Realtime push nudges (spec 2026-11-24 §3, plan Task 9): a Match Day code's realtime-token door. New file, no earlier version.
   "capture-matchday-realtime.v1.json": "69cf50b5d21af717c91423c3a9d941eb53c8e63f9097af54a31a9b5370cc130a",
+  // Sponsor airtime (web plan T1, R61, 2026-11-30): the overlay page's whole title channel — Stage A's four words, card-on and
+  // card-off, the moment id, the 128 cap, the timing and the queue rule. New file, no earlier version; the twins live in lib/overlay-title.ts.
+  "capture-overlay-title.v1.json": "0000000000000000000000000000000000000000000000000000000000000000",
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -307,6 +311,9 @@ const MD_APPROVAL = "capture-matchday-approval.v1.json", MD_APPROVAL_DIR = "capt
 const MD_CALL = "capture-matchday-call.v1.json", MD_CALL_DIR = "capture-matchday-call.v1";
 // capture-matchday-realtime.v1 (push nudges, Task 9): the root is the token door's answer (the envelope's `data`), $defs.refusal its `error`.
 const MD_RT = "capture-matchday-realtime.v1.json", MD_RT_DIR = "capture-matchday-realtime.v1";
+// capture-overlay-title.v1 (sponsor airtime, web plan T1): the root is one title (an anyOf, one branch per word); $defs.momentId the
+// card words' moment id, $defs.timing the channel's three durations. Its twins are client-safe, in lib/overlay-title.ts.
+const TITLE = "capture-overlay-title.v1.json", TITLE_DIR = "capture-overlay-title.v1";
 /** The record file's `$defs`, exactly: the two answers and the secret-shaped rules S2–S6 the server runs. */
 const RECORD_DEFS = ["ok", "refusal", "secretS2", "secretS3", "secretS4", "secretS5", "secretS6", "secretShaped"];
 /** Each file's `$defs`, exactly. */
@@ -317,6 +324,7 @@ const DEFS: Record<string, string[]> = {
   [MD_APPROVAL]: ["ok", "refusal", "request"],
   [MD_CALL]: ["call", "preview", "refusal", "request", "undo"],
   [MD_RT]: ["refusal"],
+  [TITLE]: ["momentId", "timing"],
 };
 /** The record's twins, by the shape they mirror: the parity test compares each, and the tripwire holds every
  *  record-named zod export of capture-schemas.ts to exactly this list. `secretShaped` is the union of S2–S5 by `$ref`,
@@ -337,7 +345,8 @@ const RECORD_TWINS: [pointer: string, twin: Twin, exportName: string][] = [
 type Route = [
   prefix: string,
   twin: Twin,
-  pointer: "" | "#/$defs/refusal" | "#/$defs/answer" | "#/$defs/ok" | "#/$defs/request" | "#/$defs/preview" | "#/$defs/call" | "#/$defs/undo",
+  pointer: "" | "#/$defs/refusal" | "#/$defs/answer" | "#/$defs/ok" | "#/$defs/request" | "#/$defs/preview" | "#/$defs/call" | "#/$defs/undo"
+    | "#/$defs/momentId" | "#/$defs/timing",
 ];
 const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
   "capture-qr.v2": { file: QR, routes: [["", CaptureQrV2, ""]], count: 12 },
@@ -371,6 +380,12 @@ const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
     count: 26,
   },
   [MD_RT_DIR]: { file: MD_RT, routes: [["refusal-", S.CaptureMatchdayRefusal, "#/$defs/refusal"], ["", S.CaptureMatchdayRealtime, ""]], count: 18 },
+  // Root fixtures carry no prefix (the `""` route is last): valid-* / invalid-* titles, as the phone reads them by name.
+  [TITLE_DIR]: {
+    file: TITLE,
+    routes: [["momentid-", CaptureOverlayMomentId, "#/$defs/momentId"], ["timing-", CaptureOverlayTiming, "#/$defs/timing"], ["", CaptureOverlayTitle, ""]],
+    count: 30,
+  },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -509,13 +524,13 @@ function fileValidator(): (file: string, pointer: string, value: unknown) => boo
 }
 
 describe("capture contracts (docs/contracts/capture-*.json)", () => {
-  it("each of the eleven contracts is checksummed (the cross-repo drift gate)", () => {
+  it("each of the twelve contracts is checksummed (the cross-repo drift gate)", () => {
     let checked = 0;
     for (const [file, sha] of Object.entries(SHA256)) {
       expect(createHash("sha256").update(contractText(file)).digest("hex"), file).toBe(sha);
       checked++;
     }
-    expect(checked).toBe(11);
+    expect(checked).toBe(12);
   });
 
   it("v1 is gone, and every published capture contract is twinned — the record included since its route landed (W4, §6.13; W27; 2026-10-12)", () => {
@@ -528,7 +543,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     // Every contract has its fixture directory in DIRS, the record's among them: no contract is left without a twin.
     expect(Object.values(DIRS).map((d) => d.file)).toContain(RECORD);
     expect(Object.keys(SHA256).filter((f) => !Object.values(DIRS).some((d) => d.file === f))).toEqual([]);
-    expect(Object.keys(DIRS)).toHaveLength(11);
+    expect(Object.keys(DIRS)).toHaveLength(12);
   });
 
   it("schemas.ts re-exports every twin by identity, never a re-typed copy", () => {
@@ -556,15 +571,15 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
   it("parity: each file (and each $def) equals z.toJSONSchema of its twin, as output AND as input, unions compared branch by branch on `state`", () => {
     const qr = contract(QR), desc = contract(DESCRIPTOR), beat = contract(BEAT), start = contract(START), scoring = contract(SCORING);
     const record = contract(RECORD), mdDay = contract(MD_DAY), mdOpen = contract(MD_OPEN), mdApproval = contract(MD_APPROVAL);
-    const mdCall = contract(MD_CALL), mdRealtime = contract(MD_RT);
+    const mdCall = contract(MD_CALL), mdRealtime = contract(MD_RT), title = contract(TITLE);
     let defsChecked = 0;
-    for (const [file, json] of [[QR, qr], [DESCRIPTOR, desc], [BEAT, beat], [START, start], [SCORING, scoring], [RECORD, record], [MD_DAY, mdDay], [MD_OPEN, mdOpen], [MD_APPROVAL, mdApproval], [MD_CALL, mdCall], [MD_RT, mdRealtime]] as const) {
+    for (const [file, json] of [[QR, qr], [DESCRIPTOR, desc], [BEAT, beat], [START, start], [SCORING, scoring], [RECORD, record], [MD_DAY, mdDay], [MD_OPEN, mdOpen], [MD_APPROVAL, mdApproval], [MD_CALL, mdCall], [MD_RT, mdRealtime], [TITLE, title]] as const) {
       expect(Object.keys((json.$defs as Json | undefined) ?? {}).sort(), `${file} $defs`).toEqual([...DEFS[file]!].sort());
       expect(json.$id, `${file} $id`).toBe(`https://seazn.club/contracts/${file}`);
       expect(json.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
       defsChecked++;
     }
-    expect(defsChecked).toBe(11);
+    expect(defsChecked).toBe(12);
 
     const whole: [string, Json, Twin][] = [
       [QR, rootOf(qr), CaptureQrV2],
@@ -602,6 +617,10 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       // capture-matchday-realtime.v1 (push nudges, Task 9): the token door's answer and its refusal.
       [MD_RT, rootOf(mdRealtime), S.CaptureMatchdayRealtime],
       [`${MD_RT}#/$defs/refusal`, defOf(mdRealtime, "refusal"), S.CaptureMatchdayRefusal],
+      // capture-overlay-title.v1 (sponsor airtime, T1): the title (lib twin, as CaptureQrV2 is), its moment id and its timing.
+      [TITLE, rootOf(title), CaptureOverlayTitle],
+      [`${TITLE}#/$defs/momentId`, defOf(title, "momentId"), CaptureOverlayMomentId],
+      [`${TITLE}#/$defs/timing`, defOf(title, "timing"), CaptureOverlayTiming],
     ];
     let wholeChecked = 0;
     for (const io of IO) {
@@ -611,7 +630,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       }
     }
     expect(RECORD_TWINS).toHaveLength(8);
-    expect(wholeChecked).toBe((10 + 8 + 2 + 2 + 4 + 6 + 2) * 2);
+    expect(wholeChecked).toBe((10 + 8 + 2 + 2 + 4 + 6 + 2 + 3) * 2);
     // secretShaped is the union of S2–S6 by $ref, each once, in order — so "secret-shaped" is exactly the five twins.
     const shaped = defOf(record, "secretShaped");
     expect(shaped.type).toBe("string");
@@ -687,7 +706,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(checked, `${dir}: fixtures checked`).toBe(count);
       total += checked;
     }
-    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18);
+    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18 + 30);
     expect(byFile, "fixtures checked against the published bytes").toBe(total);
     // Every ZOD_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing, silently).
     expect(zodOnlySeen, "ZOD_ONLY fixtures swept").toBe(Object.keys(ZOD_ONLY).length);
@@ -984,7 +1003,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(contractText(file), `${file}: a retired custom ingest host`).not.toMatch(RETIRED);
       contracts++;
     }
-    expect(contracts).toBe(11);
+    expect(contracts).toBe(12);
   });
 
   it("QR v2 `exp` (capture's A1, §1.2): optional, an integer ≥ 0 of epoch SECONDS; admitted when present, sent only on a court code", () => {
