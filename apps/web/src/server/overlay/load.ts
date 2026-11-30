@@ -1,6 +1,7 @@
 // The overlay endpoint's read (design §3.2). Three reads, one authority each:
-// the public row from `publicFixture` (cached, the same view the match page
-// reads — visibility decided THERE, never here); the venue zone through
+// the public row off `public_fixtures_v` (the view the match page's
+// `publicFixture` reads — visibility decided THERE, never here — but UNCACHED:
+// see `publicOverlayRow`); the venue zone through
 // `venueTzForDivision` (the VENUE lane's one query, server/venue-tz.ts); and
 // the fold, inside `unstable_cache` keyed on `last_seq`, so N polls at one
 // ledger position cost one fold.
@@ -18,7 +19,6 @@ import { log } from "@/server/logger";
 import { venueTzForDivision } from "@/server/venue-tz";
 import { foldFrom, loadFoldInputs, type FoldedFixture } from "@/server/engine-db/fold";
 import { HttpError } from "@/lib/errors";
-import { publicFixture } from "@/server/usecases/public";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentDerived, RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
 import type { BreakOpened, SponsorPlan } from "@/lib/sponsor-plan";
@@ -255,6 +255,23 @@ async function overlayPersonOf(row: PublicRow, bundle: CachedOverlay): Promise<P
   }
 }
 
+/** The PUBLIC door's row (T2 review m9): the columns this loader reads, off `public_fixtures_v` — the view
+ *  `publicFixture` reads, so the same visibility and the same 404 — but never through `publicFixture`'s cached document.
+ *  Since T2 no overlay page polls: a browser source reads on join and once per pushed change. The cached document has a
+ *  30 s TTL and no CAS fill, and two paths leave it BEHIND a push (an invalidation that failed before its DEL, which
+ *  still pushes — `scoring.ts`, R10h — and the cache-aside race, a build that started before the commit SETting after
+ *  the DEL). A push's one read landing on that copy would stay there until the next write, and after the DECIDING write
+ *  forever. One indexed row read per join and per push; the fold stays cached, keyed on this row's `last_seq`. */
+async function publicOverlayRow(fixtureId: string): Promise<PublicRow> {
+  // `publicFixture`'s own guard: a malformed id is the 404 it always was, never a uuid cast error.
+  if (!/^[0-9a-f-]{36}$/i.test(fixtureId)) throw new HttpError(404, "fixture not found");
+  const [row] = await sql<PublicRow[]>`
+    select id, division_id, status, outcome, summary, last_seq, home_entrant_id, away_entrant_id
+    from public_fixtures_v where id = ${fixtureId} limit 1`;
+  if (!row) throw new HttpError(404, "fixture not found");
+  return row;
+}
+
 /** R2005 change 1 — the RELAY read of the row `publicFixture` serves: the same columns, off the BASE tables (fixtures +
  *  match_states, the two `public_fixtures_v` reads them from), NOT visibility-filtered and UNCACHED. Call ONLY behind
  *  `relayPageAccess`. Unlike the view it publishes the row of a division still in setup unmasked — no column read here
@@ -277,8 +294,8 @@ async function relayFixtureRow(fixtureId: string): Promise<PublicRow> {
  *
  * BEST EFFORT, like everything here: a sponsor failure costs the overlay its cards, never its scorebug.
  *
- * `foldedThrough` is the `last_seq` this bundle was folded at — the ROW's, which on the public door is a cached doc up to
- * 30 s behind the relay door's (fix round 1, I1): nothing past it is ever taken for undone. `sponsors` says what the
+ * `foldedThrough` is the `last_seq` this bundle was folded at — the ROW's (fix round 1, I1): nothing past it is ever
+ * taken for undone. Both doors now read their row uncached (T2 review m9), so neither trails the other by a cache TTL. `sponsors` says what the
  * read may write (`SponsorWrites`): the console's preview (`?preview=1`, fix round 1, m6) writes nothing.
  */
 async function sponsorPlanOrNull(
@@ -315,7 +332,7 @@ export interface OverlayLoadOptions {
 
 export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOptions = {}): Promise<OverlayLiveData> {
   const ns: FoldNamespace = opts.relay === true ? "relay" : "public";
-  const row = ns === "relay" ? await relayFixtureRow(fixtureId) : ((await publicFixture(fixtureId)) as PublicRow);
+  const row = ns === "relay" ? await relayFixtureRow(fixtureId) : await publicOverlayRow(fixtureId);
   const venueTz = await venueTzForDivision(row.division_id);
   const bundle: CachedOverlay = row.last_seq === null ? UNFOLDED : await foldOrNull(fixtureId, row.last_seq, ns);
   const personOf = await overlayPersonOf(row, bundle);

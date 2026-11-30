@@ -565,6 +565,10 @@ async function invalidateAndPush(
     // R10h: and only that one. No DEL went out, so a push for a fixture this
     // score advanced a name into would send its spectators straight back to
     // the stale copy they are already showing; they keep their own poll.
+    // This fixture's own push is safe for an overlay page, which no longer
+    // polls (per-sport overlay T2): its public door reads the row uncached
+    // (`server/overlay/load.ts`, `publicOverlayRow`; T2 review m9), so the
+    // push's one read never lands on the stale document.
     void publishFixtureUpdate(fixtureId, "event");
   });
 }

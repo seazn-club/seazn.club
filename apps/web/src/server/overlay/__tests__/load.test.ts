@@ -1,4 +1,4 @@
-// `loadOverlayLiveData` — cached public row + venue zone + a fold inside
+// `loadOverlayLiveData` — the public row (off the view, uncached: T2 review m9) + venue zone + a fold inside
 // `unstable_cache` KEYED ON last_seq (design §3.2), and W2's `recent` window
 // with its derived annotations in the SAME cached pass.
 //
@@ -32,8 +32,9 @@ vi.mock("@/server/engine-db/fold", async (importOriginal) => ({
   loadFoldInputs: (...args: unknown[]) => loadInputs(...args),
 }));
 
+// The public door's row read (`public_fixtures_v`, uncached since T2 review m9): answered by `row`, through the SQL double
+// below, so a test states the view's answer for the fixture.
 const row = vi.fn();
-vi.mock("@/server/usecases/public", () => ({ publicFixture: (...args: unknown[]) => row(...args) }));
 
 // W2 — the loader issues THREE different queries (the venue zone, the
 // division's consent settings, the public line-up), so a single catch-all
@@ -53,7 +54,10 @@ vi.mock("@/lib/db", () => ({
     async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = strings.join("?");
       queries.push(text.replace(/\s+/g, " ").trim());
-      void values;
+      if (text.includes("public_fixtures_v")) {
+        const r = (await row(...values)) as unknown;
+        return r ? [r] : [];
+      }
       if (text.includes("division_tz") || text.includes("org_tz")) {
         return [{ division_tz: null, org_tz: "Europe/London" }];
       }
@@ -78,6 +82,8 @@ import { loadOverlayLiveData } from "../load";
 import { resolvePersonDisplayName } from "@/lib/name-display";
 
 const AT = "2026-09-11T09:00:00.000Z";
+/** The fixture's id: a uuid, as the view's guard requires (a malformed id is a 404 before any query, below). */
+const FX = "00000000-0000-4000-8000-0000000000f1";
 const moduleFor = (key: string) => {
   const m = builtinModules.find((mod) => mod.key === key);
   if (!m) throw new Error(`no builtin module for "${key}"`);
@@ -117,7 +123,7 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 const ROW = (last_seq: number) => ({
-  id: "fx",
+  id: FX,
   division_id: "d1",
   status: "in_play",
   summary: { headline: "1 — 0" },
@@ -132,9 +138,9 @@ const askedForPeople = () => queries.some((q) => q.includes("from lineups"));
 describe("loadOverlayLiveData", () => {
   it("loads and folds ONCE for three polls at the same last_seq", async () => {
     row.mockResolvedValue(ROW(1));
-    await loadOverlayLiveData("fx");
-    await loadOverlayLiveData("fx");
-    const out = await loadOverlayLiveData("fx");
+    await loadOverlayLiveData(FX);
+    await loadOverlayLiveData(FX);
+    const out = await loadOverlayLiveData(FX);
     expect(loadInputs).toHaveBeenCalledTimes(1);
     expect(out.lastSeq).toBe(1);
     expect(out.venueTz).toBe("Europe/London");
@@ -143,14 +149,14 @@ describe("loadOverlayLiveData", () => {
 
   it("loads AGAIN when the ledger advances (the key is last_seq, not the fixture id)", async () => {
     row.mockResolvedValueOnce(ROW(1)).mockResolvedValueOnce(ROW(2));
-    await loadOverlayLiveData("fx");
-    await loadOverlayLiveData("fx");
+    await loadOverlayLiveData(FX);
+    await loadOverlayLiveData(FX);
     expect(loadInputs).toHaveBeenCalledTimes(2);
   });
 
   it("a fixture with no events (last_seq null) skips the fold entirely", async () => {
     row.mockResolvedValue({ ...ROW(0), last_seq: null });
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(loadInputs).not.toHaveBeenCalled();
     expect(out.clock).toBeUndefined();
     expect(out.cricket).toBeUndefined();
@@ -160,7 +166,7 @@ describe("loadOverlayLiveData", () => {
   it("W2 — a ledger that names NOBODY costs no person read at all", async () => {
     row.mockResolvedValue(ROW(2));
     withLedger("football", [["core.start", {}], ["football.goal", { by: "E-home" }]]);
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(out.recent).toEqual([
       { seq: 2, type: "football.goal", at: AT, payload: { side: 0, ownGoal: false, penalty: false } },
     ]);
@@ -174,7 +180,7 @@ describe("loadOverlayLiveData", () => {
       ["football.goal", { by: "E-home", scorer: "E-home-p1" }],
       ["football.card", { by: "E-away", person: "E-away-p1", color: "red" }],
     ]);
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(askedForPeople()).toBe(true);
     expect(out.recent?.[0]?.payload.person).toEqual({ name: "Ada Lovelace", masked: false });
     // Derived from the resolver rather than typed here, so a change to the
@@ -189,14 +195,14 @@ describe("loadOverlayLiveData", () => {
   it("W2 — a person id the LINE-UP never named is left unnamed rather than published", async () => {
     row.mockResolvedValue(ROW(2));
     withLedger("football", [["core.start", {}], ["football.goal", { by: "E-home", scorer: "E-stale-p9" }]]);
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(out.recent?.[0]?.payload.person).toBeUndefined();
   });
 
   it("W2 — a fixture with an unassigned entrant yields no moments and does not throw", async () => {
     row.mockResolvedValue({ ...ROW(2), away_entrant_id: null });
     withLedger("football", [["core.start", {}], ["football.goal", { by: "E-home" }]]);
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(out.recent).toEqual([]);
     expect(out.summary).toEqual({ headline: "1 — 0" });
   });
@@ -209,24 +215,30 @@ describe("loadOverlayLiveData", () => {
     const rallies = Array.from({ length: 20 }, () => ["badminton.rally", { wonBy: "E-home" }] as const);
     row.mockResolvedValue(ROW(21));
     withLedger("badminton", [["core.start", {}], ...rallies]);
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(out.recent?.at(-1)?.derived?.pointState).toMatchObject({ kind: "set", side: 0 });
     // And again from the CACHE, which is where a Map would have been lost.
-    const cached = await loadOverlayLiveData("fx");
+    const cached = await loadOverlayLiveData(FX);
     expect(loadInputs).toHaveBeenCalledTimes(1);
     expect(cached.recent?.at(-1)?.derived?.pointState).toMatchObject({ kind: "set", side: 0 });
   });
 
-  it("propagates publicFixture's 404 unchanged (visibility is the view's decision, not this loader's)", async () => {
-    row.mockRejectedValue(Object.assign(new Error("fixture not found"), { status: 404 }));
-    await expect(loadOverlayLiveData("fx")).rejects.toThrow("fixture not found");
+  it("no row in the view is a 404 (visibility is the view's decision, not this loader's)", async () => {
+    row.mockResolvedValue(undefined);
+    await expect(loadOverlayLiveData(FX)).rejects.toMatchObject({ status: 404, message: "fixture not found" });
+    expect(queries.some((q) => q.includes("public_fixtures_v")), "the view was asked").toBe(true);
     expect(loadInputs).not.toHaveBeenCalled();
+  });
+
+  it("a malformed id is the same 404, asked of nobody (`publicFixture`'s guard, kept)", async () => {
+    await expect(loadOverlayLiveData("fx")).rejects.toMatchObject({ status: 404, message: "fixture not found" });
+    expect(row, "the view is never asked for a non-uuid").not.toHaveBeenCalled();
   });
 
   it("a fold that THROWS still serves the row's own fields, with no moments", async () => {
     row.mockResolvedValue(ROW(2));
     loadInputs.mockRejectedValue(new Error("MODULE_NOT_FOUND"));
-    const out = await loadOverlayLiveData("fx");
+    const out = await loadOverlayLiveData(FX);
     expect(out.summary).toEqual({ headline: "1 — 0" });
     expect(out.recent).toEqual([]);
     expect(out.clock).toBeUndefined();
