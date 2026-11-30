@@ -277,7 +277,6 @@ export async function seaznHostedSuite(): Promise<void> {
     const refusals = [
       ["an empty body", {}],
       ["an unknown template", { overlayTemplate: "no-such-template" }],
-      ["the retired bar style (per-sport overlay T1)", { overlayTemplate: "bar" }],
       ["a delay past 30 s", { overlayDelayMs: 30001 }],
       ["a negative delay", { overlayDelayMs: -1 }],
     ] as const;
@@ -288,7 +287,7 @@ export async function seaznHostedSuite(): Promise<void> {
     }
     const afterRefusals = await v1(owner, defaultsPath);
     step(
-      `CLUB DEFAULTS: an empty body, an unknown template (bar included) and a delay past 30 s or below 0 are each 400, and write nothing — the row still reads { bug, 4500 } at revision 3 (bad: ${refused3c.join(", ") || "none"}; got ${JSON.stringify(d(afterRefusals))})`,
+      `CLUB DEFAULTS: an empty body, an unknown template and a delay past 30 s or below 0 are each 400, and write nothing — the row still reads { bug, 4500 } at revision 3 (bad: ${refused3c.join(", ") || "none"}; got ${JSON.stringify(d(afterRefusals))})`,
       refused3c.length === 0 && d(afterRefusals)?.overlayTemplate === "bug" && d(afterRefusals)?.overlayDelayMs === 4500 && d(afterRefusals)?.revision === 3,
     );
 

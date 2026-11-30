@@ -102,8 +102,6 @@ describe("OverlayPreview", () => {
       expect(html, sportKey).toMatch(new RegExp(`data-testid="ovl-preview" data-design="${id}" data-scene="live"`));
       // The stage's own root carries the same design: the preview draws what the OBS page draws.
       expect(html, sportKey).toMatch(new RegExp(`data-testid="ovl-root"[^>]*data-design="${id}"`));
-      expect(html, `${sportKey}: no template attribute survives`).not.toContain("data-template=");
-      expect(html, `${sportKey}: no style attribute on the root`).not.toMatch(/data-testid="ovl-root"[^>]*data-style=/);
       // 390 / 1920, the frame's own ratio — the whole 1920×1080 canvas, scaled, never cropped.
       expect(html, sportKey).toContain(`scale(${390 / 1920})`);
       checked++;

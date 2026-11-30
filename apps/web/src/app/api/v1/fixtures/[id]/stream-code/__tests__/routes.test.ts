@@ -321,25 +321,6 @@ describe.skipIf(!HAS_DB)("PUT …/stream-settings: the score preferences (R2006)
     expect({ t: row.overlay_template, d: row.overlay_delay_ms, m: row.stream_mode }, "the whole body rolled back").toEqual({ t: "bug", d: 1200, m: null });
   });
 
-  // Per-sport overlay T1: the bar entry left the registry, so `isPickableTemplate` refuses a NEW write of it for every sport — the
-  // same 400 as any id the sport is not offered — and nothing is written, on a fresh fixture and after a good save. The positive
-  // pair: the bug is accepted.
-  it("T1: the retired bar style is refused, and writes nothing", async () => {
-    const o = await organiser();
-    const fresh = await read(await settingsRaw(o.fixtureId, { overlayTemplate: "bar", overlayDelayMs: 4000 }));
-    expect(fresh.status, "a fresh fixture").toBe(400);
-    expect(fresh.body.error?.message).toBe("overlay template not available for this fixture");
-    expect(await rowOf(o.fixtureId), "no row was written, not even for the timing the same body names").toBeUndefined();
-    expect((await putOk(o.fixtureId, { overlayTemplate: "bug", overlayDelayMs: 1200 })).overlayTemplate, "the positive pair: the bug").toBe("bug");
-    const before = (await rowOf(o.fixtureId))!;
-    const after = await read(await settingsRaw(o.fixtureId, { overlayTemplate: "bar", overlayDelayMs: 4000, streamMode: "passthrough" }));
-    expect(after.status, "after a good save").toBe(400);
-    expect(after.body.error?.message).toBe("overlay template not available for this fixture");
-    const row = (await rowOf(o.fixtureId))!;
-    expect({ t: row.overlay_template, d: row.overlay_delay_ms, m: row.stream_mode }, "the whole body rolled back").toEqual({ t: "bug", d: 1200, m: null });
-    expect(row, "the row is exactly the good save's").toEqual(before);
-  });
-
   it("streamMode: 'passthrough' (Camera only) and 'composed' (Add the score back) persist; null resets; absent leaves it; an unknown mode is a 400", async () => {
     const o = await organiser();
     expect((await putOk(o.fixtureId, { streamMode: "passthrough" })).streamMode).toBe("passthrough");

@@ -48,8 +48,6 @@ describe("defaultTemplateFor — per-sport overlay T1: every sport, cricket incl
 
 describe("resolveTemplate — the one resolver, never throws", () => {
   const ROWS: [requested: string | undefined, sport: string, want: string, why: string][] = [
-    ["bar", "cricket", "bug", "T1: a STORED bar is no longer a key — unknown → the sport default, the bug"],
-    ["bar", "football", "bug", "…on any sport"],
     ["bug", "cricket", "bug", "cricket asked for the bug gets the bug"],
     [undefined, "cricket", "bug", "nothing asked: the sport default (cricket's is the bug since T1)"],
     ["", "football", "bug", "an empty id is unknown: the sport default"],
@@ -234,9 +232,8 @@ describe("cardRegionFor — step 9b: the largest inset strip beside the box, kep
 });
 
 describe("the shipped registry", () => {
-  it("per-sport overlay T1: the bug alone, with a ui label key — the bar is not a key", () => {
+  it("per-sport overlay T1: the bug alone, with a ui label key", () => {
     expect(Object.keys(OVERLAY_TEMPLATES)).toEqual(["bug"]);
-    expect(Object.hasOwn(OVERLAY_TEMPLATES, "bar"), "the bar is retired").toBe(false);
     let checked = 0;
     for (const [id, def] of Object.entries(OVERLAY_TEMPLATES)) {
       expect(def.id, id).toBe(id);

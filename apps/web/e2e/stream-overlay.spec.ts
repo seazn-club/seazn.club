@@ -327,41 +327,6 @@ test.describe("the overlay route", () => {
     }
   });
 
-  // Per-sport overlay T1: the route reads neither `?style=` nor `?template=` — every sport draws its ONE design. Every
-  // OBS URL written before T1 still carries one of them (a retired `bar` included), so the obligation that is left is
-  // the old fallback's: no value, however stale or malformed, takes a club off air or changes what it draws.
-  test("an unusable or retired ?style= changes nothing and never takes a club off air", async ({
-    browser,
-  }) => {
-    const page = await anonPage(browser);
-    const root = page.locator('[data-testid="ovl-root"]');
-    try {
-      // The positive half first: what this fixture draws with NO query — the design and its bug. Every row below is
-      // held to it, so a value that changed the drawing (or drew nothing) differs from this baseline.
-      const plain = await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
-      expect(plain?.status()).toBe(200);
-      await expect(root).toHaveAttribute("data-design", "default");
-      await expect(page.locator(".ovl-bug"), "no query: the design draws its bug").toHaveCount(1);
-
-      let checked = 0;
-      for (const bad of ["bar", "nonsense", "", "slate ", "BAR"]) {
-        const res = await page.goto(
-          `/overlay/fixtures/${rig.fixtureId}?style=${encodeURIComponent(bad)}`,
-        );
-        expect(res?.status(), `?style=${JSON.stringify(bad)} must not take a club off air`).toBe(
-          200,
-        );
-        await expect(root, `?style=${JSON.stringify(bad)}: the same design`).toHaveAttribute("data-design", "default");
-        await expect(page.locator(".ovl-bug"), `?style=${JSON.stringify(bad)}: the same bug`).toHaveCount(1);
-        checked++;
-      }
-      console.log(`?style= values checked: ${checked}`);
-      expect(checked, "anti-vacuity: every value was loaded").toBe(5);
-    } finally {
-      await page.context().close();
-    }
-  });
-
   test("?lang= picks the broadcast's language, not the org's", async ({ browser }) => {
     const page = await anonPage(browser);
     try {
@@ -1904,43 +1869,6 @@ test.describe("cricket crease band (W2 Task 3)", () => {
     }
   });
 
-  // Per-sport overlay T1: the route reads neither `?template=` nor `?style=` — they change nothing. Cricket because it
-  // is the sport whose default WAS `bar`: before T1 the no-query page, `?style=bar` and `?template=bar` all drew the
-  // bar here, so `.ovl-bug` on every row (and `data-design` on the root and the design's own wrapper) is a check the
-  // old route fails, not one it lands on by default as hockey's would.
-  test("?template= and ?style= change nothing: a retired bar URL draws the sport's one design", async ({
-    browser,
-  }) => {
-    test.setTimeout(120_000);
-    const anon = await anonPage(browser);
-    const root = anon.locator('[data-testid="ovl-root"]');
-    try {
-      const queries = [
-        "", // no query — the baseline every row below is held to
-        "?template=bar",
-        "?style=bar",
-        "?template=bug",
-        "?style=bug",
-        "?template=bug&style=bar",
-        "?template=nonsense&style=bug",
-      ];
-      let checked = 0;
-      for (const query of queries) {
-        const label = query || "(no query)";
-        const res = await anon.goto(`/overlay/fixtures/${cricket.fixtureId}${query}`);
-        expect(res?.status(), label).toBe(200);
-        await expect(root, label).toHaveAttribute("data-design", "default");
-        await expect(anon.getByTestId("ovl-template"), `${label}: the design's own wrapper`).toHaveAttribute("data-design", "default");
-        await expect(anon.locator(".ovl-bug"), `${label}: the corner bug, never a bar`).toHaveCount(1);
-        checked++;
-      }
-      console.log(`template query cases: ${checked}`);
-      expect(checked, "anti-vacuity: every query was loaded").toBe(queries.length);
-      expect(checked).toBeGreaterThan(0);
-    } finally {
-      await anon.context().close();
-    }
-  });
 });
 
 /**

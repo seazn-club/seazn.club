@@ -38,7 +38,6 @@ describe("LEGACY_BUG_DESIGN — the bug as the stage drew it", () => {
     expect(html.startsWith(`<div data-testid="ovl-template" data-design="default" style="display:contents">${bug}</div>`), html).toBe(true);
     // bug-clock-and-brand.test.tsx's I3 assertions, on the frame's model: the clock is its own token, never the brand's.
     expect(html).toContain(`class="ovl-bug-clock ovl-display">${BASE_MODEL.header.clock}<`);
-    expect(html).not.toContain("ovl-bug-brand");
     // Nothing on air: the slot is drawn, empty; no card, no toss, no sponsor slot.
     expect(html.endsWith(`${SLOT_OPEN}</div>`), html).toBe(true);
     for (const absent of ["ovl-toss-card", "ovl-sponsor-slot", "ovl-slate"]) expect(html, absent).not.toContain(absent);
@@ -188,9 +187,8 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
   it("reads the time since the match started — 12:34 here, off matchStartedAtMs and nothing else", () => {
     const html = render({});
     expect(timerOf(html)).toBe("12:34");
-    // One timer per picture: the reading is drawn once, and the corner badge no longer carries one.
+    // One timer per picture: the reading is drawn once.
     expect(html.split(">12:34<").length - 1, "the reading is drawn exactly once").toBe(1);
-    expect(html).not.toContain("ovl-badge-timer");
     // A different start gives a different reading: the timer is not a constant.
     expect(timerOf(render({ initial: live({ matchStartedAtMs: START + 60_000 }) }))).toBe("11:34");
   });

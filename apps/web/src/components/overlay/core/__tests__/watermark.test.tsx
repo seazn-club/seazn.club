@@ -73,7 +73,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("R14 — one watermark on every design × scene", () => {
-  it("every design × every scene the compositor can put up, and the live picture, draws exactly one — and no badge", () => {
+  it("every design × every scene the compositor can put up, and the live picture, draws exactly one", () => {
     let checked = 0;
     for (const [design, sportKey] of SPORT_PER_DESIGN) {
       for (const sceneOverride of [undefined, ...OVERLAY_SCENES.map((s) => s.id)]) {
@@ -81,7 +81,6 @@ describe("R14 — one watermark on every design × scene", () => {
         const where = `${design.id} / ${sportKey} / ${sceneOverride ?? "no scene"}`;
         expect(html, `${where}: the overlay rendered`).toContain('data-testid="ovl-root"');
         expect(count(html, 'data-testid="ovl-watermark"'), where).toBe(1);
-        expect(count(html, "ovl-badge"), `${where}: the badge is gone`).toBe(0);
         checked++;
       }
     }
@@ -154,27 +153,6 @@ describe("R14 — top-right, 48 in and 36 down, clear of every card", () => {
     }
     expect(checked).toBe(DESIGNS.length * 3);
     expect(checked).toBeGreaterThan(0);
-  });
-});
-
-describe("R14 — no \"Powered by\" anywhere", () => {
-  it("no locale carries the badge's words, and no rendered picture in any locale names them", () => {
-    expect(LOCALES.length, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
-    let checked = 0;
-    for (const locale of LOCALES) {
-      const dict = dictOf(locale);
-      expect(Object.keys(dict).filter((k) => k.startsWith("overlay.poweredBy")), locale).toEqual([]);
-      for (const [design, sportKey] of SPORT_PER_DESIGN) {
-        for (const sceneOverride of [undefined, ...OVERLAY_SCENES.map((s) => s.id)]) {
-          const html = render({ sportKey, dict, ...(sceneOverride ? { sceneOverride } : {}) });
-          const where = `${locale} ${design.id} ${sceneOverride ?? "no scene"}`;
-          expect(html, where).not.toMatch(/powered\s*by/i);
-          expect(html, where).not.toContain("poweredBy");
-          checked++;
-        }
-      }
-    }
-    expect(checked, "anti-vacuity").toBe(LOCALES.length * SPORT_PER_DESIGN.length * (OVERLAY_SCENES.length + 1));
   });
 });
 

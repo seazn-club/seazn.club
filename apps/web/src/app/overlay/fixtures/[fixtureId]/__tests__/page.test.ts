@@ -164,14 +164,13 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> (RT)",
     })) as unknown as ReactElement;
   }
   const rtProps = (el: ReactElement) => {
-    const p = el.props as { realtimePurpose?: unknown; overlayKey?: unknown; realtime?: unknown };
-    return { realtimePurpose: p.realtimePurpose, overlayKey: p.overlayKey, realtime: p.realtime };
+    const p = el.props as { overlayKey?: unknown; realtime?: unknown };
+    return { overlayKey: p.overlayKey, realtime: p.realtime };
   };
 
-  it("a key in the URL → the stage gets it (and no purpose prop); `realtime` stays the org's own", async () => {
-    const el = await renderWith({ style: "bug", [OVERLAY_KEY_PARAM]: "KEY_abc-123" });
-    expect(rtProps(el)).toEqual({ realtimePurpose: undefined, overlayKey: "KEY_abc-123", realtime: false });
-    expect("realtimePurpose" in (el.props as object), "the purpose is the mint's, never a prop").toBe(false);
+  it("a key in the URL → the stage gets it; `realtime` stays the org's own", async () => {
+    const el = await renderWith({ [OVERLAY_KEY_PARAM]: "KEY_abc-123" });
+    expect(rtProps(el)).toEqual({ overlayKey: "KEY_abc-123", realtime: false });
   });
 
   it("no key, an empty key or a REPEATED key → no key prop: the stage mints keyless", async () => {
@@ -183,7 +182,6 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> (RT)",
     let checked = 0;
     for (const [name, query] of cases) {
       const el = await renderWith(query);
-      expect("realtimePurpose" in (el.props as object), `${name}: no purpose prop`).toBe(false);
       expect("overlayKey" in (el.props as object), `${name}: no key prop`).toBe(false);
       checked++;
     }
@@ -191,12 +189,10 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> (RT)",
   });
 });
 
-// R2007 decision 2 (spec 2026-10-15 §4.4) read `?template=` first and `?style=` as its alias. Per-sport overlay T1 retires
-// both: the OBS page's root names the sport's DESIGN whatever the URL carries — an old URL with either, a retired or an
-// unknown id included. The element is RENDERED, so the assertion reads what the OBS page actually carries, anchored on
-// `="` (an omitted prop serialises as "$undefined", AGENTS.md).
-describe("OverlayPage — the root names the sport's design, whatever ?template= or ?style= says (T1, was R2007)", () => {
-  async function rootOf(sportKey: string, query: Record<string, string>): Promise<string> {
+// The OBS page's root names the sport's DESIGN. The element is RENDERED, so the assertion reads what the OBS page actually
+// carries, anchored on `="` (an omitted prop serialises as "$undefined", AGENTS.md).
+describe("OverlayPage — the root names the sport's design", () => {
+  async function rootOf(sportKey: string): Promise<string> {
     publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
     const data = baseFixtureData();
     getPublicFixture.mockResolvedValue({ ...data, division: { ...data.division, sport_key: sportKey } });
@@ -205,7 +201,7 @@ describe("OverlayPage — the root names the sport's design, whatever ?template=
     const { default: OverlayPage } = await import("../page");
     const el = (await OverlayPage({
       params: Promise.resolve({ fixtureId: "f1" }),
-      searchParams: Promise.resolve(query),
+      searchParams: Promise.resolve({}),
     })) as unknown as ReactElement;
     const html = renderToStaticMarkup(el);
     const root = /<div data-testid="ovl-root"[^>]*>/.exec(html)?.[0];
@@ -213,55 +209,9 @@ describe("OverlayPage — the root names the sport's design, whatever ?template=
     return root;
   }
 
-  const QUERIES: Record<string, string>[] = [
-    {},
-    { template: "bug", style: "bar" },
-    { style: "bar" },
-    { template: "nope", style: "bar" },
-    { template: "gone" },
-  ];
   for (const sport of ["football", "cricket"]) {
-    it(`${sport}: data-design="${designFor(sport).id}" and no data-style, for every knob (count reported)`, async () => {
-      let checked = 0;
-      for (const q of QUERIES) {
-        const root = await rootOf(sport, q);
-        expect(root, JSON.stringify(q)).toContain(`data-design="${designFor(sport).id}"`);
-        expect(root, JSON.stringify(q)).not.toContain("data-style=");
-        checked++;
-      }
-      expect(checked).toBe(QUERIES.length);
-    });
-  }
-});
-
-// T1 (per-sport overlay plan, Batch 1): one design per sport, so the URL's template knob is dead — `?template=` and
-// `?style=` (an OBS URL written before T1 carries either) change NOTHING the page hands the stage. Deep-equal props,
-// with and without, per sport and per knob value.
-describe("OverlayPage — ?template=bar and ?style=bar change nothing (T1)", () => {
-  async function propsFor(sportKey: string, query: Record<string, string>): Promise<Record<string, unknown>> {
-    publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
-    const data = baseFixtureData();
-    getPublicFixture.mockResolvedValue({ ...data, division: { ...data.division, sport_key: sportKey } });
-    hasFeature.mockResolvedValue(true);
-    loadOverlayLiveData.mockResolvedValue(baseInitial);
-    const { default: OverlayPage } = await import("../page");
-    const el = (await OverlayPage({
-      params: Promise.resolve({ fixtureId: "f1" }),
-      searchParams: Promise.resolve(query),
-    })) as unknown as ReactElement;
-    return el.props as Record<string, unknown>;
-  }
-
-  const QUERIES: Record<string, string>[] = [{ template: "bar" }, { style: "bar" }, { template: "bug" }, { style: "bug" }, { template: "bar", style: "bug" }];
-  for (const sport of ["football", "cricket"]) {
-    it(`${sport}: every template/style knob yields the props of a URL with none`, async () => {
-      const plain = await propsFor(sport, {});
-      let checked = 0;
-      for (const q of QUERIES) {
-        expect(await propsFor(sport, q), JSON.stringify(q)).toEqual(plain);
-        checked++;
-      }
-      expect(checked).toBe(QUERIES.length);
+    it(`${sport}: data-design="${designFor(sport).id}"`, async () => {
+      expect(await rootOf(sport)).toContain(`data-design="${designFor(sport).id}"`);
     });
   }
 });

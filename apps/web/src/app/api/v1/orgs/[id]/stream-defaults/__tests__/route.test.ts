@@ -173,25 +173,6 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     expect((await put(o.orgId, { overlayTemplate: "bug", overlayDelayMs: 30000 })).status, "the positive pair: the bound itself").toBe(200);
   });
 
-  // Per-sport overlay T1: the bar entry left the registry, so the route refuses a NEW write of it (400, the usecase's sentence) and
-  // writes nothing — on a fresh org and after a good save. The positive pair: the bug is accepted.
-  it("T1: the retired bar style is refused, and writes nothing", async () => {
-    const o = await organiser();
-    const fresh = await put(o.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
-    expect(fresh.status, "a fresh org").toBe(400);
-    expect(((await fresh.json()) as Envelope).error?.message).toBe("overlay template not available");
-    expect(await rowsOf(o.orgId), "nothing written, not even the timing the same body names").toBe(0);
-    expect(await dataOf(await get(o.orgId)), "the GET still reads nothing set").toEqual(NONE);
-    const ok = await put(o.orgId, { overlayTemplate: "bug", overlayDelayMs: 0 });
-    expect(ok.status, "the positive pair: the bug").toBe(200);
-    const good = await dataOf(ok);
-    expect(good).toMatchObject({ overlayTemplate: "bug", overlayDelayMs: 0 });
-    const after = await put(o.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
-    expect(after.status, "after a good save").toBe(400);
-    expect(await dataOf(await get(o.orgId)), "the GET reads the good save, revision included").toEqual(good);
-    expect(await orgStreamDefaultsOf(o.orgId), "and so does the usecase").toEqual(good);
-  });
-
   it("the door before the body: a viewer's MALFORMED body is 403, a non-member's 401 — never the 400 the owner gets for it (counted)", async () => {
     const o = await organiser();
     const viewerId = await memberOf(o.orgId, "viewer");

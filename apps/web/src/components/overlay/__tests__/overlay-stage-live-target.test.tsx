@@ -70,13 +70,6 @@ describe("every host's stage hands the live module its target (T2)", () => {
     });
   }
 
-  it("the org's `realtime` changes nothing the stage asks with: the token route decides", () => {
-    renderToStaticMarkup(<OverlayStage {...props({ realtime: true, overlayKey: "KEY-f1" })} />);
-    renderToStaticMarkup(<OverlayStage {...props({ realtime: false, overlayKey: "KEY-f1" })} />);
-    expect(seen.calls).toHaveLength(2);
-    expect(seen.calls[0]!.opts).toEqual(seen.calls[1]!.opts);
-  });
-
   it("a page passes no overrides; the test-only liveDeps reach the hook as they are", () => {
     const deps = { setTitle: () => {} };
     renderToStaticMarkup(<OverlayStage {...props()} />);

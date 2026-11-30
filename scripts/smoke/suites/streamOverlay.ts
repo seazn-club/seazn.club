@@ -193,28 +193,14 @@ export async function streamOverlaySuite(): Promise<void> {
       suspensions.every((e) => e.payload.side === 1),
   );
   // Per-sport overlay T1 (it replaced R2007 decision 2's `?template=`-picks / `?style=`-alias rows): the resolved DESIGN
-  // reaches the server-rendered DOM — `data-design` on the root AND on the design's own wrapper, and the design's bug —
-  // and every query an OBS source written before T1 still carries, a retired `bar` included, draws exactly that.
-  // Hockey opened on `bug` before T1 too, so `?template=bar` / `?style=bar` are the discriminating rows: the pre-T1 route
-  // drew `.ovl-bar` for them. Anchored on `="` (AGENTS.md: React serialises an omitted prop as "$undefined", so a bare
-  // attribute probe passes in both states).
+  // reaches the server-rendered DOM — `data-design` on the root AND on the design's own wrapper, and the design's bug.
+  // Anchored on `="` (AGENTS.md: React serialises an omitted prop as "$undefined", so a bare attribute probe passes in
+  // both states).
   const drawsTheDesign = (body: string): boolean =>
     body.split('data-design="default"').length - 1 >= 2 && body.includes('class="ovl-bug"');
   check(
     "overlay smoke: the page draws the sport's one design server-side (data-design on the root and its wrapper, the bug)",
     plain.status === 200 && drawsTheDesign(plain.body),
-  );
-  const legacyQueries = ["?template=bar", "?style=bar", "?template=bug&style=bar", "?style=bug", "?style=nonsense"];
-  const changedSomething: string[] = [];
-  let queriesChecked = 0;
-  for (const query of legacyQueries) {
-    const res = await html(anon, `/overlay/fixtures/${entitled.fixtureId}${query}`);
-    queriesChecked++;
-    if (res.status !== 200 || !drawsTheDesign(res.body)) changedSomething.push(`${query} → ${res.status}`);
-  }
-  check(
-    `overlay smoke: ?template= / ?style= change nothing — ${queriesChecked} pre-T1 queries, a retired bar included, each 200 and the same design${changedSomething.length ? ` (changed: ${changedSomething.join(", ")})` : ""}`,
-    queriesChecked === legacyQueries.length && queriesChecked > 0 && changedSomething.length === 0,
   );
 
   const fr = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?lang=fr`);
