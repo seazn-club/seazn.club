@@ -190,6 +190,16 @@ jobs:
           secrets: |
             npmrc=//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}
 
+      # The replay join's image: see stg.yml's identical step. PROD_REPLAY_JOIN_APP names production's own join app;
+      # unset, it skips with a notice and the release goes ahead with the join OFF.
+      - name: Replay join image (build, push, stage)
+        uses: ./.github/actions/replay-join-image
+        with:
+          join-app: ${{ vars.PROD_REPLAY_JOIN_APP }}
+          web-app: ${{ steps.flycfg.outputs.app }}
+          tag: ${{ github.sha }}
+          fly-api-token: ${{ secrets.FLY_API_TOKEN }}
+
       # --image, so no builder is involved at all: fly pulls the digest above.
       - name: Deploy the pushed image
         run: flyctl deploy -c fly.toml --image registry.fly.io/${{ steps.flycfg.outputs.app }}:${{ github.sha }}
