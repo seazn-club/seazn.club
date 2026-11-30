@@ -298,7 +298,7 @@ export async function sessionDescriptor(
   // The playback address first: an input it cannot be named for refuses BEFORE a credential serve is counted.
   const input = await cameraInputOf(s.id);
   if (input === null) throw unavailable("no ingest input");
-  const playbackUrl = await phonePlaybackUrl(deps.drivers.ingest, input, { sid: s.id, orgId: resolved.orgId }, now);
+  const playbackUrl = await phonePlaybackUrl(deps.drivers.ingest, input, { streams: openState, now }, { sid: s.id, orgId: resolved.orgId });
   const { cred, preferred } = wantCred
     ? await serveCred(resolved, s.id, srtOn, now)
     : { cred: null, preferred: srtOn ? QR_PREFERRED_DEFAULT : ("rtmps" as const) };
@@ -336,19 +336,18 @@ async function cameraInputOf(sessionId: string): Promise<CameraInput | null> {
 
 /** Stage A Task 7: the address the phone's delivery check fetches. An unsigned input is named by its uid; a signed one by a
  *  token minted for THIS descriptor, living CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS from `now`. The host is the port's, never ours.
- *  The token and the address are SECRETS: a refusal names its reason and never the error's text, which could quote them. */
+ *  The token and the address are SECRETS: never in a log line or an error.
+ *
+ *  Fix round 1 (the controller's rulings):
+ *   - A token is minted only for a shape the phone STREAMS on (`streams`: warming, live, ending). A terminal shape is named by
+ *     its uid: the failed-before-live path deletes the input while the row keeps the uid, and a mint for it would be refused.
+ *   - A mint that fails never blocks the descriptor (Arming, every rejoin): it is warned by the error's NAME and the bare uid is
+ *     served. The phone reads the 401 that answers as no evidence (DeliveryWatch.kt `withoutEvidence()`), never as undelivered,
+ *     so the cost is only that it cannot confirm by the playlist until a later descriptor carries a token. */
 async function phonePlaybackUrl(
-  ingest: IngestProvider, input: CameraInput, at: { sid: string; orgId: string }, now: Date,
+  ingest: IngestProvider, input: CameraInput, o: { streams: boolean; now: Date }, at: { sid: string; orgId: string },
 ): Promise<string> {
-  let id = input.uid;
-  if (input.signed) {
-    try {
-      id = await ingest.playbackToken(input.uid, { expiresAt: new Date(now.getTime() + CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS * 1000) });
-    } catch (e) {
-      log.error({ ...at, error: e instanceof Error ? e.name : typeof e }, "capture descriptor: the playback token could not be minted");
-      throw unavailable("playback_token");
-    }
-  }
+  const id = input.signed && o.streams ? await tokenOrUid(ingest, input.uid, o.now, at) : input.uid;
   try {
     return ingest.manifestUrl(id);
   } catch (e) {
@@ -358,12 +357,22 @@ async function phonePlaybackUrl(
   }
 }
 
+/** A token for `uid`, or the uid itself when the mint fails (warned by the error's name only: its text could quote a token). */
+async function tokenOrUid(ingest: IngestProvider, uid: string, now: Date, at: { sid: string; orgId: string }): Promise<string> {
+  try {
+    return await ingest.playbackToken(uid, { expiresAt: new Date(now.getTime() + CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS * 1000) });
+  } catch (e) {
+    log.warn({ ...at, error: e instanceof Error ? e.name : typeof e }, "capture descriptor: the playback token could not be minted; serving the bare address");
+    return uid;
+  }
+}
+
 /** Open the session's ingest secrets and serve them (§6.4), counting the serve under the session row's lock (two
  *  concurrent GETs cannot lose a count; the first-served time is coalesced and never moves). A credential that cannot
  *  be served is 503 — never a cred-less answer, which its own phone would read as "open, not current" and re-claim. */
 async function serveCred(
   resolved: ResolvedCode, sessionId: string, srtOn: boolean, now: Date,
-): Promise<{ uid: string | null; cred: CaptureCred; preferred: "srt" | "rtmps" }> {
+): Promise<{ cred: CaptureCred; preferred: "srt" | "rtmps" }> {
   return sql.begin(async (tx) => {
     await tx`select id from fixture_stream_sessions where id = ${sessionId} for update`;
     const input = await readFirstInput(tx, sessionId);
@@ -381,8 +390,8 @@ async function serveCred(
          set credentials_served_first_at = coalesce(credentials_served_first_at, ${now}),
              credentials_served_count = credentials_served_count + 1
        where id = ${sessionId}`;
-    return { uid: input.ingestInputId, cred: r.cred, preferred: r.preferred };
-  }) as Promise<{ uid: string | null; cred: CaptureCred; preferred: "srt" | "rtmps" }>;
+    return { cred: r.cred, preferred: r.preferred };
+  }) as Promise<{ cred: CaptureCred; preferred: "srt" | "rtmps" }>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

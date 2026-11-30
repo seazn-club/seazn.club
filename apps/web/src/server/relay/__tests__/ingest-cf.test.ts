@@ -1331,7 +1331,9 @@ describe("fake/real provider-call parity (Task 3 review G1, m4)", () => {
     await real.listInputVideos(realCreds.inputId);
     await real.deleteVideo("v_done");
     await real.deleteInput(realCreds.inputId);
-    await real.playbackToken(realCreds.inputId, { expiresAt: BEFORE });   // Seazn Task 13: appended, so the indexes above hold
+    // Seazn Task 13: appended, so the indexes above hold. Stage A Task 7 fix round 1: minted on the video, which the fake holds again
+    // (its control below), because the input was deleted above and a provider refuses a token for an input it no longer holds.
+    await real.playbackToken("v_done", { expiresAt: BEFORE });
     await real.requireSignedVideo("v_done", { deleteAt: DELETE_AT });
     await real.createDownload("v_done");   // Seazn Task 24: appended, so the indexes above hold
 
@@ -1349,9 +1351,9 @@ describe("fake/real provider-call parity (Task 3 review G1, m4)", () => {
     await fake.listInputVideos(fakeCreds.inputId);
     await fake.deleteVideo("v_done");
     await fake.deleteInput(fakeCreds.inputId);
-    await fake.playbackToken(fakeCreds.inputId, { expiresAt: BEFORE });
-    await fake.requireSignedVideo("v_done", { deleteAt: DELETE_AT });
     fake.addVideo({ videoId: "v_done", inputId: null, createdAt: "2026-09-01T00:00:00Z", inProgress: false });   // deleted above; a control, no call
+    await fake.playbackToken("v_done", { expiresAt: BEFORE });
+    await fake.requireSignedVideo("v_done", { deleteAt: DELETE_AT });
     await fake.createDownload("v_done");
 
     await new Promise((r) => setImmediate(r));
@@ -1378,7 +1380,8 @@ describe("fake/real provider-call parity (Task 3 review G1, m4)", () => {
     // Task 13: the token, the uid it signs; the lock, the VIDEO).
     // Seazn Task 24: the download is made on the video's own `/downloads` path, about the VIDEO.
     expect([realShapes[13]!.method, realShapes[13]!.template]).toEqual(["POST", "/client/v4/accounts/{id}/stream/{id}/downloads"]);
-    expect(realShapes.map((s) => s.subject)).toEqual(["input", "input", "input", "input", "output", "input", "none", "none", "input", "video", "input", "input", "video", "video"]);
+    // Stage A Task 7 fix round 1: the token (index 11) is minted on the video, so it is about the VIDEO.
+    expect(realShapes.map((s) => s.subject)).toEqual(["input", "input", "input", "input", "output", "input", "none", "none", "input", "video", "input", "video", "video", "video"]);
     expect(fakeShapes).toEqual(realShapes);
   });
 });

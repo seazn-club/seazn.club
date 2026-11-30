@@ -432,6 +432,14 @@ export class FakeIngest implements IngestProvider {
    *  `fake.<uid>.<exp seconds>[.dl]` — so a test can read the uid, the expiry and the download right back out of a URL. */
   async playbackToken(uid: string, o: { expiresAt: Date; downloadable?: boolean }): Promise<string> {
     this.record("playbackToken", "POST", `/${uid}/token`, [uid], uid);
+    // Stage A Task 7 fix round 1: Cloudflare cannot mint for an input it no longer holds. An input this fake DELETED (the
+    // failed-before-live path) is refused, so a caller that mints for a gone input fails in the suite. A uid the fake never made
+    // still mints: the video suites sign uids seeded straight into the database, never through the fake (30 tests across six
+    // files read a strict fake as a 404). A recording outlives its input (C2), so a video of a deleted input still mints. The
+    // message names the absence, never a token.
+    const input = this.inputs.get(uid);
+    const goneInput = input !== undefined && input.deleted && !this.videos.some((v) => v.videoId === uid);
+    if (goneInput) throw new Error("fake playback token: HTTP 404, the provider does not hold this input or video");
     return `fake.${uid}.${Math.floor(o.expiresAt.getTime() / 1000)}${o.downloadable ? ".dl" : ""}`;
   }
 

@@ -866,17 +866,82 @@ describe.skipIf(!HAS_DB)("getCode — Stage A Task 7: playbackUrl for a signed c
     const url = await sessionUrl(r, mine);
     const token = tokenOf(url);
     expect(token.length, "PREMISE: a token was served").toBeGreaterThan(0);
-    // A failed mint whose error quotes a token back: a 503 by name, and neither the token nor a URL reaches a log line or the refusal.
+    expect(token.startsWith("fake."), "PREMISE: a minted token, not the bare uid").toBe(true);
+    const text = logged();
+    for (const secret of [url, token]) expect(text).not.toContain(secret);
+    expect(text).not.toContain("manifest/video.m3u8");
+  });
+
+  // Fix round 1 (the controller's ruling): a token is minted only for a shape the phone streams on — warming, live, ending. A terminal
+  // shape answers its endReason on the bare-uid address with no mint: the failed-before-live path (apply.ts) DELETES the input while
+  // the row keeps its uid, and Cloudflare refuses a mint for an input it no longer holds — the phone must still read its end.
+  for (const terminal of [
+    { state: "failed" as const, why: { fail: "no_inbound_timeout" }, name: "a failed signed session answers its shape with no mint" },
+    { state: "completed" as const, why: { end: "stopped" }, name: "a completed signed session answers its shape with no mint" },
+  ]) {
+    it(terminal.name, async () => {
+      const r = await captureRig();
+      const mine = phoneId("mine");
+      const sid = await r.start(mine);
+      const uid = await inputUid(sid);
+      await signCamera(sid);
+      // The positive pair: while the session is still open (ending), its phone is minted a token.
+      await moveTo(sid, "ending", { end: "stopped" });
+      expect(tokenOf(await sessionUrl(r, mine)), "PREMISE: ending is a streaming shape, so it mints").toMatch(/^fake\./);
+      await moveTo(sid, terminal.state, terminal.why);
+      await r.ingest.deleteInput(uid);   // what the failed-before-live path does; the row keeps its uid
+      const mints = vi.spyOn(r.ingest, "playbackToken");
+      let checked = 0;
+      for (const phone of [mine, phoneId("other")]) {
+        const body = await get(r, phone);
+        expect(body.state, phone).toBe(terminal.state);
+        if (body.state !== terminal.state) throw new Error("PREMISE: the terminal shape");
+        expect("endReason" in body && body.endReason, "the phone reads its end").toBeTruthy();
+        expect(body.playbackUrl).toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+        checked++;
+      }
+      expect(checked, "anti-vacuity: both roads").toBe(2);
+      expect(mints, "a terminal shape mints nothing").not.toHaveBeenCalled();
+    });
+  }
+
+  // Fix round 1 (the controller's ruling): the phone reads an HTTP error on the manifest as NO evidence (DeliveryWatch.kt
+  // `withoutEvidence()`), never as undelivered. So a mint that fails costs only confirmation: the descriptor still answers, cred and
+  // all, on the bare-uid address, and Arming and every rejoin go ahead.
+  it("a failed mint still answers the descriptor with the bare manifest url", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    vi.spyOn(r.ingest, "playbackToken").mockRejectedValue(new Error("cloudflare playback token: HTTP 503"));
+    let checked = 0;
+    for (const phone of [mine, phoneId("other")]) {
+      const body = await get(r, phone);
+      if (body.state === "waiting") throw new Error(`PREMISE: a session shape, got ${body.state}`);
+      expect(body.playbackUrl, phone).toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+      expect("cred" in body, `${phone}: the cred road is unchanged`).toBe(phone === mine);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both roads").toBe(2);
+  });
+
+  it("a failed mint logs no token or url", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
+    const spies = levels.map((l) => vi.spyOn(log, l));
+    // An error that quotes a token back, as a provider refusal might.
     const leaked = `fake.leaked-${randomBytes(6).toString("hex")}`;
     vi.spyOn(r.ingest, "playbackToken").mockRejectedValueOnce(new Error(`cloudflare said ${leaked}`));
-    const refused = await refusal(get(r, mine));
-    expect(refused).toBeInstanceOf(CaptureRefusalError);
-    expect((refused as CaptureRefusalError).status).toBe(503);
-    expect((refused as Error).message).not.toContain(leaked);
-    const errorCalls = spies[levels.indexOf("error")]!.mock.calls.length;
-    expect(errorCalls, "anti-vacuity: the failed mint WAS logged, so the spy sees this logger").toBeGreaterThanOrEqual(1);
-    const text = logged();
-    for (const secret of [url, token, leaked]) expect(text).not.toContain(secret);
-    expect(text).not.toContain("manifest/video.m3u8");
+    const url = await sessionUrl(r, mine);
+    expect(url, "PREMISE: answered on the bare address").toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+    const warned = spies[levels.indexOf("warn")]!.mock.calls;
+    expect(warned.length, "anti-vacuity: the failed mint WAS logged as a warning, so the spy sees this logger").toBeGreaterThanOrEqual(1);
+    const text = JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    for (const secret of [leaked, url, "manifest/video.m3u8"]) expect(text).not.toContain(secret);
   });
 });
