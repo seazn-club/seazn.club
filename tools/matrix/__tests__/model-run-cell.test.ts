@@ -195,6 +195,8 @@ describe("regressionFor — cell, check AND match, the match read from the produ
     expect(regressionFor([reg], "league|badminton", UNEXPECTED_REFUSAL, said)).toBeNull();
     expect(regressionFor([reg], CELL, I7, said)).toBeNull();
     expect(regressionFor([{ ...reg, status: "fixed" as const }], CELL, UNEXPECTED_REFUSAL, said)).toBeNull();
+    // W6 Task 12b (M1): a case closed with no fix names nothing either - only an OPEN case names a failure.
+    expect(regressionFor([{ ...reg, status: "not_reproduced" as const }], CELL, UNEXPECTED_REFUSAL, said)).toBeNull();
     // Two cases on one check: the one whose match is in the product's answer, either order.
     const other = openReg("MB-004", UNEXPECTED_REFUSAL, "would strand home_slot_label");
     expect(regressionFor([other, reg], CELL, UNEXPECTED_REFUSAL, said)).toBe("MB-002");

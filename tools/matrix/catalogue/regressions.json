@@ -131,7 +131,7 @@
     },
     {
       "id": "MB-009",
-      "title": "double elim withdraw of an entrant waiting for a TBD opponent is refused (422 WRONG_PHASE) — CLOSED 2026-11-23 as NOT REPRODUCED, not as a fix made for it: the W6 truth run drove 16 counted combinations (badminton|generic x n=5|8 x a winners' or losers' waiter x patchEntrant|withdrawEntrantCascade), all accepted (pin \"W6 MB-009\", double-elim-truth.test.ts); status fixed is the schema's only closed state",
+      "title": "double elim withdraw of an entrant waiting for a TBD opponent is refused (422 WRONG_PHASE)",
       "issue": null,
       "cell": "double_elim|generic",
       "variant": "score",
@@ -144,7 +144,7 @@
       "fence": "ko-withdraw-waiting-on-tbd",
       "match": "fixture has an unassigned entrant (bye/TBD)",
       "wave": "W6",
-      "status": "fixed",
+      "status": "not_reproduced",
       "found": "2026-10-01",
       "runId": "w1drv-t16-model-g1"
     },

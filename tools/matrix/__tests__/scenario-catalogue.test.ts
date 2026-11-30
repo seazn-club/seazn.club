@@ -331,6 +331,21 @@ describe("regression cases (R29)", () => {
     expect(parseRegressions(file(base))).toHaveLength(1);
     expect(() => parseRegressions(file(base, base))).toThrow(/duplicate/);
   });
+  // W6 app PR A, Task 12b (M1): a case closed without a fix is `not_reproduced` - a third state, neither open nor fixed.
+  it("W6 status not_reproduced is accepted, and such a case is never counted as fixed or open", () => {
+    const cases = parseRegressions(file({ ...base, id: "MB-001", status: "open" }, { ...base, id: "MB-002", status: "fixed" }, { ...base, id: "MB-003", status: "not_reproduced" }));
+    expect(cases.map((c) => c.status)).toEqual(["open", "fixed", "not_reproduced"]);
+    const by = (status: string) => cases.filter((c) => c.status === status).map((c) => c.id);
+    expect([by("open"), by("fixed"), by("not_reproduced")], "each case is in exactly one state").toEqual([["MB-001"], ["MB-002"], ["MB-003"]]);
+    // It does not take part in the open-twin guard: two not_reproduced twins with no trigger parse, two open ones do not.
+    const twin = (id: string, status: string) => ({ ...base, id, cell: "double_elim|generic", check: "model-refusal-named", match: "would strand home_slot_label", fence: "ko-generate-after-roster-change", status });
+    expect(parseRegressions(file(twin("MB-007", "not_reproduced"), twin("MB-010", "not_reproduced")))).toHaveLength(2);
+    expect(() => parseRegressions(file(twin("MB-007", "open"), twin("MB-010", "open")))).toThrow(/share a cell, a check and a match/);
+    // The committed file: MB-009 is the one case closed with no fix, and the file holds no other.
+    const committed = loadRegressions();
+    expect(committed.filter((c) => c.status === "not_reproduced").map((c) => c.id)).toEqual(["MB-009"]);
+    expect(committed.find((c) => c.id === "MB-009")!.title, "the title describes the symptom; the state is the status field's").not.toMatch(/CLOSED|NOT REPRODUCED|status/i);
+  });
   it("every field is guarded: a missing one, and each wrong value for it, is refused", () => {
     // Keyed by the entry's own fields, so a new field without a refusal case is a type error.
     const BAD: Readonly<Record<keyof typeof base, readonly unknown[]>> = {
@@ -347,7 +362,7 @@ describe("regression cases (R29)", () => {
       fencesOn: ["true", 0, null],
       fence: ["", "no-such-fence"],
       match: ["", " ", "POST", "the second leg"],
-      status: ["stale"],
+      status: ["stale", "closed", "not-reproduced"],
       found: ["YYYY-MM-DD", "2026-9-28"],
       runId: [""],
     };
@@ -509,11 +524,14 @@ describe("regression cases (R29)", () => {
   /** Cases a product fix closed: still committed (their evidence still holds the failure), status `fixed` — and only
    *  these. W4 app-A Task 8 (FX-G2): a knockout's Generate after a roster change reconciles (MB-004, MB-005). W5 app PR A
    *  Task 2 (X-CU-6): a league's or group's does too, by (pair, leg) (MB-001, #879). W6 app PR A Task 12: a double elimination's does,
-   *  by lane role (MB-007, MB-010), and MB-009 is closed because it never reproduced (no fix was made for it). */
+   *  by lane role (MB-007, MB-010). */
   const FIXED_CASES: ReadonlyMap<string, string> = new Map([
     ["MB-001", "W5 app-A T2"], ["MB-004", "W4 app-A T8"], ["MB-005", "W4 app-A T8"],
-    ["MB-007", "W6 app-A T12"], ["MB-009", "W6 app-A T12 (not reproduced)"], ["MB-010", "W6 app-A T12"],
+    ["MB-007", "W6 app-A T12"], ["MB-010", "W6 app-A T12"],
   ]);
+  /** Cases closed WITHOUT a fix: the finding was driven again and did not reproduce, and no code was changed for it (W6 app-A T12, Task 12b M1:
+   *  MB-009, the double-elimination withdraw on a TBD - W4's withdrawal rework had already closed it). Status `not_reproduced`, never `fixed`. */
+  const NOT_REPRODUCED_CASES: ReadonlyMap<string, string> = new Map([["MB-009", "W6 app-A T12 truth run (16 combinations, pin W6 MB-009)"]]);
   it("T15-R5: every new failure in a committed model report is a committed case (open, or fixed by the named fix in FIXED_CASES) — its cell, check, seed, path, replayPath, bound and fences — save the named pre-fix W1b history (T16-R4 m-7)", () => {
     type Cell = { cell: string; verdict: string; maxCommands: number; fences: boolean; failure: { check: string; seed: number; path: string; replayPath: string | null } | null };
     const found: { runId: string; cell: Cell; failure: NonNullable<Cell["failure"]> }[] = [];
@@ -539,12 +557,15 @@ describe("regression cases (R29)", () => {
       const r = cases.find((c) => c.cell === cell.cell && c.check === failure.check && c.seed === failure.seed && c.path === failure.path);
       expect(r, `${runId} ${cell.cell}: NEW ${failure.check} (seed ${failure.seed}, path ${failure.path}) is not a committed case`).toBeDefined();
       expect({ replayPath: r?.replayPath, maxCommands: r?.maxCommands, fencesOn: r?.fencesOn, runId: r?.runId, status: r?.status }, r?.id)
-        .toEqual({ replayPath: failure.replayPath, maxCommands: cell.maxCommands, fencesOn: cell.fences, runId, status: r !== undefined && FIXED_CASES.has(r.id) ? "fixed" : "open" });
+        .toEqual({ replayPath: failure.replayPath, maxCommands: cell.maxCommands, fencesOn: cell.fences, runId, status: r === undefined ? "open" : FIXED_CASES.has(r.id) ? "fixed" : NOT_REPRODUCED_CASES.has(r.id) ? "not_reproduced" : "open" });
       checked++;
     }
     expect(checked).toBe(found.length);
-    // Every fixed case is one a fix names, and every named fix is a committed fixed case.
+    // Every fixed case is one a fix names, and every named fix is a committed fixed case; the not-reproduced ones are a separate, disjoint list.
     expect(cases.filter((c) => c.status === "fixed").map((c) => c.id).sort()).toEqual([...FIXED_CASES.keys()].sort());
+    expect(cases.filter((c) => c.status === "not_reproduced").map((c) => c.id).sort()).toEqual([...NOT_REPRODUCED_CASES.keys()].sort());
+    expect([...NOT_REPRODUCED_CASES.keys()].filter((id) => FIXED_CASES.has(id)), "a case is fixed or not reproduced, never both").toEqual([]);
+    expect(NOT_REPRODUCED_CASES.size, "anti-vacuity: the not-reproduced list is not empty").toBeGreaterThan(0);
     console.info(`T15-R5: ${checked} NEW failure(s), each a committed case; exempt ${JSON.stringify(Object.fromEntries(exempted))}`);
   });
   // Controller ruling Q1 (W1c Task 2): a fence named for a case post-dates its

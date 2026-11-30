@@ -299,7 +299,11 @@ const RegressionSchema = z.strictObject({
    *  other check, which never carries the product's answer: null names those
    *  (final batch FB-3). A trivial match is refused (trivialMatch). */
   match: z.string().min(1).nullable(),
-  status: z.enum(["open", "fixed"]),
+  /** `open`: the product still fails this way (the replay must reproduce it). `fixed`: a product change closed it. `not_reproduced`
+   *  (W6 app PR A, Task 12b): the finding was driven again and the product did NOT fail, with no change made for it (MB-009) - closed
+   *  without a fix, and never counted as one. Only `open` names a failure (`regressionFor`) or takes part in the collision guard; the other two
+   *  are replayed as "a case that must stay quiet", so either coming back is a NEW failure. */
+  status: z.enum(["open", "fixed", "not_reproduced"]),
   found: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   runId: z.string().min(1),
 }).superRefine((r, ctx) => {

@@ -27,7 +27,7 @@ export interface Fence { readonly id: string; readonly issue: string | null; rea
  *  w1drv-t16-model-g1) is LIFTED by W6 app PR A Task 12: the case did NOT reproduce on 2026-11-23 (16 counted combinations of
  *  badminton|generic x n=5|8 x a winners'-bracket or losers'-bracket waiter x the two withdrawal doors, all accepted - the pin
  *  `W6 MB-009` in apps/web double-elim-truth.test.ts; the model replay with fences off ran 5 Withdraws, 5 accepted), so the model
- *  offers Withdraw on a double elimination again. MB-009 is `fixed` (no code of W6's closed it: W4's withdrawal rework did). */
+ *  offers Withdraw on a double elimination again. MB-009 is `not_reproduced` (no code of W6's closed it, and none was owed). */
 const WITHDRAW_ON_TBD_KINDS: readonly string[] = Object.freeze(["knockout", "stepladder"]);
 /** ko-generate-after-roster-change's stage kinds, per trigger branch (T16-R3). LIFTED on every kind: knockout (MB-005 added, MB-004
  *  withdrawn) by W4 app-A Task 8 (FX-G2), and double elim (MB-007 added, MB-010 withdrawn) by W6 app PR A Task 12 - a root

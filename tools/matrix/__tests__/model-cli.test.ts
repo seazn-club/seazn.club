@@ -791,16 +791,19 @@ describe("model.ts", () => {
       expect(rep.cells.map((c) => [c.verdict, c.failure?.known ?? null, c.failure?.ambiguous ?? null])).toEqual([["new-failure", null, [a.id, b.id]]]);
     });
 
-    it("a FIXED regression that comes back is a NEW failure (exit 1); one that stays fixed is ok (exit 0)", async () => {
-      const io = capture();
-      await runModel(deps({ fault879: true }), ["--run-id", "rf1", "--report-dir", reportDir(), ...ONE, "--no-fences"]);
-      const reg = completedStub(io.out(), { status: "fixed" });
-      const io2 = capture();
-      expect(await runModel(deps({ fault879: true, regs: [reg] }), ["--run-id", "rf2", "--report-dir", reportDir(), "--regressions"])).toBe(1);
-      expect(failureLine(io2.out())).toMatch(/\(NEW\)/);
-      capture();
-      expect(await runModel(deps({ fault879: false, regs: [reg] }), ["--run-id", "rf3", "--report-dir", reportDir(), "--regressions"])).toBe(0);
-    });
+    // W6 Task 12b (M1): a case closed WITHOUT a fix (`not_reproduced`) is held to the same: it must stay quiet, and coming back is NEW.
+    for (const closed of ["fixed", "not_reproduced"] as const) {
+      it(`a ${closed.toUpperCase()} regression that comes back is a NEW failure (exit 1); one that stays closed is ok (exit 0)`, async () => {
+        const io = capture();
+        await runModel(deps({ fault879: true }), ["--run-id", "rf1", "--report-dir", reportDir(), ...ONE, "--no-fences"]);
+        const reg = completedStub(io.out(), { status: closed });
+        const io2 = capture();
+        expect(await runModel(deps({ fault879: true, regs: [reg] }), ["--run-id", "rf2", "--report-dir", reportDir(), "--regressions"])).toBe(1);
+        expect(failureLine(io2.out())).toMatch(/\(NEW\)/);
+        capture();
+        expect(await runModel(deps({ fault879: false, regs: [reg] }), ["--run-id", "rf3", "--report-dir", reportDir(), "--regressions"])).toBe(0);
+      });
+    }
 
     it("carry G-2: a committed case whose variant is not its sport's is refused (exit 2) before the DB", async () => {
       const io = capture();
