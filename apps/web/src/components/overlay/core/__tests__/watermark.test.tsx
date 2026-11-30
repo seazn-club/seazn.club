@@ -93,7 +93,7 @@ describe("R14 — one watermark on every design × scene", () => {
     const mark = markOf(render({}));
     expect(mark).toMatch(/^<img /);
     expect(mark).toContain('src="/brand/seazn-logo-night-tight.png"');
-    expect(mark).toContain('alt="Seazn Club"');
+    expect(mark).toContain(`alt="${dictOf("en")["overlay.watermark.alt"]}"`);
     expect(mark).not.toContain("href");
     expect(render({})).not.toMatch(/<a [^>]*>\s*<img [^>]*data-testid="ovl-watermark"/);
   });
@@ -175,5 +175,20 @@ describe("R14 — no \"Powered by\" anywhere", () => {
       }
     }
     expect(checked, "anti-vacuity").toBe(LOCALES.length * SPORT_PER_DESIGN.length * (OVERLAY_SCENES.length + 1));
+  });
+});
+
+// R62 (owner 2026-11-30): every word the overlay draws comes from the dictionary — the watermark's text alternative too.
+describe("R62 — the watermark's text alternative is the locale's own", () => {
+  it("every locale declares it, and the drawn mark carries that locale's value", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const dict = dictOf(locale);
+      const alt = dict["overlay.watermark.alt"];
+      expect(alt, `${locale}: overlay.watermark.alt`).toBeTruthy();
+      expect(markOf(render({ dict })), locale).toContain(`alt="${alt}"`);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
   });
 });

@@ -5236,6 +5236,7 @@ export type DictionaryKey =
   | "overlay.toss.servesFirst"
   | "overlay.toss.wonAndElected"
   | "overlay.watchLive"
+  | "overlay.watermark.alt"
   | "pad.activity.empty"
   | "pad.activity.heading"
   | "pad.activity.partial"

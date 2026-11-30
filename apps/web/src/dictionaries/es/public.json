@@ -778,6 +778,7 @@
   "overlay.chase.revised": "Revisado",
   "overlay.chase.need": "Faltan {runs}",
   "overlay.chase.needBalls": "Faltan {runs} en {balls} bolas",
+  "overlay.watermark.alt": "Seazn Club",
   "overlay.watchLive": "Ver en directo",
   "overlay.replay": "Repetición",
   "overlay.slate.warmingHeadlineVs": "{home} vs {away}",

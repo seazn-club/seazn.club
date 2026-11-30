@@ -1,0 +1,165 @@
+// R62 (owner 2026-11-30): every word the overlay draws is in the org's language. "A sweep renders every design × scene ×
+// locale and fails on any English dictionary value appearing in a non-English render, names/numbers/codes excepted; it
+// reports its count (0 = fail)."
+//
+// The renders are the staff gallery's — the REAL page and the REAL client component, so every design the table hands
+// out, every sport, scene, state, moment sample, Result-card variant and sponsor slot the gallery declares — once per
+// non-English locale on disk. Only each cell's overlay (`ovl-preview`) is read; the gallery's own chrome is not the
+// broadcast.
+//
+// What counts as "an English dictionary value": every literal run (≥ 2 letters) of every `en` value the overlay's two
+// dictionaries hold (`public`, which the stage reads, and `ui`, which the Result card's decided sentences come from),
+// split at its `{placeholders}`, where that key's locale value DIFFERS — and that the locale itself never writes (a
+// cognate such as "Set" is the locale's own word too). It is found only as a WHOLE run of words, never inside a longer
+// word. Names are the gallery's own declared data (sides, the card's competition and stage, sponsor names) and are
+// lifted out of the text before the scan; numbers and team codes are not dictionary values, so they never match.
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { GALLERY_SPONSOR_CARDS } from "@/components/overlay/gallery-matrix";
+import { GALLERY_SIDES, GALLERY_SLATE_META } from "@/server/overlay/gallery-snapshots";
+
+const { resolveLocale } = vi.hoisted(() => ({ resolveLocale: vi.fn(async () => "en") }));
+vi.mock("@/lib/admin", () => ({ requireStaff: vi.fn(async () => ({ id: "staff-1", is_staff: true })) }));
+vi.mock("@/lib/resolve-locale", () => ({ resolveLocale }));
+
+const DICT = join(dirname(fileURLToPath(import.meta.url)), "../../../../dictionaries");
+const LOCALES = readdirSync(DICT, { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => d.name);
+const NAMESPACES = ["public", "ui"] as const;
+const dictOf = (locale: string): Record<string, string> =>
+  Object.assign({}, ...NAMESPACES.map((ns) => JSON.parse(readFileSync(join(DICT, locale, `${ns}.json`), "utf8"))));
+
+const LETTERS = /\p{L}/gu;
+/** A value's literal runs: split at its placeholders, whitespace collapsed, ≥ 2 letters each. */
+const runsOf = (value: string): string[] =>
+  value
+    .split(/\{[^}]*\}/)
+    .map((run) => run.replace(/\s+/g, " ").trim())
+    .filter((run) => (run.match(LETTERS) ?? []).length >= 2);
+
+/** The English runs a `locale` render must not show: from keys whose value differs, less every run the locale itself
+ *  writes as whole words anywhere in its own values (fr writes "Toss" inside "Toss en attente", so "Toss" is French
+ *  too there). */
+function forbiddenIn(locale: string, en: Record<string, string>): Set<string> {
+  const own = dictOf(locale);
+  const out = new Set<string>();
+  for (const [key, value] of Object.entries(en)) {
+    if (own[key] === value) continue;
+    for (const run of runsOf(value)) out.add(run);
+  }
+  const longest = Math.max(1, ...[...out].map((run) => run.split(" ").length));
+  for (const run of Object.values(own).flatMap(runsOf)) {
+    const words = run.split(" ");
+    for (let i = 0; i < words.length; i++) {
+      let span = "";
+      for (let j = i; j < Math.min(words.length, i + longest); j++) {
+        span = j === i ? words[j]! : `${span} ${words[j]}`;
+        out.delete(span);
+      }
+    }
+  }
+  return out;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s: string) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
+    e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITIES[e] ?? m),
+  );
+
+/** Every piece of text a viewer can be given: text nodes, and the alt/aria-label/title attributes. */
+function textsOf(html: string): string[] {
+  const attrs = [...html.matchAll(/\s(?:alt|aria-label|title)="([^"]*)"/g)].map((m) => m[1]!);
+  const nodes = html.split(/<[^>]*>/);
+  return [...nodes, ...attrs].map((t) => decode(t).replace(/\s+/g, " ").trim()).filter((t) => t !== "");
+}
+
+/** The gallery's own declared names, longest first, so a long name is lifted before a name it contains. */
+const NAMES = [
+  ...GALLERY_SIDES.map((s) => s.name),
+  GALLERY_SLATE_META.competition,
+  GALLERY_SLATE_META.stage,
+  ...GALLERY_SPONSOR_CARDS.map((c) => c.name),
+].sort((a, b) => b.length - a.length);
+
+function findElement(node: ReactNode, match: (el: ReactElement) => boolean): ReactElement | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findElement(child, match);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+  if (!isValidElement(node)) return undefined;
+  if (match(node)) return node;
+  return findElement((node.props as { children?: ReactNode }).children, match);
+}
+
+/** Each cell's overlay markup, in `locale`: the gallery page's own props, the overlay part of each figure only. */
+async function renderOverlays(locale: string): Promise<{ cells: number; overlays: Map<string, string> }> {
+  resolveLocale.mockResolvedValue(locale);
+  const { OverlayGallery } = await import("../overlay-gallery");
+  const { default: Page } = await import("../page");
+  const tree = (await Page({ searchParams: Promise.resolve({}) })) as ReactElement;
+  const gallery = findElement(tree, (el) => el.type === OverlayGallery);
+  expect(gallery, "the page renders an <OverlayGallery>").toBeDefined();
+  const props = gallery!.props as Parameters<typeof OverlayGallery>[0];
+  const html = renderToStaticMarkup(<OverlayGallery {...props} />);
+  const overlays = new Map<string, string>();
+  for (const part of html.split("<figure").slice(1)) {
+    const key = /data-gallery-cell="([^"]+)"/.exec(part)?.[1];
+    const at = part.indexOf('data-testid="ovl-preview"');
+    if (key === undefined || at < 0) continue;
+    overlays.set(decode(key), part.slice(part.lastIndexOf("<", at), part.indexOf("</figure>")));
+  }
+  return { cells: props.cells.length, overlays };
+}
+
+describe("R62 — no English dictionary word on a non-English overlay", () => {
+  const en = dictOf("en");
+  const others = LOCALES.filter((l) => l !== "en");
+
+  it("premise: the locales are on disk, and each has English runs it translates", () => {
+    expect(others.length, "anti-vacuity: non-English locales").toBeGreaterThanOrEqual(3);
+    for (const locale of others) expect(forbiddenIn(locale, en).size, locale).toBeGreaterThan(0);
+  });
+
+  it.each(LOCALES.filter((l) => l !== "en"))(
+    "%s: every gallery overlay (design × sport × scene × state × moment × result × sponsor) draws none",
+    async (locale) => {
+      const forbidden = forbiddenIn(locale, en);
+      const longest = Math.max(...[...forbidden].map((run) => run.split(" ").length));
+      const { cells, overlays } = await renderOverlays(locale);
+      expect(overlays.size, `${locale}: one overlay per declared cell`).toBe(cells);
+      let texts = 0;
+      const hits: string[] = [];
+      for (const [key, html] of overlays) {
+        for (const raw of textsOf(html)) {
+          let text = raw;
+          for (const name of NAMES) text = text.split(name).join(" ");
+          const words = text.split(" ").filter(Boolean);
+          texts++;
+          for (let i = 0; i < words.length; i++) {
+            for (let j = i + 1; j <= Math.min(words.length, i + longest); j++) {
+              const run = words.slice(i, j).join(" ");
+              if (forbidden.has(run)) hits.push(`${key}: "${run}" in "${raw.slice(0, 80)}"`);
+            }
+          }
+        }
+      }
+      // vitest silences console here: the counts go to a file when asked (`R62_COUNTS_FILE`), and are asserted below.
+      const line = `[R62] ${locale}: overlays ${overlays.size}, texts ${texts}, English runs watched ${forbidden.size}, hits ${hits.length}`;
+      if (process.env.R62_COUNTS_FILE) appendFileSync(process.env.R62_COUNTS_FILE, `${line}\n`);
+      expect(overlays.size, "anti-vacuity: overlays rendered").toBeGreaterThan(0);
+      expect(texts, "anti-vacuity: texts scanned").toBeGreaterThan(0);
+      const unique = [...new Set(hits)];
+      expect(unique.length, `${line}\n${unique.slice(0, 40).join("\n")}`).toBe(0);
+    },
+    120_000,
+  );
+});

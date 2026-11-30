@@ -21,10 +21,9 @@ const LOGO_WIDTH = 130;
  */
 export const WATERMARK_BOX: CanvasBox = { x: 1920 - 48 - LOGO_WIDTH, y: 36, width: LOGO_WIDTH, height: LOGO_HEIGHT };
 
-/** The product's name: a proper noun, the same in every locale, and the logo's text alternative. */
-const BRAND_NAME = "Seazn Club";
-
-export function OverlayWatermark(): React.ReactElement {
+/** R62 (owner 2026-11-30): every word the overlay draws comes from the dictionary — the logo's text alternative
+ *  (`overlay.watermark.alt`, the product's name in every locale) is handed in, never typed here. */
+export function OverlayWatermark(props: { alt: string }): React.ReactElement {
   return (
     // A plain <img>: the overlay is a 1920×1080 canvas scaled as a whole, so `next/image`'s responsive sizes have
     // nothing to choose between, and the logo must paint on the first frame of a broadcast.
@@ -33,7 +32,7 @@ export function OverlayWatermark(): React.ReactElement {
       data-testid="ovl-watermark"
       className="ovl-watermark"
       src="/brand/seazn-logo-night-tight.png"
-      alt={BRAND_NAME}
+      alt={props.alt}
       width={WATERMARK_BOX.width}
       height={WATERMARK_BOX.height}
       style={{

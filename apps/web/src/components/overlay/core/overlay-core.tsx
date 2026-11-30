@@ -319,7 +319,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
         {decision.scene !== null ? <OverlaySceneBackdrop scene={decision.scene} /> : null}
         {/* R14 + R24: the one Seazn mark, top-right, on every design and scene — above the backdrop, below every card
             (a scene card carrying its own Seazn logo covers it). */}
-        <OverlayWatermark />
+        <OverlayWatermark alt={msg("overlay.watermark.alt")} />
         {/* The sport's design draws the frame: the match card, the scorebug, the item on air (per-sport overlay T1). */}
         <design.Component frame={frame} />
         {/* R4 S7 (spec §3.4): the scene carousel, in the banner slot. It steps aside while any moment is on air — one
