@@ -142,17 +142,11 @@ export function chooseByeLine(lines: readonly ByeLineCandidate[], seeds: Readonl
   return best?.line.lineId ?? null;
 }
 
-/** The stage kinds whose ROOT bracket (no progression, no stored `qualified` field) reconciles when its roster moves: a knockout, and (W6
- *  Task 12) a double elimination, whose lines are keyed by lane role (`DOUBLE_ELIM_IDENTITY`). The ONE list the gates read: Generate's branch
- *  (stages/generate-tx.ts), Start's `roster_drift` (schedule/publish.ts), the drift read's vacant lines (stages/roster-drift.ts) and the desk's
- *  Update draw (`knockoutUpdateDrawOffered`) - so they cannot disagree. A stepladder and a page playoff are root knockout kinds for LATE ENTRY
- *  (`ROOT_KNOCKOUT_KINDS`, open-entry-stages.ts) but have no reconcile. */
-export const RECONCILING_BRACKET_KINDS = ["knockout", "double_elim"] as const;
-export type ReconcilingBracketKind = (typeof RECONCILING_BRACKET_KINDS)[number];
-
-export function isReconcilingBracketKind(kind: string): kind is ReconcilingBracketKind {
-  return (RECONCILING_BRACKET_KINDS as readonly string[]).includes(kind);
-}
+// The list lives in its own import-free leaf (reconciling-bracket-kinds.ts) so tools/matrix's model can read it under plain node; re-exported
+// here so every existing importer of this module is untouched.
+import { RECONCILING_BRACKET_KINDS, isReconcilingBracketKind, type ReconcilingBracketKind } from "./reconciling-bracket-kinds.ts";
+export { RECONCILING_BRACKET_KINDS, isReconcilingBracketKind };
+export type { ReconcilingBracketKind };
 
 /** The division statuses that mean it has started (`DIVISION_STARTED_STATUSES`, usecases/stages/helpers.ts; `ENTRANT_LIST_LOCKED_STATUSES`). */
 const DIVISION_STARTED: readonly string[] = ["active", "completed"];

@@ -71,8 +71,13 @@ const STAGE_STANDALONE = "apps/web/src/lib/stage-standalone.ts";
 // generate wait names a row the sheet draws, never a second copy of the rule. Client-safe by its own header: its one value
 // import is ./fixture-bye.ts, whose one import is a TYPE from @seazn/engine/core (pinned below), so plain node loads both.
 const SWISS_SHELL = "apps/web/src/lib/swiss-shell.ts";
+// W6 Task 15: reconciling-bracket-kinds.ts is the PRODUCT's one list of the stage kinds whose root bracket reconciles when its roster moves
+// (knockout, double elimination) - Generate's branch, Start's drift gate and the desk's Update draw read it - and lib/model/commands.ts's
+// `Start` reads it rather than keep a second copy of "which kinds Start reconciles in place". Import-free (pinned below), so plain node
+// loads it with no alias; lib/bracket-reconcile.ts, whose own imports a plain node cannot resolve, re-exports it for the product.
+const RECONCILING_BRACKET_KINDS_FILE = "apps/web/src/lib/reconciling-bracket-kinds.ts";
 const FIXTURE_BYE = "apps/web/src/lib/fixture-bye.ts";
-const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL]);
+const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE]);
 const FORBIDDEN = ["run-suite", "pack-schema", "seed.ts", "seed-plan", "validate-pack", "scripts/smoke"];
 const TYPE_ONLY = new Set(["lib/invariants.ts", "lib/observed.ts"]);
 // The bench is also the @seazn/bench workspace (2026-10-04). A bare
@@ -200,6 +205,17 @@ describe("tools/matrix import boundary", () => {
     const naming = MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === BRACKET_NEXT_MATCH)).map((m) => relative(MATRIX, m)).sort();
     // reference-bracket.ts cannot read it through the checks: w2b-checks → assertions.ts → reference-bracket.ts.
     expect(naming).toEqual(["lib/reference-bracket.ts", "lib/scenarios/w2b-checks.ts"]);
+  });
+
+  it("the product's reconciling-bracket-kinds list is a file plain node can load: it exists and imports nothing, and only the model's commands.ts names it, by a value import", () => {
+    const file = join(REPO, RECONCILING_BRACKET_KINDS_FILE);
+    expect(existsSync(file), RECONCILING_BRACKET_KINDS_FILE).toBe(true);
+    expect(importsOf(file), `${RECONCILING_BRACKET_KINDS_FILE} must stay import-free`).toEqual([]);
+    const naming = MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === RECONCILING_BRACKET_KINDS_FILE)).map((m) => relative(MATRIX, m));
+    expect(naming).toEqual(["lib/model/commands.ts"]);
+    // A value import (not `import type`): Start calls the predicate, so the file really is loaded under plain node.
+    const edge = importsOf(join(MATRIX, "lib/model/commands.ts")).filter((i) => i.spec.endsWith("/reconciling-bracket-kinds.ts"));
+    expect(edge.map((i) => [i.typeOnly, i.dynamic])).toEqual([[false, false]]);
   });
 
   it("the product's open-entry-stage predicate is a file plain node can load: it exists and imports nothing, and only the model's state.ts names it", () => {

@@ -18,6 +18,7 @@
 // see — an unknown.
 import fc from "fast-check";
 import { SETTLE_METHODS, forbidsLevelResult, foldMatchWithStoppage, type StageKind } from "@seazn/engine/core";
+import { isReconcilingBracketKind } from "../../../../apps/web/src/lib/reconciling-bracket-kinds.ts";
 import { RefusedCall, type OrganiserDriver, type PostedEvent } from "../driver/types.ts";
 import { isNamedRefusal, isTerminal } from "../observed.ts";
 import { FOLD_OPTIONS, lineupsFor } from "../fold.ts";
@@ -300,11 +301,12 @@ class Start extends Cmd {
       throw e;
     });
     m.started = true;
-    // W4 B2 fix round 1 (G1): Start reconciles a root knockout that already has its lines (usecases/schedule/publish.ts startDivision —
-    // the model's knockout rows are single-stage, so their stage is the root): an entrant added over them is placed here
+    // W4 B2 fix round 1 (G1), W6 Task 15: Start reconciles a root knockout or double elimination that already has its lines
+    // (usecases/schedule/publish.ts startDivision, over RECONCILING_BRACKET_KINDS - the model's bracket rows are single-stage,
+    // so their stage is the root): an entrant added over them is placed here
     // in place (a Start that would redraw is refused above), so the late entry is spent and a Generate after Start is the
     // named no-op. A league's Start draws nothing over its existing lines (#879's fence still reads the late entry).
-    if (m.stageKind === "knockout" && hadLines) m.lateEntry = false;
+    if (isReconcilingBracketKind(m.stageKind) && hadLines) m.lateEntry = false;
     absorbFixtures(m, await d.listFixtures(m.divisionId));
   }
 }
