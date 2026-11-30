@@ -1042,6 +1042,11 @@ test("R2006 under Stage A: the Phone tab offers no score choice — the phone no
   const other = templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!.id;
   await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: other, overlayDelayMs: 2500 });
   expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  // Reset (the PUT's null clears the field back to the default; R2006's timing Reset), then 2.5 s again, as the panel's Reset did.
+  await putSettings(page, rig.fixtureId, { overlayDelayMs: null });
+  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: null });
+  await putSettings(page, rig.fixtureId, { overlayDelayMs: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
   await openReady(page, path);
   await expect(phoneBody.getByTestId("stream-phone-note"), "after a reload: the note still").toBeVisible();
   await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
@@ -1060,6 +1065,8 @@ test("R2006 under Stage A: the Phone tab offers no score choice — the phone no
   expect(createdRes.status(), `Go live is accepted: ${JSON.stringify(answer)}`).toBeLessThan(300);
   const camSid = answer.data!.sessionId!;
   expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: other, overlay_delay_ms: 0 });
+  // A start copies the stored choice and never writes it: the row still holds the score, the style and 2.5 s.
+  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
   await endNow(page, rig.fixtureId, camSid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
 
