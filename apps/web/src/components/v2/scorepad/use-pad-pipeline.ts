@@ -1779,8 +1779,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // R55 — a Correct's replacement goes out with its bound void as ONE request: the void entry right behind it
         // (`submitCorrection` queues the two in one step). It is never sent on its own while the replacement is queued.
         // Absent (a record from before R55, or a void the tab lost after its pair was answered), the replacement still
-        // carries everything the request needs.
-        const boundVoid =
+        // carries everything the request needs. `let`: a Correct whose original never reached the server sends neither
+        // (below).
+        let boundVoid =
           next.replaces !== undefined && queued[1]?.type === "core.void" && queued[1].dropWith === next.idempotencyKey
             ? queued[1]
             : undefined;
@@ -1820,7 +1821,25 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               const withTarget = mergeEnvelopesIntoLedger(ledgerEventsRef.current, [resolution.envelope]);
               if (withTarget.length !== ledgerEventsRef.current.length) commitLedgerEvents(withTarget);
             }
-            if (resolution.kind === "unresolvable-permanent") {
+            if (resolution.kind === "unresolvable-permanent" && next.replaces !== undefined) {
+              // R55 review M2 — the event this Correct replaces never reached the server: it was this pad's own tap,
+              // queued when the Correct was made, then refused or dropped (`resolveVoidTargetId` answers permanent only
+              // for an own target that is in no ledger and was never acked). There is nothing to retire. The correction
+              // is the scorer's latest word on that tap, so it is recorded as a plain append — as it was before R55,
+              // when the replacement went out first — and its bound void, which the server could only refuse, leaves
+              // the queue unsent. Its slot is given back to every tap behind it, the way a refusal's is.
+              if (boundVoid !== undefined) {
+                const gone = new Set([boundVoid.idempotencyKey]);
+                const order = releaseRows(queued, gone);
+                await markDropped(store, boundVoid.idempotencyKey);
+                await reaimBehind(order, gone);
+                await refreshDepth();
+                boundVoid = undefined;
+              }
+              const plain: PendingEvent = { ...next };
+              delete plain.replaces;
+              eventToSend = plain;
+            } else if (resolution.kind === "unresolvable-permanent") {
               // Never silently dropped — the exact defect this pass fixes.
               // Surfaced exactly like any other permanent rejection, and
               // removed so it is not retried forever against a target that
@@ -1852,7 +1871,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               stalled = true;
               break;
             }
-            if (resolution.eventId !== targetId) {
+            if ((resolution.kind === "resolved" || resolution.kind === "same") && resolution.eventId !== targetId) {
               eventToSend =
                 next.type === "core.void" ? { ...next, payload: { event_id: resolution.eventId } } : { ...next, replaces: resolution.eventId };
             }
