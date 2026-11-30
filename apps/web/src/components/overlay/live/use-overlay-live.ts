@@ -34,6 +34,7 @@ import {
   type OverlayLiveTarget,
   type ReadOverlay,
 } from "./overlay-live-transport";
+import { e2eBridgeTransport } from "./e2e-bridge-transport";
 
 export type OverlayLiveDeps = {
   read: ReadOverlay;
@@ -44,7 +45,9 @@ export type OverlayLiveDeps = {
 
 const BROWSER_DEPS: OverlayLiveDeps = {
   read: readOverlay,
-  connect: connectOverlayChannel,
+  // CI's e2e builds (`NEXT_PUBLIC_E2E_REALTIME_BRIDGE=1`, inlined at build time) carry the channel over the e2e bridge;
+  // only the socket differs — the mint, the token route and the producer are the real ones (P1).
+  connect: process.env.NEXT_PUBLIC_E2E_REALTIME_BRIDGE === "1" ? e2eBridgeTransport : connectOverlayChannel,
   setTitle: (title) => {
     document.title = title;
   },

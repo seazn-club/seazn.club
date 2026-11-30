@@ -346,6 +346,10 @@ e2e_env() {
   # pre-minted round from the video fixture's call log, and a pre-mint pass answers `disabled: 1` unless the flag is exactly "1".
   export EXTERNAL_PLAY_PREMINT=1
   export EXTERNAL_PLAY_PRESENCE_PROOF=1
+  # e2e.yml's four Playwright jobs carry the overlay's channel over the e2e realtime bridge (per-sport overlay T2): no
+  # Realtime service here either. The public flag is baked in at BUILD time, so build with this env too.
+  export E2E_REALTIME_BRIDGE=1
+  export NEXT_PUBLIC_E2E_REALTIME_BRIDGE=1
 }
 
 # ===========================================================================

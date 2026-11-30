@@ -2814,3 +2814,24 @@ describe("e2e.yml's specs-only dispatch (the `specs` input and the e2e-specs job
     expect(steps[play]).toContain("run: npx playwright test --project=${{ matrix.project }} ${{ matrix.args }}\n");
   });
 });
+
+// The e2e realtime bridge (per-sport overlay T2, N3): every e2e.yml Playwright job sets both flags
+// (`e2e-realtime-bridge-guard.test.ts`), and a server ci-local.sh starts must match, or a local e2e run puts the overlay on
+// a socket with no Realtime behind it.
+describe("ci-local.sh's e2e_env carries the e2e realtime bridge", () => {
+  it("exports E2E_REALTIME_BRIDGE=1 and NEXT_PUBLIC_E2E_REALTIME_BRIDGE=1, and never E2E_REQUIRE_REALTIME", () => {
+    const sh = readFileSync(join(REPO_ROOT, "scripts/ci-local.sh"), "utf8");
+    const body = (/\ne2e_env\(\) \{\n([\s\S]*?)\n\}/.exec(sh)?.[1] ?? "")
+      .split("\n")
+      .filter((l) => !/^\s*#/.test(l))
+      .join("\n");
+    expect(body, "no e2e_env() in ci-local.sh").not.toBe("");
+    let checked = 0;
+    for (const flag of ["E2E_REALTIME_BRIDGE", "NEXT_PUBLIC_E2E_REALTIME_BRIDGE"]) {
+      expect(body, `ci-local.sh's e2e_env exports ${flag}=1`).toMatch(new RegExp(`^\\s*export ${flag}=1\\s*$`, "m"));
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+    expect(body).not.toMatch(/E2E_REQUIRE_REALTIME/);
+  });
+});

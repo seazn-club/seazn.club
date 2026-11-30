@@ -947,6 +947,14 @@ jobs:
       # "Open in app" buttons (fly.stg.toml sets the same; production does not). JOB level, so the BUILD bakes it in
       # and the Playwright runner reads it: open-in-app-buttons.spec.ts FAILS under CI without it rather than skipping.
       NEXT_PUBLIC_OPEN_IN_APP: "1"
+      # The e2e realtime bridge (per-sport overlay T2, P1). CI has no Realtime service, so the overlay's channel is carried
+      # by /api/e2e/realtime-bridge as server-sent events, fed by the bus tap in broadcast(): the server's flag turns on the
+      # tap and the route; the public one is baked into the BUILD and swaps only the overlay's socket (the mint, the token
+      # route and the producer stay real). JOB level, so both the server and the bundle see them. Never in a deploy config
+      # (lib/__tests__/e2e-realtime-bridge-guard.test.ts), and never E2E_REQUIRE_REALTIME job-wide: the overlay specs pass
+      # it to the kit per call.
+      E2E_REALTIME_BRIDGE: "1"
+      NEXT_PUBLIC_E2E_REALTIME_BRIDGE: "1"
       # sitemap.spec.ts: the sitemap's competition read is cached for an hour
       # when shipped (server/public-site/sitemap-cache.ts), and the spec proves
       # both halves of that — not re-read inside the window, picked up after
@@ -1891,6 +1899,9 @@ jobs:
       # "Open in app" buttons (fly.stg.toml sets the same; production does not). JOB level, so the BUILD bakes it in
       # and the Playwright runner reads it: open-in-app-buttons.spec.ts FAILS under CI without it rather than skipping.
       NEXT_PUBLIC_OPEN_IN_APP: "1"
+      # Same as e2e-parallel's: the e2e realtime bridge (see that job's comment).
+      E2E_REALTIME_BRIDGE: "1"
+      NEXT_PUBLIC_E2E_REALTIME_BRIDGE: "1"
       STRIPE_SECRET_KEY: sk_test_ci_e2e_dummy
       STRIPE_WEBHOOK_SECRET: whsec_e2e_payments
       SCHEDULING_AI_BASE_URL: "http://127.0.0.1:4319"
@@ -2286,6 +2297,9 @@ jobs:
       # "Open in app" buttons (fly.stg.toml sets the same; production does not). JOB level, so the BUILD bakes it in
       # and the Playwright runner reads it: open-in-app-buttons.spec.ts FAILS under CI without it rather than skipping.
       NEXT_PUBLIC_OPEN_IN_APP: "1"
+      # Same as e2e-parallel's: the e2e realtime bridge (see that job's comment).
+      E2E_REALTIME_BRIDGE: "1"
+      NEXT_PUBLIC_E2E_REALTIME_BRIDGE: "1"
       STRIPE_SECRET_KEY: sk_test_ci_e2e_dummy
       STRIPE_WEBHOOK_SECRET: whsec_e2e_payments
       SCHEDULING_AI_BASE_URL: "http://127.0.0.1:4319"
@@ -2782,6 +2796,9 @@ jobs:
       # "Open in app" buttons (fly.stg.toml sets the same; production does not). JOB level, so the BUILD bakes it in
       # and the Playwright runner reads it: open-in-app-buttons.spec.ts FAILS under CI without it rather than skipping.
       NEXT_PUBLIC_OPEN_IN_APP: "1"
+      # Same as e2e-parallel's: the e2e realtime bridge (see that job's comment).
+      E2E_REALTIME_BRIDGE: "1"
+      NEXT_PUBLIC_E2E_REALTIME_BRIDGE: "1"
       STRIPE_SECRET_KEY: sk_test_ci_e2e_dummy
       STRIPE_WEBHOOK_SECRET: whsec_e2e_payments
       SCHEDULING_AI_BASE_URL: "http://127.0.0.1:4319"
