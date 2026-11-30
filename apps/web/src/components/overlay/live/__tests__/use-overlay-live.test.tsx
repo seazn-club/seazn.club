@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import type { ChannelEvents } from "../overlay-live-transport";
+import type { ChannelEvents, ReadOverlay } from "../overlay-live-transport";
 import { useOverlayLive, type OverlayLiveDeps } from "../use-overlay-live";
 
 const NOW = 1_700_000_000_000;
@@ -21,7 +21,7 @@ const data = (seq: number): OverlayLiveData => ({ status: "in_play", summary: nu
 /** A fake server whose score is `server.seq`; every read answers with the score as it is when the read is MADE. */
 function fakes() {
   const server = { seq: 1 };
-  const read = vi.fn(async () => data(server.seq));
+  const read = vi.fn<ReadOverlay>(async () => data(server.seq));
   let on!: ChannelEvents;
   const close = vi.fn();
   const connect = vi.fn(async (_t: unknown, events: ChannelEvents) => {
@@ -393,7 +393,7 @@ describe("useOverlayLive on every host (per-sport overlay T2)", () => {
       f.channel().changed();
       await settle();
       expect(f.read, "one more for the one change").toHaveBeenCalledTimes(2);
-      const target = f.read.mock.calls[0]![0] as unknown as HostTarget & { fixtureId: string };
+      const target = f.read.mock.calls[0]![0];
       expect(target.host).toBe(host);
       if (host === "compositor") expect(target.relay, "the compositor's read carries its relay access").toEqual({ sid: "s1", st: "st1" });
       else expect(target.relay, "a host never carries a credential it was not given").toBeUndefined();
