@@ -83,33 +83,33 @@ export function SeaznPlayer({ src, title, unavailable, liveLabel, reconnecting, 
         preload="none"
         className="ph-no-capture absolute inset-0 h-full w-full"
       />
+      {/* The live signal's own pill, top-left: "Live" while video arrives; R64, "Live stream reconnecting…" IN ITS PLACE while the server
+          says the live input is disconnected (the island decides, seazn-video-reconnecting.ts). The top edge keeps the line clear of the
+          picture's centre (the browser's own play button and buffering ring) and of the controls along the bottom at every width, and
+          taps fall through to the player. One pill, not two: the line starts with what the chip says, and at 320 px the two side by side
+          would wrap the line down into the centre. The amber, pulsing dot is the chip's own dot turned to "not arriving". The pill sits in
+          a polite status region mounted with the live player, so a screen reader hears the line arrive (and "Live" come back). */}
       {liveLabel ? (
-        <span className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-sm font-semibold text-white">
-          <span aria-hidden className="h-2 w-2 rounded-full bg-emerald-400" />
-          {liveLabel}
-        </span>
-      ) : null}
-      {/* R64: over the middle of the picture, clear of the chip (top) and the controls (bottom), and never in the way of a tap. The
-          amber dot is the Live chip's own dot turned to "not arriving": the same grammar, so it reads as the live signal's state. `px-3`
-          keeps the English line on ONE line in a 320 px page's stage (measured: `px-4` wrapped it by 2 px); a longer locale wraps, balanced. */}
-      {liveLabel ? (
-        <div
-          data-testid="seazn-player-status"
-          role="status"
-          className="pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-center"
-        >
+        <div data-testid="seazn-player-status" role="status" className="pointer-events-none absolute inset-x-3 top-3 flex items-start">
           {reconnecting ? (
             <p
               data-testid="seazn-player-reconnecting"
-              className="flex max-w-full items-center gap-2 rounded-2xl bg-black/75 px-3 py-2 text-balance text-center text-sm font-semibold text-white"
+              className="flex max-w-full items-center gap-2 rounded-2xl bg-black/75 px-3 py-1 text-balance text-sm font-semibold text-white"
             >
               <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse" />
               {reconnecting}
             </p>
-          ) : null}
+          ) : (
+            <span data-testid="seazn-player-live" className="flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-sm font-semibold text-white">
+              <span aria-hidden className="h-2 w-2 rounded-full bg-emerald-400" />
+              {liveLabel}
+            </span>
+          )}
         </div>
       ) : null}
-      {failed ? (
+      {/* R64 review I1: one message at a time. While the line says the stream is reconnecting, the drop IS why the player gave up, so the
+          "can't play" note stays away (at a phone's 200 px stage the two collided); the island's next read rebuilds the player as before. */}
+      {failed && !reconnecting ? (
         <p
           data-testid="seazn-player-unavailable"
           role="status"

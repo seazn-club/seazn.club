@@ -1413,14 +1413,21 @@ describe("R64: the live player says the stream is reconnecting while the server 
     return m === null ? null : { tag: m[1]!, body: m[2]! };
   };
 
-  it("EMPTY CASE FIRST: a live answer with no word, and one saying connected, draw NO line — the live player keeps an empty status region; a replay player has none", () => {
+  /** The Live pill's decoded text, or null when it is not drawn. */
+  const livePill = (body: string): string | null => {
+    const m = /<span data-testid="seazn-player-live"[^>]*>(.*?)<\/span>$/.exec(body);
+    return m === null ? null : unescapeHtml(m[1]!.replace(/<[^>]*>/g, ""));
+  };
+
+  it("EMPTY CASE FIRST: a live answer with no word, and one saying connected, draw NO line — the live player's status region holds only the Live pill; a replay player has none", () => {
     for (const [name, video] of [["no word", liveAnswer()], ["connected", liveAnswer("connected")]] as const) {
       const out = html(video);
       expect(count(out, /data-testid="seazn-player"/g), `${name}: premise, the live player is drawn`).toBe(1);
       expect(lines(out), name).toEqual([]);
       const r = region(out);
       expect(r, `${name}: the live player's status region is mounted before any line, so a screen reader hears the line arrive`).not.toBeNull();
-      expect(r!.body, `${name}: and it is empty`).toBe("");
+      expect(livePill(r!.body), `${name}: and it holds the Live pill, nothing else`).toBe(labels.live);
+      expect(r!.body, `${name}: no line`).not.toContain("seazn-player-reconnecting");
     }
     const replay = html(answer({ replay: [part(1)] }));
     expect(count(replay, /data-testid="seazn-player"/g), "premise: a replay player is drawn").toBe(1);
@@ -1428,18 +1435,22 @@ describe("R64: the live player says the stream is reconnecting while the server 
     expect(lines(replay)).toEqual([]);
   });
 
-  it("disconnected: ONE line in the owner's words, inside the player's frame, in a polite status region that never takes a tap; the video keeps its controls and the Live chip stays", () => {
+  it("disconnected: ONE line in the owner's words, IN THE LIVE PILL'S PLACE at the player's top edge (review M4: never over the centre's play button or the bottom controls), in a polite status region that never takes a tap; the video keeps its controls", () => {
     const out = html(liveAnswer("disconnected"));
     expect(labels.reconnecting, "the English dictionary holds the owner's words").toBe(OWNER_RECONNECTING_LINE);
     expect(lines(out)).toEqual([OWNER_RECONNECTING_LINE]);
     const r = region(out)!;
     expect(r, "the line sits in the player's status region").not.toBeNull();
     expect(r.tag).toContain('role="status"');
-    expect(r.tag.split(/[\s"]/), "laid over the picture, and taps fall through to the player's controls").toEqual(expect.arrayContaining(["absolute", "pointer-events-none"]));
+    const classes = r.tag.split(/[\s"]/);
+    expect(classes, "laid over the picture, and taps fall through to the player's controls").toEqual(expect.arrayContaining(["absolute", "pointer-events-none"]));
+    expect(classes, "pinned to the TOP edge").toContain("top-3");
+    expect(classes.filter((c) => /^(top-1\/2|bottom-|-?translate-y-)/.test(c)), "never centred, never at the bottom").toEqual([]);
     expect(r.body).toContain('data-testid="seazn-player-reconnecting"');
     expect(out, "inside the player's own frame").toMatch(/<div data-testid="seazn-player"[^>]*>[\s\S]*data-testid="seazn-player-status"/);
     expect(out).toMatch(/<video\b[^>]*\bcontrols=""/);
-    expect(out).toContain(`>${labels.live}<`);
+    expect(livePill(r.body), "the line takes the Live pill's place: one pill, so the two never wrap into the centre at 320 px").toBeNull();
+    expect(count(out, /data-testid="seazn-player-live"/g), "nowhere else either").toBe(0);
     expect(out, "the line is not hidden from assistive tech").not.toMatch(/data-testid="seazn-player-reconnecting"[^>]*aria-hidden/);
     expect(delayLines(out), "the delay line under the player is unchanged").toEqual([OWNER_DELAY_LINE]);
   });

@@ -649,9 +649,11 @@ test("Seazn live player on the match page: inside the viewport at its 16:9 stage
 // R64 (owner 2026-11-30, "apply rec"): a phone stream's network drops, Cloudflare holds the input for about three minutes, and the live
 // player stalls. While the server's word for the input viewers play is `disconnected`, the player says "Live stream reconnecting…" over its
 // picture. What a node test cannot see (classes 2 and 23): the line INSIDE the player's stage at every width (the longest locale wraps at
-// 320, never out of the stage or clipped), clear of the Live chip, a tap on it still reaching the player (it takes no pointer events: hit-
-// tested with elementFromPoint, not measured), the page never scrolling sideways, and the next read taking it away once video is back. The
-// word is a seeded sample (helpers/seazn-video-seed.ts `recordInputWord`: why, and where the producer is proved). Not serial.
+// 320, never out of the stage or clipped), IN THE LIVE PILL'S PLACE in the stage's top third (review M4: never over the browser's centre
+// play button or buffering ring, nor the controls along the bottom), a tap on it still reaching the player (it takes no pointer events:
+// hit-tested with elementFromPoint, not measured), the page never scrolling sideways, and the next read taking it away (and bringing the
+// Live pill back) once video is back. The word is a seeded sample (helpers/seazn-video-seed.ts `recordInputWord`: why, and where the
+// producer is proved). Not serial.
 /** R63/R64, the owner's words, typed here and never read back from the dictionary the page reads. */
 const RECONNECTING_LINE = "Live stream reconnecting…";
 test("R64 Seazn live player: a dropped input says 'Live stream reconnecting…' inside the stage at every width, and the read after the return takes it away", async ({ page }) => {
@@ -681,14 +683,14 @@ test("R64 Seazn live player: a dropped input says 'Live stream reconnecting…' 
     await player.scrollIntoViewIfNeeded();
     const stage = await player.boundingBox();
     const box = await line.boundingBox();
-    const chip = await player.getByText(publicEn["seaznVideo.live"], { exact: true }).boundingBox();
-    expect(stage && box && chip, "the stage, the line and the chip have boxes").toBeTruthy();
+    expect(stage && box, "the stage and the line have boxes").toBeTruthy();
+    await expect(player.getByTestId("seazn-player-live"), "the line takes the Live pill's place: one pill, never two").toHaveCount(0);
     expect(box!.x, "inside the stage, left").toBeGreaterThanOrEqual(stage!.x - 0.5);
     expect(box!.x + box!.width, `inside the stage, right, at ${vp!.width}px`).toBeLessThanOrEqual(stage!.x + stage!.width + 0.5);
     expect(box!.y, "inside the stage, top").toBeGreaterThanOrEqual(stage!.y - 0.5);
     expect(box!.y + box!.height, "inside the stage, bottom").toBeLessThanOrEqual(stage!.y + stage!.height + 0.5);
     expect(box!.x + box!.width, "inside the viewport").toBeLessThanOrEqual(vp!.width + 0.5);
-    expect(box!.y, "below the Live chip, never over it").toBeGreaterThanOrEqual(chip!.y + chip!.height);
+    expect(box!.y + box!.height, `in the stage's top third, clear of its centre and its bottom controls, at ${vp!.width}px`).toBeLessThanOrEqual(stage!.y + stage!.height / 3);
     const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.tagName ?? null, [box!.x + box!.width / 2, box!.y + box!.height / 2]);
     expect(hit, "a tap on the line reaches the player beneath it").toBe("VIDEO");
     const { clipped } = await overflowingIn(page, '[data-testid="seazn-video"]', "div,span,p,button,video", "the Seazn region was not in the DOM");
@@ -697,7 +699,85 @@ test("R64 Seazn live player: a dropped input says 'Live stream reconnecting…' 
 
     await recordInputWord(m, "connected");
     await expect(line, "the read after the return: video is back, the line goes").toHaveCount(0, { timeout: ONE_RE_READ_MS });
+    await expect(player.getByTestId("seazn-player-live"), "and the Live pill is back in its place").toHaveText(publicEn["seaznVideo.live"]);
     await expect(video, "and the live player stays").toBeVisible();
+    await expectNoHorizontalScroll(page);
+  } finally {
+    await finishSeaznMatch(m);
+  }
+});
+
+// PR #1335 review I1: ONE message at a time. A player that gives up (its address refused) says "The video can't play right now" until the
+// island's next read rebuilds it; during a drop that note and the reconnecting line were both on a 200 px stage, text over text. The drop
+// is why it gave up, so while the line shows the note stays away. A sampler in the page reads, every 100 ms, whether the note is in the
+// DOM and what `elementFromPoint` finds at five points of the line (its corners and centre): anything but the VIDEO there is something
+// painted over the line that takes the tap. Positive pair first: before any word, the same sampler SEES the note. The rebuild witnesses the
+// failure during the drop: the island replaces a player's element only after it gave up (public-fixture.spec.ts "a player that gave up").
+type R64Probe = { __r64: { noteSeen: boolean; samples: number; over: string[] }; __r64timer: number };
+test("R64 one message at a time: a player that gives up DURING a drop says only 'Live stream reconnecting…', never the can't-play note with it (320)", async ({ page }) => {
+  const vp = projectViewport();
+  test.skip(vp?.width !== 320, "one width: the rule is width-free, and 320 is where the line and the note collided (review I1)");
+  const LOGIN_MS = 30_000;
+  const SEED_MS = 60_000;
+  const FATAL_MS = 20_000;
+  const ONE_RE_READ_MS = SEAZN_VIDEO_POLL_FLOOR_MS + 15_000;
+  test.setTimeout(Math.max(FLOOR_MS, LOGIN_MS + SEED_MS + SEAZN_VIDEO_POLL_FLOOR_MS + 2 * (FATAL_MS + ONE_RE_READ_MS) + 6 * ROUTE_CHECK_MS));
+
+  await loginUi(page, `delivered+seazn-one-message-${TAG}-${projectTag()}@resend.dev`);
+  const m = await seedSeaznMatch(page, { name: `Seazn One Message ${TAG} ${projectTag()}`, ensurePro: true, live: true });
+  try {
+    const stub = await stubFakePlaybackHost(page, { healthy: false });
+    await page.goto(m.publicPath, { waitUntil: "load" });
+    await dismissCookieBanner(page);
+    const video = page.locator('[data-testid="seazn-player"] video');
+    const line = page.getByTestId("seazn-player-reconnecting");
+    const note = page.getByTestId("seazn-player-unavailable");
+    await expect(video, "the live player is on the page").toBeVisible({ timeout: SEAZN_VIDEO_POLL_FLOOR_MS });
+    await page.getByTestId("seazn-player").scrollIntoViewIfNeeded();
+    // A browser that plays HLS itself asks for nothing until play, and hls.js loads at once: play makes both ask. Not awaited (it stays
+    // pending with nothing to play).
+    const play = () => video.evaluate((el: HTMLVideoElement) => { el.muted = true; void el.play().catch(() => undefined); });
+    await page.evaluate(() => {
+      const w = window as unknown as R64Probe;
+      w.__r64 = { noteSeen: false, samples: 0, over: [] };
+      w.__r64timer = window.setInterval(() => {
+        if (document.querySelector('[data-testid="seazn-player-unavailable"]')) w.__r64.noteSeen = true;
+        const el = document.querySelector('[data-testid="seazn-player-reconnecting"]');
+        if (el === null) return;
+        const r = el.getBoundingClientRect();
+        const points: [number, number][] = [[r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + r.width / 2, r.top + r.height / 2], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4]];
+        for (const [x, y] of points) {
+          w.__r64.samples++;
+          const tag = document.elementFromPoint(x, y)?.tagName ?? "nothing";
+          if (tag !== "VIDEO") w.__r64.over.push(tag);
+        }
+      }, 100);
+    });
+    const probe = () => page.evaluate(() => ({ ...(window as unknown as R64Probe).__r64 }));
+
+    // 1. POSITIVE PAIR: no word yet; the player gives up, and the note shows. The sampler sees it.
+    await play();
+    await expect(note, "no drop heard: the refused address says the player cannot play").toBeVisible({ timeout: FATAL_MS });
+    await expect.poll(async () => (await probe()).noteSeen, { message: "the sampler sees the note when it is there" }).toBe(true);
+
+    // 2. The phone's network drops: the next read says so and rebuilds the player that gave up.
+    await recordInputWord(m, "disconnected");
+    await expect(line, "the drop reaches the page at the next read").toBeVisible({ timeout: ONE_RE_READ_MS });
+    await expect(note, "and the rebuilt player has no note").toHaveCount(0);
+    await page.evaluate(() => { (window as unknown as R64Probe).__r64 = { noteSeen: false, samples: 0, over: [] }; });
+
+    // 3. The rebuilt player gives up too, DURING the drop. The next read replacing its element is the witness that it did.
+    const dead = await video.elementHandle();
+    const asked = stub.requests.length;
+    await play();
+    await expect.poll(() => stub.requests.length, { message: "the rebuilt player asked for its address and was refused", timeout: FATAL_MS }).toBeGreaterThan(asked);
+    await expect.poll(() => dead!.evaluate((el) => el.isConnected), { message: "it gave up: the next read rebuilt it", timeout: ONE_RE_READ_MS }).toBe(false);
+    const seen = await probe();
+    await page.evaluate(() => window.clearInterval((window as unknown as R64Probe).__r64timer));
+    expect(seen.samples, "anti-vacuity: the line was sampled through the failure").toBeGreaterThan(0);
+    expect(seen.noteSeen, "the can't-play note never showed while the line did").toBe(false);
+    expect(seen.over, "nothing that takes a tap was ever painted over the line").toEqual([]);
+    await expect(line, "the line still says why").toHaveText(RECONNECTING_LINE);
     await expectNoHorizontalScroll(page);
   } finally {
     await finishSeaznMatch(m);
