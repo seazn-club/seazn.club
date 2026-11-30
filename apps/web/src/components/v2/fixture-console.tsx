@@ -23,7 +23,7 @@ import {
   type PositionGroupIn,
 } from "@/components/v2/lineup-editor";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
-import { ledgerAtStateTip } from "@/components/v2/ledger-catchup";
+import { ledgerAtStateTip, ledgerTip } from "@/components/v2/ledger-catchup";
 import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
 import {
   FixtureStreamPanel,
@@ -646,6 +646,10 @@ export function FixtureConsole({
   const router = useRouter();
   const [live, setLive] = useState<LiveState>(initialState);
   const [events, setEvents] = useState<EventIn[]>(initialEvents);
+  // The seqs of the pair on screen, for `resync`'s order guard (#1336 round 2, n3). A ref, not derived from `live` /
+  // `events` inside the callback: `resync` is keyed on `fixture.id` alone (see `handlePadEvents`), so it must read the
+  // latest pair without re-creating itself on every landing.
+  const shownSeqs = useRef({ state: initialState.last_seq, ledger: ledgerTip(initialEvents) });
   const [error, setError] = useState<string | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -752,6 +756,14 @@ export function FixtureConsole({
         if (state === null || typeof state !== "object" || !Array.isArray(all)) {
           throw Object.assign(new Error(), { name: "ResyncShapeError" });
         }
+        // Never land a pair OLDER than the one on screen (#1336 round 2, n3). Resyncs overlap — a pad ack's, a write's
+        // own, a tab return's — and the wire can answer them out of order. `last_seq` only grows: the ledger is
+        // append-only and every `match_states.last_seq` writer takes it from the ledger. So a pair below what is shown
+        // was read earlier, and landing it would put back exactly the stale ledger the catch-up above exists to
+        // prevent. Not a failure — what is on screen is newer — so it returns rather than throws. An EQUAL pair
+        // lands: a status can change at the same seq (an award cleared at last_seq 0).
+        if (state.last_seq < shownSeqs.current.state || ledgerTip(all) < shownSeqs.current.ledger) return;
+        shownSeqs.current = { state: state.last_seq, ledger: ledgerTip(all) };
         setLive(state);
         setEvents(all);
       } finally {

@@ -64,15 +64,35 @@ const sent = () =>
     return { expected_seq, type, payload };
   });
 
+/** A server that can exist (#1336 round 2, n1): `/state.last_seq` is always its own ledger's tip, and each accepted
+ *  POST appends its void at the next seq. A double that served `/state` ahead of an empty ledger made every resync a
+ *  torn pair the console now refuses (`ledger-catchup.ts`). `refuse(n)` answers the n-th POST with a refusal. */
+function serve(refuse: (n: number) => Error | undefined = () => undefined) {
+  const ledger = [...ROWS];
+  let n = 0;
+  vi.mocked(apiV1).mockImplementation(async (url: string, o?: RequestInit) => {
+    if (o?.method === "POST") {
+      n += 1;
+      const refusal = refuse(n);
+      if (refusal !== undefined) throw refusal;
+      const { payload } = (o as unknown as { json: { payload: { event_id: string } } }).json;
+      ledger.push({ ...row(`v${ledger.length + 1}`, ledger.length + 1, "core.void", payload), voids_event_id: payload.event_id });
+      return {};
+    }
+    if (url.includes("/events?")) return [...ledger];
+    return { status: "in_play", last_seq: ledger.length, summary: null, state: null, outcome: null };
+  });
+}
+const reads = (path: string) => vi.mocked(apiV1).mock.calls.filter(([u, o]) => u.includes(path) && (o as { method?: string } | undefined)?.method !== "POST").length;
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("document", { addEventListener: () => {}, removeEventListener: () => {}, activeElement: null });
-  vi.mocked(apiV1).mockImplementation(async (url: string) => {
-    if (url.includes("/events?")) return [] as EventIn[];
-    return { status: "in_play", last_seq: 5, summary: null, state: null, outcome: null };
-  });
+  serve();
 });
 afterEach(() => {
+  // Every resync read its ledger once: none was a torn pair re-read (or refused) because the double ran ahead.
+  expect(reads("/events?"), "one ledger read per /state read: the double is a server that can exist").toBe(reads("/state"));
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.mocked(apiV1).mockReset();
@@ -94,16 +114,7 @@ describe("the console hands the ledger panel 'Void back to here'", () => {
   });
 
   it("a refused step stops the sequence: the rest is not sent, and the line says how many were voided and why", async () => {
-    let n = 0;
-    vi.mocked(apiV1).mockImplementation(async (url: string, o?: RequestInit) => {
-      if (o?.method === "POST") {
-        n += 1;
-        if (n === 2) throw new ApiV1Error("conflict", 409, "SEQ_CONFLICT");
-        return {};
-      }
-      if (url.includes("/events?")) return [] as EventIn[];
-      return { status: "in_play", last_seq: 6, summary: null, state: null, outcome: null };
-    });
+    serve((n) => (n === 2 ? new ApiV1Error("conflict", 409, "SEQ_CONFLICT") : undefined));
     const island = renderIsland(FixtureConsole, props());
     (propsOf(panelOf(island.tree())!).onVoidBack as (ids: string[]) => void)(["b5", "b4", "w3"]);
     await vi.waitFor(() => expect(posts()).toHaveLength(2));
@@ -116,11 +127,7 @@ describe("the console hands the ledger panel 'Void back to here'", () => {
   });
 
   it("the server's own refusal reads in the reader's words, not the raw English message", async () => {
-    vi.mocked(apiV1).mockImplementation(async (url: string, o?: RequestInit) => {
-      if (o?.method === "POST") throw new ApiV1Error("A wicket can be undone only while it is the latest ball", 409, "UNDO_WICKET_NOT_LATEST");
-      if (url.includes("/events?")) return [] as EventIn[];
-      return { status: "in_play", last_seq: 5, summary: null, state: null, outcome: null };
-    });
+    serve(() => new ApiV1Error("A wicket can be undone only while it is the latest ball", 409, "UNDO_WICKET_NOT_LATEST"));
     const island = renderIsland(FixtureConsole, props());
     (propsOf(panelOf(island.tree())!).onVoidBack as (ids: string[]) => void)(["w3"]);
     await vi.waitFor(() => {

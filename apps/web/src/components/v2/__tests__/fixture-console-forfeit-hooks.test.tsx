@@ -32,15 +32,19 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
 
+/** The server the console was rendered from (`baseProps` and `serveLedger` set it). The default double answers ITS
+ *  ledger, with `/state.last_seq` at that ledger's tip, so every resync is a pair a real server can produce and never
+ *  OLDER than the page: the console re-reads a ledger behind its `/state` (`ledger-catchup.ts`) and never lands a pair
+ *  below the one on screen (#1336 round 2). */
+const server = vi.hoisted(() => ({ rows: [] as unknown[], status: "scheduled", state: null as unknown }));
+
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
     apiV1: vi.fn((url: string) => {
-      if (url.includes("/events")) return Promise.resolve([] as EventIn[]);
-      // `last_seq` agrees with the empty ledger above, as a real server's must (`ledger-catchup.ts`): a resync re-reads
-      // a ledger that is behind its `/state` and, past the bound, refuses the pair (#1336).
-      return Promise.resolve({ status: "in_play", last_seq: 0, summary: null, state: null, outcome: null });
+      if (url.includes("/events")) return Promise.resolve([...server.rows]);
+      return Promise.resolve({ status: server.status, last_seq: server.rows.length, summary: null, state: server.state, outcome: null });
     }),
   };
 });
@@ -64,12 +68,20 @@ const LEDGERS = { started: [START], in_play: [START, PLAY] };
 const rowsOf = (ledger: readonly EventEnvelope[]): EventIn[] =>
   ledger.map((e) => ({ id: e.id, seq: e.seq, type: e.type, payload: e.payload, recorded_at: "2026-10-09T10:00:00Z", voids_event_id: e.voids ?? null }));
 
+/** Make `ledger` what the default double's server holds from now on, folded at its tip. */
+function serveLedger(ledger: readonly EventEnvelope[], status: string) {
+  server.rows = rowsOf(ledger);
+  server.status = status;
+  server.state = ledger.length === 0 ? null : foldMatch(generic, CFG, LINEUPS, [...ledger]);
+}
+
 /** `in_play`: something was played; `started`: Start pressed, nothing played (ruling 112); `scheduled`: before the start. */
 type Shape = "in_play" | "started" | "scheduled";
 function baseProps(shape: Shape, noNextMatch = false) {
   const ledger = shape === "scheduled" ? [] : LEDGERS[shape];
   const status = shape === "scheduled" ? "scheduled" : "in_play";
   const live = { status, last_seq: ledger.length, summary: null, state: shape === "scheduled" ? null : foldMatch(generic, CFG, LINEUPS, ledger), outcome: null };
+  serveLedger(ledger, status);
   return {
     fixture: { id: "f1", status, scheduled_at: null, venue_name: null, court_name: null, round_no: 1, no_next_match: noNextMatch },
     sport,
@@ -407,10 +419,13 @@ describe("UI-1: the organiser's forfeit dialog carries stable hooks and sends th
 // Fix round 1 (review M-1, M-2).
 describe("UI-1 fix round 1: the preview follows the ledger, and an old refusal does not outlive the next write", () => {
   it("M-1: the console hands the open dialog its CURRENT model as `live`; the chips stay the snapshot taken at open", async () => {
-    // A resync while the dialog is open (here the one a SEQ_CONFLICT answer triggers) brings an empty ledger: the match
-    // is back before play. `live` follows it (Neither returns); `model`, the chips, does not.
+    // A resync while the dialog is open (here the one a SEQ_CONFLICT answer triggers) brings the play VOIDED: nothing is
+    // played again (ruling 112). A void is an append, so the server's ledger GROWS to [start, play, void play] — the
+    // shape X-RS-1 drives too; a resync never lands a pair older than the one shown (#1336 round 2). `live` follows it
+    // (Neither returns); `model`, the chips, does not.
     vi.mocked(apiV1).mockImplementationOnce(() => Promise.reject(new ApiV1Error("Score moved", 409, "SEQ_CONFLICT")));
     const { el, dialogEl } = openConsole("in_play");
+    serveLedger([START, PLAY, makeEnvelope(3, { type: "core.void", payload: {} }, PLAY.id)], "in_play");
     type M = { who: readonly string[] };
     const at = () => propsOf(dialogEl()!) as { model: M; live?: M | null };
     expect(at().live, "the console passes its current model").toBeTruthy();

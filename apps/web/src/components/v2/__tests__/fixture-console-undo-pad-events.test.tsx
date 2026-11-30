@@ -52,6 +52,9 @@ const api = vi.hoisted(() => ({
   /** R55 follow-up m5 (#1336) — when set, the ledger GET answers these in turn (the last one repeats) instead of
    *  `events`: a ledger read answered BEFORE an event `/state` already counts. */
   ledgers: null as EventIn[][] | null,
+  /** #1336 round 2 (n3) — when set, a GET takes its body NOW (the server as it is at the read) and answers only when
+   *  the test calls the resolver it parks here: a resync that is slow on the wire. */
+  parked: null as (() => void)[] | null,
   /** When set, `/state` resolves exactly this body (the ledger still answers
    *  `events`) — for server shapes the default double does not produce. */
   stateBody: null as unknown,
@@ -64,6 +67,12 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
     apiV1: vi.fn((url: string, options?: { method?: string; json?: unknown; signal?: AbortSignal }) => {
       api.calls.push({ url, options });
       if (options?.method === "POST") return Promise.resolve({});
+      if (api.parked !== null) {
+        const body = url.includes("/events")
+          ? [...api.events]
+          : (api.stateBody ?? { status: "in_play", last_seq: api.events.length, summary: null, state: {}, outcome: null });
+        return new Promise((resolve) => api.parked!.push(() => resolve(body)));
+      }
       if (api.malformed === "state" && !url.includes("/events")) return Promise.resolve(undefined);
       if (api.malformed === "events" && url.includes("/events")) return Promise.resolve({});
       if (api.hang) {
@@ -207,6 +216,7 @@ beforeEach(() => {
   api.malformed = null;
   api.stateBody = null;
   api.ledgers = null;
+  api.parked = null;
 });
 
 afterEach(() => {
@@ -413,31 +423,34 @@ describe("FixtureConsole — a resync whose 200 carried no usable body", () => {
   });
 
   it("a PRE-START fixture's empty ledger is a valid resync, and is APPLIED", async () => {
-    // The guard's other edge (review round 3). An empty array is what the
-    // ledger of a fixture nobody has started yet IS, and `/state` then answers
-    // `scheduled`, `last_seq: 0`, null summary and state — `getFixtureState`'s
-    // shape (server/usecases/fixtures.ts) for a fixture with no `match_states`
-    // row. A guard that read "empty" as "missing" would strand the console on
-    // whatever it held before. It opens here in play with one entry, so both
-    // setters leave a visible mark: `live` brings Start back, `events` takes
-    // Void last away.
-    const island = renderIsland(FixtureConsole, baseProps());
+    // The guard's other edge (review round 3). An empty array is what the ledger of a fixture nobody has started yet
+    // IS, so a guard that read "empty" as "missing" would refuse the whole pair and strand the console. #1336 round 2:
+    // the pair is one a server can produce AND not older than the page — a scheduled fixture whose entrant withdrew
+    // becomes a `walkover` (`withdrawal.ts`) with an award outcome, still at `last_seq` 0 over an empty ledger. So it is
+    // also the order guard's EQUAL edge: a status can change at the same seq, and that pair must land. `live` is the
+    // witness: the shape guard refuses the pair whole, so `live` moving proves the empty ledger was accepted.
+    const scheduled = { status: "scheduled", last_seq: 0, summary: null, state: null, outcome: null };
+    const props = { ...baseProps(), fixture: { ...baseProps().fixture, status: "scheduled" }, initialState: scheduled, initialEvents: [] };
+    const island = renderIsland(FixtureConsole, props);
     const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
     const startMatch = () => island.tree().find((e) => propsOf(e)["data-testid"] === "score-start-match");
-    expect(startMatch(), "an in-play bootstrap offers no Start").toBeUndefined();
-    expect(propsOf(findUndoLast(island.tree())).disabled).toBe(false);
+    expect(startMatch(), "a scheduled bootstrap offers Start").toBeDefined();
 
     api.events = [];
-    api.stateBody = { fixture_id: "f1", status: "scheduled", last_seq: 0, summary: null, state: null, outcome: null };
+    api.stateBody = {
+      fixture_id: "f1",
+      status: "walkover",
+      last_seq: 0,
+      summary: null,
+      state: null,
+      outcome: { kind: "award", winner: "away1", loser: "home1" },
+    };
     onEvents([padFired]);
     await vi.advanceTimersByTimeAsync(1000);
 
-    expect(() => island.rerender(baseProps()), "the console crashed applying a pre-start resync").not.toThrow();
-    expect(startMatch(), "live applied — status is scheduled, so Start is offered").toBeDefined();
-    expect(() => findUndoLast(island.tree()), "events applied — an empty ledger has no last entry to void").toThrow(
-      "Void last entry button not found",
-    );
-    expect(propsOf(startMatch()!).disabled, "padSyncing cleared by the finally").toBe(false);
+    expect(() => island.rerender(props), "the console crashed applying a pre-start resync").not.toThrow();
+    expect(startMatch(), "live applied — the walkover is no longer scheduled, so Start is gone").toBeUndefined();
+    expect(island.tree().find((e) => e.type === ScorePad), "…and decided: the pad is off the page").toBeUndefined();
   });
 
   it("send(): a write that lands but whose resync comes back bodiless says so in the operator's language", async () => {
@@ -520,6 +533,25 @@ describe("FixtureConsole — a resync whose ledger read is older than its /state
     expect(propsOf(findUndoLast(island.tree())).title).toContain("seq 3");
   });
 
+  // n2 (#1336 round 2): the flake's own shape. A DECIDED `/state` beside a ledger read before the ending: the catch-up
+  // terminates on the ending, and the console holds it even though the decided state takes the pad off the page.
+  it("a decided /state beside a ledger read before the ending: the ending lands, though the pad is gone", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    api.ledgers = [
+      [SEEDED, PAD_SCORED],
+      [SEEDED, PAD_SCORED, ENDING],
+    ];
+    // The forfeit's real outcome shape (the flake's `/state` body: `{kind: "award", winner, loser}`).
+    api.stateBody = { status: "forfeited", last_seq: 3, summary: null, state: {}, outcome: { kind: "award", winner: "away1", loser: "home1" } };
+    expect(findScorePad(island.tree()), "the pad is mounted before the decided pair lands").toBeDefined();
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ledgerReads(), "one re-read reached the decided tip, then it stopped").toBe(2);
+    expect(island.tree().find((e) => e.type === ScorePad), "the decided state took the pad off the page").toBeUndefined();
+    expect(propsOf(findUndoLast(island.tree())).title, "the ending is the console's last entry").toContain("seq 3");
+  });
+
   it("a ledger that never catches up is re-read a BOUNDED number of times, lands nothing, and the gate reopens", async () => {
     const island = renderIsland(FixtureConsole, baseProps());
     const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
@@ -531,6 +563,105 @@ describe("FixtureConsole — a resync whose ledger read is older than its /state
     const settled = findUndoLast(island.tree());
     expect(propsOf(settled).title, "nothing landed: still the bootstrap's seq 1").toContain("seq 1");
     expect(propsOf(settled).disabled).toBe(false);
+  });
+});
+
+// n3 (#1336 round 2): two resyncs overlap — a pad ack's, a write's own, a tab return's — and the wire answers them out of
+// order. `last_seq` only grows (the ledger is append-only and every `match_states.last_seq` writer takes it from the
+// ledger), so a pair BELOW the one on screen is older, and landing it would put back the stale ledger m5 fixed.
+describe("FixtureConsole — overlapping resyncs answered out of order", () => {
+  const padFired: EventEnvelope = {
+    id: "idem-client-fabricated",
+    fixtureId: "f1",
+    seq: 2,
+    type: "football.goal",
+    payload: {},
+    recordedAt: "2026-08-14T10:05:00.000Z",
+    recordedBy: null,
+  };
+  const ENDING: EventIn = { ...PAD_SCORED, id: "ev-ending", seq: 3, type: "core.forfeit" };
+
+  it("resync A starts, B starts and lands, A answers later: B's ledger and state stay", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    // A reads the server at seq 2 and is slow on the wire.
+    api.events = [SEEDED, PAD_SCORED];
+    api.parked = [];
+    onEvents([padFired]);
+    const resyncA = api.parked;
+    expect(resyncA, "A's /state and ledger reads are both in flight").toHaveLength(2);
+    // The ending commits; B reads the server at seq 3 and answers at once.
+    api.parked = null;
+    api.events = [SEEDED, PAD_SCORED, ENDING];
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(propsOf(findUndoLast(island.tree())).title, "B landed: seq 3").toContain("seq 3");
+    // A answers last, with the older pair.
+    for (const answer of resyncA) answer();
+    await vi.advanceTimersByTimeAsync(1000);
+    const settled = findUndoLast(island.tree());
+    expect(propsOf(settled).title, "B's ledger stays: the newest entry is still seq 3").toContain("seq 3");
+    // B's `live` stays too: the next write carries B's tip, not A's.
+    (propsOf(settled).onClick as () => void)();
+    await vi.advanceTimersByTimeAsync(1000);
+    const post = api.calls.find((c) => c.options?.method === "POST");
+    expect(post?.options?.json, "live is B's: expected_seq 3").toMatchObject({ expected_seq: 3, payload: { event_id: "ev-ending" } });
+  });
+
+  // The guard has two clauses, and each refuses a pair the other lets through — so each gets its own witness.
+  it("the LEDGER clause: B's ledger ran ahead of its /state; A's pair at the same /state with a shorter ledger stays out", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    const FOURTH: EventIn = { ...PAD_SCORED, id: "ev-fourth", seq: 4 };
+    api.stateBody = { status: "in_play", last_seq: 3, summary: null, state: {}, outcome: null };
+    api.events = [SEEDED, PAD_SCORED, ENDING];
+    api.parked = [];
+    onEvents([padFired]);
+    const resyncA = api.parked;
+    // B's ledger read lands after a fourth event committed; its /state was read before it.
+    api.parked = null;
+    api.events = [SEEDED, PAD_SCORED, ENDING, FOURTH];
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(propsOf(findUndoLast(island.tree())).title, "B landed: its ledger's seq 4").toContain("seq 4");
+    for (const answer of resyncA) answer();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(propsOf(findUndoLast(island.tree())).title, "A's shorter ledger stayed out").toContain("seq 4");
+  });
+
+  it("the STATE clause: A's /state was read before the ending and its ledger after; B's newer /state stays", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    api.stateBody = { status: "in_play", last_seq: 2, summary: null, state: {}, outcome: null };
+    api.events = [SEEDED, PAD_SCORED, ENDING];
+    api.parked = [];
+    onEvents([padFired]);
+    const resyncA = api.parked;
+    api.parked = null;
+    api.stateBody = { status: "in_play", last_seq: 3, summary: null, state: {}, outcome: null };
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    for (const answer of resyncA) answer();
+    await vi.advanceTimersByTimeAsync(1000);
+    // Both ledgers end at seq 3, so the ledger cannot tell them apart: `live` is the witness.
+    const settled = findUndoLast(island.tree());
+    (propsOf(settled).onClick as () => void)();
+    await vi.advanceTimersByTimeAsync(1000);
+    const post = api.calls.find((c) => c.options?.method === "POST");
+    expect(post?.options?.json, "live is B's: expected_seq 3, not A's 2").toMatchObject({ expected_seq: 3 });
+  });
+
+  it("the negative pair: answered IN order, both land and the newer one is what shows", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    api.events = [SEEDED, PAD_SCORED];
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(propsOf(findUndoLast(island.tree())).title, "A landed: seq 2").toContain("seq 2");
+    api.events = [SEEDED, PAD_SCORED, ENDING];
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(propsOf(findUndoLast(island.tree())).title, "B landed over it: seq 3").toContain("seq 3");
   });
 });
 
