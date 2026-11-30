@@ -23,6 +23,8 @@ export class QueueDrive {
   /** Every id that ENTERED `hold`, in order, once per entry. */
   readonly holds: string[] = [];
   readonly faces: OverlayMoment[] = [];
+  /** Called after every step with the committed state — e.g. `sponsorQueueLines`, as the hook runs it per commit. */
+  onCommit: ((state: MomentQueueState, now: number) => void) | null = null;
 
   constructor(state: MomentQueueState, now = 0) {
     this.state = state;
@@ -35,6 +37,7 @@ export class QueueDrive {
     const prev = this.state;
     this.state = reduce(prev, action);
     this.observe(prev, this.state);
+    this.onCommit?.(this.state, this.now);
     return this.state;
   }
 
