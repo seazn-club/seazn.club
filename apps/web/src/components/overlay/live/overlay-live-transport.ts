@@ -98,6 +98,7 @@ function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, ke
   let state: ChannelState = INITIAL_CHANNEL;
 
   const feed = (input: ChannelInput) => {
+    const wasJoined = state.kind === "joined";
     const out = nextChannel(state, input);
     state = out.state;
     if (out.heard) on.heard();
@@ -105,7 +106,9 @@ function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, ke
       keeper.joined();
       on.joined();
     }
-    if (input.kind === "status" && input.status === "CLOSED") keeper.serverClosed(); // before the replacement asks
+    // Any leave FROM joined (CLOSED, CHANNEL_ERROR or TIMED_OUT: the server's frame at expiry may be any of them) re-arms
+    // the token's transient tries, before the rejoin or the replacement asks. errored -> errored refusals never do.
+    if (wasJoined && out.left) keeper.leftJoined();
     if (out.left) {
       keeper.ifDue(); // a rejoin carries the token `setAuth` last set (its join payload), so a due one is renewed first
       on.left();

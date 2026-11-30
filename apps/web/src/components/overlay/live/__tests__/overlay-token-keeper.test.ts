@@ -44,12 +44,12 @@ describe("tokenKeeper", () => {
     expect(unhandled, "no unhandled rejection").toEqual([]);
   });
 
-  it("a refusal survives a server close", async () => {
+  it("a refusal survives a leave from joined", async () => {
     const { keeper, mint } = keeperWith(async () => {});
     mint.mockRejectedValue(new ApiError("realtime not available for this competition", 403));
     keeper.ifDue();
     await ticks();
-    keeper.serverClosed();
+    keeper.leftJoined();
     keeper.ifDue();
     await ticks();
     keeper.joined();
@@ -58,7 +58,7 @@ describe("tokenKeeper", () => {
     expect(mint, "one refused mint, and never again").toHaveBeenCalledTimes(1);
   });
 
-  it("a server close re-arms the transient tries", async () => {
+  it("a leave from joined re-arms the transient tries", async () => {
     const { keeper, mint } = keeperWith(async () => {});
     mint.mockRejectedValue(new Error("503"));
     for (let i = 0; i < MINT_TRIES + 1; i++) {
@@ -66,9 +66,9 @@ describe("tokenKeeper", () => {
       await ticks();
     }
     expect(mint).toHaveBeenCalledTimes(MINT_TRIES);
-    keeper.serverClosed();
+    keeper.leftJoined();
     keeper.ifDue();
     await ticks();
-    expect(mint, "the close re-armed the tries").toHaveBeenCalledTimes(MINT_TRIES + 1);
+    expect(mint, "the leave re-armed the tries").toHaveBeenCalledTimes(MINT_TRIES + 1);
   });
 });

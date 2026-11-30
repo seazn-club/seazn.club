@@ -522,7 +522,60 @@ describe("fix round 2: a server close re-arms the token's transient tries", () =
     rt.stop();
   });
 
-  it("a refused rejoin re-arms nothing: only the server's close does", async () => {
+  it("a token-route blip before expiry recovers when expiry arrives as a channel error", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    rt.server.expiryAs = "CHANNEL_ERROR"; // the server's frame at expiry errors the channel instead of closing it
+    const read = vi.fn(async () => data(1));
+    const titles: string[] = [];
+    const island = renderIsland<P>(Probe, { deps: { read, connect, setTitle: (t) => titles.push(t) } });
+    await joinTurns();
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValueOnce(new Error("503")).mockRejectedValueOnce(new Error("503")); // the blip, around 80%
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() - 60_000);
+    expect(mint, "the first mint, the failed re-mint and its failed retry").toHaveBeenCalledTimes(3);
+
+    const refusedBefore = rt.log.refused;
+    await vi.advanceTimersByTimeAsync(2 * 60_000); // expiry: CHANNEL_ERROR, and phoenix rejoins
+    expect(rt.log.erroredByServer, "the expiry arrived as a channel error").toBe(1);
+    expect(rt.log.refused - refusedBefore, "the re-arm came before the leave's ask: phoenix's FIRST rejoin carried the fresh token").toBe(0);
+    expect(rt.log.closedByServer, "not as a close").toBe(0);
+    expect(mint, "leaving joined re-armed the tries: one more mint, which worked").toHaveBeenCalledTimes(4);
+    expect(rt.channelStatus(), "phoenix's rejoin carried the fresh token").toBe("joined");
+    expect(expOf(rt.joinedToken()!)).toBeGreaterThan(expOf(first));
+    expect(rt.log.subscribes, "the same channel rejoined: no replacement needed").toBe(1);
+    const seen = island.tree()[0]!.props as { "data-health": string };
+    expect(seen["data-health"], "the page is live again, with no reload").toBe("ready");
+    expect(titles.at(-1)).toMatch(/^seazn-overlay:(alive:\d+|fresh)$/);
+    island.unmount();
+    rt.stop();
+  });
+
+  it("an errored channel's repeated refusals do not re-arm the tries", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    rt.server.expiryAs = "CHANNEL_ERROR";
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValue(new Error("503")); // the route is down from before the re-mint point to the end
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() - 1000);
+    const mintsBeforeExpiry = mint.mock.calls.length;
+    const refusedBefore = rt.log.refused;
+    await vi.advanceTimersByTimeAsync(3 * 60_000); // joined -> errored once, then errored -> errored on every rejoin
+    expect(rt.log.erroredByServer, "one leave from joined").toBe(1);
+    expect(rt.log.refused - refusedBefore, "then many refused rejoins").toBeGreaterThanOrEqual(30);
+    const mints = mint.mock.calls.length - mintsBeforeExpiry;
+    expect(mints, "the leave from joined re-armed the tries").toBeGreaterThanOrEqual(1);
+    expect(mints, "at most 2 mints for that joined channel, not one per refusal").toBeLessThanOrEqual(2);
+    expect(on.joined).toHaveBeenCalledTimes(1);
+    close();
+    rt.stop();
+  });
+
+  it("a refused rejoin re-arms nothing: only a leave from joined does", async () => {
     const LIFE_SEC = 1500;
     const { rt, mint, connect } = connectWith(LIFE_SEC);
     const on = channelEvents();

@@ -47,12 +47,15 @@ export function fakeRealtime() {
   const chans: Ch[] = [];
   // closeEveryJoin: the server closes a channel before it joins. closeAfterJoin: it lets it join, then closes it
   // CLOSE_AFTER_JOIN_MS later (a channel that SUBSCRIBED and still cannot be kept).
-  const server = { closeEveryJoin: false, closeAfterJoin: false };
+  // expiryAs: how the server's frame at token expiry reaches the channel. "CLOSED" (the inferred default) removes it;
+  // "CHANNEL_ERROR" errors it, and phoenix then rejoins on its own timer.
+  const server = { closeEveryJoin: false, closeAfterJoin: false, expiryAs: "CLOSED" as "CLOSED" | "CHANNEL_ERROR" };
   const log = {
     joins: [] as string[],
     refused: 0,
     delivered: 0,
     closedByServer: 0,
+    erroredByServer: 0,
     pushedTokens: [] as string[],
     subscribes: 0,
     heartbeatReplies: 0,
@@ -68,7 +71,12 @@ export function fakeRealtime() {
   };
   const armExpiry = (ch: Ch, token: string) => {
     setTimeout(() => {
-      if (ch.status === "joined" && ch.token === token) serverClose(ch); // unless a newer token was pushed
+      if (ch.status !== "joined" || ch.token !== token) return; // a newer token was pushed, or the channel is gone
+      if (server.expiryAs === "CLOSED") return serverClose(ch);
+      ch.status = "errored";
+      log.erroredByServer += 1;
+      report(ch, "CHANNEL_ERROR");
+      setTimeout(() => join(ch), REJOIN_AFTER_MS);
     }, Math.max(0, expOf(token) * 1000 - Date.now()));
   };
   const join = (ch: Ch) => {

@@ -6,7 +6,8 @@
 //
 //   when        re-minted once due (`tokenClock`), asked on a heartbeat reply, a leave, or a replacement; never on a timer
 //   transient   a 5xx, 408, 429 or network failure, or a failed `setAuth`: one more try at the next ask (a heartbeat
-//               reply), then nothing until the next join or server close, each of which re-arms the tries
+//               reply), then nothing until the next join or the next leave from joined, each of which re-arms the
+//               tries: at most `MINT_TRIES` mints per joined channel
 //   refused     any other 4xx (a revoked phone key, a finished fixture): no mint again for this page's life; the page
 //               keeps the token it holds until it expires, then goes stale and the phone's reload takes over
 //   one at a time  a re-mint and a replacement share the one mint in flight
@@ -79,9 +80,10 @@ export function tokenKeeper(opts: {
     },
     /** A join re-arms a transient policy's tries: a socket event, never a timer. A refusal stands. */
     joined: rearm,
-    /** So does the server closing the channel (fix round 2): a token-route blip near the re-mint point must not leave a
-     *  channel the server closed at expiry with no token to be replaced on. An event, never a timer: at most
-     *  `MINT_TRIES` mints per close. A refusal stands. */
-    serverClosed: rearm,
+    /** So does any leave from joined (fix rounds 2 and 3): a token-route blip near the re-mint point must not leave a
+     *  channel the server dropped at expiry, by a close OR a channel error, with no token to rejoin or be replaced on.
+     *  An event, never a timer: at most `MINT_TRIES` mints per joined channel. The caller must not call it for an
+     *  errored -> errored refusal. A refusal stands. */
+    leftJoined: rearm,
   };
 }
