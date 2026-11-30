@@ -59,8 +59,8 @@ export const isMark = (l: Label): boolean => l?.key === "bracket.slot.bye" && l.
 export const marksOn = (f: Fx): number => (isMark(f.home_slot_label) ? 1 : 0) + (isMark(f.away_slot_label) ? 1 : 0);
 
 /** A competition of its own (private, Pro org's shared test user). */
-export async function newCompetition(request: APIRequestContext, name: string): Promise<{ id: string }> {
-  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG}`, visibility: "private" });
+export async function newCompetition(request: APIRequestContext, name: string, visibility: "private" | "public" = "private"): Promise<{ id: string }> {
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `${name} ${TAG}`, visibility });
   expect(comp.status, JSON.stringify(comp.error)).toBe(201);
   return comp.data!;
 }

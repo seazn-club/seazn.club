@@ -8,6 +8,7 @@ import { msgFor } from "@/lib/messages-i18n";
 import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { packRows } from "@/lib/packed-rows";
+import { withoutVoidLines } from "@/lib/bye-line";
 import {
   entrantRounds,
   pageSchedule,
@@ -90,7 +91,9 @@ export async function publicScheduleContext(
 }
 
 function plan(data: PublicDivisionData, ctx: PublicScheduleContext) {
-  const { groups, rowsOf } = pageSchedule(data.fixtures, ctx);
+  // W6 Task 14c (owner option C): a stored VOID line is left out of the public schedule - here, ahead of the grouping, so the page's rounds, a round loaded
+  // on a tap and a team's rounds all agree, and a round holding nothing else never gets a header.
+  const { groups, rowsOf } = pageSchedule(withoutVoidLines(data.fixtures), ctx);
   const all = {
     slotLabels: ctx.slotLabels,
     forfeitWords: bracketForfeitWords(data.fixtures, ctx.entrantNames, ctx.copy.forfeit, ctx.entrantStatuses),

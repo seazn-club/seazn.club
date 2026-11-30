@@ -228,6 +228,9 @@ export interface MatchLineRow {
  * counts only on a line still waiting (`isWaitingByeLine`): a settled row is what its award made it.
  */
 export function countsAsMatch(f: MatchLineRow): boolean {
+  // W6 Task 14c: a stored VOID line (a double elimination's draw-dead line) is no match at all - it is never played and never "done", so it
+  // must not read as "1 of 1 done" (`isStoredVoidLine`; it is not a bye, so the ladder below would count it).
+  if (isStoredVoidLine(f)) return false;
   if (!isBye(f)) return true;
   return f.awaits_walkover === true && isWaitingByeLine({ ...f, ext_key: f.ext_key ?? null });
 }

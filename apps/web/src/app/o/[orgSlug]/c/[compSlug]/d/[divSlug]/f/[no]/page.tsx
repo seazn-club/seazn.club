@@ -21,6 +21,8 @@ import { getCompetition } from "@/server/usecases/competitions";
 import { DEPARTED_STATUSES, getEntrant } from "@/server/usecases/entrants";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { entrantDisplayName } from "@/lib/entrant-name";
+import { isStoredVoidLine } from "@/lib/bye-line";
+import { VoidLineMatch } from "@/components/v2/void-line-match";
 import { resolveModule } from "@/server/engine-db";
 import {
   FixtureConsole,
@@ -78,6 +80,20 @@ export default async function FixturePage({
   // who is not a member (role null) cannot open any division page (requireOrgPage 404s them): theirs is their matches.
   const isMember = auth.role !== null;
   const fixture = await getFixture(auth, id);
+  // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match - the page says so and mounts no console, so
+  // nothing below is read for it (no pad config, no stream context, no match rules). The run sheet and the bracket draw it without a link; this is the
+  // direct URL.
+  if (isStoredVoidLine(fixture)) {
+    const ui = await getDictionary(await resolveLocale(), "ui");
+    return (
+      <VoidLineMatch
+        title={t(ui, "schedule.voidLine")}
+        backHref={isMember ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : "/me"}
+        backLabel={t(ui, isMember ? "fixture.back.fixtures" : "fixture.back.myMatches")}
+        backPhoneHidden={isMember}
+      />
+    );
+  }
   // §T4 — the cfg the PAD renders against: the fixture's frozen snapshot if it
   // has been scored, otherwise the division config with this stage's overlay
   // applied. Deliberately not `division.config`, which is what this page used

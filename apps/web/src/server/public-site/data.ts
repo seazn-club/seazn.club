@@ -46,6 +46,7 @@ import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/onlin
 import type { PublicExternalPlay } from "@/server/external-play/public-view";
 import { routes } from "@/lib/routes";
 import { inStageThenPoolOrder } from "@/lib/pool-order";
+import { isStoredVoidLine } from "@/lib/bye-line";
 
 /**
  * `{count}`-pluralized org-default-locale copy — the `public-site/data.ts`
@@ -1264,6 +1265,9 @@ export async function getPublicFixture(
         ) e on true
         where v.id = ${fixtureId} and v.division_id = ${division.id} limit 1`;
       if (!fixtureRow) return null;
+      // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match and has no public page - the same "not found" any
+      // unknown fixture gets, so the page, its metadata and the overlay all answer it. Nothing public links to it; this is the direct URL.
+      if (isStoredVoidLine(fixtureRow)) return null;
       // T4 — everything below needs only the fixture row and none of it needs
       // another, so it reads in lanes at once; the match centre, which needs
       // the first four, follows. The fifth lane is the replay parts (YouTube

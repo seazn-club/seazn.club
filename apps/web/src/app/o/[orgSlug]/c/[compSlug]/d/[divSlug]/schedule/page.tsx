@@ -12,6 +12,7 @@ import { getDivision } from "@/server/usecases/divisions";
 import { getCompetition } from "@/server/usecases/competitions";
 import { listStages } from "@/server/usecases/stages";
 import { listDivisionFixturesForBoard } from "@/server/usecases/fixtures";
+import { withoutVoidLines } from "@/lib/bye-line";
 import { listEntrants } from "@/server/usecases/entrants";
 import { getScheduleSettings } from "@/server/usecases/schedule";
 // P9 scope item 5: org venues+courts feed the court multi-picker (both the
@@ -369,7 +370,9 @@ export default async function DivisionSchedulePage({
             claimed: o.claimed,
             invite_pending: o.invite_pending,
           }))}
-          fixtures={fixtures.map((f) => {
+          // W6 Task 14c (owner option C): nobody officiates a stored VOID line (a double elimination's draw-dead line) - it is never played, so the
+          // picker does not offer it ("Bye vs Bye") to appoint someone to.
+          fixtures={withoutVoidLines(fixtures).map((f) => {
             const names = Object.fromEntries(entrants.map((e) => [e.id, e.display_name]));
             const lookup = (k: Parameters<typeof msgFor>[1], v?: Record<string, string | number>) =>
               msgFor(pageLocale, k, v);

@@ -28,9 +28,9 @@ import {
 // SERIAL OR NOT. No describe shares module state: every test builds its own competition, divisions and entrants over the v1 API (REACHES) and the
 // page is the thing under test, so the file runs in the default parallel project and NO describe is serial. (Nothing here flips an org-wide setting.)
 //
-// The one finding written down rather than asserted: a void line (LB 1.2 at five) renders "Bye vs Bye", the status word "abandoned" and a "Result"
-// link on the run sheet. That is today's screen for a generator void (it predates W6); the tests below assert what matters (no time, no court, no
-// "Set time") and do not pin the status word or the link.
+// The void line (LB 1.2 at five; every `dead === 2` line of `doubleElimDeadLines`) is rendered by the owner's option C (task 14c): the organiser's run
+// sheet shows a muted "No match: both places are empty in the draw" row (`run-sheet-void`: no names, no status word, no Result link, no time to set), and
+// the public schedule, bracket and match page leave it out (the match URL is Not found). Every sentence is the dictionaries' (`say`).
 
 const STEP_MS = 20_000;
 const REACH_MS = 2_500;
@@ -87,9 +87,20 @@ test.describe("W6 dead lines never take a court", () => {
     for (let seed = 1; seed <= frameOf(5) - 5; seed++) {
       await expect(sheet.getByTestId("run-sheet-bye").filter({ hasText: say("schedule.bye", { name: de.names[seed - 1]! }) }), `seed ${seed} sits out in round 1`).toHaveCount(1);
     }
-    // The void line is not rendered here by its layout (the owner is choosing it; see the header): only what holds in any layout is pinned.
-    await expect(rowOf(page, voided), "the void line is on the sheet").toBeVisible({ timeout: STEP_MS });
-    await expect(rowOf(page, voided).locator('[data-row-action="set_time"]'), "and cannot be given a time").toHaveCount(0);
+    // The void line, option C: a muted "No match" row for the organiser, one per reference void line (`dead === 2`), in the dictionary's words.
+    const voidKeys = [...ref].filter(([, v]) => v === 2).map(([k]) => k);
+    expect(voidKeys.length, "anti-vacuity: the reference lists a void line at five").toBeGreaterThan(0);
+    await expect(sheet.getByTestId("run-sheet-void"), "one void row per reference void line").toHaveCount(voidKeys.length, { timeout: STEP_MS });
+    const voidRow = rowOf(page, voided);
+    await expect(voidRow, "the void line is on the sheet, as the void row").toHaveAttribute("data-testid", "run-sheet-void", { timeout: STEP_MS });
+    await expect(voidRow, "it says it is no match, in the dictionary's sentence").toHaveText(say("schedule.voidLine"));
+    await expect(voidRow, "never the bye row (byeRowsOf counts those)").not.toHaveAttribute("data-testid", "run-sheet-bye");
+    await expect(voidRow.locator('[data-row-action="set_time"]'), "and cannot be given a time").toHaveCount(0);
+    await expect(voidRow.getByRole("link"), "no Result link").toHaveCount(0);
+    await expect(voidRow, "no status word").not.toContainText(/abandon/i);
+    // The round bar over it is honest: the losers' round 1 holds a bye and the void line and no match, so it reads the bye's word, never "1 of 1 done".
+    await expect(sheet.getByTestId("run-sheet-round-bar").filter({ hasText: say("runsheet.round.done.one", { done: 1, total: 1 }) }), "no bar claims a finished match").toHaveCount(0);
+    await expect(sheet.getByTestId("run-sheet-round-bar").filter({ hasText: say("runsheet.round.byes.one") }), "the void round says Bye").not.toHaveCount(0);
     expect(byeRowsOf(5), "anti-vacuity: the sheet owes bye rows").toBeGreaterThan(0);
     await expectNoHorizontalScroll(page);
 
@@ -115,6 +126,38 @@ test.describe("W6 dead lines never take a court", () => {
     }
     for (const f of dead) await expect(rowOf(page, f).locator('[data-row-action="set_time"]'), `${f.ext_key} still offers no time`).toHaveCount(0);
     await expectNoHorizontalScroll(page);
+  });
+
+  test("a double elimination of five, public: the void line is absent from the schedule and the bracket, and its match URL is Not found", async ({ page, request }) => {
+    test.setTimeout(budget(4, 12));
+    const comp = await newCompetition(request, "W6 public void", "public");
+    const de = await deDivision(request, comp.id, "Public five", 5, { start: true });
+    const ref = deadOf(5);
+    const voidKeys = [...ref].filter(([, v]) => v === 2).map(([k]) => k);
+    expect(voidKeys.length, "anti-vacuity: the reference lists a void line at five").toBeGreaterThan(0);
+    const lines = await de.rows();
+    const voided = voidKeys.map((k) => byKey(lines, k));
+    const real = lines.find((f) => !ref.has(f.ext_key ?? "") && f.home_entrant_id !== null && f.away_entrant_id !== null);
+    expect(real, "premise: a seated, ordinary line").toBeDefined();
+    const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(await divisionPath(request, de.divisionId))!;
+    const base = `/live/${orgSlug}/${compSlug}/${divSlug}`;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const tab of ["schedule", "standings"]) {
+      await page.goto(`${base}?tab=${tab}`);
+      await dismissCookieBanner(page);
+      // The positive pair first: the public page is rendering this division's lines (an ordinary line is linked), so the absence below is the filter's.
+      await expect(page.locator(`a[href$="/fixtures/${real!.id}"]`).first(), `${tab}: an ordinary line is linked`).toBeAttached({ timeout: STEP_MS });
+      for (const f of voided) await expect(page.locator(`a[href$="/fixtures/${f.id}"]`), `${tab}: the void line is left out`).toHaveCount(0);
+      await expect(page.getByText(say("schedule.voidLine")), `${tab}: and nothing says "No match" to a spectator`).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    }
+    // Its match page is Not found, the answer any unknown fixture gets; an ordinary line's page is there.
+    for (const f of voided) {
+      const gone = await page.goto(`${base}/fixtures/${f.id}`);
+      expect(gone?.status(), `${f.ext_key}: its public match page is Not found`).toBe(404);
+    }
+    const there = await page.goto(`${base}/fixtures/${real!.id}`);
+    expect(there?.status(), "the positive pair: an ordinary line's page answers").toBe(200);
   });
 
   test("a double elimination of eight (a full frame): no bye row, no mark, no void line — the named empty case", async ({ page, request }) => {

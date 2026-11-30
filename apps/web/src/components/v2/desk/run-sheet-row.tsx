@@ -28,7 +28,7 @@ import { courtDisplayName } from "@/components/v2/board/types";
 import { courtOptionsFor, type Venue } from "@/components/v2/shared/court-multi-picker";
 import { canEditFixtureTime, fixtureRowAction, hasAssignedScorer, type RowAction } from "@/lib/fixture-row-action";
 import { isBye, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
-import { byePhantomSide, isWaitingByeLine } from "@/lib/bye-line";
+import { byePhantomSide, isStoredVoidLine, isWaitingByeLine } from "@/lib/bye-line";
 import { queueRowAnchor } from "@/components/v2/external-play-held-copy";
 import type { HoldState } from "@/server/relay/domain/session";
 import { fixtureStatusLabel, VOID_STATUSES } from "@/components/v2/stages-panel";
@@ -301,6 +301,31 @@ export function RunSheetRow({
   const [courtId, setCourtId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // W6 Task 14c (owner option C): a stored VOID line - a double elimination's draw-dead line, two dead seats, nobody on it - is no match. The organiser
+  // still gets a row (so "where is match 9?" has an answer), muted and in the family of the bye rows around it: one sentence, no names, no strike, no
+  // status word, no Result link, nothing to time. Its action is the ladder's own answer ("none", `fixtureRowAction`'s `voidLine`), carried on the row.
+  // NOT `run-sheet-bye`: a void line holds no seat and no award, and `byeRowsOf` counts the bye rows. Keeps `data-fixture-no`, which the e2e finds a row by.
+  if (isStoredVoidLine(fixture)) {
+    const action = fixtureRowAction({
+      status: fixture.status,
+      scheduledAt: fixture.scheduled_at,
+      hasOfficials: false,
+      canEdit,
+      canSettle,
+      tz,
+      nowMs,
+      awaitingDraw: true,
+      awaitsSettle: false,
+      voidLine: true,
+    });
+    return (
+      <li className="px-4 py-2 text-sm text-slate-500 italic" data-testid="run-sheet-void" data-fixture-no={fixture.fixture_no} data-row-action={action.kind}>
+        {inRound ? null : `${msg("schedule.round", { n: fixture.round_no })} · `}
+        {msg("schedule.voidLine")}
+      </li>
+    );
+  }
 
   // R7(a)/(b): a bye is structural, never schedulable, never actionable —
   // rendered exactly as FixtureLine's own (retired) bye branch did.
