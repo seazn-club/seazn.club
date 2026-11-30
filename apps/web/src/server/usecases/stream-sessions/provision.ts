@@ -10,7 +10,7 @@ import { captureError } from "@/lib/sentry";
 import { isTerminal, type SessionState } from "@/server/relay/domain/session";
 import { readRow, toSession } from "./session-row";
 import type { SessionDeps } from "./deps";
-import { outputInputRole } from "@/server/video/output-input";
+import { type OutputInputRole, outputInputRole } from "@/server/video/output-input";
 import { outputAccess } from "./destination";
 import { disablePhoneInput, forceDestroy, recordEffect } from "./port-effects";
 import { apply } from "./apply";
@@ -169,7 +169,7 @@ export async function provisionSession(sessionId: string, deps: SessionDeps): Pr
     // A Stop (or any other end) can land while the creates are out, and its `disable_phone_input` then read no input id: the
     // camera input would stay ENABLED. So a session that had ALREADY ENDED when the ids were stored switches it off here, first,
     // before anything below can throw. An end after the store reads the ids and does it itself. Never throws.
-    if (await storeCredentials(sessionId, camera, programme, accessOf, deps)) await disablePhoneInput(sessionId, deps);
+    if (await storeCredentials(sessionId, camera, programme, accessOf, outputRole, deps)) await disablePhoneInput(sessionId, deps);
     const ran = runner ? await runner : null;
     // A runner apply that THREW is the error of the start, as it was when the first edge ran after the credentials (the inputs
     // are stored and the row is left for F18, unless the error is a rollback, which goes out through the abandon below).
@@ -234,7 +234,7 @@ export async function inputsNoRowNames(sessionId: string, made: string[]): Promi
  *  runs after this commit) — a disable twice is success at the provider. A separate read would be one more thing to fail. */
 async function storeCredentials(
   sessionId: string, camera: IngestCredentials, programme: IngestCredentials | undefined,
-  accessFor: (role: "camera" | "programme") => InputAccess | null, deps: SessionDeps,
+  accessFor: (role: "camera" | "programme") => InputAccess | null, outputRole: OutputInputRole, deps: SessionDeps,
 ): Promise<boolean> {
   return (await sql.begin(async (tx) => {
     // Task 12, Stage A Task 6: each input's row stores the signing it was created with, in the statement that stores its
@@ -248,8 +248,10 @@ async function storeCredentials(
     }
     // ruling 13 facts: when, and which input (the uid is not a secret; the keys stayed *_enc). R2004: the session's OUTPUT
     // input — the one its destination output attaches to and whose recording is the session's: the camera for
-    // passthrough, the programme for composed.
-    const outputInput = programme ? programme.inputId : camera.inputId;
+    // passthrough, the programme for composed — `outputInputRole`'s rule, never a second copy of it (final review M2).
+    const output = outputRole === "programme" ? programme : camera;
+    if (output === undefined) throw new Error(`provision: session ${sessionId}'s output input (${outputRole}) was not made`);
+    const outputInput = output.inputId;
     const [session] = await tx<{ state: SessionState }[]>`
       update fixture_stream_sessions set provisioned_at = coalesce(provisioned_at, ${deps.now()}), ingest_input_uid = ${outputInput}
        where id = ${sessionId} returning state`;

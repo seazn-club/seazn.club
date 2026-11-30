@@ -184,7 +184,7 @@ async function runCourtStart(
       fixtureId,
       {
         targetId: link.targetId, startCause: "automatic", phone: "present", autoStartedAt: now,
-        mode: await startModeFor(sql, fixtureId), courtLinkId: link.id,
+        mode: startModeFor(), courtLinkId: link.id,
       },
       deps,
     ));

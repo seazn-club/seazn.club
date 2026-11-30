@@ -574,16 +574,12 @@ export async function sweepStreamSessions(
   // moves to Bunny, so it is HELD here whatever SEAZN_HOSTED_LIVE / SEAZN_HOSTED_REPLAY say (no flag is read); its deletion
   // is the mover's or the Bunny webhook's once a playable copy exists (Tasks 24, 27), or Cloudflare's own at 30 days. The
   // hold only REMOVES from the owned set — it can never add a video to a delete. Its input stays named by a listed video, so
-  // C2's rule below defers it. Keyed by the output row's uid and by the session's own output uid (provision.ts, kept after the
-  // input row lets go of its id). The second arm is DEFENSIVE (review m3): today an input row keeps its uid while any recording
-  // names it, so the first arm already covers it. Unscoped, as ownership is.
+  // C2's rule below defers it. Keyed by the output row's uid: an input row keeps its uid while any recording names it (final
+  // review M3 dropped a second arm on the session's own output uid, which this one already covered). Unscoped, as ownership is.
   const heldBy = new Map(namedInputs.length === 0 ? [] : (await sql<{ uid: string; session_id: string }[]>`
     select i.ingest_input_id as uid, s.id as session_id from fixture_stream_inputs i
       join fixture_stream_sessions s on s.id = i.session_id
-     where s.destination_kind = 'seazn' and ${outputInputMatch(sql)} and i.ingest_input_id in ${sql(namedInputs)}
-    union
-    select s.ingest_input_uid as uid, s.id as session_id from fixture_stream_sessions s
-     where s.destination_kind = 'seazn' and s.ingest_input_uid in ${sql(namedInputs)}`).map((r) => [r.uid, r.session_id] as const));
+     where s.destination_kind = 'seazn' and ${outputInputMatch(sql)} and i.ingest_input_id in ${sql(namedInputs)}`).map((r) => [r.uid, r.session_id] as const));
   const isHeld = (v: RetainedVideo) => v.inputId !== null && heldBy.has(v.inputId);
   const heldVideos = videos.filter((v) => isOwned(v) && isHeld(v));
   const ownedVideos = videos.filter((v) => isOwned(v) && !isHeld(v));

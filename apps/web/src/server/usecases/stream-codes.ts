@@ -616,11 +616,10 @@ export async function writeOverlayDelay(
 /** The mode a start that names none streams with — the phone operator's own start, the automatic start and a court's.
  *  Stage A, decision 21 (no per-match choice; the phone draws the score): `STAGE_A_START_MODE`, the camera, for every
  *  fixture and every destination, whatever `stream_mode` is stored and whatever the deployment can run. Until Stage A,
- *  R2006 (V466) read the stored choice through `effectiveStreamMode` against `composedUnavailable()`; the seam (an
- *  executor and the fixture) stays so a later per-match choice reads here again without touching a caller. The
- *  organiser's Go live still states its mode itself. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the seam every start path calls; Stage A reads nothing through it
-export async function startModeFor(_exec: Tx | typeof sql, _fixtureId: string): Promise<StreamMode> {
+ *  R2006 (V466) read the stored choice through `effectiveStreamMode` against `composedUnavailable()`. It takes nothing
+ *  (final review M4): a later per-match choice adds what it reads when it is built. The organiser's Go live still states
+ *  its mode itself. */
+export function startModeFor(): StreamMode {
   return STAGE_A_START_MODE;
 }
 

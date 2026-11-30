@@ -1049,7 +1049,7 @@ export async function postStart(rawCode: string, tok: string, body: CaptureStart
   if (!pick) throw noDestination("this match has no destination to stream to");
   // R2006 (owner ruling 2026-10-19): the fixture's stored mode — the score by default, the camera when the organiser
   // chose Camera only or the deployment cannot run the score. Never a refusal: the phone always starts.
-  const mode = await startModeFor(sql, resolved.fixtureId);
+  const mode = startModeFor();
   try {
     const { sessionId } = await startBroadcast(
       { userId: resolved.issuedBy, orgId: resolved.orgId, source: "phone", pairingId: current.id },

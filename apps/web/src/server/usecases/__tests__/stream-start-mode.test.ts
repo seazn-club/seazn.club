@@ -148,9 +148,9 @@ describe.skipIf(!HAS_DB)("R2006: startModeFor — the one stored-mode reader the
     const r = await captureRig();
     expect((await sql`select 1 from fixture_stream_settings where fixture_id = ${r.fixtureId}`).length, "PREMISE: no row").toBe(0);
     deployment(true);
-    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
+    expect(startModeFor()).toBe("passthrough");
     deployment(false);
-    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
+    expect(startModeFor()).toBe("passthrough");
   });
 
   it("startModeFor is passthrough for a seazn destination: the Seazn pre-pick with the score stored, on a deployment that can run composed", async () => {
@@ -160,10 +160,10 @@ describe.skipIf(!HAS_DB)("R2006: startModeFor — the one stored-mode reader the
     await sql`insert into fixture_stream_settings (fixture_id, org_id, target_id, target_chosen, stream_mode)
               values (${r.fixtureId}, ${r.auth.orgId}, ${seazn!.id}, true, 'composed')`;
     deployment(true);
-    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
+    expect(startModeFor()).toBe("passthrough");
     // And a YouTube pick (the rig's own target), the score stored: the camera too.
     await sql`update fixture_stream_settings set target_id = ${r.target.id} where fixture_id = ${r.fixtureId}`;
-    expect(await startModeFor(sql, r.fixtureId)).toBe("passthrough");
+    expect(startModeFor()).toBe("passthrough");
   });
 });
 

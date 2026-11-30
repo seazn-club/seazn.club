@@ -303,7 +303,7 @@ export async function postCourtStart(court: ResolvedCourtCode, body: CaptureStar
   const latched = focus.start === null ? courtLatchedStart(facts) : null;
   const fixtureId = focus.start ?? latched;
   if (fixtureId === null) throw new CaptureRefusalError(409, "no_match", "this court has no match in play to stream");
-  const mode = await startModeFor(sql, fixtureId);
+  const mode = startModeFor();
   let sessionId: string;
   try {
     ({ sessionId } = await startBroadcast(
