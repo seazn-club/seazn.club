@@ -1041,9 +1041,16 @@ describe.skipIf(!HAS_DB)("R2004 + E1 + C: storage reservations (owner rulings 20
   async function startAgainstPool(r: Rig, ids: string[], net: number): Promise<{ sessionId: string } | { refusal: unknown }> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const before = await foreignMinutes(ids, r.deps.now());
+      const ours = (await mine(ids, r.deps.now())).reduce((sum, x) => sum + x.minutes, 0);
       r.ingest.storage = { totalStorageMinutes: STG_USAGE_MINUTES, totalStorageMinutesLimit: STG_USED + net + before, videoCount: 4 };
       const out = await r.start("composed").then((s) => ({ sessionId: s.sessionId }), (e: unknown) => ({ refusal: e }));
-      const settled = await foreignMinutes(ids, r.deps.now()) === before;
+      // Equal sums before and after cannot see a foreign reservation that existed only WHILE the admission read the pool (a
+      // parallel file's stop, `ending` then `completed` within milliseconds, holds a whole booking at this clock in between;
+      // CI job 141867601725 refused "exactly enough" once, a run after the same code passed). A storage refusal is trusted only
+      // when the headroom it carries is the one this pool gives with the foreign figure unmoved: `net` less this test's own rows.
+      const refusal = "refusal" in out ? (out.refusal as { code?: string; extra?: { headroomMinutes?: number } }) : null;
+      const foreignMoved = refusal?.code === "storage_exhausted" && refusal.extra?.headroomMinutes !== net - ours;
+      const settled = !foreignMoved && await foreignMinutes(ids, r.deps.now()) === before;
       if ("sessionId" in out) {
         made.push(out.sessionId);
         if (settled) return out;
