@@ -28,6 +28,11 @@ import { BASE, type Session, cookieHeader, newSession, check, signIn, smokeDb, t
  *    0–30 s are each 400 and write nothing. Both modes. Left at { bar, 4500 }: step 10's Seazn session copies exactly that.
  * 4. NO-STORE — the public video route answers `private, no-store` with `{ live: null, replay: [], session: null }` (Task 33g: no
  *    Seazn session to follow), for this match (no video) and for an id that names no match.
+ * 4b. THE INPUT WORD (R64, owner 2026-11-30) — while this match's Seazn session is live, the anonymous read's `session.input` is the
+ *    last word recorded for the input viewers play (the programme: the session is composed), as `notification` samples in the shape
+ *    the webhook's recorder leaves (usecases/stream-sessions/live-notification.ts; the recorder itself is proved in vitest): nothing
+ *    heard → absent; a drop → `disconnected` (the match page then says "Live stream reconnecting…"); the return → `connected`; dropped
+ *    again and the session ended → absent, whatever was last recorded. Written between the session's live and completed rows below.
  *
  * Phase 2 (Task 28): one recording of this match, through the replay swap (G-B, Task 25), read by the REAL public route:
  * 5. INTERIM — the recording is locked but Cloudflare cannot play it yet (`ready_at` null, Task 39): the route lists NO part. Once the
@@ -120,7 +125,8 @@ export async function seaznHostedSuite(): Promise<void> {
   // the read path reads no flag. Phase 3 (8–9) adds four in every mode: the two staff-table reads, the sweep's answer and its
   // counters by COST's mode. Phase 4 (3b, the org switch) adds four in both modes, Task 39's step 5 two more in both modes (NOT READY,
   // and the pass seeing it ready), Task 38's step 3c (the club defaults) three more in both modes, and step 10 two where a start can be admitted.
-  const EXPECTED_STEPS = (live ? 6 : 8) + 4 + 5 + 4 + 2 + 3 + (startsOnFakes ? 2 : 0);
+  // R64's step 4b adds one in both modes.
+  const EXPECTED_STEPS = (live ? 6 : 8) + 4 + 5 + 4 + 2 + 3 + 1 + (startsOnFakes ? 2 : 0);
   let steps = 0;
   const step = (label: string, cond: boolean) => {
     check(`seazn-hosted smoke: ${label}`, cond);
@@ -340,7 +346,27 @@ export async function seaznHostedSuite(): Promise<void> {
       "the programme input row was written",
     );
     await db`update fixture_stream_sessions set state = 'live', started_at = now() where id = ${session.id}`;
+    // 4b. THE INPUT WORD (R64; see the header).
+    const wordNow = async (): Promise<string> => {
+      const s = (await video(fx.fixtureId)).data?.session as { input?: unknown } | null | undefined;
+      return s === null || s === undefined ? "no session" : "input" in s ? String(s.input) : "absent";
+    };
+    const recordWord = (word: "connected" | "disconnected") => db`
+      insert into fixture_stream_samples (session_id, sampled_at, source, ingest_state, raw)
+      values (${session.id}, clock_timestamp(), 'notification', ${word},
+              ${db.json({ event: `live_input.${word}`, role: "programme", inputUid: programmeUid, at: null })})`;
+    const words = [await wordNow()];
+    await recordWord("disconnected");
+    words.push(await wordNow());
+    await recordWord("connected");
+    words.push(await wordNow());
+    await recordWord("disconnected");
     await db`update fixture_stream_sessions set state = 'completed', end_reason = 'stopped', ended_at = now() where id = ${session.id}`;
+    words.push(await wordNow());
+    step(
+      `INPUT WORD (R64): live with nothing heard → no word; Cloudflare's drop → disconnected; the return → connected; dropped again and then ended → no word (got ${words.join(" → ")})`,
+      words.join(",") === "absent,disconnected,connected,absent",
+    );
     // The tick's Seazn pass locked the recording (Task 13), and discovery listed it as part 1; the move has its copy encoding. The pass
     // has NOT yet seen Cloudflare able to play it (`ready_at` null, Task 39): the interim step below turns that on.
     const lockedAt = must(

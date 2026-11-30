@@ -1,12 +1,12 @@
 // Seazn-hosted video, Phase 4 T33g: smoke step 10 of the `seaznHosted` suite (a REAL Seazn Go live on the fake relay: both inputs, one
 // Machine, then its Stop) used to run nowhere. It is counted, and run, only where the server has SEAZN_HOSTED_LIVE on, a compositor
 // image and SEAZN_VIDEO_ORIGINS AND the smoke process is told LIVE is on with the same image; no smoke job set them, so every run was
-// green with the step left out (the suite's EXPECTED_STEPS drops with it: 24 with LIVE on and no image; LIVE off counts 26 too, the two refusal steps standing in for step 10's two, so only the step's own PASS lines tell the worlds apart). ci.yml now starts a FOURTH server from the smoke
+// green with the step left out (the suite's EXPECTED_STEPS drops with it: 25 with LIVE on and no image; LIVE off counts 27 too, the two refusal steps standing in for step 10's two, so only the step's own PASS lines tell the worlds apart). ci.yml now starts a FOURTH server from the smoke
 // job's own build with the first server's env plus those three, and runs the suite alone against it. Every part of the wiring below, if
 // lost, turns the run back into the green one that skipped step 10 (the same shape as composed-smoke-ci-wiring.test.ts):
 //   - LIVE or the image or the origins missing on the SERVER: the Seazn start is refused 503/422, and step 10's own check reds, but the
 //     greps are what keep a step that never ran from reading as a pass;
-//   - LIVE or the image missing in the SMOKE process: the suite counts 24 steps (LIVE on, no image) or 26 (LIVE off), prints "Seazn start
+//   - LIVE or the image missing in the SMOKE process: the suite counts 25 steps (LIVE on, no image) or 27 (LIVE off), prints "Seazn start
 //     not run", and exits 0;
 //   - the smoke aimed at the wrong port (the first server has LIVE off);
 //   - the grep labels drifting from the labels the suite prints, or the count from the suite's own EXPECTED_STEPS;

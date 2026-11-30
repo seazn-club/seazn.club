@@ -3141,8 +3141,8 @@ jobs:
           npm run test:smoke 2>&1 | tee seazn-smoke.log
           grep -F "PASS  seazn-hosted smoke: SEAZN START ON THE FAKES: a paired phone, then Go live on Seazn → 201" seazn-smoke.log
           grep -F "PASS  seazn-hosted smoke: SEAZN START ON THE FAKES: its Stop → 200, and it completes" seazn-smoke.log
-          grep -F "seazn-hosted smoke: 26 steps (LIVE on, COST off, Seazn start run)" seazn-smoke.log
-          grep -F "PASS  seazn-hosted smoke: all 26 steps ran (ran 26)" seazn-smoke.log
+          grep -F "seazn-hosted smoke: 27 steps (LIVE on, COST off, Seazn start run)" seazn-smoke.log
+          grep -F "PASS  seazn-hosted smoke: all 27 steps ran (ran 27)" seazn-smoke.log
 
       # Lighthouse and blog SEO against THIS job's production server (the "Start server" one, :3000). Blog P2 Task 13b; the
       # owner put them in PR #1295 because a local Lighthouse run is not reliable under machine load (Task 13 read the same
