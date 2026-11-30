@@ -12,6 +12,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../index";
 import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame, type SportDesign } from "../types";
 import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf, sponsorOnAir } from "./_frame";
+import { OVERLAY_SCENES } from "../../overlay-scenes";
+import { phaseForScene, sceneFor } from "../../overlay-scene";
 
 const DESIGNS: readonly SportDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
 
@@ -44,6 +46,23 @@ describe("the design contract", () => {
     expect(isPermutation(BREAK_ITEM_KINDS.slice(1), BREAK_ITEM_KINDS), "a missing kind is refused").toBe(false);
     expect(isPermutation([BREAK_ITEM_KINDS[0]!, BREAK_ITEM_KINDS[0]!, BREAK_ITEM_KINDS[1]!], BREAK_ITEM_KINDS), "a repeat is refused").toBe(false);
     expect(isPermutation([...BREAK_ITEM_KINDS].reverse(), BREAK_ITEM_KINDS), "any order is a permutation").toBe(true);
+  });
+
+  // T1 review m1 (Global Constraints): a design only DRAWS its frame — every timer, fetch and piece of state is the core's.
+  // React throws on a hook called outside a render, so calling each design's top Component as a plain function, over
+  // one frame per scene, proves it holds none. Its children are components React renders; they are theirs.
+  it("every design's top Component is hookless", () => {
+    let checked = 0;
+    for (const d of DESIGNS) {
+      for (const s of OVERLAY_SCENES) {
+        const frame = frameOf({ scene: sceneFor(phaseForScene(s.id), "live") });
+        const call = d.Component as unknown as (p: { frame: OverlayFrame }) => unknown;
+        expect(() => call({ frame }), `${d.id} × ${s.id}`).not.toThrow();
+        checked++;
+      }
+    }
+    expect(checked, "designs × scenes, read from the table").toBe(DESIGNS.length * OVERLAY_SCENES.length);
+    expect(checked, "0 checked is a failure").toBeGreaterThan(0);
   });
 
   it("every design's breakOrder is a permutation of BREAK_ITEM_KINDS", () => {
