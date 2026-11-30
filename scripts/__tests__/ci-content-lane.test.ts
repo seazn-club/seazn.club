@@ -1,5 +1,5 @@
 // ci.yml's content lane: a pull request that touches only help or blog articles (and the
-// pictures they show) skips five jobs and runs everything else. That is safe only while
+// pictures they show) skips seven jobs and runs everything else. That is safe only while
 // NOTHING the skipped jobs run reads that content, and "nothing reads it" is a property of
 // ~60 test files that no one job shows. This file derives it.
 //
@@ -81,7 +81,7 @@ const skippedOnContent = (all: Job[]): string[] => {
 };
 
 /** What the design says, stated here: the jobs a content-only pull request does not run. */
-const EXPECTED_SKIPPED = ["matrix-rows", "matrix-sample", "smoke-db-ad", "smoke-db-app", "smoke-db-outliers", "smoke-db-usecases"];
+const EXPECTED_SKIPPED = ["matrix-rows", "matrix-sample", "smoke-db-ad", "smoke-db-app", "smoke-db-outliers", "smoke-db-src-app", "smoke-db-st", "smoke-db-usecases"];
 /** Everything that reads content, and so runs on a content-only change. */
 const EXPECTED_RUNNING = ["changes", "container", "gates", "placement-pin", "scheduler-live", "security", "smoke-db", "smoke-e2e", "test"];
 
@@ -474,7 +474,7 @@ describe("ci.yml: the content lane", () => {
     expect(test.text).toMatch(/npm test --workspace apps\/web -- --shard=/);
     expect(pathsOf(test).filter((p) => p.startsWith("src/") && p !== "src/lib/__tests__/billing-tiers.live.test.ts")).toEqual([]);
     expect(test.header, "test is not gated on content").toContain(`    ${CODE_IF}`);
-    // Some readers are also selected by a skipped job (src/app is run by smoke-db-app AND `test`): that is a second run,
+    // Some readers are also selected by a skipped job (src/app is run by smoke-db-src-app AND `test`): that is a second run,
     // not the only one. The sweep above is what judges them.
     expect(found.filter((r) => selectedBy(r.file, all).some((id) => skipped.includes(id))).length, "readers also selected by a skipped job").toBeGreaterThan(0);
   });

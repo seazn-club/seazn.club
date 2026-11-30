@@ -173,8 +173,8 @@ const MODEL_RUNS = 15;
  *   - a row anchored LATER than this clock: stream-composed-inputs.test.ts seats sessions ~800 days out, and a session that
  *     has not started yet, or ended later than this clock, is not ended by it (the reverse never holds: this file's rows
  *     are past their wall clock at that file's clock).
- *  CI runs every one of those files in the same job as this one (smoke-db-usecases: `src/server/usecases/[i-z]*`, one
- *  Postgres, a thread pool), so any of them can make or end such a row between an attempt's baseline read and its
+ *  CI runs those files on a shared Postgres with a thread pool: the stream-* ones in the same job as this one
+ *  (smoke-db-st: `src/server/usecases/st*`), relay-* and phone-live-edge in smoke-db-outliers ([i-r]). Any of them can make or end such a row between an attempt's baseline read and its
  *  admission's read: the pool then moves by up to 600 minutes either way. That drift is what `admitAgainstPool` re-measures,
  *  and why every C3 assertion is judged on the SETTLED attempt alone. */
 const C3_CLOCK_JUMP_MS = 400 * 86_400_000;

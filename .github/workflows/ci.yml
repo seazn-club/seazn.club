@@ -57,14 +57,24 @@ jobs:
   # timing-sensitive suites go red under load. Separate jobs get separate
   # runners and cannot contend with each other.
   #
-  # New floor is smoke-db (350s on the same run), so do not split these finer
-  # expecting more wall clock — measure smoke-db first.
+  # The floor moved on: that was smoke-db (350s on the same run). By 2026-11-30
+  # five green PR runs (45875758476, 45892678538, 45902147721, 45909017633,
+  # 46430902544) put smoke-db-usecases [s-z] at 738-1062s (its test step
+  # 661-1000s, median 960s; 276 files on 3 workers), with [e-h] 600-900s and
+  # DB + Redis 570-800s next. Once [st] left it (PR #1330, run 46445393123) the
+  # floor was smoke-db-app at 875s: its usecases [e-h] step 433s, its src/app
+  # step 375s. src/app became a DB job of its own in turn. PREDICTED, not
+  # measured: the floor moves to DB + Redis (~680s) and typecheck + lint
+  # (445-698s), with [e-h] and src/app near 420-500s each. Do not split these
+  # three unit/lint jobs finer expecting more wall clock: the floor is the DB
+  # jobs. Why [st] and src/app became DB jobs of their own: "WHY A SIXTH" and
+  # "WHY A SEVENTH", in the header above smoke-db.
   # -------------------------------------------------------------------------
 
   # -------------------------------------------------------------------------
   # Docs-only, content-only, or code? Two answers that the heavy jobs read:
   #
-  #   outputs.code     'false' only for a docs-only PR. `test`, `container`, the five DB
+  #   outputs.code     'false' only for a docs-only PR. `test`, `container`, the seven DB
   #                    jobs, `smoke-e2e` and `matrix-rows` (and matrix-sample through it)
   #                    run only when it is 'true'.
   #   outputs.content  'true' only for a CONTENT-ONLY PR: every changed path is a help or
@@ -79,8 +89,9 @@ jobs:
   #                                that READS content
   #   code          true  false    everything
   #
-  # On a content-only PR these five skip, on a `&& content != 'true'` clause: smoke-db-ad,
-  # smoke-db-app, smoke-db-outliers, smoke-db-usecases and matrix-rows (matrix-sample with it). Nothing
+  # On a content-only PR these seven skip, on a `&& content != 'true'` clause: smoke-db-ad,
+  # smoke-db-app, smoke-db-outliers, smoke-db-src-app, smoke-db-st, smoke-db-usecases and
+  # matrix-rows (matrix-sample with it). Nothing
   # they run reads help or blog content, and the proof is a test, not this comment:
   # scripts/__tests__/ci-content-lane.test.ts derives every test file that reads content,
   # by behaviour, and fails if any of them is run only by a job that skips. What stays, and
@@ -738,19 +749,23 @@ jobs:
   # -------------------------------------------------------------------------
 
   # -------------------------------------------------------------------------
-  # THE DB SUITES, IN FIVE JOBS. Real Postgres container -> real HTTP -> real
+  # THE DB SUITES, IN SEVEN JOBS. Real Postgres container -> real HTTP -> real
   # DB: the /api/v1 service layer + engine-db adapter end to end, plus src/lib,
   # src/app, the repo-root scripts and the named DB-gated outliers.
   #
   #   smoke-db            src/lib + src/server minus usecases, repo-root
   #                       scripts, Redis-gated + live-Stripe steps
   #   smoke-db-ad         usecases [a-d]
-  #   smoke-db-app        usecases [e-h] + src/app
+  #   smoke-db-app        usecases [e-h]
   #   smoke-db-outliers   usecases [i-r] + the DB-gated suites outside
   #                       src/server|lib|app
-  #   smoke-db-usecases   usecases [s-z] + the solver-telemetry assertion
+  #   smoke-db-src-app    src/app (split off [e-h] 2026-11-30)
+  #   smoke-db-st         usecases st* (58 files, split off [s-z] 2026-11-30)
+  #   smoke-db-usecases   usecases [s-z] minus st* + the solver-telemetry
+  #                       assertion
   #
-  # WHY FOUR. Two jobs (smoke-db, smoke-db-usecases [i-z]) were the workflow's
+  # WHY FOUR, 2026-11-10 (the first cut; "A FIFTH", "A SIXTH" and "A SEVENTH" follow it, and
+  # the figures here are that day's). Two jobs (smoke-db, smoke-db-usecases [i-z]) were the workflow's
   # floor: on run 42858008888 smoke-db-usecases took 1076s (813s its usecases
   # step, 172s src/app) and smoke-db 861s (742s one step), against 586s for
   # the next-longest job (gates). The DB work in those two jobs was ~1781s of
@@ -782,6 +797,37 @@ jobs:
   # floor. Cost: one more install + migrate (~1.7 runner-minutes). No job here
   # has a job-level cap, so this one is about wall clock only.
   #
+  # WHY A SIXTH, 2026-11-30. smoke-db-usecases [s-z] was the floor, by minutes.
+  # Over the last five green PR runs (45875758476, 45892678538, 45902147721,
+  # 45909017633, 46430902544) it took 738-1062s, its test step 661-1000s
+  # (median 960s; 276 files on 3 workers); the next-slowest were [e-h] at
+  # 600-900s and DB + Redis at 570-800s. The cut is from per-file times, as the
+  # fifth was: of the step's ~2200s of per-file time (run 46430902544), the 58
+  # files whose name starts with `st` (stream-*, stage-*, standings-*, start-*,
+  # ...) were ~912s, 41%, and
+  # stream-auto-model.test.ts alone 367s. So `st*` moved, whole, to smoke-db-st,
+  # and [s-z] keeps the other 218 files and the solver-telemetry assertion. The
+  # cut is a second letter because a first-letter range cannot split `s` (187 of
+  # 679 files in 2026-11-10). PREDICTED, not measured: [s-z] ~1290s of per-file
+  # time (~11 min a job), [st] ~913s (~8 min, with stream-auto-model the single
+  # longest file), so the floor moves to [e-h] and DB + Redis. Cost: one more
+  # install + migrate + placement pull (~1.7 runner-minutes).
+  #
+  # WHY A SEVENTH, 2026-11-30. After the [st] cut, smoke-db-app was the PR
+  # critical path: 875s on PR run 46445393123, two test steps in series, the
+  # usecases [e-h] step 433s and the src/app step 375s (the other ~67s is setup
+  # and the reconciliation). Two earlier runs agree: 46430902544 took 732s
+  # (351 + 298) and 45909017633 894s (453 + 381). The two steps share nothing
+  # but the runner, and the src/app step sets no placement variable (no file
+  # under src/app names one), so the second step moved, whole, to
+  # smoke-db-src-app: a copy of the job's Postgres, env and bootstrap, with its
+  # own reconciliation and no placement container. The job key smoke-db-app
+  # stays with usecases [e-h]. PREDICTED, not measured: each of the two jobs
+  # lands near 420-500s (one step plus ~70s of fixed cost, a little less for
+  # src/app, which skips the image pull), so the floor moves to DB + Redis
+  # (~680s) and typecheck + lint (445-698s). Cost: one more install + migrate
+  # (~1 runner-minute).
+  #
   # WHY EXCLUDE-GLOBS AND NOT `--shard`, which would need no boundary letters
   # and would rebalance itself: vitest 4.1.9 honours `vitest run --shard=1/2`
   # (verified: 7 + 7 files, zero overlap, union 14) but SILENTLY IGNORES
@@ -793,17 +839,24 @@ jobs:
   # off the saving. `--exclude` is honoured by BOTH, so each job reconciles
   # itself and needs no barrier. Do not "simplify" this to --shard.
   #
-  # Each lettered job's USECASES_EXCLUDE is ONE negated-class glob, `[!a-d]*.test.*`:
-  # "every usecases test whose NAME does not start with my letters" (smoke-db,
-  # which takes none, excludes `*.test.*` under usecases whole). A middle
-  # range ([e-h], [i-r]) cannot be cut by one positive glob, and a negated
-  # class can (vitest list AND vitest run both honour `[!…]`: measured 151 =
-  # e..k by count on 2026-11-10, and `[!jn]` ran exactly the j and n files).
-  # The consequence to know: a usecases test named with a leading digit,
-  # capital or underscore matches EVERY job's glob and so runs in NONE. Today
-  # zero do. scripts/__tests__/smoke-db-shard-partition.test.ts derives every
-  # glob, and the paths each job runs, from THIS FILE and fails when any file
-  # under src/server + src/lib runs in no job or in two.
+  # Each lettered job's USECASES_EXCLUDE is ONE glob over a negated class,
+  # `[!a-d]*.test.*`: "every usecases test whose NAME does not start with my
+  # letters" (smoke-db, which takes none, excludes `*.test.*` under usecases
+  # whole). A middle range ([e-h], [i-r]) cannot be cut by one positive glob,
+  # and a negated class can (vitest list AND vitest run both honour `[!…]`:
+  # measured 151 = e..k by count on 2026-11-10, and `[!jn]` ran exactly the j
+  # and n files). A second-letter cut is a BRACE of negated classes, still one
+  # glob and one `--exclude "$USECASES_EXCLUDE"`: [s-z] is
+  # `{[!s-z]*,st*}.test.*` and [st] is `{[!s]*,s[!t]*}.test.*`. Measured
+  # 2026-11-30, vitest 4.1.9: `vitest list --filesOnly` gave 276 files for the
+  # old [s-z] glob, 218 for the new one and 58 for [st], and `vitest run`
+  # honours the brace the same way (a three-file probe ran 1 file under the [st]
+  # glob and the other 2 under [s-z]). The consequence to know: a usecases test
+  # named with a leading digit, capital or underscore matches EVERY job's glob
+  # and so runs in NONE (a file named exactly `s.test.ts` would run in TWO).
+  # Today zero do. scripts/__tests__/smoke-db-shard-partition.test.ts derives
+  # every glob, and the paths each job runs, from THIS FILE and fails when any
+  # file under src/server + src/lib runs in no job or in two.
   #
   # ENV IS PRESERVED PER FILE, not per job. smoke-db-ad therefore carries
   # smoke-db's whole job env, its step's placement variables and its Postgres
@@ -813,14 +866,21 @@ jobs:
   # Stripe and AI-fixture variables; the old smoke-db-usecases job deliberately
   # did not. A test file keeps exactly the env it ran under before the split:
   # usecases [e-h] used to run in smoke-db, so smoke-db-app's usecases step
-  # sets smoke-db's five extras at STEP level, while its src/app step (which
-  # ran in smoke-db-usecases) does not get them. A file that silently gained
+  # sets smoke-db's five extras at STEP level, while src/app (which ran in
+  # smoke-db-usecases, and now runs in smoke-db-src-app) gets none of them. A file that silently gained
   # or lost STRIPE_SECRET_KEY or SCHEDULING_AI_BASE_URL in a CI refactor would
-  # change which legs run without a line of test code changing.
+  # change which legs run without a line of test code changing. smoke-db-st is
+  # the same rule applied to smoke-db-usecases: [st] ran there until 2026-11-30,
+  # so it carries that job's whole job env, step env, placement service and
+  # Postgres time zone (the partition test compares the two, and its [st]
+  # anti-vacuity step). smoke-db-src-app is the same rule for src/app: the job
+  # env of the job it left, no step env, the same time zone. The one thing it
+  # drops is the placement service, because the step never set a placement
+  # variable and no file under src/app names one (the partition test pins both).
   #
-  # All five skip on a docs-only pull request (see `changes`); ci-gate is the
+  # All seven skip on a docs-only pull request (see `changes`); ci-gate is the
   # one check that reports for them either way. On a CONTENT-ONLY pull request
-  # the other four skip, and smoke-db runs, but NOT its suite: it holds the DB-gated
+  # the other six skip, and smoke-db runs, but NOT its suite: it holds the DB-gated
   # halves of the help-copy tests, and nothing else a content change can move. So
   # there it runs only the readers in scripts/content-db-readers.json (the same
   # job, the same name, so ci-gate sees the same check): the database is migrated and
@@ -915,7 +975,7 @@ jobs:
       # stored, credited and enforced. Mirrors e2e's whsec_e2e_payments.
       STRIPE_WEBHOOK_SECRET: whsec_ci_smoke
       # This job takes NO src/server/usecases letters: it excludes the whole of
-      # usecases, which the other four DB jobs share out (header above smoke-db).
+      # usecases, which the other five DB jobs share out (header above smoke-db).
       #
       # Declared ONCE, at job scope, and read by BOTH the test run and its
       # reconciliation. That is the point: the reconciliation narrows the LISTING
@@ -1107,7 +1167,7 @@ jobs:
           fi
 
       # `--exclude "$USECASES_EXCLUDE"` hands every src/server/usecases test to
-      # the other four DB jobs. Everything else under src/server, and all of
+      # the other five DB jobs. Everything else under src/server, and all of
       # src/lib, still runs here.
       #
       # The quotes are load-bearing: unquoted, the shell glob-expands the pattern
@@ -1139,7 +1199,7 @@ jobs:
       # nothing later in THIS job needs placement, and teardown at the end of
       # this job is just housekeeping, not a dependency the way it used to be.
 
-      # The `src/app` suites (now smoke-db-app) and the DB-gated outliers (now
+      # The `src/app` suites (now smoke-db-src-app) and the DB-gated outliers (now
       # smoke-db-outliers) left this job to balance the DB jobs. On run
       # 32017904120, before either move, this job was 238s against
       # smoke-db-usecases' 161s, because it carried every extra step on top of
@@ -1161,10 +1221,10 @@ jobs:
       # reconciles against is this job's share and not the whole tree. Without
       # it every usecases file reads as "listed but not run" — a red on a
       # correct run, which is how a gate gets deleted instead of fixed.
-      # smoke-db-shard-partition.test.ts proves the five shares are still
+      # smoke-db-shard-partition.test.ts proves the six shares are still
       # exhaustive and disjoint, so nothing can fall between them unnoticed.
       #
-      # The `src/app` reconciliation moved with its suite (smoke-db-app).
+      # The `src/app` reconciliation moved with its suite (smoke-db-src-app).
       - name: Vitest collection reconciliation
         if: needs.changes.outputs.content != 'true'
         run: |
@@ -1232,7 +1292,7 @@ jobs:
 
       # Per-file timing for the NEXT boundary move (see the header above this
       # job: the current letters came from file counts, because no run had kept
-      # its vitest JSON). The same two steps close all five DB jobs. always():
+      # its vitest JSON). The same two steps close all seven DB jobs. always():
       # a red run's timings are as useful as a green one's, and a suite that
       # failed to collect simply has no report here — the summary says so
       # instead of failing the job a second time.
@@ -1454,8 +1514,11 @@ jobs:
           docker rm -f placement-ad >/dev/null 2>&1 || true
 
   # -------------------------------------------------------------------------
-  # usecases [e-h] + src/app. The partition, the letters and the env rule are
-  # in the header above smoke-db; this job's own facts are below.
+  # usecases [e-h]. The partition, the letters and the env rule are in the
+  # header above smoke-db; this job's own facts are below. It ran src/app too
+  # until 2026-11-30, when that step left for smoke-db-src-app ("WHY A SEVENTH"
+  # in the header above smoke-db). The job KEY stays `smoke-db-app`, so
+  # ci-gate's needs, the pins on it and its artifact name do not move.
   #
   # History worth keeping from the first split (run 32011729465): the DB work
   # is near-perfectly divisible — 483 timed files then, 225.4s of per-file time,
@@ -1467,11 +1530,12 @@ jobs:
   # its own.
   #
   # Job-level env is the old smoke-db-usecases set (no Stripe, no AI fixture),
-  # which src/app ran under. The usecases [e-h] step adds smoke-db's five
-  # extras itself, because those files ran in smoke-db until this split.
+  # which src/app ran under (and still does, in smoke-db-src-app). The usecases
+  # [e-h] step adds smoke-db's five extras itself, because those files ran in
+  # smoke-db until the four-way split.
   # -------------------------------------------------------------------------
   smoke-db-app:
-    name: Smoke — usecases [e-h] + src/app (Postgres container)
+    name: Smoke — usecases [e-h] (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -1599,30 +1663,18 @@ jobs:
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: whsec_ci_smoke
 
-      # The DB-gated suites under src/app (moved here from smoke-db-usecases,
-      # with the job-level env it ran under there). src/lib is NOT repeated
-      # here: running src/lib in two steps of ONE job shares one migrated schema
-      # across two passes, and a suite writing a fixed stripe_customer_id
-      # (billing-pass-financial-trace) then collides with its own first pass
-      # under V314's partial unique index. src/lib lives in smoke-db, a separate
-      # job with a separate Postgres, so there is no shared schema at all.
+      # The src/app suites ran here until 2026-11-30 and now run in smoke-db-src-app,
+      # with their own reconciliation. This job's reconciliation is the usecases
+      # call alone.
       #
-      # pass-scoping-guard.test.ts is no longer excluded: the Event Pass scoping
-      # sweep it tracked has landed, so it passes and runs with the rest.
-      - name: Service-layer integration tests outside src/server (real Postgres)
-        run: npm test --workspace apps/web -- --reporter=default --reporter=json --outputFile=vitest-results-app.json src/app
-
-      # Same #339 guard smoke-db carries, over this job's share. The first call
-      # is narrowed by the SAME glob the usecases run above used, or every file
-      # outside [e-h] reads as "listed but not run" — a red on a correct run.
-      # The src/app call needs no glob: that tree is not split.
+      # Same #339 guard smoke-db carries, over this job's share. It is narrowed by
+      # the SAME glob the usecases run above used, or every file outside [e-h]
+      # reads as "listed but not run" — a red on a correct run.
       - name: Vitest collection reconciliation
         run: |
           node --experimental-strip-types scripts/check-vitest-collection.ts \
             --results apps/web/vitest-results-usecases.json \
             --exclude "$USECASES_EXCLUDE" -- src/server/usecases
-          node --experimental-strip-types scripts/check-vitest-collection.ts \
-            --results apps/web/vitest-results-app.json -- src/app
 
       # Per-file timing for the next boundary move; see smoke-db's copy.
       - name: Upload vitest results (per-file timing)
@@ -1646,6 +1698,135 @@ jobs:
         run: |
           docker logs placement-app || true
           docker rm -f placement-app >/dev/null 2>&1 || true
+
+  # -------------------------------------------------------------------------
+  # src/app — the DB-gated suites under apps/web/src/app (435 files on
+  # 2026-11-30). They ran as the second test step of smoke-db-app until that
+  # day: 298-381s of a 732-894s job, behind the 351-453s usecases [e-h] step
+  # ("WHY A SEVENTH", in the header above smoke-db). A COPY of that job's setup
+  # minus the usecases pieces: same Postgres image and time zone, same job env
+  # (without USECASES_EXCLUDE, which no src/app file reads), same step env (none:
+  # the src/app step set no variable of its own), the same bootstrap. The file
+  # set is the one thing that differs, and scripts/__tests__/
+  # smoke-db-shard-partition.test.ts compares everything else.
+  #
+  # NO placement service here, on purpose: the step that ran src/app never set
+  # PLACEMENT_SERVICE_HOST (the client's default host is the production one, not
+  # the container), and no file under src/app names PLACEMENT_SERVICE or the
+  # port, so the pull and the container were dead weight for these files. The
+  # partition test pins both halves of that. Re-add the pull, the start and the
+  # teardown together, and add this job to RUNNERS in
+  # packages/scheduler/test/placement-image-wiring.test.ts, if a src/app test
+  # ever needs a solver.
+  #
+  # No Redis, no Stripe, no AI fixture: the same reason smoke-db-app gives.
+  # -------------------------------------------------------------------------
+  smoke-db-src-app:
+    name: Smoke — src/app (Postgres container)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        # Same non-UTC, non-seasonal session TZ as smoke-db (#320) — the
+        # date-boundary suites only exercise their boundary when the session TZ
+        # differs from UTC, and every DB job owns some of them.
+        command: postgres -c timezone=Etc/GMT-14
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # No Redis — see smoke-db-app.
+
+    env:
+      LOG_LEVEL: error
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      DATABASE_SSL: disable
+      AUTH_SECRET: ci-only-insecure-secret-please-change-in-prod-0123456789
+      # CI-only envelope key for sealed device-link secrets (scorer sheets §4.1). Never a real key.
+      DEVICE_LINK_KEK: 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
+      # CI-only envelope key for players' Lichess tokens (chess design §3.1). A DIFFERENT
+      # value from DEVICE_LINK_KEK on purpose: one key must not open the other's rows.
+      LICHESS_TOKEN_KEK: 9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: '@seazn-club'
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+
+      - name: Cache Flyway CLI
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/seazn-flyway
+          key: flyway-cli-10.22.0-linux-x64
+
+      # Throwaway DB: durability off (fsync, full_page_writes, synchronous_commit),
+      # verified by SHOW inside the script. Must precede db:apply.
+      - name: Postgres speed tuning (fsync off, verified)
+        run: bash scripts/ci-pg-fast.sh
+
+      - name: Bootstrap database (Flyway migrate)
+        run: npm run db:apply
+
+      # `db:apply` alone is NOT a usable schema here: without sync:sports the
+      # sports catalog is empty and the catalog-dependent suites fail
+      # environmentally rather than on their own merits.
+      - name: Sync sport catalog from the engine registry
+        run: npm run sync:sports
+
+      # The DB-gated suites under src/app (they came from smoke-db-usecases, then
+      # smoke-db-app, with the job-level env above). src/lib runs in smoke-db only:
+      # a second pass over it on any one schema collides on billing-pass-financial-
+      # trace's fixed stripe_customer_id (V314's partial unique index).
+      #
+      # pass-scoping-guard.test.ts is no longer excluded: the Event Pass scoping
+      # sweep it tracked has landed, so it passes and runs with the rest.
+      - name: Service-layer integration tests outside src/server (real Postgres)
+        run: npm test --workspace apps/web -- --reporter=default --reporter=json --outputFile=vitest-results-app.json src/app
+
+      # Same #339 guard smoke-db carries, over this job's share. src/app needs no
+      # glob: that tree is not split.
+      - name: Vitest collection reconciliation
+        run: |
+          node --experimental-strip-types scripts/check-vitest-collection.ts \
+            --results apps/web/vitest-results-app.json -- src/app
+
+      # Per-file timing for the next boundary move; see smoke-db's copy.
+      - name: Upload vitest results (per-file timing)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-results-${{ github.job }}
+          path: |
+            apps/web/vitest-results-*.json
+            vitest-results-*.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Slowest test files (job summary)
+        if: always()
+        run: |
+          shopt -s nullglob
+          node --experimental-strip-types scripts/vitest-timing-summary.ts apps/web/vitest-results-*.json vitest-results-*.json
 
   # -------------------------------------------------------------------------
   # usecases [i-r] + the DB-gated suites outside src/server|lib|app. The
@@ -1857,9 +2038,11 @@ jobs:
           docker rm -f placement-outliers >/dev/null 2>&1 || true
 
   # -------------------------------------------------------------------------
-  # usecases [s-z] — `s` alone is 187 of the 679 usecases test files, and a
-  # first-letter range cannot split it, so this range is a job of its own. It
-  # owns schedule-solver-telemetry.test.ts, and with it the assertion that the
+  # usecases [s-z] minus `st*` — `s` alone is 187 of the 679 usecases test files
+  # (2026-11-10), and a first-letter range cannot split it, so this range was a job
+  # of its own until 2026-11-30, when the 58 `st*` files left for smoke-db-st (see
+  # "WHY A SIXTH" in the header above smoke-db). It owns
+  # schedule-solver-telemetry.test.ts, and with it the assertion that the
   # solver-gated tests really ran. Same env as before the four-way split: every
   # file here ran in this job (then [i-z]) already.
   # -------------------------------------------------------------------------
@@ -1913,9 +2096,12 @@ jobs:
       # key, which is what they already did in the combined job.
       #
       # This job's share of src/server/usecases: every test whose name does NOT
-      # start with s-z is excluded. Read by both the run and its reconciliation;
-      # see smoke-db's copy for why it is one variable rather than two literals.
-      USECASES_EXCLUDE: "**/server/usecases/**/[!s-z]*.test.*"
+      # start with s-z is excluded, and so is every one that starts with `st`
+      # (smoke-db-st's share). ONE glob, a brace of the two patterns, because a
+      # second-letter cut is not a negated class. Read by both the run and its
+      # reconciliation; see smoke-db's copy for why it is one variable rather
+      # than two literals.
+      USECASES_EXCLUDE: "**/server/usecases/**/{[!s-z]*,st*}.test.*"
 
     steps:
       - uses: actions/checkout@v5
@@ -2064,8 +2250,8 @@ jobs:
           '
 
       # The src/app suites and the DB-gated outliers that used to follow here
-      # moved out with the four-way split: src/app to smoke-db-app, the
-      # outliers to smoke-db-outliers.
+      # moved out with the four-way split: src/app to smoke-db-app (and from
+      # there, 2026-11-30, to smoke-db-src-app), the outliers to smoke-db-outliers.
 
       # Same #339 guard smoke-db carries, over this job's share. Narrowed by the
       # SAME glob the usecases run above used, or every file outside [s-z] reads
@@ -2098,6 +2284,228 @@ jobs:
         run: |
           docker logs placement-usecases || true
           docker rm -f placement-usecases >/dev/null 2>&1 || true
+
+  # -------------------------------------------------------------------------
+  # usecases [st] — the 58 `st*` files (stream-*, stage-*, standings-*, ...) that
+  # ran in smoke-db-usecases until 2026-11-30: 913s of that job's 2205s of
+  # per-file time, stream-auto-model.test.ts alone 367s ("WHY A SIXTH", in the
+  # header above smoke-db). A COPY of that job's setup, on purpose: same Postgres
+  # image and time zone, same job env, same step env, same placement service.
+  # The file set is the one thing that differs, and scripts/__tests__/
+  # smoke-db-shard-partition.test.ts compares everything else. It carries no
+  # solver-telemetry assertion (schedule-solver-telemetry.test.ts begins with
+  # `sc`, so it stays in smoke-db-usecases); its own anti-vacuity step is below
+  # the run.
+  # -------------------------------------------------------------------------
+  smoke-db-st:
+    name: Smoke — usecases [st] (Postgres container)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        # Same non-UTC, non-seasonal session TZ as smoke-db (#320) — the
+        # date-boundary suites only exercise their boundary when the session TZ
+        # differs from UTC, and this job owns some of them (it ran under it
+        # as part of smoke-db-usecases).
+        command: postgres -c timezone=Etc/GMT-14
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # No Redis. The Redis-gated suites are named file-by-file and all run in
+      # smoke-db; nothing in src/server/usecases needs REDIS_URL, and setting it
+      # here would switch the entitlement cache on for usecases tests that mutate
+      # entitlements by raw SQL without invalidating it — stale reads, false reds.
+      # That is the same reason smoke-db scopes REDIS_URL to one step, never
+      # job-wide.
+
+    env:
+      # CI logs errors only: pino defaults to info and floods the Actions log
+      # (schedule_court_filtered etc.), burying the failure.
+      LOG_LEVEL: error
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      DATABASE_SSL: disable
+      AUTH_SECRET: ci-only-insecure-secret-please-change-in-prod-0123456789
+      # CI-only envelope key for sealed device-link secrets (scorer sheets §4.1). Never a real key.
+      DEVICE_LINK_KEK: 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
+      # CI-only envelope key for players' Lichess tokens (chess design §3.1). A DIFFERENT
+      # value from DEVICE_LINK_KEK on purpose: one key must not open the other's rows.
+      LICHESS_TOKEN_KEK: 9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      NEXT_TELEMETRY_DISABLED: "1"
+      # NOT set here, deliberately, unlike smoke-db: no STRIPE_SECRET_KEY and no
+      # STRIPE_WEBHOOK_SECRET. The live-Stripe suites are named file-by-file and
+      # run in smoke-db; the usecases suites self-skip their live legs without a
+      # key, which is what they already did in the combined job.
+      #
+      # This job's share of src/server/usecases: only the tests whose name
+      # starts with `st`. Two negated classes in one brace: not starting with
+      # `s`, or starting with `s` and then not `t`. Read by both the run and its
+      # reconciliation; see smoke-db's copy for why it is one variable rather
+      # than two literals.
+      USECASES_EXCLUDE: "**/server/usecases/**/{[!s]*,s[!t]*}.test.*"
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: '@seazn-club'
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+
+      # The placement service, because these files ran with one: smoke-db-usecases
+      # started it, and a test that reads PLACEMENT_SERVICE_HOST keeps the env it
+      # had (header above smoke-db, "ENV IS PRESERVED PER FILE"). Without a
+      # reachable service build.ts catches the transport failure and returns a
+      # greedy board carrying `solver_unavailable`.
+      #
+      # The image is the pinned one, pulled (see smoke-db): packages/scheduler/
+      # VENDORED.json names it, and the script retags it `placement-service:ci`.
+      #
+      # DO NOT hoist the pull above the database chain to overlap it without
+      # measuring. Hoisting the image BUILD was measured worse (run 32017294260) —
+      # see the long note in smoke-db — because three concurrent builds contended
+      # on the shared `type=gha` layer cache. A pull has no layer cache, so those
+      # numbers do not transfer; the order is kept as it was, not re-measured.
+      - name: Cache Flyway CLI
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/seazn-flyway
+          key: flyway-cli-10.22.0-linux-x64
+
+      # Throwaway DB: durability off (fsync, full_page_writes, synchronous_commit),
+      # verified by SHOW inside the script. Must precede db:apply.
+      - name: Postgres speed tuning (fsync off, verified)
+        run: bash scripts/ci-pg-fast.sh
+
+      - name: Bootstrap database (Flyway migrate)
+        run: npm run db:apply
+
+      # `db:apply` alone is NOT a usable schema here: without sync:sports the
+      # sports catalog is empty and the catalog-dependent suites fail
+      # environmentally rather than on their own merits.
+      - name: Sync sport catalog from the engine registry
+        run: npm run sync:sports
+
+      - name: Pull the pinned placement image
+        run: bash packages/scheduler/scripts/placement-image.sh pull
+
+      # Container name differs from the other DB jobs' (`placement-smoke`,
+      # `placement-app`, `placement-outliers`, `placement-usecases`): these are
+      # separate runners so a collision is impossible, but a distinct name keeps
+      # the teardown logs attributable when the jobs' output is read together.
+      #
+      # The secret must be non-empty and IDENTICAL on both sides. build.ts
+      # defaults a missing secret to "", which the service rejects as
+      # UNAUTHENTICATED, which folds into a greedy board — a mismatch would NOT
+      # fail loudly, it would look exactly like "placement lost to greedy".
+      - name: Start the placement service
+        run: |
+          set -euo pipefail
+          docker run -d --name placement-st -p 50051:50051 \
+            -e PLACEMENT_SERVICE_SECRET=ci-st-secret \
+            -e PLACEMENT_LOG_LEVEL=WARNING \
+            placement-service:ci
+
+          opened=""
+          for _ in $(seq 1 15); do
+            if timeout 1 bash -c 'echo > /dev/tcp/127.0.0.1/50051' 2>/dev/null; then
+              opened=1
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$opened" ]; then
+            echo "::error::placement port 50051 never accepted a TCP connection within 15s"
+            docker logs placement-st || true
+            exit 1
+          fi
+
+      # Quoted `"$USECASES_EXCLUDE"` — unquoted, the shell glob-expands the
+      # pattern against the CWD before vitest sees it.
+      - name: usecases [st] integration tests (real Postgres)
+        run: npm test --workspace apps/web -- --reporter=default --reporter=json --outputFile=vitest-results-usecases-st.json --exclude "$USECASES_EXCLUDE" src/server/usecases
+        env:
+          PLACEMENT_SERVICE_HOST: localhost:50051
+          PLACEMENT_SERVICE_SECRET: ci-st-secret
+
+      # Anti-vacuity for this share, judged by the JSON report like the matrix step
+      # in `gates`: vitest exits non-zero for a failed suite on its own, so this is
+      # for the shapes a report can still hide. A run that selected nothing (a glob
+      # that matches no file, a rename of the whole range) reads 0 tests, and a file
+      # that never collected (an import or setup error) reads 0 passed / 0 total and
+      # shows up only in numFailedTestSuites. Neither is a pass here. Skips are NOT
+      # counted against the share, unlike `gates`: these suites self-skip their
+      # live-Stripe legs. The last check catches a glob that let a non-st file in,
+      # which would also run in smoke-db-usecases. scripts/__tests__/
+      # smoke-db-shard-partition.test.ts runs this block against stand-in reports.
+      #
+      # NO APOSTROPHES ANYWHERE IN THIS SCRIPT (the single-quoted node -e
+      # argument: see the solver step in smoke-db-usecases for what one costs).
+      - name: Assert the st share collected and ran
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            // apps/web/, NOT the repo root: --outputFile is resolved relative to the workspace.
+            const r = JSON.parse(fs.readFileSync("apps/web/vitest-results-usecases-st.json", "utf8"));
+            const files = r.testResults || [];
+            const uncollected = files.filter((t) => t.status === "failed" && (t.assertionResults || []).length === 0).map((t) => t.name);
+            const stray = files.filter((t) => !/[\\/]server[\\/]usecases[\\/](?:.*[\\/])?st[^\\/]*$/.test(t.name)).map((t) => t.name);
+            console.log(`usecases [st]: ${r.numPassedTests}/${r.numTotalTests} tests passed in ${files.length} files, ${r.numFailedTestSuites} failed suite(s)`);
+            const fail = (msg) => { console.error(`::error::${msg}`); process.exit(1); };
+            if (!(r.numTotalTests > 0)) fail(`the st run reported ${files.length} files and ${r.numTotalTests} tests. A run that tested nothing is a red, not a pass.`);
+            if (r.numFailedTestSuites !== 0) fail(`${r.numFailedTestSuites} st suite(s) failed (a file that fails to COLLECT counts here, not in numFailedTests). Never collected: ${uncollected.join(", ") || "none named"}`);
+            if (stray.length > 0) fail(`the st glob let non-st files in (they would also run in smoke-db-usecases): ${stray.join(", ")}`);
+          '
+
+      # Same #339 guard smoke-db carries, over this job's share. Narrowed by the
+      # SAME glob the usecases run above used, or every file outside [st] reads
+      # as "listed but not run" — a red on a correct run.
+      - name: Vitest collection reconciliation
+        run: |
+          node --experimental-strip-types scripts/check-vitest-collection.ts \
+            --results apps/web/vitest-results-usecases-st.json \
+            --exclude "$USECASES_EXCLUDE" -- src/server/usecases
+
+      # Per-file timing for the next boundary move; see smoke-db's copy.
+      - name: Upload vitest results (per-file timing)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-results-${{ github.job }}
+          path: |
+            apps/web/vitest-results-*.json
+            vitest-results-*.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Slowest test files (job summary)
+        if: always()
+        run: |
+          shopt -s nullglob
+          node --experimental-strip-types scripts/vitest-timing-summary.ts apps/web/vitest-results-*.json vitest-results-*.json
+
+      - name: Placement service logs and teardown
+        if: always()
+        run: |
+          docker logs placement-st || true
+          docker rm -f placement-st >/dev/null 2>&1 || true
 
   # -------------------------------------------------------------------------
   # Build + serve + e2e smoke: production build against a REAL Postgres and a
@@ -3236,8 +3644,9 @@ jobs:
   #     which has its own path condition (R27). A skip on a code PR is a job
   #     that did not run, which a bare "success or skipped" rule would pass;
   #   * on a CONTENT-ONLY change (code and content both 'true') the same rule holds
-  #     with a longer exception list: matrix-rows, matrix-sample, smoke-db-app,
-  #     smoke-db-outliers and smoke-db-usecases may skip, and nothing else. A
+  #     with a longer exception list: matrix-rows, matrix-sample, smoke-db-ad,
+  #     smoke-db-app, smoke-db-outliers, smoke-db-src-app, smoke-db-st and
+  #     smoke-db-usecases may skip, and nothing else. A
   #     content PR that skipped `test`, `smoke-db`, `smoke-e2e` or `container`
   #     would be a green check that never read the content.
   #
@@ -3257,6 +3666,8 @@ jobs:
       - smoke-db-ad
       - smoke-db-app
       - smoke-db-outliers
+      - smoke-db-src-app
+      - smoke-db-st
       - smoke-db-usecases
       - smoke-e2e
       - placement-pin
@@ -3307,7 +3718,7 @@ jobs:
             # `smoke-db` would count as inside ["smoke-db-app", ...] and a skipped smoke-db would pass.
             allowed='["matrix-sample"]'
             if [ "$content" = true ]; then
-              allowed='["matrix-rows","matrix-sample","smoke-db-ad","smoke-db-app","smoke-db-outliers","smoke-db-usecases"]'
+              allowed='["matrix-rows","matrix-sample","smoke-db-ad","smoke-db-app","smoke-db-outliers","smoke-db-src-app","smoke-db-st","smoke-db-usecases"]'
             fi
             skipped="$(printf '%s' "$NEEDS" | jq -r --argjson ok "$allowed" 'to_entries[] | select(.value.result == "skipped" and (.key | IN($ok[]) | not)) | .key')"
             if [ -n "$skipped" ]; then

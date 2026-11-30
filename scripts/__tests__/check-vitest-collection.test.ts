@@ -309,6 +309,31 @@ describe("check-vitest-collection --exclude", () => {
     expect(status).toBe(1);
   });
 
+  it("forwards a BRACE glob whole, the shape smoke-db-st and smoke-db-usecases use for a second-letter cut", () => {
+    // ci.yml cuts usecases by first TWO letters with `{[!s]*,s[!t]*}.test.*`: one --exclude value with a comma in it.
+    // A script that split on commas, or took only the first alternative, would narrow by half of it and reconcile a
+    // run it should have refused. Here the brace removes every c* AND d* file, so the results must be the rest of the
+    // listing minus the d* files. Both sets are derived from the two lists above by name, never typed again.
+    const BRACE = "**/public-site/__tests__/{c*,d*}";
+    const starts = (f: string, re: RegExp) => re.test(f.split("/").pop()!);
+    const d = REST.filter((f) => starts(f, /^d/));
+    const kept = REST.filter((f) => !starts(f, /^d/));
+    expect(d.length, "anti-vacuity: d* files in the listing").toBeGreaterThan(0);
+    expect(kept.length, "anti-vacuity: files the brace leaves in").toBeGreaterThan(0);
+
+    const ok = run(["--results", resultsFile("brace-ok", kept), "--exclude", BRACE, "--", "src/server/public-site"]);
+    expect(ok.output).toContain(`listed=${kept.length} executed=${kept.length}`);
+    expect(ok.output).toContain(`excluding ${BRACE}`);
+    expect(ok.status).toBe(0);
+
+    // The negative pair: the same run WITH a d* file executed is drift, so the d* half of the brace is load-bearing
+    // (a first-alternative-only passthrough would list it and reconcile it clean).
+    const over = run(["--results", resultsFile("brace-over", [...kept, d[0]]), "--exclude", BRACE, "--", "src/server/public-site"]);
+    expect(over.output).toContain("RAN BUT NOT LISTED (1)");
+    expect(over.output).toContain(d[0]);
+    expect(over.status).toBe(1);
+  });
+
   it("ignores an empty --exclude instead of forwarding it", () => {
     // An unset shell variable reaches the script as `--exclude ''`. Forwarded,
     // that matches nothing and silently widens the listing back to the full set
