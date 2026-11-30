@@ -469,6 +469,9 @@ test.describe("W6 a waiting arrival is placed by one tap", () => {
       await expect(strip).toContainText(say("knockout.waiting.title"));
       await expect(strip.getByTestId("knockout-waiting-row")).toContainText(newcomer);
       await expect(strip.getByTestId("knockout-waiting-row")).toContainText(say("knockout.waiting.sub"));
+      // W6 T14d (sign-off 6a): one truth - the strip names her, the roster-drift banner (with its Rebuild) does not.
+      await expect(page.getByTestId("roster-drift-banner"), "the older banner does not name her too").toHaveCount(0);
+      await expect(page.getByTestId("roster-drift-rebuild")).toHaveCount(0);
       await expectNoHorizontalScroll(page);
       const tap = strip.getByTestId("knockout-waiting-place");
       await expect(tap).toHaveText(say("knockout.addToBracket"));
@@ -660,8 +663,13 @@ test.describe("W6 a roster that moved on a drawn double elimination", () => {
     await pressStart(page);
     await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "refused by name").toBeVisible({ timeout: STEP_MS });
     expect(await divisionStatus(request, de.divisionId), "nothing started").toBe("setup");
-    await page.getByTestId("stage-generate").click();
-    await expect(page.getByText(say("schedule.notice.reconcileRedrawn"))).toBeVisible({ timeout: STEP_MS });
+    // W6 T14d (sign-off 4a): the refusal carries its own Update draw - the stage card's Generate, pressed from beside the sentence.
+    await expect(page.getByTestId("start-refusal-update-draw"), "the refusal carries Update draw").toHaveText(say("schedule.updateDraw"));
+    const generated = page.waitForResponse((r) => /\/stages\/[^/]+\/generate$/.test(r.url()) && r.request().method() === "POST");
+    await page.getByTestId("start-refusal-update-draw").click();
+    expect((await generated).status(), "it posts the stage card's own Generate").toBe(200);
+    await expect(page.getByTestId("launch-update-draw-done")).toHaveText(say("launch.updateDrawDone"), { timeout: STEP_MS });
+    await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "the refusal is answered").toHaveCount(0);
     expect((await de.rows()).length, "the fresh draw of five").toBe(14);
     await expect(page.getByTestId("roster-drift-banner")).toHaveCount(0, { timeout: STEP_MS });
     await pressStart(page);

@@ -102,7 +102,7 @@ test.describe("W6 double elimination at this width", () => {
     await expectHit(form.getByLabel(say("entrants.add.name"), { exact: true }), "the name field");
   });
 
-  test("the Start refusal of a crossed frame is read whole beside Start, and Update draw is a real tap", async ({ page, request }) => {
+  test("the Start refusal of a crossed frame is read whole beside Start, and carries its own Update draw as a real tap", async ({ page, request }) => {
     test.setTimeout(120_000);
     const tag = `${TAG}-${projectTag()}`;
     const comp = await newCompetition(request, `W6 mobile refusal ${tag}`);
@@ -118,6 +118,14 @@ test.describe("W6 double elimination at this width", () => {
     const refusal = page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true });
     await expect(refusal, "refused by name").toBeVisible({ timeout: STEP_MS });
     await expectWhole(page, refusal, "the Start refusal");
+    // W6 T14d (sign-off 4a): the refusal CARRIES Update draw - beside the sentence, no sheet to open, a real tap at every width (the stage card's own button,
+    // 864-1370 px below and inside the Stage tools sheet at 320, stays as it was and is checked next).
+    const own = page.getByTestId("start-refusal-update-draw");
+    await expect(own, "the refusal carries Update draw").toBeVisible({ timeout: STEP_MS });
+    await expect(own).toHaveText(say("schedule.updateDraw"));
+    await expectHit(own, "the refusal's Update draw");
+    const [refusalBox, ownBox] = [await refusal.boundingBox(), await own.boundingBox()];
+    expect(Math.abs(ownBox!.y - refusalBox!.y), "the action sits beside its sentence, not a screen away").toBeLessThan(120);
     // Competition desk W3: below `md` the stage's controls fold into a sheet behind `stage-rail-trigger` (at >= 768 the rail is inline and the trigger
     // is `md:hidden`). OPEN the fold rather than weakening the hit-test below - gated on the TOGGLE being visible, never on a width literal (class 22).
     // Scoped to this division's stage card (a second card on the page must not make the toggle ambiguous).
@@ -130,6 +138,12 @@ test.describe("W6 double elimination at this width", () => {
     const banner = page.getByTestId("roster-drift-banner");
     await expectWhole(page, banner, "the roster drift banner");
     expect((await apiJson<{ status: string }>(request, `/api/v1/divisions/${de.divisionId}`)).data?.status, "nothing started").toBe("setup");
+    // The tap itself: the same Generate lands, the refusal clears and Start is there to press (Update draw never starts the division).
+    await own.click();
+    await expect(page.getByTestId("launch-update-draw-done"), "it says the draw was updated").toHaveText(say("launch.updateDrawDone"), { timeout: STEP_MS });
+    await expect(refusal, "the refusal is answered").toHaveCount(0);
+    await expect(page.getByTestId("launch-start-division"), "Start can be pressed").toBeEnabled();
+    await expectNoHorizontalScroll(page);
   });
 
   test("the waiting strip lists the newcomer whole and its one tap is a real tap", async ({ page, request }) => {
@@ -150,6 +164,9 @@ test.describe("W6 double elimination at this width", () => {
     const row = strip.getByTestId("knockout-waiting-row");
     await expect(row).toContainText(name);
     await expect(row).toContainText(say("knockout.waiting.sub"));
+    // W6 T14d (sign-off 6a): ONE truth for the newcomer - the strip's tap, never also the roster-drift banner's Rebuild.
+    await expect(page.getByTestId("roster-drift-banner"), "the older banner does not name her too").toHaveCount(0);
+    await expect(page.getByTestId("roster-drift-rebuild")).toHaveCount(0);
     await expectWhole(page, strip, "the waiting strip");
     await expectWhole(page, row, "the waiting row");
     await expectNameReachable(row.locator("p", { hasText: name }).first(), name, "the waiting row's name");

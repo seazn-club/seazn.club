@@ -544,9 +544,12 @@ describe("the header: Match format / Points / Tie-breaks buttons (item 9)", () =
 describe("the kind pill (item 1)", () => {
   it("is absent when the name already says the kind, present when it does not", () => {
     const named = panel({ stages: [stageRow({ name: "League", kind: "league" })] });
-    expect(named).not.toMatch(/<span class="chip">league<\/span>/);
+    // W6 T14d: the pill says the kind from the dictionary (`templates.stageKind.league`), not the raw token.
+    const word = UI["templates.stageKind.league"]!;
+    expect(word, "premise: the dictionary name differs from the token, so the pill is told from it").not.toBe("league");
+    expect(named).not.toContain(`<span class="chip">${word}</span>`);
     const other = panel({ stages: [stageRow({ name: "Round robin", kind: "league" })] });
-    expect(other).toMatch(/<span class="chip">league<\/span>/);
+    expect(other).toContain(`<span class="chip">${word}</span>`);
   });
 
   it("sweep: a stage named for its own kind never prints the kind twice, whatever the kind (counted)", () => {

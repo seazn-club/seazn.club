@@ -467,8 +467,7 @@ describe("X-CU-7 a catch-up round keeps its number and says Catch-up", () => {
 // ─── X-CU-8 (T23 ruling): a waiting player is the strip's, not the Rebuild banner's ─────────────────────────────────────────
 describe("X-CU-8 the roster-drift banner leaves the waiting players to the strip", () => {
   it("the strip's player is dropped from 'not on a fixture yet'; with nothing left the banner is not drawn", async () => {
-    const { withoutTableWaiting } = await import("@/components/v2/stages-panel");
-    const { rosterDriftShown } = await import("@/lib/roster-drift-eligibility");
+    const { rosterDriftShown, withoutWaiting: withoutTableWaiting } = await import("@/lib/roster-drift-eligibility");
     const wes = { id: "e-wes", display_name: WES.name };
     const only = withoutTableWaiting({ ghosts: [], unplaced: [wes], vacantLines: 0 }, [WES]);
     expect(only?.unplaced).toEqual([]);
@@ -476,8 +475,7 @@ describe("X-CU-8 the roster-drift banner leaves the waiting players to the strip
   });
 
   it("the positive pairs: a ghost, or an unplaced player who is NOT waiting, still shows", async () => {
-    const { withoutTableWaiting } = await import("@/components/v2/stages-panel");
-    const { rosterDriftShown } = await import("@/lib/roster-drift-eligibility");
+    const { rosterDriftShown, withoutWaiting: withoutTableWaiting } = await import("@/lib/roster-drift-eligibility");
     const wes = { id: "e-wes", display_name: WES.name };
     const ana = { id: "e-ana", display_name: "Ana" };
     const ROWS = [

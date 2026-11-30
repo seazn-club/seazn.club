@@ -9297,5 +9297,9 @@
   "openApp.stream.thenGoLive": "Then hold Go live in the app.",
   "openApp.stream.needDestination": "Pick a destination here first.",
   "openApp.stream.needCredit": "You need a Seazn credit first.",
-  "openApp.stream.checkFirst": "Check a destination is picked and you have a credit."
+  "openApp.stream.checkFirst": "Check a destination is picked and you have a credit.",
+  "templates.stageKind.doubleElim": "Double elimination",
+  "templates.stageKind.stepladder": "Stepladder",
+  "templates.stageKind.ladder": "Ladder",
+  "launch.updateDrawDone": "Draw updated. You can start the tournament now."
 }

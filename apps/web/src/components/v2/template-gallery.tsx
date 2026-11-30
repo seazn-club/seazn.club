@@ -37,6 +37,7 @@ import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { routes } from "@/lib/routes";
 import { useLocaleOrDefault, useT } from "@/components/i18n/dict-provider";
 import { ordinalText, type OrdinalKeys } from "@/lib/bestnth-basis-note";
+import { stageKindLabel } from "@/lib/stage-kind-label";
 import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
 import { templateEntrantTotal } from "@/server/templates/summary";
 import { isAnyDivision, resolveTemplate, stageShapes } from "@/server/templates/resolve";
@@ -57,29 +58,8 @@ import {
 // documents for this exact situation.
 export type Msg = ReturnType<typeof useT>;
 
-/** Human labels for the stage kinds the catalog uses — P4's original 5
- *  templates plus P7's euro24/t20-super8/league-playoff (D1b). `league` and
- *  `page_playoff` were added here in T4, alongside the progression map
- *  below: league-playoff is the first catalog entry to actually reach
- *  either branch, so before this fix both rendered as their raw kind string
- *  here and in TemplateCard's structure line (both read this map via
- *  stageKindLabel). Falls back to the raw kind string for anything still
- *  missing — belt and suspenders, not currently reachable
- *  (double_elim/stepladder/ladder have no catalog entry), but a missing
- *  label reads better than a blank one if a future template adds one of
- *  those kinds first. */
-const STAGE_KIND_KEY: Record<string, string> = {
-  knockout: "templates.stageKind.knockout",
-  group: "templates.stageKind.group",
-  swiss: "templates.stageKind.swiss",
-  americano: "templates.stageKind.americano",
-  league: "templates.stageKind.league",
-  page_playoff: "templates.stageKind.pagePlayoff",
-};
-
-function stageKindLabel(msg: Msg, kind: string): string {
-  return msg(STAGE_KIND_KEY[kind] ?? kind);
-}
+// Stage-kind labels: `stageKindLabel` (lib/stage-kind-label.ts), the one table of every stage kind (W6 T14d: this file's own six-row copy of
+// it is gone, so a kind added there reads here too).
 
 /** The Structure section's per-division stage chain (P7/D1b T6). A stage
  *  renders by its OWN name (`i18nNameKey`) when another stage in the SAME

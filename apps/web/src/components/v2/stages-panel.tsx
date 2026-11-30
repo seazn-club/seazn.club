@@ -90,6 +90,7 @@ import { LockLine } from "@/components/v2/rules/lock-line";
 import { describeDeciders, describeMatchRules } from "@/server/public-site/describe-rules";
 import { rulesLineText } from "@/lib/rules-line";
 import { showKindPill, tiesSummary } from "@/lib/stage-card/layout";
+import { stageKindLabel } from "@/lib/stage-kind-label";
 import { stageCardCollapse, stageCounts, unitLabelKey } from "@/lib/stage-card/summaries";
 import { pointsDiffer, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
@@ -121,7 +122,7 @@ import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { zonedTimeInput } from "@/lib/zoned-datetime";
 // W3 item 6 — one definition of "this swiss stage is between rounds, not
 // drifted", shared with the page's tests rather than restated in each.
-import { rosterDriftShown, swissAwaitingPairing } from "@/lib/roster-drift-eligibility";
+import { rosterDriftShown, swissAwaitingPairing, withoutWaiting } from "@/lib/roster-drift-eligibility";
 import {
   latestSwissRoundWithAnySeat,
   nextUnseatedSwissRound,
@@ -1847,7 +1848,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // getStageRosterDrift finds eligible (usecases/stages/roster-drift.ts); every
         // other stage's entry is absent or both arrays empty, so this is a
         // no-op read for the common case.
-        const drift = withoutTableWaiting(rosterDrift[stage.id], tableWaitingHere);
+        const drift = withoutWaiting(rosterDrift[stage.id], [...waitingHere, ...tableWaitingHere]);
         // W4 B2 fix round 2 (item 1): an empty first-round place (a deleted entrant) is drift too — `rosterDriftShown` is the
         // one test, read by the banner below and by Update draw's offer.
         const hasDrift = rosterDriftShown(drift);
@@ -2014,7 +2015,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   </h3>
                   {/* Item 1: the kind pill only when the name does not already say the kind ("1. League" next to a "league"
                       pill said the word twice). */}
-                  {showKindPill(stage.name, stage.kind) && <span className="chip">{stage.kind.replace(/_/g, " ")}</span>}
+                  {showKindPill(stage.name, stage.kind) && <span className="chip">{stageKindLabel(msg, stage.kind)}</span>}
                   <span className={`badge ${stageStatusStyle(stage.status)}`}>{stageStatusLabel(msg, stage.status)}</span>
                   {folded && (
                     <span data-testid="stage-collapsed-summary" className="min-w-0 text-xs text-slate-600">
@@ -2604,13 +2605,9 @@ function adjustRefusalText(err: unknown, msg: (key: MessageKey, vars?: Record<st
 
 // Follow-up stage (e.g. finals after a league). Qualification resolves from
 // the previous stage's final table; if that stage is already complete the
-// server seeds + generates on the spot. Kind labels are format names (kept
-// canonical/English, like the format gallery).
-const ADD_KINDS = [
-  { key: "knockout", label: "Knockout" },
-  { key: "stepladder", label: "Stepladder" },
-  { key: "double_elim", label: "Double elimination" },
-] as const;
+// server seeds + generates on the spot. Kind labels come from the dictionary (W6 T14d: they were English in every locale -
+// `stageKindLabel`, the one place a kind becomes words).
+const ADD_KINDS = [{ key: "knockout" }, { key: "stepladder" }, { key: "double_elim" }] as const;
 
 /** The follow-up stage's progression rule — pure, so the POST body shape is
  *  unit-testable without the interactive hook-harness (same reasoning as
@@ -2850,7 +2847,7 @@ export function AddStageForm({
         <select value={kind} onChange={(e) => setKind(e.target.value)} className="select">
           {ADD_KINDS.map((k) => (
             <option key={k.key} value={k.key}>
-              {k.label}
+              {stageKindLabel(msg, k.key)}
             </option>
           ))}
         </select>
@@ -3069,21 +3066,6 @@ export interface RebuiltOutcome {
   created?: number;
   /** W5 T23 (Task 18 review): how many manual ranks the Rebuild dropped because their pool's membership changed. Absent at zero. */
   pins_cleared?: number;
-}
-
-/**
- * W5 T23 (X-CU-8; product-owner ruling, Task 23): a player WAITING to join a started table is not roster drift to fix by Rebuild —
- * the card's waiting strip names them with the one tap that places them ("Add to the table"), and Rebuild after Start would redraw
- * a running stage. So the banner's "not on a fixture yet" list leaves out whoever the strip lists; a banner left with nothing to say
- * is not drawn (`rosterDriftShown`). A ghost, a vacant line, or an unplaced player who is NOT waiting still shows, as before.
- */
-export function withoutTableWaiting<D extends { unplaced: readonly { id: string }[] }>(
-  drift: D | undefined,
-  waiting: readonly { entrantId: string }[],
-): D | undefined {
-  if (drift === undefined || waiting.length === 0) return drift;
-  const ids = new Set(waiting.map((w) => w.entrantId));
-  return { ...drift, unplaced: drift.unplaced.filter((e) => !ids.has(e.id)) };
 }
 
 /** W5 T23 (B2 batch M4): the Rebuild confirm's count of the fixtures it deletes; nothing for a stage with none (nothing to count). */

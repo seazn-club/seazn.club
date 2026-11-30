@@ -145,8 +145,11 @@ test("W6 an organiser builds a double elimination of five, adds a sixth before S
   await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
   await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "Start is refused by name").toBeVisible({ timeout: STEP_MS });
   expect((await apiJson<{ status: string }>(request, `/api/v1/divisions/${crossed.divisionId}`)).data?.status, "nothing started").toBe("setup");
-  await page.getByTestId("stage-generate").click();
-  await expect(page.getByText(say("schedule.notice.reconcileRedrawn"))).toBeVisible({ timeout: STEP_MS });
+  // W6 T14d (sign-off 4a): the refusal carries its own Update draw (the stage card's Generate), so the organiser presses it where the sentence is.
+  await expect(page.getByTestId("start-refusal-update-draw"), "the refusal carries Update draw").toHaveText(say("schedule.updateDraw"));
+  await page.getByTestId("start-refusal-update-draw").click();
+  await expect(page.getByTestId("launch-update-draw-done")).toHaveText(say("launch.updateDrawDone"), { timeout: STEP_MS });
+  await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "the refusal is answered").toHaveCount(0);
   expect((await crossed.rows()).length, "the fresh draw of five").toBe(14);
   await page.getByTestId("launch-start-division").click();
   await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
@@ -185,6 +188,9 @@ test("W6 an organiser builds a double elimination of five, adds a sixth before S
   await expect(strip).toBeVisible({ timeout: STEP_MS });
   await expect(strip.getByTestId("knockout-waiting-row")).toContainText(waiting);
   await expect(strip.getByTestId("knockout-waiting-row")).toContainText(say("knockout.waiting.sub"));
+  // W6 T14d (sign-off 6a): one truth - the strip names the newcomer; the roster-drift banner and its Rebuild do not.
+  await expect(page.getByTestId("roster-drift-banner"), "the older banner does not name the newcomer too").toHaveCount(0);
+  await expect(page.getByTestId("roster-drift-rebuild")).toHaveCount(0);
   const frozenHolder = await frozen.seeded(frameOf(5) - 5); // the lowest-seeded bye holder of the five
   const tapped = page.waitForResponse((r) => r.url().includes("/late-entrants/") && r.url().endsWith("/place") && r.request().method() === "POST");
   await strip.getByTestId("knockout-waiting-place").click();

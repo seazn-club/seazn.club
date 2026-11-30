@@ -167,7 +167,9 @@ async function reconcileKnockoutGenerate(
     // sheets stop, public pages hold the old lines — and Start has no notice to say so; Update draw (this same Generate,
     // pressed) does. So Start refuses it by name, before any write, and names the button.
     // Review I2: on a frozen Start (`waitNewcomers`) Update draw is refused too, so the refusal says unfreeze first.
-    if (inPlaceOnly) throw knockoutRefusal(waitNewcomers ? "KO_START_NEEDS_UPDATE_DRAW_FROZEN" : "KO_START_NEEDS_UPDATE_DRAW");
+    // W6 T14d: the refusal names the stage, so the door that shows it can carry Update draw (this same Generate) beside the sentence - the
+    // button sat a screen away (864-1370 px at 1280-320) and, at 320, inside the Stage tools sheet.
+    if (inPlaceOnly) throw knockoutRefusal(waitNewcomers ? "KO_START_NEEDS_UPDATE_DRAW_FROZEN" : "KO_START_NEEDS_UPDATE_DRAW", { stageId: stage.id });
     // B2 fix round 1 (I1): a redraw deletes every line, and the delete cascades into the organiser's setup on them (every
     // kind `stageAttachmentCounts` counts). Generate has no confirm, so it never takes them silently: refused by name,
     // pointing to Rebuild, whose confirm lists what it clears. Read before the delete (the counts Rebuild's dialog reads).
