@@ -158,8 +158,26 @@ export interface PendingEvent {
    * entry, and on any record persisted by a build predating this field —
    * reading it as `undefined` must degrade to "not bound to anything", never
    * throw.
+   *
+   * R55: an amendment's void is still bound this way, but it no longer goes
+   * out on its own — see `replaces`, below.
    */
   dropWith?: string;
+  /**
+   * R55/R56 — this entry is a CORRECT's replacement: the id of the event it
+   * replaces, as queued (a server id, or this pad's own key for an event not
+   * yet acked). Set only by `use-pad-pipeline.ts`'s `submitCorrection`, which
+   * queues a `core.void` of that event right behind it, bound by `dropWith`.
+   *
+   * The drain sends the two as ONE request — this entry's body carrying
+   * `replaces_event_id` — and the server writes the void and the replacement
+   * in one transaction, so no reader ever sees both events. The bound void
+   * entry is never sent on its own while this one carries the field: it keeps
+   * the queue's one-slot-per-entry count true, the optimistic fold showing the
+   * original retired, and the take-back cascade whole. Absent on every other
+   * entry, and on any record persisted before this field.
+   */
+  replaces?: string;
 }
 
 /** Network reachability as the pipeline understands it. The pipeline still
@@ -254,6 +272,11 @@ export interface AppendSuccess {
    *  fabricated-id fallback (`pendingToEnvelope`, `resolveVoidTargetId`).
    *  `transport.ts` drops any value that is not a non-empty string. */
   event_id?: string;
+  /** R55 — a Correct's answer only (`replaces_event_id`): the `core.void` the server wrote in the same transaction,
+   *  one seq before this event. The pad acks the Correct's bound void from it. Absent from every other answer, and from
+   *  a server that predates the field — the pad then sends that void on its own, as before. `transport.ts` drops a
+   *  value that is not `{ seq: integer, event_id: non-empty string }`. */
+  void_event?: { seq: number; event_id: string };
 }
 
 // ---------------------------------------------------------------------------

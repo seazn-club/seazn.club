@@ -94,16 +94,27 @@ const ledgerSlotEventsSchema = z.array(ledgerSlotEventSchema);
  * missing id falls back to that key honestly (`AppendSuccess.event_id`).
  */
 function appendSuccessOf(data: AppendSuccess): AppendSuccess {
-  const { event_id: eventId, rules_version: rulesVersion, ...rest } = data as Omit<AppendSuccess, "event_id" | "rules_version"> & {
+  const {
+    event_id: eventId,
+    rules_version: rulesVersion,
+    void_event: voidEvent,
+    ...rest
+  } = data as Omit<AppendSuccess, "event_id" | "rules_version" | "void_event"> & {
     event_id?: unknown;
     rules_version?: unknown;
+    void_event?: unknown;
   };
   // W2c Task 15: the rules version likewise — a version the pad would reload on must be one (`rulesVersionOf`).
   const version = rulesVersionOf(rulesVersion);
+  // R55: the Correct's void — the pad acks a queued entry from it, so a malformed one is no answer at all.
+  const v = voidEvent as { seq?: unknown; event_id?: unknown } | null | undefined;
+  const voidOk =
+    typeof v === "object" && v !== null && Number.isInteger(v.seq) && typeof v.event_id === "string" && v.event_id.length > 0;
   return {
     ...rest,
     ...(typeof eventId === "string" && eventId.length > 0 ? { event_id: eventId } : {}),
     ...(version !== undefined ? { rules_version: version } : {}),
+    ...(voidOk ? { void_event: { seq: v!.seq as number, event_id: v!.event_id as string } } : {}),
   };
 }
 

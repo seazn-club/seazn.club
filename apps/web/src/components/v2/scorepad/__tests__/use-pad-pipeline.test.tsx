@@ -4202,21 +4202,37 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
     vi.useRealTimers();
   });
 
-  it("still sends the void behind the resumed replacement, so the corrected point is not counted twice", async () => {
+  it("still sends the Correct whole after the reload — ONE request naming the original, so the point is not counted twice", async () => {
     const DB_NAME = "amend-reload-fx";
     const REAL_SERVER_ID = "server-row-for-the-original";
     let ackSeq = 1;
     const appendCalls: AppendEventBody[] = [];
     // A transport that actually SERVES the ledger back, modelled on the pass-J
     // reload test above. It matters here for the same reason it does there: a
-    // reload discards `ownEventIds`, so a queued void resolves its target
-    // through the DURABLE `voidTargetSeq` plus a `listEventsSince` read. A
-    // double that returns `[]` makes that read look like a transient network
-    // failure, and the void then sits queued forever — which would have let
+    // reload discards `ownEventIds`, so a queued Correct resolves the event it
+    // replaces through the DURABLE `voidTargetSeq` plus a `listEventsSince` read.
+    // A double that returns `[]` makes that read look like a transient network
+    // failure, and the Correct then sits queued forever — which would have let
     // this test "fail" for a reason that has nothing to do with the binding.
     const transport: PadTransport = {
       async appendEvent(_fixtureId, body) {
         appendCalls.push(body);
+        // The server's Correct takes two slots: its void, then the replacement (append-event.ts).
+        if (body.replaces_event_id !== undefined) {
+          const voidSeq = ackSeq;
+          ackSeq += 2;
+          return {
+            kind: "ok",
+            data: {
+              seq: voidSeq + 1,
+              state_summary: { seq: voidSeq + 1 },
+              outcome: null,
+              status: "in_play",
+              event_id: "srv-r",
+              void_event: { seq: voidSeq, event_id: "srv-v" },
+            },
+          };
+        }
         const seq = ackSeq;
         ackSeq += 1;
         return success(seq);
@@ -4248,21 +4264,15 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
     await pad1.current.submit("generic.score", { by: "H", points: 1 });
     const originalId = pad1.current.events.find((e) => e.type === "generic.score")!.id;
     expect(appendCalls).toHaveLength(1);
-
-    // Clear the double-submit window: the amendment re-appends the SAME
-    // (type, payload), which inside 250ms is refused by design.
     await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
 
     // THE AMENDMENT, through the real `runAmend` over the real pipeline.
     const heldId = await runAmend(
       { voidId: originalId, type: "generic.score", payload: { by: "H", points: 1 } },
-      {
-        submitHeld: (type, payload) => pad1.current.submitHeld(type, payload, HOLD_MS, () => {}),
-        submit: (type, payload, opts) => pad1.current.submit(type, payload, opts),
-      },
+      { submitCorrection: (type, payload, replaces) => pad1.current.submitCorrection(type, payload, replaces, HOLD_MS, () => {}) },
     );
     expect(heldId).not.toBeNull();
-    expect(appendCalls, "the replacement is still held — nothing has drained").toHaveLength(1);
+    expect(appendCalls, "the Correct is still held — nothing has drained").toHaveLength(1);
 
     // THE RELOAD. A real one: every mount effect's cleanup runs, and the fresh
     // instance gets a brand-new store object (hence a brand-new, EMPTY tick
@@ -4270,17 +4280,15 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
     pad1.unmount();
     const pad2 = mountPipeline(baseParams({ transport, queueDbName: DB_NAME }));
     await vi.advanceTimersByTimeAsync(0);
-    // The resumed hold's remaining window, then its drain.
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(
-      appendCalls.map((c) => c.type),
-      "the resumed replacement must be followed by the void that retires the original",
-    ).toEqual(["generic.score", "generic.score", "core.void"]);
-    expect(appendCalls[2]!.payload, "and it must name the original row, not the replacement").toEqual({
-      event_id: REAL_SERVER_ID,
-    });
+    expect(appendCalls.map((c) => c.type), "ONE request for the Correct, never a replacement and a void").toEqual([
+      "generic.score",
+      "generic.score",
+    ]);
+    expect(appendCalls[1]!.replaces_event_id, "it names the original's SERVER row").toBe(REAL_SERVER_ID);
+    expect(appendCalls.some((c) => c.type === "core.void"), "no separate void ever goes out").toBe(false);
     expect(await pad2.current.queueStore.list(), "nothing may be left queued").toEqual([]);
   });
 
@@ -4288,9 +4296,7 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
     // Found in a browser, and it is its own defect rather than a lesser version
     // of the Critical: with the cascade in `dropHeld` alone, take-back left the
     // durable queue clean while `pendingEnvelopes` still held the void, so the
-    // optimistic fold went on retiring the original. The ledger read perfectly
-    // and the pad showed a scored event struck through with nothing in its
-    // place — the same symptom as the Critical, one layer up.
+    // optimistic fold went on retiring the original.
     const DB_NAME = "amend-cancel-optimistic";
     const { transport, appendCalls } = fakeTransport({ appendResults: [success(1)] });
     const pad = mountPipeline(baseParams({ transport, queueDbName: DB_NAME }));
@@ -4301,10 +4307,7 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
 
     const heldId = await runAmend(
       { voidId: originalId, type: "generic.score", payload: { by: "H", points: 1 } },
-      {
-        submitHeld: (type, payload) => pad.current.submitHeld(type, payload, HOLD_MS, () => {}),
-        submit: (type, payload, opts) => pad.current.submit(type, payload, opts),
-      },
+      { submitCorrection: (type, payload, replaces) => pad.current.submitCorrection(type, payload, replaces, HOLD_MS, () => {}) },
     );
     expect(pad.current.events.filter((e) => e.type === "core.void")).toHaveLength(1);
 
@@ -4317,64 +4320,428 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
       pad.current.events.filter((e) => e.type === "core.void"),
       "and so is the optimistic fold — a void left here retires the original on screen",
     ).toEqual([]);
-    expect(
-      pad.current.events.filter((e) => e.type === "generic.score"),
-      "the original event stands, exactly once",
-    ).toHaveLength(1);
+    expect(pad.current.events.filter((e) => e.type === "generic.score"), "the original event stands, exactly once").toHaveLength(1);
     expect(appendCalls, "and nothing further was ever sent").toHaveLength(1);
   });
 
-  it("a REFUSED replacement takes its bound void with it, so the void cannot drain alone and delete the scored event (W2e T30 fix round 1, M-1)", async () => {
-    // The mirror of the take-back case above, for the other way a held replacement dies: the server refuses it. Before the
-    // reject-cascade in `runDrain` the bound void stayed in the durable queue, drained next, and retired an original that
-    // nothing had replaced — the same silent loss as the amendment's "round 1", reached through a refusal instead of a
-    // take-back.
-    const { transport, appendCalls } = fakeTransport({
-      appendResults: [success(1), { kind: "rejected", code: "INVALID_EVENT", message: "refused" }],
-    });
-    const pad = mountPipeline(baseParams({ transport, queueDbName: "amend-refused-replacement" }));
+  it("a REFUSED Correct takes its bound void with it, so the void cannot drain alone and delete the scored event (W2e T30 fix round 1, M-1)", async () => {
+    const server = correctServer();
+    const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: "amend-refused-replacement" }));
     await vi.advanceTimersByTimeAsync(0);
     await pad.current.submit("generic.score", { by: "H", points: 1 });
     const originalId = pad.current.events.find((e) => e.type === "generic.score")!.id;
     await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    server.script.push({ reject: "INVALID_EVENT" });
 
     const heldId = await runAmend(
       { voidId: originalId, type: "generic.score", payload: { by: "H", points: 1 } },
       {
         // The release closure is the host's own (`handleAmend`): once the hold is up, drain.
-        submitHeld: (type, payload) =>
-          pad.current.submitHeld(type, payload, HOLD_MS, () => {
+        submitCorrection: (type, payload, replaces) =>
+          pad.current.submitCorrection(type, payload, replaces, HOLD_MS, () => {
             void pad.current.retryDrain();
           }),
-        submit: (type, payload, opts) => pad.current.submit(type, payload, opts),
       },
     );
     expect(heldId).not.toBeNull();
-    // Before the refusal: the replacement and the void are both in the queue and the optimistic ledger.
     expect(await pad.current.queueStore.list(), "the pair is queued behind the hold").toHaveLength(2);
     expect(pad.current.events.filter((e) => e.type === "core.void")).toHaveLength(1);
 
-    // The hold releases; the replacement is refused.
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(
-      appendCalls.map((c) => c.body.type),
-      "the original and the refused replacement were sent; the bound void was NOT",
-    ).toEqual(["generic.score", "generic.score"]);
+    expect(server.appendCalls.map((c) => c.type), "the original, then the ONE refused Correct; no void").toEqual([
+      "generic.score",
+      "generic.score",
+    ]);
+    expect(server.appendCalls[1]!.replaces_event_id).toBe(originalId);
+    expect(server.rows.map((r) => r.type), "the server holds the original alone").toEqual(["generic.score"]);
     expect(await pad.current.queueStore.list(), "nothing is left queued to drain behind the refusal").toEqual([]);
-    expect(
-      pad.current.events.filter((e) => e.type === "core.void"),
-      "and the optimistic fold no longer retires the original",
-    ).toEqual([]);
+    expect(pad.current.events.filter((e) => e.type === "core.void"), "and the optimistic fold no longer retires the original").toEqual([]);
     expect(
       pad.current.events.filter((e) => e.type === "generic.score"),
       "the original stands, exactly once: the refused replacement is gone",
     ).toHaveLength(1);
     expect(pad.current.lastRejection, "the refusal is reported to the scorer").not.toBeNull();
-    // Nothing further drains later either.
     await vi.advanceTimersByTimeAsync(HOLD_MS * 3);
-    expect(appendCalls, "no late send").toHaveLength(2);
+    expect(server.appendCalls, "no late send").toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// R55 (per-sport overlay design §1, owner "apply rec" 2026-11-30) — a Correct is ONE request
+// ---------------------------------------------------------------------------
+//
+// The pad used to send the replacement, wait for its ack, then send a `core.void` of the original: between the two, every
+// reader saw both events (football 2-0 for one goal). `runAmend` now hands the pipeline ONE Correct (`submitCorrection`):
+// a held replacement that names the event it replaces, with a bound void behind it for the queue's slot count, the
+// optimistic fold and the take-back cascade. The drain sends the two as ONE request (`replaces_event_id`), and the server
+// writes both in one transaction. Driven here over the REAL hook and its real queue; the transport is the seam.
+
+/** A server double that keeps a real ledger and answers a Correct the way `append-event.ts` + `scoreEvent` do: its void
+ *  at tip+1, the replacement at tip+2, one answer naming both (`void_event`); a stale seq is a 409 unless the key already
+ *  landed (then the original answer, as `replayOutcomeFor`); a Correct of a row it does not hold, or one already voided,
+ *  is refused. `script` overrides the next answers in order: a network error before the write, an answer LOST after it,
+ *  or a refusal. `ignoresLink` is a server that predates R55: `z.object` strips the field it does not know. */
+function correctServer(opts: { ignoresLink?: boolean } = {}) {
+  type Step = "network-error" | "lose-answer" | { reject: string };
+  const rows: LedgerSlotEvent[] = [];
+  const answered = new Map<string, AppendCallResult>();
+  const appendCalls: AppendEventBody[] = [];
+  const script: Step[] = [];
+  const write = (type: string, payload: unknown, voids: string | null) => {
+    const seq = rows.length + 1;
+    const id = `srv-${seq}`;
+    rows.push({
+      id,
+      seq,
+      type,
+      payload,
+      recorded_at: "2026-09-02T00:00:00.000Z",
+      recorded_by: ME.recordedBy,
+      device_link_id: null,
+      voids_event_id: voids,
+    });
+    return { seq, id };
+  };
+  const ok = (seq: number, id: string, extra: object = {}): AppendCallResult => ({
+    kind: "ok",
+    data: { seq, state_summary: { seq }, outcome: null, status: "in_play", event_id: id, ...extra },
+  });
+  const transport: PadTransport = {
+    async appendEvent(_fixtureId, body) {
+      appendCalls.push(body);
+      const step = script.shift();
+      if (step === "network-error") return { kind: "network-error", message: "offline" };
+      if (typeof step === "object") return { kind: "rejected", code: step.reject, message: "refused" };
+      const replay = answered.get(body.idempotency_key);
+      if (replay !== undefined) return replay;
+      if (body.expected_seq !== rows.length) return { kind: "conflict", currentSeq: rows.length, message: "seq" };
+      const replaces = opts.ignoresLink ? undefined : body.replaces_event_id;
+      const target = body.type === "core.void" ? (body.payload as { event_id: string }).event_id : replaces;
+      if (target !== undefined) {
+        if (!rows.some((r) => r.id === target)) return { kind: "rejected", code: "UNDO_TARGET_MISSING", message: "" };
+        if (rows.some((r) => r.voids_event_id === target)) return { kind: "rejected", code: "UNDO_ALREADY_VOIDED", message: "" };
+      }
+      let answer: AppendCallResult;
+      if (replaces !== undefined) {
+        const v = write("core.void", { event_id: replaces }, replaces);
+        const r = write(body.type, body.payload, null);
+        answer = ok(r.seq, r.id, { void_event: { seq: v.seq, event_id: v.id } });
+      } else {
+        const r = write(body.type, body.payload, body.type === "core.void" ? (target ?? null) : null);
+        answer = ok(r.seq, r.id);
+      }
+      answered.set(body.idempotency_key, answer);
+      return step === "lose-answer" ? { kind: "network-error", message: "answer lost" } : answer;
+    },
+    async listEventsSince(_fixtureId, sinceSeq) {
+      return rows.filter((r) => r.seq > sinceSeq);
+    },
+    async getLastSeq() {
+      return rows.length;
+    },
+    async fetchState(): Promise<FixtureStateResult> {
+      return { status: "in_play", last_seq: rows.length, state: null, summary: null, outcome: null };
+    },
+  };
+  /** What the SERVER holds, by type and link: the one reading every reader of the ledger sees. */
+  const ledger = () => rows.map((r) => [r.id, r.type, r.voids_event_id]);
+  return { rows, appendCalls, script, transport, write, ledger };
+}
+
+describe("R55 — a Correct is ONE request", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const ORIGINAL = { by: "H", points: 1 };
+  const DETAILED = { by: "H", points: 1, person: "H-p1" };
+  /** What the engine says a ledger means — the expected value, never the pad's own reading. */
+  const engineState = (payloads: unknown[]) => {
+    const p = baseParams();
+    return foldClient(
+      p.module as never,
+      p.cfg as never,
+      p.lineups,
+      payloads.map((payload, i) => makeEnvelope(i + 1, { type: "generic.score", payload })),
+    );
+  };
+
+  /** A pad whose ORIGINAL is scored and acked (`srv-1`), and its Correct through the real `runAmend` + `handleAmend`'s
+   *  release closure (drain once the hold is up). */
+  async function scoredPad(server: ReturnType<typeof correctServer>, dbName: string) {
+    const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submit("generic.score", ORIGINAL);
+    await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    const originalId = pad.current.events.find((e) => e.type === "generic.score")!.id;
+    expect(originalId, "premise: the ack re-keyed the original to the server's row").toBe("srv-1");
+    const amend = (voidId = originalId) =>
+      runAmend(
+        { voidId, type: "generic.score", payload: DETAILED },
+        {
+          submitCorrection: (type, payload, replaces) =>
+            pad.current.submitCorrection(type, payload, replaces, HOLD_MS, () => {
+              void pad.current.retryDrain();
+            }),
+        },
+      );
+    const holdRunsOut = async () => {
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { pad, originalId, amend, holdRunsOut };
+  }
+
+  it("sends ONE request carrying the replacement and the event it replaces, and acks both rows from its one answer", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-one-request");
+    expect(pad.current.state, "premise: before the Correct the pad reads the original").toEqual(engineState([ORIGINAL]));
+    // The witness premise: the engine reads both events live as a different score than the corrected one.
+    expect(engineState([DETAILED])).not.toEqual(engineState([ORIGINAL, DETAILED]));
+
+    const heldId = await amend();
+    expect(heldId).not.toBeNull();
+    // Optimistic, inside the hold: the original retired and the replacement standing — what the ack will say.
+    expect(pad.current.state, "the optimistic fold shows the corrected score, never both").toEqual(engineState([DETAILED]));
+    expect(server.appendCalls, "held: nothing sent yet").toHaveLength(1);
+    // Durable and cancellable (R8/#675): the replacement held at the head naming what it replaces, its void behind it
+    // bound by `dropWith`, so a take-back takes both and a reload resumes the two in this order.
+    const queued = await pad.current.queueStore.list();
+    expect(queued.map((e) => [e.type, e.replaces, e.dropWith, e.expectedSeq])).toEqual([
+      ["generic.score", "srv-1", undefined, 1],
+      ["core.void", undefined, heldId, 2],
+    ]);
+    expect(queued[1]!.payload).toEqual({ event_id: "srv-1" });
+
+    await holdRunsOut();
+
+    expect(server.appendCalls, "ONE request for the Correct").toHaveLength(2);
+    const body = server.appendCalls[1]!;
+    expect([body.type, body.payload, body.replaces_event_id, body.expected_seq]).toEqual(["generic.score", DETAILED, "srv-1", 1]);
+    expect(server.ledger(), "the server: the original, its void, the replacement").toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "core.void", "srv-1"],
+      ["srv-3", "generic.score", null],
+    ]);
+    expect(await pad.current.queueStore.list(), "both queue entries resolved by the one answer").toEqual([]);
+    expect(pad.current.queueDepth).toBe(0);
+    expect(
+      pad.current.events.map((e) => [e.id, e.seq, e.type, e.voids ?? null]),
+      "the pad's ledger is the server's: its rows, its seqs, its ids",
+    ).toEqual([
+      ["srv-1", 1, "generic.score", null],
+      ["srv-2", 2, "core.void", "srv-1"],
+      ["srv-3", 3, "generic.score", null],
+    ]);
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
+    expect(pad.current.lastRejection).toBeNull();
+    // Both rows are this pad's own, as a plain undo's void and an ordinary tap are (`activityRowState`'s `ownedByMe`).
+    expect(["srv-2", "srv-3"].filter((id) => pad.current.ownEventIds.has(id))).toEqual(["srv-2", "srv-3"]);
+  });
+
+  it("the next tap after a Correct is stamped past BOTH of its slots", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-next-tap");
+    await amend();
+    await holdRunsOut();
+    await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(server.appendCalls.at(-1)!.expected_seq, "the tip after a Correct of seq 1 is 3").toBe(3);
+    expect(server.ledger().map((r) => r[1])).toEqual(["generic.score", "core.void", "generic.score", "generic.score"]);
+  });
+
+  it("a SECOND Correct of the corrected row names the replacement, and the server ends with one live event", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-second");
+    await amend();
+    await holdRunsOut();
+    await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    const replacementId = pad.current.events.at(-1)!.id;
+    expect(replacementId).toBe("srv-3");
+    const again = await runAmend(
+      { voidId: replacementId, type: "generic.score", payload: { by: "H", points: 1, person: "H-p2" } },
+      { submitCorrection: (t, p, r) => pad.current.submitCorrection(t, p, r, HOLD_MS, () => void pad.current.retryDrain()) },
+    );
+    expect(again).not.toBeNull();
+    await holdRunsOut();
+    expect(server.appendCalls.map((c) => c.replaces_event_id ?? null)).toEqual([null, "srv-1", "srv-3"]);
+    expect(server.ledger()).toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "core.void", "srv-1"],
+      ["srv-3", "generic.score", null],
+      ["srv-4", "core.void", "srv-3"],
+      ["srv-5", "generic.score", null],
+    ]);
+    expect(pad.current.state).toEqual(engineState([{ by: "H", points: 1, person: "H-p2" }]));
+    expect(await pad.current.queueStore.list()).toEqual([]);
+  });
+
+  it("a Correct after an UNDO of a later tap lands at the tip the undo left", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-after-undo");
+    await pad.current.submit("generic.score", { by: "A", points: 1 });
+    const later = pad.current.events.at(-1)!.id;
+    await pad.current.submit("core.void", { event_id: later });
+    await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    expect(server.ledger().map((r) => r[1]), "premise: the later tap and its undo landed").toEqual([
+      "generic.score",
+      "generic.score",
+      "core.void",
+    ]);
+    await amend();
+    await holdRunsOut();
+    expect(server.appendCalls.at(-1)!).toMatchObject({ expected_seq: 3, replaces_event_id: "srv-1" });
+    expect(server.ledger().slice(3)).toEqual([
+      ["srv-4", "core.void", "srv-1"],
+      ["srv-5", "generic.score", null],
+    ]);
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
+    expect(await pad.current.queueStore.list()).toEqual([]);
+  });
+
+  it("a Correct of an event already voided is refused whole: nothing written, and the pad rolls both rows back", async () => {
+    const server = correctServer();
+    const { pad, originalId, amend, holdRunsOut } = await scoredPad(server, "r55-of-voided");
+    // Another device undid the original; this pad has not seen it yet.
+    server.write("core.void", { event_id: originalId }, originalId);
+    await amend();
+    await holdRunsOut();
+    expect(server.appendCalls.at(-1)!.replaces_event_id).toBe("srv-1");
+    expect(server.ledger(), "the refusal wrote nothing").toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "core.void", "srv-1"],
+    ]);
+    expect(server.appendCalls.filter((c) => c.type === "core.void"), "and no void went on its own").toEqual([]);
+    expect(await pad.current.queueStore.list(), "the bound void went with the refusal").toEqual([]);
+    expect(pad.current.lastRejection).not.toBeNull();
+  });
+
+  it("a Correct of a tap the server then REFUSES never goes out: it and its void leave the queue together", async () => {
+    // The original is still queued (offline) when the Correct is made, so the Correct names it by this pad's own key.
+    // The server then refuses the original: there is no row for the Correct to replace, ever.
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" });
+    const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: "r55-original-refused" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submit("generic.score", ORIGINAL);
+    const originalKey = pad.current.events.find((e) => e.type === "generic.score")!.id;
+    await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    const heldId = await runAmend(
+      { voidId: originalKey, type: "generic.score", payload: DETAILED },
+      { submitCorrection: (t, p, r) => pad.current.submitCorrection(t, p, r, HOLD_MS, () => void pad.current.retryDrain()) },
+    );
+    expect(heldId).not.toBeNull();
+    expect((await pad.current.queueStore.list()).map((e) => e.type)).toEqual(["generic.score", "generic.score", "core.void"]);
+    await pad.current.retryDrain(); // the original's retry: refused
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.appendCalls.map((c) => c.replaces_event_id ?? null), "only the original's two attempts went out").toEqual([null, null]);
+    expect(server.rows).toEqual([]);
+    expect(await pad.current.queueStore.list(), "the Correct and its void are gone").toEqual([]);
+    expect(pad.current.events, "nothing left on the pad either").toEqual([]);
+  });
+
+  it("a double tap on Correct makes ONE Correct: the second is refused, visibly", async () => {
+    const server = correctServer();
+    const { pad, amend } = await scoredPad(server, "r55-double-tap");
+    const [first, second] = await Promise.all([amend(), amend()]);
+    expect([first === null, second === null].sort(), "exactly one of the two was accepted").toEqual([false, true]);
+    expect((await pad.current.queueStore.list()).map((e) => e.type), "one replacement, one bound void").toEqual([
+      "generic.score",
+      "core.void",
+    ]);
+    expect(pad.current.lastRejection?.code).toBe("DOUBLE_SUBMIT");
+  });
+
+  it("offline: a Correct whose send fails stays queued whole and is resent as the SAME one request", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-offline");
+    server.script.push("network-error");
+    await amend();
+    await holdRunsOut();
+    expect(server.appendCalls, "the first send failed").toHaveLength(2);
+    expect(server.rows, "and wrote nothing").toHaveLength(1);
+    expect((await pad.current.queueStore.list()).map((e) => e.type), "nothing lost: the pair is still queued").toEqual([
+      "generic.score",
+      "core.void",
+    ]);
+    expect(pad.current.state, "the optimistic fold still shows the Correct").toEqual(engineState([DETAILED]));
+    await pad.current.retryDrain();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.appendCalls, "resent once").toHaveLength(3);
+    expect(server.appendCalls[2], "the same request, same key").toEqual(server.appendCalls[1]);
+    expect(server.appendCalls.some((c) => c.type === "core.void"), "never a separate void").toBe(false);
+    expect(server.ledger().map((r) => r[1])).toEqual(["generic.score", "core.void", "generic.score"]);
+    expect(await pad.current.queueStore.list()).toEqual([]);
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("offline REPLAY: a Correct that landed but whose answer was lost is answered from its key, written once", async () => {
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-lost-answer");
+    server.script.push("lose-answer");
+    await amend();
+    await holdRunsOut();
+    expect(server.rows, "premise: the pair landed").toHaveLength(3);
+    expect(await pad.current.queueStore.list(), "the pad does not know yet").toHaveLength(2);
+    await pad.current.retryDrain();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.rows, "written ONCE").toHaveLength(3);
+    expect(await pad.current.queueStore.list()).toEqual([]);
+    expect(pad.current.events.map((e) => [e.id, e.seq])).toEqual([
+      ["srv-1", 1],
+      ["srv-2", 2],
+      ["srv-3", 3],
+    ]);
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
+  });
+
+  it("a 409 whose slot holds a look-alike of the replacement is never read as 'already applied': the Correct is renegotiated and written", async () => {
+    // Same scorer, second tab: the very same detailed event lands at the slot the Correct was aimed at. By content it is
+    // "ours" — but a Correct's own slot at expected_seq+1 would hold its VOID, so a look-alike there proves nothing.
+    // Read as already-applied, the Correct would be dropped with the original never retired.
+    const server = correctServer();
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-lookalike");
+    server.script.push("network-error"); // one failed attempt, so `attempts > 0` — the content check's own gate
+    await amend();
+    await holdRunsOut();
+    server.write("generic.score", DETAILED, null); // the second tab's row, at seq 2
+    await pad.current.retryDrain();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.appendCalls.slice(1).map((c) => c.expected_seq), "failed, 409'd, renegotiated").toEqual([1, 1, 2]);
+    expect(new Set(server.appendCalls.slice(1).map((c) => c.idempotency_key)).size, "one key throughout").toBe(1);
+    expect(server.ledger(), "the Correct landed after the look-alike, retiring the original").toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "generic.score", null],
+      ["srv-3", "core.void", "srv-1"],
+      ["srv-4", "generic.score", null],
+    ]);
+    expect(await pad.current.queueStore.list()).toEqual([]);
+  });
+
+  it("an answer without `void_event` (a server that predates the link) leaves the void queued, to go as a plain void", async () => {
+    const server = correctServer({ ignoresLink: true });
+    const { pad, amend, holdRunsOut } = await scoredPad(server, "r55-old-server");
+    await amend();
+    await holdRunsOut();
+    expect(server.appendCalls.map((c) => c.type), "the Correct, then its void on its own").toEqual([
+      "generic.score",
+      "generic.score",
+      "core.void",
+    ]);
+    expect(server.appendCalls[2]!.payload).toEqual({ event_id: "srv-1" });
+    expect(server.ledger()).toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "generic.score", null],
+      ["srv-3", "core.void", "srv-1"],
+    ]);
+    expect(await pad.current.queueStore.list()).toEqual([]);
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
   });
 });
 
@@ -5284,7 +5651,9 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
   /** A server that keeps a real ledger: it assigns its OWN row ids
    *  (`srv-<seq>`), names them in the ack (Fix A), refuses a void naming a row
    *  it does not hold (as `assertUndoTarget` does), and is offline until the
-   *  test says otherwise. */
+   *  test says otherwise. A Correct (`replaces_event_id`, R55) it writes as
+   *  `append-event.ts` does: the void of the named row, then the replacement,
+   *  one answer naming both. */
   function ledgerServer() {
     const rows: LedgerSlotEvent[] = [];
     const appendCalls: AppendEventBody[] = [];
@@ -5296,7 +5665,8 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
       async appendEvent(_fixtureId, body) {
         appendCalls.push(body);
         if (!online) return { kind: "network-error", message: "offline" };
-        const target = body.type === "core.void" ? ((body.payload as { event_id?: string }).event_id ?? null) : null;
+        const target =
+          body.type === "core.void" ? ((body.payload as { event_id?: string }).event_id ?? null) : (body.replaces_event_id ?? null);
         if (body.type === "core.void") {
           voidInFlight = true;
           if (voidGate !== null) await voidGate;
@@ -5305,8 +5675,25 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
           seqMismatches.push(body);
           return { kind: "rejected", code: "TEST_SEQ_MISMATCH", message: "" };
         }
-        if (body.type === "core.void" && !rows.some((r) => r.id === target)) {
+        if (target !== null && !rows.some((r) => r.id === target)) {
           return { kind: "rejected", code: "NOTHING_TO_UNDO", message: "no such row" };
+        }
+        if (body.replaces_event_id !== undefined) {
+          const voidSeq = rows.length + 1;
+          const base = { recorded_at: "2026-09-23T10:00:00.000Z", recorded_by: "user-1", device_link_id: null };
+          rows.push({ ...base, id: `srv-${voidSeq}`, seq: voidSeq, type: "core.void", payload: {}, voids_event_id: target });
+          rows.push({ ...base, id: `srv-${voidSeq + 1}`, seq: voidSeq + 1, type: body.type, payload: body.payload, voids_event_id: null });
+          return {
+            kind: "ok",
+            data: {
+              seq: voidSeq + 1,
+              state_summary: { seq: voidSeq + 1 },
+              outcome: null,
+              status: "in_play",
+              event_id: `srv-${voidSeq + 1}`,
+              void_event: { seq: voidSeq, event_id: `srv-${voidSeq}` },
+            },
+          };
         }
         const seq = rows.length + 1;
         const id = `srv-${seq}`;
@@ -5393,7 +5780,7 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
     expect(running(pad)).toBeUndefined();
   });
 
-  it("MUTATION TARGET (Fix A, amend a queued original): the amendment's void retires the original by its SERVER id — the corrected point is counted once", async () => {
+  it("MUTATION TARGET (Fix A, amend a queued original): the Correct names the original by its SERVER id — the corrected point is counted once", async () => {
     const server = ledgerServer();
     const pad = mountPipeline(baseParams({ transport: server.transport }));
     await vi.advanceTimersByTimeAsync(0);
@@ -5406,27 +5793,27 @@ describe("usePadPipeline — a foreign void naming the SERVER id of a pad-scored
     const heldId = await runAmend(
       { voidId: originalKey, type: "generic.score", payload: { by: "H", points: 3 } },
       {
-        submitHeld: (type, payload) =>
-          pad.current.submitHeld(type, payload, HOLD_MS, () => void pad.current.retryDrain()),
-        submit: (type, payload, opts) => pad.current.submit(type, payload, opts),
+        submitCorrection: (type, payload, replaces) =>
+          pad.current.submitCorrection(type, payload, replaces, HOLD_MS, () => void pad.current.retryDrain()),
       },
     );
     expect(heldId).not.toBeNull();
-    expect(pad.current.queueDepth).toBe(3);
+    expect(pad.current.queueDepth, "the original, the held replacement, its bound void").toBe(3);
 
     server.goOnline();
     await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the hold runs out and drains everything
     await vi.advanceTimersByTimeAsync(0);
 
     expect(server.seqMismatches).toEqual([]);
-    expect(server.appendCalls.filter((c) => c.type === "core.void").at(-1)?.payload).toEqual({ event_id: "srv-1" });
+    expect(server.appendCalls.filter((c) => c.type === "core.void"), "no void ever goes on its own").toEqual([]);
+    expect(server.appendCalls.at(-1)?.replaces_event_id, "the wire names the row the server wrote").toBe("srv-1");
     expect(
       server.rows.map((r) => [r.type, r.voids_event_id]),
-      "the original, its replacement, and a void of the ORIGINAL",
+      "the original, a void of the ORIGINAL, then its replacement",
     ).toEqual([
       ["generic.score", null],
-      ["generic.score", null],
       ["core.void", "srv-1"],
+      ["generic.score", null],
     ]);
     expect(pad.current.queueDepth).toBe(0);
     expect(pad.current.lastRejection).toBeNull();

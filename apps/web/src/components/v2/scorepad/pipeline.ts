@@ -176,6 +176,8 @@ export interface AppendEventBody {
   idempotency_key: string;
   /** W2c Task 15 (X-SR-7) — the version the tap was made under (`PendingEvent.rulesVersion`); absent when none. */
   rules_version?: number;
+  /** R55 — a Correct: the event this one replaces (`PendingEvent.replaces`, resolved to the server's id). */
+  replaces_event_id?: string;
 }
 
 export type AppendCallResult =
@@ -220,7 +222,7 @@ export interface ScoringTransport {
 }
 
 function toRequestBody(
-  event: Pick<PendingEvent, "type" | "payload" | "expectedSeq" | "idempotencyKey" | "rulesVersion">,
+  event: Pick<PendingEvent, "type" | "payload" | "expectedSeq" | "idempotencyKey" | "rulesVersion" | "replaces">,
 ): AppendEventBody {
   return {
     expected_seq: event.expectedSeq,
@@ -230,6 +232,8 @@ function toRequestBody(
     // W2c Task 15 (X-SR-7): the version the tap was CAPTURED under, verbatim — never the pad's current one, or a tap
     // queued before a correction would be applied under rules the scorer never saw. Absent stays absent (no key).
     ...(event.rulesVersion !== undefined ? { rules_version: event.rulesVersion } : {}),
+    // R55: a Correct names the event it replaces; the server voids it in the same transaction.
+    ...(event.replaces !== undefined ? { replaces_event_id: event.replaces } : {}),
   };
 }
 
@@ -407,6 +411,12 @@ function refOf(r: { nextMatch?: NextMatchRef; reason?: string; rulesVersion?: nu
  *
  * `ackedSeqs` — the seqs the caller already holds acks for, handed straight to
  * `resolveConflict` (see its doc, review I-1). Only the 409 path reads it.
+ *
+ * `boundVoidKey` — R55: the queue key of a Correct's bound void (`PendingEvent.replaces`), which this one request
+ * carries too. An answer naming the void the server wrote (`void_event`) resolves it, removed BEFORE `event` itself: a tab
+ * that dies between the two deletes leaves the replacement queued, whose resend the server answers from its key — never
+ * the void alone, which would drain on its own against an event the Correct already retired. An answer without
+ * `void_event` leaves it queued, to go on its own.
  */
 export async function sendOne(
   transport: ScoringTransport,
@@ -415,6 +425,7 @@ export async function sendOne(
   event: PendingEvent,
   identity: OwnIdentity,
   ackedSeqs: ReadonlySet<number> = NO_ACKED_SEQS,
+  boundVoidKey?: string,
 ): Promise<SendOutcome> {
   const base = { localId: event.localId, idempotencyKey: event.idempotencyKey };
 
@@ -469,6 +480,7 @@ export async function sendOne(
   const first = await transport.appendEvent(fixtureId, toRequestBody(event));
 
   if (first.kind === "ok") {
+    if (boundVoidKey !== undefined && first.data.void_event !== undefined) await markAcked(store, boundVoidKey);
     await markAcked(store, event.idempotencyKey);
     return { kind: "acked", ...base, result: first.data };
   }
@@ -498,7 +510,11 @@ export async function sendOne(
   // resolveConflict's doc, for why judging the pre-call value is what keeps
   // F2 (a genuinely first-ever send) renegotiating instead of misreading
   // its own just-written marker as proof of a prior attempt.
-  const resolution = resolveConflict({ ...event, attempts: attemptsAsLoaded }, slot, identity, currentSeq, ackedSeqs);
+  // R55: a Correct's slot at expected_seq+1 holds its VOID, never the replacement, so no slot content can prove it
+  // landed — and a foreign row that merely looks like the replacement would drop a Correct that never happened. It is
+  // judged as a first send (renegotiate); its resend carries its key, which the server answers from the ledger.
+  const judgedAttempts = event.replaces !== undefined ? 0 : attemptsAsLoaded;
+  const resolution = resolveConflict({ ...event, attempts: judgedAttempts }, slot, identity, currentSeq, ackedSeqs);
 
   if (resolution.kind === "already-applied") {
     await markDropped(store, event.idempotencyKey);
@@ -519,6 +535,7 @@ export async function sendOne(
   const second = await transport.appendEvent(fixtureId, toRequestBody(renegotiated));
 
   if (second.kind === "ok") {
+    if (boundVoidKey !== undefined && second.data.void_event !== undefined) await markAcked(store, boundVoidKey);
     await markAcked(store, event.idempotencyKey);
     return { kind: "acked", ...base, result: second.data };
   }

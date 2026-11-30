@@ -1659,8 +1659,9 @@ export function amendPlan(
   return { voidId: target.id, type: target.type, payload: (target.payload ?? {}) as Record<string, unknown> };
 }
 
-/** The two pipeline calls `runAmend` needs, narrowed to exactly what it uses so
- *  a node test can drive it over a REAL `QueueStore` without a React tree. */
+/** The two pipeline calls `runEnding` needs, narrowed to exactly what it uses so
+ *  a node test can drive it over a REAL `QueueStore` without a React tree.
+ *  (`runAmend` used these too until R55; it now makes one call — `CorrectSubmitter`.) */
 export interface AmendSubmitters {
   /** `pad-host`'s own `heldSubmit`, plus the release hook. `onReleased` runs
    *  when — and ONLY when — the held entry actually leaves the hold: the
@@ -1670,8 +1671,14 @@ export interface AmendSubmitters {
    *  `onDue`. `null` is `submitHeld`'s double-submit refusal — nothing was
    *  held, so nothing will ever be released. */
   submitHeld: (type: string, payload: unknown) => Promise<{ heldId: string; heldUntil: number } | null>;
-  /** `opts.dropWith` is the whole mechanism — see `runAmend` below. */
+  /** `opts.dropWith` is the whole mechanism — see `runEnding` below. */
   submit: (type: string, payload: unknown, opts?: { dropWith?: string }) => Promise<void>;
+}
+
+/** R55 — the ONE pipeline call `runAmend` makes, narrowed so a node test can drive it without a React tree: `pad-host`'s
+ *  `heldCorrection` over the pipeline's `submitCorrection`. `null` is its double-submit refusal: nothing was held. */
+export interface CorrectSubmitter {
+  submitCorrection: (type: string, payload: unknown, replaces: string) => Promise<{ heldId: string; heldUntil: number } | null>;
 }
 
 /**
@@ -1701,37 +1708,38 @@ export interface AmendSubmitters {
  * Swapping one for the other is how a fix round produces a mirror-image defect.
  * Do not "simplify" this back to either.
  *
- * WHAT ENFORCES EACH PROPERTY, line by line:
+ * WHAT ENFORCES EACH PROPERTY, line by line — all of it now inside the
+ * pipeline's ONE call, `submitCorrection`:
  *
- *  - DURABLE: `io.submit(..., { dropWith })` below writes the void into the
- *    queue immediately, as a `PendingEvent` field persisted to IndexedDB. A
- *    reload finds both entries and resumes them in order — the replacement is
- *    still held and drains first, the void behind it.
+ *  - DURABLE: the void is written into the queue in the same step as the held
+ *    replacement, bound by `dropWith`, persisted to IndexedDB. A reload finds
+ *    both entries and resumes them in order.
  *  - CANCELLABLE: `queue.ts`'s `dropHeld` cascade-deletes every entry whose
  *    `dropWith` names the id it is dropping. Take-back removes the replacement
  *    AND its void, leaving the original event untouched.
  *
- * Ordering is unchanged and still load-bearing (`handleAmend`): the void is
- * enqueued BEHIND the replacement, and `peekInOrder` stops at a held entry, so
- * no ack can ever show the ledger with the original gone and nothing in its
- * place. That is the score-dip fix, and it survives this change.
+ * R55/R56 (per-sport overlay design §1, owner "apply rec" 2026-11-30): ONE
+ * REQUEST. The two used to drain as two appends — the replacement, then (after
+ * its ack) the void — and between them every reader saw BOTH events (football
+ * 2-0 for one goal), and a Correct of the event that decided the match was
+ * refused outright (the replacement folded against a decided stream). The
+ * replacement now names the event it `replaces`, and the drain sends it and its
+ * bound void as ONE request (`replaces_event_id`), which the server writes in
+ * one transaction: its void, then the replacement, validated as the stream
+ * without the original plus the replacement. The void entry stays in the queue
+ * only for what it was always for — the slot count, the optimistic fold, the
+ * take-back cascade — and is acked from the same answer.
  *
- * `null` from `submitHeld` is the pipeline's own double-submit refusal —
- * nothing was held, so no void is written at all.
+ * `null` from `submitCorrection` is the pipeline's own double-submit refusal —
+ * nothing was held, so nothing is queued at all.
  *
- * Pure of React on purpose. `__tests__/partial-amend.test.ts` drives it over a
- * real `memoryQueueStore` for the drop/release/order cases; the RELOAD case
- * lives in `__tests__/use-pad-pipeline.test.tsx`, because only that suite owns
- * the seam (a dbName-keyed store surviving an unmount) that can reach the
- * resume path at all.
+ * Pure of React on purpose. The queue behaviour — durable, cancellable, one
+ * request — is pinned over the REAL hook in `__tests__/use-pad-pipeline.test.tsx`
+ * ("R8/#675", "R55"), the one suite that owns the resume seam.
  */
-export async function runAmend(plan: AmendPlan, io: AmendSubmitters): Promise<string | null> {
-  const held = await io.submitHeld(plan.type, plan.payload);
-  // `null` is the pipeline's own double-submit refusal: nothing was held, so
-  // there is nothing to retire and no void may be written.
-  if (held === null) return null;
-  await io.submit("core.void", { event_id: plan.voidId }, { dropWith: held.heldId });
-  return held.heldId;
+export async function runAmend(plan: AmendPlan, io: CorrectSubmitter): Promise<string | null> {
+  const held = await io.submitCorrection(plan.type, plan.payload, plan.voidId);
+  return held === null ? null : held.heldId;
 }
 
 // ---------------------------------------------------------------------------
@@ -2425,8 +2433,8 @@ export function PadHostV3(props: PadHostV3Props) {
   // cricket ball, etc. — owner ruling 2026-09-13: do not make the overlay wait
   // out HOLD_MS for nothing).
   //
-  // R8/#675 — the RETURNED result is new, and exists for the amendment
-  // (`runAmend` above): `submitHeld` answers `null` on its double-submit
+  // R8/#675 — the RETURNED result is new, and exists for a bound follow-up
+  // (`runEnding` above; `runAmend` until R55): `submitHeld` answers `null` on its double-submit
   // refusal, and swallowing that let a caller write a follow-up event for a
   // submission that never happened. An ordinary tap ignores it, as before.
   //
@@ -2437,6 +2445,18 @@ export function PadHostV3(props: PadHostV3Props) {
   const heldSubmit = useCallback(
     async (type: string, payload: unknown) => {
       const result = await pipeline.submitHeld(type, payload, HOLD_MS, () => {
+        setHeld(null);
+        void pipeline.retryDrain();
+      });
+      if (result) setHeld({ id: result.heldId, until: result.heldUntil, eventType: type, payload });
+      return result;
+    },
+    [pipeline],
+  );
+  // R55 — `heldSubmit` for a Correct: the same hold, the same release, the same dock over the held replacement.
+  const heldCorrection = useCallback(
+    async (type: string, payload: unknown, replaces: string) => {
+      const result = await pipeline.submitCorrection(type, payload, replaces, HOLD_MS, () => {
         setHeld(null);
         void pipeline.retryDrain();
       });
@@ -2957,8 +2977,12 @@ export function PadHostV3(props: PadHostV3Props) {
    * consequence of the replacement surviving its hold — see `runAmend` above for
    * the tap that deleted a scored event when the two were siblings.
    *
-   * The replacement goes out HELD, through the identical `submitHeld` path an
-   * ordinary tap takes — which
+   * R55: the queue still holds them in this order, but they no longer drain as
+   * two requests — the replacement carries the void in ONE (`replaces_event_id`),
+   * written by the server in one transaction, so no reader ever sees both.
+   *
+   * The replacement goes out HELD, through `submitCorrection` — `submitHeld`'s
+   * hold, the identical path an ordinary tap takes — which
    * is the entire point: the dock reopens for a full `HOLD_MS` window with the
    * skin's own chips over the queue's own entry, so the scorer answers it
    * exactly as they would have the first time, and every mechanism in between
@@ -2967,8 +2991,8 @@ export function PadHostV3(props: PadHostV3Props) {
    *
    * A dock that is dismissed or left to drain without a chip tap re-records the
    * same payload and the badge comes straight back — honest, and no worse than
-   * the state it was in. `submitHeld`'s own double-submit guard cannot swallow
-   * this: it fires only inside DOUBLE_SUBMIT_WINDOW_MS (250ms) and a partial row
+   * the state it was in. The double-submit guard (`submitHeld`'s, which
+   * `submitCorrection` shares) cannot swallow this: it fires only inside DOUBLE_SUBMIT_WINDOW_MS (250ms) and a partial row
    * is by definition at least a whole hold window old.
    *
    * DOUBLE-TAP, recorded rather than guarded (fix round 1, MINOR). There is no
@@ -2977,7 +3001,7 @@ export function PadHostV3(props: PadHostV3Props) {
    * and neither is this function's own — the `canAmendRow` re-derivation above
    * (once the first replacement is in `pendingEnvelopes` the original is no
    * longer the newest folding event, so the second tap returns early), and
-   * failing that `submitHeld`'s own DOUBLE_SUBMIT_WINDOW_MS guard, which
+   * failing that `submitCorrection`'s DOUBLE_SUBMIT_WINDOW_MS guard (`submitHeld`'s), which
    * refuses an identical (type, payload) — a same-tick repeat included, since
    * the first is recorded before any await — and returns `null`, for which
    * `runAmend` writes no void at all. A latch here would be a third answer to a question
@@ -3007,7 +3031,7 @@ export function PadHostV3(props: PadHostV3Props) {
     setDispatchRefusal(null);
     setAmendingId(eventId);
     try {
-      await runAmend(plan, { submitHeld: heldSubmit, submit: pipeline.submit });
+      await runAmend(plan, { submitCorrection: heldCorrection });
     } finally {
       setAmendingId(null);
     }
