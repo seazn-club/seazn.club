@@ -36,6 +36,7 @@ import { pointsAdjustmentOffered } from "@/lib/points-adjustment-offer";
 import { PointsAdjustmentDialog, type AdjustmentsRead } from "@/components/v2/points-adjustment-dialog";
 import { completedSeedingFailedText } from "@/lib/completed-seeding-failed";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
+import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
 import { swissRoundsWarnNotice, type SwissRoundsNotice } from "@/lib/swiss-rounds";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
@@ -89,6 +90,7 @@ import { LockLine } from "@/components/v2/rules/lock-line";
 import { describeDeciders, describeMatchRules } from "@/server/public-site/describe-rules";
 import { rulesLineText } from "@/lib/rules-line";
 import { showKindPill, tiesSummary } from "@/lib/stage-card/layout";
+import { stageKindLabel } from "@/lib/stage-kind-label";
 import { stageCardCollapse, stageCounts, unitLabelKey } from "@/lib/stage-card/summaries";
 import { pointsDiffer, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
@@ -120,7 +122,7 @@ import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { zonedTimeInput } from "@/lib/zoned-datetime";
 // W3 item 6 — one definition of "this swiss stage is between rounds, not
 // drifted", shared with the page's tests rather than restated in each.
-import { rosterDriftShown, swissAwaitingPairing } from "@/lib/roster-drift-eligibility";
+import { rosterDriftShown, swissAwaitingPairing, withoutWaiting } from "@/lib/roster-drift-eligibility";
 import {
   latestSwissRoundWithAnySeat,
   nextUnseatedSwissRound,
@@ -151,7 +153,7 @@ import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages
 // `BRACKET_STAGE_KINDS`) are the SINGLE authorities now (R2a/R10,
 // docs/superpowers/specs/2026-09-02-competition-desk-prompts/_INDEX.md) —
 // this file's own former copies are deleted below.
-import { buildRunSheet, isBye, latchedOpen, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
+import { buildRunSheet, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { RUN_SHEET_FILTER_LABEL, RunSheet, RunSheetFilterBar, runSheetHasRows, type RunSheetFilter } from "@/components/v2/desk/run-sheet";
 import { foldedTally, type FoldedRunSheetRound } from "@/lib/run-sheet-paging";
@@ -177,19 +179,21 @@ import type { SwissRoundsRefusal } from "@/components/v2/desk/swiss-rounds-dialo
 import type { SwissRoundControl } from "@/lib/swiss-rounds-edit";
 import { StageThirdPlace } from "@/components/v2/stage-third-place";
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
+// W6 T14d fix round 1 (I1): the generate-answer notice lives in a lib module (the inline Update draw reads it too); re-exported so nothing else moves.
+import {
+  generateNoticeText,
+  generateWarningText,
+  reconcileNotice,
+  reshapeNotice,
+  pinsClearedText,
+  type GenerateNoticeWire,
+  type SwissReshapeWire,
+} from "@/lib/generate-notice";
+export { generateNoticeText, generateWarningText, reconcileNotice, reshapeNotice };
+export type { GenerateNoticeWire, SwissReshapeWire };
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 type MsgPlural = (key: string, count: number, vars?: Record<string, string | number>) => string;
-
-/** The `reshaped` half of POST /stages/{id}/generate — Swiss only, and absent
- *  unless the shell set actually moved. Mirrors `SwissReshapeResult`
- *  (api-v1/schemas/generation.ts); snake_case because it is the wire, not a view model. */
-export interface SwissReshapeWire {
-  matches_added: number;
-  matches_removed: number;
-  byes_added: number;
-  byes_removed: number;
-}
 
 interface StageRow {
   id: string;
@@ -1846,7 +1850,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // getStageRosterDrift finds eligible (usecases/stages/roster-drift.ts); every
         // other stage's entry is absent or both arrays empty, so this is a
         // no-op read for the common case.
-        const drift = withoutTableWaiting(rosterDrift[stage.id], tableWaitingHere);
+        const drift = withoutWaiting(rosterDrift[stage.id], [...waitingHere, ...tableWaitingHere]);
         // W4 B2 fix round 2 (item 1): an empty first-round place (a deleted entrant) is drift too — `rosterDriftShown` is the
         // one test, read by the banner below and by Update draw's offer.
         const hasDrift = rosterDriftShown(drift);
@@ -1856,8 +1860,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           stage,
           divisionStatus,
           fixtureCount: stageRowCount,
-          // Byes out: a bye line is stored `forfeited`, so `counts.played` reads every bracket with a bye as begun.
-          matchesBegun: stageFixtures.filter((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled").length + foldedShare.begun,
+          // Byes and stored void lines out (`matchesBegun`, lib/run-sheet-groups.ts - the one rule, which the tests call too): a bye line is
+          // stored `forfeited`, so `counts.played` reads every bracket with a bye as begun, and a double elimination's draw-dead line is stored `abandoned`.
+          matchesBegun: matchesBegun(stageFixtures.map(toRunSheetFixture)) + foldedShare.begun,
           rosterDrifted: hasDrift,
         });
         // The stage's required court tags: built ONCE and drawn once, at the card's foot, for an editor and a viewer alike (Match Day E1
@@ -2012,7 +2017,13 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   </h3>
                   {/* Item 1: the kind pill only when the name does not already say the kind ("1. League" next to a "league"
                       pill said the word twice). */}
-                  {showKindPill(stage.name, stage.kind) && <span className="chip">{stage.kind.replace(/_/g, " ")}</span>}
+                  {/* Fix round 1 (M1): `normal-case` - `.chip` title-cases (globals.css), which turned the dictionary's "Doble eliminación" into "Doble Eliminación" and
+                      "Fase de grupos" into "Fase De Grupos". The pill shows the dictionary string verbatim, like the rules chip and the Add stage list. */}
+                  {showKindPill(stage.name, stage.kind) && (
+                    <span className="chip normal-case" data-testid="stage-kind-pill">
+                      {stageKindLabel(msg, stage.kind)}
+                    </span>
+                  )}
                   <span className={`badge ${stageStatusStyle(stage.status)}`}>{stageStatusLabel(msg, stage.status)}</span>
                   {folded && (
                     <span data-testid="stage-collapsed-summary" className="min-w-0 text-xs text-slate-600">
@@ -2602,13 +2613,9 @@ function adjustRefusalText(err: unknown, msg: (key: MessageKey, vars?: Record<st
 
 // Follow-up stage (e.g. finals after a league). Qualification resolves from
 // the previous stage's final table; if that stage is already complete the
-// server seeds + generates on the spot. Kind labels are format names (kept
-// canonical/English, like the format gallery).
-const ADD_KINDS = [
-  { key: "knockout", label: "Knockout" },
-  { key: "stepladder", label: "Stepladder" },
-  { key: "double_elim", label: "Double elimination" },
-] as const;
+// server seeds + generates on the spot. Kind labels come from the dictionary (W6 T14d: they were English in every locale -
+// `stageKindLabel`, the one place a kind becomes words).
+const ADD_KINDS = [{ key: "knockout" }, { key: "stepladder" }, { key: "double_elim" }] as const;
 
 /** The follow-up stage's progression rule — pure, so the POST body shape is
  *  unit-testable without the interactive hook-harness (same reasoning as
@@ -2848,7 +2855,7 @@ export function AddStageForm({
         <select value={kind} onChange={(e) => setKind(e.target.value)} className="select">
           {ADD_KINDS.map((k) => (
             <option key={k.key} value={k.key}>
-              {k.label}
+              {stageKindLabel(msg, k.key)}
             </option>
           ))}
         </select>
@@ -2891,174 +2898,6 @@ export function AddStageForm({
  * the caller's generic handling, same as generatePreconditionMessage's null.
  */
 
-/** POST /stages/{id}/generate's answer, as far as the desk's notice reads it (`GenerateResult`). */
-export type GenerateNoticeWire = {
-  created: number;
-  existing: number;
-  reshaped?: SwissReshapeWire;
-  swiss_rounds?: SwissRoundsNotice;
-  /** W3 app-B T7 (X-SW-10): the look-ahead's verdict on the round after the one just seated, with that round. Read by
-   *  `nextRoundNoticeOf`, which drops a verdict it cannot name a round for. */
-  swiss_next_round?: "unpairable" | "unknown";
-  swiss_paired_round?: number;
-  /** W4 T8 (FX-G2): a root knockout's Generate over existing lines — what it reconciled (`GenerateResult.reconcile`). */
-  reconcile?: {
-    kind: "noop" | "in_place" | "regenerated";
-    placed: string[];
-    vacated: string[];
-    /** Every seat emptied, a deleted entrant's included (no id to list) — fix round 1, I2. */
-    vacated_seats: number;
-    slots?: { kept: number; freed: number; unscheduled: number };
-    /** W5 T2 fix round 3: a no-op that is NOT "up to date" - a group below what its pools need keeps its draw. */
-    reason?: "pools_below_minimum";
-    groups?: number;
-    entrants?: number;
-    required?: number;
-    /** W5 T12 (X-BD-1): the pool count that works, null when none does. */
-    suggested?: number | null;
-    /** W5 T2 fix round 3: an in-place patch took lines that carried setup with it - the rows, and whose fixtures they were. */
-    setups_removed?: { count: number; names: string[] };
-    /** W5 T13 fix round 1: a `regenerated` redraw dropped this many manual ranks (their pool changed). Absent at zero. */
-    pins_cleared?: number;
-  };
-};
-
-/**
- * The green notice after a Generate — what was minted or paired, then (Swiss) what reshaped. The round-count warning
- * (W3 T11, X-SW-16) is NOT part of it: it is a caution, so it goes in the panel's amber channel (`generateWarningText`,
- * review m1). The panel's one composition, exported so the render test and the island read the same lines.
- */
-export function generateNoticeText(out: GenerateNoticeWire, msg: Msg, msgPlural: MsgPlural, locale: string): string {
-  return [
-    reconcileNotice(out.reconcile, msg, msgPlural) ??
-      (out.created > 0
-        ? msg("schedule.notice.generated", { created: out.created, existing: out.existing })
-        : msg("schedule.notice.nothingNew")),
-    // Swiss pre-Start: this press may also have resized rounds nobody
-    // paired, deleting boards along with the times and courts pinned on
-    // them. Silent before this; `reshapeNotice` returns null when
-    // nothing moved, so the ordinary Pair reads exactly as it did.
-    reshapeNotice(out.reshaped, msg, msgPlural, locale),
-  ]
-    .filter((line): line is string => line !== null)
-    .join(" ");
-}
-
-/**
- * W4 T8 (FX-G2): what a knockout's Generate over existing lines did, in the organiser's words — or null, so the ordinary
- * line stands: a first Generate (no `reconcile`), and the named no-op, which IS "up to date". A redraw says so (the old
- * line counted only what it created, as if nothing had been taken away); a change in place counts the newcomers placed
- * and the departed taken out, each clause dropped at zero.
- */
-export function reconcileNotice(reconcile: GenerateNoticeWire["reconcile"], msg: Msg, msgPlural: MsgPlural): string | null {
-  if (reconcile === undefined) return null;
-  if (reconcile.kind === "noop") {
-    // W5 T2 fix round 3: the one no-op that is not "up to date" - a group whose live field is below its pools' minimum cannot be
-    // snaked again, so nothing was done and the organiser is told why (the same sentence a first Generate's refusal uses).
-    if (reconcile.reason !== "pools_below_minimum") return null;
-    return [
-      tooFewGroupEntrantsText({ groups: reconcile.groups, entrants: reconcile.entrants, required: reconcile.required, suggested: reconcile.suggested }, msg),
-      msg("schedule.notice.reconcileDrawStands"),
-    ].join(" ");
-  }
-  if (reconcile.kind === "regenerated") {
-    // B2 fix round 1 (I1): a redraw deletes every line and draws new ones, so it says what became of the slots (Rebuild's
-    // own line, dropped for a bracket nobody laid out — the server then reports 0/0/0) and that printed sheets, which name
-    // the old lines, stop working. It never claims every match kept its time: a redraw's new lines have none to keep.
-    const slots = reconcile.slots;
-    return [
-      msg("schedule.notice.reconcileRedrawn"),
-      slots && slots.kept + slots.freed + slots.unscheduled > 0
-        ? msg("progression.rosterDrift.rebuiltSlots", { kept: slots.kept, freed: slots.freed, unscheduled: slots.unscheduled })
-        : null,
-      // W5 T23 (Task 18 review): the redraw's dropped manual ranks — on the wire since W5 T13, said nowhere until now.
-      pinsClearedText(reconcile.pins_cleared, msgPlural),
-      msg("progression.rosterDrift.sheetsStop"),
-    ]
-      .filter((c): c is string => c !== null)
-      .join(" ");
-  }
-  const clauses = [
-    reconcile.placed.length > 0 ? msgPlural("schedule.notice.reconcilePlaced", reconcile.placed.length) : null,
-    // The SEATS emptied, not the ids listed: a deleted entrant's seat has no id left (fix round 1, I2).
-    reconcile.vacated_seats > 0 ? msgPlural("schedule.notice.reconcileVacated", reconcile.vacated_seats) : null,
-    // The setup (officials, team sheets, devices, availability, calls) that went with the removed lines is said, never silent.
-    reconcile.setups_removed !== undefined && reconcile.setups_removed.count > 0
-      ? msgPlural("schedule.notice.reconcileSetupsRemoved", reconcile.setups_removed.count, { names: reconcile.setups_removed.names.join(", ") })
-      : null,
-  ].filter((c): c is string => c !== null);
-  return clauses.length > 0 ? clauses.join(" ") : null;
-}
-
-/**
- * W3 T11 (X-SW-16): the amber line after a Generate whose answer carries `swiss_rounds` — the count is above the field's
- * safe maximum (`warn`), or a running Swiss's field shrank under it while this round still paired (`shrunk`). Null for
- * every other answer, so an ordinary Pair shows no amber line.
- */
-export function generateWarningText(out: GenerateNoticeWire, msgPlural: MsgPlural): string | null {
-  return swissRoundsWarnNotice(out.swiss_rounds, msgPlural);
-}
-
-/**
- * What a Swiss Generate/Pair-next ALSO did to the rounds nobody paired.
- *
- * Before Start the reconcile resizes every unseated round to the current
- * field, which can delete surplus boards — and a deleted board takes its
- * `scheduled_at` and `court_id` with it. The organiser used to be told only
- * how many fixtures were seated, so three rounds' worth of pinned times could
- * vanish on one press with nothing on screen about it. That silence is the
- * defect this closes.
- *
- * Returns `null` when nothing moved, which is the overwhelmingly common Pair —
- * a no-op must stay silent rather than announce four zeroes. Every clause is
- * suppressed at zero for the same reason (`_RULES.md`: "an empty cell is not
- * information"), and every count goes through `plural()` rather than a bare
- * `${n} matches`, which is this programme's own repeat offender.
- *
- * Matches and byes are counted apart because they are not the same thing to an
- * organiser: a match needs a court and a slot, a bye needs neither. Copy says
- * "match", never "board" — board is internal vocabulary, and `board.*` in these
- * dictionaries already means the scheduling board.
- *
- * Exported (pure) for the same reason `attachmentWarning` is: `apps/web` vitest
- * runs in `environment: "node"`, so this is testable only outside the component.
- */
-export function reshapeNotice(
-  reshaped: SwissReshapeWire | undefined,
-  msg: Msg,
-  msgPlural: MsgPlural,
-  locale: string,
-): string | null {
-  if (!reshaped) return null;
-  const clauses = [
-    reshaped.matches_added > 0
-      ? msgPlural("schedule.notice.reshapedMatchesAdded", reshaped.matches_added)
-      : null,
-    reshaped.matches_removed > 0
-      ? msgPlural("schedule.notice.reshapedMatchesRemoved", reshaped.matches_removed)
-      : null,
-    reshaped.byes_added > 0
-      ? msgPlural("schedule.notice.reshapedByesAdded", reshaped.byes_added)
-      : null,
-    reshaped.byes_removed > 0
-      ? msgPlural("schedule.notice.reshapedByesRemoved", reshaped.byes_removed)
-      : null,
-  ].filter((c): c is string => c !== null);
-  if (clauses.length === 0) return null;
-  // `Intl.ListFormat` on the caller's locale rather than a hardcoded ", "/" and ":
-  // the separator and the conjunction differ per language, and the four
-  // dictionaries would otherwise need keys that exist only to spell punctuation.
-  const changes = new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(
-    clauses,
-  );
-  const head = msg("schedule.notice.reshaped", { changes });
-  // The lost layout is the part that matters, so it is said outright — but only
-  // when something was actually removed.
-  return reshaped.matches_removed > 0
-    ? `${head} ${msg("schedule.notice.reshapedSlotsCleared")}`
-    : head;
-}
-
 /** The part of POST /stages/{id}/rebuild's answer the notice reads (`RebuildResult`, api-v1/schemas/generation.ts). */
 export interface RebuiltOutcome {
   removed: number;
@@ -3069,32 +2908,9 @@ export interface RebuiltOutcome {
   pins_cleared?: number;
 }
 
-/**
- * W5 T23 (X-CU-8; product-owner ruling, Task 23): a player WAITING to join a started table is not roster drift to fix by Rebuild —
- * the card's waiting strip names them with the one tap that places them ("Add to the table"), and Rebuild after Start would redraw
- * a running stage. So the banner's "not on a fixture yet" list leaves out whoever the strip lists; a banner left with nothing to say
- * is not drawn (`rosterDriftShown`). A ghost, a vacant line, or an unplaced player who is NOT waiting still shows, as before.
- */
-export function withoutTableWaiting<D extends { unplaced: readonly { id: string }[] }>(
-  drift: D | undefined,
-  waiting: readonly { entrantId: string }[],
-): D | undefined {
-  if (drift === undefined || waiting.length === 0) return drift;
-  const ids = new Set(waiting.map((w) => w.entrantId));
-  return { ...drift, unplaced: drift.unplaced.filter((e) => !ids.has(e.id)) };
-}
-
 /** W5 T23 (B2 batch M4): the Rebuild confirm's count of the fixtures it deletes; nothing for a stage with none (nothing to count). */
 export function rebuildConfirmCount(fixtureCount: number, msgPlural: MsgPlural): string | null {
   return fixtureCount > 0 ? msgPlural("progression.rosterDrift.confirmCount", fixtureCount) : null;
-}
-
-/** W5 T23 (Task 18 review): the clause that names the manual ranks a redraw dropped (Rebuild's, and Generate's own redraw). */
-function pinsClearedText(pinsCleared: number | undefined, msgPlural: MsgPlural | undefined): string | null {
-  if (pinsCleared === undefined || pinsCleared === 0) return null;
-  // A count the server reported is never dropped silently for want of the plural reader.
-  if (msgPlural === undefined) throw new Error("pinsClearedText: a cleared-pins count needs msgPlural");
-  return msgPlural("progression.rosterDrift.pinsCleared", pinsCleared);
 }
 
 /**
@@ -3188,6 +3004,10 @@ export function classifyActError(
   if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) {
     return { tone: "warning", text: knockoutRefusalText(err.code, err.extra, msg), refresh: false };
   }
+  // W6 T11 (RB6-E1, RB6-E2): Generate on a double elimination of 0 or 1 entrants, by name (never the generic "isn't ready yet"). Amber: nothing
+  // broke; the field is what to mend.
+  const deText = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
+  if (deText !== null) return { tone: "warning", text: deText, refresh: false };
   // W5 T12b (X-BD-8, RB5-E6): a cut the field cannot supply, refused at Generate before Start or at an on_complete completion, says so
   // in the reader's language, naming the largest cut that works. Amber: the stage stands, the format or the field is what to mend. A
   // setup-timing completion whose proposal trips it arrives wrapped as STAGE_COMPLETED_SEEDING_FAILED, carrying the code as `cause`
@@ -3285,6 +3105,9 @@ export function rebuildErrorText(err: unknown, msg: Msg, msgPlural: MsgPlural, l
   if (err instanceof ApiV1Error && isSwissRefusalCode(err.code)) return swissRefusalText(err.code, err.extra, msg, msgPlural);
   // W4 T15 (X-PL-1, X-QM-5): a Rebuild draws the root again, so it can be refused for the field's size.
   if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) return knockoutRefusalText(err.code, err.extra, msg);
+  // W6 T11: and a double elimination redrawn on 0 or 1 entrants.
+  const deRebuild = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
+  if (deRebuild !== null) return deRebuild;
   // W5 B4 review I-1: and for the format's max entrants or the line budget (FORMAT_TOO_MANY_ENTRANTS, DRAW_TOO_LARGE) - or any other
   // round-robin refusal a redraw meets - in the reader's language, its numbers grouped their way.
   if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) return undoRefusalText(err.code, err.extra, msg, locale);

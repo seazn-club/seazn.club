@@ -31,6 +31,7 @@ import { unseatedForfeitLoser, type ForfeitCopy, type ForfeitWords } from "@/lib
 import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { bracketSeatFallbackKey, isSettledBye } from "@/lib/bracket-bye-seat";
 import { finalTitleTag } from "@/lib/final-title-tag";
+import { isStoredVoidLine } from "@/lib/bye-line";
 
 interface Props {
   kind: "knockout" | "double_elim" | "stepladder" | "page_playoff";
@@ -563,6 +564,9 @@ function DoubleElim({
         {layout.nodes.map((node) => {
           const f = byId.get(node.fixtureId);
           if (!f) return null;
+          // W6 Task 14c (owner option C): a stored VOID line is no match and a spectator can do nothing with it - it is LEFT OUT. Its place stays blank (the
+          // tree is laid out from the layout, not from what draws), so no other card moves. The organiser's bracket draws a "No match" tile there.
+          if (isStoredVoidLine(f)) return null;
           const top =
             node.lane === "WB"
               ? wbY(node.col, node.row) - NODE_H / 2

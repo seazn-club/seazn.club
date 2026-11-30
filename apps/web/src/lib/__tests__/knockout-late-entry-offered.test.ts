@@ -60,14 +60,35 @@ describe("knockoutLateEntryOffered (T19: the rail's Add to bracket)", () => {
     expect(knockoutLateEntryOffered({ stage: rows[1]!, division: rows, divisionStatus: "active", generated: true })).toBe(false);
   });
 
-  it("not on a root Swiss or a double elimination (their own rules, or none)", () => {
+  it("a root double elimination is offered the add (W6); a root Swiss or league is not (their own rules)", () => {
+    const de: Row[] = [{ kind: "double_elim", progression: null, config: {}, seq: 1, status: "active" }];
+    expect(knockoutLateEntryOffered({ stage: de[0]!, division: de, divisionStatus: "active", generated: true }), "double_elim").toBe(true);
+    expect(knockoutLateEntryOffered({ stage: de[0]!, division: de, divisionStatus: "setup", generated: true }), "before Start").toBe(false);
     let checked = 0;
-    for (const kind of ["swiss", "double_elim", "league"]) {
+    for (const kind of ["swiss", "league"]) {
       const rows: Row[] = [{ kind, progression: null, config: {}, seq: 1, status: "active" }];
       expect(knockoutLateEntryOffered({ stage: rows[0]!, division: rows, divisionStatus: "active", generated: true }), kind).toBe(false);
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
+  });
+
+  it("W6 a double elimination is offered the add only when started, drawn and not finished", () => {
+    const row = (status: string): Row[] => [{ kind: "double_elim", progression: null, config: {}, seq: 1, status }];
+    const cases = [
+      { name: "running, drawn, started", status: "active", divisionStatus: "active", generated: true, offered: true },
+      { name: "running, not drawn yet", status: "active", divisionStatus: "active", generated: false, offered: false },
+      { name: "finished", status: "complete", divisionStatus: "active", generated: true, offered: false },
+      { name: "division not started", status: "pending", divisionStatus: "setup", generated: true, offered: false },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      const division = row(c.status);
+      expect(knockoutLateEntryOffered({ stage: division[0]!, division, divisionStatus: c.divisionStatus, generated: c.generated }), c.name).toBe(c.offered);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+    expect(cases.some((c) => c.offered) && cases.some((c) => !c.offered), "both answers are reached").toBe(true);
   });
 
   it("a second read of the same facts says the same (no hidden state)", () => {

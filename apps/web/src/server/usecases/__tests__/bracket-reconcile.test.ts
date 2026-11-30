@@ -449,7 +449,7 @@ describe.skipIf(!HAS_DB)("guards: the driver and the surgeries refuse by name", 
   it("the driver is never asked to reconcile a stage with no lines (a first Generate is not a reconcile)", async () => {
     const r = await rig({ n: 4, generate: false });
     await expect(
-      sql.begin((tx) => reconcileRootBracket(tx as never, { stageId: r.stageId, started: false, active: r.ids.map((id) => ({ id, seed: null })), fresh: [] })),
+      sql.begin((tx) => reconcileRootBracket(tx as never, { stageId: r.stageId, kind: "knockout", started: false, active: r.ids.map((id) => ({ id, seed: null })), fresh: [] })),
     ).rejects.toBeInstanceOf(BracketReconcileNoLinesError);
   });
 

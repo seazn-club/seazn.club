@@ -15,6 +15,7 @@ import {
   isRootTableStage,
   isRunningRootKnockout,
   isRunningRootTable,
+  knockoutLateNoteKey,
   tableLateEntryOffered,
   swissLateEntryOffered,
   startClosesEntrantList,
@@ -22,6 +23,10 @@ import {
   type EntryStage,
 } from "@/lib/open-entry-stages";
 import { STAGE_TEMPLATES, buildTemplateStages } from "@/lib/format-templates";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
 
 /** A stage row as the page holds it: kind, progression, config and status are what the guards read. A stage is
  *  running (`active`) unless a row says otherwise. */
@@ -60,7 +65,10 @@ describe("open-entry stage kinds", () => {
     // W5 (X-CU-9): a ROOT league keeps the list open now, so a league + knockout no longer closes it; a closed-field
     // division is one with neither a root table, a root Swiss, a root knockout nor an open format.
     expect(startClosesEntrantList(stages("league", "knockout"))).toBe(false);
-    expect(startClosesEntrantList([st("double_elim")])).toBe(true);
+    // W6 (RB6-L1): a ROOT double elimination takes a late player into its winners' bracket's round 1, so it keeps the list open now;
+    // a closed-field division is a fed bracket (no roster to draw from).
+    expect(startClosesEntrantList([st("double_elim")])).toBe(false);
+    expect(startClosesEntrantList([st("knockout", { progression: { from: "s1", top: 4 } })])).toBe(true);
     // No stages at all: `exists` is false, so the list closes.
     expect(startClosesEntrantList([])).toBe(true);
   });
@@ -94,9 +102,9 @@ describe("whether the entrant list is closed right now", () => {
 
   it("is locked on a started division whose stages are all closed-field", () => {
     for (const status of ENTRANT_LIST_LOCKED_STATUSES) {
-      expect(entrantListLocked(status, [st("double_elim")]), status).toBe(true);
+      expect(entrantListLocked(status, [st("knockout", { progression: { from: "s1", top: 4 } })]), status).toBe(true);
       // A Swiss fed by an earlier stage has a fixed qualified field: nobody joins it late, so it exempts nothing.
-      expect(entrantListLocked(status, [st("double_elim"), st("swiss", { progression: { from: "s1", top: 4 } })]), status).toBe(true);
+      expect(entrantListLocked(status, [st("knockout", { progression: { from: "s1", top: 4 } }), st("swiss", { progression: { from: "s1", top: 4 } })]), status).toBe(true);
       expect(entrantListLocked(status, [st("swiss", { config: { qualified: ["e1", "e2"] } })]), status).toBe(true);
       // No stages: `exists` is false server-side, so the list is locked.
       expect(entrantListLocked(status, []), status).toBe(true);
@@ -153,7 +161,8 @@ describe("a running root Swiss keeps the entrant list open", () => {
   });
 
   it("the Start dialog says the list closes, stays open for the Swiss, or says nothing", () => {
-    expect(startEntrantsLine([st("double_elim")])).toBe("closes");
+    expect(startEntrantsLine([st("double_elim")])).toBe("knockout_late");
+    expect(startEntrantsLine([st("knockout", { progression: { from: "s1", top: 4 } })])).toBe("closes");
     expect(startEntrantsLine([])).toBe("closes");
     expect(startEntrantsLine(stages("swiss"))).toBe("swiss_late");
     expect(startEntrantsLine(stages("swiss", "knockout"))).toBe("swiss_late");
@@ -346,8 +355,10 @@ describe("W4 T9: a root knockout keeps the entrant list open after Start", () =>
   it("every template answers the lock its rulebook row names", () => {
     // Open after Start: the root knockouts (X-LE-1), the root Swiss templates (W3, X-SW-12), the open formats (Jul3/08).
     // W5 (X-CU-9): and the six whose entry stage is a root league or group (RB5-L1, L2).
+    // W6 (RB6-L1): and the double elimination, whose winners' bracket's round 1 takes a late player.
     const OPEN = new Set([
       ...ROOT_KNOCKOUT_TEMPLATES,
+      "double_elim",
       "swiss",
       "swiss_playoff",
       "swiss_knockout",
@@ -367,7 +378,11 @@ describe("W4 T9: a root knockout keeps the entrant list open after Start", () =>
       checked++;
     }
     expect(checked).toBe(STAGE_TEMPLATES.length);
-    expect(checked).toBeGreaterThan(OPEN.size);
+    // differential: before W6 the double elimination was the one closed template (`checked` was one above `OPEN.size`). Now every template's
+    // entry stage takes a late player, so the locked answer is not reachable from a template: the closed-field shapes above prove it
+    // (a fed bracket, a fed Swiss, no stages). Every name in OPEN must still be a template, so this is no vacuous table.
+    expect(checked).toBe(OPEN.size);
+    expect([...OPEN].filter((k) => !STAGE_TEMPLATES.some((t) => t.key === k)), "every open key is a template").toEqual([]);
   });
 
   it("C11 a knockout after a group stage is fed even with no progression stored (the stg census shape)", () => {
@@ -388,11 +403,11 @@ describe("W4 T9: a root knockout keeps the entrant list open after Start", () =>
     expect(entrantListLocked("active", ordered)).toBe(false);
   });
 
-  it("X-LE-8 a standalone stepladder or page playoff is a root bracket; a double elimination is not; a stored `qualified` field is a fed stage", () => {
+  it("X-LE-8 a standalone stepladder or page playoff is a root bracket; a double elimination is too (W6); a stored `qualified` field is a fed stage", () => {
     const ROWS: { name: string; rows: Row[]; root: boolean }[] = [
       { name: "standalone stepladder", rows: [st("stepladder", { seq: 1 })], root: true },
       { name: "standalone page playoff", rows: [st("page_playoff", { seq: 1 })], root: true },
-      { name: "double elimination", rows: [st("double_elim", { seq: 1 })], root: false },
+      { name: "double elimination", rows: [st("double_elim", { seq: 1 })], root: true },
       { name: "a knockout carrying `qualified`", rows: [st("knockout", { seq: 1, config: { qualified: [] } })], root: false },
       { name: "a knockout with a progression source", rows: [st("knockout", { seq: 1, progression: { from: "s1", top: 4 } })], root: false },
       { name: "a knockout whose config is not an object", rows: [st("knockout", { seq: 1, config: null })], root: false },
@@ -517,7 +532,7 @@ describe("W5 T4: a root league or group keeps the entrant list open after Start"
     expect(isRootTableStage(reversed[0]!, reversed), "listed first, seq 2").toBe(false);
     expect(isRootTableStage(reversed[1]!, reversed), "listed second, seq 1").toBe(true);
     // The stage that is not the entry one exempts nothing: a division holding only it is closed.
-    const behind: Row[] = [st("double_elim", { seq: 1 }), st("league", { seq: 2 })];
+    const behind: Row[] = [st("knockout", { seq: 1, progression: { from: "s0", top: 4 } }), st("league", { seq: 2 })];
     expect(isRootTableStage(behind[1]!, behind)).toBe(false);
     expect(entrantListLocked("active", behind)).toBe(true);
     expect(startEntrantsLine(behind)).toBe("closes");
@@ -577,5 +592,28 @@ describe("W5 T4: a root league or group keeps the entrant list open after Start"
     expect(late, "the kind test is the predicate's own (TABLE_STAGE_KINDS), not a second SQL literal").not.toMatch(/kind in \(/);
     const entrants = src("src/server/usecases/entrants.ts");
     expect(entrants, "the Start lock exempts a root table").toMatch(/await hasRootTableStage\(tx, divisionId\)/);
+  });
+});
+
+describe("W6 the Entrants tab's knockout late note names the format it is about", () => {
+  it("W6 a double elimination has its own sentence, every other root knockout the original", () => {
+    const rows: { kind: string | undefined; key: string }[] = [
+      { kind: "double_elim", key: "entrants.doubleElimLate.note" },
+      { kind: "knockout", key: "entrants.knockoutLate.note" },
+      { kind: "stepladder", key: "entrants.knockoutLate.note" },
+      { kind: "page_playoff", key: "entrants.knockoutLate.note" },
+      { kind: undefined, key: "entrants.knockoutLate.note" },
+    ];
+    let checked = 0;
+    for (const r of rows) {
+      expect(knockoutLateNoteKey(r.kind), String(r.kind)).toBe(r.key);
+      checked++;
+    }
+    expect(checked).toBe(rows.length);
+    // the variant exists in every locale and says the winners' bracket (the original does not), so the pair is not one sentence twice
+    for (const [locale, dict] of Object.entries({ en, es, fr, nl } as Record<string, Record<string, string>>)) {
+      expect(dict["entrants.doubleElimLate.note"], `${locale} has the variant`).toBeTruthy();
+      expect(dict["entrants.doubleElimLate.note"], `${locale}: it is not the knockout sentence`).not.toBe(dict["entrants.knockoutLate.note"]);
+    }
   });
 });

@@ -25,7 +25,9 @@ export type RowAction =
   | { kind: "score" }
   | { kind: "result" }
   | { kind: "set_time" }
-  | { kind: "view" };
+  | { kind: "view" }
+  /** W6 Task 14c: a void line (a double elimination's draw-dead line) is no match - nothing to open, score, time or read as a result. */
+  | { kind: "none" };
 
 export type RowActionInput = {
   status: FixtureRow["status"];
@@ -56,6 +58,9 @@ export type RowActionInput = {
    *  still owed the organiser's settle (`listFixturesAwaitingSettle`, read by the division page). Required: the status
    *  alone cannot say it, and a forgotten producer must not read as "a result". */
   awaitsSettle: boolean;
+  /** W6 Task 14c: this row is a stored VOID line (`isStoredVoidLine`). Optional: absent is no. It is a match nobody plays, so the row offers no
+   *  action at all - ahead of everything, since its stored `abandoned` would otherwise read as "a result". */
+  voidLine?: boolean;
 };
 
 /**
@@ -137,6 +142,9 @@ export function canEditFixtureTime(input: {
 export function fixtureRowAction(input: RowActionInput): RowAction {
   const { status, scheduledAt, hasOfficials, canEdit, tz, nowMs, awaitingDraw, awaitsSettle } = input;
   const canSettle = input.canSettle ?? canEdit;
+
+  // 0. W6 Task 14c: a void line is not a match. Before everything - `abandoned` is a SETTLED status (rule 2), which would offer a "Result".
+  if (input.voidLine === true) return { kind: "none" };
 
   // 1. Live beats everything. A match in play is the one thing an organiser
   //    standing at the venue is looking for, whatever its time says.

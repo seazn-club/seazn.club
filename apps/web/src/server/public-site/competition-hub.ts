@@ -86,7 +86,7 @@ import { statusOf } from "./match-centre";
 import { byPoolOrder } from "@/lib/pool-order";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
 import { isSwissByeShellExtKey } from "@/lib/swiss-shell";
-import { BYE_SLOT_LABEL } from "@/lib/bye-line";
+import { BYE_SLOT_LABEL, isStoredVoidLine, withoutVoidLines } from "@/lib/bye-line";
 import { swissRoundState, type SwissRoundState } from "@/lib/swiss-round-state";
 import { readEveryPublicDivision } from "./read-every-division";
 import { readHubStreamFlags, type HubStream } from "./hub-stream-flags";
@@ -918,6 +918,9 @@ export async function loadCompetitionHub(
     const fixtureById = new Map(fixtures.map((x) => [x.id, x]));
     const forfeitPlayed = await forfeitPlayedById(fixtures, d, module_);
     for (const f of fixtures) {
+      // W6 Task 14c fix round 1 (I1): a stored void line is no match, so it is no card (and its link would answer Not found). The namer above still
+      // reads it, so every round keeps the name the other public pages give it.
+      if (isStoredVoidLine(f)) continue;
       // `seat`, not `slot`: a sibling-fed seat of a `timing: "setup"` bracket
       // has NO stored label, and reading the stored label alone is what put
       // "TBD" on a card the organiser saw named.
@@ -1101,7 +1104,8 @@ export async function loadCompetitionHub(
       const view = buildKnockoutView({
         stage,
         division: { id: d.id, slug: d.slug, name: d.name },
-        fixtures: fixtures.filter((f) => f.stage_id === stage.id),
+        // W6 Task 14c fix round 1 (I1): the rail lists matches, and a void line is none (its card is gone above).
+        fixtures: withoutVoidLines(fixtures.filter((f) => f.stage_id === stage.id)),
         labelOf: (id) => namer.roundLabel(id),
       });
       if (view) knockouts.push(view);

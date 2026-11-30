@@ -58,3 +58,24 @@ export function rosterDriftShown(
   if (drift === undefined) return false;
   return drift.ghosts.length > 0 || drift.unplaced.length > 0 || (drift.vacantLines ?? 0) > 0;
 }
+
+/**
+ * W5 T23 (X-CU-8; product-owner ruling, Task 23), widened by W6 T14d (sign-off 6a) from a started TABLE to every stage the desk draws a
+ * waiting strip on - a league or group (`tableWaiting`), a knockout or a double elimination (`knockoutWaiting`): a player WAITING to join a
+ * started stage is not roster drift to fix by Rebuild. The card's waiting strip names them with the one tap that places them ("Add to
+ * bracket" / "Add to the table"), and Rebuild after Start would redraw a running stage (a frozen board refuses it, a result in the stage
+ * refuses it, and the strip itself offers it where it is legal). Two surfaces naming one person with two different actions was the defect.
+ *
+ * So the drift's "not on a fixture yet" list leaves out whoever the strip lists, and a banner left with nothing to say is not drawn
+ * (`rosterDriftShown`). A ghost, a vacant line, or an unplaced player who is NOT waiting still shows, as before. The ONE reconcile of the
+ * two producers (`getStageRosterDrift`'s unplaced list and `listKnockoutWaiting` / `listTableWaiting`'s marks), read by the card's banner and
+ * by Update draw's offer alike.
+ */
+export function withoutWaiting<D extends { unplaced: readonly { id: string }[] }>(
+  drift: D | undefined,
+  waiting: readonly { entrantId: string }[],
+): D | undefined {
+  if (drift === undefined || waiting.length === 0) return drift;
+  const ids = new Set(waiting.map((w) => w.entrantId));
+  return { ...drift, unplaced: drift.unplaced.filter((e) => !ids.has(e.id)) };
+}

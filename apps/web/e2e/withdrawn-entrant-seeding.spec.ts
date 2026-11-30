@@ -6,6 +6,7 @@ import {
   expectNoHorizontalScroll,
   screenshotAtWidths,
 } from "./helpers";
+import { say } from "./support/w6-double-elim-kit";
 
 // A withdrawn entrant must not reach a knockout bracket through the
 // `timing: "setup"` propose -> confirm -> fill path, and — the half no
@@ -685,8 +686,12 @@ test("C2: a line with nobody left on either side renders as void, not as a match
   await expect(page.getByText(`${owed} to schedule`).first()).toBeVisible();
   await expect(page.getByText("3 to schedule")).toHaveCount(0);
   await expect(page.getByText("4 to schedule")).toHaveCount(0);
-  // The void says what it is, in the organiser's own dictionary copy.
-  await expect(page.getByText("abandoned").first()).toBeVisible();
+  // The void says what it is, in the organiser's own dictionary copy. W6 Task 14c (owner option C) replaced the old status word ("abandoned")
+  // on a stored void line with one sentence, `schedule.voidLine`; the line is found by its own testid and the API's one dead row.
+  const voidRows = page.getByTestId("run-sheet-void");
+  await expect(voidRows, "one void row on the run sheet per void line the API returned").toHaveCount(dead.length);
+  await expect(voidRows.first()).toContainText(say("schedule.voidLine"));
+  await expect(voidRows.first().getByText("abandoned"), "the void line no longer shows a status word").toHaveCount(0);
 
   await screenshotAtWidths(page, testInfo, "doubly-vacated-void", [1280, 768, 320]);
   for (const width of [1280, 768, 320]) {

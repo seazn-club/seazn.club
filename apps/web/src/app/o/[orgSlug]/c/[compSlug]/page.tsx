@@ -143,7 +143,7 @@ export default async function CompetitionPage({
       return {
         id: d.id, name: d.name, slug: d.slug, sportKey: d.sport_key,
         logoUrl: resolveLogoUrl(d.logo_storage_path, d.logo_url), desk: null,
-        formatLabel: formatLabel(s?.stage_kinds ?? []),
+        formatLabel: formatLabel(s?.stage_kinds ?? [], (key) => t(dict, key)),
         statusLine: t(dict, "card.progress.played", { played: s?.played ?? 0, total: s?.total ?? 0 }),
         onlineUnpaid,
       };
@@ -154,7 +154,7 @@ export default async function CompetitionPage({
       slug: d.slug,
       sportKey: d.sport_key,
       logoUrl: resolveLogoUrl(d.logo_storage_path, d.logo_url),
-      formatLabel: formatLabel(s?.stage_kinds ?? []),
+      formatLabel: formatLabel(s?.stage_kinds ?? [], (key) => t(dict, key)),
       onlineUnpaid,
       desk: dd,
       statusLine: statusLine(dict, {

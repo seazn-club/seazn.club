@@ -5,6 +5,7 @@
 //  B. Schedule — plan-first: opens the drag-and-drop board (generate + auto
 //     pass live there); publish and start follow from the board.
 import { ThirdPlaceUseShared, tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
+import { UpdateDrawAction, updateDrawOfferFrom } from "@/components/v2/update-draw-action";
 import { useMemo, useState } from "react";
 import Link from "@/components/ui/console-link";
 import { useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict
 import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
+import { isDoubleElimRefusalCode, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
 import { ScheduleGateDialog } from "@/components/v2/board/schedule-gate-dialog";
@@ -99,6 +101,12 @@ export function LaunchActions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tooFew, setTooFew] = useState<{ stageId: string; entrants: number } | null>(null);
+  // W6 T14d (sign-off 4a): Start refused because the bracket must be drawn again - the stage whose Update draw is the remedy, shown BESIDE
+  // the sentence (it sat a screen below, and at 320 inside the Stage tools sheet). `notice` is the green line after it landed.
+  const [updateDraw, setUpdateDraw] = useState<{ stageId: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Fix round 1 (M3): the inline Update draw is in flight - Start waits (two writes to one division at once would see a half-moved draw).
+  const [redrawing, setRedrawing] = useState(false);
   const [paywall, setPaywall] = useState<string | null>(null);
   // Starting PUBLISHES the schedule, so it is refused the two ways publish is
   // (#230 item 2 follow-up), and this is the button the pro and community
@@ -121,6 +129,8 @@ export function LaunchActions({
     setBusy(true);
     setError(null);
     setTooFew(null);
+    setUpdateDraw(null);
+    setNotice(null);
     try {
       const out = await apiV1<{ generated: number }>(`/api/v1/divisions/${divisionId}/start`, {
         method: "POST",
@@ -164,6 +174,11 @@ export function LaunchActions({
         // W4 B2 fix round 1 (G1): Start reconciles a root knockout drawn before its roster moved, and refuses by name when
         // that would redraw over organiser setup — the knockout table's sentence, in the reader's language.
         setError(knockoutRefusalText(err.code, err.extra, msg));
+        // W6 T14d: "press Update draw first" carries the button (the stage the refusal names; none for the frozen variant, whose remedy is Unfreeze).
+        setUpdateDraw(updateDrawOfferFrom(err));
+      } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
+        // W6 T11 (RB6-E1, RB6-E2): Start draws the first stage, so a double elimination of 0 or 1 entrants is refused here, by name.
+        setError(doubleElimRefusalText(err.code, err.extra, msg));
       } else if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) {
         // W5 stress fix F7: a round-robin refusal (a stored group stage of more pools than A-Z holds, RR_TOO_MANY_POOLS, or a
         // redraw Start would make over setup) - the table's sentence in the reader's language, never the server's English.
@@ -182,7 +197,7 @@ export function LaunchActions({
         <button
           type="button"
           data-testid="launch-start-division"
-          disabled={busy || tooMany !== null}
+          disabled={busy || redrawing || tooMany !== null}
           aria-describedby={tooMany !== null ? "launch-start-too-many" : undefined}
           // Opens the confirmation. It does NOT start: the POST lives on the
           // dialog's own confirm, below.
@@ -209,6 +224,26 @@ export function LaunchActions({
       </Link>
       {paywall && <UpgradeGate feature={paywall} compact viewerPlan={viewerPlan} />}
       {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && updateDraw && (
+        <UpdateDrawAction
+          stageId={updateDraw.stageId}
+          disabled={busy}
+          onBusyChange={setRedrawing}
+          onDone={(redrawNotice) => {
+            // The same Generate the stage card's Update draw runs landed: the refusal is answered, the card's own notice says what the redraw did
+            // (I1), and Start is pressed again by the organiser.
+            setError(null);
+            setUpdateDraw(null);
+            setNotice(`${redrawNotice} ${msg("launch.updateDrawDone")}`);
+            router.refresh();
+          }}
+        />
+      )}
+      {notice && !error && (
+        <span role="status" data-testid="launch-update-draw-done" className="text-xs text-emerald-700">
+          {notice}
+        </span>
+      )}
       {error && tooFew && <ThirdPlaceUseShared stageId={tooFew.stageId} onDone={() => start()} disabled={busy} />}
       {/* Closed BEFORE the POST, not after it: a confirmed start that the
           server then refuses has to land in the gate dialog below, and two

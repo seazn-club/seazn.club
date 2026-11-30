@@ -8,6 +8,7 @@
 // concurrency on every write (v3/11 gap 10). Week view (cross-day drag) and
 // the pin/undo affordances predate v3 and stay.
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
+import { UpdateDrawAction } from "@/components/v2/update-draw-action";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { gridStepMinutes } from "@seazn/engine/scheduling/grid-step";
@@ -1285,6 +1286,9 @@ export function ScheduleBoard({
       )}
       {actions.error && (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
+      )}
+      {actions.error && actions.updateDraw && (
+        <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onBusyChange={actions.updateDrawBusy} onDone={actions.updateDrawDone} />
       )}
       {actions.error && actions.tooFew && (
         <ThirdPlaceUseShared stageId={actions.tooFew.stageId} disabled={actions.busy} onDone={() => void actions.act(actions.tooFew!.path, actions.tooFew!.done)} />

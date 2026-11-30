@@ -21,6 +21,7 @@ import type { CascadeWriter } from "@/server/engine-db/append-event";
 import { recomputeStandings, type SnapshotCause } from "@/server/engine-db";
 import { refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
 import { advancingSides, lockStageSeats } from "@/server/engine-db/fed-seats";
+import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "@/server/engine-db/level-seat";
 import { log } from "@/server/logger";
 import { captureServer } from "@/lib/posthog-server";
@@ -42,7 +43,6 @@ import type { AppendEventRequest } from "@/server/api-v1/schemas";
 import { subjectToScorerCapabilityGates } from "./scorers";
 import { isOrganiserOnlyEvent } from "@/lib/organiser-only-events";
 import { DEPARTED_STATUSES } from "./entrants";
-import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { fillSlot, markDependentSeedProposalsStale, resolveBracketSeats, stampDepartedSeat } from "./stages";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { maybeProposePlate } from "./plate-field";
@@ -1406,26 +1406,15 @@ export async function maybeAutoAdvance(auth: AuthCtx, stageId: string, divisionI
     const [division] = await tx<{ auto_progress: boolean }[]>`
       select auto_progress from divisions where id = ${divisionId}`;
     if (!division?.auto_progress) return false;
-    const [stage] = await tx<{ status: string }[]>`
-      select status from stages where id = ${stageId}`;
-    if (stage?.status === "complete") return false;
-    // W2b D18 (spec §13 premise 9): the FINISHED statuses — a result (decided, forfeited), a locked result
-    // (finalized: an organiser who finalizes as they go must still advance) and a cancelled fixture. Everything else
-    // (scheduled, in_play, needs_decision, abandoned) is still owed something — except (owner ruling 105, loop-F M-10)
-    // an abandoned fixture whose active abandon is a withdrawal's EXPUNGE (D5): the match left the table, nothing is
-    // owed on it. A plain recorded abandon still holds (W2a: it is not a dead feeder, and it awaits the organiser).
-    const [{ open }] = await tx<{ open: number }[]>`
-      select count(*) filter (where status not in ('decided', 'forfeited', 'finalized', 'cancelled')
-                                and not ${hasActiveAbandonSql(tx, "fixtures", { expunge: true })}
-                                -- C2/C17: a double-elimination bracket reset the grand final did not trigger is never played
-                                -- (the winners' champion - the grand final's HOME entrant - won it): not owed, as the
-                                -- completion read (readBracketStage) and undecidedBracketFixtures both read it.
-                                and not (fixtures.ext_key = 'gf-reset' and exists (
-                                  select 1 from fixtures gf
-                                   where gf.stage_id = fixtures.stage_id and gf.ext_key = 'gf'
-                                     and gf.status in ('decided', 'forfeited', 'finalized')
-                                     and gf.outcome->>'winner' = gf.home_entrant_id::text)))::int as open
-      from fixtures where stage_id = ${stageId}`;
+    const [stage] = await tx<{ status: string; kind: string }[]>`
+      select status, kind from stages where id = ${stageId}`;
+    if (stage === undefined || stage.status === "complete") return false;
+    // W2b D18 (spec §13 premise 9) and W6 app PR A Task 6 (call 32, ruling 306(d)): "open" is the completion readers' one reading of
+    // a stored row, for EVERY stage kind (`stageOpenCount`): a result, a locked result and a cancelled fixture are finished, and so is
+    // a stored void line (the generator's, a cascade's, an organiser's online No result) - which used to hold the stage forever. A
+    // recorded abandon that decided nobody still holds (W2a: it awaits the organiser). The write that asked has a decided result or
+    // a `core.void` behind it; a No result recorded as the last open match asks nothing (no new trigger), so Complete stays the way.
+    const open = await stageOpenCount(tx, stageId, stage.kind);
     return open === 0;
   }).catch((err: unknown) => {
     log.error(

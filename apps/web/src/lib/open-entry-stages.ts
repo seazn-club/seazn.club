@@ -52,8 +52,8 @@ export function isRootSwissStage(stage: EntryStage): boolean {
 
 /** W4 T9 (X-LE-1, X-LE-8): the stage kinds a late player can join as a division's entry stage. `stepladder` and
  *  `page_playoff` are here for a legacy STANDALONE stage created over the API before X-SP-6's refusal (case (2) only);
- *  `double_elim` is not (W4 scope: late entry is the single-elimination bracket's). */
-export const ROOT_KNOCKOUT_KINDS: readonly string[] = ["knockout", "stepladder", "page_playoff"];
+ *  `double_elim` joined in W6 (RB6-L1: the entrant takes a winners'-bracket round-1 bye, and the losers' bracket is re-worked). */
+export const ROOT_KNOCKOUT_KINDS: readonly string[] = ["knockout", "stepladder", "page_playoff", "double_elim"];
 
 /** The division's ENTRY stage: its lowest `seq`, or — for rows that carry no `seq` — the first in the list. */
 export function divisionEntryStage<T extends EntryStage>(stages: readonly T[]): T | undefined {
@@ -260,6 +260,15 @@ export function divisionTakesKnockoutLateEntry(
   stages: readonly (EntryStage & { status: string })[],
 ): boolean {
   return ENTRANT_LIST_LOCKED_STATUSES.includes(divisionStatus) && stages.some((s) => isRunningRootKnockout(s, stages));
+}
+
+/**
+ * W6 Task 10: the Entrants tab's note above the add form on a started root knockout. A knockout's sentence names "This knockout" and a
+ * free place "in round 1"; both are false for a double elimination (it is a double elimination, and the place is round 1 of the winners'
+ * bracket), so it has its own. `kind` is the running root stage's kind (absent: a knockout's, the sentence's original reader).
+ */
+export function knockoutLateNoteKey(kind: string | undefined): "entrants.doubleElimLate.note" | "entrants.knockoutLate.note" {
+  return kind === "double_elim" ? "entrants.doubleElimLate.note" : "entrants.knockoutLate.note";
 }
 
 /**

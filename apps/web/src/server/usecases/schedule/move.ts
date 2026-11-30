@@ -5,7 +5,7 @@ import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lo
 import { PLAYED_REFUSAL_CODE } from "@/lib/played-fixture-statuses";
 import { fixtureHasResultSql } from "../fixture-results-sql";
 import { isSwissByeShellExtKey } from "@/lib/swiss-shell";
-import { isByeLine } from "@/lib/bye-line";
+import { isByeLine, isStoredVoidLine } from "@/lib/bye-line";
 import { swissRefusal } from "../swiss-refusal";
 import { knockoutRefusal } from "../knockout-refusal";
 import { requireFeature } from "@/lib/entitlements";
@@ -142,6 +142,8 @@ export async function moveFixture(
     if (places && isSwissByeShellExtKey(fixture.ext_key)) throw swissRefusal("SWISS_BYE_NOT_PLACEABLE");
     // W4 T3 (K2, X-SD-5): every other bye line — a bracket's, before or after its award — likewise, by its own name.
     if (places && isByeLine(fixture)) throw knockoutRefusal("BYE_LINE_NOT_PLACEABLE");
+    // W6 T14c fix round 1: a double elimination's void line is no match either - named here, not left to the generic status sentence below.
+    if (places && isStoredVoidLine(fixture)) throw knockoutRefusal("VOID_LINE_NOT_A_MATCH");
     if (movesTimetable && fixture.status !== MOVABLE_STATUS) {
       throw new HttpError(422, `fixture is ${fixture.status} — decided fixtures are immutable`);
     }

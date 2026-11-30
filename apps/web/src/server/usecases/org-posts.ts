@@ -26,7 +26,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import { resolveFixtureCfg, resolveModule } from "@/server/engine-db";
 import { loadLineupPair } from "@/server/engine-db/lineups";
-import { activeAbandonReasonSql, hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
+import { activeAbandonReasonSql } from "@/server/engine-db/recorded-abandon";
+import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { tableLayoutFor } from "@/server/public-site/standings-view";
 import { getDictionary } from "@/lib/i18n";
@@ -605,15 +606,11 @@ async function maybeDraftRecap(tx: Tx, fx: FixtureCtx, locale: Locale): Promise<
   // completeness probe to THIS stage, else a scheduled knockout round 1 blocks
   // the group round 1 recap forever.
   //
-  // Loop-F tidy (owner ruling 105's sibling): a CANCELLED line, and an `abandoned` one whose active abandon is a
-  // withdrawal's EXPUNGE (W2b D5 — the match left the table), owe nothing, so they close the round as they close the
-  // stage for auto-advance (scoring.ts) — the one probe, `hasActiveAbandonSql`'s expunge clause. A plain recorded
-  // abandon still holds the round. Neither is a result, so the recap's results list below takes only DECIDED rows.
-  const [{ open }] = await tx<{ open: number }[]>`
-    select count(*) filter (where status not in ('decided','finalized','forfeited','cancelled')
-                              and not ${hasActiveAbandonSql(tx, "fixtures", { expunge: true })})::int as open
-    from fixtures
-    where division_id = ${fx.division_id} and stage_id = ${fx.stage_id} and round_no = ${roundNo}`;
+  // W6 Task 6: "owes nothing" is the completion readers' ONE reading of a stored row (`stageOpenCount`, asked of this round), the
+  // same auto-advance waits on. So a cancelled line, a withdrawal's EXPUNGE (ruling 105's sibling, loop-F), a stored void line and an
+  // organiser's online No result all close the round; a plain recorded abandon that decided nobody still holds it. None of them is a
+  // result, so the recap's results list below takes only DECIDED rows.
+  const open = await stageOpenCount(tx, fx.stage_id, fx.stage_kind, { roundNo });
   if (open > 0) return null; // round not complete yet
 
   const resultRows = await tx<

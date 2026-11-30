@@ -544,9 +544,12 @@ describe("the header: Match format / Points / Tie-breaks buttons (item 9)", () =
 describe("the kind pill (item 1)", () => {
   it("is absent when the name already says the kind, present when it does not", () => {
     const named = panel({ stages: [stageRow({ name: "League", kind: "league" })] });
-    expect(named).not.toMatch(/<span class="chip">league<\/span>/);
+    // W6 T14d: the pill says the kind from the dictionary (`templates.stageKind.league`), not the raw token.
+    const word = UI["templates.stageKind.league"]!;
+    expect(word, "premise: the dictionary name differs from the token, so the pill is told from it").not.toBe("league");
+    expect(named).not.toContain(`<span class="chip normal-case" data-testid="stage-kind-pill">${word}</span>`);
     const other = panel({ stages: [stageRow({ name: "Round robin", kind: "league" })] });
-    expect(other).toMatch(/<span class="chip">league<\/span>/);
+    expect(other).toContain(`<span class="chip normal-case" data-testid="stage-kind-pill">${word}</span>`);
   });
 
   it("sweep: a stage named for its own kind never prints the kind twice, whatever the kind (counted)", () => {
@@ -554,7 +557,8 @@ describe("the kind pill (item 1)", () => {
     for (const kind of StageKind.options) {
       const spoken = kind.replace(/_/g, " ");
       const html = panel({ stages: [stageRow({ kind, name: spoken })] });
-      expect(html, `${kind}: pill`).not.toContain(`<span class="chip">${spoken}</span>`);
+      expect(html, `${kind}: no kind pill at all (the name already says it)`).not.toContain('data-testid="stage-kind-pill"');
+      expect(panel({ stages: [stageRow({ kind, name: "Stage X" })] }), `${kind}: positive pair, a name that does not say it gets the pill`).toContain('data-testid="stage-kind-pill"');
       expect(html, `${kind}: the name is on the card`).toContain(`1. ${spoken}`);
       checked++;
     }
@@ -1009,6 +1013,29 @@ describe("Update draw: a knockout whose roster moved before Start offers Generat
       checked++;
     }
     expect(checked).toBe(6);
+  });
+});
+
+// W6 Task 12b (review I1): a double elimination offers Update draw through the real panel, and its draw-dead (stored void) LB line is no begun
+// match. The void line is stored `abandoned`, no outcome, nobody on it - the shape the generator writes at n=5, 9-11, 17-23 (RB6-B3).
+describe("W6 Update draw: a double elimination whose roster moved before Start - through the real panel", () => {
+  const BYE = { ...fixture(A, 1, { status: "forfeited", outcome: { kind: "award", winner: "e1", loser: null, reason: "bye" } }), away_entrant_id: null };
+  const VOID = { ...fixture(A, 4, { status: "abandoned", outcome: null }), home_entrant_id: null, away_entrant_id: null };
+  const NONE = { officials: 0, lineups: 0, deviceLinks: 0, streams: 0, youtubeBroadcasts: 0, availability: 0, calls: 0 };
+  const drifted = { [A]: { ghosts: [], unplaced: [{ id: "e9", display_name: "New" }], vacantLines: 0, attachments: NONE } };
+  const de = (over: Record<string, unknown>) =>
+    panel({ stages: [stageRow({ kind: "double_elim", name: "Double elimination" })], rosterDrift: drifted, divisionStatus: "setup", stageTableRules: {}, ...over });
+
+  it("with a stored void line on the board, Update draw is offered (the void line is not a begun match)", () => {
+    // differential: today the void line counted as begun and the control was hidden.
+    const html = de({ fixtures: [BYE, fixture(A, 2), VOID] });
+    expect(tag(html, "stage-generate"), "the control is drawn").not.toBeNull();
+    expect(text(html)).toContain(UI["schedule.updateDraw"]!);
+  });
+
+  it("a real match already decided, or a division already started, hides it (the positive pair)", () => {
+    expect(tag(de({ fixtures: [BYE, fixture(A, 2, { status: "decided", outcome: DECIDED }), VOID] }), "stage-generate"), "a decided match").toBeNull();
+    expect(tag(de({ fixtures: [BYE, fixture(A, 2), VOID], divisionStatus: "active" }), "stage-generate"), "a started division").toBeNull();
   });
 });
 

@@ -19,7 +19,7 @@ Decision log and session status. Read `_RULES.md` beside this file first.
 | W3 | Swiss | **in progress** — design `docs/superpowers/specs/2026-10-31-format-matrix-w3-swiss-design.md` (2026-10-31), rulings 250–259 and 262; plans `docs/superpowers/plans/2026-10-31-w3-swiss-app-a.md` (+ engine, app-b). **App A MERGED** (#1104, merge commit `eb13d11a3a`, 2026-11-02; migrations V485–V487; CI and e2e green, screens signed off). **App B MERGED** (#1121, merge commit `eca34c3051`, 2026-11-04; engine `^3.0.2`, placement #6 image `251624d`, migration V490; Step 6b passed on stg). The close-out, what Task 12 found and what is parked are in "W3 App B status (2026-11-04)"; engine scheduling issue onryde/seazn.club.engine#15 parked |
 | W4 | Knockout family | **DONE 2026-11-11** — all shipped; the three harness routes that kept it open were closed or re-routed (the vacant-title route closed by W4 T15; boardgame M6's prod-build e2e and the model's ko_plate/qualifying_main refusal re-routed to W10); `gap-routing.json` / `audit-verdicts.json` keep W4 as the historical owner of its gaps (the Q-A guard reads neither). Engine W4 released 5.0.0 → 7.0.0 (W4 proofs engine#42, web on ^7.0.0 via #1178); app A #1152 (738424cd52), app B #1167 (5269f72323); follow-ups #1173 (C38 group draw refuses a pool of one, STAGE_NOT_READY `group_too_few_entrants`), #1175 (owner ruling A: a recorded-walkover semi loser is out for the third place; RB4-T6 + engine X-TP-7 amended), #1182 (C42 mixed withdrawal/walkover semi tests; C43 room-token scrub order — a real telemetry leak). Stg validated 11-11 (checks 2–7 PASS with real results; Shared third place + public title text covered by unit/e2e only). Carried: (1) next truth run moves `group_group_ko|*|F1` from 409 STAGE_COMPLETED_SEEDING_FAILED to refused-by-name (C38) — EXPECTED, an improvement, triage by id, not a regression; (2) next engine bump owes web `AMENDED_TEXT` for X-TP-7 (scripts/__tests__/rules-reference.test.ts); (3) parked rare: C36, C37, C39, C40 (vacant 3rd not reversed by Reinstate), C41 (plate_too_small never reopens), C42b (double-walkover semi + walkover semi voids -3p), T16 m2/m3 — ledger .superpowers/sdd/2026-11-05-w4-knockout-app-b/carry-notes.md (main checkout, local, untracked). Was: design APPROVED 2026-11-04 (`docs/superpowers/specs/2026-11-04-format-matrix-w4-knockout-design.md`; rulebook `rulebook-W4-knockout.md` fully signed), rulings 263–275; engine rule rows recorded (engine `docs/w4-rule-rows`); plans `docs/superpowers/plans/2026-11-05-w4-knockout-engine.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-a.md`, `docs/superpowers/plans/2026-11-05-w4-knockout-app-b.md` approved 2026-11-05, subagent-driven |
 | W5 | Round-robin family | **in progress** — design `docs/superpowers/specs/2026-11-05-format-matrix-w5-round-robin-design.md`, rulebook `rulebook-W5-round-robin.md`, rulings 276–292 (`_INDEX-w5-additions.md`). Engine rows PR (engine #50, released 9.1.0) and the rows bump (Task R, #1237, `9bbff1ce3a`) merged. **App PR A MERGED** (#1262, merge commit `260d95ca2e`, 2026-11-19; migration `V535__w5_table_waiting.sql`): everything in `apps/web`, `tools/matrix` and `scripts/` that needed no new engine API ("W5 app PR A status (2026-11-19)"); matrix truth run 44420793924 on `e12f43eaaa`: faults 0/0/0, complete, regressions 0. **App PR B built** (branch `feat/w5-round-robin-app-b`, 2026-11-21; engine `^10.0.1`; migration `V540__w5_qualification_frozen_cut.sql`): pool seating and results, unequal pools, `lateEntryFixtures`/`roundRobinLineKey` delegation, withdrawal-event counts, Adjust points, the cross-pool draw, the frozen best-Nth view, the per-format maximum entrants and the stress fixes ("W5 App B status (2026-11-21)"). **Owed:** PR B's truth run, e2e, whole-PR review and merge; the engine companion commit `docs(rules): W5 app PR A rows proved` (E Task 9); after the merge, engine 10.0.2 and E Task 10 / app Task 10 (the PR B rows' proofs; the `AWAITING_PROOF` deletions for PR A's rows shipped in PR B Task 0). `triple_rr` is deleted (ruling 287) |
-| W6 | Double elimination | **design in progress** (2026-11-23) — premises re-pinned on `276fff25d7` and engine 10.0.3 ("False premises found", W6 block); owner rulings 293–299; worktree `.claude/worktrees/w6-design`, branch `docs/format-matrix-w6-design`. Rulebook `rulebook-W6-double-elim.md` drafted (85 RB6 rows; S1–S6 applied as recommendations, sign-off owed). Design `docs/superpowers/specs/2026-11-23-format-matrix-w6-double-elim-design.md` drafted (engine 11.0.0, app PR A, app PR B; read, not driven). Prod census 2026-11-23: zero `double_elim` stages (23 stages: knockout 12, swiss 9, league 2). Design reviewed three times (60 findings, all fixed; now 1662 lines). **Plans written and reviewed 2026-11-23:** `docs/superpowers/plans/2026-11-23-w6-double-elim-engine.md` (10 tasks, release 11.0.0 on base 10.0.4; review Approved), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-a.md` (18 tasks, passes on 10.0.x; two review rounds, fixes applied), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-b.md` (20 tasks incl. 5b vacant title, after the bump; two review rounds, fixes applied). Plan reviews: `.superpowers/sdd/2026-11-23-w6-double-elim/` (git-ignored scratch: plan-review-engine, -app-a, -app-b) (main checkout). Each plan ends with the premises its writer found false on opening the code; the plans follow the code, and the design's matching lines are stale where they differ. Owner sign-off: ruling 306. Narrowed while planning: 306(d) holds only through the next decided result (no new auto-advance trigger); the reset setting has no Undo (flip it back; the reset must be placed again). Owed before build: the owner's pick of the reset control layout and the "Not needed" look (app B Task 2, R24). Docs pushed to main 2026-11-23; build not started |
+| W6 | Double elimination | **design in progress** (2026-11-23) — premises re-pinned on `276fff25d7` and engine 10.0.3 ("False premises found", W6 block); owner rulings 293–299; worktree `.claude/worktrees/w6-design`, branch `docs/format-matrix-w6-design`. Rulebook `rulebook-W6-double-elim.md` drafted (85 RB6 rows; S1–S6 applied as recommendations, sign-off owed). Design `docs/superpowers/specs/2026-11-23-format-matrix-w6-double-elim-design.md` drafted (engine 11.0.0, app PR A, app PR B; read, not driven). Prod census 2026-11-23: zero `double_elim` stages (23 stages: knockout 12, swiss 9, league 2). Design reviewed three times (60 findings, all fixed; now 1662 lines). **Plans written and reviewed 2026-11-23:** `docs/superpowers/plans/2026-11-23-w6-double-elim-engine.md` (10 tasks, release 11.0.0 on base 10.0.4; review Approved), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-a.md` (18 tasks, passes on 10.0.x; two review rounds, fixes applied), `docs/superpowers/plans/2026-11-23-w6-double-elim-app-b.md` (20 tasks incl. 5b vacant title, after the bump; two review rounds, fixes applied). Plan reviews: `.superpowers/sdd/2026-11-23-w6-double-elim/` (git-ignored scratch: plan-review-engine, -app-a, -app-b) (main checkout). Each plan ends with the premises its writer found false on opening the code; the plans follow the code, and the design's matching lines are stale where they differ. Owner sign-off: ruling 306. Narrowed while planning: 306(d) holds only through the next decided result (no new auto-advance trigger); the reset setting has no Undo (flip it back; the reset must be placed again). Owed before build: the owner's pick of the reset control layout and the "Not needed" look (app B Task 2, R24). Docs pushed to main 2026-11-23; build not started. **App PR A open** (2026-11-30): branch `feat/w6-double-elim-app-a`, on `cb03490fcc`, no migration, no engine bump (installed 10.0.3); built and reviewed task by task, whole-PR review Ready (0 Critical). Added beyond the plan (applied recommendations, shown to the owner): Task 12b (Start, Update draw and the drift banner reconcile a double elimination), Task 14c (a void draw line reads "No match" to staff and is left out for the public), Task 14d (the Start refusal carries Update draw, one banner for a waiting newcomer, the stage kind named in every locale). Engine 11.0.0 and 11.1.0 were published meanwhile; app PR B waits on A's merge. "False premises found (W6)" below lists what the plan and the build found false |
 | W7 | Americano, mexicano, ladder | not started — also owns the 10 L1 cells C9 routed here as 🚫 "no organiser path" (team-only / team+pair sports offered americano/mexicano; `NO_ORGANISER_PATH_ROUTE`, tools/matrix/lib/catalogue.ts): add the server refusal, refuse the cells, re-record evidence on CI |
 | W8 | Scorer sheets (lane) | not started |
 | W9 | Operational [O] (lane) | not started |
@@ -4417,6 +4417,114 @@ in execution (A0 and the task reports in the SDD ledger) and at the fold. The sp
 8. **MB-007, MB-009 and MB-010 carry no wave.** `tools/matrix/catalogue/regressions.json:95, 132, 150` are "open"
    with no issue and no wave field, held by two fences; neither `gap-routing.json` nor `audit-verdicts.json` names
    them. W6 re-runs them on its truth run.
+
+### W6 — truth run (app PR A Task 1, 2026-11-23, driven on `ad159c3281`, engine 10.0.3, badminton unless named)
+
+Driven through the real usecases (`apps/web/src/server/usecases/__tests__/double-elim-truth.test.ts`, one `OBSERVED` line per
+observation) and a local prod server. Verdicts: **reproduced** = seen; **not reproduced** = driven and not seen.
+
+1. **carried 1 — seen.** n=5 Generate → BUILD → apply holds a court on `lb-r0-i0`
+   and `lb-r1-i1` (the two one-dead lines, RB6-B1) and on none of the void `lb-r0-i1`; ten lines placed. The fed path is
+   worse: before the confirm `lb-r0-i1` is `scheduled` and holds a court too, and after the confirm it is `abandoned` yet
+   keeps the court the earlier apply wrote. (The fed-path findings ran on a division started through the product's Start; the
+   first draft flipped the status by raw SQL and the re-run through Start gave the same lines.)
+2. **void lines and auto-advance — REPRODUCED.** n=5, `auto_progress` on, every match played: stage stays `active`, no
+   `stage_auto_advanced` event, the only line open to the open count is `lb-r0-i1` (`abandoned`).
+3. **small fields — REPRODUCED as read.** 0 and 1 entrants: `EngineError STAGE_NOT_READY`, HTTP 422, "need at least 2 active
+   entrants to generate", nothing written (the generic `engineError.STAGE_NOT_READY` sentence).
+4. **MB-007 — REPRODUCED.** Add an entrant before Start, then Generate: n=4+1 and n=8+1 throw "bye-award bulk UPDATE would
+   strand home_slot_label" (500 over the API; the matrix replay `--no-fences` shows HTTP 500 INTERNAL). Swept at n in
+   {2,3,4,5,6,7,8,16}: it throws at n=2,4,8,16 and is fine at 3,5,6,7. **MB-010 — REPRODUCED.** Withdraw after Start, then
+   Generate, n in {3,4,5,6,7,8,16}: throws at 4,6,7,8,16, fine at 3 and 5. Pattern seen in both sweeps: it throws exactly
+   when the re-Generated field draws MORE bye lines than the stored one (a line that was a real match is redrawn as a bye),
+   e.g. from a bye-free bracket into a bye-bearing one; Task 12 gets a real differential from it.
+   **MB-009 — NOT REPRODUCED, and counted.** The test file's MB-009 pin drives 16 combinations (badminton and generic x n=5
+   and n=8 x an entrant waiting on a winners'-bracket seat and one on a losers'-bracket seat x `patchEntrant` and
+   `withdrawEntrantCascade`): 16 of 16 accepted with `entrants.status = 'withdrawn'`, none refused. If a later task changes
+   withdrawal the pin goes red knowingly. The matrix replay itself reports "vacuous"; the counted pin is the evidence. Task 12
+   runs for MB-007 and MB-010 only; MB-009 may be closed by that task with the pin.
+5. **fed path — REPRODUCED (create accepted).** A league of six feeding a double elimination taking 5 with `timing: "setup"`
+   is accepted; the day-one Generate stores 14 lines all `scheduled`; BUILD before the confirm places 11 including the dead
+   ones; the confirm fills 8.
+6. **one-dead line on an arrival — as read.** n=7 after `wb-r0-i1` is decided, `lb-r0-i0` is `forfeited`,
+   `{kind:"award", reason:"bye", loser:null}`, no score event.
+7. **record only.** An organiser's walkover stores `{kind:"award", reason:"walkover", winner, loser}`. On an UNSEATED
+   `gf-reset`, `core.abandon` is refused 422 WRONG_PHASE and `core.void` 409 UNDO_NOOP; on a SEATED reset `core.abandon`
+   is accepted (`abandoned`, no outcome), `core.void` 409 UNDO_NOOP, `core.cancel` is not an event type. A chess game
+   recorded `winner:null, method:"agreement"` on `wb-r0-i0` leaves the line `in_play`, outcome null.
+8. **denied state — refused 402, guidance copy not driven.** `createStages` with `formats.double_elim` denied: 402,
+   `featureKey=formats.double_elim`, message "Plan upgrade required: formats.double_elim" (the raw feature key, not guidance
+   naming the plan as RB6-N1 asks), nothing written. Only the usecase was driven; finding for Task 11's copy work.
+
+False premises of the plan found while pinning: `pnpm matrix:l3 -- --only double_elim` is refused (`--only` takes ONE cell,
+`double_elim|<sport>`, and needs `--set w1-driving`); the row is eleven runs. The gate grep `^| 30[0-5] ` matches nothing
+(rulings are written `NNN. `; 13 are present). `matrix:l3` on all 11 `double_elim` cells is green (45 cases works, none
+vacuous): it does not see any of 1–5.
+
+
+### W6 — False premises found (app PR A, 2026-11-30)
+
+Every line below was opened on the tree and confirmed by the task named, or struck. The plan's own list is numbered 1–14 as in
+`docs/superpowers/plans/2026-11-23-w6-double-elim-app-a.md` ("Premises found false while planning"); the rest were found during the build.
+
+**The plan's list, as confirmed.**
+
+1. **Confirmed (Task 9).** The admitter would never place anyone by a bye on a double elimination: `loserFed` was true for every winners'-bracket round-1 line
+   (each has a loser edge) and `openByes` skipped a `loserFed` bye. Task 9 turned `loserFed` off for this kind through one predicate, `reworksDrawOnLateEntry`,
+   and the draw re-work revives the seat W4's guard protected (mutant: 15 red).
+2. **Confirmed (Task 9).** `round_no = 1` is winners'-bracket round 1 and nothing else (LB rounds are stored at `2k + a`), so no `wb-` filter was added; the fact is a test.
+3. **Confirmed (Task 4, and the whole-PR review).** On the plain path a line with two dead seats is not schedulable: `resolveBracketSeats` voids it in the same
+   transaction at the end of Generate. The reproduced defect is the one-dead lines. So Generate's `=== 2 -> abandoned` write is an equivalent mutant on the plain path
+   and is killed only on the fed setup path (Task 5).
+4. **Confirmed (Tasks 1, 11).** 0 and 1 entrants were already refused for every kind (`STAGE_NOT_READY`, "need at least 2 active entrants to generate"); the gap was the name and the copy.
+   Task 11 added `DE_TOO_FEW_ENTRANTS` in four locales.
+5. **Confirmed (Task 9).** A draw bye's award has no score event, so the release plan cannot un-seat it; Task 9 built `takeBackDrawBye` (a guarded UPDATE).
+6. **Confirmed (Task 10).** `entrants.knockoutLate.note` says "This knockout has started", false for this format; Task 10 added the `entrants.doubleElimLate.note` variant in four locales.
+   Two other reused refusal sentences still say "knockout" (`KO_LATE_ENTRY_FED_STAGE`, whole-PR review M-6; not fixed, listed in the PR body).
+7. **Confirmed (Tasks 1, 5).** The fed path does not run the seat resolver before the seed confirm: a fed double elimination's two-dead line was `scheduled` and unlabelled,
+   BUILD placed 11 lines before the confirm and a void line kept a court written before it. Fixed (Task 5): BUILD places 8 before and after.
+8. **Confirmed (Task 0).** The wave brief's `stages.ts:5743` and `schedule.ts:197-199` moved; today's pins are `S/bracket-seats.ts` and `U/schedule/board.ts`.
+9. **Closed by analogy (Task 10).** Case (2)'s losers'-bracket side: closed by the same condition as case (1), listed as the planner's call for the owner.
+10. **Confirmed (Task 0).** The design worktree had no `node_modules`; the installed engine is `@seazn-club/seazn-engine` 10.0.3 (10.0.4's `bracket.ts` and `stage.ts` are byte-identical).
+11. **Confirmed (Task 6).** Ruling 306(d) holds only through the next decided result: auto-advance is asked only after a write with a non-null outcome or a `core.void`.
+    A No result recorded as the last open match leaves the stage running and the organiser presses Complete. Pinned both ways.
+12. **Confirmed, and reviewed.** RB6-L4's losers'-bracket clause is unreachable by play on 10.0.x (Tasks 9, 10; the whole-PR review re-proved the geometry over n = 3..64:
+    1364 (line, X, Y) triples, 0 exceptions). Task 10 found one half false: a raw-SQL state reaches the case-(2) condition and its driven mutant IS killed. The remaining
+    `lbMovedOn` and `DrawReworkBlockedError` mutants are equivalent until app PR B's crossed drops.
+13. **Confirmed (Task 5).** The setup path blanks its bye seats before the label pass; the dead-seat read runs on the generator's output first. Also false: the plan's claim
+    that "the size guard throws" when the read is moved below the loop (it stays silent, a structural bye then has two null seats); only the driven count catches the ordering.
+14. **Confirmed (Task 1).** n = 3 draws six lines (`lb-r1-i0` is the LB final); the pin names them.
+
+**Struck or found by Task 1 (the truth run on `ad159c3281`).**
+
+- **MB-009 was NOT reproduced** (16 of 16 combinations accepted: badminton and generic x n=5 and n=8 x a winners'- or losers'-bracket waiter x `patchEntrant` and
+  `withdrawEntrantCascade`). Kept as a counted pin; the catalogue stores it `not_reproduced` (Task 12b) with an honest title.
+- MB-007 and MB-010 were reproduced (500 over the API) and were still live after Tasks 4–11; Task 12 fixed both.
+- The plan's `pnpm matrix:l3 -- --only double_elim` is refused (`--only` takes ONE cell `double_elim|<sport>` and needs `--set w1-driving`); the Task 0 gate grep `^| 30[0-5] `
+  matches nothing (rulings are written `NNN. `, 13 present).
+- The `double_elim` L3 row (11 cells, 45 cases) was green on the unfixed tree and is green after (Task 15): it is blind to every defect above.
+
+**Found false during the build.**
+
+- **F14 and the departed bye holder (Task 4).** The plan's "F14 departed bye holder at n=5 (fed or plain)": on the plain path a withdrawn entrant is simply not in the draw;
+  F14 applies to `config.qualified` only.
+- **Reinstate "reverses the withdrawal walkover" (Task 4).** It does not on a bracket: after `patchEntrant(status: "registered")` the line stays `forfeited`. The test asserts only that the
+  marks do not move. Not this PR's to change.
+- **A Swiss No result (Task 6).** The writer refuses it (`noResultOffer`: league and group only), so the plan's Swiss-last-round arm is covered by the per-row table and a refusal pin.
+- **A round recap for a double elimination (Task 6).** The recap is drafted for league, group and Swiss only; a double elimination never drafts one (pinned).
+- **A duplicate-person refusal for every add (Task 9).** Half false: a person-linked add is refused (409 `PERSON_ON_OTHER_TEAM`); a name-only add has none, and a second add finds no bye (`rebuild_offered`).
+- **A `postponed` fixture status (Task 10).** None exists; the postponement is a move to a later slot. The `bracket-lines.ts:271` guard stays as defence, pinned through `patchFixture`.
+- **Knockout-only gates (Task 12, found by its review as I1; driven and fixed in Task 12b).** Start's reconcile, Update draw and the vacant-line banner skipped a double elimination: a pre-Start add left the newcomer seatless
+  and the division started. One shared list now serves four gates (`RECONCILING_BRACKET_KINDS`).
+- **A within-frame departure is reconciled in place by Start (the Task 14a review's I4).** False, and the reviewer withdrew it: a departure is refused at Start (`KO_START_NEEDS_UPDATE_DRAW`),
+  then Update draw regenerates. The help matched the product.
+- **Task 14a's "a void as the last write" test (T6).** `core.void` only reopens a line and never closes one; the closing write after a stored void is a decided result. Covered by `open-count-void.test.ts`.
+- **"No v1 route writes a No result" is imprecise (Tasks 14a, 16).** `external-play/resolve` accepts `no_result`, on online-chess boards only, and its writer refuses brackets.
+- **AI officials and a void line (Task 14c, M6).** The AI officials pack never receives a void line: `divisionFixtures` selects occupying statuses only. A filter was removed as an unreachable guard; the pin is a test.
+- **Rebuild after Start for a waiting newcomer (Task 14d).** The roster-drift banner's Rebuild action is wrong after Start (422 `SCHEDULE_LOCKED`, 409 `STAGE_HAS_RESULTS`, otherwise it redraws every line); the strip's tap keeps all lines. One predicate hides the banner for a waiting newcomer.
+- **The matrix model and a double elimination Start (Task 15).** `Start` cleared `lateEntry` for knockout only, so `matrix:model` on `double_elim|generic` reported a false `model-expected-refusal` in 17 of 30 runs. Fixed through a shared import-free list; the model's `expectsRefusal` is still knockout-only (tolerated, not expected; app PR B).
+- **A knockout third-place void line (Task 16, whole-PR review I-1).** `isStoredVoidLine` is shape-based, so a single knockout's third-place cascade void is now also hidden from the public and refused by move and officials. Kept by ruling and pinned.
+
 
 ## Findings routed (W1b)
 

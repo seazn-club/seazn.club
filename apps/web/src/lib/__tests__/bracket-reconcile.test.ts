@@ -7,14 +7,23 @@
 // bye choice from the shared RB4-L4 oracle (`rb4-l4-oracle.ts`, controller ruling 3), never from the code under test.
 import { describe, expect, it } from "vitest";
 import {
+  DOUBLE_ELIM_IDENTITY,
   KNOCKOUT_IDENTITY,
   chooseByeLine,
+  doubleElimLines,
   knockoutLines,
   knockoutUpdateDrawOffered,
+  RECONCILING_BRACKET_KINDS,
+  isReconcilingBracketKind,
   planReconcile,
   type LineIdentity,
   type SeatRef,
 } from "@/lib/bracket-reconcile";
+import { generate } from "@/server/usecases/stages/generators";
+import { ROOT_KNOCKOUT_KINDS } from "@/lib/open-entry-stages";
+import { isStoredVoidLine } from "@/lib/bye-line";
+import { matchesBegun, type MatchLineRow } from "@/lib/run-sheet-groups";
+import { expectedDeRoles } from "./double-elim-roles";
 import { engineBracketRows } from "./engine-bracket-rows";
 import { engineLineDrawPosition, rb4L4ExpectedLine, type StoredByeLine } from "./rb4-l4-oracle";
 
@@ -187,7 +196,8 @@ describe("knockoutUpdateDrawOffered", () => {
   it("each condition flipped alone hides it (another kind, a fed stage, a fed field, a started division, no lines, no drift)", () => {
     const flips: [string, typeof offering][] = [
       ["a league", { ...offering, stage: { ...offering.stage, kind: "league" } }],
-      ["a double elimination", { ...offering, stage: { ...offering.stage, kind: "double_elim" } }],
+      ["a stepladder (a late-entry kind with no reconcile)", { ...offering, stage: { ...offering.stage, kind: "stepladder" } }],
+      ["a page playoff (a late-entry kind with no reconcile)", { ...offering, stage: { ...offering.stage, kind: "page_playoff" } }],
       ["a knockout fed by an earlier stage", { ...offering, stage: { ...offering.stage, progression: { from: "s0" } as never } }],
       ["a knockout with a stored qualified field", { ...offering, stage: { ...offering.stage, config: { qualified: ["a", "b"] } } }],
       ["a division in play", { ...offering, divisionStatus: "active" }],
@@ -202,6 +212,124 @@ describe("knockoutUpdateDrawOffered", () => {
       expect(knockoutUpdateDrawOffered(input), why).toBe(false);
       checked++;
     }
-    expect(checked).toBe(10);
+    expect(checked).toBe(11);
+  });
+
+  // W6 Task 12b (review I1): a double elimination reconciles like a knockout, so Update draw is offered for one; the same flips hide it.
+  it("W6 a root double elimination with lines, before Start, whose roster moved: offered; each condition flipped alone hides it", () => {
+    const de: typeof offering = { ...offering, stage: { kind: "double_elim", progression: null, config: {} }, fixtureCount: 14 };
+    expect(knockoutUpdateDrawOffered(de), "differential: today false for every kind but a knockout").toBe(true);
+    const flips: [string, typeof de][] = [
+      ["fed by an earlier stage", { ...de, stage: { ...de.stage, progression: { from: "s0" } as never } }],
+      ["a stored qualified field (RB6-L1: a fed bracket is closed)", { ...de, stage: { ...de.stage, config: { qualified: ["a", "b"] } } }],
+      ["a division in play", { ...de, divisionStatus: "active" }],
+      ["no lines yet", { ...de, fixtureCount: 0 }],
+      ["the roster unchanged", { ...de, rosterDrifted: false }],
+      ["a real match already begun", { ...de, matchesBegun: 1 }],
+    ];
+    for (const [why, input] of flips) expect(knockoutUpdateDrawOffered(input), why).toBe(false);
+    expect(flips.length, "anti-vacuity").toBe(6);
+  });
+});
+
+// W6 Task 12b: the ONE list of kinds whose root bracket reconciles, read by Generate's branch, Start's roster_drift, the drift read and the desk.
+describe("W6 isReconcilingBracketKind", () => {
+  it("names the knockout and the double elimination, and no other stage kind", () => {
+    expect([...RECONCILING_BRACKET_KINDS].sort()).toEqual(["double_elim", "knockout"]);
+    const others = ["league", "group", "swiss", "stepladder", "page_playoff", "ladder", "americano", "chess_match"];
+    for (const kind of RECONCILING_BRACKET_KINDS) expect(isReconcilingBracketKind(kind), kind).toBe(true);
+    for (const kind of others) expect(isReconcilingBracketKind(kind), kind).toBe(false);
+    expect(others.length, "anti-vacuity").toBeGreaterThan(0);
+  });
+  it("every reconciling kind is a root knockout kind for late entry (a reconcile that late entry did not know would be a silent hole)", () => {
+    expect(RECONCILING_BRACKET_KINDS.length, "anti-vacuity").toBeGreaterThan(0);
+    for (const kind of RECONCILING_BRACKET_KINDS) expect(ROOT_KNOCKOUT_KINDS, kind).toContain(kind);
+  });
+});
+
+// W6 Task 12b (review I1): the desk's "has a match begun" count must not read a stored void line as one.
+describe("W6 matchesBegun and isStoredVoidLine", () => {
+  const line = (over: Partial<MatchLineRow>): MatchLineRow => ({
+    status: "scheduled", outcome: null, home_entrant_id: "a", away_entrant_id: "b", home_slot_label: null, away_slot_label: null, ext_key: "wb-r0-i0", ...over,
+  });
+  const VOID = { status: "abandoned", outcome: null, home_entrant_id: null, away_entrant_id: null, ext_key: "lb-r0-i1" } as const;
+  it("a draw-dead void line is not a begun match; a played, a live, and a result-bearing abandoned one are", () => {
+    const rows = [
+      line({}), // a match still to play
+      line({ ...VOID }), // the void line
+      line({ status: "decided", outcome: { kind: "result" } as never }),
+      line({ status: "in_play" }),
+      line({ status: "abandoned", outcome: { kind: "result" } as never }), // an abandon that carries a result
+      line({ status: "abandoned", outcome: null, home_entrant_id: "a", away_entrant_id: "b" }), // an abandon with seats: someone started it
+    ];
+    expect(matchesBegun(rows), "differential: today the void line counted too (4 + 1)").toBe(4);
+    expect(matchesBegun([line({ ...VOID })]), "a stage with only a void line").toBe(0);
+    expect(matchesBegun([]), "the empty stage").toBe(0);
+  });
+  it("isStoredVoidLine reads exactly: abandoned, no outcome, nobody on it", () => {
+    expect(isStoredVoidLine(VOID)).toBe(true);
+    const flips: Record<string, Partial<Parameters<typeof isStoredVoidLine>[0]>> = {
+      "a scheduled line": { status: "scheduled" },
+      "an outcome": { outcome: { kind: "award" } },
+      "a home seat": { home_entrant_id: "a" },
+      "an away seat": { away_entrant_id: "b" },
+    };
+    for (const [why, over] of Object.entries(flips)) expect(isStoredVoidLine({ ...VOID, ...over }), why).toBe(false);
+    expect(Object.keys(flips).length, "anti-vacuity").toBe(4);
+  });
+});
+
+// W6 app PR A Task 12 (MB-007, MB-010): the double elimination's line identity is its LANE ROLE - the one Rebuild carries slots by - so the
+// planner answers noop / in place for a roster change in the same frame and regenerate for a frame that moved. Rows are the app's own stored
+// numbering (`generate` through `bracketToGen`); expected role keys come from the stored `ext_key` alone (`expectedDeRoles`), never from the key
+// function under test. single-sport: none - a bracket's shape reads no sport field.
+describe("W6 double elimination reconcile identity", () => {
+  const deRows = (n: number) =>
+    generate("double_elim", { bracketReset: false }, Array.from({ length: n }, (_, i) => ({ id: `e${i + 1}`, seed: i + 1 })) as never, new Map()).map((g) => ({
+      pool_id: null as string | null,
+      round_no: g.roundNo,
+      seq_in_round: g.seqInRound,
+      ext_key: g.extKey,
+    }));
+  const idsOf = { existing: DOUBLE_ELIM_IDENTITY, fresh: DOUBLE_ELIM_IDENTITY };
+
+  it("W6 the empty case first: no lines stamp to no lines", () => {
+    expect(doubleElimLines([])).toEqual([]);
+  });
+
+  it("W6 every line's identity is its stored lane role", () => {
+    let checked = 0;
+    for (const n of [2, 3, 4, 5, 8, 9, 16]) {
+      const rows = deRows(n);
+      const want = expectedDeRoles(rows);
+      for (const l of doubleElimLines(rows)) {
+        expect(DOUBLE_ELIM_IDENTITY.key(l), `n=${n} ${l.ext_key}`).toBe(want.get(l.ext_key!));
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: lines keyed").toBeGreaterThan(40);
+  });
+
+  it("W6 a roster change inside one frame is in place; a frame that moved is regenerate; an unchanged roster is noop", () => {
+    const seatedAll = (n: number): [string, SeatRef][] => Array.from({ length: n }, (_, i) => [`e${i + 1}`, { lineId: "l", seat: "home" as const }]);
+    const active = (n: number) => new Set(Array.from({ length: n }, (_, i) => `e${i + 1}`));
+    let checked = 0;
+    // 5 -> 6, 5 -> 7, 3 -> 4 and 7 -> 8 stay in their frame (8, 8, 4, 8); 4 -> 5, 2 -> 3, 8 -> 9, 16 -> 17 do not.
+    for (const [from, to, kind] of [
+      [5, 6, "in_place"],
+      [5, 7, "in_place"],
+      [3, 4, "in_place"],
+      [7, 8, "in_place"],
+      [4, 5, "regenerate"],
+      [2, 3, "regenerate"],
+      [8, 9, "regenerate"],
+      [16, 17, "regenerate"],
+      [5, 5, "noop"],
+    ] as const) {
+      const plan = planReconcile(doubleElimLines(deRows(from)), doubleElimLines(deRows(to)), idsOf, { active: active(to), seated: new Map(seatedAll(from)) });
+      expect(plan.kind, `${from} -> ${to}`).toBe(kind);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every case driven").toBe(9);
   });
 });

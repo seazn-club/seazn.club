@@ -5,6 +5,7 @@
 // resync (v3/11 gap 10). Views stay dumb — they call these.
 import { tooFewGroupEntrantsText } from "@/lib/group-precondition";
 import { tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
+import { updateDrawOfferFrom } from "@/components/v2/update-draw-action";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
@@ -12,6 +13,7 @@ import { acquireDivisionRealtime, type DivisionRealtimeSession } from "@/lib/div
 import { PLAYED_REFUSAL_CODE } from "@/lib/played-fixture-statuses";
 import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
+import { isDoubleElimRefusalCode, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
@@ -76,6 +78,13 @@ export interface BoardActions {
   error: string | null;
   /** B4 I-2: set with `error` when a Start was refused for a play-off stage under four entrants (the stage, the field, the call to repeat). */
   tooFew: { stageId: string; entrants: number; path: string; done: string } | null;
+  /** W6 T14d (sign-off 4a): set with `error` when a Start was refused because the bracket must be drawn again (KO_START_NEEDS_UPDATE_DRAW) - the stage
+   *  whose Update draw is the remedy, shown beside the sentence. Cleared by every failure and every action that starts. */
+  updateDraw: { stageId: string } | null;
+  /** The Update draw beside the refusal landed: the refusal is answered, so the red line goes, a green one says so, the page re-reads. */
+  updateDrawDone: (redrawNotice: string) => void;
+  /** The inline Update draw is in flight: the board's `busy` holds every control, Start included, until it ends. */
+  updateDrawBusy: (busy: boolean) => void;
   notice: string | null;
   paywall: string | null;
   busy: boolean;
@@ -224,6 +233,7 @@ export function useBoardActions(
   // B4 fix round 1 (I-2; pick 7A): a Start refused because a play-off stage fell under four entrants - the stage it names and
   // the call to run again once Shared is saved.
   const [tooFew, setTooFew] = useState<{ stageId: string; entrants: number; path: string; done: string } | null>(null);
+  const [updateDraw, setUpdateDraw] = useState<{ stageId: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paywall, setPaywall] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -384,6 +394,8 @@ export function useBoardActions(
 
   const fail = useCallback(
     (err: unknown): boolean => {
+      // Every failure replaces the last one's remedy: an Update draw beside an unrelated red line would answer nothing.
+      setUpdateDraw(null);
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywall(String(err.extra.feature_key ?? ""));
       } else if (err instanceof ApiV1Error && err.code === "SEQ_CONFLICT") {
@@ -432,6 +444,9 @@ export function useBoardActions(
         // W4 B1a review #1: a knockout refusal (BYE_LINE_NOT_PLACEABLE — a drag onto a bye line) in the reader's
         // language, from the refusal table's own key (lib/knockout-refusals.ts), never the server's English sentence.
         setError(knockoutRefusalText(err.code, err.extra, msg));
+      } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
+        // W6 T11 (RB6-E1, RB6-E2): the board's Start draws the first stage; a double elimination of 0 or 1 entrants is refused by name.
+        setError(doubleElimRefusalText(err.code, err.extra, msg));
       } else {
         // Never surface raw codes/stack text; fall back to a friendly line.
         const raw = err instanceof Error ? err.message : "";
@@ -668,6 +683,7 @@ export function useBoardActions(
     async (path: string, done: string, acknowledgeWarnings = false): Promise<GateRefusal | null> => {
       setError(null);
       setTooFew(null);
+      setUpdateDraw(null);
       setNotice(null);
       setLastRun(null);
       setPublishAllOutcome(null);
@@ -706,6 +722,8 @@ export function useBoardActions(
           return null;
         }
         fail(err);
+        // W6 T14d: AFTER `fail` (which clears the last remedy and says the refusal in the reader's language): "press Update draw first" carries the button.
+        setUpdateDraw(updateDrawOfferFrom(err));
         return null;
       } finally {
         setBusy(false);
@@ -713,6 +731,14 @@ export function useBoardActions(
     },
     [fail, msg, router],
   );
+
+  const updateDrawDone = useCallback((redrawNotice: string) => {
+    setError(null);
+    setUpdateDraw(null);
+    // The stage card's own notice for the same Generate answer (I1), then what the organiser does next.
+    setNotice(`${redrawNotice} ${msg("launch.updateDrawDone")}`);
+    router.refresh();
+  }, [msg, router]);
 
   const publishAll = useCallback(
     async (competitionId: string, acknowledgeWarnings = false): Promise<PublishAllOutcome | null> => {
@@ -920,6 +946,9 @@ export function useBoardActions(
     conflictsByFixture,
     error,
     tooFew,
+    updateDraw,
+    updateDrawDone,
+    updateDrawBusy: setBusy,
     notice,
     paywall,
     busy,

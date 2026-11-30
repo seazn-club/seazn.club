@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { isStoredVoidLine } from "@/lib/bye-line";
 import {
   PUBLIC_HOLD,
   type PublicExternalPlay,
@@ -269,8 +270,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *  and the route's short public window collapses a crowd at the edge. */
 export async function publicFixtureBoard(fixtureId: string): Promise<PublicWatchDoc> {
   if (!UUID.test(fixtureId)) throw new HttpError(404, "fixture not found");
-  const [visible] = await sql<{ id: string }[]>`select id from public_fixtures_v where id = ${fixtureId}`;
-  if (!visible) throw new HttpError(404, "fixture not found");
+  const [visible] = await sql<{ id: string; status: string; outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null }[]>`
+    select id, status, outcome, home_entrant_id, away_entrant_id from public_fixtures_v where id = ${fixtureId}`;
+  // W6 T14c (re-review N1): a stored void line has no public match, so it answers as an unknown id does (the page and `publicFixture` already do).
+  if (!visible || isStoredVoidLine(visible)) throw new HttpError(404, "fixture not found");
   const [externalPlay, roundOpenedAt] = await Promise.all([loadPublicExternalPlay(fixtureId), loadPublicRoundOpenedAt(fixtureId)]);
   return { roundOpened: roundOpenedAt !== null, roundOpenedAt, externalPlay };
 }

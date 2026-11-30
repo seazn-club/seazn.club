@@ -27,6 +27,7 @@ function line(size: number, seq: number, o: Partial<LateLine> = {}): LateLine {
     withdrawnSeat: null,
     played: false,
     loserFed: false,
+    lbMovedOn: false,
     walkoverLoser: null,
     ...o,
   };
@@ -169,6 +170,37 @@ describe("decideKnockoutLateEntry (X-LE-3…X-LE-8)", () => {
       expected: { case: "refused", canRebuild: false },
     },
     {
+      name: "W6 a bye whose reopening empties a losers'-bracket match that has started is never case (1); the next bye is",
+      lines: [bye(8, 1, "S1", 1, { lbMovedOn: true }), bye(8, 4, "S2", 2)],
+      stageStarted: true,
+      expected: { case: "bye", lineId: "L4" },
+    },
+    {
+      name: "W6 the only bye is closed by the losers' bracket condition alone: no slot, nothing offered",
+      lines: [bye(8, 1, "S1", 1, { lbMovedOn: true }), line(8, 2)],
+      stageStarted: true,
+      expected: { case: "refused", canRebuild: false },
+    },
+    // W6 Task 10 (the planner's call; no driven twin: on 10.0.x the same state is closed by `nextStarted`, so a driven test could not fail).
+    {
+      name: "W6 late entry case (2) is closed once the LB side has moved on: a withdrawn slot whose reversal would empty a started LB seat is skipped",
+      lines: [walkover(8, 1, { lbMovedOn: true }), line(8, 2), line(8, 3), line(8, 4)],
+      stageStarted: true,
+      expected: { case: "refused", canRebuild: false },
+    },
+    {
+      name: "W6 late entry case (2): the next withdrawn slot is taken when the earlier one has been moved on from",
+      lines: [walkover(8, 1, { lbMovedOn: true }), walkover(8, 2, { withdrawnSeat: "away" }), line(8, 3), line(8, 4)],
+      stageStarted: true,
+      expected: { case: "withdrawn_slot", lineId: "L2", seat: "away", reverse: true },
+    },
+    {
+      name: "W6 late entry case (2) is open while the LB side has not moved on (the positive pair)",
+      lines: [walkover(8, 1, { lbMovedOn: false }), line(8, 2), line(8, 3), line(8, 4)],
+      stageStarted: true,
+      expected: { case: "withdrawn_slot", lineId: "L1", seat: "home", reverse: true },
+    },
+    {
       name: "X-LE-3 a bye comes before a withdrawn slot",
       lines: [walkover(8, 1), line(8, 2), line(8, 3), bye(8, 4, "S2", 2)],
       stageStarted: true,
@@ -211,6 +243,22 @@ describe("decideKnockoutLateEntry (X-LE-3…X-LE-8)", () => {
     for (const c of ["bye", "withdrawn_slot", "refused"]) {
       expect(ROWS.some((r) => r.expected.case === c), `the table reaches case ${c}`).toBe(true);
     }
+  });
+
+  it("W6 late entry case (2) is closed once the LB side has moved on", () => {
+    // Constructed states over the one flag (the table above carries the rows); a withdrawn slot is taken exactly when the flag is false.
+    let states = 0;
+    for (const moved of [false, true]) {
+      const got = decideKnockoutLateEntry({
+        lines: [walkover(8, 1, { lbMovedOn: moved }), line(8, 2), line(8, 3), line(8, 4)],
+        stageStarted: true,
+        caseTwoOnly: false,
+        scheduleFrozen: false,
+      });
+      expect(got.case, `lbMovedOn ${moved}`).toBe(moved ? "refused" : "withdrawn_slot");
+      states++;
+    }
+    expect(states, "states checked").toBe(2);
   });
 
   it("X-LE-4 two open byes: the lowest-seeded holder's (RB4-L4 oracle), not the first bye", () => {
@@ -291,6 +339,13 @@ describe("decideWaitingEntrant (X-LE-10, K13)", () => {
       lines: [bye(4, 1, "S1", 1), line(4, 2)],
       holdsSeat: false,
       expected: { case: "bye", lineId: "L1" },
+    },
+    {
+      name: "W6 a reinstated player's own walkover is not reversed once the LB side has moved on: played on, never a second seat",
+      lines: [mine({ lbMovedOn: true }), line(4, 1)],
+      holdsSeat: true,
+      stageStarted: true,
+      expected: { case: "refused", canRebuild: false },
     },
     {
       name: "K13 a reinstated player's own walkover is reversed: their seat, not the open bye",

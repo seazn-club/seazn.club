@@ -38,6 +38,8 @@ import type { StreamEvent } from "../lib/streams/types.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
 import { MODEL_DEFAULTS } from "../model.ts";
 import { ModelFakeDriver, StaleBracketDriver, type ModelFakeOpts } from "./model-fake-driver.ts";
+import { rosterLockText } from "./product-text.ts";
+import { isNamedRefusal } from "../lib/observed.ts";
 
 const CELL = "league|generic";
 const I7 = "I7-rr-no-pair-over-legs";
@@ -193,6 +195,8 @@ describe("regressionFor — cell, check AND match, the match read from the produ
     expect(regressionFor([reg], "league|badminton", UNEXPECTED_REFUSAL, said)).toBeNull();
     expect(regressionFor([reg], CELL, I7, said)).toBeNull();
     expect(regressionFor([{ ...reg, status: "fixed" as const }], CELL, UNEXPECTED_REFUSAL, said)).toBeNull();
+    // W6 Task 12b (M1): a case closed with no fix names nothing either - only an OPEN case names a failure.
+    expect(regressionFor([{ ...reg, status: "not_reproduced" as const }], CELL, UNEXPECTED_REFUSAL, said)).toBeNull();
     // Two cases on one check: the one whose match is in the product's answer, either order.
     const other = openReg("MB-004", UNEXPECTED_REFUSAL, "would strand home_slot_label");
     expect(regressionFor([other, reg], CELL, UNEXPECTED_REFUSAL, said)).toBe("MB-002");
@@ -311,7 +315,7 @@ describe("runCell", () => {
     expect(drivers.length).toBe(r.executions);
   });
 
-  it.each(SLICE_SPORTS)("a correct product (%s): no failure; every kind ran; Score accepted; each applicable step invariant and fold parity counted > 0; the roster lock met as the known finding", async (sport) => {
+  it.each(SLICE_SPORTS)("a correct product (%s): no failure; every kind ran; Score accepted; each applicable step invariant and fold parity counted > 0; the roster lock: no finding on the product's named refusal, the known finding on a code-less one", async (sport) => {
     const variant = sport === "generic" ? "score" : "bwf";
     const r = await runCell(input({ sport, variant }));
     expect(r.failure, JSON.stringify(r.failure)).toBeNull();
@@ -324,10 +328,16 @@ describe("runCell", () => {
     for (const s of applicable) expect(r.stepChecks[s.id], s.id).toBeGreaterThan(0);
     expect(r.foldParity).toBeGreaterThan(0);
     expect(r.informativeSteps).toBeGreaterThan(0);
-    // After Start the roster is locked: offered, refused as EXPECTED, recorded under CD-T13b.
+    // After Start the roster is locked: offered, refused as EXPECTED. Since W6 Task 10 (S3) the product NAMES the lock
+    // (ENTRANT_LIST_LOCKED), so the fake that speaks the product's own text records no CD-T13b finding; the code-less fake does (below).
     expect(r.counts.AddEntrant.expected).toBeGreaterThan(0);
-    expect(r.findings[ROSTER_LOCK_FINDING]?.count).toBe(r.counts.AddEntrant.expected);
-    expect(r.findings[ROSTER_LOCK_FINDING]?.evidence.length).toBe(3);
+    expect(isNamedRefusal(rosterLockText().status, rosterLockText().wireCode), "premise: the product's lock is named").toBe(true);
+    expect(r.findings[ROSTER_LOCK_FINDING]).toBeUndefined();
+    const codeless = await runCell(input({ sport, variant, opts: { rosterLock: "unnamed" } }));
+    expect(codeless.failure, JSON.stringify(codeless.failure)).toBeNull();
+    expect(codeless.counts.AddEntrant.expected).toBeGreaterThan(0);
+    expect(codeless.findings[ROSTER_LOCK_FINDING]?.count).toBe(codeless.counts.AddEntrant.expected);
+    expect(codeless.findings[ROSTER_LOCK_FINDING]?.evidence.length).toBe(3);
     // A correct fake answers every post first time: no ledger ever went unknown.
     expect(r.unknowns).toEqual({ retried: 0, "tip-moved": 0, "next-match-unverified": 0 });
     expect(r.numRuns).toBe(40);
@@ -1003,6 +1013,11 @@ describe("Task 14: a row the model does not drive is refused by family through r
 // found MB-010's shape and reported it as known MB-007. The roster change that preceded the failing command is
 // what tells them apart; a run that made both names neither. Expected values come from the committed rows and the
 // committed finding reports, never from a table typed here.
+//
+// W6 Task 12 FIXED both (a double elimination reconciles on Generate): `regressionFor` names OPEN cases only, so the machinery below is
+// exercised over the committed file with the former pair put back to `open` (`rows`) - the trigger rule is still the model's, and
+// the next pair of cases that share a cell, a check and a match will need it - and the committed file itself is pinned to name
+// NOTHING for that pair's failure (the last test of this block).
 describe("regressionFor — a failure is named by the roster change that tripped it (W1d item 26)", () => {
   const TRUTH_RUNS = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs");
   type Found = { check: string; seed: number; path: string; commands: string[]; said: string | null; known: string | null };
@@ -1025,7 +1040,10 @@ describe("regressionFor — a failure is named by the roster change that tripped
     expect(hits.length, `${r.id}: no committed report of run ${r.runId} holds its failure on ${r.cell}`).toBeGreaterThan(0);
     return hits[0]!.failure!;
   };
-  const rows = loadRegressions();
+  const committed = loadRegressions();
+  const FORMER_PAIR = ["MB-007", "MB-010"];
+  /** The committed file with the former colliding pair re-opened: what the file held before W6 Task 12 closed them. */
+  const rows: RegressionCase[] = committed.map((r) => (FORMER_PAIR.includes(r.id) ? { ...r, status: "open" as const } : r));
   /** The open cases that share a cell, a check and a match with another: the ones only a trigger can tell apart. */
   const colliding = (): RegressionCase[] => rows.filter((r) => r.status === "open" && rows.some((o) => o !== r && o.status === "open" && o.cell === r.cell && o.check === r.check && o.match === r.match));
   const byTrigger = (t: string): RegressionCase => {
@@ -1035,13 +1053,30 @@ describe("regressionFor — a failure is named by the roster change that tripped
   };
   const kindsOf = (cmds: readonly string[]): string[] => cmds.map((c) => c.split("(")[0]!);
 
-  it("the premise: MB-007 and MB-010 are open, and share a cell, a check and a match — the words alone cannot tell them apart", () => {
+  it("the premise: MB-007 and MB-010 (re-opened here; FIXED in the file) share a cell, a check and a match — the words alone cannot tell them apart", () => {
+    expect(committed.filter((r) => FORMER_PAIR.includes(r.id)).map((r) => r.status), "the file closes both (W6 Task 12)").toEqual(["fixed", "fixed"]);
     const pair = colliding();
     expect(pair.map((r) => r.id)).toEqual(["MB-007", "MB-010"]);
     expect(new Set(pair.map((r) => `${r.cell}|${r.check}|${r.match}`)).size).toBe(1);
     // ...and the committed finding run recorded the later one under the earlier one's id: the defect this item closes.
     const de = findingOf(pair[1]!);
     expect(de.known, "w1drv-t16fr1-model-de reported its MB-010 failure as known").toBe("MB-007");
+  });
+
+  it("W6 Task 12: with MB-007 and MB-010 FIXED, the committed file names their failure as nothing - NEW, never a known id (a fixed case no longer swallows a regression)", () => {
+    let checked = 0;
+    for (const r of rows.filter((x) => FORMER_PAIR.includes(x.id))) {
+      const f = findingOf(r);
+      // Negative: the committed (closed) file names nothing for the failure, on either branch and on both.
+      for (const triggers of [triggersOf(f.commands), ["added"], ["withdrawn"], ["added", "withdrawn"]] as const) {
+        expect(regressionFor(committed, r.cell, f.check, f.said, triggers), `${r.id}: committed, shown ${triggers.join("+")}`).toBeNull();
+        checked++;
+      }
+      // Positive pair: the same failure over the re-opened rows IS named, so the null above is the status and not a missing case.
+      expect(regressionFor(rows, r.cell, f.check, f.said, triggersOf(f.commands)), `${r.id}: re-opened`).toBe(r.id);
+      checked++;
+    }
+    expect(checked).toBe(2 * 5);
   });
 
   it("triggersOf: the roster changes before the failing command, distinct, first seen first; the failing command itself and every other kind are not one", () => {

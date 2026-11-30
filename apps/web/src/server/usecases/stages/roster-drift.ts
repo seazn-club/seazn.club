@@ -4,6 +4,7 @@ import "server-only";
 
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { isReconcilingBracketKind } from "@/lib/bracket-reconcile";
 import { ROSTER_DRIFT_INELIGIBLE_KINDS, isRosterDriftEligible } from "@/lib/roster-drift-eligibility";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { Tx, StageRosterDriftEntrant, StageRosterDrift, SealedSetupCounts } from "./types";
@@ -134,7 +135,7 @@ export async function getStageRosterDrift(auth: AuthCtx, stageId: string): Promi
       drift: {
         ghosts: expectedToPlay.filter((e) => !activeIds.has(e.id)),
         unplaced: active.filter((e) => !referencedIds.has(e.id)),
-        vacantLines: isRootKnockout(stage) ? await vacantFirstRoundLines(tx, stageId) : 0,
+        vacantLines: isRootReconcilingBracket(stage) ? await vacantFirstRoundLines(tx, stageId) : 0,
         attachments: await stageAttachmentCounts(tx, stageId, { streams: 0, youtubeBroadcasts: 0 }),
       },
       boarded: true,
@@ -145,10 +146,11 @@ export async function getStageRosterDrift(auth: AuthCtx, stageId: string): Promi
   return { ...drift, attachments: { ...drift.attachments, ...sealed } };
 }
 
-/** A ROOT knockout — no progression and no fed `config.qualified` list: the bracket drawn straight from the roster, the
- *  one `reconcileRootBracket` reconciles and Start's `roster_drift` read covers (schedule/). */
-function isRootKnockout(stage: { kind: string; progression: unknown; config: unknown }): boolean {
-  if (stage.kind !== "knockout" || stage.progression !== null) return false;
+/** A ROOT bracket that reconciles (`isReconcilingBracketKind`: a knockout, a double elimination) — no progression and no fed
+ *  `config.qualified` list: the bracket drawn straight from the roster, the one `reconcileRootBracket` reconciles and Start's
+ *  `roster_drift` read covers (schedule/). */
+function isRootReconcilingBracket(stage: { kind: string; progression: unknown; config: unknown }): boolean {
+  if (!isReconcilingBracketKind(stage.kind) || stage.progression !== null) return false;
   const config = stage.config;
   return !(typeof config === "object" && config !== null && Array.isArray((config as { qualified?: unknown }).qualified));
 }

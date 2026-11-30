@@ -288,6 +288,9 @@ const RegressionSchema = z.strictObject({
    *  check and match name it alone. Two open cases that share all three must each carry a distinct one
    *  (parseRegressions), or a failure would be named by whichever the file lists first. */
   trigger: z.enum(ROSTER_TRIGGERS).optional(),
+  /** The programme wave that owns closing the case (W6 app PR A, T6-f). Optional: the cases the first waves found carry none
+   *  (MB-002, MB-003 and MB-008 are open with no wave today), and a wave sets it when it takes the case on. */
+  wave: z.string().regex(/^W\d+$/).optional(),
   /** Text that must appear in the product's own words (its refusal message,
    *  or a server assertion it carries — never RefusedCall's request line, never
    *  the harness's lines) for this case to name the failure: a failure is
@@ -296,7 +299,11 @@ const RegressionSchema = z.strictObject({
    *  other check, which never carries the product's answer: null names those
    *  (final batch FB-3). A trivial match is refused (trivialMatch). */
   match: z.string().min(1).nullable(),
-  status: z.enum(["open", "fixed"]),
+  /** `open`: the product still fails this way (the replay must reproduce it). `fixed`: a product change closed it. `not_reproduced`
+   *  (W6 app PR A, Task 12b): the finding was driven again and the product did NOT fail, with no change made for it (MB-009) - closed
+   *  without a fix, and never counted as one. Only `open` names a failure (`regressionFor`) or takes part in the collision guard; the other two
+   *  are replayed as "a case that must stay quiet", so either coming back is a NEW failure. */
+  status: z.enum(["open", "fixed", "not_reproduced"]),
   found: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   runId: z.string().min(1),
 }).superRefine((r, ctx) => {

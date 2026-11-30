@@ -8,6 +8,7 @@ import { EngineError } from "@seazn/engine/core";
 import type { ProgressionSpec, SourceShape } from "@seazn/engine/competition";
 import { pinStageTableRules } from "@/server/engine-db/table-rules";
 import { BYE_SLOT_LABEL } from "@/lib/bye-line";
+import { DRAW_BYE_SLOT_LABEL, drawSeatKey } from "@/lib/draw-dead-seats";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { courtNamesById } from "../schedule";
 import { stageHasStarted } from "../fixture-started-sql";
@@ -24,7 +25,7 @@ import {
   type ActiveEntrant,
   type GenerateWrite,
 } from "./types";
-import { POOL_KEYS, poolCount, generateForStage, roundRobinStagePlan } from "./generators";
+import { POOL_KEYS, poolCount, generateForStage, roundRobinStagePlan, drawDeadSeatsOfGen } from "./generators";
 import { RR_MAX_LEG, rrLegOfExtKey } from "@/lib/roundrobin-reconcile";
 import { writeRoundByes } from "./roundrobin-reconcile";
 
@@ -156,6 +157,10 @@ export async function writeProgressionSetupFixtures(
   const isFirstLossPlate = progression.sources.some((s) => s.take.some((t) => t.kind === "firstLosses"));
   const config = isFirstLossPlate && stage.config.thirdPlace === true && placed.length < 4 ? { ...stage.config, thirdPlace: false } : stage.config;
   const gen: SeededGenFixture[] = generateForStage(stageId, stage.kind, config, entrants, poolIds);
+  // W6 app A Task 5 (RB6-B3, B4): the draw's dead seats, the ONE read Generate's plain path makes (`drawDeadSeatsOfGen`). It must run HERE,
+  // before the seed-slot loop below: that loop sets `g.home` / `g.away` to null on every seed-slot seat, after which a structural bye has
+  // two empty seats, `drawLinesOfGen` reads no line as a bye and the dead set silently comes out empty (the helper's guard cannot see it either: it also keys on a bye).
+  const drawDead = drawDeadSeatsOfGen(stage.kind, gen);
 
   // W4 T8 (X-PL-7): a plate's lines are sized by its field, and the field can change size before the plate starts (a corrected
   // round-two result, a withdrawal). Lines laid out for another size are not this bracket: they go, and the right ones are
@@ -338,6 +343,24 @@ export async function writeProgressionSetupFixtures(
     //     marker. Reverting it to `slot.winner_group` un-settles the
     //     walkover — `isBye` goes false and the line reads as an ordinary
     //     match awaiting a draw again.
+    // W6 app A Task 5: a draw-dead seat carries the draw mark INSTEAD of a label (a seed seat is never dead, a dead seat is never a seed
+    // destination), under the same "nobody seated, bye key not already stamped" guard as the labels below, so a re-Generate cannot overwrite it.
+    // A line with two dead seats is void: nothing can ever fill it, and no resolver runs before the confirm to say so.
+    for (const side of ["home", "away"] as const) {
+      if (!drawDead.seats.has(drawSeatKey(g.extKey, side))) continue;
+      if (side === "home") {
+        await tx`update fixtures set home_slot_label = ${tx.json(DRAW_BYE_SLOT_LABEL as never)}
+                 where id = ${fixtureId} and home_entrant_id is null
+                   and coalesce(home_slot_label->>'key', '') <> ${BYE_SLOT_LABEL.key}`;
+      } else {
+        await tx`update fixtures set away_slot_label = ${tx.json(DRAW_BYE_SLOT_LABEL as never)}
+                 where id = ${fixtureId} and away_entrant_id is null
+                   and coalesce(away_slot_label->>'key', '') <> ${BYE_SLOT_LABEL.key}`;
+      }
+    }
+    if (drawDead.lines.get(g.extKey) === 2) {
+      await tx`update fixtures set status = 'abandoned' where id = ${fixtureId} and status = 'scheduled' and outcome is null`;
+    }
     if (g.homeLabel) {
       await tx`update fixtures set home_slot_label = ${tx.json(g.homeLabel as never)}
                where id = ${fixtureId} and home_entrant_id is null

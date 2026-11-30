@@ -57,7 +57,7 @@ import { RefusedCall, type CompleteOut, type DivisionRef, type EntrantInput, typ
 import { foldLedger, liveEntries, type LedgerEntry } from "../lib/model/ledger-fold.ts";
 import type { StreamEvent } from "../lib/streams/types.ts";
 import { FakeLeagueDriver, bracketWithdrawalActs, bracketWithdrawalPolicy, rulesOfConfig, type FakeFixture } from "./fake-driver.ts";
-import { nextMatchStartedText, rosterLockText, withdrawalReason } from "./product-text.ts";
+import { nextMatchStartedText, rosterLockText, wireCodeFor, withdrawalReason } from "./product-text.ts";
 import { fixtureStatusFromFold } from "./w2a-status.ts";
 import { finishRefusal, finishRowsOf, judgeFinish, swissRefusedCall, type FinishRow } from "./swiss-finish-twin.ts";
 
@@ -75,7 +75,7 @@ export interface ModelFakeOpts {
   /** The roster lock after Start: "product" (default) refuses exactly as
    *  entrants.ts does; "named" refuses with a domain code; "open" lets the
    *  latecomer in. */
-  rosterLock?: "product" | "named" | "open";
+  rosterLock?: "product" | "named" | "unnamed" | "open";
   /** W5 T4 (X-CU-9): the stage is a table SEEDED BY A CUT — its config carries a `qualified` field, the product's
    *  reading of a fed league or group (X-LE-2 for tables), which keeps the roster lock after Start where a ROOT league or
    *  group does not (`isRootTableStage`). The model reads the stage back from the driver, so it holds a closed table and
@@ -263,7 +263,7 @@ export class ModelFakeDriver extends FakeLeagueDriver {
       if (started && rootTable) throw new Error(`fake: a late add into a started ${this.stage?.kind ?? "league"} is the product's late-entry door, which this fake does not simulate (the model never offers it — commands.ts AddEntrant.ready)`);
       const locked = started && !LOCK.openKinds.includes(this.stage?.kind ?? "") && !runningSwiss;
       if (locked && this.opts.rosterLock !== "open") {
-        const code = this.opts.rosterLock === "named" ? "ROSTER_LOCKED" : LOCK.wireCode;
+        const code = this.opts.rosterLock === "named" ? "ROSTER_LOCKED" : this.opts.rosterLock === "unnamed" ? wireCodeFor(LOCK.status) : LOCK.wireCode;
         throw new RefusedCall("POST", `/api/v1/divisions/${divisionId}/entrants`, LOCK.status, code, LOCK.message);
       }
       if (es.length > 0 && this.fixtures.length > 0) this.#lateEntrant = true;

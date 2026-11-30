@@ -509,7 +509,9 @@ export async function getCompetitionDesk(
           select f.id, f.division_id, f.status, f.scheduled_at, f.fixture_no, f.stage_id, f.round_no, f.ext_key,
                  -- The draw fact's raw inputs (fixtureAwaitsSeedDraw): an
                  -- unfilled SEED slot still carries its {key, params, seed}
-                 -- descriptor, an unfilled sibling-fed slot has none unless
+                 -- descriptor, an unfilled sibling-fed slot has none (W6: bar a
+                 -- draw mark on a seat the draw can never fill, which is not
+                 -- owed) unless
                  -- its feeder is a bye line (which carries a seed too, and
                  -- is filled and cleared by the same confirm), and a baked
                  -- bye award lands in the outcome column. The

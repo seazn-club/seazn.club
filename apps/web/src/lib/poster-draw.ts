@@ -39,6 +39,7 @@
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { poolNaming } from "@/lib/pool-label";
+import { isStoredVoidLine } from "@/lib/bye-line";
 import type { PublicFixture } from "@/server/public-site/data";
 
 export interface DrawFixtureRow {
@@ -170,6 +171,8 @@ export function buildDrawModel(input: BuildDrawModelInput, lookup: SlotLabelLook
   );
 
   for (const f of sorted) {
+    // W6 Task 14c fix round 1 (I1): a stored void line is no match; the printed draw lists matches, so it has no row (nor an empty round for it).
+    if (isStoredVoidLine(f)) continue;
     if (!byStage.has(f.stage_id)) {
       byStage.set(f.stage_id, { poolOrder: [], byPool: new Map() });
       stageOrder.push(f.stage_id);

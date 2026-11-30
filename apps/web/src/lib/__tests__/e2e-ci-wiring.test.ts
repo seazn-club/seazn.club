@@ -474,6 +474,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // Plate with a shared third place, adds a late pair, confirms the plate,
   // plays both brackets out and reads the public page.
   "w4-knockout-doubles.spec.ts",
+  // W6 double elimination (app PR A) - an organiser builds a double-elimination bracket through the real builder, starts it,
+  // adds a late entrant and reads the void line and the waiting banner on the desk; the only test that drives them in a browser.
+  "w6-double-elim-organiser.spec.ts",
 
   // Device-link write path W1 — the realtime propagation flows §6b of the
   // design surveyed and found uncovered: a courtside device's goal reaching

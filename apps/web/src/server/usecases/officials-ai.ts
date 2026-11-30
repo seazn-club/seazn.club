@@ -217,6 +217,8 @@ export async function buildOfficialsPack(
           return { f, atIso, court, startMs: atIso !== null ? new Date(atIso).getTime() : NaN };
         })
         // Fixtures still needing officials — must have a time, and not be over.
+        // A double elimination's void line (`abandoned`) never reaches here: `divisionFixtures` reads only OCCUPYING statuses, abandoned not among them, so the
+        // pack never asks the model to staff it, a dry-run time or not (W6 T14c re-review M6; pinned by w6-void-line-write-guards.test.ts, not re-filtered).
         .filter((x) => x.atIso !== null && x.f.status !== "decided"),
     );
     const fixtures = await included;

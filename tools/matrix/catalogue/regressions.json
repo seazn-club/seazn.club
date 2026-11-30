@@ -106,7 +106,8 @@
       "fence": "ko-generate-after-roster-change",
       "trigger": "added",
       "match": "would strand home_slot_label",
-      "status": "open",
+      "wave": "W6",
+      "status": "fixed",
       "found": "2026-10-01",
       "runId": "w1drv-model-m6"
     },
@@ -142,7 +143,8 @@
       "fencesOn": true,
       "fence": "ko-withdraw-waiting-on-tbd",
       "match": "fixture has an unassigned entrant (bye/TBD)",
-      "status": "open",
+      "wave": "W6",
+      "status": "not_reproduced",
       "found": "2026-10-01",
       "runId": "w1drv-t16-model-g1"
     },
@@ -161,7 +163,8 @@
       "fence": "ko-generate-after-roster-change",
       "trigger": "withdrawn",
       "match": "would strand home_slot_label",
-      "status": "open",
+      "wave": "W6",
+      "status": "fixed",
       "found": "2026-10-01",
       "runId": "w1drv-t16fr1-model-de"
     }

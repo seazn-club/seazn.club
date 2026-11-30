@@ -15,6 +15,9 @@ import type { MessageKey } from "@/lib/messages";
 export type KnockoutRefusalCode =
   // T3 (K2; X-SD-5): a bye line is not played, so it takes no court, no time and no pin.
   | "BYE_LINE_NOT_PLACEABLE"
+  // W6 T14c fix round 1 (review I1): a double elimination's void line (`isStoredVoidLine`) is no match, so it takes no court, no time, no pin and no
+  // officials - the write doors that could reach it by id (move, the officials' patch and apply) refuse it by name.
+  | "VOID_LINE_NOT_A_MATCH"
   // T5 (K1): an Undo, Redo or Restore that would step across a seed confirm (history.ts `UNDO_BARRIER_TYPES`).
   | "SEED_CONFIRM_NOT_UNDOABLE"
   // T6 (AN-2): Complete on a bracket the engine would complete while a line is still owed a result (`fixture_ids`).
@@ -41,6 +44,12 @@ export type KnockoutRefusalCode =
   // T10 (X-LE-13): an Undo, Redo or Restore that would step across a knockout late entry (history.ts `UNDO_BARRIER_TYPES`).
   | "KO_LATE_ENTRY_NOT_UNDOABLE"
   | "KO_LATE_ENTRY_NOT_WAITING"
+  // W6 Task 10 (S3): an add to a started division none of whose stages takes a late player - the Start lock of `createEntrants`. It is
+  // NOT knockout-specific: it lives in this family only so the organiser's one classifier reads it, and any format raises it (a bracket
+  // whose field was carried over, or a started format with no root Swiss / knockout / table / ladder / americano stage). It reached the
+  // wire as the catch-all `ERROR` (422, no code). One code for every closed field, the sentence it always said; the Entrants tab hides
+  // the form there, so this is what an API client or a stale tab reads.
+  | "ENTRANT_LIST_LOCKED"
   // T15 (X-PL-1, owner pick 5A): Start or a root Generate of a Knockout + Plate on a field below 4. Its plate needs two
   // round-one losers; the builder shows the card disabled with the same reason.
   | "KO_PLATE_TOO_FEW"
@@ -101,6 +110,11 @@ export const KNOCKOUT_REFUSALS: Record<KnockoutRefusalCode, KnockoutRefusalRow> 
     en: "A bye is not played, so it never takes a court or a time.",
     key: "knockout.refusal.BYE_LINE_NOT_PLACEABLE",
   },
+  VOID_LINE_NOT_A_MATCH: {
+    status: 422,
+    en: "This line is not a match - nobody plays it, so it never takes a court, a time or officials.",
+    key: "knockout.refusal.VOID_LINE_NOT_A_MATCH",
+  },
   SEED_CONFIRM_NOT_UNDOABLE: {
     status: 409,
     en: "This draw is confirmed and can't be undone.",
@@ -159,6 +173,11 @@ export const KNOCKOUT_REFUSALS: Record<KnockoutRefusalCode, KnockoutRefusalRow> 
     status: 409,
     en: "This player isn't waiting to join this bracket.",
     key: "knockout.refusal.KO_LATE_ENTRY_NOT_WAITING",
+  },
+  ENTRANT_LIST_LOCKED: {
+    status: 422,
+    en: "This tournament has started — the entrant list is locked. Withdrawing entrants still works.",
+    key: "knockout.refusal.ENTRANT_LIST_LOCKED",
   },
   KO_PLATE_TOO_FEW: {
     status: 422,

@@ -18,6 +18,7 @@
 // see — an unknown.
 import fc from "fast-check";
 import { SETTLE_METHODS, forbidsLevelResult, foldMatchWithStoppage, type StageKind } from "@seazn/engine/core";
+import { isReconcilingBracketKind } from "../../../../apps/web/src/lib/reconciling-bracket-kinds.ts";
 import { RefusedCall, type OrganiserDriver, type PostedEvent } from "../driver/types.ts";
 import { isNamedRefusal, isTerminal } from "../observed.ts";
 import { FOLD_OPTIONS, lineupsFor } from "../fold.ts";
@@ -300,11 +301,12 @@ class Start extends Cmd {
       throw e;
     });
     m.started = true;
-    // W4 B2 fix round 1 (G1): Start reconciles a root knockout that already has its lines (usecases/schedule/publish.ts startDivision —
-    // the model's knockout rows are single-stage, so their stage is the root): an entrant added over them is placed here
+    // W4 B2 fix round 1 (G1), W6 Task 15: Start reconciles a root knockout or double elimination that already has its lines
+    // (usecases/schedule/publish.ts startDivision, over RECONCILING_BRACKET_KINDS - the model's bracket rows are single-stage,
+    // so their stage is the root): an entrant added over them is placed here
     // in place (a Start that would redraw is refused above), so the late entry is spent and a Generate after Start is the
     // named no-op. A league's Start draws nothing over its existing lines (#879's fence still reads the late entry).
-    if (m.stageKind === "knockout" && hadLines) m.lateEntry = false;
+    if (isReconcilingBracketKind(m.stageKind) && hadLines) m.lateEntry = false;
     absorbFixtures(m, await d.listFixtures(m.divisionId));
   }
 }
@@ -406,9 +408,10 @@ class Correct extends Cmd {
   }
 }
 /** The code a Generate after Start is refused with for an entrant added since the lines were drawn: a root knockout's
- *  (W4 T8) and a root league's or group's (W5 T2); null for every other kind, whose Generate the model does not expect refused. */
+ *  (W4 T8), a root double elimination's (W6 Task 12 - the same driver, `reconcileRootBracket`) and a root league's or group's (W5 T2);
+ *  null for every other kind, whose Generate the model does not expect refused. */
 function afterStartCode(stageKind: string): string | null {
-  if (stageKind === "knockout") return "KO_GENERATE_AFTER_START";
+  if (stageKind === "knockout" || stageKind === "double_elim") return "KO_GENERATE_AFTER_START";
   if (stageKind === "league" || stageKind === "group") return "RR_GENERATE_AFTER_START";
   return null;
 }

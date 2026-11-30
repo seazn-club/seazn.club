@@ -8,6 +8,9 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 // `buildCourtDirectory`) — a bare joined `courts.name` can't tell apart two
 // venues that legally share one court name.
 import { courtNamesById } from "./schedule";
+import { storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
+import type { MessageKey } from "@/lib/messages";
+import { stageKindsLabel } from "@/lib/stage-kind-label";
 
 export interface NextFixture {
   home: string | null;
@@ -158,7 +161,9 @@ export async function listCompetitionCardStats(
         (select count(*)::int from fixtures f
           join divisions d on d.id = f.division_id
           where d.competition_id = c.id and d.archived_at is null
-            and f.status <> 'cancelled') as total,
+            and f.status <> 'cancelled'
+            -- W6 T14c fix round 1 (M1): a double elimination's void line is no match, so no part of M (the desk takes it out of the division's the same way).
+            and not ${storedVoidLineSql(tx, "f")}) as total,
         coalesce((select array_agg(x.sport_key order by x.n desc, x.sport_key)
           from (select d.sport_key, count(*) as n from divisions d
                  where d.competition_id = c.id and d.archived_at is null
@@ -273,15 +278,9 @@ export async function listDivisionCardStats(
 // DivisionCardStats the whole time, but nothing read it any more, so a
 // division's format ("Knockout", "League + Groups"...) went from every card
 // to nowhere. See division-ledger.tsx's `formatLabel` field.
-export function formatLabel(kinds: string[]): string | null {
-  if (kinds.length === 0) return null;
-  const label: Record<string, string> = {
-    league: "League",
-    group: "Groups",
-    knockout: "Knockout",
-    swiss: "Swiss",
-    ladder: "Ladder",
-    americano: "Americano",
-  };
-  return kinds.map((k) => label[k] ?? k).join(" + ");
+// W6 T14d (sign-off 8a): the line was an English table of six kinds that fell back to the raw token, so a fed double elimination card read
+// `double_elim + League`. It now reads the one stage-kind table (lib/stage-kind-label.ts) in the reader's language: `msg` is the caller's
+// dictionary lookup (the competition page's `t(dict, key)`).
+export function formatLabel(kinds: string[], msg: (key: MessageKey) => string): string | null {
+  return stageKindsLabel(msg, kinds);
 }

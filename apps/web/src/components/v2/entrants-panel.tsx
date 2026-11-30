@@ -51,6 +51,7 @@ import {
 } from "@/lib/swiss-finish-plan";
 import { lateEntryNotice, lateEntryNoticeText, luckyLoserNotice, reinstateReplyNotice, type LateEntryNoticeLine } from "@/lib/swiss-late-entry-notice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
+import { knockoutLateNoteKey } from "@/lib/open-entry-stages";
 import { isRoundRobinRefusalCode, lateEntryRefusalText } from "@/lib/roundrobin-refusals";
 import type { LateEntryResult } from "@/server/api-v1/schemas";
 import type { TableLatePools } from "@/server/usecases/table-desk";
@@ -204,6 +205,9 @@ interface Props {
    *  knockout still running: an entrant added here takes a free place in round 1 (a bye or a withdrawn player's place) or
    *  is refused by name, so the form says so. The same add form and the same notice as a Swiss's — never a second form. */
   knockoutLateEntry?: boolean;
+  /** W6 Task 10: the kind of that root knockout (`divisionTakesKnockoutLateEntry`'s stage): the note says "double elimination" and the
+   *  winners' bracket where it is one, so the sentence is never false for the format (`knockoutLateNoteKey`). Absent: a knockout's. */
+  knockoutLateKind?: string;
   /** W5 T23 (X-CU-7, X-CU-11; R24 pick 1A) — set when the division has started and its entry stage is a root league or group still
    *  running with its fixtures drawn (`readTableLatePools`): an entrant added here joins it late and plays catch-up matches, so the
    *  form says so; a group of several pools adds the Group field (default the smallest), sent as `late_entry_pool`. */
@@ -260,6 +264,7 @@ export function EntrantsPanel({
   divisionStatus,
   swissLateEntry,
   knockoutLateEntry = false,
+  knockoutLateKind,
   tableLateEntry = null,
 }: Props) {
   const msg = useMsg();
@@ -622,7 +627,7 @@ export function EntrantsPanel({
               data-testid="entrants-knockout-late-note"
               className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
             >
-              {msg("entrants.knockoutLate.note")}
+              {msg(knockoutLateNoteKey(knockoutLateKind))}
             </p>
           )}
           {tableLateEntry && (

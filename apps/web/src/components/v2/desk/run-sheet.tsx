@@ -39,6 +39,7 @@ import { foldedRoundShows, withFoldedRounds, type FoldedRunSheetRound } from "@/
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { bracketRoundLabel } from "@/components/v2/stages-panel";
 import type { MessageKey } from "@/lib/messages";
+import { isStoredVoidLine } from "@/lib/bye-line";
 import type { VenueNoun } from "@/lib/venue";
 import { RunSheetRow } from "./run-sheet-row";
 import type { HoldState } from "@/server/relay/domain/session";
@@ -523,7 +524,7 @@ export function RunSheet({
                   `top-[86px]` literal — see the effect's comment. */}
               <RoundBar
                 title={`${stage && !embedded ? `${stage.name} — ` : ""}${bracketRoundLabel(msg, stage?.kind ?? "knockout", r.round, allStageFixtures)}`}
-                done={roundDoneText(msgPlural, r.allFixtures, settleIds)}
+                done={roundDoneText(msg, msgPlural, r.allFixtures, settleIds)}
                 roundedTop={i === 0 && !embedded}
               >
                 {dates !== null && <span data-run-sheet-round-dates>{" · "}{dates}</span>}
@@ -747,7 +748,7 @@ export function RunSheet({
               {withBars && (
                 <RoundBar
                   title={msg("schedule.round", { n: section.round })}
-                  done={section.folded !== null ? roundDoneWords(msgPlural, section.folded) : roundDoneText(msgPlural, section.all, settleIds)}
+                  done={section.folded !== null ? roundDoneWords(msgPlural, section.folded) : roundDoneText(msg, msgPlural, section.all, settleIds)}
                   toggle={{
                     open,
                     controls: listId,
@@ -1160,12 +1161,17 @@ function RowWithNow({
  *  final settled as a bye, setup byes waiting on the confirm) - never reads "0 of 0": it says it is a bye ("Bye", "2 byes"). A bar
  *  is drawn only over a round with rows (`roundsWithRows`, the non-empty `sections`), so `fixtures` is never empty here. */
 function roundDoneText(
+  msg: (key: MessageKey) => string,
   msgPlural: (key: string, count: number, vars?: Record<string, string | number>) => string,
   fixtures: readonly RunSheetFixture[],
   held: ReadonlySet<string>,
 ): string {
   const { done, total } = roundDone(fixtures, held);
-  return roundDoneWords(msgPlural, { done, total, rows: fixtures.length });
+  // W6 Task 14c: a stored void line is no match and no bye - it is not counted in "N byes" either. A round of void lines alone has no bye to
+  // name, so it says what the line is ("No match"), never "0 byes".
+  const rows = fixtures.filter((f) => !isStoredVoidLine(f)).length;
+  if (total === 0 && rows === 0) return msg("bracket.voidTile");
+  return roundDoneWords(msgPlural, { done, total, rows });
 }
 
 /** The bar's "N of M done" from its numbers - a shipped round's (`roundDone` over its rows) and a folded round's tally alike. */

@@ -235,6 +235,12 @@ const REST = [
   "src/server/public-site/__tests__/hub-stream-flags-db.test.ts",
   "src/server/public-site/__tests__/hub-stream-flags.test.ts",
   "src/server/public-site/__tests__/stream-presence-revalidate.test.ts",
+  // W6 app PR A (the void line is not a played match): the public fixture and schedule-paging readers and their DB suite.
+  // None begins with "c", so all three belong here rather than in C_GLOBBED; this gate reddened on them in PR #1332's CI
+  // (listed=97 vs 94).
+  "src/server/public-site/__tests__/public-fixture-void-line.test.ts",
+  "src/server/public-site/__tests__/schedule-paging-void-line.test.ts",
+  "src/server/public-site/__tests__/w6-void-line-public-readers-db.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

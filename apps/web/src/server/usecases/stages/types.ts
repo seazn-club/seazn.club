@@ -337,7 +337,7 @@ export interface GenerateOutcome {
   /** W3 app-B T7: the round the Pair just seated, sent beside `swiss_next_round` so the desk names the round it follows
    *  ({round}) and the one it warns about ({round} + 1) from ONE number, the server's - never a second count of its own. */
   swiss_paired_round?: number;
-  /** W4 T8 (FX-G2): a root knockout's Generate over a bracket that already has lines — ABSENT on a first Generate and on
+  /** W4 T8 (FX-G2): a root knockout's or double elimination's Generate over a bracket that already has lines — ABSENT on a first Generate and on
    *  every other kind. `noop`: nothing changed (the desk's "up to date"); `in_place`: newcomers `placed` in byes and the
    *  departed `vacated` (their opponents now hold byes), no line inserted or deleted; `regenerated`: the bracket crossed a
    *  power of two, so it was drawn again in this transaction with its slots carried by role (`slots`, as Rebuild says).

@@ -625,6 +625,9 @@ describe.skipIf(!HAS_DB)("org-posts auto-drafts", () => {
       await sql`update fixtures set status = 'cancelled', outcome = null where id = ${cancelled}`;
       // The withdrawal cascade's own expunge shape (withdrawal.ts: core.abandon{reason: "withdrew", expunge: true}).
       const payload = abandon === "plain" ? { reason: "rain" } : { reason: "withdrew", expunge: true };
+      // W6 Task 6: a row stored `abandoned` with NO active abandon is the generator's void (settled, like auto-advance reads it). Voiding an
+      // expunge puts the match back in play (the product re-folds it to `scheduled`), which is what holds the round - so that scene is
+      // planted as the product leaves it. (It used to be planted `abandoned` beside a voided ledger, a state the product never stores.)
       const [ab] = await sql<{ id: string }[]>`
         insert into score_events (id, fixture_id, seq, type, payload, recorded_at)
         values (${randomUUID()}, ${gone}, 1, 'core.abandon', ${sql.json(payload)}, now()) returning id`;
@@ -632,6 +635,7 @@ describe.skipIf(!HAS_DB)("org-posts auto-drafts", () => {
         await sql`insert into score_events (id, fixture_id, seq, type, payload, recorded_at, voids_event_id)
                   values (${randomUUID()}, ${gone}, 2, 'core.void', ${sql.json({ event_id: ab!.id })}, now(), ${ab!.id})`;
       }
+      if (abandon === "expunge-voided") await sql`update fixtures set status = 'scheduled' where id = ${gone}`;
       const last = await seedDecidedFixture(ctx, div, { round: 1, homeLine: "4", awayLine: "2" });
       await draft(ctx, last);
       return (await listPosts(ctx.auth, ctx.orgId)).filter((p) => p.kind === "round_recap");
@@ -644,6 +648,67 @@ describe.skipIf(!HAS_DB)("org-posts auto-drafts", () => {
     expect(await scene("plain"), "a plain recorded abandon holds the round").toHaveLength(0);
     expect(await scene("expunge-voided"), "an expunge that was voided is no longer active: it holds the round").toHaveLength(0);
   });
+
+  it("W6 round recap: a stored void line and an organiser's No result close the round, in every table kind; an open line, a held abandon and a bracket do not", async () => {
+    // The recap reads the ONE settled rule auto-advance reads (`stageOpenCount`). single-sport: football, this file's rig; the probe reads fixture
+    // status and the ledger, never the sport. The No-result ledger is planted in the writer's own shape (`core.abandon{noResult: true}`;
+    // open-count-void.test.ts drives the real producer, `resolveExternalPlay`, on league and group).
+    const NO_RESULT = { reason: "no result", noResult: true };
+    type Shape = "void line" | "no result" | "scheduled" | "in play" | "recorded abandon";
+    async function scene(kind: string, shape: Shape, opts: { lastTwice?: boolean } = {}) {
+      const ctx = await seedOrg();
+      const div = await seedDivision(ctx, { autoPosts: true });
+      await sql`update stages set kind = ${kind} where id = ${div.stageId}`;
+      await seedDecidedFixture(ctx, div, { round: 1 });
+      const odd = await seedDecidedFixture(ctx, div, { round: 1 });
+      const status = shape === "scheduled" ? "scheduled" : shape === "in play" ? "in_play" : "abandoned";
+      await sql`update fixtures set status = ${status}, outcome = null where id = ${odd}`;
+      if (shape === "no result" || shape === "recorded abandon") {
+        await sql`insert into score_events (id, fixture_id, seq, type, payload, recorded_at)
+                  values (${randomUUID()}, ${odd}, 1, 'core.abandon', ${sql.json(shape === "no result" ? NO_RESULT : { reason: "rain" })}, now())`;
+      }
+      const last = await seedDecidedFixture(ctx, div, { round: 1, homeLine: "4", awayLine: "2" });
+      await draft(ctx, last);
+      if (opts.lastTwice) await draft(ctx, last);
+      return (await listPosts(ctx.auth, ctx.orgId)).filter((p) => p.kind === "round_recap");
+    }
+    const TABLES = ["league", "group", "swiss"]; // the recap's own kinds (org-posts.ts TABLE_KINDS)
+    let checked = 0;
+    for (const kind of TABLES) {
+      // differential: today the stored void and the No result keep the round open and no recap is drafted
+      for (const shape of ["void line", "no result"] as const) {
+        const recap = await scene(kind, shape);
+        expect(recap, `${kind} / ${shape}: the round is complete`).toHaveLength(1);
+        expect(recap[0]!.autoSource).toMatchObject({ trigger: "round_complete", round_no: 1 });
+        expect(recap[0]!.bodyMd, `${kind} / ${shape}: lists the two results, never the void`).toContain("- Riverside 4–2 Northside");
+        checked++;
+      }
+      // the positive pair: a genuinely open line, and a recorded abandon that decided nobody, still withhold it
+      for (const shape of ["scheduled", "in play", "recorded abandon"] as const) {
+        expect(await scene(kind, shape), `${kind} / ${shape} holds the round`).toHaveLength(0);
+        checked++;
+      }
+    }
+    expect(TABLES.length, "the recap's three kinds").toBe(3);
+    expect(checked, "anti-vacuity: kinds x shapes").toBe(TABLES.length * 5);
+    // A second call drafts it once (the auto-once key).
+    expect(await scene("league", "void line", { lastTwice: true }), "a second call").toHaveLength(1);
+    // The question is THIS round's: an open line in a later round of the same stage does not hold round 1's recap.
+    {
+      const ctx = await seedOrg();
+      const div = await seedDivision(ctx, { autoPosts: true });
+      await seedDecidedFixture(ctx, div, { round: 1 });
+      await seedDecidedFixture(ctx, div, { round: 2 });
+      await sql`update fixtures set status = 'scheduled', outcome = null where stage_id = ${div.stageId} and round_no = 2`;
+      const last = await seedDecidedFixture(ctx, div, { round: 1 });
+      await draft(ctx, last);
+      expect((await listPosts(ctx.auth, ctx.orgId)).filter((p) => p.kind === "round_recap"), "a later round's open line").toHaveLength(1);
+    }
+    // A double elimination (or any other kind outside the recap's three) drafts no round recap at all: its void line is not a way in.
+    for (const kind of ["double_elim", "knockout", "americano"]) {
+      expect(await scene(kind, "void line"), `${kind} never drafts a round recap`).toHaveLength(0);
+    }
+  }, 120_000);
 
   // Loop R M-11 — a credited result's recap line says which: a walkover keeps its credited score and adds its tag, an
   // abandon decided by the award policy names it, and a double walkover's tag stands in the score's place (its summary's

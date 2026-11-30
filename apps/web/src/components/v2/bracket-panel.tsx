@@ -26,6 +26,7 @@ import { resolveSlotLabel } from "@/lib/slot-label";
 import { creditsNobody, unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { finalTitleTag } from "@/lib/final-title-tag";
 import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
+import { isStoredVoidLine } from "@/lib/bye-line";
 // `seatLabel` is SHARED with the draw list's `RunSheetRow`: both panels sit on
 // ?tab=fixtures and must answer the same way about the same seat, so the
 // precedence lives in one place rather than once per surface.
@@ -522,6 +523,20 @@ function DoubleElimPanel({
         </span>
       );
     };
+    // W6 Task 14c (owner option C): a stored VOID line is no match - a dashed, empty tile in its own place (the lanes keep their geometry), saying so.
+    // No names, no status, no link: there is nothing to open. The public bracket leaves the same place blank instead.
+    if (isStoredVoidLine(f)) {
+      return (
+        <span
+          key={key}
+          data-testid="bracket-void-tile"
+          className="absolute flex items-center justify-center rounded-lg border border-dashed border-[color:var(--app-hairline,#334155)] px-2.5 text-xs italic text-[color:var(--app-fg-muted,#94a3b8)]"
+          style={{ left, top, width: NODE_W, height: NODE_H }}
+        >
+          <span className="truncate">{msg("bracket.voidTile")}</span>
+        </span>
+      );
+    }
     return (
       <Link
         key={key}

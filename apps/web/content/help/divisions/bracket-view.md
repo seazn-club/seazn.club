@@ -21,6 +21,8 @@ On a phone the tree is wider than the screen, so you swipe it sideways.
 
 A slot waiting for an earlier match reads "Winner of …", and the public page shows **TBD**. A slot with no opponent reads **Bye**.
 
+In a double elimination with fewer players than the bracket has places, a losers' bracket match can end up with both places empty. It is never played. On the console it shows as a dashed **No match** tile in the tree, and as a grey row reading "No match: both places are empty in the draw" in the match list. It has no result to enter and nobody to appoint as an official. The public pages leave it out: the bracket keeps an empty space where it would be, and the **Schedule** tab, the competition page, the calendar feed and the printed draw do not list it, so there is no link to it.
+
 > **Example**
 > Five players enter a knockout. The bracket is built for eight places, so three players have a **Bye**. On the public page, the bye slots read **Bye** and the open slots read **TBD** until the earlier matches are scored.
 

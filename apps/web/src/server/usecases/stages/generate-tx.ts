@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { HttpError } from "@/lib/errors";
 import { knockoutRefusal } from "../knockout-refusal";
+import { doubleElimRefusal } from "../double-elim-refusal";
 import { swissRoundsNoticeOf, type SwissRoundsNotice } from "@/lib/swiss-rounds";
 import { EngineError } from "@seazn/engine/core";
 import { pinStageTableRules } from "@/server/engine-db/table-rules";
@@ -13,7 +14,9 @@ import { FIXTURE_DELETED_REASON } from "@/server/email-outbox/cancel";
 import { cancelBoardInvites } from "../external-play/cancel-invites";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
 import { BYE_SLOT_LABEL, isByeLine, type ByeLineRow } from "@/lib/bye-line";
-import { bracketRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
+import { DRAW_BYE_SLOT_LABEL, drawSeatKey } from "@/lib/draw-dead-seats";
+import { isReconcilingBracketKind } from "@/lib/bracket-reconcile";
+import { bracketRoleKey, doubleElimLaneFinals, doubleElimRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { courtNamesById, divisionLockState } from "../schedule";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
@@ -44,6 +47,7 @@ import { appendFixturesGenerated, divisionHasStarted, recordFixturesCleared } fr
 import {
   americanoGen,
   BRACKET_WALKOVER_KINDS,
+  drawDeadSeatsOfGen,
   EMPTY_ID_SET,
   walkoverDepartedQualifiers,
   generatedAward,
@@ -149,13 +153,23 @@ async function reconcileKnockoutGenerate(
         seq_in_round: g.seqInRound,
         ext_key: g.extKey,
       }));
-  const decision = await reconcileRootBracket(tx, { stageId: stage.id, started, active: entrants, fresh });
+  // The caller's gate (`isReconcilingBracketKind`) is the list; a kind outside it reaching here is a caller's bug, refused by name (M4).
+  if (!isReconcilingBracketKind(stage.kind)) throw new Error(`reconcileKnockoutGenerate: ${stage.kind} is not a bracket kind that reconciles`);
+  const decision = await reconcileRootBracket(tx, {
+    stageId: stage.id,
+    kind: stage.kind,
+    started,
+    active: entrants,
+    fresh,
+  });
   if (decision.kind === "regenerate") {
     // B2 fix round 2 (item 2): Start reconciles in place only. A redraw deletes every line — the slots move, printed
     // sheets stop, public pages hold the old lines — and Start has no notice to say so; Update draw (this same Generate,
     // pressed) does. So Start refuses it by name, before any write, and names the button.
     // Review I2: on a frozen Start (`waitNewcomers`) Update draw is refused too, so the refusal says unfreeze first.
-    if (inPlaceOnly) throw knockoutRefusal(waitNewcomers ? "KO_START_NEEDS_UPDATE_DRAW_FROZEN" : "KO_START_NEEDS_UPDATE_DRAW");
+    // W6 T14d: the refusal names the stage, so the door that shows it can carry Update draw (this same Generate) beside the sentence - the
+    // button sat a screen away (864-1370 px at 1280-320) and, at 320, inside the Stage tools sheet.
+    if (inPlaceOnly) throw knockoutRefusal(waitNewcomers ? "KO_START_NEEDS_UPDATE_DRAW_FROZEN" : "KO_START_NEEDS_UPDATE_DRAW", { stageId: stage.id });
     // B2 fix round 1 (I1): a redraw deletes every line, and the delete cascades into the organiser's setup on them (every
     // kind `stageAttachmentCounts` counts). Generate has no confirm, so it never takes them silently: refused by name,
     // pointing to Rebuild, whose confirm lists what it clears. Read before the delete (the counts Rebuild's dialog reads).
@@ -396,6 +410,11 @@ export async function generateStageFixturesTx(
   }
   // RB4-D4: the seed is recorded on this Generate's ledger row only when the draw was used.
   const knockoutDrawSeed = stage.kind === "knockout" && qualified === null && knockoutDraws(active, stage.config) ? swissDrawSeed(stageId) : null;
+  // W6 Task 11 (RB6-E1, RB6-E2): a double elimination below 2 is refused by NAME, before any generator call (the installed engine returns the
+  // winners' fixtures and no grand final below 2 and throws nothing). The generic check below still refuses every other kind.
+  if (stage.kind === "double_elim" && entrants.length < 2) {
+    throw doubleElimRefusal("DE_TOO_FEW_ENTRANTS", { entrants: entrants.length, stage_id: stageId });
+  }
   if (entrants.length < 2) {
     throw new EngineError("STAGE_NOT_READY", "need at least 2 active entrants to generate", {
       stageId,
@@ -463,7 +482,9 @@ export async function generateStageFixturesTx(
   // W4 T8 (FX-G2, MB-004/005; spec §6.5): a ROOT knockout that already has its lines is reconciled, never inserted into
   // by `ext_key` (6 → 7 inserted nothing and said "up to date"; 8 → 9 seated the field twice beside a second final; a
   // line that became a bye 500'd on the bye-award bulk update below). Fed stages (`config.qualified`) keep their path.
-  if (stage.kind === "knockout" && qualified === null && stage.progression === null && existing.length > 0) {
+  // W6 Task 12 (MB-007, MB-010; design §6.2, call 18): a ROOT double elimination is reconciled too, by its lane role (`doubleElimRoleKey`), and
+  // never inserted into by `ext_key` - the insert path 500'd on the bye-award bulk update whenever the new field drew more byes than the stored one.
+  if (isReconcilingBracketKind(stage.kind) && qualified === null && stage.progression === null && existing.length > 0) {
     // A reconcile never asks a seat what it is waiting for, so a progression's label on a stage that no longer has a
     // progression would sit beside an empty seat for good. A root bracket's own are the bye's and the feeder's; anything else
     // is refused before a write, as the bulk updates below refuse theirs.
@@ -542,6 +563,10 @@ export async function generateStageFixturesTx(
   } else {
     gen = generateForStage(stage.id, stage.kind, stage.config, entrants, poolIds);
   }
+
+  // W6 app A Task 4 (RB6-B1..B4): the draw's dead seats, read off the generator's output BEFORE F14 below strips a departed bye holder's
+  // award (a bye in the draw stays a bye). Only a double elimination has any; the insert marks them and never schedules their lines.
+  const drawDead = drawDeadSeatsOfGen(stage.kind, gen);
 
   // F14: the draw above was built over the FULL qualification list, so every
   // survivor sits where the published draw put them. Settle the lines that
@@ -679,6 +704,8 @@ export async function generateStageFixturesTx(
   // A fed round robin drawn before the leg was stored holds `rr-r{n}-c{m}`; the line this pass would write is the same one
   // (`rrLegacyExtKey`), so it is not inserted a second time.
   const alreadyDrawn = (g: GenFixture) => byKey.has(g.extKey) || ((stage.kind === "league" || stage.kind === "group") && byKey.has(rrLegacyExtKey(g.extKey)));
+  // (A helper, not an inline template: the row literal below must hold no inner braces, or `status-set-sweep` stops reading its status ternary.)
+  const isDrawDead = (g: GenFixture, side: "home" | "away") => drawDead.seats.has(drawSeatKey(g.extKey, side));
   const newRows = gen
     .filter((g) => !alreadyDrawn(g))
     .map((g) => {
@@ -693,16 +720,22 @@ export async function generateStageFixturesTx(
         seq_in_round: g.seqInRound,
         home_entrant_id,
         away_entrant_id,
+        // Label precedence per empty seat: a departed qualifier's seat (unchanged), then a draw-dead seat (the draw mark, W6 Task 4),
+        // then the existing bye / feeder labels.
         home_slot_label: home_entrant_id
           ? null
           : g.departedSeat === "home"
             ? BYE_SLOT_LABEL
-            : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.homeFrom)),
+            : isDrawDead(g, "home")
+              ? DRAW_BYE_SLOT_LABEL
+              : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.homeFrom)),
         away_slot_label: away_entrant_id
           ? null
           : g.departedSeat === "away"
             ? BYE_SLOT_LABEL
-            : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.awayFrom)),
+            : isDrawDead(g, "away")
+              ? DRAW_BYE_SLOT_LABEL
+              : (byeSlotLabel(g.award !== undefined) ?? matchSlotLabel(g.awayFrom)),
         ext_key: g.extKey,
         // `abandoned` is what a VOID line is in this column: the cascade
         // reaches the same state by posting `core.abandon`
@@ -710,7 +743,11 @@ export async function generateStageFixturesTx(
         // `abandoned` is in the desk's own VOID_STATUSES. There is no
         // `void` status in the fixtures table — that word is the ENGINE's
         // vocabulary for the verdict, not the column's value.
-        status: voidedExtKeys.has(g.extKey)
+        // W6 Task 5: the `drawDead ... === 2` clause is REDUNDANT here, kept as a belt. `resolveBracketSeats` (called unconditionally below, in
+        // this transaction) voids the same line first: a scheduled line whose two seats are draw-marked is dead on both sides and no departure
+        // (bracket-seats.ts, the open/open branch), and nothing reads status between this insert and that call. No test can kill it on this
+        // path (mutant measured equivalent); the setup path's own twin (setup-fixtures.ts) has no resolver before the confirm and IS killed.
+        status: voidedExtKeys.has(g.extKey) || drawDead.lines.get(g.extKey) === 2
           ? "abandoned"
           : g.award !== undefined
             ? "forfeited"
@@ -932,27 +969,38 @@ export async function generateStageFixturesTx(
   };
 }
 
-/** W4 T4 (K3, X-RB-1): a knockout line's role key (`bracketRoleKey`), counted back from ITS bracket's final. The final
- *  is read on first use, so a side with no rows (nothing generated) never asks; a side with rows and no final refuses by
- *  name (`BracketHasNoFinalError`), which rolls the Rebuild back. */
-function roleKeyOf(rows: readonly BracketRoleRow[]): (row: BracketRoleRow) => string {
+/** W4 T4 (K3, X-RB-1): a bracket line's role key, counted back from ITS bracket's final (`bracketRoleKey`); a double elimination's, from
+ *  its OWN lane's final (`doubleElimRoleKey`, W6 Task 8: the lane is part of the role). The final is read on first use, so a side with
+ *  no rows (nothing generated) never asks; a side with rows and no final refuses by name (`BracketHasNoFinalError`,
+ *  `UnknownDoubleElimLineError`), which rolls the Rebuild back. */
+function roleKeyOf(stageKind: string, rows: readonly BracketRoleRow[]): (row: BracketRoleRow) => string {
+  if (stageKind === "double_elim") {
+    let finals: ReturnType<typeof doubleElimLaneFinals> | undefined;
+    return (row) => doubleElimRoleKey(row, (finals ??= doubleElimLaneFinals(rows)));
+  }
   let finalRound: number | undefined;
   return (row) => bracketRoleKey(row, (finalRound ??= finalRoundOf(rows)));
 }
 
-/** The kinds a Rebuild carries by bracket role (`roleKeyOf`): a knockout (W4 T4, K3), and a stepladder and a page playoff
+/** The kinds a Rebuild carries by bracket role (`roleKeyOf`): a knockout (W4 T4, K3), a stepladder and a page playoff
  *  (T26c), whose `round_no` also counts from the first round, so a stepladder that gains a rung moves its final to a new
- *  round. A page playoff is always the same four lines, so for it role and position are the SAME key (an equivalent member,
- *  kept as defence in depth: removing it changes no Rebuild today, and the T26c review measured that mutant surviving). A
- *  double elimination still carries by position: its lanes need their own role keys (owed to W6, W6-double-elim.md). */
-const ROLE_CARRY_KINDS: ReadonlySet<string> = new Set(["knockout", "stepladder", "page_playoff"]);
+ *  round, and a double elimination (W6 Task 8, by lane role). A page playoff is always the same four lines, so for it role and position are the SAME key (an equivalent member,
+ *  kept as defence in depth: removing it changes no Rebuild today, and the T26c review measured that mutant surviving). */
+const ROLE_CARRY_KINDS: ReadonlySet<string> = new Set(["knockout", "stepladder", "page_playoff", "double_elim"]);
+
+/** A line that neither gives nor takes a slot in a Rebuild: a bye line (`isByeLine`, every kind), and - for a double elimination ONLY (W6 Task 8,
+ *  RB6-P3) - a stored void line (`abandoned`, no outcome: the draw's two-dead-seat line, or a departure's). `carrySlots` reads a void line as a
+ *  real one unless told, and would hand its role a slot nobody can use, or match a new real line to an old slotless row and lose the
+ *  `unscheduled` flag. Scoped to the kind because `oldRows` also feeds the pair carry: a knockout's or a round robin's void line keeps today's reading. */
+const takesNoSlot = (stageKind: string, row: ByeLineRow): boolean =>
+  isByeLine(row) || (stageKind === "double_elim" && row.status === "abandoned" && row.outcome == null);
 
 /**
  * Rebuild's delete-and-regenerate, in the CALLER's transaction (W4 T8: extracted unchanged so a knockout's Generate can
  * regenerate when the bracket crosses a power of two — `reconcileKnockoutGenerate`). Takes the division lock, refuses a
  * frozen division, a played or called line, an online game and a match's own format, cancels the boards' invites,
  * deletes the stage's fixtures, generates afresh (`generateStageFixturesTx`, its ledger row included), and carries each
- * old slot to the line that inherits it (a knockout, a stepladder and a page playoff by bracket ROLE — `ROLE_CARRY_KINDS`
+ * old slot to the line that inherits it (a knockout, a stepladder, a page playoff and a double elimination by bracket ROLE — `ROLE_CARRY_KINDS`
  * — every other kind by position). `stage` is the row
  * the caller read. Returns the write, the deleted ids and the slot counts; the caller publishes after its commit.
  */
@@ -1124,7 +1172,8 @@ export async function regenerateStageInTx(
 
   const generated = await generateStageFixturesTx(tx, auth, stageId, {});
 
-  // W4 T4 (K3, X-RB-1): a bye line neither gives nor takes a slot (`isByeLine`, every kind), and a knockout carries by
+  // W4 T4 (K3, X-RB-1): a bye line neither gives nor takes a slot (`takesNoSlot`: `isByeLine` for every kind, and a double
+  // elimination's stored void line too, W6 Task 8, on BOTH sides), and a knockout carries by
   // bracket ROLE — its `round_no` counts from the first round, so by position an 8 → 9 Rebuild handed the final's
   // slot to a semi-final. Each side is keyed against its own final. Every other kind keeps the position.
   const oldRows = before.map((r) => ({
@@ -1136,7 +1185,7 @@ export async function regenerateStageInTx(
     court_id: r.court_id,
     venue_id: r.venue_id,
     schedule_locked: r.schedule_locked,
-    bye: isByeLine(r),
+    bye: takesNoSlot(stage.kind, r),
   }));
   const newRows = generated.outcome.fixtures.map((f) => ({
     id: f.id,
@@ -1144,7 +1193,7 @@ export async function regenerateStageInTx(
     round_no: f.round_no,
     seq_in_round: f.seq_in_round,
     ext_key: f.ext_key ?? null,
-    bye: isByeLine({ ...f, ext_key: f.ext_key ?? null }),
+    bye: takesNoSlot(stage.kind, { ...f, ext_key: f.ext_key ?? null }),
   }));
   // W5 T2: a round robin drawn again by Generate carries by PAIR (a row with no key to speak of - an empty seat - keeps its own
   // id as its key, so it matches nothing).
@@ -1165,7 +1214,7 @@ export async function regenerateStageInTx(
       : carrySlots(
           oldRows,
           newRows,
-          ROLE_CARRY_KINDS.has(stage.kind) ? { before: roleKeyOf(oldRows), after: roleKeyOf(newRows) } : undefined,
+          ROLE_CARRY_KINDS.has(stage.kind) ? { before: roleKeyOf(stage.kind, oldRows), after: roleKeyOf(stage.kind, newRows) } : undefined,
         );
   const carried = [...carry.assign];
   if (carried.length > 0) {

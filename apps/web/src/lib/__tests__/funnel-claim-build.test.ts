@@ -44,6 +44,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { frozenMemberIds } from "@/server/usecases/entitlement-freeze";
 import { ENGINE_HTTP } from "@/server/api-v1/http";
+import { HttpError } from "@/lib/errors";
+import { DOUBLE_ELIM_REFUSALS } from "@/lib/double-elim-refusals";
 import { createEntrants } from "@/server/usecases/entrants";
 import { EngineError } from "@seazn/engine/core";
 import { generateStageFixturesUnpublished } from "@/server/usecases/stages";
@@ -201,6 +203,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
   // the kinds a sport refuses), so is its Generate. The counter is shared, and the last case asserts it, so a sport case
   // that is skipped or returns early cannot pass the sweep as checked.
   let sweepChecked = 0;
+  const refusalsSeen = new Map<string, number>();
   it.each(FUNNEL_SPORTS)("$key × every format builds the stage graph its card counted, writes no entrant, and the graph draws the field the organiser adds", async (sport) => {
     const n = 12;
     for (const format of ALL_FORMATS) {
@@ -230,14 +233,27 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
       expect(await entrantsOf(c.divisionId), `${label}: no entrant`).toEqual([]);
       expect(await stampedOn(c.draftId), `${label}: the draft names its competition`).toBe(c.competitionId);
       const auth: AuthCtx = { orgId: c.orgId, via: "session", userId: c.userId, role: "owner", keyId: null };
-      // An empty roster crashes nothing: Generate on the empty field is the engine's named refusal (STAGE_NOT_READY), which
-      // the API answers with its own mapped status (ENGINE_HTTP) — a 4xx, never a 500 — and writes no fixture.
+      // An empty roster crashes nothing: Generate on the empty field is a NAMED refusal, answered with a 4xx, never a 500, and writes no fixture.
+      // Which refusal depends on the first stage's kind: the engine's STAGE_NOT_READY for every kind but a double elimination, which the app refuses
+      // itself before any engine call (W6 Task 11, RB6-E1: DE_TOO_FEW_ENTRANTS, an HttpError carrying its code and the table's status).
+      // The expectation is read off the refusal tables, never typed here.
       const empty = await generateStageFixturesUnpublished(auth, stored[0]!.id).then(
-        (o) => ({ code: "generated", created: o.created }),
-        (e: unknown) => ({ code: EngineError.is(e) ? e.code : String((e as Error).message), created: 0 }),
+        (o) => ({ code: "generated", status: 0, created: o.created }),
+        (e: unknown) => ({
+          code: EngineError.is(e) ? e.code : e instanceof HttpError && e.code ? e.code : String((e as Error).message),
+          status: EngineError.is(e) ? ENGINE_HTTP[e.code] : e instanceof HttpError ? e.status : 0,
+          created: 0,
+        }),
       );
-      expect(empty.code, `${label}: Generate on no entrant is the named refusal`).toBe("STAGE_NOT_READY");
-      expect(ENGINE_HTTP.STAGE_NOT_READY, "premise: the API answers it as a client error").toBeLessThan(500);
+      const refusal =
+        stored[0]!.kind === "double_elim"
+          ? { code: "DE_TOO_FEW_ENTRANTS" as const, status: DOUBLE_ELIM_REFUSALS.DE_TOO_FEW_ENTRANTS.status }
+          : { code: "STAGE_NOT_READY" as const, status: ENGINE_HTTP.STAGE_NOT_READY };
+      expect(empty.code, `${label}: Generate on no entrant is the named refusal`).toBe(refusal.code);
+      expect(empty.status, `${label}: the API answers it with the refusal's own status`).toBe(refusal.status);
+      refusalsSeen.set(refusal.code, (refusalsSeen.get(refusal.code) ?? 0) + 1);
+      expect(refusal.status, "premise: the API answers it as a client error").toBeLessThan(500);
+      expect(refusal.status, "premise: the refusal's status is a real one").toBeGreaterThanOrEqual(400);
       expect(
         (await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${stored[0]!.id}`)[0]!.n,
         `${label}: no fixture row on the empty field`,
@@ -268,6 +284,11 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
   it("anti-vacuity: the sweep above claimed every funnel sport × every funnel format", () => {
     expect(FUNNEL_SPORTS.length * ALL_FORMATS.length, "premise: the sweep has pairs to claim").toBeGreaterThan(0);
     expect(sweepChecked, "every pair was claimed and checked").toBe(FUNNEL_SPORTS.length * ALL_FORMATS.length);
+    // Both refusals were actually reached (a sweep that only ever met one would leave the other branch untested): the double elimination's own
+    // refusal on every sport's double-elimination format, the engine's on all the rest.
+    expect(refusalsSeen.get("DE_TOO_FEW_ENTRANTS") ?? 0, "the double elimination's refusal was reached").toBeGreaterThan(0);
+    expect(refusalsSeen.get("STAGE_NOT_READY") ?? 0, "the engine's refusal was reached").toBeGreaterThan(0);
+    expect([...refusalsSeen.values()].reduce((a, b) => a + b, 0), "every pair met exactly one refusal").toBe(sweepChecked);
   });
 
   it("no entrants, every funnel sport, every format's empty case: the division named as the dictionary names its sport", async () => {

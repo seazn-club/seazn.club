@@ -15,9 +15,20 @@
 import type { Tx } from "@/lib/db";
 import { isByeLine, type ByeLineRow } from "@/lib/bye-line";
 import type { BracketRoleRow } from "@/lib/bracket-role";
-import { KNOCKOUT_IDENTITY, knockoutLines, planReconcile, type SeatRef } from "@/lib/bracket-reconcile";
+import {
+  DOUBLE_ELIM_IDENTITY,
+  KNOCKOUT_IDENTITY,
+  doubleElimLines,
+  knockoutLines,
+  planReconcile,
+  type ReconcilePlan,
+  type ReconcilingBracketKind,
+  type SeatRef,
+} from "@/lib/bracket-reconcile";
 import { byeLineCandidates, chooseByeLine, reopenByeLine, vacateLineToBye } from "./bracket-lines";
 import { knockoutRefusal } from "./knockout-refusal";
+// The file, not the `./stages` barrel: the barrel loads generate-tx, which loads this driver.
+import { reworkDrawDeadSeats } from "./stages/draw-dead";
 
 /** The driver was asked to reconcile a stage with no lines. A first Generate is not a reconcile: the caller branches here
  *  only when lines exist, so this is a caller's bug, refused by name. */
@@ -30,6 +41,10 @@ export class BracketReconcileNoLinesError extends Error {
 
 export interface ReconcileInput {
   stageId: string;
+  /** The bracket's kind: its line identity (a knockout's role against its one final, a double elimination's role against its lane's), and what
+   *  a change in place may do. REQUIRED (Task 12b, M4): an absent kind read as a knockout would skip a double elimination's draw-mark re-work in
+   *  silence, so a caller names it. */
+  kind: ReconcilingBracketKind;
   /** The division has started, or a line of the stage has (`divisionHasStarted` / `stageHasStarted`). */
   started: boolean;
   /** The active field in DRAW order (`knockoutDrawOrder`): newcomers are placed in this order. */
@@ -87,16 +102,21 @@ export async function reconcileRootBracket(tx: Tx, input: ReconcileInput): Promi
 
   const regenerate = { kind: "regenerate" as const, placed: newcomers, vacated: departed, vacatedSeats: departed.length + orphans.length };
   if (unreadable) return regenerate;
-  const plan = planReconcile(
-    knockoutLines(existing),
-    knockoutLines(input.fresh),
-    { existing: KNOCKOUT_IDENTITY, fresh: KNOCKOUT_IDENTITY },
-    { active, seated },
-  );
+  const doubleElim = input.kind === "double_elim";
+  const roster = { active, seated };
+  // A stored line outside a double elimination's four names cannot exist (a bracket takes no Add match, `ad-hoc.ts`); `doubleElimLines` refuses
+  // one by name (`UnknownDoubleElimLineError`) rather than key it.
+  const plan: ReconcilePlan = doubleElim
+    ? planReconcile(doubleElimLines(existing), doubleElimLines(input.fresh), { existing: DOUBLE_ELIM_IDENTITY, fresh: DOUBLE_ELIM_IDENTITY }, roster)
+    : planReconcile(knockoutLines(existing), knockoutLines(input.fresh), { existing: KNOCKOUT_IDENTITY, fresh: KNOCKOUT_IDENTITY }, roster);
   if (plan.kind === "regenerate") return regenerate;
   const place = plan.kind === "in_place" ? plan.place : [];
   const vacates = [...(plan.kind === "in_place" ? plan.vacate : []), ...orphans];
   if (place.length === 0 && vacates.length === 0) return noop;
+  // W6 Task 12: a double elimination takes a newcomer in place (a bye reopens; the draw's dead seats are re-worked, which only ever REVIVES a
+  // seat) but never a departure: a match that becomes a bye would make the seat its loser feeds dead, a direction nothing here writes (the
+  // re-work's increasing half is not built). A departure before Start is the draw made again - Rebuild's own body, slots carried by lane role.
+  if (doubleElim && vacates.length > 0) return regenerate;
 
   // Decided before any write: each vacate is on a match whose other side stays, and the byes go round.
   const byId = new Map(existing.map((l) => [l.id, l]));
@@ -123,6 +143,8 @@ export async function reconcileRootBracket(tx: Tx, input: ReconcileInput): Promi
     if (lineId === null) throw new Error(`reconcileRootBracket: no bye left for ${newcomer}, though ${byes} were counted for ${place.length}`);
     const done = await reopenByeLine(tx, lineId, newcomer);
     touched.push(done.fixtureId, done.nextId);
+    // W6 (call 38): the re-work runs LAST, after the surgery, so it is the one writer of the draw marks. Only a double elimination has any.
+    if (doubleElim) touched.push(...(await reworkDrawDeadSeats(tx, input.stageId, done.fixtureId)));
   }
   return { kind: "in_place", placed: place, vacated: departed, vacatedSeats: vacates.length, touched: [...new Set(touched)] };
 }

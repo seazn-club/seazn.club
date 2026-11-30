@@ -837,7 +837,8 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
         </svg>
         {layout.nodes.map((n) => {
           const f = byId.get(n.fixtureId);
-          if (!f) return null;
+          // A void line (`noMatch`) keeps its slot - the layout above counted it - and draws nothing: the public screen leaves it out.
+          if (!f || f.noMatch === true) return null;
           const top = n.lane === "WB" ? wbY(n.col, n.row) - NODE_H / 2 : n.lane === "LB" ? lbY(n.col, n.row) - NODE_H / 2 : gfY - NODE_H / 2;
           const left = n.lane === "GF" ? gfX + n.col * COL_W : n.col * COL_W;
           return (

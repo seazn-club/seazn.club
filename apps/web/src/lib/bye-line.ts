@@ -2,7 +2,7 @@
 // so it never takes a court or a time. Client-safe (no server import), so the server's placement writers, the board and
 // Rebuild's slot carry can all read the same answer. Its SQL twin is `byeLineSql` (server/engine-db/system-bye-sql.ts);
 // both are held to one table of shapes (lib/__tests__/bye-line-shapes.ts).
-import { isSwissByeShellExtKey } from "@/lib/swiss-shell";
+import { isSwissByeShellExtKey } from "./swiss-shell";
 
 /** The slot label stamped on a bye's PHANTOM side — the seat the bracket pads out and nobody ever occupies (W4 ruling
  *  D7: one authority, in `lib/` so a client-safe reader can import it). Stamped by both generation paths
@@ -34,6 +34,23 @@ function isSystemBye(f: ByeLineRow): boolean {
   if (f.home_entrant_id !== null && f.away_entrant_id !== null) return false;
   const seat = f.home_entrant_id ?? f.away_entrant_id;
   return seat === null || o.winner === seat;
+}
+
+/** A stored VOID line (W6): `abandoned`, no outcome, both seats empty - a double elimination's draw-dead line (two dead seats, RB6-E6), the one
+ *  shape `draw-dead.ts` reads as void and the desk must never read as a match that has begun. The ONE spelling: the re-work, the desk's begun count
+ *  (`matchesBegun`, run-sheet-groups.ts) and the tests read this. NOT yet the only spelling: `generate-tx.ts` (`takesNoSlot`), `fed-seats.ts` and
+ *  `bracket-seats.ts` still write the shape inline (some without the seat check), and the open count's SQL reading is a different question (settled,
+ *  not begun; `cancelled` is settled there and a begun match here - stored-void-line-shape.test.ts pins both). Not a bye line (`isByeLine`): a bye holds
+ *  one seat and an award. */
+export function isStoredVoidLine(f: Pick<ByeLineRow, "status" | "home_entrant_id" | "away_entrant_id"> & { outcome?: unknown }): boolean {
+  return f.status === "abandoned" && f.outcome == null && f.home_entrant_id === null && f.away_entrant_id === null;
+}
+
+/** The rows with every stored void line (`isStoredVoidLine`) left out, order kept. The ONE filter the surfaces that do not show a void line share
+ *  (W6 Task 14c, owner option C): the public schedule, the paged schedule's grouping and the officials list. The organiser's own surfaces (run
+ *  sheet, bracket tile, match page) show the line and read the predicate instead; the public bracket keeps the slot (geometry) and reads it too. */
+export function withoutVoidLines<T extends Pick<ByeLineRow, "status" | "home_entrant_id" | "away_entrant_id"> & { outcome?: unknown }>(rows: readonly T[]): T[] {
+  return rows.filter((f) => !isStoredVoidLine(f));
 }
 
 /** A bye line's PHANTOM side: the EMPTY side carrying the bye slot label (home first), or null when neither is. A seated

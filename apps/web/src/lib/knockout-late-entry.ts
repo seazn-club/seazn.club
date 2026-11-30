@@ -17,6 +17,7 @@
 //
 // Pure and client-safe.
 import { chooseByeLine, type ByeLineCandidate } from "@/lib/bracket-reconcile";
+import { doubleElimLane } from "@/lib/bracket-role";
 
 /** W4 T19 (K13; B3 re-review): the reason a REINSTATED player's arrival answers `refused` — their place in the bracket has
  *  been played on (a round-1 loser by play, a winner walked over later, a bye carried past round 1, a finished bracket),
@@ -54,6 +55,11 @@ export interface LateLine {
    *  names no loser), and a reopened bye does not revive it, so such a bye is never case (1). Reachable only as a bracket
    *  of four with third place that lost a player before Start. */
   loserFed: boolean;
+  /** W6 (RB6-L4, call 25; Task 10 for a withdrawn line): reopening this bye - or reversing this withdrawn line's walkover - would empty a losers'-bracket line that has started - the holder a settled draw bye carried on
+   *  (or an entrant who advanced by bye through an LB line the reopened bye changes) has already started their next match there. Always
+   *  false in a single elimination, whose byes feed no losers' bracket. On 10.0.x it cannot fire on its own (the winners'-bracket match
+   *  that feeds that seat must be decided first, and that closes the bye by `nextStarted`); PR B's crossed drops make it reachable. */
+  lbMovedOn: boolean;
   /** The entrant a withdrawal's walkover on this line was written AGAINST (`outcome.loser`), else null. Read by the tap on
    *  a REINSTATED entrant (`decideWaitingEntrant`): only their own walkover is theirs to reverse. */
   walkoverLoser: string | null;
@@ -95,7 +101,7 @@ function holderOf(line: LateLine): string | null {
 function openByes(lines: readonly LateLine[]): (ByeLineCandidate & { seed: number | null })[] {
   const out: (ByeLineCandidate & { seed: number | null })[] = [];
   for (const l of lines) {
-    if (l.reason !== "bye" || l.withdrawnSeat !== null || l.nextStarted || l.loserFed) continue;
+    if (l.reason !== "bye" || l.withdrawnSeat !== null || l.nextStarted || l.loserFed || l.lbMovedOn) continue;
     const holderId = holderOf(l);
     if (holderId === null) continue;
     out.push({ lineId: l.id, holderId, drawPosition: l.drawPos, seed: l.holderSeed });
@@ -106,10 +112,12 @@ function openByes(lines: readonly LateLine[]): (ByeLineCandidate & { seed: numbe
 /** Case (2)'s line: a withdrawn seat on a match nothing was played on (walked over by the withdrawal, or not yet), its
  *  winner not started round 2. Each condition is the ONE guard for its rule (a second covering it would be a guard no
  *  reachable state could kill): a withdrawn bye holder's line is out by `reason === "bye"` alone (X-LE-7); a line played
- *  before its player left is out by `played`; a walkover winner already in round 2 by `nextStarted` (X-LE-9). */
+ *  before its player left is out by `played`; a walkover winner already in round 2 by `nextStarted` (X-LE-9); a line whose reversal
+ *  would empty a losers'-bracket seat that has started by `lbMovedOn` (W6 Task 10, the planner's call: the release plan would refuse it
+ *  409 NEXT_MATCH_STARTED, so the decision asks first and the answer is the next case). */
 function withdrawnSlot(lines: readonly LateLine[]): { line: LateLine; seat: "home" | "away"; reverse: boolean } | null {
   const eligible = lines
-    .filter((l) => l.withdrawnSeat !== null && l.reason !== "bye" && !l.played && !l.nextStarted)
+    .filter((l) => l.withdrawnSeat !== null && l.reason !== "bye" && !l.played && !l.nextStarted && !l.lbMovedOn)
     .sort((a, b) => a.seq - b.seq);
   const line = eligible[0];
   if (line === undefined) return null;
@@ -139,8 +147,28 @@ export function decideKnockoutLateEntry(input: KnockoutLateInput): KnockoutLateD
 export function decideWaitingEntrant(input: KnockoutLateInput & { entrantId: string; holdsSeat: boolean }): KnockoutLateDecision {
   if (!input.holdsSeat) return decideKnockoutLateEntry(input);
   const own = input.lines.find((l) => l.home === input.entrantId || l.away === input.entrantId);
-  if (own !== undefined && own.reason === "withdrew" && own.walkoverLoser === input.entrantId && !own.played && !own.nextStarted) {
+  if (own !== undefined && own.reason === "withdrew" && own.walkoverLoser === input.entrantId && !own.played && !own.nextStarted && !own.lbMovedOn) {
     return { case: "withdrawn_slot", lineId: own.id, seat: own.home === input.entrantId ? "home" : "away", reverse: true };
   }
   return noSlot(input);
+}
+
+/**
+ * W6 Task 9: the append locks a placing path takes on a double elimination, as id groups in LOCK ORDER - ascending `round_no`, one
+ * `lockSwissBoardAppends` call per group (it sorts by id WITHIN one call only). The groups are winners'-bracket round 1, the lines it feeds
+ * (round 2), then the losers' bracket's first and second rounds - the only LB rounds a re-work can write (a reopened bye changes LB rounds 1 and 2
+ * only, proved by the sweep in lib/__tests__/draw-rework.test.ts). One pass over every id would order across rounds by uuid and can invert
+ * against a scorer's `lockStageSeats` (`bracketOrder`, ascending `(round_no, id)`): 40P01. Lanes come from `ext_key`, never from `round_no`.
+ * An empty group (a field of two has no losers' bracket) is omitted.
+ */
+export function lateEntryLockRounds(rows: readonly { id: string; round_no: number; ext_key: string | null }[]): string[][] {
+  const wb = rows.filter((r) => doubleElimLane(r.ext_key) === "WB");
+  const lb = rows.filter((r) => doubleElimLane(r.ext_key) === "LB");
+  const lbRounds = [...new Set(lb.map((r) => r.round_no))].sort((a, b) => a - b).slice(0, 2);
+  const groups = [
+    wb.filter((r) => r.round_no === 1),
+    wb.filter((r) => r.round_no === 2),
+    ...lbRounds.map((round) => lb.filter((r) => r.round_no === round)),
+  ];
+  return groups.filter((g) => g.length > 0).map((g) => g.map((r) => r.id).sort());
 }

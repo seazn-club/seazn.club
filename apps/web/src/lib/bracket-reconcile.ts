@@ -14,7 +14,7 @@
 //
 // Client-safe and import-light, like lib/bracket-role.ts. The surgeries and the driver are the server's
 // (server/usecases/bracket-lines.ts, server/usecases/bracket-reconcile.ts).
-import { bracketRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
+import { bracketRoleKey, doubleElimLaneFinals, doubleElimRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
 
 /** What makes two lines "the same line" across a reconcile. */
 export interface LineIdentity<L> {
@@ -56,6 +56,23 @@ export function knockoutLines<R extends BracketRoleRow>(rows: readonly R[]): Kno
  *  at every size, so two brackets of the same size share every key and two of different sizes do not. */
 export const KNOCKOUT_IDENTITY: LineIdentity<KnockoutLine> = {
   key: (line) => bracketRoleKey(line, line.final_round),
+};
+
+/** A double-elimination line stamped with its OWN stage's lane finals, so its role key needs nothing else. */
+export type DoubleElimLine<R extends BracketRoleRow = BracketRoleRow> = R & { finals: ReturnType<typeof doubleElimLaneFinals> };
+
+/** W6 app PR A Task 12 (MB-007, MB-010; design §6.5 "no second identity"): stamp each row with its stage's lane finals
+ *  (`doubleElimLaneFinals`; a stored line outside the four a double elimination names refuses by name, `UnknownDoubleElimLineError`). */
+export function doubleElimLines<R extends BracketRoleRow>(rows: readonly R[]): DoubleElimLine<R>[] {
+  if (rows.length === 0) return [];
+  const finals = doubleElimLaneFinals(rows);
+  return rows.map((r) => ({ ...r, finals }));
+}
+
+/** A double-elimination line's identity: its lane role (`doubleElimRoleKey`, the one Rebuild carries slots by), so two fields of the same
+ *  frame share every key and a frame that grew or shrank shares none of the lanes' depths. */
+export const DOUBLE_ELIM_IDENTITY: LineIdentity<DoubleElimLine> = {
+  key: (line) => doubleElimRoleKey(line, line.finals),
 };
 
 /** The set of keys, or null when a key repeats: a repeated key is no identity, and the planner never guesses which line
@@ -125,11 +142,17 @@ export function chooseByeLine(lines: readonly ByeLineCandidate[], seeds: Readonl
   return best?.line.lineId ?? null;
 }
 
+// The list lives in its own import-free leaf (reconciling-bracket-kinds.ts) so tools/matrix's model can read it under plain node; re-exported
+// here so every existing importer of this module is untouched.
+import { RECONCILING_BRACKET_KINDS, isReconcilingBracketKind, type ReconcilingBracketKind } from "./reconciling-bracket-kinds.ts";
+export { RECONCILING_BRACKET_KINDS, isReconcilingBracketKind };
+export type { ReconcilingBracketKind };
+
 /** The division statuses that mean it has started (`DIVISION_STARTED_STATUSES`, usecases/stages/helpers.ts; `ENTRANT_LIST_LOCKED_STATUSES`). */
 const DIVISION_STARTED: readonly string[] = ["active", "completed"];
 
 /**
- * W4 B2 fix round 1 (item 6, controller ruling): is Generate — worded "Update draw" — offered on this stage? A ROOT knockout
+ * W4 B2 fix round 1 (item 6, controller ruling): is Generate — worded "Update draw" — offered on this stage? A ROOT knockout or double elimination
  * (no progression, no stored `qualified` field: the stage the reconcile serves, usecases/stages/generate-tx.ts `reconcileKnockoutGenerate`) that
  * already has lines, in a division that has not started, whose active roster no longer matches its seats (`rosterDrifted`: the
  * panel's `getStageRosterDrift` answer has a ghost or an unplaced entrant). Its first Generate made the stage `active`, so the
@@ -148,7 +171,7 @@ export function knockoutUpdateDrawOffered(args: {
   rosterDrifted: boolean;
 }): boolean {
   const { stage } = args;
-  if (stage.kind !== "knockout" || stage.progression != null) return false;
+  if (!isReconcilingBracketKind(stage.kind) || stage.progression != null) return false;
   const config = stage.config;
   if (typeof config === "object" && config !== null && Array.isArray((config as { qualified?: unknown }).qualified)) return false;
   if (args.divisionStatus === undefined || DIVISION_STARTED.includes(args.divisionStatus)) return false;

@@ -19,6 +19,7 @@ import { finalTitleTag } from "@/lib/final-title-tag";
 import { ForfeitTagChip } from "./forfeit-tag-chip";
 import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
+import { withoutVoidLines } from "@/lib/bye-line";
 import { scheduleRoundGroups, sharedRoundNames } from "@/lib/schedule-round-groups";
 // Every word here arrives finished, in the ORG's locale (P6 fix round 1 #2,
 // N1d d5, N1e e5). This is a Client Component ("use client" above) with no
@@ -438,7 +439,7 @@ export function ScorebugRow({
 }
 
 export function Schedule({
-  fixtures,
+  fixtures: allFixtures,
   entrantNames,
   entrantStatuses,
   divisionPath,
@@ -452,6 +453,9 @@ export function Schedule({
   locale,
   watch,
 }: ScheduleProps) {
+  // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match and nothing a spectator can act on - it is left
+  // out of every view, whole-division reads included (`withoutVoidLines`, the one filter the paged schedule's seam shares).
+  const fixtures = withoutVoidLines(allFixtures);
   const [entrant, setEntrant] = useState<string>("");
   // Day view first (fixtures by date) — matches how a spectator reads a
   // timetable on the day. Round view stays a click away for bracket-style flow.

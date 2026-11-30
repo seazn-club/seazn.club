@@ -26,6 +26,8 @@ import { deferred } from "@/lib/deferred";
 import { msgFor } from "@/lib/messages-i18n";
 import { dispatchNow, enqueueEmail, expiryWithin, recipientLocale } from "@/server/email-outbox";
 import { resolveSlotLabel } from "@/lib/slot-label";
+import { isStoredVoidLine, withoutVoidLines } from "@/lib/bye-line";
+import { knockoutRefusal } from "./knockout-refusal";
 import { unseatedForfeitLoserName, unseatedWithdrew } from "@/lib/forfeit-tag";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import { createClaimInvite, type ClaimRow } from "./person-claims";
@@ -416,14 +418,16 @@ async function engineInput(
   const fixtureRows = await tx<{
     id: string; scheduled_at: string; court_id: string | null; pool_id: string | null;
     stage_id: string; division_id: string; home_entrant_id: string | null; away_entrant_id: string | null;
+    status: string; outcome: unknown;
   }[]>`
     select id, scheduled_at, court_id, pool_id, stage_id, division_id,
-           home_entrant_id, away_entrant_id
+           home_entrant_id, away_entrant_id, status, outcome
     from fixtures
     where division_id = ${divisionId} and scheduled_at is not null
       and status <> 'decided'
     order by scheduled_at, id`;
-  const fixtures: OfficialFixture[] = fixtureRows.map((f) => {
+  // W6 T14c fix round 1: a double elimination's void line is no match, so no official is proposed for it (one that still holds a time reads as a line).
+  const fixtures: OfficialFixture[] = withoutVoidLines(fixtureRows).map((f) => {
     const start = new Date(f.scheduled_at).getTime();
     return {
       id: f.id,
@@ -562,6 +566,10 @@ export async function applyOfficialAssignments(
       if (owned.length !== fixtureIds.length) {
         throw new HttpError(422, "assignment references a fixture outside this division");
       }
+      // W6 T14c fix round 1: a void line is no match - one in the set refuses the whole apply, ahead of the delete below (nothing is written).
+      const held = await tx<{ status: string; outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null }[]>`
+        select status, outcome, home_entrant_id, away_entrant_id from fixtures where division_id = ${divisionId} and id in ${tx(fixtureIds)}`;
+      if (held.some(isStoredVoidLine)) throw knockoutRefusal("VOID_LINE_NOT_A_MATCH");
     }
 
     // Response carry-over (v11): re-running auto must not reset an official's
@@ -633,8 +641,11 @@ export async function patchFixtureOfficials(
   input: PatchFixtureOfficialsInput,
 ): Promise<{ officials: unknown }> {
   const { officials, emailIds } = await withTenant(auth.orgId, async (tx) => {
-    const [fixture] = await tx<{ id: string }[]>`select id from fixtures where id = ${fixtureId}`;
+    const [fixture] = await tx<{ id: string; status: string; outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null }[]>`
+      select id, status, outcome, home_entrant_id, away_entrant_id from fixtures where id = ${fixtureId}`;
     if (!fixture) throw new HttpError(404, "fixture not found");
+    // W6 T14c fix round 1: a void line is no match, so it takes no official (an empty set only clears, and stays open).
+    if (input.set.length > 0 && isStoredVoidLine(fixture)) throw knockoutRefusal("VOID_LINE_NOT_A_MATCH");
     // Same carry-over rule as the auto path: a re-set that keeps the same
     // (official, role) must not reset the official's response or re-notify.
     const priorRows = await tx<PriorAssignment[]>`

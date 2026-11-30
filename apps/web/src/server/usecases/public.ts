@@ -32,6 +32,7 @@ import {
   publicOrgRefKey,
 } from "@/server/public-site/public-ref-cache";
 import { HttpError } from "@/lib/errors";
+import { isStoredVoidLine, withoutVoidLines } from "@/lib/bye-line";
 import { rateLimit } from "@/lib/rate-limit";
 import { log } from "@/server/logger";
 import { toLocale } from "@/lib/i18n-constants";
@@ -574,7 +575,8 @@ export async function publicSchedule(
     // null for both. venue_name/court_name (derived, disambiguated via
     // public-site/data.ts's withCourtVenueNames — same helper the HTML
     // schedule page uses) are what a consumer should render instead.
-    const fixtures = (await withCourtVenueNames(rawFixtures)).map((f) => ({
+    // W6 Task 14c fix round 1 (I1): a stored void line is no match - the list leaves it out, as the public schedule page does.
+    const fixtures = (await withCourtVenueNames(withoutVoidLines(rawFixtures))).map((f) => ({
       ...f,
       // W4 (V499; review m-8): a joint-winners final reads `decided` with a null outcome - this says why.
       joint_winners_at: f.joint_winners_at == null ? null : isoDateTime(f.joint_winners_at),
@@ -888,7 +890,8 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
              scheduled_at, venue, court_label, status, outcome,
              summary, last_seq, stream_url, is_final, third_place, joint_winners_at
       from public_fixtures_v where id = ${fixtureId} limit 1`;
-    if (!row) throw new HttpError(404, "fixture not found");
+    // W6 Task 14c fix round 1 (I1): a stored void line has no public match - the same 404 an unknown id gets, as the page's own loader answers.
+    if (!row || isStoredVoidLine(row)) throw new HttpError(404, "fixture not found");
     // P9 cutover (finding #2): same treatment as publicSchedule above —
     // venue_name/court_name replace the frozen venue/court_label. The context
     // needs only the row's own ids, so it reads alongside (T4).
