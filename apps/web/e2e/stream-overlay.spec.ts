@@ -39,12 +39,12 @@ import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
 import { sponsorShortLinkText } from "../src/lib/sponsor-clicks";
-import { POLL_MS, SETTLED_POLL_MS } from "../src/components/public-site/match-centre/use-live-fixture";
 import { OVERLAY_REALTIME_PURPOSE, realtimeTokenPath } from "../src/components/public-site/live-score-data";
 import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
-import { watchFixtureRealtime } from "./realtime-propagation-kit";
+import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
 import {
   HOCKEY_CARD_TONES,
+  PUSH_STEP_MS,
   STREAM_URL,
   clearStreamingOverride,
   denyOverlay,
@@ -734,25 +734,22 @@ test.describe("the overlay puts the right score on air", () => {
 // — in two sports whose deciding writes differ in shape (a badminton rally,
 // a cricket innings summary).
 //
-// BOTH transports died at `decided`, so each is held to its own budget, and
-// each step RECORDS which transport carried it rather than assuming one. On
-// CI's stub Supabase host the overlay stays on the poll. A card-up step is
-// polled from an OPEN fixture (every POLL_MS); a card-down step from a
-// SETTLED one (every SETTLED_POLL_MS, the bounded post-match window) — both
-// budgets derived from the hook's own constants (AGENTS.md #20). Where a
-// private channel really SUBSCRIBES (a server with the ES256 signing key) and
-// stayed subscribed across the whole step, the step must land well under
-// POLL_MS: the channel survived `decided`. A step that neither transport
-// delivers within the slowest path's budget fails, naming the transport.
+// Per-sport overlay T2 (I-3): there is no poll on any host any more. The page
+// reads once when its channel joins and once per pushed change, and the live
+// module never stops listening at `decided` — so EVERY step arrives by push,
+// card up and card down alike (there is no settled tier without a poll), and
+// each is held to the one push budget, PUSH_STEP_MS (= KEEPALIVE_MS: a change
+// slower than one keepalive period is no faster than proof of life). The page
+// must JOIN its channel first: on CI's bridge build a page that never joins
+// FAILS (`requireRealtime`); elsewhere nothing could ever take the card down,
+// so the case is skipped as a declared degradation, never passed. Each step
+// RECORDS the transport that carried it, and it must be the joined one for the
+// WHOLE step (`data-transport` before === after: "realtime", or "bridge" on CI).
 // ===========================================================================
 
-const SLACK_MS = 15_000;
-/** Poll path, from an open fixture (the card goes up). */
-const OPEN_POLL_STEP_MS = POLL_MS + SLACK_MS;
-/** Poll path, from a settled fixture (the card comes down). */
-const SETTLED_POLL_STEP_MS = SETTLED_POLL_MS + SLACK_MS;
-/** Realtime path: a push, not a poll. */
-const REALTIME_STEP_MS = POLL_MS / 2;
+/** The transports a JOINED page reports (`data-transport`): the realtime channel, or CI's e2e bridge in its place. */
+const JOINED_TRANSPORTS = ["realtime", "bridge"] as const;
+type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
 const UNDO_CASES = [
   {
@@ -784,7 +781,7 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
     test(`${c.sportKey}: decide → card up → undo → down → re-decide → up → undo → down, never reloaded`, async ({
       browser,
     }) => {
-      test.setTimeout(120_000 + 2 * OPEN_POLL_STEP_MS + 2 * SETTLED_POLL_STEP_MS);
+      test.setTimeout(120_000 + 4 * PUSH_STEP_MS);
       const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const ownerPage = await owner.newPage();
       const page = await anonPage(browser);
@@ -797,6 +794,8 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
         });
         await c.approach(ownerPage.request, r);
 
+        // Armed BEFORE the navigation: the token request fires from a mount effect.
+        const watch = await watchFixtureRealtime(page, r.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
         await page.goto(`/overlay/fixtures/${r.fixtureId}`);
         const root = page.getByTestId("ovl-root");
         await expect(root).toHaveCount(1);
@@ -806,46 +805,43 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
         page.on("framenavigated", (frame) => {
           if (frame === page.mainFrame()) reloads++;
         });
-        // Give a real channel its chance to subscribe before the first write, so a step is not sent mid-handshake.
-        // `waitForFunction(fn, arg, options)`: options is the THIRD argument (see the private-realtime test). Whether
-        // it subscribed is NOT taken from here — every step reads the transport itself, below.
-        await page
-          .waitForFunction(
-            () => document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") === "realtime",
-            undefined,
-            { timeout: 8_000 },
-          )
-          .catch(() => {});
-        const transport = async (): Promise<"realtime" | "poll"> => {
+        // The channel joins before the first write, so no step is sent mid-handshake. No channel: on a bridge build that
+        // is the failure (`realtimeJoined` fails it); elsewhere the page holds its one read and nothing can take a card
+        // down, so the case cannot run — declared, never passed.
+        test.skip(!(await realtimeJoined(watch, `${c.sportKey} undo`)), "no realtime channel joined (declared above): no step can arrive without a poll");
+        // And the PAGE says so (its `joined` read is the hook's, a step behind the stream's headers). `waitForFunction(fn,
+        // arg, options)`: options is the THIRD argument.
+        await page.waitForFunction(
+          (joinedOnes) => joinedOnes.includes(document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ?? ""),
+          [...JOINED_TRANSPORTS] as string[],
+          { timeout: 15_000 },
+        );
+        const transport = async (): Promise<JoinedTransport> => {
           const t = await root.getAttribute("data-transport");
-          expect(["realtime", "poll"], `data-transport is one of the two transports, got ${t}`).toContain(t);
-          return t as "realtime" | "poll";
+          expect(JOINED_TRANSPORTS, `data-transport is a joined channel (no poll since T2), got ${t}`).toContain(t);
+          return t as JoinedTransport;
         };
         const paths: string[] = [];
 
         const cardIs = async (up: boolean, step: string) => {
-          // The slowest path this step can legitimately take: the poll, at the rate of the tier the page is in.
-          const pollBudget = up ? OPEN_POLL_STEP_MS : SETTLED_POLL_STEP_MS;
           const before = await transport();
           const t0 = Date.now();
           const delivered = up
-            ? expect(card).toHaveAttribute("data-slate-state", "ended", { timeout: pollBudget })
-            : expect(card).toHaveCount(0, { timeout: pollBudget });
+            ? expect(card).toHaveAttribute("data-slate-state", "ended", { timeout: PUSH_STEP_MS })
+            : expect(card).toHaveCount(0, { timeout: PUSH_STEP_MS });
           await delivered.catch(async (e: unknown) => {
             throw new Error(
-              `${c.sportKey} ${step}: NEITHER transport delivered within ${pollBudget}ms (the poll budget) — the page ` +
-                `was on "${before}" when the write was sent and on "${await transport()}" after; the end card should be ` +
-                `${up ? "UP" : "DOWN"}.\n${String(e)}`,
+              `${c.sportKey} ${step}: the push did not deliver within ${PUSH_STEP_MS}ms (PUSH_STEP_MS; there is no poll ` +
+                `behind it) — the page was on "${before}" when the write was sent and on "${await transport()}" after; ` +
+                `the end card should be ${up ? "UP" : "DOWN"}.\n${String(e)}`,
             );
           });
           const elapsed = Date.now() - t0;
           const after = await transport();
-          // The path that ran: realtime only if the channel was subscribed for the WHOLE step; otherwise the poll did it.
-          const path = before === "realtime" && after === "realtime" ? "realtime" : "poll";
-          const budget = path === "realtime" ? REALTIME_STEP_MS : pollBudget;
-          paths.push(path);
-          test.info().annotations.push({ type: "step", description: `${c.sportKey} ${step}: ${path} ${elapsed}ms (budget ${budget}ms)` });
-          expect(elapsed, `${c.sportKey} ${step}: delivered over ${path} in ${elapsed}ms, over its ${budget}ms budget`).toBeLessThanOrEqual(budget);
+          expect(after, `${c.sportKey} ${step}: the step ran on ONE joined transport, start to end`).toBe(before);
+          paths.push(after);
+          test.info().annotations.push({ type: "step", description: `${c.sportKey} ${step}: ${after} ${elapsed}ms (budget ${PUSH_STEP_MS}ms)` });
+          expect(elapsed, `${c.sportKey} ${step}: delivered over ${after} in ${elapsed}ms, over the ${PUSH_STEP_MS}ms push budget`).toBeLessThanOrEqual(PUSH_STEP_MS);
         };
         const undo = (eventId: string) => sendEvent(ownerPage.request, r.fixtureId, "core.void", { event_id: eventId });
 
@@ -1287,7 +1283,8 @@ test.describe("the Phone tab on a community org (V426)", () => {
       ).toBe(403);
 
       // OBS opens the copied URL. The watch is armed BEFORE the navigation: the token request fires from a mount effect.
-      const watch = await watchFixtureRealtime(obs, community.fixtureId);
+      // On CI's bridge build the overlay MUST join (per-sport overlay T2): there is no poll to fall back on.
+      const watch = await watchFixtureRealtime(obs, community.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
       await obs.setViewportSize({ width: 1920, height: 1080 });
       await obs.goto(copied);
       const ovl = obs.locator('[data-testid="ovl-root"]');
@@ -1297,29 +1294,34 @@ test.describe("the Phone tab on a community org (V426)", () => {
         .toBeGreaterThan(0);
       expect(watch.tokenStatuses[0], "the overlay's own keyed request is minted a token").toBe(200);
 
-      // The subscription. A stub Supabase host (CI) mints but never dials — the hook's own stub guard — so there the
-      // join cannot happen and the overlay stays on the poll; E2E_REQUIRE_REALTIME=1 says this environment HAS realtime,
-      // and turns that degradation into the failure.
+      // The subscription: a realtime channel, or — on CI's e2e build, whose stub Supabase host has no Realtime — the e2e
+      // bridge in its place (per-sport overlay T2, Step 0b; the real mint and token route, only the socket replaced). The
+      // DOM's word is checked against the join the watch saw from outside. No subscription fails where realtime is
+      // required (the bridge build, or E2E_REQUIRE_REALTIME=1); elsewhere the page holds its one read (no poll since T2).
       const subscribed = await obs
         .waitForFunction(
-          () => document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") === "realtime",
+          () => ["realtime", "bridge"].includes(document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ?? ""),
           undefined,
           { timeout: 15_000 },
         )
         .then(() => true)
         .catch(() => false);
       if (subscribed) {
-        expect(watch.joined(), "the DOM says realtime, and a Phoenix join for THIS fixture's channel confirmed it").toBe(true);
+        const t = await ovl.getAttribute("data-transport");
+        expect(watch.joinedBy(), `the DOM says ${t}, and a join for THIS fixture's channel confirmed it from outside`).toBe(
+          t === "bridge" ? "bridge" : "websocket",
+        );
       } else {
+        expect(watch.joined(), "a join for this fixture was seen from outside, but the page never said it joined").toBe(false);
         expect(
-          process.env.E2E_REQUIRE_REALTIME === "1",
-          "E2E_REQUIRE_REALTIME=1: this environment is supposed to have realtime, and the keyed overlay never subscribed",
+          watch.requireRealtime,
+          "realtime is required in this run (a bridge build, or E2E_REQUIRE_REALTIME=1), and the keyed overlay never subscribed",
         ).toBe(false);
-        await expect(ovl, "no subscription: the stub-host fallback is the poll, anything else is a crash").toHaveAttribute("data-transport", "poll");
-        test.info().annotations.push({ type: "realtime-unavailable", description: "RT: minted 200, but no websocket joined (stub host)" });
+        await expect(ovl, "no subscription: the page holds its one read (no poll since T2), anything else is a crash").toHaveAttribute("data-transport", "none");
+        test.info().annotations.push({ type: "realtime-unavailable", description: "RT: minted 200, but no channel joined (stub host, no bridge)" });
       }
 
-      // The pair: the SAME URL with one character of its key changed. Asked, refused, and on the poll.
+      // The pair: the SAME URL with one character of its key changed. Asked, refused, and on no channel.
       const bad = new URL(copied);
       bad.searchParams.set(OVERLAY_KEY_PARAM, (key![0] === "A" ? "B" : "A") + key!.slice(1));
       const badWatch = await watchFixtureRealtime(tamperedObs, community.fixtureId);
@@ -1329,8 +1331,8 @@ test.describe("the Phone tab on a community org (V426)", () => {
         .poll(() => badWatch.tokenStatuses.length, { message: "the tampered overlay never asked", timeout: 30_000 })
         .toBeGreaterThan(0);
       expect(badWatch.tokenStatuses[0], "a tampered key takes the normal path: refused").toBe(403);
-      await expect(tamperedObs.locator('[data-testid="ovl-root"]')).toHaveAttribute("data-transport", "poll");
-      expect(badWatch.joined(), "no channel join on a refused token").toBe(false);
+      await expect(tamperedObs.locator('[data-testid="ovl-root"]'), "refused: no channel, the page holds its one read").toHaveAttribute("data-transport", "none");
+      expect(badWatch.joined(), "no channel join on a refused token — neither a socket nor a bridge stream").toBe(false);
     } finally {
       await owner.close();
       await obs.context().close();
@@ -1374,7 +1376,7 @@ test.describe("the Phone tab on a community org (V426)", () => {
 // ===========================================================================
 
 test.describe("private realtime push to the overlay", () => {
-  test("subscribes private and paints a goal well under POLL_MS", async ({ browser }) => {
+  test("subscribes private and paints a goal by push within KEEPALIVE_MS", async ({ browser }) => {
     test.setTimeout(120_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
@@ -1398,35 +1400,38 @@ test.describe("private realtime push to the overlay", () => {
       expect(header.alg, "mint must be ES256 after JWKS key import").toBe("ES256");
       expect(header.kid, "mint must carry the imported signing kid").toBeTruthy();
 
+      // A KEYLESS page on a Pro org: the org's `realtime` mints it (200 above), so it JOINS — a realtime channel, or on
+      // CI's bridge build (stub.supabase.co has no Realtime) the e2e bridge in its place. Armed before the navigation.
+      const watch = await watchFixtureRealtime(anon, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
       await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
       const ovl = anon.locator('[data-testid="ovl-root"]');
       await expect(ovl).toHaveCount(1, { timeout: 30_000 });
 
-      // CI builds against stub.supabase.co — no Realtime websocket (run
-      // 34834966169 stayed on poll after a valid ES256 mint). Live Supabase
-      // still must flip to realtime and paint under POLL_MS.
-      // `waitForFunction(fn, arg, options)` — options is the THIRD argument.
-      // Passing `{ timeout }` as arg (as #783 did) leaves the default timeout,
-      // which is this test's 120s budget: on stub.supabase.co transport never
-      // flips to realtime, so CI hung until the whole test timed out
-      // (run 34844721555).
+      // `waitForFunction(fn, arg, options)` — options is the THIRD argument. Passing `{ timeout }` as arg (as #783 did)
+      // leaves the default timeout, which is this test's 120s budget (run 34844721555).
       const subscribed = await anon
         .waitForFunction(
-          () =>
-            document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ===
-            "realtime",
+          () => ["realtime", "bridge"].includes(document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ?? ""),
           undefined,
-          { timeout: 8_000 },
+          { timeout: 15_000 },
         )
         .then(() => true)
         .catch(() => false);
       if (!subscribed) {
+        // A Pro keyless page MUST join where realtime is required (the bridge build): there is no poll since T2. A join
+        // seen from outside that the page never reported is a defect, not an absent environment.
+        expect(watch.joined(), "a join for this fixture was seen from outside, but the page never said it joined").toBe(false);
+        await realtimeJoined(watch, "private realtime: a Pro keyless overlay", 0);
         await expect(
           ovl,
-          "private channel did not SUBSCRIBE; poll is the stub-host fallback, anything else is a mint/client crash",
-        ).toHaveAttribute("data-transport", "poll");
+          "no channel: the page holds its one read (no poll since T2), anything else is a mint/client crash",
+        ).toHaveAttribute("data-transport", "none");
         return;
       }
+      const t = await ovl.getAttribute("data-transport");
+      expect(watch.joinedBy(), `the DOM says ${t}, and a join for THIS fixture's channel confirmed it from outside`).toBe(
+        t === "bridge" ? "bridge" : "websocket",
+      );
 
       const home = anon.locator('[data-testid="ovl-big-home"]');
       const before = ((await home.textContent()) ?? "").trim();
@@ -1442,18 +1447,19 @@ test.describe("private realtime push to the overlay", () => {
         .poll(
           async () => ((await home.textContent()) ?? "").trim(),
           {
-            message: `home score must move off "${before}" via realtime, not the ${POLL_MS}ms poll`,
-            timeout: 8_000,
+            message: `home score must move off "${before}" by push within PUSH_STEP_MS (${PUSH_STEP_MS}ms; there is no poll behind it)`,
+            timeout: PUSH_STEP_MS,
             intervals: [200, 400, 800],
           },
         )
         .not.toBe(before);
 
+      // CI's proof that a push paints fast: within one keepalive period, or it is no faster than proof of life.
       const elapsed = Date.now() - t0;
       expect(
         elapsed,
-        `push took ${elapsed}ms — at or above POLL_MS (${POLL_MS}) this is poll, not realtime`,
-      ).toBeLessThan(POLL_MS);
+        `push took ${elapsed}ms — at or above PUSH_STEP_MS (${PUSH_STEP_MS}, KEEPALIVE_MS) it is no faster than proof of life`,
+      ).toBeLessThan(PUSH_STEP_MS);
     } finally {
       await owner.close();
       await anon.context().close();
@@ -2019,16 +2025,17 @@ test.describe("cricket end-of-over card (EOO)", () => {
  * `naturalBreaks`, its style and hold `SPONSOR_STYLE_BY_SIZE[size]`, the first card the heavier tier by
  * `SPONSOR_TIER_WEIGHTS` (P7), the cooldown `SPONSOR_COOLDOWN_MS`.
  *
- * TIME: OBS polls (`POLL_MS`), and the cooldown is judged on the EVENTS' server time (`sponsor-plan.ts`, the planner
- * compares the breaks' `at`), so `page.clock` cannot move it — the page's clock is not the planner's. The second over is
- * bowled at once, so it lands inside the cooldown by construction (asserted, not assumed); the positive pair (a break
- * past the cooldown gets a card) is the planner's unit tests', where the clock is the test's.
+ * TIME: OBS reads by push since per-sport overlay T2 (one read per pushed change, no poll; each change within
+ * `PUSH_STEP_MS`), and the cooldown is judged on the EVENTS' server time (`sponsor-plan.ts`, the planner compares the
+ * breaks' `at`), so `page.clock` cannot move it — the page's clock is not the planner's. The second over is bowled at
+ * once, so it lands inside the cooldown by construction (asserted, not assumed); the positive pair (a break past the
+ * cooldown gets a card) is the planner's unit tests', where the clock is the test's.
  *
  * "A score cuts the card" runs on the PAGE's clock (`page.clock`, installed before the page loads, paused once it has):
- * the poll interval and every queue timer are fake, so the test steps time and nothing moves between steps. A score
- * sent during the hold reaches the page on the next poll, and with the clock paused the only way the card can leave
- * `hold` is that poll's data. The hold cannot run out on its own. The seam drives the same cut through the real
- * reducer (`server/sponsors/__tests__/seam.test.ts`).
+ * every queue timer is fake, so the test steps time and nothing moves between steps. A score sent during the hold
+ * reaches the page by its push, which brings ONE read and needs no page time at all; with the clock paused the only way
+ * the card can leave `hold` is that read's data. The hold cannot run out on its own. The seam drives the same cut
+ * through the real reducer (`server/sponsors/__tests__/seam.test.ts`).
  */
 test.describe("R4 sponsors: the break card on OBS", () => {
   const CYCLE_MS = OVERLAY_MOMENT_FOLD_MS * 2 + OVERLAY_MOMENT_HOLD_MS;
@@ -2080,8 +2087,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     browser,
   }) => {
     const look = SPONSOR_STYLE_BY_SIZE[sizeOf("cricket", "over_end")];
-    // Two overs, each: a poll to reach the page, the end-of-over card's two beats, and a card's showing.
-    const OVER_MS = POLL_MS + EOO_CYCLE_MS + cardCycle(look.holdMs);
+    // Two overs, each: a push to reach the page, the end-of-over card's two beats, and a card's showing.
+    const OVER_MS = PUSH_STEP_MS + EOO_CYCLE_MS + cardCycle(look.holdMs);
     test.setTimeout(SEED_MS + 2 * OVER_MS + 60_000);
     // Empty storage: see the EOO describe (a bare context inherits the shared Pro session and its requests 401).
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
@@ -2117,7 +2124,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
       // --- Over 1: the end-of-over card, then the sponsor's.
       const firstBreakAt = await over(0, [striker, nonStriker], bowler);
-      await expect(eoo, "the end-of-over card goes first (spec §3.4)").toHaveAttribute("data-phase", "hold", { timeout: POLL_MS + 15_000 });
+      await expect(eoo, "the end-of-over card goes first (spec §3.4)").toHaveAttribute("data-phase", "hold", { timeout: PUSH_STEP_MS + 15_000 });
       expect(await card.count(), "never beside it").toBe(0);
       await expect(card, "the break card follows it").toHaveAttribute("data-phase", "hold", {
         timeout: EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
@@ -2137,7 +2144,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       // --- Over 2, at once: the batters changed ends (Law 17.1), another bowler. Inside the cooldown.
       const secondBreakAt = await over(1, [nonStriker, striker], other!.person_id);
       expect(secondBreakAt - firstBreakAt, "premise: the second break is inside the cooldown").toBeLessThan(SPONSOR_COOLDOWN_MS);
-      await expect(eoo, "premise: the page DID see the second over").toHaveAttribute("data-phase", "hold", { timeout: POLL_MS + 15_000 });
+      await expect(eoo, "premise: the page DID see the second over").toHaveAttribute("data-phase", "hold", { timeout: PUSH_STEP_MS + 15_000 });
       // Watch both of its beats and the slot a card would take after them.
       const watchUntil = Date.now() + EOO_CYCLE_MS + cardCycle(look.holdMs);
       let watched = 0;
@@ -2157,22 +2164,21 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     }
   });
 
-  test("cricket, page clock: a six during the card's hold cuts it — the card folds out on the poll that brings the six, with no time passing", async ({
+  test("cricket, page clock: a six during the card's hold cuts it — the card folds out on the read the six's push brings, with no time passing", async ({
     browser,
   }) => {
     const look = SPONSOR_STYLE_BY_SIZE[sizeOf("cricket", "over_end")];
     // One step is a FIFTH of the fold, the shortest phase, so every queue timer is re-armed (React's effect, real
     // time) before its own deadline comes up: no phase is skipped and no deadline drifts.
     const STEP_MS = OVERLAY_MOMENT_FOLD_MS / 5;
-    // The card holds from (the poll that brought the over) + the end-of-over card's two beats + its own fold in. The
-    // NEXT poll must land inside that hold, or the score cannot reach the card in time. These are the declared constants.
+    // The card holds from the read that brought the over + the end-of-over card's two beats + its own fold in. The
+    // six's push needs no page time (per-sport overlay T2: one read per pushed change, no poll), so it lands inside that
+    // hold by construction — the premise is asserted below on the card's phase at the moment the six is sent.
     const holdFrom = EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS;
-    expect(POLL_MS, "premise: the next poll lands after the card's hold begins").toBeGreaterThan(holdFrom + 2 * STEP_MS);
-    expect(POLL_MS, "premise: and before the hold runs out").toBeLessThan(holdFrom + look.holdMs - 2 * STEP_MS);
-    // Real time is the seed and the steps' round trips (fake time costs nothing): a bounded number of steps, each one
-    // CDP round trip, plus the waits for two fetches to render.
-    const MAX_STEPS = Math.ceil((2 * POLL_MS) / STEP_MS) + 20;
-    test.setTimeout(SEED_MS + MAX_STEPS * 250 + 60_000);
+    // Real time is the seed and the steps' round trips (fake time costs nothing): the steps through the end-of-over
+    // beats to the card's hold, and through its fold out, each one CDP round trip, plus the waits for the reads to render.
+    const MAX_STEPS = Math.ceil((holdFrom + OVERLAY_MOMENT_FOLD_MS) / STEP_MS) + 20;
+    test.setTimeout(SEED_MS + MAX_STEPS * 250 + 2 * PUSH_STEP_MS + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     const { rig, striker, nonStriker, bowler } = await seedCricketOverlayFreshOver(ownerPage);
@@ -2183,25 +2189,31 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
     const anon = await anonPage(browser);
     try {
-      // Counts the stage's poll requests in the page, so a step knows at once whether its timers fired a poll.
-      // `window.fetch` is wrapped before any app code runs. The count is read in the page, never off a network event
-      // that could arrive after the step.
-      const pollPath = `/api/v1/public/fixtures/${rig.fixtureId}/overlay`;
+      // Counts the stage's overlay READS in the page — one per join and one per pushed change since T2, never a timed
+      // one. `window.fetch` is wrapped before any app code runs. The count is read in the page, never off a network
+      // event that could arrive late.
+      const readPath = `/api/v1/public/fixtures/${rig.fixtureId}/overlay`;
       await anon.addInitScript((path: string) => {
-        const w = window as unknown as { __ovlPolls: number; fetch: typeof fetch };
-        w.__ovlPolls = 0;
+        const w = window as unknown as { __ovlReads: number; fetch: typeof fetch };
+        w.__ovlReads = 0;
         const real = w.fetch.bind(window);
         w.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-          if (new URL(url, location.href).pathname === path) w.__ovlPolls += 1;
+          if (new URL(url, location.href).pathname === path) w.__ovlReads += 1;
           return real(input, init);
         };
-      }, pollPath);
-      const polls = () => anon.evaluate(() => (window as unknown as { __ovlPolls: number }).__ovlPolls);
+      }, readPath);
+      const reads = () => anon.evaluate(() => (window as unknown as { __ovlReads: number }).__ovlReads);
       const fakeNow = () => anon.evaluate(() => Date.now());
+      // The page must have a channel: without one nothing reaches it after its first read (no poll since T2).
+      const watch = await watchFixtureRealtime(anon, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
       await anon.clock.install();
       await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
       await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      test.skip(!(await realtimeJoined(watch, "page clock")), "no realtime channel joined (declared above): the six could never reach the page");
+      // The join's own read lands before anything is counted, so the counts below are the pushes' alone.
+      await expect(anon.getByTestId("ovl-root"), "the page reports its channel joined").toHaveAttribute("data-transport", /^(realtime|bridge)$/, { timeout: 15_000 });
+      await expect.poll(reads, { message: "the join read", timeout: PUSH_STEP_MS }).toBeGreaterThanOrEqual(1);
       await anon.clock.pauseAt((await fakeNow()) + 1_000);
       const card = anon.getByTestId("ovl-sponsor-card");
       const eoo = anon.getByTestId("ovl-end-of-over");
@@ -2212,15 +2224,16 @@ test.describe("R4 sponsors: the break card on OBS", () => {
         await anon.clock.runFor(STEP_MS);
       };
 
-      // --- The over, bowled with the page's clock stopped; the next poll brings it.
+      // --- The over, bowled with the page's clock stopped; its pushes bring it, with no page time (zero steps).
+      const beforeOver = await reads();
       for (let ballInOver = 1; ballInOver <= 6; ballInOver += 1) {
         await sendEvent(ownerPage.request, rig.fixtureId, "cricket.ball", {
           over: 0, ballInOver, striker, nonStriker, bowler, runs: { bat: 0 },
         });
       }
-      const beforeOver = await polls();
-      while ((await polls()) === beforeOver) await step();
-      await expect(eoo, "the poll brings the over: its end-of-over card folds in, the clock still stopped").toHaveAttribute("data-phase", "in", { timeout: 15_000 });
+      await expect.poll(reads, { message: "the over's pushes bring reads, with the clock stopped", timeout: PUSH_STEP_MS }).toBeGreaterThan(beforeOver);
+      expect(steps, "a push needs no page time: no step was taken to read the over").toBe(0);
+      await expect(eoo, "the pushes bring the over: its end-of-over card folds in, the clock still stopped").toHaveAttribute("data-phase", "in", { timeout: 15_000 });
       expect(await card.count(), "no card beside the end-of-over card").toBe(0);
 
       // --- Step through the end-of-over card's beats to the sponsor card's hold.
@@ -2229,25 +2242,24 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       await expect(card, "the card on air is the over's (its declared style)").toHaveAttribute("data-style", look.style);
 
       // --- A six off the next over's first ball (Law 17.1: the batters changed ends; Law 17.6: another bowler).
-      // `sendEvent` throws on anything but a 201 with an event id.
+      // Premise, replacing the poll era's "held steps": the card IS holding when the six is sent, and the read count is
+      // taken before it, because the push may land before `sendEvent` even returns. `sendEvent` throws on anything but a
+      // 201 with an event id.
+      expect(await phaseOf(card), "premise: the card is holding when the six is sent").toBe("hold");
+      const beforeSix = await reads();
+      const stepsBeforeSix = steps;
       await sendEvent(ownerPage.request, rig.fixtureId, "cricket.ball", {
         over: 1, ballInOver: 1, striker: nonStriker, nonStriker: striker, bowler: other!.person_id, runs: { bat: 6 }, boundary: 6,
       });
-      const beforeSix = await polls();
-      let held = 0;
-      while ((await polls()) === beforeSix) {
-        expect(await phaseOf(card), "premise: the card is still holding when the next poll fires").toBe("hold");
-        held += 1;
-        await step();
-      }
-      console.log(`score-cut: ${held} held steps before the poll`);
-      expect(held, "anti-vacuity: the card held across steps before the poll").toBeGreaterThan(0);
+      await expect.poll(reads, { message: "the six's push brings a read, with the clock stopped", timeout: PUSH_STEP_MS }).toBeGreaterThan(beforeSix);
+      expect(steps, "a push needs no page time: no step was taken to read the six").toBe(stepsBeforeSix);
       const cutAt = await fakeNow();
-      expect(cutAt - holdSeenAt, "the poll fired inside the card's declared hold").toBeLessThan(look.holdMs - STEP_MS);
+      expect(cutAt - holdSeenAt, "the read landed inside the card's declared hold").toBeLessThan(look.holdMs - STEP_MS);
 
-      // --- With the clock stopped, the poll's data alone folds the card out. No timer can.
-      await expect(card, "the score cuts the card: it folds out on the poll's data").toHaveAttribute("data-phase", "out", { timeout: 15_000 });
+      // --- With the clock stopped, the read's data alone folds the card out. No timer can.
+      await expect(card, "the score cuts the card: it folds out on the read's data").toHaveAttribute("data-phase", "out", { timeout: 15_000 });
       expect(await fakeNow(), "and no page time passed: the fold is the data's doing, not the hold running out").toBe(cutAt);
+      expect(await reads(), "the six's push brought exactly ONE read").toBe(beforeSix + 1);
       // Final review S15 m2: the fold out is STEPPED like every phase above (one jump of a whole fold could pass the
       // fold's deadline before React re-armed its timer), until the card is gone: never before its fold, and within a
       // fold plus two steps (the step the deadline lands in, and one for the render to land). Re-review N3: the loop is
@@ -2263,6 +2275,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       const goneAfter = (await fakeNow()) - cutAt;
       expect(goneAfter, "the card stayed for its whole fold").toBeGreaterThanOrEqual(OVERLAY_MOMENT_FOLD_MS);
       expect(goneAfter, "and was gone one fold later").toBeLessThanOrEqual(OVERLAY_MOMENT_FOLD_MS + 2 * STEP_MS);
+      // No timed read on any host (T2): the page time the fold took fired every queue timer, and none of them read.
+      expect(await reads(), "page time passing brought no read: still the six's one").toBe(beforeSix + 1);
     } finally {
       await anon.context().close();
       await owner.close();
@@ -2271,8 +2285,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
   test("volleyball, Busy: a set's end airs a banner", async ({ browser }) => {
     const look = SPONSOR_STYLE_BY_SIZE[sizeOf("volleyball", "set_end")];
-    // A poll to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
-    test.setTimeout(SEED_MS + POLL_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
+    // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
+    test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     const rig = await seedUndoOverlayFixture(ownerPage, { sportKey: "volleyball", variantKey: "indoor", entrantKind: "team", prefix: "ovlspvb" });
@@ -2286,7 +2300,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       // Indoor set 1 is to 25 (setbased/volleyball.ts): one summary closes it, and the closed set opens set_end.
       await sendEvent(ownerPage.request, rig.fixtureId, "volleyball.set.summary", { home: 25, away: 20 });
       await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
-        timeout: POLL_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
+        timeout: PUSH_STEP_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
       await expect(card, "a major break's style").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
