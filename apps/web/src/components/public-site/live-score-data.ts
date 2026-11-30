@@ -66,8 +66,18 @@ export interface LiveFixtureData {
  *  full-time the field is ABSENT so the stage holds the last displayed value.
  *  `anchorAtWallMs` is the wall time of the LAST active envelope, so a viewer
  *  joining mid-half sees `anchorSeconds + (now − anchorAtWallMs)`. */
+/** Per-sport overlay T3 (R40 rule 4): the overlay loader's four best-effort sources, each of which can fall back on a
+ *  read. `fold` falling back makes the other three unknown too (nothing was folded to derive them from). */
+export type OverlaySource = "fold" | "window" | "cricket" | "plan";
+
 export interface OverlayLiveData extends LiveFixtureData {
   lastSeq: number | null;
+  /** Per-sport overlay T3 (R40 rule 4): the loader sources whose catch fired on THIS read, written by the loader
+   *  (`server/overlay/load.ts`) and by nothing else. ABSENT = nothing fell back. A source named here answered empty
+   *  because it failed, not because it is empty — so the page pulls and forgets nothing on its evidence
+   *  (`lib/overlay-incoming.ts` `stageRead`). Distinct from `recent` absent below, the panel's row seed, which the
+   *  page reads as an unknown window too. */
+  fellBack?: readonly OverlaySource[];
   venueTz: string;
   /** `nominalSeconds` — F16: the phase's declared length, from the cfg the
    *  fixture was folded under (`server/overlay/project.ts`'s

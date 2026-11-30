@@ -182,11 +182,48 @@ export function recentWindow(
     .slice(-window);
 }
 
+/**
+ * Per-sport overlay T3 (R56, Calls R40 rule 9) — the ONE root function. R55's atomic Correct writes a `core.void` of the
+ * old event and its replacement in one transaction, the replacement naming the event it replaces (`replaces_event_id`,
+ * carried as the envelope's `replaces`). This follows those links over the ledger it is given (the BOUNDED fold's, so
+ * every machine answers the same for one `last_seq`) to an event that replaces nothing, and answers that event's seq: a
+ * correction of a correction lands on the original.
+ *
+ * Every seq a moment or a server key is derived from goes through it, at the place that key is minted: the window's
+ * `rootSeq`, the natural breaks' seq (so the sponsor's moment id and its `sponsor_assignments` row stay the original
+ * break's), the window seqs the planner reads, and the groups plan's `decidedSeq`. Never in the client.
+ *
+ * A link naming an event this ledger does not hold (impossible: the FK and the void sit in the same ledger) stops the
+ * walk where it is, and so does a cycle — the seq it reached is answered rather than a loop.
+ */
+export function correctionRootOf(
+  envelopes: readonly (EventEnvelope & { replaces?: string })[],
+): (seq: number) => number {
+  const seqOfId = new Map<string, number>();
+  const replacedBy = new Map<number, string>();
+  for (const e of envelopes) {
+    seqOfId.set(e.id, e.seq);
+    if (e.replaces !== undefined) replacedBy.set(e.seq, e.replaces);
+  }
+  return (seq) => {
+    let at = seq;
+    const visited = new Set<number>([at]);
+    for (;;) {
+      const link = replacedBy.get(at);
+      const next = link === undefined ? undefined : seqOfId.get(link);
+      if (next === undefined || visited.has(next)) return at;
+      visited.add(next);
+      at = next;
+    }
+  };
+}
+
 function projectRecent(
   window: readonly EventEnvelope[],
   sides: readonly [string, string],
   personOf: (id: unknown) => RecentPerson | undefined,
   derived?: ReadonlyMap<number, RecentDerived>,
+  rootOf?: (seq: number) => number,
 ): RecentEvent[] {
   const sideOf = (id: unknown): 0 | 1 | undefined =>
     id === sides[0] ? 0 : id === sides[1] ? 1 : undefined;
@@ -196,7 +233,15 @@ function projectRecent(
       ? project((e.payload ?? {}) as Record<string, unknown>, { sideOf, personOf })
       : {};
     const d = derived?.get(e.seq);
-    return { seq: e.seq, type: e.type, at: e.recordedAt, payload, ...(d ? { derived: d } : {}) };
+    const root = rootOf?.(e.seq) ?? e.seq;
+    return {
+      seq: e.seq,
+      type: e.type,
+      at: e.recordedAt,
+      payload,
+      ...(d ? { derived: d } : {}),
+      ...(root !== e.seq ? { rootSeq: root } : {}),
+    };
   });
 }
 
@@ -231,12 +276,15 @@ export function buildOverlayRecent(args: {
   /** From `replayDerived`. Omitted for a sport with no sets, and for any caller
    *  that only needs the recorded facts. */
   derived?: ReadonlyMap<number, RecentDerived>;
+  /** R56: `correctionRootOf` over the ledger the window came from. Each corrected event carries its root as `rootSeq`. */
+  rootOf?: (seq: number) => number;
 }): RecentEvent[] {
   return projectRecent(
     recentWindow(args.active, args.window),
     args.sides,
     args.personOf,
     args.derived,
+    args.rootOf,
   );
 }
 
@@ -434,8 +482,12 @@ export function replayDerived(args: {
   lineups: LineupPair;
   active: readonly EventEnvelope[];
   window?: number;
+  /** R56: `correctionRootOf` over the same ledger. A break opened by a correction takes its ROOT's seq (and says it was
+   *  corrected), so its sponsor's moment id and assignment stay the original break's. Absent: every seq is its own. */
+  rootOf?: (seq: number) => number;
 }): DerivedReplay {
   const { sportKey, module, cfg, lineups } = args;
+  const rootOf = args.rootOf ?? ((seq: number) => seq);
   // The probe's entrant ids come from the LINE-UP PAIR, which is the same
   // authority the fold itself was given — not from the fixture row read
   // separately, which could disagree with what was folded.
@@ -501,8 +553,15 @@ export function replayDerived(args: {
         // The REAL envelope and the states either side of `apply` (cricket reads `ev.type`). Isolated: a throw here (an
         // engine bug, or a kind the sport never declared — `breakSizeOf` refuses it) stops the BREAKS, not the replay.
         try {
+          const root = rootOf(event.seq);
           for (const kind of natural.opensAt(event as never, before as never, state as never)) {
-            breaks.push({ seq: event.seq, at: event.recordedAt, kind, size: breakSizeOf(natural as never, kind) });
+            breaks.push({
+              seq: root,
+              at: event.recordedAt,
+              kind,
+              size: breakSizeOf(natural as never, kind),
+              ...(root !== event.seq ? { corrected: true as const } : {}),
+            });
           }
         } catch (err) {
           breaksFailed = true;
@@ -542,6 +601,9 @@ export function replayDerived(args: {
       "overlay: derived replay stopped; set-won and point-state beyond this seq are absent",
     );
   }
+  // R56: a corrected break sits at its ROOT's seq, which can be below breaks opened after it — the planner takes them in
+  // ascending seq. Stable, so the breaks one event opened keep `opensAt`'s order.
+  breaks.sort((a, b) => a.seq - b.seq);
   return { bySeq, complete, breaks, breaksComplete: complete && !breaksFailed };
 }
 
@@ -589,6 +651,10 @@ export type OverlayCricketBundleIds = {
   scoringStarted: boolean;
   /** Ended-card top batter / bowler; `name` holds person id until named. */
   highlights: OverlayHighlights | null;
+  /** Per-sport overlay T3 (R40 rule 4): PRESENT when this cricket bundle is empty because a catch fired (the cfg did not
+   *  parse, the scorecard threw) — not because the fixture has nothing to show. A non-cricket sport's empty bundle is
+   *  not a fallback. The loader marks the read's `fellBack` with `cricket` from it. */
+  fellBack?: true;
 };
 
 /**
@@ -636,7 +702,7 @@ export function overlayCricketBundleIds(
   const parsed = inputs.module.configSchema.safeParse(inputs.cfg);
   if (!parsed.success) {
     log.warn({ sportKey: inputs.sportKey }, "overlay: cricket cfg did not parse, serving no crease band");
-    return empty;
+    return { ...empty, fellBack: true };
   }
   try {
     const scorecard = deriveCricketScorecard({
@@ -657,7 +723,7 @@ export function overlayCricketBundleIds(
     };
   } catch (err) {
     log.warn({ err }, "overlay: cricket scorecard failed, serving no crease band");
-    return empty;
+    return { ...empty, fellBack: true };
   }
 }
 

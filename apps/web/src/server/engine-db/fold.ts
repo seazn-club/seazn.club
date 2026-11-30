@@ -35,12 +35,17 @@ type Tx = postgres.TransactionSql;
  * on the other side of the cache with its methods gone, and the passthrough
  * double every `unstable_cache` test in this repo uses would never show it.
  */
+/** The engine's envelope, plus the one stored link the engine does not read: R55's `replaces_event_id` on an atomic
+ *  Correct's replacement row (V565), as `replaces`. ABSENT on every other row. The overlay's `correctionRootOf`
+ *  (server/overlay/recent.ts) follows it; the fold ignores it. */
+export type FoldEnvelope = EventEnvelope & { replaces?: string };
+
 export interface FoldInputs {
   sportKey: string;
   module: AnySportModule;
   cfg: unknown;
   lineups: LineupPair;
-  envelopes: EventEnvelope[];
+  envelopes: FoldEnvelope[];
   /** W2a — the fixture's stage kind (null when it has no stage row): the status rule holds a level result in a
    *  bracket kind as `needs_decision` (append-event.ts `nextStatus`), and the replay must say what the write said. */
   stageKind: string | null;
@@ -88,6 +93,7 @@ interface EventRow {
   recorded_at: Date;
   recorded_by: string | null;
   voids_event_id: string | null;
+  replaces_event_id: string | null;
 }
 
 // Load a fixture's full ledger and fold it through the pinned module — the pure
@@ -110,7 +116,7 @@ export async function loadFoldInputs(
   if (!fixture) return null;
 
   const events = await tx<EventRow[]>`
-    select id, seq, type, payload, recorded_at, recorded_by, voids_event_id
+    select id, seq, type, payload, recorded_at, recorded_by, voids_event_id, replaces_event_id
     from score_events where fixture_id = ${fixtureId} order by seq
   `;
   if (events.length === 0) return null;
@@ -149,7 +155,7 @@ export async function loadFoldInputs(
   const sportModule = resolveModule(division.sport_key, division.module_version);
   const lineups = await loadLineupPair(tx, fixtureId, home, away);
 
-  const envelopes: EventEnvelope[] = events.map((r) => ({
+  const envelopes: FoldEnvelope[] = events.map((r) => ({
     id: r.id,
     fixtureId,
     seq: r.seq,
@@ -158,6 +164,7 @@ export async function loadFoldInputs(
     recordedAt: r.recorded_at.toISOString(),
     recordedBy: r.recorded_by,
     ...(r.voids_event_id ? { voids: r.voids_event_id } : {}),
+    ...(r.replaces_event_id ? { replaces: r.replaces_event_id } : {}),
   }));
 
   // Exactly the cfg the write path used (V347): the snapshot frozen on the

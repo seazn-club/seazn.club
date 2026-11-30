@@ -280,9 +280,12 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
       const bad = await loadOverlayLiveData(s.fixtureId);
       expect(bad.sponsorPlan).toBeNull();
       const { sponsorPlan: _a, ...scoreGood } = good;
-      const { sponsorPlan: _b, ...scoreBad } = bad;
+      const { sponsorPlan: _b, fellBack, ...scoreBad } = bad;
       void _a; void _b;
       expect(scoreBad).toEqual(scoreGood);
+      // Per-sport overlay T3 (R40 rule 4): the answer says its plan fell back, so a page keeps the card it shows.
+      expect(fellBack).toEqual(["plan"]);
+      expect("fellBack" in good, "the good read names no fallback").toBe(false);
       expect(error).toHaveBeenCalledWith(expect.objectContaining({ fixtureId: s.fixtureId }), expect.stringContaining("sponsor plan failed"));
     } finally {
       error.mockRestore();

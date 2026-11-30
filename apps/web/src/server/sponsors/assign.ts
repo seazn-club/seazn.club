@@ -31,6 +31,7 @@ import { log } from "@/server/logger";
 import {
   planSponsors,
   SponsorPlanInputError,
+  type BreakDecl,
   type BreakOpened,
   type PlanInput,
   type SponsorAssignment,
@@ -233,6 +234,8 @@ export interface LoadSponsorPlanArgs {
   foldedThrough: number | null;
   /** The settings in force, when the caller already read them (`sponsorContextOf`); absent ⇒ read here. */
   settings?: StreamSettings | null;
+  /** R58: the sport's declared break kinds and sizes (the planner's freeze of a corrected break). Absent ⇒ none. */
+  breakKinds?: readonly BreakDecl[];
 }
 
 export interface LoadSponsorPlanDeps {
@@ -256,10 +259,11 @@ export type SponsorWrites = "record" | "read-only";
 
 /**
  * The fixture's sponsor plan, writing the assignments it hands out (see the header). Null: no settings row in force,
- * rotation off, no card at all, or a planner refusal (logged). Throws only what the database throws, and
- * `SponsorAssignmentWriteError` (both: the overlay loader serves no plan and logs).
+ * rotation off, or no card at all. UNDEFINED (per-sport overlay T3, R40 rule 4): the planner refused its input (logged)
+ * — a failure, which the overlay loader marks as its plan having fallen back, where `null` is a known "no cards". Throws
+ * only what the database throws, and `SponsorAssignmentWriteError` (both: the overlay loader serves no plan and logs).
  */
-export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan> {
+export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan | undefined> {
   const source = deps.source ?? sponsorsTableCardSource;
   const now = deps.now ?? Date.now();
   const writes = deps.sponsors ?? "record";
@@ -285,6 +289,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
   const input = (assigned: SponsorAssignment[], assignedNow: PlanInput["assignedCards"], nextPosition: number): PlanInput => ({
     breaks: a.breaks,
     windowSeqs: a.windowSeqs,
+    breakKinds: a.breakKinds ?? [],
     settings,
     cards,
     assignedCards: assignedNow,
@@ -324,7 +329,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
   } catch (err) {
     if (!(err instanceof SponsorPlanInputError)) throw err;
     log.warn({ err: err.message, fixtureId: a.fixtureId, orgId: a.orgId }, "sponsor plan: the planner refused its input; serving no sponsor cards");
-    return null;
+    return undefined;
   }
   if (result.plan === null) return null;
   return withShortCodes(result.plan, a, writes === "read-only" ? null : (deps.draw ?? drawShortCode));
@@ -336,11 +341,16 @@ export interface FixtureSponsorPlanArgs {
   windowSeqs: readonly number[];
   complete: boolean;
   foldedThrough: number | null;
+  /** R58: the sport's declared break kinds and sizes. */
+  breakKinds?: readonly BreakDecl[];
 }
 
 /** The overlay loader's entry: the fixture's context in one statement (`sponsorContextOf`), then its plan. Null: no
- *  such fixture, or rotation off — after that ONE statement. */
-export async function loadFixtureSponsorPlan(a: FixtureSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan> {
+ *  such fixture, or rotation off — after that ONE statement. Undefined: the planner refused (`loadSponsorPlan`). */
+export async function loadFixtureSponsorPlan(
+  a: FixtureSponsorPlanArgs,
+  deps: LoadSponsorPlanDeps = {},
+): Promise<SponsorPlan | undefined> {
   const ctx = await sponsorContextOf(sql, a.fixtureId);
   if (ctx === null) return null;
   return loadSponsorPlan({ ...a, orgId: ctx.orgId, competitionId: ctx.competitionId, settings: ctx.settings }, deps);

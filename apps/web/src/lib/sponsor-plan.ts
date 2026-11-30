@@ -76,6 +76,9 @@ export type SponsorPlan = { cards: SponsorCard[]; airings: SponsorPlanAiring[] }
 export interface BreakOpened extends BreakDecl {
   seq: number;
   at: string;
+  /** Per-sport overlay T3 (R58): opened by an atomic Correct's replacement — its `seq` is the corrected event's ROOT
+   *  (`correctionRootOf`). The planner freezes such a break onto the stored row at that seq (`freezeCorrected`). */
+  corrected?: true;
 }
 
 /** One `sponsor_assignments` row (V492). `sponsorId` is null once the sponsor is deleted; `sponsorName` is the
@@ -121,6 +124,10 @@ export interface PlanInput {
   /** False when the replay that produced `breaks` stopped part-way (`DerivedReplay.complete`): a break missing from it
    *  is then unproven, not undone (R3). */
   complete: boolean;
+  /** R58: the sport's own declared break kinds and sizes (`naturalBreaks.kinds`, the engine's `breakSizeOf` source) — the
+   *  size of a STORED row's kind, which no live break may carry any more. Absent ⇒ none declared: no stored row can be
+   *  sized, so a corrected break pairs with none and is planned as new. */
+  breakKinds?: readonly BreakDecl[];
 }
 
 export interface SponsorPlanResult {
@@ -267,8 +274,56 @@ function checkInput(i: PlanInput): void {
   }
 }
 
-export function planSponsors(i: PlanInput): SponsorPlanResult {
-  checkInput(i);
+const SIZE_RANK: Record<BreakSize, number> = { minor: 0, major: 1 };
+
+/**
+ * Per-sport overlay T3 (R58, R60, R60a; Calls, R40 rule 9) — a corrected break keeps its ROOT's frozen kind.
+ *
+ * The sponsor moment id embeds the break KIND (`<seq>:sponsor.<kind>`), so a Correct that changes which break its event
+ * opens (an over's end that now also ends the innings is a different kind) would mint a NEW id, mark the old row undone
+ * and write a second assignment: the card would air twice for one moment. So, before `live` and `undone` are computed,
+ * each corrected break at seq s whose id matches no stored row takes the kind of a stored row at s that matches no live
+ * break AND is not smaller — the same size, or a stored MAJOR for a live minor (in the major → minor case the bigger
+ * break already aired there). Paired one to one, live breaks in list order and stored rows by position. Its size stays
+ * the live break's, so the dial's minor count is the replay's.
+ *
+ * A corrected break with nothing to pair — nothing unpaired at s, or only something smaller (minor → MAJOR) — is a NEW
+ * break (R60, R60a): it is planned like any other and airs once with its own row; the old minor is undone like any other.
+ */
+function freezeCorrected(
+  breaks: readonly BreakOpened[],
+  assigned: readonly SponsorAssignment[],
+  kinds: readonly BreakDecl[],
+): readonly BreakOpened[] {
+  if (!breaks.some((b) => b.corrected === true)) return breaks;
+  const liveIds = new Set(breaks.map((b) => sponsorMomentId(b.seq, b.kind)));
+  const storedIds = new Set(assigned.map((a) => a.momentId));
+  const sizeOf = new Map(kinds.map((k) => [k.kind, k.size]));
+  // Each seq's stored rows that no live break names, by rotation position (an operator row, which has none, last).
+  const unpaired = new Map<number, SponsorAssignment[]>();
+  for (const a of assigned) {
+    if (liveIds.has(a.momentId)) continue;
+    const list = unpaired.get(a.seq) ?? [];
+    list.push(a);
+    unpaired.set(a.seq, list);
+  }
+  for (const list of unpaired.values()) list.sort((x, y) => (x.position ?? Infinity) - (y.position ?? Infinity));
+  return breaks.map((b) => {
+    if (b.corrected !== true || storedIds.has(sponsorMomentId(b.seq, b.kind))) return b;
+    const candidates = unpaired.get(b.seq) ?? [];
+    const at = candidates.findIndex((a) => {
+      const size = sizeOf.get(a.breakKind);
+      return size !== undefined && SIZE_RANK[size] >= SIZE_RANK[b.size];
+    });
+    if (at < 0) return b;
+    const [pair] = candidates.splice(at, 1);
+    return { ...b, kind: pair!.breakKind };
+  });
+}
+
+export function planSponsors(input: PlanInput): SponsorPlanResult {
+  checkInput(input);
+  const i: PlanInput = { ...input, breaks: freezeCorrected(input.breaks, input.assigned, input.breakKinds ?? []) };
   const live = new Set(i.breaks.map((b) => sponsorMomentId(b.seq, b.kind)));
   const undone = i.complete ? i.assigned.filter((a) => !live.has(a.momentId)) : [];
   if (i.settings === null || !i.settings.enabled || (i.cards.length === 0 && i.assignedCards.length === 0)) {

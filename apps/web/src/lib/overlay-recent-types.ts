@@ -110,6 +110,11 @@ export interface RecentEvent {
   /** ABSENT when the replay derived nothing for this event, and absent for
    *  every sport that is not set-based. Never an empty object. */
   derived?: RecentDerived;
+  /** Per-sport overlay T3 (R56): the seq of the ORIGINAL event this one corrects, following `replaces_event_id` to an
+   *  event that replaces nothing (`correctionRootOf`, server/overlay/recent.ts). ABSENT when it equals `seq` — every
+   *  event that is not an atomic Correct's replacement. `momentsFor` keys moments by it, so a corrected event is the
+   *  SAME moment as the one it replaced. */
+  rootSeq?: number;
 }
 
 /** How many surviving module events the overlay carries. Eight is the slab's

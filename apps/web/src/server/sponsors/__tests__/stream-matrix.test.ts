@@ -338,6 +338,8 @@ async function spin(rig: Rig, from: number, n: number): Promise<Spin> {
     all.set(sponsorId, (all.get(sponsorId) ?? 0) + 1);
     if (a.seq >= from) fresh.set(sponsorId, (fresh.get(sponsorId) ?? 0) + 1);
   }
+  // `undefined` is the planner's refusal (T3): a matrix row never feeds it a refusable input, so it is a premise here.
+  if (plan === undefined) throw new Error("premise: the planner refused the spin's input");
   return { plan, all, fresh, offered: n };
 }
 

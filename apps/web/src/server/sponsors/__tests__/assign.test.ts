@@ -421,7 +421,9 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined as never);
     try {
       const now = Date.now();
-      expect(await poll(r, r.fixtureIds[0]!, [overEnd(6, now - SEC)], { now, source: twoCards })).toBeNull();
+      // Per-sport overlay T3 (R40 rule 4): a refusal answers UNDEFINED — a failure the loader marks as its plan having
+      // fallen back — where rotation off answers `null`.
+      expect(await poll(r, r.fixtureIds[0]!, [overEnd(6, now - SEC)], { now, source: twoCards })).toBeUndefined();
       expect(warn).toHaveBeenCalledWith(expect.objectContaining({ fixtureId: r.fixtureIds[0] }), expect.stringContaining("refused"));
     } finally {
       warn.mockRestore();

@@ -19,12 +19,13 @@ import { log } from "@/server/logger";
 import { venueTzForDivision } from "@/server/venue-tz";
 import { foldFrom, loadFoldInputs, type FoldedFixture } from "@/server/engine-db/fold";
 import { HttpError } from "@/lib/errors";
-import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentDerived, RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
-import type { BreakOpened, SponsorPlan } from "@/lib/sponsor-plan";
+import type { BreakDecl, BreakOpened, SponsorPlan } from "@/lib/sponsor-plan";
 import { loadFixtureSponsorPlan, type SponsorWrites } from "@/server/sponsors/assign";
 import {
   buildOverlayRecent,
+  correctionRootOf,
   cricketBundlePersonIdsIn,
   loadRecentPersonOf,
   nameCricketBundle,
@@ -81,6 +82,15 @@ interface CachedOverlay {
   /** `DerivedReplay.breaksComplete`. False wherever no complete replay ran — no events, no inputs, a fold that fell
    *  back — so a break missing from `breaks` is never taken for an undone one (R3). */
   breaksComplete: boolean;
+  /** Per-sport overlay T3 (R40 rule 4): the sources whose catch fired INSIDE the fold's pass — `window` when the derived
+   *  replay stopped (its set-won and point-state annotations are missing), `plan` when the natural breaks are incomplete
+   *  on a folded read, `cricket` when the cricket bundle fell back. `["fold"]` for the fold's own catch (`foldOrNull`). */
+  fellBack: readonly OverlaySource[];
+  /** R56: each corrected event's ROOT seq (`correctionRootOf`), keyed by its own seq as a string (a plain object: the
+   *  cache serialises its value). Absent seqs are their own root. */
+  roots: Record<string, number>;
+  /** R58: the sport's declared natural-break kinds and sizes (`naturalBreaks.kinds`), for the planner's freeze. */
+  breakKinds: BreakDecl[];
 }
 
 const EMPTY_CRICKET: OverlayCricketBundleIds = {
@@ -92,7 +102,16 @@ const EMPTY_CRICKET: OverlayCricketBundleIds = {
 };
 
 /** Nothing folded: no events yet, no fold inputs, or a fold that fell back. */
-const UNFOLDED: CachedOverlay = { folded: null, derived: {}, cricket: EMPTY_CRICKET, breaks: [], breaksComplete: false };
+const UNFOLDED: CachedOverlay = {
+  folded: null,
+  derived: {},
+  cricket: EMPTY_CRICKET,
+  breaks: [],
+  breaksComplete: false,
+  fellBack: [],
+  roots: {},
+  breakKinds: [],
+};
 
 /** Folds once per (fixture, last_seq), and derives in the SAME pass. The fold
  *  reads the whole ledger and every module the fixture pins; at ~1 event / 36 s
@@ -113,11 +132,12 @@ const UNFOLDED: CachedOverlay = { folded: null, derived: {}, cricket: EMPTY_CRIC
  *  stubs `next/cache` passthrough, exactly as this repo's other
  *  `unstable_cache` tests do.
  *
- *  The key is `overlay-fold-v5`: the VALUE's shape changed (R4 S5: the natural
- *  breaks and their completeness), and a live entry written under v4 would
- *  deserialise without them. */
+ *  The key is `overlay-fold-v6` (per-sport overlay T3): the VALUE's shape changed (`fellBack`, `roots`, `breakKinds`)
+ *  and so did its MEANING — the fold is now BOUNDED at its key (R40 rule 6, r8-I3): it folds only the envelopes at or
+ *  below the row's `last_seq` it is keyed on, so every machine serves the same window, positions and breaks for one
+ *  `last_seq`, including the public door reading a row that lags the ledger. A v5 entry folded the live ledger. */
 /** R2005 change 1: the RELAY read (a composed session's compositor, `relay-access.ts`) folds under its own key,
- *  `overlay-fold-relay-v5`, so the bypass read never shares a cache entry with the public read — even where the VALUE
+ *  `overlay-fold-relay-v6`, so the bypass read never shares a cache entry with the public read — even where the VALUE
  *  would be the same, one namespace per door means no reasoning about which entries a public read may be handed. Two
  *  literal keys at two call sites, so the cache-site ledger (`public-not-found-uncached.test.ts`) classifies each. */
 type FoldNamespace = "public" | "relay";
@@ -125,27 +145,47 @@ type FoldNamespace = "public" | "relay";
 function cachedFold(fixtureId: string, lastSeq: number, ns: FoldNamespace): () => Promise<CachedOverlay> {
   const fold = async () =>
     sql.begin(async (tx) => {
-      const inputs = await loadFoldInputs(tx, fixtureId);
-      if (inputs === null) return UNFOLDED;
+      const loaded = await loadFoldInputs(tx, fixtureId);
+      if (loaded === null) return UNFOLDED;
+      // R40 rule 6: the fold is bounded at its key. A ledger past the row's `last_seq` (a lagging public row, or a write
+      // landing between the row read and this one) is not folded, so the answer for one key is one answer.
+      const bounded = loaded.envelopes.filter((e) => e.seq <= lastSeq);
+      if (bounded.length === 0) return UNFOLDED;
+      const inputs = { ...loaded, envelopes: bounded };
       const folded = foldFrom(fixtureId, inputs);
-      const { bySeq, breaks, breaksComplete } = replayDerived({
+      const rootOf = correctionRootOf(bounded);
+      const { bySeq, complete, breaks, breaksComplete } = replayDerived({
         sportKey: inputs.sportKey,
         module: inputs.module,
         cfg: inputs.cfg,
         lineups: inputs.lineups,
         active: folded.active,
+        rootOf,
       });
+      const cricket = overlayCricketBundleIds(inputs, folded.active);
+      const fellBack: OverlaySource[] = [];
+      if (!complete) fellBack.push("window");
+      if (!breaksComplete) fellBack.push("plan");
+      if (cricket.fellBack === true) fellBack.push("cricket");
+      const roots: Record<string, number> = {};
+      for (const e of bounded) {
+        const root = rootOf(e.seq);
+        if (root !== e.seq) roots[String(e.seq)] = root;
+      }
       return {
         folded,
         derived: Object.fromEntries([...bySeq].map(([seq, d]) => [String(seq), d])),
-        cricket: overlayCricketBundleIds(inputs, folded.active),
+        cricket,
         breaks,
         breaksComplete,
+        fellBack,
+        roots,
+        breakKinds: (inputs.module.naturalBreaks?.kinds ?? []).map((k) => ({ kind: k.kind, size: k.size })),
       };
     }) as Promise<CachedOverlay>;
   return ns === "relay"
-    ? unstable_cache(fold, ["overlay-fold-relay-v5", fixtureId, String(lastSeq)], { revalidate: 300 })
-    : unstable_cache(fold, ["overlay-fold-v5", fixtureId, String(lastSeq)], { revalidate: 300 });
+    ? unstable_cache(fold, ["overlay-fold-relay-v6", fixtureId, String(lastSeq)], { revalidate: 300 })
+    : unstable_cache(fold, ["overlay-fold-v6", fixtureId, String(lastSeq)], { revalidate: 300 });
 }
 
 /**
@@ -171,11 +211,18 @@ async function foldOrNull(fixtureId: string, lastSeq: number, ns: FoldNamespace)
     return await cachedFold(fixtureId, lastSeq, ns)();
   } catch (err) {
     log.error({ err, fixtureId, lastSeq }, "overlay: fold failed, serving the row without it");
-    return UNFOLDED;
+    // R40 rule 4: every source is unknown on this read — nothing was folded to derive them from.
+    return { ...UNFOLDED, fellBack: ["fold"] };
   }
 }
 
 type PersonResolver = (id: unknown) => RecentPerson | undefined;
+
+/** R56: the cached roots as a function (`correctionRootOf`'s answer, carried through the cache as an object). */
+const rootOfBundle =
+  (bundle: CachedOverlay) =>
+  (seq: number): number =>
+    bundle.roots[String(seq)] ?? seq;
 
 /**
  * W2 — the moment window, off the stream the fold ALREADY void-resolved
@@ -191,26 +238,32 @@ type PersonResolver = (id: unknown) => RecentPerson | undefined;
  * with the crease band. They used to be fetched here and again there, and
  * `loadRecentPersonOf` issues TWO queries (the division's display policy, then
  * the line-ups), so a cricket poll cost four and read the same line-up twice.
+ *
+ * Per-sport overlay T3 (R40 rule 4): it also says whether the window FELL BACK — an empty window because a catch fired,
+ * which the page must not read as "nothing happened". No fold is the fold's own fallback, not the window's.
  */
 function recentOrEmpty(
   row: PublicRow,
   bundle: CachedOverlay,
   personOf: PersonResolver,
-): RecentEvent[] {
+): { recent: RecentEvent[]; fellBack: boolean } {
   const { folded } = bundle;
-  if (!folded) return [];
+  if (!folded) return { recent: [], fellBack: false };
   const { home_entrant_id: home, away_entrant_id: away } = row;
   // Not a degrade: `foldFixture` itself throws WRONG_PHASE for an unassigned
   // entrant, so reaching here with one is impossible today. Stated rather than
   // assumed, because `sideOf` would otherwise match `undefined === undefined`
-  // and credit every event to the home side.
-  if (!home || !away) return [];
+  // and credit every event to the home side. Marked, so the answer stays total.
+  if (!home || !away) return { recent: [], fellBack: true };
   try {
     const derived = new Map(Object.entries(bundle.derived).map(([seq, d]) => [Number(seq), d]));
-    return buildOverlayRecent({ active: folded.active, sides: [home, away], personOf, derived });
+    return {
+      recent: buildOverlayRecent({ active: folded.active, sides: [home, away], personOf, derived, rootOf: rootOfBundle(bundle) }),
+      fellBack: false,
+    };
   } catch (err) {
     log.error({ err, fixtureId: row.id }, "overlay: recent window failed, serving without it");
-    return [];
+    return { recent: [], fellBack: true };
   }
 }
 
@@ -303,22 +356,27 @@ async function sponsorPlanOrNull(
   bundle: CachedOverlay,
   foldedThrough: number | null,
   sponsors: SponsorWrites,
-): Promise<SponsorPlan> {
+): Promise<{ plan: SponsorPlan; fellBack: boolean }> {
   try {
-    return await loadFixtureSponsorPlan(
+    const rootOf = rootOfBundle(bundle);
+    const plan = await loadFixtureSponsorPlan(
       {
         fixtureId,
         breaks: bundle.breaks,
-        // The page's own window (`recent`), from the one authority for it.
-        windowSeqs: bundle.folded === null ? [] : recentWindow(bundle.folded.active).map((e) => e.seq),
+        // The page's own window (`recent`), from the one authority for it — each seq at its ROOT (R56), as the breaks
+        // are, so a corrected break is still in its window.
+        windowSeqs: bundle.folded === null ? [] : recentWindow(bundle.folded.active).map((e) => rootOf(e.seq)),
         complete: bundle.breaksComplete,
         foldedThrough: bundle.folded === null ? null : foldedThrough,
+        breakKinds: bundle.breakKinds,
       },
       { sponsors },
     );
+    // `undefined`: the planner refused its input (logged there) — a fallback, unlike `null`, which is "rotation off".
+    return plan === undefined ? { plan: null, fellBack: true } : { plan, fellBack: false };
   } catch (err) {
     log.error({ err, fixtureId }, "overlay: sponsor plan failed, serving no sponsor cards");
-    return null;
+    return { plan: null, fellBack: true };
   }
 }
 
@@ -336,9 +394,16 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
   const venueTz = await venueTzForDivision(row.division_id);
   const bundle: CachedOverlay = row.last_seq === null ? UNFOLDED : await foldOrNull(fixtureId, row.last_seq, ns);
   const personOf = await overlayPersonOf(row, bundle);
-  const recent = recentOrEmpty(row, bundle, personOf);
+  const window = recentOrEmpty(row, bundle, personOf);
+  const recent = window.recent;
   const cricket = cricketBundleNamed(bundle, personOf);
-  const sponsorPlan = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, opts.sponsors ?? "record");
+  const sponsors = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, opts.sponsors ?? "record");
+  const sponsorPlan = sponsors.plan;
+  // R40 rule 4: every catch that fired on this read, once each, in `OverlaySource` order; set only when non-empty.
+  const marked = new Set<OverlaySource>(bundle.fellBack);
+  if (window.fellBack) marked.add("window");
+  if (sponsors.fellBack) marked.add("plan");
+  const fellBack = (["fold", "window", "cricket", "plan"] as const).filter((s) => marked.has(s));
   const live = projectOverlayLiveData({
     row,
     folded: bundle.folded,
@@ -351,5 +416,5 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
     highlights: cricket.highlights,
   });
   // Always set, null included: one shape for "no cards", as `recent` is always set.
-  return { ...live, sponsorPlan };
+  return { ...live, sponsorPlan, ...(fellBack.length > 0 ? { fellBack } : {}) };
 }

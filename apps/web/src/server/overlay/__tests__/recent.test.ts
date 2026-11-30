@@ -864,6 +864,8 @@ describe("overlayCricketBundleIds — the events the kernel folds itself", () =>
       lastClosedOver: null,
       scoringStarted: false,
       highlights: null,
+      // Per-sport overlay T3 (R40 rule 4): empty BECAUSE the scorecard threw — the loader marks the cricket source.
+      fellBack: true,
     });
   });
 });
