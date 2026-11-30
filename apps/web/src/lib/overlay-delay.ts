@@ -1,9 +1,9 @@
 // Task 5d — closes the delay-compensation seam (owner-approved W1 scope
 // change, 2026-09-09 ledger; Task 1's brief had deliberately left this to
 // R2, then the owner pulled it forward once the seam was shown to be
-// inert). `use-live-fixture.ts` already accepts `delayMs` and exposes
-// `presentationNowOffsetMs`; `overlay-stage.tsx` already threads it into
-// `useOverlayClock`. The one missing piece was a caller — nothing ever set
+// inert). The presentation buffer (`components/overlay/core/use-presentation-delay.ts`
+// since per-sport overlay T2) takes `delayMs` and exposes `presentationNowOffsetMs`;
+// `overlay-stage.tsx` threads it into `useOverlayClock`. The one missing piece was a caller — nothing ever set
 // `delayMs` above 0. This file is that caller's parser.
 //
 // Same stance as `resolveTemplate` (`template-registry.ts`): `?delay=` is typed
@@ -34,15 +34,15 @@ export const DEFAULT_DELAY_MS = 0;
  * VAR-style review resolve before the picture airs); 5 minutes is generous
  * headroom above any real use, chosen as a backstop against a mistyped
  * `?delay=99999999` rather than a value anyone is expected to reach. It
- * bounds `useLiveFixture`'s snapshot buffer too: at the 15 s poll interval
- * (`POLL_MS`) the buffer holds at most `DELAY_MAX_MS / POLL_MS` (= 20)
- * pending snapshots, not an unbounded one held open for hours by a typo.
+ * bounds the presentation buffer (`usePresentationDelay`) too: it holds the
+ * reads of at most `DELAY_MAX_MS` of play, not an unbounded backlog held open
+ * for hours by a typo.
  */
 export const DELAY_MAX_MS = 300_000;
 
 /**
  * Resolves the raw `?delay=` query value into the whole-millisecond
- * `delayMs` `useLiveFixture` takes. The full parse table (Task 5d brief):
+ * `delayMs` `usePresentationDelay` takes. The full parse table (Task 5d brief):
  *
  * | input                | resolves to        |
  * |----------------------|---------------------|
@@ -57,7 +57,7 @@ export const DELAY_MAX_MS = 300_000;
  * | in range, whole        | itself              |
  *
  * A RESOLVED VALUE IS NOT A GUARANTEED WAIT (review MINOR 2, 2026-09-10).
- * `useLiveFixture` drains its buffer on a fixed `DRAIN_MS` (1 000 ms) tick, so
+ * `usePresentationDelay` drains its buffer on a fixed `DRAIN_MS` (1 000 ms) tick, so
  * what a resolved `delayMs` buys is `[delayMs, delayMs + DRAIN_MS)` — every
  * value in this table under a second holds for a full second, and `?delay=250`
  * is four times what the operator typed. That is documented rather than
