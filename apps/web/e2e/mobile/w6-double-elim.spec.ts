@@ -139,6 +139,12 @@ test.describe("W6 double elimination at this width", () => {
     await expectWhole(page, banner, "the roster drift banner");
     expect((await apiJson<{ status: string }>(request, `/api/v1/divisions/${de.divisionId}`)).data?.status, "nothing started").toBe("setup");
     // The tap itself: the same Generate lands, the refusal clears and Start is there to press (Update draw never starts the division).
+    // The Stage tools sheet opened above is a modal: its backdrop covers the page and intercepts the tap (the CI run timed out at 320, 360 and 375 on
+    // exactly that). Close it the way a person does - Escape, the sheet's own contract - and prove it is gone before tapping.
+    if (await railTrigger.isVisible()) {
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("stage-rail-backdrop"), "the Stage tools sheet is closed before the refusal's own tap").toHaveCount(0);
+    }
     await own.click();
     await expect(page.getByTestId("launch-update-draw-done"), "it says what the redraw did, as the stage card does").toContainText(say("schedule.notice.reconcileRedrawn"), { timeout: STEP_MS });
     await expect(page.getByTestId("launch-update-draw-done"), "and what to do next").toContainText(say("launch.updateDrawDone"));

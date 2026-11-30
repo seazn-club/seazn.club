@@ -356,6 +356,12 @@ test.describe("W6 Rebuild keeps the grand final's court", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: say("progression.rosterDrift.confirmLabel") }).click();
 
+    // The click only STARTS the Rebuild: reading the rows now read the old six on the CI run that went red once (the notice then counted "6 drawn in
+    // their place"), so the expected notice was built from a draw that had not happened. Wait until no old line is left, then read the new draw.
+    const oldIds = new Set(before.map((f) => f.id));
+    await expect
+      .poll(async () => (await de.rows()).filter((f) => oldIds.has(f.id)).length, { message: "Rebuild replaced every old line", timeout: STEP_MS })
+      .toBe(0);
     const after = await de.rows();
     // Six lines replaced by the fresh draw of five (fourteen); six slots carried by role, none freed, the two new real lines unscheduled.
     const expected = [
