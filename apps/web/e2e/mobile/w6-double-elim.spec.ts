@@ -24,11 +24,13 @@ async function expectWhole(page: Page, target: Locator, label: string): Promise<
   const m = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const clipped: string[] = [];
-    const scrollers: string[] = [];
+    const scrollers: { desc: string; ox: string }[] = [];
     for (let node: HTMLElement | null = el as HTMLElement; node && node !== document.body; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth + 1) {
         const ox = getComputedStyle(node).overflowX;
-        (ox === "auto" || ox === "scroll" ? scrollers : clipped).push(`${node.tagName.toLowerCase()}[${node.getAttribute("data-testid") ?? ""}] ${node.scrollWidth}>${node.clientWidth} ${ox}`);
+        const desc = `${node.tagName.toLowerCase()}[${node.getAttribute("data-testid") ?? ""}] ${node.scrollWidth}>${node.clientWidth} ${ox}`;
+        if (ox === "auto" || ox === "scroll") scrollers.push({ desc, ox });
+        else clipped.push(desc);
       }
     }
     return { left: r.left, right: r.right, width: r.width, height: r.height, vw: document.documentElement.clientWidth, clipped, scrollers };
@@ -37,7 +39,21 @@ async function expectWhole(page: Page, target: Locator, label: string): Promise<
   expect(m.left, `${label}: starts inside the viewport`).toBeGreaterThanOrEqual(-1);
   expect(m.right, `${label}: ends inside the ${m.vw}px viewport`).toBeLessThanOrEqual(m.vw + 1);
   expect(m.clipped, `${label}: nothing from the text up to the page is clipped`).toEqual([]);
+  // Rule 23: never let the exemption go unchecked - every box excused above is a REACHABLE scroller (computed overflow-x auto/scroll), re-read here
+  // from what the page reported, so a future overflow cannot hide behind the excuse.
+  for (const sc of m.scrollers) expect(["auto", "scroll"], `${label}: the excused box ${sc.desc} is a reachable scroller`).toContain(sc.ox);
   await expectNoHorizontalScroll(page);
+}
+
+/** The element holding a long name shows it whole, or deliberately ellipsised WITH the full name in its title. A name cut by `overflow: hidden` and no
+ *  ellipsis, or an ellipsis with no title, hides the name (the 43-character name that exposed the disclosure clip). */
+async function expectNameReachable(el: Locator, name: string, label: string): Promise<void> {
+  const r = await el.evaluate((node) => {
+    const cs = getComputedStyle(node);
+    return { text: node.textContent ?? "", whole: node.scrollWidth <= node.clientWidth + 1, ellipsis: cs.textOverflow === "ellipsis", title: node.getAttribute("title") ?? "" };
+  });
+  expect(r.text, `${label}: holds the full name`).toContain(name);
+  expect(r.whole || (r.ellipsis && r.title.includes(name)), `${label}: the name is whole (${r.whole}), or ellipsised with its title (ellipsis ${r.ellipsis}, title "${r.title}")`).toBe(true);
 }
 
 /** The centre of a control is the control (or inside it), not an overlay, a sticky bar or a clipped ancestor. */
@@ -89,7 +105,12 @@ test.describe("W6 double elimination at this width", () => {
     const refusal = page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true });
     await expect(refusal, "refused by name").toBeVisible({ timeout: STEP_MS });
     await expectWhole(page, refusal, "the Start refusal");
+    // Competition desk W3: below `md` the stage's controls fold into a sheet behind `stage-rail-trigger` (at >= 768 the rail is inline and the trigger
+    // is `md:hidden`). OPEN the fold rather than weakening the hit-test below - gated on the TOGGLE being visible, never on a width literal (class 22).
+    const railTrigger = page.getByTestId("stage-rail-trigger");
+    if (await railTrigger.isVisible()) await railTrigger.click();
     const update = page.getByTestId("stage-generate");
+    await expect(update, "Update draw is in the DOM once the sheet is open").toBeAttached({ timeout: STEP_MS });
     await expect(update).toHaveText(say("schedule.updateDraw"));
     await expectHit(update, "Update draw");
     const banner = page.getByTestId("roster-drift-banner");
@@ -117,6 +138,7 @@ test.describe("W6 double elimination at this width", () => {
     await expect(row).toContainText(say("knockout.waiting.sub"));
     await expectWhole(page, strip, "the waiting strip");
     await expectWhole(page, row, "the waiting row");
+    await expectNameReachable(row.locator("p", { hasText: name }).first(), name, "the waiting row's name");
     const tap = strip.getByTestId("knockout-waiting-place");
     await expect(tap).toHaveText(say("knockout.addToBracket"));
     await expectHit(tap, "Add to bracket");
