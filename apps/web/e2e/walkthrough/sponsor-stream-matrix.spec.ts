@@ -570,6 +570,9 @@ test("O1 OBS, no compositor: the break card shows on the page and NOTHING is rec
 // =====================================================================================================================
 // J1 — Free (community)
 // =====================================================================================================================
+// Per-sport overlay T2 (R53/R29): no `host=phone` row here. J1's fixture is started, so a phone page is `live` and draws
+// no carousel (SPONSOR_CAROUSEL_SCENES: starting, reconnecting); the phone's half of R29 — the roster push reaching it
+// and the read it brings — is sponsors-edge-cases.spec.ts E4/E3's phone row, proven at the phone door's own answers.
 test("J1 Free: partner-only deals reach the composed stream and air, a queued deal takes over mid-stream, a deal ends and a sponsor is archived, the archived sponsor returns and airs again", async ({ browser }) => {
   test.setTimeout(JOURNEY_TIMEOUT_MS);
   const org = await seedOrg(browser, "ssm-free");
