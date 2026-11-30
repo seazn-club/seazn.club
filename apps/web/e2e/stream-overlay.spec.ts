@@ -34,6 +34,7 @@ import {
   OVERLAY_MOMENT_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
 import { OVERLAY_SCENES } from "../src/components/overlay/overlay-scenes";
+import { defaultTemplateFor } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -879,33 +880,36 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
 //  - SCENES: each segment moves EVERY thumbnail (data-scene), never persisted.
 //  - THE SEAM: a pick is saved (PUT stream-settings), survives a reload, moves the OBS link (`?template=`, never
 //    `?style=`), and the anonymous overlay page opening that link renders the picked template.
-// The expected default is the overlay page's own (`ovl-root` data-style with no query), never a value typed here.
+// The expected default is the stored half's own (`defaultTemplateFor`, what a stored pick resolves through), never a
+// value typed here: since per-sport overlay T1 the overlay page carries no template (the sport picks the design,
+// `data-design`), so the page can no longer be asked.
 //
 // The panel is opened ONCE, at 1280, and the viewport is then narrowed: the Stream control is a desktop button that
 // becomes a strip icon below 768 (spec 2026-09-30 §2), and clicking that is a different test's problem
 // (stream-relay.spec.ts opens it at every width). React state survives a resize.
 //
-// BOTH TESTS ARE `test.fixme`, owed to T7 (per-sport overlay plan). T1 left the registry ONE template (`bug`) and the
-// overlay page no longer reads `?template=`/`?style=` nor carries `data-style`, so a pick cannot change anything and
-// every assertion below that needs a second option (or a page-side template id) fails by construction. Fixme, not
-// deleted: T7 retires the picker and decides what replaces these. Neither test sets a `let` a later test reads, and
-// the fixture's stored pick they reset in `finally` is never written while they are fixme'd.
+// THE PICK STEPS of both tests are `test.fixme`, owed to T7 (per-sport overlay plan; T1 review I2). T1 left the
+// registry ONE template (`bug`) and the overlay page no longer reads `?template=`/`?style=` nor carries `data-style`,
+// so a pick cannot change anything. `test.fixme()` is called AT the pick step — Playwright aborts the test there — so
+// everything above it (paint, tap, scenes, the panel's default and link; the radiogroups' tab stops) stays live until
+// T7 retires the picker and decides what replaces the rest. Neither test sets a `let` a later test reads; the `finally`
+// resets the stored pick to "nothing stored", which is the state it is already in.
 // ===========================================================================
 
 test.describe("R2006: the OBS tab's score style grid", () => {
   test("a real thumbnail per template fits its cell at every width; scenes move them all; a pick persists and moves the OBS link", async ({ browser }) => {
-    test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
     test.setTimeout(150_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
     const obs = await anonPage(browser);
     try {
-      // The overlay page's own default for this fixture — the producer the picker must agree with.
+      // The overlay page renders for this fixture (the positive pair), and the default the picker must agree with is the
+      // stored half's: the shared rig is hockey (`seedOverlayFixture`), and nothing is stored for it.
       await obs.goto(`/overlay/fixtures/${rig.fixtureId}`);
       const root = obs.locator('[data-testid="ovl-root"]');
       await expect(root).toHaveCount(1, { timeout: 30_000 });
-      const pageDefault = await root.getAttribute("data-style");
-      expect(pageDefault, "the overlay page resolves a template with no query").toBeTruthy();
+      await expect(root, "the page names the sport's design").toHaveAttribute("data-design", /.+/);
+      const pageDefault = defaultTemplateFor("hockey");
 
       await signInAs(page, rig.ownerEmail);
       await page.setViewportSize({ width: 1280, height: 900 });
@@ -924,7 +928,7 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       const options = picker.locator('[role="radio"][data-template]');
       const ids = await options.evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
       console.log(`templates offered: ${ids.length} (${ids.join(", ")})`);
-      expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
+      expect(ids.length, "anti-vacuity: the picker offers a template").toBeGreaterThanOrEqual(1);
       expect(new Set(ids).size, "one option per template").toBe(ids.length);
       expect(ids, "the overlay page's default is one of them").toContain(pageDefault);
       const checked = () => picker.locator('[role="radio"][data-template][aria-checked="true"]');
@@ -1008,6 +1012,8 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       expect(scenes).toBe(OVERLAY_SCENES.length);
 
       // THE SEAM: pick the other template; it is saved, moves the link, survives a reload, and OBS renders it.
+      test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
+      expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
       const other = ids.find((id) => id !== pageDefault)!;
       const saved = page.waitForResponse(
         (r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`,
@@ -1038,7 +1044,6 @@ test.describe("R2006: the OBS tab's score style grid", () => {
   // PR #989 review m6: the WAI-ARIA radio group pattern, in a real browser — focus is what a keyboard user has, and only
   // a browser moves it. Each group is ONE tab stop (the checked radio); the arrows move AND select, wrapping; Tab leaves.
   test("the keyboard: each radiogroup is one tab stop; the arrows move focus and the selection, wrapping; a keyboard pick is saved", async ({ browser }) => {
-    test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
     test.setTimeout(90_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
@@ -1050,7 +1055,7 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       await page.locator('[data-testid="stream-tab-obs"]').click();
       const picker = page.locator('[data-testid="stream-template-picker"]');
       const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-      expect(ids.length, "premise: at least two templates").toBeGreaterThanOrEqual(2);
+      expect(ids.length, "anti-vacuity: the picker offers a template").toBeGreaterThanOrEqual(1);
       const focused = () => page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         return el?.getAttribute("data-template") ?? el?.getAttribute("data-testid") ?? el?.tagName ?? null;
@@ -1071,6 +1076,8 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       expect(await focused(), "Tab lands on the checked template").toBe(start);
 
       // Templates: ArrowRight picks the next option in order (wrapping), focus follows, and the pick is saved.
+      test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
+      expect(ids.length, "premise: at least two templates").toBeGreaterThanOrEqual(2);
       const next = ids[(ids.indexOf(start) + 1) % ids.length]!;
       const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`);
       await page.keyboard.press("ArrowRight");
