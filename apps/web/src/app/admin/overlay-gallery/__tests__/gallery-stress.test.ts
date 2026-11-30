@@ -14,12 +14,15 @@ import { decidedOutcomeTemplates, renderDecidedOutcome } from "@/lib/scoring-voc
 import {
   parseGalleryStress,
   parseStressClock,
+  parseStressElapsed,
   STRESS_SCORE,
   stressFootballClock,
+  stressMatchStart,
   stressSides,
   stressTemplates,
 } from "../gallery-stress";
 import { clockLabelAt } from "@/components/overlay/use-overlay-clock";
+import { MATCH_ELAPSED_CAP_MS, matchElapsedLabel } from "@/components/overlay/use-match-elapsed";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 
 const DICT = join(dirname(fileURLToPath(import.meta.url)), "../../../../dictionaries");
@@ -163,3 +166,46 @@ describe("?clock= — football's live sample at a stressed match-time reading (S
   });
 });
 
+// R25 (per-sport overlay T1 Step 9a): the match timer moved into the bug header, beside the period label. Gallery's fit
+// check needs an `h:mm:ss` reading there, through the real timer — so `?elapsed=` starts every sample that long ago.
+describe("?elapsed= — every sample's match started that many seconds before the request (R25 fit check)", () => {
+  it("parses bounded whole seconds; anything else is no stress", () => {
+    expect(parseStressElapsed("21000")).toBe(21000);
+    expect(parseStressElapsed(" 0 ")).toBe(0);
+    expect(parseStressElapsed("86400")).toBe(86400);
+    expect(parseStressElapsed("86401"), "over a day").toBeNull();
+    expect(parseStressElapsed("-1")).toBeNull();
+    expect(parseStressElapsed("1.5")).toBeNull();
+    expect(parseStressElapsed("1e4")).toBeNull();
+    expect(parseStressElapsed("")).toBeNull();
+    expect(parseStressElapsed(undefined)).toBeNull();
+  });
+
+  const snap = (status: string) => ({ status, lastSeq: 7 }) as unknown as OverlayLiveData;
+  const SNAPSHOTS = {
+    badminton: { warming: snap("scheduled"), live: snap("in_play"), ended: snap("decided") },
+    cricket: { live: snap("in_play") },
+  };
+  const NOW = Date.parse("2026-11-30T12:00:00.000Z");
+
+  it("every sample of every sport starts that long before now, and keeps everything else it carried", () => {
+    const seconds = MATCH_ELAPSED_CAP_MS / 1000 - 600;
+    const out = stressMatchStart(SNAPSHOTS, seconds, NOW);
+    let checked = 0;
+    for (const [sport, states] of Object.entries(SNAPSHOTS)) {
+      for (const [state, before] of Object.entries(states)) {
+        const after = (out as Record<string, Record<string, OverlayLiveData>>)[sport]![state]!;
+        expect(after.matchStartedAtMs, `${sport}/${state}`).toBe(NOW - seconds * 1000);
+        expect({ ...after, matchStartedAtMs: undefined }, `${sport}/${state}: nothing else moved`).toEqual({ ...before, matchStartedAtMs: undefined });
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+    // The point of it: under the cap, the real timer reads `h:mm:ss` — the widest form it has.
+    expect(matchElapsedLabel(out.badminton.live.matchStartedAtMs!, NOW)).toMatch(/^\d:\d\d:\d\d$/);
+  });
+
+  it("no ?elapsed= is the snapshots as they were", () => {
+    expect(stressMatchStart(SNAPSHOTS, null, NOW)).toBe(SNAPSHOTS);
+  });
+});

@@ -16,7 +16,15 @@ import {
   gallerySnapshots,
 } from "@/server/overlay/gallery-snapshots";
 import { OverlayGallery, type GalleryFrame } from "./overlay-gallery";
-import { parseGalleryStress, parseStressClock, stressFootballClock, stressSides, stressTemplates } from "./gallery-stress";
+import {
+  parseGalleryStress,
+  parseStressClock,
+  parseStressElapsed,
+  stressFootballClock,
+  stressMatchStart,
+  stressSides,
+  stressTemplates,
+} from "./gallery-stress";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +66,7 @@ export default async function AdminOverlayGalleryPage({
     away?: string | string[];
     code?: string | string[];
     clock?: string | string[];
+    elapsed?: string | string[];
   }>;
 }) {
   await requireStaff();
@@ -80,7 +89,8 @@ export default async function AdminOverlayGalleryPage({
 
   const { now, snapshots: sampled, variants, startIso } = galleryData();
   // S2-5 ruling 110: `?clock=` holds football's live sample at a match-time reading (`gallery-stress.ts`).
-  const snapshots = stressFootballClock(sampled, parseStressClock(one(query.clock)), now);
+  // R25 (T1 Step 9a): `?elapsed=` starts every sample that long ago, so the bug header's match timer has a reading.
+  const snapshots = stressMatchStart(stressFootballClock(sampled, parseStressClock(one(query.clock)), now), parseStressElapsed(one(query.elapsed)), now);
   const variantSnapshots: Record<string, OverlayLiveData> = Object.fromEntries(
     variants.map(({ variant, snapshot }) => [`${variant.status}:${variant.sportKey}`, snapshot]),
   );

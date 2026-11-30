@@ -55,7 +55,7 @@ function LegacyBug({ frame }: { frame: OverlayFrame }): ReactNode {
       {/* `display: contents`: no box of its own, so the bug lays out exactly as before. It exists so the gallery e2e can
           find the design's scorebug (its children) and measure it against the declared box. */}
       <div data-testid="ovl-template" data-design={ID} style={{ display: "contents" }}>
-        <OverlayBug model={model} tick={frame.tick} msg={msg} />
+        <OverlayBug model={model} tick={frame.tick} msg={msg} elapsed={frame.matchElapsed} />
       </div>
       {/* Toss is a CENTER card (A2), not the anchored moment slot. */}
       {onAir?.kind === "toss" ? <OverlayTossCard moment={onAir.moment} phase={phase} /> : null}

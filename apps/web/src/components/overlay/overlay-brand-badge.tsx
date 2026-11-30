@@ -1,15 +1,14 @@
-// The corner brand badge (owner, 2026-11-17): "Powered by" + the Seazn Club logo, bottom-right on every template and
-// every scene, with a small match timer to its left while a match is in play.
+// The corner brand badge (owner, 2026-11-17): "Powered by" + the Seazn Club logo, bottom-right on every design and
+// every scene. Its match timer moved into the bug header (R25, per-sport overlay T1 Step 9a).
 //
-// Presentational: the stage decides the timer's reading (`use-match-elapsed.ts`) and hands it in as a string, exactly as
-// it hands the header clock to the model. The box is the registry's (`BRAND_BADGE_BOX`), never a number typed here.
+// Presentational. The box is the canvas geometry's (`BRAND_BADGE_BOX`), never a number typed here.
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { BRAND_BADGE_BOX } from "./canvas-geometry";
 
 /** The product's name: a proper noun, the same in every locale, and the logo's text alternative. */
 const BRAND_NAME = "Seazn Club";
 
-export function OverlayBrandBadge(props: { msg: OverlayMsg; elapsed: string | null }): React.ReactElement {
+export function OverlayBrandBadge(props: { msg: OverlayMsg }): React.ReactElement {
   return (
     <div
       data-testid="ovl-badge"
@@ -21,9 +20,6 @@ export function OverlayBrandBadge(props: { msg: OverlayMsg; elapsed: string | nu
         height: `${BRAND_BADGE_BOX.height}px`,
       }}
     >
-      {props.elapsed === null ? null : (
-        <span data-testid="ovl-badge-timer" className="ovl-badge-timer ovl-display">{props.elapsed}</span>
-      )}
       <span className="ovl-badge-plate">
         <span className="ovl-badge-by">{props.msg("overlay.poweredBy")}</span>
         {/* A plain <img>: the overlay is a 1920×1080 canvas scaled as a whole, so `next/image`'s responsive sizes have

@@ -99,8 +99,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // (`fetchOverlayFixture` samples each answer's `Date` header), whatever this machine's clock says. A preview polls
   // nothing itself: it reads through what this page's overlay polls have measured, or this machine's clock before any.
   const clockLabel = useOverlayClock(data.clock, data.status, presentationNowOffsetMs, overlayServerOffsetMs);
-  // The corner badge's match timer (owner, 2026-11-17): time since the match started, for a sport whose scorebug has
-  // no clock of its own — one timer per picture. A clock sport never gets it, started or not (`CLOCK_SPORT_KEYS`).
+  // The match timer (owner, 2026-11-17; in the bug header since R25, T1 Step 9a): time since the match started, for a
+  // sport whose scorebug has no clock of its own — one timer per picture. A clock sport never gets it, started or not
+  // (`CLOCK_SPORT_KEYS`).
   const matchElapsed = useMatchElapsed(
     data.matchStartedAtMs,
     data.status,
@@ -335,7 +336,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
           </div>
         ) : null}
         {/* The corner brand badge, LAST: above every scene backdrop and card, in a corner none of them reaches. */}
-        <OverlayBrandBadge msg={msg} elapsed={matchElapsed} />
+        <OverlayBrandBadge msg={msg} />
       </div>
     </div>
   );

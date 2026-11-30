@@ -3,7 +3,10 @@
 // toss card, the sponsor slot and the moment slot, in that order, as one fragment (`.ovl-scene ~ .ovl-moment-slot`
 // needs the slot to stay a SIBLING of the core's backdrop). Each expected fragment is the markup of the real component
 // the stage mounted, rendered here on its own — never a string typed into the test.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayBug } from "../../overlay-bug";
@@ -16,6 +19,11 @@ import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
 import { LEGACY_BUG_DESIGN } from "../index";
 import { BREAK_ITEM_KINDS, type OverlayFrame } from "../types";
 import { END_OF_OVER_HOLD_MS } from "@/lib/overlay-end-of-over";
+import { OverlayStage, type OverlayStageProps } from "../../overlay-stage";
+import { CLOCK_SPORT_KEYS } from "../../use-match-elapsed";
+import { builtinModules } from "@seazn/engine/sports";
+import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
+import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { BASE_MODEL, ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf, keyMsg, sponsorOnAir } from "./_frame";
 
 const draw = (frame: OverlayFrame): string => renderToStaticMarkup(createElement(LEGACY_BUG_DESIGN.Component, { frame }));
@@ -108,5 +116,125 @@ describe("LEGACY_BUG_DESIGN — the bug as the stage drew it", () => {
       lower_third: { x: 60, y: 810, width: 1000, height: 120 },
       banner: { x: 60, y: 374, width: 560, height: 480 },
     });
+  });
+});
+
+// R25 (T1 Step 9a): the match timer moved from the corner badge into the bug's header, in the clock's slot and type. MOVED
+// from `brand-badge.test.tsx`'s timer block (at 7f766b06ab), driven through the REAL stage: the core decides the reading
+// and its gate (`useMatchElapsed`), the design draws it. Each negative keeps a positive pair — the bug header is drawn.
+describe("R25 — the match timer sits in the bug header (moved from the corner badge)", () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../../dictionaries/en/public.json"), "utf8"));
+  const START = Date.parse("2026-11-17T10:00:00.000Z");
+  const NOW = START + (12 * 60 + 34) * 1000;
+  const live = (over: Partial<OverlayLiveData> = {}): OverlayLiveData => ({
+    status: "in_play",
+    summary: null,
+    outcome: null,
+    lastSeq: 3,
+    venueTz: "Europe/London",
+    matchStartedAtMs: START,
+    ...over,
+  });
+  const props = (over: Partial<OverlayStageProps>): OverlayStageProps => ({
+    fixtureId: "f1",
+    initial: live(),
+    realtime: false,
+    sportKey: "badminton",
+    sides: [
+      { id: "home", name: "Dev Patel" },
+      { id: "away", name: "Arjun Mehta" },
+    ],
+    startLabel: "Sat 14:30 BST",
+    dict: DICT,
+    decidedTemplates: decidedOutcomeTemplates((k) => k),
+    ...over,
+  });
+  const render = (over: Partial<OverlayStageProps>) => renderToStaticMarkup(<OverlayStage {...props(over)} />);
+  /** The timer's text, read inside the bug's header and nowhere else. */
+  const timerOf = (html: string): string | null => {
+    const at = html.indexOf('class="ovl-bug-header"');
+    if (at < 0) return null;
+    // The header holds spans only, so its markup ends at the first closing div after it.
+    const header = html.slice(at, html.indexOf("</div>", at));
+    return header.match(/data-testid="ovl-bug-timer" class="ovl-bug-clock ovl-display">([^<]*)</)?.[1] ?? null;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("the design draws the frame's reading in the header's clock slot, in the clock's own type", () => {
+    const { clock: _clock, ...header } = BASE_MODEL.header;
+    const noClock = { ...BASE_MODEL, header };
+    const html = draw(frameOf({ model: noClock, matchElapsed: "47:13" }));
+    expect(timerOf(html)).toBe("47:13");
+    // The positive/negative pair: no reading, no timer — the header itself stays.
+    const none = draw(frameOf({ model: noClock, matchElapsed: null }));
+    expect(none).toContain('class="ovl-bug-header"');
+    expect(none).not.toContain("ovl-bug-timer");
+    // The design's own guard, apart from the core's: a header that carries its clock draws no second timer even if a
+    // reading arrives — and the clock itself is drawn.
+    expect(BASE_MODEL.header.clock, "the fixture's header carries a clock").toBeTruthy();
+    const clocked = draw(frameOf({ model: BASE_MODEL, matchElapsed: "47:13" }));
+    expect(clocked).toContain(`<span class="ovl-bug-clock ovl-display">${BASE_MODEL.header.clock}</span>`);
+    expect(clocked).not.toContain("ovl-bug-timer");
+  });
+
+  it("reads the time since the match started — 12:34 here, off matchStartedAtMs and nothing else", () => {
+    const html = render({});
+    expect(timerOf(html)).toBe("12:34");
+    // One timer per picture: the reading is drawn once, and the corner badge no longer carries one.
+    expect(html.split(">12:34<").length - 1, "the reading is drawn exactly once").toBe(1);
+    expect(html).not.toContain("ovl-badge-timer");
+    // A different start gives a different reading: the timer is not a constant.
+    expect(timerOf(render({ initial: live({ matchStartedAtMs: START + 60_000 }) }))).toBe("11:34");
+  });
+
+  it("shows no timer before the match starts, once it is over, or without a start — the bug header itself stays", () => {
+    const cases = [
+      live({ status: "scheduled", matchStartedAtMs: undefined }),
+      live({ status: "decided" }),
+      live({ status: "finalized" }),
+      live({ matchStartedAtMs: undefined }),
+    ];
+    let checked = 0;
+    for (const initial of cases) {
+      const html = render({ initial });
+      expect(html, initial.status).toContain('class="ovl-bug-header"');
+      expect(timerOf(html), initial.status).toBeNull();
+      expect(html, `${initial.status}: no timer anywhere`).not.toContain("ovl-bug-timer");
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+
+  it("a sport whose scorebug carries its own clock gets no second timer — and its own clock IS drawn", () => {
+    const football = live({
+      clock: { phase: "H1", anchorSeconds: 300, anchorAtWallMs: NOW - 5000, nominalSeconds: 2700, running: true },
+    });
+    const html = render({ sportKey: "football", initial: football });
+    expect(html).toContain('class="ovl-bug-header"');
+    expect(html).toMatch(/<span class="ovl-bug-clock ovl-display">\d\d:\d\d</);
+    expect(html).not.toContain("ovl-bug-timer");
+  });
+
+  // Owner, 2026-11-17: before the scorer starts the match clock a football scorebug has no clock yet — and a timer shown
+  // then would vanish the moment the clock starts. A clock sport never gets the elapsed timer.
+  it.each([...CLOCK_SPORT_KEYS])("%s: no elapsed timer even while its own clock is not on air yet", (sportKey) => {
+    const html = render({ sportKey, initial: live() });
+    expect(html).toContain('class="ovl-bug-header"');
+    expect(html).not.toContain("ovl-bug-timer");
+  });
+
+  it("CLOCK_SPORT_KEYS is exactly the engine's modules that declare a clock event", () => {
+    const declared = builtinModules
+      .filter((m) => (m.eventSchemas as Record<string, unknown> | undefined)?.[`${m.key}.clock`] !== undefined)
+      .map((m) => m.key)
+      .sort();
+    expect(declared.length).toBeGreaterThan(0);
+    expect([...CLOCK_SPORT_KEYS].sort()).toEqual(declared);
   });
 });

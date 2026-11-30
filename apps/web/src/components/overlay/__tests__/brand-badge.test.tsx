@@ -1,5 +1,6 @@
 // The corner brand badge (owner, 2026-11-17): the Seazn Club logo and "Powered by" in the canvas's bottom-right
-// corner, with a small match timer — on every design and every scene.
+// corner, on every design and every scene. Its match timer moved into the bug header (R25, T1 Step 9a) — that block now
+// lives in `designs/__tests__/legacy-bug-design.test.tsx`.
 //
 // `environment: "node"`: this proves the declared geometry, the wiring through the REAL stage, and the copy in four
 // locales. The paint is the browser pass's to sign off.
@@ -16,8 +17,6 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
  *  boxes moved onto the designs). */
 const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
 import { OVERLAY_SCENES } from "../overlay-scenes";
-import { CLOCK_SPORT_KEYS } from "../use-match-elapsed";
-import { builtinModules } from "@seazn/engine/sports";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 
@@ -62,7 +61,6 @@ const badgeOf = (html: string): string => {
   // The badge is one flat element: its markup ends at the first closing div after it.
   return html.slice(at, html.indexOf("</div>", at));
 };
-const timerOf = (html: string): string | null => badgeOf(html).match(/data-testid="ovl-badge-timer"[^>]*>([^<]*)</)?.[1] ?? null;
 
 const right = (b: CanvasBox) => b.x + b.width;
 const bottom = (b: CanvasBox) => b.y + b.height;
@@ -157,54 +155,6 @@ describe("the stage mounts the badge", () => {
   });
 });
 
-describe("the badge's match timer", () => {
-  it("reads the time since the match started — 12:34 here, off matchStartedAtMs and nothing else", () => {
-    expect(timerOf(renderToStaticMarkup(<OverlayStage {...props({})} />))).toBe("12:34");
-    // A different start gives a different reading: the timer is not a constant.
-    const later = renderToStaticMarkup(<OverlayStage {...props({ initial: live({ matchStartedAtMs: START + 60_000 }) })} />);
-    expect(timerOf(later)).toBe("11:34");
-  });
-
-  it("shows no timer before the match starts, once it is over, or without a start — the badge itself stays", () => {
-    for (const initial of [
-      live({ status: "scheduled", matchStartedAtMs: undefined }),
-      live({ status: "decided" }),
-      live({ status: "finalized" }),
-      live({ matchStartedAtMs: undefined }),
-    ]) {
-      const html = renderToStaticMarkup(<OverlayStage {...props({ initial })} />);
-      expect(html, initial.status).toContain('data-testid="ovl-badge"');
-      expect(timerOf(html), initial.status).toBeNull();
-    }
-  });
-
-  it("a sport whose scorebug carries its own clock gets no second timer", () => {
-    const football = live({
-      clock: { phase: "H1", anchorSeconds: 300, anchorAtWallMs: NOW - 5000, nominalSeconds: 2700, running: true },
-    });
-    const html = renderToStaticMarkup(<OverlayStage {...props({ sportKey: "football", initial: football })} />);
-    expect(html).toContain('data-testid="ovl-badge"');
-    expect(timerOf(html)).toBeNull();
-  });
-
-  // Owner, 2026-11-17: before the scorer starts the match clock a football scorebug has no clock yet — and a badge
-  // timer shown then would vanish the moment the clock starts. A clock sport never gets the badge timer.
-  it.each([...CLOCK_SPORT_KEYS])("%s: no badge timer even while its own clock is not on air yet", (sportKey) => {
-    const html = renderToStaticMarkup(<OverlayStage {...props({ sportKey, initial: live() })} />);
-    expect(html).toContain('data-testid="ovl-badge"');
-    expect(timerOf(html)).toBeNull();
-  });
-
-  it("CLOCK_SPORT_KEYS is exactly the engine's modules that declare a clock event", () => {
-    const declared = builtinModules
-      .filter((m) => (m.eventSchemas as Record<string, unknown> | undefined)?.[`${m.key}.clock`] !== undefined)
-      .map((m) => m.key)
-      .sort();
-    expect(declared.length).toBeGreaterThan(0);
-    expect([...CLOCK_SPORT_KEYS].sort()).toEqual(declared);
-  });
-});
-
 describe("the badge's plates are a proven contrast pair", () => {
   // The badge sits over arbitrary video. Its text is ink 75 %; `overlay-tokens.ts` proves that on the sport's board
   // (`ink75-on-board`) for every sport — which holds only while the plate IS the board, opaque.
@@ -214,12 +164,12 @@ describe("the badge's plates are a proven contrast pair", () => {
     if (at < 0) throw new Error(`globals.css declares no ${selector} rule`);
     return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
   };
-  it.each([".ovl-badge-plate", ".ovl-badge-timer"])("%s is the solid board", (selector) => {
-    const body = rule(selector);
+  it(".ovl-badge-plate is the solid board", () => {
+    const body = rule(".ovl-badge-plate");
     expect(body).toContain("background: var(--sport-board);");
     expect(body).not.toMatch(/background:[^;]*(transparent|rgba|color-mix)/);
   });
-  it.each([".ovl-badge-by", ".ovl-badge-timer"])("%s is ink at 75 %%", (selector) => {
-    expect(rule(selector)).toContain("color: color-mix(in srgb, var(--sport-ink) 75%, transparent)");
+  it(".ovl-badge-by is ink at 75 %", () => {
+    expect(rule(".ovl-badge-by")).toContain("color: color-mix(in srgb, var(--sport-ink) 75%, transparent)");
   });
 });

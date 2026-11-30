@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { builtinModules } from "@seazn/engine/sports";
 import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
+import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
+import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
 
 // THE STAFF OVERLAY GALLERY (R2007; spec 2026-10-15 §4.5 and §4.8). Every sport's design × scene × state, every
 // moment sample and every Result-card variant, drawn through the shared preview render — and this spec reads the
@@ -34,6 +36,9 @@ import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 //                           drawn by exactly one design; and the widest four-letter codes the ladder mints (WOME, TOWN;
 //                           WWWW, MMMM, ÆÆÆÆ, ØØØØ) fit the bug's code column and the tiles, at 1920, 844 and 390
 //                           (#987 confirm pass N2 / M6)
+//   4e. match timer         R25 (per-sport overlay T1 Step 9a): the timer sits whole in the bug header beside the
+//                           longest period label each locale writes — every locale × every non-clock sport the
+//                           legacy bug draws, an `h:mm:ss` reading through the real timer (`?elapsed=`)
 //   9. sponsor slots        R4 S7 (spec 2026-10-27 §3.5): every sport × slot its design declares draws the
 //                           real planner's card in that declared slot — clear of the scorebug's declared box, ≥ 150 px
 //                           off the floor, every text ≥ 30 px, nothing overflowing the card, the 43-character name
@@ -1051,6 +1056,88 @@ test.describe("the staff overlay gallery (R2007)", () => {
       expect(probe.texts, "every clock cell reads the stressed match time").toEqual(["120+15:00"]);
       expect(probe.misfit, `frame ${frame}`).toEqual([]);
     }
+  });
+
+  test("check 4e (R25): the match timer sits whole in the bug header beside the longest period label — every locale × every non-clock sport on the legacy bug", async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(600_000);
+    await signInStaff(page);
+    const dictRoot = fileURLToPath(new URL("../src/dictionaries/", import.meta.url));
+    const locales = readdirSync(dictRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    expect(locales.length, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
+    // DERIVED, never typed: the engine's sports the legacy bug draws, less those whose scorebug has a clock of its own.
+    const sports = builtinModules.map((m) => m.key).filter((k) => designFor(k) === LEGACY_BUG_DESIGN && !CLOCK_SPORT_KEYS.has(k));
+    expect(sports.length, "anti-vacuity: non-clock sports on the legacy bug").toBeGreaterThan(0);
+    // The widest form the timer has, `h:mm:ss`, through the real timer: ten minutes short of its own cap.
+    const elapsed = MATCH_ELAPSED_CAP_MS / 1000 - 600;
+    let cases = 0;
+    let stressed = 0;
+    const misfit: string[] = [];
+    for (const locale of locales) {
+      const pub = JSON.parse(readFileSync(new URL(`../src/dictionaries/${locale}/public.json`, import.meta.url), "utf8")) as Record<string, string>;
+      // The period labels this locale's producer writes (`overlay-model.ts` `sportPeriodLine`: the set or game number),
+      // every one-digit number — the browser measures them and keeps the widest. Never a string typed here.
+      const candidates = ["overlay.header.set", "overlay.header.game"].flatMap((k) => {
+        const template = pub[k];
+        expect(template, `${locale}: ${k}`).toBeTruthy();
+        return Array.from({ length: 9 }, (_, i) => template!.replaceAll("{n}", String(i + 1)));
+      });
+      await page.context().addCookies([{ name: "seazn_locale", value: locale, url: baseURL! }]);
+      await openGallery(page, `?elapsed=${elapsed}`);
+      await page.evaluate(() => document.fonts.ready);
+      const read = await page.evaluate(
+        ({ sports, candidates }) => {
+          const out = { perSport: {} as Record<string, number>, misfit: [] as string[], stressed: 0, readings: [] as string[] };
+          const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter((c) => sports.includes(c.dataset.sport ?? ""));
+          for (const cell of cells) {
+            const header = cell.querySelector<HTMLElement>(".ovl-bug-header");
+            const timer = header?.querySelector<HTMLElement>('[data-testid="ovl-bug-timer"]');
+            if (!header || !timer) continue;
+            const key = cell.dataset.galleryCell ?? "?";
+            out.perSport[cell.dataset.sport!] = (out.perSport[cell.dataset.sport!] ?? 0) + 1;
+            const context = header.querySelector<HTMLElement>(".ovl-bug-context");
+            if (context) {
+              // The longest label by MEASURED width (a glyph's width, not a character count), left in place.
+              let widest = { text: context.textContent ?? "", width: context.scrollWidth };
+              for (const text of candidates) {
+                context.textContent = text;
+                if (context.scrollWidth > widest.width) widest = { text, width: context.scrollWidth };
+              }
+              context.textContent = widest.text;
+              out.stressed++;
+            }
+            const reading = (timer.textContent ?? "").trim();
+            out.readings.push(reading);
+            if (!/^\d+:\d\d:\d\d$/.test(reading)) out.misfit.push(`${key}: the timer reads "${reading}", not h:mm:ss`);
+            for (const child of header.children) {
+              const el = child as HTMLElement;
+              if (el.scrollWidth > el.clientWidth + 1) {
+                out.misfit.push(`${key}: ${el.className} "${(el.textContent ?? "").slice(0, 40)}" overflows (${el.scrollWidth} > ${el.clientWidth})`);
+              }
+            }
+            if (header.scrollWidth > header.clientWidth + 1) out.misfit.push(`${key}: the header overflows (${header.scrollWidth} > ${header.clientWidth})`);
+            const t = timer.getBoundingClientRect();
+            const h = header.getBoundingClientRect();
+            if (t.left < h.left - 1 || t.right > h.right + 1) out.misfit.push(`${key}: the timer "${reading}" sits outside the header`);
+          }
+          return out;
+        },
+        { sports, candidates },
+      );
+      console.log(`[4e] ${locale}: timer cells ${JSON.stringify(read.perSport)}, period-stressed ${read.stressed}, readings ${JSON.stringify([...new Set(read.readings)])}, misfit ${read.misfit.length}`);
+      for (const sport of sports) {
+        expect.soft(read.perSport[sport] ?? 0, `${locale} ${sport}: the gallery draws the timer in the bug header`).toBeGreaterThan(0);
+        if ((read.perSport[sport] ?? 0) > 0) cases++;
+      }
+      stressed += read.stressed;
+      misfit.push(...read.misfit.map((m) => `${locale} ${m}`));
+    }
+    console.log(`[4e] cases ${cases} (locales ${locales.length} × sports ${sports.length}), period-stressed cells ${stressed}, misfit ${misfit.length}`);
+    expect(cases, "anti-vacuity: every locale × sport checked").toBe(locales.length * sports.length);
+    expect(stressed, "anti-vacuity: some cell carried a period label to stress").toBeGreaterThan(0);
+    expect(misfit).toEqual([]);
   });
 
   test("check 7: ?frame=844 and ?frame=390 render each preview at that width", async ({ page }) => {
