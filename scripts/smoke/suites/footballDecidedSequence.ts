@@ -71,12 +71,13 @@ export async function footballDecidedSequenceSuite(admin: Session, proOrgId: str
   // A raw, NON-retrying post — deliberately not `appendScoreEvent` (see the
   // doc above: leaning on its 409 retry here would hide a sequencing defect
   // rather than catch one).
-  const post = (expectedSeq: number, type: string, payload: unknown) =>
+  const post = (expectedSeq: number, type: string, payload: unknown, replacesEventId?: string) =>
     v1(admin, `/api/v1/fixtures/${fx}/events`, "POST", {
       expected_seq: expectedSeq,
       type,
       payload,
       idempotency_key: `smoke-seq-${tag}-${fx}-${type}-${expectedSeq}`,
+      ...(replacesEventId === undefined ? {} : { replaces_event_id: replacesEventId }),
     });
 
   // 1. core.start — expected_seq is statically known (0): this fixture was
@@ -98,6 +99,7 @@ export async function footballDecidedSequenceSuite(admin: Session, proOrgId: str
   );
   const goalData = v1data<{
     seq: number;
+    event_id: string;
     outcome: unknown;
     state_summary: { headline: string };
   }>(goal);
@@ -107,11 +109,39 @@ export async function footballDecidedSequenceSuite(admin: Session, proOrgId: str
     goalData.state_summary.headline === "1 — 0" && goalData.outcome === null,
   );
 
-  // 3. football.period{HT} — legal only from phase "H1", which ONLY event 1
-  // set; expected_seq comes from event 2's ack.
-  const half = await post(goalData.seq, "football.period", { phase: "HT" });
+  // 2b. R55/R56 — a CORRECT of that goal is ONE write: the server voids the goal and records its replacement in one
+  // transaction (its void at seq+1, the replacement at seq+2), and the replacement names the goal it replaces. The ack's
+  // own scoreline is 1-0: never 2-0 (both live) and never 0-0 (the void alone).
+  const corrected = await post(goalData.seq, "football.goal", { by: homeId }, goalData.event_id);
+  check("football sequence: a Correct of the goal is accepted (201)", corrected.status === 201);
+  const correctedData = v1data<{
+    seq: number;
+    event_id: string;
+    void_event?: { seq: number; event_id: string };
+    state_summary: { headline: string };
+  }>(corrected);
   check(
-    "football sequence: HT marker accepted using the goal's ack seq (201, not 409) — proves phase H1 (set by core.start) carried forward through the goal",
+    "football sequence: the Correct takes two slots in one write — its void at seq+1, the replacement at seq+2",
+    correctedData.void_event?.seq === goalData.seq + 1 && correctedData.seq === goalData.seq + 2,
+  );
+  check("football sequence: the corrected scoreline is 1-0, never both goals", correctedData.state_summary.headline === "1 — 0");
+  const rows = v1data<{ id: string; type: string; voids_event_id: string | null; replaces_event_id: string | null }[]>(
+    await v1(admin, `/api/v1/fixtures/${fx}/events?since_seq=${goalData.seq}`, "GET"),
+  );
+  check(
+    "football sequence: the ledger holds the void of the goal, then the replacement naming it (R56)",
+    rows.length === 2 &&
+      rows[0]?.type === "core.void" &&
+      rows[0]?.voids_event_id === goalData.event_id &&
+      rows[1]?.id === correctedData.event_id &&
+      rows[1]?.replaces_event_id === goalData.event_id,
+  );
+
+  // 3. football.period{HT} — legal only from phase "H1", which ONLY event 1
+  // set; expected_seq comes from the Correct's ack.
+  const half = await post(correctedData.seq, "football.period", { phase: "HT" });
+  check(
+    "football sequence: HT marker accepted using the Correct's ack seq (201, not 409) — proves phase H1 (set by core.start) carried forward through the goal",
     half.status === 201,
   );
   const halfData = v1data<{ seq: number; state_summary: { detail: { periods: unknown[] } } }>(half);
