@@ -143,9 +143,9 @@ export const PublicFixtureVideo = z.object({
     wentLive: z.boolean(),
     /** R64 (owner 2026-11-30): while the session is LIVE, the last thing Cloudflare said about the video arriving at the input viewers
      *  play: `connected` (it is arriving) or `disconnected` (the phone's network dropped, and the player has stalled). The page says
-     *  "Live stream reconnecting…" over the player while it reads `disconnected`. Absent: the session is not live, nothing has been
-     *  heard yet, or the last word says nothing about video (an errored input, a configuration change); the page then keeps what it
-     *  had. Two words only: no input id and none of Cloudflare's own detail. */
+     *  "Live stream reconnecting…" over the player while it reads `disconnected`. A word that says nothing about video (an errored
+     *  input, a configuration change) is passed over: the last definite word stands. Absent: the session is not live, or no definite
+     *  word has been heard yet; the page then keeps what it had. Two words only: no input id and none of Cloudflare's own detail. */
     input: z.enum(["connected", "disconnected"]).optional(),
   }).meta({ examples: [{ state: "live", wentLive: true, input: "connected" }] }).nullable().optional(),
 });

@@ -666,7 +666,7 @@ describe.skipIf(!HAS_DB)("R64: `session.input` — the last word recorded for th
     return cam!.uid;
   };
 
-  it("the phone (passthrough, R53): warming has no word; Go live reads connected; Cloudflare's drop reads disconnected AT ONCE; an errored push says nothing; the poll's own read, the return, a second drop the poll alone sees; Stop takes the word away", async () => {
+  it("the phone (passthrough, R53): warming has no word; Go live reads connected; Cloudflare's drop reads disconnected AT ONCE; an errored push says nothing, so the drop stands (review M1); the poll's own read, the return, a second drop the poll alone sees; Stop takes the word away", async () => {
     const r = await rig();
     const f = r.fixtureIds[0];
     await pairPresentPhone(f, { at: r.deps.now() });
@@ -691,7 +691,7 @@ describe.skipIf(!HAS_DB)("R64: `session.input` — the last word recorded for th
     expect(steps).toEqual([
       ["live", "connected"],
       ["Cloudflare pushes the drop", "disconnected"],
-      ["Cloudflare pushes an error", "absent"],
+      ["Cloudflare pushes an error", "disconnected"],   // `errored` is no word about video: the drop before it stands
       ["the poll reads it disconnected", "disconnected"],
       ["Cloudflare pushes the return", "connected"],
       ["the poll agrees", "connected"],
@@ -703,6 +703,60 @@ describe.skipIf(!HAS_DB)("R64: `session.input` — the last word recorded for th
     expect(await stateOf(sid), "PREMISE: stopped").not.toBe("live");
     expect(await inputOf(r, f), "not live: no word, whatever was last recorded").toBe("absent");
     expect((await read(r, f)).live).toBeNull();
+  });
+
+  // PR #1335 review I2. A poll that reads NO evidence (Cloudflare's `new_configuration_accepted`, ports.ts G-a) records the PREVIOUS POLL's
+  // word as its own, at its own moment (tick.ts); the raw status keeps the empty read. Read as a reading, it would put an older poll's word
+  // over a newer Cloudflare push. Cloudflare's meaning decides the expected words: the push is the newest thing said about video.
+  it("I2: a poll that read NO evidence never overrides a newer Cloudflare word — a carried `connected` over a pushed drop, and a carried `disconnected` over a pushed return", async () => {
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    await pairPresentPhone(f, { at: r.deps.now() });
+    const { sessionId: sid } = await createSession(r.auth, f, { mode: "passthrough", targetId: r.seazn }, r.deps);
+    const cam = await cameraOf(sid);
+    r.clock.now += 4_000;
+    await currentSession(r.auth, f, r.deps);
+    expect(await stateOf(sid), "PREMISE: live").toBe("live");
+    /** One organiser poll whose Cloudflare read carries no evidence; returns what the poll recorded, so the carry is witnessed, not assumed. */
+    const emptyPoll = async (): Promise<{ ingest_state: string | null; raw_state: string | null }> => {
+      const real = FakeIngest.prototype.inputStatus;
+      const spy = vi.spyOn(r.ingest, "inputStatus").mockImplementation(async function (this: FakeIngest, id, meta) {
+        return { ...(await real.call(r.ingest, id, meta)), state: null };
+      });
+      try {
+        await poll(r, f);
+        expect(spy, "PREMISE: the poll read Cloudflare").toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+      const [last] = await sql<{ ingest_state: string | null; raw_state: string | null }[]>`
+        select ingest_state, raw->>'state' as raw_state from fixture_stream_samples
+         where session_id = ${sid} and source = 'poll' order by sampled_at desc, id desc limit 1`;
+      return last!;
+    };
+    const steps: [string, string][] = [];
+    const step = async (name: string, act: () => Promise<void>) => {
+      await act();
+      steps.push([name, await inputOf(r, f)]);
+    };
+    await step("live (the poll read connected)", async () => {});
+    await step("Cloudflare pushes the drop", async () => { r.clock.now += 1_000; await notify(r, cam, "live_input.disconnected"); });
+    await step("a poll that read no evidence", async () => {
+      expect(await emptyPoll(), "PREMISE: the empty poll recorded the last POLL's word, its raw read empty").toEqual({ ingest_state: "connected", raw_state: null });
+    });
+    await step("the poll reads the drop itself", async () => { r.ingest.setState(cam, "disconnected"); await poll(r, f); });
+    await step("Cloudflare pushes the return", async () => { r.clock.now += 1_000; await notify(r, cam, "live_input.connected"); });
+    await step("a poll that read no evidence, again", async () => {
+      expect(await emptyPoll(), "PREMISE: this one carries the last POLL's disconnected").toEqual({ ingest_state: "disconnected", raw_state: null });
+    });
+    expect(steps).toEqual([
+      ["live (the poll read connected)", "connected"],
+      ["Cloudflare pushes the drop", "disconnected"],
+      ["a poll that read no evidence", "disconnected"],
+      ["the poll reads the drop itself", "disconnected"],
+      ["Cloudflare pushes the return", "connected"],
+      ["a poll that read no evidence, again", "connected"],
+    ]);
   });
 
   it("by MOMENT, not by arrival: a drop Cloudflare delivers late, stamped before the poll's newer reading, does not override it", async () => {

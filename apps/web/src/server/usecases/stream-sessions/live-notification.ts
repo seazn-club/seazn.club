@@ -175,17 +175,24 @@ export const latestWebhookEvent = (role: "camera" | "programme") => sql`(select 
 /** The MOMENT of that same newest notification (same order, same match): the beat answer compares it with the relay's own beat. */
 export const latestWebhookAt = (role: "camera" | "programme") => sql`(select e.occurred_at ${newestWebhook(role)})`;
 
-/** R64 (owner 2026-11-30): the newest recorded word for ONE input of a session, read for the match page's player (server/video/seazn-video.ts
- *  asks for the input viewers play, output-input.ts): the port's word as it was written (`connected`, `disconnected` or `unknown`; a poll
- *  that read no evidence wrote the word it carried, ingest-poll.ts G-a), or null when nothing about that input is recorded. The newest by
- *  the sample's MOMENT, then by the order written, over the same samples a notification's `from` is read from (`samplesOfInput`), so a
- *  drop reaches viewers the moment Cloudflare pushes it and the stream tick's poll still corrects it. Samples, not events: a poll writes
- *  an event only on a change, so a poll that READS `connected` after a stale notification is only in the samples. A session over its
- *  sample cap stops writing them (telemetry.ts `recordSample`); the cap is sized so a legitimate session never reaches it. */
+/** R64 (owner 2026-11-30): the newest DEFINITE word recorded for ONE input of a session, read for the match page's player
+ *  (server/video/seazn-video.ts asks for the input viewers play, output-input.ts): `connected` or `disconnected`, or null when no such
+ *  word about that input is recorded. The newest by the sample's MOMENT, then by the order written, over the samples a notification's
+ *  `from` is read from (`samplesOfInput`), so a drop reaches viewers the moment Cloudflare pushes it and the stream tick's poll still
+ *  corrects it. Samples, not events: a poll writes an event only on a change, so a poll that READS `connected` after a stale
+ *  notification is only in the samples. Two kinds of sample say nothing about video, so they are passed over and the word before them
+ *  stands (PR #1335 review I2, M1):
+ *    - a poll that read no evidence (`raw.state` null, ports.ts G-a): it recorded the PREVIOUS POLL's word as its own, so read as a
+ *      reading it would override a newer Cloudflare push with an older poll's word;
+ *    - `unknown` (an errored push): neither a phone known to be sending nor one known to be gone.
+ *  A session over its sample cap stops writing them (telemetry.ts `recordSample`); the cap is sized so a legitimate session never
+ *  reaches it. */
 export async function latestInputWord(sessionId: string, input: { uid: string; role: string }): Promise<string | null> {
   const [row] = await sql<{ ingest_state: string | null }[]>`
     select ingest_state from fixture_stream_samples
      where session_id = ${sessionId} and ${samplesOfInput(sql, input.role, input.uid)}
+       and ingest_state in ('connected', 'disconnected')
+       and not (source = 'poll' and raw->>'state' is null)
      order by sampled_at desc, id desc
      limit 1`;
   return row?.ingest_state ?? null;
