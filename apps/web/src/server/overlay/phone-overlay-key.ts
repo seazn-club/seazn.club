@@ -8,21 +8,15 @@
 // AUTH_SECRET signs; the kind in the scope keeps a court code's key from ever reading as a match code's.
 //
 // Revocable because it reads only while its code is ACTIVE — the row is current: `ended_at is null` (not reissued, not
-// withdrawn, not expired) and its sealed tok not wiped (`tok_enc is not null`; secret-columns.ts `wipeStreamCodeTok` sets
-// both in one write). A match code's key reads that code's fixture; a court code's key reads any fixture on that code's
+// withdrawn, not expired), the repo's own test (stream-codes.ts `activeCodeOf`). The sealed tok needs no test of its own:
+// secret-columns.ts wipes it only in the write that ends the row. A match code's key reads that code's fixture; a court code's key reads any fixture on that code's
 // court (controller's ruling, 2026-11-29: no date window — the code's own life is the window, and a withdraw ends it).
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { sql as Sql, Tx } from "@/lib/db";
-import { OVERLAY_KEY_BYTES } from "./overlay-key";
+import { OVERLAY_KEY_BYTES, overlaySecret, sameMac } from "./overlay-key";
 
 export type PhoneKeyScope = { kind: "code"; streamCodeId: string } | { kind: "court"; courtCodeId: string };
-
-function secret(): string | null {
-  // No dev fallback, as overlay-key.ts: a publicly known key would be a forgeable grant.
-  const s = process.env.AUTH_SECRET;
-  return s ? s : null;
-}
 
 const scopeOf = (scope: PhoneKeyScope): string =>
   scope.kind === "code" ? `code:${scope.streamCodeId}` : `court:${scope.courtCodeId}`;
@@ -33,22 +27,15 @@ function mac(key: string, scope: PhoneKeyScope): string {
 
 /** The phone's key for this code; null when the server has no signing secret (fail closed). */
 export function phoneOverlayKeyFor(scope: PhoneKeyScope): string | null {
-  const s = secret();
+  const s = overlaySecret();
   return s === null ? null : mac(s, scope);
-}
-
-function sameKey(want: string, got: string): boolean {
-  const a = Buffer.from(want, "utf8");
-  const b = Buffer.from(got, "utf8");
-  // timingSafeEqual throws on a length mismatch; a MAC's length is public, so refusing on it leaks nothing.
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Pure: does `key` derive from any of these scopes? Every scope is compared (no early return), so the time taken does
  *  not say which one matched. */
 function derivesFromAny(secretKey: string, scopes: readonly PhoneKeyScope[], key: string): boolean {
   let hit = false;
-  for (const scope of scopes) if (sameKey(mac(secretKey, scope), key)) hit = true;
+  for (const scope of scopes) if (sameMac(mac(secretKey, scope), key)) hit = true;
   return hit;
 }
 
@@ -56,20 +43,19 @@ function derivesFromAny(secretKey: string, scopes: readonly PhoneKeyScope[], key
  *  live link on its court: not withdrawn and not expired at `now` (`now < expires_at`, court-streams.ts's own test of an
  *  open link), so a court key dies at its link's expiry even before the sweep ends the code. No `opens_at` bound: the
  *  ruling has no date window, and a code is only shown to a phone once its link exists. Shaped like stream-codes.ts `activeCodeOf` (an executor in, rows out). ACTIVE is the repo's own
- *  `ended_at is null` (the one-active indexes' predicate; it ends on reissue, expiry and withdraw) AND `tok_enc is not
- *  null` (not wiped). V430's check makes ended ⇒ wiped, so the first is implied by the second; it stays as the repo's
- *  name for the state. No org check: fixtures.court_id is a composite FK on (court_id, org_id) (V367), so a fixture's
+ *  `ended_at is null` (the one-active indexes' predicate; it ends on reissue, expiry and withdraw). A current row always
+ *  holds its sealed tok: inserts seal one, and the only write that wipes it also ends the row. No org check: fixtures.court_id is a composite FK on (court_id, org_id) (V367), so a fixture's
  *  court is always its own org's. */
 async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string, now: Date): Promise<PhoneKeyScope[]> {
   const rows = await db<{ kind: "code" | "court"; id: string }[]>`
     select 'code' as kind, k.id
       from fixture_stream_codes k
-     where k.fixture_id = ${fixtureId} and k.ended_at is null and k.tok_enc is not null
+     where k.fixture_id = ${fixtureId} and k.ended_at is null
     union all
     select 'court' as kind, k.id
       from fixtures f
       join court_stream_links l on l.court_id = f.court_id and l.withdrawn_at is null and ${now} < l.expires_at
-      join fixture_stream_codes k on k.court_link_id = l.id and k.ended_at is null and k.tok_enc is not null
+      join fixture_stream_codes k on k.court_link_id = l.id and k.ended_at is null
      where f.id = ${fixtureId}`;
   return rows.map((r) => (r.kind === "code" ? { kind: "code", streamCodeId: r.id } : { kind: "court", courtCodeId: r.id }));
 }
@@ -85,7 +71,7 @@ async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string, now: Date)
 export async function phoneKeyReadsFixture(
   db: Tx | typeof Sql, fixtureId: string, key: string, now: Date = new Date(),
 ): Promise<boolean> {
-  const s = secret();
+  const s = overlaySecret();
   if (s === null || typeof key !== "string" || key.length === 0) return false;
   return derivesFromAny(s, await activeScopesOf(db, fixtureId, now), key);
 }

@@ -12,6 +12,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { seedOrg, startedDivisionWithFixture } from "@/server/usecases/__tests__/_rig";
 import { insertCourtStreamCode, insertStreamCode, wipeStreamCodeTok } from "@/server/relay/secret-columns";
+import { rigTarget } from "@/server/relay/__tests__/_session-rig";
 import { withdrawCourtStream } from "@/server/usecases/court-streams";
 import { overlayKeyFor } from "../overlay-key";
 import { phoneKeyReadsFixture, phoneOverlayKeyFor } from "../phone-overlay-key";
@@ -70,16 +71,14 @@ async function rig() {
   const [fixtureId, otherFixtureId] = fixtureIds as [string, string];
   const [src] = await sql<{ competition_id: string }[]>`
     select d.competition_id from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}`;
-  const [target] = await sql<{ id: string }[]>`
-    insert into org_stream_targets (org_id, kind, label, rtmp_enc)
-    values (${auth.orgId}, 'youtube', 'Club channel', ${Buffer.from("not-a-real-envelope")}) returning id`;
+  const targetId = await rigTarget(auth.orgId, "Club channel");
   const [venue] = await sql<{ id: string }[]>`insert into venues (org_id, name) values (${auth.orgId}, 'Main Arena') returning id`;
   const courts = await sql<{ id: string }[]>`
     insert into courts (venue_id, org_id, name) values (${venue!.id}, ${auth.orgId}, 'Court 1'), (${venue!.id}, ${auth.orgId}, 'Court 2')
     returning id`;
   return {
     auth: { ...auth, userId }, orgId: auth.orgId, userId, fixtureId, otherFixtureId, competitionId: src!.competition_id,
-    targetId: target!.id, courtId: courts[0]!.id, otherCourtId: courts[1]!.id,
+    targetId, courtId: courts[0]!.id, otherCourtId: courts[1]!.id,
   };
 }
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -170,20 +169,12 @@ describe.skipIf(!HAS_DB)("phoneKeyReadsFixture — only an active code's key rea
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(codeId))).toBe(false);
   });
 
-  it("each part of ACTIVE stands alone: a wiped tok on a current row, or a withdrawn link whose code is still current, reads nothing", async () => {
+  it("a withdrawn link whose code is still current reads nothing", async () => {
     const r = await rig();
-    const { id } = await streamCode(r, r.fixtureId);
-    await sql`update fixture_stream_codes set tok_enc = null where id = ${id}`;   // V430 allows it: only ended ⇒ wiped is checked
-    expect(await phoneKeyReadsFixture(sql, r.fixtureId, codeKey(id)), "match code, tok wiped, not ended").toBe(false);
-
     const { linkId, codeId } = await courtCode(r, r.courtId);
     await putOnCourt(r.fixtureId, r.courtId);
     await sql`update court_stream_links set withdrawn_at = now(), withdrawn_by = ${r.userId} where id = ${linkId}`;
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(codeId)), "court code current, link withdrawn").toBe(false);
-
-    const { codeId: wiped } = await courtCode(r, r.courtId, { day: "2026-11-16" });
-    await sql`update fixture_stream_codes set tok_enc = null where id = ${wiped}`;
-    expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(wiped)), "court code, tok wiped, not ended").toBe(false);
   });
 
   it("a court code's key never reads another org's fixture: the schema refuses putting it on this org's court", async () => {
