@@ -1,9 +1,9 @@
 // The phone's one read: the door the overlay route opens is `host=phone` + the key (route test: phone-door.test.ts).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overlayPollPath, realtimeTokenPath } from "@/components/public-site/live-score-data";
 import { scrubScoreUrl } from "@/lib/scrub-score-url";
 import { FIXTURE_CHANGED_EVENT, SPONSORS_CHANGED_EVENT } from "@/lib/realtime-events";
-import { createOverlayChannelConnector } from "../overlay-live-transport";
+import { createOverlayChannelConnector, readOverlay, type OverlayLiveTarget } from "../overlay-live-transport";
 import { fakeMint, fakeRealtime } from "./fake-realtime";
 
 describe("the phone's read path", () => {
@@ -13,6 +13,40 @@ describe("the phone's read path", () => {
 
   it("without a phone key is today's path", () => {
     expect(overlayPollPath("f1")).toBe("/api/v1/public/fixtures/f1/overlay");
+  });
+});
+
+// T2 review m11: `readOverlay` routes each host to its own door, asserted on the URL it fetches (the path from
+// `overlayPollPath`, the one producer of the doors' paths). A phone that read the public door would never see its private
+// fixture; an OBS page whose `?key=` rode the read as a phone key would open the phone's door.
+describe("readOverlay: each host reads by its own door", () => {
+  const seen: string[] = [];
+  beforeEach(() => {
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      return new Response(JSON.stringify({ ok: true, data: { status: "in_play", summary: null, outcome: null, lastSeq: 1, venueTz: "UTC" } }));
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const RELAY = { sid: "s1", st: "st1" };
+  const ROWS: [string, OverlayLiveTarget, string][] = [
+    ["phone: host=phone and its key", { fixtureId: "f1", host: "phone", overlayKey: "PK" }, overlayPollPath("f1", undefined, { phoneKey: "PK" })],
+    ["compositor: the relay page access", { fixtureId: "f1", host: "compositor", relay: RELAY }, overlayPollPath("f1", RELAY)],
+    ["browser with the OBS key: the bare public door (the key earns realtime only)", { fixtureId: "f1", host: "browser", overlayKey: "OBS-K" }, overlayPollPath("f1")],
+  ];
+  let checked = 0;
+  afterAll(() => expect(checked, "every host was read").toBe(ROWS.length));
+
+  it.each(ROWS)("%s", async (_name, target, path) => {
+    await readOverlay(target);
+    expect(seen, "one read, by this door").toEqual([path]);
+    checked++;
+  });
+
+  it("premise: the three doors' paths differ", () => {
+    expect(new Set(ROWS.map((r) => r[2])).size).toBe(ROWS.length);
   });
 });
 

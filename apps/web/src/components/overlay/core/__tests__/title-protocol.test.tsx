@@ -10,6 +10,11 @@
 // next heard frame, whose read does. Channel events land on the half second and the health clock ticks on the whole
 // one (`TICK_MS`, this test's resolution), so no two share an instant.
 //
+// This file is the WIRING guard: every host writes what `nextHealth` says, when it says it, and nothing else writes a
+// title. It cannot see a change to the four strings or the 20 s / 10 s timings themselves, by construction: those VALUES
+// are the phone's contract and are pinned as typed literals in ONE place, `live/__tests__/overlay-health.test.ts`
+// (T2 review m1: mutating a string or `STALE_AFTER_MS` is killed there and survives here).
+//
 // The real host entries render it: `PhoneOverlayStage` (phone key), `OverlayStage` with `?key=` (browser), and with
 // `sid`+`st` (compositor, dormant path). Only the socket and the read are faked (`liveDeps`), and the title writer
 // records. The same render also proves T1's seam per host (T1 review m8): `data-design` on the root, exactly ONE

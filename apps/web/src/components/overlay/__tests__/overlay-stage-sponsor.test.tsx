@@ -8,7 +8,7 @@
 // holds from `SPONSOR_STYLE_BY_SIZE` (spec §3.2), the fold from `OVERLAY_MOMENT_FOLD_MS`, the region rule from
 // `cardRegionBeside`, the line forms from spec §3.6. Since the per-sport overlay T2 there is no poll on any host: each
 // new payload reaches the page by ONE read that a change message on its channel triggers (`push()` below), where the
-// steps used to advance `STREAM_POLL_MS`.
+// steps used to advance the poll interval (gone with the poll).
 //
 // Substitutions, as in `overlay-stage-compositor.test.tsx`: `fetchOverlayFixture` (the overlay route) and `fetch`
 // (the loopback endpoint) are stubbed — the network hop — and the channel is `_live-harness.ts`'s manual one. S5, the server producer of `sponsorPlan`, is not built yet:
