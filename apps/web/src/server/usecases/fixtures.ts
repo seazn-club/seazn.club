@@ -1040,12 +1040,17 @@ export const AUDIT_CANONICAL_SPEC =
   "row_hash = sha256(coalesce(prev_hash,'') || '|' || concat_ws('|', id, fixture_id, seq, type, payload::text, coalesce(voids_event_id::text,''), coalesce(recorded_by::text,''), recorded_at))";
 
 export interface AuditLedgerEvent {
+  /** The event's own id: what `voids_event_id` and `replaces_event_id` name, and the first field of the canonical. */
+  id: string;
   seq: number;
   type: string;
   payload: unknown;
   recorded_by: string | null;
   recorded_at: string;
   voids_event_id: string | null;
+  /** R56 (V565) — on a Correct's replacement only, the event it replaces; null on every other event. Outside the hash
+   *  chain's canonical (as `device_link_id` and `idempotency_key` are), so carrying it changes no `row_hash`. */
+  replaces_event_id: string | null;
   prev_hash: string | null;
   row_hash: string;
 }
@@ -1082,7 +1087,7 @@ export async function readAuditLedger(auth: AuthCtx, fixtureId: string): Promise
       where id in (${fixture.home_entrant_id ?? null}, ${fixture.away_entrant_id ?? null})`;
     const nameById = new Map(names.map((n) => [n.id, n.display_name]));
     const events = await tx<AuditLedgerEvent[]>`
-      select seq, type, payload, recorded_by, recorded_at, voids_event_id, prev_hash, row_hash
+      select id, seq, type, payload, recorded_by, recorded_at, voids_event_id, replaces_event_id, prev_hash, row_hash
       from score_events where fixture_id = ${fixtureId} order by seq`;
     const [{ bad }] = await tx<{ bad: string | null }[]>`
       select verify_score_events_chain(${fixtureId})::text as bad`;
