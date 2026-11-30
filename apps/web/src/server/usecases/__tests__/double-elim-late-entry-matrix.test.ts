@@ -161,7 +161,7 @@ describe("W6 late entry matrix: double elimination, n x state x door x sport", (
     for (const n of SIZES) {
       for (const state of statesOf(n)) {
         for (const door of DOORS) {
-          dbIt(`W6 late entry matrix: ${sport} n=${n} ${state} via ${door}`, async () => {
+          dbIt(`X-LE-15 W6 late entry matrix: ${sport} n=${n} ${state} via ${door}`, async () => {
             const r = await rig(n, sport);
             await arrange(r, sport, state);
             const rows = await rowsOf(r.stageId);
@@ -220,7 +220,7 @@ describe("W6 late entry matrix: double elimination, n x state x door x sport", (
     }
   }
 
-  dbIt("W6 late entry matrix: every cell ran (the product of the axes), and some placed", () => {
+  dbIt("X-LE-15 W6 late entry matrix: every cell ran (the product of the axes), and some placed", () => {
     const product = SIZES.reduce((sum, n) => sum + statesOf(n).length, 0) * DOORS.length * SPORTS.length;
     expect(product, "the product of the axes: (5 sizes x 3 states + n=2 x 2 states) x 2 doors x 2 sports").toBe(68);
     expect(cellsRun, "cells run (a `-t` slice goes red here)").toBe(68);

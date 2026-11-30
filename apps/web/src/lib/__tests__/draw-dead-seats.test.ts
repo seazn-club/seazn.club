@@ -30,14 +30,14 @@ function referenceTable(n: number): Map<string, 1 | 2> {
 }
 
 describe("W6 drawDeadSeats", () => {
-  it("W6 drawDeadSeats: an empty draw has no dead seat", () => {
+  it("X-DE-7 W6 drawDeadSeats: an empty draw has no dead seat", () => {
     const r = drawDeadSeats([]);
     expect(r.size).toBe(0);
     expect(r.seats.size).toBe(0);
     expect(r.lines.size).toBe(0);
   });
 
-  it("W6 drawDeadSeats: a power of two has none (named: 2, 4, 8, 16)", () => {
+  it("X-DE-7 W6 drawDeadSeats: a power of two has none (named: 2, 4, 8, 16)", () => {
     let checked = 0;
     for (const n of [2, 4, 8, 16]) {
       const draw = drawOf(n);
@@ -49,7 +49,7 @@ describe("W6 drawDeadSeats", () => {
     expect(checked).toBe(4);
   });
 
-  it("W6 drawDeadSeats equals the reference's table at every size 2…32", () => {
+  it("X-DE-7 W6 drawDeadSeats equals the reference's table at every size 2…32", () => {
     let checkedSizes = 0;
     let deadLines = 0;
     let oneDead = 0;
@@ -76,7 +76,85 @@ describe("W6 drawDeadSeats", () => {
     expect(void2, "void lines in the sweep").toBeGreaterThan(0);
   });
 
-  it("W6 drawDeadSeats: n=5 marks LB 2.2 through the winner edge", () => {
+  // W6 app PR B Task 0 Step 4b (X-DE-7; design section 6.2: "the set is the same under straight and crossed drops"). The bump to engine 11 crosses
+  // the losers' bracket's drops (RB6-X2) but must not move a single dead seat: the draw's byes are decided by the winners' bracket alone (RB6-X5).
+  // FROZEN FIXTURE, recorded on engine 10.0.4 (the version Task 0 Step 1 found installed before the bump), straight drops, by running THIS file's
+  // `drawOf` + `drawDeadSeats` over `generateDoubleElim` for n = 2..32 (a throwaway script, not committed). `void` = lines with both seats dead,
+  // `oneDead` = lines with one. The test below holds three sources equal: this fixture, the reference's table (rulebook, separate hand) and the
+  // INSTALLED (crossed) generator through `drawDeadSeats`. A difference is a stop: the design premise is false and every started staging bracket's
+  // marks are suspect.
+  const DEAD_10: Record<number, { void: string[]; oneDead: string[] }> = {
+  2: { void: [], oneDead: [] },
+  3: { void: [], oneDead: ["lb-r0-i0"] },
+  4: { void: [], oneDead: [] },
+  5: { void: ["lb-r0-i1"], oneDead: ["lb-r0-i0", "lb-r1-i1"] },
+  6: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i1"] },
+  7: { void: [], oneDead: ["lb-r0-i0"] },
+  8: { void: [], oneDead: [] },
+  9: { void: ["lb-r0-i1", "lb-r0-i2", "lb-r0-i3"], oneDead: ["lb-r0-i0", "lb-r1-i1", "lb-r1-i2", "lb-r1-i3"] },
+  10: { void: ["lb-r0-i1", "lb-r0-i2"], oneDead: ["lb-r0-i0", "lb-r0-i3", "lb-r1-i1", "lb-r1-i2"] },
+  11: { void: ["lb-r0-i1"], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r1-i1"] },
+  12: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i1", "lb-r0-i2", "lb-r0-i3"] },
+  13: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3"] },
+  14: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i3"] },
+  15: { void: [], oneDead: ["lb-r0-i0"] },
+  16: { void: [], oneDead: [] },
+  17: { void: ["lb-r0-i1", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i6", "lb-r0-i7"], oneDead: ["lb-r0-i0", "lb-r1-i1", "lb-r1-i2", "lb-r1-i3", "lb-r1-i4", "lb-r1-i5", "lb-r1-i6", "lb-r1-i7"] },
+  18: { void: ["lb-r0-i1", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i6"], oneDead: ["lb-r0-i0", "lb-r0-i7", "lb-r1-i1", "lb-r1-i2", "lb-r1-i3", "lb-r1-i4", "lb-r1-i5", "lb-r1-i6"] },
+  19: { void: ["lb-r0-i1", "lb-r0-i2", "lb-r0-i3", "lb-r0-i5", "lb-r0-i6"], oneDead: ["lb-r0-i0", "lb-r0-i4", "lb-r0-i7", "lb-r1-i1", "lb-r1-i2", "lb-r1-i3", "lb-r1-i5", "lb-r1-i6"] },
+  20: { void: ["lb-r0-i1", "lb-r0-i2", "lb-r0-i5", "lb-r0-i6"], oneDead: ["lb-r0-i0", "lb-r0-i3", "lb-r0-i4", "lb-r0-i7", "lb-r1-i1", "lb-r1-i2", "lb-r1-i5", "lb-r1-i6"] },
+  21: { void: ["lb-r0-i1", "lb-r0-i5", "lb-r0-i6"], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i7", "lb-r1-i1", "lb-r1-i5", "lb-r1-i6"] },
+  22: { void: ["lb-r0-i1", "lb-r0-i6"], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i7", "lb-r1-i1", "lb-r1-i6"] },
+  23: { void: ["lb-r0-i1"], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i6", "lb-r0-i7", "lb-r1-i1"] },
+  24: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i1", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i6", "lb-r0-i7"] },
+  25: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i6", "lb-r0-i7"] },
+  26: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i5", "lb-r0-i7"] },
+  27: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i2", "lb-r0-i3", "lb-r0-i4", "lb-r0-i7"] },
+  28: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i3", "lb-r0-i4", "lb-r0-i7"] },
+  29: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i4", "lb-r0-i7"] },
+  30: { void: [], oneDead: ["lb-r0-i0", "lb-r0-i7"] },
+  31: { void: [], oneDead: ["lb-r0-i0"] },
+  32: { void: [], oneDead: [] },
+  };
+
+  it("X-DE-7 the draw-dead set does not depend on the drop order: straight (frozen, engine 10.0.4) = reference table = installed crossed generator, n = 2..32", () => {
+    const POWERS = new Set([2, 4, 8, 16, 32]);
+    let sizes = 0;
+    let withDead = 0;
+    let namedEmpty = 0;
+    for (let n = 2; n <= 32; n++) {
+      const draw = drawOf(n);
+      expect(draw.length, `n=${n}: the installed generator drew lines`).toBeGreaterThan(0);
+      const got = drawDeadSeats(draw);
+      const frozen = DEAD_10[n]!;
+      expect(frozen, `n=${n}: the frozen fixture has this size`).toBeDefined();
+      const gotVoid = [...got.lines].filter(([, c]) => c === 2).map(([id]) => id).sort();
+      const gotOne = [...got.lines].filter(([, c]) => c === 1).map(([id]) => id).sort();
+      expect(gotVoid, `n=${n}: void lines, installed (crossed) generator vs the frozen straight-drop set`).toEqual(frozen.void);
+      expect(gotOne, `n=${n}: one-dead lines, installed (crossed) generator vs the frozen straight-drop set`).toEqual(frozen.oneDead);
+      const want = referenceTable(n);
+      expect(new Map(got.lines), `n=${n}: installed generator vs the reference's table (RB6-B3)`).toEqual(want);
+      expect(
+        new Map([...frozen.void.map((id) => [id, 2] as const), ...frozen.oneDead.map((id) => [id, 1] as const)]),
+        `n=${n}: the frozen fixture vs the reference's table`,
+      ).toEqual(want);
+      if (POWERS.has(n)) {
+        // a named empty case: a power of two has no bye, so no dead seat (RB6-B3), on every source
+        expect(frozen.void.length + frozen.oneDead.length, `n=${n}: a power of two is named empty`).toBe(0);
+        expect(got.size).toBe(0);
+        namedEmpty++;
+      } else {
+        expect(got.lines.size, `n=${n}: a field that is not a power of two has dead lines`).toBeGreaterThan(0);
+        withDead++;
+      }
+      sizes++;
+    }
+    expect(sizes, "anti-vacuity: sizes checked").toBe(31);
+    expect(withDead, "sizes that are not a power of two, each with dead lines").toBe(26);
+    expect(namedEmpty, "the named empty cases: 2, 4, 8, 16, 32").toBe(5);
+  });
+
+  it("X-DE-7 W6 drawDeadSeats: n=5 marks LB 2.2 through the winner edge", () => {
     // differential: no function exists today; the brief's own predicate ("a seat fed by a bye line's loser") gives 2 lines at
     // n=5; the rule gives 3, because LB 1.2 is void and a void line sends no winner on. Rulebook sets on a frame of 8
     // (RB6-B3): LB 1.1 (1), LB 1.2 (2), LB 2.2 (1).
@@ -97,7 +175,7 @@ describe("W6 drawDeadSeats", () => {
     expect(got.size).toBe(4);
   });
 
-  it("W6 drawDeadSeats: which seat — n=7 has exactly one, the loser feed from the bye line", () => {
+  it("X-DE-7 W6 drawDeadSeats: which seat — n=7 has exactly one, the loser feed from the bye line", () => {
     const draw = drawOf(7);
     const byeIds = draw.filter((l) => l.id.startsWith("wb-r0-") && l.bye).map((l) => l.id);
     expect(byeIds.length, "WB round-1 bye lines at n=7 (frame 8)").toBe(1);
@@ -115,7 +193,7 @@ describe("W6 drawDeadSeats", () => {
     expect(got.lines.get("lb-r0-i0")).toBe(1);
   });
 
-  it("W6 drawDeadSeats: the answer does not depend on the order the lines arrive in", () => {
+  it("X-DE-7 W6 drawDeadSeats: the answer does not depend on the order the lines arrive in", () => {
     let checked = 0;
     for (const n of [3, 5, 6, 7, 9, 12, 13]) {
       const draw = drawOf(n);
@@ -129,7 +207,7 @@ describe("W6 drawDeadSeats", () => {
     expect(checked).toBe(7);
   });
 
-  it("W6 drawDeadSeats: a second call on the same lines gives the same answer (no state kept)", () => {
+  it("X-DE-7 W6 drawDeadSeats: a second call on the same lines gives the same answer (no state kept)", () => {
     const draw = drawOf(9);
     const a = drawDeadSeats(draw);
     const b = drawDeadSeats(draw);
@@ -137,12 +215,12 @@ describe("W6 drawDeadSeats", () => {
     expect(new Set(b.seats)).toEqual(new Set(a.seats));
   });
 
-  it("W6 drawDeadSeats: a feeder outside the draw is not dead", () => {
+  it("X-DE-7 W6 drawDeadSeats: a feeder outside the draw is not dead", () => {
     const r = drawDeadSeats([{ id: "x", bye: false, homeFrom: { id: "elsewhere", side: "loser" }, awayFrom: { id: "gone", side: "winner" } }]);
     expect(r.size).toBe(0);
   });
 
-  it("W6 drawDeadSeats: a bye line's own winner edge is live, and only its loser edge is dead", () => {
+  it("X-DE-7 W6 drawDeadSeats: a bye line's own winner edge is live, and only its loser edge is dead", () => {
     const r = drawDeadSeats([
       { id: "b", bye: true },
       { id: "w", bye: false, homeFrom: { id: "b", side: "winner" }, awayFrom: { id: "b", side: "loser" } },
@@ -155,7 +233,7 @@ describe("W6 drawDeadSeats", () => {
 describe("W6 drawDeadSeats: the loser edge out of a line that holds a dead seat", () => {
   // Synthetic chain: today's generator cannot produce this shape (loser edges leave only WB lines, which are never dead), so the
   // rule's second clause - "a line with a dead seat hands on no loser" (RB6 §5, stated on the frame for both edges) - is proved here.
-  it("W6 drawDeadSeats: a one-dead line hands on no loser but still hands on its winner", () => {
+  it("X-DE-7 W6 drawDeadSeats: a one-dead line hands on no loser but still hands on its winner", () => {
     const r = drawDeadSeats([
       { id: "b", bye: true },
       { id: "one", bye: false, homeFrom: { id: "b", side: "loser" }, awayFrom: { id: "live", side: "winner" } }, // 1 dead seat
@@ -170,7 +248,7 @@ describe("W6 drawDeadSeats: the loser edge out of a line that holds a dead seat"
     expect(r.size).toBe(2);
   });
 
-  it("W6 drawDeadSeats: a void line hands on neither its winner nor its loser", () => {
+  it("X-DE-7 W6 drawDeadSeats: a void line hands on neither its winner nor its loser", () => {
     const r = drawDeadSeats([
       { id: "b1", bye: true },
       { id: "b2", bye: true },
@@ -186,7 +264,7 @@ describe("W6 drawDeadSeats: the loser edge out of a line that holds a dead seat"
 });
 
 describe("W6 isDrawMark", () => {
-  it("W6 isDrawMark: true for the draw mark, false for every other label", () => {
+  it("X-DE-7 W6 isDrawMark: true for the draw mark, false for every other label", () => {
     expect(isDrawMark(DRAW_BYE_SLOT_LABEL)).toBe(true);
     expect(isDrawMark(JSON.parse(JSON.stringify(DRAW_BYE_SLOT_LABEL)))).toBe(true); // as read back from jsonb
     const others: unknown[] = [
@@ -204,7 +282,7 @@ describe("W6 isDrawMark", () => {
     expect(others.length).toBe(9);
   });
 
-  it("W6 draw mark shares the bye key, so the bye-line readers see it unchanged", () => {
+  it("X-DE-7 W6 draw mark shares the bye key, so the bye-line readers see it unchanged", () => {
     expect(DRAW_BYE_SLOT_LABEL.key).toBe(BYE_SLOT_LABEL.key);
     expect(DRAW_BYE_SLOT_LABEL.params.from).toBe("draw");
   });

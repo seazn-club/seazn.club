@@ -611,7 +611,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(out.slots, "five kept, none freed, the two former byes unscheduled").toEqual({ kept: 5, freed: 0, unscheduled: 2 });
   });
 
-  it("W6 a double-elimination Rebuild 4→5 carries by role", async () => {
+  it("X-RB-2 W6 a double-elimination Rebuild 4→5 carries by role", async () => {
     // 4 → 5 changes the lanes' depth, so position and role disagree here: by position the new grand final would take a lower-bracket
     // line's slot. Expected = each new line holds the slot of the old line with the SAME ROLE (RB6-P2), a line a draw leaves dead or a
     // bye holds none (RB6-P3, X-SD-5), and the counts follow from that.
@@ -635,7 +635,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(slotOf(lbFinal), "the new losers' final holds the old losers' final's slot").toEqual(slotOf(rig.before.find((x) => x.ext_key === "lb-r1-i0")!));
   });
 
-  it("W6 Rebuild 8→5: a void line takes no carried slot, and its old slot is counted freed", async () => {
+  it("X-RB-2 W6 Rebuild 8→5: a void line takes no carried slot, and its old slot is counted freed", async () => {
     // differential: today position; and with role alone the void line would take the slot
     const rig = await laidOutDoubleElim(8);
     expect(rig.before.every((x) => holdsSlot(x)), "premise: every old line is on a court").toBe(true);
@@ -657,7 +657,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(r.after.some((x) => x.id !== void_.id && holdsSlot(x) && iso(x.scheduled_at) === oldSlotOfVoidRole.scheduled_at), "no other line took it").toBe(false);
   });
 
-  it("W6 Rebuild 16→9: void lines reached through a winner edge take no slot", async () => {
+  it("X-RB-2 W6 Rebuild 16→9: void lines reached through a winner edge take no slot", async () => {
     const rig = await laidOutDoubleElim(16);
     for (const e of rig.entrants.slice(9)) await patchEntrant(rig.auth, e, { status: "withdrawn" });
 
@@ -673,7 +673,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     for (const k of dead.keys()) expect(slotOf(r.after.find((x) => x.ext_key === k)!), `${k} holds no slot`).toEqual(NO_SLOT);
   });
 
-  it("W6 Rebuild 8→5: no stale draw mark survives", async () => {
+  it("X-RB-2 W6 Rebuild 8→5: no stale draw mark survives", async () => {
     const rig = await laidOutDoubleElim(8);
     for (const e of rig.entrants.slice(5)) await patchEntrant(rig.auth, e, { status: "withdrawn" });
     await rebuildStageFixtures(rig.auth, rig.stageId);
@@ -689,7 +689,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(new Set(marks.map((m) => m.split(":")[0])), "and sit on exactly the reference's lines").toEqual(new Set(deadLinesOf(5).keys()));
   });
 
-  it("W6 Rebuild 5→8: the line a void role held is flagged unscheduled", async () => {
+  it("X-RB-2 W6 Rebuild 5→8: the line a void role held is flagged unscheduled", async () => {
     // differential: with the old side untaught the line is matched to a slotless old row and silently dropped from both lists
     const rig = await laidOutDoubleElim(5);
     const oldDead = deadLinesOf(5);
@@ -708,7 +708,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(r.unscheduledIds.has(r.after.find((x) => x.ext_key === "lb-r0-i1")!.id), "the line a void role held is flagged").toBe(true);
   });
 
-  it("W6 Rebuild 9→16: every line an old void role held is flagged unscheduled", async () => {
+  it("X-RB-2 W6 Rebuild 9→16: every line an old void role held is flagged unscheduled", async () => {
     const rig = await laidOutDoubleElim(9);
     const oldDead = deadLinesOf(9);
     const oldVoids = [...oldDead].filter(([, d]) => d === 2).map(([k]) => k);
@@ -728,7 +728,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(flagged, "anti-vacuity: void roles checked").toBe(3);
   });
 
-  it("W6 Rebuild 3→4 and 4→3 on the smallest frame", async () => {
+  it("X-RB-2 W6 Rebuild 3→4 and 4→3 on the smallest frame", async () => {
     // k = 2: the losers' bracket is lb-r0-i0 and lb-r1-i0; at 3 lb-r0-i0 is a bye line, at 4 a match.
     const up = await laidOutDoubleElim(3);
     expect(up.before.some((x) => x.ext_key === "lb-r0-i0" && isByeLine(x)), "premise: lb-r0-i0 is a bye line at 3").toBe(true);
@@ -747,7 +747,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(rd.checked, "lines checked").toBeGreaterThan(0);
   });
 
-  it("W6 a second double-elimination Rebuild with no roster change keeps every slot", async () => {
+  it("X-RB-2 W6 a second double-elimination Rebuild with no roster change keeps every slot", async () => {
     const rig = await laidOutDoubleElim(5);
     const laidOut = rig.before.filter((x) => holdsSlot(x)).length;
     expect(laidOut, "premise: placeable lines laid out").toBeGreaterThan(0);
@@ -757,7 +757,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(second.slots, "a second one too").toEqual({ kept: laidOut, freed: 0, unscheduled: 0 });
   });
 
-  it("W6 a double-elimination Rebuild 5→4 releases the roles that disappear and counts them", async () => {
+  it("X-RB-2 W6 a double-elimination Rebuild 5→4 releases the roles that disappear and counts them", async () => {
     const rig = await laidOutDoubleElim(5);
     await patchEntrant(rig.auth, rig.entrants[4]!, { status: "withdrawn" });
     const out = await rebuildStageFixtures(rig.auth, rig.stageId);
@@ -765,7 +765,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(r.freed, "roles that disappear are counted freed").toBeGreaterThan(0);
   });
 
-  it("W6 a double-elimination Rebuild 8→9 with the reset on keeps the reset's slot", async () => {
+  it("X-RB-2 W6 a double-elimination Rebuild 8→9 with the reset on keeps the reset's slot", async () => {
     const rig = await laidOutDoubleElim(8, { bracketReset: true });
     const oldReset = rig.before.find((x) => x.ext_key === "gf-reset");
     expect(oldReset, "premise: the reset is generated").toBeDefined();
@@ -777,7 +777,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     expect(slotOf(r.after.find((x) => x.ext_key === "gf")!), "gf keeps gf's slot").toEqual(slotOf(rig.before.find((x) => x.ext_key === "gf")!));
   });
 
-  it("W6 a double-elimination Rebuild 4→5 in a second sport (teams) carries every line's role as in badminton", async () => {
+  it("X-RB-2 W6 a double-elimination Rebuild 4→5 in a second sport (teams) carries every line's role as in badminton", async () => {
     // The carry reads no sport field: the same rig in the first team-default sport must give the same per-line roles and the same counts
     // as the badminton 4→5 case above (kept 6, freed 0, unscheduled 2).
     const m = builtinModules.find((x) => x.entrantModel?.defaultKind === "team");

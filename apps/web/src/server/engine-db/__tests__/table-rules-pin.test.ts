@@ -14,6 +14,7 @@ import { EngineError, shuffle } from "@seazn/engine/core";
 import { PointsRule, crossGroupOrder, defaultCrossGroup, lotSeed, resolveTableRules, type CrossGroupRules, type StandingsRow } from "@seazn/engine/competition";
 import type { AnySportModule, TiebreakerKey } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
+import { FOOTBALL_TIEBREAKERS } from "@seazn/engine/sports/football";
 import { sql } from "@/lib/db";
 import { buildTemplateStages } from "@/lib/format-templates";
 import { swissDrawSeed } from "@/lib/swiss-draw";
@@ -433,9 +434,15 @@ describe.skipIf(!HAS_DB)("W2d T9: the pin at activation (X-TB-2, OC2)", () => {
     await seedFootballCatalog();
     const football = moduleOf("football");
     const OWN_ORDER = ["points", "lots"];
-    // The signed order, typed from the spec's own table (§5.10, football `fifa2026`), never read off the engine under
-    // test: its fair-play step stands only while the cfg tracks fair play (PS-7c, FB-TB-4, owner Option 1).
-    const FIFA2026 = ["points", "h2h_points", "h2h_diff", "h2h_for", "diff", "for", "fair_play", "lots"];
+    // The order is the engine's own declaration of the FIFA 2026 preset (`FOOTBALL_TIEBREAKERS.fifa2026`), and football's default
+    // for a league reads that same list (FB-TB-1; engine 11.0.0, #63: step 2 re-applies head to head, `h2h_reapply`). Read from the
+    // declaration, never retyped here: the preset is the one place the order is written, so a later change to it moves this pin with
+    // it instead of leaving yesterday's list. Its fair-play step stands only while the cfg tracks fair play (PS-7c, FB-TB-4, owner
+    // Option 1). The two premises below keep the pin honest on an older engine: a preset without the re-application step is the
+    // 10.x order, which is the order this pin used to hold and no longer is.
+    const FIFA2026: readonly string[] = FOOTBALL_TIEBREAKERS.fifa2026;
+    expect(FIFA2026, "premise: the preset names the head-to-head re-application (FB-TB-1, #63)").toContain("h2h_reapply");
+    expect(FIFA2026, "premise: the preset keeps the fair-play step the fairPlay-off case drops").toContain("fair_play");
     const served = new Map<boolean, readonly string[]>();
     let checked = 0;
     for (const fairPlay of [true, false]) {
@@ -455,7 +462,7 @@ describe.skipIf(!HAS_DB)("W2d T9: the pin at activation (X-TB-2, OC2)", () => {
       checked++;
     }
     expect(checked).toBe(2);
-    expect(served.get(true), "fairPlay on: the spec's fifa2026 order").toEqual(FIFA2026);
+    expect(served.get(true), "fairPlay on: the engine's fifa2026 preset (FB-TB-1)").toEqual(FIFA2026);
     expect(served.get(false), "fairPlay off: fifa2026 without its fair-play step").toEqual(FIFA2026.filter((k) => k !== "fair_play"));
     expect(served.get(true), "the two differ from Task 11 on").not.toEqual(served.get(false));
   }, 180_000);

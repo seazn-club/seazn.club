@@ -156,15 +156,18 @@ export function decideWaitingEntrant(input: KnockoutLateInput & { entrantId: str
 /**
  * W6 Task 9: the append locks a placing path takes on a double elimination, as id groups in LOCK ORDER - ascending `round_no`, one
  * `lockSwissBoardAppends` call per group (it sorts by id WITHIN one call only). The groups are winners'-bracket round 1, the lines it feeds
- * (round 2), then the losers' bracket's first and second rounds - the only LB rounds a re-work can write (a reopened bye changes LB rounds 1 and 2
- * only, proved by the sweep in lib/__tests__/draw-rework.test.ts). One pass over every id would order across rounds by uuid and can invert
+ * (round 2), then the losers' bracket's first three rounds - the only LB rounds a re-work can write. W6 app PR B Task 0 widened this from two
+ * LB rounds to three: a take-back empties the seat of the line its holder advanced into, and once crossed drops (engine 11) make an LB round 2
+ * line's live seat depend on another winners'-bracket game, a bye reopened at n = 5, 9-11 and 17-23 settles a round-2 holder into LB ROUND 3.
+ * The sweep in lib/__tests__/draw-rework.test.ts reads every line a plan writes (the line a take-back empties included) and asserts each is under
+ * a group here. One pass over every id would order across rounds by uuid and can invert
  * against a scorer's `lockStageSeats` (`bracketOrder`, ascending `(round_no, id)`): 40P01. Lanes come from `ext_key`, never from `round_no`.
  * An empty group (a field of two has no losers' bracket) is omitted.
  */
 export function lateEntryLockRounds(rows: readonly { id: string; round_no: number; ext_key: string | null }[]): string[][] {
   const wb = rows.filter((r) => doubleElimLane(r.ext_key) === "WB");
   const lb = rows.filter((r) => doubleElimLane(r.ext_key) === "LB");
-  const lbRounds = [...new Set(lb.map((r) => r.round_no))].sort((a, b) => a - b).slice(0, 2);
+  const lbRounds = [...new Set(lb.map((r) => r.round_no))].sort((a, b) => a - b).slice(0, 3);
   const groups = [
     wb.filter((r) => r.round_no === 1),
     wb.filter((r) => r.round_no === 2),

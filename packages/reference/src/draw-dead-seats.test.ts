@@ -13,7 +13,7 @@ const frameOf = (n: number): number => {
 };
 
 // rulebook rows: RB6-E3, RB6-D1 (frame), RB6-B1 (no bye -> no dead seat), RB6-E1/E2 (refusals)
-describe("W6 dead seats: the empty case first", () => {
+describe("X-DE-7 W6 dead seats: the empty case first", () => {
   // A power of two fills its frame: no bye, so no dead seat. These are NAMED cases, never an empty pass.
   const POWERS = [2, 4, 8, 16, 32, 64] as const;
   it("a power of two has no dead line (frame = n, so no bye)", () => {
@@ -32,7 +32,7 @@ describe("W6 dead seats: the empty case first", () => {
 });
 
 // rulebook rows: RB6-E4, RB6-B3, §5 examples
-describe("W6 dead seats: the rulebook's own examples (this IS the oracle)", () => {
+describe("X-DE-7 W6 dead seats: the rulebook's own examples (this IS the oracle)", () => {
   // Frame 8 -> byes to seeds 1..8-n. WB round 1 on the rulebook's chalk example: 1v8, 4v5, 3v6, 2v7 (games 1..4).
   // LB 1.j = loser of WB 1.(2j-1) v loser of WB 1.(2j) (RB6-X1). LB 2.p = winner of LB 1.p v a WB loser (RB6-X2).
   it("n=3 -> LB 1.1 has one dead seat", () => {
@@ -69,7 +69,7 @@ describe("W6 dead seats: the rulebook's own examples (this IS the oracle)", () =
 });
 
 // rulebook rows: RB6-X1 (LB round 1 pairing), RB6-B3 (dead seats down both edges)
-describe("W6 dead seats: a frame of 16, derived from the rulebook's n=16 chalk draw", () => {
+describe("X-DE-7 W6 dead seats: a frame of 16, derived from the rulebook's n=16 chalk draw", () => {
   // The chalk draw: 1v16, 8v9, 5v12, 4v13, 3v14, 6v11, 7v10, 2v15 = WB round-1 games 1..8, so the better seed of
   // game g is  1, 8, 5, 4, 3, 6, 7, 2.  Byes go to seeds 1..16-n, so game g is a bye iff its better seed <= 16-n.
   // LB 1.j = games 2j-1, 2j (RB6-X1). A dead:2 line in round 1 voids; LB 2.p is fed by the winner of LB 1.p (RB6-X2).
@@ -104,7 +104,7 @@ describe("W6 dead seats: a frame of 16, derived from the rulebook's n=16 chalk d
 });
 
 // rulebook rows: RB6-B1 to RB6-B3
-describe("W6 dead seats: what the bye rules state, swept over n = 2..64", () => {
+describe("X-DE-7 W6 dead seats: what the bye rules state, swept over n = 2..64", () => {
   // The rule text, not an order of games: every bye (n < frame) removes one WB loser, so round 1 holds exactly
   // `frame - n` dead seats (RB6-B1). The dead seats sit on LB 1.j = games 2j-1, 2j. The rulebook's chalk draws show the
   // better seeds of the two games that share an LB 1 line sum to M+1, M = frame/2 games (frame 16: 1+8, 5+4, 3+6, 7+2 = 9;
@@ -201,7 +201,7 @@ describe("W6 dead seats: what the bye rules state, swept over n = 2..64", () => 
   });
 });
 
-describe("W6 dead seats: the frame-32 fold", () => {
+describe("X-DE-7 W6 dead seats: the frame-32 fold", () => {
   // The standard recursive fold, extended from the rulebook's frame 8 and frame 16 chalk draws (section 4 worked tables).
   // Better seed of WB round-1 games 1..16 on a frame of 32: 1,16,9,8,5,12,13,4,3,14,11,6,7,10,15,2
   // (pairs of games = LB round-1 lines 1..8: (1,16) (9,8) (5,12) (13,4) (3,14) (11,6) (7,10) (15,2)).
@@ -228,7 +228,7 @@ describe("W6 dead seats: the frame-32 fold", () => {
 });
 
 // rulebook row: RB6-B3 ("the same shape appears at n = 9 to 11 and 17 to 23")
-describe("W6 dead seats: the winner edge is reached at n = 9 to 11 and 17 to 23", () => {
+describe("X-DE-7 W6 dead seats: the winner edge is reached at n = 9 to 11 and 17 to 23", () => {
   const REACHED = [9, 10, 11, 17, 18, 19, 20, 21, 22, 23];
   it("each of those ten sizes lists at least one line in round >= 2", () => {
     let checked = 0;

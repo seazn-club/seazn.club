@@ -2,6 +2,7 @@ import "server-only";
 import { type FixtureSnapshot } from "@seazn/engine/history";
 import { UUID_RE, liveCourt, venueOf } from "../court-restore-sql";
 import { log } from "@/server/logger";
+import { doubleElimRefusal } from "../double-elim-refusal";
 import { wireCrossFeeds } from "../stages";
 import { DEPARTED_STATUSES } from "../entrants";
 import type { Tx } from "./ledger";
@@ -207,11 +208,20 @@ export async function restoreFixtures(
   // non-reversible `stage_deleted`, so an older undo of that stage's
   // generation is still reachable behind it).
   const stageIds = [...new Set(snapshots.map((s) => s.stage_id!))];
-  const liveStages = new Set(
+  const stageKinds = new Map(
     stageIds.length === 0
       ? []
-      : (await tx<{ id: string }[]>`select id from stages where id in ${tx(stageIds)}`).map((r) => r.id),
+      : (await tx<{ id: string; kind: string }[]>`select id, kind from stages where id in ${tx(stageIds)}`).map((r) => [r.id, r.kind] as const),
   );
+  const liveStages = new Set(stageKinds.keys());
+  // W6 app PR B Task 0 Step 6c: a double-elimination line is read by its lane, and the lane comes from `ext_key` alone (`parseExtKey`), which the
+  // schema lets be null. A snapshot written before 2026-09-23 carries no key (its fields are optional, engine history/types.ts), so it would
+  // come back as a row with no lane and completion would refuse `lane_missing` forever. The step is refused whole, by name, BEFORE any row is
+  // written. (No backfill and no compatibility path: staging data is test-only, prod holds no such stage.)
+  const laneless = snapshots.filter((s) => stageKinds.get(s.stage_id!) === "double_elim" && !s.ext_key);
+  if (laneless.length > 0) {
+    throw doubleElimRefusal("DE_SNAPSHOT_HAS_NO_LANE", { stage_id: laneless[0]!.stage_id, fixtures: laneless.length });
+  }
   const orphaned = snapshots.filter((s) => !liveStages.has(s.stage_id!));
   if (orphaned.length > 0) {
     log.warn(
@@ -271,6 +281,13 @@ export async function restoreFixtures(
     if (row === undefined) continue;
     restored.push(s);
     if (s.ext_key && row.ext_key === null) {
+      // The collision arm of the same guard: a live row of the stage holds the key now, so this row would come back with none. Harmless for
+      // every other kind (nothing reads a lane off them); for a double elimination it is a laneless row, so the whole step refuses instead, and
+      // the transaction rolls back every row inserted before it. Reached only by a restore of a row whose key a different live row holds - no
+      // ordinary Undo does that (a fresh edit truncates Redo) - so it is a guard, tested by driving `restoreFixtures` directly.
+      if (stageKinds.get(s.stage_id!) === "double_elim") {
+        throw doubleElimRefusal("DE_SNAPSHOT_HAS_NO_LANE", { stage_id: s.stage_id, fixtures: 1, ext_key: s.ext_key });
+      }
       log.warn(
         { divisionId, fixtureId: s.id, extKey: s.ext_key, eventType },
         "history: a live fixture of this stage holds the restored row's ext_key — restored without it",

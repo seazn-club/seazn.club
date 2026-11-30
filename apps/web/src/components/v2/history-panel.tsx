@@ -20,6 +20,7 @@ import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
+import { isDoubleElimRefusalCode, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { undoRefusalText } from "@/lib/undo-refusals";
 import type { MessageKey } from "@/lib/messages";
 
@@ -217,6 +218,11 @@ export function HistoryPanel({
         // (RR_LATE_ENTRY_NOT_UNDOABLE), said off the code in the reader's language, its fields filled from the envelope.
         // B4 re-review N-1: with the reader's locale, so the sentence's numbers group their way.
         setError(undoRefusalText(err.code, err.extra, msg, locale));
+      } else if (err instanceof ApiV1Error && isDoubleElimRefusalCode(err.code)) {
+        // W6 app PR B Task 0 Step 6c: an Undo, Redo or Restore that would put back a double-elimination line with no lane
+        // (DE_SNAPSHOT_HAS_NO_LANE), or a Redo whose generator finds fewer than 2 entrants (DE_TOO_FEW_ENTRANTS), said off the code in the
+        // reader's language - never the server's English sentence.
+        setError(doubleElimRefusalText(err.code, err.extra, msg));
       } else {
         // Deliberately NOT blanket-suppressed. Every refusal this client can
         // recognise now has its own sentence; what is left is the unanticipated

@@ -2456,6 +2456,7 @@ export type DictionaryKey =
   | "documents.ticketsUnavailable"
   | "documents.title"
   | "documents.xlsx"
+  | "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE"
   | "doubleElim.refusal.DE_TOO_FEW_ENTRANTS"
   | "editor.apply"
   | "editor.bold"

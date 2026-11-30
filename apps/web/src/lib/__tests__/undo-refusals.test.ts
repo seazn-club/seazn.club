@@ -2,6 +2,7 @@
 // families (Swiss barriers since W3 T5, the seed confirm's knockout barrier since W4 T5). Every code of both tables is
 // swept; the expected key is each table's own row, the source of truth the dispatch must route to.
 import { describe, expect, it } from "vitest";
+import { DOUBLE_ELIM_REFUSALS, type DoubleElimRefusalCode } from "@/lib/double-elim-refusals";
 import { KNOCKOUT_REFUSALS, type KnockoutRefusalCode } from "@/lib/knockout-refusals";
 import { ROUND_ROBIN_REFUSALS, type RoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { SWISS_REFUSALS, type SwissRefusalCode } from "@/lib/swiss-refusals";
@@ -40,6 +41,21 @@ describe("undoRefusalKey — a refusal of either family to its own sentence key"
     expect(checked, "anti-vacuity: the table swept").toBe(rr.length);
     expect(checked).toBeGreaterThan(0);
     expect(rr, "the late entry's barrier is a round-robin code").toContain("RR_LATE_ENTRY_NOT_UNDOABLE");
+  });
+
+  // W6 app PR B Task 0 Step 6c: a double elimination's Undo/Redo/Restore can be refused by name too (a snapshot with no lane; a Redo that
+  // re-runs the generator over a field of fewer than 2) - a fourth family, routed to its own table, never to Swiss's fallback.
+  it("W6 routes every double-elimination code to its own table's key", () => {
+    const de = Object.keys(DOUBLE_ELIM_REFUSALS) as DoubleElimRefusalCode[];
+    let checked = 0;
+    for (const code of de) {
+      expect(isUndoRefusalCode(code), code).toBe(true);
+      expect(undoRefusalKey(code), code).toBe(DOUBLE_ELIM_REFUSALS[code].key);
+      expect(undoRefusalText(code, undefined, msg), `${code}: said in full`).toBe(EN[DOUBLE_ELIM_REFUSALS[code].key]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: the table swept").toBe(de.length);
+    expect(de, "the restore's refusal is a double-elimination code").toContain("DE_SNAPSHOT_HAS_NO_LANE");
   });
 
   it("answers no for anything that is not a code of either table — prototype names included", () => {

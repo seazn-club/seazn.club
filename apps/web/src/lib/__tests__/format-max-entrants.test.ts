@@ -4,9 +4,10 @@
 // count (W3 §4: every round at once, ceil(n/2) lines a round - the boards and, on an odd field, the bye shell). Never the
 // module's own count.
 import { describe, expect, it } from "vitest";
+import { generateDoubleElim } from "@seazn/engine/scheduling";
 import { generate } from "@/server/usecases/stages/generators";
 import type { ActiveEntrant } from "@/server/usecases/stages/types";
-import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxGate, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
+import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxGate, startLines, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
 import { buildTemplateStages, STAGE_TEMPLATES } from "@/lib/format-templates";
 import { openingKnobs } from "@/lib/division-builder/model";
@@ -192,5 +193,39 @@ describe("formatMaxEntrants' memo: one entry per shape the count reads (m-3)", (
       expect(drawn(b, mb + 1), `${b.kind}: one past the second's max does not (not the first's answer reused)`).toBeGreaterThan(START_LINE_BUDGET);
     }
     expect(pairs.length, "anti-vacuity").toBe(5);
+  });
+});
+
+// W6 app PR B Task 0 (X-DE-16; RB6-E1, E2): engine 11 refuses a double elimination of fewer than 2 entrants (`CONFIG_INVALID`
+// `double_elim_needs_two`), where 10.x returned an empty bracket. `startLines` is the public caller of the line count the gate and the
+// builder's preview read, and it is handed a field of 0 or 1 whenever a division has not been filled yet: it answers 0, never throws.
+describe("X-DE-16: the line count of a double elimination below 2 entrants", () => {
+  // differential: on the bump alone linesOfShape throws CONFIG_INVALID double_elim_needs_two; on 10.0.x it returned 0 by accident (an empty bracket)
+  it("X-DE-16 a double elimination of 0 or 1 entrants estimates 0 lines and never throws", () => {
+    let checked = 0;
+    for (const n of [0, 1]) {
+      for (const bracketReset of [false, true]) {
+        expect(startLines({ kind: "double_elim", config: { bracketReset } }, n), `n=${n}, reset ${bracketReset ? "on" : "off"}`).toBe(0);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: two sizes x the reset on and off").toBe(4);
+  });
+
+  it("X-DE-16 at 2 entrants the estimate is the engine's own count, reset on and off (the first size that draws)", () => {
+    let checked = 0;
+    for (const bracketReset of [false, true]) {
+      const want = generateDoubleElim({ entrants: ["e1", "e2"], bracketReset }).fixtures.length;
+      expect(want, "premise: the engine draws lines for 2").toBeGreaterThan(0);
+      expect(startLines({ kind: "double_elim", config: { bracketReset } }, 2), `reset ${bracketReset ? "on" : "off"}`).toBe(want);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("X-DE-16 a knockout keeps answering at 0 and 1 (the guard is the double elimination's only)", () => {
+    // the single-elimination generator is unchanged in 11.x; the pair shows the new guard did not leak onto its sibling
+    expect(startLines({ kind: "knockout", config: {} }, 1)).toBe(0);
+    expect(startLines({ kind: "knockout", config: {} }, 2)).toBeGreaterThan(0);
   });
 });

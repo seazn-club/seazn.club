@@ -1,6 +1,7 @@
 import "server-only";
 import { HistoryError, redo as engineRedo, undo as engineUndo, type LedgerEvent } from "@seazn/engine/history";
 import { HttpError } from "@/lib/errors";
+import { isDoubleElimRefusalCode } from "@/lib/double-elim-refusals";
 import { isKnockoutRefusalCode } from "@/lib/knockout-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import type { UndoRefusalCode } from "@/lib/undo-refusals";
@@ -8,6 +9,7 @@ import { SWISS_PAIRINGS, type SwissPairingMode } from "@/lib/swiss-pairing";
 import { swissRefusal } from "../swiss-refusal";
 import { knockoutRefusal } from "../knockout-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
+import { doubleElimRefusal } from "../double-elim-refusal";
 
 /**
  * W3 T5 (design §10.8, X-SW-28; spec §7 "Add late player has no Undo"): the ledger events no Undo or Redo steps across.
@@ -35,12 +37,14 @@ export const UNDO_BARRIER_TYPES = {
 
 export type UndoBarrierType = keyof typeof UNDO_BARRIER_TYPES;
 
-/** A barrier's refusal, thrown through its own family's table so the status, the code and the English come from one row:
- *  a knockout code through `knockoutRefusal`, a round-robin one through `roundRobinRefusal` (W5 T5), a Swiss one through
- *  `swissRefusal`. */
+/** A step's refusal, thrown through its own family's table so the status, the code and the English come from one row:
+ *  a knockout code through `knockoutRefusal`, a round-robin one through `roundRobinRefusal` (W5 T5), a double-elimination one through
+ *  `doubleElimRefusal` (W6 app PR B Task 0: `DE_SNAPSHOT_HAS_NO_LANE`, raised by `restoreFixtures`, is no ledger barrier), a Swiss one
+ *  through `swissRefusal`. */
 export function undoRefusal(code: UndoRefusalCode): HttpError {
   if (isKnockoutRefusalCode(code)) return knockoutRefusal(code);
   if (isRoundRobinRefusalCode(code)) return roundRobinRefusal(code);
+  if (isDoubleElimRefusalCode(code)) return doubleElimRefusal(code);
   return swissRefusal(code);
 }
 

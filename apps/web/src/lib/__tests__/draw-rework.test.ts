@@ -92,7 +92,7 @@ function expectedAfter(m: Model, b: DrawLine) {
 }
 
 describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
-  it("W6 n=5 -> 6: LB 1.2 is a bye line again and LB 2.2 is a match again", () => {
+  it("X-LE-16 W6 n=5 -> 6: LB 1.2 is a bye line again and LB 2.2 is a match again", () => {
     const m = model(5);
     // Seed 3's bye: RB6-L3 picks the lowest-seeded holder; its line is read off the generator's own award.
     const g3 = m.gen.find((g) => g.award === "e3")!;
@@ -112,7 +112,7 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(plan.blockedBy).toBeNull();
   });
 
-  it("W6 n=3 by name: a bye re-worked before and after the losers' bye is settled", () => {
+  it("X-LE-16 W6 n=3 by name: a bye re-worked before and after the losers' bye is settled", () => {
     const m = model(3);
     expect(m.byes.length, "n=3 draws one bye").toBe(1);
     const b = m.byes[0]!;
@@ -140,7 +140,7 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(decision).toEqual({ case: "bye", lineId: b.id });
   });
 
-  it("W6 lbMovedOn: the sweep over constructed states", () => {
+  it("X-LE-16 W6 lbMovedOn: the sweep over constructed states", () => {
     let cells = 0;
     let lbOnly = 0;
     let withTakeBack = 0;
@@ -188,42 +188,143 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(lbOnly, "the cell that kills the lbMovedOn mutant is reached").toBeGreaterThan(0);
   });
 
-  it("W6 the wiring fact (today's truth on 10.0.x, goes red at PR B's crossed-drop bump): the take-back's next line takes the loser of the bye's own next winners'-bracket match", () => {
-    // This is why the losers'-bracket condition cannot fire on its own on 10.0.x: that seat is empty until the bye's next winners'-bracket
-    // match is decided. It is EXPECTED to go red at PR B's crossed-drop bump - that is its job.
+  // W6 app PR B Task 0 (X-LE-16, RB6-L4; RB6-X2; ruling 295): PR A's pin here read the stored edges of `generateDoubleElim` on 10.0.x, where
+  // every drop was straight, and said "the take-back's next line takes the loser of the bye's own next winners'-bracket match". Crossed drops
+  // (engine 11) send that loser elsewhere, so it went red at the bump, as its own comment foretold. It is rewritten to the fact that holds on 11:
+  // the line a take-back empties takes the loser of the winners'-bracket game the RULEBOOK's drop table names for it - which is the bye's own next
+  // match at some sizes and another game's at others. The expected game comes from RB6-X2's own rule typed below from the rulebook (§4), never from
+  // `generateDoubleElim`'s edges or the engine's `lbDropGameRB6X2`. Its driven twin is Task 4's `X-LE-16 a reopened bye is refused once the LB side
+  // has moved on`; this pin is not removed before that test is green.
+  //
+  // RB6-X2 (rulebook §4), 1-based: the loser of `WB r.i` (r = 2 ... k, G = 2^(k-r) games in that round) lands in LB game p of round 2(r-1). With
+  // c = (r-2) mod 4: c=0 reversed p = G+1-i; c=1 reversed then switched p = G/2+1-i when i <= G/2, else 3G/2+1-i; c=2 switched p = i+G/2 when
+  // i <= G/2, else i-G/2; c=3 regular p = i; G = 1 gives p = 1.
+  const rb6x2 = (r: number, G: number, i: number): number => {
+    if (G === 1) return 1;
+    const c = (r - 2) % 4;
+    if (c === 0) return G + 1 - i;
+    if (c === 1) return i <= G / 2 ? G / 2 + 1 - i : (3 * G) / 2 + 1 - i;
+    if (c === 2) return i <= G / 2 ? i + G / 2 : i - G / 2;
+    return i;
+  };
+
+  it("X-LE-16 the typed RB6-X2 rule reproduces the rulebook's own per-size table (the oracle of the pin below is itself pinned)", () => {
+    // The rulebook's "Which order each size uses" table (§4): WB round 2 is reversed at 8, 16 and 32; WB round 3 at 32 is reversed then
+    // switched (G=4: 1->2, 2->1, 3->4, 4->3); WB round 4 at 32 is switched (two games: a swap). A one-game round is game 1.
+    const cells: [string, number, number, number, number][] = [
+      // [label, r, G, i, expected p]
+      ["8: WB round 2 reversed (G=2), game 1", 2, 2, 1, 2],
+      ["8: WB round 2 reversed (G=2), game 2", 2, 2, 2, 1],
+      ["32: WB round 2 reversed (G=8), game 1", 2, 8, 1, 8],
+      ["32: WB round 2 reversed (G=8), game 8", 2, 8, 8, 1],
+      ["32: WB round 3 reversed then switched (G=4), game 1", 3, 4, 1, 2],
+      ["32: WB round 3 reversed then switched (G=4), game 2", 3, 4, 2, 1],
+      ["32: WB round 3 reversed then switched (G=4), game 3", 3, 4, 3, 4],
+      ["32: WB round 3 reversed then switched (G=4), game 4", 3, 4, 4, 3],
+      ["32: WB round 4 switched (G=2), game 1", 4, 2, 1, 2],
+      ["32: WB round 4 switched (G=2), game 2", 4, 2, 2, 1],
+      ["any frame: a one-game round", 6, 1, 1, 1],
+    ];
+    for (const [label, r, G, i, p] of cells) expect(rb6x2(r, G, i), label).toBe(p);
+    expect(cells.length, "anti-vacuity: cells checked").toBe(11);
+  });
+
+  it("X-LE-16 the wiring fact (crossed drops, RB6-X2/X3): the line a take-back empties takes the loser of the game the drop table names, or the winners the survivor round names", () => {
     let pairs = 0;
+    let straight = 0;
+    let survivors = 0;
+    const crossedAt = new Set<number>();
+    const survivorAt = new Set<number>();
     for (let n = 3; n <= 32; n++) {
       const m = model(n);
+      const frame = 2 ** Math.ceil(Math.log2(n));
+      const G = frame / 4; // WB round 2 (r = 2) has frame / 4 games
       for (const b of m.byes) {
         const wbNext = m.targetOf(b.id, "winner")!;
+        const wbNextGame = Number(/^wb-r1-i(\d+)$/.exec(wbNext.id)?.[1]) + 1; // 1-based WB 2.i
+        expect(Number.isInteger(wbNextGame), `n=${n} ${b.id}: the bye's next line is a WB round 2 line (${wbNext.id})`).toBe(true);
         const plan = planDrawReworkOf(reworkLines(m, b, true), m.marks, new Set(), b.id);
         for (const t of plan.takeBack) {
           const next = m.byId.get(t.nextId)!;
-          const fed = [next.homeFrom, next.awayFrom].some((f) => f?.id === wbNext.id && f.side === "loser");
-          expect(fed, `n=${n} ${b.id}: ${t.nextId} takes the loser of ${wbNext.id}`).toBe(true);
+          const from = /^lb-r(\d+)-i(\d+)$/.exec(t.fixtureId);
+          const to = /^lb-r(\d+)-i(\d+)$/.exec(t.nextId);
+          expect(from && to, `n=${n} ${b.id}: a take-back is an LB line into an LB line (${t.fixtureId} -> ${t.nextId})`).toBeTruthy();
+          const toRound = Number(to![1]) + 1; // 1-based LB round
+          const toGame = Number(to![2]) + 1; // 1-based LB game
+          if (toRound === 2) {
+            // a DROP round: LB 2.p takes the loser of the WB 2.i game the rulebook names for it (RB6-X2)
+            const named = Array.from({ length: G }, (_, g) => g + 1).filter((i) => rb6x2(2, G, i) === toGame);
+            expect(named, `n=${n} ${t.nextId}: exactly one WB 2.i drops into LB 2.${toGame} (a bijection)`).toHaveLength(1);
+            const loserFeeds = [next.homeFrom, next.awayFrom].filter((f) => f?.side === "loser").map((f) => f!.id);
+            expect(loserFeeds, `n=${n} ${t.nextId} takes the loser of WB 2.${named[0]}, as RB6-X2 names`).toEqual([`wb-r1-i${named[0]! - 1}`]);
+            if (named[0] === wbNextGame) straight++;
+            else crossedAt.add(n);
+          } else {
+            // a SURVIVOR round (LB 3.j = winner of LB 2.(2j-1) v winner of LB 2.(2j), RB6-X3): it takes no loser at all
+            expect(toRound, `n=${n} ${t.fixtureId}: a take-back reaches LB round 2 or 3 only`).toBe(3);
+            const fromGame = Number(from![2]) + 1;
+            expect(toGame, `n=${n} ${t.fixtureId} (LB 2.${fromGame}) feeds LB 3.${Math.ceil(fromGame / 2)}, as RB6-X3 names`).toBe(Math.ceil(fromGame / 2));
+            const feeds = [next.homeFrom, next.awayFrom];
+            expect(feeds.every((f) => f?.side === "winner"), `n=${n} ${t.nextId}: a survivor round takes winners only`).toBe(true);
+            expect(feeds.map((f) => f!.id).sort(), `n=${n} ${t.nextId}: the winners of LB 2.${2 * toGame - 1} and LB 2.${2 * toGame}`).toEqual([`lb-r1-i${2 * toGame - 2}`, `lb-r1-i${2 * toGame - 1}`]);
+            survivors++;
+            survivorAt.add(n);
+          }
           pairs++;
         }
       }
     }
+    console.log(
+      `wiring fact: ${pairs} take-backs; into a drop round ${straight} take the bye's own next match's loser, crossed at n = ${[...crossedAt].join(",")}; into a survivor round ${survivors} at n = ${[...survivorAt].join(",")}`,
+    );
     expect(pairs, "anti-vacuity: pairs checked").toBeGreaterThan(0);
+    expect(straight, "the cell where the bye's own next match IS the named game is reached (right and wrong agree there)").toBeGreaterThan(0);
+    expect(crossedAt.size, "the cell where it is NOT is reached: a take-back's next line can start before the bye holder's own next WB match is decided").toBeGreaterThan(0);
+    expect(survivors, "the cell where the emptied line is in LB round 3 is reached (the lock must cover it)").toBeGreaterThan(0);
   });
 
-  it("W6 a reopened bye changes losers'-bracket rounds 1 and 2 only", () => {
+  // W6 app PR B Task 0 Step 6d(3) (X-LE-16, RB6-L4): PR A's sweep read the lines the plan WRITES as its unmarks, reopens and take-back lines,
+  // and found only LB rounds 1 and 2 - true, but a take-back also empties the seat of the line its holder advanced into (`nextId`, written
+  // by `reworkDrawDeadSeats`: `changed.add(t.nextId)`). On straight drops that line was in LB round 2. Crossed drops (engine 11) make an LB
+  // round 2 line's live seat depend on a different winners'-bracket game, so a bye reopened at n = 5, 9-11 and 17-23 settles a round-2 holder
+  // into LB ROUND 3. Every line the plan writes must be under an append lock (`lateEntryLockRounds`), so the sweep reads the whole write set
+  // and ties it to the lock groups themselves, never to a literal "rounds 1 and 2".
+  it("X-LE-16 a reopened bye changes losers'-bracket rounds 1 to 3 only, the line a take-back empties included, and every line it writes is under a lock group", () => {
     let plans = 0;
+    let written = 0;
+    const roundsReached = new Set<number>();
+    const sizesAtRoundThree = new Set<number>();
     for (let n = 3; n <= 32; n++) {
       const m = model(n);
+      const locked = new Set(lateEntryLockRounds(m.gen.map((g) => ({ id: g.extKey, round_no: g.roundNo, ext_key: g.extKey }))).flat());
       for (const b of m.byes) {
         const plan = planDrawReworkOf(reworkLines(m, b, true), m.marks, new Set(), b.id);
-        const changed = new Set([...plan.unmark.map((u) => u.fixtureId), ...plan.reopen, ...plan.takeBack.map((t) => t.fixtureId)]);
-        expect(changed.size, `n=${n} ${b.id}: the re-work changes something`).toBeGreaterThan(0);
-        for (const id of changed) expect(/^lb-r[01]-/.test(id), `n=${n} ${b.id}: ${id} is in LB round 1 or 2`).toBe(true);
+        const writes = new Set([
+          ...plan.unmark.map((u) => u.fixtureId),
+          ...plan.reopen,
+          ...plan.takeBack.map((t) => t.fixtureId),
+          ...plan.takeBack.map((t) => t.nextId),
+        ]);
+        expect(writes.size, `n=${n} ${b.id}: the re-work changes something`).toBeGreaterThan(0);
+        for (const id of writes) {
+          const lbRound = Number(/^lb-r(\d+)-/.exec(id)?.[1]) + 1; // 1-based LB round
+          expect(Number.isInteger(lbRound), `n=${n} ${b.id}: ${id} is a losers'-bracket line`).toBe(true);
+          expect(lbRound, `n=${n} ${b.id}: ${id} is in LB round 1, 2 or 3`).toBeLessThanOrEqual(3);
+          expect(locked.has(id), `n=${n} ${b.id}: ${id} (LB round ${lbRound}) is under a lock group`).toBe(true);
+          roundsReached.add(lbRound);
+          if (lbRound === 3) sizesAtRoundThree.add(n);
+          written++;
+        }
         plans++;
       }
     }
+    console.log(`lock sweep: ${plans} plans, ${written} written lines, LB rounds reached ${[...roundsReached].sort().join(",")}, round 3 at n = ${[...sizesAtRoundThree].join(",")}`);
     expect(plans, "anti-vacuity: plans checked").toBeGreaterThan(0);
+    expect(written, "anti-vacuity: written lines checked").toBeGreaterThan(0);
+    expect([...roundsReached].sort(), "every LB round up to 3 is written somewhere in the sweep").toEqual([1, 2, 3]);
   });
 
-  it("W6 the line a taken-back holder advanced into is never itself a draw bye", () => {
+  it("X-LE-16 W6 the line a taken-back holder advanced into is never itself a draw bye", () => {
     let backs = 0;
     for (let n = 3; n <= 32; n++) {
       const m = model(n);
@@ -238,7 +339,7 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(backs, "anti-vacuity: take-backs checked").toBeGreaterThan(0);
   });
 
-  it("W6 re-working with nothing reopened changes nothing, and a line that was never a draw bye re-works nothing", () => {
+  it("X-LE-16 W6 re-working with nothing reopened changes nothing, and a line that was never a draw bye re-works nothing", () => {
     const m = model(7);
     const b = m.byes[0]!;
     const noAsMatch = planDrawReworkOf(reworkLines(m, b, true), m.marks, new Set());
@@ -249,7 +350,7 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(planDrawReworkOf([], [], new Set())).toEqual(noAsMatch);
   });
 
-  it("W6 a plan that would MARK a seat the draw had not marked is refused by name", () => {
+  it("X-LE-16 W6 a plan that would MARK a seat the draw had not marked is refused by name", () => {
     const m = model(5);
     const b = m.byes[0]!;
     expect(m.marks.length, "premise: n=5 has marks").toBeGreaterThan(1);
@@ -257,14 +358,14 @@ describe("W6 the late-entry re-work of the draw's dead seats (pure)", () => {
     expect(() => planDrawReworkOf(reworkLines(m, b, false), [], new Set(), b.id)).toThrow(DrawReworkError);
   });
 
-  it("W6 only a double elimination re-works the draw on a late entry", () => {
+  it("X-LE-16 W6 only a double elimination re-works the draw on a late entry", () => {
     expect(reworksDrawOnLateEntry("double_elim")).toBe(true);
     for (const kind of ["knockout", "stepladder", "page_playoff", "league", "swiss"]) expect(reworksDrawOnLateEntry(kind), kind).toBe(false);
   });
 });
 
 describe("W6 the late entry's lock groups", () => {
-  it("W6 the lock groups are in bracket order", () => {
+  it("X-LE-16 W6 the lock groups are in bracket order", () => {
     let groupsChecked = 0;
     for (const n of [5, 9, 16]) {
       const gen = genOf(n);
@@ -273,7 +374,7 @@ describe("W6 the late entry's lock groups", () => {
       const shuffled = [...rows.slice().reverse().filter((_, i) => i % 2 === 0), ...rows.slice().reverse().filter((_, i) => i % 2 === 1)];
       const groups = lateEntryLockRounds(shuffled);
       const roundOf = new Map(rows.map((r) => [r.id, r.round_no]));
-      expect(groups.length, `n=${n}: four groups (WB 1, WB 2, LB 1, LB 2)`).toBe(4);
+      expect(groups.length, `n=${n}: five groups (WB 1, WB 2, LB 1, LB 2, LB 3)`).toBe(5);
       const rounds = groups.map((g) => {
         const set = new Set(g.map((id) => roundOf.get(id)!));
         expect(set.size, `n=${n}: no group mixes two rounds`).toBe(1);
@@ -287,8 +388,9 @@ describe("W6 the late entry's lock groups", () => {
       expect(groups[1]!.slice().sort(), `n=${n}: the lines WB round 1 feeds`).toEqual(keys((g) => g.extKey.startsWith("wb-") && g.roundNo === 2));
       expect(groups[2]!.slice().sort(), `n=${n}: LB round 1`).toEqual(keys((g) => g.lane === "LB" && g.roundNo === lbRounds[0]));
       expect(groups[3]!.slice().sort(), `n=${n}: LB round 2`).toEqual(keys((g) => g.lane === "LB" && g.roundNo === lbRounds[1]));
+      expect(groups[4]!.slice().sort(), `n=${n}: LB round 3 (a take-back's next line can sit there on crossed drops)`).toEqual(keys((g) => g.lane === "LB" && g.roundNo === lbRounds[2]));
       groupsChecked += groups.length;
     }
-    expect(groupsChecked, "anti-vacuity: groups checked").toBe(12);
+    expect(groupsChecked, "anti-vacuity: groups checked").toBe(15);
   });
 });

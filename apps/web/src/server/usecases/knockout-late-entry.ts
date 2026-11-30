@@ -170,7 +170,7 @@ async function roundOneLines(tx: Tx, stage: KnockoutEntryStage): Promise<LateLin
  */
 async function lockRoundOneAppends(tx: Tx, stage: KnockoutEntryStage): Promise<void> {
   if (reworksDrawOnLateEntry(stage.kind)) {
-    // W6 Task 9: one call per round in ASCENDING round order (WB 1, WB 2, LB 1, LB 2) - the re-work writes LB rounds 1 and 2 as well.
+    // W6 Task 9: one call per round in ASCENDING round order (WB 1, WB 2, LB 1, LB 2, LB 3) - the re-work writes LB rounds 1 to 3 as well (Task 0 widened it).
     const all = await tx<{ id: string; round_no: number; ext_key: string | null }[]>`
       select id, round_no, ext_key from fixtures where stage_id = ${stage.id}`;
     for (const group of lateEntryLockRounds(all)) await lockSwissBoardAppends(tx, group);

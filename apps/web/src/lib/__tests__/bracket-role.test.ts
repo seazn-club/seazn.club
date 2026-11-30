@@ -117,7 +117,7 @@ const roleOf = (rows: readonly BracketRoleRow[], extKey: string) => {
 };
 
 describe("W6 double elimination role keys (Rebuild carries by lane role)", () => {
-  it("W6 the empty case first: no rows have no lane finals, and a line outside the four names is refused by name", () => {
+  it("X-RB-2 W6 the empty case first: no rows have no lane finals, and a line outside the four names is refused by name", () => {
     expect(doubleElimLaneFinals([])).toEqual({ WB: null, LB: null });
     for (const bad of ["3p", "se-r0-i0", "wb-x", "", null]) {
       expect(() => doubleElimLane(bad), `ext_key ${String(bad)}`).toThrow(UnknownDoubleElimLineError);
@@ -125,7 +125,7 @@ describe("W6 double elimination role keys (Rebuild carries by lane role)", () =>
     expect([doubleElimLane("wb-r0-i0"), doubleElimLane("lb-r1-i0"), doubleElimLane("gf"), doubleElimLane("gf-reset")]).toEqual(["WB", "LB", "GF", "RESET"]);
   });
 
-  it("W6 the winners' final of a field of 4 and of 8 is the same role, and so is the losers' final", () => {
+  it("X-RB-2 W6 the winners' final of a field of 4 and of 8 is the same role, and so is the losers' final", () => {
     const [four, eight] = [deRows(4), deRows(8)];
     // premise: the lanes' own finals are in different rounds at the two sizes, so a key by round_no would differ.
     expect(four.find((r) => r.ext_key === "wb-r1-i0")!.round_no, "premise: WB final round at 4").not.toBe(eight.find((r) => r.ext_key === "wb-r2-i0")!.round_no);
@@ -135,14 +135,14 @@ describe("W6 double elimination role keys (Rebuild carries by lane role)", () =>
     expect(roleOf(eight, "lb-r3-i0")).toBe(":LB:0:1");
   });
 
-  it("W6 the grand final and the reset are fixed roles that differ", () => {
+  it("X-RB-2 W6 the grand final and the reset are fixed roles that differ", () => {
     const rows = deRows(8, true);
     expect(rows.some((r) => r.ext_key === "gf-reset"), "premise: the reset is generated").toBe(true);
     expect([roleOf(rows, "gf"), roleOf(rows, "gf-reset")]).toEqual([":gf", ":gf-reset"]);
     expect(roleOf(deRows(5, true), "gf"), "at another size the grand final is the same role").toBe(":gf");
   });
 
-  it("W6 a winners' line and a losers' line at the same distance from their own finals and the same game differ, and the pool is in the key", () => {
+  it("X-RB-2 W6 a winners' line and a losers' line at the same distance from their own finals and the same game differ, and the pool is in the key", () => {
     const wb = { pool_id: null, round_no: 4, seq_in_round: 1, ext_key: "wb-r3-i0" };
     const lb = { pool_id: null, round_no: 4, seq_in_round: 1, ext_key: "lb-r3-i0" };
     const finals = { WB: 5, LB: 5 };
@@ -150,7 +150,7 @@ describe("W6 double elimination role keys (Rebuild carries by lane role)", () =>
     expect(doubleElimRoleKey({ ...wb, pool_id: "p1" }, finals)).toBe("p1:WB:1:1");
   });
 
-  it("W6 every size from 2 to 16 gives every line its own role, and each role is the one RB6-P2 names", () => {
+  it("X-RB-2 W6 every size from 2 to 16 gives every line its own role, and each role is the one RB6-P2 names", () => {
     for (const reset of [false, true]) {
       let sizes = 0;
       let lines = 0;
@@ -170,7 +170,7 @@ describe("W6 double elimination role keys (Rebuild carries by lane role)", () =>
     }
   });
 
-  it("W6 a key asked for a lane that has no final, and a foreign line read for the finals, are refused by name", () => {
+  it("X-RB-2 W6 a key asked for a lane that has no final, and a foreign line read for the finals, are refused by name", () => {
     const wb = { pool_id: null, round_no: 1, seq_in_round: 1, ext_key: "wb-r0-i0" };
     // Finals read off other rows (stale): the row's own lane has none. Never a guessed number.
     expect(() => doubleElimRoleKey(wb, { WB: null, LB: 3 })).toThrow(UnknownDoubleElimLineError);
@@ -182,7 +182,7 @@ describe("W6 double elimination role keys (Rebuild carries by lane role)", () =>
     expect(doubleElimLaneFinals([wb]), "positive pair: the real line alone reads").toEqual({ WB: 1, LB: null });
   });
 
-  it("W6 n=3: the losers' bracket is two lines, the final is lb-r1-i0, and the two roles differ", () => {
+  it("X-RB-2 W6 n=3: the losers' bracket is two lines, the final is lb-r1-i0, and the two roles differ", () => {
     const rows = deRows(3);
     expect(rows.filter((r) => r.ext_key!.startsWith("lb-")).map((r) => r.ext_key).sort(), "premise: the smallest frame").toEqual(["lb-r0-i0", "lb-r1-i0"]);
     const finals = doubleElimLaneFinals(rows);
