@@ -94,11 +94,22 @@ function half(page: Page, side: "home" | "away") {
     .nth(side === "home" ? 0 : 1);
 }
 
+/** A ledger row as `GET /fixtures/{id}/events` serves it. `replaces_event_id` is R56's link: set on a Correct's
+ *  replacement only, naming the event it replaces. */
+type LedgerRow = {
+  id: string;
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+  voids_event_id: string | null;
+  replaces_event_id: string | null;
+};
+
 async function ledger(
   request: APIRequestContext,
   fixtureId: string,
-): Promise<{ id: string; seq: number; type: string; payload: Record<string, unknown> }[]> {
-  const res = await apiJson<{ id: string; seq: number; type: string; payload: Record<string, unknown> }[]>(
+): Promise<LedgerRow[]> {
+  const res = await apiJson<LedgerRow[]>(
     request,
     `/api/v1/fixtures/${fixtureId}/events?since_seq=0`,
   );
@@ -301,13 +312,10 @@ test("badminton v3 device link at 320: a drained dock leaves a tappable Partial 
     // THE ASSERTION THIS FILE EXISTS FOR. Append-only: the ledger now carries
     // the original rally UNCHANGED, a `core.void` naming it, and a SECOND rally
     // that carries the scorer. Never an edit in place.
-    // Polled on BOTH counts together, never on the rally count alone. Since the
-    // fix-round-1 change the void is submitted from the replacement's release
-    // callback, so it enters the queue a beat AFTER the replacement has already
-    // acked — a single read taken the moment the rally count reaches 2 catches
-    // the ledger mid-amendment and reports "0 voids", which reads as a missing
-    // write rather than as a read that arrived early. This is the terminal
-    // state, so wait for the terminal state.
+    // Polled on BOTH counts together, never on the rally count alone. Since R55
+    // the two are ONE write — the void and the replacement land in the same
+    // transaction, so no read can catch one without the other — but this is
+    // the terminal state, so wait for the terminal state.
     await expect
       .poll(
         async () => {
@@ -328,11 +336,13 @@ test("badminton v3 device link at 320: a drained dock leaves a tappable Partial 
 
     const voids = all.filter((e) => e.type === "core.void");
     expect(voids.length, "exactly one void, naming the original").toBe(1);
-    expect(voids[0]!.seq, "the void lands AFTER the replacement, never in front of it").toBeGreaterThan(
-      Math.max(...rallies.map((r) => r.seq)),
-    );
+    expect(voids[0]!.voids_event_id, "the void names the original").toBe(settled.id);
 
     const replacement = rallies.find((r) => r.id !== settled.id)!;
+    // R55: one write — the void, then the replacement right behind it, in the same transaction.
+    expect(replacement.seq, "the replacement sits immediately after its void: ONE write").toBe(voids[0]!.seq + 1);
+    // R56: the replacement names the event it replaces.
+    expect(replacement.replaces_event_id, "the replacement links to the original").toBe(settled.id);
     expect(replacement.payload.wonBy, "the correction keeps the side that won").toBe(fx.homeEntrantId);
     expect(
       replacement.payload.scorer,
