@@ -1627,6 +1627,8 @@ export async function cleanup(tag: string): Promise<void> {
     `delivered+w4a_${tag}@resend.dev`,
     // w4KnockoutBSuite's own org (W4 knockout app PR B) — its competition, division, entrants and stage cascade with it.
     `delivered+w4b_${tag}@resend.dev`,
+    // w6DoubleElimASuite's own org (W6 double elimination app PR A) — its competitions, divisions, venue, courts, entrants and stages cascade with it.
+    `delivered+w6a_${tag}@resend.dev`,
     // w5RoundRobinASuite's own org (W5 round-robin app PR A) — its competition, divisions, entrants and stages cascade with it.
     `delivered+w5a_${tag}@resend.dev`,
     // w5RoundRobinASuite's second org (Task 10b: a Swiss and a knockout division of pairs; the first org's competitions are at their caps).

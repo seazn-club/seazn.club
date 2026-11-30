@@ -40,6 +40,7 @@ import { w3SwissASuite } from "./suites/w3SwissA.ts";
 import { w5RoundRobinASuite } from "./suites/w5RoundRobinA.ts";
 import { w5RoundRobinBSuite } from "./suites/w5RoundRobinB.ts";
 import { w4KnockoutASuite } from "./suites/w4KnockoutA.ts";
+import { w6DoubleElimASuite } from "./suites/w6DoubleElimA.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { w3SwissBSuite } from "./suites/w3SwissB.ts";
 import { w4aTimeModelSuite } from "./suites/w4aTimeModel.ts";
@@ -1341,6 +1342,10 @@ export async function main() {
   // Format matrix W5 round-robin app PR B: counted checks for the tasks that owe one (Task 0: an unequal groups_ko proposal's 7th
   // seat, X-UP-1); the suite's own header lists each. After w5RoundRobinA. Own fresh owner; keyless; every read and write a v1 route.
   await suite("w5RoundRobinB", () => w5RoundRobinBSuite());
+  // Format matrix W6 double elimination app PR A: counted checks for the tasks that owe one (T4 the draw marks and the dead lines' slots, T5 the fed
+  // draw row, T6 auto-progress over a void line, T8 Rebuild by lane role, T9/T10 late entry, T11 the 0/1-entrant refusal, T12/T12b Generate and Start
+  // over a drawn bracket); the suite's own header lists each. After w5RoundRobinB. Own fresh owner; keyless; every read and write a v1 route.
+  await suite("w6DoubleElimA", () => w6DoubleElimASuite());
 }
 
 async function smokePlanMatrix(): Promise<void> {
