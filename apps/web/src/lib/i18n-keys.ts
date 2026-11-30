@@ -3919,6 +3919,7 @@ export type DictionaryKey =
   | "knockout.refusal.STEPLADDER_NEEDS_TABLE_SOURCE"
   | "knockout.refusal.THIRD_PLACE_LOCKED"
   | "knockout.refusal.VACANT_TITLE_ALREADY_SEEDED"
+  | "knockout.refusal.VOID_LINE_NOT_A_MATCH"
   | "knockout.roundsLabel"
   | "knockout.view.draw"
   | "knockout.view.label"

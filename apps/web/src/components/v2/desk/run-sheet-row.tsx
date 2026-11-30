@@ -310,13 +310,14 @@ export function RunSheetRow({
     const action = fixtureRowAction({
       status: fixture.status,
       scheduledAt: fixture.scheduled_at,
-      hasOfficials: false,
+      hasOfficials: hasAssignedScorer(fixture.officials),
       canEdit,
       canSettle,
       tz,
       nowMs,
-      awaitingDraw: true,
-      awaitsSettle: false,
+      // Both seats are empty by the predicate above, so the line reads undrawn by the same derivation the live path uses below.
+      awaitingDraw: fixture.home_entrant_id === null || fixture.away_entrant_id === null,
+      awaitsSettle,
       voidLine: true,
     });
     return (

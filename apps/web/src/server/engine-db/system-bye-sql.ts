@@ -53,6 +53,16 @@ export function byeLineSql(tx: Tx | postgres.Sql, on = "f") {
     false))`;
 }
 
+/**
+ * W6 T14c fix round 1 (M1): a stored VOID line, as SQL over the fixtures row `on` - the SQL twin of `isStoredVoidLine` (lib/bye-line.ts): `abandoned`,
+ * no outcome, both seats empty. A double elimination's draw-dead line; it is no match, so a count of matches leaves it out. Never null (each arm of the
+ * `and` is a non-null comparison or an `is null` test, and a null status reads false), so a reader's `not (...)` keeps every other row.
+ */
+export function storedVoidLineSql(tx: Tx | postgres.Sql, on = "f") {
+  const f = tx(on);
+  return tx`coalesce(${f}.status = 'abandoned' and ${f}.outcome is null and ${f}.home_entrant_id is null and ${f}.away_entrant_id is null, false)`;
+}
+
 /** The phantom side of a pre-award bye line as its feed slot (1 = home, 2 = away), or null: `byePhantomSide`'s SQL twin
  *  (lib/bye-line.ts) — the EMPTY side carrying the bye slot label, home first. */
 function phantomSlotSql(tx: Tx | postgres.Sql, on: string) {

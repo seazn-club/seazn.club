@@ -2905,6 +2905,7 @@
   "bracket.unavailable": "Estos partidos no se pueden dibujar como un cuadro",
   "bracket.appearsOnceGenerated": "El cuadro aparece cuando se generan los partidos",
   "knockout.refusal.BYE_LINE_NOT_PLACEABLE": "Un descanso no se juega, así que nunca ocupa una pista ni un horario.",
+  "knockout.refusal.VOID_LINE_NOT_A_MATCH": "Esta línea no es un partido: nadie la juega, así que nunca ocupa una pista, un horario ni árbitros.",
   "knockout.refusal.SEED_CONFIRM_NOT_UNDOABLE": "Este sorteo está confirmado y no se puede deshacer.",
   "knockout.refusal.STAGE_HAS_UNDECIDED_FIXTURES": "Este cuadro todavía tiene partidos sin resultado. Termínalos o resuélvelos primero.",
   "knockout.refusal.COUNTRY_SEPARATION_NOT_OFFERED": "La separación por países no está disponible: Seazn no guarda el país de jugadores ni equipos.",

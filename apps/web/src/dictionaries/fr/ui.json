@@ -2905,6 +2905,7 @@
   "bracket.unavailable": "Ces matchs ne peuvent pas être affichés en tableau",
   "bracket.appearsOnceGenerated": "Le tableau apparaît une fois les matchs générés",
   "knockout.refusal.BYE_LINE_NOT_PLACEABLE": "Une exemption ne se joue pas : elle n'occupe jamais de terrain ni d'horaire.",
+  "knockout.refusal.VOID_LINE_NOT_A_MATCH": "Cette ligne n'est pas un match : personne ne la joue, donc elle n'occupe jamais de terrain, d'horaire ni d'officiels.",
   "knockout.refusal.SEED_CONFIRM_NOT_UNDOABLE": "Ce tirage est confirmé et ne peut pas être annulé.",
   "knockout.refusal.STAGE_HAS_UNDECIDED_FIXTURES": "Ce tableau a encore des matchs sans résultat. Terminez-les ou tranchez-les d'abord.",
   "knockout.refusal.COUNTRY_SEPARATION_NOT_OFFERED": "La séparation par pays n'est pas proposée : Seazn ne connaît pas le pays des joueurs ni des équipes.",

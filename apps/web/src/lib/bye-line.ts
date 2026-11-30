@@ -42,14 +42,14 @@ function isSystemBye(f: ByeLineRow): boolean {
  *  `bracket-seats.ts` still write the shape inline (some without the seat check), and the open count's SQL reading is a different question (settled,
  *  not begun; `cancelled` is settled there and a begun match here - stored-void-line-shape.test.ts pins both). Not a bye line (`isByeLine`): a bye holds
  *  one seat and an award. */
-export function isStoredVoidLine(f: Pick<ByeLineRow, "status" | "outcome" | "home_entrant_id" | "away_entrant_id">): boolean {
+export function isStoredVoidLine(f: Pick<ByeLineRow, "status" | "home_entrant_id" | "away_entrant_id"> & { outcome?: unknown }): boolean {
   return f.status === "abandoned" && f.outcome == null && f.home_entrant_id === null && f.away_entrant_id === null;
 }
 
 /** The rows with every stored void line (`isStoredVoidLine`) left out, order kept. The ONE filter the surfaces that do not show a void line share
  *  (W6 Task 14c, owner option C): the public schedule, the paged schedule's grouping and the officials list. The organiser's own surfaces (run
  *  sheet, bracket tile, match page) show the line and read the predicate instead; the public bracket keeps the slot (geometry) and reads it too. */
-export function withoutVoidLines<T extends Pick<ByeLineRow, "status" | "outcome" | "home_entrant_id" | "away_entrant_id">>(rows: readonly T[]): T[] {
+export function withoutVoidLines<T extends Pick<ByeLineRow, "status" | "home_entrant_id" | "away_entrant_id"> & { outcome?: unknown }>(rows: readonly T[]): T[] {
   return rows.filter((f) => !isStoredVoidLine(f));
 }
 

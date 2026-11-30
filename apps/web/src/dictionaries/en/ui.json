@@ -2905,6 +2905,7 @@
   "bracket.unavailable": "These fixtures can't be drawn as a bracket",
   "bracket.appearsOnceGenerated": "The bracket appears once fixtures are generated",
   "knockout.refusal.BYE_LINE_NOT_PLACEABLE": "A bye is not played, so it never takes a court or a time.",
+  "knockout.refusal.VOID_LINE_NOT_A_MATCH": "This line is not a match - nobody plays it, so it never takes a court, a time or officials.",
   "knockout.refusal.SEED_CONFIRM_NOT_UNDOABLE": "This draw is confirmed and can't be undone.",
   "knockout.refusal.STAGE_HAS_UNDECIDED_FIXTURES": "This bracket still has matches without a result. Finish or settle them first.",
   "knockout.refusal.COUNTRY_SEPARATION_NOT_OFFERED": "Country separation isn't offered: Seazn holds no country for players or teams.",

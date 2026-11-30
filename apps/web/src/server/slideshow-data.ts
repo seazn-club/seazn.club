@@ -16,6 +16,7 @@ import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
 import { creditsNobody, forfeitLedgerOfReason, unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { outcomeTagWords } from "@/lib/outcome-text";
+import { isStoredVoidLine } from "@/lib/bye-line";
 import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { getDictionary, t } from "@/lib/i18n";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
@@ -257,6 +258,9 @@ export interface BracketSlideFixture {
   /** As `FixtureSlideItem.tag` (review I-1): the double walkover's tag, its `line` null. */
   tag?: string | null;
   status: string;
+  /** W6 Task 14c fix round 1 (I1): a stored void line (`isStoredVoidLine`) is no match. It stays on the wire so the client's bracket layout, which
+   *  is computed from this list, keeps every other node where it is; the node itself is drawn as a blank slot. */
+  noMatch?: true;
 }
 
 export type Slide =
@@ -543,6 +547,7 @@ export async function buildDivisionSlides(
           away_slot_label: f.away_slot_label,
           ...scoreOf(f),
           status: f.status,
+          ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
         })),
       });
     }
@@ -830,6 +835,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
           away_slot_label: f.away_slot_label ?? null,
           ...publicScoreOf(f),
           status: f.status,
+          ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
         })),
       });
     }

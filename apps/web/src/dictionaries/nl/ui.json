@@ -2905,6 +2905,7 @@
   "bracket.unavailable": "Deze wedstrijden kunnen niet als schema worden getoond",
   "bracket.appearsOnceGenerated": "Het schema verschijnt zodra de wedstrijden zijn gegenereerd",
   "knockout.refusal.BYE_LINE_NOT_PLACEABLE": "Een bye wordt niet gespeeld, dus neemt nooit een veld of een tijd in.",
+  "knockout.refusal.VOID_LINE_NOT_A_MATCH": "Deze lijn is geen wedstrijd: niemand speelt hem, dus hij neemt nooit een veld, een tijd of officials in.",
   "knockout.refusal.SEED_CONFIRM_NOT_UNDOABLE": "Deze loting is bevestigd en kan niet ongedaan worden gemaakt.",
   "knockout.refusal.STAGE_HAS_UNDECIDED_FIXTURES": "Dit schema heeft nog wedstrijden zonder uitslag. Speel ze eerst uit of beslis ze.",
   "knockout.refusal.COUNTRY_SEPARATION_NOT_OFFERED": "Scheiding per land wordt niet aangeboden: Seazn kent het land van spelers en teams niet.",

@@ -8,6 +8,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 // `buildCourtDirectory`) — a bare joined `courts.name` can't tell apart two
 // venues that legally share one court name.
 import { courtNamesById } from "./schedule";
+import { storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 
 export interface NextFixture {
   home: string | null;
@@ -158,7 +159,9 @@ export async function listCompetitionCardStats(
         (select count(*)::int from fixtures f
           join divisions d on d.id = f.division_id
           where d.competition_id = c.id and d.archived_at is null
-            and f.status <> 'cancelled') as total,
+            and f.status <> 'cancelled'
+            -- W6 T14c fix round 1 (M1): a double elimination's void line is no match, so no part of M (the desk takes it out of the division's the same way).
+            and not ${storedVoidLineSql(tx, "f")}) as total,
         coalesce((select array_agg(x.sport_key order by x.n desc, x.sport_key)
           from (select d.sport_key, count(*) as n from divisions d
                  where d.competition_id = c.id and d.archived_at is null

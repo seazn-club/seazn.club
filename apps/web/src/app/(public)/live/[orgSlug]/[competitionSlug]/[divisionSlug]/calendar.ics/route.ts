@@ -9,6 +9,7 @@ import { msgFor } from "@/lib/messages-i18n";
 import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { routes } from "@/lib/routes";
+import { withoutVoidLines } from "@/lib/bye-line";
 
 export async function GET(
   req: Request,
@@ -75,7 +76,9 @@ export async function GET(
   // is a deliberate privacy rule and is not worked around here.
   const anchorDate = data.competition.ends_on ?? data.competition.starts_on;
 
-  const events: IcsEvent[] = data.fixtures
+  // W6 Task 14c fix round 1 (I1): a stored void line is no match, so it is no event - the personal feed's "every seatless line" rule below would
+  // otherwise take it in, and its link answers Not found. The namer above still reads every line, so a round keeps the name it has elsewhere.
+  const events: IcsEvent[] = withoutVoidLines(data.fixtures)
     .filter(
       (f) =>
         !entrantId ||
