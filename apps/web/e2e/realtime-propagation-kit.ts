@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { E2E_BRIDGE_PATH } from "../src/components/overlay/live/e2e-bridge-transport";
 
 // Shared machinery for the REALTIME PROPAGATION specs — the four flows
 // surveyed in
@@ -69,16 +70,37 @@ export function padPollMs(): number {
  *  `stream-overlay.spec.ts`), so the default has to tolerate it — but an
  *  environment that is SUPPOSED to have realtime (a prod-target local run,
  *  staging) should not be allowed to quietly skip the only clause that
- *  separates realtime from a 15-second wait. */
+ *  separates realtime from a 15-second wait.
+ *
+ *  NEVER set job-wide on CI (per-sport overlay T2, N2): `device-links.spec.ts`
+ *  and `console-device-live-sync.spec.ts` watch the PAD's real transport, which
+ *  has no realtime on CI's stub host, and would red. A caller that does have a
+ *  channel on CI says so per call instead (`watchFixtureRealtime`'s
+ *  `requireRealtime`): the overlay, whose channel CI carries over the e2e
+ *  realtime bridge. */
 const REQUIRE_REALTIME = process.env.E2E_REQUIRE_REALTIME === "1";
 
+/** Does this run's build carry the overlay's channel over CI's e2e realtime bridge
+ *  (`NEXT_PUBLIC_E2E_REALTIME_BRIDGE=1`, set on every e2e.yml Playwright job beside
+ *  the server's `E2E_REALTIME_BRIDGE=1`)? The overlay specs pass this as
+ *  `requireRealtime`: since T2 the overlay has no poll on any host, so on a bridge
+ *  build a page that never joined is the failure, not the environment. */
+export const OVERLAY_BRIDGE_BUILD = process.env.NEXT_PUBLIC_E2E_REALTIME_BRIDGE === "1";
+
 export interface FixtureRealtimeWatch {
-  /** True once a websocket frame confirmed a SUCCESSFUL channel join for this
-   *  fixture. Latches: a later teardown does not clear it, deliberately — a
-   *  pad that joined and then lost the channel before the write it was
-   *  supposed to hear is a DEFECT, and must be measured as one rather than
-   *  excused as an absent environment. */
+  /** True once a SUCCESSFUL channel join for this fixture was seen: a websocket
+   *  frame's Phoenix join reply, or (on an e2e bridge build) the bridge's stream
+   *  for this fixture's channel answering 200 `text/event-stream`. Latches: a
+   *  later teardown does not clear it, deliberately — a pad that joined and then
+   *  lost the channel before the write it was supposed to hear is a DEFECT, and
+   *  must be measured as one rather than excused as an absent environment. */
   joined: () => boolean;
+  /** Which door the join came through: the realtime socket, the e2e bridge, or none yet. */
+  joinedBy: () => "websocket" | "bridge" | null;
+  /** Bridge streams opened for THIS fixture's channel (a rejoin opens another). */
+  bridgeStreams: () => number;
+  /** Must this page join? `E2E_REQUIRE_REALTIME=1`, or the caller's own per-call `requireRealtime`. */
+  requireRealtime: boolean;
   /** Every status the realtime-token door answered this page, in order. */
   tokenStatuses: number[];
   /** Every `Authorization` header this page presented at that door, in order.
@@ -103,10 +125,16 @@ export interface FixtureRealtimeWatch {
 export async function watchFixtureRealtime(
   page: Page,
   fixtureId: string,
+  opts: {
+    /** This call's page must join (per-sport overlay T2, N2): ADDS to `E2E_REQUIRE_REALTIME`, never waives it. The
+     *  overlay specs pass `OVERLAY_BRIDGE_BUILD`. */
+    requireRealtime?: boolean;
+  } = {},
 ): Promise<FixtureRealtimeWatch> {
   const tokenStatuses: number[] = [];
   const authHeaders: (string | undefined)[] = [];
-  let joined = false;
+  let joinedBy: "websocket" | "bridge" | null = null;
+  let bridgeStreams = 0;
 
   // A Phoenix join reply for THIS fixture's channel. Every socket is scanned
   // rather than filtering on a Supabase hostname: the host is environment
@@ -142,8 +170,23 @@ export async function watchFixtureRealtime(
       if (process.env.E2E_RT_DEBUG === "1") console.warn(`[rt] <- ${text.slice(0, 400)}`);
       if (!text.includes(`fixture:${fixtureId}`)) return;
       if (!text.includes("phx_reply") || !STATUS_OK.test(text)) return;
-      joined = true;
+      joinedBy ??= "websocket";
     });
+  });
+
+  // The e2e realtime bridge's join (per-sport overlay T2, Step 0b): the bridge route answering THIS fixture's channel
+  // with a live stream. Three things, as the websocket detector matches this fixture's topic above: the bridge's path,
+  // a 200 `text/event-stream` (a refused stream is a plain 404, which is no join), and the URL's DECODED `channel`
+  // equal to `fixture:<id>` — so a second page's stream on another fixture never latches this one (r3-m8). Observed on
+  // `response`, never through `page.route` + `route.fetch()`, which would buffer an endless stream.
+  const BRIDGE_CHANNEL = `fixture:${fixtureId}`;
+  page.on("response", (res) => {
+    const url = new URL(res.url());
+    if (url.pathname !== E2E_BRIDGE_PATH || res.status() !== 200) return;
+    if (!(res.headers()["content-type"] ?? "").startsWith("text/event-stream")) return;
+    if (url.searchParams.get("channel") !== BRIDGE_CHANNEL) return;
+    bridgeStreams += 1;
+    joinedBy ??= "bridge";
   });
 
   // Matched on the PATH, never a glob: a Playwright glob matches the whole URL, query string included, so
@@ -165,7 +208,33 @@ export async function watchFixtureRealtime(
     await route.fulfill({ response });
   });
 
-  return { joined: () => joined, tokenStatuses, authHeaders };
+  return {
+    joined: () => joinedBy !== null,
+    joinedBy: () => joinedBy,
+    bridgeStreams: () => bridgeStreams,
+    requireRealtime: opts.requireRealtime === true || REQUIRE_REALTIME,
+    tokenStatuses,
+    authHeaders,
+  };
+}
+
+/**
+ * Did this page JOIN its fixture's channel, or is the missing channel a declared degradation? Waits up to `timeoutMs`
+ * for the join. Joined: true. Not joined where the watch REQUIRES realtime (`requireRealtime`): a failure, naming
+ * `where`. Otherwise false, with the degradation written into the test's annotations — never a silent pass.
+ */
+export async function realtimeJoined(watch: FixtureRealtimeWatch, where: string, timeoutMs = 15_000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  while (!watch.joined() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 100));
+  if (watch.joined()) return true;
+  const note = `${where}: no channel for this fixture ever joined (token door answered ${JSON.stringify(watch.tokenStatuses)})`;
+  expect(
+    watch.requireRealtime,
+    `${note}. This run REQUIRES realtime (an e2e bridge build, or E2E_REQUIRE_REALTIME=1), so a page with no channel is the failure, not the environment.`,
+  ).toBe(false);
+  test.info().annotations.push({ type: "realtime-unavailable", description: note });
+  console.warn(`${note} — not required in this run, so it is declared, not failed.`);
+  return false;
 }
 
 /**
@@ -279,8 +348,8 @@ export function assertPropagatedUnderPoll(opts: {
       `"under ${pollMs}ms" clause was NOT exercised. The value did arrive ` +
       `(${result.elapsedMs}ms, "${result.before}" -> "${result.after}"), by poll.`;
     expect(
-      REQUIRE_REALTIME,
-      `${note} E2E_REQUIRE_REALTIME=1 is set, which says this environment is supposed to HAVE realtime — so a pad sitting on the poll is the failure, not the environment.`,
+      watch.requireRealtime,
+      `${note} Realtime is REQUIRED here (E2E_REQUIRE_REALTIME=1, or this call's requireRealtime), which says this environment is supposed to HAVE realtime — so a pad sitting on the poll is the failure, not the environment.`,
     ).toBe(false);
     test.info().annotations.push({ type: "realtime-unavailable", description: note });
     console.warn(`${note} Set E2E_REQUIRE_REALTIME=1 to make this a failure.`);
