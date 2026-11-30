@@ -264,22 +264,29 @@ describe("capture-overlay-title.v1: the title channel, held to the spec", () => 
     expect(`seazn-overlay:card-off:${"9".repeat(WIRE_MOMENT_ID_MAX!)}`.length).toBeLessThanOrEqual(SPEC_CAP);
   });
 
-  it("each branch's examples are admitted by that branch and no other", () => {
+  it("each branch's examples are admitted by that branch and no other; a card word's example names an id the server accepts", () => {
     const { ajv } = validator();
     const bs = branches();
     const compiled = bs.map((b) => ({ word: b.title as string, admits: ajv.compile(b) }));
-    let checked = 0;
+    let checked = 0, cardIds = 0;
     for (const b of bs) {
       const examples = b.examples as string[];
       expect(examples.length, `${b.title as string} carries examples`).toBeGreaterThan(0);
       for (const ex of examples) {
         const by = compiled.filter((c) => c.admits(ex) as boolean).map((c) => c.word);
         expect(by, ex).toEqual([b.title]);
+        const card = /^seazn-overlay:card-(?:on|off):(.*)$/.exec(ex);
+        if (card) {
+          expect(isFrameMomentId(card[1]!), `${ex}: a real airing id`).toBe(true);
+          cardIds++;
+        }
         checked++;
       }
     }
     expect(checked).toBeGreaterThanOrEqual(6);
     expect(checked).toBe(bs.reduce((n, b) => n + (b.examples as string[]).length, 0));
+    // Both card words show both id shapes (a break card's and a carousel showing's).
+    expect(cardIds).toBe(4);
   });
 
   it("the prose carries Stage A's words, the card words, the queue, stale, idempotence, ended-while-stale and wait-bound rules", () => {

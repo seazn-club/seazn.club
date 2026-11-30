@@ -83,7 +83,7 @@ const SHA256: Record<string, string> = {
   "capture-matchday-realtime.v1.json": "69cf50b5d21af717c91423c3a9d941eb53c8e63f9097af54a31a9b5370cc130a",
   // Sponsor airtime (web plan T1, R61, 2026-11-30): the overlay page's whole title channel — Stage A's four words, card-on and
   // card-off, the moment id, the 128 cap, the timing and the queue rule. New file, no earlier version; the twins live in lib/overlay-title.ts.
-  "capture-overlay-title.v1.json": "0000000000000000000000000000000000000000000000000000000000000000",
+  "capture-overlay-title.v1.json": "45877ff814d226df69e8307876fabedc8abb69eb55011ea64c2211189f2865bb",
 };
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -21,6 +21,7 @@ import {
   CaptureMatchdayCallRefusal, CaptureMatchdayRealtime,
 } from "../apps/web/src/server/api-v1/capture-schemas.ts";
 import { CaptureQrV2 } from "../apps/web/src/lib/capture-qr.ts";
+import { CaptureOverlayMomentId, CaptureOverlayTiming, CaptureOverlayTitle, OVERLAY_TITLE_HOLD_MS } from "../apps/web/src/lib/overlay-title.ts";
 
 type Json = Record<string, unknown>;
 
@@ -127,6 +128,18 @@ const STAGE_PROSE: Record<string, string> = {
   "stage.pool": "The key of the match's pool, one capital letter (A, B, …), present only for a pooled group match. Never the pool's display name (W28).",
   "stage.label": "What the phone shows for the stage, verbatim, 1 to 40 characters, in the org's locale (W28, added 2026-10-07; reshaped 2026-10-08): the division's name, then the pool's word and key for a pooled match, then the round, joined with \" · \" (\"Open · Round 2\", \"Open · QF\", \"Open · Final\", \"Girls U14 · Group A · Round 2\", \"Open · Grupo A · Ronda 1\"). The round is \"Round {n}\" where the board codes no round (n is the number in its R{n} code); the final, the third-place match and the grand final use their long names (\"Final\", \"Third place\", \"Grand final\"); every other round uses its code. Over 40 characters the pool is dropped first, then the division; a round still over 40 omits the label. Omitted, never cut; show nothing then.",
 };
+
+/** Sponsor airtime (spec 2026-11-30 §6.3, §7.3; web plan T1, R61): the overlay page's whole title channel. Each rule once. */
+const AIRTIME_SPEC = "sponsor airtime proof spec 2026-11-30";
+const TITLE_PROSE = [
+  `The overlay page's title channel (${AIRTIME_SPEC} §6.3, §7.3; Stage A): the page the phone draws into its own video writes one word at a time into document.title, and the phone reads it. Every title the page writes is one branch of this anyOf: the branch's title is the word and its maxLength the cap (there is no root cap key). The word set is exactly ready, alive, stale, fresh, card-on and card-off. A title is at most 128 characters; a title that matches no branch is no signal.`,
+  `Stage A's four health words, unchanged (the page's overlay-health.ts is still their only writer): seazn-overlay:ready when the first score is drawn; seazn-overlay:alive:<n> with n from 1, one more every timing.aliveEveryMs while the page is healthy; seazn-overlay:stale when nothing is heard for timing.staleAfterMs (or the page's realtime adapter reports the silence); seazn-overlay:fresh at the next draw after stale. The count n is any digit run matching [1-9][0-9]* whatever its length, never 0 and never with a leading zero; its value is never read.`,
+  `The two card words: seazn-overlay:card-on:<momentId> when a sponsor card goes on air, seazn-overlay:card-off:<momentId> when it comes off. Nothing else enters the title: no card name, no sponsor, no URL. momentId is $defs.momentId, [A-Za-z0-9:._-], 1 to 80 characters (the heartbeat's own bound on a moment id): a break card's <seq>:sponsor.<breakKind> or a carousel showing's scene:<sceneId>:<bucket>.`,
+  `The title queue: the title is one value, so the page queues its writes. Health words go first and keep their own order: a pending health word is always written before any pending card word. At most one card word is pending: a newer card word replaces an unsent one. The queue is drained on a timer that holds each written word for timing.titleHoldMs (${OVERLAY_TITLE_HOLD_MS} ms) before the next replaces it, never on requestAnimationFrame and never on the 1 s health tick. A health word never waits behind a pending card word, and at most one titleHoldMs behind a card word already written.`,
+  `Card words are not health: a card word resets nothing on the phone (no silence timer, no health state) and makes no stale page fresh; only a health word proves the page alive. While the page's own health is stale it writes no card word (its airing report is unaffected). On fresh, the page writes a card-off for each card that was on before stale and ended while stale, then the card-on of the card then on air, if any, and nothing else: the phone resynchronises by state, not by replay.`,
+  `A repeat card-on for the same (session, momentId) is the same airing: on the server no second row and started_at unchanged; on the phone no second capture and no restarted times. The resync on fresh relies on it. A card-on closes any card still open on the phone, so a lost card-off costs nothing. A card that ended while the page was stale ends at its explicit end (the page's report end, and its card-off on fresh), else at started_at + hold_ms.`,
+  `A phone that predates the card words reads one as no signal, so its health is untouched by them. ${PINNED_BY}`,
+].join(" ");
 
 const contracts: Contract[] = [
   {
@@ -511,6 +524,29 @@ const contracts: Contract[] = [
           code: "The machine word the phone keys its copy on: one of the plan's MD_ words, a closed list. The v1 envelope's own answers (429 RATE_LIMITED, 503 REALTIME_UNAVAILABLE, 500 INTERNAL) are not md_ refusals and are outside this shape; the phone reads them by status.",
           message: "A plain English developer string; the phone never shows it.",
           opens_at: "MD_NOT_OPEN only: when the code's day starts, as a UTC instant.",
+        },
+      },
+    },
+  },
+  {
+    file: "capture-overlay-title.v1.json",
+    title: "Seazn overlay title channel, v1: the overlay page's document.title, as the phone reads it",
+    root: {
+      twin: CaptureOverlayTitle,
+      description: TITLE_PROSE,
+    },
+    defs: {
+      momentId: {
+        twin: CaptureOverlayMomentId,
+        description: "A card word's moment id (§6.3, §7.3): [A-Za-z0-9:._-], 1 to 80 characters, the heartbeat's own bound. The server mints two shapes, a break card's <seq>:sponsor.<breakKind> and a carousel showing's scene:<sceneId>:<bucket>; the phone keys a card on the id as a whole and reads nothing inside it. A card word whose id has any other character, or none, is no signal.",
+      },
+      timing: {
+        twin: CaptureOverlayTiming,
+        description: "The channel's three durations, in milliseconds. Each is a constant of this version: a change is a contract bump.",
+        props: {
+          titleHoldMs: "How long each written word holds before the queue writes the next (web plan D1): about fifteen 60 Hz frames, far above one frame and far below a card's shortest hold (8 s). A health word waits at most this long behind a card word already written.",
+          staleAfterMs: "Stage A: nothing heard by the page for this long and it writes stale (overlay-health.ts STALE_AFTER_MS, unchanged).",
+          aliveEveryMs: "Stage A: while healthy, the page writes the next alive count this often (overlay-health.ts ALIVE_EVERY_MS, unchanged).",
         },
       },
     },
