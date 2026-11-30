@@ -6,17 +6,26 @@ import "server-only";
 //
 // The fake is ONE instance per process, kept on globalThis: Next can bundle this module more than once (a route, the cron worker's
 // entry), and two fakes would be two hosts — a fetch through one, a webhook read through the other.
-import { bunnyConfig, replayDriverMode } from "@/server/relay/config";
-import { dbRecorder } from "@/server/relay/drivers";
+//
+// Stage A Task 8: the recording joiner rides the same choice (`recordingJoiner`). Fake: the fake joiner, uploading into this
+// process's replay driver. Bunny: the Fly join (relay/recording-join-fly.ts), its settings `replayJoinConfig`'s, built once.
+import { bunnyConfig, replayDriverMode, replayJoinConfig } from "@/server/relay/config";
+import { dbRecorder, relayDrivers } from "@/server/relay/drivers";
+import { FlyRecordingJoiner } from "@/server/relay/recording-join-fly";
+import { processPlaybackTokenCache } from "./cf-playback";
 import { BunnyReplayHost } from "./replay-bunny";
 import { FakeReplayHost } from "./replay-fake";
-import type { ReplayHost } from "./replay-ports";
+import { FakeRecordingJoiner } from "./replay-join-fake";
+import type { RecordingJoiner, ReplayHost } from "./replay-ports";
 
 const FAKE_SLOT = Symbol.for("seazn.replay.fake");
-const slots = globalThis as unknown as Record<symbol, FakeReplayHost | undefined>;
+const FAKE_JOIN_SLOT = Symbol.for("seazn.replay.join.fake");
+const slots = globalThis as unknown as Record<symbol, FakeReplayHost | FakeRecordingJoiner | undefined>;
 
 let override: ReplayHost | null = null;
+let joinOverride: RecordingJoiner | null = null;
 let bunny: BunnyReplayHost | null = null;
+let flyJoiner: FlyRecordingJoiner | null = null;
 
 /** The Bunny adapter, built once per process on first use. Its settings are checked HERE (`bunnyConfig`), so a process whose
  *  Bunny variables are missing refuses with their names instead of serving a fake, and a refusal caches nothing.
@@ -28,16 +37,37 @@ function buildBunnyDriver(): ReplayHost {
 
 export function replayDriver(): ReplayHost {
   if (override) return override;
-  if (replayDriverMode() === "fake") return (slots[FAKE_SLOT] ??= new FakeReplayHost());
+  if (replayDriverMode() === "fake") return (slots[FAKE_SLOT] ??= new FakeReplayHost()) as FakeReplayHost;
   return buildBunnyDriver();
 }
 
+/** Stage A Task 8: the joiner of a match's recording parts. Built on first use, so a process that never meets a two-part match never
+ *  reads its settings; a missing setting refuses with its name (and caches nothing), which fails that match's lead, counted. */
+export function recordingJoiner(): RecordingJoiner {
+  if (joinOverride) return joinOverride;
+  if (replayDriverMode() === "fake") return (slots[FAKE_JOIN_SLOT] ??= new FakeRecordingJoiner(replayDriver())) as FakeRecordingJoiner;
+  return (flyJoiner ??= FlyRecordingJoiner.forDeployment(replayJoinConfig(), {
+    ingest: relayDrivers().ingest, tokenCache: processPlaybackTokenCache(), replay: replayDriver(), recorder: dbRecorder,
+  }));
+}
+
 /** Tests only. A host installs itself as the driver; `null` clears the override, the shared fake AND the built Bunny adapter,
- *  so the next test starts with an empty host built from its own settings. */
+ *  so the next test starts with an empty host built from its own settings. The joiner goes with it. */
 export function setReplayDriverForTest(host: ReplayHost | null): void {
   override = host;
   if (host === null) {
     delete slots[FAKE_SLOT];
+    delete slots[FAKE_JOIN_SLOT];
     bunny = null;
+    flyJoiner = null;
+  }
+}
+
+/** Tests only: a joiner installs itself; `null` clears it and the built ones. */
+export function setRecordingJoinerForTest(joiner: RecordingJoiner | null): void {
+  joinOverride = joiner;
+  if (joiner === null) {
+    delete slots[FAKE_JOIN_SLOT];
+    flyJoiner = null;
   }
 }

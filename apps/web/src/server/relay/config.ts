@@ -837,6 +837,25 @@ export function liveRunnerIdentity(env: Record<string, string | undefined> = pro
   return { app, environment };
 }
 
+/** Stage A Task 8: the replay join's Fly settings (relay/recording-join-fly.ts), read where the join is built (video/replay-driver.ts,
+ *  only under REPLAY_DRIVER=bunny). Its own app, so the relay's daily orphan sweep never lists a join Machine; its own image (the
+ *  relay image has no ffmpeg); the region defaults to the runner's. Every missing variable is named at once, and nothing defaults
+ *  to a shared value. */
+export interface ReplayJoinConfig { token: string; app: string; image: string; region: string; environment: string }
+export function replayJoinConfig(env: Record<string, string | undefined> = process.env): ReplayJoinConfig {
+  const read = (k: string) => env[k]?.trim() || null;
+  const found = { token: read("FLY_API_TOKEN"), app: read("REPLAY_JOIN_APP"), image: read("REPLAY_JOIN_IMAGE"), environment: envNameOf(env) };
+  const missing = [
+    ...(found.token ? [] : ["FLY_API_TOKEN"]), ...(found.app ? [] : ["REPLAY_JOIN_APP"]), ...(found.image ? [] : ["REPLAY_JOIN_IMAGE"]),
+    ...(found.environment ? [] : ["ENV_NAME"]),
+  ];
+  if (missing.length > 0) throw new Error(`the replay join needs ${missing.join(", ")} (REPLAY_DRIVER=bunny joins a match's recording parts on Fly)`);
+  if (found.app === FLY_RELAY_APP_RETIRED_DEFAULT || found.app === read("FLY_RELAY_APP")) {
+    throw new Error("REPLAY_JOIN_APP must be an app of its own, not the relay's: the relay's daily sweep would list the join Machines");
+  }
+  return { token: found.token!, app: found.app!, image: found.image!, region: read("REPLAY_JOIN_REGION") ?? RUNNER_DEFAULT_REGION, environment: found.environment! };
+}
+
 // ---- Capture QR v2 (spec docs/superpowers/specs/2026-10-01-capture-qr-v2-design.md) -----------------------------
 // config.test.ts reads each figure back out of the spec, so a change here that the spec does not make reds.
 

@@ -12,7 +12,7 @@
 //     copy twice. A test that wants a readable id names its own prefix (`{ idPrefix }`).
 import { createHash, randomUUID } from "node:crypto";
 import { FAKE_REPLAY_EMBED_HOST } from "@/server/relay/config";
-import { assertWatchWindow, type ReplayDownload, type ReplayHost, ReplayNotDownloadable, type ReplayVideo } from "./replay-ports";
+import { assertWatchWindow, type ReplayDownload, type ReplayHost, ReplayNotDownloadable, type ReplayUpload, type ReplayVideo } from "./replay-ports";
 
 /** The host the fake's embed URLs sit on (`.invalid` never resolves, so no fake URL can be followed by accident): config.ts's
  *  FAKE_REPLAY_EMBED_HOST, which Task 25's CSP adds to `frame-src` under the fake driver. Re-exported for the fake's callers. */
@@ -58,6 +58,16 @@ export class FakeReplayHost implements ReplayHost {
     this.videos.set(id, { collectionId: a.collectionId, title: a.title, url: a.url, state: "processing" });
     return id;
   }
+
+  /** Stage A Task 8: an empty video, `processing` as a fetched one is (a test moves it the same way), under a ticket whose
+   *  endpoint never resolves. `uploadsMade` counts the tickets. */
+  async createUpload(a: { collectionId: string; title: string; expiresAt: Date }): Promise<ReplayUpload> {
+    const id = `${this.idPrefix}-${this.nextId++}`;
+    this.videos.set(id, { collectionId: a.collectionId, title: a.title, url: "", state: "processing" });
+    this.uploadsMade++;
+    return { videoId: id, endpoint: `https://upload.fake.invalid/${encodeURIComponent(id)}`, headers: { "X-Fake-Ticket": `ticket-${id}` }, expiresAt: a.expiresAt };
+  }
+  uploadsMade = 0;
 
   async video(videoId: string): Promise<ReplayVideo> {
     const v = this.videos.get(videoId);

@@ -10,7 +10,7 @@ import {
 import { SEAZN_PASS_BUDGET_MS, type SeaznPassResult, lockSeaznRecordings } from "@/server/usecases/seazn-recordings";
 import { type SeaznReplayDeps, type SeaznReplayResult, runSeaznReplays } from "@/server/usecases/seazn-replays";
 import { processPlaybackTokenCache } from "@/server/video/cf-playback";
-import { replayDriver } from "@/server/video/replay-driver";
+import { recordingJoiner, replayDriver } from "@/server/video/replay-driver";
 import { youtubeDriver } from "@/server/youtube/driver";
 import { YOUTUBE_END_BUDGET_MS, type YoutubeEndResult, endDueBroadcasts } from "@/server/youtube/end-step";
 
@@ -93,6 +93,8 @@ async function moveReplays(deps: SessionDeps, budgetMs: number): Promise<SeaznRe
       ingest: deps.drivers.ingest,
       get replay() { return replayDriver(); },
       tokenCache: processPlaybackTokenCache(),
+      // Stage A Task 8: built only when a two-part match's lead asks for its join, so a missing join setting fails that lead alone.
+      get joiner() { return recordingJoiner(); },
     };
     return await runSeaznReplays(replayDeps, { now: deps.now(), budgetMs });
   } catch (err) {

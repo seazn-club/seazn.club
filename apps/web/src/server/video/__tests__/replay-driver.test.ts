@@ -2,13 +2,16 @@
 // (a Go-live on one copy of a module and a webhook on another must see the same videos); `bunny` mode answers the Bunny adapter
 // (Task 22) and never falls back to the fake.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUNNY_ENV_NAMES } from "@/server/relay/config";
+import { BUNNY_ENV_NAMES, replayJoinConfig } from "@/server/relay/config";
 import { dbRecorder, setRelayDriversForTest } from "@/server/relay/drivers";
+import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
+import { FlyRecordingJoiner } from "@/server/relay/recording-join-fly";
 import { log } from "@/server/logger";
 import { defaultDeps, replayOf, type SessionDeps } from "@/server/usecases/stream-sessions/deps";
 import { BunnyReplayHost } from "../replay-bunny";
-import { replayDriver, setReplayDriverForTest } from "../replay-driver";
+import { recordingJoiner, replayDriver, setReplayDriverForTest } from "../replay-driver";
 import { FakeReplayHost } from "../replay-fake";
+import { FakeRecordingJoiner } from "../replay-join-fake";
 
 // An explicit REPLAY_DRIVER=fake is honoured only where ENV_NAME is local or ci, and a developer's .env.local may name another.
 beforeEach(() => { vi.stubEnv("ENV_NAME", "local"); });
@@ -130,5 +133,42 @@ describe("SessionDeps.replay", () => {
     const mine = new FakeReplayHost();
     expect(replayOf({ ...base, replay: mine })).toBe(mine);
     expect(replayOf({ ...base, replay: mine })).not.toBe(replayDriver());
+  });
+});
+
+describe("Stage A Task 8: recordingJoiner", () => {
+  const JOIN_ENV = { FLY_API_TOKEN: "fly-ZZ-tok", REPLAY_JOIN_APP: "seazn-join-stg", REPLAY_JOIN_IMAGE: "registry.fly.io/seazn-join:1", ENV_NAME: "stg", FLY_RELAY_APP: "seazn-relay-stg" };
+  const refusal = (f: () => unknown) => { try { f(); return ""; } catch (e) { return (e as Error).message; } };
+
+  it("fake mode answers one fake joiner per process, uploading into this process's replay driver; a reset gives a new one", async () => {
+    setEnv({ REPLAY_DRIVER: "fake" });
+    const j = recordingJoiner();
+    expect(j).toBeInstanceOf(FakeRecordingJoiner);
+    expect(recordingJoiner()).toBe(j);
+    const parts = [{ uid: "a", startedAt: new Date(0), durationSeconds: 1 }, { uid: "b", startedAt: new Date(1), durationSeconds: 1 }];
+    await j.join(parts, { jobKey: "k", into: { collectionId: "c", title: "t" } });
+    const done = await j.join(parts, { jobKey: "k", into: { collectionId: "c", title: "t" } });
+    expect(done.state).toBe("ready");
+    const videoId = done.state === "ready" && done.source.kind === "hosted" ? done.source.videoId : "";
+    expect((await replayDriver().video(videoId)).state, "the joined video is on the process's replay host").toBe("processing");
+    setReplayDriverForTest(null);
+    expect(recordingJoiner()).not.toBe(j);
+  });
+
+  it("bunny mode builds the Fly join from its own settings, and names every missing one", () => {
+    setEnv({ REPLAY_DRIVER: "bunny", ...BUNNY_ENV, FLY_API_TOKEN: "", REPLAY_JOIN_APP: "", REPLAY_JOIN_IMAGE: "", ENV_NAME: "" });
+    expect(refusal(() => recordingJoiner())).toBe("the replay join needs FLY_API_TOKEN, REPLAY_JOIN_APP, REPLAY_JOIN_IMAGE, ENV_NAME (REPLAY_DRIVER=bunny joins a match's recording parts on Fly)");
+    setEnv(JOIN_ENV);
+    setRelayDriversForTest({ ingest: new FakeIngest(), runner: new FakeRunner() });
+    const j = recordingJoiner();
+    expect(j).toBeInstanceOf(FlyRecordingJoiner);
+    expect(recordingJoiner()).toBe(j);
+  });
+
+  it("replayJoinConfig refuses the relay's own app (its sweep would list the join Machines) and defaults the region to the runner's", () => {
+    expect(refusal(() => replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_APP: "seazn-relay-stg" }))).toMatch(/an app of its own/);
+    expect(refusal(() => replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_APP: "seazn-relay" }))).toMatch(/an app of its own/);
+    expect(replayJoinConfig(JOIN_ENV)).toEqual({ token: "fly-ZZ-tok", app: "seazn-join-stg", image: "registry.fly.io/seazn-join:1", region: "lhr", environment: "stg" });
+    expect(replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_REGION: "ams" }).region).toBe("ams");
   });
 });
