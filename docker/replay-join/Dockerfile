@@ -5,7 +5,8 @@
 # (`-f concat -i pipe:0`). Same base as the relay image (seazn.club.compositor docker/Dockerfile): ubuntu:24.04 over apt.
 # The Machine's own `init.entrypoint` is the job, so this image sets no ENTRYPOINT or CMD.
 #
-# Build and deploy: see README.md beside this file. Nothing here builds, pushes or deploys on its own.
+# Build and deploy: see README.md beside this file. CI builds it on a pull request (.github/workflows/replay-join-image.yml)
+# and pushes and stages it on deploy (.github/actions/replay-join-image, from stg.yml and prod.yml).
 FROM ubuntu:24.04
 
 # Pinned to the release lines Ubuntu 24.04 ships (curl 8.5.0, ffmpeg 6.1.1, coreutils 9.4): the revision suffix is matched by

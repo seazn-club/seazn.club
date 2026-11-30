@@ -2396,8 +2396,9 @@ jobs:
           # Online chess: what starts it is behind the PostHog flag online-chess (fallback false); the
           # override offers it to every spec and walkthrough. Exactly "1". Staging and prod never set it.
           ONLINE_CHESS_ALWAYS: "1"
-          # A Seazn start is COMPOSED (start.ts), and a deployment whose env names no compositor image refuses every composed
-          # start (drivers.ts `composedUnavailable()`). e2e-parallel's dummy: the fake drivers never pull it.
+          # A Seazn start is passthrough since Stage A (decision 21, cb03490fcc), but a composed start (the API's own
+          # `mode: "composed"`, which these specs still drive) is refused on a deployment whose env names no compositor image
+          # (drivers.ts `composedUnavailable()`). e2e-parallel's dummy: the fake drivers never pull it.
           RELAY_IMAGE: registry.fly.io/e2e-fake-compositor:dummy
           # e2e-parallel's connect delay; the Playwright step below is told the same value (the stream walkthroughs derive their
           # waits from it, e2e/helpers/stream-slot-pool.ts).

@@ -50,6 +50,7 @@ import {
 } from "../src/lib/overlay-compositor";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/components/overlay/moment-timing";
 import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
+import { defaultTemplateFor, resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -948,16 +949,15 @@ test("E9 the alive beat: ≥ 2 beats within 5 s of ready with host, 0 without; i
 // ---------------------------------------------------------------------------------------------------------------------
 // R2006 (owner ruling 2026-10-19, "Option C") — the organiser's panel on a deployment that CAN run the score (this leg
 // sets RELAY_IMAGE). Driven through the real producer (the panel, a browser) and the real consumer (the composed
-// session's facts, read with the compositor's own job token): what the panel shows is what streams. The phone's own
-// start and the automatic start read the same stored mode server-side; their e2e is below.
+// session's facts, read with the compositor's own job token): what the panel shows is what streams. Since Stage A (web
+// PR #1328, commit 049acb5974; owner decision 21, 2026-11-29) the panel offers no score choice and every start that names
+// none streams the camera; the cases below say what of Option C is gone and what is kept.
 // ---------------------------------------------------------------------------------------------------------------------
 const EN = JSON.parse(readFileSync(join(import.meta.dirname, "../src/dictionaries/en/ui.json"), "utf8")) as Record<string, string>;
 const en = (k: string, vars: Record<string, string | number> = {}): string =>
   Object.entries(vars).reduce((acc, [n, v]) => acc.replaceAll(`{${n}}`, String(v)), EN[k] ?? `MISSING:${k}`);
-const SETTINGS_PUT = (fixtureId: string) => (r: import("@playwright/test").Response) =>
-  r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${fixtureId}/stream-settings`;
-
-async function streamRig(page: Page): Promise<{ rig: OverlayRig; path: string; targetId: string }> {
+/** `holdPool: false` for a case that starts nothing, so it does not take the whole stream-slot pool from the cases that do. */
+async function streamRig(page: Page, opts: { holdPool?: boolean } = {}): Promise<{ rig: OverlayRig; path: string; targetId: string }> {
   const rig = await seedOverlayFixture(page);
   await grantRigPackCredits(rig.orgId, 8);
   const target = await apiJson<{ id: string }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-targets`, "POST", {
@@ -967,7 +967,7 @@ async function streamRig(page: Page): Promise<{ rig: OverlayRig; path: string; t
   });
   if (target.status >= 300 || !target.data) throw new Error(`stream target -> ${target.status} ${JSON.stringify(target.error)}`);
   // A composed session reserves two matches of recording (R2004): this file's cases take the whole pool.
-  if (!holdsStreamSlot()) await takeWholePool(POOL_HOLD, { creditsKeyWaitMs: 1 });
+  if ((opts.holdPool ?? true) && !holdsStreamSlot()) await takeWholePool(POOL_HOLD, { creditsKeyWaitMs: 1 });
   return { rig, path: await fixturePathOf(rig), targetId: target.data.id };
 }
 
@@ -981,23 +981,33 @@ async function openReady(page: Page, path: string): Promise<void> {
   await expect(page.getByTestId("stream-go-live"), "Ready: Go live is offered").toBeEnabled({ timeout: POLL_WAIT_MS });
 }
 
-/** Task 49: the score card's Score style is ONE closed row until the organiser opens it ("Change for this match"); a match with a
- *  style or timing of its own opens it by itself, and then there is no Change button. Opens it when it is closed — never a blind
- *  click — and waits for the picker, so what follows reads the open box. Call it after EVERY `openReady`: a reload closes the row. */
-async function openScoreRow(page: Page): Promise<void> {
-  const row = page.getByTestId("stream-score").getByTestId("stream-club");
-  await expect(row, "the score card's Score style row").toBeVisible();
-  const change = row.getByTestId("stream-club-change");
-  // Only a CLOSED row is opened: an open one's button is "Keep …" and clicking it would close the row again.
-  if ((await change.count()) > 0 && (await change.getAttribute("aria-expanded")) === "false") await change.click();
-  await expect(row.getByTestId("stream-template-picker"), "the Score style row is open").toBeVisible();
-}
-
 const sessionModeOf = async (sid: string) =>
   (await withDb((sql) => sql<{ mode: string; start_cause: string; theme_id: string | null; overlay_delay_ms: number }[]>`
     select mode, start_cause, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`))[0];
 
-test("R2006 Option C: the score by default; Camera only and back; a style and timing that persist; Go live streams exactly that; live, both read-only", async ({ page }) => {
+/** What Stage A took off the Phone tab (049acb5974): the score card and its Score style row, picker and timing, and the Camera only link
+ *  with its card and its failure line. Each is asserted absent by test id; Go live is asserted present first. */
+const REMOVED_CHOICE = [
+  "stream-score", "stream-club", "stream-club-change", "stream-template-picker", "stream-timing", "stream-mode-toggle", "stream-camera-only",
+  "stream-score-unavailable", "stream-mode-error", "stream-auto-mode",
+] as const;
+/** The rig's sport, read where the panel reads it: the templates below come from the registry for it, never typed. */
+const sportOf = async (fixtureId: string): Promise<string> =>
+  (await withDb((sql) => sql<{ sport_key: string }[]>`
+    select d.sport_key from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}`))[0]!.sport_key;
+/** The match's stored score preferences, read where the start paths read them (the settings route answers PUT only). */
+const storedPrefs = async (fixtureId: string) =>
+  (await withDb((sql) => sql<{ stream_mode: string | null; overlay_template: string | null; overlay_delay_ms: number | null }[]>`
+    select stream_mode, overlay_template, overlay_delay_ms from fixture_stream_settings where fixture_id = ${fixtureId}`))[0];
+
+// Stage A (web PR #1328, its commit 049acb5974 "the phone draws the score; setup says so"; owner decision 21, 2026-11-29: the phone
+// overlay is the default and the only choice offered) took the organiser's score choice off the Phone tab behind
+// `SCORE_CHOICE_OFFERED = false`: no score card, no Score style row or picker, no Score timing, no Camera only link; one note says the
+// phone draws the score, and Go live names `passthrough` whatever is stored. Before it, this case walked that choice (Option C). What
+// it still holds: the stored choice persists through the settings PUT (the route is kept), a Go live copies the stored style and keeps
+// no delay (R2004 decisions 4 and 7), and the composed path, which Stage A keeps compiled and reachable through the API's own
+// `mode: "composed"`, still streams the style and timing it is given and shows them read-only while live.
+test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live that streams the camera, whatever is stored; a stored style persists and the camera's session copies it; a composed start streams its style and timing; live, both read-only", async ({ page }) => {
   test.setTimeout(SEED_MS + POOL_HOLD.holdMs + 60_000);
   const { rig, path, targetId } = await streamRig(page);
   await pairPhoneOnFixture(page, path);
@@ -1009,123 +1019,64 @@ test("R2006 Option C: the score by default; Camera only and back; a style and ti
   });
   await openReady(page, path);
 
-  // 1. The DEFAULT: nothing stored — the score card (style grid + Score timing) above ONE Go live that streams the score.
+  // 1. Nothing stored: ONE Go live that streams the camera; none of the removed choice.
   const goLive = page.getByTestId("stream-go-live");
-  await expect(page.getByTestId("stream-score")).toBeVisible();
-  // Task 49: with no club default and nothing of the match's own, Score style is ONE closed row that names what the next stream uses —
-  // no picker, no thumbnails, no timing field in the page until it is opened.
-  // The row's words come from the dictionary's own template with the two slots as a pattern: a style label and a number of seconds.
-  const A = "\u0001";
-  const B = "\u0002";
-  const escaped = en("stream.club.rowDefault", { style: A, seconds: B }).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const rowPattern = new RegExp(`^${escaped.replace(A, ".+").replace(B, "\\d+\\.\\d")}$`);
-  await expect(page.getByTestId("stream-score").getByTestId("stream-club-text")).toHaveText(rowPattern);
-  expect(previewReads, "closed: the preview's overlay read was never made").toEqual([]);
-  await expect(page.getByTestId("stream-score").getByTestId("stream-club-change")).toHaveText(en("stream.club.change"));
-  await expect(page.getByTestId("stream-panel").getByTestId("stream-template-picker"), "closed: no picker in the panel").toHaveCount(0);
-  await expect(page.getByTestId("stream-panel").getByTestId("ovl-preview"), "closed: no thumbnail in the panel").toHaveCount(0);
-  await expect(page.getByTestId("stream-panel").getByTestId("stream-timing"), "closed: no timing field").toHaveCount(0);
-  await openScoreRow(page);
-  await expect(page.getByTestId("stream-score").getByTestId("stream-template-picker")).toBeVisible();
-  await expect(page.getByTestId("stream-score").getByTestId("stream-timing")).toBeVisible();
-  await expect.poll(() => previewReads.length, { message: "opened: the thumbnails' one overlay read is made" }).toBeGreaterThan(0);
-  await expect(page.getByTestId("stream-score-unavailable"), "this deployment can run the score").toHaveCount(0);
+  const phoneBody = page.locator("[data-phone-body]");
+  await expect(phoneBody, "the Phone tab rendered").toBeVisible();
+  await expect(goLive, "Go live is on the tab: the absences below are read on a rendered tab").toBeVisible();
   await expect(goLive).toHaveCount(1);
-  await expect(goLive).toHaveAttribute("data-mode", "composed");
-  const toggle = page.getByTestId("stream-mode-toggle");
-  await expect(toggle).toHaveText(en("stream.mode.cameraOnly"));
-
-  // 2. Camera only: saved, the camera card, Go live streams the camera — and it survives a reload.
-  let put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-  await toggle.click();
-  expect((await put).request().postDataJSON()).toEqual({ streamMode: "passthrough" });
-  await expect(page.getByTestId("stream-camera-only")).toBeVisible();
-  await expect(page.getByTestId("stream-score")).toHaveCount(0);
   await expect(goLive).toHaveAttribute("data-mode", "passthrough");
-  await expect(toggle).toHaveText(en("stream.mode.addScore"));
-  await openReady(page, path);
-  await expect(page.getByTestId("stream-camera-only"), "Camera only, after a reload").toBeVisible();
-  await expect(goLive).toHaveAttribute("data-mode", "passthrough");
-
-  // 3. Add the score back: saved; the score card again.
-  put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-  await toggle.click();
-  expect((await put).request().postDataJSON()).toEqual({ streamMode: "composed" });
-  await expect(page.getByTestId("stream-score")).toBeVisible();
-  await expect(goLive).toHaveAttribute("data-mode", "composed");
-
-  // 4. A style: the other option; and Score timing: set 2.5, Reset to the default, set 2.5 again.
-  await openScoreRow(page); // the reload above closed the row
-  const picker = page.getByTestId("stream-score").getByTestId("stream-template-picker");
-  const checked = picker.locator('[role="radio"][data-template][aria-checked="true"]');
-  const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-  expect(ids.length).toBeGreaterThanOrEqual(2);
-  const before = await checked.getAttribute("data-template");
-  const other = ids.find((id) => id !== before)!;
-  // The option's own label (the last line of its text: the thumbnail above it is the overlay's own text, aria-hidden).
-  const otherLabel = (await picker.locator(`[role="radio"][data-template="${other}"] span.truncate`).innerText()).trim();
-  expect(otherLabel.length, "the option names its template").toBeGreaterThan(0);
-  put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-  await picker.locator(`[role="radio"][data-template="${other}"]`).click();
-  expect((await put).request().postDataJSON()).toEqual({ overlayTemplate: other });
-  await expect(checked).toHaveAttribute("data-template", other);
-  const timing = page.getByTestId("stream-timing");
-  await timing.locator("summary").click();
-  await expect(page.getByTestId("stream-timing-default"), "unset: the server's default").toBeVisible();
-  const input = page.getByTestId("stream-timing-input");
-  const setDelay = async (text: string, want: number | null) => {
-    const p = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-    if (want === null) await page.getByTestId("stream-timing-reset").click();
-    else {
-      await input.fill(text);
-      await input.press("Enter");
+  const expectNoChoice = async (when: string): Promise<void> => {
+    let absent = 0;
+    for (const id of REMOVED_CHOICE) {
+      await expect(phoneBody.getByTestId(id), `${when}: no ${id} on the Phone tab (Stage A)`).toHaveCount(0);
+      absent++;
     }
-    const r = await p;
-    expect(r.status()).toBe(200);
-    expect(r.request().postDataJSON()).toEqual({ overlayDelayMs: want });
+    expect(absent, "anti-vacuity: every removed control was looked for").toBe(REMOVED_CHOICE.length);
   };
-  await setDelay("2.5", 2500);
-  await expect(page.getByTestId("stream-timing-value")).toHaveText(en("stream.timing.value", { seconds: "2.5" }));
-  await expect(page.getByTestId("stream-timing-default")).toHaveCount(0);
-  await setDelay("", null);
-  await expect(page.getByTestId("stream-timing-default"), "Reset: the default again").toBeVisible();
-  await expect(page.getByTestId("stream-timing-reset")).toBeDisabled();
-  await setDelay("2.5", 2500);
-  // Out of bounds: refused inline, nothing saved.
-  let refusedPuts = 0;
-  const countPut = (r: import("@playwright/test").Request) => {
-    if (r.method() === "PUT" && new URL(r.url()).pathname.endsWith("/stream-settings")) refusedPuts++;
-  };
-  page.on("request", countPut);
-  await input.fill("31");
-  await input.press("Enter");
-  await expect(page.getByTestId("stream-timing-invalid")).toBeVisible();
-  page.off("request", countPut);
-  expect(refusedPuts, "31 s is refused before it is sent").toBe(0);
-  // Both survive a reload.
-  await openReady(page, path);
-  await openScoreRow(page); // the match has its own style now, so the row opens by itself
-  await expect(page.getByTestId("stream-score").getByTestId("stream-template-picker").locator('[role="radio"][data-template][aria-checked="true"]')).toHaveAttribute("data-template", other);
-  await expect(page.getByTestId("stream-timing-value")).toHaveText(en("stream.timing.value", { seconds: "2.5" }));
+  await expectNoChoice("nothing stored");
+  expect(previewReads, "no picker on the Phone tab: the preview's overlay read was never made").toEqual([]);
 
-  // 5. Go live streams what the tab shows: the score, the picked style — and the Machine's facts carry style AND timing.
-  // PR #989 review m2, the race itself: a NEW timing typed and Go live tapped straight away — no Enter, so the timing's
-  // own save fires on the input's blur, in the same gesture as the POST. Go live carries the timing it showed, so the
-  // session streams 1.5 s whichever request lands first.
-  await page.getByTestId("stream-timing").locator("summary").click();
-  await input.fill("1.5");
-  const racedPut = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
+  // 2. A stored choice — the score, a style that is not the sport's default, and 2.5 s — through the settings PUT, which Stage A keeps.
+  //    It persists (read back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
+  const sport = await sportOf(rig.fixtureId);
+  const other = templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!.id;
+  await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: other, overlayDelayMs: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  // Reset (the PUT's null clears the field back to the default; R2006's timing Reset), then 2.5 s again, as the panel's Reset did.
+  await putSettings(page, rig.fixtureId, { overlayDelayMs: null });
+  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: null });
+  await putSettings(page, rig.fixtureId, { overlayDelayMs: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  await openReady(page, path);
+  await expect(goLive, "after a reload: the tab rendered").toBeVisible();
+  await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
+  await expectNoChoice("the score stored");
+
+  // 3. Go live streams the camera: the POST names passthrough and nothing else; the session copies the stored style and keeps no delay
+  //    (R2004 decision 4: only a composed session has a compositor to delay).
   const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`);
   const created = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`);
-  await page.getByTestId("stream-go-live").click();
-  expect((await posted).postDataJSON(), "Go live names the timing it showed").toEqual({ mode: "composed", targetId, themeId: other, overlayDelayMs: 1500 });
-  expect((await racedPut).request().postDataJSON(), "the blur saved the same timing").toEqual({ overlayDelayMs: 1500 });
+  await goLive.click();
+  expect((await posted).postDataJSON(), "Go live names the camera").toEqual({ mode: "passthrough", targetId });
   const createdRes = await created;
   const answer = (await createdRes.json()) as { data?: { sessionId?: string } };
   // Pushed BEFORE any assertion: a failed check must still end the session, or its reservation outlives the test.
   if (answer.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: answer.data.sessionId });
   expect(createdRes.status(), `Go live is accepted: ${JSON.stringify(answer)}`).toBeLessThan(300);
-  const sid = answer.data!.sessionId!;
+  const camSid = answer.data!.sessionId!;
+  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: other, overlay_delay_ms: 0 });
+  // A start copies the stored choice and never writes it: the row still holds the score, the style and 2.5 s.
+  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  await endNow(page, rig.fixtureId, camSid);
+  await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
+
+  // 4. The composed path, kept (Stage A: "compiled and tested, never started" by the panel): the API's own start names it, with a style
+  //    and a timing, and the Machine's facts carry both.
+  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId, themeId: other, overlayDelayMs: 1500 });
+  if (composed.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: composed.data.sessionId });
+  expect(composed.status, `the composed start is accepted: ${JSON.stringify(composed.error)}`).toBeLessThan(300);
+  const sid = composed.data!.sessionId;
   expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", theme_id: other, overlay_delay_ms: 1500 });
   const jobToken = await jobTokenFor(sid);
   let overlayUrl: URL | null = null;
@@ -1138,10 +1089,10 @@ test("R2006 Option C: the score by default; Camera only and back; a style and ti
     }, { message: "the composed session's facts never carried an overlayUrl", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [1_000] })
     .toBe(true);
   expect(overlayUrl!.searchParams.get("template"), "the Machine renders the picked style").toBe(other);
-  expect(overlayUrl!.searchParams.get("delay"), "…at the timing the tab showed").toBe("1500");
+  expect(overlayUrl!.searchParams.get("delay"), "…at the timing the start named").toBe("1500");
 
-  // 6. Live: the Machine plays; the panel says delivery is not monitored, shows the session's OWN style and timing
-  // read-only, and offers neither the editor nor the mode link. A settings change now never moves the running session.
+  // 5. Live: the Machine plays; the panel says delivery is not monitored, shows the session's OWN style and timing read-only, and offers
+  //    neither an editor nor a mode link. A settings change now never moves the running session.
   await expect
     .poll(async () => {
       await page.request.post(`/api/internal/relay/sessions/${sid}/heartbeat`, {
@@ -1151,6 +1102,7 @@ test("R2006 Option C: the score by default; Camera only and back; a style and ti
       return (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state;
     }, { message: "the composed session never went live on the Machine's beat", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [2_000] })
     .toBe("live");
+  const otherLabel = en(resolveTemplate(other, sport).labelKey);
   await expect(page.getByTestId("stream-live-unmonitored")).toHaveText(en("stream.live.deliveryUnmonitored", { platform: "YouTube" }), { timeout: POLL_WAIT_MS });
   await expect(page.getByTestId("stream-live-template")).toHaveText(otherLabel);
   await expect(page.getByTestId("stream-live-timing")).toHaveText(en("stream.timing.value", { seconds: "1.5" }));
@@ -1165,8 +1117,8 @@ test("R2006 Option C: the score by default; Camera only and back; a style and ti
   await expect(page.getByTestId("stream-live-timing"), "a running session keeps its own timing").toHaveText(en("stream.timing.value", { seconds: "1.5" }));
   expect((await sessionModeOf(sid))!.overlay_delay_ms).toBe(1500);
 
-  // 7. PR #989 review m1: the OBS tab's grid stays editable while the score is on air, and says a pick applies to the
-  // NEXT stream — read from the page's ONE session (the console's provider), the real producer of that fact.
+  // 6. PR #989 review m1: the OBS tab's grid stays editable while the score is on air, and says a pick applies to the NEXT stream — read
+  //    from the page's ONE session (the console's provider), the real producer of that fact.
   await page.getByTestId("stream-tab-obs").click();
   const obsNote = page.getByTestId("stream-template-picker").getByTestId("stream-template-note");
   await expect(obsNote).toHaveText(en("stream.template.nextStream"));
@@ -1181,13 +1133,13 @@ test("R2006 Option C: the score by default; Camera only and back; a style and ti
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// R2006 brief Step 3 (PR #989 review I3): the Phone tab's score card at every width the matrix covers, plus 1280 —
-// on THIS leg, because only a deployment that can run the score renders the card at all (mobile.spec.ts runs imageless,
-// so its seven projects never see it). At each width: every control is reachable (a 44 px target below 768 and 36 px
-// from it, hit-tested with elementFromPoint — paint is not a tap), nothing inside the card is clipped (`overflowingIn`'s
-// split: a reachable scrolling box is a feature and must be focusable; any other overhang is a defect), no page scroll,
-// and Camera only and back. Then, once at 320, the rest of the sequence the brief names: a style and 2.5 s that survive
-// a reload, Reset, and Go live, with the mode read back through the API.
+// R2006 brief Step 3 (PR #989 review I3): the Phone tab's Ready card at every width the matrix covers, plus 1280. Before
+// Stage A it walked the score card (every style option, scene, timing control and the Camera only link) and then, at 320,
+// a style and 2.5 s through a reload, Reset and Go live. Stage A (049acb5974) removed every one of those controls from the
+// Phone tab, so what is left to walk at each width is Go live: reachable (a 44 px
+// target below 768 and 36 px from it, hit-tested with elementFromPoint — paint is not a tap), nothing inside the card
+// clipped (`overflowingIn`'s split: a reachable scrolling box is a feature and must be focusable; any other overhang is a
+// defect), and no page scroll.
 // ---------------------------------------------------------------------------------------------------------------------
 const SCORE_CARD_WIDTHS = [320, 360, 375, 390, 430, 768, 834, 1280] as const;
 
@@ -1229,128 +1181,40 @@ async function expectReachable(page: Page, loc: import("@playwright/test").Locat
   expect(r.own, `${width}px ${label}: a tap at its centre lands on it`).toBe(true);
 }
 
-/** Wall clock one width's walk may take: a reload at that width, ~11 hit-tests, three settled scans, two PUTs. */
+/** Wall clock one width's walk may take: a reload at that width, a hit-test, a settled scan, ten absence checks. */
 const PER_WIDTH_MS = 20_000;
 
-// ONE rig walks every width. Each Go live takes the whole stream-slot pool (`streamRig` → takeWholePool), so eight
-// separately seeded tests serialised on it and pushed e2e-parallel's slowest shard past its 20-minute timeout (run
-// 39305103748). Layout is the only thing that varies by width, so each width reloads the card AT that width (mount
-// matches the viewport) and is walked there; the persistence sequence, which does not vary by width, runs once at 320.
-test(`R2006 Step 3: the Phone tab's score card at ${SCORE_CARD_WIDTHS.join(", ")} px is reachable and unclipped, Camera only and back at each; then at 320 a style and 2.5 s survive a reload, Reset, and Go live streams the score`, async ({ page }) => {
-  test.setTimeout(SEED_MS + POOL_HOLD.holdMs + SCORE_CARD_WIDTHS.length * PER_WIDTH_MS + 90_000);
-  const { rig, path, targetId } = await streamRig(page);
+// ONE rig walks every width. Layout is the only thing that varies by width, so each width reloads the card AT that width (mount
+// matches the viewport) and is walked there. Nothing starts, so no stream slot is held.
+test(`R2006 Step 3 under Stage A: the Phone tab's Ready card at ${SCORE_CARD_WIDTHS.join(", ")} px — no score choice, Go live reachable, nothing clipped`, async ({ page }) => {
+  test.setTimeout(SEED_MS + SCORE_CARD_WIDTHS.length * PER_WIDTH_MS + 90_000);
+  const { rig, path } = await streamRig(page, { holdPool: false });
   await pairPhoneOnFixture(page, path);
-  const card = page.getByTestId("stream-score");
-  const picker = card.getByTestId("stream-template-picker");
-  const options = picker.locator('[role="radio"][data-template]');
-  const checked = picker.locator('[role="radio"][data-template][aria-checked="true"]');
-  const toggle = page.getByTestId("stream-mode-toggle");
+  // The score is stored, so a Phone tab that still read the stored choice would draw the score card here.
+  await putSettings(page, rig.fixtureId, { streamMode: "composed" });
+  const phoneBody = page.locator("[data-phone-body]");
   const goLive = page.getByTestId("stream-go-live");
-  const summary = page.getByTestId("stream-timing").locator("summary");
-  const input = page.getByTestId("stream-timing-input");
 
   const walked: number[] = [];
   for (const width of SCORE_CARD_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await openReady(page, path);
-    await expect(card, `${width}px: the score is the default here`).toBeVisible();
-    await expect(goLive).toHaveAttribute("data-mode", "composed");
-    // Task 49: the closed row first — its Change button is a real target at this width, and the page does not scroll sideways.
-    await expect(picker, `${width}px: closed, no picker`).toHaveCount(0);
-    await expectReachable(page, page.getByTestId("stream-club-change"), "Change for this match", width);
-    await expectNoHorizontalScroll(page);
-    await openScoreRow(page);
-
-    // Reachable and unclipped — the default card, then with Score timing open (its input and Reset are inside).
-    const ids = await options.evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-    expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
-    let reached = 0;
-    for (const id of ids) { await expectReachable(page, picker.locator(`[role="radio"][data-template="${id}"]`), `option ${id}`, width); reached++; }
-    const scenes = await picker.locator('[data-testid^="stream-scene-"][role="radio"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")!));
-    expect(scenes.length, "premise: the scene toggle has segments").toBeGreaterThanOrEqual(2);
-    for (const scene of scenes) { await expectReachable(page, page.getByTestId(scene), scene, width); reached++; }
-    await expectReachable(page, summary, "the Score timing summary", width);
+    await expect(phoneBody, `${width}px: the Phone tab rendered`).toBeVisible();
+    await expect(goLive, `${width}px: Go live is on the tab`).toBeVisible();
+    await expect(goLive).toHaveAttribute("data-mode", "passthrough");
+    let absent = 0;
+    await expect(phoneBody.getByTestId("stream-phone-note"), `${width}px: no help note (owner, 2026-11-30)`).toHaveCount(0);
+    for (const id of REMOVED_CHOICE) {
+      await expect(phoneBody.getByTestId(id), `${width}px: no ${id} (Stage A)`).toHaveCount(0);
+      absent++;
+    }
+    expect(absent, `${width}px: every removed control was looked for`).toBe(REMOVED_CHOICE.length);
     await expectReachable(page, goLive, "Go live", width);
-    await expectReachable(page, toggle, "Camera only", width);
-    reached += 3;
-    await expectScoreCardUnclipped(page, `${width}px default`);
+    await expectScoreCardUnclipped(page, `${width}px`);
     await expectNoHorizontalScroll(page);
-    await summary.click();
-    // Scanned straight after the tap, while the chevron is still turning, so the helper's settle wait is exercised on
-    // every width. With the wait removed, one local run went red at 390, 430 and 1280 (CI's own red was 320): whichever
-    // widths happen to sample mid-turn.
-    await expectScoreCardUnclipped(page, `${width}px timing open`);
-    await expectReachable(page, input, "the timing input", width);
-    await expectReachable(page, page.getByTestId("stream-timing-reset"), "Reset", width);
-    reached += 2;
-    await expectNoHorizontalScroll(page);
-    expect(reached, `${width}px: every option, every scene, the summary, Go live, the link, the input and Reset`).toBe(ids.length + scenes.length + 3 + 2);
-
-    // Camera only, then the score back — the link is the secondary choice under the one Go live.
-    let put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-    await toggle.click();
-    expect((await put).request().postDataJSON()).toEqual({ streamMode: "passthrough" });
-    await expect(page.getByTestId("stream-camera-only")).toBeVisible();
-    await expect(card).toHaveCount(0);
-    await expectReachable(page, toggle, "Add the score back", width);
-    await expectScoreCardUnclipped(page, `${width}px camera only`);
-    await expectNoHorizontalScroll(page);
-    put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-    await toggle.click();
-    expect((await put).request().postDataJSON()).toEqual({ streamMode: "composed" });
-    await expect(card).toBeVisible();
-    console.log(`${width}px: ${reached + 1} controls reached`);
     walked.push(width);
   }
   expect(walked, "every width was walked").toEqual([...SCORE_CARD_WIDTHS]);
-
-  // The sequence, once, at the narrowest width: a style and 2.5 s, saved, surviving a reload.
-  const width = SCORE_CARD_WIDTHS[0];
-  await page.setViewportSize({ width, height: 900 });
-  await openReady(page, path);
-  await openScoreRow(page);
-  const ids = await options.evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-  const before = await checked.getAttribute("data-template");
-  const other = ids.find((id) => id !== before)!;
-  let put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-  await picker.locator(`[role="radio"][data-template="${other}"]`).click();
-  expect((await put).request().postDataJSON()).toEqual({ overlayTemplate: other });
-  if (!(await input.isVisible())) await summary.click();
-  put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-  await input.fill("2.5");
-  await input.press("Enter");
-  expect((await put).request().postDataJSON()).toEqual({ overlayDelayMs: 2500 });
-  await openReady(page, path);
-  await openScoreRow(page);
-  await expect(checked, `${width}px: the style after a reload`).toHaveAttribute("data-template", other);
-  await expect(page.getByTestId("stream-timing-value"), `${width}px: 2.5 s after a reload`).toHaveText(en("stream.timing.value", { seconds: "2.5" }));
-  await expect(page.getByTestId("stream-timing-default")).toHaveCount(0);
-
-  // Reset: the server's default again.
-  await summary.click();
-  put = page.waitForResponse(SETTINGS_PUT(rig.fixtureId));
-  await page.getByTestId("stream-timing-reset").click();
-  expect((await put).request().postDataJSON()).toEqual({ overlayDelayMs: null });
-  await expect(page.getByTestId("stream-timing-default"), "Reset: the default").toBeVisible();
-
-  // Go live: the score, read back through the organiser's own API.
-  const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`);
-  const created = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`);
-  await goLive.click();
-  expect((await posted).postDataJSON()).toEqual({ mode: "composed", targetId, themeId: other, overlayDelayMs: null });
-  const res = await created;
-  const made = (await res.json()) as { data?: { sessionId?: string } };
-  if (made.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: made.data.sessionId });
-  expect(res.status(), `${width}px Go live: ${JSON.stringify(made)}`).toBeLessThan(300);
-  const current = await apiJson<{ mode: string; overlay: { themeId: string | null; delayMs: number } | null }>(
-    page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`,
-  );
-  expect(current.data?.mode, `${width}px: the API reads the score`).toBe("composed");
-  expect(current.data?.overlay?.themeId).toBe(other);
-  // The settings route answers PUT only, so the stored row is read where the start paths read it.
-  const [stored] = await withDb((sql) => sql<{ stream_mode: string | null; overlay_template: string | null; overlay_delay_ms: number | null }[]>`
-    select stream_mode, overlay_template, overlay_delay_ms from fixture_stream_settings where fixture_id = ${rig.fixtureId}`);
-  expect(stored, `${width}px: the stored preferences`).toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: null });
 });
 
 /** End a session this test started and wait until it is terminal, so the next start on the fixture is not refused. */
@@ -1365,15 +1229,19 @@ const putSettings = async (page: Page, fixtureId: string, body: Record<string, u
   expect(res.status, `PUT stream-settings ${JSON.stringify(body)}: ${JSON.stringify(res.error)}`).toBe(200);
 };
 
-test("R2006: the phone operator's own start streams the stored mode — the score by default, the camera after Camera only, the score after Add the score back", async ({ page }) => {
+// Stage A (owner decision 21, 2026-11-29; `startModeFor` answers `STAGE_A_START_MODE` for every start that names none): the phone's
+// own start and the automatic start stream the camera, the phone drawing the score into it, WHATEVER is stored. Before Stage A they
+// streamed the stored mode (R2006); the stored choice is still written by the PUT, and these cases store each value to show none
+// of them moves the start.
+test("R2006 under Stage A: the phone operator's own start streams the camera whatever is stored — never chosen, Camera only, the score", async ({ page }) => {
   test.setTimeout(SEED_MS + 3 * POOL_HOLD.holdMs);
   const { rig, path } = await streamRig(page);
   const phone = await pairPhoneOnFixture(page, path);
-  // The ruling, typed from the owner's words (never from effectiveStreamMode): the stored choice → what the phone starts.
-  const steps: [string, Record<string, unknown> | null, "composed" | "passthrough"][] = [
-    ["never chosen", null, "composed"],
+  // The ruling, typed from the owner's words (never from startModeFor): every stored choice → the camera.
+  const steps: [string, Record<string, unknown> | null, "passthrough"][] = [
+    ["never chosen", null, "passthrough"],
     ["Camera only", { streamMode: "passthrough" }, "passthrough"],
-    ["Add the score back", { streamMode: "composed" }, "composed"],
+    ["the score", { streamMode: "composed" }, "passthrough"],
   ];
   let checked = 0;
   for (const [name, body, want] of steps) {
@@ -1390,12 +1258,13 @@ test("R2006: the phone operator's own start streams the stored mode — the scor
   expect(checked).toBe(steps.length);
 });
 
-test("R2006: the automatic start streams the stored mode — the score by default, the camera after Camera only", async ({ page }) => {
-  test.setTimeout(2 * SEED_MS + 2 * POOL_HOLD.holdMs);
-  // One fixture per mode: an organiser's Stop stamps the switch (A12), which would hold the second start back.
-  const cases: [string, Record<string, unknown>, "composed" | "passthrough"][] = [
-    ["never chosen", { autoStream: true }, "composed"],
+test("R2006 under Stage A: the automatic start streams the camera whatever is stored — never chosen, Camera only, the score", async ({ page }) => {
+  test.setTimeout(3 * SEED_MS + 3 * POOL_HOLD.holdMs);
+  // One fixture per stored value: an organiser's Stop stamps the switch (A12), which would hold the next start back.
+  const cases: [string, Record<string, unknown>, "passthrough"][] = [
+    ["never chosen", { autoStream: true }, "passthrough"],
     ["Camera only", { autoStream: true, streamMode: "passthrough" }, "passthrough"],
+    ["the score", { autoStream: true, streamMode: "composed" }, "passthrough"],
   ];
   let checked = 0;
   for (const [name, body, want] of cases) {

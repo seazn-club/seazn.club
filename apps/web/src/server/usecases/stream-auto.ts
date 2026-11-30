@@ -48,8 +48,9 @@ export function autoStartRefusalOf(err: unknown): AutoStartRefusal | "already_ru
     case SEAZN_UNAVAILABLE: return "no_destination";
     case "storage_exhausted":
     case "ingest_unavailable":
-    // Seazn-hosted video (Task 11): a Seazn destination makes the start composed whatever `startModeFor` resolved, so the
-    // composed gate CAN answer it now; it and an unconfigured Seazn are the deployment's — retried, not fixed.
+    // Seazn-hosted video: since Stage A (decision 21, cb03490fcc) a Seazn start is passthrough like any other (`startModeFor`), so
+    // the composed gate no longer answers it; it stays mapped for a composed start, and it and an unconfigured Seazn are the
+    // deployment's — retried, not fixed.
     case "composed_unavailable":
     case SEAZN_VIDEO_UNCONFIGURED: return "unavailable";
     case "active_session": return "already_running";

@@ -1004,8 +1004,9 @@ export function phoneStartRefusal(err: unknown): CaptureRefusalError | { already
     case TARGET_UNREADABLE: return noDestination("the picked destination's saved key cannot be read");
     case "storage_exhausted":
     case "ingest_unavailable":
-    // Seazn-hosted video (Task 11): a Seazn pre-pick makes the start composed whatever `startModeFor` resolved, so the
-    // composed gate CAN answer a phone start now; it and an unconfigured Seazn are the deployment's, and the phone tries again.
+    // Seazn-hosted video: since Stage A (decision 21, cb03490fcc) a Seazn start is passthrough like any other (`startModeFor`), so
+    // the composed gate no longer answers a phone start; it stays mapped for a composed start, and it and an unconfigured Seazn are
+    // the deployment's, and the phone tries again.
     case "composed_unavailable":
     case SEAZN_VIDEO_UNCONFIGURED: return new CaptureRefusalError(503, "unavailable", `the stream cannot start: ${err.code}`);
     // Seazn is not offered — off on this deployment, or switched off by the organisation (V559, Task 33): the organiser turns it on

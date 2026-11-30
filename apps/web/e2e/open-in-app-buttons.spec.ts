@@ -99,7 +99,9 @@ async function openInAppHref(panel: Locator, qr: Locator): Promise<string | null
   const orScan = panel.getByText(EN["openApp.orScan"]!, { exact: true });
   await expect(orScan).toBeVisible();
   // Paint is not reach: a tap at the centre must land on the anchor, and it must be a 44px target.
-  await button.scrollIntoViewIfNeeded();
+  // Centre it: "if needed" stops at the viewport's edge, which is under the sticky site header whenever the page above the
+  // button is short (the Phone tab lost its help note, 2026-11-30, so the card sits higher). A person scrolls past the header; so does the test.
+  await button.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
   const reach = await button.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);

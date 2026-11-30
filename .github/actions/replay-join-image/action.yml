@@ -1,0 +1,85 @@
+name: Replay join image
+description: >-
+  Builds docker/replay-join for linux/amd64, pushes it to registry.fly.io/<join-app>:<tag> and stages REPLAY_JOIN_IMAGE and
+  REPLAY_JOIN_APP on the web app with `flyctl secrets set --stage`, so the web deploy that follows picks them up. With no
+  join app named it does nothing but say so. It never creates a Fly app, never sets any other secret and never restarts
+  the web app. The caller checks out the repo and sets up flyctl and Docker Buildx first.
+
+# Why a composite action and not a reusable workflow (`workflow_call`): a called workflow is a job of its own, and the only
+# way to order it before the web deploy is `needs:`, which stg.yml and prod.yml must never declare (toolchain.test.ts, "no
+# deploy workflow declares needs:"). As steps inside the deploy job, it runs before "Deploy the pushed image" by position,
+# so a push or a tag has one run that stages first and deploys second, with no race between two workflows.
+# Pinned by apps/web/src/server/relay/__tests__/replay-join-ci-wiring.test.ts.
+
+inputs:
+  join-app:
+    description: The join's own Fly app (a GitHub variable per deployment). Empty skips everything with a notice.
+    required: false
+    default: ""
+  web-app:
+    description: The web app whose secrets are staged (seazn-club-stg or seazn-club-prod, read from its fly toml).
+    required: true
+  tag:
+    description: The image tag, the commit sha. Never `latest`.
+    required: true
+  fly-api-token:
+    description: A Fly token that can read the join app, push to its registry and set the web app's secrets (an org token).
+    required: true
+
+outputs:
+  image:
+    description: The pushed image reference, or empty when skipped.
+    value: ${{ steps.resolve.outputs.image }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the join app and the image
+      id: resolve
+      shell: bash
+      env:
+        JOIN_APP: ${{ inputs.join-app }}
+        WEB_APP: ${{ inputs.web-app }}
+        TAG: ${{ inputs.tag }}
+      run: bash "$GITHUB_ACTION_PATH/resolve.sh"
+
+    # The Machines API answers 404 for an app that does not exist, so the check needs no flyctl error text. The token
+    # reaches curl on stdin (`-H @-`), never on its command line.
+    - name: Check the join app exists (never created here)
+      if: steps.resolve.outputs.skip == 'false'
+      shell: bash
+      env:
+        APP: ${{ steps.resolve.outputs.app }}
+        FLY_API_TOKEN: ${{ inputs.fly-api-token }}
+      run: bash "$GITHUB_ACTION_PATH/check-app.sh"
+
+    - name: Authenticate Docker against the fly registry
+      if: steps.resolve.outputs.skip == 'false'
+      shell: bash
+      env:
+        FLY_API_TOKEN: ${{ inputs.fly-api-token }}
+      run: flyctl auth docker
+
+    - name: Build and push the join image
+      if: steps.resolve.outputs.skip == 'false'
+      uses: docker/build-push-action@v6
+      with:
+        context: docker/replay-join
+        platforms: linux/amd64
+        push: true
+        tags: ${{ steps.resolve.outputs.image }}
+
+    # --stage: the secrets wait for the web app's next deploy, which is the step after this one in stg.yml and prod.yml.
+    # Nothing here restarts the web app. Only these two secrets, never any other.
+    - name: Stage REPLAY_JOIN_IMAGE and REPLAY_JOIN_APP on the web app
+      if: steps.resolve.outputs.skip == 'false'
+      shell: bash
+      env:
+        APP: ${{ steps.resolve.outputs.app }}
+        IMAGE: ${{ steps.resolve.outputs.image }}
+        WEB_APP: ${{ inputs.web-app }}
+        FLY_API_TOKEN: ${{ inputs.fly-api-token }}
+      run: |
+        set -euo pipefail
+        flyctl secrets set --stage --app "$WEB_APP" "REPLAY_JOIN_IMAGE=$IMAGE" "REPLAY_JOIN_APP=$APP"
+        echo "Staged on $WEB_APP: REPLAY_JOIN_IMAGE=$IMAGE, REPLAY_JOIN_APP=$APP (applied by its next deploy)"

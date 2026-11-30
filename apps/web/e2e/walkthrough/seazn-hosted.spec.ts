@@ -1,32 +1,38 @@
 // Seazn-hosted video, Phase 1 Task 19: the whole Seazn path, walked through a REAL production server on the fake relay drivers, by an
 // organiser and a spectator in two browser contexts. What the vitest suites cannot see (AGENTS.md classes 1, 2 and 15): the organiser's
 // picker defaulting to Seazn; a spectator who opened the match page BEFORE kick-off (the island already reading the route, nothing
-// drawn); a real Go live through the panel, the composed session going live on the compositor's beat, and that open page turning to
-// the live player on the REAL (fake-driver) signed address; the Stop reaching it within ONE poll (the Task 15 review's r3); the interim
+// drawn); a real Go live through the panel, the session going live when the phone's camera input connects, and that open page turning
+// to the live player on the REAL (fake-driver) signed address; the Stop reaching it within ONE poll (the Task 15 review's r3); the interim
 // replay: once the stream tick has locked the recording Cloudflare left behind, the page plays it in the same Seazn player
 // (recommendation 2026-11-21, Task 14); and a SECOND Go live (Start another) reaching that same page within one poll too (the Task 19
 // review's I1). The whole way, one document, and a player that never failed (a failed player re-reads early, which would fake both
 // "within one poll" witnesses). Last, the database: no YouTube broadcast and no `addOutput` provider call for the match — a Seazn
 // stream goes nowhere but Seazn.
 //
+// STAGE A (web PR #1328; owner decisions 21 and 22, 2026-11-29: the phone draws the score, the same for a Seazn-hosted match). A Seazn
+// Go live is PASSTHROUGH, not composed: one camera input, created signed, and no programme input, no Machine, no output; its score delay
+// is 0 (start.ts, R2004 decision 4: only a composed session has a compositor to delay). The camera input is the OUTPUT (server/video/
+// output-input.ts): viewers play it, its recording is the replay. So nothing here stands in for a compositor: the fake ingest connects
+// the camera on its own clock, and the session goes live on that.
+//
 // WHERE IT RUNS. Only on a server and a runner that both have SEAZN_HOSTED_LIVE=true (with SEAZN_VIDEO_ORIGINS naming the server's
 // host): e2e.yml's `e2e-seazn` job. Everywhere else the flag is off, the org has no Seazn pick at all, and the case SKIPS by name — it
-// never passes vacuously. The job also sets CRON_SECRET (the stream tick) and AUTH_SECRET (the compositor stand-in's job token).
+// never passes vacuously. The job also sets CRON_SECRET (the stream tick).
 // The Task 25 replay case at the end of the file is the exception: it reads no flag and runs in either mode (see its note).
 //
-// WHAT IS STOOD IN FOR, AND WHERE. Three providers, each only at its boundary:
-//   * the compositor: its job token and heartbeat (helpers/sponsor-relay-standin.ts's recipe: `jobTokenFor`, every body through the
-//     vendored contract), beating `playing` for the session's life, as the real one beats;
-//   * Cloudflare's recording: the fake ingest finishes one recording of the session's programme input through the fake-ingest control
-//     route (`{ recording: "ready" }`, FakeIngest.addRecording), because nothing in a server process makes a video otherwise;
+// WHAT IS STOOD IN FOR, AND WHERE. Two providers, each only at its boundary:
+//   * Cloudflare's ingest and recording: the fake ingest connects the camera input after its connect delay (held back once, through
+//     the fake-ingest control route's `{ state }`, so the second session can be read while it warms), and finishes one recording of the
+//     session's camera input through the same route (`{ recording: "ready" }`, FakeIngest.addRecording), because nothing in a server
+//     process makes a video otherwise;
 //   * the Stream customer host: `playback.fake.invalid` never resolves, so the spectator's browser is answered by a manifest stand-in
 //     (helpers/seazn-video-seed.ts `stubFakePlaybackHost`). The ADDRESS asserted is always the server's own.
 //
-// SINGLE-SPORT, ONE WIDTH: a Seazn stream reads no sport (the destination, the session and the video route are sport-agnostic) and a
-// composed Go live takes the WHOLE stream-slot pool, so one run at 1280 is the walk; public-fixture.spec.ts and mobile/public-pages
-// cover the player at the other widths.
+// SINGLE-SPORT, ONE WIDTH: a Seazn stream reads no sport (the destination, the session and the video route are sport-agnostic) and the
+// walk takes the WHOLE stream-slot pool (the global stream tick must reach no other test's session), so one run at 1280 is the walk;
+// public-fixture.spec.ts and mobile/public-pages cover the player at the other widths.
 //
-// SECRETS: no job token, cron secret or signed address is ever put in an assertion message or a log line. A signed address is matched
+// SECRETS: no cron secret or signed address is ever put in an assertion message or a log line. A signed address is matched
 // by a boolean poll (`addressIs`), so a red prints true/false, never the URL.
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -40,7 +46,7 @@ import { offeredTargetIds, targetPicker } from "../helpers/stream-target-picker"
 import { FAKE_CONNECT_MS, poolHoldProblem, releaseStreamSlot, takeWholePool } from "../helpers/stream-slot-pool";
 import { NAV_MS, seaznWalkClock } from "../helpers/seazn-hosted-clock";
 import { disposeFakePhones, pairPhoneOnFixture } from "../helpers/fake-capture-phone";
-import { EMPTY_JAR, expectContract, jobTokenFor, releaseStandInOrg, seedStandInOrg, type StandInOrg } from "../helpers/sponsor-relay-standin";
+import { EMPTY_JAR, releaseStandInOrg, seedStandInOrg, type StandInOrg } from "../helpers/sponsor-relay-standin";
 import {
   finishSeaznMatch, lockRecordings, playsHlsNatively, seedPlayableReplays, seedSeaznMatch, signedAddressPattern, signedEmbedPattern,
   stubFakeEmbedHost, stubFakePlaybackHost,
@@ -152,36 +158,11 @@ async function openPhoneTab(page: Page, fixturePath: string): Promise<Locator> {
   return scope.locator("[data-phone-body]");
 }
 
-/** The compositor stand-in's beats for one session: every body through the vendored contract BEFORE it is sent, the reply after.
- *  `keepAlive` beats `playing` at the cadence the session's facts serve (a composed runner that misses three beats is lost);
- *  `stop` silences it and lets a beat on the wire land. Background failures are kept and thrown by `stop`, never swallowed. */
-interface Compositor { sid: string; keepAlive: (intervalMs: number) => void; stop: () => Promise<void> }
-function compositor(org: StandInOrg, sid: string, token: string): Compositor {
-  const PLAYING = { state: "playing", programmePhase: "live" };
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let inFlight: Promise<void> | null = null;
-  const problems: string[] = [];
-  const beat = async (): Promise<void> => {
-    const res = await org.page.request.post(`/api/internal/relay/sessions/${sid}/heartbeat`, { headers: { Authorization: `Bearer ${token}` }, data: PLAYING });
-    if (res.status() !== 200) problems.push(`a keep-alive beat answered HTTP ${res.status()}`);
-  };
-  return {
-    sid,
-    keepAlive(intervalMs) {
-      expectContract("heartbeat", PLAYING, "the stand-in's keep-alive body");
-      timer = setInterval(() => {
-        if (inFlight !== null) return;
-        inFlight = beat().catch((e: unknown) => void problems.push(e instanceof Error ? e.message : String(e))).finally(() => (inFlight = null));
-      }, intervalMs);
-      timer.unref();
-    },
-    async stop() {
-      if (timer !== null) clearInterval(timer);
-      timer = null;
-      await inFlight;
-      expect(problems, "the compositor stand-in's keep-alive beats").toEqual([]);
-    },
-  };
+/** The fake ingest's control over one live input (RELAY_DRIVERS=fake, ENV_NAME local or ci): its scripted state, which overrides the
+ *  connect timer. The walk holds a camera back (`disconnected`) only to read the page while a session warms, and lets it go after. */
+async function scriptInput(page: Page, uid: string, state: "connected" | "disconnected"): Promise<void> {
+  const res = await page.request.post(`/api/internal/relay/fake-ingest/${uid}`, { data: { state } });
+  expect(res.status(), `the fake-ingest control scripted the camera ${state}`).toBe(200);
 }
 
 /** Matches the element's `data-src` against the server's signed address for `uid`, as a boolean: a red never prints the address. */
@@ -236,55 +217,48 @@ async function openViewer(browser: Browser, rig: Rig): Promise<Viewer> {
   };
 }
 
-/** One Go live of the Seazn destination, by tapping it, and the compositor stand-in that makes it live: the session row (one new
- *  one, for Seazn, composed), its facts, the first beat through the vendored contract, the keep-alive, the live pill, and the
- *  programme input the spectator's player will be handed. `whileWarming` (Task 33f) runs between the facts and the first beat, while
- *  the session is still on its way up (nothing but that beat makes it live). */
+/** One Go live of the Seazn destination, by tapping it, as Stage A starts it (decision 22): the session row (one new one, for Seazn,
+ *  passthrough, no score delay), its ONE input (the camera, made and signed: no programme input), and the live pill once the fake
+ *  ingest connects that camera. The camera input is what the spectator's player will be handed. `whileWarming` (Task 33f) runs while
+ *  the camera is held back at the fake ingest, so the session is still on its way up; the camera is let go after it. */
 async function goLiveSeazn(
-  page: Page, body: Locator, rig: Rig, open: OpenSessions, whileWarming?: (sid: string) => Promise<void>,
-): Promise<{ sid: string; token: string; programme: { id: string; uid: string }; compositor: Compositor }> {
+  page: Page, body: Locator, rig: Rig, whileWarming?: (sid: string) => Promise<void>,
+): Promise<{ sid: string; camera: { id: string; uid: string } }> {
   const before = new Set((await withDb((sql) => sql<{ id: string }[]>`select id from fixture_stream_sessions where fixture_id = ${rig.fixtureId}`)).map((r) => r.id));
   await body.getByTestId("stream-go-live").click();
   let sid = "";
   await expect
     .poll(async () => {
-      const rows = (await withDb((sql) => sql<{ id: string; mode: string; destination_kind: string | null }[]>`
-        select id, mode, destination_kind from fixture_stream_sessions where fixture_id = ${rig.fixtureId}`)).filter((r) => !before.has(r.id));
+      const rows = (await withDb((sql) => sql<{ id: string; mode: string; destination_kind: string | null; overlay_delay_ms: number }[]>`
+        select id, mode, destination_kind, overlay_delay_ms from fixture_stream_sessions where fixture_id = ${rig.fixtureId}`)).filter((r) => !before.has(r.id));
       sid = rows[0]?.id ?? "";
-      return rows.map((r) => [r.destination_kind, r.mode]);
-    }, { message: "the tap started one new session, for Seazn, composed", timeout: CALL_MS, intervals: [1_000] })
-    .toEqual([["seazn", "composed"]]);
-  const token = await jobTokenFor(sid);
-  let intervalMs = 0;
+      return rows.map((r) => [r.destination_kind, r.mode, r.overlay_delay_ms]);
+    }, { message: "the tap started one new session, for Seazn, passthrough, with no score delay (Stage A)", timeout: CALL_MS, intervals: [250] })
+    .toEqual([["seazn", "passthrough", 0]]);
+  // A holder, not a `let`: TypeScript does not see the poll's callback assign it, and would narrow a `let` to its `null` initialiser.
+  const found: { camera: { id: string; uid: string } | null } = { camera: null };
   await expect
     .poll(async () => {
-      const res = await page.request.get(`/api/internal/relay/sessions/${sid}`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.status() !== 200) return `HTTP ${res.status()}`;
-      const facts = ((await res.json()) as { data: { overlayUrl?: string; heartbeatIntervalMs?: number } }).data;
-      intervalMs = facts.heartbeatIntervalMs ?? 0;
-      return facts.overlayUrl && intervalMs > 0 ? "facts" : "facts without an overlayUrl or a cadence";
-    }, { message: "the composed session's facts never served", timeout: LIVE_WAIT_MS, intervals: [1_000] })
-    .toBe("facts");
-  if (whileWarming) await whileWarming(sid);
-  const first = { state: "playing", programmePhase: "live" };
-  expectContract("heartbeat", first, "the stand-in's first beat");
-  const beat = await page.request.post(`/api/internal/relay/sessions/${sid}/heartbeat`, { headers: { Authorization: `Bearer ${token}` }, data: first });
-  expect(beat.status(), "the compositor's first beat is taken").toBe(200);
-  expectContract("heartbeatReply", ((await beat.json()) as { data: unknown }).data, "the first beat's reply");
-  const c = compositor(rig.org, sid, token);
-  open.compositors.push(c);
-  c.keepAlive(intervalMs);
+      const rows = await withDb((sql) => sql<{ id: string; role: string; uid: string | null; signed: boolean }[]>`
+        select id, role, ingest_input_id as uid, access is not null as signed from fixture_stream_inputs where session_id = ${sid} order by role`);
+      found.camera = rows[0]?.role === "camera" && rows[0].uid !== null ? { id: rows[0].id, uid: rows[0].uid } : null;
+      return rows.map((r) => ({ role: r.role, made: r.uid !== null, signed: r.signed }));
+    }, { message: "the session's one input is the camera, made and signed; no programme input", timeout: CALL_MS, intervals: [250] })
+    .toEqual([{ role: "camera", made: true, signed: true }]);
+  const cam = found.camera!;
+  if (whileWarming) {
+    await scriptInput(page, cam.uid, "disconnected");
+    await whileWarming(sid);
+    await scriptInput(page, cam.uid, "connected");
+  }
   await expect(body.getByTestId("stream-state-pill"), "the organiser's panel reads live").toHaveText(ui("stream.phone.state.live"), { timeout: LIVE_WAIT_MS });
-  const [programme] = await withDb((sql) => sql<{ id: string; uid: string }[]>`
-    select id, ingest_input_id as uid from fixture_stream_inputs where session_id = ${sid} and role = 'programme' and ingest_input_id is not null`);
-  expect(programme, "premise: the live composed session has its programme input").toBeTruthy();
-  return { sid, token, programme: programme!, compositor: c };
+  return { sid, camera: cam };
 }
 
 // ===========================================================================
 // Teardown: nothing this file opened outlives its test
 // ===========================================================================
-interface OpenSessions { org: StandInOrg; fixtureId: string; compositors: Compositor[] }
+interface OpenSessions { org: StandInOrg; fixtureId: string }
 const rigs: StandInOrg[] = [];
 const sessionsThisTest: OpenSessions[] = [];
 const viewers: BrowserContext[] = [];
@@ -294,13 +268,10 @@ test.afterEach(async () => {
     for (const v of viewers.splice(0)) await v.close().catch(() => {});
     await disposeFakePhones();
     for (const s of sessionsThisTest.splice(0)) {
-      for (const c of s.compositors) await c.stop().catch(() => {});
       const open = await withDb((sql) => sql<{ id: string }[]>`
         select id from fixture_stream_sessions where fixture_id = ${s.fixtureId} and state not in ('completed', 'failed')`);
       for (const { id } of open) {
         await s.org.page.request.post(`/api/v1/fixtures/${s.fixtureId}/stream-sessions/${id}/stop`).catch(() => null);
-        const token = await jobTokenFor(id);
-        await s.org.page.request.post(`/api/internal/relay/sessions/${id}/heartbeat`, { headers: { Authorization: `Bearer ${token}` }, data: { state: "stopped", exitReason: "ended" } }).catch(() => null);
       }
       // A session that will not end never keeps its reservation: forced terminal (V410: a failed session carries no end_reason).
       await withDb(async (sql) => {
@@ -325,13 +296,11 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
   test.skip(process.env.SEAZN_HOSTED_LIVE !== "true", "needs a server and runner with SEAZN_HOSTED_LIVE=true (e2e.yml's e2e-seazn job)");
   const cronSecret = process.env.CRON_SECRET?.trim();
   if (!cronSecret) throw new Error("CRON_SECRET is not set: export the value the server under test was started with (this walk posts the stream tick)");
-  if (!process.env.AUTH_SECRET) throw new Error("AUTH_SECRET is not set: the compositor stand-in mints its job token with the server's own");
   test.setTimeout(WALK_MS);
 
   const rig = await seedRig(browser);
   const page = rig.org.page;
-  const open: OpenSessions = { org: rig.org, fixtureId: rig.fixtureId, compositors: [] };
-  sessionsThisTest.push(open);
+  sessionsThisTest.push({ org: rig.org, fixtureId: rig.fixtureId });
 
   // 1. SEAZN PRE-SELECTED: the organiser opens the match's Stream panel and Seazn is the first destination and the one picked.
   let body = await openPhoneTab(page, rig.fixturePath);
@@ -351,24 +320,24 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
   await expect(matchPage(viewer.page), "the match page itself is there").toBeVisible();
   await expectNoHorizontalScroll(viewer.page);
 
-  // 3. GO LIVE, by tapping it. Go live needs a paired phone (W5); a composed Go live takes the whole pool first.
+  // 3. GO LIVE, by tapping it. Go live needs a paired phone (W5); the walk takes the whole pool first (the global tick in step 7).
   const phone = await pairPhoneOnFixture(page, rig.fixturePath);
   body = await openPhoneTab(page, rig.fixturePath);
   await expect(targetPicker(body), "still Seazn after the reload").toHaveAttribute("data-value", rig.seaznId);
   const pool = await takeWholePool(POOL_HOLD, { creditsKeyWaitMs: CREDITS_KEY_WAIT_MS });
-  const first = await goLiveSeazn(page, body, rig, open);
-  // Task 46: the phone's own beat answer, through the real beats route and the contract twin, tells what the relay last said —
-  // the compositor stand-in beats `programmePhase: "live"`.
+  const first = await goLiveSeazn(page, body, rig);
+  // Stage A (decision 21), through the real beats route and the contract twin: the phone's live answer says the PHONE draws the score,
+  // and carries no programme phase, since no compositor runs to report one (Task 46's phase is a composed session's).
   await expect.poll(async () => {
     const a = (await phone.beat()).ok;
     if (a === null) return "refused";
-    return a.state === "go-live" || a.state === "live" ? (a.delivery?.programmePhase ?? "no delivery") : a.state;
-  }, { message: "the phone's live answer carries the relay's programme phase", timeout: CALL_MS, intervals: [1_000] }).toBe("live");
+    return a.state === "go-live" || a.state === "live" ? `${a.scoreSource} / ${a.delivery?.programmePhase ?? "no programme phase"}` : a.state;
+  }, { message: "the phone's live answer: the phone draws the score, and no programme phase", timeout: CALL_MS, intervals: [1_000] }).toBe("phone / no programme phase");
 
-  // 4. THE OPEN PAGE TURNS LIVE on its next read, without a reload: the server's own signed address for the programme input, in the
-  //    player and reaching it, on a player that has not failed. The page has shown nothing since it opened, but it is within the hour
-  //    of its kick-off, so its reads stayed on the floor (re-review N1): a viewer who keeps watching sees Go live within ONE read.
-  await expect.poll(addressIs(player, first.programme.uid), { message: "the open page's player holds the signed address for the programme input", timeout: ONE_RE_READ_MS }).toBe(true);
+  // 4. THE OPEN PAGE TURNS LIVE on its next read, without a reload: the server's own signed address for the camera input (the output, in
+  //    passthrough), in the player and reaching it, on a player that has not failed. The page has shown nothing since it opened, but it is
+  //    within the hour of its kick-off, so its reads stayed on the floor (re-review N1): a viewer who keeps watching sees Go live within ONE read.
+  await expect.poll(addressIs(player, first.camera.uid), { message: "the open page's player holds the signed address for the camera input", timeout: ONE_RE_READ_MS }).toBe(true);
   await expect(region, "the region is the LIVE one").toHaveAttribute("aria-label", pub("seaznVideo.live"));
   // Task 33c (owner 2026-11-23): while the VIDEO is live, one line under the player says how far it runs behind the live action, inside the live
   // region and below the picture (never over it). Before kick-off (step 2) there was no region at all, so no line either.
@@ -385,21 +354,18 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
     return { top: r.top + window.scrollY, height: r.height };
   }, selector);
   const livePlace = await placeOf('[data-testid="seazn-player"]');
-  await expect.poll(viewer.reached(first.programme.uid), { message: "the live address reached the browser's player", timeout: CALL_MS }).toBe(true);
+  await expect.poll(viewer.reached(first.camera.uid), { message: "the live address reached the browser's player", timeout: CALL_MS }).toBe(true);
   await expect(region.locator("iframe"), "a Seazn stream is never an embed").toHaveCount(0);
   expect(await viewer.neverFailed(), "the live player never failed").toBe(true);
   expect(await viewer.sameDocument(), "no reload between kick-off and live").toBe(true);
   await expectNoHorizontalScroll(viewer.page);
 
-  // 5. STOP, by tapping it. The compositor's keep-alive is silenced first, and its last beat (`ended`) follows the organiser's stop.
-  await first.compositor.stop();
+  // 5. STOP, by tapping it.
   await body.getByTestId("stream-stop").click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: ui("stream.phone.stop"), exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: CALL_MS });
-  const last = await page.request.post(`/api/internal/relay/sessions/${first.sid}/heartbeat`, { headers: { Authorization: `Bearer ${first.token}` }, data: { state: "stopped", exitReason: "ended" } });
-  expect([200, 410], "the compositor's last beat is taken, or the session had already ended").toContain(last.status());
   await expect
     .poll(async () => {
       await page.request.get(`/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`).catch(() => null);
@@ -428,10 +394,10 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
   expect(await viewer.neverFailed(), "the live player left on a scheduled read, never by failing").toBe(true);
   expect(await viewer.sameDocument(), "no reload between live and ended").toBe(true);
 
-  // 7. THE RECORDING: Cloudflare (the fake) finishes one of the programme input, and the stream tick's Seazn pass locks it. The tick is
-  //    GLOBAL, so it runs only once every key is this test's — the pool since before the Go live, stream-credits' now (W22's
-  //    exclusion, capture-phone.spec.ts) — and no other org has a session open.
-  const made = await page.request.post(`/api/internal/relay/fake-ingest/${first.programme.uid}`, { data: { recording: "ready" } });
+  // 7. THE RECORDING: Cloudflare (the fake) finishes one of the camera input (the output, in passthrough), and the stream tick's Seazn
+  //    pass locks it. The tick is GLOBAL, so it runs only once every key is this test's — the pool since before the Go live,
+  //    stream-credits' now (W22's exclusion, capture-phone.spec.ts) — and no other org has a session open.
+  const made = await page.request.post(`/api/internal/relay/fake-ingest/${first.camera.uid}`, { data: { recording: "ready" } });
   expect(made.status(), "the fake-ingest control finished a recording (RELAY_DRIVERS=fake, ENV_NAME local or ci)").toBe(200);
   const { videoId } = ((await made.json()) as { data: { videoId: string } }).data;
   expect(videoId, "the control named the recording").toBeTruthy();
@@ -449,7 +415,7 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
     await creditsKey.release();
   }
   const locked = await withDb((sql) => sql<{ input_row_id: string }[]>`select input_row_id from seazn_locked_videos where cf_video_id = ${videoId}`);
-  expect(locked.map((r) => r.input_row_id), "locked once, on this session's programme input").toEqual([first.programme.id]);
+  expect(locked.map((r) => r.input_row_id), "locked once, on this session's camera input").toEqual([first.camera.id]);
   // Hold 1 ends: the session is terminal and the tick has run. The replay check below needs no slot.
   await releaseStreamSlot();
 
@@ -467,12 +433,12 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
   await expectNoHorizontalScroll(viewer.page);
 
   // 9. A SECOND GO LIVE (I1): the organiser starts another; the page that is playing the first half's recording turns to the NEW
-  //    programme input's live player on its next read — not at the recording token's refresh point, ~55 minutes on.
+  //    camera input's live player on its next read — not at the recording token's refresh point, ~55 minutes on.
   await takeWholePool(POOL_HOLD, { creditsKeyWaitMs: CREDITS_KEY_WAIT_MS });
   await body.getByTestId("stream-again").click();
   await expect(body.getByTestId("stream-state-pill"), "back to a fresh Go live").toHaveText(ui("stream.phone.state.idle"), { timeout: CALL_MS });
   await expect(targetPicker(body), "the match's pick is still Seazn").toHaveAttribute("data-value", rig.seaznId);
-  // 9a. BEFORE IT IS LIVE (Task 33f): while the second session warms (the stand-in has not beaten `playing` yet), a fresh look at the
+  // 9a. BEFORE IT IS LIVE (Task 33f): while the second session warms (its camera held back at the fake ingest), a fresh look at the
   //     match page shows the held box saying the LIVE video is coming. The page is ISR (revalidate 30 s) and nothing has asked for its
   //     HTML since step 2, minutes ago, so the first look is answered stale and starts a fresh render; a later look carries the warming
   //     session. Read in the server HTML, the first paint a viewer opening the page now gets (the island's first read then shows the
@@ -491,18 +457,17 @@ test("Seazn pre-selected → a spectator opens the page before kick-off → Go l
     const [still] = await withDb((sql) => sql<{ state: string }[]>`select state from fixture_stream_sessions where id = ${sid}`);
     expect(still?.state, "premise: and the session was not live yet when the page was read").not.toBe("live");
   };
-  const second = await goLiveSeazn(page, body, rig, open, lookWhileWarming);
-  expect(second.programme.uid, "premise: a new session publishes to a new programme input").not.toBe(first.programme.uid);
-  await expect.poll(addressIs(player, second.programme.uid), { message: "the open page's player holds the NEW programme input's signed address", timeout: ONE_RE_READ_MS }).toBe(true);
+  const second = await goLiveSeazn(page, body, rig, lookWhileWarming);
+  expect(second.camera.uid, "premise: a new session publishes to a new camera input").not.toBe(first.camera.uid);
+  await expect.poll(addressIs(player, second.camera.uid), { message: "the open page's player holds the NEW camera input's signed address", timeout: ONE_RE_READ_MS }).toBe(true);
   await expect(region, "the region is the LIVE one again").toHaveAttribute("aria-label", pub("seaznVideo.live"));
   await expect(region.getByTestId("seazn-video-delay"), "Task 33c: live again, so the delay line is back").toHaveText(DELAY_LINE);
-  await expect.poll(viewer.reached(second.programme.uid), { message: "the second live address reached the browser's player", timeout: CALL_MS }).toBe(true);
+  await expect.poll(viewer.reached(second.camera.uid), { message: "the second live address reached the browser's player", timeout: CALL_MS }).toBe(true);
   expect(await viewer.neverFailed(), "the page turned live on a scheduled read, never by a failing player").toBe(true);
   expect(await viewer.sameDocument(), "no reload between the replay and the second live").toBe(true);
 
   // 10. NOWHERE BUT SEAZN: no YouTube broadcast, and no output added to any input, for this match. The provider-call rows are recorded
-  //     (positive pair: the inputs EACH session made are there — by session, since one composed provision alone makes two, its camera
-  //     and its programme), so the zero is a reading, not an absent table.
+  //     (positive pair: the input EACH session made is there — by session, its camera), so the zero is a reading, not an absent table.
   const calls = async () => withDb((sql) => sql<{ session_id: string; operation: string; n: number }[]>`
     select c.session_id, c.operation, count(*)::int as n from stream_provider_calls c
       join fixture_stream_sessions s on s.id = c.session_id

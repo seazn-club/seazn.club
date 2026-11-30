@@ -46,25 +46,25 @@ export function seaznWalkClock(fakeConnectMs: number): SeaznWalkClock {
   const budget = poolBudget(fakeConnectMs);
   const CREDITS_KEY_WAIT_MS = budget.cycleMs;
   const FRESH_PAGE_MS = NAV_MS;
-  /** One Go live, tap to a live panel: the session row, the composed session's facts, the stand-in's first beat, the live pill. */
-  const GO_LIVE_MS = CALL_MS + LIVE_WAIT_MS + CALL_MS + LIVE_WAIT_MS;
-  /** One Stop, tap to an Ended panel: the dialog, the stand-in's last beat, the session completing, the Ended pill. */
-  const STOP_MS = CALL_MS + CALL_MS + END_MS + CALL_MS;
+  /** One Go live, tap to a live panel (Stage A: passthrough, no compositor): the session row, its camera input, the live pill once the
+   *  fake ingest connects the camera. */
+  const GO_LIVE_MS = CALL_MS + CALL_MS + LIVE_WAIT_MS;
+  /** One Stop, tap to an Ended panel: the dialog, the session completing, the Ended pill. */
+  const STOP_MS = CALL_MS + END_MS + CALL_MS;
   /** The stream tick under W22's exclusion: the recording control, stream-credits' key, the tick. */
   const TICK_MS = CALL_MS + CREDITS_KEY_WAIT_MS + CALL_MS;
-  /** The afterEach's end of an open session: the stop, the last beat, the forced terminal. */
-  const TEARDOWN_MS = 3 * CALL_MS;
-  // The two holds, one term per wait in step order. A composed session reserves two matches of recording (R2004), so each Go live
-  // takes the WHOLE pool, as every composed walkthrough does (overlay-compositor.spec.ts). The pairing and the panel's reload come
-  // before the first, and the pool is given back between them — once the first session is terminal and the tick has run — so the
-  // replay check holds no slot.
-  //  1. the first Go live; the open page turning live, its address reaching the player; the Stop; the open page losing the live
-  //     player; the tick;
-  //  2. Start another's idle pill; the second Go live, with a fresh look at the public page while it warms (Task 33f: between its
-  //     facts and its first beat); the open page turning live again, its address reaching the player; the provider-call poll; the
-  //     teardown.
-  const HOLD_1_MS = GO_LIVE_MS + ONE_RE_READ_MS + CALL_MS + STOP_MS + ONE_RE_READ_MS + TICK_MS;
-  const HOLD_2_MS = CALL_MS + GO_LIVE_MS + FRESH_PAGE_MS + ONE_RE_READ_MS + CALL_MS + CALL_MS + TEARDOWN_MS;
+  /** The afterEach's end of an open session: the stop, the forced terminal. */
+  const TEARDOWN_MS = 2 * CALL_MS;
+  // The two holds, one term per wait in step order. The walk takes the WHOLE pool for each Go live, since its stream tick is global
+  // and must reach no other test's session. The pairing and the panel's reload come before the first, and the pool is given back
+  // between them — once the first session is terminal and the tick has run — so the replay check holds no slot.
+  //  1. the first Go live; the phone's beat; the open page turning live, its address reaching the player; the Stop; the open page
+  //     losing the live player; the tick;
+  //  2. Start another's idle pill; the second Go live, with its camera held back at the fake ingest and let go (two control calls)
+  //     around a fresh look at the public page while it warms (Task 33f); the open page turning live again, its address reaching the
+  //     player; the provider-call poll; the teardown.
+  const HOLD_1_MS = GO_LIVE_MS + CALL_MS + ONE_RE_READ_MS + CALL_MS + STOP_MS + ONE_RE_READ_MS + TICK_MS;
+  const HOLD_2_MS = CALL_MS + GO_LIVE_MS + 2 * CALL_MS + FRESH_PAGE_MS + ONE_RE_READ_MS + CALL_MS + CALL_MS + TEARDOWN_MS;
   // The walk, in step order: the seed; the fixture page; the spectator's page before kick-off and its first read; the pairing and the
   // panel's reload; the first hold (and its wait for the pool); the replay showing and its address reaching the player (outside any
   // hold); the second hold (and its wait).
@@ -74,9 +74,11 @@ export function seaznWalkClock(fakeConnectMs: number): SeaznWalkClock {
 }
 
 /** streaming-destinations.spec.ts case 13 (Task 38, the club's Score style and timing), one width: the seed; the Streaming page, its reload,
- *  the match page, the viewer's sign-in and Streaming page (6 loads); the style, the timing, their API reads, the match's two saves and
- *  reads, the viewer's read (8 round trips). Kept here so the spec's own test timeout and e2e-seazn's job timeout are ONE derivation. */
+ *  the match page, the viewer's sign-in and Streaming page (6 loads); the match's stored score, the style, the timing (through the API:
+ *  Stage A offers no timing control), their API reads,
+ *  the viewer's read (6 round trips: Stage A took the match's own saves off its Phone tab). Kept here so the spec's own test timeout and
+ *  e2e-seazn's job timeout are ONE derivation. */
 export const CLUB_STYLE_CASE_NAVS = 6;
-export const CLUB_STYLE_CASE_SAVES = 8;
+export const CLUB_STYLE_CASE_SAVES = 6;
 export const CLUB_STYLE_WIDTHS = [320, 768, 1280] as const;
 export const clubStyleCaseMs = (): number => SEED_MS + CLUB_STYLE_CASE_NAVS * NAV_MS + CLUB_STYLE_CASE_SAVES * POLL_WAIT_MS;
