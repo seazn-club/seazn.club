@@ -13,18 +13,20 @@
 // R4 S6 (sponsors on stream, spec 2026-10-27 §3.4): sponsor cards ride this SAME
 // queue, behind score moments. Three rules, and nothing else changes for a
 // queue that holds no sponsor moment:
-//   1. Score first. The queue is kept partitioned — every score moment ahead of
-//      every sponsor moment, each part in arrival order — so a score moment
-//      arriving while a card waits jumps it, and one raised by the same event
-//      as the break (a cricket over's end-of-over card, a goal's slab, a
-//      set-won slab) airs first whatever order the stage hands them over in.
+//   1. Score first, then the break in the DESIGN's order (per-sport overlay T3, spec §6.4). The queue is kept
+//      partitioned by `queueRank` — score moments, the toss and the batter card first (rank 0), then each break item
+//      at its index in the design's `breakOrder` (cricket: over card, innings card, sponsor), each rank in arrival
+//      order — so a score moment arriving while a card waits jumps it, and the break's own items air in the design's
+//      order whatever order the stage hands them over in. Nothing preempts a showing over or innings card: a score
+//      moment queues behind it (C3); only a sponsor card yields to the score (rule 2).
 //   2. The pre-empt guard. A fresh score moment arriving while a card is on air
 //      (folding in or holding) sends the card straight to `out` and records it
 //      in `cutShort`. "Never covering a score change" is this guard.
 //   3. The stale cut. A card that has waited longer than `SPONSOR_STALE_MS` by
 //      the time it would air has missed its break: it is dropped, and stays
-//      seen. The wait is timed on THIS page's clock from when the card was
-//      queued — never against the event's server timestamp, which `?delay=`
+//      seen. The wait is timed on THIS page's clock from the later of when the card was
+//      queued and when the last break card ahead of it (an over or innings card) left the air — its SLOT opening
+//      (per-sport overlay T3, C3) — never against the event's server timestamp, which `?delay=`
 //      (up to 5 min) and an OBS machine's own clock would both skew.
 //
 // R4 S7 fix round 1 (ruling m4): a fourth, `holdSponsors`. While the stage
@@ -34,8 +36,10 @@
 // air past them. When the card goes, the next promotion airs a card that has
 // waited no longer than `SPONSOR_STALE_MS`; one that waited longer is dropped by
 // rule 3. The scene's own sponsor path is the carousel.
-import { isSponsorMomentId, type MomentPriority, type OverlayMoment } from "@/lib/overlay-moments";
+import type { MomentPriority, OverlayMoment, PositionProducer } from "@/lib/overlay-moments";
 import { SPONSOR_STALE_MS } from "@/lib/sponsor-plan";
+import { isProvenUndone, momentSource, onAirKindOf, type MomentRead } from "@/lib/overlay-incoming";
+import type { BreakItemKind } from "./designs/types";
 
 /** `in` — folding on. `hold` — fully shown. `out` — folding off. The three are
  *  a CONTRACT, not an implementation detail: they reach the DOM as
@@ -88,20 +92,36 @@ export interface MomentQueueState {
   cutShort: string[];
   /** R4 S7 fix round 1 (ruling m4): a match card is up, so no sponsor card airs (see the header, rule 4). */
   holdSponsors: boolean;
+  /**
+   * Per-sport overlay T3 (R40 rule 2): every accepted POSITION-keyed id (`OverlayMoment.retractBy`), with the producer
+   * whose position proves it undone. Keys ⊆ `seen`. These are the ONLY ids `sync` ever forgets — and only when the
+   * read's position for that producer falls below the id's seq. A ledger-keyed id (a slab, a sponsor, the innings card)
+   * is never in here and never leaves `seen` (rule 1): a voided event never returns, and a redo is a new seq.
+   */
+  retractBy: Readonly<Record<string, PositionProducer>>;
 }
 
 export type QueueAction =
-  | { type: "enqueue"; moments: readonly OverlayMoment[]; now: number; foldMs: number; holdMs: number }
+  | {
+      type: "enqueue";
+      moments: readonly OverlayMoment[];
+      now: number;
+      foldMs: number;
+      holdMs: number;
+      /** The design's break order (`SportDesign.breakOrder`): the queue's rank for each break item (`queueRank`). */
+      breakOrder: readonly BreakItemKind[];
+    }
   | { type: "tick"; now: number; foldMs: number; holdMs: number }
-  /** Drop / fold away anything no longer in the live window (scorer undo). */
-  | { type: "sync"; live: readonly OverlayMoment[]; now: number; foldMs: number; holdMs: number }
+  /** Per-sport overlay T3 (R40 rule 3): drop / fold away an id the read no longer lists — ONLY when that id's source is
+   *  known on the read (`read`, `stageRead` over the same snapshot); forget a position-keyed id whose position fell. */
+  | { type: "sync"; live: readonly OverlayMoment[]; read: MomentRead; now: number; foldMs: number; holdMs: number }
   /** R2005 (spec §4.8, D14): a scene whose `momentsFire` is false (Final) marks every new moment SEEN and queues none
    *  of them, so none can air later either — not when the scene ends, not on the next poll. */
   | { type: "discard"; moments: readonly OverlayMoment[] }
   /** Owner ruling (4), 2026-10-19 (PR #982 review round 1, item 8): Final arrives — a moment already QUEUED must not
-   *  play under it. The queue is dropped; every dropped id stays SEEN (a re-sent window cannot queue it again). A scorer's
-   *  undo still forgets a dropped SCORE moment's id through `sync`; a dropped SPONSOR card's id is never forgotten (R4 S6
-   *  fix round 1, see `sync`), so a flushed card never airs, undo or not. The slab already on air keeps its own run. */
+   *  play under it. The queue is dropped; every dropped id stays SEEN (a re-sent window cannot queue it again). Only a
+   *  position-keyed id (an over card) is ever forgotten after it, by `sync` once its position falls (R40 rule 2); a
+   *  ledger id never is, so a flushed slab or card never airs, undo or not. The slab already on air keeps its own run. */
   | { type: "flush" }
   /** R4 S6, for the operator console's "Skip this card" (C4 dispatches it — inert until then). Folds ONLY the named
    *  sponsor moment: on air → `out` and `cutShort`; queued → removed (it stays seen, so it never airs). A score moment
@@ -121,16 +141,52 @@ export const INITIAL: MomentQueueState = {
   queuedAt: {},
   cutShort: [],
   holdSponsors: false,
+  retractBy: {},
 };
 
 /**
  * A moment's identity.
  *
- * `seq` AND `kind`, because ONE event can raise TWO moments: a set-winning
+ * `seq` AND a second half, because ONE event can raise TWO moments: a set-winning
  * point carries both the set won and the match point it opens, on the same
  * sequence number. Keyed on `seq` alone, one of them would be silently dropped.
+ *
+ * Per-sport overlay T3 (R58): the second half is the moment's SLOT — its rule's declared family — when it has one, so a
+ * correction that changes the kind (a FOUR corrected to a SIX, both `ball`) keeps the id and never re-airs. A moment
+ * with no slot (a sponsor, the over card, the toss) keys on its kind, exactly as before; a sponsor's id is therefore
+ * still `lib/sponsor-moment-id.ts`'s `<seq>:sponsor.<breakKind>`.
  */
-export const momentIdOf = (moment: OverlayMoment): string => `${moment.seq}:${moment.kind}`;
+export const momentIdOf = (moment: OverlayMoment): string => `${moment.seq}:${moment.slot ?? moment.kind}`;
+
+/**
+ * Per-sport overlay T3 (R56, R58): what a moment LOOKS like — everything but its identity. `sync` swaps a kept id's
+ * moment for the read's when this differs (a correction: the dismissal changed, the FOUR became a SIX), keeping its
+ * phase, its hold's start and its place in the queue. The same producer builds the same object for the same facts, so
+ * an unchanged face compares equal and `sync` returns the same state.
+ */
+export function faceKey(m: OverlayMoment): string {
+  return JSON.stringify(m);
+}
+
+/** The break item a moment is, or null for a score moment, the toss and the batter card (they are not break items). */
+function breakItemOf(m: OverlayMoment): BreakItemKind | null {
+  const kind = onAirKindOf(m);
+  return kind === "over-card" || kind === "innings-card" || kind === "sponsor" ? kind : null;
+}
+
+/**
+ * Per-sport overlay T3 (spec §6.4, C3): the queue's partition key. Score moments, the toss and the batter card rank 0;
+ * a break item ranks at its index in the design's `breakOrder` + 1. A break item the design does not order THROWS, by
+ * name: the core stages only what the design draws (`draws`), so reaching here with one is a design whose `draws` and
+ * `breakOrder` disagree — and a guessed rank would air a sponsor over its break card.
+ */
+export function queueRank(m: OverlayMoment, breakOrder: readonly BreakItemKind[]): number {
+  const item = breakItemOf(m);
+  if (item === null) return 0;
+  const at = breakOrder.indexOf(item);
+  if (at < 0) throw new Error(`queueRank: break item "${item}" (${momentIdOf(m)}) is not in the design's breakOrder`);
+  return at + 1;
+}
 
 const idOf = momentIdOf;
 
@@ -151,9 +207,34 @@ const priorityOf = (moment: OverlayMoment): MomentPriority => moment.priority ??
 
 const isSponsor = (moment: OverlayMoment): boolean => priorityOf(moment) === "sponsor";
 
-/** Rule 1: every score moment ahead of every sponsor moment, each part in its own arrival order. */
-function scoreFirst(queue: readonly OverlayMoment[]): OverlayMoment[] {
-  return [...queue.filter((m) => !isSponsor(m)), ...queue.filter(isSponsor)];
+/** Rule 1: the queue partitioned by `queueRank`, each rank in its own arrival order (a stable sort). */
+function byRank(queue: readonly OverlayMoment[], breakOrder: readonly BreakItemKind[]): OverlayMoment[] {
+  return queue
+    .map((m, i) => ({ m, i, r: queueRank(m, breakOrder) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.m);
+}
+
+/** C3: a break card (over or innings card) leaving the air opens the slot behind it — each queued sponsor's stale clock
+ *  restarts at `now` unless it was queued later. */
+function openSlot(state: MomentQueueState, leaving: OverlayMoment | null, now: number): MomentQueueState {
+  const item = leaving === null ? null : breakItemOf(leaving);
+  if (item !== "over-card" && item !== "innings-card") return state;
+  const queuedAt: Record<string, number> = { ...state.queuedAt };
+  for (const id of Object.keys(queuedAt)) queuedAt[id] = Math.max(queuedAt[id]!, now);
+  return { ...state, queuedAt };
+}
+
+/** The `retractBy` entries of the newly accepted moments that carry one (rule 2). */
+function retractByOf(
+  base: Readonly<Record<string, PositionProducer>>,
+  accepted: readonly OverlayMoment[],
+): Readonly<Record<string, PositionProducer>> {
+  const positional = accepted.filter((m) => m.retractBy !== undefined);
+  if (positional.length === 0) return base;
+  const out: Record<string, PositionProducer> = { ...base };
+  for (const m of positional) out[idOf(m)] = m.retractBy!;
+  return out;
 }
 
 /** The waits of the cards still in `queue` — so `queuedAt` never outlives its card. */
@@ -213,6 +294,7 @@ function promote(state: MomentQueueState, now: number, foldMs: number): MomentQu
       seen: state.seen,
       cutShort: state.cutShort,
       holdSponsors: state.holdSponsors,
+      retractBy: state.retractBy,
       revision,
     };
   }
@@ -226,6 +308,7 @@ function promote(state: MomentQueueState, now: number, foldMs: number): MomentQu
     queuedAt: waitsOf(rest, state.queuedAt),
     cutShort: state.cutShort,
     holdSponsors: state.holdSponsors,
+    retractBy: state.retractBy,
   };
 }
 
@@ -234,51 +317,56 @@ export function momentQueueReducer(
   action: QueueAction,
 ): MomentQueueState {
   if (action.type === "sync") {
-    // Undo / void: the transport's live window no longer carries this id.
-    // Drop it from the queue, fold the current slab off if it was struck, and
-    // forget EVERY id absent from live in `seen` — including moments that
-    // already rode out while idle. Otherwise an end-of-over that finished its
-    // natural hold stays in `seen` after undo, and undo+recomplete cannot
-    // re-air (same over number, new completion). Pair beats (`.bis`) leave
-    // together because both ids drop from live at once.
+    // Per-sport overlay T3 (R40, Calls rules 1–3; R56). An id the read no longer lists is dropped (queued) or pulled
+    // (on air) ONLY when the source that produces it is KNOWN on this read: an empty or short answer from a source that
+    // fell back proves nothing (a false empty window, a plan that threw), so its items keep their place and their hold.
     //
-    // R4 S6 fix round 1: a SPONSOR id is never forgotten. The reason above does
-    // not apply to it — its id keys on the break's own ledger seq, so a new
-    // break is a new id — and its airing leaves `live` for reasons that are not
-    // an undo: the plan lists only the recent window (8 events), and a poll can
-    // carry a null plan. Forgetting it put a card that had already aired back on
-    // air minutes after its break, and proof of play would count it twice.
-    const live = new Set(action.live.map(idOf));
-    const queue = state.queue.filter((m) => live.has(idOf(m)));
-    const currentGone = state.current !== null && !live.has(idOf(state.current));
-    const seen = state.seen.filter((id) => live.has(id) || isSponsorMomentId(id));
-    const queueShrunk = queue.length !== state.queue.length;
-    const seenShrunk = seen.length !== state.seen.length;
-    if (!currentGone && !queueShrunk && !seenShrunk) return state;
+    // `seen` forgets ONLY a position-keyed id whose producer's position fell below it (`isProvenUndone`) — the over
+    // card of an over that was undone, so its redo airs once. A LEDGER id (a slab, a sponsor, the innings card) is never
+    // forgotten: a voided event never returns and a redo is a new seq, so forgetting one could only re-air a finished
+    // moment (P17: a FOUR back in the window after the newest event was undone).
+    //
+    // R56: a kept id whose listed moment LOOKS different (a correction: the same id, a new face) is swapped in place —
+    // the phase, the hold's start and the queue order are kept, so it never airs twice and is never cut.
+    const read = action.read;
+    const listed = new Map(action.live.map((m) => [idOf(m), m]));
+    const keep = (m: OverlayMoment): boolean => listed.has(idOf(m)) || !read.known[momentSource(m)];
+    const faceOf = (m: OverlayMoment): OverlayMoment => {
+      const l = listed.get(idOf(m));
+      return l !== undefined && l !== m && faceKey(l) !== faceKey(m) ? l : m;
+    };
+    const kept = state.queue.filter(keep);
+    const queue = kept.map(faceOf);
+    const queueChanged = kept.length !== state.queue.length || queue.some((m, i) => m !== kept[i]);
+    const currentGone = state.current !== null && !keep(state.current);
+    const current = state.current === null || currentGone ? state.current : faceOf(state.current);
+    const currentSwapped = current !== state.current;
+    const forget = new Set(
+      Object.entries(state.retractBy)
+        .filter(([id, by]) => isProvenUndone(id, by, read))
+        .map(([id]) => id),
+    );
+    if (!currentGone && !currentSwapped && !queueChanged && forget.size === 0) return state;
 
     const revision = state.revision + 1;
     const queuedAt = waitsOf(queue, state.queuedAt);
+    const seen = forget.size === 0 ? state.seen : state.seen.filter((id) => !forget.has(id));
+    const retractBy =
+      forget.size === 0 ? state.retractBy : Object.fromEntries(Object.entries(state.retractBy).filter(([id]) => !forget.has(id)));
+    const base = { ...state, current, queue, queuedAt, seen, retractBy, revision };
 
-    if (currentGone && state.current !== null) {
-      // Already folding out — keep the out phase; just drop queue + seen.
-      if (state.phase === "out") {
-        return { ...state, queue, queuedAt, seen, revision };
-      }
+    if (currentGone && state.current !== null && state.phase !== "out") {
       return {
-        ...state,
-        queue,
-        queuedAt,
-        seen,
+        ...base,
         phase: "out",
         deadline: action.now + action.foldMs,
         // Controller ruling 2026-10-31: a sponsor card struck off air by an undo of its break ran short too — the
         // sponsor report must not claim a full showing.
         cutShort: isSponsor(state.current) ? [...state.cutShort, idOf(state.current)] : state.cutShort,
-        revision,
       };
     }
-
-    return { ...state, queue, queuedAt, seen, revision };
+    // Already folding out keeps its out phase; a swapped face keeps its phase and deadline.
+    return base;
   }
 
   if (action.type === "holdSponsors") {
@@ -319,15 +407,20 @@ export function momentQueueReducer(
     // Seen, never queued. The batch is deduped the way `enqueue` dedupes it, and an id already seen changes nothing —
     // so a poll that re-sends the window is not a state change (no re-render, no timer).
     const seen = new Set(state.seen);
-    const fresh: string[] = [];
+    const fresh: OverlayMoment[] = [];
     for (const moment of action.moments) {
       const id = idOf(moment);
       if (seen.has(id)) continue;
       seen.add(id);
-      fresh.push(id);
+      fresh.push(moment);
     }
     if (fresh.length === 0) return state;
-    return { ...state, seen: [...state.seen, ...fresh], revision: state.revision + 1 };
+    return {
+      ...state,
+      seen: [...state.seen, ...fresh.map(idOf)],
+      retractBy: retractByOf(state.retractBy, fresh),
+      revision: state.revision + 1,
+    };
   }
 
   if (action.type === "enqueue") {
@@ -347,9 +440,10 @@ export function momentQueueReducer(
     for (const moment of fresh) if (isSponsor(moment)) queuedAt[idOf(moment)] = action.now;
     const next: MomentQueueState = {
       ...state,
-      queue: scoreFirst([...state.queue, ...fresh]),
+      queue: byRank([...state.queue, ...fresh], action.breakOrder),
       queuedAt,
       seen: [...state.seen, ...fresh.map(idOf)],
+      retractBy: retractByOf(state.retractBy, fresh),
       revision: state.revision + 1,
     };
     // A moment arriving while one is on air QUEUES. Interrupting the slab on
@@ -398,5 +492,5 @@ export function momentQueueReducer(
       revision: state.revision + 1,
     };
   }
-  return promote(state, action.now, action.foldMs);
+  return promote(openSlot(state, state.current, action.now), action.now, action.foldMs);
 }

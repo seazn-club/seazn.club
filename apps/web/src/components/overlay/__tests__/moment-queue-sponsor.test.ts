@@ -30,10 +30,14 @@ import {
 } from "@/lib/sponsor-plan";
 import { INITIAL, momentIdOf, momentQueueReducer as reduce, type MomentQueueState, type QueueAction } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
+import type { OverlayClosedOver } from "@/lib/overlay-cricket";
+import { LEGACY_BREAK_ORDER, readOf } from "./_reads";
 
 const F = OVERLAY_MOMENT_FOLD_MS;
 const H = OVERLAY_MOMENT_HOLD_MS;
 const T = { foldMs: F, holdMs: H };
+/** Per-sport overlay T3 (R40): a KNOWN read — every source known, so `sync` pulls an absent id. */
+const KNOWN = readOf();
 
 const m = (seq: number, kind = "goal", holdMs?: number): OverlayMoment => ({
   seq,
@@ -61,7 +65,7 @@ function sp(seq: number, d: BreakDecl = OVER_END): OverlayMoment {
 }
 
 const enqueue = (s: MomentQueueState, moments: readonly OverlayMoment[], now: number, foldMs = F) =>
-  reduce(s, { type: "enqueue", moments, now, foldMs, holdMs: H });
+  reduce(s, { type: "enqueue", moments, now, foldMs, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
 const tick = (s: MomentQueueState, now: number, foldMs = F) => reduce(s, { type: "tick", now, foldMs, holdMs: H });
 const skip = (s: MomentQueueState, momentId: string, now: number, foldMs = F) =>
   reduce(s, { type: "skip", momentId, now, foldMs });
@@ -305,51 +309,54 @@ describe("Final, reduced motion, sync — sponsor moments are moments like any o
     // The sponsor report must not claim a full showing for a card that ran short.
     let s = enqueue(INITIAL, [sp(8)], 0);
     s = tick(s, F); // holding
-    s = reduce(s, { type: "sync", live: [], now: 2_000, ...T });
+    s = reduce(s, { type: "sync", live: [], read: KNOWN, now: 2_000, ...T });
     expect(s).toMatchObject({ phase: "out", deadline: 2_000 + F });
     expect(s.cutShort).toEqual([momentIdOf(sp(8))]);
     // Folding in counts too.
     s = enqueue(INITIAL, [sp(8)], 0);
-    s = reduce(s, { type: "sync", live: [], now: 100, ...T });
+    s = reduce(s, { type: "sync", live: [], read: KNOWN, now: 100, ...T });
     expect(s.cutShort).toEqual([momentIdOf(sp(8))]);
   });
 
   it("an undo records nothing for a score slab, nor for a card already folding out on its own", () => {
     let s = enqueue(INITIAL, [m(1, "six")], 0);
     s = tick(s, F);
-    s = reduce(s, { type: "sync", live: [], now: 1_000, ...T });
+    s = reduce(s, { type: "sync", live: [], read: KNOWN, now: 1_000, ...T });
     expect(s.phase, "premise: the slab is struck off").toBe("out");
     expect(s.cutShort, "cutShort is the sponsor report's flag; a score slab has no airing").toEqual([]);
 
     s = enqueue(INITIAL, [sp(8)], 0);
     s = tick(s, F);
     s = tick(s, s.deadline!); // hold ran its course: folding out
-    s = reduce(s, { type: "sync", live: [], now: s.deadline! - 1, ...T });
+    s = reduce(s, { type: "sync", live: [], read: KNOWN, now: s.deadline! - 1, ...T });
     expect(s.cutShort, "it held its full time").toEqual([]);
   });
 
   it("fix round 1: a card that aired is never forgotten — sync without it, then the same card again, changes nothing", () => {
     const { state } = airTimeline(enqueue(INITIAL, [sp(8)], 0), 0);
-    let s = reduce(state, { type: "sync", live: [], now: 60_000, ...T });
+    let s = reduce(state, { type: "sync", live: [], read: KNOWN, now: 60_000, ...T });
     expect(s.seen).toContain(momentIdOf(sp(8)));
     const before = s;
     s = enqueue(s, [sp(8)], 245_000);
     expect(s).toBe(before);
   });
 
-  it("fix round 1: a score moment is still forgotten by sync, so an end-of-over re-airs after undo + recomplete", () => {
-    const eoo: OverlayMoment = { seq: 1001, kind: "endOfOver", graphic: "endOfOver", headline: "End of over 1", tone: "led" };
-    const { state } = airTimeline(enqueue(INITIAL, [eoo, sp(8)], 0), 0);
-    let s = reduce(state, { type: "sync", live: [], now: 60_000, ...T });
-    expect(s.seen).toEqual([momentIdOf(sp(8))]);
-    s = enqueue(s, [eoo, sp(8)], 61_000);
-    expect(momentIdOf(s.current!), "the over card airs again; the sponsor card does not").toBe("1001:endOfOver");
-    expect(s.queue).toEqual([]);
+  it("R40: a POSITION-keyed over card is forgotten once its position falls, so it re-airs after undo + recomplete; the card is not", () => {
+    // Over 2 closes; its card and its break's sponsor air. The closing ball is undone (the read's last closed over is
+    // over 1, so the `endOfOver` position falls below over 2's card), then re-bowled.
+    const closed = (over: number): OverlayClosedOver => ({ inningsIndex: 0, over, runs: 4, wickets: 0, score: "10/0", glyphs: [], batters: [] });
+    const eoo = endOfOverMoment({ closed: closed(2), since: CLOSED_OVER_BASELINE_NONE, msg, holdMs: END_OF_OVER_HOLD_MS, beats: 2 })!;
+    const { state } = airTimeline(enqueue(INITIAL, [...eoo, sp(8)], 0), 0);
+    let s = reduce(state, { type: "sync", live: [], read: readOf({ lastClosedOver: closed(1) }), now: 60_000, ...T });
+    expect(s.seen, "only the sponsor card's ledger id stays seen").toEqual([momentIdOf(sp(8))]);
+    s = enqueue(s, [...eoo, sp(8)], 61_000);
+    expect(momentIdOf(s.current!), "the over card airs again; the sponsor card does not").toBe(momentIdOf(eoo[0]!));
+    expect(ids(s.queue), "its second beat behind it, and no sponsor").toEqual([momentIdOf(eoo[1]!)]);
   });
 
   it("sync drops a struck card from the queue and from the waits", () => {
     let s = enqueue(INITIAL, [m(1), sp(8), sp(20, INNINGS_BREAK)], 0);
-    s = reduce(s, { type: "sync", live: [m(1), sp(20, INNINGS_BREAK)], now: 100, ...T });
+    s = reduce(s, { type: "sync", live: [m(1), sp(20, INNINGS_BREAK)], read: KNOWN, now: 100, ...T });
     expect(ids(s.queue)).toEqual([momentIdOf(sp(20, INNINGS_BREAK))]);
     expect(Object.keys(s.queuedAt)).toEqual([momentIdOf(sp(20, INNINGS_BREAK))]);
   });
@@ -469,7 +476,7 @@ describe("cricket over end (single sport: the end-of-over card is cricket's alon
     const last = events.at(-1)!;
     const closed = overlayCricketBundleIds({ sportKey: "cricket", module: mod as never, cfg, lineups }, events).lastClosedOver;
     expect(closed?.over, "premise: the ledger closed over 1").toBe(1);
-    const eoo = endOfOverMoment({ closed, since: CLOSED_OVER_BASELINE_NONE, msg });
+    const eoo = endOfOverMoment({ closed, since: CLOSED_OVER_BASELINE_NONE, msg, holdMs: END_OF_OVER_HOLD_MS, beats: 2 });
     expect(eoo, "premise: an end-of-over card").not.toBeNull();
     const slabs = momentsFor("cricket", recent, 0, msg, SIDES);
     expect(slabs.map((x) => `${x.seq}:${x.kind}`), "premise: the six on the over's last ball").toEqual([
@@ -661,11 +668,11 @@ describe("model — a sponsor never delays, covers or eats a score moment", () =
           if (st.op === "due" && s.deadline !== null) now = Math.max(now, s.deadline);
           const action: QueueAction =
             st.op === "enqueue"
-              ? { type: "enqueue", moments: st.moments, now, foldMs, holdMs: H }
+              ? { type: "enqueue", moments: st.moments, now, foldMs, holdMs: H, breakOrder: LEGACY_BREAK_ORDER }
               : st.op === "tick" || st.op === "due"
                 ? { type: "tick", now, foldMs, holdMs: H }
                 : st.op === "sync"
-                  ? { type: "sync", live: st.live, now, foldMs, holdMs: H }
+                  ? { type: "sync", live: st.live, read: KNOWN, now, foldMs, holdMs: H }
                   : st.op === "skip"
                     ? { type: "skip", momentId: st.target === pool.length ? (s.current === null ? "none" : momentIdOf(s.current)) : momentIdOf(pool[st.target]!), now, foldMs }
                     : st.op === "flush"

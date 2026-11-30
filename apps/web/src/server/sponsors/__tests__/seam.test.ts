@@ -63,9 +63,10 @@ import { sql } from "@/lib/db";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { RelayAiring, RelayHeartbeat } from "@/server/api-v1/schemas";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
-import { maxSeq, momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
-import { END_OF_OVER_HOLD_MS, closedOverBaselineOf } from "@/lib/overlay-end-of-over";
-import { incomingKey, stageIncoming } from "@/lib/overlay-incoming";
+import { momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
+import { END_OF_OVER_HOLD_MS } from "@/lib/overlay-end-of-over";
+import { incomingKey, nextBaselines, readKey, stageIncoming, stageRead, type MomentRead, type StageBaselines } from "@/lib/overlay-incoming";
+import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
 import {
   SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type BreakOpened, type SponsorPlan,
 } from "@/lib/sponsor-plan";
@@ -242,23 +243,35 @@ const msg = (key: string, vars?: Record<string, string | number>) => (vars ? `${
 /** The stage's OWN composition (`stageIncoming`, lib/overlay-incoming.ts — the function overlay-stage.tsx calls) over the
  *  loader's payload, with the inputs a composed page in the `live` phase has: no scene, so no match card; no URL delay;
  *  the mount's tip and closed over. `msg` answers keys (copy is not under test here). */
-function incomingFor(data: OverlayLiveData, mount: { tip: number; closed: ReturnType<typeof closedOverBaselineOf> }): readonly OverlayMoment[] {
-  return stageIncoming({
+function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
+  // Per-sport overlay T3: the core's own inputs — the read `stageRead` proves, the design's over card, draws and order.
+  const read = stageRead(data, "cricket");
+  const list = stageIncoming({
     sportKey: "cricket",
     recent: data.recent,
     lastClosedOver: data.lastClosedOver,
     cricketToss: data.cricketToss,
     scoringStarted: data.scoringStarted === true,
     sponsorPlan: data.sponsorPlan ?? null,
-    momentBaseline: mount.tip,
-    closedOverBaseline: mount.closed,
+    momentBaseline: mount.moment,
+    closedOverBaseline: mount.closedOver,
+    overCard: LEGACY_BUG_DESIGN.overCard,
+    draws: LEGACY_BUG_DESIGN.draws,
+    read,
     msg,
     sideShorts: ["HAR", "RID"],
     sideNames: ["Harbour XI", "Ridge XI"],
     showMatchCard: false,
     awaitingDelay: false,
   });
+  return { list, read };
 }
+
+/** One presented read, staged: the list and what the read proves. */
+type Staged = { list: readonly OverlayMoment[]; read: MomentRead };
+
+/** The core's mount baselines (`nextBaselines` over the mount snapshot, as overlay-core.tsx takes them). */
+const mountOf = (mounted: OverlayLiveData): StageBaselines => nextBaselines(null, mounted, stageRead(mounted, "cricket"));
 
 /** `use-moment-queue.ts`, minus React: a poll whose moment ids changed (`incomingKey`, the hook's own key) dispatches
  *  `sync` then `enqueue` (one commit) and a poll with the same ids dispatches NOTHING; each timer is one `tick`; every
@@ -283,13 +296,16 @@ function composedPage(clock: () => number, advance: (ms: number) => void) {
     lines, phases,
     get state() { return state; },
     /** Returns whether the poll dispatched (its key changed). */
-    poll(incoming: readonly OverlayMoment[]): boolean {
-      const key = incomingKey(incoming);
+    poll({ list: incoming, read }: Staged): boolean {
+      // The hook's key: the list's ids AND the read's (`readKey`, R40 rule 8).
+      const key = `${incomingKey(incoming)}#${readKey(read)}`;
       if (key === lastKey) return false;
       lastKey = key;
       const now = clock();
-      dispatch({ type: "sync", live: incoming, now, foldMs, holdMs });
-      if (incoming.length > 0) dispatch({ type: "enqueue", moments: incoming, now, foldMs, holdMs });
+      dispatch({ type: "sync", live: incoming, read, now, foldMs, holdMs });
+      if (incoming.length > 0) {
+        dispatch({ type: "enqueue", moments: incoming, now, foldMs, holdMs, breakOrder: LEGACY_BUG_DESIGN.breakOrder });
+      }
       commit();
       return true;
     },
@@ -345,7 +361,7 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     expect(mounted.sponsorPlan?.airings, "no break yet: no airing").toEqual([]);
     expect(mounted.sponsorPlan?.cards.map((c) => c.sponsorId).sort(), "both ticked sponsors are the cards").toEqual([title.id, gold.id].sort());
     for (const c of mounted.sponsorPlan!.cards) expect(c.shortCode, "S5 mints every linkable card's code").toMatch(SPONSOR_SHORT_CODE_PATTERN);
-    const mount = { tip: maxSeq(mounted.recent), closed: closedOverBaselineOf(mounted.lastClosedOver) };
+    const mount = mountOf(mounted);
     const page = composedPage(r.now, r.tick);
     page.poll(incomingFor(mounted, mount));
     while (page.fire());
@@ -370,8 +386,8 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     // --- THE PAGE: the poll lands; the queue airs the end-of-over card's two beats FIRST, then the sponsor card.
     const polledAt = r.now();
     const incoming = incomingFor(relay, mount);
-    expect(incoming.filter((m) => m.graphic === "endOfOver"), "premise: the over's end-of-over card (two beats) is incoming").toHaveLength(2);
-    expect(incoming.filter((m) => m.graphic === "sponsor"), "premise: one sponsor card is incoming").toHaveLength(1);
+    expect(incoming.list.filter((m) => m.graphic === "endOfOver"), "premise: the over's end-of-over card (two beats) is incoming").toHaveLength(2);
+    expect(incoming.list.filter((m) => m.graphic === "sponsor"), "premise: one sponsor card is incoming").toHaveLength(1);
     expect(page.poll(incoming), "the poll that brings the break dispatches").toBe(true);
     let rePolls = 0;
     let rePollDispatches = 0;
@@ -386,9 +402,9 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     expect(await assignmentRows(r.fixtureId), "a re-poll writes nothing twice").toHaveLength(1);
     // OBS opened AFTER the break (mounted at today's tip) composes no card for it: the stage's mount-tip filter, over
     // the real payload — the break is the page's past, never replayed.
-    const lateMount = { tip: maxSeq(relay.recent), closed: closedOverBaselineOf(relay.lastClosedOver) };
-    expect(lateMount.tip, "premise: the late page mounted at the break's own seq").toBe(sixth.seq);
-    expect(incomingFor(relay, lateMount).filter((m) => m.graphic === "sponsor"), "a page mounted after the break replays no card").toEqual([]);
+    const lateMount = mountOf(relay);
+    expect(lateMount.moment, "premise: the late page mounted at the break's own seq").toBe(sixth.seq);
+    expect(incomingFor(relay, lateMount).list.filter((m) => m.graphic === "sponsor"), "a page mounted after the break replays no card").toEqual([]);
     const lineItems = page.lines.map((l) => itemOf(l.line));
     expect(lineItems.map((i) => i.kind), "exactly one start, then one end, however many polls").toEqual(["start", "end"]);
     const [start, end] = page.lines;
@@ -479,7 +495,7 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     const look = SPONSOR_STYLE_BY_SIZE[cricketSize("over_end")];
     await r.append("core.start", {});
     const mounted = await loadOverlayLiveData(r.fixtureId, { relay: true });
-    const mount = { tip: maxSeq(mounted.recent), closed: closedOverBaselineOf(mounted.lastClosedOver) };
+    const mount = mountOf(mounted);
     const page = composedPage(r.now, r.tick);
     page.poll(incomingFor(mounted, mount));
 
@@ -497,7 +513,7 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     r.tick(1_000);
     const six = await r.append("cricket.ball", { over: 1, ballInOver: 1, striker: r.home[1], nonStriker: r.home[0], bowler: r.away[1], runs: { bat: 6 }, boundary: 6 });
     const withSix = await loadOverlayLiveData(r.fixtureId, { relay: true });
-    const sixMoments = momentsFor("cricket", withSix.recent ?? [], mount.tip, msg, ["HAR", "RID"]).filter((m) => m.seq === six.seq);
+    const sixMoments = momentsFor("cricket", withSix.recent ?? [], mount.moment, msg, ["HAR", "RID"]).filter((m) => m.seq === six.seq);
     expect(sixMoments.length, "premise: the six is a score moment the stage sends").toBeGreaterThan(0);
     page.poll(incomingFor(withSix, mount));
     expect(page.state.phase, "the card folds out on the poll that brings the six").toBe("out");
@@ -534,7 +550,7 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     const look = SPONSOR_STYLE_BY_SIZE[cricketSize("over_end")];
     await r.append("core.start", {});
     const mounted = await loadOverlayLiveData(r.fixtureId, { relay: true });
-    const mount = { tip: maxSeq(mounted.recent), closed: closedOverBaselineOf(mounted.lastClosedOver) };
+    const mount = mountOf(mounted);
     const page = composedPage(r.now, r.tick);
     page.poll(incomingFor(mounted, mount));
 

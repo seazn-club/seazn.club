@@ -14,6 +14,8 @@ import { incomingKey, stageIncoming, type StageIncomingInput } from "@/lib/overl
 import { CLOSED_OVER_BASELINE_NONE } from "@/lib/overlay-end-of-over";
 import { sponsorMomentId, SPONSOR_STYLE_BY_SIZE, type SponsorPlan } from "@/lib/sponsor-plan";
 import { buildOverlayRecent, overlayCricketBundleIds, replayDerived } from "@/server/overlay/recent";
+import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+import { readOf } from "@/components/overlay/__tests__/_reads";
 
 const msg = (key: string) => key;
 const look = SPONSOR_STYLE_BY_SIZE.minor;
@@ -32,6 +34,9 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   sponsorPlan: null,
   momentBaseline: 0,
   closedOverBaseline: CLOSED_OVER_BASELINE_NONE,
+  overCard: LEGACY_BUG_DESIGN.overCard,
+  draws: LEGACY_BUG_DESIGN.draws,
+  read: readOf(),
   msg,
   sideShorts: ["HAR", "RID"],
   sideNames: ["Harbour XI", "Ridge XI"],

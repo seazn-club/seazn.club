@@ -69,7 +69,7 @@ describe("GALLERY_MOMENT_SAMPLES — exact coverage of MOMENT_RULES", () => {
   it("every sample FIRES through its own rule and through the real momentsFor", () => {
     let fired = 0;
     for (const s of GALLERY_MOMENT_SAMPLES) {
-      const own = MOMENT_RULES[s.sportKey]![s.ruleKey]!(s.event, { msg, sportKey: s.sportKey, sides: NAMES });
+      const own = MOMENT_RULES[s.sportKey]![s.ruleKey]!.fn(s.event, { msg, sportKey: s.sportKey, sides: NAMES });
       expect(own, `${s.id}: its own rule (${s.ruleKey}) returned nothing`).not.toBeNull();
       const moments = momentsFor(s.sportKey, [s.event], s.event.seq - 1, msg, NAMES);
       expect(moments.length, `${s.id}: momentsFor raised nothing`).toBeGreaterThan(0);

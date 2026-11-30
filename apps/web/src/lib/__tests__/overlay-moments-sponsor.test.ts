@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { INITIAL, momentIdOf, momentQueueReducer as reduce, type MomentQueueState } from "@/components/overlay/moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "@/components/overlay/moment-timing";
+import { LEGACY_BREAK_ORDER, readOf } from "@/components/overlay/__tests__/_reads";
 import { isSponsorMomentId, sponsorMoments, type OverlayMoment } from "../overlay-moments";
 import {
   SPONSOR_STYLE_BY_SIZE,
@@ -74,7 +75,9 @@ function input(breaks: readonly BreakOpened[], over: Partial<PlanInput> = {}): P
 const F = OVERLAY_MOMENT_FOLD_MS;
 const T = { foldMs: F, holdMs: OVERLAY_MOMENT_HOLD_MS };
 const enqueue = (s: MomentQueueState, moments: readonly OverlayMoment[], now: number) =>
-  reduce(s, { type: "enqueue", moments, now, ...T });
+  reduce(s, { type: "enqueue", moments, now, ...T, breakOrder: LEGACY_BREAK_ORDER });
+/** Per-sport overlay T3 (R40): every read here is a KNOWN plan (the planner answered, a list or rotation off). */
+const KNOWN = readOf();
 
 describe("sponsorMoments — the empty cases first", () => {
   it("sponsorMoments(null) is [] (rotation off, or no card at all)", () => {
@@ -201,7 +204,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
 
       let s = enqueue(INITIAL, before, 0);
       s = reduce(s, { type: "tick", now: F, ...T }); // the minor's card: in → hold
-      s = reduce(s, { type: "sync", live: after, now: 1_000, ...T });
+      s = reduce(s, { type: "sync", read: KNOWN, live: after, now: 1_000, ...T });
       expect(momentIdOf(s.current!)).toBe(momentIdOf(minor!));
       expect(s.phase, "struck: folding off, not holding a break that never happened").toBe("out");
       expect(s.cutShort, "and it ran short: the report must not claim a full showing").toEqual([momentIdOf(minor!)]);
@@ -213,7 +216,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
       const after = sponsorMoments(afterUndoOf(breaks[0]!).plan);
       expect(after.map(momentIdOf)).toEqual([momentIdOf(minor!)]);
       let s = enqueue(INITIAL, before, 0);
-      s = reduce(s, { type: "sync", live: after, now: 500, ...T });
+      s = reduce(s, { type: "sync", read: KNOWN, live: after, now: 500, ...T });
       expect(s.queue).toEqual([]);
       const aired = new Set<string>();
       for (let now = 1_000; now <= 60_000; now += 250) {
@@ -231,7 +234,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
   // `enqueue` them.
   describe("a card that aired never airs again (fix round 1)", () => {
     const poll = (s: MomentQueueState, moments: readonly OverlayMoment[], now: number) => {
-      const synced = reduce(s, { type: "sync", live: moments, now, ...T });
+      const synced = reduce(s, { type: "sync", read: KNOWN, live: moments, now, ...T });
       return moments.length === 0 ? synced : enqueue(synced, moments, now);
     };
     /** Poll 1 hands the over_end break at seq 8 its card; the card runs its whole showing. */
@@ -290,7 +293,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
     const { plan } = planSponsors(input(breaksOf("cricket")));
     let s = enqueue(INITIAL, sponsorMoments(plan), 0);
     s = reduce(s, { type: "tick", now: F, ...T }); // in → hold
-    s = reduce(s, { type: "sync", live: sponsorMoments(null), now: 1_000, ...T });
+    s = reduce(s, { type: "sync", read: KNOWN, live: sponsorMoments(null), now: 1_000, ...T });
     expect(s.phase).toBe("out");
     expect(s.queue).toEqual([]);
   });

@@ -7,9 +7,16 @@
 // through `useStageElement`; this module draws from the source alone.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sportThemeAttr, sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
-import { maxSeq } from "@/lib/overlay-moments";
-import { closedOverBaselineOf } from "@/lib/overlay-end-of-over";
-import { stageIncoming } from "@/lib/overlay-incoming";
+import {
+  nextBaselines,
+  nextFaces,
+  stageIncoming,
+  stageRead,
+  type StageBaselines,
+  type StageFaces,
+} from "@/lib/overlay-incoming";
+import { momentIdOf } from "../moment-queue";
+import { MATCH_TAG_ON_LOAD_MS } from "./match-tag";
 import { useMomentQueue } from "../use-moment-queue";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { overlayModel, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
@@ -172,13 +179,20 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   const msg: OverlayMsg = (key, vars) => t(props.dict, key, vars);
 
   /**
-   * W2 — the moments the slab raises, and the two rules that stop it lying.
+   * W2 — the moments the slab raises, and the rules that stop it lying.
    *
-   * THE BASELINE IS THE MOUNT'S TIP, taken once. OBS opens a browser source
-   * mid-broadcast; without this the whole window would replay the last eight
-   * events at whoever just went live. A lazy `useState` initialiser rather than
-   * a ref, because reading a ref during render is what `react-hooks/refs`
-   * forbids (the score tick above carries the same note).
+   * THE BASELINES ARE THE MOUNT'S (per-sport overlay T3, R40 rule 7; `nextBaselines`). OBS opens a browser source
+   * mid-broadcast; without them the whole window would replay the last eight events at whoever just went live. The
+   * moment baseline is the mount snapshot's `lastSeq` — the ROW's, which no fold, window or cricket fallback touches —
+   * so a page that mounted on a fallback replays nothing once it recovers. The closed-over baseline is taken from the
+   * first snapshot whose cricket source is known, and LOWERED when an over that closed before the mount is undone, so
+   * its redo airs once.
+   *
+   * THE FACES ARE THE LAST GOOD ONES (round 12, r9-I1; `nextFaces`): a sponsor kept on air across a read whose plan
+   * fell back is drawn from the last plan that was known, never from the read that fell back.
+   *
+   * Both are adjusted DURING RENDER from each newly presented snapshot (React's "adjusting state when a prop changes";
+   * no effect, so the first paint after a read already reads them). The mount snapshot is `props.initial`.
    *
    * AND NOTHING IS RAISED WHILE THE DELAYED TRANSPORT IS CATCHING UP
    * (`awaitingDelay`, W2-F11). Under `?delay=`, `initial` is the UNDELAYED
@@ -187,12 +201,31 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
    * stream genuinely passes it. The gate is belt and braces on top of that: a
    * burst of history arriving in one frame is exactly what it must not do.
    *
-   * Repeats are the QUEUE's problem, not this one: the transport re-sends the
-   * whole window every poll and `momentQueueReducer` remembers what it has
-   * shown.
+   * Repeats are the QUEUE's problem, not this one: a read re-sends the whole window and `momentQueueReducer` remembers
+   * what it has shown.
    */
-  const [momentBaseline] = useState(() => maxSeq(props.initial.recent));
-  const [closedOverBaseline] = useState(() => closedOverBaselineOf(props.initial.lastClosedOver));
+  const read = stageRead(data, props.sportKey);
+  const [stage, setStage] = useState<{ data: OverlayLiveData; baselines: StageBaselines; faces: StageFaces }>(() => {
+    const mountRead = stageRead(props.initial, props.sportKey);
+    const mount = { baselines: nextBaselines(null, props.initial, mountRead), faces: nextFaces(null, props.initial, mountRead) };
+    return {
+      data,
+      baselines: data === props.initial ? mount.baselines : nextBaselines(mount.baselines, data, read),
+      faces: data === props.initial ? mount.faces : nextFaces(mount.faces, data, read),
+    };
+  });
+  let { baselines, faces } = stage;
+  if (stage.data !== data) {
+    baselines = nextBaselines(stage.baselines, data, read);
+    faces = nextFaces(stage.faces, data, read);
+    setStage({ data, baselines, faces });
+  }
+  // R9: the match tag's on-load showing — up for the page's first `MATCH_TAG_ON_LOAD_MS`, then down for good.
+  const [tagOnLoad, setTagOnLoad] = useState(true);
+  useEffect(() => {
+    const id = setTimeout(() => setTagOnLoad(false), MATCH_TAG_ON_LOAD_MS);
+    return () => clearTimeout(id);
+  }, []);
   // The sport's design: the ONE place its component, card box and sponsor slots are read (per-sport overlay T1).
   const design = designFor(props.sportKey);
   // Step 9b (G2): cards are laid out beside the design's DECLARED box. No region big enough ⇒ no card at all — a
@@ -256,8 +289,11 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     cricketToss: data.cricketToss,
     scoringStarted: data.scoringStarted === true,
     sponsorPlan,
-    momentBaseline,
-    closedOverBaseline,
+    momentBaseline: baselines.moment,
+    closedOverBaseline: baselines.closedOver,
+    overCard: design.overCard,
+    draws: design.draws,
+    read,
     msg,
     sideShorts,
     sideNames,
@@ -268,8 +304,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // R2005 change 7 (spec §4.8, D14): the active scene's own `momentsFire` decides — Final discards, so nothing it drops
   // can ever replay. Read off the declaration (`momentsFireIn`), never off a scene id.
   // R4 S7: proof-of-play lines at the compositor host only (never an OBS page, never a preview).
-  const queued = useMomentQueue(incoming, {
+  const queued = useMomentQueue(incoming, read, {
     reducedMotion,
+    breakOrder: design.breakOrder,
     discard: !momentsFireIn(decision.scene),
     sponsorLines: compositor,
     // Ruling m4: no break card over a match card (a scene's or the slate's); the carousel is the scene's sponsor path.
@@ -324,7 +361,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     showMatchCard,
     moment,
     phase,
-    sponsorPlan,
+    faces,
+    slateMeta: props.slateMeta ?? null,
+    sinceMountMs: tagOnLoad ? 0 : MATCH_TAG_ON_LOAD_MS,
     matchElapsed,
     reducedMotion,
     msg,
@@ -374,6 +413,8 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
         data-design={design.id}
         data-sport-theme={sportThemeAttr(props.sportKey)}
         data-transport={transport}
+        data-onair={moment === null ? "" : momentIdOf(moment)}
+        data-onair-phase={moment === null ? "" : phase}
         data-led={model.sides[0].led ? "home" : model.sides[1].led ? "away" : "none"}
         className={`ovl-canvas ovl-label${model.live ? "" : " ovl-static"}`}
         style={canvasStyle}

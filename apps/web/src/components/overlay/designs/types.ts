@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
 import type { OverlayMoment } from "@/lib/overlay-moments";
+import type { StageFaces } from "@/lib/overlay-incoming";
 import type { SponsorCard, SponsorStyle } from "@/lib/sponsor-plan";
 import type { CanvasBox } from "../canvas-geometry";
 import type { Phase } from "../moment-queue";
@@ -42,10 +43,14 @@ export interface OverlayFrame {
   scene: SceneDecision;
   onAir: OnAirItem | null;
   phase: Phase;
-  /** T4 fills it; until then empty and hidden. */
+  /** R9 (T3): the match tag — shown with the over and innings cards, and for its first 6 s after the page loads. */
   matchTag: { text: string; visible: boolean };
   /** T4 fills it; null until then. */
   titleSponsor: SponsorCard | null;
+  /** Round 12 (r9-I1): the last good data per loader source. A card whose face is read from the frame reads it from
+   *  HERE (`faces.plan`, `faces.cricket`), never from `live`: a face read from `live` vanishes on the read whose source
+   *  fell back while the queue still holds its item on air. */
+  faces: StageFaces;
   /** Time since the match started, for a sport whose scorebug has no clock of its own; null otherwise. */
   matchElapsed: string | null;
   reducedMotion: boolean;

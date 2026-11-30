@@ -4,12 +4,16 @@
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
 import type { OverlayMoment } from "@/lib/overlay-moments";
-import type { SponsorPlan } from "@/lib/sponsor-plan";
-import { momentIdOf, type Phase } from "../moment-queue";
+import type { StageFaces } from "@/lib/overlay-incoming";
+import type { Phase } from "../moment-queue";
 import type { SceneDecision } from "../overlay-scene";
-import type { OnAirItem, OverlayFrame } from "../designs/types";
+import type { OverlayFrame } from "../designs/types";
 import type { OverlayHost } from "../live/overlay-live-transport";
 import { reconnectingFeedFor } from "./phase";
+import { onAirOf } from "./on-air";
+import { matchTagText, matchTagVisible } from "./match-tag";
+
+export { onAirOf };
 
 export interface FrameInputs {
   sportKey: string;
@@ -25,32 +29,20 @@ export interface FrameInputs {
   /** The queue's current item (or the gallery's pinned one) and its phase. */
   moment: OverlayMoment | null;
   phase: Phase;
-  /** The plan a sponsor moment's card is looked up in. */
-  sponsorPlan: SponsorPlan;
+  /** Round 12 (r9-I1): the last good data per source (`nextFaces`). A sponsor's card is looked up in `faces.plan`, never
+   *  in the current read's plan, so a card kept across a plan fallback is still drawn. */
+  faces: StageFaces;
+  /** The match tag's label (R9): the slate's competition / stage. */
+  slateMeta: { competition?: string; stage?: string } | null;
+  /** The page's age, for the tag's on-load showing (`MATCH_TAG_ON_LOAD_MS`). */
+  sinceMountMs: number;
   matchElapsed: string | null;
   reducedMotion: boolean;
   msg: OverlayMsg;
 }
 
-/**
- * The item on air, by the moment's graphic. A sponsor moment draws its card — the plan's, by id; a card missing from
- * the plan (an out-fold after the plan dropped it) or a sponsor moment without its look draws NOTHING rather than a
- * blank box. An end-of-over graphic without its payload falls back to the slab, as the stage always drew it.
- */
-export function onAirOf(moment: OverlayMoment | null, plan: SponsorPlan): OnAirItem | null {
-  if (moment === null) return null;
-  if (moment.graphic === "toss") return { kind: "toss", moment };
-  if (moment.graphic === "sponsor") {
-    const look = moment.sponsor;
-    if (look === undefined) return null;
-    const card = plan?.cards.find((c) => c.id === look.cardId);
-    return card === undefined ? null : { kind: "sponsor", momentId: momentIdOf(moment), card, style: look.style };
-  }
-  if (moment.graphic === "endOfOver" && moment.endOfOver) return { kind: "over-card", moment };
-  return { kind: "moment", moment };
-}
-
 export function buildFrame(i: FrameInputs): OverlayFrame {
+  const onAir = onAirOf(i.moment, i.faces.plan);
   return {
     sportKey: i.sportKey,
     live: i.live,
@@ -58,11 +50,15 @@ export function buildFrame(i: FrameInputs): OverlayFrame {
     tick: i.tick,
     // A design draws the match card iff `scene.card` is set, so the region check is folded in HERE, once.
     scene: i.showMatchCard ? i.decision : { ...i.decision, card: null },
-    onAir: onAirOf(i.moment, i.sponsorPlan),
+    onAir,
     phase: i.phase,
-    // T4 fills both (plan :2267).
-    matchTag: { text: "", visible: false },
+    matchTag: {
+      text: matchTagText(i.slateMeta, [i.model.sides[0].short, i.model.sides[1].short]),
+      visible: matchTagVisible({ onAir, sinceMountMs: i.sinceMountMs }),
+    },
+    // T4 fills it (plan :2267).
     titleSponsor: null,
+    faces: i.faces,
     matchElapsed: i.matchElapsed,
     reducedMotion: i.reducedMotion,
     msg: i.msg,

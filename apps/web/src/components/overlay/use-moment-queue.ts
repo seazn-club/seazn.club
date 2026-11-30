@@ -13,7 +13,10 @@
 //
 // 2026-09-12: each identity change also `sync`s against the live window so a
 // scorer undo folds away a slab that would otherwise keep announcing a voided
-// ball (see moment-queue `sync` + undo tests).
+// ball (see moment-queue `sync` + undo tests). Per-sport overlay T3 (R40): `sync`
+// carries what the read PROVES (`read`, `stageRead` over the same snapshot), and it
+// runs on every new read as well as every new list (`readKey`), because an undo can
+// change a position with the list unchanged (a toss undone under a match card).
 //
 // R4 S7: the queue's proof-of-play lines (spec 2026-10-27 §3.6) — a sponsor
 // card entering `hold` logs a start line, leaving `out` an end line. The rule is
@@ -21,14 +24,17 @@
 // it each committed state and prints what it returns, and only when the caller
 // says `sponsorLines` (the stage: `host=compositor`, never a preview).
 import { useEffect, useReducer, useRef } from "react";
-import { incomingKey } from "@/lib/overlay-incoming";
+import { incomingKey, readKey, type MomentRead } from "@/lib/overlay-incoming";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { droppingSponsorLine, sponsorQueueLines, type SponsorLineBuilder } from "@/lib/overlay-compositor";
 import { INITIAL, momentQueueReducer, nextDeadline, type Phase } from "./moment-queue";
+import type { BreakItemKind } from "./designs/types";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "./moment-timing";
 
 export function useMomentQueue(
   incoming: readonly OverlayMoment[],
+  /** What the snapshot `incoming` was staged from proves (`stageRead`): `sync`'s pull gate and forget test. */
+  read: MomentRead,
   /** `discard` (R2005, spec §4.8): the active scene's `momentsFire` is false, so every new moment is marked seen and
    *  never queued. The stage reads it off the scene's declaration (`momentsFireIn`), never off a scene id. */
   opts: {
@@ -38,6 +44,8 @@ export function useMomentQueue(
     sponsorLines?: boolean;
     /** R4 S7 fix round 1 (ruling m4): a match card is up — sponsor cards wait (the reducer's rule 4). */
     holdSponsors?: boolean;
+    /** The design's break order (`SportDesign.breakOrder`): the queue's rank for each break item. */
+    breakOrder: readonly BreakItemKind[];
   },
 ): { current: OverlayMoment | null; phase: Phase } {
   const discard = opts.discard === true;
@@ -72,21 +80,26 @@ export function useMomentQueue(
   // only moment on air was voided and `momentsFor` returns nothing. Enqueue
   // alone would early-return and leave the lie on screen.
   const key = incomingKey(incoming);
+  const readAt = readKey(read);
   useEffect(() => {
     const now = Date.now();
-    dispatch({ type: "sync", live: incoming, now, foldMs, holdMs });
+    dispatch({ type: "sync", live: incoming, read, now, foldMs, holdMs });
     if (incoming.length > 0) {
-      dispatch(discard ? { type: "discard", moments: incoming } : { type: "enqueue", moments: incoming, now, foldMs, holdMs });
+      dispatch(
+        discard
+          ? { type: "discard", moments: incoming }
+          : { type: "enqueue", moments: incoming, now, foldMs, holdMs, breakOrder: opts.breakOrder },
+      );
     }
-    // `incoming` is read from the closure and deliberately NOT a dependency: a
-    // fresh array arrives on every poll even when nothing changed, so the
-    // effect keys on the moments' IDENTITIES instead. Writing it to a ref
+    // `incoming`, `read` and the break order are read from the closure and deliberately NOT dependencies: a
+    // fresh array arrives on every read even when nothing changed, so the
+    // effect keys on the moments' IDENTITIES and the read's key instead (a design's break order is a constant). Writing it to a ref
     // during render — the first shape this took — is what
     // `react-hooks/purity` forbids ("Cannot access refs during render"), and
     // the score tick in `overlay-stage.tsx` carries the same exemption for the
     // same reason.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, foldMs, holdMs, discard]);
+  }, [key, readAt, foldMs, holdMs, discard]);
 
   const deadline = nextDeadline(state);
   // `state.revision` is in the deps, and it is NOT redundant with `deadline`: a

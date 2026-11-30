@@ -8,6 +8,7 @@ import type { OverlayMoment } from "@/lib/overlay-moments";
 import type { SponsorPlan } from "@/lib/sponsor-plan";
 import { GALLERY_SPONSOR_CARDS } from "../../gallery-matrix";
 import { momentIdOf } from "../../moment-queue";
+import { MATCH_TAG_ON_LOAD_MS } from "../match-tag";
 import { buildFrame, onAirOf, type FrameInputs } from "../build-frame";
 import { BASE_MODEL, keyMsg } from "../../designs/__tests__/_frame";
 
@@ -85,7 +86,9 @@ describe("buildFrame — the region check is folded into scene.card, once", () =
     showMatchCard: true,
     moment: null,
     phase: "hold",
-    sponsorPlan: PLAN,
+    faces: { plan: PLAN, cricket: null },
+    slateMeta: null,
+    sinceMountMs: 0,
     matchElapsed: "47:13",
     reducedMotion: false,
     msg: keyMsg,
@@ -125,9 +128,13 @@ describe("buildFrame — the region check is folded into scene.card, once", () =
     expect(f.msg).toBe(keyMsg);
   });
 
-  it("T1 leaves the match tag hidden and the title sponsor empty (T4 fills both)", () => {
-    const f = buildFrame(inputs());
-    expect(f.matchTag).toEqual({ text: "", visible: false });
+  it("T3 fills the match tag (R9: the stage label, then the side codes; shown on load) and the title sponsor stays empty (T4)", () => {
+    // BASE_MODEL's sides are MIL and NOR; the words and the separators are R9's ("T20 SEMI-FINAL · HAWKS v ROYALS").
+    const f = buildFrame(inputs({ slateMeta: { competition: "Summer League", stage: "Semi-final" } }));
+    expect(f.matchTag).toEqual({ text: "SEMI-FINAL · MIL v NOR", visible: true });
+    expect(buildFrame(inputs({ sinceMountMs: MATCH_TAG_ON_LOAD_MS })).matchTag.visible, "past the on-load showing, nothing on air").toBe(false);
     expect(f.titleSponsor).toBeNull();
+    // Round 12 (r9-I1): the frame carries the faces it was handed, for a card to read its face from.
+    expect(f.faces).toEqual({ plan: PLAN, cricket: null });
   });
 });

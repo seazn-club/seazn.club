@@ -34,6 +34,7 @@ export function frameOf(over: Partial<OverlayFrame> = {}): OverlayFrame {
     phase: "hold",
     matchTag: { text: "", visible: false },
     titleSponsor: null,
+    faces: { plan: null, cricket: null },
     matchElapsed: null,
     reducedMotion: false,
     msg: keyMsg,

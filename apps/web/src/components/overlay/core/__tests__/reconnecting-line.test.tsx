@@ -17,6 +17,7 @@ import type { SportKey } from "../../designs/types";
 import { BASE_MODEL } from "../../designs/__tests__/_frame";
 import type { OverlayHost } from "../../live/overlay-live-transport";
 import { buildFrame, type FrameInputs } from "../build-frame";
+import { MATCH_TAG_ON_LOAD_MS } from "../match-tag";
 
 const LOCALES = { en, es, fr, nl } as Record<string, Record<string, string>>;
 const SCORE_KEY = "overlay.scene.reconnecting.scoreLine";
@@ -42,7 +43,10 @@ function reconnectingCard(sportKey: SportKey, host: OverlayHost, dict: Record<st
     showMatchCard: true,
     moment: null,
     phase: "hold",
-    sponsorPlan: null,
+    faces: { plan: null, cricket: null },
+    slateMeta: null,
+    // Past the match tag's on-load showing: this card is drawn on its own.
+    sinceMountMs: MATCH_TAG_ON_LOAD_MS,
     matchElapsed: null,
     reducedMotion: false,
     msg,

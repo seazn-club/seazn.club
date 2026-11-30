@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 import { INITIAL, momentQueueReducer as reduce, nextDeadline } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import type { OverlayMoment } from "@/lib/overlay-moments";
+import { endOfOverMoment, END_OF_OVER_HOLD_MS, endOfOverSeq } from "@/lib/overlay-end-of-over";
+import type { OverlayClosedOver } from "@/lib/overlay-cricket";
 import { momentsFireIn, OVERLAY_SCENES, type SceneId } from "../overlay-scenes";
+import { LEGACY_BREAK_ORDER, readOf } from "./_reads";
 
 const m = (seq: number, kind = "goal"): OverlayMoment => ({
   seq,
@@ -21,7 +24,9 @@ const T = { foldMs: OVERLAY_MOMENT_FOLD_MS, holdMs: OVERLAY_MOMENT_HOLD_MS };
 const F = OVERLAY_MOMENT_FOLD_MS;
 const H = OVERLAY_MOMENT_HOLD_MS;
 const enqueue = (state: typeof INITIAL, moments: OverlayMoment[], now: number) =>
-  reduce(state, { type: "enqueue", moments, now, ...T });
+  reduce(state, { type: "enqueue", moments, now, ...T, breakOrder: LEGACY_BREAK_ORDER });
+/** A KNOWN read (`stageRead` over an in-play snapshot): every source known, so an absent id is pulled. */
+const KNOWN = readOf();
 const tick = (state: typeof INITIAL, now: number) => reduce(state, { type: "tick", now, ...T });
 
 /** Idle, ignoring `seen` — which by design does NOT reset, and is exactly what
@@ -121,7 +126,7 @@ describe("momentQueueReducer", () => {
     // The phases are the CONTRACT — the e2e reads `data-phase` — so reduced
     // motion must shorten them, never skip them.
     const R = { foldMs: 0, holdMs: OVERLAY_MOMENT_HOLD_MS };
-    let s = reduce(INITIAL, { type: "enqueue", moments: [m(1)], now: 0, ...R });
+    let s = reduce(INITIAL, { type: "enqueue", moments: [m(1)], now: 0, ...R, breakOrder: LEGACY_BREAK_ORDER });
     expect(s).toMatchObject({ phase: "in", deadline: 0 });
     s = reduce(s, { type: "tick", now: 0, ...R });
     expect(s).toMatchObject({ phase: "hold", deadline: H });
@@ -165,7 +170,7 @@ describe("the revision — what stops the queue freezing under reduced motion", 
     // effect keyed on the deadline alone does not re-run, no timer is armed,
     // and `enqueue` never touches `deadline` while `current` is set — the slab
     // freezes and nothing airs again.
-    let s = reduce(INITIAL, { type: "enqueue", moments: [m(1), m(2)], now: 0, ...R });
+    let s = reduce(INITIAL, { type: "enqueue", moments: [m(1), m(2)], now: 0, ...R, breakOrder: LEGACY_BREAK_ORDER });
     s = reduce(s, { type: "tick", now: 0, ...R }); // in → hold
     s = reduce(s, { type: "tick", now: H, ...R }); // hold → out, deadline H
     expect(s).toMatchObject({ phase: "out", deadline: H });
@@ -237,8 +242,28 @@ describe("a tick that lands BELOW the deadline (W2 final review, finding 3)", ()
 // keep announcing a six the scorer just struck out.
 // ---------------------------------------------------------------------------
 describe("sync — retract moments that left the live window (undo)", () => {
-  const sync = (state: typeof INITIAL, live: OverlayMoment[], now: number) =>
-    reduce(state, { type: "sync", live, now, ...T });
+  const sync = (state: typeof INITIAL, live: OverlayMoment[], now: number, read = KNOWN) =>
+    reduce(state, { type: "sync", live, read, now, ...T });
+  // Per-sport overlay T3 (R40): the over card is the REAL producer's (`retractBy: "endOfOver"`), and the undo is a read
+  // whose `endOfOver` position fell below it — the closing ball undone leaves over 11 as the last closed over.
+  const CLOSED = (over: number): OverlayClosedOver => ({
+    inningsIndex: 0,
+    over,
+    runs: 6,
+    wickets: 1,
+    score: "40/1",
+    glyphs: [],
+    batters: [],
+  });
+  const eoo = (over: number): OverlayMoment[] =>
+    endOfOverMoment({
+      closed: CLOSED(over),
+      since: { inningsIndex: 0, over: 0 },
+      msg: (k) => k,
+      holdMs: END_OF_OVER_HOLD_MS,
+      beats: 1,
+    })!;
+  const overFell = (to: number) => readOf({ lastClosedOver: CLOSED(to) });
 
   it("forces the current slab to out when its id is gone from the live set", () => {
     let s = enqueue(INITIAL, [m(10, "six")], 0);
@@ -270,56 +295,47 @@ describe("sync — retract moments that left the live window (undo)", () => {
   });
 
   it("removes the retracted id from seen so an end-of-over can re-fire after undo+recomplete", () => {
-    // EOO identity is `overN:endOfOver`. Undo the closing ball, re-bowl it —
-    // same over number must be allowed to raise the card again.
-    const eoo = (over: number): OverlayMoment => ({
-      seq: over,
-      kind: "endOfOver",
-      graphic: "endOfOver",
-      headline: `End of over ${over}`,
-      tone: "led",
-    });
-    let s = enqueue(INITIAL, [eoo(12)], 0);
+    // The over card is position-keyed (`endOfOverSeq`). Undo the closing ball, re-bowl it — the same over must be
+    // allowed to raise the card again.
+    const id = `${endOfOverSeq(CLOSED(12))}:endOfOver`;
+    let s = enqueue(INITIAL, eoo(12), 0);
     s = tick(s, F);
-    s = sync(s, [], 1_000); // undo closing ball
-    expect(s.seen, "retracted id must leave seen").not.toContain("12:endOfOver");
+    s = sync(s, [], 1_000, overFell(11)); // undo closing ball: the position falls to over 11
+    expect(s.seen, "retracted id must leave seen").not.toContain(id);
     s = tick(s, 1_000 + OVERLAY_MOMENT_FOLD_MS); // fold away
     expect(s.current).toBeNull();
-    s = enqueue(s, [eoo(12)], 5_000); // over completes again
-    expect(s.current, "re-completion must air").toMatchObject({ seq: 12, kind: "endOfOver" });
+    s = enqueue(s, eoo(12), 5_000); // over completes again
+    expect(s.current, "re-completion must air").toMatchObject({ seq: endOfOverSeq(CLOSED(12)), kind: "endOfOver" });
   });
 
   it("purges seen after a natural finish when the id later leaves the live window", () => {
     // The common undo path: EOO rides out, THEN the scorer undoes the closing
     // ball. Current/queue are already empty — only `seen` still held the id.
-    const eoo = (over: number): OverlayMoment => ({
-      seq: over,
-      kind: "endOfOver",
-      graphic: "endOfOver",
-      headline: `End of over ${over}`,
-      tone: "led",
-    });
-    let s = enqueue(INITIAL, [eoo(12)], 0);
-    for (const now of [F, F + H, F + H + F]) s = tick(s, now);
+    const id = `${endOfOverSeq(CLOSED(12))}:endOfOver`;
+    let s = enqueue(INITIAL, eoo(12), 0);
+    // The over card holds its own declared hold (`END_OF_OVER_HOLD_MS`), not the slab's.
+    for (const now of [F, F + END_OF_OVER_HOLD_MS, F + END_OF_OVER_HOLD_MS + F]) s = tick(s, now);
     expect(s).toMatchObject(IDLE);
-    expect(s.seen).toContain("12:endOfOver");
-    s = sync(s, [], 5_000); // undo after the card already left air
-    expect(s.seen, "idle undo must still forget the id").not.toContain("12:endOfOver");
-    s = enqueue(s, [eoo(12)], 6_000);
+    expect(s.seen).toContain(id);
+    s = sync(s, [], 5_000, overFell(11)); // undo after the card already left air
+    expect(s.seen, "idle undo must still forget the id").not.toContain(id);
+    s = enqueue(s, eoo(12), 6_000);
     expect(s.current, "re-completion after idle undo must air").toMatchObject({
-      seq: 12,
+      seq: endOfOverSeq(CLOSED(12)),
       kind: "endOfOver",
     });
   });
 
-  it("undo while a .bis beat is current also forgets the base kind in seen", () => {
+  it("undo while a .bis beat is current pulls it, and both LEDGER ids stay seen (R40 rule 1)", () => {
     let s = enqueue(INITIAL, [m(3, "six"), m(3, "six.bis")], 0);
     for (const now of [F, F + H, F + H + F]) s = tick(s, now); // promote .bis
     s = tick(s, F + H + F + F); // hold on .bis
     expect(s).toMatchObject({ current: m(3, "six.bis"), phase: "hold" });
     s = sync(s, [], 10_000);
-    expect(s.seen).not.toContain("3:six");
-    expect(s.seen).not.toContain("3:six.bis");
+    expect(s.phase, "pulled").toBe("out");
+    // A slab's seq is a ledger seq: a void never returns it and a redo is a new seq, so it is never forgotten.
+    expect(s.seen).toContain("3:six");
+    expect(s.seen).toContain("3:six.bis");
   });
 
   it("does NOT clear seen for a moment that finished its natural run", () => {
@@ -426,13 +442,15 @@ describe("A3 — moments during scenes (the stage's rule: momentsFireIn ? enqueu
     expect(s).toMatchObject(IDLE);
     // The phase leaves Final (the page shows no scene again); the scorer's undo strikes goal 2 from the live window,
     // which forgets it; then a NEW goal arrives, and it plays.
-    s = reduce(s, { type: "sync", live: [m(1)], now: 20_100, ...T });
-    expect(s.seen, "undo forgets the struck goal").not.toContain("2:goal");
+    s = reduce(s, { type: "sync", live: [m(1)], read: KNOWN, now: 20_100, ...T });
+    expect(s.seen, "the struck goal stays seen (R40 rule 1: a ledger id is never forgotten)").toContain("2:goal");
     s = deliver(s, null, [m(1), m(4)], 20_200);
     expect(s).toMatchObject({ current: m(4), phase: "in" });
-    // And the re-scored goal 2 (the same identity, after the undo) is new again too.
+    // Goal 2 back in the window does NOT play; a re-scored goal arrives under a NEW seq and plays (P18).
     s = deliver(s, null, [m(1), m(4), m(2)], 20_300);
-    expect(s.queue).toEqual([m(2)]);
+    expect(s.queue, "the struck goal's id never re-queues").toEqual([]);
+    s = deliver(s, null, [m(1), m(4), m(5)], 20_400);
+    expect(s.queue).toEqual([m(5)]);
   });
 
   it("a slab already on air when Final arrives finishes its own run; only NEW moments are dropped", () => {
