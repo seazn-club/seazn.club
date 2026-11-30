@@ -547,9 +547,9 @@ describe("the kind pill (item 1)", () => {
     // W6 T14d: the pill says the kind from the dictionary (`templates.stageKind.league`), not the raw token.
     const word = UI["templates.stageKind.league"]!;
     expect(word, "premise: the dictionary name differs from the token, so the pill is told from it").not.toBe("league");
-    expect(named).not.toContain(`<span class="chip">${word}</span>`);
+    expect(named).not.toContain(`<span class="chip normal-case" data-testid="stage-kind-pill">${word}</span>`);
     const other = panel({ stages: [stageRow({ name: "Round robin", kind: "league" })] });
-    expect(other).toContain(`<span class="chip">${word}</span>`);
+    expect(other).toContain(`<span class="chip normal-case" data-testid="stage-kind-pill">${word}</span>`);
   });
 
   it("sweep: a stage named for its own kind never prints the kind twice, whatever the kind (counted)", () => {
@@ -557,7 +557,8 @@ describe("the kind pill (item 1)", () => {
     for (const kind of StageKind.options) {
       const spoken = kind.replace(/_/g, " ");
       const html = panel({ stages: [stageRow({ kind, name: spoken })] });
-      expect(html, `${kind}: pill`).not.toContain(`<span class="chip">${spoken}</span>`);
+      expect(html, `${kind}: no kind pill at all (the name already says it)`).not.toContain('data-testid="stage-kind-pill"');
+      expect(panel({ stages: [stageRow({ kind, name: "Stage X" })] }), `${kind}: positive pair, a name that does not say it gets the pill`).toContain('data-testid="stage-kind-pill"');
       expect(html, `${kind}: the name is on the card`).toContain(`1. ${spoken}`);
       checked++;
     }

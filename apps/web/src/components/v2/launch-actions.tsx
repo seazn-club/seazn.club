@@ -105,6 +105,8 @@ export function LaunchActions({
   // the sentence (it sat a screen below, and at 320 inside the Stage tools sheet). `notice` is the green line after it landed.
   const [updateDraw, setUpdateDraw] = useState<{ stageId: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Fix round 1 (M3): the inline Update draw is in flight - Start waits (two writes to one division at once would see a half-moved draw).
+  const [redrawing, setRedrawing] = useState(false);
   const [paywall, setPaywall] = useState<string | null>(null);
   // Starting PUBLISHES the schedule, so it is refused the two ways publish is
   // (#230 item 2 follow-up), and this is the button the pro and community
@@ -195,7 +197,7 @@ export function LaunchActions({
         <button
           type="button"
           data-testid="launch-start-division"
-          disabled={busy || tooMany !== null}
+          disabled={busy || redrawing || tooMany !== null}
           aria-describedby={tooMany !== null ? "launch-start-too-many" : undefined}
           // Opens the confirmation. It does NOT start: the POST lives on the
           // dialog's own confirm, below.
@@ -226,11 +228,13 @@ export function LaunchActions({
         <UpdateDrawAction
           stageId={updateDraw.stageId}
           disabled={busy}
-          onDone={() => {
-            // The same Generate the stage card's Update draw runs landed: the refusal is answered, and Start is pressed again by the organiser.
+          onBusyChange={setRedrawing}
+          onDone={(redrawNotice) => {
+            // The same Generate the stage card's Update draw runs landed: the refusal is answered, the card's own notice says what the redraw did
+            // (I1), and Start is pressed again by the organiser.
             setError(null);
             setUpdateDraw(null);
-            setNotice(msg("launch.updateDrawDone"));
+            setNotice(`${redrawNotice} ${msg("launch.updateDrawDone")}`);
             router.refresh();
           }}
         />

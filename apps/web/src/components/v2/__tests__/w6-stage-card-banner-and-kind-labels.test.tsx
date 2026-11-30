@@ -105,7 +105,7 @@ describe("W6 a stage's kind is said from the dictionary in every locale", () => 
       const want = FORMAT_LABEL(dict, "double_elim");
       expect(want, `premise: ${locale} names the format`).toBeTruthy();
       const html = panel({ stages: [stageRow("double_elim", "Bracket")] }, locale, dict);
-      expect(html, `${locale}: the pill`).toContain(`<span class="chip">${want}</span>`);
+      expect(html, `${locale}: the pill, verbatim (no title-casing class)`).toContain(`<span class="chip normal-case" data-testid="stage-kind-pill">${want}</span>`);
       expect(html, `${locale}: no raw token`).not.toMatch(/double[ _]elim\b/i);
       checked++;
     }
@@ -120,11 +120,19 @@ describe("W6 a stage's kind is said from the dictionary in every locale", () => 
     for (const kind of StageKind.options) {
       for (const [locale, dict] of DICTS) {
         const html = panel({ stages: [stageRow(kind, "Stage X")] }, locale, dict);
-        const pill = /<span class="chip">([^<]*)<\/span>/.exec(html)?.[1];
+        // The kind pill by its own testid (never "the first chip", which need not be it), and with the class that keeps the dictionary's casing.
+        const pillMatch = /<span class="chip normal-case" data-testid="stage-kind-pill">([^<]*)<\/span>/.exec(html);
+        expect(count(html, "stage-kind-pill"), `${kind}/${locale}: exactly one kind pill`).toBe(1);
+        const pill = pillMatch?.[1];
         expect(pill, `${kind}/${locale}: a kind pill is drawn`).toBeTruthy();
         expect(pill, `${kind}/${locale}: not the raw token`).not.toBe(kind);
         expect(pill, `${kind}/${locale}: no underscore`).not.toContain("_");
         expect(pill, `${kind}/${locale}: not the spaced token`).not.toBe(kind.replace(/_/g, " "));
+        // Verbatim: the dictionary's own string for the kind (STAGE_KIND_LABEL_KEY is covered in lib/__tests__/stage-kind-label.test.ts), so a
+        // multi-word name keeps its sentence case ("Fase de grupos", never "Fase De Grupos").
+        expect(pill, `${kind}/${locale}: the string the dictionary holds`).toBe(
+          (dict as unknown as Record<string, string>)[`templates.stageKind.${kind === "double_elim" ? "doubleElim" : kind === "page_playoff" ? "pagePlayoff" : kind}`],
+        );
         checked++;
       }
     }

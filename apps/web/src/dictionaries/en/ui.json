@@ -9301,5 +9301,5 @@
   "templates.stageKind.doubleElim": "Double elimination",
   "templates.stageKind.stepladder": "Stepladder",
   "templates.stageKind.ladder": "Ladder",
-  "launch.updateDrawDone": "Draw updated. You can start the tournament now."
+  "launch.updateDrawDone": "You can start the tournament now."
 }

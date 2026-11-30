@@ -80,10 +80,11 @@ describe("W6 useBoardActions: the board's Start refused because the draw needs u
     const actions = driveHook();
     await actions().act("/api/v1/divisions/d1/start", "started");
     router.refresh.mockClear();
-    actions().updateDrawDone();
+    // The notice the stage card's own Generate answer reads as (I1) leads; what to do next follows.
+    actions().updateDrawDone("The bracket was redrawn (the stage card's own notice).");
     expect(actions().error, "the red line goes").toBeNull();
     expect(actions().updateDraw, "and so does the offer").toBeNull();
-    expect(actions().notice).toBe(ES["launch.updateDrawDone"]);
+    expect(actions().notice).toBe(`The bracket was redrawn (the stage card's own notice). ${ES["launch.updateDrawDone"]}`);
     expect(router.refresh).toHaveBeenCalledTimes(1);
 
     // a second refusal re-offers it; an unrelated failure after that does not keep a stale remedy beside a different red line
@@ -107,9 +108,25 @@ describe("W6 useBoardActions: the board's Start refused because the draw needs u
     expect(actions().updateDraw, "the Update draw beside Start's old refusal is gone").toBeNull();
   });
 
+  it("W6 M3: updateDrawBusy holds the board's busy flag (every control, Start included) for the length of the inline redraw", async () => {
+    refuse("KO_START_NEEDS_UPDATE_DRAW", { stageId: STAGE });
+    const actions = driveHook();
+    await actions().act("/api/v1/divisions/d1/start", "started");
+    expect(actions().busy, "premise: idle after the refusal").toBe(false);
+    actions().updateDrawBusy(true);
+    expect(actions().busy, "held while the inline Update draw is in flight").toBe(true);
+    actions().updateDrawBusy(false);
+    expect(actions().busy).toBe(false);
+  });
+
   it("W6 wiring: the board draws the action under the red line, from the hook's own offer", () => {
     // `schedule-board.tsx` is far too large to mount without a DOM; the join between the hook's `updateDraw` and the drawn button is read from its source.
     const src = readFileSync(join(process.cwd(), "src/components/v2/schedule-board.tsx"), "utf8");
-    expect(src).toMatch(/actions\.error && actions\.updateDraw && \(\s*<UpdateDrawAction stageId=\{actions\.updateDraw\.stageId\} disabled=\{actions\.busy\} onDone=\{actions\.updateDrawDone\} \/>/);
+    const tag = /actions\.error && actions\.updateDraw && \(\s*<UpdateDrawAction([^>]*)\/>/.exec(src)?.[1] ?? "";
+    expect(tag, "the action is drawn under the red line, from the hook's own offer").not.toBe("");
+    expect(tag).toContain("stageId={actions.updateDraw.stageId}");
+    expect(tag).toContain("onBusyChange={actions.updateDrawBusy}");
+    expect(tag).toContain("onDone={actions.updateDrawDone}");
+    // The browser join is driven by e2e/w6-double-elim-app-a.spec.ts through `board-start-division`.
   });
 });

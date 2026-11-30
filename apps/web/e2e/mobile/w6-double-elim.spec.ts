@@ -140,7 +140,9 @@ test.describe("W6 double elimination at this width", () => {
     expect((await apiJson<{ status: string }>(request, `/api/v1/divisions/${de.divisionId}`)).data?.status, "nothing started").toBe("setup");
     // The tap itself: the same Generate lands, the refusal clears and Start is there to press (Update draw never starts the division).
     await own.click();
-    await expect(page.getByTestId("launch-update-draw-done"), "it says the draw was updated").toHaveText(say("launch.updateDrawDone"), { timeout: STEP_MS });
+    await expect(page.getByTestId("launch-update-draw-done"), "it says what the redraw did, as the stage card does").toContainText(say("schedule.notice.reconcileRedrawn"), { timeout: STEP_MS });
+    await expect(page.getByTestId("launch-update-draw-done"), "and what to do next").toContainText(say("launch.updateDrawDone"));
+    await expectWhole(page, page.getByTestId("launch-update-draw-done"), "the redraw notice");
     await expect(refusal, "the refusal is answered").toHaveCount(0);
     await expect(page.getByTestId("launch-start-division"), "Start can be pressed").toBeEnabled();
     await expectNoHorizontalScroll(page);

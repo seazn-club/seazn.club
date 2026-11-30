@@ -148,7 +148,9 @@ test("W6 an organiser builds a double elimination of five, adds a sixth before S
   // W6 T14d (sign-off 4a): the refusal carries its own Update draw (the stage card's Generate), so the organiser presses it where the sentence is.
   await expect(page.getByTestId("start-refusal-update-draw"), "the refusal carries Update draw").toHaveText(say("schedule.updateDraw"));
   await page.getByTestId("start-refusal-update-draw").click();
-  await expect(page.getByTestId("launch-update-draw-done")).toHaveText(say("launch.updateDrawDone"), { timeout: STEP_MS });
+  await expect(page.getByTestId("launch-update-draw-done"), "the inline Update draw says what the redraw did, as the stage card does (I1)").toContainText(say("schedule.notice.reconcileRedrawn"), { timeout: STEP_MS });
+  await expect(page.getByTestId("launch-update-draw-done"), "and that printed sheets stop working").toContainText(say("progression.rosterDrift.sheetsStop"));
+  await expect(page.getByTestId("launch-update-draw-done"), "and what to do next").toContainText(say("launch.updateDrawDone"));
   await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "the refusal is answered").toHaveCount(0);
   expect((await crossed.rows()).length, "the fresh draw of five").toBe(14);
   await page.getByTestId("launch-start-division").click();

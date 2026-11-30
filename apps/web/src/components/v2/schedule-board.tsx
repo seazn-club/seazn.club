@@ -1288,7 +1288,7 @@ export function ScheduleBoard({
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
       )}
       {actions.error && actions.updateDraw && (
-        <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onDone={actions.updateDrawDone} />
+        <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onBusyChange={actions.updateDrawBusy} onDone={actions.updateDrawDone} />
       )}
       {actions.error && actions.tooFew && (
         <ThirdPlaceUseShared stageId={actions.tooFew.stageId} disabled={actions.busy} onDone={() => void actions.act(actions.tooFew!.path, actions.tooFew!.done)} />

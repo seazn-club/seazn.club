@@ -4,8 +4,6 @@
 // Driven through the real LaunchActions island and the real UpdateDrawAction island (no DOM: the hook harness), the copy bound to Spanish so the
 // localised path is told from the server's English. Expected copy is the dictionary's own entries.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ReactElement } from "react";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
@@ -16,6 +14,9 @@ const net = vi.hoisted(() => ({
   calls: [] as { path: string; init: Record<string, unknown> | undefined }[],
   /** By path suffix: a refusal to reject with, or nothing (resolves). Consumed per call when `once`. */
   answers: new Map<string, Answer | null>(),
+  /** What a Generate that lands resolves to (the wire `GenerateResult`), and an optional gate to hold it in flight. */
+  generateWire: { created: 0, existing: 0 } as Record<string, unknown>,
+  hold: null as null | Promise<void>,
 }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
@@ -25,7 +26,9 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       net.calls.push({ path, init });
       const key = path.endsWith("/start") ? "start" : path.endsWith("/generate") ? "generate" : path;
       const a = net.answers.get(key) ?? null;
-      return a ? Promise.reject(new actual.ApiV1Error(a.message, a.status, a.code, a.extra)) : Promise.resolve({ generated: 0 });
+      if (a) return Promise.reject(new actual.ApiV1Error(a.message, a.status, a.code, a.extra));
+      if (key === "generate") return (net.hold ?? Promise.resolve()).then(() => net.generateWire);
+      return Promise.resolve({ generated: 0 });
     },
   };
 });
@@ -81,6 +84,8 @@ const actionOf = (tree: ReactElement[]): ReactElement | undefined => tree.find((
 beforeEach(() => {
   net.calls.length = 0;
   net.answers.clear();
+  net.generateWire = { created: 0, existing: 0 };
+  net.hold = null;
   router.refresh.mockClear();
 });
 
@@ -122,12 +127,14 @@ describe("W6 the Start refusal carries Update draw", () => {
     const action = actionOf(island.tree())!;
     net.answers.delete("start"); // the organiser's Update draw changed the world: Start now goes through
     router.refresh.mockClear();
-    (propsOf(action).onDone as () => void)();
+    (propsOf(action).onDone as (notice: string) => void)("The bracket was redrawn (the stage card's own notice).");
     await flush();
     expect(redLines(island.tree()), "the refusal is gone").toEqual([]);
     expect(actionOf(island.tree()), "and so is its action").toBeUndefined();
     const done = island.tree().find((n) => propsOf(n)["data-testid"] === "launch-update-draw-done") as ReactElement;
-    expect(textOf(done), "a green line says it landed (Spanish)").toBe(ES["launch.updateDrawDone"]);
+    expect(textOf(done), "a green line carries the redraw's notice, then what to do next (Spanish)").toBe(
+      `The bracket was redrawn (the stage card's own notice). ${ES["launch.updateDrawDone"]}`,
+    );
     expect(router.refresh, "the page re-reads").toHaveBeenCalledTimes(1);
     const start = island.tree().find((n) => propsOf(n)["data-testid"] === "launch-start-division") as ReactElement;
     expect(propsOf(start).disabled, "Start is pressable").toBeFalsy();
@@ -142,7 +149,7 @@ describe("W6 the Start refusal carries Update draw", () => {
     net.answers.set("start", refusalOf("KO_START_NEEDS_UPDATE_DRAW", { stageId: STAGE }));
     const island = renderIsland(LaunchActions, props());
     await pressStart(island);
-    (propsOf(actionOf(island.tree())!).onDone as () => void)();
+    (propsOf(actionOf(island.tree())!).onDone as (notice: string) => void)("notice");
     await flush();
     await pressStart(island); // refused again: the roster moved once more
     expect(propsOf(actionOf(island.tree())!).stageId).toBe(STAGE);
@@ -151,7 +158,7 @@ describe("W6 the Start refusal carries Update draw", () => {
 });
 
 describe("W6 UpdateDrawAction is the stage card's Generate, not a second writer", () => {
-  it("W6 it posts the stage's /generate with the empty body the card's Update draw sends, and calls onDone when it lands", async () => {
+  it("W6 it posts the stage's /generate with the empty body, and calls onDone with the card's notice when it lands", async () => {
     const onDone = vi.fn();
     const island = renderIsland(UpdateDrawAction, { stageId: STAGE, onDone } as never);
     const button = island.tree().find((n) => propsOf(n)["data-testid"] === "start-refusal-update-draw") as ReactElement;
@@ -160,19 +167,86 @@ describe("W6 UpdateDrawAction is the stage card's Generate, not a second writer"
     await flush();
     expect(net.calls).toEqual([{ path: `/api/v1/stages/${STAGE}/generate`, init: { method: "POST", json: {} } }]);
     expect(onDone).toHaveBeenCalledTimes(1);
-    // The same endpoint and body the stage card's act("generate") sends, read from its source: one literal path, one writer.
-    const card = readFileSync(join(process.cwd(), "src/components/v2/stages-panel.tsx"), "utf8");
-    expect(card, "the stage card posts the same route").toContain("`/api/v1/stages/${stageId}/generate`");
+    expect(typeof onDone.mock.calls[0]![0], "onDone is handed the notice text").toBe("string");
   });
 
-  it("W6 a refused Update draw says why under the button, in Spanish, and does not call onDone", async () => {
-    net.answers.set("generate", { status: 409, code: "KO_REDRAW_WOULD_CLEAR_SETUP", message: KNOCKOUT_REFUSALS.KO_REDRAW_WOULD_CLEAR_SETUP.en, extra: { attachments: {} } });
+  // I1: the Generate's answer is the notice. A `regenerated` reconcile with slots and cleared ranks is the case Start refuses a redraw FOR.
+  it("W6 I1: a redraw's answer becomes the stage card's notice - what was redrawn, the slots, the cleared ranks, printed sheets (Spanish)", async () => {
+    net.generateWire = {
+      created: 14, existing: 6,
+      reconcile: { kind: "regenerated", placed: [], vacated: [], vacated_seats: 0, slots: { kept: 2, freed: 3, unscheduled: 4 }, pins_cleared: 2 },
+    };
     const onDone = vi.fn();
     const island = renderIsland(UpdateDrawAction, { stageId: STAGE, onDone } as never);
     const button = island.tree().find((n) => propsOf(n)["data-testid"] === "start-refusal-update-draw") as ReactElement;
     await (propsOf(button).onClick as () => Promise<void>)();
     await flush();
+    const notice = onDone.mock.calls[0]![0] as string;
+    // Taken from the dictionary, not from the code under test.
+    const slots = ES["progression.rosterDrift.rebuiltSlots"]!.replace("{kept}", "2").replace("{freed}", "3").replace("{unscheduled}", "4");
+    expect(notice).toContain(ES["schedule.notice.reconcileRedrawn"]);
+    expect(notice, "the slots the redraw freed").toContain(slots);
+    expect(notice, "the manual ranks it cleared").toContain("2");
+    expect(notice, "printed sheets stop working").toContain(ES["progression.rosterDrift.sheetsStop"]);
+    expect(notice, "premise: the Spanish notice is not the English one").not.toContain(EN["schedule.notice.reconcileRedrawn"]);
+  });
+
+  it("W6 I1: an in-place answer says who was placed, and the quiet no-op still says something (never an empty notice)", async () => {
+    for (const [why, wire] of [
+      ["in place", { created: 1, existing: 6, reconcile: { kind: "in_place", placed: ["e9"], vacated: [], vacated_seats: 0 } }],
+      ["a no-op", { created: 0, existing: 6, reconcile: { kind: "noop", placed: [], vacated: [], vacated_seats: 0 } }],
+    ] as const) {
+      net.generateWire = wire as unknown as Record<string, unknown>;
+      const onDone = vi.fn();
+      const island = renderIsland(UpdateDrawAction, { stageId: STAGE, onDone } as never);
+      const button = island.tree().find((n) => propsOf(n)["data-testid"] === "start-refusal-update-draw") as ReactElement;
+      await (propsOf(button).onClick as () => Promise<void>)();
+      await flush();
+      expect((onDone.mock.calls[0]![0] as string).length, `${why}: a notice`).toBeGreaterThan(0);
+    }
+  });
+
+  it("W6 M3: the action reports in flight and finished, and is disabled itself while the redraw is in flight", async () => {
+    let release!: () => void;
+    net.hold = new Promise<void>((resolve) => { release = resolve; });
+    const busy = vi.fn();
+    const island = renderIsland(UpdateDrawAction, { stageId: STAGE, onDone: vi.fn(), onBusyChange: busy } as never);
+    const button = () => island.tree().find((n) => propsOf(n)["data-testid"] === "start-refusal-update-draw") as ReactElement;
+    const pressed = (propsOf(button()).onClick as () => Promise<void>)();
+    await flush();
+    expect(busy.mock.calls, "in flight").toEqual([[true]]);
+    expect(propsOf(button()).disabled, "the button holds while in flight").toBe(true);
+    release();
+    await pressed;
+    await flush();
+    expect(busy.mock.calls, "and finished").toEqual([[true], [false]]);
+    expect(propsOf(button()).disabled).toBeFalsy();
+  });
+
+  it("W6 M3: the launch card holds Start while its inline Update draw is in flight, and frees it when it ends", async () => {
+    net.answers.set("start", refusalOf("KO_START_NEEDS_UPDATE_DRAW", { stageId: STAGE }));
+    const island = renderIsland(LaunchActions, props());
+    await pressStart(island);
+    const start = () => island.tree().find((n) => propsOf(n)["data-testid"] === "launch-start-division") as ReactElement;
+    expect(propsOf(start()).disabled, "premise: Start is pressable before").toBeFalsy();
+    (propsOf(actionOf(island.tree())!).onBusyChange as (b: boolean) => void)(true);
+    await flush();
+    expect(propsOf(start()).disabled, "Start waits for the redraw").toBe(true);
+    (propsOf(actionOf(island.tree())!).onBusyChange as (b: boolean) => void)(false);
+    await flush();
+    expect(propsOf(start()).disabled, "and is back once it ends").toBeFalsy();
+  });
+
+  it("W6 a refused Update draw says why under the button, in Spanish, and does not call onDone", async () => {
+    net.answers.set("generate", { status: 409, code: "KO_REDRAW_WOULD_CLEAR_SETUP", message: KNOCKOUT_REFUSALS.KO_REDRAW_WOULD_CLEAR_SETUP.en, extra: { attachments: {} } });
+    const onDone = vi.fn();
+    const busy = vi.fn();
+    const island = renderIsland(UpdateDrawAction, { stageId: STAGE, onDone, onBusyChange: busy } as never);
+    const button = island.tree().find((n) => propsOf(n)["data-testid"] === "start-refusal-update-draw") as ReactElement;
+    await (propsOf(button).onClick as () => Promise<void>)();
+    await flush();
     expect(onDone).not.toHaveBeenCalled();
+    expect(busy.mock.calls, "a refused redraw still frees Start (in flight, then finished)").toEqual([[true], [false]]);
     const err = island.tree().find((n) => propsOf(n)["data-testid"] === "start-refusal-update-draw-error") as ReactElement;
     expect(textOf(err)).toBe(ES["knockout.refusal.KO_REDRAW_WOULD_CLEAR_SETUP"]);
     expect(textOf(err)).not.toBe(KNOCKOUT_REFUSALS.KO_REDRAW_WOULD_CLEAR_SETUP.en);

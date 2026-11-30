@@ -82,7 +82,9 @@ export interface BoardActions {
    *  whose Update draw is the remedy, shown beside the sentence. Cleared by every failure and every action that starts. */
   updateDraw: { stageId: string } | null;
   /** The Update draw beside the refusal landed: the refusal is answered, so the red line goes, a green one says so, the page re-reads. */
-  updateDrawDone: () => void;
+  updateDrawDone: (redrawNotice: string) => void;
+  /** The inline Update draw is in flight: the board's `busy` holds every control, Start included, until it ends. */
+  updateDrawBusy: (busy: boolean) => void;
   notice: string | null;
   paywall: string | null;
   busy: boolean;
@@ -730,10 +732,11 @@ export function useBoardActions(
     [fail, msg, router],
   );
 
-  const updateDrawDone = useCallback(() => {
+  const updateDrawDone = useCallback((redrawNotice: string) => {
     setError(null);
     setUpdateDraw(null);
-    setNotice(msg("launch.updateDrawDone"));
+    // The stage card's own notice for the same Generate answer (I1), then what the organiser does next.
+    setNotice(`${redrawNotice} ${msg("launch.updateDrawDone")}`);
     router.refresh();
   }, [msg, router]);
 
@@ -945,6 +948,7 @@ export function useBoardActions(
     tooFew,
     updateDraw,
     updateDrawDone,
+    updateDrawBusy: setBusy,
     notice,
     paywall,
     busy,

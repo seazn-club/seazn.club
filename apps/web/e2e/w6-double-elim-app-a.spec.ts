@@ -668,7 +668,9 @@ test.describe("W6 a roster that moved on a drawn double elimination", () => {
     const generated = page.waitForResponse((r) => /\/stages\/[^/]+\/generate$/.test(r.url()) && r.request().method() === "POST");
     await page.getByTestId("start-refusal-update-draw").click();
     expect((await generated).status(), "it posts the stage card's own Generate").toBe(200);
-    await expect(page.getByTestId("launch-update-draw-done")).toHaveText(say("launch.updateDrawDone"), { timeout: STEP_MS });
+    await expect(page.getByTestId("launch-update-draw-done"), "the inline Update draw says what the redraw did, as the stage card does (I1)").toContainText(say("schedule.notice.reconcileRedrawn"), { timeout: STEP_MS });
+    await expect(page.getByTestId("launch-update-draw-done"), "and that printed sheets stop working").toContainText(say("progression.rosterDrift.sheetsStop"));
+    await expect(page.getByTestId("launch-update-draw-done"), "and what to do next").toContainText(say("launch.updateDrawDone"));
     await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "the refusal is answered").toHaveCount(0);
     expect((await de.rows()).length, "the fresh draw of five").toBe(14);
     await expect(page.getByTestId("roster-drift-banner")).toHaveCount(0, { timeout: STEP_MS });
@@ -677,6 +679,29 @@ test.describe("W6 a roster that moved on a drawn double elimination", () => {
     expect(await divisionStatus(request, de.divisionId), "Start went through").toBe("active");
     const rows = await de.rows();
     expect(withMarks(rows), "the drawn five's marks, by the reference").toBe(totalDead(5));
+  });
+
+  // Fix round 1 (M2): the schedule board's Start is the second door that carries the inline Update draw - driven in the browser, through `board-start-division`.
+  test("a four with a fifth entrant, from the schedule board's Start: the same refusal carries Update draw, and its notice says what the redraw did", async ({ page, request }) => {
+    test.setTimeout(budget(3, 8));
+    const comp = await newCompetition(request, "W6 board crossed");
+    const de = await deDivision(request, comp.id, "Board crossed", 4);
+    expect((await addEntrant(request, de.divisionId, `Board P5 ${TAG}`, 5)).status).toBe(201);
+    await page.goto(await divisionPath(request, de.divisionId, "/schedule?tab=board"));
+    await dismissCookieBanner(page);
+    await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "premise: not refused before the tap").toHaveCount(0);
+    await page.getByTestId("board-start-division").click();
+    await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "the board's Start is refused by name").toBeVisible({ timeout: STEP_MS });
+    expect(await divisionStatus(request, de.divisionId), "nothing started").toBe("setup");
+    await expect(page.getByTestId("start-refusal-update-draw"), "the board's refusal carries Update draw").toHaveText(say("schedule.updateDraw"));
+    const generated = page.waitForResponse((r) => /\/stages\/[^/]+\/generate$/.test(r.url()) && r.request().method() === "POST");
+    await page.getByTestId("start-refusal-update-draw").click();
+    expect((await generated).status(), "it posts the stage card's own Generate").toBe(200);
+    await expect(page.getByText(say("schedule.notice.reconcileRedrawn"), { exact: false }), "the board says what the redraw did").toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByText(say("progression.rosterDrift.sheetsStop"), { exact: false })).toBeVisible();
+    await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "the refusal is answered").toHaveCount(0);
+    await expect(page.getByTestId("board-start-division"), "Start can be pressed again").toBeEnabled();
+    expect((await de.rows()).length, "the fresh draw of five").toBe(14);
   });
 
   test("a departure before Start on a drawn five: Start is refused, Update draw redraws, and the leaver is on no line", async ({ page, request }) => {

@@ -9301,5 +9301,5 @@
   "templates.stageKind.doubleElim": "Double élimination",
   "templates.stageKind.stepladder": "Finales en escalier",
   "templates.stageKind.ladder": "Échelle",
-  "launch.updateDrawDone": "Tableau mis à jour. Vous pouvez démarrer le tournoi."
+  "launch.updateDrawDone": "Vous pouvez démarrer le tournoi."
 }
