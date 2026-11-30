@@ -47,6 +47,10 @@ import { overlaySideCodes, type OverlaySideInput } from "@/lib/overlay-model";
 import { ApiV1Error } from "@/lib/client-v1";
 import { CaptureQrV2, captureQrV2Text } from "@/lib/capture-qr";
 import { messages, type MessageKey } from "@/lib/messages";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import { STREAM_CREDIT_PACKS, streamPack, streamPackPriceAmounts } from "@/lib/stream-credit-packs";
 import { SUPPORTED_CURRENCIES, formatMinor } from "@/lib/currency";
 import { LOCALES } from "@/lib/i18n-constants";
@@ -2801,8 +2805,8 @@ describe("PhoneTabBody — PR-2: the switch, the phone's line, the refusal, the 
         expect(described, `${name}: the switch names it`).toContain(attr(line!, "id"));
         expect(tree.indexOf(byTestId(tree, "stream-auto-switch")!), `${name}: under the switch`).toBeLessThan(tree.indexOf(line!));
       }
-      // R2006: while on, the caption, the mode line (what the automatic start streams), and at most ONE note.
-      expect(described.length, `${name}: the caption, the mode line, and at most ONE note`).toBe(phone.auto!.enabled ? (want !== null || operator ? 3 : 2) : 0);
+      // Stage A: while on, the caption and at most ONE note — the old mode line ("starts with the camera only") is gone.
+      expect(described.length, `${name}: the caption and at most ONE note`).toBe(phone.auto!.enabled ? (want !== null || operator ? 2 : 1) : 0);
       checked++;
     }
     expect(checked).toBe(rows.length);
@@ -3392,14 +3396,15 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   // the score, the style the picker shows and the timing Score timing shows (PR #989 review m2: carried, so Go live
   // never races the timing's own save; null is the server's default, sent as null). Expected values are the RULING's
   // (a table), never `effectiveStreamMode`.
-  it("R2006: Go live's mode — the score by default (with the shown style and timing), Camera only, the score back, and the camera where the score cannot stream", async () => {
+  it("Stage A: Go live always starts the camera (mode passthrough), whatever mode, style or timing is stored and whether or not the compositor is available", async () => {
     const shown = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!.id;
     const rows: [string, Pick<PhoneScore, "available" | "stored" | "delayMs">, unknown][] = [
-      ["never chosen, available", { available: true, stored: null, delayMs: 2500 }, { mode: "composed", targetId: "t1", themeId: shown, overlayDelayMs: 2500 }],
-      ["the score at the server's default timing", { available: true, stored: null, delayMs: null }, { mode: "composed", targetId: "t1", themeId: shown, overlayDelayMs: null }],
-      ["a 0 s timing is a real one", { available: true, stored: null, delayMs: 0 }, { mode: "composed", targetId: "t1", themeId: shown, overlayDelayMs: 0 }],
+      // Stage A (decisions 21, 22): every start names the camera, with no style or timing — the phone draws the score.
+      ["never chosen, available", { available: true, stored: null, delayMs: 2500 }, { mode: "passthrough", targetId: "t1" }],
+      ["the score at the server's default timing", { available: true, stored: null, delayMs: null }, { mode: "passthrough", targetId: "t1" }],
+      ["a 0 s timing is a real one", { available: true, stored: null, delayMs: 0 }, { mode: "passthrough", targetId: "t1" }],
       ["Camera only", { available: true, stored: "passthrough", delayMs: 2500 }, { mode: "passthrough", targetId: "t1" }],
-      ["the score back", { available: true, stored: "composed", delayMs: 2500 }, { mode: "composed", targetId: "t1", themeId: shown, overlayDelayMs: 2500 }],
+      ["the score stored", { available: true, stored: "composed", delayMs: 2500 }, { mode: "passthrough", targetId: "t1" }],
       ["the score asked for, unavailable", { available: false, stored: "composed", delayMs: 2500 }, { mode: "passthrough", targetId: "t1" }],
       ["never chosen, unavailable", { available: false, stored: null, delayMs: 2500 }, { mode: "passthrough", targetId: "t1" }],
     ];
@@ -3423,11 +3428,11 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
 
   // Task 38: a match with no style of its own sends NO themeId — the club's is the server's to apply, and a body that named the style the
   // picker merely showed would turn the club's default into this match's own choice and beat it.
-  it("Task 38: Go live with no stored style sends no themeId (key absent, not null); with one, exactly that one — and the timing as before", async () => {
+  it("Task 38 (Stage A): Go live sends no themeId and no timing whatever the match's own style is — the phone draws the score", async () => {
     const own = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!.id;
     const rows: [string, PhoneScore["template"], unknown][] = [
-      ["no style of its own", null, { mode: "composed", targetId: "t1", overlayDelayMs: 2500 }],
-      ["its own style", own, { mode: "composed", targetId: "t1", themeId: own, overlayDelayMs: 2500 }],
+      ["no style of its own", null, { mode: "passthrough", targetId: "t1" }],
+      ["its own style", own, { mode: "passthrough", targetId: "t1" }],
     ];
     let checked = 0;
     for (const [name, template, want] of rows) {
@@ -3442,7 +3447,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
       const post = apiV1.mock.calls.find(([url, o]) => url === "/api/v1/fixtures/f-1/stream-sessions" && o?.method === "POST");
       const json = post?.[1]?.json as Record<string, unknown>;
       expect(json, name).toEqual(want);
-      expect("themeId" in json, `${name}: the key itself`).toBe(template !== null);
+      expect("themeId" in json, `${name}: the key itself`).toBe(false);
       checked++;
     }
     expect(checked).toBe(2);
@@ -5762,90 +5767,74 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   });
 });
 
-// ─── R2006 (owner ruling 2026-10-19, "Option C"): the score on the Phone tab ───────────────────────────────────────────
-// The score is the DEFAULT: the style picker and Score timing above ONE Go live, "Camera only (no score)" a small link
-// under it, "Add the score back" once chosen. Where the score cannot stream, one line says so and Go live streams the
-// camera — never blocked. Expected values are the RULING's, written out here; the mode rule is never re-derived from
-// `effectiveStreamMode`.
-describe("R2006: PhoneTabBody — the score card, Camera only, the score back, and the unavailable line", () => {
+// ─── Stage A (owner decisions 21 and 22): the phone draws the score, so the setup offers no score-source choice ──────
+// Camera only and the stream-mode editor are not rendered (the code stays, behind `SCORE_CHOICE_OFFERED`); one note says
+// who draws the score. Expected values are the decision's, written out here — never read back from the component.
+describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => {
   const READY = { view: null, balance: 2, targets: TARGETS, selectedTargetId: "t1" } as const;
   const EDITOR = <span data-testid="score-editor-marker" />;
-  const score = (o: Partial<PhoneScore>): PhoneScore => ({ ...SCORE_OFF, editor: EDITOR, ...o });
-  type Want = { card: "score" | "camera" | null; mode: "composed" | "passthrough"; link: "passthrough" | "composed" | null; unavailable: boolean };
-  const RULING: [string, Partial<PhoneScore>, Want][] = [
-    ["never chosen, available", { available: true, stored: null }, { card: "score", mode: "composed", link: "passthrough", unavailable: false }],
-    ["Camera only", { available: true, stored: "passthrough" }, { card: "camera", mode: "passthrough", link: "composed", unavailable: false }],
-    ["the score back", { available: true, stored: "composed" }, { card: "score", mode: "composed", link: "passthrough", unavailable: false }],
-    ["never chosen, unavailable", { available: false, stored: null }, { card: null, mode: "passthrough", link: null, unavailable: true }],
-    ["Camera only, unavailable", { available: false, stored: "passthrough" }, { card: null, mode: "passthrough", link: null, unavailable: true }],
-    ["the score asked for, unavailable", { available: false, stored: "composed" }, { card: null, mode: "passthrough", link: null, unavailable: true }],
+  const score = (o: Partial<PhoneScore>): PhoneScore => ({ ...SCORE_OFF, editor: EDITOR, courtEditor: EDITOR, ...o });
+  const ROWS: [string, Partial<PhoneScore>][] = [
+    ["never chosen, available", { available: true, stored: null }],
+    ["Camera only stored, available", { available: true, stored: "passthrough" }],
+    ["the score stored, available", { available: true, stored: "composed" }],
+    ["never chosen, unavailable", { available: false, stored: null }],
+    ["Camera only stored, unavailable", { available: false, stored: "passthrough" }],
+    ["the score stored, unavailable", { available: false, stored: "composed" }],
   ];
+  const GONE = ["stream-mode-toggle", "stream-camera-only", "stream-score", "stream-score-unavailable", "stream-mode-error", "score-editor-marker"];
 
-  it("every stored mode × availability: the card, Go live's mode, the link and the reason line are the ruling's", () => {
+  it("no Camera only control", () => {
     let checked = 0;
-    const enabledness = new Set<unknown>();
-    for (const [name, o, want] of RULING) {
+    for (const [name, o] of ROWS) {
+      const tree = body({ ...READY, score: score({ ...o, modeFailed: true }) });
+      for (const id of GONE) expect(byTestId(tree, id), `${name}: ${id}`).toBeUndefined();
+      // Every start streams the camera: the phone draws the score into it (decision 21), whatever is stored.
+      expect(attr(byTestId(tree, "stream-go-live")!, "data-mode"), `${name}: Go live's mode`).toBe("passthrough");
+      expect(attr(byTestId(tree, "stream-go-live")!, "disabled"), `${name}: never blocked`).toBe(false);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every row was read").toBe(ROWS.length);
+    // Neither words of the old choice are on the screen.
+    const text = body({ ...READY, score: score({ available: true }) }).map((el) => textOf(el)).join(" ");
+    expect(text).not.toContain(m("stream.mode.cameraOnly"));
+    expect(text).not.toContain(m("stream.mode.addScore"));
+  });
+
+  it("phone note shown in four languages", () => {
+    const EN = "The Seazn Club Mobile App draws the score into the video. A camera or encoder without it streams with no score. If the phone drops, viewers see no holding screen. Sponsors appear, but their airtime isn't recorded.";
+    let checked = 0;
+    for (const [name, o] of ROWS) {
       const tree = body({ ...READY, score: score(o) });
-      const card = byTestId(tree, "stream-score") ? "score" : byTestId(tree, "stream-camera-only") ? "camera" : null;
-      expect(card, `${name}: the card`).toBe(want.card);
-      expect(card === "score" ? byTestId(tree, "score-editor-marker") !== undefined : true, `${name}: the editor inside the score card`).toBe(true);
-      const goLive = byTestId(tree, "stream-go-live")!;
-      expect(attr(goLive, "data-mode"), `${name}: Go live's mode`).toBe(want.mode);
-      enabledness.add(attr(goLive, "disabled"));
-      const link = byTestId(tree, "stream-mode-toggle");
-      expect(link ? attr(link, "data-to") : null, `${name}: the link`).toBe(want.link);
-      if (link) expect(textOf(link), name).toBe(m(want.link === "passthrough" ? "stream.mode.cameraOnly" : "stream.mode.addScore"));
-      expect(byTestId(tree, "stream-score-unavailable") !== undefined, `${name}: the reason line`).toBe(want.unavailable);
-      if (want.unavailable) expect(textAt(tree, "stream-score-unavailable"), name).toBe(m("stream.mode.unavailable"));
+      expect(textAt(tree, "stream-phone-note"), name).toBe(EN);
       checked++;
     }
-    console.log(`score ruling rows checked: ${checked}`);
-    expect(checked).toBe(RULING.length);
-    // Never blocked: Go live is enabled in every row (the same answer, whatever the mode or availability).
-    expect([...enabledness], "Go live's disabled state never depends on the score").toEqual([false]);
-  });
-
-  it("the Camera only text, and the order on a phone: the score card BETWEEN the destination row and Go live", () => {
-    const cam = body({ ...READY, score: score({ available: true, stored: "passthrough" }) });
-    expect(textAt(cam, "stream-camera-only")).toBe(`${m("stream.mode.cameraOnlyTitle")} ${m("stream.mode.cameraOnlyBody")}`);
-    const tree = body({ ...READY, score: score({ available: true, stored: null }) });
+    expect(checked).toBe(ROWS.length);
+    // On the page, between the destination row and Go live, as the score card was.
+    const tree = body({ ...READY, score: score({ available: true }) });
     const at = (id: string) => tree.indexOf(byTestId(tree, id)!);
-    expect(tree.indexOf(destPicker(tree)!)).toBeLessThan(at("stream-score"));
-    expect(at("stream-score")).toBeLessThan(at("stream-go-live"));
-    expect(at("stream-go-live")).toBeLessThan(at("stream-mode-toggle"));
-  });
-
-  it("the link asks for the OTHER mode, and a failed save says so", () => {
-    const onMode = vi.fn();
-    click(byTestId(body({ ...READY, score: score({ available: true, stored: null, onMode }) }), "stream-mode-toggle"));
-    click(byTestId(body({ ...READY, score: score({ available: true, stored: "passthrough", onMode }) }), "stream-mode-toggle"));
-    expect(onMode.mock.calls).toEqual([["passthrough"], ["composed"]]);
-    expect(byTestId(body({ ...READY, score: score({ available: true }) }), "stream-mode-error")).toBeUndefined();
-    expect(textAt(body({ ...READY, score: score({ available: true, modeFailed: true }) }), "stream-mode-error")).toBe(m("stream.mode.saveFailed"));
-  });
-
-  it("switch heights (owner ruling 2026-10-19): the link is 44 px on a phone and 36 px from 768", () => {
-    const cls = String(attr(byTestId(body({ ...READY, score: score({ available: true }) }), "stream-mode-toggle")!, "className")).split(/\s+/);
-    expect(cls).toContain("min-h-11");
-    expect(cls).toContain("md:min-h-9");
-  });
-
-  it("the automatic switch, while on, says what it will start with — the same mode Go live shows; off, it says nothing", () => {
-    const on = readModel({ auto: { enabled: true, refusal: null, wontStart: null, stopApplies: null } });
-    let checked = 0;
-    for (const [name, o, want] of RULING) {
-      const tree = body({ ...READY, phone: on, score: score(o) });
-      const line = byTestId(tree, "stream-auto-mode");
-      expect(line, name).toBeDefined();
-      expect(attr(line!, "data-mode"), name).toBe(want.mode);
-      expect(attr(line!, "data-mode"), `${name}: the same as Go live`).toBe(attr(byTestId(tree, "stream-go-live")!, "data-mode"));
-      expect(textAt(tree, "stream-auto-mode"), name).toBe(m(want.mode === "composed" ? "stream.auto.startsWithScore" : "stream.auto.startsCameraOnly"));
-      expect(String(attr(byTestId(tree, "stream-auto-switch")!, "aria-describedby")).split(" "), `${name}: the switch names it`).toContain(attr(line!, "id"));
+    expect(tree.indexOf(destPicker(tree)!)).toBeLessThan(at("stream-phone-note"));
+    expect(at("stream-phone-note")).toBeLessThan(at("stream-go-live"));
+    // The four catalogs each carry it, translated (not the English left in place).
+    const dicts = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as unknown as Record<string, Record<string, string>>;
+    for (const lang of ["en", "es", "fr", "nl"]) {
+      const line = dicts[lang]!["stream.scoreSource.phoneNote"];
+      expect(typeof line, lang).toBe("string");
+      expect(line!.length, lang).toBeGreaterThan(40);
+      if (lang !== "en") expect(line, lang).not.toBe(EN);
+      // Final review M6: the app's one name, as help and every other dictionary line give it.
+      expect(line, `${lang}: the app's name`).toContain("Seazn Club Mobile App");
       checked++;
     }
-    expect(checked).toBe(RULING.length);
-    const off = readModel({ auto: { enabled: false, refusal: null, wontStart: null, stopApplies: null } });
-    expect(byTestId(body({ ...READY, phone: off, score: score({ available: true }) }), "stream-auto-mode")).toBeUndefined();
+    expect(dicts.en!["stream.scoreSource.phoneNote"]).toBe(EN);
+    expect(checked).toBe(ROWS.length + 4);
+  });
+
+  it("the automatic switch no longer says it starts with the camera only (the phone draws the score)", () => {
+    const on = readModel({ auto: { enabled: true, refusal: null, wontStart: null, stopApplies: null } });
+    const tree = body({ ...READY, phone: on, score: score({ available: true, stored: "passthrough" }) });
+    expect(byTestId(tree, "stream-auto-mode")).toBeUndefined();
+    expect(String(attr(byTestId(tree, "stream-auto-switch")!, "aria-describedby")).split(" ").some((i) => i.startsWith("stream-auto-mode"))).toBe(false);
   });
 
   it("a live SCORE session: the honest delivery line (the destination's platform), its OWN style and timing read-only, 'Set before going live'; a camera session shows none of it", () => {
@@ -5873,7 +5862,7 @@ describe("R2006: PhoneTabBody — the score card, Camera only, the score back, a
   });
 });
 
-describe("R2006: ScoreTiming — 0–30 s in tenths, the server's default, Reset; and the panel saves each change", () => {
+describe("The parked score-timing editor (built, not placed in Stage A): 0–30 s in tenths, the server's default, Reset; and the panel still saves each change", () => {
   const timing = (o: Partial<Parameters<typeof ScoreTiming>[0]> = {}) =>
     renderIsland(ScoreTiming, { idPrefix: "t", storedMs: null, defaultMs: RELAY_OVERLAY_DELAY_DEFAULT_MS, onSave: () => {}, saveFailed: false, ...o });
   /** Types `value` and leaves the field. `badInput`: the browser refused the text (`validity.badInput`), so the field
@@ -5965,16 +5954,16 @@ describe("R2006: ScoreTiming — 0–30 s in tenths, the server's default, Reset
     const defaultOf = (court: boolean) => (propsOf(openScoreEditor(island, court).find((el) => el.type === ScoreTiming)!) as unknown as Parameters<typeof ScoreTiming>[0]).defaultMs;
     expect(defaultOf(false), "a match's own code").toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
     expect(defaultOf(true), "a court-streamed match").toBe(0);
-    // The body shows the court's editor exactly while the read model names the match's court.
+    // Stage A: the body places neither editor (the phone draws the score; the editors stay built behind the switch).
     const COURT_EDITOR = <span data-testid="court-editor-marker" />;
     const EDITOR = <span data-testid="score-editor-marker" />;
     const sc: PhoneScore = { ...SCORE_OFF, available: true, editor: EDITOR, courtEditor: COURT_EDITOR };
     const ready = { view: null, balance: 2, targets: TARGETS, selectedTargetId: "t1" } as const;
     const court = body({ ...ready, score: sc, phone: readModel({ court: { name: "Court 2", targetLabel: "Court channel" }, code: null, phone: facts() }) });
-    expect(byTestId(court, "court-editor-marker"), "court: the court's editor").toBeDefined();
+    expect(byTestId(court, "court-editor-marker"), "court: not placed").toBeUndefined();
     expect(byTestId(court, "score-editor-marker")).toBeUndefined();
     const own = body({ ...ready, score: sc, phone: readModel({ court: null }) });
-    expect(byTestId(own, "score-editor-marker"), "switch off: the match's own").toBeDefined();
+    expect(byTestId(own, "score-editor-marker"), "the match's own: not placed").toBeUndefined();
     expect(byTestId(own, "court-editor-marker")).toBeUndefined();
   });
 
@@ -5998,7 +5987,7 @@ describe("R2006: ScoreTiming — 0–30 s in tenths, the server's default, Reset
   });
 });
 
-describe("R2006: the panel hands the Phone tab the score — availability, the stored mode, the shown style — and saves Camera only", () => {
+describe("The parked stream-mode prefs (the PUT still works, nothing places the control in Stage A): the panel hands the Phone tab availability, the stored mode and the shown style, and saves a mode change", () => {
   const scoreOf = (island: ReturnType<typeof openPanel>) => propsOf(island.tree().find((el) => el.type === PhoneTab)!).score as PhoneScore;
 
   it("availability is the context's (composedAvailable), the stored mode the page's read, the style the picker's", () => {
@@ -6018,7 +6007,7 @@ describe("R2006: the panel hands the Phone tab the score — availability, the s
     expect([none.stored, none.template]).toEqual([null, null]);
   });
 
-  it("the sequence: Camera only → PUT { streamMode: passthrough }, shown at once; Add the score back → PUT { streamMode: composed }; a failed save puts the stored mode back and says so", async () => {
+  it("the sequence (through the prop, no control is rendered): onMode passthrough → PUT { streamMode: passthrough }, shown at once; onMode composed → PUT { streamMode: composed }; a failed save puts the stored mode back and says so", async () => {
     answerSettingsLikeTheRoute({ streamMode: null, overlayTemplate: null, overlayDelayMs: null }, [2, 3]);
     const island = openPanel({ relayEntitled: true, composedAvailable: true });
     scoreOf(island).onMode("passthrough");
@@ -6034,7 +6023,7 @@ describe("R2006: the panel hands the Phone tab the score — availability, the s
     expect(scoreOf(island).stored, "the stored mode again").toBe("composed");
   });
 
-  it("the Phone tab's score card holds the SAME picker the OBS tab shows (one stored style), and only one is ever mounted", () => {
+  it("the Phone tab's editor prop (built, not placed in Stage A) holds the SAME picker the OBS tab shows (one stored style), and only one is ever mounted", () => {
     const island = openPanel({ relayEntitled: true, composedAvailable: true });
     expect(walk(scoreOf(island).editor as ReactElement).filter((el) => el.type === StreamTemplatePicker), "closed: no picker at all").toHaveLength(0);
     const inCard = openScoreEditor(island).filter((el) => el.type === StreamTemplatePicker);
@@ -7368,20 +7357,15 @@ describe("the preview's fetch is the read-only door", () => {
   });
 
   // Task 49: the fetch feeds the previews and nothing else, so a closed Score style row loads nothing at all.
-  it("Task 49: the Phone tab's closed Score style row fetches nothing; opening it fetches once, closing it again does not fetch again", () => {
+  it("Task 49 (Stage A): the Phone tab places no Score style row, so nothing is fetched for it — opened or not", () => {
     const island = openPanel({ relayEntitled: true, composedAvailable: true });
     expect(fetchOverlayFixture, "closed: nothing loaded").not.toHaveBeenCalled();
     openScoreEditor(island);
-    expect(fetchOverlayFixture).toHaveBeenCalledTimes(1);
-    expect(fetchOverlayFixture).toHaveBeenCalledWith(FIXTURE.id, undefined, { preview: true });
-    click(byTestId(openScoreEditor(island), "stream-club-change")); // Keep the default: closed again
-    const score = propsOf(island.tree().find((el) => el.type === PhoneTab)!).score as PhoneScore;
-    expect(byTestId(walk(score.editor as ReactElement), "stream-club-override"), "closed again").toBeUndefined();
-    expect(fetchOverlayFixture, "closing re-fetches nothing").toHaveBeenCalledTimes(1);
+    expect(fetchOverlayFixture, "its editor is built but not placed: no previews to feed").not.toHaveBeenCalled();
   });
 
   // Review m2: the gate follows whether a picker can be on screen, not just whether something is stored.
-  it("Task 49: a stored override fetches nothing when the card holds no editor (Camera only; the score unavailable; the relay not offered)", () => {
+  it("Task 49: a stored override fetches nothing, with a stored passthrough mode, the compositor unavailable or the relay not offered (the editor is never placed in Stage A)", () => {
     const stored = { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bar", overlayDelayMs: null, revision: 1 } };
     let checked = 0;
     for (const [name, o] of [
@@ -7397,9 +7381,9 @@ describe("the preview's fetch is the read-only door", () => {
     expect(checked).toBe(3);
   });
 
-  it("Task 49: a match with its OWN style opens the row at once, so it does fetch", () => {
+  it("Task 49 (Stage A): a match with its OWN style fetches nothing either — the row is not placed", () => {
     openPanel({ relayEntitled: true, composedAvailable: true, streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bar", overlayDelayMs: null, revision: 1 } } });
-    expect(fetchOverlayFixture).toHaveBeenCalledTimes(1);
+    expect(fetchOverlayFixture).not.toHaveBeenCalled();
   });
 });
 

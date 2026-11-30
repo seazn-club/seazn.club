@@ -29,7 +29,7 @@
 //    "not known yet" — `measured()` maps those to null on the VALUE, never on
 //    the state, because a video that ERRORED is no longer `live-inprogress`
 //    and a state-keyed rule would pass its -1 into recording_bytes.
-import { DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OUTPUT_READ_FAILURES_BEFORE_REPORT, SEAZN_TOKEN_MINT_TIMEOUT_MS } from "./config";
+import { DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OUTPUT_READ_FAILURES_BEFORE_REPORT, SEAZN_TOKEN_MINT_TIMEOUT_MS, streamPlaybackHost } from "./config";
 import { invalidLowLatencyMessage, lowLatencyReader } from "./low-latency";
 // The token is ACCOUNT-owned: /user/tokens/verify says "Invalid API Token"
 // while every Stream endpoint answers 200 (C12) — nothing here calls it.
@@ -38,13 +38,13 @@ import { invalidLowLatencyMessage, lowLatencyReader } from "./low-latency";
 // so it is a plain import; `ProviderCallRecorder` beside it is a type and is
 // erased. The record payload is built inline at the call site, so the
 // `ProviderCallRecord` type itself is never named in this file.
-import { NOOP_RECORDER } from "./ports";
+import { NOOP_RECORDER, PlaybackHostUnset } from "./ports";
 // Review I4: the redaction floor, shared with fly-client.ts and defined in the one pure text module — not a
 // second copy, and not an import of the sibling DRIVER (two adapters must stay independent of each other).
 import { redact } from "./sanitise";
 import type {
   CallTimeout, DeleteVideoResult, IngestCapabilities, IngestCreateSpec, IngestCredentials, IngestProvider,
-  IngestState, IngestStatus, IngestTarget, IngestVideo, InputSwitchMeta, OutputState, ProviderCallMeta, ProviderCallRecorder, StorageUsage,
+  IngestState, IngestStatus, IngestTarget, IngestVideo, InputAccess, InputSwitchMeta, OutputState, ProviderCallMeta, ProviderCallRecorder, StorageUsage,
 } from "./ports";
 
 export const CLOUDFLARE_STREAM_BASE = "https://api.cloudflare.com/client/v4/accounts";
@@ -323,15 +323,18 @@ export class CloudflareIngest implements IngestProvider {
    *  guide   https://developers.cloudflare.com/stream/stream-live/start-stream-live/  (default false, BETA, recording `mode` must be
    *          `automatic` — which the one LIVE_INPUT_RECORDING constant always is; B-frames unsupported, GOP 2-4 s, RTMP preferred over SRT).
    *  Nothing there says how it interacts with `requireSignedURLs` (UNMEASURED: the stg trial reads it), and the docs list no extra price.
-   *  Camera: never — the relay pulls it over SRT and LL could change that. Off (config's STREAM_PROGRAMME_LOW_LATENCY false, unset off stg, or malformed): the key is
+   *  An unsigned camera: never — the relay pulls it over SRT and LL could change that. Stage A (plan Task 6): a SIGNED camera is a
+   *  passthrough Seazn session's output, the input viewers play (only an output input is ever signed, stream-sessions/destination.ts
+   *  `outputAccess`), and no relay pulls it: it asks for LL like a programme input. Off (config's STREAM_PROGRAMME_LOW_LATENCY false, unset off stg, or malformed): the key is
    *  omitted, never sent as false. The PUT re-sends the same current value because a PUT's omitted fields are not known to be kept
    *  (C4's lesson about `recording`); a flag flipped between a create and its switch therefore reaches that input at the switch. */
-  private lowLatencyFor(role: IngestCreateSpec["role"]): { preferLowLatency?: true } {
-    return role === "programme" && this.lowLatencyOn() ? { preferLowLatency: true } : {};
+  private lowLatencyFor(role: IngestCreateSpec["role"], access: InputAccess | null | undefined): { preferLowLatency?: true } {
+    const viewersPlayIt = role === "programme" || (access !== null && access !== undefined);
+    return viewersPlayIt && this.lowLatencyOn() ? { preferLowLatency: true } : {};
   }
 
   async createLiveInput(spec: IngestCreateSpec): Promise<IngestCredentials> {
-    const asked = this.lowLatencyFor(spec.role);
+    const asked = this.lowLatencyFor(spec.role, spec.access);
     const r = await this.call<{
       uid: string;
       rtmps: { url: string; streamKey: string };
@@ -576,19 +579,19 @@ export class CloudflareIngest implements IngestProvider {
    *  Task 12 (G5, C8): the re-sent recording carries the signing the input was CREATED with — `meta.access`, read from its
    *  row, never from env — and the echo is read back for it like the mode. */
   async setInputEnabled(inputId: string, enabled: boolean, meta: InputSwitchMeta = {}): Promise<void> {
-    // Only a programme input can be signed, and only its row knows. A switch that does not say — no `access`, or `access:
-    // undefined` (a select that omitted the column; the type allows it) — would re-send the unsigned body over a signed input,
-    // so it is refused before anything is sent; `access: null` is the row's explicit unsigned answer. The camera is never
-    // signed (the phone plays it), so its switch needs none.
-    if (meta.role === "programme" && meta.access === undefined) {
-      throw new Error(this.red(`cloudflare set input enabled: refused a programme input ${inputId} switch without its access (read it from the input's row) — nothing was sent`));
+    // An output input can be signed — a programme input, and (Stage A Task 6) a passthrough Seazn session's camera — and only its
+    // row knows. A switch that names a role and does not say — no `access`, or `access: undefined` (a select that omitted the
+    // column; the type allows it) — would re-send the unsigned body over a signed input, so it is refused before anything is sent;
+    // `access: null` is the row's explicit unsigned answer.
+    if (meta.role !== undefined && meta.access === undefined) {
+      throw new Error(this.red(`cloudflare set input enabled: refused a ${meta.role} input ${inputId} switch without its access (read it from the input's row) — nothing was sent`));
     }
     // The name is the create's, rebuilt from the same three facts; a caller with no session or slot cannot name the input, and
     // then the body carries none (the usecase always passes them).
     const named = meta.sessionId && meta.slot !== undefined ? { meta: { name: inputName({ sessionId: meta.sessionId, slot: meta.slot, ...(meta.role ? { role: meta.role } : {}) }) } } : {};
     const r = await this.call<{ enabled?: boolean; recording?: { mode?: string; requireSignedURLs?: boolean | null; allowedOrigins?: string[] | null } | null }>("PUT", `/live_inputs/${encodeURIComponent(inputId)}`, {
       ...named, enabled, recording: liveInputRecording(meta.access ?? undefined), deleteRecordingAfterDays: DELETE_RECORDING_AFTER_DAYS,
-      ...this.lowLatencyFor(meta.role),
+      ...this.lowLatencyFor(meta.role, meta.access),
     }, { operation: "setInputEnabled", ids: [inputId], subjectId: inputId, sessionId: meta.sessionId ?? null });
     if (r.status === 404 && !enabled) return;
     if (!r.json.success || !r.json.result) this.fail("set input enabled", r);
@@ -695,6 +698,15 @@ export class CloudflareIngest implements IngestProvider {
     if (!r.json.success) this.fail("playback token", r, minted);
     if (typeof token !== "string" || token.length === 0) throw new Error(this.red(`cloudflare playback token: the 200 carried no token (HTTP ${r.status})`));
     return token;
+  }
+
+  /** Stage A Task 7: Cloudflare's live manifest, `https://<customer host>/<uid or token>/manifest/video.m3u8` (C1: a signed input
+   *  answers 401 on its uid and 200 on a token in the same place). The host is STREAM_PLAYBACK_HOST, read at the call (config.ts
+   *  `streamPlaybackHost`, never cached); a deployment with none is refused by name. No query: the phone's parser reads the bare form. */
+  manifestUrl(id: string): string {
+    const host = streamPlaybackHost();
+    if (host === null) throw new PlaybackHostUnset("STREAM_PLAYBACK_HOST");
+    return `https://${host}/${encodeURIComponent(id)}/manifest/video.m3u8`;
   }
 
   /** Seazn Task 13 (C3): "Edit video details" — `POST /accounts/{account_id}/stream/{identifier}` with `{ requireSignedURLs: true,

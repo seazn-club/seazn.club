@@ -63,9 +63,9 @@ describe("the key lists are the published contract's own classes", () => {
 });
 
 describe("scrubPlaybackValues: a Cloudflare playback address is never stored (owner ruling 2026-11-26)", () => {
-  it("a signed and an unsigned address under `url` and under `overlayUrl`: the line passes the screen, and the field is dropped from the stored text while every other field is unchanged — counted", () => {
+  it("a signed and an unsigned address under `url` (`overlayUrl` is no longer a record key, Stage A): the line passes the screen, and the field is dropped from the stored text while every other field is unchanged — counted", () => {
     let checked = 0;
-    for (const key of ["url", "overlayUrl"] as const) {
+    for (const key of ["url"] as const) {
       for (const [kind, seg] of Object.entries(SEGMENTS)) {
         const line = lineOf({ [key]: addressOf(seg), ms: 7, sid: null });
         const stored = scrubPlaybackValues(screened(line));
@@ -75,7 +75,7 @@ describe("scrubPlaybackValues: a Cloudflare playback address is never stored (ow
         checked++;
       }
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(2);
   });
 
   it("inside `message` and `problems`: the credential segment becomes the mask `***`, the text around it is kept, the other fields are unchanged — signed, unsigned and URL-encoded, counted", () => {
@@ -100,7 +100,7 @@ describe("scrubPlaybackValues: a Cloudflare playback address is never stored (ow
   it("a normal public URL under `url` (and the mask, and a non-Cloudflare host with the same path shape, and the customer host with no path) is stored BYTE FOR BYTE — the rule is the address, not the field", () => {
     let checked = 0;
     for (const value of ["https://example.test/a/b", "***", `https://example.test/${UNSIGNED}/manifest/video.m3u8`, `https://${HOST}`, `https://${HOST}/`]) {
-      for (const key of ["url", "overlayUrl"]) {
+      for (const key of ["url"]) {
         const text = screened(lineOf({ [key]: value }));
         expect(scrubPlaybackValues(text), `${key} ${value}`).toBe(text);
         checked++;
@@ -112,19 +112,19 @@ describe("scrubPlaybackValues: a Cloudflare playback address is never stored (ow
       expect(scrubPlaybackValues(text)).toBe(text);
       checked++;
     }
-    expect(checked).toBe(13);
+    expect(checked).toBe(8);
   });
 
   it("a plain word or a scalar field never holds an address (the allow-list's class forbids a `/`), and the sequence is a fixed point: a second pass over a scrubbed line, and a mixed set, change nothing more", () => {
     const lines = [
       lineOf({ url: addressOf(SIGNED), message: `a ${addressOf(UNSIGNED)} b` }),
-      lineOf({ overlayUrl: addressOf(UNSIGNED) }),
+      lineOf({ url: addressOf(UNSIGNED) }),
       lineOf({ url: "https://example.test/x" }),
     ];
     const once = lines.map((l) => scrubPlaybackValues(screened(l)));
     expect(once).toEqual([
       JSON.stringify({ at: AT, kind: "armed", stalledMs: 12000, message: `a https://${HOST}/***/manifest/video.m3u8 b` }),
-      JSON.stringify(without(lines[1]!, "overlayUrl")),
+      JSON.stringify(without(lines[1]!, "url")),
       JSON.stringify(lines[2]),
     ]);
     // The scrubbed text is itself a line the screen keeps, and the rule changes nothing on it.

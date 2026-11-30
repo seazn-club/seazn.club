@@ -1,11 +1,11 @@
 // Capture record upload (spec 2026-10-12-capture-record-upload-design.md, approved by the owner 2026-10-12) — the pure
-// rules: §5's line screen (the allow-list, then the secret-shaped values S1–S5), §0.1's token tag and §6's
+// rules: §5's line screen (the allow-list, then the secret-shaped values S1–S6), §0.1's token tag and §6's
 // attribution (A1, A2). Pure: no I/O, no clock (domain-purity.test.ts). The use-case reads the body and the database.
 //
 // Owner ruling RL (2026-10-12): a bad line is DROPPED, never the body refused — `keptLines` is that policy, alone.
 // Nothing here ever returns, logs or quotes a VALUE from a line, or the name of a key it refused.
 import {
-  CaptureRecordLine, CaptureRecordSecretS2, CaptureRecordSecretS3, CaptureRecordSecretS4, CaptureRecordSecretS5,
+  CaptureRecordLine, CaptureRecordSecretS2, CaptureRecordSecretS3, CaptureRecordSecretS4, CaptureRecordSecretS5, CaptureRecordSecretS6,
 } from "@/server/api-v1/capture-schemas";
 
 /**
@@ -34,10 +34,11 @@ function formsOf(secret: string): string[] {
   return [secret, form, component];
 }
 
-export type SecretRule = "S1" | "S2" | "S3" | "S4" | "S5";
-/** S2–S5 ARE the contract's `$defs.secretS2`–`secretS5` (their twins; the parity test pins the bytes). */
+export type SecretRule = "S1" | "S2" | "S3" | "S4" | "S5" | "S6";
+/** S2–S6 ARE the contract's `$defs.secretS2`–`secretS6` (their twins; the parity test pins the bytes). */
 const SHAPED: readonly [SecretRule, { safeParse: (v: unknown) => { success: boolean } }][] = [
   ["S2", CaptureRecordSecretS2], ["S3", CaptureRecordSecretS3], ["S4", CaptureRecordSecretS4], ["S5", CaptureRecordSecretS5],
+  ["S6", CaptureRecordSecretS6],
 ];
 
 /** §5 P8: every rule a string value trips, in rule order. S1 is the SENDING Bearer in any of its three forms. */

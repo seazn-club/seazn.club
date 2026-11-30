@@ -11,6 +11,7 @@
 import { OVERLAY_TEMPLATES, resolveTemplate, templatesForSportFrom, type TemplateId, type TemplateRegistry } from "@/components/overlay/template-registry";
 // TYPES only: `@/server/**` is server code, and a runtime import from a client island breaks the build.
 import type { StreamMode } from "@/server/api-v1/schemas";
+import type { CaptureScoreSource } from "@/server/api-v1/capture-schemas";
 
 /** V462's `fixture_stream_settings.overlay_delay_ms` check (0–30000). `PutStreamSettings` states the same bound as a
  *  literal (api-v1/schemas/ may not import `@/lib`); stream-settings.test.ts holds the two equal. */
@@ -22,6 +23,22 @@ export const OVERLAY_DELAY_MAX_MS = 30_000;
 export function effectiveStreamMode(stored: StreamMode | null, composedAvailable: boolean): StreamMode {
   if (stored === "passthrough") return "passthrough";
   return composedAvailable ? "composed" : "passthrough";
+}
+
+/** Stage A, decision 21 (no per-match choice: the phone draws the score): the mode every start that names none streams
+ *  with — the phone's own start, the automatic start, a court's — whatever is stored and whatever the deployment can run.
+ *  The compositor stays in the code, compiled and tested, never started by these paths. */
+export const STAGE_A_START_MODE: StreamMode = "passthrough";
+
+/** Stage A, decisions 21 and 22: the organiser's setup offers no score-source choice (the Camera only link, the style and
+ *  timing editor, the composed-start copy) — the phone is the only choice and a note says so. The pieces stay built, behind
+ *  this one switch, for the stage that brings the compositor back; the stream-mode PUT keeps working. */
+export const SCORE_CHOICE_OFFERED = false;
+
+/** Who draws the score for a session of `mode`, as the capture contracts say it (`CaptureScoreSource`): a composed
+ *  session's compositor ("server"), else the phone, which draws the overlay page into its own video. */
+export function scoreSourceOf(mode: StreamMode): CaptureScoreSource {
+  return mode === "composed" ? "server" : "phone";
 }
 
 /** Whether `id` is a template this sport's picker offers NOW — the write's refusal rule (an unknown, retired or

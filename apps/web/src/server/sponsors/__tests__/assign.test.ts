@@ -41,7 +41,7 @@ import { deleteSponsor, resolveSponsors } from "@/server/usecases/sponsors";
 import { recentWindow, replayDerived } from "@/server/overlay/recent";
 import { AWAY, HOME, scriptLedger } from "@/server/public-site/__tests__/cricket-ledger";
 import {
-  SponsorAssignmentWriteError, assignmentsFor, loadFixtureSponsorPlan, loadSponsorPlan, lockSponsorRotation, sponsorContextOf,
+  type SponsorWrites, SponsorAssignmentWriteError, assignmentsFor, loadFixtureSponsorPlan, loadSponsorPlan, lockSponsorRotation, sponsorContextOf,
   sponsorRotationLockKey, sponsorScopeOf, writeAssignments,
 } from "../assign";
 import { sponsorsTableCardSource, type SponsorCardSource } from "../card-source";
@@ -120,7 +120,7 @@ function poll(
   r: Rig, fixtureId: string, breaks: BreakOpened[],
   o: {
     now: number; complete?: boolean; windowSeqs?: number[]; source?: SponsorCardSource; draw?: (n: number) => string; orgId?: string;
-    foldedThrough?: number | null; readOnly?: boolean;
+    foldedThrough?: number | null; sponsors?: SponsorWrites;
   },
 ) {
   return loadSponsorPlan(
@@ -128,7 +128,7 @@ function poll(
       fixtureId, orgId: o.orgId ?? r.orgId, competitionId: r.competitionId, breaks, windowSeqs: o.windowSeqs ?? breaks.map((b) => b.seq),
       complete: o.complete ?? true, foldedThrough: o.foldedThrough === undefined ? ALL_SEQS : o.foldedThrough,
     },
-    { now: o.now, source: o.source, draw: o.draw, readOnly: o.readOnly },
+    { now: o.now, source: o.source, draw: o.draw, sponsors: o.sponsors },
   );
 }
 const codesOf = async (fixtureId: string) =>
@@ -748,7 +748,7 @@ describe.skipIf(!HAS_DB)("S5 fix round 1", () => {
     const b = await sponsor(r.orgId, "Bolt");
     const now = Date.now();
     const breaks = [overEnd(6, now - SEC)];
-    const ro = await poll(r, r.fixtureIds[0]!, breaks, { now, readOnly: true });
+    const ro = await poll(r, r.fixtureIds[0]!, breaks, { now, sponsors: "read-only" });
     expect(airedBy(ro)).toEqual({ [sponsorMomentId(6, "over_end")]: a });
     expect(await rowsOf(r.fixtureIds[0]!)).toHaveLength(0);
     expect(await codesOf(r.fixtureIds[0]!)).toBe(0);
@@ -759,13 +759,13 @@ describe.skipIf(!HAS_DB)("S5 fix round 1", () => {
     expect(await rowsOf(r.fixtureIds[0]!)).toHaveLength(1);
     expect(await codesOf(r.fixtureIds[0]!)).toBe(2);
     // A preview after it serves the frozen card and the minted codes — and deletes nothing it finds undone.
-    const ro2 = await poll(r, r.fixtureIds[0]!, [], { now, readOnly: true });
+    const ro2 = await poll(r, r.fixtureIds[0]!, [], { now, sponsors: "read-only" });
     expect(ro2!.cards.map((c) => c.shortCode).sort()).toEqual(rw!.cards.map((c) => c.shortCode).sort());
     expect(await rowsOf(r.fixtureIds[0]!)).toHaveLength(1);
     // The NEXT break previews from the org's real next position (1 → Bolt), not from 0 (which would name Acme again).
     const later = now + 100 * SEC;
     const next = [...breaks, overEnd(12, later - SEC)];
-    const ro3 = await poll(r, r.fixtureIds[0]!, next, { now: later, readOnly: true });
+    const ro3 = await poll(r, r.fixtureIds[0]!, next, { now: later, sponsors: "read-only" });
     expect(airedBy(ro3)[sponsorMomentId(12, "over_end")]).toBe(b);
     expect(await rowsOf(r.fixtureIds[0]!)).toHaveLength(1);
     expect(airedBy(await poll(r, r.fixtureIds[0]!, next, { now: later })), "the writing poll agrees").toEqual(airedBy(ro3));

@@ -2,6 +2,7 @@ import "server-only";
 // Port effects that never re-enter apply: recorded outcome, forced destroy, output release, phone-input off (see ./index.ts).
 import { sql } from "@/lib/db";
 import type { Session } from "@/server/relay/domain/session";
+import type { InputAccess } from "@/server/relay/ports";
 import { recordEvent } from "@/server/relay/telemetry";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
@@ -159,13 +160,15 @@ export async function releaseOutput(sessionId: string, site: ReleaseSite, deps: 
  *  `true` when no input was left on by a provider fault (and none was missed by a read fault). */
 export async function disablePhoneInput(sessionId: string, deps: SessionDeps): Promise<boolean> {
   let s: Session;
-  let cameras: { uid: string; slot: number }[];
+  let cameras: { uid: string; slot: number; access: InputAccess | null }[];
   try {
     const row = await readRow(sessionId);
     if (!row) return true;
     s = toSession(row);
-    cameras = await sql<{ uid: string; slot: number }[]>`
-      select ingest_input_id as uid, slot from fixture_stream_inputs
+    // Stage A Task 6: a passthrough Seazn session's camera is its signed output, so the switch re-sends the signing its row holds
+    // (ingest-cf.ts re-sends the create's whole body), never the unsigned one: `access` is read here, null for every other camera.
+    cameras = await sql<{ uid: string; slot: number; access: InputAccess | null }[]>`
+      select ingest_input_id as uid, slot, access from fixture_stream_inputs
        where session_id = ${sessionId} and role = 'camera' and ingest_input_id is not null order by slot asc`;
   } catch (err) {
     captureError(err, { route: "relay.disable_phone_input_db", extra: { sessionId, stage: "read" } });
@@ -173,13 +176,13 @@ export async function disablePhoneInput(sessionId: string, deps: SessionDeps): P
     return false;
   }
   let allOff = true;
-  for (const { uid, slot } of cameras) {
+  for (const { uid, slot, access } of cameras) {
     const extra = { sessionId, inputUid: uid, slot };
     const provider: { failure?: unknown } = {};
     try {
       await recordEffect(s, "disable_phone_input", "ingest", async () => {
         try {
-          return await deps.drivers.ingest.setInputEnabled(uid, false, { sessionId, slot, role: "camera" });
+          return await deps.drivers.ingest.setInputEnabled(uid, false, { sessionId, slot, role: "camera", access });
         } catch (err) {
           provider.failure = err;
           throw err;

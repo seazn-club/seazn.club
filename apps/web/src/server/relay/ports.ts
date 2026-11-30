@@ -21,8 +21,9 @@ export interface IngestTarget { url: string; streamKey: string }
  *  (Input B; the compositor publishes to it, and the destination output attaches to it). */
 export type InputRole = "camera" | "programme";
 /** Seazn-hosted video (Task 12, G5): how an input's playback is protected — signed, for these hosts. Only a Seazn session's
- *  programme input carries it; absent is an unsigned input (the camera, whose playback the phone reads, and every external
- *  destination's programme input). */
+ *  OUTPUT input carries it (Stage A Task 6: the programme input of a composed session, the camera of a passthrough one); absent is
+ *  an unsigned input (a composed session's camera, and every external destination's input). A signed input is one viewers play,
+ *  so an adapter that offers a low-latency playback asks for it on a signed input as on a programme input. */
 export interface InputAccess { signed: true; allowedOrigins: string[] }
 /** `role` absent is the camera, so the passthrough create is the call it always was. `access` is sent IN the create (an update
  *  never changes a live input's recording settings: ingest-cf.ts). */
@@ -64,9 +65,9 @@ export interface CallTimeout { timeoutMs?: number }
  *  with the CREATE's own body can re-send the name the create gave it (`meta.name` is built from session, role and slot).
  *  `access` (Task 12) is the signing the input was CREATED with, READ from its row (`fixture_stream_inputs.access`), never from
  *  env — so a change to SEAZN_VIDEO_ORIGINS can never alter an existing input's recording. `null` is the row's explicit
- *  unsigned answer. A PROGRAMME input's switch must carry it (null or a value): the adapter refuses one whose `access` is absent
- *  OR `undefined`, so a caller cannot send an unsigned body to a signed input by forgetting the field. The camera's switch needs
- *  none (it is unsigned). */
+ *  unsigned answer. A switch that names a `role` must carry it (null or a value): the adapter refuses one whose `access` is absent
+ *  OR `undefined`, so a caller cannot send an unsigned body to a signed input by forgetting the field (Stage A Task 6: a camera
+ *  can be signed too, so the camera's switch carries it as the programme's does). */
 export interface InputSwitchMeta extends ProviderCallMeta { slot?: number; role?: InputRole; access?: InputAccess | null }
 export interface StorageUsage { totalStorageMinutes: number; totalStorageMinutesLimit: number; videoCount: number }
 /** Dd — a recording, with every fact Cloudflare's video object carries.
@@ -137,6 +138,12 @@ export interface IngestProvider {
    *  until `expiresAt` (whole seconds). `downloadable` asks for one that also opens the MP4 download (Phase 2's mover). The
    *  token is a SECRET until it is handed to a viewer inside a playback URL: it never reaches a record, a log or an error. */
   playbackToken(uid: string, o: { expiresAt: Date; downloadable?: boolean } & CallTimeout): Promise<string>;
+  /** Stage A Task 7: the live HLS manifest address a player (the phone's delivery check) fetches for `id`, which is an input's
+   *  uid (an unsigned input) or a token from `playbackToken` (a signed one: the provider takes the token where the uid goes, so
+   *  the address keeps one bare shape with no query, and the phone's parser is unchanged). The adapter alone knows the host; a
+   *  caller never names one. Pure: no provider call is made. Throws `PlaybackHostUnset` when the deployment has no host to
+   *  build on (a guessed host would be a lie). An address built on a token holds a SECRET: never in a record, a log or an error. */
+  manifestUrl(id: string): string;
   /** Seazn Task 13 (C3): make ONE video need a signed token to play, read back from the provider's echo — `set` only when the
    *  echo says so (a 200 that does not is an error). `absent` is a video the provider does not hold (gone between the listing
    *  and this call). The uid comes from a listing item checked against its own input (C6), never from a filtered listing alone.
@@ -171,6 +178,15 @@ export type RunnerSpec = {
   deadlineAt: Date;
 };
 export type RunnerHandle = { runnerId: string };
+
+/** Stage A Task 7: `IngestProvider.manifestUrl`'s one refusal, provider-neutral, so a use case answers it by name (the phone's
+ *  `playback_unconfigured`) without importing an adapter. Its message names the missing setting and never an id or a token. */
+export class PlaybackHostUnset extends Error {
+  override readonly name = "PlaybackHostUnset";
+  constructor(setting: string) {
+    super(`a playback address needs ${setting}, and this deployment has none`);
+  }
+}
 
 /** A23 (lane C, OWNER 2026-09-28): the ONE create failure this port declares — provider-neutral, so the application layer
  *  classifies a failed `create` without importing any adapter (the guard is `__tests__/port-boundary.test.ts`). The two

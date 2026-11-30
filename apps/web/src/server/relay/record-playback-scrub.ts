@@ -1,6 +1,6 @@
 // Owner ruling 2026-11-26: a playback URL is never logged or stored. A Cloudflare Stream playback address carries its
 // credential as the FIRST PATH SEGMENT (cf-playback.ts: a signed JWT, or an unsigned input's uid), so it can ride under
-// `url` or `overlayUrl` as well as `playbackUrl`, or sit inside free text (`message`, `problems`) — all of which the
+// `url` as well as `playbackUrl`, or sit inside free text (`message`, `problems`) — all of which the
 // record line's allow-list admits. The domain screen drops the `playbackUrl` KEY; this is the VALUE rule beside it, run
 // on a line the screen already judged ok, so no kept/dropped/invalid count can move because of it:
 //  - a URL-class field whose value is a Cloudflare playback address is dropped from the stored line;
@@ -11,7 +11,7 @@ import { ENCODED_STREAM_PLAYBACK_PATH, STREAM_PLAYBACK_PATH } from "@/lib/scrub-
 /** The record line's URL-class and free-text keys (capture-schemas.ts's RECORD_PUBLIC_URL_KEYS and RECORD_TEXT_KEYS, which are
  *  not exported: its export list is pinned by capture-contract.test.ts). A drift test pins both lists to the PUBLISHED contract's
  *  own classes (capture-record.v1.json's `publicUrl:` and `text:` properties), so a key added there reds here. */
-export const RECORD_URL_FIELDS: readonly string[] = ["url", "playbackUrl", "overlayUrl"];
+export const RECORD_URL_FIELDS: readonly string[] = ["url", "playbackUrl"];
 export const RECORD_TEXT_FIELDS: readonly string[] = ["message", "problems"];
 
 /** The telemetry scrub's patterns are global (`lastIndex` state), so a TEST copy is made per module, never shared. */

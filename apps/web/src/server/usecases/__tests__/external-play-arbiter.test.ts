@@ -2643,7 +2643,9 @@ describe.runIf(HAS_DB)("loadMatchDayBoard - what a flag says to a reader without
         expect(detail.length, `${who} ${f.kind}: has detail fields`).toBeGreaterThan(0);
         for (const [k, v] of detail) expect(v, `${who} ${f.kind}.${k}`).toBeNull();
       }
-      const wire = JSON.stringify(board.flags);
+      // The ids are random UUIDs, pinned to the seed's exactly above; scanning them for "189" or "e7e5" fails by chance
+      // (CI run 46421199758: id 00771895-…). Every field but the id is still scanned.
+      const wire = JSON.stringify(board.flags.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== "id"))));
       for (const secret of ["P1W", "P1B", "189", "1260", "19:31:05", "19:30:00", "e7e5"]) expect(wire, `${who}: no ${secret} in the flags`).not.toContain(secret);
       checked++;
     }

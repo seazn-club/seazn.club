@@ -18,7 +18,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /** 128 bits — truncated for a short URL, never below a MAC's safe floor. Base64url of 16 bytes is 22 characters. */
 export const OVERLAY_KEY_BYTES = 16;
 
-function secret(): string | null {
+/** The signing secret, or null when the server has none. Shared with phone-overlay-key.ts. */
+export function overlaySecret(): string | null {
   // No dev fallback (unlike lib/auth.ts): a publicly known key outside production would be a forgeable grant, and a
   // missing secret costs only the realtime upgrade — the overlay keeps its poll.
   const s = process.env.AUTH_SECRET;
@@ -31,18 +32,22 @@ function mac(key: string, fixtureId: string): string {
 
 /** The key the panel appends to this fixture's OBS URL; null when the server has no signing secret (fail closed). */
 export function overlayKeyFor(fixtureId: string): string | null {
-  const s = secret();
+  const s = overlaySecret();
   return s === null ? null : mac(s, fixtureId);
 }
 
 /** Does `key` verify for THIS fixture? Constant-time over equal-length bytes; anything else — absent, the wrong type,
  *  the wrong length, another fixture's key, no secret configured — is false, and nothing here throws. */
 export function verifyOverlayKey(fixtureId: string, key: string | null | undefined): boolean {
-  const s = secret();
+  const s = overlaySecret();
   if (s === null || typeof key !== "string") return false;
-  const want = Buffer.from(mac(s, fixtureId), "utf8");
-  const got = Buffer.from(key, "utf8");
-  // timingSafeEqual throws on a length mismatch; the length of a MAC is public, so refusing on it leaks nothing.
-  if (got.length !== want.length) return false;
-  return timingSafeEqual(got, want);
+  return sameMac(mac(s, fixtureId), key);
+}
+
+/** Constant-time over equal-length bytes. timingSafeEqual throws on a length mismatch; the length of a MAC is public, so
+ *  refusing on it leaks nothing. Shared with phone-overlay-key.ts. */
+export function sameMac(want: string, got: string): boolean {
+  const a = Buffer.from(want, "utf8");
+  const b = Buffer.from(got, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }

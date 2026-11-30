@@ -10,7 +10,7 @@ import "server-only";
 //   seaznFixtureVideoForOrg(orgId, fixtureId, now)  the ORGANISER's read (Match Day, the fixture panel: Task 17). Org-scoped on
 //                                                    the fixture and every session, private competitions included (spec G5).
 //
-// `live`: the fixture's LATEST session (by creation), when it is a Seazn session in state `live` — its programme input's signed
+// `live`: the fixture's LATEST session (by creation), when it is a Seazn session in state `live` — its output input's (output-input.ts) signed
 // HLS (`signLivePlayback`). Warming, ending, ended, or an external destination: no live.
 // `session` (Task 33g, T33f review m1): the same latest session's own `state` and whether it ever went live (`started_at` set), when it is
 // a Seazn session; null for a session of another kind, none, or a fixture the public may not see. It rides EVERY answer, the empty one
@@ -59,6 +59,7 @@ import { REPLAY_EMBED_TOKEN_TTL_SECONDS, SEAZN_TOKEN_FAILURE_CACHE_SECONDS } fro
 import { relayDrivers } from "@/server/relay/drivers";
 import { type PlaybackDeps, PlaybackTokenRecentlyFailed, processPlaybackTokenCache, signLivePlayback, signRecordingPlayback } from "./cf-playback";
 import { type ReplayPart, replayParts } from "./domain/replay-parts";
+import { outputInputOf } from "./output-input";
 import { readReplayEntries } from "./replay-entries";
 import { replayDriver } from "./replay-driver";
 import type { ReplayHost } from "./replay-ports";
@@ -92,7 +93,7 @@ export async function seaznFixtureVideoForOrg(orgId: string, fixtureId: string, 
   return own ? videoOf(fixtureId, orgId, now, playback) : EMPTY();
 }
 
-interface LatestSession { id: string; state: StreamSessionState; destination_kind: string; programme_uid: string | null; went_live: boolean }
+interface LatestSession { id: string; state: StreamSessionState; destination_kind: string; went_live: boolean }
 
 /** What a rejected mint is logged as: its class alone. A message could quote a request, and a request can carry a token. */
 const errorClass = (e: unknown): string => (e instanceof Error ? e.name : typeof e);
@@ -149,12 +150,8 @@ export function __resetReplayHostLogForTests(): void {
 
 async function videoOf(fixtureId: string, orgId: string | null, now: Date, playback: VideoDeps | undefined): Promise<PublicFixtureVideo> {
   const inOrg = orgId === null ? sql`` : sql`and s.org_id = ${orgId}`;
-  // The programme input is the session's lowest programme slot (readFirstInput's row), read for its uid alone: nothing
-  // sealed is opened on a viewer's request.
   const [latest] = await sql<LatestSession[]>`
-    select s.id, s.state, s.destination_kind, s.started_at is not null as went_live,
-           (select i.ingest_input_id from fixture_stream_inputs i
-             where i.session_id = s.id and i.role = 'programme' order by i.slot asc limit 1) as programme_uid
+    select s.id, s.state, s.destination_kind, s.started_at is not null as went_live
       from fixture_stream_sessions s
      where s.fixture_id = ${fixtureId} ${inOrg}
      order by s.created_at desc, s.id desc
@@ -165,10 +162,12 @@ async function videoOf(fixtureId: string, orgId: string | null, now: Date, playb
   // session of another kind is not this player's to wait for (the page's plan reads `latest_kind` the same way).
   const session: PublicFixtureVideo["session"] = latest !== undefined && latest.destination_kind === "seazn" ? { state: latest.state, wentLive: latest.went_live } : null;
   const onAir = latest !== undefined && latest.destination_kind === "seazn" && latest.state === "live";
-  const liveUid = onAir ? latest.programme_uid : null;
+  // Stage A Task 6: the live is the session's OUTPUT input (output-input.ts: the programme input of a composed session, the camera
+  // of a passthrough one), read for its uid alone: nothing sealed is opened on a viewer's request.
+  const liveUid = onAir ? ((await outputInputOf(sql, latest.id))?.uid ?? null) : null;
   if (onAir && liveUid === null) {
-    // A live Seazn session has a provisioned programme input; one without a uid has nothing to sign, so it shows no live.
-    log.warn({ sessionId: latest.id }, "seazn video: a live Seazn session has no programme input uid; no live is shown");
+    // A live Seazn session has a provisioned output input; one without a uid has nothing to sign, so it shows no live.
+    log.warn({ sessionId: latest.id }, "seazn video: a live Seazn session has no output input uid; no live is shown");
   }
   if (liveUid === null && parts.length === 0) return { ...EMPTY(), session };
 

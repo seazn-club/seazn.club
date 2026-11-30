@@ -31,6 +31,7 @@ import { BUNNY_WEBHOOK_EVENT_RETENTION_DAYS, SEAZN_CF_DELETE_DELAY_MINUTES } fro
 import { type BunnyEvent, webhookOutcome } from "@/server/video/bunny-webhook";
 import { parseReplayCopyTitle, replayFailure, verifyReplayCopy } from "@/server/video/domain/replay-move";
 import type { ReplayHost } from "@/server/video/replay-ports";
+import { copyExpectation, joinedCopyFailedPatch } from "./seazn-replay-join";
 
 const MIN = 60_000;
 
@@ -71,12 +72,16 @@ export async function applyBunnyEvent(deps: BunnyWebhookDeps, ev: BunnyEvent, no
   }
 }
 
-interface HeldRow { id: string; state: string; cf_duration_seconds: number | null; cf_height: number | null; attempts: number }
+interface HeldRow {
+  id: string; session_id: string; state: string; cf_duration_seconds: number | null; cf_height: number | null; attempts: number;
+  join_key: string | null; join_uids: string[] | null; join_attempts: number;
+}
 
 async function act(deps: BunnyWebhookDeps, ev: BunnyEvent, outcome: "playable" | "failed", now: Date): Promise<BunnyEventResult> {
   // At most one row names a copy: V545's unique index (fixture_video_replays_bunny_video_id_key), which this read also rides.
   const [held] = await sql<HeldRow[]>`
-    select id, state, cf_duration_seconds, cf_height, attempts from fixture_video_replays where bunny_video_id = ${ev.videoId}`;
+    select id, session_id, state, cf_duration_seconds, cf_height, attempts, join_key, join_uids, join_attempts
+      from fixture_video_replays where bunny_video_id = ${ev.videoId}`;
   if (held) return heldCopy(deps, held, ev, outcome, now);
   return strayCopy(deps, ev);
 }
@@ -91,7 +96,9 @@ async function heldCopy(deps: BunnyWebhookDeps, row: HeldRow, ev: BunnyEvent, ou
   }
   if (outcome === "playable") {
     const copy = await deps.replay.video(guid);
-    const check = verifyReplayCopy({ cfDurationSeconds: row.cf_duration_seconds, cfHeight: row.cf_height }, copy);
+    // Stage A Task 8 (C2): a joined copy is checked against its parts' own figures, read now (seazn-replay-join.ts).
+    const expected = await copyExpectation(sql, { sessionId: row.session_id, joinUids: row.join_uids, cfDurationSeconds: row.cf_duration_seconds, cfHeight: row.cf_height });
+    const check = verifyReplayCopy(expected, copy);
     if (!check.ok) {
       log.info({ replayId: row.id, guid, status: ev.status, reason: check.reason }, "seazn replay webhook: the copy does not pass the check yet — left encoding; the poll judges it");
       return "ignored";
@@ -109,8 +116,11 @@ async function heldCopy(deps: BunnyWebhookDeps, row: HeldRow, ev: BunnyEvent, ou
   // Failed: the row goes `failed` FIRST, still naming the copy (the move's poll order, re-review N2); the copy is removed; only a
   // removal that succeeded clears it. A removal that fails leaves it on the row, and the move's retry removes it before refetching.
   const f = replayFailure(row, now);
+  // Stage A Task 8 (I3): a failed JOINED copy is a failed join attempt too (the next join is a new job; at the cap, parts go alone).
+  const joinFailed = joinedCopyFailedPatch({ joinKey: row.join_key, joinAttempts: row.join_attempts });
   const failed = await sql`
-    update fixture_video_replays set state = 'failed', state_at = ${now}, attempts = ${f.attempts}, next_attempt_at = ${f.nextAttemptAt}
+    update fixture_video_replays
+       set ${sql({ state: "failed", state_at: now, attempts: f.attempts, next_attempt_at: f.nextAttemptAt, ...joinFailed } as Record<string, unknown>)}
      where id = ${row.id} and state = 'encoding' and bunny_video_id = ${guid}
      returning id`;
   if (failed.length === 0) return "ignored";

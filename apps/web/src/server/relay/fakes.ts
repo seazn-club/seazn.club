@@ -18,7 +18,7 @@
 // ruling, 2026-09-16 — no secret ever rides in the URL's query string).
 import { randomBytes } from "node:crypto";
 import {
-  DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS,
+  DELETE_RECORDING_AFTER_DAYS, FAKE_PLAYBACK_HOST, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS,
 } from "./config";
 import { machineNameFor } from "./domain/runner";   // T5-a: the fake names a Machine exactly as FlyRunner does
 import { LIST_VIDEOS_PAGE_LIMIT } from "./ingest-cf"; // m2: the fake lists in the REAL adapter's page size (A13 runs as in production)
@@ -294,12 +294,12 @@ export class FakeIngest implements IngestProvider {
 
   /** The port's switch (ingest-cf.ts: `PUT /live_inputs/{uid}`). An input that is GONE — deleted, or never made by this
    *  fake — is Cloudflare's 404: success to a disable, a refusal to an enable. Task 12: it refuses what the adapter refuses — a
-   *  programme switch with no `access` (absent or `undefined`), before any call — and, as the adapter re-sends the whole recording, the input then
-   *  holds the access the switch named (C8 measured a signed re-send keeping the signing; an unsigned re-send is unmeasured, and
-   *  the fake reads it pessimistically, as a downgrade). */
+   *  switch that names a role with no `access` (absent or `undefined`; Stage A Task 6: a camera can be signed too), before any call — and,
+   *  as the adapter re-sends the whole recording, the input then holds the access the switch named (C8 measured a signed re-send keeping
+   *  the signing; an unsigned re-send is unmeasured, and the fake reads it pessimistically, as a downgrade). */
   async setInputEnabled(inputId: string, enabled: boolean, meta: InputSwitchMeta = {}): Promise<void> {
-    if (meta.role === "programme" && meta.access === undefined) {
-      throw new Error(`FakeIngest.setInputEnabled: refused a programme input ${inputId} switch without its access — nothing was sent`);
+    if (meta.role !== undefined && meta.access === undefined) {
+      throw new Error(`FakeIngest.setInputEnabled: refused a ${meta.role} input ${inputId} switch without its access — nothing was sent`);
     }
     this.record("setInputEnabled", "PUT", `/live_inputs/${inputId}`, [inputId], inputId, meta.sessionId ?? null);
     this.enabledCalls.push({ inputId, enabled });
@@ -432,7 +432,21 @@ export class FakeIngest implements IngestProvider {
    *  `fake.<uid>.<exp seconds>[.dl]` — so a test can read the uid, the expiry and the download right back out of a URL. */
   async playbackToken(uid: string, o: { expiresAt: Date; downloadable?: boolean }): Promise<string> {
     this.record("playbackToken", "POST", `/${uid}/token`, [uid], uid);
+    // Stage A Task 7 fix round 1: Cloudflare cannot mint for an input it no longer holds. An input this fake DELETED (the
+    // failed-before-live path) is refused, so a caller that mints for a gone input fails in the suite. A uid the fake never made
+    // still mints: the video suites sign uids seeded straight into the database, never through the fake (30 tests across six
+    // files read a strict fake as a 404). A recording outlives its input (C2), so a video of a deleted input still mints. The
+    // message names the absence, never a token.
+    const input = this.inputs.get(uid);
+    const goneInput = input !== undefined && input.deleted && !this.videos.some((v) => v.videoId === uid);
+    if (goneInput) throw new Error("fake playback token: HTTP 404, the provider does not hold this input or video");
     return `fake.${uid}.${Math.floor(o.expiresAt.getTime() / 1000)}${o.downloadable ? ".dl" : ""}`;
+  }
+
+  /** Stage A Task 7: the manifest address on the fake's own host (`.invalid` never resolves), whatever STREAM_PLAYBACK_HOST says —
+   *  that setting is the Cloudflare adapter's. A token id reads `fake.<uid>.<exp>`, so a test reads both back out of the URL. */
+  manifestUrl(id: string): string {
+    return `https://${FAKE_PLAYBACK_HOST}/${encodeURIComponent(id)}/manifest/video.m3u8`;
   }
 
   /** Seazn Task 13 (C3): Cloudflare's `POST /stream/{uid}` with `requireSignedURLs: true` and (review I3) `scheduledDeletion`. A

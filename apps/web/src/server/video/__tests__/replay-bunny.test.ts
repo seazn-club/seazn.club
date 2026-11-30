@@ -91,6 +91,34 @@ describe("BunnyReplayHost: the API calls (AccessKey header, library base URL)", 
     expect(await errorOf(refused.host.fetchFromUrl({ collectionId: "c1", title: "t", url: src }))).toMatch(/HTTP 500/);
   });
 
+  it("Stage A Task 8: createVideo POSTs /videos {title, collectionId}; uploadTicket signs the tus ticket with no call — the presigned four headers, no API key in it; no guid throws", async () => {
+    const { host, calls, recorder } = harness(() => ({ status: 200, body: { guid: GUID, title: "seazn:s:v", collectionId: "c1", status: 0 } }));
+    const expiresAt = new Date("2026-11-21T16:00:00.750Z");
+    expect(await host.createVideo({ collectionId: "c1", title: "seazn:s:v" })).toBe(GUID);
+    const up = host.uploadTicket(GUID, expiresAt);
+    expect(host.uploadTicket(GUID, expiresAt), "the same inputs, the same ticket").toEqual(up);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: `${API}/videos`, method: "POST", body: { title: "seazn:s:v", collectionId: "c1" } });
+    expect(calls[0].headers.accesskey).toBe(CONFIG.apiKey);
+    // Bunny's published formula: sha256 hex of library id + API key + expiry (whole unix seconds) + video id.
+    const expire = Math.floor(expiresAt.getTime() / 1000);
+    expect(expire, "whole seconds (date -u -d 2026-11-21T16:00:00Z +%s)").toBe(1_795_276_800);
+    const signature = createHash("sha256").update(`424242${CONFIG.apiKey}${expire}${GUID}`).digest("hex");
+    expect(up).toEqual({
+      endpoint: "https://video.bunnycdn.com/tusupload",
+      headers: { AuthorizationSignature: signature, AuthorizationExpire: "1795276800", VideoId: GUID, LibraryId: "424242" },
+    });
+    const ticket = JSON.stringify(up);
+    for (const secret of SECRETS) expect(ticket, "no key of ours rides in the ticket").not.toContain(secret);
+    expect(recorder.calls.map((c) => c.operation)).toEqual(["createVideo"]);
+    expect(JSON.stringify(recorder.calls), "the signature is never recorded").not.toContain(signature);
+
+    const none = harness(() => ({ status: 200, body: { title: "t" } }));
+    expect(await errorOf(none.host.createVideo({ collectionId: "c1", title: "t" }))).toMatch(/no video id/);
+    const refused = harness(() => ({ status: 401, body: { message: "nope" } }));
+    await expect(refused.host.createVideo({ collectionId: "c1", title: "t" })).rejects.toBeInstanceOf(ReplayHostRefused);
+  });
+
   it("video maps the video API's status table (Task 21's ruling) and a 404 to absent; an unknown status throws", async () => {
     // The table as Task 21 states it: 4 playable; 5 and 6 failed; 0-3, 7 and 8 processing (B2 saw 2 -> 3 -> 4).
     const TABLE: [number, string][] = [

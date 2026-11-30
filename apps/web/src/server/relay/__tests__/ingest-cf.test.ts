@@ -15,7 +15,7 @@ import { OUTPUT_WARNING_AFTER_MS, STREAM_POLL_MS, d3Warning } from "@/lib/stream
 import { FakeIngest, FakeRecorder } from "../fakes";
 import { pathTemplate } from "../sanitise";
 import { LIST_VIDEOS_BY_INPUT_200, LIST_VIDEOS_LIMIT_MAX, LIST_VIDEOS_QUERY } from "./cf-stream-list-videos.fixture";
-import type { IngestState, OutputState, ProviderCallRecord } from "../ports";
+import { PlaybackHostUnset, type IngestState, type OutputState, type ProviderCallRecord } from "../ports";
 import {
   CLOUDFLARE_RETENTION_RANGE, DELETE_RECORDING_AFTER_DAYS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OUTPUT_READ_FAILURES_BEFORE_REPORT,
 } from "../config";
@@ -381,6 +381,26 @@ describe("CloudflareIngest", () => {
       expect(prog!.recording.requireSignedURLs).toBe(true);
     });
 
+    // Stage A (plan Task 6): a passthrough Seazn session's CAMERA is the output viewers play, created signed for the Seazn hosts — so
+    // it asks for LL-HLS like a programme input; an unsigned camera (a YouTube or pasted passthrough's, read by nobody but the phone
+    // and the relay) never does. Its switch re-sends the flag with the signing its row holds.
+    it("a SIGNED camera create (a passthrough Seazn session's output) carries preferLowLatency when on, and its switch re-sends it; an unsigned camera's never; off omits it", async () => {
+      let checked = 0;
+      for (const [env, access, want] of [["true", SIGNED, true], ["true", null, false], ["false", SIGNED, false]] as const) {
+        vi.stubEnv("STREAM_PROGRAMME_LOW_LATENCY", env);
+        rec.calls.length = 0;
+        await ingest.createLiveInput({ sessionId: "s1", slot: 0, role: "camera", ...(access ? { access } : {}) });
+        await ingest.setInputEnabled("in_abc", false, { sessionId: "s1", slot: 0, role: "camera", access });
+        const [create, put] = rec.calls.map(bodyOf);
+        expect("preferLowLatency" in create!, `create: env ${env}, ${access ? "signed" : "unsigned"}`).toBe(want);
+        expect("preferLowLatency" in put!, `switch: env ${env}, ${access ? "signed" : "unsigned"}`).toBe(want);
+        if (want) expect([create!.preferLowLatency, put!.preferLowLatency]).toEqual([true, true]);
+        expect(create!.recording.requireSignedURLs === true, "the signing rides the create").toBe(access !== null);
+        checked++;
+      }
+      expect(checked).toBe(3);
+    });
+
     it("the switch (PUT) re-sends the flag for a programme input when on, omits it when off, and never puts it on a camera's", async () => {
       let checked = 0;
       for (const [env, role, want] of [["true", "programme", true], ["false", "programme", false], ["true", "camera", false], ["true", undefined, false]] as const) {
@@ -547,9 +567,10 @@ describe("CloudflareIngest", () => {
     vi.stubEnv("STREAM_PROGRAMME_LOW_LATENCY", "true");   // explicit: the default is stg-only (review I3)
     let checked = 0;
     // Every role the create names differently: the camera (the default) and a programme input — Task 12: unsigned (an external
-    // destination's, whose row reads `access` null) and signed (a Seazn session's). The switch is told the access its row holds.
+    // destination's, whose row reads `access` null) and signed (a Seazn session's output; Stage A Task 6: a passthrough Seazn
+    // session's camera is signed too). The switch is told the access its row holds.
     const cases = [
-      { role: undefined, access: undefined }, { role: "camera", access: undefined },
+      { role: undefined, access: undefined }, { role: "camera", access: null }, { role: "camera", access: SIGNED },
       { role: "programme", access: null }, { role: "programme", access: SIGNED },
     ] as const;
     for (const { role, access } of cases) {
@@ -575,17 +596,18 @@ describe("CloudflareIngest", () => {
         expect(body.recording.mode).toBe("automatic");
         expect(body.recording.timeoutSeconds).toBe(INGEST_TIMEOUT_SECONDS);
         expect(body.deleteRecordingAfterDays).toBe(DELETE_RECORDING_AFTER_DAYS);
-        // W-LL: a programme input's switch re-sends the LL-HLS flag its create carried (default on); the camera's never has it.
-        const wantKeys = ["deleteRecordingAfterDays", "enabled", "meta", "recording", ...(role === "programme" ? ["preferLowLatency"] : [])].sort();
+        // W-LL: a programme input's switch re-sends the LL-HLS flag its create carried (default on), and so does a SIGNED camera's
+        // (Stage A Task 6: viewers play it); an unsigned camera's never has it.
+        const wantKeys = ["deleteRecordingAfterDays", "enabled", "meta", "recording", ...(role === "programme" || access ? ["preferLowLatency"] : [])].sort();
         expect(Object.keys(body).sort(), "exactly these keys").toEqual(wantKeys);
         checked++;
       }
     }
-    expect(checked, "four role/access cases x both directions were sent").toBe(8);
+    expect(checked, "five role/access cases x both directions were sent").toBe(10);
     // The names differ by role, so the loop above is not three copies of one case.
     rec.calls.length = 0;
     await ingest.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "programme", access: null });
-    await ingest.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera" });
+    await ingest.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera", access: null });
     const names = rec.calls.map((c) => (JSON.parse(String(c.init.body)) as { meta: { name: string } }).meta.name);
     expect(new Set(names).size, "a programme input and a camera input are not named alike").toBe(2);
   });
@@ -604,22 +626,23 @@ describe("CloudflareIngest", () => {
     expect(unsigned.recording).toEqual({ mode: "automatic", timeoutSeconds: INGEST_TIMEOUT_SECONDS });
   });
 
-  it("Task 12: a PROGRAMME switch whose meta has no `access` — the key absent, or `access: undefined` (review m1: a select that omitted the column) — is refused before any call; the camera's switch (port-effects.ts) needs none", async () => {
+  it("Task 12 (Stage A Task 6: either role): a switch naming a role whose meta has no `access` — the key absent, or `access: undefined` (review m1: a select that omitted the column) — is refused before any call; the camera's switch as port-effects.ts sends it (its row's access) goes out", async () => {
     const port = new FakeRecorder();
     const cf = new CloudflareIngest({ fetchImpl: rec.fetchImpl, accountId: "acct", token: "tok", recorder: port });
-    const metas = [{ sessionId: "s_1", slot: 0, role: "programme" as const }, { sessionId: "s_1", slot: 0, role: "programme" as const, access: undefined }];
     let checked = 0;
-    for (const m of metas) {
-      const err = await cf.setInputEnabled("in_abc", false, m).then(() => null, (e: Error) => e);
-      expect(err?.message, JSON.stringify(Object.keys(m))).toMatch(/programme input .* without its access/);
-      checked++;
+    for (const role of ["programme", "camera"] as const) {
+      for (const m of [{ sessionId: "s_1", slot: 0, role }, { sessionId: "s_1", slot: 0, role, access: undefined }]) {
+        const err = await cf.setInputEnabled("in_abc", false, m).then(() => null, (e: Error) => e);
+        expect(err?.message, `${role} ${JSON.stringify(Object.keys(m))}`).toMatch(new RegExp(`${role} input .* without its access`));
+        checked++;
+      }
     }
-    expect(checked).toBe(2);
+    expect(checked).toBe(4);
     expect(rec.calls, "no request was sent").toHaveLength(0);
     await new Promise((r) => setImmediate(r));
     expect(port.calls, "and none was recorded").toHaveLength(0);
-    // The positive pair: the camera's switch, exactly as port-effects.ts sends it, goes out.
-    await expect(cf.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera" })).resolves.toBeUndefined();
+    // The positive pair: the camera's switch, exactly as port-effects.ts sends it (the row's access: null unsigned), goes out.
+    await expect(cf.setInputEnabled("in_abc", false, { sessionId: "s_1", slot: 0, role: "camera", access: null })).resolves.toBeUndefined();
     expect(rec.calls).toHaveLength(1);
   });
 
@@ -1308,7 +1331,9 @@ describe("fake/real provider-call parity (Task 3 review G1, m4)", () => {
     await real.listInputVideos(realCreds.inputId);
     await real.deleteVideo("v_done");
     await real.deleteInput(realCreds.inputId);
-    await real.playbackToken(realCreds.inputId, { expiresAt: BEFORE });   // Seazn Task 13: appended, so the indexes above hold
+    // Seazn Task 13: appended, so the indexes above hold. Stage A Task 7 fix round 1: minted on the video, which the fake holds again
+    // (its control below), because the input was deleted above and a provider refuses a token for an input it no longer holds.
+    await real.playbackToken("v_done", { expiresAt: BEFORE });
     await real.requireSignedVideo("v_done", { deleteAt: DELETE_AT });
     await real.createDownload("v_done");   // Seazn Task 24: appended, so the indexes above hold
 
@@ -1326,9 +1351,9 @@ describe("fake/real provider-call parity (Task 3 review G1, m4)", () => {
     await fake.listInputVideos(fakeCreds.inputId);
     await fake.deleteVideo("v_done");
     await fake.deleteInput(fakeCreds.inputId);
-    await fake.playbackToken(fakeCreds.inputId, { expiresAt: BEFORE });
-    await fake.requireSignedVideo("v_done", { deleteAt: DELETE_AT });
     fake.addVideo({ videoId: "v_done", inputId: null, createdAt: "2026-09-01T00:00:00Z", inProgress: false });   // deleted above; a control, no call
+    await fake.playbackToken("v_done", { expiresAt: BEFORE });
+    await fake.requireSignedVideo("v_done", { deleteAt: DELETE_AT });
     await fake.createDownload("v_done");
 
     await new Promise((r) => setImmediate(r));
@@ -1355,7 +1380,8 @@ describe("fake/real provider-call parity (Task 3 review G1, m4)", () => {
     // Task 13: the token, the uid it signs; the lock, the VIDEO).
     // Seazn Task 24: the download is made on the video's own `/downloads` path, about the VIDEO.
     expect([realShapes[13]!.method, realShapes[13]!.template]).toEqual(["POST", "/client/v4/accounts/{id}/stream/{id}/downloads"]);
-    expect(realShapes.map((s) => s.subject)).toEqual(["input", "input", "input", "input", "output", "input", "none", "none", "input", "video", "input", "input", "video", "video"]);
+    // Stage A Task 7 fix round 1: the token (index 11) is minted on the video, so it is about the VIDEO.
+    expect(realShapes.map((s) => s.subject)).toEqual(["input", "input", "input", "input", "output", "input", "none", "none", "input", "video", "input", "video", "video", "video"]);
     expect(fakeShapes).toEqual(realShapes);
   });
 });
@@ -1415,11 +1441,22 @@ describe("server/relay/** static claims (C4, C8, C11, C12, C13)", () => {
     expect(sources.length, "the scan found sources at all").toBeGreaterThan(5);
     const naming = sources.filter((s) => /preferLowLatency/.test(s.text)).map((s) => s.name).sort();
     expect(naming, "the field is named by the adapter and nothing else (config names the env var, not the field)").toEqual(["ingest-cf.ts"]);
+    // Stage A Task 7: the port's `manifestUrl` BUILDS the address a player fetches (the phone's delivery check) and never fetches it.
+    // The manifest literal is allowed inside those bodies alone — one per adapter, each making no call — and nowhere else.
+    const BODY = /manifestUrl\(id: string\): string \{[\s\S]*?\n {2}\}/;
+    let builders = 0;
     for (const s of sources) {
+      const body = BODY.exec(s.text)?.[0];
+      if (body !== undefined) {
+        builders++;
+        expect(body, `${s.name}: builds, never fetches`).not.toMatch(/fetch|\.call\(|await/);
+      }
+      const rest = body === undefined ? s.text : s.text.replace(body, "");
       expect(s.text, s.name).not.toMatch(/\/user\/tokens\/verify/);
-      expect(s.text, s.name).not.toMatch(/\.m3u8/);
+      expect(rest, s.name).not.toMatch(/\.m3u8/);
       expect(s.text, s.name).not.toMatch(/ENDLIST/);
     }
+    expect(builders, "the Cloudflare adapter's and the fake's manifestUrl, found and read").toBe(2);
     // Present twin for the grep's own vacuity: the adapter DOES name its base.
     expect(cf).toContain("client/v4/accounts");
   });
@@ -1622,5 +1659,45 @@ describe("Seazn Task 13: playback tokens and the recording lock", () => {
     expect(byInput.map((v) => [v.videoId, v.signed])).toEqual([["v_cam_live", true], ["v_cam_done", false], ["v_cam_unnamed", null], ["v_cam_queued", true]]);
     // The pair: the fixture really holds the two values and the absence, so the mapping is not answering a constant.
     expect(LIST_VIDEOS_BY_INPUT_200.result.map((v) => ("requireSignedURLs" in v ? v.requireSignedURLs : "absent"))).toEqual([true, false, "absent", true]);
+  });
+});
+
+// Stage A Task 7: the live manifest address is the adapter's, so the host is too. Cloudflare takes a token where the uid goes (C1),
+// so one bare shape serves both, with no query. Expected strings are literals, never built by the adapter.
+describe("Stage A Task 7: manifestUrl", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJpbl9hYmMifQ.c2ln";
+  const build = () => {
+    const rec = recorder(cfReply);
+    return { rec, cf: new CloudflareIngest({ fetchImpl: rec.fetchImpl, accountId: "acct", token: "cf-api-t7" }) };
+  };
+
+  it("builds on STREAM_PLAYBACK_HOST, read at the call: a uid and a token in the same place, with no query and no provider call", () => {
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "customer-test.cloudflarestream.com");
+    const { rec, cf } = build();
+    expect(cf.manifestUrl("in_abc")).toBe("https://customer-test.cloudflarestream.com/in_abc/manifest/video.m3u8");
+    expect(cf.manifestUrl(TOKEN)).toBe(`https://customer-test.cloudflarestream.com/${TOKEN}/manifest/video.m3u8`);
+    expect(new URL(cf.manifestUrl(TOKEN)).search).toBe("");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "customer-other.cloudflarestream.com");
+    expect(cf.manifestUrl("in_abc"), "never cached").toBe("https://customer-other.cloudflarestream.com/in_abc/manifest/video.m3u8");
+    expect(rec.calls, "pure: nothing is fetched").toHaveLength(0);
+  });
+
+  it("a live deployment with no STREAM_PLAYBACK_HOST is refused by name, and the refusal names neither the id nor a token", () => {
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "");
+    const { cf } = build();
+    const err = (() => { try { cf.manifestUrl(TOKEN); return null; } catch (e) { return e; } })();
+    expect(err).toBeInstanceOf(PlaybackHostUnset);
+    expect((err as Error).message).toMatch(/STREAM_PLAYBACK_HOST/);
+    expect((err as Error).message).not.toContain(TOKEN);
+  });
+
+  it("the fake answers its own host whatever STREAM_PLAYBACK_HOST says (that setting is Cloudflare's)", () => {
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "customer-test.cloudflarestream.com");
+    const fake = new FakeIngest();
+    expect(fake.manifestUrl("in-1")).toBe("https://playback.fake.invalid/in-1/manifest/video.m3u8");
+    expect(fake.manifestUrl("fake.in-1.1796000000")).toBe("https://playback.fake.invalid/fake.in-1.1796000000/manifest/video.m3u8");
   });
 });

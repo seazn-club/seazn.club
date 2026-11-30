@@ -1,7 +1,7 @@
 // Seazn-hosted video, Phase 4 Task 38 (V558): the club's default Score style and Score timing reach the sessions a club starts.
 // DB-backed, through the REAL writer (`saveOrgStreamDefaults`, as the route calls it), the REAL settings writer
-// (`saveStreamSettings`), and every REAL start path — the organiser's Go live (`createSession`), the phone's own start
-// (`postStart`) and the automatic start (a beat through `postBeat` → `maybeAutoStart`) — on FAKE drivers. The court's half is
+// (`saveStreamSettings`), and the REAL start paths — the organiser's Go live (`createSession`), and the stored-settings start the
+// phone's own start and the automatic start share (`startBroadcast` with no body; Stage A: stated composed) — on FAKE drivers. The court's half is
 // stream-auto-court.test.ts's (its rig starts a court session).
 //
 // The expectations are the OWNER's chain (ledger 454 / 504), typed here, never read from start.ts:
@@ -21,10 +21,10 @@ import { effectiveDelayMs, effectiveTemplateId } from "@/lib/stream-settings";
 import { CaptureBeat } from "@/server/api-v1/capture-schemas";
 import type { StreamMode } from "@/server/api-v1/schemas";
 import { RELAY_OVERLAY_DELAY_DEFAULT_MS, overlayDelayDefaultMs } from "@/server/relay/config";
-import { getCode, postBeat, postStart } from "../capture-phone";
+import { getCode, postBeat } from "../capture-phone";
 import { orgStreamDefaultsOf, saveOrgStreamDefaults } from "../org-stream-defaults";
 import { saveStreamSettings } from "../stream-codes";
-import { createSession, currentSession, sessionFactsForJob } from "../stream-sessions";
+import { createSession, currentSession, sessionFactsForJob, startBroadcast } from "../stream-sessions";
 import { captureRig, phoneId, type CaptureRig } from "./_capture-rig";
 
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
@@ -204,6 +204,16 @@ describe.skipIf(!HAS_DB)("the club's defaults are the CLUB's: another org's sess
 });
 
 describe.skipIf(!HAS_DB)("the phone's own start and the automatic start take the club's defaults too (the stored-settings paths, no body)", () => {
+  // Stage A (decision 21): the phone's own start and the automatic start stream the camera (`startModeFor`), and the delay is
+  // copied for a COMPOSED session only. So the copy under test is started through the one start path those callers use
+  // (`startBroadcast`, with no theme or delay in the body: the stored settings), its mode stated — capture-court.test.ts's form.
+  async function composedStart(r: CaptureRig, phone: string, startCause: "operator" | "automatic") {
+    const [p] = await sql<{ id: string }[]>`select id from fixture_stream_pairings where phone = ${phone} and ended_at is null`;
+    return startBroadcast(
+      { userId: r.auth.userId!, orgId: r.auth.orgId, source: "phone", pairingId: p!.id }, r.fixtureId,
+      { targetId: r.target.id, startCause, phone: "present", mode: "composed" }, r.deps,
+    );
+  }
   function beatBody(r: CaptureRig, phone: string, over: Partial<CaptureBeat> = {}): CaptureBeat {
     return CaptureBeat.parse({
       code: r.code, slot: 0, phone, claim: null, device: null, sid: null, at: r.now().toISOString(), state: "paired",
@@ -220,7 +230,7 @@ describe.skipIf(!HAS_DB)("the phone's own start and the automatic start take the
       await postBeat(r.code, r.tok, beatBody(r, A, { claim: "new" }), r.deps, r.now());
       await saveStreamSettings(r.auth, r.fixtureId, { targetId: r.target.id, ...(matchDelay === undefined ? {} : { overlayDelayMs: matchDelay }) });
       await saveOrgStreamDefaults(r.auth, r.auth.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
-      await postStart(r.code, r.tok, { phone: A }, r.deps, r.now());
+      await composedStart(r, A, "operator");
       expect((await sessionsOf(r.fixtureId))[0], `match ${matchDelay}`).toMatchObject({ mode: "composed", start_cause: "operator", theme_id: "bar", overlay_delay_ms: matchDelay ?? 4500 });
       checked++;
     }
@@ -234,9 +244,9 @@ describe.skipIf(!HAS_DB)("the phone's own start and the automatic start take the
     await saveStreamSettings(r.auth, r.fixtureId, { autoStream: true });
     await saveOrgStreamDefaults(r.auth, r.auth.orgId, { overlayTemplate: "bar", overlayDelayMs: 4500 });
     await sql`update fixtures set status = 'in_play' where id = ${r.fixtureId}`;
-    await postBeat(r.code, r.tok, beatBody(r, A, { mode: "automatic" }), r.deps, r.now());
+    await composedStart(r, A, "automatic");
     const [s] = await sessionsOf(r.fixtureId);
-    expect(s, "the automatic start fired").toMatchObject({ mode: "composed", start_cause: "automatic", theme_id: "bar", overlay_delay_ms: 4500 });
+    expect(s, "the automatic start's session").toMatchObject({ mode: "composed", start_cause: "automatic", theme_id: "bar", overlay_delay_ms: 4500 });
   });
 });
 

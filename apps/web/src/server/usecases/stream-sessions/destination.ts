@@ -51,7 +51,7 @@ export async function isSeaznTarget(exec: Tx | typeof sql, orgId: string, target
   return { seazn: t?.seazn === true, offered: t?.offered ?? true };
 }
 
-/** Seazn-hosted video (Task 12, G5): the signing a Seazn session's programme input is CREATED with — signed, for the deployment's
+/** Seazn-hosted video (Task 12, G5): the signing a Seazn session's output input (`outputAccess`) is CREATED with — signed, for the deployment's
  *  own hosts (SEAZN_VIDEO_ORIGINS). Read once, at provisioning; the input's row keeps it from then on, and nothing reads env for
  *  that input again. No start gets here without origins: admission answers 503 seazn_video_unconfigured first on EVERY relay
  *  driver (start.ts). This throw is the backstop, and provisioning fails closed on it. It names the variable and never quotes
@@ -61,19 +61,17 @@ export function seaznAccess(): InputAccess {
   try {
     allowedOrigins = seaznVideoOrigins();
   } catch {
-    throw new Error("stream session: SEAZN_VIDEO_ORIGINS is malformed (an entry is not a bare hostname) — a Seazn programme input cannot be created signed");
+    throw new Error("stream session: SEAZN_VIDEO_ORIGINS is malformed (an entry is not a bare hostname) — a Seazn output input cannot be created signed");
   }
-  if (allowedOrigins === null) throw new Error("stream session: SEAZN_VIDEO_ORIGINS is not set — a Seazn programme input cannot be created signed");
+  if (allowedOrigins === null) throw new Error("stream session: SEAZN_VIDEO_ORIGINS is not set — a Seazn output input cannot be created signed");
   return { signed: true, allowedOrigins };
 }
 
-/** Task 12: the access a session's PROGRAMME input is created with — signed for a Seazn session, none for an external one. A
- *  Seazn session is composed because start.ts coerces it, and no database rule backs that; a passthrough one would have no
- *  programme input to sign and viewers would play its unsigned camera, so it is refused by name (provisioning fails closed). */
-export function programmeAccess(s: Pick<Session, "mode" | "destination">): InputAccess | undefined {
-  if (s.destination !== "seazn") return undefined;
-  if (s.mode !== "composed") throw new Error(`stream session: a Seazn session cannot run ${s.mode} — it has no programme input to sign`);
-  return seaznAccess();
+/** Task 12, Stage A Task 6: the access a session's OUTPUT input is created with (server/video/output-input.ts: the programme input
+ *  of a composed session, the camera of a passthrough one) — signed for a Seazn session, none for an external one. Every other
+ *  input is created unsigned: a composed Seazn session's camera is read by the compositor and the phone, never by viewers. */
+export function outputAccess(s: Pick<Session, "destination">): InputAccess | undefined {
+  return s.destination === "seazn" ? seaznAccess() : undefined;
 }
 
 /** Ruling F / design §12.6: on completed, when fixtures.stream_url is null and

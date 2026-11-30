@@ -24,10 +24,14 @@ import { NOOP_RECORDER, type ProviderCallRecorder } from "@/server/relay/ports";
 import { redact } from "@/server/relay/sanitise";
 import {
   assertWatchWindow, type ReplayCredential, type ReplayDownload, type ReplayHost, ReplayHostRefused, ReplayHostUnavailable, ReplayNotDownloadable,
-  type ReplayState, type ReplayVideo,
+  type ReplayState, type ReplayUpload, type ReplayVideo,
 } from "./replay-ports";
 
 export const BUNNY_API_BASE = "https://video.bunnycdn.com/library";
+/** Stage A Task 8: Bunny's resumable (tus 1.0.0) upload endpoint, and the four headers that authorise ONE video's upload without
+ *  the API key: a sha256 hex over library id + API key + expiry (unix seconds) + video id. From Bunny's "Tus resumable uploads"
+ *  page, read 2026-11-30, UNMEASURED here (no live call is made in this task): Task 9's staging join is its first real use. */
+export const BUNNY_TUS_ENDPOINT = "https://video.bunnycdn.com/tusupload";
 /** How long the CDN token for one server-side download is valid. The server makes the request at once, so this only has to
  *  cover the start of one GET. A provider-protocol number, like the base URL above. */
 export const DOWNLOAD_TOKEN_TTL_SECONDS = 300;
@@ -134,6 +138,29 @@ export class BunnyReplayHost implements ReplayHost {
     const id = r.json?.id;
     if (typeof id !== "string" || id === "") throw this.error(`fetchFromUrl: HTTP ${r.status} answered no video id (collection ${a.collectionId})`);
     return id;
+  }
+
+  /** Stage A Task 8: `POST /videos` with `{title, collectionId}` makes the empty video (its `guid` is the id). */
+  async createVideo(a: { collectionId: string; title: string }): Promise<string> {
+    const r = await this.api<{ guid?: unknown }>("POST", "/videos", { title: a.title, collectionId: a.collectionId }, {
+      operation: "createVideo", ids: [a.collectionId], subjectOf: (j) => (typeof j?.guid === "string" ? j.guid : null),
+    });
+    if (!r.ok) throw this.httpError(r.status, `createVideo: HTTP ${r.status} (collection ${a.collectionId})`, "api_key");
+    const videoId = r.json?.guid;
+    if (typeof videoId !== "string" || videoId === "") throw this.error(`createVideo: HTTP ${r.status} answered no video id (collection ${a.collectionId})`);
+    return videoId;
+  }
+
+  /** Stage A Task 8: the tus endpoint and the presigned headers (`BUNNY_TUS_ENDPOINT`), signed here with no call: sha256 of the
+   *  library, the API key, the expiry and the video. The API key goes into the digest and never into a header, a URL or a message;
+   *  the signature is a secret of the ticket's, never recorded (nothing is: no call is made). */
+  uploadTicket(videoId: string, expiresAt: Date): ReplayUpload {
+    const expire = Math.floor(expiresAt.getTime() / 1000);
+    const signature = createHash("sha256").update(`${this.config.libraryId}${this.config.apiKey}${expire}${videoId}`).digest("hex");
+    return {
+      endpoint: BUNNY_TUS_ENDPOINT,
+      headers: { AuthorizationSignature: signature, AuthorizationExpire: String(expire), VideoId: videoId, LibraryId: this.config.libraryId },
+    };
   }
 
   async video(videoId: string): Promise<ReplayVideo> {

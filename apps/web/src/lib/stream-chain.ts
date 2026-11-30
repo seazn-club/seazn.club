@@ -30,7 +30,9 @@ const node = (tone: NodeTone, word: ChainWord, mark: ChainNode["mark"] = null): 
 export const isNeverLiveCountdown = (c: StreamLostCountdown | null | undefined): boolean =>
   c?.reason === "camera_never_live" || c?.reason === "camera_never_live_charged";
 
-type ChainView = Pick<StreamSessionView, "mode" | "state" | "ingest" | "output">;
+// `target` is optional for the chain's many literal views (tests draw a row from its four inputs alone); a projection always
+// carries it, and a view without it reads as a non-Seazn destination, the §3.2 table exactly.
+type ChainView = Pick<StreamSessionView, "mode" | "state" | "ingest" | "output"> & { target?: Pick<StreamSessionView["target"], "kind"> };
 
 /** Capture QR v2 (T11): the phone's facts from the `stream-phone` read model, and the server's countdown (`current`).
  *  Passed only for a v2 session — a LEGACY one (C-1, pairing_id null) passes none and draws today's chain exactly. */
@@ -106,9 +108,11 @@ export function phoneDot({ phone, countdown }: CaptureFacts): PhoneDot {
  *  Connecting; not ok for 30 s or more (D3) → amber dashes + amber "!" Not receiving.
  *  R2006 (owner ruling 2026-10-19, Owed 26): a COMPOSED session's destination is fed by the Machine and nothing reads it
  *  yet (the server sends no `output` for composed), so it is neutral — slate "Sending", Seazn sending to it — whatever
- *  the view carries. An amber "Connecting" would never resolve; a red "Live" would claim what nobody checked. */
+ *  the view carries. An amber "Connecting" would never resolve; a red "Live" would claim what nobody checked.
+ *  Stage A (Task 6 fix round 1): a SEAZN session, passthrough included, is the same — Seazn is the destination, the
+ *  camera input is what viewers play, and there is no output to read (the server sends no `output` for it), so neutral. */
 function destinationHalf(view: ChainView): Pick<Chain, "link2" | "dest"> {
-  if (view.mode === "composed") return { link2: "flowing", dest: node("slate", "sending") };
+  if (view.mode === "composed" || view.target?.kind === "seazn") return { link2: "flowing", dest: node("slate", "sending") };
   if (view.output?.state === "ok") return { link2: "flowing", dest: node("red", "live", "dot") };
   if (destinationWarning(view)) return { link2: "problem", dest: node("amber", "notReceiving", "bang") };
   return { link2: "connecting", dest: node("amber", "connecting") };

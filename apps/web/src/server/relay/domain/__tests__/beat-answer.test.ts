@@ -20,7 +20,7 @@ const SLOTS: readonly SlotState[] = ["empty", "paired", "starting", "armed", "li
 const base: BeatAnswerInput = { claim: null, callerCurrent: true, namedEnded: null, handover: null, slot: "paired", open: null };
 const COMMON: BeatAnswerCommon = {
   label: "Home v Away", scheduledStart: 1_790_000_000, autoAllowed: false, destinationName: null, overlayUrl: null,
-  pollSeconds: POLL_NEAR_SECONDS,
+  pollSeconds: POLL_NEAR_SECONDS, scoreSource: "phone",
 };
 const taken: ClaimOutcome = { result: "taken", row: "T3" };
 const refusedResume: ClaimOutcome = { result: "replaced", row: "T6" };

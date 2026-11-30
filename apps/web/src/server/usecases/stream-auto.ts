@@ -137,7 +137,7 @@ export async function maybeAutoStart(
   if (pick === null) return refuse("no_destination");
   // R2006 (owner ruling 2026-10-19): the fixture's stored mode, exactly as the phone's own start reads it — so the
   // switch's caption ("Starts with the score…" / "…the camera only…") is what the automatic start streams.
-  const mode = await startModeFor(sql, a.fixtureId);
+  const mode = startModeFor();
   try {
     const { sessionId } = await startBroadcast(
       { userId: facts.issued_by, orgId: a.orgId, source: "auto", pairingId: a.pairingId },

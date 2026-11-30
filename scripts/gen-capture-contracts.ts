@@ -74,7 +74,8 @@ const COMMON_PROSE = (scheduledStart: string): Record<string, string> => ({
   scheduledStart,
   autoAllowed: "Whether the server may start the broadcast on its own; always false in PR-1 (§6.4, §7.1).",
   destinationName: "The pre-picked destination's label, at most 80 characters cut with one \"…\"; null when there is none or it is archived (§6.4, §6.7.3, §17.6).",
-  overlayUrl: "The scorebug overlay page, or null when the org lacks streaming.overlay (§6.4.1, W11, W18).",
+  overlayUrl: "The scorebug overlay page, or null when the org lacks streaming.overlay (§6.4.1, W11, W18). With scoreSource \"phone\" it is the page the phone draws into its own video: {origin}/overlay/fixtures/{fixture}?style={theme}&host=phone&key={key}, the key the phone's own (it reads this match's overlay only while the code the phone holds is active; a court code's key reads the match the court streams); null too when the server has no key to give or a court has no match to stream, and the phone then draws nothing. The url is a credential: never log it. With scoreSource \"server\" the compositor draws the score and the phone draws nothing.",
+  scoreSource: "Who draws the score into the viewers' picture (Stage A): \"phone\" (the phone draws overlayUrl into its video) or \"server\" (a composed session's compositor does; the phone draws nothing). Required wherever overlayUrl is; a new word is a contract bump.",
   pollSeconds: "How often the phone polls and beats, 5 to 300 seconds (§6.6, §6.9).",
 });
 
@@ -169,7 +170,7 @@ const contracts: Contract[] = [
         holdWindowSeconds: "Per transport, how long the ingest holds a dropped publish before the broadcast ends; each at most 999 (§6.4).",
         maxDurationMinutes: "The session's own duration cap (§6.4).",
         warmingDeadline: "warming_at + WARMING_TIMEOUT_MINUTES, as epoch seconds (§6.4, §5.3).",
-        scoreUpdates: "\"realtime\" when overlayUrl carries a key, \"polled\" otherwise (§6.4).",
+        scoreUpdates: "\"realtime\" when overlayUrl carries a key or scoreSource is \"phone\", \"polled\" otherwise (§6.4).",
         cred: "present only to the slot's current phone; absent = claim first (G0-d). Only in warming, live and ending (§6.3.1, §10.2, §17.5).",
         "cred.srt": "SRT publish settings. null is A18's RTMPS-only safety net (STREAM_SRT_ENABLED off), and preferred is then \"rtmps\" (§6.4, W21).",
         "cred.srt.url": "srt://live.cloudflare.com:778, exactly as Cloudflare issues it, in every environment; there is no custom ingest host. null cred.srt means the RTMPS-only safety net (A18). The server never rewrites it (§6.4, W21, W26).",
@@ -214,7 +215,7 @@ const contracts: Contract[] = [
     defs: {
       answer: {
         twin: CaptureBeatAnswer,
-        description: "The 200 answer to a beat (§6.3.3; amended §17.5, R5 final): a union on `state`. The first precedence row that applies wins: taken, replaced, over, waiting, go-live, live. The common fields (label, scheduledStart, autoAllowed, destinationName, overlayUrl, pollSeconds) are required on waiting, go-live, live and over, and optional on replaced and taken; PR-1's server still sends them on every 2xx (ask 1). sid, startedBy and endReason are omitted where they do not apply, never null.",
+        description: "The 200 answer to a beat (§6.3.3; amended §17.5, R5 final): a union on `state`. The first precedence row that applies wins: taken, replaced, over, waiting, go-live, live. The common fields (label, scheduledStart, autoAllowed, destinationName, overlayUrl, scoreSource, pollSeconds) are required on waiting, go-live, live and over, and optional on replaced and taken; PR-1's server still sends them on every 2xx (ask 1). sid, startedBy and endReason are omitted where they do not apply, never null.",
         branches: {
           taken: "The beat's new claim was refused (§6.3.3 row 1, G0-g).",
           replaced: "The caller is not the slot's current phone (§6.3.3 row 2, ask 2, G0-g).",

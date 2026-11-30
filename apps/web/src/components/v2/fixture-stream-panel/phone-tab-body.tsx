@@ -19,7 +19,7 @@ import { ScoreLiveSummary } from "../stream-score-settings";
 import type { MessageKey } from "@/lib/messages";
 import type { Currency } from "@/lib/currency";
 import { chainFor, phoneDot } from "@/lib/stream-chain";
-import { effectiveStreamMode } from "@/lib/stream-settings";
+import { effectiveStreamMode, SCORE_CHOICE_OFFERED, STAGE_A_START_MODE } from "@/lib/stream-settings";
 import { seaznQrModules } from "@/lib/seazn-qr";
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { streamHintKey, streamHintNeeds } from "@/lib/open-in-app-hint";
@@ -197,7 +197,9 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const court = p.phone?.court ?? null;
   // R2006 (Option C): what Go live — and the automatic start — will stream: the score unless the organiser chose Camera
   // only, or this deployment cannot run it. The server's own rule (`effectiveStreamMode`), never a second copy.
-  const scoreMode = effectiveStreamMode(p.score.stored, p.score.available);
+  // Stage A (decisions 21, 22): no choice is offered, so every start streams `STAGE_A_START_MODE`, the camera, with the phone
+  // drawing the score into it. The stored choice is read only where `SCORE_CHOICE_OFFERED` brings the choice back.
+  const scoreMode = SCORE_CHOICE_OFFERED ? effectiveStreamMode(p.score.stored, p.score.available) : STAGE_A_START_MODE;
   const matchOver = state === "idle" && ready === "code_ended";
   const forced = state === "idle" && p.balance < 1 && !p.restart?.free && !matchOver;
   const buyCard = !p.planGate && (forced || p.showBuy);
@@ -506,7 +508,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const autoNoteId = autoNote?.kind === "wontStart" ? `stream-auto-wont-start-${p.fixtureId}` : `stream-auto-operator-${p.fixtureId}`;
   // R2006 (Option C): while on, the switch says what the automatic start will stream — the same mode Go live shows.
   const autoModeId = `stream-auto-mode-${p.fixtureId}`;
-  const autoDescribedBy = [autoHintId, autoModeId, ...(autoNote ? [autoNoteId] : [])].join(" ");
+  const autoDescribedBy = [autoHintId, ...(SCORE_CHOICE_OFFERED ? [autoModeId] : []), ...(autoNote ? [autoNoteId] : [])].join(" ");
   const autoSwitch = (
     <div data-testid="stream-auto" className="mt-3">
       <button
@@ -539,7 +541,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
           )}
         </span>
       </button>
-      {autoOn && (
+      {autoOn && SCORE_CHOICE_OFFERED && (
         <p id={autoModeId} data-testid="stream-auto-mode" data-mode={scoreMode} className="mt-1 flex gap-1.5 px-1 text-xs text-slate-600">
           <Info aria-hidden className="mt-px h-3.5 w-3.5 shrink-0 text-slate-500" strokeWidth={1.8} />
           <span className="min-w-0">{msg(scoreMode === "composed" ? "stream.auto.startsWithScore" : "stream.auto.startsCameraOnly")}</span>
@@ -569,7 +571,14 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const autoSeazn = autoStopIsSeazn(p.phone);
   // R2006 (Option C): Ready's score card — the style picker and Score timing while the score is on; one line once the
   // organiser chose Camera only; nothing where the score cannot stream (the reason sits above Go live instead).
-  const scoreBlock = !p.score.available ? null : scoreMode === "composed" ? (
+  // Stage A: until the choice comes back, the card is one note saying who draws the score (decision 22: the same for a
+  // Seazn-hosted destination), whatever the deployment's compositor can run.
+  const scoreBlock = !SCORE_CHOICE_OFFERED ? (
+    <p data-testid="stream-phone-note" className="flex min-w-0 gap-1.5 rounded-lg bg-white px-3 py-2.5 text-sm text-slate-700 ring-1 ring-purple-100">
+      <Info aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.8} />
+      <span className="min-w-0">{msg("stream.scoreSource.phoneNote")}</span>
+    </p>
+  ) : !p.score.available ? null : scoreMode === "composed" ? (
     <div data-testid="stream-score" className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-purple-100">
       {court ? (p.score.courtEditor ?? p.score.editor) : p.score.editor}
     </div>
@@ -820,7 +829,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
           <div className={`min-w-0 space-y-4 md:col-start-1 ${scoreBlock ? "md:row-start-3" : "md:row-start-2"}`}>
             {restartEl}
             <div>
-              {!p.score.available && (
+              {SCORE_CHOICE_OFFERED && !p.score.available && (
                 // Owner ruling (Option C): the score cannot stream here — one line, and Go live still streams the camera.
                 <p data-testid="stream-score-unavailable" className="mb-2 flex gap-1.5 text-xs text-slate-600">
                   <Info aria-hidden className="mt-px h-3.5 w-3.5 shrink-0 text-slate-500" strokeWidth={1.8} />
@@ -843,7 +852,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
                   {msg("stream.phone.goLive")}
                 </button>
               )}
-              {p.score.available && (
+              {SCORE_CHOICE_OFFERED && p.score.available && (
                 // Option C: the secondary choice is a small link under the ONE Go live — Camera only, or the score back.
                 <div className="flex justify-center">
                   <button
@@ -858,7 +867,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
                   </button>
                 </div>
               )}
-              {p.score.modeFailed && (
+              {SCORE_CHOICE_OFFERED && p.score.modeFailed && (
                 <p data-testid="stream-mode-error" role="alert" className="mt-1 text-center text-sm text-red-700">
                   {msg("stream.mode.saveFailed")}
                 </p>

@@ -136,6 +136,29 @@ describe("FakeIngest", () => {
     expect((await fake.listInputVideos("in-2")).map((v) => v.videoId), "the seed changes only the input it names").toEqual(["v-theirs"]);
   });
 
+  // Stage A Task 7 fix round 1: Cloudflare cannot mint a token for an input or video it no longer holds (the failed-before-live path
+  // deletes the input while the session row keeps its uid). The fake refuses the same way, so a caller that mints for a gone input
+  // fails in the suite and not first on staging. The refusal names the uid's absence and never a token.
+  it("the fake refuses a token for an input it deleted, and still mints for a held input, its recording, and a uid seeded outside it", async () => {
+    const fake = new FakeIngest();
+    const exp = new Date("2026-11-21T11:00:00Z");
+    const { inputId } = await fake.createLiveInput({ sessionId: "s1", slot: 0 });
+    const other = await fake.createLiveInput({ sessionId: "s2", slot: 0 });
+    fake.addVideo({ videoId: "v-held", inputId, createdAt: "2026-09-01T00:00:00Z", inProgress: true });
+    expect(await fake.playbackToken(inputId, { expiresAt: exp }), "a held input, before its delete").toMatch(/^fake\./);
+    await fake.deleteInput(inputId);
+    await expect(fake.playbackToken(inputId, { expiresAt: exp }), "a deleted input").rejects.toThrow(/does not hold/);
+    const err = await fake.playbackToken(inputId, { expiresAt: exp }).then(() => null, (e: unknown) => e as Error);
+    expect(err?.message, "the refusal names no token").not.toMatch(/fake\./);
+    // The positive pairs: what the fake still holds, and a uid a suite seeded in the database alone (a documented leniency).
+    let minted = 0;
+    for (const uid of [other.inputId, "v-held", "in-seeded-outside-the-fake"]) {
+      expect(await fake.playbackToken(uid, { expiresAt: exp }), uid).toMatch(/^fake\./);
+      minted++;
+    }
+    expect(minted, "anti-vacuity: three uids still mint").toBe(3);
+  });
+
   // Seazn Task 24: the fake's `createDownload` — ready by default for a video it holds, a scripted sequence when a test needs the
   // download to take a while, and Cloudflare's 404 (a throw) for a video it does not hold. Every call is kept, in order.
   it("Seazn Task 24: createDownload answers ready for a held video, follows a script (inprogress then ready), throws for an unknown one, and keeps every call", async () => {
@@ -394,8 +417,13 @@ describe("FakeIngest", () => {
     // signing is not measured; the fake takes the pessimistic reading, so a test that downgrades an input sees it.
     await fake.setInputEnabled(prog.inputId, true, { sessionId: "s1", slot: 0, role: "programme", access: null });
     expect(fake.inputAccess(prog.inputId)).toBeNull();
-    await fake.setInputEnabled(cam.inputId, false, { sessionId: "s1", slot: 0, role: "camera" });   // port-effects.ts's own call
+    // Stage A Task 6: a camera can be signed (a passthrough Seazn session's output), so its switch must name its access too.
+    await expect(fake.setInputEnabled(cam.inputId, false, { sessionId: "s1", slot: 0, role: "camera" })).rejects.toThrow(/camera input .* without its access/);
+    await fake.setInputEnabled(cam.inputId, false, { sessionId: "s1", slot: 0, role: "camera", access: null });   // port-effects.ts's own call
     expect([fake.isEnabled(cam.inputId), fake.inputAccess(cam.inputId)]).toEqual([false, null]);
+    const signedCam = await fake.createLiveInput({ sessionId: "s3", slot: 0, access: signed });
+    await fake.setInputEnabled(signedCam.inputId, false, { sessionId: "s3", slot: 0, role: "camera", access: signed });
+    expect([fake.isEnabled(signedCam.inputId), fake.inputAccess(signedCam.inputId)], "a signed camera's switch keeps its signing").toEqual([false, signed]);
   });
 
   it("listVideos carries Cloudflare's recording facts, and a LIVE recording reads unknown — never a finalised-looking zero (Dd)", async () => {

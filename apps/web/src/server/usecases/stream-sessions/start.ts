@@ -262,13 +262,12 @@ export async function startBroadcast(
   const { orgId, competitionId } = await fixtureContext(fixtureId);
   if (orgId !== actor.orgId) throw new HttpError(404, "fixture not found");
   const actorUserId = actor.userId;
-  // Seazn-hosted video (Task 11): the destination's kind is read FIRST. The Seazn destination has no output of its own — the
-  // match publishes to a programme input we play back — so it runs composed whatever mode the caller resolved (the phone's
-  // and the automatic start read the fixture's stored `stream_mode`; refusing passthrough would strand them). Coerced here,
-  // before `composedRunnerDown`, so the composed gate below judges the mode that will actually run.
+  // Seazn-hosted video (Task 11): the destination's kind is read FIRST. The Seazn destination has no output of its own — viewers
+  // play the session's OUTPUT input back (server/video/output-input.ts). Stage A (plan Task 6, owner decision 22): it runs the mode
+  // the caller resolved, like any destination — passthrough, whose camera input becomes the output; the composed coercion is gone.
   const target = await isSeaznTarget(sql, orgId, opts.targetId);
   const seazn = target.seazn;
-  const body = { mode: seazn ? "composed" as const : opts.mode, targetId: opts.targetId, themeId: opts.themeId ?? null, overlayDelayMs: opts.overlayDelayMs };
+  const body = { mode: opts.mode, targetId: opts.targetId, themeId: opts.themeId ?? null, overlayDelayMs: opts.overlayDelayMs };
   // R2001: can this deployment run a composed session at all (drivers.ts `composedUnavailable()`, the ONE authority the
   // organiser UI reads too)? Read ONCE, here, and handed to every `admit` below. Asked only for a composed start — a
   // passthrough start reads no new fact and its path is unchanged.
@@ -331,8 +330,8 @@ export async function startBroadcast(
     log.warn({ fixtureId, orgId }, "stream session: composed mode is unavailable on this deployment — start refused");
     refuse(byMode, 0);
   }
-  // Task 11 (G5): Seazn playback is signed for the deployment's own hosts. Provisioning creates the programme input SIGNED on
-  // EVERY relay, the fake included (Task 12, `programmeAccess`), so a deployment with no SEAZN_VIDEO_ORIGINS cannot make that
+  // Task 11 (G5): Seazn playback is signed for the deployment's own hosts. Provisioning creates the OUTPUT input SIGNED on
+  // EVERY relay, the fake included (Task 12; Stage A Task 6: `outputAccess`), so a deployment with no SEAZN_VIDEO_ORIGINS cannot make that
   // input on any driver — the start is refused here, by name, whatever the driver: after the composed gate (which keeps
   // answering first), before the row and before any provider call. Provisioning's own throw is the backstop, never reached.
   if (seazn && !seaznOriginsSet(fixtureId, orgId)) throw seaznVideoUnconfigured();

@@ -25,9 +25,9 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { overlayStartLabel } from "@/lib/overlay-model";
 import { loadOverlayLiveData } from "@/server/overlay/load";
 import { publicOverlayPageFacts, relayOverlayPageFacts } from "@/server/overlay/page-facts";
-import { relayPageAccess, relayParamsOf, type RelayPageAccess } from "@/server/overlay/relay-access";
+import { pageDoor, readsBaseTables } from "@/server/overlay/overlay-access";
 import { COMPOSITOR_HOST, isCompositorHost } from "@/lib/overlay-compositor";
-import { OverlayStage } from "@/components/overlay/overlay-stage";
+import { OverlayStage, PhoneOverlayStage } from "@/components/overlay/overlay-stage";
 import { resolveTemplate, templateParam } from "@/components/overlay/template-registry";
 import { resolveDelayMs } from "@/lib/overlay-delay";
 import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
@@ -98,15 +98,13 @@ export default async function OverlayPage({
   // `dynamic = "force-dynamic"` comment above).
   const delayMs = resolveDelayMs(delay);
 
-  // R2005 change 1: both present ⇒ the relay door, and ONLY the relay door — a refusal there is a 404, never a quiet
-  // fall-through to the public read (the compositor's page must not render whatever the public door happens to allow).
-  const relayParams = relayParamsOf(query);
-  let access: RelayPageAccess | null = null;
-  if (relayParams) {
-    access = await relayPageAccess(fixtureId, relayParams);
-    if (!access) notFound();
-  }
-  const facts = access ? await relayOverlayPageFacts(fixtureId) : await publicOverlayPageFacts(fixtureId);
+  // Who may read this page is `overlay-access.ts`'s one decision: the relay door (R2005 change 1, exclusive: a refusal is
+  // a 404, never a quiet fall-through to the public read), the phone's door (Stage A: `host=phone` + its own key, private
+  // fixtures included) or the public gate. The two non-public doors read off the base tables.
+  const door = await pageDoor(fixtureId, query);
+  if (!door) notFound();
+  const access = door.door === "relay" ? door.access : null;
+  const facts = readsBaseTables(door) ? await relayOverlayPageFacts(fixtureId) : await publicOverlayPageFacts(fixtureId);
   if (!facts) notFound();
   const { org, competition, sportKey, fixture, sides, realtime, venueTz, stageName } = facts;
 
@@ -138,7 +136,8 @@ export default async function OverlayPage({
   // the start label because that read already happened for the gate.
   // R2005: the relay door reads the row off the base tables and folds under its own cache namespace, and the first
   // paint carries the stored beat's phase as the route's relay answer does (fallback B).
-  const live = await loadOverlayLiveData(fixture.id, access ? { relay: true } : {});
+  // Stage A: the phone's read moves the sponsor rotation as every read does; airtime is the compositor's alone.
+  const live = await loadOverlayLiveData(fixture.id, readsBaseTables(door) ? { relay: true } : {});
   const initial = access?.programmePhase ? { ...live, programmePhase: access.programmePhase } : live;
 
   // RT (lane-close fix, ruled 2026-09-29): the signed key the organiser's panel put in this URL (`?key=`). Passed to the
@@ -147,8 +146,11 @@ export default async function OverlayPage({
   // here: one authority for the grant. A repeated `?key=` is not a key.
   const overlayKey = typeof key === "string" && key.length > 0 ? key : undefined;
 
+  // Stage A: the phone's door gets the phone's live module (no poll); every other door keeps today's transport.
+  const Stage = door.door === "phone" ? PhoneOverlayStage : OverlayStage;
+
   return (
-    <OverlayStage
+    <Stage
       fixtureId={fixture.id}
       initial={initial}
       realtime={realtime}
@@ -175,6 +177,7 @@ export default async function OverlayPage({
       // R2005: the relay access rides every poll; `host` only behind it (and the page never passes `sceneOverride`).
       {...(access ? { relay: { sid: access.sid, st: access.st } } : {})}
       {...(access && isCompositorHost(query.host) ? { host: COMPOSITOR_HOST } : {})}
+      {...(door.door === "phone" ? { host: "phone" as const } : {})}
       fit
     />
   );

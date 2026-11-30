@@ -73,6 +73,7 @@ import {
 } from "@/server/relay/config";
 import { CF_ANALYTICS_MAX_WINDOW_DAYS, type LiveMinutesReader } from "@/server/video/cf-analytics";
 import { batchByWindow, dailyWindow, dayOf, dayText, endOfDay, finalWindow, utcDay } from "@/server/video/domain/delivery-window";
+import { outputInputMatch } from "@/server/video/output-input";
 import type { ReplayHost } from "@/server/video/replay-ports";
 
 const DAY_MS = 86_400_000;
@@ -173,19 +174,20 @@ export async function measureSeaznDelivery(deps: SeaznCostDeps, now: Date, scope
   let gone = 0;
   const goneSessions: string[] = [];
 
-  // LIVE. The uids: every programme recording of the session — the ones the video-facts step stamped on it (relay-sweep.ts step 5,
-  // keyed by the session's own input, the programme one), every one the Seazn lock pass locked, and every one a replay row was made
-  // from — de-duplicated. Its input uids ride along (the session's own, and its programme input's: the same on a composed session)
-  // and answer 0: Cloudflare counts recordings, not inputs. Never a camera recording: the relay's pull, not delivery.
+  // LIVE. The uids: every OUTPUT recording of the session (Stage A Task 6, video/output-input.ts: the programme input's on a composed
+  // session, the camera's on a passthrough one) — the ones the video-facts step stamped on it (relay-sweep.ts step 5, keyed by the
+  // session's own input, its output one), every one the Seazn lock pass locked, and every one a replay row was made from —
+  // de-duplicated. Its input uids ride along (the session's own, and its output input's: the same) and answer 0: Cloudflare counts
+  // recordings, not inputs. Never a composed session's camera recording: the relay's pull, not delivery.
   const live = await sql<{ id: string; org_id: string; created_at: Date; through: string | null; uids: string[] }[]>`
     select s.id, s.org_id, s.created_at, d.live_measured_through::text as through,
            array(
              select distinct u from unnest(
                array[s.ingest_input_uid]
                || coalesce(s.video_uids, '{}'::text[])
-               || array(select i.ingest_input_id from fixture_stream_inputs i where i.session_id = s.id and i.role = 'programme')
+               || array(select i.ingest_input_id from fixture_stream_inputs i where i.session_id = s.id and ${outputInputMatch(sql)})
                || array(select l.cf_video_id from seazn_locked_videos l join fixture_stream_inputs i on i.id = l.input_row_id
-                         where i.session_id = s.id and i.role = 'programme')
+                         where i.session_id = s.id and ${outputInputMatch(sql)})
                || array(select r.cf_video_id from fixture_video_replays r where r.session_id = s.id)
              ) as u where u is not null order by u
            ) as uids

@@ -24,15 +24,19 @@ import { resolveTemplate } from "@/components/overlay/template-registry";
 import { CaptureRefusalError, codeEnded } from "@/server/api-v1/capture-http";
 import {
   CaptureDescriptor, CaptureWaiting, type CaptureBeat, type CaptureBeatAnswer, type CaptureCred, type CaptureStartBody,
-  CaptureScoringLinkOk, type CaptureCourt, type CaptureRealtime, type CaptureStage, type CaptureStartedBy, type CaptureStartOk,
+  CaptureScoringLinkOk, type CaptureCourt, type CaptureRealtime, type CaptureScoreSource, type CaptureStage, type CaptureStartedBy,
+  type CaptureStartOk,
 } from "@/server/api-v1/capture-schemas";
+import type { StreamMode } from "@/server/api-v1/schemas";
 import type { z } from "zod";
+import { STAGE_A_START_MODE, scoreSourceOf } from "@/lib/stream-settings";
 import { log } from "@/server/logger";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
+import { phoneOverlayKeyFor, type PhoneKeyScope } from "@/server/overlay/phone-overlay-key";
 import {
-  DEAD_PHONE_TAKEOVER_SECONDS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OWN_ENDING_DRAIN_SECONDS, OWN_ENDING_RETRY_AFTER_MAX_SECONDS,
-  PHONE_BEAT_RETENTION_HOURS, POLL_FAR_SECONDS, QR_PREFERRED_DEFAULT, SRT_LATENCY_MS, WARMING_TIMEOUT_MINUTES,
-  relayDriverMode, srtEnabled, streamPlaybackHost, tunable,
+  CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS, DEAD_PHONE_TAKEOVER_SECONDS, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, OWN_ENDING_DRAIN_SECONDS,
+  OWN_ENDING_RETRY_AFTER_MAX_SECONDS, PHONE_BEAT_RETENTION_HOURS, POLL_FAR_SECONDS, QR_PREFERRED_DEFAULT, SRT_LATENCY_MS,
+  WARMING_TIMEOUT_MINUTES, relayDriverMode, srtEnabled, tunable,
 } from "@/server/relay/config";
 import { beatAnswer, wireBeatAnswer, type BeatAnswerCommon } from "@/server/relay/domain/beat-answer";
 import { deliveryOf } from "@/server/relay/domain/delivery";
@@ -45,7 +49,7 @@ import { ACTIVE_STATES, isActive, type FailReason, type SessionState } from "@/s
 import { slotState } from "@/server/relay/domain/slot";
 import { normaliseCode } from "@/server/relay/domain/stream-code";
 import { ingestCred, ingestHostOf } from "@/server/relay/ingest-cred";
-import type { IngestState } from "@/server/relay/ports";
+import { PlaybackHostUnset, type IngestProvider, type IngestState } from "@/server/relay/ports";
 import { readFirstInput } from "@/server/relay/secret-columns";
 import { recordEvent } from "@/server/relay/telemetry";
 import { readDeliveryFacts } from "./capture-delivery";
@@ -115,10 +119,12 @@ export const unavailable = (why: string): CaptureRefusalError => new CaptureRefu
 export type LatestSession = {
   id: string; state: SessionState; end_reason: DbEndReason | null; fail_reason: FailReason | null; theme_id: string | null;
   warming_at: Date | null; created_at: Date; max_duration_minutes: number; phone: string | null; phone_slot: number | null;
+  /** Stage A: who draws this session's score (`scoreSourceOf`) — a composed session's compositor, else the phone. */
+  mode: StreamMode;
 };
 export async function latestSession(fixtureId: string): Promise<LatestSession | null> {
   const [row] = await sql<LatestSession[]>`
-    select s.id, s.state, s.end_reason, s.fail_reason, s.theme_id, s.warming_at, s.created_at, s.max_duration_minutes,
+    select s.id, s.state, s.end_reason, s.fail_reason, s.theme_id, s.warming_at, s.created_at, s.max_duration_minutes, s.mode,
            p.phone, p.slot as phone_slot
       from fixture_stream_sessions s
       left join fixture_stream_pairings p on p.id = s.pairing_id and p.ended_at is null
@@ -131,9 +137,15 @@ export async function latestSession(fixtureId: string): Promise<LatestSession | 
 /** The waiting fields (§6.4), shared by the descriptor's every shape and the beat answer's common fields (§6.3.3). */
 export type CaptureCommon = {
   code: string; label: string; venueTimezone: string; scheduledStart: number | null; pollSeconds: number;
-  autoAllowed: boolean; destinationName: string | null; overlayUrl: string | null; scoreUpdates: "realtime" | "polled";
-  heartbeatUrl: string; startUrl: string;
+  autoAllowed: boolean; destinationName: string | null; overlayUrl: string | null; scoreSource: CaptureScoreSource;
+  scoreUpdates: "realtime" | "polled"; heartbeatUrl: string; startUrl: string;
 };
+
+/** What a code's waiting fields know of the session they describe (or of none). `open`: the scope's OPEN session's state
+ *  (its cadence row, §6.6), null when none. `themeId`: the latest session's theme (the overlay opens on the sport's default
+ *  otherwise). `mode`: the mode of the session the answer is ABOUT (open, or the ended one a session shape names), null when
+ *  the answer is about the next start — which streams `STAGE_A_START_MODE`. */
+export type CommonSession = { open: SessionState | null; themeId: string | null; mode: StreamMode | null };
 
 type FixtureCtx = {
   status: string; scheduled_at: Date | null; finished_at: Date | null; competition_id: string;
@@ -145,13 +157,30 @@ type FixtureCtx = {
   club_overlay_template: string | null;
 };
 
+/** Stage A (plan Task 2): the overlay page an answer names, and how its score updates, for who draws the score. The phone's
+ *  page carries `host=phone` and the CODE's own phone key (`phoneOverlayKeyFor`: `code:` for a match's code, `court:` for a
+ *  court's), so it dies with the code; with no key (no AUTH_SECRET) there is no url, fail closed, and the phone draws
+ *  nothing. A composed session's ("server") is the OBS-keyed page the compositor's era served, unchanged. The url is a
+ *  credential: it is never logged and never in an error. */
+function overlayOf(
+  source: CaptureScoreSource, page: { origin: string; fixtureId: string; theme: string }, keyScope: PhoneKeyScope,
+): Pick<CaptureCommon, "overlayUrl" | "scoreUpdates"> {
+  const base = `${page.origin}/overlay/fixtures/${page.fixtureId}?style=${encodeURIComponent(page.theme)}`;
+  if (source === "phone") {
+    const key = phoneOverlayKeyFor(keyScope);
+    return { overlayUrl: key === null ? null : `${base}&host=phone&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}`, scoreUpdates: "realtime" };
+  }
+  const key = overlayKeyFor(page.fixtureId);
+  return { overlayUrl: key === null ? base : `${base}&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}`, scoreUpdates: key === null ? "polled" : "realtime" };
+}
+
 /**
- * The waiting fields, each from its §6.4 source. `open` is the fixture's OPEN session's state (its cadence row, §6.6),
- * null when none; `themeId` the latest session's theme (the overlay opens on the sport's default otherwise).
+ * The waiting fields, each from its §6.4 source (`CommonSession` says what each of `s` is). `keyScope` is the code the
+ * phone holds, for the phone's overlay key.
  */
 export async function captureCommon(
-  c: { orgId: string; fixtureId: string; code: string },
-  s: { open: SessionState | null; themeId: string | null },
+  c: { orgId: string; fixtureId: string; code: string; keyScope: PhoneKeyScope },
+  s: CommonSession,
   deps: SessionDeps,
   now: Date,
 ): Promise<CaptureCommon> {
@@ -178,16 +207,15 @@ export async function captureCommon(
   const label = await matchLabelOf(c.orgId, c.fixtureId);
 
   const origin = captureOrigin(deps);
-  let overlayUrl: string | null = null;
-  let keyed = false;
+  const scoreSource = scoreSourceOf(s.mode ?? STAGE_A_START_MODE);
+  // No streaming.overlay: no page to name. The phone still says it draws (nothing), so its updates stay "realtime".
+  let overlay: Pick<CaptureCommon, "overlayUrl" | "scoreUpdates"> = { overlayUrl: null, scoreUpdates: scoreSource === "phone" ? "realtime" : "polled" };
   if (await hasFeature(c.orgId, "streaming.overlay", ctx.competition_id)) {
-    const key = overlayKeyFor(c.fixtureId);
-    keyed = key !== null;
     // R2004 change 7 (review m10): the session's own copy wins (a running stream's choice), else the fixture's STORED
     // choice — RESOLVED, so a retired or removed id opens on the sport default and never reaches the page raw.
     // Task 38: …else the match's own, else the CLUB's (the order a session started now copies).
     const theme = resolveTemplate(s.themeId ?? ctx.overlay_template ?? ctx.club_overlay_template, ctx.sport_key).id;
-    overlayUrl = `${origin}/overlay/fixtures/${c.fixtureId}?style=${encodeURIComponent(theme)}${key !== null ? `&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}` : ""}`;
+    overlay = overlayOf(scoreSource, { origin, fixtureId: c.fixtureId, theme }, c.keyScope);
   }
 
   return {
@@ -201,8 +229,9 @@ export async function captureCommon(
     }, now),
     autoAllowed: ctx.auto_stream,   // §6.4 / §7.1: the fixture's switch (W7); the phone's own mode is the other half (A4)
     destinationName: target === null ? null : fitText(target.label, DEST_MAX),
-    overlayUrl,
-    scoreUpdates: keyed ? "realtime" : "polled",
+    overlayUrl: overlay.overlayUrl,
+    scoreSource,
+    scoreUpdates: overlay.scoreUpdates,
     heartbeatUrl: `${origin}/api/v1/capture/codes/${c.code}/beats`,
     startUrl: `${origin}/api/v1/capture/codes/${c.code}/start`,
   };
@@ -216,7 +245,7 @@ export function waitingFieldsOf(w: CaptureCommon, stage: CaptureStage | null, co
     code: w.code, label: w.label, venueTimezone: w.venueTimezone,
     ...(w.scheduledStart !== null ? { scheduledStart: w.scheduledStart } : {}),
     pollSeconds: w.pollSeconds, autoAllowed: w.autoAllowed, destinationName: w.destinationName, overlayUrl: w.overlayUrl,
-    heartbeatUrl: w.heartbeatUrl, startUrl: w.startUrl,
+    scoreSource: w.scoreSource, heartbeatUrl: w.heartbeatUrl, startUrl: w.startUrl,
     ...(stage !== null ? { stage } : {}),
     ...(court !== null ? { court: { name: court.name } } : {}),
   };
@@ -239,14 +268,19 @@ export async function getCode(
   if (resolved.kind === "court") return getCourtCode(resolved, code, q, deps, now);
   const latest = await latestSession(resolved.fixtureId);
   const open = latest !== null && isActive(latest.state) ? latest.state : null;
-  const common = await captureCommon({ orgId: resolved.orgId, fixtureId: resolved.fixtureId, code }, { open, themeId: latest?.theme_id ?? null }, deps, now);
-  // W28: the descriptor's own read (the beat answer carries no stage), recomputed on every GET.
-  const stage = await captureStageOf(resolved.orgId, resolved.fixtureId);
-
   const sessionShape = q.phone !== null && latest !== null && (
     latest.state === "warming" || latest.state === "live" || latest.state === "ending"
     || ((latest.state === "completed" || latest.state === "failed") && latest.warming_at !== null)
   );
+  // Stage A: the answer is about the latest session while it is open or named by the session shape; else the next start.
+  const mode = latest !== null && (open !== null || sessionShape) ? latest.mode : null;
+  const common = await captureCommon(
+    { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code, keyScope: { kind: "code", streamCodeId: resolved.codeId } },
+    { open, themeId: latest?.theme_id ?? null, mode }, deps, now,
+  );
+  // W28: the descriptor's own read (the beat answer carries no stage), recomputed on every GET.
+  const stage = await captureStageOf(resolved.orgId, resolved.fixtureId);
+
   if (!sessionShape) return { state: "waiting", ...waitingFieldsOf(common, stage) };
   return sessionDescriptor(resolved, latest!, q, common, stage, deps, now);
 }
@@ -257,23 +291,23 @@ export async function sessionDescriptor(
 ): Promise<Descriptor> {
   // A deployment with no relay has no capability to read and no playback to name: the phone waits and retries.
   if (deps.drivers.disabled) throw unavailable("relay_disabled");
-  const playbackHost = streamPlaybackHost();
-  if (playbackHost === null) {
-    log.error({ sid: s.id, orgId: resolved.orgId }, "capture descriptor: STREAM_PLAYBACK_HOST is not set on a real-driver deployment");
-    throw unavailable("playback_unconfigured");
-  }
   const srtOn = srtEnabled();
   const openState = s.state === "warming" || s.state === "live" || s.state === "ending";
   const wantCred = openState && s.phone !== null && s.phone === q.phone && s.phone_slot === q.slot;
 
-  const { uid, cred, preferred } = wantCred
+  // The playback address first: an input it cannot be named for refuses BEFORE a credential serve is counted. Read outside
+  // serveCred's lock on purpose: a camera-input switch between the two reads can name the old uid here, and that costs only an
+  // advisory URL (the phone's delivery check), never the credential, which serveCred reads under its lock.
+  const input = await cameraInputOf(s.id);
+  if (input === null) throw unavailable("no ingest input");
+  const playbackUrl = await phonePlaybackUrl(deps.drivers.ingest, input, { streams: openState, now }, { sid: s.id, orgId: resolved.orgId });
+  const { cred, preferred } = wantCred
     ? await serveCred(resolved, s.id, srtOn, now)
-    : { uid: await inputUidOf(s.id), cred: null, preferred: srtOn ? QR_PREFERRED_DEFAULT : ("rtmps" as const) };
-  if (uid === null) throw unavailable("no ingest input");
+    : { cred: null, preferred: srtOn ? QR_PREFERRED_DEFAULT : ("rtmps" as const) };
 
   const session = {
     sid: s.id, preferred,
-    playbackUrl: `https://${playbackHost}/${uid}/manifest/video.m3u8`,
+    playbackUrl,
     holdWindowSeconds: holdWindowFor(deps.drivers.ingest.capabilities.holdWindowSeconds),
     maxDurationMinutes: s.max_duration_minutes,
     // A8: the SAME anchor as the warming timeout — warming_at, or created_at for a session opened before V430.
@@ -292,11 +326,47 @@ export async function sessionDescriptor(
   }
 }
 
-/** The input's provider uid, for `playbackUrl` — no secret is opened for it. */
-async function inputUidOf(sessionId: string): Promise<string | null> {
-  const [row] = await sql<{ ingest_input_id: string | null }[]>`
-    select ingest_input_id from fixture_stream_inputs where session_id = ${sessionId} and role = 'camera' order by slot asc limit 1`;   // R2004: the phone's own input, never a composed session's programme
-  return row?.ingest_input_id ?? null;
+/** The phone's camera input, for `playbackUrl`: its provider uid and whether it was created signed (Task 6: a Seazn match's
+ *  camera is the output and plays only with a token). No secret is opened for it. The same row `serveCred` serves. */
+type CameraInput = { uid: string; signed: boolean };
+async function cameraInputOf(sessionId: string): Promise<CameraInput | null> {
+  const [row] = await sql<{ ingest_input_id: string | null; signed: boolean }[]>`
+    select ingest_input_id, access is not null as signed from fixture_stream_inputs
+     where session_id = ${sessionId} and role = 'camera' order by slot asc limit 1`;   // R2004: the phone's own input, never a composed session's programme
+  return row?.ingest_input_id ? { uid: row.ingest_input_id, signed: row.signed } : null;
+}
+
+/** Stage A Task 7: the address the phone's delivery check fetches. An unsigned input is named by its uid; a signed one by a
+ *  token minted for THIS descriptor, living CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS from `now`. The host is the port's, never ours.
+ *  The token and the address are SECRETS: never in a log line or an error.
+ *
+ *  Fix round 1 (the controller's rulings):
+ *   - A token is minted only for a shape the phone STREAMS on (`streams`: warming, live, ending). A terminal shape is named by
+ *     its uid: the failed-before-live path deletes the input while the row keeps the uid, and a mint for it would be refused.
+ *   - A mint that fails never blocks the descriptor (Arming, every rejoin): it is warned by the error's NAME and the bare uid is
+ *     served. The phone reads the 401 that answers as no evidence (DeliveryWatch.kt `withoutEvidence()`), never as undelivered,
+ *     so the cost is only that it cannot confirm by the playlist until a later descriptor carries a token. */
+async function phonePlaybackUrl(
+  ingest: IngestProvider, input: CameraInput, o: { streams: boolean; now: Date }, at: { sid: string; orgId: string },
+): Promise<string> {
+  const id = input.signed && o.streams ? await tokenOrUid(ingest, input.uid, o.now, at) : input.uid;
+  try {
+    return ingest.manifestUrl(id);
+  } catch (e) {
+    if (!(e instanceof PlaybackHostUnset)) throw e;
+    log.error(at, "capture descriptor: the ingest provider has no playback host on a real-driver deployment");
+    throw unavailable("playback_unconfigured");
+  }
+}
+
+/** A token for `uid`, or the uid itself when the mint fails (warned by the error's name only: its text could quote a token). */
+async function tokenOrUid(ingest: IngestProvider, uid: string, now: Date, at: { sid: string; orgId: string }): Promise<string> {
+  try {
+    return await ingest.playbackToken(uid, { expiresAt: new Date(now.getTime() + CAPTURE_PLAYBACK_TOKEN_TTL_SECONDS * 1000) });
+  } catch (e) {
+    log.warn({ ...at, error: e instanceof Error ? e.name : typeof e }, "capture descriptor: the playback token could not be minted; serving the bare address");
+    return uid;
+  }
 }
 
 /** Open the session's ingest secrets and serve them (§6.4), counting the serve under the session row's lock (two
@@ -304,7 +374,7 @@ async function inputUidOf(sessionId: string): Promise<string | null> {
  *  be served is 503 — never a cred-less answer, which its own phone would read as "open, not current" and re-claim. */
 async function serveCred(
   resolved: ResolvedCode, sessionId: string, srtOn: boolean, now: Date,
-): Promise<{ uid: string | null; cred: CaptureCred; preferred: "srt" | "rtmps" }> {
+): Promise<{ cred: CaptureCred; preferred: "srt" | "rtmps" }> {
   return sql.begin(async (tx) => {
     await tx`select id from fixture_stream_sessions where id = ${sessionId} for update`;
     const input = await readFirstInput(tx, sessionId);
@@ -322,8 +392,8 @@ async function serveCred(
          set credentials_served_first_at = coalesce(credentials_served_first_at, ${now}),
              credentials_served_count = credentials_served_count + 1
        where id = ${sessionId}`;
-    return { uid: input.ingestInputId, cred: r.cred, preferred: r.preferred };
-  }) as Promise<{ uid: string | null; cred: CaptureCred; preferred: "srt" | "rtmps" }>;
+    return { cred: r.cred, preferred: r.preferred };
+  }) as Promise<{ cred: CaptureCred; preferred: "srt" | "rtmps" }>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -339,6 +409,8 @@ export type OpenRow = {
   id: string; state: SessionState; first_ingest_at: Date | null; start_cause: CaptureStartedBy; pairing_id: string | null;
   /** When ending BEGAN (null unless `ending`): Task 43's `Retry-After` on the phone start is timed from it. */
   ending_at: Date | null;
+  /** Stage A: who draws its score (`scoreSourceOf`), for the beat answer's `scoreSource`. */
+  mode: StreamMode;
 };
 export type PairingRow = { id: string; code_id: string; phone: string; last_beat_at: Date; answered_poll_seconds: number };
 /** The session's phone-live tracker as stored (V476), read under the row lock with the state it is judged against. */
@@ -346,7 +418,7 @@ type TrackerRow = { state: SessionState; phone_live_edge: number | null; phone_l
 
 export async function openSessionOf(exec: Exec, fixtureId: string): Promise<OpenRow | null> {
   const [row] = await exec<OpenRow[]>`
-    select id, state, first_ingest_at, start_cause, pairing_id, ending_at from fixture_stream_sessions
+    select id, state, first_ingest_at, start_cause, pairing_id, ending_at, mode from fixture_stream_sessions
      where fixture_id = ${fixtureId} and state in ${sql([...ACTIVE_STATES])}
      order by created_at desc, id desc limit 1`;
   return row ?? null;
@@ -482,6 +554,8 @@ export async function endReplacedCourtSession(
 /** A session a beat names (`sid` or `stopped`), read only inside the beat's scope. */
 export type NamedRow = {
   id: string; state: SessionState; pairing_id: string | null; fixture_id: string; end_reason: DbEndReason | null; fail_reason: FailReason | null;
+  /** Stage A: the named session's own mode, so an `over` answer about it names ITS score source (`scoreSourceOf`). */
+  mode: StreamMode;
 };
 
 /**
@@ -505,8 +579,9 @@ export type BeatScope = {
   /** The cadence a pairing this beat inserts starts at (`answered_poll_seconds`, the clock silence is judged on until the
    *  answer stores its own). A fixture's code starts at the far cadence; a live court link at the near one (web batch A1). */
   claimPollSeconds?: number;
-  /** Step 7's common fields, read from the rows as they now stand, the open session given. */
-  answerCommon: (open: OpenRow | null) => Promise<BeatAnswerCommon>;
+  /** Step 7's common fields, read from the rows as they now stand, the open session given. `mode` is the mode of the session the
+   *  answer is ABOUT (`CommonSession.mode`): the named ended session's for an `over` answer, else the open one's, else null. */
+  answerCommon: (open: OpenRow | null, mode: StreamMode | null) => Promise<BeatAnswerCommon>;
   /** Court stream §5.4 (plan Task 8): a court's beat that names an ended session of its scope while ANOTHER session of
    *  the scope is armed is handed over to that one (`beatAnswer`'s handover row). A fixture's scope leaves it unset. */
   handsOver?: true;
@@ -523,16 +598,16 @@ function fixtureBeatScope(resolved: ResolvedCode, code: string, deps: SessionDep
     orgId: resolved.orgId, codeId: resolved.codeId, issuedBy: resolved.issuedBy,
     openSession: (exec) => openSessionOf(exec, resolved.fixtureId),
     namedSession: async (exec, sid) => (await exec<NamedRow[]>`
-      select id, state, pairing_id, fixture_id, end_reason, fail_reason from fixture_stream_sessions
+      select id, state, pairing_id, fixture_id, end_reason, fail_reason, mode from fixture_stream_sessions
        where id = ${sid} and fixture_id = ${resolved.fixtureId}`)[0] ?? null,
     autoStart: async (pairingId, phoneMode) => {
       await maybeAutoStart({ orgId: resolved.orgId, fixtureId: resolved.fixtureId, pairingId, phoneMode }, deps, now);
     },
-    answerCommon: async (open) => {
+    answerCommon: async (open, mode) => {
       const latest = await latestSession(resolved.fixtureId);
       return captureCommon(
-        { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code },
-        { open: open?.state ?? null, themeId: latest?.theme_id ?? null }, deps, now,
+        { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code, keyScope: { kind: "code", streamCodeId: resolved.codeId } },
+        { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode }, deps, now,
       );
     },
   };
@@ -775,10 +850,12 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
   const holder = await holderOf(sql, scope.codeId, open);
   const named = body.sid ?? body.stopped;
   let namedEnded: { sid: string; endReason: ReturnType<typeof wireEndReason> } | null = null;
+  let namedEndedMode: StreamMode | null = null;
   if (named !== null) {
     const x = await scope.namedSession(sql, named);
     if (x && (x.state === "ending" || x.state === "completed" || x.state === "failed")) {
       namedEnded = { sid: x.id, endReason: wireEndReason({ endReason: x.end_reason, failReason: x.fail_reason }) };
+      namedEndedMode = x.mode;
     }
   }
   const slot = slotOf(holder, open, false);
@@ -797,7 +874,9 @@ export async function runBeat(scope: BeatScope, body: Beat, deps: SessionDeps, n
   // Web batch A2: a start this beat claimed and handed to the background has no session yet, so the slot reads `paired`; the
   // phone is told one is starting (row 5's answer and cadence), exactly as it will be once the session's row exists.
   const core = startKicked && judged.state === "waiting" ? { state: "waiting" as const, starting: true } : judged;
-  const common = await scope.answerCommon(open);
+  // Stage A (Task 2 review, deferred to Task 6): an `over` answer is about the ENDED session it names, so its score source is that
+  // session's own (the completed descriptor's), never the next start's; every other answer is about the open session, if any.
+  const common = await scope.answerCommon(open, core.state === "over" ? namedEndedMode : open?.mode ?? null);
   // Push nudges (spec 2026-11-24 §2.1, plan T1.3): the channel goes to the code's CURRENT pairing only. "Current" is `holder`,
   // the post-commit re-read above that the slot is judged on, and the caller must BE it (`decided.mine`): a phone still
   // current after a desk Stop hears `over` WITH the channel; one whose own `ended` (T21) closed its pairing hears `over`
@@ -972,7 +1051,7 @@ export async function postStart(rawCode: string, tok: string, body: CaptureStart
   if (!pick) throw noDestination("this match has no destination to stream to");
   // R2006 (owner ruling 2026-10-19): the fixture's stored mode — the score by default, the camera when the organiser
   // chose Camera only or the deployment cannot run the score. Never a refusal: the phone always starts.
-  const mode = await startModeFor(sql, resolved.fixtureId);
+  const mode = startModeFor();
   try {
     const { sessionId } = await startBroadcast(
       { userId: resolved.issuedBy, orgId: resolved.orgId, source: "phone", pairingId: current.id },

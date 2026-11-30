@@ -15,11 +15,14 @@ import { HEALTH_REASONS } from "@/server/relay/domain/health-reasons";
 type State = (typeof StreamSessionState.options)[number];
 type IngestWord = (typeof StreamIngest.shape.state.options)[number];
 type OutputWord = (typeof StreamOutput.shape.state.options)[number];
+type TargetKind = StreamSessionCurrent["target"]["kind"];
 
 /** A projection literal: only the fields the chain reads. `elapsedMs` is the SERVER's measure (M6). `mode` defaults to
- *  passthrough — the §3.2 table's session; R2006's composed rows name it. */
-const v = (state: State, ingest: IngestWord | null, output: OutputWord | null, elapsedMs = 0, mode: StreamMode = "passthrough") => ({
+ *  passthrough — the §3.2 table's session; R2006's composed rows name it. The destination's kind defaults to a pasted
+ *  YouTube key; Stage A's Seazn rows name `seazn`. */
+const v = (state: State, ingest: IngestWord | null, output: OutputWord | null, elapsedMs = 0, mode: StreamMode = "passthrough", kind: TargetKind = "youtube") => ({
   mode,
+  target: { kind },
   state,
   ingest: ingest ? { state: ingest, protocol: "srt" as const } : null,
   output: output ? { state: output, since: "2026-09-30T12:00:00.000Z", elapsedMs } : null,
@@ -263,6 +266,22 @@ describe("R2006 — a composed session's destination is neutral, never Connectin
       }
     }
     expect(checked).toBe(StreamOutput.shape.state.options.length * 2);
+  });
+
+  // Stage A (Task 6 fix round 1): a Seazn PASSTHROUGH session — the camera input is what viewers play, Seazn is the
+  // destination and the server reads no output for it — draws the same neutral node as composed, never Connecting or D3.
+  it("a seazn passthrough session live draws the neutral destination, whatever output word or elapsed it carries", () => {
+    let checked = 0;
+    for (const output of [null, ...StreamOutput.shape.state.options]) {
+      for (const ms of [0, W * 10]) {
+        const chain = chainFor(v("live", "connected", output, ms, "passthrough", "seazn"))!;
+        expect([chain.link2, chain.dest], `seazn · ${output} · ${ms}`).toEqual(["flowing", n("slate", "sending")]);
+        checked++;
+      }
+    }
+    expect(checked).toBe((StreamOutput.shape.state.options.length + 1) * 2);
+    expect(chainFor(v("live", "connected", null, 0, "passthrough", "youtube"))!.dest, "PREMISE: a YouTube passthrough with no output read is amber Connecting")
+      .toEqual(n("amber", "connecting"));
   });
 
   it("every StreamMode is swept somewhere in this file", () => {

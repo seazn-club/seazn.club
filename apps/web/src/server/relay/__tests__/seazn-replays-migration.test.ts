@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sql, type Tx } from "@/lib/db";
 import { divisionRig, seedOrg } from "@/server/usecases/__tests__/_rig";
+import { seaznLockQuery } from "@/server/usecases/seazn-recordings";
 import { replayClaimQuery, replayDiscoveryQuery } from "@/server/usecases/seazn-replays";
 import { BunnyReplayHost } from "@/server/video/replay-bunny";
 import type { ProviderCallRecord } from "../ports";
@@ -369,7 +370,28 @@ describe.skipIf(!HAS_DB)("V542__seazn_replays.sql — the replay tables are real
     }
     expect(checked, "discoveries planned").toBe(2);
     const [idx] = await sql<{ def: string }[]>`select pg_get_indexdef('fixture_stream_inputs_seazn_undiscovered_idx'::regclass) as def`;
-    expect(idx!.def).toMatch(/\(session_id\) WHERE \(\(role = 'programme'::text\) AND \(replays_discovered_at IS NULL\) AND \(ingest_input_id IS NOT NULL\)\)$/);
+    // V563 (Stage A, Task 6): the role conjunct is gone — discovery names the session's OUTPUT input itself (output-input.ts).
+    expect(idx!.def).toMatch(/\(session_id\) WHERE \(\(replays_discovered_at IS NULL\) AND \(ingest_input_id IS NOT NULL\)\)$/);
+  });
+
+  // V563 (Stage A, Task 6): the lock pass's REAL statement (`seaznLockQuery`, the output input by the session's mode), planned the
+  // same way: the inputs side is read through the unlocked index, never scanned, unscoped and org-scoped.
+  it("V563: the lock pass's REAL statement reads fixture_stream_inputs through its partial index — unscoped and org-scoped — never a scan of the table", async () => {
+    let checked = 0;
+    for (const orgIds of [undefined, [randomUUID()]]) {
+      let plan = "";
+      await rolledBack(async (tx) => {
+        await tx`set local enable_seqscan = off`;
+        const st = await seaznLockQuery(tx, { orgIds }).describe();
+        expect(st.string, "PREMISE: the statement is the lock pass's").toMatch(/i\.recordings_locked_at is null/);
+        const rows = await tx.unsafe<{ "QUERY PLAN": string }[]>(`explain (generic_plan) ${st.string}`);
+        plan = rows.map((x) => x["QUERY PLAN"]).join("\n");
+      });
+      expect(plan, `${orgIds ? "scoped" : "unscoped"}\n${plan}`).toMatch(/fixture_stream_inputs_seazn_unlocked_idx/);
+      expect(plan, "never a scan of the table").not.toMatch(/Seq Scan on fixture_stream_inputs/);
+      checked++;
+    }
+    expect(checked, "lock passes planned").toBe(2);
   });
 
   it("the due index holds only rows the claim reads: a SETTLED playable row (verified, Cloudflare copy deleted) and a CLEANED deleted row are outside it — the planner cannot answer either from it", async () => {
@@ -412,15 +434,16 @@ describe.skipIf(!HAS_DB)("V542__seazn_replays.sql — the replay tables are real
       ...[...predicate.matchAll(/\((\w+) IS NULL\)/g)].map((m) => `i.${m[1]} is null`),
       ...[...predicate.matchAll(/\((\w+) IS NOT NULL\)/g)].map((m) => `i.${m[1]} is not null`),
     ];
+    // V563 (Stage A, Task 6): no role conjunct — the pass names the session's OUTPUT input itself (output-input.ts).
     expect(conjuncts.sort(), "the predicate read off the index").toEqual(
-      ["i.ingest_input_id is not null", "i.recordings_locked_at is null", "i.role = 'programme'"],
+      ["i.ingest_input_id is not null", "i.recordings_locked_at is null"],
     );
     let checked = 0;
     for (const c of conjuncts) {
       expect(pass, c).toContain(c);
       checked++;
     }
-    expect(checked, "conjuncts checked").toBe(3);
+    expect(checked, "conjuncts checked").toBe(2);
   });
 
   it("Task 22 m8: stream_provider_calls admits bunny — the real Bunny adapter's record lands, templated; an unknown provider is still refused", async () => {

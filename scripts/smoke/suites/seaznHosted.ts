@@ -57,9 +57,11 @@ import { BASE, type Session, cookieHeader, newSession, check, signIn, smokeDb, t
  * Phase 4 (Task 36): a REAL Seazn start on the fake relay, last, so the steps above see only the SQL session:
  * 10. SEAZN START ON THE FAKES — told LIVE is on AND a compositor image (RELAY_IMAGE in this process, as captureV2's composed
  *    branch reads it), a phone claims this match's stream code and the organiser's Go live on the Seazn destination is 201:
- *    composed, BOTH inputs made (two `create_live_input` effects in the session's ledger, the camera and the programme asked
- *    for at once) and ONE Machine asked for (one `create_machine`), the programme input signed and the camera not, no output;
- *    then its Stop completes it. Two steps. Not run anywhere else — LIVE off, or no image on the server, cannot admit a Seazn
+ *    passthrough (Stage A Task 6, owner decision 22: the camera input becomes the output viewers play), ONE input made (one
+ *    `create_live_input` effect in the session's ledger, the camera's) and NO Machine asked for (no `create_machine`), the
+ *    camera input signed and no programme input, no output, the club's style copied and no overlay delay (passthrough keeps
+ *    0); then its Stop completes it. The low latency the camera input is created with lives in the fake relay's memory, not
+ *    in a row, so vitest pins it (ingest-cf.test.ts), not this step. Two steps. Not run anywhere else — LIVE off, or no image on the server, cannot admit a Seazn
  *    start — and EXPECTED_STEPS says so. CI runs it in ci.yml's smoke job (T33g): a fourth server with LIVE on, an image
  *    and SEAZN_VIDEO_ORIGINS, this suite alone against it with the same two facts in this process, and greps that fail the job if
  *    step 10's PASS lines, the "Seazn start run" done line or the 26-step count is missing (seazn-smoke-ci-wiring.test.ts pins it).
@@ -463,7 +465,7 @@ export async function seaznHostedSuite(): Promise<void> {
         table.has(fixtureLabel) && table.has(deletedPart),
     );
 
-    // ── Phase 4 (Task 36): a Seazn start on the fake relay — both inputs, one Machine (see the header, step 10). ──
+    // ── Phase 4 (Task 36): a Seazn start on the fake relay — passthrough: the camera input alone, no Machine (see the header, step 10). ──
     if (startsOnFakes) {
       // The phone the start needs: the organiser's stream code, claimed by a bare HTTP client with the QR's Bearer tok (no cookie),
       // as Seazn Capture claims it (captureV2's claim beat).
@@ -498,14 +500,14 @@ export async function seaznHostedSuite(): Promise<void> {
       const [srow] = sid ? await db<{ mode: string; destination_kind: string | null; output_uid: string | null; theme_id: string | null; overlay_delay_ms: number | null }[]>`
         select mode, destination_kind, output_uid, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}` : [];
       step(
-        `SEAZN START ON THE FAKES: a paired phone, then Go live on Seazn → 201, composed, BOTH inputs made (2 create_live_input) and ONE Machine asked for (1 create_machine), the programme signed and the camera not, no output (got claim ${claim.status} ${String(claim.state)}, start ${started.status} ${String(started.json.error?.code ?? "")}, ${made("create_live_input")} inputs, ${made("create_machine")} Machine, rows ${rows.map((r) => `${r.role}${r.made ? "" : "-unmade"}${r.signed ? "+signed" : ""}`).join(",")}, ${String(srow?.mode)}/${String(srow?.destination_kind)}, output ${srow?.output_uid == null ? "none" : "set"})`,
+        `SEAZN START ON THE FAKES: a paired phone, then Go live on Seazn → 201, passthrough, ONE input made (1 create_live_input) and NO Machine asked for (0 create_machine), the camera signed and no programme input, no output, the club's style and no delay (got claim ${claim.status} ${String(claim.state)}, start ${started.status} ${String(started.json.error?.code ?? "")}, ${made("create_live_input")} inputs, ${made("create_machine")} Machine, rows ${rows.map((r) => `${r.role}${r.made ? "" : "-unmade"}${r.signed ? "+signed" : ""}`).join(",")}, ${String(srow?.mode)}/${String(srow?.destination_kind)}, output ${srow?.output_uid == null ? "none" : "set"})`,
         claim.status === 200 && claim.state === "waiting" && started.status === 201 && sid !== null &&
-          made("create_live_input") === 2 && made("create_machine") === 1 &&
-          rows.length === 2 && rows[0]?.role === "camera" && rows[0].made && !rows[0].signed &&
-          rows[1]?.role === "programme" && rows[1].made && rows[1].signed &&
-          srow?.mode === "composed" && srow.destination_kind === "seazn" && srow.output_uid == null &&
-          // Task 38: the club's defaults (step 3c: bar, 4500) are what this session copied at its start — the body named neither.
-          srow.theme_id === "bar" && srow.overlay_delay_ms === 4500,
+          made("create_live_input") === 1 && made("create_machine") === 0 &&
+          rows.length === 1 && rows[0]?.role === "camera" && rows[0].made && rows[0].signed &&
+          srow?.mode === "passthrough" && srow.destination_kind === "seazn" && srow.output_uid == null &&
+          // Task 38: the club's style (step 3c: bar) is what this session copied at its start — the body named none. Its delay is
+          // the club's for a composed session only: passthrough has no compositor to delay and keeps 0 (start.ts, R2004 decision 4).
+          srow.theme_id === "bar" && srow.overlay_delay_ms === 0,
       );
       // Its Stop, and the next reads of the fake Machine complete it, so nothing of this suite is left running.
       const stopped = sid ? await v1(owner, `/api/v1/fixtures/${fx.fixtureId}/stream-sessions/${sid}/stop`, "POST") : null;

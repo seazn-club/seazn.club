@@ -10,7 +10,8 @@ import { captureError } from "@/lib/sentry";
 import { isTerminal, type SessionState } from "@/server/relay/domain/session";
 import { readRow, toSession } from "./session-row";
 import type { SessionDeps } from "./deps";
-import { programmeAccess } from "./destination";
+import { type OutputInputRole, outputInputRole } from "@/server/video/output-input";
+import { outputAccess } from "./destination";
 import { disablePhoneInput, forceDestroy, recordEffect } from "./port-effects";
 import { apply } from "./apply";
 import { isSerializationFailure } from "./refusals";
@@ -107,30 +108,35 @@ function requestRunner(sessionId: string, deps: SessionDeps): Promise<{ error?: 
 export async function provisionSession(sessionId: string, deps: SessionDeps): Promise<void> {
   const provisioning = (await apply(sessionId, { type: "provision" }, deps))!;
   const composed = provisioning.mode === "composed";
-  // Task 12 (G5): a Seazn session's programme input is created SIGNED (the camera never is). Read before any input is made,
-  // so a deployment that cannot sign (admission refuses that first, on every driver: this is the backstop) or a Seazn session
-  // that is not composed fails the start closed below with nothing at the provider to clean up — and, Task 36b, nothing asked
-  // of the runner either: the Machine is requested only after this read.
+  // Task 12 (G5), Stage A Task 6: a Seazn session's OUTPUT input is created SIGNED — the programme input of a composed session, the
+  // camera of a passthrough one (`outputInputRole`); every other input is unsigned. Read before any input is made, so a deployment
+  // that cannot sign (admission refuses that first, on every driver: this is the backstop) fails the start closed below with
+  // nothing at the provider to clean up — and, Task 36b, nothing asked of the runner either: the Machine is requested only after
+  // this read.
+  const outputRole = outputInputRole(provisioning.mode);
   let access: InputAccess | undefined;
   try {
-    access = programmeAccess(provisioning);
+    access = outputAccess(provisioning);
   } catch (err) {
-    return abandonProvisioning(sessionId, provisioning.orgId, [{ role: "programme", err }], [], null, deps);
+    return abandonProvisioning(sessionId, provisioning.orgId, [{ role: outputRole, err }], [], null, deps);
   }
+  // The one place an input's signing is decided: the output input's role gets `access`, every other input none.
+  const accessOf = (role: "camera" | "programme"): InputAccess | null => (role === outputRole ? access ?? null : null);
+  const signedAs = (role: "camera" | "programme"): { access?: InputAccess } => { const a = accessOf(role); return a ? { access: a } : {}; };
   // Seazn Task 36b: a composed start asks for its Machine NOW, beside the inputs, not after them. The Machine's boot is the
   // longest wait of a start and needs none of the input credentials to begin: it reads them from the job facts, which answer a
   // typed 503 `inputs_not_ready` until they are stored (job-facts.ts) and which the compositor retries on its back-off
   // (1 s, doubling to 10 s, no attempt cap, fetch 5xx = Transient). Passthrough has no Machine.
   const runner = composed ? requestRunner(sessionId, deps) : null;
   // R2004 (spec §5.3): Input A is the camera, read by the compositor over SRT PLAYBACK; Input B is the programme, which the
-  // compositor publishes to and the destination output attaches to (Seazn: no output; viewers play B). Seazn Task 36: a
+  // compositor publishes to and the destination output attaches to (Seazn: no output; viewers play B — or, passthrough, A). Seazn Task 36: a
   // composed start asks for A and B AT ONCE, so it waits for the slower create rather than the sum of the two. The price is
   // the old "A first" ordering, which kept a camera the compositor could not read from ever costing a second input: that rare
   // failure now costs one extra create and its delete. Passthrough asks for A alone, the one call it always made.
   const asks: { role: "camera" | "programme"; spec: IngestCreateSpec; payload: Record<string, unknown> }[] = [
-    { role: "camera", spec: { sessionId, slot: 0 }, payload: { slot: 0 } },
+    { role: "camera", spec: { sessionId, slot: 0, ...signedAs("camera") }, payload: { slot: 0 } },
     ...(composed
-      ? [{ role: "programme" as const, spec: { sessionId, slot: 0, role: "programme" as const, ...(access ? { access } : {}) }, payload: { slot: 0, role: "programme" } }]
+      ? [{ role: "programme" as const, spec: { sessionId, slot: 0, role: "programme" as const, ...signedAs("programme") }, payload: { slot: 0, role: "programme" } }]
       : []),
   ];
   // Task 36d (T36 review m3): each input the PROVIDER made is captured inside the thunk, the moment the driver answers — as
@@ -163,7 +169,7 @@ export async function provisionSession(sessionId: string, deps: SessionDeps): Pr
     // A Stop (or any other end) can land while the creates are out, and its `disable_phone_input` then read no input id: the
     // camera input would stay ENABLED. So a session that had ALREADY ENDED when the ids were stored switches it off here, first,
     // before anything below can throw. An end after the store reads the ids and does it itself. Never throws.
-    if (await storeCredentials(sessionId, camera, programme, access, deps)) await disablePhoneInput(sessionId, deps);
+    if (await storeCredentials(sessionId, camera, programme, accessOf, outputRole, deps)) await disablePhoneInput(sessionId, deps);
     const ran = runner ? await runner : null;
     // A runner apply that THREW is the error of the start, as it was when the first edge ran after the credentials (the inputs
     // are stored and the row is left for F18, unless the error is a rollback, which goes out through the abandon below).
@@ -226,20 +232,26 @@ export async function inputsNoRowNames(sessionId: string, made: string[]): Promi
  *  locks that row, so it leaves no gap with `apply` (which locks the same row to end a session): an end that committed first is
  *  seen here; any other commits after these ids do, and its `disable_phone_input` reads them. Both can switch (an end whose read
  *  runs after this commit) — a disable twice is success at the provider. A separate read would be one more thing to fail. */
-async function storeCredentials(sessionId: string, camera: IngestCredentials, programme: IngestCredentials | undefined, access: InputAccess | undefined, deps: SessionDeps): Promise<boolean> {
+async function storeCredentials(
+  sessionId: string, camera: IngestCredentials, programme: IngestCredentials | undefined,
+  accessFor: (role: "camera" | "programme") => InputAccess | null, outputRole: OutputInputRole, deps: SessionDeps,
+): Promise<boolean> {
   return (await sql.begin(async (tx) => {
+    // Task 12, Stage A Task 6: each input's row stores the signing it was created with, in the statement that stores its
+    // credentials (never after) — the output input's (`outputAccess`), null for every other.
     const [inp] = await tx<{ id: string }[]>`select id from fixture_stream_inputs where session_id = ${sessionId} and role = 'camera' and slot = 0`;
-    await storeInputCredentials(tx, inp!.id, camera.inputId, camera);
+    await storeInputCredentials(tx, inp!.id, camera.inputId, camera, accessFor("camera"));
     if (programme) {
       await storePlaybackCredentials(tx, inp!.id, camera.srtPlayback!);
       const [prog] = await tx<{ id: string }[]>`select id from fixture_stream_inputs where session_id = ${sessionId} and role = 'programme' and slot = 0`;
-      // Task 12: the signing the programme input was created with, in the statement that stores its credentials (never after).
-      await storeInputCredentials(tx, prog!.id, programme.inputId, programme, access ?? null);
+      await storeInputCredentials(tx, prog!.id, programme.inputId, programme, accessFor("programme"));
     }
     // ruling 13 facts: when, and which input (the uid is not a secret; the keys stayed *_enc). R2004: the session's OUTPUT
     // input — the one its destination output attaches to and whose recording is the session's: the camera for
-    // passthrough, the programme for composed.
-    const outputInput = programme ? programme.inputId : camera.inputId;
+    // passthrough, the programme for composed — `outputInputRole`'s rule, never a second copy of it (final review M2).
+    const output = outputRole === "programme" ? programme : camera;
+    if (output === undefined) throw new Error(`provision: session ${sessionId}'s output input (${outputRole}) was not made`);
+    const outputInput = output.inputId;
     const [session] = await tx<{ state: SessionState }[]>`
       update fixture_stream_sessions set provisioned_at = coalesce(provisioned_at, ${deps.now()}), ingest_input_uid = ${outputInput}
        where id = ${sessionId} returning state`;

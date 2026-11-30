@@ -50,14 +50,16 @@ import { autoBackoffRefusalCode } from "@/server/youtube/auto-backoff";
 import { FakeYouTube } from "@/server/youtube/fake";
 import { prepareYoutubeBroadcast } from "@/server/youtube/prepare";
 import { connect } from "@/server/youtube/__tests__/_connect-rig";
-import { CaptureRefusalError } from "@/server/api-v1/capture-http";
 import { postBeat, postStart } from "../capture-phone";
 import { saveStreamSettings } from "../stream-codes";
 import { grantCredits } from "../stream-credits";
 import {
   ACTIVE_STATES, type SessionDeps, createSession as organiserStart, currentSession, heartbeat, stopSession, tickSession,
 } from "../stream-sessions";
-import { programmeAccess, seaznAccess } from "../stream-sessions/destination";
+import { outputAccess, seaznAccess } from "../stream-sessions/destination";
+import { chainFor } from "@/lib/stream-chain";
+import { destinationWarning } from "@/lib/stream-session-view";
+import { FAKE_CONNECTING_KEY_PREFIX } from "@/server/relay/fakes";
 import { createStreamTarget } from "../stream-targets";
 import { captureRig, override, phoneId } from "./_capture-rig";
 import { seedOrg, startedDivisionWithFixture } from "./_rig";
@@ -168,18 +170,25 @@ async function stopAndSettle(r: Rig, fixtureId: string, sid: string) {
 }
 
 describe.skipIf(!HAS_DB)("Seazn destination — admission", () => {
-  it("a PASSTHROUGH Go live on Seazn is admitted as composed, destination_kind seazn: no broadcast row, no key read, no allowlist re-check, no output — and its provider calls are the composed set (camera + programme input, one Machine)", async () => {
+  // Stage A (plan Task 6, owner decision 22): a Seazn match is no longer forced composed — it starts passthrough, and its camera
+  // input becomes the output viewers play. Spec (R2004): passthrough = the admission's storage read and the camera input; no Machine.
+  it("seazn destination starts passthrough with no programme input", async () => {
     const r = await rig();
     const [f1] = r.fixtureIds;
     const broadcastsBefore = await broadcastsOf(r.auth.orgId);
     const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
-    expect(await sessionRow(sessionId)).toMatchObject({ mode: "composed", destination_kind: "seazn", api_backed: false, youtube_broadcast_id: null, output_uid: null });
+    expect(await sessionRow(sessionId)).toMatchObject({ mode: "passthrough", destination_kind: "seazn", api_backed: false, youtube_broadcast_id: null, output_uid: null });
+    expect((await inputsOf(sessionId)).map((i) => i.role), "the camera alone: no programme input").toEqual(["camera"]);
     expect(await broadcastsOf(r.auth.orgId), "no youtube_broadcasts row").toBe(broadcastsBefore);
     expect(readTargetSecret, "no saved key is read for Seazn").not.toHaveBeenCalled();
     expect(readPooledKey, "no pooled key either").not.toHaveBeenCalled();
     expect(checkDestination, "no stored url to re-check").not.toHaveBeenCalled();
-    // Spec (R2004): composed = the admission's storage read, the camera input, the programme input and one Machine. G1: no output.
-    expect(r.calls).toEqual(["ingest.storageUsage", "ingest.createLiveInput", "ingest.createLiveInput", "runner.create"]);
+    expect(r.calls).toEqual(["ingest.storageUsage", "ingest.createLiveInput"]);
+    expect(r.runner.created, "no Machine").toEqual([]);
+    // G1: no output, also once the phone connects and the session goes live.
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    expect(await sessionRow(sessionId)).toMatchObject({ state: "live", output_uid: null });
     expect(r.calls.filter((c) => c === "ingest.addOutput")).toHaveLength(0);
   });
 
@@ -488,6 +497,102 @@ describe.skipIf(!HAS_DB)("Seazn destination — no output, a signed programme in
     expect(r.ingest.inputAccess(programme!.ingest_input_id)).toBeNull();
   });
 
+  // Stage A (plan Task 6): the camera of a passthrough Seazn session IS what viewers play, so it is created with the signing the
+  // programme input had (seazn origins), in the create, and its row stores the same.
+  it("camera input of a seazn session is signed with seazn origins", async () => {
+    const rec = dbRecording();
+    const r = await rig({ recorder: rec.recorder });
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    const [camera] = await inputsOf(sessionId);
+    expect([camera!.role, camera!.access]).toEqual(["camera", SIGNED_FOR_SEAZN_CLUB]);
+    expect(r.ingest.inputAccess(camera!.ingest_input_id), "what the create SENT the provider").toEqual(SIGNED_FOR_SEAZN_CLUB);
+    // The session's own output uid is that camera.
+    const [{ ingest_input_uid }] = await sql<{ ingest_input_uid: string }[]>`select ingest_input_uid from fixture_stream_sessions where id = ${sessionId}`;
+    expect(ingest_input_uid).toBe(camera!.ingest_input_id);
+    // Stop switches the signed camera off with its own signing re-sent: it stays signed at the provider.
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    await stopSession(r.auth, f1, sessionId, r.deps);
+    for (let i = 0; i < 3 && (await sessionRow(sessionId)).state !== "completed"; i++) await currentSession(r.auth, f1, r.deps);
+    expect((await sessionRow(sessionId)).state, "PREMISE: stopped").toBe("completed");
+    await rec.settle();
+    expect((await providerOps(sessionId)).map((o) => o.operation), "PREMISE: the switch ran").toContain("setInputEnabled");
+    expect(r.ingest.inputAccess(camera!.ingest_input_id), "still signed after the switch").toEqual(SIGNED_FOR_SEAZN_CLUB);
+  });
+
+  // Task 6 fix round 1 (review IMPORTANT): a Seazn session has no destination output to read — Seazn IS the destination, and
+  // it has no stream key. So its tick never asks the provider for outputs, its projection carries no `output`, D3 never
+  // warns, and its chain's destination node is neutral (slate "Sending", as composed). The phone's ingest is still sampled.
+  it("a live seazn passthrough session raises no destination warning", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    expect((await sessionRow(sessionId)).state, "PREMISE: live on the camera's connect").toBe("live");
+    r.tick(40 * SEC);   // past D3's 30 s
+    const view = (await currentSession(r.auth, f1, r.deps))!;
+    expect(view.state).toBe("live");
+    expect(view.output, "no destination output is projected for Seazn").toBeNull();
+    expect(destinationWarning(view), "no D3 warning").toBe(false);
+    expect(chainFor(view)!.dest, "the destination node is neutral, never amber Connecting / Not receiving").toEqual({ tone: "slate", word: "sending", mark: null });
+  });
+
+  it("a seazn passthrough tick never asks the provider for outputs", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    r.calls.length = 0;
+    for (const step of [4, 40]) {
+      r.tick(step * SEC);
+      await tickSession(sessionId, r.deps, "sweep");
+      await currentSession(r.auth, f1, r.deps);
+    }
+    expect(r.calls, "PREMISE: the ticks read the phone").toContain("ingest.inputStatus");
+    expect(r.calls.filter((c) => c === "ingest.outputState"), "never an outputs read").toEqual([]);
+  });
+
+  it("a seazn passthrough tick still records its ingest sample", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.seazn });
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    const samples = await sql<{ ingest_state: string | null; output_state: string | null }[]>`
+      select ingest_state, output_state from fixture_stream_samples where session_id = ${sessionId} and source = 'poll' order by sampled_at`;
+    expect(samples.at(-1), "the poll's sample: the phone connected, no output word").toEqual({ ingest_state: "connected", output_state: null });
+    const events = await sql<{ to_state: string | null }[]>`
+      select to_state from fixture_stream_events where session_id = ${sessionId} and type = 'ingest_status'`;
+    expect(events.map((e) => e.to_state), "and its ingest_status event").toContain("connected");
+  });
+
+  it("a youtube passthrough session whose output is not receiving still raises D3 (the control)", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const dialling = await createStreamTarget(r.auth, r.auth.orgId, { kind: "youtube", label: "Dialling", streamKey: `${FAKE_CONNECTING_KEY_PREFIX}${randomUUID()}` });
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: dialling.id });
+    r.tick(4 * SEC);
+    await tickSession(sessionId, r.deps, "sweep");
+    expect((await sessionRow(sessionId)).state, "PREMISE: live").toBe("live");
+    r.calls.length = 0;
+    r.tick(40 * SEC);
+    const view = (await currentSession(r.auth, f1, r.deps))!;
+    expect(r.calls, "the external destination's output IS read").toContain("ingest.outputState");
+    expect(view.output?.state).toBe("connecting");
+    expect(destinationWarning(view), "D3 warns after 30 s not receiving").toBe(true);
+    expect(chainFor(view)!.dest).toEqual({ tone: "amber", word: "notReceiving", mark: "bang" });
+  });
+
+  it("youtube camera input stays unsigned", async () => {
+    const r = await rig();
+    const [f1] = r.fixtureIds;
+    const { sessionId } = await goLive(r, f1, { mode: "passthrough", targetId: r.pasted });
+    const inputs = await inputsOf(sessionId);
+    expect(inputs.map((i) => [i.role, i.access])).toEqual([["camera", null]]);
+    expect(r.ingest.inputAccess(inputs[0]!.ingest_input_id)).toBeNull();
+  });
+
   it("review I1: on the FAKE relay (which signs the programme input too) a Seazn start with no origins is 503 seazn_video_unconfigured BY NAME at admission — zero provider calls, no row; with the origins set the same start goes through signed", async () => {
     const r = await rig();
     const [f1] = r.fixtureIds;
@@ -519,23 +624,20 @@ describe("Task 12: seaznAccess() and the write-once access column", () => {
     expect(message).not.toContain("seazn-malformed-origin");
   });
 
-  // The assumption "a Seazn session is composed" is start.ts's coercion, and no database rule backs it — so it is a guard, not a
-  // comment: a Seazn PASSTHROUGH session would have no programme input to sign and its camera would be what viewers play.
-  it("programmeAccess(): signed only for a Seazn COMPOSED session, nothing for an external one, and a Seazn passthrough session is refused by name", () => {
+  // Stage A Task 6: the signing goes on the session's OUTPUT input, whichever role that is (provision.ts places it by
+  // `outputInputRole`), so the rule is the destination's alone: signed for Seazn, none for an external destination.
+  it("outputAccess(): signed for a Seazn session, either mode; nothing for an external one", () => {
     vi.stubEnv("SEAZN_VIDEO_ORIGINS", "seazn.club");
     const cases = [
-      { mode: "composed", destination: "seazn", want: { signed: true, allowedOrigins: ["seazn.club"] } },
-      { mode: "composed", destination: "external", want: undefined },
-      { mode: "passthrough", destination: "external", want: undefined },
+      { destination: "seazn", want: { signed: true, allowedOrigins: ["seazn.club"] } },
+      { destination: "external", want: undefined },
     ] as const;
     let checked = 0;
     for (const c of cases) {
-      expect(programmeAccess({ mode: c.mode, destination: c.destination }), `${c.mode}/${c.destination}`).toEqual(c.want);
+      expect(outputAccess({ destination: c.destination }), c.destination).toEqual(c.want);
       checked++;
     }
-    expect(() => programmeAccess({ mode: "passthrough", destination: "seazn" })).toThrow(/Seazn session .* passthrough/);
-    checked++;
-    expect(checked).toBe(4);
+    expect(checked).toBe(2);
   });
 
   // `access` is written once, by the statement that stores the input's credentials, and never updated (V541's trigger refuses a
@@ -584,18 +686,19 @@ async function beat(r: PhoneRig, phone: string, over: Record<string, unknown> = 
 }
 
 describe.skipIf(!HAS_DB)("Seazn destination — the phone's and the automatic start", () => {
-  it("no compositor runner: a PHONE start on a Seazn pre-pick (stored mode passthrough) is refused composed_unavailable before any provider call, answered 503 unavailable — never a thrown caller bug", async () => {
+  // Stage A (plan Task 6): a Seazn start is no longer coerced to composed, so a deployment with no compositor runner starts it
+  // like any passthrough start — the compositor gate is never asked, and no runner is.
+  it("no compositor runner: a PHONE start on a Seazn pre-pick is admitted passthrough — the camera input alone, signed, and no runner asked", async () => {
     const r = await phoneRig();
     const phone = phoneId("p");
     await beat(r, phone, { claim: "new", mode: "operator" });
-    await saveStreamSettings(r.auth, r.fixtureId, { targetId: r.seazn, streamMode: "passthrough" });
+    await saveStreamSettings(r.auth, r.fixtureId, { targetId: r.seazn });
     delete process.env.RELAY_IMAGE;
     try {
-      const err = await refusalOf(postStart(r.code, r.tok, { phone }, r.deps, r.now()));
-      expect(err).toBeInstanceOf(CaptureRefusalError);
-      expect({ status: (err as CaptureRefusalError).status, code: (err as CaptureRefusalError).code }).toEqual({ status: 503, code: "unavailable" });
-      expect(r.calls, "no provider call").toEqual([]);
-      expect(await sql`select 1 from fixture_stream_sessions where fixture_id = ${r.fixtureId}`).toHaveLength(0);
+      const { sid } = await postStart(r.code, r.tok, { phone }, r.deps, r.now());
+      expect(await sessionRow(sid)).toMatchObject({ mode: "passthrough", destination_kind: "seazn" });
+      expect(r.calls).toEqual(["ingest.storageUsage", "ingest.createLiveInput"]);
+      expect((await inputsOf(sid)).map((i) => [i.role, i.access])).toEqual([["camera", SIGNED_FOR_SEAZN_CLUB]]);
     } finally {
       process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:seazn-admission-test";
     }
@@ -630,8 +733,10 @@ describe.skipIf(!HAS_DB)("Seazn destination — the phone's and the automatic st
     await beat(r, phone);
     const made = await sessions();
     expect(made, "the automatic start on Seazn made a session").toHaveLength(1);
-    expect(await sessionRow(made[0]!.id)).toMatchObject({ destination_kind: "seazn", mode: "composed" });
-    await machinePlays(r, made[0]!.id);
+    // Stage A (plan Task 6): passthrough, live once the phone's camera connects (no Machine).
+    expect(await sessionRow(made[0]!.id)).toMatchObject({ destination_kind: "seazn", mode: "passthrough" });
+    r.tick(4 * SEC);
+    await tickSession(made[0]!.id, r.deps, "sweep");
     expect((await sessionRow(made[0]!.id)).state).toBe("live");
     expect(fake.calls, "YouTube was never asked").toEqual([]);
     expect(await backoff(), "the channel's backoff is untouched").toEqual({ auto_backoff_count: 3, auto_retry_after: retryAfter });

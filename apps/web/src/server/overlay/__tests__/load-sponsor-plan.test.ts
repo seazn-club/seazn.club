@@ -17,7 +17,8 @@
 // undoes a break and its unaired assignment goes, while the aired one stays; a fixture with no events serves the
 // carousel's cards and no airings; sponsors off serves null. Two sports: hockey (the shoot-out break) and volleyball (a
 // timeout, a minor, on Busy).
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createHash, randomBytes } from "node:crypto";
 
 vi.mock("next/cache", () => ({
   unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
@@ -52,11 +53,18 @@ import { log } from "@/server/logger";
 import { loadFixtureSponsorPlan } from "@/server/sponsors/assign";
 import { overlayPollPath } from "@/components/public-site/live-score-data";
 import { GET as overlayRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/route";
+import { insertStreamCode } from "@/server/relay/secret-columns";
+import { phoneOverlayKeyFor } from "../phone-overlay-key";
 import { loadOverlayLiveData } from "../load";
+import { ensureRelaySecret } from "./_relay-overlay-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
+// The phone key is signed with AUTH_SECRET; a run without one gets a test secret, put back afterwards.
+let restoreSecret: () => void = () => {};
+beforeAll(() => { restoreSecret = ensureRelaySecret(); });
 afterAll(async () => {
+  restoreSecret();
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const c = g._sql;
@@ -88,6 +96,19 @@ async function seedFixture(sportKey: "hockey" | "volleyball", variantKey: string
   const { fixtures } = await generateStageFixtures(auth, stage!.id);
   const fx = fixtures[0]! as { id: string; home_entrant_id: string };
   return { orgId: auth.orgId, competitionId: competition.id, divisionId: division.id, fixtureId: fx.id, home: fx.home_entrant_id, tip: 0 };
+}
+/** `n` fixtures of ONE org's league (one org, so one rotation), each with its own tip. */
+async function seedFixtures(sportKey: "hockey", variantKey: string, n: number): Promise<Seeded[]> {
+  const { auth } = await seedOrg("pro");
+  const competition = await createCompetition(auth, { ends_on: "2030-12-31", name: "Sponsor Cup", visibility: "public", branding: {} });
+  const division = await createDivision(auth, competition.id, { name: "Open", sport_key: sportKey, variant_key: variantKey, config: {} });
+  await createEntrants(auth, division.id, ["Harbour", "Ridge", "Cove", "Pier"].map((name, i) => ({ kind: "team" as const, display_name: name, seed: i + 1, members: [] })));
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "league", name: "League", config: {} });
+  const { fixtures } = await generateStageFixtures(auth, stage!.id);
+  expect(fixtures.length, "premise: the league has enough fixtures").toBeGreaterThanOrEqual(n);
+  return (fixtures as { id: string; home_entrant_id: string }[]).slice(0, n).map((fx) => ({
+    orgId: auth.orgId, competitionId: competition.id, divisionId: division.id, fixtureId: fx.id, home: fx.home_entrant_id, tip: 0,
+  }));
 }
 async function append(s: Seeded, type: string, payload: unknown, voids?: string) {
   const r = await appendEvent(s.orgId, s.fixtureId, s.tip, { type, payload, ...(voids === undefined ? {} : { voids }) });
@@ -193,7 +214,7 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     const after = await loadOverlayLiveData(s.fixtureId);
     // The public door proves a break gone only up to the `last_seq` it folded at (fix round 1, I1) — here the ledger's
     // tip, the void's own seq; and an ordinary poll is never read-only.
-    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ foldedThrough: voided.seq }), { readOnly: false });
+    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ foldedThrough: voided.seq }), { sponsors: "record" });
     const kept = Object.fromEntries(Object.entries(want).filter(([id]) => id !== sponsorMomentId(ft.seq, "shootout_break")));
     expect(Object.keys(kept), "premise: one break removed").toHaveLength(3);
     expect(airedBy(after.sponsorPlan)).toEqual(kept);
@@ -289,5 +310,125 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     expect(obs.status).toBe(200);
     expect(await rowsOf(s.fixtureId)).toHaveLength(1);
     expect(await codes()).toBe(1);
+  });
+
+  // Stage A (owner decision 5, ruled again in the final fix wave): the phone draws the page itself. Its read is a writing
+  // poll for the ROTATION — sponsor_assignments, so the next break and the next match move on — and it mints short codes
+  // so a card carries its link. It is no proof-of-play door: airtime is sponsor_airings, written only from the
+  // compositor's heartbeat (sponsors/airings.ts), and the phone's read writes none. Every phone read below goes through
+  // the real route with a real phone key (`host=phone` + the key of an active stream code), so the door decides.
+  async function phoneRead(s: Seeded) {
+    const [code] = await sql<{ id: string }[]>`select id from fixture_stream_codes where fixture_id = ${s.fixtureId} and ended_at is null`;
+    const codeId = code?.id ?? (await sql.begin(async (tx) => insertStreamCode(tx, {
+      orgId: s.orgId, fixtureId: s.fixtureId, code: Array.from(randomBytes(12), (b) => "0123456789abcdefghjkmnpqrstvwxyz"[b % 32]).join(""),
+      tokHash: createHash("sha256").update(randomBytes(16)).digest("hex"), tokEnc: Buffer.from("sealed-in-test"), issuedBy: await rigUser(),
+    }))).id;
+    const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: codeId });
+    expect(key, "premise: the server can sign a phone key").not.toBeNull();
+    const res = await overlayRoute(
+      new Request(`https://test.local${overlayPollPath(s.fixtureId, undefined, { phoneKey: key! })}`, { headers: { "x-forwarded-for": `9.9.7.${Math.floor(Math.random() * 250)}` } }),
+      { params: Promise.resolve({ id: s.fixtureId }) },
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { data: { sponsorPlan: SponsorPlan } }).data;
+  }
+  const airingsOfFixture = async (fixtureId: string) =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from sponsor_airings where fixture_id = ${fixtureId}`)[0]!.n;
+  /** Eight goals: OVERLAY_RECENT_WINDOW's worth of module events, so the break before them leaves the window the planner
+   *  assigns new breaks in. Only a stored assignment then keeps the rotation's place. */
+  const eightGoals = async (s: Seeded) => { for (let i = 0; i < 8; i++) await append(s, "hockey.goal", { by: s.home, kind: "fg" }); };
+
+  it("phone reads advance the rotation: two breaks on one phone match get two different sponsors, and no airing is recorded", async () => {
+    const s = await seedFixture("hockey", "fih-shootout");
+    await rotationOn(s.orgId, "light");
+    const title = await sponsor(s.orgId, "Harbourside Building Supplies and Timber Co", "title");
+    const gold = await sponsor(s.orgId, "Gold Co", "gold");
+    await append(s, "core.start", {});
+    const q2 = await append(s, "hockey.period.advance", { to: "Q2" });
+    expect(airedBy((await phoneRead(s)).sponsorPlan), "the first break: P7's first pick, the title").toEqual({ [sponsorMomentId(q2.seq, "quarter_end")]: title });
+    await eightGoals(s);
+    const q3 = await append(s, "hockey.period.advance", { to: "Q3" });
+    const second = airedBy((await phoneRead(s)).sponsorPlan);
+    expect(second[sponsorMomentId(q3.seq, "half_time")], "the second break: P7's second pick, the gold").toBe(gold);
+    expect((await rowsOf(s.fixtureId)).map((r) => [r.sponsor_id, r.position])).toEqual([[title, 0], [gold, 1]]);
+    expect(await airingsOfFixture(s.fixtureId), "the phone records no airtime").toBe(0);
+  });
+
+  it("two phone matches of one org start at different rotation positions", async () => {
+    const [x, y] = await seedFixtures("hockey", "fih-shootout", 2);
+    await rotationOn(x!.orgId, "light");
+    const title = await sponsor(x!.orgId, "Harbourside Building Supplies and Timber Co", "title");
+    const gold = await sponsor(x!.orgId, "Gold Co", "gold");
+    await append(x!, "core.start", {});
+    const xq2 = await append(x!, "hockey.period.advance", { to: "Q2" });
+    expect(airedBy((await phoneRead(x!)).sponsorPlan)).toEqual({ [sponsorMomentId(xq2.seq, "quarter_end")]: title });
+    await append(y!, "core.start", {});
+    const yq2 = await append(y!, "hockey.period.advance", { to: "Q2" });
+    expect(airedBy((await phoneRead(y!)).sponsorPlan), "the next match takes the org's next position").toEqual({ [sponsorMomentId(yq2.seq, "quarter_end")]: gold });
+    expect(await airingsOfFixture(x!.fixtureId) + await airingsOfFixture(y!.fixtureId)).toBe(0);
+  });
+
+  it("phone read draws sponsors, writes the rotation's assignment once, and records no airing", async () => {
+    const s = await seedFixture("volleyball", "indoor");
+    await rotationOn(s.orgId, "busy");
+    const a = await sponsor(s.orgId, "Acme Physio");
+    await append(s, "core.start", {});
+    const timeout = await append(s, "volleyball.timeout", { by: s.home });
+    const phone = await phoneRead(s);
+    expect(airedBy(phone.sponsorPlan), "the card the stream airs is drawn").toEqual({ [sponsorMomentId(timeout.seq, "timeout")]: a });
+    expect(phone.sponsorPlan!.cards.map((c) => c.sponsorId)).toEqual([a]);
+    await phoneRead(s);
+    expect(await rowsOf(s.fixtureId), "one assignment, kept by the second read").toHaveLength(1);
+    expect(vi.mocked(loadFixtureSponsorPlan)).toHaveBeenLastCalledWith(expect.anything(), { sponsors: "record" });
+    expect(await airingsOfFixture(s.fixtureId)).toBe(0);
+  });
+
+  // Stage A, Task 3a (owner "A"): the phone's cards carry their link on a fresh match with no OBS poll before it.
+  async function freshVolleyball() {
+    const s = await seedFixture("volleyball", "indoor");
+    await rotationOn(s.orgId, "busy");
+    const a = await sponsor(s.orgId, "Acme Physio");
+    await append(s, "core.start", {});
+    await append(s, "volleyball.timeout", { by: s.home });
+    return { s, a };
+  }
+  const codesOf = async (fixtureId: string) =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from sponsor_short_codes where fixture_id = ${fixtureId}`)[0]!.n;
+
+  it("phone read on a fresh fixture mints a sponsor short code and the card carries its link", async () => {
+    const { s, a } = await freshVolleyball();
+    expect(await codesOf(s.fixtureId), "premise: nothing minted yet").toBe(0);
+    const phone = await phoneRead(s);
+    const card = phone.sponsorPlan!.cards.find((c) => c.sponsorId === a);
+    expect(card?.shortCode).toMatch(SPONSOR_SHORT_CODE_PATTERN);
+    expect(await codesOf(s.fixtureId)).toBe(1);
+    await phoneRead(s);
+    expect(await codesOf(s.fixtureId), "a second phone read reuses the code").toBe(1);
+  });
+
+  it("preview still mints nothing", async () => {
+    const { s } = await freshVolleyball();
+    const pv = await loadOverlayLiveData(s.fixtureId, { sponsors: "read-only" });
+    expect(pv.sponsorPlan!.cards.length).toBeGreaterThan(0);
+    expect(pv.sponsorPlan!.cards.every((c) => c.shortCode === undefined)).toBe(true);
+    expect(await rowsOf(s.fixtureId)).toHaveLength(0);
+    expect(await codesOf(s.fixtureId)).toBe(0);
+  });
+
+  it("other hosts still insert", async () => {
+    const s = await seedFixture("volleyball", "indoor");
+    await rotationOn(s.orgId, "busy");
+    await sponsor(s.orgId, "Acme Physio");
+    await append(s, "core.start", {});
+    await append(s, "volleyball.timeout", { by: s.home });
+    await loadOverlayLiveData(s.fixtureId, { sponsors: "record" });
+    expect(await rowsOf(s.fixtureId), "an explicit true writes").toHaveLength(1);
+    const s2 = await seedFixture("volleyball", "indoor");
+    await rotationOn(s2.orgId, "busy");
+    await sponsor(s2.orgId, "Acme Physio");
+    await append(s2, "core.start", {});
+    await append(s2, "volleyball.timeout", { by: s2.home });
+    await loadOverlayLiveData(s2.fixtureId, { relay: true });
+    expect(await rowsOf(s2.fixtureId), "the default, relay door included, writes").toHaveLength(1);
   });
 });

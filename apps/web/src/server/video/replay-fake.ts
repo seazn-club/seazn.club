@@ -12,7 +12,7 @@
 //     copy twice. A test that wants a readable id names its own prefix (`{ idPrefix }`).
 import { createHash, randomUUID } from "node:crypto";
 import { FAKE_REPLAY_EMBED_HOST } from "@/server/relay/config";
-import { assertWatchWindow, type ReplayDownload, type ReplayHost, ReplayNotDownloadable, type ReplayVideo } from "./replay-ports";
+import { assertWatchWindow, type ReplayDownload, type ReplayHost, ReplayNotDownloadable, type ReplayUpload, type ReplayVideo } from "./replay-ports";
 
 /** The host the fake's embed URLs sit on (`.invalid` never resolves, so no fake URL can be followed by accident): config.ts's
  *  FAKE_REPLAY_EMBED_HOST, which Task 25's CSP adds to `frame-src` under the fake driver. Re-exported for the fake's callers. */
@@ -57,6 +57,24 @@ export class FakeReplayHost implements ReplayHost {
     const id = `${this.idPrefix}-${this.nextId++}`;
     this.videos.set(id, { collectionId: a.collectionId, title: a.title, url: a.url, state: "processing" });
     return id;
+  }
+
+  /** Stage A Task 8: an empty video, `processing` as a fetched one is (a test moves it the same way). `videosMade` counts them. */
+  async createVideo(a: { collectionId: string; title: string }): Promise<string> {
+    const id = `${this.idPrefix}-${this.nextId++}`;
+    this.videos.set(id, { collectionId: a.collectionId, title: a.title, url: "", state: "processing" });
+    this.videosMade++;
+    return id;
+  }
+  videosMade = 0;
+  /** Stage A Task 8: a ticket whose endpoint never resolves; its "signature" names the video and the expiry, so a test reads both
+   *  back, and it is the same for the same inputs (as the real, signed one is). */
+  uploadTicket(videoId: string, expiresAt: Date): ReplayUpload {
+    const expire = Math.floor(expiresAt.getTime() / 1000);
+    return {
+      endpoint: "https://upload.fake.invalid/tus",
+      headers: { "X-Fake-Signature": `fake-sig.${videoId}.${expire}`, "X-Fake-Video": videoId },
+    };
   }
 
   async video(videoId: string): Promise<ReplayVideo> {

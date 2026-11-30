@@ -5,6 +5,7 @@ import { publicRateLimit } from "@/server/usecases/public";
 import { fixtureOverlayEntitled, fixtureRealtimeEligible } from "@/server/public-site/data";
 import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE, REALTIME_PURPOSE_PARAM } from "@/lib/realtime-purpose";
 import { verifyOverlayKey } from "@/server/overlay/overlay-key";
+import { phoneKeyEarnsRealtime } from "@/server/overlay/overlay-access";
 import { fixtureScope, acceptedOfficialCovers } from "@/server/usecases/scorers";
 import { mintPublicFixtureToken } from "@/lib/realtime";
 
@@ -30,13 +31,15 @@ export async function GET(req: Request, { params }: Ctx) {
     const { id } = await params;
     const query = new URL(req.url).searchParams;
     // Both halves before any read: the declared purpose, and a key that verifies for the fixture in the PATH.
-    const overlay =
-      query.get(REALTIME_PURPOSE_PARAM) === OVERLAY_REALTIME_PURPOSE && verifyOverlayKey(id, query.get(OVERLAY_KEY_PARAM));
+    const declaresOverlay = query.get(REALTIME_PURPOSE_PARAM) === OVERLAY_REALTIME_PURPOSE;
+    const overlay = declaresOverlay && verifyOverlayKey(id, query.get(OVERLAY_KEY_PARAM));
     const eligible =
       (await fixtureRealtimeEligible(id)) ||
       (await isFixtureOfficial(id)) ||
       (await isFixtureDeviceLink(req, id)) ||
-      (overlay && (await fixtureOverlayEntitled(id)));
+      (overlay && (await fixtureOverlayEntitled(id))) ||
+      // Stage A: the phone's own key earns it on a private fixture too, under the same declared purpose.
+      (declaresOverlay && (await phoneKeyEarnsRealtime(id, query.get(OVERLAY_KEY_PARAM))));
     if (!eligible) throw new HttpError(403, "realtime not available for this competition");
     const token = await mintPublicFixtureToken(id);
     // `url` and `apikey` are the PUBLIC project URL and anon key the browser already ships (lib/supabase-browser.ts), so a phone

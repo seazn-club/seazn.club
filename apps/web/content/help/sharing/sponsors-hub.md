@@ -1,6 +1,6 @@
 ---
 title: The Sponsors hub
-description: Put sponsors on your streams, see how often each one aired and was clicked, and send a sponsor its own report.
+description: Put sponsors on your streams, see how often each one aired on composed streams and was clicked, and send a sponsor its own report.
 order: 6.4
 related: sharing/sponsors, sharing/sponsors-packages, sharing/sponsor-deals
 ---
@@ -27,7 +27,7 @@ A package with **Includes On stream** puts its sponsor on the stream when its de
 
 **Overview** shows each sponsor's numbers for a **Period**: **This year**, **Last 30 days**, or one competition.
 
-- **Times shown** and **On screen** count the sponsor's cards on streams Seazn Club composes.
+- **Times shown** and **On screen** count the sponsor's cards on streams Seazn Club composes. When the Seazn Club Mobile App draws the score into the video, the sponsor's cards still appear on air, but their airtime is not recorded, so those streams add nothing here.
 - **Link clicks** count taps on the sponsor's tracked links: the logos on your public pages.
 - **Viewer impressions** reads **Coming soon**. It is not measured yet.
 

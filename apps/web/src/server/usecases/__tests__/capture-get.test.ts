@@ -17,14 +17,17 @@ import { resolve } from "node:path";
 import { sql } from "@/lib/db";
 import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { CaptureRefusalError } from "@/server/api-v1/capture-http";
-import { CaptureDescriptor } from "@/server/api-v1/capture-schemas";
+import { CaptureBeat, CaptureDescriptor } from "@/server/api-v1/capture-schemas";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
+import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
+import { log } from "@/server/logger";
 import {
   FAKE_PLAYBACK_HOST, HOLD_SLACK_SECONDS, INGEST_TIMEOUT_SECONDS, POLL_FAR_SECONDS, POLL_NEAR_SECONDS, POLL_STARTING_SECONDS,
   QR_PREFERRED_DEFAULT, SRT_LATENCY_MS, WARMING_TIMEOUT_MINUTES,
 } from "@/server/relay/config";
+import { PlaybackHostUnset } from "@/server/relay/ports";
 import { readFirstInput } from "@/server/relay/secret-columns";
-import { fitText, getCode, holdWindowFor } from "../capture-phone";
+import { fitText, getCode, holdWindowFor, postBeat } from "../capture-phone";
 import { reissueStreamCode, saveStreamSettings } from "../stream-codes";
 import { createSession } from "../stream-sessions";
 import { captureRig, override, phoneId, type CaptureRig } from "./_capture-rig";
@@ -88,17 +91,27 @@ async function moveTo(sid: string, state: "requested" | "provisioning" | "live" 
     await sql`update fixture_stream_sessions set state = ${state}, first_ingest_at = ${state === "live" ? sql`now()` : null} ${warming} where id = ${sid}`;
   }
 }
+/** The fixture's ACTIVE stream code's id: the phone key's scope (Stage A, phone-overlay-key.ts). */
+async function activeCodeId(fixtureId: string): Promise<string> {
+  const [k] = await sql<{ id: string }[]>`select id from fixture_stream_codes where fixture_id = ${fixtureId} and ended_at is null`;
+  return k!.id;
+}
+/** Stage A (Global Constraints): the phone's overlay URL, typed from the plan — `host=phone` and the CODE's phone key, never the OBS key. */
+async function phoneUrl(r: CaptureRig, style: string): Promise<string> {
+  const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: await activeCodeId(r.fixtureId) });
+  return `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${style}&host=phone&key=${encodeURIComponent(key!)}`;
+}
 const get = (r: CaptureRig, phone: string | null, code = r.code, tok = r.tok) => getCode(code, tok, { slot: 0, phone }, r.deps, r.now());
 const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
 const epochS = (d: Date) => Math.floor(d.getTime() / 1000);
 
 /** The waiting fields every shape shares, from their §6.4 sources (rig defaults: generic, A v B, overlay on). */
 async function expectedWaiting(r: CaptureRig, o: { label: string; pollSeconds: number; destinationName: string | null; scheduledStart?: number }) {
-  const key = overlayKeyFor(r.fixtureId);
   return {
     code: r.code, label: o.label, venueTimezone: "UTC", pollSeconds: o.pollSeconds, autoAllowed: false,
     destinationName: o.destinationName,
-    overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(key!)}`,
+    overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")),
+    scoreSource: "phone",
     heartbeatUrl: `${ORIGIN}/api/v1/capture/codes/${r.code}/beats`,
     startUrl: `${ORIGIN}/api/v1/capture/codes/${r.code}/start`,
     ...(o.scheduledStart !== undefined ? { scheduledStart: o.scheduledStart } : {}),
@@ -290,28 +303,116 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(body).toMatchObject({ scheduledStart: epochS(at), pollSeconds: POLL_NEAR_SECONDS });
   });
 
-  it("overlayUrl: filled only with streaming.overlay (W18); without AUTH_SECRET it carries no key and scoreUpdates is polled; the session's theme_id wins over the sport default", async () => {
+  // Stage A (plan Task 2, decision 21): the phone draws the score. Expected values are the plan's Global Constraints, typed
+  // here: wire words "phone" | "server", and the phone's url `{origin}/overlay/fixtures/{id}?style={theme}&host=phone&key={phone key}`.
+  it("waiting answer says phone with a host=phone url: the code's phone key, never the OBS key; null without AUTH_SECRET or without streaming.overlay (W18)", async () => {
+    const r = await captureRig();
+    const body = await get(r, null);
+    expect(body).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+    const params = new URL(body.overlayUrl!).searchParams;
+    expect(params.get("host")).toBe("phone");
+    expect(params.get("key"), "never the OBS key").not.toBe(overlayKeyFor(r.fixtureId));
+    setEnv("AUTH_SECRET", undefined);
+    expect(await get(r, null), "no signing secret: no key, so no url (fail closed)").toMatchObject({ overlayUrl: null, scoreSource: "phone" });
+    setEnv("AUTH_SECRET", "capture-get-test-secret");
+    await override(r.auth.orgId, "streaming.overlay", false);
+    expect(await get(r, null), "no streaming.overlay: no url").toMatchObject({ overlayUrl: null, scoreSource: "phone" });
+  });
+
+  it("live session says phone: scoreSource phone, scoreUpdates realtime, the phone url on the session's own theme", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
     const sid = await r.start(mine);
-    const key = overlayKeyFor(r.fixtureId)!;
-    const on = await get(r, mine);
-    expect(on).toMatchObject({ overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(key)}`, scoreUpdates: "realtime" });
+    await moveTo(sid, "live");
     await sql`update fixture_stream_sessions set theme_id = 'bar' where id = ${sid}`;
-    expect((await get(r, mine)).overlayUrl).toBe(`${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=bar&key=${encodeURIComponent(key)}`);
+    const body = await get(r, mine);
+    expect(body).toMatchObject({ state: "live", scoreSource: "phone", scoreUpdates: "realtime", overlayUrl: await phoneUrl(r, "bar") });
+    expect(CaptureDescriptor.parse(body)).toEqual(body);
     setEnv("AUTH_SECRET", undefined);
-    expect(await get(r, mine)).toMatchObject({ overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=bar`, scoreUpdates: "polled" });
+    expect(await get(r, mine), "no signing secret: still the phone, no url").toMatchObject({ state: "live", scoreSource: "phone", overlayUrl: null, scoreUpdates: "realtime" });
+  });
+
+  it("a composed session row still says server (Review Focus 5): scoreSource server and the OBS-keyed page, as before; once it is over the waiting answer says phone", async () => {
+    vi.stubEnv("RELAY_IMAGE", "registry.fly.io/seazn-relay:capture-get-test");
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    await r.pair(mine);
+    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
+    await moveTo(sessionId, "live");
+    const body = await get(r, mine);
+    expect(body).toMatchObject({
+      state: "live", scoreSource: "server", scoreUpdates: "realtime",
+      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`,
+    });
+    expect(CaptureDescriptor.parse(body)).toEqual(body);
+    // Fold-in (Task 6): with no signing secret the composed session still says server — no key, so the base page, and the
+    // updates are polled (the "polled" branch of `scoreUpdates`).
+    setEnv("AUTH_SECRET", undefined);
+    expect(await get(r, mine), "no signing secret: still server, the keyless page, polled").toMatchObject({
+      state: "live", scoreSource: "server", scoreUpdates: "polled",
+      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}`,
+    });
     setEnv("AUTH_SECRET", "capture-get-test-secret");
-    await override(r.auth.orgId, "streaming.overlay", false);
-    const off = await get(r, mine);
-    expect(off).toMatchObject({ overlayUrl: null, scoreUpdates: "polled" });
-    expect((await get(r, null)).overlayUrl).toBeNull();
+    // Ended before warming (no session shape): the answer is about the next start, the camera's.
+    await moveTo(sessionId, "failed", { fail: "ingest_timeout", warmingAt: null });
+    expect(await get(r, mine)).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+  });
+
+  // Fold-in (Task 2 review, deferred to Task 6): an `over` beat answer is ABOUT the ended session it names, so it names that
+  // session's own score source — the same word the completed descriptor gives — never the next start's (the camera's, phone).
+  it("an over answer names the ended session's own score source", async () => {
+    vi.stubEnv("RELAY_IMAGE", "registry.fly.io/seazn-relay:capture-get-test");
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    await r.pair(mine);
+    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
+    await moveTo(sessionId, "live");
+    await sql`update fixture_stream_sessions set warming_at = now() where id = ${sessionId}`;
+    await moveTo(sessionId, "completed", { end: "operator_stopped" });
+    expect(await get(r, mine), "PREMISE: the completed descriptor says server").toMatchObject({ state: "completed", sid: sessionId, scoreSource: "server" });
+    const beat = CaptureBeat.parse({
+      code: r.code, slot: 0, phone: mine, claim: null, device: null, sid: sessionId, at: r.now().toISOString(), state: "publishing",
+      cause: null, notReady: null, startFailed: null, stopped: null, mode: "operator", transport: null, bitrateKbps: null,
+      delivery: "unknown", deliveredLagS: null, audioOk: null, battery: null, thermal: null, dataUsedMB: null, appVersion: "capture-get-test/1",
+    });
+    const over = await postBeat(r.code, r.tok, beat, r.deps, r.now());
+    expect(over).toMatchObject({ state: "over", sid: sessionId, endReason: "stopped", scoreSource: "server" });
+    // The answer after it is about the next start: a passthrough one, the camera's, so phone.
+    const next = await postBeat(r.code, r.tok, CaptureBeat.parse({ ...beat, sid: null, state: "paired" }), r.deps, r.now());
+    expect(next).toMatchObject({ state: "waiting", scoreSource: "phone" });
+  });
+
+  it("url never appears in the use case's log calls: the phone key is a credential (Global Constraints)", async () => {
+    const r = await captureRig();
+    const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: await activeCodeId(r.fixtureId) })!;
+    expect(key.length, "PREMISE: a real key to look for").toBeGreaterThan(0);
+    const spies = (["trace", "debug", "info", "warn", "error", "fatal"] as const).map((m) => vi.spyOn(log, m));
+    try {
+      const mine = phoneId("mine");
+      expect((await get(r, mine)).overlayUrl, "PREMISE: the waiting answer carries the key").toContain(key);
+      const beat = CaptureBeat.parse({
+        code: r.code, slot: 0, phone: mine, claim: "new", device: null, sid: null, at: r.now().toISOString(), state: "paired",
+        cause: null, notReady: null, startFailed: null, stopped: null, mode: "operator", transport: null, bitrateKbps: null,
+        delivery: "unknown", deliveredLagS: null, audioOk: null, battery: null, thermal: null, dataUsedMB: null, appVersion: "capture-get-test/1",
+      });
+      expect((await postBeat(r.code, r.tok, beat, r.deps, r.now())).overlayUrl, "PREMISE: the beat answer carries the key").toContain(key);
+      const sid = await r.start(mine);
+      await moveTo(sid, "live");
+      expect((await get(r, mine)).overlayUrl, "PREMISE: the session answer carries the key").toContain(key);
+      for (const args of spies.flatMap((s) => s.mock.calls)) {
+        const line = JSON.stringify(args);
+        expect(line).not.toContain(key);
+        expect(line).not.toContain("host=phone");
+      }
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
   });
 
   it("ANOTHER SPORT: a cricket fixture's overlay opens on cricket's own theme (defaultTemplateFor), not the generic one", async () => {
     expect(defaultTemplateFor("cricket"), "PREMISE: the two sports open on different themes").not.toBe(defaultTemplateFor("generic"));
     const r = await captureRig({ sport: "cricket" });
-    expect((await get(r, null)).overlayUrl).toBe(`${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("cricket")}&key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`);
+    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, defaultTemplateFor("cricket")));
   });
 
   // R2004 change 7 (review m10): the descriptor's overlayUrl resolves the fixture's STORED template choice
@@ -319,12 +420,11 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
   // default rule (cricket → bar, every other sport → bug), typed here — never read from the registry.
   it("R2004 test 11: with no session the overlayUrl follows the STORED choice — cricket + 'bug' → style=bug; no choice → cricket's default, bar; a retired id → the default; a session's own copy still wins", async () => {
     const r = await captureRig({ sport: "cricket" });
-    const key = encodeURIComponent(overlayKeyFor(r.fixtureId)!);
     const styleOf = async () => new URL((await get(r, null)).overlayUrl!).searchParams.get("style");
     expect(await styleOf(), "no stored choice: cricket's default").toBe("bar");
     await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_template) values (${r.fixtureId}, ${r.auth.orgId}, 'bug')
               on conflict (fixture_id) do update set overlay_template = excluded.overlay_template`;
-    expect((await get(r, null)).overlayUrl).toBe(`${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=bug&key=${key}`);
+    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, "bug"));
     await sql`update fixture_stream_settings set overlay_template = 'gone' where fixture_id = ${r.fixtureId}`;
     expect(await styleOf(), "an id no registry holds resolves to the sport's default, never the raw id").toBe("bar");
     await sql`update fixture_stream_settings set overlay_template = null where fixture_id = ${r.fixtureId}`;
@@ -386,7 +486,9 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(body.overlayUrl!.startsWith(`https://oauth.example/overlay/fixtures/${r.fixtureId}?`)).toBe(true);
   });
 
-  it("playbackUrl: https://{host}/{ingest input uid}/manifest/video.m3u8 with NO query — the fake's host locally, the environment's when set", async () => {
+  // Stage A Task 7: the URL is the ingest port's (`manifestUrl`), so the host is the ADAPTER's. The environment's host is
+  // the Cloudflare adapter's concern and is pinned in ingest-cf.test.ts; the fake answers its own host whatever is set.
+  it("playbackUrl: https://{host}/{ingest input uid}/manifest/video.m3u8 with NO query — the fake's host locally", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
     const sid = await r.start(mine);
@@ -395,8 +497,6 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(local).toMatchObject({ playbackUrl: `https://${FAKE_PLAYBACK_HOST}/${uid}/manifest/video.m3u8` });
     if (local.state === "waiting") throw new Error("PREMISE: session shape");
     expect(new URL(local.playbackUrl).search).toBe("");
-    setEnv("STREAM_PLAYBACK_HOST", "customer-test.cloudflarestream.com");
-    expect((await get(r, mine))).toMatchObject({ playbackUrl: `https://customer-test.cloudflarestream.com/${uid}/manifest/video.m3u8` });
   });
 
   it("holdWindowSeconds: rtmps from the capability, srt = INGEST_TIMEOUT_SECONDS + HOLD_SLACK_SECONDS (never the capability's null); both within 1..999", async () => {
@@ -534,15 +634,19 @@ describe.skipIf(!HAS_DB)("getCode — the R7 length fit (contract maxima 200 and
 });
 
 describe.skipIf(!HAS_DB)("getCode — refusals and the deployment's settings", () => {
-  it("a REAL-driver deployment without STREAM_PLAYBACK_HOST: the session shape is 503 unavailable (playback_unconfigured); the waiting shape still answers", async () => {
+  // Stage A Task 7: the host is the ingest adapter's. The Cloudflare adapter refuses `manifestUrl` by name (PlaybackHostUnset)
+  // on a real-driver deployment with no STREAM_PLAYBACK_HOST (pinned in ingest-cf.test.ts); here the port refuses the same way.
+  it("a REAL-driver deployment without STREAM_PLAYBACK_HOST: the session shape is 503 unavailable (playback_unconfigured), before any credential serve is counted; the waiting shape still answers", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
-    await r.start(mine);
-    setEnv("RELAY_DRIVERS", "live");
+    const sid = await r.start(mine);
+    const served = (await sessionRow(sid)).credentials_served_count;
+    vi.spyOn(r.ingest, "manifestUrl").mockImplementation(() => { throw new PlaybackHostUnset("STREAM_PLAYBACK_HOST"); });
     const err = await refusal(get(r, mine));
     expect(err).toBeInstanceOf(CaptureRefusalError);
     expect(err).toMatchObject({ status: 503, code: "unavailable" });
     expect((err as Error).message).toMatch(/playback_unconfigured/);
+    expect((await sessionRow(sid)).credentials_served_count, "refused before the serve: nothing counted").toBe(served);
     expect((await get(r, null)).state, "the positive pair: no playback is needed to wait").toBe("waiting");
   });
 
@@ -670,5 +774,174 @@ describe("the two pure guards the descriptor builder owns", () => {
     expect(fitText("abc😀", 4)).toBe("abc…");   // the pair would straddle the cut: dropped whole, never split
     expect(fitText("ab😀cd", 4)).toBe("ab…");
     expect(() => fitText("abc", 0)).toThrow(RangeError);
+  });
+});
+
+// Stage A Task 7: a Seazn-hosted match's camera input is the output, created SIGNED (Task 6). The phone's delivery check fetches
+// `playbackUrl`, so for a signed input the URL carries a playback token where the uid goes (Cloudflare's own form, so the bare
+// manifest shape holds and the phone's parser is unchanged). The use case asks the ingest port for the token and the URL; it
+// names no host. A signed camera is set raw on the row (null → value is the one move V541's trigger allows): only the READ is
+// under test here; Task 6's tests prove a Seazn passthrough camera is created signed.
+describe.skipIf(!HAS_DB)("getCode — Stage A Task 7: playbackUrl for a signed camera input", () => {
+  afterEach(() => { vi.restoreAllMocks(); });   // the log spies are on the process's one logger
+  const TWELVE_HOURS_S = 12 * 60 * 60;   // the controller's ruling: longer than any match plus rejoins
+  const ACCESS = { signed: true, allowedOrigins: ["https://seazn.example"] };
+  async function signCamera(sid: string): Promise<void> {
+    await sql`update fixture_stream_inputs set access = ${sql.json(ACCESS)} where session_id = ${sid} and role = 'camera'`;
+  }
+  /** The fake's token is `fake.<uid>.<exp seconds>` (fakes.ts), read straight back out of the URL's first path segment. */
+  const tokenOf = (url: string): string => new URL(url).pathname.split("/")[1]!;
+  const sessionUrl = async (r: CaptureRig, phone: string): Promise<string> => {
+    const body = await get(r, phone);
+    if (body.state === "waiting") throw new Error(`PREMISE: a session shape, got ${body.state}`);
+    return body.playbackUrl;
+  };
+
+  it("signed camera input gets a token-path playbackUrl with no query", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    const mints = vi.spyOn(r.ingest, "playbackToken");
+    let checked = 0;
+    // Both roads: the session's own phone (served its cred) and another reader of the code (no cred).
+    for (const phone of [mine, phoneId("other")]) {
+      const url = await sessionUrl(r, phone);
+      const exp = epochS(r.now()) + TWELVE_HOURS_S;
+      expect(url, phone).toBe(`https://playback.fake.invalid/fake.${uid}.${exp}/manifest/video.m3u8`);
+      expect(new URL(url).search, "no query: the token is a path segment").toBe("");
+      expect(tokenOf(url), "the token, never the bare uid, is the first segment").not.toBe(uid);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both roads").toBe(2);
+    expect(mints.mock.calls.map((c) => c[0]), "one mint per descriptor, for the camera's uid").toEqual([uid, uid]);
+  });
+
+  it("token expires 12 h after now", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    const mints = vi.spyOn(r.ingest, "playbackToken");
+    const first = tokenOf(await sessionUrl(r, mine));
+    expect(first).toBe(`fake.${uid}.${epochS(r.now()) + 43_200}`);
+    expect(mints.mock.calls[0]![1].expiresAt.getTime(), "exactly now + 12 h, from the injected clock").toBe(r.now().getTime() + 43_200_000);
+    // A later descriptor mints its own token from ITS now — never a reused one.
+    r.tick(60_000);
+    const second = tokenOf(await sessionUrl(r, mine));
+    expect(second).toBe(`fake.${uid}.${epochS(r.now()) + 43_200}`);
+    expect(second).not.toBe(first);
+    expect(mints).toHaveBeenCalledTimes(2);
+  });
+
+  it("youtube session playbackUrl unchanged", async () => {
+    const r = await captureRig();
+    expect(r.target.kind, "PREMISE: the rig's destination is YouTube").toBe("youtube");
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    const [row] = await sql<{ access: unknown }[]>`select access from fixture_stream_inputs where session_id = ${sid} and role = 'camera'`;
+    expect(row!.access, "PREMISE: a YouTube camera is unsigned").toBeNull();
+    const mints = vi.spyOn(r.ingest, "playbackToken");
+    let checked = 0;
+    for (const phone of [mine, phoneId("other")]) {
+      expect(await sessionUrl(r, phone), phone).toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both roads").toBe(2);
+    expect(mints, "an unsigned input mints nothing").not.toHaveBeenCalled();
+  });
+
+  it("url absent from log calls", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    await signCamera(sid);
+    // The REAL logger the use case logs through (capture-phone.ts `import { log } from "@/server/logger"`), every level.
+    const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
+    const spies = levels.map((l) => vi.spyOn(log, l));
+    const logged = () => JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    const url = await sessionUrl(r, mine);
+    const token = tokenOf(url);
+    expect(token.length, "PREMISE: a token was served").toBeGreaterThan(0);
+    expect(token.startsWith("fake."), "PREMISE: a minted token, not the bare uid").toBe(true);
+    const text = logged();
+    for (const secret of [url, token]) expect(text).not.toContain(secret);
+    expect(text).not.toContain("manifest/video.m3u8");
+  });
+
+  // Fix round 1 (the controller's ruling): a token is minted only for a shape the phone streams on — warming, live, ending. A terminal
+  // shape answers its endReason on the bare-uid address with no mint: the failed-before-live path (apply.ts) DELETES the input while
+  // the row keeps its uid, and Cloudflare refuses a mint for an input it no longer holds — the phone must still read its end.
+  for (const terminal of [
+    { state: "failed" as const, why: { fail: "no_inbound_timeout" }, name: "a failed signed session answers its shape with no mint" },
+    { state: "completed" as const, why: { end: "stopped" }, name: "a completed signed session answers its shape with no mint" },
+  ]) {
+    it(terminal.name, async () => {
+      const r = await captureRig();
+      const mine = phoneId("mine");
+      const sid = await r.start(mine);
+      const uid = await inputUid(sid);
+      await signCamera(sid);
+      // The positive pair: while the session is still open (ending), its phone is minted a token.
+      await moveTo(sid, "ending", { end: "stopped" });
+      expect(tokenOf(await sessionUrl(r, mine)), "PREMISE: ending is a streaming shape, so it mints").toMatch(/^fake\./);
+      await moveTo(sid, terminal.state, terminal.why);
+      await r.ingest.deleteInput(uid);   // what the failed-before-live path does; the row keeps its uid
+      const mints = vi.spyOn(r.ingest, "playbackToken");
+      let checked = 0;
+      for (const phone of [mine, phoneId("other")]) {
+        const body = await get(r, phone);
+        expect(body.state, phone).toBe(terminal.state);
+        if (body.state !== terminal.state) throw new Error("PREMISE: the terminal shape");
+        expect("endReason" in body && body.endReason, "the phone reads its end").toBeTruthy();
+        expect(body.playbackUrl).toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+        checked++;
+      }
+      expect(checked, "anti-vacuity: both roads").toBe(2);
+      expect(mints, "a terminal shape mints nothing").not.toHaveBeenCalled();
+    });
+  }
+
+  // Fix round 1 (the controller's ruling): the phone reads an HTTP error on the manifest as NO evidence (DeliveryWatch.kt
+  // `withoutEvidence()`), never as undelivered. So a mint that fails costs only confirmation: the descriptor still answers, cred and
+  // all, on the bare-uid address, and Arming and every rejoin go ahead.
+  it("a failed mint still answers the descriptor with the bare manifest url", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    vi.spyOn(r.ingest, "playbackToken").mockRejectedValue(new Error("cloudflare playback token: HTTP 503"));
+    let checked = 0;
+    for (const phone of [mine, phoneId("other")]) {
+      const body = await get(r, phone);
+      if (body.state === "waiting") throw new Error(`PREMISE: a session shape, got ${body.state}`);
+      expect(body.playbackUrl, phone).toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+      expect("cred" in body, `${phone}: the cred road is unchanged`).toBe(phone === mine);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both roads").toBe(2);
+  });
+
+  it("a failed mint logs no token or url", async () => {
+    const r = await captureRig();
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    const uid = await inputUid(sid);
+    await signCamera(sid);
+    const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
+    const spies = levels.map((l) => vi.spyOn(log, l));
+    // An error that quotes a token back, as a provider refusal might.
+    const leaked = `fake.leaked-${randomBytes(6).toString("hex")}`;
+    vi.spyOn(r.ingest, "playbackToken").mockRejectedValueOnce(new Error(`cloudflare said ${leaked}`));
+    const url = await sessionUrl(r, mine);
+    expect(url, "PREMISE: answered on the bare address").toBe(`https://playback.fake.invalid/${uid}/manifest/video.m3u8`);
+    const warned = spies[levels.indexOf("warn")]!.mock.calls;
+    expect(warned.length, "anti-vacuity: the failed mint WAS logged as a warning, so the spy sees this logger").toBeGreaterThanOrEqual(1);
+    const text = JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    for (const secret of [leaked, url, "manifest/video.m3u8"]) expect(text).not.toContain(secret);
   });
 });

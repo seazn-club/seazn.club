@@ -1,9 +1,9 @@
 import { v1, reply } from "@/server/api-v1/http";
 import { publicPollRateLimit } from "@/server/usecases/public";
 import { loadOverlayLiveData } from "@/server/overlay/load";
-import { relayPageAccess, relayParamsOf, type RelayPageAccess } from "@/server/overlay/relay-access";
-import { log } from "@/server/logger";
+import { readDoor, readsBaseTables } from "@/server/overlay/overlay-access";
 import { OVERLAY_PREVIEW_PARAM, OVERLAY_PREVIEW_VALUE } from "@/lib/overlay-preview";
+import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,28 +17,14 @@ type Ctx = { params: Promise<{ id: string }> };
 const LIVE_CACHE_CONTROL = "public, s-maxage=2, stale-while-revalidate=30";
 
 /** R2005 change 6 (fallback B): the relay answer names one session's programme phase and may carry a fixture that is
- *  not public, so no shared cache may hold it — never the edge's collapsing window above. */
+ *  not public, so no shared cache may hold it — never the edge's collapsing window above. The phone's answer (Stage A)
+ *  carries the same risk (a private fixture, read on a credential), so it takes the same header. */
 const RELAY_CACHE_CONTROL = "private, no-store";
 
 /** One value per name, or none: a repeated `sid` / `st` is not a relay request (`relayParamsOf`'s rule). */
 function single(url: URL, name: string): string | undefined {
   const all = url.searchParams.getAll(name);
   return all.length === 1 ? all[0] : undefined;
-}
-
-/** The relay access for this poll, or null. Unlike the PAGE (where a refusal is the opaque 404), every failure here —
- *  a refusal, and an error while checking — falls through to the public answer EXACTLY: the overlay must not go dark
- *  over its phase channel's fallback, and a bad token learns nothing it could not learn without one. */
-async function relayAccessOf(req: Request, id: string): Promise<RelayPageAccess | null> {
-  const url = new URL(req.url);
-  const params = relayParamsOf({ sid: single(url, "sid"), st: single(url, "st") });
-  if (!params) return null;
-  try {
-    return await relayPageAccess(id, params);
-  } catch (err) {
-    log.error({ err, fixtureId: id }, "overlay: relay access check failed, serving the public answer");
-    return null;
-  }
 }
 
 /** The stream overlay's one poll target (design §3.2): the public live
@@ -49,18 +35,24 @@ export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     await publicPollRateLimit(req);
     const { id } = await params;
-    // R2005: a verified composed session's compositor (sid + st, `relay-access.ts`) reads through the bypass and gets
-    // the phase its last stored beat carried (fallback B, compositor spec §4.3) — absent when the beat had none.
-    const access = await relayAccessOf(req, id);
-    if (access) {
-      const data = await loadOverlayLiveData(id, { relay: true });
-      const body = access.programmePhase ? { ...data, programmePhase: access.programmePhase } : data;
-      return reply(200, body, { "Cache-Control": RELAY_CACHE_CONTROL });
+    const url = new URL(req.url);
+    // Who reads is `overlay-access.ts`'s one decision (every refusal falls through to the public answer exactly).
+    // R2005: a verified composed session's compositor (sid + st) reads through the bypass and gets the phase its last
+    // stored beat carried (fallback B, compositor spec §4.3) — absent when the beat had none.
+    // Stage A: the phone (`host=phone` + its key) reads a private fixture too, and is no more cacheable by a shared cache
+    // than the relay's answer. Its read moves the sponsor rotation as every poll does; it records no airing.
+    const door = await readDoor(id, {
+      sid: single(url, "sid"), st: single(url, "st"), host: single(url, "host"), key: single(url, OVERLAY_KEY_PARAM),
+    });
+    if (door.door !== "public") {
+      const data = await loadOverlayLiveData(id, readsBaseTables(door) ? { relay: true } : {});
+      const phase = door.door === "relay" ? door.access.programmePhase : undefined;
+      return reply(200, phase ? { ...data, programmePhase: phase } : data, { "Cache-Control": RELAY_CACHE_CONTROL });
     }
     // R4 S5 fix round 1 (m6): `?preview=1` is the console preview's read-only door — the same answer, but its sponsor
     // plan writes no assignment and mints no short code. Every other poll (OBS, a third-party poller) plans AND writes (P3).
-    const readOnly = single(new URL(req.url), OVERLAY_PREVIEW_PARAM) === OVERLAY_PREVIEW_VALUE;
-    const data = await loadOverlayLiveData(id, { readOnly });
+    const preview = single(url, OVERLAY_PREVIEW_PARAM) === OVERLAY_PREVIEW_VALUE;
+    const data = await loadOverlayLiveData(id, preview ? { sponsors: "read-only" } : {});
     return reply(200, data, { "Cache-Control": LIVE_CACHE_CONTROL });
   });
 }

@@ -18,6 +18,9 @@ import "server-only";
 // removed first. The next state is written BEFORE the provider call it leads to, so a crash after the call is resumed by the stale
 // timeout, never by a blind second fetch.
 //
+// ONE REPLAY PER MATCH (Stage A Task 8, `joinStep`): a session whose recording came in several parts is joined into one copy by the
+// joiner (seazn-replay-join.ts); its earliest part carries it, the others wait and then leave the list. See the section below.
+//
 // THE CLOUDFLARE DELETE (the binding rule, 2026-11-20: 25 recordings were lost to a filtered listing): `deleteVideo` is called only
 // with the CLAIMED ROW's own `cf_video_id` — checked against its input at discovery (C6) — and only when the pure gate
 // (`cfDeleteGate`, inside `nextReplayStep`) says `verified_at + SEAZN_CF_DELETE_DELAY_MINUTES` has passed AND, with
@@ -33,7 +36,8 @@ import { sql, type Tx } from "@/lib/db";
 import { scrubScoreUrl } from "@/lib/scrub-score-url";
 import { log } from "@/server/logger";
 import {
-  FINALISATION_GRACE_SECONDS, SEAZN_CLAIM_LEASE_SECONDS, SEAZN_FETCH_URL_TTL_SECONDS, SEAZN_POLL_BACKSTOP_MINUTES,
+  FINALISATION_GRACE_SECONDS, SEAZN_CLAIM_LEASE_SECONDS, SEAZN_FETCH_URL_TTL_SECONDS, SEAZN_JOIN_DEADLINE_MARGIN_MINUTES,
+  SEAZN_JOIN_DEADLINE_SECONDS, SEAZN_JOIN_MAX_ATTEMPTS, SEAZN_POLL_BACKSTOP_MINUTES,
   SEAZN_REPLAY_CALL_TIMEOUT_MS, SEAZN_REPLAY_CLAIM_BATCH, SEAZN_REPLAY_DELAY_MINUTES, SEAZN_REPLAY_UNDECIDED_FALLBACK_HOURS,
   seaznHostedReplay,
 } from "@/server/relay/config";
@@ -45,11 +49,17 @@ import {
   type LiveMeasure, REPLAY_PARKED_AT, type ReplayRow, type ReplayRowState, type ReplayStep, nextReplayStep, pollOutcome, replayCopyTitle,
   replayFailure, replayFailureOutcome,
 } from "@/server/video/domain/replay-move";
+import { type JoinRole, joinJobKey, joinOverdue, joinRoleOf } from "@/server/video/domain/replay-join";
 import { partNumbers } from "@/server/video/domain/replay-parts";
+import { outputInputMatch } from "@/server/video/output-input";
 import { readReplayEntries } from "@/server/video/replay-entries";
-import type { ReplayHost } from "@/server/video/replay-ports";
+import type { JoinAnswer, RecordingJoiner, ReplayHost } from "@/server/video/replay-ports";
 import { seaznCostArmed } from "./seazn-cost";
 import { SEAZN_PASS_CALL_FLOOR_MS, SEAZN_PASS_LOGGED_IDS_MAX } from "./seazn-recordings";
+import {
+  type JoinColumns, type JoinPatch, type RecordingPart, copyExpectation, joinGivenUpPatch, joinedCopyFailedPatch, joinedReplaySource,
+  partsComplete, partsOf,
+} from "./seazn-replay-join";
 
 const MIN = 60_000;
 /** Review I3 (2026-11-22): every Cloudflare call the move makes gives up after SEAZN_REPLAY_CALL_TIMEOUT_MS, under the tick's 8 s
@@ -65,6 +75,11 @@ export interface SeaznReplayDeps {
   ingest: Pick<IngestProvider, "listInputVideos" | "createDownload" | "deleteVideo" | "playbackToken" | "capabilities">;
   replay: ReplayHost;
   tokenCache: PlaybackTokenCache;
+  /** Stage A Task 8: joins a session's recording parts into one replay (seazn-replay-join.ts, video/domain/replay-join.ts). The
+   *  tick passes the process's joiner (a getter); with no such property, every part moves as its own replay, as before Task 8.
+   *  Null (fix round 1, I5: the join is not configured): a session's parts move on their own, one replay each. Read only by a
+   *  two-part session's lead, so a getter that throws fails that lead (counted, retried), never the run. */
+  joiner?: RecordingJoiner | null;
 }
 export interface SeaznReplayOpts { now: Date; budgetMs: number; orgIds?: readonly string[]; wallClock?: () => number }
 
@@ -107,9 +122,10 @@ export async function runSeaznReplays(deps: SeaznReplayDeps, opts: SeaznReplayOp
 
 interface DiscoveryInput { id: string; session_id: string; org_id: string; fixture_id: string; uid: string; session_created_at: Date }
 
-/** The programme inputs discovery lists now (G-A, G-F), oldest session first. The inputs side is V542's discovery index's
- *  predicate (review m4), so it is read through that index rather than scanned every minute (seazn-replays-migration.test.ts
- *  explains this very statement). */
+/** The OUTPUT inputs discovery lists now (G-A, G-F; Stage A Task 6: video/output-input.ts — the programme input of a composed
+ *  session, the camera of a passthrough one), oldest session first. The inputs side is V563's discovery index's predicate (review
+ *  m4), so it is read through that index rather than scanned every minute (seazn-replays-migration.test.ts explains this very
+ *  statement); the role is the session's mode's, a condition on the joined session row. */
 export function replayDiscoveryQuery(exec: typeof sql | Tx, a: { now: Date; orgIds?: readonly string[] }) {
   const graceCut = new Date(a.now.getTime() - FINALISATION_GRACE_SECONDS * 1000);
   const decidedCut = new Date(a.now.getTime() - SEAZN_REPLAY_DELAY_MINUTES * MIN);
@@ -119,7 +135,7 @@ export function replayDiscoveryQuery(exec: typeof sql | Tx, a: { now: Date; orgI
       from fixture_stream_inputs i
       join fixture_stream_sessions s on s.id = i.session_id
       join fixtures f on f.id = s.fixture_id
-     where s.destination_kind = 'seazn' and i.role = 'programme' and i.ingest_input_id is not null
+     where s.destination_kind = 'seazn' and ${outputInputMatch(exec)} and i.ingest_input_id is not null
        and i.replays_discovered_at is null and s.state in ${exec([...TERMINAL_STATES])}
        and coalesce(s.ended_at, s.created_at) < ${graceCut}
        and ((f.finished_at is not null and f.finished_at <= ${decidedCut})
@@ -249,6 +265,7 @@ export function replayClaimQuery(exec: typeof sql | Tx, a: { now: Date; leaseUnt
         for update skip locked)
     returning id, org_id, session_id, cf_video_id, state, state_at, recorded_at, bunny_video_id, verified_at, cf_deleted_at,
               bunny_cleaned_at, deleted_at, cf_duration_seconds, cf_height, attempts,
+              join_key, join_uids, join_video_id, join_started_at, join_attempts,
               (select s.ended_at from fixture_stream_sessions s where s.id = fixture_video_replays.session_id) as session_ended_at,
               (select d.live_measured_through::text from fixture_video_delivery d
                 where d.session_id = fixture_video_replays.session_id) as live_measured_through`;
@@ -258,9 +275,10 @@ interface ClaimedDbRow {
   id: string; org_id: string; session_id: string; cf_video_id: string; state: ReplayRowState; state_at: Date; recorded_at: Date;
   bunny_video_id: string | null; verified_at: Date | null; cf_deleted_at: Date | null; bunny_cleaned_at: Date | null;
   deleted_at: Date | null; cf_duration_seconds: number | null; cf_height: number | null; attempts: number;
+  join_key: string | null; join_uids: string[] | null; join_video_id: string | null; join_started_at: Date | null; join_attempts: number;
   session_ended_at: Date | null; live_measured_through: string | null;
 }
-interface Claimed extends ReplayRow {
+interface Claimed extends ReplayRow, JoinColumns {
   id: string; orgId: string; sessionId: string; cfVideoId: string;
   /** The delete gate's session facts (Phase 3 review I1): when the session ended, and the last UTC day its Cloudflare minutes were
    *  measured through. */
@@ -275,10 +293,13 @@ function claimedOf(r: ClaimedDbRow): Claimed {
     cfDeletedAt: dateOrNull(r.cf_deleted_at), bunnyCleanedAt: dateOrNull(r.bunny_cleaned_at), deletedAt: dateOrNull(r.deleted_at),
     cfDurationSeconds: r.cf_duration_seconds, cfHeight: r.cf_height, attempts: r.attempts,
     sessionEndedAt: dateOrNull(r.session_ended_at), liveMeasuredThrough: dayOf(r.live_measured_through),
+    joinKey: r.join_key, joinUids: r.join_uids, joinVideoId: r.join_video_id, joinStartedAt: dateOrNull(r.join_started_at),
+    joinAttempts: r.join_attempts,
   };
 }
 
-interface Patch {
+/** Stage A Task 8 (V564): the lead's join columns. Never a part's own length or height: those are its recording's (C2). */
+interface Patch extends JoinPatch {
   state?: ReplayRowState; state_at?: Date; bunny_video_id?: string | null; length_seconds?: number | null; attempts?: number;
   next_attempt_at?: Date; cf_deleted_at?: Date; verified_at?: Date; bunny_cleaned_at?: Date;
 }
@@ -359,31 +380,38 @@ async function keepCollection(orgId: string, made: string): Promise<string> {
  *  fetch. The org's first collection is made with NO transaction open (review I3: a provider call never holds a pooled
  *  connection): read, made on the host, then stored only if no other run stored one first. The stored one wins; a spare made by
  *  a race is left empty on the host and logged by its id. Each step's failure is logged by its own name, a database one by its
- *  class alone (review m3). */
-async function fetchCopy(run: Run, row: Claimed): Promise<Outcome> {
-  if (!run.canCall()) return defer(run, row);
+ *  class alone (review m3). The collection step is `orgCollection`, shared with the join (Stage A Task 8): a failure there is
+ *  the row's failure, already written, and comes back as the handler's outcome. */
+async function orgCollection(run: Run, row: Claimed): Promise<{ id: string } | { outcome: Outcome }> {
   let collectionId: string | undefined;
   try {
     collectionId = (await sql<{ collection_id: string }[]>`select collection_id from org_video_collections where org_id = ${row.orgId}`)[0]?.collection_id;
   } catch (err) {
-    return failure(run, row, "read_collection", err, "db");
+    return { outcome: await failure(run, row, "read_collection", err, "db") };
   }
-  if (collectionId === undefined) {
-    let made: string;
-    try {
-      made = await run.deps.replay.createCollection(row.orgId);
-    } catch (err) {
-      return failure(run, row, "create_collection", err);
-    }
-    try {
-      collectionId = await keepCollection(row.orgId, made);
-    } catch (err) {
-      return failure(run, row, "store_collection", err, "db");
-    }
-    if (collectionId !== made) {
-      log.warn({ orgId: row.orgId, collectionId: made, kept: collectionId }, "seazn replays: another run stored this org's first collection first — the spare one is left empty on the host");
-    }
+  if (collectionId !== undefined) return { id: collectionId };
+  let made: string;
+  try {
+    made = await run.deps.replay.createCollection(row.orgId);
+  } catch (err) {
+    return { outcome: await failure(run, row, "create_collection", err) };
   }
+  try {
+    collectionId = await keepCollection(row.orgId, made);
+  } catch (err) {
+    return { outcome: await failure(run, row, "store_collection", err, "db") };
+  }
+  if (collectionId !== made) {
+    log.warn({ orgId: row.orgId, collectionId: made, kept: collectionId }, "seazn replays: another run stored this org's first collection first — the spare one is left empty on the host");
+  }
+  return { id: collectionId };
+}
+
+async function fetchCopy(run: Run, row: Claimed): Promise<Outcome> {
+  if (!run.canCall()) return defer(run, row);
+  const collection = await orgCollection(run, row);
+  if ("outcome" in collection) return collection.outcome;
+  const collectionId = collection.id;
   let url: string;
   try {
     url = await signDownload({ ingest: run.deps.ingest, tokenCache: run.deps.tokenCache }, row.cfVideoId, run.now, SEAZN_FETCH_URL_TTL_SECONDS, TIMED);
@@ -463,7 +491,10 @@ const STEPS: { readonly [K in ReplayStep["kind"]]: Handler<K> } = {
     } catch (err) {
       return failure(run, row, "poll_state", err);
     }
-    const o = pollOutcome(row, copy, run.now);
+    // Stage A Task 8 (C2): a joined copy is checked against its parts' own figures, read now; every other copy against its row's.
+    const o = pollOutcome(await copyExpectation(sql, row), copy, run.now);
+    // I3: a joined copy that is lost or fails is a failed join attempt (the next join is a new job; at the cap, the parts go alone).
+    const joinFailed: JoinPatch = o.kind === "lost" || o.kind === "failed" ? joinedCopyFailedPatch(row) : {};
     switch (o.kind) {
       case "processing":
         await write(row, "encoding", { next_attempt_at: o.nextAttemptAt });
@@ -483,7 +514,9 @@ const STEPS: { readonly [K in ReplayStep["kind"]]: Handler<K> } = {
         run.out.failed++;
         const f = replayFailure(row, run.now);
         log.warn({ replayId: row.id, videoId: row.cfVideoId, guid, reason: o.reason, attempts: f.attempts }, "seazn replays: the host's copy failed the check — it is removed, and the move starts again after the backoff");
-        if (!(await write(row, "encoding", { state: "failed", state_at: run.now, attempts: f.attempts, next_attempt_at: f.nextAttemptAt }))) return dropped(row, "encoding");
+        if (!(await write(row, "encoding", { state: "failed", state_at: run.now, attempts: f.attempts, next_attempt_at: f.nextAttemptAt, ...joinFailed }))) {
+          return dropped(row, "encoding");
+        }
         row.state = "failed";
         try {
           await run.deps.replay.remove(guid);
@@ -496,7 +529,9 @@ const STEPS: { readonly [K in ReplayStep["kind"]]: Handler<K> } = {
         return "done";
       }
       case "lost":
-        if (!(await write(row, "encoding", { state: "found", state_at: run.now, bunny_video_id: null, next_attempt_at: run.now }))) return dropped(row, "encoding");
+        if (!(await write(row, "encoding", { state: "found", state_at: run.now, bunny_video_id: null, next_attempt_at: run.now, ...joinFailed }))) {
+          return dropped(row, "encoding");
+        }
         moved(run, row, { state: "found", bunnyVideoId: null });
         log.warn({ replayId: row.id, guid }, "seazn replays: the host no longer holds the copy — the move starts again");
         return "done";
@@ -597,8 +632,225 @@ const STEPS: { readonly [K in ReplayStep["kind"]]: Handler<K> } = {
 const liveMeasureOf = (run: Run, row: Claimed): LiveMeasure =>
   run.measureLive ? { measured: true, sessionEndedAt: row.sessionEndedAt, measuredThrough: row.liveMeasuredThrough } : { measured: false };
 
+// ─── Stage A Task 8: one replay per match ────────────────────────────────────────────────────────────────────────────────
+// A session whose recording came in several parts (a phone that dropped for longer than the input's recording timeout) is joined
+// into one replay: its earliest part, the LEAD, runs the join in `fetching` — the state the webhook's stray check leaves alone, so
+// a joined copy arriving before the lead names it is never taken for a stray — and carries the joined copy through the move's own
+// states; every other part waits, and leaves the list once the lead's copy is verified (video/domain/replay-join.ts). No part's
+// recording is deleted before then, and none that is not in the copy: a follower is deleted by the cleanup step, behind the lead's
+// own `verified_at` and the delete gate, only when its uid is in the lead's `join_uids`.
+//
+// THE JOB (fix round 1; V564's columns on the lead): the lead starts a job by making the replay-host video it will be uploaded into
+// (`join_video_id`, ours), then writing the job's key, parts and start (`join_key`, `join_uids`, `join_started_at`). Every later
+// sweep asks the joiner after THAT key, whatever happened in between: the key moves only when the join FAILED (I1) — the joiner
+// answered failed, the job outlived its deadline (I2), or its copy was lost or failed its check (I3) — each counted in
+// `join_attempts`. Before a new key starts, the old job is discarded and its video removed (only the move's own video). At
+// SEAZN_JOIN_MAX_ATTEMPTS, on a failure that cannot do better (`final`), or with no joiner configured, the join is given up and
+// every part moves on its own, one replay each (I5): a replay is never lost to the join.
+
+
+/** The states in which a row may have a join role at all (a lead before its copy, a follower still waiting): every other row is
+ *  the transition table's, and costs no read. */
+const JOIN_STATES: ReadonlySet<ReplayRowState> = new Set(["found", "downloading", "fetching"]);
+
+/** The row's role in its session's join, or null when it has none (no joiner property, or a state no role applies to). The joiner
+ *  is not READ here, only its presence: a getter that builds it (the tick's) runs in `leadJoin`, where a refusal is that lead's. */
+async function joinRole(run: Run, row: Claimed): Promise<{ role: JoinRole; parts: RecordingPart[] } | null> {
+  if (!JOIN_STATES.has(row.state) || !("joiner" in run.deps)) return null;
+  const parts = await partsOf(sql, row.sessionId);
+  const members = parts.map((p) => ({
+    id: p.replayId, uid: p.uid, state: p.state, recordedAt: p.startedAt, foundAt: p.foundAt, verifiedAt: p.verifiedAt, deletedAt: p.deletedAt,
+    joinUids: p.joinUids, joinAttempts: p.joinAttempts,
+  }));
+  const role = joinRoleOf(row.id, members, await partsComplete(sql, row.sessionId), run.now);
+  if (role.kind === "alone" && role.discoveryGivenUp) {
+    log.warn({ replayId: row.id }, "seazn replays: the input was never marked discovered within the bound — this part moves on its own");
+  }
+  return role.kind === "alone" ? null : { role, parts };
+}
+
+/** The job the lead runs now, when one is in flight: its key, parts and video. A key written for an earlier attempt is not. */
+function jobInFlight(row: Claimed, parts: readonly RecordingPart[]): { key: string; parts: RecordingPart[]; videoId: string } | null {
+  if (row.joinKey === null || row.joinUids === null || row.joinVideoId === null) return null;
+  if (row.joinKey !== joinJobKey(row.sessionId, row.joinAttempts, row.joinUids)) return null;
+  const byUid = new Map(parts.map((p) => [p.uid, p]));
+  const held = row.joinUids.map((u) => byUid.get(u));
+  if (held.some((p) => p === undefined)) return null;
+  return { key: row.joinKey, parts: held as RecordingPart[], videoId: row.joinVideoId };
+}
+
+/** The lead's join: `fetching` first, then the job in flight (or a new one), then the joiner's answer. */
+async function leadJoin(run: Run, row: Claimed, parts: readonly RecordingPart[], newParts: readonly string[]): Promise<Outcome> {
+  if (!run.canCall()) return defer(run, row);
+  let joiner: RecordingJoiner | null;
+  try {
+    joiner = run.deps.joiner ?? null;   // the tick's getter runs here: a malformed setting is this lead's failure, retried
+  } catch (err) {
+    // Fix round 2: a malformed join setting (the relay's own app, no FLY_API_TOKEN) is no reason to park a match: no retry can
+    // mend it, so the join is given up and every part moves on its own. Logged by the error's class only.
+    log.warn({ replayId: row.id, errClass: errClass(err) }, "seazn replays: the join's settings are malformed — the join is given up");
+    return giveUpJoin(run, row, "join_config");
+  }
+  if (joiner === null) return giveUpJoin(run, row, "join_off");
+  if (row.state !== "fetching") {
+    const from = row.state;
+    if (!(await write(row, from, { state: "fetching", state_at: run.now }))) return dropped(row, from);
+    moved(run, row, { state: "fetching" });
+  }
+  let job = jobInFlight(row, parts);
+  if (job === null) {
+    const started = await startJob(run, row, joiner, parts.filter((p) => newParts.includes(p.uid)));
+    if (typeof started === "string") return started;
+    job = started;
+  }
+  let answer: JoinAnswer;
+  try {
+    answer = await joinedReplaySource(job.parts, joiner, { jobKey: job.key, videoId: job.videoId, ...TIMED });
+  } catch (err) {
+    // Transient: the row's backoff; the same key is asked again (I1).
+    return failure(run, row, "join", err);
+  }
+  if (answer.state === "inprogress") {
+    if (joinOverdue(row.joinStartedAt, run.now, SEAZN_JOIN_DEADLINE_SECONDS, SEAZN_JOIN_DEADLINE_MARGIN_MINUTES)) return joinAttemptFailed(run, row, "overdue", false);
+    await write(row, "fetching", { next_attempt_at: run.now });
+    return "done";
+  }
+  if (answer.state === "failed") return joinAttemptFailed(run, row, answer.reason, answer.final);
+  if (answer.source.videoId !== job.videoId) return joinAttemptFailed(run, row, "not_the_job_video", false);
+  return holdJoinedCopy(run, row, job.parts.length, job.videoId);
+}
+
+/** A new job: the earlier one (if any) discarded and its video removed FIRST — a failure there is transient and the new key waits
+ *  for it (I1) — then the job's video made, then its key, parts and start written. Answers the job, or the handler's outcome. */
+async function startJob(
+  run: Run, row: Claimed, joiner: RecordingJoiner, parts: readonly RecordingPart[],
+): Promise<{ key: string; parts: RecordingPart[]; videoId: string } | Outcome> {
+  try {
+    await releaseJob(run, joiner, row);
+  } catch (err) {
+    return failure(run, row, "join_release", err);
+  }
+  if (parts.length < 2) return giveUpJoin(run, row, "parts_moved_alone");
+  const collection = await orgCollection(run, row);
+  if ("outcome" in collection) return collection.outcome;
+  const uids = parts.map((p) => p.uid);
+  const key = joinJobKey(row.sessionId, row.joinAttempts, uids);
+  let videoId: string;
+  try {
+    videoId = await run.deps.replay.createVideo({ collectionId: collection.id, title: replayCopyTitle(row.sessionId, row.cfVideoId) });
+  } catch (err) {
+    return failure(run, row, "join_video", err);
+  }
+  const patch: Patch = { join_key: key, join_uids: uids, join_video_id: videoId, join_started_at: run.now };
+  let held: boolean;
+  try {
+    held = await write(row, "fetching", patch);
+  } catch (err) {
+    await removeQuietly(run, row, videoId);
+    throw err;
+  }
+  if (!held) {
+    await removeQuietly(run, row, videoId);
+    return dropped(row, "fetching");
+  }
+  Object.assign(row, { joinKey: key, joinUids: uids, joinVideoId: videoId, joinStartedAt: run.now } satisfies Partial<JoinColumns>);
+  log.info({ replayId: row.id, parts: uids.length, joinAttempt: row.joinAttempts, videoId }, "seazn replays: a join job started");
+  return { key, parts: [...parts], videoId };
+}
+
+/** The row's earlier job, gone: its run stopped (`discard`) and its video removed — the move's own video, never another. Throws
+ *  when either cannot be done now. */
+async function releaseJob(run: Run, joiner: RecordingJoiner, row: Claimed): Promise<void> {
+  if (row.joinKey !== null) await joiner.discard(row.joinKey, TIMED);
+  if (row.joinVideoId !== null && row.joinVideoId !== row.bunnyVideoId) await run.deps.replay.remove(row.joinVideoId);
+}
+
+/** A failed join attempt (I1-I3): counted on the lead; at the cap — or at once for a failure no attempt can do better — the join
+ *  is given up. Otherwise the row backs off and the next attempt is a new key. No part is touched. */
+async function joinAttemptFailed(run: Run, row: Claimed, reason: string, final: boolean): Promise<Outcome> {
+  const n = final ? SEAZN_JOIN_MAX_ATTEMPTS : row.joinAttempts + 1;
+  if (n >= SEAZN_JOIN_MAX_ATTEMPTS) return giveUpJoin(run, row, reason);
+  run.out.failed++;
+  const minutes = Math.min(2 ** n, 60);
+  log.warn({ replayId: row.id, reason, joinAttempts: n }, "seazn replays: a join attempt failed — the next attempt is a new job");
+  await write(row, "fetching", { join_attempts: n, next_attempt_at: new Date(run.now.getTime() + minutes * MIN) });
+  return "done";
+}
+
+/** The join given up (I5): the last job discarded and its video removed (best effort: a stray video is the webhook's), the join's
+ *  columns cleared, and the lead back to `found` — from there every part of the session moves on its own, one replay each. */
+async function giveUpJoin(run: Run, row: Claimed, reason: string): Promise<Outcome> {
+  run.out.failed++;
+  let joiner: RecordingJoiner | null = null;
+  try {
+    joiner = run.deps.joiner ?? null;
+  } catch {
+    // A joiner that cannot be built has no job to stop.
+  }
+  if (joiner !== null && row.joinKey !== null) {
+    await joiner.discard(row.joinKey, TIMED).catch((err: unknown) => {
+      log.warn({ replayId: row.id, errClass: errClass(err) }, "seazn replays: a given-up join job could not be stopped — it ends at its own deadline");
+    });
+  }
+  if (row.joinVideoId !== null && row.joinVideoId !== row.bunnyVideoId) await removeQuietly(run, row, row.joinVideoId);
+  const from = row.state;
+  if (!(await write(row, from, { ...joinGivenUpPatch(), state: "found", state_at: run.now, next_attempt_at: run.now }))) return dropped(row, from);
+  moved(run, row, { state: "found" });
+  Object.assign(row, { joinKey: null, joinUids: null, joinVideoId: null, joinStartedAt: null, joinAttempts: SEAZN_JOIN_MAX_ATTEMPTS } satisfies JoinColumns);
+  log.warn({ replayId: row.id, reason }, "seazn replays: the join is given up — each part of the match moves on its own, one replay each");
+  return "again";
+}
+
+/** The joiner's video holds the joined file: the lead holds it as its copy (`encoding`), checked against the parts' own figures. */
+async function holdJoinedCopy(run: Run, row: Claimed, partCount: number, guid: string): Promise<Outcome> {
+  const patch: Patch = { state: "encoding", state_at: run.now, bunny_video_id: guid, next_attempt_at: new Date(run.now.getTime() + SEAZN_POLL_BACKSTOP_MINUTES * MIN) };
+  let held: boolean;
+  try {
+    held = await write(row, "fetching", patch);
+  } catch (err) {
+    // Nothing may stay on the host that no row names: the next join makes the copy again.
+    await removeQuietly(run, row, guid);
+    throw err;
+  }
+  if (!held) {
+    await removeQuietly(run, row, guid);
+    return dropped(row, "fetching");
+  }
+  moved(run, row, { state: "encoding", bunnyVideoId: guid });
+  log.info({ replayId: row.id, guid, parts: partCount }, "seazn replays: the session's parts were joined — the lead holds the one copy");
+  return "done";
+}
+
+/** A follower whose lead's copy (which holds it) is verified: it leaves the list as a joined `deleted` row carrying the lead's
+ *  `verified_at`, and its next step is the move's own cleanup, which deletes its recording behind the delete gate. */
+async function followerJoined(run: Run, row: Claimed, verifiedAt: Date): Promise<Outcome> {
+  if (!(await write(row, "found", { state: "deleted", state_at: run.now, verified_at: verifiedAt, next_attempt_at: run.now }))) return dropped(row, "found");
+  moved(run, row, { state: "deleted" });
+  row.verifiedAt = verifiedAt;
+  return "again";
+}
+
+/** The join's step for this row, or null when the transition table's applies. */
+async function joinStep(run: Run, row: Claimed): Promise<Outcome | null> {
+  const joined = await joinRole(run, row);
+  if (joined === null) return null;
+  switch (joined.role.kind) {
+    case "lead": return leadJoin(run, row, joined.parts, joined.role.parts.map((m) => m.uid));
+    case "wait":
+      await write(row, row.state, { next_attempt_at: joined.role.until });
+      return "done";
+    case "follower_joined": return followerJoined(run, row, joined.role.verifiedAt);
+    case "alone": return null;
+  }
+}
+
 async function stepRow(run: Run, row: Claimed): Promise<void> {
   for (let n = 0; n < MAX_STEPS_PER_ROW; n++) {
+    const joined = await joinStep(run, row);
+    if (joined !== null) {
+      if (joined === "done") return;
+      continue;
+    }
     const step = nextReplayStep(row, run.now, liveMeasureOf(run, row));
     const handler = STEPS[step.kind] as Handler<typeof step.kind>;
     if ((await handler(run, row, step as never)) === "done") return;

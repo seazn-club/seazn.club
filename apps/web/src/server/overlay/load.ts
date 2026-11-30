@@ -22,7 +22,7 @@ import { publicFixture } from "@/server/usecases/public";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentDerived, RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
 import type { BreakOpened, SponsorPlan } from "@/lib/sponsor-plan";
-import { loadFixtureSponsorPlan } from "@/server/sponsors/assign";
+import { loadFixtureSponsorPlan, type SponsorWrites } from "@/server/sponsors/assign";
 import {
   buildOverlayRecent,
   cricketBundlePersonIdsIn,
@@ -278,14 +278,14 @@ async function relayFixtureRow(fixtureId: string): Promise<PublicRow> {
  * BEST EFFORT, like everything here: a sponsor failure costs the overlay its cards, never its scorebug.
  *
  * `foldedThrough` is the `last_seq` this bundle was folded at — the ROW's, which on the public door is a cached doc up to
- * 30 s behind the relay door's (fix round 1, I1): nothing past it is ever taken for undone. `readOnly` is the console's
- * preview (`?preview=1`, fix round 1, m6): planned, never written.
+ * 30 s behind the relay door's (fix round 1, I1): nothing past it is ever taken for undone. `sponsors` says what the
+ * read may write (`SponsorWrites`): the console's preview (`?preview=1`, fix round 1, m6) writes nothing.
  */
 async function sponsorPlanOrNull(
   fixtureId: string,
   bundle: CachedOverlay,
   foldedThrough: number | null,
-  readOnly: boolean,
+  sponsors: SponsorWrites,
 ): Promise<SponsorPlan> {
   try {
     return await loadFixtureSponsorPlan(
@@ -297,7 +297,7 @@ async function sponsorPlanOrNull(
         complete: bundle.breaksComplete,
         foldedThrough: bundle.folded === null ? null : foldedThrough,
       },
-      { readOnly },
+      { sponsors },
     );
   } catch (err) {
     log.error({ err, fixtureId }, "overlay: sponsor plan failed, serving no sponsor cards");
@@ -308,8 +308,9 @@ async function sponsorPlanOrNull(
 export interface OverlayLoadOptions {
   /** The caller passed `relayPageAccess`: read the row off the base tables and fold under the relay namespace. */
   relay?: boolean;
-  /** The console's preview (`?preview=1`): the sponsor plan is read-only — no assignment or short code is written. */
-  readOnly?: boolean;
+  /** What the read may write to the sponsor tables. "read-only" is the console's preview (`?preview=1`). Default
+   *  "record": every other read, the phone's included (its assignments move the rotation; it records no airing). */
+  sponsors?: SponsorWrites;
 }
 
 export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOptions = {}): Promise<OverlayLiveData> {
@@ -320,7 +321,7 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
   const personOf = await overlayPersonOf(row, bundle);
   const recent = recentOrEmpty(row, bundle, personOf);
   const cricket = cricketBundleNamed(bundle, personOf);
-  const sponsorPlan = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, opts.readOnly === true);
+  const sponsorPlan = await sponsorPlanOrNull(fixtureId, bundle, row.last_seq, opts.sponsors ?? "record");
   const live = projectOverlayLiveData({
     row,
     folded: bundle.folded,

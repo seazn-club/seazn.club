@@ -12,7 +12,7 @@ import { channelStatus } from "../youtube-connect-panel";
 import { useSharedPhoneSession } from "../stream-session-provider";
 import { useTabReturn } from "../use-tab-return";
 import type { Currency } from "@/lib/currency";
-import { effectiveStreamMode } from "@/lib/stream-settings";
+import { effectiveStreamMode, SCORE_CHOICE_OFFERED, STAGE_A_START_MODE } from "@/lib/stream-settings";
 import { renderSeaznQr, type SeaznQr } from "@/lib/seazn-qr";
 import {
   PRESENCE_WATCH_START,
@@ -537,7 +537,9 @@ export function PhoneTab({
       // cannot run it (the same rule the phone's start and the automatic start resolve, `effectiveStreamMode`) — and,
       // for the score, the style the picker shows and the timing Score timing shows (m2: carried, so Go live never races
       // the timing's own save — the session copies what the organiser saw).
-      const mode = effectiveStreamMode(score.stored, score.available);
+      // Stage A (decisions 21, 22): the start names the camera; the phone draws the score. The stored choice is read only
+      // where `SCORE_CHOICE_OFFERED` brings the choice back.
+      const mode = SCORE_CHOICE_OFFERED ? effectiveStreamMode(score.stored, score.available) : STAGE_A_START_MODE;
       await apiV1(`/api/v1/fixtures/${fixtureId}/stream-sessions`, {
         method: "POST",
         json:

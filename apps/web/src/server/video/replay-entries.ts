@@ -18,6 +18,7 @@ import "server-only";
 import { sql, type Tx } from "@/lib/db";
 import { TERMINAL_STATES } from "@/server/relay/domain/session";
 import type { ReplayEntry } from "./domain/replay-parts";
+import { outputInputMatch } from "./output-input";
 
 export interface PendingRecordings {
   sessionId: string;
@@ -54,7 +55,7 @@ export async function readReplayEntries(
         join fixture_stream_inputs i on i.id = v.input_row_id
         join fixture_stream_sessions s on s.id = i.session_id
        where s.fixture_id = ${a.fixtureId} ${inOrg}
-         and s.destination_kind = 'seazn' and i.role = 'programme' and s.state in ${exec([...TERMINAL_STATES])}
+         and s.destination_kind = 'seazn' and ${outputInputMatch(exec)} and s.state in ${exec([...TERMINAL_STATES])}
     ), listed as (
       select r.cf_video_id, r.session_id, s.created_at as session_created_at, r.recorded_at, r.part_no, r.state,
              (r.state = 'deleted' or r.deleted_at is not null) as removed, ${listedVideo} as listed_video
@@ -113,7 +114,7 @@ export async function readPublicReplayEntriesMany(
         join fixture_stream_inputs i on i.id = v.input_row_id
         join fixture_stream_sessions s on s.id = i.session_id
        where s.fixture_id in ${ids}
-         and s.destination_kind = 'seazn' and i.role = 'programme' and s.state in ${exec([...TERMINAL_STATES])}
+         and s.destination_kind = 'seazn' and ${outputInputMatch(exec)} and s.state in ${exec([...TERMINAL_STATES])}
     ), listed as (
       select r.fixture_id, r.cf_video_id, r.session_id, s.created_at as session_created_at, r.recorded_at, r.part_no, r.state,
              (r.state = 'deleted' or r.deleted_at is not null) as removed,

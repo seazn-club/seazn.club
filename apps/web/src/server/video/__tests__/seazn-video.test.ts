@@ -200,6 +200,25 @@ describe.skipIf(!HAS_DB)("seaznFixtureVideo — a fixture's Seazn video for the 
     expect(r.mint.mock.calls.length, "an empty fixture mints nothing").toBe(before);
   });
 
+  // Stage A (plan Task 6, owner decision 22): a Seazn match starts passthrough, and its camera input becomes the output — so the
+  // player signs the camera, the one input the session has.
+  it("player signs the camera input", async () => {
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    await pairPresentPhone(f, { at: r.deps.now() });
+    const { sessionId: sid } = await createSession(r.auth, f, { mode: "passthrough", targetId: r.seazn }, r.deps);
+    const [cam] = await sql<{ uid: string }[]>`select ingest_input_id as uid from fixture_stream_inputs where session_id = ${sid} and role = 'camera'`;
+    expect(cam?.uid, "PREMISE: the camera input has a uid").toBeTruthy();
+    r.clock.now += 4_000;   // the fake input connects 3 s after its create
+    await currentSession(r.auth, f, r.deps);
+    expect(await stateOf(sid), "PREMISE: the passthrough session is live").toBe("live");
+    const answer = await read(r, f);
+    expect(answer.live, "a live Seazn passthrough session has a live").not.toBeNull();
+    expect(signedUid(answer.live!.src), "the camera input is what viewers play").toBe(cam!.uid);
+    expect(PublicFixtureVideo.parse(answer)).toEqual(answer);
+    expect(await readOrg(r, f)).toEqual(answer);
+  });
+
   it("live is null for every other state of the latest session, in its real order: warming (before the playing beat), then live, then ending (Stop), then completed", async () => {
     const r = await rig();
     const f = r.fixtureIds[0];

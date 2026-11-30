@@ -27,13 +27,14 @@ import { captureError } from "@/lib/sentry";
 import { courtMinAppVersion, POLL_FAR_SECONDS, POLL_NEAR_SECONDS } from "@/server/relay/config";
 import { deferred } from "@/lib/deferred";
 import { courtLatchedStart, startingOfCurrent, type CourtFocus, type CourtMatchFacts } from "@/server/relay/domain/court-stream";
-import { ACTIVE_STATES, isActive, type SessionState } from "@/server/relay/domain/session";
+import { ACTIVE_STATES, isActive } from "@/server/relay/domain/session";
 import {
   captureCommon, captureOrigin, DEST_MAX, fitText, holderOf, HTTPS_ORIGIN, isForeignKeyViolation, judgeOpenSession, LABEL_MAX, latestSession,
   phoneStartRefusal, runBeat, sessionDescriptor, startOverSession, waitingFieldsOf,
-  type Beat, type BeatAnswer, type BeatScope, type CaptureCommon, type Descriptor, type Exec, type LatestSession, type MetSession, type NamedRow,
-  type OpenRow,
+  type Beat, type BeatAnswer, type BeatScope, type CaptureCommon, type CommonSession, type Descriptor, type Exec, type LatestSession,
+  type MetSession, type NamedRow, type OpenRow,
 } from "./capture-phone";
+import { STAGE_A_START_MODE, scoreSourceOf } from "@/lib/stream-settings";
 import { provideDeviceLinkForPhone, type HolderVerifiedCode, type PhoneScoringLink } from "./device-links";
 import { captureStageOf } from "./capture-stage";
 import { asFixtureCode, courtFocusOf, linkOpenAt, matchLabelOf, type ResolvedCourtCode } from "./court-stream-codes";
@@ -84,7 +85,7 @@ export function courtClaimRefusal(appVersion: string): CaptureRefusalError | nul
 /** The court's current session: its link's newest ACTIVE session, whichever match (`courtFocus`'s `current`). */
 async function courtOpenSession(exec: Exec, linkId: string): Promise<OpenRow | null> {
   const [row] = await exec<OpenRow[]>`
-    select id, state, first_ingest_at, start_cause, pairing_id, ending_at from fixture_stream_sessions
+    select id, state, first_ingest_at, start_cause, pairing_id, ending_at, mode from fixture_stream_sessions
      where court_link_id = ${linkId} and state in ${sql([...ACTIVE_STATES])}
      order by created_at desc, id desc limit 1`;
   return row ?? null;
@@ -93,7 +94,7 @@ async function courtOpenSession(exec: Exec, linkId: string): Promise<OpenRow | n
 /** One session, as the descriptor reads it (capture-phone's `latestSession` columns), its pairing's phone while current. */
 async function sessionById(sid: string): Promise<(LatestSession & { fixture_id: string }) | null> {
   const [row] = await sql<(LatestSession & { fixture_id: string })[]>`
-    select s.id, s.fixture_id, s.state, s.end_reason, s.fail_reason, s.theme_id, s.warming_at, s.created_at, s.max_duration_minutes,
+    select s.id, s.fixture_id, s.state, s.end_reason, s.fail_reason, s.theme_id, s.warming_at, s.created_at, s.max_duration_minutes, s.mode,
            p.phone, p.slot as phone_slot
       from fixture_stream_sessions s
       left join fixture_stream_pairings p on p.id = s.pairing_id and p.ended_at is null
@@ -119,9 +120,12 @@ const subjectOf = (focus: CourtFocus): string | null => focus.current?.fixtureId
  * destination and `autoAllowed: true`; with none, the idle court: its name as the label, its link's zone, no scheduled
  * start, no overlay, the far cadence. Either way capped at the near cadence while the link is live (`courtCadence`).
  * `court` is the court's name; `next` the next streamed match not yet started.
+ * Stage A: the subject match's overlay url is keyed by the COURT code (`court:` scope), so it dies with the court's code;
+ * the idle court has no match to draw, so `overlayUrl` is null and `scoreSource` still names who would draw it (Review
+ * Focus 2: the phone draws nothing and does not error).
  */
 export async function courtCommon(
-  court: ResolvedCourtCode, code: string, view: CourtView, s: { open: SessionState | null; themeId: string | null },
+  court: ResolvedCourtCode, code: string, view: CourtView, s: CommonSession,
   deps: SessionDeps, now: Date, startingFixtureId: string | null = null,
 ): Promise<CourtCommon> {
   const [link] = await sql<{ tz: string; target_label: string | null }[]>`
@@ -134,12 +138,15 @@ export async function courtCommon(
   const destinationName = link.target_label === null ? null : fitText(link.target_label, DEST_MAX);
   const subject = subjectOf(view.focus);
   const origin = captureOrigin(deps);
-  const subjectCommon = subject === null ? null : await captureCommon({ orgId: court.orgId, fixtureId: subject, code }, s, deps, now);
+  const keyScope = { kind: "court", courtCodeId: court.codeId } as const;
+  const subjectCommon = subject === null ? null : await captureCommon({ orgId: court.orgId, fixtureId: subject, code, keyScope }, s, deps, now);
+  const idleSource = scoreSourceOf(s.mode ?? STAGE_A_START_MODE);
   const base: CaptureCommon = subjectCommon !== null
     ? { ...subjectCommon, pollSeconds: courtCadence(court, now, subjectCommon.pollSeconds), autoAllowed: true, destinationName }
     : {
         code, label: fitText(court.link.courtName, LABEL_MAX), venueTimezone: link.tz, scheduledStart: null,
-        pollSeconds: courtCadence(court, now, POLL_FAR_SECONDS), autoAllowed: true, destinationName, overlayUrl: null, scoreUpdates: "polled",
+        pollSeconds: courtCadence(court, now, POLL_FAR_SECONDS), autoAllowed: true, destinationName,
+        overlayUrl: null, scoreSource: idleSource, scoreUpdates: idleSource === "phone" ? "realtime" : "polled",
         heartbeatUrl: `${origin}/api/v1/capture/codes/${code}/beats`, startUrl: `${origin}/api/v1/capture/codes/${code}/start`,
       };
   // D2 (device check 3): a start in flight (C2), or one whose session exists but is not yet handed to the phone, names its match.
@@ -186,7 +193,8 @@ export async function getCourtCode(
   const current = view.focus.current === null ? null : await sessionById(view.focus.current.sid);
   const subject = subjectOf(view.focus);
   const themeId = current?.theme_id ?? (subject === null ? null : (await latestSession(subject))?.theme_id ?? null);
-  const common = await courtCommon(court, code, view, { open: current !== null && isActive(current.state) ? current.state : null, themeId }, deps, now);
+  const live = current !== null && isActive(current.state) ? current : null;
+  const common = await courtCommon(court, code, view, { open: live?.state ?? null, themeId, mode: live?.mode ?? null }, deps, now);
   const stage = subject === null ? null : await captureStageOf(court.orgId, subject);
   const sessionShape = q.phone !== null && current !== null
     && (current.state === "warming" || current.state === "live" || current.state === "ending");
@@ -212,7 +220,7 @@ function courtBeatScope(court: ResolvedCourtCode, code: string, deps: SessionDep
     orgId: court.orgId, codeId: court.codeId, issuedBy: court.issuedBy,
     openSession: (exec) => courtOpenSession(exec, court.link.id),
     namedSession: async (exec, sid) => (await exec<NamedRow[]>`
-      select id, state, pairing_id, fixture_id, end_reason, fail_reason from fixture_stream_sessions
+      select id, state, pairing_id, fixture_id, end_reason, fail_reason, mode from fixture_stream_sessions
        where id = ${sid} and court_link_id = ${court.link.id}`)[0] ?? null,
     // §5.4 "Phone Stop hold": the match the court phone stopped is latched, in the beat's own transaction, so the court
     // never offers its sid again (the phone refuses it) and the desk restarts it by hand.
@@ -240,14 +248,14 @@ function courtBeatScope(court: ResolvedCourtCode, code: string, deps: SessionDep
     handsOver: true,
     // Court follow-up (controller ruling, 2026-11-18): a new pairing ends the court session an older pairing left behind.
     endsReplacedSession: true,
-    answerCommon: async (open) => {
+    answerCommon: async (open, mode) => {
       // Read AFTER step 6, so a start the beat made is the answer's subject.
       const view = await courtFocusOf(court.link);
       const subject = subjectOf(view.focus);
       const latest = subject === null ? null : await latestSession(subject);
       // C2: set only while the start is in flight (claimed, no session row, no refusal, inside the starting window); once its session
       // exists the claim answers not-in-flight and the usual `next` comes back.
-      return courtCommon(court, code, view, { open: open?.state ?? null, themeId: latest?.theme_id ?? null }, deps, now, startingFixtureId);
+      return courtCommon(court, code, view, { open: open?.state ?? null, themeId: latest?.theme_id ?? null, mode }, deps, now, startingFixtureId);
     },
   };
 }
@@ -295,7 +303,7 @@ export async function postCourtStart(court: ResolvedCourtCode, body: CaptureStar
   const latched = focus.start === null ? courtLatchedStart(facts) : null;
   const fixtureId = focus.start ?? latched;
   if (fixtureId === null) throw new CaptureRefusalError(409, "no_match", "this court has no match in play to stream");
-  const mode = await startModeFor(sql, fixtureId);
+  const mode = startModeFor();
   let sessionId: string;
   try {
     ({ sessionId } = await startBroadcast(

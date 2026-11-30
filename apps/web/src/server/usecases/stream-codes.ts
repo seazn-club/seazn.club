@@ -10,14 +10,13 @@ import { sql, type Tx } from "@/lib/db";
 import { requireFeature } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
 import { SEAZN_UNAVAILABLE, resolveStreamTarget, type SavedStreamTarget, type StreamTargetSource } from "@/lib/stream-destinations";
-import { effectiveStreamMode, isPickableTemplate, type StreamPrefsRead } from "@/lib/stream-settings";
+import { STAGE_A_START_MODE, isPickableTemplate, type StreamPrefsRead } from "@/lib/stream-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { CaptureRefusalError, codeEnded } from "@/server/api-v1/capture-http";
 import type { PutStreamSettings, StreamCodeShown, StreamMode, StreamSettings } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
 import { CODE_GRACE_AFTER_FINISH_MINUTES, PHONE_SILENT_FLOOR_SECONDS, PHONE_SILENT_SLACK_SECONDS, seaznHostedLive, tunable } from "@/server/relay/config";
-import { composedUnavailable } from "@/server/relay/drivers";
 import { hasValidKek, sealWith } from "@/server/relay/crypto";
 import { ACTIVE_STATES, type SessionState } from "@/server/relay/domain/session";
 import { courtCodeView } from "@/server/relay/domain/court-stream";
@@ -614,15 +613,14 @@ export async function writeOverlayDelay(
            revision = fixture_stream_settings.revision + 1`;
 }
 
-/** R2006 (V466): the mode a start that names none streams with — the phone operator's own start and the automatic start.
- *  The fixture's stored choice (`stream_mode`, null with no row) through `effectiveStreamMode`, against this deployment's
- *  `composedUnavailable()` — the ONE availability authority `startBroadcast` refuses on — so a stored `composed` on a
- *  deployment that cannot run one streams the camera rather than refusing. The organiser's Go live states its mode
- *  itself: its panel opens on the same stored choice and shows what it will send. */
-export async function startModeFor(exec: Tx | typeof sql, fixtureId: string): Promise<StreamMode> {
-  const [row] = await exec<{ stream_mode: StreamMode | null }[]>`
-    select stream_mode from fixture_stream_settings where fixture_id = ${fixtureId}`;
-  return effectiveStreamMode(row?.stream_mode ?? null, !composedUnavailable());
+/** The mode a start that names none streams with — the phone operator's own start, the automatic start and a court's.
+ *  Stage A, decision 21 (no per-match choice; the phone draws the score): `STAGE_A_START_MODE`, the camera, for every
+ *  fixture and every destination, whatever `stream_mode` is stored and whatever the deployment can run. Until Stage A,
+ *  R2006 (V466) read the stored choice through `effectiveStreamMode` against `composedUnavailable()`. It takes nothing
+ *  (final review M4): a later per-match choice adds what it reads when it is built. The organiser's Go live still states
+ *  its mode itself. */
+export function startModeFor(): StreamMode {
+  return STAGE_A_START_MODE;
 }
 
 /** R2006: the stored score preferences of each listed fixture, for the panel's page context — ONE read for the page.

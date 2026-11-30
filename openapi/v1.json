@@ -64742,6 +64742,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "heartbeatUrl": {
                           "type": "string",
                           "format": "uri"
@@ -64833,6 +64840,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "heartbeatUrl",
                         "startUrl"
                       ],
@@ -64948,6 +64956,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "heartbeatUrl": {
                           "type": "string",
                           "format": "uri"
@@ -65098,6 +65113,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "heartbeatUrl",
                         "startUrl"
                       ],
@@ -65213,6 +65229,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "heartbeatUrl": {
                           "type": "string",
                           "format": "uri"
@@ -65363,6 +65386,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "heartbeatUrl",
                         "startUrl"
                       ],
@@ -65476,6 +65500,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
                           ]
                         },
                         "heartbeatUrl": {
@@ -65640,6 +65671,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "heartbeatUrl",
                         "startUrl",
                         "endReason"
@@ -65756,6 +65788,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "heartbeatUrl": {
                           "type": "string",
                           "format": "uri"
@@ -65854,6 +65893,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "heartbeatUrl",
                         "startUrl",
                         "endReason"
@@ -65970,6 +66010,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "heartbeatUrl": {
                           "type": "string",
                           "format": "uri"
@@ -66068,6 +66115,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "heartbeatUrl",
                         "startUrl",
                         "endReason"
@@ -66085,6 +66133,7 @@
                   "autoAllowed": true,
                   "destinationName": "example",
                   "overlayUrl": "https://example.com/example",
+                  "scoreSource": "phone",
                   "heartbeatUrl": "https://example.com/example",
                   "startUrl": "https://example.com/example"
                 }
@@ -66875,6 +66924,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "pollSeconds": {
                           "type": "integer",
                           "minimum": 5,
@@ -66966,6 +67022,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "pollSeconds",
                         "state"
                       ],
@@ -67015,6 +67072,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
                           ]
                         },
                         "pollSeconds": {
@@ -67159,6 +67223,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "pollSeconds",
                         "state",
                         "sid",
@@ -67210,6 +67275,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
                           ]
                         },
                         "pollSeconds": {
@@ -67346,6 +67418,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "pollSeconds",
                         "state",
                         "sid"
@@ -67396,6 +67469,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
                           ]
                         },
                         "pollSeconds": {
@@ -67494,6 +67574,7 @@
                         "autoAllowed",
                         "destinationName",
                         "overlayUrl",
+                        "scoreSource",
                         "pollSeconds",
                         "state",
                         "sid",
@@ -67545,6 +67626,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
                           ]
                         },
                         "pollSeconds": {
@@ -67649,6 +67737,13 @@
                             }
                           ]
                         },
+                        "scoreSource": {
+                          "type": "string",
+                          "enum": [
+                            "phone",
+                            "server"
+                          ]
+                        },
                         "pollSeconds": {
                           "type": "integer",
                           "minimum": 5,
@@ -67713,6 +67808,7 @@
                   "autoAllowed": true,
                   "destinationName": "example",
                   "overlayUrl": "https://example.com/example",
+                  "scoreSource": "phone",
                   "pollSeconds": 5,
                   "state": "waiting"
                 }
@@ -69688,23 +69784,6 @@
                     ]
                   },
                   "playbackUrl": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^([Hh][Tt][Tt][Pp][Ss]:\\/\\/[^/?#@ \\t\\n\\v\\f\\r:]+(:[0-9]+)?(\\/[^?# \\t\\n\\v\\f\\r]*)?|[*]{3})$"
-                      },
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "overlayUrl": {
                     "anyOf": [
                       {
                         "type": "string",
