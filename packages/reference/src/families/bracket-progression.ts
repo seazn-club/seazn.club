@@ -9,6 +9,10 @@
 // naming the row; it never guesses. (These are this family's own classes: bracket-finish's reasons are a closed table of
 // its own rows.)
 //
+// W6 app PR B (Task 1) adds the double elimination's losers' bracket below the knockout family: the drop table (RB6-X1..X3),
+// who can meet whom (RB6-X6), and a favourite-wins play of a draw (RB6-X7) — rulebook-W6-double-elim.md §3, §4, rows X-DE-2..6.
+// Written from that rulebook alone by an agent that read neither the engine's generator nor the app's (R8, R9).
+//
 // Rulings this file takes where a row leaves a choice, each flagged where it is used:
 //  - seeds must be exactly 1..k (RB4-D1 places "seeded entrants by the fold"; a gapped list is silent → refused);
 //  - the unseeded are shuffled with mulberry32 (RB4-D4 names it) and a Fisher-Yates walk; the row says only "a seeded
@@ -32,6 +36,12 @@ export const PROGRESSION_RULED_OUT = {
   "ladder-size": "RB4-S1 / S2: a stepladder needs k >= 2 seeds; a page playoff exactly 4",
   "ladder-withdrawn": "RB4-S3: a withdrawn entrant must be one of the ladder's seeds",
   "ladder-undecided": "RB4-S1 / S2: a match between two present entrants needs a decided result to go on",
+  "de-frame": "RB6-D1: the frame is the smallest 2^k that holds the field, k >= 1; nothing else is a double-elimination frame",
+  "de-no-lb": "RB6-E3: at n=2 the winners' bracket is one match and there is no losers' bracket, so no rematch property applies",
+  "de-drop-round": "RB6-X1, X2: only the losers of WB rounds 2..k drop by RB6-X2; round 1's losers pair up in LB round 1",
+  "de-wb-game": "RB6-D1: WB round r has 2^(k-r) games, counted from the top of the draw",
+  "de-slots": "RB6-D2: a draw has one slot per frame position, each an entrant not named twice or empty; a game of two empty slots is not a bye",
+  "de-feeds": "RB6-X1..X3: a line's seats come from lines earlier in the bracket; a seat that is read before it is played is not a bracket",
 } as const;
 export type ProgressionRuledOutReason = keyof typeof PROGRESSION_RULED_OUT;
 
@@ -372,3 +382,220 @@ function ladderSeats(input: LadderInput): LadderAnswer {
 
 export const bracketProgression = { draw, lateEntryCase, plateField, luckyLoser, ranks, ladderSeats } as const;
 export type BracketProgressionFamily = typeof bracketProgression;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// W6 double elimination — the losers' bracket (rulebook-W6-double-elim.md §3, §4: RB6-D1..D3, X1..X8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A rulebook line label and which of its results arrives: "WB 2.1" + loser, "LB 1.2" + winner (RB6-X1 to X3). */
+export interface Feed {
+  line: string;
+  side: "winner" | "loser";
+}
+/** One losers'-bracket line and its two feeds. Which feed is `home` is NOT ruled (RB6-D6): the order is the worked tables'. */
+export interface FeedLine {
+  line: string;
+  home: Feed;
+  away: Feed;
+}
+
+/** k for a frame of 2^k, k >= 1 (RB6-D1); anything else is refused by name. */
+function frameDepth(frame: number): number {
+  let k = 0;
+  let f = 1;
+  while (f < frame) {
+    f *= 2;
+    k++;
+  }
+  if (!Number.isInteger(frame) || f !== frame || k < 1) throw new ProgressionRuledOut("de-frame", `a frame of ${String(frame)}`);
+  return k;
+}
+
+/**
+ * RB6-X2's four maps, as a table indexed by c = (r - 2) mod 4: the LB game (1-based, of G) that takes the loser of WB game i
+ * (1-based) of WB round r. When G = 1 the one game is game 1 whatever c is. Written out as arithmetic on i and G, one row each:
+ *   c = 0 reversed                p = G + 1 - i
+ *   c = 1 reversed, then switched p = G/2 + 1 - i  (i <= G/2),  p = 3G/2 + 1 - i  (i > G/2)
+ *   c = 2 switched                p = i + G/2      (i <= G/2),  p = i - G/2       (i > G/2)
+ *   c = 3 regular                 p = i
+ */
+const DROP_MAPS: readonly ((g: number, i: number) => number)[] = [
+  (g, i) => g + 1 - i,
+  (g, i) => (i <= g / 2 ? g / 2 + 1 - i : (3 * g) / 2 + 1 - i),
+  (g, i) => (i <= g / 2 ? i + g / 2 : i - g / 2),
+  (_g, i) => i,
+];
+
+function dropGame(wbRound: number, games: number, wbGame: number): number {
+  return games === 1 ? 1 : DROP_MAPS[(wbRound - 2) % 4]!(games, wbGame);
+}
+
+/**
+ * Where the loser of 0-based WB game `wbGame` of rulebook WB round `wbRound` (>= 2) lands on a frame of 2^k: the rulebook's LB
+ * round (1-based, 2(r-1)) and the 0-based LB game, against the winner of the LB game before it (RB6-X2). `side` is the seat the
+ * worked tables list the dropped loser on; the rulebook does not rule which side is home (RB6-D6), so a consumer compares the
+ * pair of entrants, never the side.
+ */
+export function dropSeatRB6(frame: number, wbRound: number, wbGame: number): { lbRound: number; lbGame: number; side: "home" | "away" } {
+  const k = frameDepth(frame);
+  if (!Number.isInteger(wbRound) || wbRound < 2 || wbRound > k) throw new ProgressionRuledOut("de-drop-round", `WB round ${String(wbRound)} on a frame of ${frame}`);
+  const games = frame / 2 ** wbRound;
+  if (!Number.isInteger(wbGame) || wbGame < 0 || wbGame >= games) throw new ProgressionRuledOut("de-wb-game", `WB ${wbRound}.${String(wbGame + 1)} on a frame of ${frame} (${games} games)`);
+  return { lbRound: 2 * (wbRound - 1), lbGame: dropGame(wbRound, games, wbGame + 1) - 1, side: "away" };
+}
+
+const lbRoundOf = (line: string): number => Number(/^[WL]B (\d+)\./.exec(line)?.[1]);
+const lbGameOf = (line: string): number => Number(/^[WL]B \d+\.(\d+)$/.exec(line)?.[1]);
+
+/**
+ * Every LB line's two feeds for a frame of 2^k, in round then game order (RB6-X1 to X3). A frame of 2 has no losers' bracket
+ * (RB6-E3) and answers `[]`.
+ *  - LB round 1 (X1): LB 1.j = loser of WB 1.(2j-1) v loser of WB 1.(2j).
+ *  - drop round 2(r-1), r = 2..k (X2): LB game p = winner of LB (2r-3).p v the loser of the WB game the map sends to p.
+ *  - survivor round 2r-1, r = 2..k-1 (X3): LB j = winner of LB (2r-2).(2j-1) v winner of LB (2r-2).(2j).
+ */
+export function doubleElimFeeds(frame: number): readonly FeedLine[] {
+  const k = frameDepth(frame);
+  const win = (line: string): Feed => ({ line, side: "winner" });
+  const lose = (line: string): Feed => ({ line, side: "loser" });
+  const lines: FeedLine[] = [];
+  for (let j = 1; j <= frame / 4; j++) lines.push({ line: `LB 1.${j}`, home: lose(`WB 1.${2 * j - 1}`), away: lose(`WB 1.${2 * j}`) });
+  for (let r = 2; r <= k; r++) {
+    const games = frame / 2 ** r;
+    const sentTo = new Map<number, number>(); // LB game -> the WB game whose loser it takes
+    for (let i = 1; i <= games; i++) sentTo.set(dropGame(r, games, i), i);
+    for (let p = 1; p <= games; p++) lines.push({ line: `LB ${2 * r - 2}.${p}`, home: win(`LB ${2 * r - 3}.${p}`), away: lose(`WB ${r}.${sentTo.get(p)!}`) });
+    if (r <= k - 1) {
+      for (let j = 1; j <= games / 2; j++) lines.push({ line: `LB ${2 * r - 1}.${j}`, home: win(`LB ${2 * r - 2}.${2 * j - 1}`), away: win(`LB ${2 * r - 2}.${2 * j}`) });
+    }
+  }
+  return lines.sort((a, b) => lbRoundOf(a.line) - lbRoundOf(b.line) || lbGameOf(a.line) - lbGameOf(b.line));
+}
+
+/**
+ * The first LB round (rulebook, 1-based) in which any pair can meet again, whatever the results, for a given losers' bracket
+ * (RB6-X6). Two entrants meet again in the LB only if one lost a WB match the other won: A beat B at WB r.i, B dropped, and A
+ * later lost at WB s.j (s > r, an ancestor of r.i) and dropped too. Each LB line's winner moves to exactly one line, so the two
+ * of them can only meet at the first line their onward paths share; the earliest such line over every (B, A) is the answer.
+ * Takes the lines rather than a frame's own table so a wrong table (straight drops) can be told from the right one. Throws
+ * `de-no-lb` for a frame of 2: no LB match, no property (RB6-E3).
+ */
+export function earliestRematchRoundOf(frame: number, lines: readonly FeedLine[]): number {
+  const k = frameDepth(frame);
+  if (k < 2) throw new ProgressionRuledOut("de-no-lb", `a frame of ${frame}`);
+  const landing = new Map<string, string>(); // WB game -> the LB line its loser takes
+  const onward = new Map<string, string>(); // LB line -> the LB line its winner takes (the LB final's goes to GF1: none)
+  for (const l of lines) for (const f of [l.home, l.away]) (f.side === "loser" ? landing : onward).set(f.line, l.line);
+  const land = (wb: string): string => {
+    const at = landing.get(wb);
+    if (at === undefined) throw new ProgressionRuledOut("de-feeds", `${wb}'s loser lands nowhere`);
+    return at;
+  };
+  const path = (from: string): string[] => {
+    const out = [from];
+    for (let next = onward.get(from); next !== undefined; next = onward.get(next)) out.push(next);
+    return out;
+  };
+  let earliest = Number.POSITIVE_INFINITY;
+  for (let r = 1; r < k; r++) {
+    for (let i = 1; i <= frame / 2 ** r; i++) {
+      const b = path(land(`WB ${r}.${i}`)); // the loser's route through the LB
+      let game = i;
+      for (let s = r + 1; s <= k; s++) {
+        game = Math.ceil(game / 2); // the WB game at round s whose subtree holds WB r.i
+        const a = new Set(path(land(`WB ${s}.${game}`)));
+        const meet = b.find((line) => a.has(line));
+        if (meet === undefined) throw new ProgressionRuledOut("de-feeds", `the LB routes of WB ${r}.${i}'s loser and WB ${s}.${game}'s loser never meet`);
+        earliest = Math.min(earliest, lbRoundOf(meet));
+      }
+    }
+  }
+  return earliest;
+}
+
+/** RB6-X6: E(frame) — 4 -> 2, 8 -> 3, 16 -> 4, 32 -> 5, 64 -> 7, 128 -> 8 — by enumeration over this rulebook's own table. */
+export function earliestRematchRound(frame: number): number {
+  return earliestRematchRoundOf(frame, doubleElimFeeds(frame));
+}
+
+/** One played LB match: the line, its LB round and game, who met (the numbers the draw gave), and whether they had met before. */
+export interface LbMatch {
+  line: string;
+  round: number;
+  game: number;
+  pair: readonly [number, number];
+  rematch: boolean;
+}
+export interface Simulation {
+  /** WB matches played (a bye is not a match, RB6-B1). The grand final and the reset are outside the simulation (RB6-X8). */
+  wbMatches: number;
+  lbMatches: readonly LbMatch[];
+}
+
+/**
+ * Plays a draw through the winners' and losers' brackets and lists every LB match, marking a rematch (RB6-X6, X7). `slots` is
+ * the WB round-1 draw, two slots a game from the top: an entrant's number (any distinct numbers; the favourite is the lower) or
+ * `null` for a bye. `decide(a, b)` returns the winner of a match between a and b. An LB line with one empty seat is a bye (the
+ * live entrant moves on, RB6-B2) and one with two is void (RB6-E6): neither is a match, so neither is a rematch.
+ */
+export function simulateDoubleElim(frame: number, slots: readonly (number | null)[], decide: (a: number, b: number) => number, feeds: readonly FeedLine[] = doubleElimFeeds(frame)): Simulation {
+  const k = frameDepth(frame);
+  if (slots.length !== frame) throw new ProgressionRuledOut("de-slots", `${slots.length} slots on a frame of ${frame}`);
+  const named = slots.filter((s): s is number => s !== null);
+  if (new Set(named).size !== named.length) throw new ProgressionRuledOut("de-slots", "an entrant sits in two slots");
+  for (let g = 0; g < frame; g += 2) if (slots[g] === null && slots[g + 1] === null) throw new ProgressionRuledOut("de-slots", `slots ${g} and ${g + 1} are both empty`);
+  const key = (a: number, b: number): string => `${Math.min(a, b)}v${Math.max(a, b)}`;
+  const play = (a: number, b: number): { winner: number; loser: number } => {
+    const winner = decide(a, b);
+    if (winner !== a && winner !== b) throw new ProgressionRuledOut("de-slots", `decide(${a}, ${b}) returned ${winner}`);
+    return { winner, loser: winner === a ? b : a };
+  };
+  const met = new Set<string>();
+  const wbWinner = new Map<string, number | null>();
+  const wbLoser = new Map<string, number | null>();
+  let layer: (number | null)[] = [...slots];
+  let wbMatches = 0;
+  for (let r = 1; r <= k; r++) {
+    const next: (number | null)[] = [];
+    for (let g = 0; g < layer.length / 2; g++) {
+      const [a, b] = [layer[2 * g] ?? null, layer[2 * g + 1] ?? null];
+      const label = `WB ${r}.${g + 1}`;
+      if (a !== null && b !== null) {
+        const { winner, loser } = play(a, b);
+        met.add(key(a, b));
+        wbMatches++;
+        wbWinner.set(label, winner);
+        wbLoser.set(label, loser);
+        next.push(winner);
+      } else {
+        wbWinner.set(label, a ?? b); // a bye: the real side moves on, there is no loser (RB6-B1)
+        wbLoser.set(label, null);
+        next.push(a ?? b);
+      }
+    }
+    layer = next;
+  }
+  const lbWinner = new Map<string, number | null>();
+  const lbMatches: LbMatch[] = [];
+  const ordered = [...feeds].sort((x, y) => lbRoundOf(x.line) - lbRoundOf(y.line) || lbGameOf(x.line) - lbGameOf(y.line));
+  for (const l of ordered) {
+    const who = (f: Feed): number | null => {
+      const v = f.line.startsWith("WB") ? (f.side === "loser" ? wbLoser : wbWinner).get(f.line) : lbWinner.get(f.line);
+      if (v === undefined) throw new ProgressionRuledOut("de-feeds", `${l.line} reads ${f.line} before it is played`);
+      return v;
+    };
+    const [x, y] = [who(l.home), who(l.away)];
+    if (x !== null && y !== null) {
+      const { winner } = play(x, y);
+      lbMatches.push({ line: l.line, round: lbRoundOf(l.line), game: lbGameOf(l.line), pair: [x, y], rematch: met.has(key(x, y)) });
+      met.add(key(x, y));
+      lbWinner.set(l.line, winner);
+    } else lbWinner.set(l.line, x ?? y);
+  }
+  return { wbMatches, lbMatches };
+}
+
+/** The LB rematches of a draw when the better (lower) number wins every match: the count for THAT draw, never assumed 1 (RB6-X7). */
+export function favouriteWinsRematches(frame: number, slots: readonly (number | null)[]): readonly LbMatch[] {
+  return simulateDoubleElim(frame, slots, (a, b) => Math.min(a, b)).lbMatches.filter((m) => m.rematch);
+}

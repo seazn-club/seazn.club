@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StageKind } from "@seazn/engine/core";
 import { forEachSport } from "@seazn/engine/testkit";
+import * as reference from "./index.ts";
 import { AmbiguousReferenceFamily, FAMILIES, NoReferenceFamily, familiesFor, requireFamily, type ReferenceFamilyScope } from "./index.ts";
 import { bracketKindsFromRows, readRuleRows } from "../test/rule-rows.ts";
 
@@ -18,6 +19,23 @@ describe("reference families (design §7.2; W2a adds bracket-finish, rule rows X
   it("FAMILIES holds exactly one family, bracket-finish, and a bracket pair resolves to it", () => {
     expect(FAMILIES.map((f) => f.id)).toEqual(["bracket-finish"]);
     expect(requireFamily("knockout", "tennis").id).toBe("bracket-finish"); // single-sport: pins the positive pair's shape; the sweep below covers every sport
+  });
+  it("W6: the double-elimination oracle's functions are reachable from the package index, and none of them is a registered family", () => {
+    // The inert-seam guard: a later task imports these from the package entry, so a function declared in a module but never exported there is no oracle.
+    const NAMES = [
+      "dropSeatRB6", "doubleElimFeeds", "earliestRematchRound", "earliestRematchRoundOf", "simulateDoubleElim", "favouriteWinsRematches",
+      "resetOwedRB6", "stageCompleteRB6", "gf1CorrectionRefusedRB6", "gf1AfterForfeitRB6", "loserDropsRB6", "placesRB6", "vacatedLbRoundRB6", "doubleElimDeadLines",
+    ] as const;
+    let reached = 0;
+    for (const name of NAMES) {
+      expect(typeof (reference as Record<string, unknown>)[name], name).toBe("function");
+      reached++;
+    }
+    expect(reached).toBe(14);
+    expect(reference.GF1_STATES.length).toBe(7);
+    expect(reference.RESET_SETTINGS.length).toBe(2);
+    expect(FAMILIES.map((f) => f.id)).toEqual(["bracket-finish"]); // one oracle per stage kind x sport pair (T15-R5)
+    expect(requireFamily("double_elim", "football").id).toBe("bracket-finish");
   });
   it("FAMILIES is frozen: a wave adds families in source, never at run time", () => {
     expect(Object.isFrozen(FAMILIES)).toBe(true);
