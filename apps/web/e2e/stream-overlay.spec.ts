@@ -32,6 +32,7 @@ import {
 import {
   OVERLAY_MOMENT_FOLD_MS,
   OVERLAY_MOMENT_HOLD_MS,
+  OVERLAY_TOSS_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
 import { OVERLAY_SCENES } from "../src/components/overlay/overlay-scenes";
 import { defaultTemplateFor } from "../src/components/overlay/template-registry";
@@ -2175,9 +2176,14 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     // six's push needs no page time (per-sport overlay T2: one read per pushed change, no poll), so it lands inside that
     // hold by construction — the premise is asserted below on the card's phase at the moment the six is sent.
     const holdFrom = EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS;
-    // Real time is the seed and the steps' round trips (fake time costs nothing): the steps through the end-of-over
-    // beats to the card's hold, and through its fold out, each one CDP round trip, plus the waits for the reads to render.
-    const MAX_STEPS = Math.ceil((holdFrom + OVERLAY_MOMENT_FOLD_MS) / STEP_MS) + 20;
+    // The rig's toss opener ("… won the toss and elected to bat") is on air when the clock stops: it is the queue's
+    // first moment, and the end-of-over card waits behind it. Its hold is fake time, so it is stepped out like every
+    // other phase (T2 review I1: with no step the end-of-over card never mounted). At most one whole toss card.
+    const tossCycle = cardCycle(OVERLAY_TOSS_HOLD_MS);
+    // Real time is the seed and the steps' round trips (fake time costs nothing): the steps through the toss card, the
+    // end-of-over beats to the card's hold, and through its fold out, each one CDP round trip, plus the waits for the
+    // reads to render.
+    const MAX_STEPS = Math.ceil((tossCycle + holdFrom + OVERLAY_MOMENT_FOLD_MS) / STEP_MS) + 20;
     test.setTimeout(SEED_MS + MAX_STEPS * 250 + 2 * PUSH_STEP_MS + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
@@ -2224,7 +2230,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
         await anon.clock.runFor(STEP_MS);
       };
 
-      // --- The over, bowled with the page's clock stopped; its pushes bring it, with no page time (zero steps).
+      // --- The over, bowled with the page's clock stopped; its pushes bring its reads with no page time (zero steps).
       const beforeOver = await reads();
       for (let ballInOver = 1; ballInOver <= 6; ballInOver += 1) {
         await sendEvent(ownerPage.request, rig.fixtureId, "cricket.ball", {
@@ -2233,7 +2239,10 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       }
       await expect.poll(reads, { message: "the over's pushes bring reads, with the clock stopped", timeout: PUSH_STEP_MS }).toBeGreaterThan(beforeOver);
       expect(steps, "a push needs no page time: no step was taken to read the over").toBe(0);
-      await expect(eoo, "the pushes bring the over: its end-of-over card folds in, the clock still stopped").toHaveAttribute("data-phase", "in", { timeout: 15_000 });
+      // The READ needed no page time; the end-of-over card's ENTRY does — it queues behind the toss opener, whose hold
+      // is page time (T2 review I1). Stepped until it is in, within the step budget.
+      while ((await phaseOf(eoo)) !== "in") await step();
+      await expect(eoo, "the over's end-of-over card folds in").toHaveAttribute("data-phase", "in");
       expect(await card.count(), "no card beside the end-of-over card").toBe(0);
 
       // --- Step through the end-of-over card's beats to the sponsor card's hold.
