@@ -189,6 +189,53 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // R50 (per-sport overlay, owner 2026-11-30) — a design draws ONLY from the `OverlayFrame` the core hands it. A design
+    // that needs more asks the core for a FRAME field, never for an import: no server module, no DB or Supabase client, no
+    // request-time Next API, and nothing of the overlay core or its live layer (which own the transport, the clock and the
+    // queue). Type-only imports are erased and stay legal. The core rule, as in the client-import block above, so the
+    // tools-import guard below (`@typescript-eslint/no-restricted-imports`, another rule) cannot replace it. The second
+    // guard is `components/overlay/designs/__tests__/import-boundary.test.ts`, because `rtk` hides lint output.
+    files: ["src/components/overlay/designs/**/*.{ts,tsx}"],
+    ignores: ["src/components/overlay/designs/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/server/*", "@/server/**", "**/server/**", "server-only"],
+              allowTypeImports: true,
+              message: "R50: a design draws only from its OverlayFrame — never a server module. Add a frame field instead.",
+            },
+            {
+              group: [
+                "@/lib/db",
+                "@/lib/supabase-admin",
+                "@/lib/supabase-browser",
+                "@/lib/supabase-storage",
+                "postgres",
+                "@supabase/*",
+              ],
+              allowTypeImports: true,
+              message: "R50: a design draws only from its OverlayFrame — never a DB or Supabase client.",
+            },
+            {
+              group: ["next/headers", "next/cache"],
+              allowTypeImports: true,
+              message: "R50: a design draws only from its OverlayFrame — never a request-time Next API.",
+            },
+            {
+              regex: "^(@/components/overlay/|(\\.\\./)+)(core|live)(/|$)",
+              allowTypeImports: true,
+              message:
+                "R50: a design draws only from its OverlayFrame — never the overlay core or its live layer. Add a frame field instead.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Server-only surfaces (route handlers, usecases): pino (server/logger.ts)
     // is the logger, not console. Scoped to server/** and app/api/** rather
     // than repo-wide — pino is server-only, and src/**/*.tsx client
