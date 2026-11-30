@@ -20,6 +20,7 @@ import { applyOfficialAssignments, autoAssignOfficials, createOfficial, listOffi
 import { buildOfficialsPack } from "../officials-ai";
 import { createCourt, createVenue } from "../venues";
 import { seedOrg } from "./_seed";
+import { post, rowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 afterAll(async () => {
@@ -34,7 +35,10 @@ const N = 5;
 const POLICY = { roles: ["referee"], poolLock: false, blockStay: true, fairness: "tournament" as const, teamRefKeepDivision: false, restMinMinutes: 0, blockGapMinutes: 30 };
 const REFUSAL = { status: 422, code: "VOID_LINE_NOT_A_MATCH", message: KNOCKOUT_REFUSALS.VOID_LINE_NOT_A_MATCH.en };
 
-async function rig() {
+type Shape = { n: number; kind: "double_elim" | "knockout"; config: Record<string, unknown> };
+const DOUBLE_ELIM: Shape = { n: N, kind: "double_elim", config: {} };
+
+async function rig(shape: Shape = DOUBLE_ELIM) {
   const m = builtinModules.find((x) => x.key === "badminton")!;
   const { auth } = await seedOrg("pro");
   const suffix = randomUUID().slice(0, 8);
@@ -50,9 +54,9 @@ async function rig() {
   await createEntrants(
     auth,
     division.id,
-    Array.from({ length: N }, (_, i) => ({ kind: m.entrantModel?.defaultKind ?? "individual", display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
+    Array.from({ length: shape.n }, (_, i) => ({ kind: m.entrantModel?.defaultKind ?? "individual", display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
   );
-  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: shape.kind, name: "Stage", config: shape.config, progression: null });
   await generateStageFixtures(auth, stage!.id);
   await startDivision(auth, division.id);
   const venue = await createVenue(auth, { name: "V", sort: 0 });
@@ -68,7 +72,7 @@ async function rig() {
   await createOfficial(auth, { display_name: "Ref One", role_keys: ["referee"] });
   await createOfficial(auth, { display_name: "Ref Two", role_keys: ["referee"] });
   const officials = await listOfficials(auth);
-  return { auth, division, court, lines, voids, real, official: officials[0]!.id };
+  return { auth, division, court, lines, voids, real, official: officials[0]!.id, stageId: stage!.id };
 }
 
 const officialsOn = async (fixtureId: string) => (await sql<{ n: number }[]>`select count(*)::int as n from fixture_officials where fixture_id = ${fixtureId}`)[0]!.n;
@@ -97,6 +101,26 @@ describe.runIf(HAS_DB)("W6 the writers that reach a fixture by id refuse or skip
     expect(after!.schedule_locked, "nothing written by a refused move").toBe(false);
     expect(after!.scheduled_at?.toISOString(), "the time is untouched").not.toBe(at);
     await expect(moveFixture(r.auth, r.real[0]!.id, { scheduled_at: "2030-07-01T10:00:00.000Z" }), "positive pair: a real line moves").resolves.toBeDefined();
+  }, 240_000);
+
+  it("W6 move: a knockout third-place cascade void is refused by name too (review I-1, controller ruling: keep); its neighbour moves", async () => {
+    // single-sport: badminton - the move door reads no sport field. The void is made by the REAL producer: a recorded double walkover (core.forfeit by both)
+    // on each semi-final leaves the third-place line with two dead, non-departed loser feeds, so the cascade voids it (bracket-seats.ts).
+    const r = await rig({ n: 4, kind: "knockout", config: { thirdPlace: true } });
+    const semis = (await rowsOf(r.stageId)).filter((f) => f.home_entrant_id && f.away_entrant_id);
+    expect(semis.length, "rig: two seated semi-finals").toBe(2);
+    const thirdId = semis[0]!.loser_to_fixture;
+    expect(thirdId, "rig: both semi-finals' losers feed one third-place line").not.toBeNull();
+    expect(semis[1]!.loser_to_fixture).toBe(thirdId);
+    // The positive pair, in sequence: while the third-place line waits on its semi-finals it is an ordinary line and moves.
+    await expect(moveFixture(r.auth, thirdId!, { scheduled_at: "2030-09-01T10:00:00.000Z" }), "positive pair: the live third-place line moves (after its feeders)").resolves.toBeDefined();
+    for (const sf of semis) await post(r.auth, sf.id, "core.forfeit", { by: "both", reason: "walkover" });
+    const [third] = await sql<{ id: string; status: string; outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null }[]>`
+      select id, status, outcome, home_entrant_id, away_entrant_id from fixtures where id = ${thirdId}`;
+    expect(isStoredVoidLine(third!), "the cascade voided the third-place line").toBe(true);
+    await expect(moveFixture(r.auth, thirdId!, { scheduled_at: "2030-10-01T10:00:00.000Z" })).rejects.toMatchObject(REFUSAL);
+    const [after] = await sql<{ scheduled_at: Date | null }[]>`select scheduled_at from fixtures where id = ${thirdId}`;
+    expect(after!.scheduled_at?.toISOString(), "a refused move writes nothing: the time is the one the live move set").toBe("2030-09-01T10:00:00.000Z");
   }, 240_000);
 
   it("W6 officials patch: a void line takes no official (named, nothing written); clearing it and a real line stay open", async () => {

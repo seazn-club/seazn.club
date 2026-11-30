@@ -27,6 +27,7 @@ import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { publicFixture, publicSchedule } from "@/server/usecases/public";
 import { publicFixtureBoard } from "@/server/usecases/external-play-read";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
+import { post, rowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { CompetitionHubDoc } from "../competition-hub-schema";
 import { loadCompetitionHub } from "../competition-hub";
@@ -48,7 +49,10 @@ afterAll(async () => {
 
 const N = 5;
 
-async function rig() {
+type Shape = { n: number; kind: "double_elim" | "knockout"; config: Record<string, unknown> };
+const DOUBLE_ELIM: Shape = { n: N, kind: "double_elim", config: {} };
+
+async function rig(shape: Shape = DOUBLE_ELIM) {
   const m = builtinModules.find((x) => x.key === "badminton")!;
   const { auth } = await seedOrg("pro");
   const suffix = randomUUID().slice(0, 8);
@@ -64,9 +68,9 @@ async function rig() {
   await createEntrants(
     auth,
     division.id,
-    Array.from({ length: N }, (_, i) => ({ kind: m.entrantModel?.defaultKind ?? "individual", display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
+    Array.from({ length: shape.n }, (_, i) => ({ kind: m.entrantModel?.defaultKind ?? "individual", display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
   );
-  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: shape.kind, name: "Stage", config: shape.config, progression: null });
   await generateStageFixtures(auth, stage!.id);
   await startDivision(auth, division.id);
   const [org] = await sql<{ slug: string }[]>`select slug from organizations where id = ${auth.orgId}`;
@@ -134,6 +138,42 @@ describe.runIf(HAS_DB)("W6 every public reader leaves a stored void line out", (
       for (const v of voids) expect(text.includes(v.id), `calendar ${q || "division"}: no event for the void line`).toBe(false);
       expect(live.some((f) => text.includes(f.id)), `calendar ${q || "division"}: a real line is still an event`).toBe(true);
     }
+  }, 240_000);
+
+  it("W6 knockout third-place cascade void (review I-1, controller ruling: keep): both semi-finals a recorded double walkover voids the third-place line, and the schedule leaves it out while its public page is a 404", async () => {
+    // single-sport: badminton - a bracket reads no sport field. The shape is a single knockout's, not a double elimination's: the REAL producer is the
+    // organiser recording a double walkover (core.forfeit by both, nobody withdrew) on each semi-final; the cascade then finds the third-place line's
+    // two loser feeds dead, and a recorded double walkover is NOT a departure, so the line is voided (seatDeparted, bracket-seats.ts).
+    const r = await rig({ n: 4, kind: "knockout", config: { thirdPlace: true } });
+    const stageRows = await rowsOf(r.stageId);
+    const semis = stageRows.filter((f) => f.home_entrant_id && f.away_entrant_id);
+    expect(semis.length, "rig: two seated semi-finals").toBe(2);
+    const thirdId = semis[0]!.loser_to_fixture;
+    expect(thirdId, "rig: both semi-finals' losers feed one third-place line").not.toBeNull();
+    expect(semis[1]!.loser_to_fixture).toBe(thirdId);
+    for (const sf of semis) {
+      const dw = await post(r.auth, sf.id, "core.forfeit", { by: "both", reason: "walkover" });
+      expect([dw.status, dw.outcome], "rig: the double walkover is recorded").toEqual(["forfeited", { kind: "double_walkover" }]);
+    }
+    const all = await rows(r.division.id);
+    const third = all.find((f) => f.id === thirdId)!;
+    expect(isStoredVoidLine(third), "the cascade voided the third-place line (abandoned, no outcome, nobody on it)").toBe(true);
+    expect([third.status, third.outcome, third.home_entrant_id, third.away_entrant_id]).toEqual(["abandoned", null, null, null]);
+    // The positive pair: a line that is not void is still public (the semis are recorded walkovers, settled lines with seats).
+    const live = all.filter((f) => !isStoredVoidLine(f));
+    expect(live.length, "premise: other lines exist").toBeGreaterThan(0);
+
+    const schedule = (await publicSchedule(r.orgSlug, r.comp.slug, r.division.slug)) as { fixtures: { id: string }[] };
+    expect(schedule.fixtures.map((f) => f.id), "API schedule: the third-place void line is left out").not.toContain(thirdId);
+    expect(schedule.fixtures.map((f) => f.id).sort(), "API schedule: every other line is there").toEqual(live.map((f) => f.id).sort());
+    const unknown = await publicFixture(randomUUID()).then(() => null, (e: unknown) => e);
+    expect(unknown).toBeInstanceOf(HttpError);
+    const err = await publicFixture(thirdId!).then(() => null, (e: unknown) => e);
+    expect(err, "public fixture GET: the void third-place line is a 404 like an unknown id").toBeInstanceOf(HttpError);
+    expect((err as HttpError).status).toBe(404);
+    expect((err as HttpError).status).toBe((unknown as HttpError).status);
+    expect((err as HttpError).message).toBe((unknown as HttpError).message);
+    expect(await publicFixture(live[0]!.id), "positive pair: a real line answers").toBeTruthy();
   }, 240_000);
 
   it("W6 n=5: the slideshow's bracket slide keeps the void line's SLOT (geometry) but marks it no-match; the poster's draw has no row for it", async () => {
