@@ -13,7 +13,7 @@ import type { CricketBallEv, CricketCfg, CricketState } from "@seazn/engine/spor
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { foldClient, resolveModuleClient } from "../module-client";
 import type { AppendCallResult, AppendEventBody } from "../pipeline";
-import { HOLD_MS, enqueue, enqueueHeld, releaseHeld } from "../queue";
+import { HOLD_MS, enqueue, enqueueHeld, markDropped, releaseHeld, restampBehindDropped } from "../queue";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "../types";
 import type { FixtureStateResult, PadTransport } from "../transport";
 import type { RealtimeConnector } from "../use-fixture-stream";
@@ -4385,7 +4385,8 @@ describe("R8/#675 — a reload inside the amendment's hold window", () => {
  *  or a refusal. `ignoresLink` is a server that predates R55: `z.object` strips the field it does not know.
  *  `omitEventId` is one that predates Fix A: its ack names no row. */
 function correctServer(opts: { ignoresLink?: boolean; omitEventId?: boolean } = {}) {
-  type Step = "network-error" | "lose-answer" | { reject: string };
+  // "ok": answered as the server would, spelled out so a script can fail a LATER call.
+  type Step = "ok" | "network-error" | "lose-answer" | { reject: string };
   const rows: LedgerSlotEvent[] = [];
   const answered = new Map<string, AppendCallResult>();
   const appendCalls: AppendEventBody[] = [];
@@ -4448,7 +4449,19 @@ function correctServer(opts: { ignoresLink?: boolean; omitEventId?: boolean } = 
   };
   /** What the SERVER holds, by type and link: the one reading every reader of the ledger sees. */
   const ledger = () => rows.map((r) => [r.id, r.type, r.voids_event_id]);
-  return { rows, appendCalls, script, transport, write, ledger };
+  /** The server's ledger as a reloaded page hands it to the pad (`initialEvents`). */
+  const initialEvents = (): EventEnvelope[] =>
+    rows.map((r) => ({
+      id: r.id!,
+      fixtureId: "fx-1",
+      seq: r.seq,
+      type: r.type,
+      payload: r.payload,
+      recordedAt: r.recorded_at!,
+      recordedBy: r.recorded_by,
+      ...(r.voids_event_id ? { voids: r.voids_event_id } : {}),
+    }));
+  return { rows, appendCalls, script, transport, write, ledger, initialEvents };
 }
 
 describe("R55 — a Correct is ONE request", () => {
@@ -4684,6 +4697,172 @@ describe("R55 — a Correct is ONE request", () => {
       ["srv-3", "generic.score", null],
     ]);
     expect(await pad.current.queueStore.list()).toEqual([]);
+  });
+
+  // Review m1 on #1336 — a Correct of a still-QUEUED tap names it by this pad's key, and the tap's fate was known only
+  // in memory (`ownEventIds`, the key -> server id map). A reload before the Correct went out lost the correction:
+  // the resumed Correct named a key no server holds and was refused. It is now settled DURABLY the moment the original
+  // resolves. Each probe below is the reviewer's: the real server double, the real queue database, a fresh mount.
+  /** A queued original (its first send fails), then a Correct of it, held. */
+  async function queuedOriginalCorrected(server: ReturnType<typeof correctServer>, dbName: string) {
+    const pad = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submit("generic.score", ORIGINAL);
+    const originalKey = pad.current.events.find((e) => e.type === "generic.score")!.id;
+    await vi.advanceTimersByTimeAsync(DOUBLE_SUBMIT_WINDOW_MS + 50);
+    const heldId = await runAmend(
+      { voidId: originalKey, type: "generic.score", payload: DETAILED },
+      { submitCorrection: (t, p, r) => pad.current.submitCorrection(t, p, r, HOLD_MS, () => void pad.current.retryDrain()) },
+    );
+    expect(heldId, "premise: the Correct is held").not.toBeNull();
+    return { pad, originalKey };
+  }
+  /** The reload: the old page gone, a fresh mount over the same queue database, seeded with the server's ledger. */
+  async function reload(pad: { unmount(): void }, server: ReturnType<typeof correctServer>, dbName: string) {
+    pad.unmount();
+    const pad2 = mountPipeline(baseParams({ transport: server.transport, queueDbName: dbName, initialEvents: server.initialEvents() }));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    return pad2;
+  }
+  const wire = (server: ReturnType<typeof correctServer>) =>
+    server.appendCalls.map((c) => [c.type, c.payload, c.replaces_event_id ?? null, c.expected_seq]);
+
+  it("probe A: the original refused, then a reload INSIDE the Correct's hold — the correction still lands, as a plain append", async () => {
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" });
+    const DB = "r55-m1-probe-a";
+    const { pad } = await queuedOriginalCorrected(server, DB);
+    await pad.current.retryDrain(); // the original's retry: refused
+    expect(pad.current.lastRejection?.code, "premise: refused").toBe("INVALID_EVENT");
+    expect(
+      (await pad.current.queueStore.list()).map((e) => [e.type, e.replaces ?? null]),
+      "settled durably at the refusal: the replacement unlinked, its void gone",
+    ).toEqual([["generic.score", null]]);
+
+    const pad2 = await reload(pad, server, DB);
+    expect(wire(server)).toEqual([
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", DETAILED, null, 0],
+    ]);
+    expect(server.ledger(), "the server holds the correction").toEqual([["srv-1", "generic.score", null]]);
+    expect(await pad2.current.queueStore.list()).toEqual([]);
+    expect(pad2.current.state).toEqual(engineState([DETAILED]));
+    expect(pad2.current.lastRejection, "no refusal after the reload").toBeNull();
+    pad2.unmount();
+  });
+
+  it("probe B: the original refused, the correction's plain send fails, then a reload — it lands on the resume", async () => {
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" }, "network-error");
+    const DB = "r55-m1-probe-b";
+    const { pad } = await queuedOriginalCorrected(server, DB);
+    await pad.current.retryDrain(); // refused
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the correction goes, and its answer is lost to the network
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire(server), "premise: the correction went out plain and failed").toEqual([
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", DETAILED, null, 0],
+    ]);
+
+    const pad2 = await reload(pad, server, DB);
+    expect(wire(server).at(-1), "the resume sends it plain again, never naming the refused tap").toEqual([
+      "generic.score",
+      DETAILED,
+      null,
+      0,
+    ]);
+    expect(server.ledger()).toEqual([["srv-1", "generic.score", null]]);
+    expect(await pad2.current.queueStore.list()).toEqual([]);
+    expect(pad2.current.state).toEqual(engineState([DETAILED]));
+    expect(pad2.current.lastRejection).toBeNull();
+    pad2.unmount();
+  });
+
+  it("probe C: the original LANDS, the Correct's send fails, then a reload — the Correct retires the landed row, never both counted", async () => {
+    const server = correctServer();
+    server.script.push("network-error", "ok", "network-error");
+    const DB = "r55-m1-probe-c";
+    const { pad } = await queuedOriginalCorrected(server, DB);
+    await pad.current.retryDrain(); // the original lands as srv-1
+    expect(server.ledger(), "premise: the original landed").toEqual([["srv-1", "generic.score", null]]);
+    const queued = await pad.current.queueStore.list();
+    expect(
+      queued.map((e) => [e.type, e.voidTargetSeq ?? null]),
+      "settled durably at the ack: the bound void records where its target landed",
+    ).toEqual([
+      ["generic.score", null],
+      ["core.void", 1],
+    ]);
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100); // the Correct goes, and fails
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.appendCalls.at(-1)!.replaces_event_id, "premise: it named the landed row").toBe("srv-1");
+
+    const pad2 = await reload(pad, server, DB);
+    expect(server.appendCalls.at(-1)!.replaces_event_id, "after the reload it still names the landed row").toBe("srv-1");
+    expect(server.ledger(), "the original retired, the correction standing").toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "core.void", "srv-1"],
+      ["srv-3", "generic.score", null],
+    ]);
+    expect(await pad2.current.queueStore.list()).toEqual([]);
+    expect(pad2.current.state).toEqual(engineState([DETAILED]));
+    expect(pad2.current.lastRejection).toBeNull();
+    pad2.unmount();
+  });
+
+  it("a tap made after a Correct whose original is refused is re-aimed past the unsent void: its first send is at the right slot (review m2)", async () => {
+    const server = correctServer();
+    server.script.push("network-error", { reject: "INVALID_EVENT" });
+    const { pad } = await queuedOriginalCorrected(server, "r55-m2-tap-behind");
+    const TAP = { by: "A", points: 1 };
+    await pad.current.submit("generic.score", TAP);
+    await pad.current.retryDrain(); // the original refused
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire(server), "the refused original twice, the correction at slot 0, the tap at slot 1 — first time").toEqual([
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", DETAILED, null, 0],
+      ["generic.score", TAP, null, 1],
+    ]);
+    expect(server.ledger()).toEqual([
+      ["srv-1", "generic.score", null],
+      ["srv-2", "generic.score", null],
+    ]);
+    expect(await pad.current.queueStore.list()).toEqual([]);
+    expect(pad.current.state).toEqual(engineState([DETAILED, TAP]));
+  });
+
+  it("the backstop: an original that left the queue unseen by the refusal's settle (a Correct written while that read was in flight) still lands the correction", async () => {
+    // The refusal reads the queue once (`store.list()`); a Correct whose own write lands after that read is not
+    // settled there. This puts the queue in exactly that state with the queue's own writes — the original gone, the
+    // entries behind it re-aimed (as the refusal does), the Correct still naming the original's key — and lets the
+    // drain meet it.
+    const server = correctServer();
+    server.script.push("network-error");
+    const { pad, originalKey } = await queuedOriginalCorrected(server, "r55-m1-backstop");
+    const store = pad.current.queueStore;
+    const order = (await store.list()).map((e) => e.idempotencyKey);
+    await markDropped(store, originalKey);
+    await restampBehindDropped(store, order, new Set([originalKey]));
+    expect((await store.list()).map((e) => [e.type, e.replaces ?? null, e.expectedSeq])).toEqual([
+      ["generic.score", originalKey, 0],
+      ["core.void", null, 1],
+    ]);
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire(server)).toEqual([
+      ["generic.score", ORIGINAL, null, 0],
+      ["generic.score", DETAILED, null, 0],
+    ]);
+    expect(server.ledger()).toEqual([["srv-1", "generic.score", null]]);
+    expect(await store.list()).toEqual([]);
+    expect(pad.current.events.map((e) => [e.id, e.type])).toEqual([["srv-1", "generic.score"]]);
+    expect(pad.current.state).toEqual(engineState([DETAILED]));
   });
 
   it("a double tap on Correct makes ONE Correct: the second is refused, visibly", async () => {

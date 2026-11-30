@@ -218,6 +218,71 @@ async function restampNow(store: QueueStore, order: readonly string[], dropped: 
   return moved;
 }
 
+// ---------------------------------------------------------------------------
+// R55 review follow-up m1 (#1336) — a Correct made while the event it corrects is still QUEUED names that event by
+// this pad's own key (`PendingEvent.replaces`), and so does its bound void (`dropWith` on the replacement). Whether
+// that key ever became a server row was known only in memory (`ownEventIds`, the key -> server id map), which a reload
+// empties: the resumed Correct then named a key no server holds, was refused, and the correction was lost. So the
+// Correct is settled DURABLY the moment its original resolves, never only when the Correct itself is sent.
+// ---------------------------------------------------------------------------
+
+/** The Corrects queued against any of `originals` (`replaces`), and each one's bound void: a `core.void` whose
+ *  `dropWith` names the replacement. Pure, like `boundTo`, so a caller reads both from the snapshot it already holds. */
+export function correctionsOf(
+  all: readonly PendingEvent[],
+  originals: ReadonlySet<string>,
+): { replacements: string[]; boundVoids: string[] } {
+  const replacements = all
+    .filter((e) => e.replaces !== undefined && originals.has(e.replaces))
+    .map((e) => e.idempotencyKey);
+  const bound = new Set(replacements);
+  const boundVoids = all
+    .filter((e) => e.type === "core.void" && e.dropWith !== undefined && bound.has(e.dropWith))
+    .map((e) => e.idempotencyKey);
+  return { replacements, boundVoids };
+}
+
+/**
+ * Settle every Correct queued against `originals`, durably, once they have resolved:
+ *
+ * - `landedAt`, a seq: the original landed there. Each bound void records it as `voidTargetSeq`, the durable hint
+ *   `resolveVoidTargetId` reads FIRST (S12/#421 pass H), so after a reload the Correct still finds the server's row and
+ *   goes out as a Correct of it — retiring it, never landing beside it.
+ * - `null`: the original left the queue without landing. Each replacement loses its link — it is the scorer's latest
+ *   word on a tap that never happened, recorded as a plain append, as before R55 — and each bound void, which the
+ *   server could only refuse, is deleted. The caller takes their rows off the screen and re-aims the entries behind.
+ *
+ * Deliberately no durable "the target was still queued" mark in place of this: an original that LANDED would then be
+ * corrected by a plain append beside it, and counted twice.
+ *
+ * One `exclusive` section, each entry re-read right before it is written (`restampNow`'s rule), so a hold ending or a
+ * dock pick on the held replacement is built on, never undone.
+ */
+export function settleCorrectionsOf(
+  store: QueueStore,
+  originals: ReadonlySet<string>,
+  landedAt: number | null,
+): Promise<void> {
+  return exclusive(store, async () => {
+    const { replacements, boundVoids } = correctionsOf(await store.list(), originals);
+    if (landedAt === null) {
+      for (const key of replacements) {
+        const entry = (await store.list()).find((e) => e.idempotencyKey === key);
+        if (entry === undefined) continue;
+        const unlinked = { ...entry };
+        delete unlinked.replaces;
+        await store.put(unlinked);
+      }
+      for (const key of boundVoids) await store.delete(key);
+      return;
+    }
+    for (const key of boundVoids) {
+      const entry = (await store.list()).find((e) => e.idempotencyKey === key);
+      if (entry !== undefined) await store.put({ ...entry, voidTargetSeq: landedAt });
+    }
+  });
+}
+
 /** Derive an at-a-glance queue state for a future UI's "queue depth" /
  *  "offline — keep scoring" affordance (S10 scope item 2). `blocked` means
  *  the event at the front of the queue could not be resolved on the last

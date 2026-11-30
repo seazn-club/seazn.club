@@ -326,6 +326,7 @@ import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
 import {
   boundTo,
+  correctionsOf,
   depth,
   enqueue,
   enqueueHeld,
@@ -334,6 +335,7 @@ import {
   recordAttempt,
   releaseHeld,
   restampBehindDropped,
+  settleCorrectionsOf,
   stillHeld,
   takeBackHeld,
 } from "./queue";
@@ -1735,6 +1737,27 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, commitPendingEnvelopes],
   );
 
+  // Review I-2/I-A + R55 follow-up m1 (#1336) — entries that leave WITHOUT landing: `left` (already out of the queue:
+  // a refusal, or an own Correct target found never to have landed), `followers` (bound to them, dropped here), and
+  // every Correct queued against any of them, settled durably (`settleCorrectionsOf`: its link removed, its bound void
+  // deleted). All of their rows leave in the synchronous step that reads `snapshot`, and everything behind any of them
+  // is re-aimed in ONE pass, so a tap behind an unsent void lands at the slot the void would have taken.
+  const dropUnlanded = useCallback(
+    async (snapshot: readonly PendingEvent[], left: readonly string[], followers: readonly string[]): Promise<void> => {
+      const unlanded = new Set([...left, ...followers]);
+      const { boundVoids } = correctionsOf(snapshot, unlanded);
+      const gone = new Set([...unlanded, ...boundVoids]);
+      const order = releaseRows(snapshot, gone);
+      // Through the queue's own write (review rr5), so it waits its turn: a re-aim already reading a follower (it sits
+      // behind a taken-back tap) would otherwise write it back after this delete, and it would drain alone after all.
+      for (const followerId of followers) await markDropped(store, followerId);
+      await settleCorrectionsOf(store, unlanded, null);
+      if (followers.length > 0 || boundVoids.length > 0) await refreshDepth();
+      await reaimBehind(order, gone);
+    },
+    [store, releaseRows, reaimBehind, refreshDepth],
+  );
+
   const runDrain = useCallback(async () => {
     // Wait out an already-running drain — never two loops on the store at
     // once — and, if it stopped on an EMPTY read, make a pass of our own.
@@ -1843,19 +1866,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             }
             if (resolution.kind === "unresolvable-permanent" && next.replaces !== undefined) {
               // R55 review M2 — the event this Correct replaces never reached the server: it was this pad's own tap,
-              // queued when the Correct was made, then refused or dropped (`resolveVoidTargetId` answers permanent only
-              // for an own target that is in no ledger and was never acked). There is nothing to retire. The correction
-              // is the scorer's latest word on that tap, so it is recorded as a plain append — as it was before R55,
-              // when the replacement went out first — and its bound void, which the server could only refuse, leaves
-              // the queue unsent. Its slot is given back to every tap behind it, the way a refusal's is.
-              if (boundVoid !== undefined) {
-                const gone = new Set([boundVoid.idempotencyKey]);
-                const order = releaseRows(queued, gone);
-                await markDropped(store, boundVoid.idempotencyKey);
-                await reaimBehind(order, gone);
-                await refreshDepth();
-                boundVoid = undefined;
-              }
+              // queued when the Correct was made, then refused (`resolveVoidTargetId` answers permanent only for an own
+              // target that is in no ledger and was never acked). There is nothing to retire; the correction is the
+              // scorer's latest word on that tap, recorded as a plain append, its bound void unsent. The refusal
+              // normally settled this already, durably (`dropUnlanded`, below); this is the backstop for the one
+              // Correct it could not see — written while the refusal's read of the queue was in flight — settled the
+              // same way, by the same path.
+              await dropUnlanded(queued, [next.replaces], []);
+              boundVoid = undefined;
               const plain: PendingEvent = { ...next };
               delete plain.replaces;
               eventToSend = plain;
@@ -2057,6 +2075,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             }
           }
           commitPendingEnvelopes(remaining);
+          // R55 follow-up m1 (#1336) — a Correct made while this event was still queued names it by its key: record,
+          // durably, the seq it landed at, so the Correct finds the server's row after a reload too (`settleCorrectionsOf`).
+          await settleCorrectionsOf(store, new Set([next.idempotencyKey]), acked.seq);
           void reconcileAfterAck(withAck);
           // W2c Task 15: an answer naming a newer rules version (a replayed answer to a tap recorded before a
           // correction, or a write that raced one): the format moved under this pad — reload it before the next tap.
@@ -2084,18 +2105,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           });
           const queuedAfter = await store.list();
           const followers = boundTo(queuedAfter, next.idempotencyKey);
-          const gone = new Set([next.idempotencyKey, ...followers]);
-          const order = releaseRows([next, ...queuedAfter], gone);
-          // Through the queue's own write (review rr5), so it waits its turn: a
-          // re-aim already reading a follower (it sits behind a taken-back tap)
-          // would otherwise write it back after this delete, and it would drain
-          // alone after all.
-          for (const followerId of followers) await markDropped(store, followerId);
-          if (followers.length > 0) await refreshDepth();
-          // Review I-2: the refused entry and its followers never land, so the
-          // entries behind them move down into the slots they freed — left
-          // where they were stamped they claim a seq the ledger never reaches.
-          await reaimBehind(order, gone);
+          // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
+          // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
+          // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
+          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers);
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.
@@ -2131,7 +2144,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     });
     drainInFlight.current = run;
     await run;
-  }, [store, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind]);
+  }, [store, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
