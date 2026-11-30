@@ -24,7 +24,10 @@ Who can still join a live division depends on the format and on how far play has
 | Format | Late entrant after Start |
 |---|---|
 | League or group stage that is the division's first stage | Accepted while the stage is running: the new player gets catch-up matches. Refused with "This table has finished. Late players can't join it." once the stage is complete |
-| Double elimination | Refused: "This tournament has started — the entrant list is locked." |
+| Double elimination that draws from the whole entrant list, with a free place in round 1 of the winners' bracket (a bye, or a withdrawn player's place) | Accepted and seated straight away |
+| The same double elimination, with no free place and no match played yet | Added, but waits outside the bracket |
+| The same double elimination, with no free place and a match already played | Refused with "Round 1 complete; no slot left." The player is not added |
+| Double elimination that takes its places from an earlier stage | Refused: "This tournament has started — the entrant list is locked." |
 | A stage that takes its places from an earlier stage, such as a knockout after a league | Takes no one itself. The add goes to the division's first stage, so the row for that format applies |
 | Ladder | Accepted. The new entrant joins the bottom of the ladder, below everyone, and nobody else moves. They can challenge upward straight away |
 | Americano | Accepted |
