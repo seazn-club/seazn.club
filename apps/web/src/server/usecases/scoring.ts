@@ -75,6 +75,9 @@ export interface ScoreOutcome {
    *  format) as this answer saw it. A pad that loaded an older one reloads the rules before its next tap; a tap it sends
    *  under the old version is refused (FIXTURE_RULES_CHANGED). A replayed answer carries the version NOW. */
   rules_version: number;
+  /** R55 — a correction's answer only (`replaces_event_id`): the `core.void` its transaction wrote one slot before
+   *  `event_id`. The pad acks both of its queue entries from this one answer. */
+  void_event?: { seq: number; event_id: string };
 }
 
 const IDEM_TTL_SECONDS = 24 * 60 * 60; // doc 08 §4
@@ -84,7 +87,9 @@ const IDEM_TTL_SECONDS = 24 * 60 * 60; // doc 08 §4
  *  shape device-void-mine's Fix A exists to end. A v2 miss falls through to
  *  the durable replay, which carries the id. Bump it again whenever
  *  `ScoreOutcome` gains a field a reader relies on. v3 (W2c Task 15) =
- *  `rules_version`: the API declares it on every accepted answer. */
+ *  `rules_version`: the API declares it on every accepted answer.
+ *  R55's `void_event` needed no bump: it is present only on a correction's answer, and no answer cached before the field
+ *  existed can be one (a correction is a request shape that did not exist), so every v3 entry already has the shape. */
 const idemKey = (fixtureId: string, key: string) => `idemv3:${fixtureId}:${key}`;
 
 // One scorer's cadence (doc 08 §6).
@@ -230,7 +235,18 @@ export async function scoreEvent(
   // refusal and the ledger already holds that key (scorer sheets §4.3, review
   // I1): the retry gets the original answer, exactly as the catch below would
   // have given it had the refusal not stood in front of appendEvent.
-  const { replay: carriedReplay, sport } = await assertEntitledToScore(auth, fixtureId, input);
+  // R55 — a correction (`replaces_event_id`) is TWO writes in one transaction: the void of the replaced event and the
+  // replacement. Each is held to every gate it would meet alone, so a Correct is never a way around an undo's rules (a
+  // device link voids only its own events, a key below `manage` voids only what it may send, a finalized or carried
+  // result takes no undo).
+  const correctionVoid: AppendEventRequest | null =
+    input.replaces_event_id === undefined
+      ? null
+      : { ...input, type: "core.void", payload: { event_id: input.replaces_event_id }, replaces_event_id: undefined };
+  const entitled = await assertEntitledToScore(auth, fixtureId, input);
+  const { sport } = entitled;
+  const carriedReplay =
+    entitled.replay ?? (correctionVoid === null ? null : (await assertEntitledToScore(auth, fixtureId, correctionVoid)).replay);
   if (carriedReplay) {
     await rateLimit(`scorereplayv1:${fixtureId}`, REPLAY_LIMIT);
     if (cacheKey) await cacheSet(cacheKey, carriedReplay, IDEM_TTL_SECONDS);
@@ -255,7 +271,9 @@ export async function scoreEvent(
     const replayed = await assertEngineEpoch(auth, fixtureId, sport, clientEpoch, input.idempotency_key);
     if (replayed) return answerReplay(replayed);
   }
-  if (input.type === "core.void") {
+  // The undo half: a plain `core.void`, or a correction's void.
+  const undo = input.type === "core.void" ? input : correctionVoid;
+  if (undo !== null) {
     // Review 1f F4: a KEYED void's retry meets a target the first void already undid, so assertUndoTarget would refuse it
     // 409 UNDO_ALREADY_VOIDED before appendEvent's own durable replay (its catch, below) is ever reached — with the cache cold
     // (TTL, Redis down) the pad would be told "nothing to undo" for an undo that landed. Ask the ledger first: one query,
@@ -264,10 +282,10 @@ export async function scoreEvent(
       const replayed = await replayOutcomeFor(auth.orgId, fixtureId, input.idempotency_key);
       if (replayed) return answerReplay(replayed);
     }
-    await assertUndoTarget(auth, fixtureId, input);
+    await assertUndoTarget(auth, fixtureId, undo);
     // W5 T8b review I1: an Undo of the forfeit that disqualified her from the table, while that disqualification stands, is
     // refused — the withdrawal it ran is undone by Reinstate, never by voiding its trigger. A cascade's own voids are exempt.
-    if (opts.writer === undefined) await (await import("./withdrawal")).assertDisqualificationUndoable(auth, fixtureId, input.payload);
+    if (opts.writer === undefined) await (await import("./withdrawal")).assertDisqualificationUndoable(auth, fixtureId, undo.payload);
   }
 
   let result;
@@ -292,6 +310,7 @@ export async function scoreEvent(
       typeof (input.payload as { event_id?: unknown })?.event_id === "string"
         ? { voids: (input.payload as { event_id: string }).event_id }
         : {}),
+      ...(input.replaces_event_id !== undefined ? { replaces: input.replaces_event_id } : {}),
     });
   } catch (err) {
     // A duplicate of a write we ALREADY recorded arrives in two shapes, and
@@ -353,6 +372,7 @@ export async function scoreEvent(
     status: result.status,
     event_id: result.event.id,
     rules_version: result.rulesVersion,
+    ...(result.void === undefined ? {} : { void_event: { seq: result.void.seq, event_id: result.void.event.id } }),
   };
 
   // R10 M3: everything from here on runs AFTER the event committed, so the
@@ -378,10 +398,16 @@ export async function scoreEvent(
   // skip it: the events have committed either way.
   // An undo names its own seq: the refresh skips it when no fold ever read the
   // event it took back (a mid-play undo), which is most of them.
-  if (refreshesPlayerStats(input.type, result.outcome)) {
+  // A correction is a result write when it leaves the match decided (a full refresh, as the replacement alone would
+  // have asked), and an undo otherwise (named by its void's seq, as the void alone would have).
+  if (refreshesPlayerStats(input.type, result.outcome) || result.void !== undefined) {
     schedulePlayerStatsRefresh(
       auth.orgId,
-      input.type === "core.void" ? { fixtureId, voidSeq: result.seq } : { fixtureId },
+      input.type === "core.void"
+        ? { fixtureId, voidSeq: result.seq }
+        : result.void !== undefined && result.outcome === null
+          ? { fixtureId, voidSeq: result.void.seq }
+          : { fixtureId },
     );
   }
 
@@ -397,7 +423,7 @@ export async function scoreEvent(
   try {
     // A decision (or a void that may have erased one) moves brackets/standings.
     // W2a (spec §5.4.4): a HELD fixture (needs_decision) seats nobody, so onDecided is not called for it.
-    if ((result.outcome !== null && result.status !== "needs_decision") || input.type === "core.void") {
+    if ((result.outcome !== null && result.status !== "needs_decision") || input.type === "core.void" || result.void !== undefined) {
       // B3 fix wave (I-3; RB5-W5, ruling 289): a disqualifying forfeit's auto-advance waits for the DQ hook below. Run here, it
       // completed a league whose last open line this was BEFORE the cascade ranked her last, and the cascade then skipped the
       // complete stage (C1) - so whether a disqualified player ranked last depended on `auto_progress`.
@@ -482,7 +508,7 @@ async function invalidateAndPush(
   // awaited. Discovery surfaces refresh on decided/void/start writes only — and
   // only when the competition is discoverable (doc 15 §2, checked inside).
   const movesDiscovery =
-    result.outcome !== null || input.type === "core.void" || input.type === "core.start";
+    result.outcome !== null || input.type === "core.void" || input.replaces_event_id !== undefined || input.type === "core.start";
   // P1 — AWAITED, never `void`. Next applies a route handler's revalidation
   // tags in ONE flush the moment the handler resolves and silently drops any
   // tag fired later. The voided call fired its tag after a DB lookup, so after

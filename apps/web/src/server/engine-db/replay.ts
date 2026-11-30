@@ -21,6 +21,9 @@ export interface ReplayedOutcome {
   /** W2c Task 15 (X-SR-7) — the match's rules version NOW, not when the original write answered: a retry that lands
    *  after a correction is told the rules moved, so the pad reloads them (the fold above is still the original's). */
   rules_version: number;
+  /** R55 — present when the keyed row is a correction's replacement: the void its transaction wrote one slot before it
+   *  (the answer the original write gave, `ScoreOutcome.void_event`). */
+  void_event?: { seq: number; event_id: string };
 }
 
 /**
@@ -42,9 +45,14 @@ export async function replayOutcomeFor(
   idempotencyKey: string,
 ): Promise<ReplayedOutcome | null> {
   return withTenant(orgId, async (tx) => {
-    const [row] = await tx<{ id: string; seq: number; type: string; rules_version: number }[]>`
-      select e.id, e.seq, e.type, f.rules_version from score_events e
+    const [row] = await tx<
+      { id: string; seq: number; type: string; rules_version: number; void_seq: number | null; void_id: string | null }[]
+    >`
+      select e.id, e.seq, e.type, f.rules_version, v.seq as void_seq, v.id as void_id from score_events e
       join fixtures f on f.id = e.fixture_id
+      left join score_events v
+        on e.replaces_event_id is not null and v.fixture_id = e.fixture_id and v.seq = e.seq - 1
+       and v.voids_event_id = e.replaces_event_id
       where e.fixture_id = ${fixtureId} and e.idempotency_key = ${idempotencyKey}`;
     if (!row) return null;
 
@@ -69,6 +77,7 @@ export async function replayOutcomeFor(
       status: nextStatus(row.type, folded.outcome, folded.active, inputs.stageKind),
       event_id: row.id,
       rules_version: row.rules_version,
+      ...(row.void_seq === null || row.void_id === null ? {} : { void_event: { seq: row.void_seq, event_id: row.void_id } }),
     };
   });
 }

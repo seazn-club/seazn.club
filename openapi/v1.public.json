@@ -46287,6 +46287,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "replaces_event_id": {
+                    "description": "A correction: the id of the event this one replaces. The server writes, in one transaction, a core.void of that event (at expected_seq + 1) and this event (at expected_seq + 2), validated as the stream without the replaced event plus this one, so correcting the event that decided the match is accepted. The replaced event must be live and of this same type, and not a core.* event: 409 UNDO_TARGET_MISSING / UNDO_ALREADY_VOIDED, 422 CORRECTION_TYPE_MISMATCH. The stored event carries replaces_event_id.",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   }
                 },
                 "required": [
@@ -46350,6 +46356,27 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "void_event": {
+                          "description": "Present only on a correction (replaces_event_id): the core.void of the replaced event, written by the same transaction one seq before this event.",
+                          "type": "object",
+                          "properties": {
+                            "seq": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "event_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "seq",
+                            "event_id"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -46857,6 +46884,19 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "replaces_event_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Set on a correction's replacement only: the id of the event it replaces. The core.void one seq before it names the same event. Null on every other event."
                           }
                         },
                         "required": [
@@ -46867,7 +46907,8 @@
                           "recorded_at",
                           "recorded_by",
                           "voids_event_id",
-                          "device_link_id"
+                          "device_link_id",
+                          "replaces_event_id"
                         ],
                         "additionalProperties": false
                       }
@@ -46889,7 +46930,8 @@
                       "recorded_at": "example",
                       "recorded_by": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                       "voids_event_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
-                      "device_link_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                      "device_link_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                      "replaces_event_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                     }
                   ],
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -48212,6 +48254,27 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "void_event": {
+                          "description": "Present only on a correction (replaces_event_id): the core.void of the replaced event, written by the same transaction one seq before this event.",
+                          "type": "object",
+                          "properties": {
+                            "seq": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "event_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "seq",
+                            "event_id"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [

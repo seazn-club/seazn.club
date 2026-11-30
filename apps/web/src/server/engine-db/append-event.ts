@@ -52,6 +52,13 @@ export interface AppendInput {
    *  for the importer, the rebuild paths, and any caller that never retries. */
   idempotencyKey?: string | null;
   voids?: string;
+  /** R55/R56 — a CORRECT (the v3 pad's amendment): the id of the event this one replaces. Set, the append writes TWO
+   *  rows in this one transaction — a `core.void` of that event at tip+1, then this event at tip+2 carrying
+   *  `replaces_event_id` — validated as the stream WITHOUT the replaced event plus this one, so correcting the event
+   *  that decided the match is accepted (the old two-request Correct folded the replacement against a decided stream
+   *  and was refused). The replaced event must be live and of this same, non-`core.*`, type. One fold, one match-state
+   *  write, one fixtures update, one notify: no reader ever sees both events. */
+  replaces?: string;
   id?: string;
   recordedAt?: string;
   /** W2c Task 15 (X-SR-7, D14, P-1) — the rules version the SENDER folds under: the two scoring pads send it with
@@ -87,6 +94,9 @@ export interface AppendResult {
   /** W2c Task 15 (X-SR-7) — the fixture's `rules_version` this write was checked against and folded under: every
    *  accepted answer carries it, so an open pad learns of a correction from its next ack. */
   rulesVersion: number;
+  /** R55 — a Correct's (`AppendInput.replaces`) own `core.void` row, written by the same transaction one slot before
+   *  `event`. Absent for every other append. */
+  void?: { seq: number; event: EventEnvelope };
   /** F9 (R3.5 review) — carried through so `appendEvent` can log an accepted
    *  event AFTER `withTenant` has committed, instead of `appendEventInTx`
    *  logging it itself before the fixtures update, the pg_notify, and the
@@ -306,6 +316,50 @@ async function cascadeReopensFinalize(
   return target!.n === 1;
 }
 
+/**
+ * R55 — the `core.void` a Correct (`AppendInput.replaces`) writes ahead of its replacement, at `expectedSeq + 1`, once
+ * the replaced event is known to be correctable — read from the ledger under the fixture lock the append holds, so it
+ * is the answer at commit, not a moment before.
+ *
+ * Refused, nothing written:
+ *  - the event is not in this fixture's ledger: 409 UNDO_TARGET_MISSING;
+ *  - it is already voided (a second Correct of it, or a Correct of an undone event): 409 UNDO_ALREADY_VOIDED;
+ *  - the replacement is not the same type, or the event is a `core.*` one (a void, a start, a forfeit — none has a
+ *    detail to correct, and each has its own undo): 422 CORRECTION_TYPE_MISMATCH.
+ * The 409 codes are `scoreEvent`'s undo refusals (`assertUndoTarget`), which the pad already classifies as terminal.
+ */
+function correctionVoidOf(
+  priorRows: readonly Pick<EventRow, "id" | "type" | "voids_event_id">[],
+  fixtureId: string,
+  expectedSeq: number,
+  input: AppendInput,
+): EventEnvelope {
+  const targetId = input.replaces!;
+  const target = priorRows.find((r) => r.id === targetId);
+  if (target === undefined) {
+    throw new HttpError(409, "Nothing to correct — that entry does not exist", "UNDO_TARGET_MISSING");
+  }
+  if (priorRows.some((r) => r.voids_event_id === targetId)) {
+    throw new HttpError(409, "Nothing to correct — that entry is already undone", "UNDO_ALREADY_VOIDED");
+  }
+  if (target.type !== input.type || target.type.startsWith("core.")) {
+    throw new HttpError(422, "A correction re-records the same kind of entry", "CORRECTION_TYPE_MISMATCH", {
+      replaces: target.type,
+      type: input.type,
+    });
+  }
+  return {
+    id: randomUUID(),
+    fixtureId,
+    seq: expectedSeq + 1,
+    type: "core.void",
+    payload: { event_id: targetId },
+    recordedAt: input.recordedAt ?? new Date().toISOString(),
+    recordedBy: input.recordedBy ?? null,
+    voids: targetId,
+  };
+}
+
 /** Which door the DECIDING append came through (`result_entered.source`, fix
  *  batch 6b): a device link stamps `deviceLinkId` on its appends (scoring.ts,
  *  from the dl_ bearer door); everything else is the organiser side. */
@@ -326,7 +380,8 @@ export async function appendEventInTx(
 ): Promise<{ appended: AppendResult; firstResult: FirstResult | null }> {
   // Loop R2 N-1: a void that may revive what a stored double walkover killed takes the stage lock FIRST — the one lock
   // order is stage, then fixtures (fed-seats.ts `lockStageSeats`). A no-op, and no query, for every other event.
-  if (input.type === "core.void") await lockStageSeatsForVoid(tx, fixtureId);
+  // R55: a Correct voids too, so it takes the same lock in the same order.
+  if (input.type === "core.void" || input.replaces !== undefined) await lockStageSeatsForVoid(tx, fixtureId);
   // Serialise all appends to this fixture (spec 02 §8 — fixture is the write
   // aggregate). The lock is held to commit, so a concurrent appender blocks,
   // then re-reads the committed max seq and 409s.
@@ -442,10 +497,13 @@ export async function appendEventInTx(
     ...(r.voids_event_id ? { voids: r.voids_event_id } : {}),
   }));
 
+  // R55 — a Correct's void, ahead of the replacement: built (and its target checked) under this fixture's lock, so two
+  // Corrects of one event cannot both pass. `null` for every other append.
+  const correctionVoid = input.replaces === undefined ? null : correctionVoidOf(priorRows, fixtureId, expectedSeq, input);
   const candidate: EventEnvelope = {
     id: input.id ?? randomUUID(),
     fixtureId,
-    seq: expectedSeq + 1,
+    seq: expectedSeq + (correctionVoid === null ? 1 : 2),
     type: input.type,
     payload: input.payload,
     recordedAt: input.recordedAt ?? new Date().toISOString(),
@@ -463,7 +521,10 @@ export async function appendEventInTx(
   // Fold-validate the full stream INCLUDING the candidate. A throwing module
   // (invalid event, already-decided, …) aborts the tx before any insert, so
   // the ledger only ever holds valid events (spec 03 §2 guarantee 2).
-  const stream = [...prior, candidate];
+  // A Correct folds its void AND its replacement: the replaced event is gone before the replacement is applied.
+  const stream = correctionVoid === null ? [...prior, candidate] : [...prior, correctionVoid, candidate];
+  // The first event this write adds: the fold validates strictly from it (the Correct's void, or the candidate).
+  const firstNewSeq = correctionVoid?.seq ?? candidate.seq;
   // V347 — the cfg this fixture is SCORED under, frozen the moment it has
   // history worth protecting. Before this, `cfg` was rebuilt LIVE from
   // `division.config` on every call while every READ replayed the whole
@@ -599,7 +660,7 @@ export async function appendEventInTx(
       // rule's number, one after play the sport's own credit.
       const forfeitAward = stageForfeitAward(stage, sportModule);
       return foldMatchWithStoppage(sportModule, cfg, lineups, stream, {
-        strictFromSeq: candidate.seq,
+        strictFromSeq: firstNewSeq,
         ...(forfeitAward === undefined ? {} : { forfeitAward }),
       });
     } catch (error) {
@@ -687,12 +748,22 @@ export async function appendEventInTx(
     `;
   }
 
+  // R55: a Correct's void first, in its own slot. It carries no idempotency key: the replacement holds the request's
+  // key, and a retry finds the pair by it (replay.ts).
+  if (correctionVoid !== null) {
+    await tx`
+      insert into score_events (id, fixture_id, seq, type, payload, recorded_by, recorded_at, voids_event_id, device_link_id)
+      values (${correctionVoid.id}, ${fixtureId}, ${correctionVoid.seq}, ${correctionVoid.type},
+              ${tx.json(correctionVoid.payload as never)}, ${correctionVoid.recordedBy},
+              ${correctionVoid.recordedAt}, ${correctionVoid.voids!}, ${input.deviceLinkId ?? null})
+    `;
+  }
   await tx`
-    insert into score_events (id, fixture_id, seq, type, payload, recorded_by, recorded_at, voids_event_id, device_link_id, idempotency_key)
+    insert into score_events (id, fixture_id, seq, type, payload, recorded_by, recorded_at, voids_event_id, device_link_id, idempotency_key, replaces_event_id)
     values (${candidate.id}, ${fixtureId}, ${candidate.seq}, ${candidate.type},
             ${tx.json(candidate.payload as never)}, ${candidate.recordedBy},
             ${candidate.recordedAt}, ${candidate.voids ?? null}, ${input.deviceLinkId ?? null},
-            ${input.idempotencyKey ?? null})
+            ${input.idempotencyKey ?? null}, ${correctionVoid?.voids ?? null})
   `;
 
   await tx`
@@ -753,6 +824,7 @@ export async function appendEventInTx(
       released,
       rulesVersion: fixture.rules_version,
       sportKey: division.sport_key,
+      ...(correctionVoid === null ? {} : { void: { seq: correctionVoid.seq, event: correctionVoid } }),
     },
     firstResult,
   };
