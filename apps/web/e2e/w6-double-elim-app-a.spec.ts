@@ -128,7 +128,7 @@ test.describe("W6 dead lines never take a court", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("a double elimination of five, public: the void line is absent from the schedule and the bracket, and its match URL is Not found", async ({ page, request }) => {
+  test("a double elimination of five, public: the void line is absent from the schedule, the bracket, the competition page and the calendar, and its match URL is Not found", async ({ page, request }) => {
     test.setTimeout(budget(4, 12));
     const comp = await newCompetition(request, "W6 public void", "public");
     const de = await deDivision(request, comp.id, "Public five", 5, { start: true });
@@ -151,6 +151,21 @@ test.describe("W6 dead lines never take a court", () => {
       await expect(page.getByText(say("schedule.voidLine")), `${tab}: and nothing says "No match" to a spectator`).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     }
+    // The competition page (the hub): its Matches and Knockout tabs carry a card per match, and none for the void line. Positive pair first - the same
+    // tab shows an ordinary line's card - because a hub that has not mounted its tab yet would satisfy the absence alone.
+    for (const tab of ["matches", "knockout"]) {
+      await page.goto(`/live/${orgSlug}/${compSlug}?tab=${tab}`);
+      await dismissCookieBanner(page);
+      await expect(page.getByTestId(`mh-match-${real!.id}`).first(), `hub ${tab}: an ordinary line has its card`).toBeVisible({ timeout: STEP_MS });
+      for (const f of voided) await expect(page.getByTestId(`mh-match-${f.id}`), `hub ${tab}: the void line has no card`).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    }
+    // The calendar feed: an event per ordinary line (keyed on the fixture id, UID:<id>@seazn.club), and none for the void line.
+    const feed = await request.get(`${base}/calendar.ics`);
+    expect(feed.status(), "the calendar feed answers").toBe(200);
+    const ics = await feed.text();
+    expect(ics, "positive pair: an ordinary line is an event").toContain(`UID:${real!.id}@seazn.club`);
+    for (const f of voided) expect(ics.includes(f.id), `${f.ext_key}: no calendar event for the void line`).toBe(false);
     // Its match page is Not found, the answer any unknown fixture gets; an ordinary line's page is there.
     for (const f of voided) {
       const gone = await page.goto(`${base}/fixtures/${f.id}`);

@@ -4,45 +4,58 @@
 // STARTED double elimination shows its late-player form, the Start refusal ("The draw needs updating - press Update draw first.") beside the
 // Start button, and the "Waiting to join the bracket" strip with its one tap. Each must (a) leave the page with no horizontal scroll, (b) show its
 // whole sentence - nothing in the chain from the text to the body is silently clipped (a reachable scroller is the only excused box, and every
-// excused box is re-measured as the reachable kind: rule 23), and (c) for a control, be hit-testable at its centre (paint boxes lie: rule 2).
+// excused box must also be focusable, with a role and an accessible name: rule 23), and (c) for a control, be hit-testable at its centre (paint boxes lie: rule 2).
 // The desktop proofs of the same states are in e2e/w6-double-elim-app-a.spec.ts; the expected sentences are the dictionaries' (`say`).
 //
 // No describe is serial: each test builds its own competition and division over the API (reaches), tagged with the project name so two width
 // projects that land on the same TAG millisecond never share a row (_shared.ts `projectTag`).
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expectNoHorizontalScroll } from "../helpers";
+import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { addEntrant, deDivision, frameOf, newCompetition, say } from "../support/w6-double-elim-kit";
 import { projectTag } from "./_shared";
 
 const STEP_MS = 20_000;
 
-/** The whole of `target`'s sentence is on screen: inside the viewport, and no box from it up to <body> hides overflow. A box that overflows is
- *  excused ONLY when its computed overflow-x is auto/scroll (reachable); hidden/visible overflow is a clip and fails (rule 23). */
-async function expectWhole(page: Page, target: Locator, label: string): Promise<void> {
+/** The whole of `target`'s sentence is on screen: inside the viewport, and no box from it up to <body> hides overflow. EVERY box on the way whose content
+ *  overflows is collected (never only the reachable kind); the ones with computed overflow-x auto/scroll are the excused, REACHABLE scrollers, and each of
+ *  those must also be keyboard-reachable and named (rule 23: `tabindex` >= 0, a role, an accessible name - what axe's `scrollable-region-focusable`
+ *  asks). Everything else is a clip and fails. Returns how many boxes were excused, so a caller can report it (and a test can tell "nothing overflowed"
+ *  from "everything was excused"). */
+async function expectWhole(page: Page, target: Locator, label: string): Promise<number> {
   await target.scrollIntoViewIfNeeded();
   const m = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const clipped: string[] = [];
-    const scrollers: { desc: string; ox: string }[] = [];
+    const overflowing: { desc: string; ox: string; tabIndex: number; role: string; name: string }[] = [];
+    const nameOf = (n: HTMLElement): string => {
+      const labelledBy = n.getAttribute("aria-labelledby");
+      const fromIds = labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? "").join(" ").trim() : "";
+      return (n.getAttribute("aria-label") ?? "").trim() || fromIds;
+    };
     for (let node: HTMLElement | null = el as HTMLElement; node && node !== document.body; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth + 1) {
         const ox = getComputedStyle(node).overflowX;
         const desc = `${node.tagName.toLowerCase()}[${node.getAttribute("data-testid") ?? ""}] ${node.scrollWidth}>${node.clientWidth} ${ox}`;
-        if (ox === "auto" || ox === "scroll") scrollers.push({ desc, ox });
-        else clipped.push(desc);
+        overflowing.push({ desc, ox, tabIndex: node.tabIndex, role: node.getAttribute("role") ?? "", name: nameOf(node) });
       }
     }
-    return { left: r.left, right: r.right, width: r.width, height: r.height, vw: document.documentElement.clientWidth, clipped, scrollers };
+    return { left: r.left, right: r.right, width: r.width, height: r.height, vw: document.documentElement.clientWidth, overflowing };
   });
   expect(m.width, `${label}: has a box`).toBeGreaterThan(0);
   expect(m.left, `${label}: starts inside the viewport`).toBeGreaterThanOrEqual(-1);
   expect(m.right, `${label}: ends inside the ${m.vw}px viewport`).toBeLessThanOrEqual(m.vw + 1);
-  expect(m.clipped, `${label}: nothing from the text up to the page is clipped`).toEqual([]);
-  // Rule 23: never let the exemption go unchecked - every box excused above is a REACHABLE scroller (computed overflow-x auto/scroll), re-read here
-  // from what the page reported, so a future overflow cannot hide behind the excuse.
-  for (const sc of m.scrollers) expect(["auto", "scroll"], `${label}: the excused box ${sc.desc} is a reachable scroller`).toContain(sc.ox);
+  const reachable = m.overflowing.filter((b) => b.ox === "auto" || b.ox === "scroll");
+  const clipped = m.overflowing.filter((b) => b.ox !== "auto" && b.ox !== "scroll").map((b) => b.desc);
+  expect(clipped, `${label}: nothing from the text up to the page is clipped`).toEqual([]);
+  // Rule 23: never let the exemption go unchecked - every box excused above is a scroller a keyboard can reach and a screen reader can name.
+  for (const b of reachable) {
+    expect(b.tabIndex, `${label}: the excused scroller ${b.desc} is keyboard-focusable`).toBeGreaterThanOrEqual(0);
+    expect(b.role, `${label}: the excused scroller ${b.desc} has a role`).not.toBe("");
+    expect(b.name, `${label}: the excused scroller ${b.desc} has an accessible name`).not.toBe("");
+  }
+  test.info().annotations.push({ type: "excused-scrollers", description: `${label}: ${reachable.length} of ${m.overflowing.length} overflowing boxes excused` });
   await expectNoHorizontalScroll(page);
+  return reachable.length;
 }
 
 /** The element holding a long name shows it whole, or deliberately ellipsised WITH the full name in its title. A name cut by `overflow: hidden` and no
@@ -107,7 +120,8 @@ test.describe("W6 double elimination at this width", () => {
     await expectWhole(page, refusal, "the Start refusal");
     // Competition desk W3: below `md` the stage's controls fold into a sheet behind `stage-rail-trigger` (at >= 768 the rail is inline and the trigger
     // is `md:hidden`). OPEN the fold rather than weakening the hit-test below - gated on the TOGGLE being visible, never on a width literal (class 22).
-    const railTrigger = page.getByTestId("stage-rail-trigger");
+    // Scoped to this division's stage card (a second card on the page must not make the toggle ambiguous).
+    const railTrigger = stageCardOf(page, de.stageId).getByTestId("stage-rail-trigger");
     if (await railTrigger.isVisible()) await railTrigger.click();
     const update = page.getByTestId("stage-generate");
     await expect(update, "Update draw is in the DOM once the sheet is open").toBeAttached({ timeout: STEP_MS });

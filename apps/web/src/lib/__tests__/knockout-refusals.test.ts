@@ -17,6 +17,8 @@ import { knockoutRefusal } from "@/server/usecases/knockout-refusal";
 const PLAN_CODES = [
   // T3 (K2, X-SD-5): a bye line is not played, so it never takes a court or a time.
   "BYE_LINE_NOT_PLACEABLE",
+  // W6 T14c fix round 1 (I1): a double elimination's void line is not a match - no court, time, pin or officials.
+  "VOID_LINE_NOT_A_MATCH",
   // T5 (K1): Undo, Redo and Restore never step across a seed confirm.
   "SEED_CONFIRM_NOT_UNDOABLE",
   // T6 (AN-2): a bracket completes only with every match decided.
@@ -117,6 +119,14 @@ describe("KNOCKOUT_REFUSALS (W4 app-A)", () => {
       status: 422,
       en: "A bye is not played, so it never takes a court or a time.",
       key: "knockout.refusal.BYE_LINE_NOT_PLACEABLE",
+    });
+  });
+
+  it("VOID_LINE_NOT_A_MATCH: 422 (re-sending it changes nothing), and it says no match, not bye", () => {
+    expect(KNOCKOUT_REFUSALS.VOID_LINE_NOT_A_MATCH).toEqual({
+      status: 422,
+      en: "This line is not a match - nobody plays it, so it never takes a court, a time or officials.",
+      key: "knockout.refusal.VOID_LINE_NOT_A_MATCH",
     });
   });
 
