@@ -359,7 +359,13 @@ const WORKFLOW_FILES = readdirSync(WORKFLOWS)
   .sort();
 const ALL_JOBS = WORKFLOW_FILES.flatMap((f) => jobsOf(f));
 
-/** The jobs that docker-run the CI placement image: facts, from the plan's table — not from the scan under test. */
+/**
+ * The jobs that docker-run the CI placement image: facts, from the plan's table — not from the scan under test.
+ * ci.yml's `smoke-db-src-app` (src/app, split off smoke-db-app 2026-11-30) is NOT here on purpose: its run sets no
+ * PLACEMENT_SERVICE_* variable and no src/app file names one, so it has no pull and no container;
+ * scripts/__tests__/smoke-db-shard-partition.test.ts pins that. A src/app test that needs a solver adds the pull, the start
+ * and the teardown to that job AND lists it here: the equality below fails until both are done.
+ */
 const RUNNERS = [
   "ci.yml:smoke-db",
   "ci.yml:smoke-db-ad",

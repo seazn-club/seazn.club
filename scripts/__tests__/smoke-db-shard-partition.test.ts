@@ -1,5 +1,6 @@
 // ci.yml splits src/server + src/lib across several DB jobs (six today: smoke-db,
-// smoke-db-ad, smoke-db-app, smoke-db-outliers, smoke-db-st, smoke-db-usecases) by giving
+// smoke-db-ad, smoke-db-app, smoke-db-outliers, smoke-db-st, smoke-db-usecases; a seventh,
+// smoke-db-src-app, runs src/app and is pinned by the last describe below) by giving
 // each an exclude-glob, USECASES_EXCLUDE, that drops every src/server/usecases test
 // outside that job's own range of first letters (smoke-db-st: of first TWO letters,
 // the `st*` files split off [s-z] on 2026-11-30). That split is only safe while the
@@ -215,7 +216,7 @@ describe("ci.yml's DB-job partition of src/server + src/lib", () => {
   it("gives every DB job a share of usecases, none so lopsided that the split stops buying wall clock", async () => {
     // A count check, not a timing one — CI wall clock is not measurable from a
     // unit test, and the shares are uneven ON PURPOSE (smoke-db also carries
-    // src/lib and the rest of src/server, smoke-db-app also carries src/app).
+    // src/lib and the rest of src/server, smoke-db-outliers the DB-gated outliers).
     // The letters were picked from file counts weighted by a measured per-file
     // cost (ci.yml, header above smoke-db); the jobs now upload per-file timings
     // so the next move can use real ones.
@@ -488,5 +489,140 @@ describe("smoke-db-st: the `st*` usecases files, split off [s-z]", () => {
       // Anti-vacuity for the block: zero executions would leave every case above vacuously green.
       expect(ran, "executions of the step's script").toBeGreaterThanOrEqual(8);
     });
+  });
+});
+
+// smoke-db-src-app takes the src/app suites out of smoke-db-app (2026-11-30): they were its second test step, 298-381s behind
+// a 351-453s usecases [e-h] step. src/app is not cut by a glob (that tree is not split), so none of the blocks above sees it:
+// this block is the one that does. It pins that the tree runs in exactly ONE job, that the job reconciles the very results file
+// it wrote, and that the job is smoke-db-app's setup copied minus what src/app never used.
+describe("smoke-db-src-app: the src/app suites, split off smoke-db-app", () => {
+  const APP = "smoke-db-src-app";
+  const EH = "smoke-db-app";
+
+  interface LiveJob {
+    id: string;
+    /** The whole job, comment lines dropped and continuation lines joined (the reading `dbJobs` uses, for every job). */
+    live: string;
+  }
+  const liveJobs = (): LiveJob[] => {
+    const text = readFileSync(CI_YML, "utf8");
+    const body = text.slice(text.indexOf("\njobs:"));
+    return body
+      .split(/\n(?= {2}[A-Za-z][\w-]*:\s*\n)/)
+      .slice(1)
+      .map((block) => ({
+        id: /^ {2}([A-Za-z][\w-]*):/.exec(block)![1],
+        live: block
+          .split("\n")
+          .filter((l) => !/^\s*#/.test(l))
+          .join("\n")
+          .replace(/\\\n\s*/g, " "),
+      }));
+  };
+  const liveOf = (id: string): string => {
+    const found = liveJobs().find((j) => j.id === id);
+    expect(found, `a ${id} job`).toBeDefined();
+    return found!.live;
+  };
+  /** The `src/...` words after `--` on every `npm test --workspace apps/web` line: what a job hands vitest to select. */
+  const vitestPaths = (live: string): string[] =>
+    [...live.matchAll(/npm test --workspace apps\/web -- ([^\n]+)$/gm)].flatMap((m) => m[1].split(/\s+/).filter((w) => /^src\//.test(w)));
+  const runsSrcApp = (live: string): boolean => vitestPaths(live).some((p) => p === "src/app" || p.startsWith("src/app/"));
+  /** A job's steps, each from its first line (`name: ...`) on, blank lines dropped. */
+  const stepsOf = (live: string): string[] =>
+    live
+      .split(/\n {6}- /)
+      .slice(1)
+      .map((s) => s.replace(/\n\s*\n/g, "\n").trimEnd());
+  const firstLine = (s: string) => s.split("\n")[0];
+
+  it("runs src/app in exactly one job, and that job reconciles the results file it wrote, after the run", () => {
+    const all = liveJobs();
+    expect(all.length, "anti-vacuity: jobs read from ci.yml").toBeGreaterThan(15);
+    const runners = all.filter((j) => runsSrcApp(j.live)).map((j) => j.id);
+    // Zero runners is src/app running nowhere (a step deleted in the move); two is it running twice, against two databases.
+    expect(runners, "the jobs that run src/app").toEqual([APP]);
+
+    const live = liveOf(APP);
+    const runs = [...live.matchAll(/npm test --workspace apps\/web -- ([^\n]+)$/gm)];
+    expect(runs, `${APP}: exactly one vitest run`).toHaveLength(1);
+    const out = /--outputFile=(\S+)/.exec(runs[0][1]);
+    expect(out, `${APP}: the run writes a results file`).not.toBeNull();
+    expect(vitestPaths(live), `${APP}: the run selects src/app and nothing else`).toEqual(["src/app"]);
+
+    const recon = [...live.matchAll(/check-vitest-collection\.ts (.*?) -- ([^\n]+)$/gm)];
+    expect(recon, `${APP}: exactly one reconciliation`).toHaveLength(1);
+    expect(recon[0][2].trim(), "it reconciles the tree the run selected").toBe("src/app");
+    expect(recon[0][1], "and the results file the run wrote, not another job's").toContain(`--results apps/web/${out![1]}`);
+    expect(recon[0][1], "with no exclude: the tree is not split").not.toContain("--exclude");
+    expect(live.indexOf("npm test --workspace"), "the reconciliation comes after the run").toBeLessThan(live.indexOf("check-vitest-collection.ts"));
+
+    // The file is that job's alone: smoke-db-app must not keep a reconciliation over a file it no longer writes.
+    expect(all.filter((j) => j.live.includes(out![1])).map((j) => j.id), `jobs that name ${out![1]}`).toEqual([APP]);
+    expect(liveOf(EH), `${EH} no longer selects src/app`).not.toMatch(/\bsrc\/app\b/);
+  });
+
+  it("selects files that exist, all under src/app and none of them in the src/server + src/lib partition", async () => {
+    const [{ full }, app] = await Promise.all([partition(), listed(["src/app"], [])]);
+    expect(app.size, "anti-vacuity: src/app test files listed").toBeGreaterThan(0);
+    expect(full.size, "anti-vacuity: src/server + src/lib files listed").toBeGreaterThan(0);
+    expect([...app].filter((f) => !f.startsWith("src/app/")), "files `src/app` selects outside src/app/").toEqual([]);
+    expect([...app].filter((f) => full.has(f)), "files that are in BOTH the src/app run and the usecases partition").toEqual([]);
+  });
+
+  it("is smoke-db-app's setup copied, minus the usecases pieces and the placement service src/app never used", async () => {
+    const eh = liveOf(EH);
+    const app = liveOf(APP);
+    // `USECASES_EXCLUDE` (src/app has no glob) and the job's id and display name are the lines that SHOULD differ.
+    const header = (live: string) =>
+      live
+        .split("\n    steps:\n")[0]
+        .split("\n")
+        .filter((l) => l.trim() !== "" && !/^ {2}[\w-]+:$/.test(l) && !/^ {4}name:/.test(l) && !/^ {6}USECASES_EXCLUDE:/.test(l));
+    const ehHeader = header(eh);
+    expect(ehHeader.length, "anti-vacuity: header lines compared").toBeGreaterThan(15);
+    expect(header(app)).toEqual(ehHeader);
+    for (const [id, live] of [[EH, eh], [APP, app]] as const) {
+      expect(live, `${id}: needs changes`).toMatch(/\n {4}needs: changes\n/);
+      expect(live, `${id}: the non-UTC session time zone`).toMatch(/\n {8}command: postgres -c timezone=Etc\/GMT-14\n/);
+      expect(live, `${id}: skips on a content-only change`).toContain(
+        "\n    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'\n",
+      );
+    }
+
+    // The bootstrap is identical step for step, up to and including the sport catalog sync.
+    const ehSteps = stepsOf(eh);
+    const appSteps = stepsOf(app);
+    const syncAt = appSteps.findIndex((s) => firstLine(s) === "name: Sync sport catalog from the engine registry");
+    expect(syncAt, "the bootstrap ends at the sport catalog sync").toBeGreaterThan(5);
+    expect(appSteps.slice(0, syncAt + 1)).toEqual(ehSteps.slice(0, syncAt + 1));
+
+    // What follows is exactly the run, its reconciliation and the two reporting steps: a lost or extra step is a red here.
+    expect(appSteps.slice(syncAt + 1).map(firstLine)).toEqual([
+      "name: Service-layer integration tests outside src/server (real Postgres)",
+      "name: Vitest collection reconciliation",
+      "name: Upload vitest results (per-file timing)",
+      "name: Slowest test files (job summary)",
+    ]);
+    const named = (steps: string[], name: string) => steps.filter((s) => firstLine(s) === `name: ${name}`);
+    for (const name of ["Upload vitest results (per-file timing)", "Slowest test files (job summary)"]) {
+      expect(named(ehSteps, name), `${EH} has the "${name}" step`).toHaveLength(1);
+      expect(named(appSteps, name), `${APP}'s "${name}" is ${EH}'s`).toEqual(named(ehSteps, name));
+    }
+
+    // ENV IS PRESERVED PER FILE: src/app ran with the job env alone. A step-level env block is a gained variable.
+    const run = named(appSteps, "Service-layer integration tests outside src/server (real Postgres)")[0];
+    expect(run, "the src/app run sets no variable of its own").not.toMatch(/^ {8}env:/m);
+
+    // No placement service: none of its pieces, and nothing in the job's env or the run's names it...
+    for (const word of ["PLACEMENT_SERVICE", "placement-service:ci", "placement-image.sh", "docker "]) {
+      expect(app, `${APP} does not mention ${word}`).not.toContain(word);
+    }
+    // ...and no src/app test file reaches for the container itself (the client's default host is production, not localhost).
+    const files = [...(await listed(["src/app"], []))];
+    expect(files.length, "anti-vacuity: src/app files scanned").toBeGreaterThan(0);
+    const naming = files.filter((f) => /PLACEMENT_SERVICE|50051/.test(readFileSync(join(REPO_ROOT, "apps/web", f), "utf8")));
+    expect(naming, "src/app test files that name the placement service or its port (re-add the placement steps AND list this job in RUNNERS)").toEqual([]);
   });
 });
