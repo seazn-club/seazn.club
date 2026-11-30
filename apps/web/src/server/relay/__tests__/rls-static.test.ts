@@ -169,13 +169,19 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
   const BODY_WRITE = /\b(?:insert|update|delete|merge|truncate|alter|grant|revoke|create|drop|copy|execute)\b/i;
   /** True iff the file's ONLY stream-table tokens (after the comment strip and the FK strip) sit inside ONE function's
    *  body, that function is `sponsor_live_window`, a `security definer` with `set search_path = …`, and its body only
-   *  `select`s `from fixture_stream_sessions` (no other stream table, no write verb). So outside every function body the
-   *  file names no stream table at all: no `alter table`, no `create policy`, no `grant`, no view, no comment string. */
+   *  `select`s `from fixture_stream_sessions` (no other stream table, no write verb). So outside every function BODY the
+   *  file names no stream table at all: no `alter table`, no `create policy`, no `grant`, no view, no comment string, and no
+   *  function header or argument (`returns setof <sealed table>` would hand its rows out whatever the body reads). */
   const isSealedWindowReader = (sqlText: string): boolean => {
     const sqlOnly = stripSqlComments(sqlText).replace(/\breferences\s+(fixture_stream_|org_stream_)\w+/gi, "");
-    const fns = [...sqlOnly.matchAll(FUNCTION_DEF)].map((m) => ({ name: m[1]!.toLowerCase(), header: m[2]!, body: m[4]!, text: m[0] }));
+    const matches = [...sqlOnly.matchAll(FUNCTION_DEF)];
+    const fns = matches.map((m) => ({ name: m[1]!.toLowerCase(), header: m[2]!, body: m[4]! }));
+    // Cut out the bodies alone (by position, last first), so each header and argument list stays in `outside`.
     let outside = sqlOnly;
-    for (const fn of fns) outside = outside.replace(fn.text, "");
+    for (const m of [...matches].reverse()) {
+      const bodyAt = m.index + m[0].length - m[3]!.length - m[4]!.length;
+      outside = outside.slice(0, bodyAt) + outside.slice(bodyAt + m[4]!.length);
+    }
     if ((outside.match(STREAM_TOKEN) ?? []).length > 0) return false;
     // Exactly one function reads a stream table, and it is the window.
     const readers = fns.filter((fn) => (fn.body.match(STREAM_TOKEN) ?? []).length > 0);
@@ -225,6 +231,8 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
       { name: "without set search_path", sqlText: WINDOW_FN.replace("  set search_path = ${flyway:defaultSchema}, pg_temp as $$", () => "  as $$"), admitted: false },
       { name: "the same reader under another name", sqlText: WINDOW_FN.replaceAll("sponsor_live_window", "sponsor_session_peek"), admitted: false },
       { name: "a lock on the sealed table inside the body (no write verb, no `from`)", sqlText: WINDOW_FN.replace("begin\n", "begin\n  lock table fixture_stream_sessions in access exclusive mode;\n"), admitted: false },
+      // T3 review m1: the HEADER is outside the body. A function returning the sealed table's rows hands every column out.
+      { name: "a header that returns the sealed table", sqlText: WINDOW_FN.replace("returns tstzrange", "returns setof fixture_stream_sessions"), admitted: false },
     ];
     let checked = 0;
     for (const c of cases) {
@@ -235,7 +243,7 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
       expect(isSealedWindowReader(c.sqlText), c.name).toBe(c.admitted);
       checked++;
     }
-    expect(checked, "cases checked").toBe(10);
+    expect(checked, "cases checked").toBe(11);
   });
 
   it("the fold misses no delta that touches a stream table — chosen by name, checked by content", () => {
