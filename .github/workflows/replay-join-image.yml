@@ -50,7 +50,8 @@ jobs:
 
   stage-stg:
     name: Push the join image and stage it on staging
-    if: github.event_name == 'workflow_dispatch'
+    # Main only: a dispatch from a branch would push and stage an unmerged recipe on staging (review, 2026-11-30).
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
       # Its own group, not deploy-stg's: deploy-stg cancels in progress, and a manual push must never cancel a deploy.

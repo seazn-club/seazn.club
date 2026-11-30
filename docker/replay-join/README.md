@@ -31,7 +31,8 @@ The join app's name comes from a GitHub Actions variable per deployment:
 
 The join app names are suggestions, not decided. With the variable unset the step skips with a notice and the web deploy
 goes ahead, the join OFF. Set to an app that does not exist, the step fails with a message naming it and the web deploy does
-not run. CI never creates a Fly app and sets no secret but those two. The join app must be its own: CI refuses the web app's
+not run. Once set, any failure of the step blocks that web deploy, a transient Fly API or registry error and an apt pin
+that drifted included: re-run the deploy, or unset the variable to deploy without the join. CI never creates a Fly app and sets no secret but those two. The join app must be its own: CI refuses the web app's
 name and any `seazn-relay*` name.
 
 The steps use the `FLY_API_TOKEN` repository secret (not `FLY_TOKEN`, which deploys the web app), which must be able to read
