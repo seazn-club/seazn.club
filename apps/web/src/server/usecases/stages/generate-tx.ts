@@ -15,6 +15,7 @@ import { cancelBoardInvites } from "../external-play/cancel-invites";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
 import { BYE_SLOT_LABEL, isByeLine, type ByeLineRow } from "@/lib/bye-line";
 import { DRAW_BYE_SLOT_LABEL, drawSeatKey } from "@/lib/draw-dead-seats";
+import { isReconcilingBracketKind } from "@/lib/bracket-reconcile";
 import { bracketRoleKey, doubleElimLaneFinals, doubleElimRoleKey, finalRoundOf, type BracketRoleRow } from "@/lib/bracket-role";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { courtNamesById, divisionLockState } from "../schedule";
@@ -152,9 +153,11 @@ async function reconcileKnockoutGenerate(
         seq_in_round: g.seqInRound,
         ext_key: g.extKey,
       }));
+  // The caller's gate (`isReconcilingBracketKind`) is the list; a kind outside it reaching here is a caller's bug, refused by name (M4).
+  if (!isReconcilingBracketKind(stage.kind)) throw new Error(`reconcileKnockoutGenerate: ${stage.kind} is not a bracket kind that reconciles`);
   const decision = await reconcileRootBracket(tx, {
     stageId: stage.id,
-    kind: stage.kind === "double_elim" ? "double_elim" : "knockout",
+    kind: stage.kind,
     started,
     active: entrants,
     fresh,
@@ -479,7 +482,7 @@ export async function generateStageFixturesTx(
   // line that became a bye 500'd on the bye-award bulk update below). Fed stages (`config.qualified`) keep their path.
   // W6 Task 12 (MB-007, MB-010; design §6.2, call 18): a ROOT double elimination is reconciled too, by its lane role (`doubleElimRoleKey`), and
   // never inserted into by `ext_key` - the insert path 500'd on the bye-award bulk update whenever the new field drew more byes than the stored one.
-  if ((stage.kind === "knockout" || stage.kind === "double_elim") && qualified === null && stage.progression === null && existing.length > 0) {
+  if (isReconcilingBracketKind(stage.kind) && qualified === null && stage.progression === null && existing.length > 0) {
     // A reconcile never asks a seat what it is waiting for, so a progression's label on a stage that no longer has a
     // progression would sit beside an empty seat for good. A root bracket's own are the bye's and the feeder's; anything else
     // is refused before a write, as the bulk updates below refuse theirs.

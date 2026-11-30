@@ -1,6 +1,7 @@
 import "server-only";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { RECONCILING_BRACKET_KINDS } from "@/lib/bracket-reconcile";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
 import { byeLineSql } from "@/server/engine-db/system-bye-sql";
 import { PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
@@ -274,13 +275,13 @@ export async function startDivision(
     if (!division) throw new HttpError(404, "division not found");
     assertNotFrozen(frozen, division.competition_id);
     if (division.status === "completed") throw new HttpError(422, "division is completed");
-    // W4 B2 fix round 1 (G1): `roster_drift` — a ROOT knockout (no progression, no fed `qualified` list) whose first round no
+    // W4 B2 fix round 1 (G1): `roster_drift` — a ROOT knockout or double elimination (`RECONCILING_BRACKET_KINDS`, W6 Task 12b; no progression, no fed `qualified` list) whose first round no
     // longer matches the field: an active entrant in no first-round seat, a seated one no longer active, a match with an
     // empty seat (its entrant was deleted), or a bye with nobody on it (its holder was deleted). Only then does Start
     // reconcile: a bracket whose roster is unchanged is never redrawn here, whatever else changed since it was drawn.
     const [firstStage] = await tx<{ id: string; n: number; roster_drift: boolean }[]>`
       select s.id, (select count(*)::int from fixtures f where f.stage_id = s.id) as n,
-             (s.kind = 'knockout' and s.progression is null
+             (s.kind = any(${[...RECONCILING_BRACKET_KINDS]}) and s.progression is null
                and jsonb_typeof(s.config->'qualified') is distinct from 'array'
                and (exists (select 1 from entrants e
                              where e.division_id = s.division_id and e.status in ('registered', 'confirmed')

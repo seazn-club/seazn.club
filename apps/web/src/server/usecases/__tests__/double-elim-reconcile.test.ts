@@ -9,6 +9,9 @@
 //
 // single-sport notes: badminton carries the sweeps (a bracket reads no sport field); the registry's first team-default sport repeats the 5 -> 6 add.
 //
+// Task 12b (review M2): the draw marks are ALSO checked against the reference's dead-seat table (`doubleElimDeadLines`, from the rulebook RB6-B1..B3),
+// so a reconcile and a fresh Generate that were both wrong the same way cannot agree their way to green.
+//
 // TO RUN (scoped):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
 //   npx vitest run --reporter=json --outputFile=<tmp>.json src/server/usecases/__tests__/double-elim-reconcile.test.ts
@@ -21,6 +24,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { rowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { expectedDeRoles } from "@/lib/__tests__/double-elim-roles";
 import { isDrawMark } from "@/lib/draw-dead-seats";
+import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants, patchEntrant } from "../entrants";
@@ -56,7 +60,7 @@ interface Rig {
 }
 
 /** A pro org, a division of `n` seeded entrants (`E1`..`En`) and one generated `double_elim` stage; started only when asked. */
-async function rig(n: number, opts: { sport?: string; start?: boolean } = {}): Promise<Rig> {
+async function rig(n: number, opts: { sport?: string; start?: boolean; seeded?: boolean } = {}): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   const suffix = randomUUID().slice(0, 8);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 reconcile " + suffix, visibility: "private", branding: {} });
@@ -74,7 +78,7 @@ async function rig(n: number, opts: { sport?: string; start?: boolean } = {}): P
   const created = await createEntrants(
     auth,
     division.id,
-    Array.from({ length: n }, (_, i) => ({ kind, display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
+    Array.from({ length: n }, (_, i) => ({ kind, display_name: `E${i + 1}`, seed: opts.seeded === false ? null : i + 1, members: [] })) as never,
   );
   const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: {}, progression: null });
   await generateStageFixtures(auth, stage!.id);
@@ -118,7 +122,18 @@ async function marksOf(stageId: string): Promise<string[]> {
   return out.sort();
 }
 
-async function addLate(r: Rig, name: string, seed: number) {
+/** The rulebook's marks for an n-field, as `ext_key -> dead seats` (`LB a.b` is `lb-r{a-1}-i{b-1}`); the stored marks per line, same shape. */
+const referenceMarks = (n: number): Map<string, number> => new Map(doubleElimDeadLines(n).map((d) => [`lb-r${d.round - 1}-i${d.game - 1}`, d.dead]));
+async function marksPerLine(stageId: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const key of await marksOf(stageId)) {
+    const line = key.slice(0, key.lastIndexOf(":"));
+    out.set(line, (out.get(line) ?? 0) + 1);
+  }
+  return out;
+}
+
+async function addLate(r: Rig, name: string, seed: number | null) {
   const [e] = await createEntrants(r.auth, r.divisionId, [{ kind: r.kind, display_name: name, seed, members: [] }] as never);
   return e!;
 }
@@ -143,6 +158,25 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     for (const [key, line] of want) expect(got.get(key), `line ${key}`).toEqual(line);
     expect(await marksOf(r.stageId), "the draw marks equal a fresh Generate's").toEqual(await marksOf(fresh.stageId));
     expect((await marksOf(fresh.stageId)).length, "anti-vacuity: a field of 6 carries draw marks").toBeGreaterThan(0);
+    // RB6-B3 (M2): n=6 on a frame of 8 has dead seats on LB 1.1 (1) and LB 1.2 (1), and nowhere else.
+    expect(referenceMarks(6).size, "the reference lists dead lines for n=6").toBeGreaterThan(0);
+    expect(await marksPerLine(r.stageId), "the in-place result carries the rulebook's marks").toEqual(referenceMarks(6));
+  }, 240_000);
+
+  dbIt("W6 MB-007: an UNSEEDED field takes its newcomer in the draw's order (5 -> 6, nobody has a seed), marks the rulebook's", async () => {
+    // differential: with every seed null the bye line chosen falls to the tie-break (the LATER draw position); the seeded cases never reach it.
+    const r = await rig(5, { seeded: false });
+    const late = await addLate(r, "E6", null);
+    const out = await generateStageFixtures(r.auth, r.stageId);
+    expect(reconcileOf(out)?.kind).toBe("in_place");
+    expect(reconcileOf(out)?.placed).toEqual([late.id]);
+    const seats = (await rowsOf(r.stageId)).filter((f) => f.round_no === 1).flatMap((f) => [f.home_entrant_id, f.away_entrant_id]).filter((x) => x !== null);
+    expect(seats.length, "anti-vacuity: six seats in WB round 1").toBe(6);
+    expect(new Set(seats).size, "every entrant holds one seat").toBe(6);
+    expect(seats, "the newcomer is seated").toContain(late.id);
+    expect(await marksPerLine(r.stageId)).toEqual(referenceMarks(6));
+    const fresh = await rig(6, { seeded: false });
+    expect(await marksOf(r.stageId), "and the same marks as a fresh draw").toEqual(await marksOf(fresh.stageId));
   }, 240_000);
 
   dbIt("W6 MB-007: every size, an entrant added before Start then Generate equals a fresh Generate at the new size, no 500", async () => {
@@ -163,6 +197,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
         compared++;
       }
       expect(await marksOf(r.stageId), `n=${n}+1: draw marks`).toEqual(await marksOf(fresh.stageId));
+      expect(await marksPerLine(r.stageId), `n=${n}+1: the rulebook's draw marks (RB6-B3)`).toEqual(referenceMarks(n + 1));
       // The roles survive the re-draw: no two stored lines share a role key (the planner's own precondition for the next Generate).
       const roles = [...expectedDeRoles((await rowsOf(r.stageId)).map((l) => ({ pool_id: null, ext_key: l.ext_key }))).values()];
       expect(new Set(roles).size, `n=${n}+1: role keys are unique`).toBe(roles.length);
@@ -287,5 +322,24 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect((err as HttpError).message, "named: play has started").toMatch(/Play has started/);
     expect([...(await shapeOf(r))], "nothing was written").toEqual([...before]);
     expect(before.size).toBeGreaterThan(0);
+  }, 240_000);
+
+  dbIt("W6 MB-010 (M6): a started double elimination with one entrant left is refused by name, never answered as up to date", async () => {
+    // Ruling (Task 12b): RB6-E1 says an empty stage "never answers 'up to date'" and RB6-E2 refuses Generate at n=1 with a named reason, neither with an
+    // exception for a started bracket; the knockout's own twin (RB4-E1/E2, X-SD-1/2) refuses the same way. So the refusal stands, and the bracket is not touched.
+    // The line it must NOT cross: with two left the answer is still the no-op (the sweep above starts at n=3, so 3 -> 2 is the premise here).
+    const r = await rig(3, { start: true });
+    await patchEntrant(r.auth, r.entrants[2]!, { status: "withdrawn" });
+    const before = await shapeOf(r);
+    expect(reconcileOf(await generateStageFixtures(r.auth, r.stageId))?.kind, "two left: the named no-op").toBe("noop");
+    await patchEntrant(r.auth, r.entrants[1]!, { status: "withdrawn" });
+    const err = await generateStageFixtures(r.auth, r.stageId).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err, "one left: refused").toBeInstanceOf(HttpError);
+    expect([(err as HttpError).status, (err as HttpError).code], "by the double elimination's own name").toEqual([422, "DE_TOO_FEW_ENTRANTS"]);
+    expect([...(await shapeOf(r))], "nothing was written by either call").toEqual([...before]);
+    expect(before.size, "anti-vacuity").toBeGreaterThan(0);
   }, 240_000);
 });

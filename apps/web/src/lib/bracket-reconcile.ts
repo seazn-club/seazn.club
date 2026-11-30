@@ -142,11 +142,23 @@ export function chooseByeLine(lines: readonly ByeLineCandidate[], seeds: Readonl
   return best?.line.lineId ?? null;
 }
 
+/** The stage kinds whose ROOT bracket (no progression, no stored `qualified` field) reconciles when its roster moves: a knockout, and (W6
+ *  Task 12) a double elimination, whose lines are keyed by lane role (`DOUBLE_ELIM_IDENTITY`). The ONE list the gates read: Generate's branch
+ *  (stages/generate-tx.ts), Start's `roster_drift` (schedule/publish.ts), the drift read's vacant lines (stages/roster-drift.ts) and the desk's
+ *  Update draw (`knockoutUpdateDrawOffered`) - so they cannot disagree. A stepladder and a page playoff are root knockout kinds for LATE ENTRY
+ *  (`ROOT_KNOCKOUT_KINDS`, open-entry-stages.ts) but have no reconcile. */
+export const RECONCILING_BRACKET_KINDS = ["knockout", "double_elim"] as const;
+export type ReconcilingBracketKind = (typeof RECONCILING_BRACKET_KINDS)[number];
+
+export function isReconcilingBracketKind(kind: string): kind is ReconcilingBracketKind {
+  return (RECONCILING_BRACKET_KINDS as readonly string[]).includes(kind);
+}
+
 /** The division statuses that mean it has started (`DIVISION_STARTED_STATUSES`, usecases/stages/helpers.ts; `ENTRANT_LIST_LOCKED_STATUSES`). */
 const DIVISION_STARTED: readonly string[] = ["active", "completed"];
 
 /**
- * W4 B2 fix round 1 (item 6, controller ruling): is Generate — worded "Update draw" — offered on this stage? A ROOT knockout
+ * W4 B2 fix round 1 (item 6, controller ruling): is Generate — worded "Update draw" — offered on this stage? A ROOT knockout or double elimination
  * (no progression, no stored `qualified` field: the stage the reconcile serves, usecases/stages/generate-tx.ts `reconcileKnockoutGenerate`) that
  * already has lines, in a division that has not started, whose active roster no longer matches its seats (`rosterDrifted`: the
  * panel's `getStageRosterDrift` answer has a ghost or an unplaced entrant). Its first Generate made the stage `active`, so the
@@ -165,7 +177,7 @@ export function knockoutUpdateDrawOffered(args: {
   rosterDrifted: boolean;
 }): boolean {
   const { stage } = args;
-  if (stage.kind !== "knockout" || stage.progression != null) return false;
+  if (!isReconcilingBracketKind(stage.kind) || stage.progression != null) return false;
   const config = stage.config;
   if (typeof config === "object" && config !== null && Array.isArray((config as { qualified?: unknown }).qualified)) return false;
   if (args.divisionStatus === undefined || DIVISION_STARTED.includes(args.divisionStatus)) return false;

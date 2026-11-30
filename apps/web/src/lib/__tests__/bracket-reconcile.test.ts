@@ -13,6 +13,8 @@ import {
   doubleElimLines,
   knockoutLines,
   knockoutUpdateDrawOffered,
+  RECONCILING_BRACKET_KINDS,
+  isReconcilingBracketKind,
   planReconcile,
   type LineIdentity,
   type SeatRef,
@@ -191,7 +193,8 @@ describe("knockoutUpdateDrawOffered", () => {
   it("each condition flipped alone hides it (another kind, a fed stage, a fed field, a started division, no lines, no drift)", () => {
     const flips: [string, typeof offering][] = [
       ["a league", { ...offering, stage: { ...offering.stage, kind: "league" } }],
-      ["a double elimination", { ...offering, stage: { ...offering.stage, kind: "double_elim" } }],
+      ["a stepladder (a late-entry kind with no reconcile)", { ...offering, stage: { ...offering.stage, kind: "stepladder" } }],
+      ["a page playoff (a late-entry kind with no reconcile)", { ...offering, stage: { ...offering.stage, kind: "page_playoff" } }],
       ["a knockout fed by an earlier stage", { ...offering, stage: { ...offering.stage, progression: { from: "s0" } as never } }],
       ["a knockout with a stored qualified field", { ...offering, stage: { ...offering.stage, config: { qualified: ["a", "b"] } } }],
       ["a division in play", { ...offering, divisionStatus: "active" }],
@@ -206,7 +209,34 @@ describe("knockoutUpdateDrawOffered", () => {
       expect(knockoutUpdateDrawOffered(input), why).toBe(false);
       checked++;
     }
-    expect(checked).toBe(10);
+    expect(checked).toBe(11);
+  });
+
+  // W6 Task 12b (review I1): a double elimination reconciles like a knockout, so Update draw is offered for one; the same flips hide it.
+  it("W6 a root double elimination with lines, before Start, whose roster moved: offered; each condition flipped alone hides it", () => {
+    const de: typeof offering = { ...offering, stage: { kind: "double_elim", progression: null, config: {} }, fixtureCount: 14 };
+    expect(knockoutUpdateDrawOffered(de), "differential: today false for every kind but a knockout").toBe(true);
+    const flips: [string, typeof de][] = [
+      ["fed by an earlier stage", { ...de, stage: { ...de.stage, progression: { from: "s0" } as never } }],
+      ["a stored qualified field (RB6-L1: a fed bracket is closed)", { ...de, stage: { ...de.stage, config: { qualified: ["a", "b"] } } }],
+      ["a division in play", { ...de, divisionStatus: "active" }],
+      ["no lines yet", { ...de, fixtureCount: 0 }],
+      ["the roster unchanged", { ...de, rosterDrifted: false }],
+      ["a real match already begun", { ...de, matchesBegun: 1 }],
+    ];
+    for (const [why, input] of flips) expect(knockoutUpdateDrawOffered(input), why).toBe(false);
+    expect(flips.length, "anti-vacuity").toBe(6);
+  });
+});
+
+// W6 Task 12b: the ONE list of kinds whose root bracket reconciles, read by Generate's branch, Start's roster_drift, the drift read and the desk.
+describe("W6 isReconcilingBracketKind", () => {
+  it("names the knockout and the double elimination, and no other stage kind", () => {
+    expect([...RECONCILING_BRACKET_KINDS].sort()).toEqual(["double_elim", "knockout"]);
+    const others = ["league", "group", "swiss", "stepladder", "page_playoff", "ladder", "americano", "chess_match"];
+    for (const kind of RECONCILING_BRACKET_KINDS) expect(isReconcilingBracketKind(kind), kind).toBe(true);
+    for (const kind of others) expect(isReconcilingBracketKind(kind), kind).toBe(false);
+    expect(others.length, "anti-vacuity").toBeGreaterThan(0);
   });
 });
 

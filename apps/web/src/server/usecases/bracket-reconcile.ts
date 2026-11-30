@@ -22,6 +22,7 @@ import {
   knockoutLines,
   planReconcile,
   type ReconcilePlan,
+  type ReconcilingBracketKind,
   type SeatRef,
 } from "@/lib/bracket-reconcile";
 import { byeLineCandidates, chooseByeLine, reopenByeLine, vacateLineToBye } from "./bracket-lines";
@@ -41,8 +42,9 @@ export class BracketReconcileNoLinesError extends Error {
 export interface ReconcileInput {
   stageId: string;
   /** The bracket's kind: its line identity (a knockout's role against its one final, a double elimination's role against its lane's), and what
-   *  a change in place may do. Absent = a knockout (every caller before W6). */
-  kind?: "knockout" | "double_elim";
+   *  a change in place may do. REQUIRED (Task 12b, M4): an absent kind read as a knockout would skip a double elimination's draw-mark re-work in
+   *  silence, so a caller names it. */
+  kind: ReconcilingBracketKind;
   /** The division has started, or a line of the stage has (`divisionHasStarted` / `stageHasStarted`). */
   started: boolean;
   /** The active field in DRAW order (`knockoutDrawOrder`): newcomers are placed in this order. */
