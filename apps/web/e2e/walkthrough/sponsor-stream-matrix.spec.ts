@@ -65,7 +65,7 @@ import {
   setOrgPlanBySql,
   withDb,
 } from "../helpers";
-import { sendEvent } from "../overlay-kit";
+import { PUSH_STEP_MS, sendEvent } from "../overlay-kit";
 import { sponsorsUrl } from "../settings-support";
 import { postSignedEvent, stripeEvent, stripeUid } from "../_stripe-events";
 import { dealStatus, newDeal, newSponsor } from "../helpers/sponsor-deals";
@@ -88,7 +88,6 @@ import {
   type StandInSessionRef,
 } from "../helpers/sponsor-relay-standin";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../../src/components/overlay/moment-timing";
-import { POLL_MS } from "../../src/components/public-site/match-centre/use-live-fixture";
 import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, type SponsorPlan, type SponsorPlanAiring } from "../../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS, type SponsorTier } from "../../src/lib/sponsor-tiers";
 
@@ -98,9 +97,10 @@ const NAV_MS = 20_000;
 const ACT_MS = 5_000;
 /** What an org, its fixtures and its deals cost before the pool is asked for (stream-overlay.spec.ts's own allowance). */
 const SEED_MS = 180_000;
-/** From the plan serving a change until the page has caught up: one poll of its own (POLL_WAIT_MS is the compositor page's
- *  STREAM_POLL_MS plus slack), then the showing in flight ends and the next is drawn from the new list. */
-const CATCH_UP_MS = POLL_WAIT_MS + SCENE_CAROUSEL_MS;
+/** From the plan serving a change until the page has caught up: the roster write's push (R29: every sponsor roster write
+ *  nudges the org's open overlays on `sponsors_changed`, and the page reads once; per-sport overlay T2 removed the page's
+ *  poll), then the showing in flight ends and the next is drawn from the new list. */
+const CATCH_UP_MS = PUSH_STEP_MS + SCENE_CAROUSEL_MS;
 /** Showings after the catch-up that count as evidence of who is on the carousel when the roster is one card (two: one would pass by luck). */
 const EVIDENCE_SHOWINGS = 2;
 /** A window of the page's carousel in which `showings` cards start: after a change in the roster it first catches up (CATCH_UP_MS) -
@@ -135,10 +135,10 @@ const POOL_HOLD = { file: "sponsor-stream-matrix.spec.ts", holdMs: cycleMs(FAKE_
 /** What a journey does after the pool is let go: the Overview read (three reloads) and the reads around it. */
 const AFTER_MS = 3 * NAV_MS + 5 * ACT_MS;
 const JOURNEY_TIMEOUT_MS = SEED_MS + POOL_SLOT_WAIT_MS + POOL_HOLD.holdMs + AFTER_MS;
-/** OBS's break card: a poll to reach the page (15 s, not the compositor's 5), the set's own moments ahead of it, the card's fold in.
- *  stream-overlay.spec.ts's "the break card on OBS" budget, from the same constants. */
+/** OBS's break card: the set's push to reach the page (per-sport overlay T2: no poll on any host), the set's own moments ahead
+ *  of it, the card's fold in. stream-overlay.spec.ts's "the break card on OBS" budget, from the same constants. */
 const OBS_MOMENT_CYCLE_MS = OVERLAY_MOMENT_FOLD_MS * 2 + OVERLAY_MOMENT_HOLD_MS;
-const OBS_CARD_MS = POLL_MS + 4 * OBS_MOMENT_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000;
+const OBS_CARD_MS = PUSH_STEP_MS + 4 * OBS_MOMENT_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000;
 /** What a chunk of airings stays under the contract's bound by (the bound is read off the vendored contract, not typed here). */
 const AIRINGS_HEADROOM = 4;
 /** Items one heartbeat may carry: the contract's own bound (`$defs/heartbeat` airings `maxItems`), less the headroom. */
@@ -559,7 +559,7 @@ test("O1 OBS, no compositor: the break card shows on the page and NOTHING is rec
   } finally {
     await viewer.close();
   }
-  // Not vacuous: the break WAS assigned (the OBS page's own poll wrote it), and still nothing was recorded as aired.
+  // Not vacuous: the break WAS assigned (the OBS page's own read wrote it), and still nothing was recorded as aired.
   const [assigned] = await withDb((sql) => sql<{ n: number }[]>`select count(*)::int as n from sponsor_assignments where org_id = ${org.orgId}`);
   expect(assigned?.n, "the break was handed a card").toBe(1);
   const [recorded] = await withDb((sql) => sql<{ n: number }[]>`select count(*)::int as n from sponsor_airings where org_id = ${org.orgId}`);
