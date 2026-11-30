@@ -41,6 +41,7 @@ import { expectSelectedTarget, offeredTargetIds, offeredTargetNames, selectTarge
 import { defaultTemplateFor, resolveTemplate, templatesForSport } from "../../src/components/overlay/template-registry";
 import { ADDABLE_STREAM_PLATFORMS, STREAM_PLATFORMS, type AddableStreamPlatform, type StreamPlatform } from "../../src/lib/stream-destinations";
 import { STREAM_KIND_BRAND } from "../../src/components/v2/stream-platform-mark";
+import { STREAM_POLL_MS } from "../../src/lib/stream-session-view";
 import {
   FAKE_CONNECT_MS,
   POLL_WAIT_MS,
@@ -1059,7 +1060,7 @@ for (const width of [320, 1280] as const) {
   test(`I1 @${width}: no destinations → add on the NEW Streaming page tab → back: offered, Go live enabled → remove there → back: gone → a choice removed while the tab stayed open: Go live says it was removed and drops it`, async ({ page }) => {
     const NAVS = 3; // the rig's sign-in, the fixture page, the Streaming page tab
     const SAVES = 9; // add, remove, add, the API remove, the refused Go live; n1: two adds, the API remove, the refused Go live
-    test.setTimeout(SEED_MS + NAVS * NAV_MS + SAVES * SAVE_MS + 3 * SAVE_MS /* three returns */);
+    test.setTimeout(SEED_MS + NAVS * NAV_MS + SAVES * SAVE_MS + 3 * SAVE_MS /* three returns */ + STREAM_POLL_MS /* step 5's held poll */);
     const height = width < 768 ? 700 : 900;
     await page.setViewportSize({ width, height });
     const rig = await seedRig(page, { entrants: 2 });
@@ -1120,6 +1121,18 @@ for (const width of [320, 1280] as const) {
       await selectTarget(body, b!.id);
     }
     await expect(picker(body)).toHaveAttribute("data-value", b!.id, { timeout: SAVE_MS });
+    // "Nothing told this tab yet" is held, not hoped for. The phone's read model, polled every STREAM_POLL_MS, names no
+    // destination once it is archived, and an UNPICKED selection follows it (LIVE off: b is the server's default, and a re-pick
+    // of the shown row saves nothing), so a poll landing between the DELETE and Go live cleared the picker and disabled Go
+    // live, and the click timed out (CI runs 46447486327 @320, 46451307945 @1280). Its reads fail until the answer below (a
+    // failed read keeps the last answer), from one swallowed poll on, so none is in flight across the DELETE.
+    const PHONE_READ = "**/api/v1/fixtures/*/stream-phone";
+    let heldReads = 0;
+    await page.route(PHONE_READ, (r) => {
+      heldReads++;
+      return r.abort();
+    });
+    await expect.poll(() => heldReads, { message: "a phone read was held off", timeout: STREAM_POLL_MS + SAVE_MS }).toBeGreaterThan(0);
     const removed = await page.request.delete(`/api/v1/orgs/${rig.orgId}/stream-targets/${b!.id}`);
     expect(removed.status(), "SETUP: removed elsewhere").toBe(200);
     await expect(picker(body), "premise: nothing told this tab yet").toHaveAttribute("data-value", b!.id);
@@ -1134,6 +1147,7 @@ for (const width of [320, 1280] as const) {
       await expect(body.getByTestId("stream-manage-destinations")).toHaveAttribute("href", /^\/o\/[^/]+\/streaming$/);
       await expect(body.getByTestId("stream-create-error"), "no 'pick another' with nothing to pick").toHaveCount(0);
     }
+    await page.unroute(PHONE_READ);
     await expect(goLive(body)).toBeDisabled();
     expect(await sessionsOf(rig.orgId), "nothing started").toEqual([]);
     await expectNoHorizontalScroll(page);
