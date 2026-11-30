@@ -191,4 +191,14 @@ describe("R62 — the watermark's text alternative is the locale's own", () => {
     }
     expect(checked, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
   });
+
+  // T1 re-review N1: every locale's value is "Seazn Club", so the row above also holds for a literal alt typed into the
+  // core. A probe value differs from any constant: only a mark that reads the key draws it (AGENTS.md #19).
+  it("the drawn alt is read from the dictionary: a probe value is drawn, never a constant", () => {
+    const PROBE = "PROBE-ALT";
+    const dict = { ...dictOf("en"), "overlay.watermark.alt": PROBE };
+    const mark = markOf(render({ dict }));
+    expect(mark).toContain(`alt="${PROBE}"`);
+    expect(mark, "and not English's value").not.toContain(`alt="${dictOf("en")["overlay.watermark.alt"]}"`);
+  });
 });
