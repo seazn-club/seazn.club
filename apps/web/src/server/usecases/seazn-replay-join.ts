@@ -30,6 +30,8 @@ export interface RecordingPart {
   sessionId: string;
   uid: string;
   startedAt: Date;
+  /** The row's creation: when discovery found the recording. */
+  foundAt: Date;
   durationSeconds: number | null;
   height: number | null;
   state: ReplayRowState;
@@ -41,7 +43,7 @@ export interface RecordingPart {
 
 interface PartRow {
   id: string; session_id: string; cf_video_id: string; recorded_at: Date; cf_duration_seconds: number | null; cf_height: number | null;
-  state: ReplayRowState; verified_at: Date | null; deleted_at: Date | null; join_uids: string[] | null; join_attempts: number;
+  state: ReplayRowState; verified_at: Date | null; deleted_at: Date | null; created_at: Date; join_uids: string[] | null; join_attempts: number;
 }
 const dateOrNull = (d: Date | null) => (d === null ? null : new Date(d));
 
@@ -49,12 +51,12 @@ const dateOrNull = (d: Date | null) => (d === null ? null : new Date(d));
  *  part: its recording is in the joined copy. An organiser's removal is listed with its `deletedAt`, for the decision to leave out. */
 export async function partsOf(db: Db, sessionId: string): Promise<RecordingPart[]> {
   const rows = await db<PartRow[]>`
-    select id, session_id, cf_video_id, recorded_at, cf_duration_seconds, cf_height, state, verified_at, deleted_at, join_uids, join_attempts
+    select id, session_id, cf_video_id, recorded_at, created_at, cf_duration_seconds, cf_height, state, verified_at, deleted_at, join_uids, join_attempts
       from fixture_video_replays
      where session_id = ${sessionId}
      order by recorded_at, id`;
   return rows.map((r) => ({
-    replayId: r.id, sessionId: r.session_id, uid: r.cf_video_id, startedAt: new Date(r.recorded_at), durationSeconds: r.cf_duration_seconds,
+    replayId: r.id, sessionId: r.session_id, uid: r.cf_video_id, startedAt: new Date(r.recorded_at), foundAt: new Date(r.created_at), durationSeconds: r.cf_duration_seconds,
     height: r.cf_height, state: r.state, verifiedAt: dateOrNull(r.verified_at), deletedAt: dateOrNull(r.deleted_at),
     joinUids: r.join_uids, joinAttempts: r.join_attempts,
   }));

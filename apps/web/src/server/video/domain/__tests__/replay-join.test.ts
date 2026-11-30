@@ -9,7 +9,7 @@ const NOW = new Date("2026-11-30T12:00:00.000Z");
 const MIN = 60_000;
 const at = (min: number) => new Date(T0.getTime() + min * MIN);
 const part = (id: string, min: number, o: Partial<JoinMember> = {}): JoinMember => ({
-  id, uid: `u-${id}`, state: "found", recordedAt: at(min), verifiedAt: null, deletedAt: null, joinUids: null, joinAttempts: 0, ...o,
+  id, uid: `u-${id}`, state: "found", recordedAt: at(min), foundAt: NOW, verifiedAt: null, deletedAt: null, joinUids: null, joinAttempts: 0, ...o,
 });
 const inMinutes = (n: number) => ({ kind: "wait", until: new Date(NOW.getTime() + n * MIN) });
 
@@ -19,6 +19,15 @@ describe("joinRoleOf", () => {
     expect(joinRoleOf("a", [part("a", 0), part("b", 30)], false, NOW)).toEqual(inMinutes(1));
     expect(joinRoleOf("b", [part("a", 0), part("b", 30)], false, NOW)).toEqual(inMinutes(1));
     expect(joinRoleOf("a", [part("a", 0, { state: "encoding" })], false, NOW)).toEqual({ kind: "alone" });
+  });
+
+  it("a single part never waits for ever: 120 min after it was found (or past the retry window) it moves on its own", () => {
+    const foundAt = new Date(NOW.getTime() - 119 * MIN);
+    expect(joinRoleOf("a", [part("a", 0, { foundAt })], false, NOW)).toEqual(inMinutes(1));
+    expect(joinRoleOf("a", [part("a", 0, { foundAt: new Date(NOW.getTime() - 120 * MIN) })], false, NOW)).toEqual({ kind: "alone", discoveryGivenUp: true });
+    const late = new Date(T0.getTime() + 40 * 24 * 3600_000);
+    expect(joinRoleOf("a", [part("a", 0, { foundAt: late })], false, late), "past the retry window, however recently found").toEqual({ kind: "alone", discoveryGivenUp: true });
+    expect(joinRoleOf("b", [part("a", 0), part("b", 30, { foundAt: new Date(NOW.getTime() - 120 * MIN) })], false, NOW), "each part by its own bound").toEqual({ kind: "alone", discoveryGivenUp: true });
   });
 
   it("one part, discovered, moves alone", () => {

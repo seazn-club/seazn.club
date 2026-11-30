@@ -525,6 +525,10 @@ export const SEAZN_JOIN_DEADLINE_MARGIN_MINUTES = 15;
 export const SEAZN_JOIN_MAX_ATTEMPTS = 3;
 /** Fix round 1, C1: a lead whose input is not fully discovered waits this long before it asks again (discovery runs every firing). */
 export const SEAZN_JOIN_DISCOVERY_WAIT_MINUTES = 1;
+/** Fix round 2: the longest a part waits for its input to be marked discovered, from the row's own creation (it was found). An input
+ *  is marked once its recordings are finished, which Cloudflare does minutes after the 180 s recording timeout of an ended session,
+ *  so 2 h is far past any lag yet the same day; past it the part moves on its own (cost if early: per-part replays, never a loss). */
+export const SEAZN_JOIN_DISCOVERY_MAX_WAIT_MINUTES = 120;
 /** Plan decision: a `failed` move is retried from `found` while its recording is younger than this — the Cloudflare copy's own
  *  life, after which there is nothing left to fetch. */
 export const SEAZN_REPLAY_RETRY_DAYS = DELETE_RECORDING_AFTER_DAYS;

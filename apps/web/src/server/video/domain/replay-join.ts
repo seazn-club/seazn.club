@@ -16,7 +16,7 @@
 //     never deleted as part of the lead's copy: it moves on its own, as its own replay.
 //   * After SEAZN_JOIN_MAX_ATTEMPTS failed joins (or one that cannot succeed, which the move counts as all of them) every part
 //     moves on its own, one replay each — the path before Task 8. A replay is never lost to the join.
-import { SEAZN_JOIN_DISCOVERY_WAIT_MINUTES, SEAZN_JOIN_MAX_ATTEMPTS, SEAZN_POLL_BACKSTOP_MINUTES } from "@/server/relay/config";
+import { SEAZN_JOIN_DISCOVERY_MAX_WAIT_MINUTES, SEAZN_JOIN_DISCOVERY_WAIT_MINUTES, SEAZN_JOIN_MAX_ATTEMPTS, SEAZN_POLL_BACKSTOP_MINUTES } from "@/server/relay/config";
 import { REPLAY_PARKED_AT, type ReplayRowState, pastRetryWindow } from "./replay-move";
 
 const MIN = 60_000;
@@ -28,6 +28,8 @@ export interface JoinMember {
   uid: string;
   state: ReplayRowState;
   recordedAt: Date;
+  /** When the row was made (discovery found the recording): the discovery wait's bound runs from here (fix round 2). */
+  foundAt: Date;
   verifiedAt: Date | null;
   /** The organiser's delete: a removed part is not in the match's replay at all. */
   deletedAt: Date | null;
@@ -36,12 +38,12 @@ export interface JoinMember {
 }
 
 /** What the move does with a claimed row of a session:
- *  - `alone`: the move's own transition table, as before Task 8;
+ *  - `alone`: the move's own transition table, as before Task 8 (`discoveryGivenUp`: it waited for discovery past its bound);
  *  - `lead`: run (or ask after) the join; `parts` are the members a NEW job would join, in start order;
  *  - `wait`: nothing until `until` (the input is not fully discovered, or the lead's copy is not verified yet);
  *  - `follower_joined`: the lead's copy, which holds this part, passed the check at `verifiedAt` — this part leaves the list. */
 export type JoinRole =
-  | { kind: "alone" }
+  | { kind: "alone"; discoveryGivenUp?: true }
   | { kind: "lead"; parts: JoinMember[] }
   | { kind: "wait"; until: Date }
   | { kind: "follower_joined"; verifiedAt: Date };
@@ -70,7 +72,10 @@ export function joinRoleOf(rowId: string, parts: readonly JoinMember[], discover
   if (self === undefined) return { kind: "alone" };
   // C1: nothing moves on its own before every part is known — a lone part may yet turn out to be the first of two.
   if (!discovered) {
-    return self.state === "found" ? { kind: "wait", until: new Date(now.getTime() + SEAZN_JOIN_DISCOVERY_WAIT_MINUTES * MIN) } : { kind: "alone" };
+    if (self.state !== "found") return { kind: "alone" };
+    // Fix round 2: the wait is bounded — a part whose input is never marked discovered still moves, on its own.
+    if (discoveryWaitOver(self, now)) return { kind: "alone", discoveryGivenUp: true };
+    return { kind: "wait", until: new Date(now.getTime() + SEAZN_JOIN_DISCOVERY_WAIT_MINUTES * MIN) };
   }
   const lead = members[0]!;
   if (members.length < 2 || joinGivenUp(lead)) return { kind: "alone" };
@@ -87,6 +92,13 @@ export function joinRoleOf(rowId: string, parts: readonly JoinMember[], discover
   if (!lead.joinUids.includes(self.uid)) return { kind: "alone" };
   if (lead.state === "playable" && lead.verifiedAt !== null) return { kind: "follower_joined", verifiedAt: lead.verifiedAt };
   return followerWait(self, now);
+}
+
+/** True once a part has waited for discovery past its bound: SEAZN_JOIN_DISCOVERY_MAX_WAIT_MINUTES from when it was found, or the
+ *  recording's retry window. */
+export function discoveryWaitOver(self: Pick<JoinMember, "state" | "recordedAt" | "foundAt">, now: Date): boolean {
+  if (pastRetryWindow({ state: self.state, recordedAt: self.recordedAt, deletedAt: null, stateAt: self.recordedAt }, now)) return true;
+  return now.getTime() - self.foundAt.getTime() >= SEAZN_JOIN_DISCOVERY_MAX_WAIT_MINUTES * MIN;
 }
 
 function followerWait(self: JoinMember, now: Date): JoinRole {

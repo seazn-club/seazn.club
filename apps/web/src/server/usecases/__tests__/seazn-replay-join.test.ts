@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/sentry", () => ({ captureError: vi.fn() }));
 
 import { sql } from "@/lib/db";
+import { log } from "@/server/logger";
 import { FakeIngest } from "@/server/relay/fakes";
 import { createPlaybackTokenCache } from "@/server/video/cf-playback";
 import { FAKE_REPLAY_LENGTH_SECONDS, FakeReplayHost } from "@/server/video/replay-fake";
@@ -172,6 +173,40 @@ describe.skipIf(!HAS_DB)("Stage A Task 8 — one replay per match, on the fakes"
     expect(await discover(w, s.t0 + MIN)).toMatchObject({ discovered: 1 });
     await move(w, s.t0 + MIN);
     expect(w.joiner.calls.map((c) => c.uids), "both parts, joined").toEqual([[first, second]]);
+  });
+
+  it("a part whose input is never marked discovered still moves: 120 min after it was found it moves on its own, with a warn by id", async () => {
+    const w = await world();
+    const f = w.fixtureIds[0];
+    // The second recording never finishes, so the input is never marked discovered.
+    const s = await endedWith(w, f, (base) => [{ at: base, duration: FAKE_REPLAY_LENGTH_SECONDS }, { at: base + HALF * 1000 + 4 * MIN, inProgress: true }]);
+    const first = s.ids[0]!;
+    await discover(w, s.t0);
+    await sql`update fixture_video_replays set created_at = ${new Date(s.t0)} where cf_video_id = ${first}`;
+    const warn = vi.spyOn(log, "warn");
+    await move(w, s.t0 + 119 * MIN);
+    expect((await rowOf(first)).state, "inside the bound: it waits").toBe("found");
+    expect(warn).not.toHaveBeenCalled();
+    await move(w, s.t0 + 120 * MIN);
+    const row = await rowOf(first);
+    expect([row.state, row.join_key], "past it: its own copy").toEqual(["encoding", null]);
+    expect(new URL(w.host.sourceOf(row.bunny_video_id!)!).pathname).toContain(first);
+    expect(w.joiner.calls).toEqual([]);
+    expect(warn.mock.calls.map((c) => c[0])).toContainEqual({ replayId: row.id });
+  });
+
+  it("a malformed join config moves each part on its own — the join given up, never the 30-day backoff", async () => {
+    const w = await world();
+    const f = w.fixtureIds[0];
+    const s = await droppedFor4Minutes(w, f);
+    w.replayDeps = { ...w.replayDeps, get joiner(): never { throw new Error("REPLAY_JOIN_APP must be an app of its own, not the relay's"); } };
+    await discover(w, s.t0);
+    await move(w, s.t0);
+    const lead = await rowOf(s.first);
+    expect([lead.state, lead.join_attempts, lead.attempts]).toEqual(["encoding", 3, 0]);
+    await move(w, s.t0 + 15 * MIN);
+    expect((await rowOf(s.second)).state, "the follower too, on its own").toBe("encoding");
+    expect(w.host.videosMade, "no join video").toBe(0);
   });
 
   it("C1: a late part outside the lead's copy (the lead moved alone and was verified) is never deleted uncopied — it moves on its own", async () => {

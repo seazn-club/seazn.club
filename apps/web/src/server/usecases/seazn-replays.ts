@@ -659,10 +659,13 @@ async function joinRole(run: Run, row: Claimed): Promise<{ role: JoinRole; parts
   if (!JOIN_STATES.has(row.state) || !("joiner" in run.deps)) return null;
   const parts = await partsOf(sql, row.sessionId);
   const members = parts.map((p) => ({
-    id: p.replayId, uid: p.uid, state: p.state, recordedAt: p.startedAt, verifiedAt: p.verifiedAt, deletedAt: p.deletedAt,
+    id: p.replayId, uid: p.uid, state: p.state, recordedAt: p.startedAt, foundAt: p.foundAt, verifiedAt: p.verifiedAt, deletedAt: p.deletedAt,
     joinUids: p.joinUids, joinAttempts: p.joinAttempts,
   }));
   const role = joinRoleOf(row.id, members, await partsComplete(sql, row.sessionId), run.now);
+  if (role.kind === "alone" && role.discoveryGivenUp) {
+    log.warn({ replayId: row.id }, "seazn replays: the input was never marked discovered within the bound — this part moves on its own");
+  }
   return role.kind === "alone" ? null : { role, parts };
 }
 
@@ -683,7 +686,10 @@ async function leadJoin(run: Run, row: Claimed, parts: readonly RecordingPart[],
   try {
     joiner = run.deps.joiner ?? null;   // the tick's getter runs here: a malformed setting is this lead's failure, retried
   } catch (err) {
-    return failure(run, row, "join_config", err);
+    // Fix round 2: a malformed join setting (the relay's own app, no FLY_API_TOKEN) is no reason to park a match: no retry can
+    // mend it, so the join is given up and every part moves on its own. Logged by the error's class only.
+    log.warn({ replayId: row.id, errClass: errClass(err) }, "seazn replays: the join's settings are malformed — the join is given up");
+    return giveUpJoin(run, row, "join_config");
   }
   if (joiner === null) return giveUpJoin(run, row, "join_off");
   if (row.state !== "fetching") {
