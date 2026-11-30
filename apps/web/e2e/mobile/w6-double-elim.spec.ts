@@ -71,8 +71,12 @@ async function expectNameReachable(el: Locator, name: string, label: string): Pr
 
 /** The centre of a control is the control (or inside it), not an overlay, a sticky bar or a clipped ancestor. */
 async function expectHit(target: Locator, label: string): Promise<void> {
-  await target.scrollIntoViewIfNeeded();
+  await target.waitFor({ state: "attached" });
   const hit = await target.evaluate((el) => {
+    // CENTRE it first, never "scroll if needed": Playwright counts a control that sits wholly under the page's sticky header as already in view and
+    // does not scroll, so at 430 (a taller viewport, the form already on screen) the name field was probed while the header covered it - the CI run
+    // red twice on exactly that. The hit-test below is unchanged: it still fails for a real overlay at the control's centre.
+    el.scrollIntoView({ block: "center", inline: "nearest" });
     const r = el.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { w: r.width, h: r.height, ok: top !== null && (top === el || el.contains(top)) };
