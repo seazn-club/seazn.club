@@ -2,11 +2,28 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { log } from "@/server/logger";
-import { runEvent } from "@/server/usecases/billing-events";
+import { runEvent, screenEvent, type ForeignEvent } from "@/server/usecases/billing-events";
 
 // Signed Stripe webhook. The dispatch table lives in
 // server/usecases/billing-events/, shared with the staff console's
-// "process now" replay — this route only owns signature verification.
+// "process now" replay — this route owns signature verification and the
+// foreign-event screen (billing-events/foreign-event.ts).
+
+/** An event this deployment acknowledges and leaves alone, logged once. The line names the event id, its type and why
+ *  (both environments, or the org), never anything else from the payload. */
+function logForeign(event: Stripe.Event, foreign: ForeignEvent): void {
+  if (foreign.kind === "other_env") {
+    log.warn(
+      { eventId: event.id, eventType: event.type, eventEnv: foreign.eventEnv, here: foreign.here },
+      "stripe-webhook: another environment's event (shared Stripe test account) — acknowledged, not processed",
+    );
+  } else {
+    log.warn(
+      { eventId: event.id, eventType: event.type, orgId: foreign.orgId },
+      "stripe-webhook: event names an org this database does not have — acknowledged, not processed",
+    );
+  }
+}
 export async function POST(req: Request) {
   const rawBody = await req.text();
   const sig = req.headers.get("stripe-signature");
@@ -38,6 +55,13 @@ export async function POST(req: Request) {
   }
 
   try {
+    // Before the claim, so a foreign event writes nothing, not even its ledger row. A 2xx stops Stripe's retries; a
+    // screen that cannot answer (the org lookup failed) throws into the 5xx below, so Stripe retries that.
+    const foreign = await screenEvent(event);
+    if (foreign) {
+      logForeign(event, foreign);
+      return NextResponse.json({ received: true });
+    }
     // runEvent claims the event atomically and processes it exactly once
     // (#229 P0-2); a duplicate or concurrent delivery is a no-op. It stamps
     // processed_at only after the handler ran, so a throw leaves the row
