@@ -22,6 +22,7 @@ import { FixtureConsole } from "@/components/v2/fixture-console";
 import type { EventIn, SideInfo, SportInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
+import { LEDGER_CATCHUP_READS } from "@/components/v2/ledger-catchup";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 
 vi.mock("next/navigation", () => ({
@@ -48,6 +49,9 @@ const api = vi.hoisted(() => ({
    *  The real-socket proof of that `apiV1` behaviour lives in
    *  `device-score-pad-freshness-floor.test.tsx`. */
   malformed: null as "state" | "events" | null,
+  /** R55 follow-up m5 (#1336) — when set, the ledger GET answers these in turn (the last one repeats) instead of
+   *  `events`: a ledger read answered BEFORE an event `/state` already counts. */
+  ledgers: null as EventIn[][] | null,
   /** When set, `/state` resolves exactly this body (the ledger still answers
    *  `events`) — for server shapes the default double does not produce. */
   stateBody: null as unknown,
@@ -68,6 +72,10 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
           if (signal === undefined || signal === null) return; // never settles
           signal.addEventListener("abort", () => reject(signal.reason), { once: true });
         });
+      }
+      if (url.includes("/events") && api.ledgers !== null) {
+        const reads = api.calls.filter((c) => c.url.includes("/events") && c.options?.method === undefined).length;
+        return Promise.resolve(api.ledgers[Math.min(reads, api.ledgers.length) - 1]);
       }
       if (url.includes("/events")) return Promise.resolve(api.events);
       if (api.stateBody !== null) return Promise.resolve(api.stateBody);
@@ -198,6 +206,7 @@ beforeEach(() => {
   api.hang = false;
   api.malformed = null;
   api.stateBody = null;
+  api.ledgers = null;
 });
 
 afterEach(() => {
@@ -465,6 +474,66 @@ describe("FixtureConsole — a resync whose 200 carried no usable body", () => {
 // Driven through the REAL producer and the REAL consumer — the console's own
 // mid-resync render, handed to the actual `<ActivityPanel>` element it built,
 // serialised. Never a fixture on both ends.
+// R55 follow-up m5 (#1336) — the CI flake of `scorepad-v3-ending-sanction.spec.ts` ("the activity panel's newest row
+// is the ending", runs 46474447850 and 46483220503). Its trace: the pad's ack of the SANCTION fired this resync, a
+// concurrent `/state` + `/events`. `/state` was answered after the ENDING committed (last_seq 3, forfeited), the ledger
+// read before it (2 rows). The decided `/state` took the pad off the page, so the ending's own ack — the next resync —
+// never came, and the panel's newest row stayed the sanction for good. The device pad closed this torn pair in its
+// review round 2 (`ledger-catchup.ts`); the console never had it.
+describe("FixtureConsole — a resync whose ledger read is older than its /state", () => {
+  const padFired: EventEnvelope = {
+    id: "idem-client-fabricated",
+    fixtureId: "f1",
+    seq: 2,
+    type: "football.goal",
+    payload: {},
+    recordedAt: "2026-08-14T10:05:00.000Z",
+    recordedBy: null,
+  };
+  const ENDING: EventIn = { ...PAD_SCORED, id: "ev-ending", seq: 3, type: "core.forfeit" };
+  const ledgerReads = () => api.calls.filter((c) => c.url.includes("/events") && c.options?.method === undefined).length;
+
+  it("re-reads the ledger until it reaches /state's tip: the console holds the event /state already counted", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    api.ledgers = [
+      [SEEDED, PAD_SCORED],
+      [SEEDED, PAD_SCORED, ENDING],
+    ];
+    api.stateBody = { status: "in_play", last_seq: 3, summary: null, state: {}, outcome: null };
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ledgerReads(), "the lagging ledger was read again").toBe(2);
+    const settled = findUndoLast(island.tree());
+    expect(propsOf(settled).title, "the console's ledger reached /state's tip").toContain("seq 3");
+    expect(propsOf(settled).disabled, "and the gate reopened").toBe(false);
+  });
+
+  it("a ledger already at /state's tip is read once (the negative pair)", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    api.ledgers = [[SEEDED, PAD_SCORED, ENDING]];
+    api.stateBody = { status: "in_play", last_seq: 3, summary: null, state: {}, outcome: null };
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ledgerReads()).toBe(1);
+    expect(propsOf(findUndoLast(island.tree())).title).toContain("seq 3");
+  });
+
+  it("a ledger that never catches up is re-read a BOUNDED number of times, lands nothing, and the gate reopens", async () => {
+    const island = renderIsland(FixtureConsole, baseProps());
+    const onEvents = propsOf(findScorePad(island.tree())).onEvents as (events: readonly EventEnvelope[]) => void;
+    api.ledgers = [[SEEDED, PAD_SCORED]];
+    api.stateBody = { status: "in_play", last_seq: 3, summary: null, state: {}, outcome: null };
+    onEvents([padFired]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ledgerReads(), "one read, then LEDGER_CATCHUP_READS re-reads, then it gives up").toBe(1 + LEDGER_CATCHUP_READS);
+    const settled = findUndoLast(island.tree());
+    expect(propsOf(settled).title, "nothing landed: still the bootstrap's seq 1").toContain("seq 1");
+    expect(propsOf(settled).disabled).toBe(false);
+  });
+});
+
 describe("FixtureConsole — the ledger's per-row Void during a pad resync", () => {
   /** Every per-row Void's OPENING TAG, so `disabled` is read off the same
    *  element the probe found rather than off "somewhere in the panel" —

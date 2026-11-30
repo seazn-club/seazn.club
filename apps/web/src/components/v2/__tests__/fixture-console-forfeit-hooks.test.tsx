@@ -38,7 +38,9 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
     ...actual,
     apiV1: vi.fn((url: string) => {
       if (url.includes("/events")) return Promise.resolve([] as EventIn[]);
-      return Promise.resolve({ status: "in_play", last_seq: 1, summary: null, state: null, outcome: null });
+      // `last_seq` agrees with the empty ledger above, as a real server's must (`ledger-catchup.ts`): a resync re-reads
+      // a ledger that is behind its `/state` and, past the bound, refuses the pair (#1336).
+      return Promise.resolve({ status: "in_play", last_seq: 0, summary: null, state: null, outcome: null });
     }),
   };
 });

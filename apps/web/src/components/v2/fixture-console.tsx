@@ -23,6 +23,7 @@ import {
   type PositionGroupIn,
 } from "@/components/v2/lineup-editor";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
+import { ledgerAtStateTip } from "@/components/v2/ledger-catchup";
 import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
 import {
   FixtureStreamPanel,
@@ -724,10 +725,19 @@ export function FixtureConsole({
           ? null
           : setTimeout(() => controller.abort(new Error(`resync exceeded its ${budget}ms budget`)), budget);
       try {
-        const [state, all] = await Promise.all([
+        const readLedger = () =>
+          apiV1<EventIn[]>(`/api/v1/fixtures/${fixture.id}/events?since_seq=0`, { signal: controller?.signal });
+        const [state, first] = await Promise.all([
           apiV1<LiveState>(`/api/v1/fixtures/${fixture.id}/state`, { signal: controller?.signal }),
-          apiV1<EventIn[]>(`/api/v1/fixtures/${fixture.id}/events?since_seq=0`, { signal: controller?.signal }),
+          readLedger(),
         ]);
+        // The pair is CONCURRENT, so the ledger can be read before an event
+        // `/state` already counts — and a decided `/state` takes the pad off the
+        // page, so the ending's own ack never fires the resync that would have
+        // caught it up (#1336: the activity panel's newest row stayed the
+        // sanction). Re-read until the ledger reaches `/state`'s tip, bounded;
+        // see `ledger-catchup.ts`.
+        const all = await ledgerAtStateTip(first, state, readLedger, controller?.signal);
         // Never write a 200 whose body never arrived (G1 review round 2). A
         // connection dropped mid-body WITHOUT an abort (undici `TypeError:
         // terminated`) fails `apiV1`'s body parse, which defaults to `{}` —
