@@ -38,6 +38,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { sitemapWindowOverride } from "../sitemap-window";
+import { playerCardWindowOverride } from "../player-card-window";
 import { FakeIngest } from "../../server/relay/fakes";
 import {
   AUTO_START_RETRY_SECONDS,
@@ -1551,6 +1552,58 @@ describe("sitemap.spec.ts's cache window", () => {
     expect(body, "no e2e_env() in ci-local.sh").not.toBe("");
     const local = /^\s*export SITEMAP_REVALIDATE_SECONDS=(\S+)\s*$/m.exec(strip(body))?.[1];
     expect(local, "ci-local.sh's e2e_env does not export SITEMAP_REVALIDATE_SECONDS").toBe(parallelJobWindow());
+  });
+});
+
+// player-stats-stale-version.spec.ts proves the player card's ISR window cycles
+// correctly without waiting 5 minutes. It reads PLAYER_CARD_REVALIDATE_SECONDS
+// from the environment (falling back to the page source when unset). The Next
+// server and the Playwright runner must agree on the window, so the variable
+// must sit at JOB level on e2e-parallel (the only job that selects the spec
+// via PARALLEL_HEAVY). A lost line reds only on a push to main. ci-local.sh's
+// e2e_env must mirror the same value. Mirrors the SITEMAP_REVALIDATE_SECONDS
+// pattern exactly.
+describe("player-stats-stale-version.spec.ts's ISR window", () => {
+  const strip = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => line.replace(/(^|\s)#.*$/, ""))
+      .join("\n");
+
+  function parallelJobCardWindow(): string | undefined {
+    const yml = strip(readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8"));
+    const start = yml.indexOf("\n  e2e-parallel:\n");
+    const end = yml.indexOf("\n  e2e-serial:\n");
+    expect(start, "no e2e-parallel job").toBeGreaterThan(-1);
+    expect(end, "no e2e-serial job after it").toBeGreaterThan(start);
+    // The JOB-level env: four spaces in, as opposed to a service's or a step's.
+    const env = /\n {4}env:\n((?: {6}.*\n|\s*\n)*)/.exec(yml.slice(start, end))?.[1] ?? "";
+    return /^ {6}PLAYER_CARD_REVALIDATE_SECONDS: *"?([^"\s]*)"?\s*$/m.exec(env)?.[1];
+  }
+
+  it("is set at job level on e2e-parallel, whose heavy leg selects the spec, to a value the server accepts", async () => {
+    const heavy = projectNamed(await configFor("heavy"), "parallel");
+    expect(
+      selects(heavy, "player-stats-stale-version.spec.ts"),
+      "premise: e2e-parallel's heavy leg selects player-stats-stale-version.spec.ts",
+    ).toBe(true);
+
+    const raw = parallelJobCardWindow();
+    expect(raw, "e2e-parallel's job-level env does not set PLAYER_CARD_REVALIDATE_SECONDS").toBeDefined();
+    expect(
+      playerCardWindowOverride(raw),
+      `PLAYER_CARD_REVALIDATE_SECONDS=${raw} is not a usable override — the server would fall back to the shipped 300s`,
+    ).toBeDefined();
+  });
+
+  it("is mirrored by ci-local.sh's e2e_env", () => {
+    const sh = readFileSync(join(REPO_ROOT, "scripts/ci-local.sh"), "utf8");
+    const body = /\ne2e_env\(\) \{\n([\s\S]*?)\n\}/.exec(sh)?.[1] ?? "";
+    expect(body, "no e2e_env() in ci-local.sh").not.toBe("");
+    const local = /^\s*export PLAYER_CARD_REVALIDATE_SECONDS=(\S+)\s*$/m.exec(strip(body))?.[1];
+    expect(local, "ci-local.sh's e2e_env does not export PLAYER_CARD_REVALIDATE_SECONDS").toBe(
+      parallelJobCardWindow(),
+    );
   });
 });
 

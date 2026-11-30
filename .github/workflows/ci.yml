@@ -902,6 +902,7 @@ jobs:
     name: Smoke — DB + Redis suites (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -1333,6 +1334,7 @@ jobs:
     name: Smoke — usecases [a-d] (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -1538,6 +1540,7 @@ jobs:
     name: Smoke — usecases [e-h] (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -1725,6 +1728,7 @@ jobs:
     name: Smoke — src/app (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -1838,6 +1842,7 @@ jobs:
     name: Smoke — usecases [i-r] + DB-gated outliers (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -2050,6 +2055,7 @@ jobs:
     name: Smoke — usecases [s-z] (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -2301,6 +2307,7 @@ jobs:
     name: Smoke — usecases [st] (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -2520,6 +2527,7 @@ jobs:
     name: Smoke — build + server + e2e (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
