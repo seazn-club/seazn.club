@@ -1705,7 +1705,7 @@ jobs:
   # day: 298-381s of a 732-894s job, behind the 351-453s usecases [e-h] step
   # ("WHY A SEVENTH", in the header above smoke-db). A COPY of that job's setup
   # minus the usecases pieces: same Postgres image and time zone, same job env
-  # (without USECASES_EXCLUDE, which src/app never had), same step env (none:
+  # (without USECASES_EXCLUDE, which no src/app file reads), same step env (none:
   # the src/app step set no variable of its own), the same bootstrap. The file
   # set is the one thing that differs, and scripts/__tests__/
   # smoke-db-shard-partition.test.ts compares everything else.
@@ -1795,12 +1795,9 @@ jobs:
         run: npm run sync:sports
 
       # The DB-gated suites under src/app (they came from smoke-db-usecases, then
-      # smoke-db-app, with the job-level env above). src/lib is NOT repeated here:
-      # running src/lib in two steps of ONE job shares one migrated schema across
-      # two passes, and a suite writing a fixed stripe_customer_id
-      # (billing-pass-financial-trace) then collides with its own first pass under
-      # V314's partial unique index. src/lib lives in smoke-db, a separate job with
-      # a separate Postgres, so there is no shared schema at all.
+      # smoke-db-app, with the job-level env above). src/lib runs in smoke-db only:
+      # a second pass over it on any one schema collides on billing-pass-financial-
+      # trace's fixed stripe_customer_id (V314's partial unique index).
       #
       # pass-scoping-guard.test.ts is no longer excluded: the Event Pass scoping
       # sweep it tracked has landed, so it passes and runs with the rest.
