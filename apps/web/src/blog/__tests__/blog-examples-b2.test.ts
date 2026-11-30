@@ -8,6 +8,7 @@ import { defaultOrderOf, forEachSport } from "@seazn/engine/testkit";
 import { BLOG_EXAMPLES } from "@/blog/examples";
 import { BLOG_GOLDENS } from "@/blog/examples/goldens";
 import { C as BSB } from "@/blog/examples/buchholz-sonneborn-berger";
+import { reapplyCheck } from "@/blog/examples/level-on-points";
 import { C } from "@/blog/examples/set-ratio-or-difference";
 import { threeWayPhrases } from "@/blog/examples/three-way-tie";
 import type { ExampleResult } from "@/blog/examples/types";
@@ -157,6 +158,39 @@ describe("blog batch 2: the guards inside the claims are reached", () => {
       });
       expect(String(claim.check(bad)), `column ${col}`).toContain("alphabetical");
     }
+  });
+
+  it("level-on-points: the re-application claim refuses a wrong sport list, step name, explainer or row, and an empty side of the registry", () => {
+    const golden = BLOG_GOLDENS["level-on-points"]!;
+    const claim = BLOG_EXAMPLES.find((e) => e.id === "level-on-points")!.claims.find((c) => c.says.startsWith("the sports whose declared order carries the head-to-head re-application step"))!;
+    expect(claim.check(golden), "the golden passes this claim").toBe(true);
+    const having = builtinModules.filter((m) => defaultOrderOf(m, "league").includes("h2h_reapply"));
+    const lacking = builtinModules.filter((m) => !having.includes(m));
+    // Anti-vacuity: the claim is a split of the registry, and both halves are non-empty.
+    expect(having.length, "sports that carry the step").toBeGreaterThan(0);
+    expect(lacking.length, "sports that do not").toBeGreaterThan(0);
+    const thenCol = golden.table!.columns.indexOf("When level, then");
+    expect(thenCol, "the table's last column").toBeGreaterThan(-1);
+    const step = String(golden.facts.reapplyStep);
+    const rowOf = (r: ExampleResult, sport: string) => r.table!.rows.find((x) => x[0] === sport)!;
+    // One directed corruption per clause, each matched on the clause's own message so the clauses are told apart (the step-name clause
+    // and the row clause both see a wrong reapplyStep; only the message says which one fired).
+    const cases: [string, (r: ExampleResult) => void, string][] = [
+      ["the sport list names fewer sports", (r) => void (r.facts.reapplySports = "Football"), "reapplySports is"],
+      ["the step is named in other words", (r) => void (r.facts.reapplyStep = "head-to-head repeated"), "the Standings tab calls the step"],
+      ["the explainer is another sentence", (r) => void (r.facts.reapplyExplain = "Repeat it."), "the editor explains the step as"],
+      ["a sport that lacks the step lists it", (r) => void (rowOf(r, "Cricket")[thenCol] = `${String(rowOf(r, "Cricket")[thenCol])}, ${step}`), "the row lists"],
+      ["a sport that carries the step does not list it", (r) => void (rowOf(r, "Football")[thenCol] = String(rowOf(r, "Football")[thenCol]).replace(step, "goal difference")), "the row does not list"],
+    ];
+    for (const [what, corrupt, message] of cases) {
+      const bad = clone(golden);
+      corrupt(bad);
+      expect(String(claim.check(bad)), what).toContain(message);
+    }
+    expect(cases.length).toBe(5);
+    // The two refusals no real registry reaches: an empty side makes the sentence about nothing, or about everything.
+    expect(reapplyCheck(golden, [], builtinModules)).toContain("nothing to name");
+    expect(reapplyCheck(golden, builtinModules, [])).toContain("would name all of them");
   });
 
   it("three-way-tie: a fact that names the wrong shape of head-to-head fails the sport's claim, for every sport", () => {

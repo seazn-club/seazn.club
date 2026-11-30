@@ -44,6 +44,8 @@ The lists below are worded as the division's **Standings** tab prints them under
 - **Ice hockey.** The first check is {{fact:level-on-points.icehockeyFirstTieBreak}}. In full: {{fact:level-on-points.icehockeyOrder}}.
 - **Hockey.** The first check is {{fact:level-on-points.hockeyFirstTieBreak}}. In full: {{fact:level-on-points.hockeyOrder}}.
 
+{{fact:level-on-points.reapplySports}} each list a step called "{{fact:level-on-points.reapplyStep}}". The stage editor describes it under the step as "{{fact:level-on-points.reapplyExplain}}" With three teams level, head-to-head can put one of them ahead and leave two still level, and that step then runs the head-to-head checks again on the games those two played against each other. [Three teams are level: how does head-to-head work?](/blog/three-way-tie-head-to-head) works through a case.
+
 Drawing of lots is the last step on every list, so two teams that no check can tell apart are still placed.
 
 ## When the matches are not all played
@@ -62,4 +64,4 @@ Open the division's **Fixtures** tab. The **Division rules** card has a **Tie-br
 
 On the public table, a team that was split from another carries the line "Tied with", the names of the other teams, and "split on" followed by the check that separated them.
 
-![The Tie-breaks editor on a football stage: points always first, drawing of lots always last, and the steps between them listed with Add step and Reset to menus](/help/blog/level-on-points-who-finishes-higher-1.webp "A football stage's Tie-breaks editor lists the order step by step, with points always first and drawing of lots always last.")
+![The Tie-breaks editor on a football stage: points always first, drawing of lots always last, the steps between them each with a one-line explanation, head-to-head re-applied among them, and the Add step and Reset to menus](/help/blog/level-on-points-who-finishes-higher-1.webp "A football stage's Tie-breaks editor lists the order step by step, with points always first, drawing of lots always last, and a line under each step saying what it counts.")
