@@ -141,7 +141,7 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
   type Want = { credited: number; verdict: string; shown: boolean };
   /** Each closed row's moment id and frame path, as written (R7 and R10 are read again without a tenant, T2). */
   const written = new Map<string, { momentId: string; framePath: string | null }>();
-  /** R1–R11 on the ENDED session S (live T0 → T0 + 1 h): closed rows at fixed instants, compared exactly. */
+  /** R1–R11 and R12b on the ENDED session S (live T0 → T0 + 1 h): closed rows at fixed instants, compared exactly. */
   const closedRows = (): (AiringRow & { want: Want })[] => {
     const L = AIRING_HOLD_MS.lower_third;
     return [
@@ -157,10 +157,13 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
       { id: "R9", writer: "phone", session: ended, start: at(HOUR - 2 * S), end: at(HOUR + 6 * S), holdMs: L, want: { credited: 2_000, verdict: "unproven", shown: true } },
       { id: "R10", writer: "compositor", session: ended, start: at(-20 * S), end: at(-12 * S), holdMs: L, compositorFrame: true, want: { credited: 8_000, verdict: "compositor", shown: true } },
       { id: "R11", writer: "compositor", session: ended, start: at(120 * S), end: at(119 * S), holdMs: L, want: { credited: 0, verdict: "compositor", shown: true } },
+      // m4: the verdict reads the PROOF, the credit reads the window (§6.5: trim, then verdict). A proven card shown wholly
+      // before the stream went live is still "proven", and credits nothing, so it does not count as shown.
+      { id: "R12b", writer: "phone", session: ended, start: at(-20 * S), end: at(-12 * S), holdMs: L, proof: { inVideoMs: 5_000, onAirMs: 8_000, image: true }, want: { credited: 0, verdict: "proven", shown: false } },
     ];
   };
 
-  it("R1–R11: the closed rows — the live-window trim for phone rows only, the proof cap, the verdicts (count reported)", async () => {
+  it("R1–R11, R12b: the closed rows — the live-window trim for phone rows only, the proof cap, the verdicts, a proven card with no credit (count reported)", async () => {
     const rows = closedRows();
     const got = await withTenant(a.orgId, async (tx) => {
       const out: { r: (typeof rows)[number]; c: Credited[]; framePath: string | null }[] = [];
@@ -179,7 +182,7 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
       expect({ id: r.id, kind: c[0]!.frame_kind, path: c[0]!.frame_path }).toEqual({ id: r.id, kind, path: framePath });
       checked++;
     }
-    expect(checked, "rows checked").toBe(12);
+    expect(checked, "rows checked").toBe(13);
 
     // T2 (no tenant, Review Focus 5): the privileged client sets no org, so the window reads null and every PHONE row
     // credits 0 — the view fails closed — while a compositor row, which reads no window, keeps its span.
@@ -282,5 +285,35 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
     expect(await credited(), "before the delete: both credit the span").toEqual([[6_000, true], [6_000, true]]);
     await sql`delete from fixture_stream_sessions where id = ${gone}`;
     expect(await credited(), "after: the phone row has no window").toEqual([[0, false], [6_000, true]]);
+  });
+
+  // T3 review I1: the window is a security-definer call, and a lateral the planner may pull up is re-evaluated at every
+  // reference to it (the span's null test and both bounds, the credit twice, counts_as_shown) — about six calls a row. The
+  // view fences it, so a read costs exactly one call per PHONE row and none for a compositor row. Counted by Postgres itself
+  // (track_functions, which only the privileged role may set, then the read as app_user in the same transaction).
+  it("I1: reading credited_ms and counts_as_shown calls sponsor_live_window exactly once per phone row, never for a compositor row (count reported)", async () => {
+    const L = AIRING_HOLD_MS.lower_third;
+    const phone: AiringRow[] = Array.from({ length: 6 }, (_, i) => (
+      { id: `C-phone-${i}`, writer: "phone", session: ended, start: at((500 + 10 * i) * S), end: at((506 + 10 * i) * S), holdMs: L }));
+    const compositor: AiringRow[] = Array.from({ length: 3 }, (_, i) => (
+      { id: `C-compositor-${i}`, writer: "compositor", session: ended, start: at((600 + 10 * i) * S), end: at((606 + 10 * i) * S), holdMs: L }));
+    const { rows, calls } = await sql.begin(async (tx) => {
+      const ids: string[] = [];
+      for (const r of [...phone, ...compositor]) ids.push((await write(tx, a.orgId, a.fixtureIds[0]!, r)).momentId);
+      await tx`set local track_functions = 'pl'`;
+      await tx`select set_config('app.current_org', ${a.orgId}, true)`;
+      await tx`set local role app_user`;
+      const got = await tx<{ credited_ms: number; counts_as_shown: boolean }[]>`
+        select credited_ms, counts_as_shown from sponsor_airings_credited where org_id = ${a.orgId} and moment_id in ${tx(ids)}`;
+      await tx`reset role`;
+      const [stat] = await tx<{ calls: number }[]>`
+        select coalesce(sum(calls), 0)::int as calls from pg_stat_xact_user_functions
+         where funcname = 'sponsor_live_window' and schemaname = current_schema()`;
+      return { rows: got, calls: stat!.calls };
+    });
+    // The read itself is right: every span is 6 s inside S's window (phone) or whole (compositor).
+    expect(rows.map((r) => [r.credited_ms, r.counts_as_shown]), "rows read").toEqual(Array.from({ length: 9 }, () => [6_000, true]));
+    expect(phone.length, "phone rows read").toBe(6);
+    expect(calls, "window calls: one per phone row, none per compositor row").toBe(phone.length);
   });
 });

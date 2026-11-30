@@ -117,8 +117,10 @@ select a.id, a.org_id, a.sponsor_id, a.sponsor_name, a.fixture_id, a.competition
                                   when a.hold_ms is null then a.started_at
                                   else least(now(), a.started_at + a.hold_ms * interval '1 millisecond')
                              end as end_at) e
-  -- The live window, read for phone rows only: a compositor row is never trimmed.
-  cross join lateral (select case when a.writer = 'phone' then sponsor_live_window(a.session_id) end as win) w
+  -- The live window, read for phone rows only: a compositor row is never trimmed. `offset 0` fences the subquery: without
+  -- it the planner pulls it up and re-evaluates the call at every reference to `w.win` and to what is built from it (the
+  -- span, the credit, counts_as_shown), about six definer calls a phone row (T3 review I1). With it, one call a row.
+  cross join lateral (select case when a.writer = 'phone' then sponsor_live_window(a.session_id) end as win offset 0) w
   -- The span: a compositor row's whole (never below 0); a phone row's part inside its window (0 with no window).
   cross join lateral (select case when a.writer = 'compositor' then greatest(e.end_at - a.started_at, interval '0')
                                   when w.win is null then interval '0'
