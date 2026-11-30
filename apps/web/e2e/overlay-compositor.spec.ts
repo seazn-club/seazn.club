@@ -28,6 +28,7 @@ import { SignJWT } from "jose";
 import { TAG, addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll, overflowingIn } from "./helpers";
 import { builtinModules } from "@seazn/engine/sports";
 import {
+  PUSH_STEP_MS,
   grantRigPackCredits,
   seedCricketOverlayFixture,
   seedCricketOverlayFreshOver,
@@ -39,10 +40,13 @@ import {
 import { disposeFakePhones, pairPhoneOnFixture } from "./helpers/fake-capture-phone";
 import { FAKE_CONNECT_MS, POLL_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "./helpers/stream-slot-pool";
 import { STREAM_POLL_MS } from "../src/lib/stream-session-view";
+import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
+import { ALIVE_EVERY_MS, STALE_AFTER_MS } from "../src/components/overlay/live/overlay-health";
+import { E2E_BRIDGE_PATH } from "../src/components/overlay/live/e2e-bridge-transport";
+import { E2E_BRIDGE_RETRY_MS, KEEPALIVE_MS } from "../src/lib/realtime-events";
 import {
   OVERLAY_ALIVE_EVERY_MS,
   PHASE_LOOPBACK_FAILURES_TO_FALLBACK,
-  SCORE_STALE_AFTER_MS,
   SIGNAL_ALIVE,
   SIGNAL_READY,
   SIGNAL_SPONSOR_END,
@@ -75,7 +79,7 @@ const A1: Record<Phase, Record<Slate, { scene: string | null; card: Card }>> = {
 };
 
 /** The longest any case here holds a stream slot: one session's create and facts (a cycle), then E6's sticky window,
- *  its beat-driven scenes and the hold (each a poll plus slack), plus E7's three legs. */
+ *  its beat-driven scenes and the hold (each a push plus slack), plus E7's three legs. */
 const POOL_HOLD = { file: "overlay-compositor.spec.ts", holdMs: 3 * cycleMs(FAKE_CONNECT_MS) } as const;
 /** A case's whole budget: the seed and the session (SEED_MS), plus its streaming hold. */
 const SEED_MS = 120_000;
@@ -596,44 +600,71 @@ test("E1 sequence: live → frozen → reconnecting → live → final, each ste
   }
 });
 
-test("E0 score stale: the feed cut off reads stale within the rule plus one poll, and fresh again once it returns", async ({ page, browser }) => {
+// Per-sport overlay T2 (I-3, I5-1): there is no poll to refuse any more — cutting the `/overlay` reads would leave the
+// page healthy on the bridge's keepalive — so the cut is the CHANNEL's: the e2e bridge's DELETE ends this fixture's open
+// streams and refuses new ones until its POST restore. The score-stale line is the live module's health
+// (`STALE_AFTER_MS`, `overlay-health.ts`). Compositor (dormant path, R53): kept because the poll's removal moved its
+// premise. Its phone row is T9 Step 2's channel cut on `host=phone`, read off the page's title.
+test("E0 score stale: the channel cut off reads stale within the health rule, and fresh again on the rejoin", async ({ page, browser }) => {
+  // The cut is the bridge's (test infrastructure; its route answers 404 off the flag): only a bridge build can run it.
+  test.skip(!OVERLAY_BRIDGE_BUILD, "E0 cuts the e2e realtime bridge's channel: it needs a bridge build (CI's e2e jobs)");
   const rig = await seedOverlayFixture(page);
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);
   // The compositor spec §6 line, typed here (C11's `ScoreStale(bool)`), never imported from the code under test.
   const STALE = "seazn:score-stale=true";
   const FRESH = "seazn:score-stale=false";
+  // The channel the page's token names (the realtime-token route's `channel`), as the bridge client passes it.
+  const bridge = (method: "DELETE" | "POST") =>
+    page.request.fetch(`${E2E_BRIDGE_PATH}?channel=${encodeURIComponent(`fixture:${rig.fixtureId}`)}${method === "POST" ? "&restore=1" : ""}`, { method });
+  let cut = false;
   try {
+    const watch = await watchFixtureRealtime(cef.page, rig.fixtureId, { requireRealtime: true });
     await scriptPhase(cef.context, c.overlayUrl.origin);
     expect((await cef.page.goto(pathOf(c.overlayUrl)))?.status()).toBe(200);
     await expect.poll(() => cef.linesOf(SIGNAL_READY).length, { message: "ready" }).toBe(1);
     // The first value is the change from "unknown": a fresh feed at ready.
     await expect.poll(() => cef.linesOf(FRESH).length, { message: "the first stale value, at ready, is false" }).toBe(1);
-    expect(cef.linesOf(STALE), "nothing stale while the feed answers").toHaveLength(0);
+    expect(await realtimeJoined(watch, "E0: the compositor page"), "premise: the page joined its channel before the cut").toBe(true);
+    expect(cef.linesOf(STALE), "nothing stale while the channel is up").toHaveLength(0);
 
-    // Cut the live-data feed: every overlay poll (the page's own route, with its relay access) now fails.
-    let blocked = 0;
-    await cef.context.route("**/api/v1/public/fixtures/*/overlay**", async (route) => {
-      blocked++;
-      await route.abort("connectionrefused").catch(() => {});
-    });
+    // Cut the CHANNEL: the bridge ends the page's open stream and refuses its reconnects.
+    const res = await bridge("DELETE");
+    expect(res.status(), "the bridge's cut").toBe(200);
+    cut = true;
     const cutAt = Date.now();
+    const { ended } = (await res.json()) as { ended: number };
+    expect(ended, "the cut ended the page's open stream (replacing the poll era's `blocked > 0`)").toBeGreaterThan(0);
     await expect
-      .poll(() => cef.linesOf(STALE).length, { message: "stale within the rule plus one poll", timeout: SCORE_STALE_AFTER_MS + STREAM_POLL_MS + 3_000, intervals: [250] })
+      .poll(() => cef.linesOf(STALE).length, {
+        message: "stale within the health rule",
+        timeout: STALE_AFTER_MS + KEEPALIVE_MS + 3_000,
+        intervals: [250],
+      })
       .toBe(1);
     const staleAt = cef.linesOf(STALE)[0]!.at;
-    console.log(`E0 stale after ${staleAt - cutAt} ms of a cut feed (${blocked} poll(s) refused)`);
-    expect(blocked, "the cut reached the page's polls").toBeGreaterThan(0);
-    // Never sooner than the rule allows: the last success was at or before the cut.
-    expect(staleAt - cutAt, "not before the rule").toBeGreaterThanOrEqual(SCORE_STALE_AFTER_MS - STREAM_POLL_MS - 1_000);
+    console.log(`E0 stale after ${staleAt - cutAt} ms of a cut channel (${ended} stream(s) ended)`);
+    // Never sooner than the rule allows: the last `heard` came at most one keepalive before the cut.
+    expect(staleAt - cutAt, "not before the rule").toBeGreaterThanOrEqual(STALE_AFTER_MS - KEEPALIVE_MS);
 
-    // Restore it: the next successful poll flips it back, once.
-    await cef.context.unroute("**/api/v1/public/fixtures/*/overlay**");
+    // Restore it: the bridge client, whose source the cut's 404 closed for good, recreates it every E2E_BRIDGE_RETRY_MS
+    // (I5-1); the first one let through joins, and the bridge's first `heard` lifts the stale — once. A recreate already
+    // pending at the restore may be refused once more, hence two periods.
+    const streamsBefore = watch.bridgeStreams();
+    expect((await bridge("POST")).status(), "the bridge's restore").toBe(200);
+    cut = false;
     await expect
-      .poll(() => cef.linesOf(FRESH).length, { message: "fresh again on the next success", timeout: STREAM_POLL_MS + 3_000, intervals: [250] })
+      .poll(() => cef.linesOf(FRESH).length, {
+        message: "fresh again on the rejoin",
+        timeout: 2 * E2E_BRIDGE_RETRY_MS + PUSH_STEP_MS,
+        intervals: [250],
+      })
       .toBe(2);
+    expect(watch.bridgeStreams(), "the page rejoined on a NEW stream (the client recreated its refused source)").toBeGreaterThan(streamsBefore);
     expect(cef.linesOf(STALE), "one stale edge, logged once").toHaveLength(1);
   } finally {
+    // A failed run must not leave this fixture's channel cut for anything after it.
+    if (cut) await bridge("POST").catch(() => null);
     await cef.context.close();
   }
 });
@@ -695,32 +726,63 @@ test("E4 another sport — cricket and badminton, each on its sport's design: E1
   expect(sports).toBe(2);
 });
 
-test("E5 OBS: the same URL without host=compositor — no scene ever, and the loopback is never called", async ({ page, browser }) => {
+// Per-sport overlay T2: a browser host DOES draw scenes now, from its own slate and health (the phase rules), so "no
+// scene ever" is no longer the claim. What is kept: the compositor's phase never reaches it — the loopback script serves
+// `reconnecting` — and the loopback is never called. On a live, healthy fixture the soonest a browser host could draw a
+// scene of its own is a stale, so the window is the stale rule plus one keepalive. Compositor (dormant path), from the
+// browser host's side; there is no phone row, because the phone never takes the compositor's phase.
+// The same idle window carries T2 Step 6's P1 checks where the page joined: it holds `seazn-overlay:alive:<n>` past the
+// stale rule and never goes stale (the bridge's `heard` keepalive is proof of life in the browser), and it reads the
+// overlay ZERO times beyond its join read (no poll on any host).
+test("E5 OBS: the same URL without host=compositor — the compositor's phase never reaches it, and the loopback is never called", async ({ page, browser }) => {
   const rig = await seedOverlayFixture(page);
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);
   try {
     const script = await scriptPhase(cef.context, c.overlayUrl.origin, "reconnecting");
+    const readPath = `/api/v1/public/fixtures/${rig.fixtureId}/overlay`;
+    let reads = 0;
+    cef.page.on("request", (r) => {
+      if (new URL(r.url()).pathname === readPath) reads++;
+    });
+    const watch = await watchFixtureRealtime(cef.page, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
     expect((await cef.page.goto(pathOf(withoutHost(c.overlayUrl))))?.status(), "the relay door still opens it").toBe(200);
     await expect(cef.page.getByTestId("ovl-root")).toBeAttached();
-    // Watch for longer than one steady poll and one loopback hold: a scene would have come by now.
+    const joined = await realtimeJoined(watch, "E5: the OBS page");
+    if (joined) await expect.poll(() => reads, { message: "the join read", timeout: PUSH_STEP_MS }).toBeGreaterThanOrEqual(1);
+    const readsAtJoin = reads;
+    // The phone's contract strings, typed from Stage A's protocol (never imported from the code under test).
+    const titles = new Set<string>();
     let samples = 0;
-    const until = Date.now() + STREAM_POLL_MS + 3_000;
+    const until = Date.now() + STALE_AFTER_MS + KEEPALIVE_MS;
     while (Date.now() < until) {
-      expect(await cef.page.getByTestId("ovl-scene").count(), "no scene on an OBS page").toBe(0);
+      expect(await cef.page.getByTestId("ovl-scene").count(), "no scene on a live, healthy OBS page: the compositor's Reconnecting never reaches it").toBe(0);
+      titles.add(await cef.page.title());
       samples++;
       await cef.page.waitForTimeout(250);
     }
-    console.log(`E5 samples checked: ${samples}`);
+    console.log(`E5 samples checked: ${samples}; titles seen: ${[...titles].join(", ")}; reads after the join read: ${reads - readsAtJoin}`);
     expect(samples).toBeGreaterThan(0);
     expect(script.calls, "the loopback handler is never called").toBe(0);
     expect(cef.lines.filter((l) => l.text.startsWith("seazn:")), "and nothing is signalled").toEqual([]);
+    if (joined) {
+      expect([...titles], "an idle, joined page never goes stale: the keepalive is proof of life").not.toContain("seazn-overlay:stale");
+      const last = await cef.page.title();
+      expect(last, "past the stale rule the page still says alive").toMatch(/^seazn-overlay:alive:\d+$/);
+      expect(Number(last.split(":")[2]), "and its beat kept counting across the window").toBeGreaterThanOrEqual(
+        Math.floor((STALE_AFTER_MS + KEEPALIVE_MS) / ALIVE_EVERY_MS) - 1,
+      );
+      expect(reads - readsAtJoin, "no read in an idle window longer than a keepalive: there is no poll").toBe(0);
+    }
   } finally {
     await cef.context.close();
   }
 });
 
-test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives by the poll; the hold survives a reload", async ({ page, browser }) => {
+// Per-sport overlay T2: with the poll gone, the beat's phase reaches the page by the heartbeat's FIXTURE NUDGE (a stored
+// programme-phase change publishes on the fixture's channel, `heartbeat.ts`) and the read it brings. Compositor (dormant
+// path): the programme phase is the compositor's alone; on a phone the phase follows fixture status.
+test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives by the heartbeat's fixture nudge; the hold survives a reload", async ({ page, browser }) => {
   const rig = await seedOverlayFixture(page);
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);
@@ -739,8 +801,8 @@ test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives
 
     // The phase now comes from the compositor's beat, through the internal route and the overlay route's relay answer.
     await beat(page, c, "reconnecting");
-    await expect(cef.page.getByTestId("ovl-scene"), "the Reconnecting scene arrives by the poll").toHaveAttribute("data-scene", "reconnecting", {
-      timeout: STREAM_POLL_MS + 3_000,
+    await expect(cef.page.getByTestId("ovl-scene"), "the Reconnecting scene arrives by the heartbeat's fixture nudge").toHaveAttribute("data-scene", "reconnecting", {
+      timeout: PUSH_STEP_MS + 3_000,
     });
     await expectScene(cef.page, A1.reconnecting.live, "E6 reconnecting by the beat");
 
@@ -750,14 +812,14 @@ test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives
     const [{ state }] = await withDb((sql) => sql<{ state: string }[]>`select state from fixture_stream_sessions where id = ${c.sid}`);
     expect(state, "the stop leaves the composed session in its final hold").toBe("ending");
     await beat(page, c, "final");
-    await expect(cef.page.getByTestId("ovl-scene"), "the Final scene arrives by the poll").toHaveAttribute("data-scene", "final", {
-      timeout: STREAM_POLL_MS + 3_000,
+    await expect(cef.page.getByTestId("ovl-scene"), "the Final scene arrives by the heartbeat's fixture nudge").toHaveAttribute("data-scene", "final", {
+      timeout: PUSH_STEP_MS + 3_000,
     });
     await expectScene(cef.page, A1.final.live, "E6 final by the beat");
     const reload = await cef.page.reload();
     expect(reload?.status(), "a CEF reload during the hold loads").toBe(200);
     await expect(cef.page.getByTestId("ovl-scene"), "and shows the Final scene again").toHaveAttribute("data-scene", "final", {
-      timeout: STREAM_POLL_MS + 3_000 + (PHASE_LOOPBACK_FAILURES_TO_FALLBACK + 1) * 2_000,
+      timeout: PUSH_STEP_MS + 3_000 + (PHASE_LOOPBACK_FAILURES_TO_FALLBACK + 1) * 2_000,
     });
   } finally {
     await cef.context.close();
@@ -789,7 +851,8 @@ test("E7 moments by scene: Reconnecting airs the slab after the delay, Starting 
     const atReady = await cef.readyDom();
     expect(atReady?.awaiting, "ready waited out the URL's delay").toBe(false);
     expect(atReady?.template ?? 0, "and the template had drawn when it was logged").toBeGreaterThan(0);
-    const latest = DELAY_MS + STREAM_POLL_MS + 2_000;
+    // The goal's push, then the URL's delay (per-sport overlay T2: no poll; compositor, dormant path).
+    const latest = DELAY_MS + PUSH_STEP_MS + 2_000;
 
     // Leg 1 — Reconnecting.
     script.serve("reconnecting");
@@ -1343,7 +1406,8 @@ test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over
   if (declared === undefined) throw new Error("cricket declares no over_end break");
   const look = SPONSOR_STYLE_BY_SIZE[declared.size];
   const EOO_CYCLE_MS = (OVERLAY_MOMENT_FOLD_MS * 2 + END_OF_OVER_HOLD_MS) * 2;
-  const BREAK_LINES_MS = STREAM_POLL_MS + EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS * 2 + look.holdMs + 10_000;
+  // The over's push (per-sport overlay T2: no poll), the end-of-over card's beats, the break card's showing.
+  const BREAK_LINES_MS = PUSH_STEP_MS + EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS * 2 + look.holdMs + 10_000;
   test.setTimeout(240_000 + cycleMs(FAKE_CONNECT_MS) + BREAK_LINES_MS + HOLD_MS * 2);
 
   const { rig, striker, nonStriker, bowler } = await seedCricketOverlayFreshOver(page);

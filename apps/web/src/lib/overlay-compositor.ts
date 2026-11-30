@@ -21,11 +21,6 @@ export function isCompositorHost(value: unknown): boolean {
   return value === COMPOSITOR_HOST;
 }
 
-/** Compositor spec §6 ("Score feed stale: the page keeps the last state and signals `scoreStale` after 10 s"): the
- *  last SUCCESSFUL live-data update older than this is a stale score. Equal to the compositor's `cef_hang_after_ms`
- *  (five beats), so the two silences the compositor reads are one length. */
-export const SCORE_STALE_AFTER_MS = 10_000;
-
 /** Compositor Owed 18 (owner, 2026-10-18, "2 Ok"): the alive beat's period. The compositor's own
  *  `cef_alive_every_ms` (crates/domain/src/config.rs, C02) is the same 2 000; it counts `cef_hang_after_ms` (10 000) of
  *  silence after ready as a hang and restarts the page. */
@@ -58,12 +53,6 @@ export const SIGNAL_ALIVE = "seazn:alive";
 export const scoreStaleSignal = (stale: boolean): string => `seazn:score-stale=${stale ? "true" : "false"}`;
 /** Spec §4.3: which channel the page reads the phase from; C11 relays it and C07 puts it on the beat. */
 export const phaseChannelSignal = (channel: PhaseChannel): string => `seazn:phase-channel=${channel}`;
-
-/** Is the score stale at `now`, given the wall time of the last successful live-data update? Stale AT the threshold
- *  (`>=`): "older than 10 s" flips on the 10 000th millisecond, never one before it. */
-export function isScoreStale(lastSuccessAt: number, now: number): boolean {
-  return now - lastSuccessAt >= SCORE_STALE_AFTER_MS;
-}
 
 /** An emitter that passes a value on only when it differs from the last one it passed. The FIRST value always passes:
  *  the compositor holds `score_stale: None` until the page reports it (crates/domain/src/health.rs), so the page's first
