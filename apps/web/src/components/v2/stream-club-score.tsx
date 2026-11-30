@@ -11,6 +11,11 @@
 // One save per field through ONE route (`PUT /api/v1/orgs/{id}/stream-defaults`, a body naming only that field: owner / admin, a paused
 // seat is refused 402 and says so). The choice shows at once and rolls back, with the refusal in words, if the save fails; the newest
 // save of a field decides what it shows. A member who cannot edit sees the same facts in words with no controls.
+//
+// Stage A (decision 21, cb03490fcc; owner, 2026-11-30: "as we are removing this"): the phone draws the score with no delay and a match has no
+// choice of its own, so Score timing is not offered (the control, its read-only row and the scope line's timing half), behind
+// `timingOffered` (default `SCORE_CHOICE_OFFERED`). The code stays for the stage that brings the compositor back. The style stays: the
+// phone's score page is drawn in it (capture-phone.ts `overlayOf`, `?style=`).
 import { useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { OVERLAY_TEMPLATES, resolveTemplate, templatesForSport, type TemplateId } from "@/components/overlay/template-registry";
@@ -20,7 +25,7 @@ import { apiV1 } from "@/lib/client-v1";
 import type { MessageKey } from "@/lib/messages";
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
-import type { ClubStreamPrefs, ClubStreamPrefsRead } from "@/lib/stream-settings";
+import { SCORE_CHOICE_OFFERED, type ClubStreamPrefs, type ClubStreamPrefsRead } from "@/lib/stream-settings";
 import { seaznSwitchErrorText } from "./seazn-destination-card";
 import { wireOf } from "./youtube-connect-panel";
 import { fmtDelaySeconds, ScoreTiming } from "./stream-score-settings";
@@ -83,7 +88,10 @@ export function StreamClubScore(p: {
   sides: [OverlaySideInput, OverlaySideInput];
   /** The `overlay.*` slice of the public dictionary (lib/overlay-dict.ts). */
   overlayDict: Record<string, string>;
+  /** Score timing offered (the control, its read-only row, the scope line's timing). Stage A: off; tests pass it on to keep the kept code tested. */
+  timingOffered?: boolean;
 }) {
+  const timingOffered = p.timingOffered ?? SCORE_CHOICE_OFFERED;
   const msg = useMsg();
   const locale = useLocaleOrDefault();
   const { shown, save, error } = useClubPrefs(p.orgId, p.stored);
@@ -168,15 +176,17 @@ export function StreamClubScore(p: {
                 {msg("streaming.club.style.reset")}
               </button>
             )}
-            <div className="border-t border-purple-100 pt-1">
-              <ScoreTiming
-                idPrefix="club-timing"
-                storedMs={shown.overlayDelayMs}
-                defaultMs={p.defaultMs}
-                onSave={(ms) => save("overlayDelayMs", ms)}
-                saveFailed={false}
-              />
-            </div>
+            {timingOffered && (
+              <div className="border-t border-purple-100 pt-1">
+                <ScoreTiming
+                  idPrefix="club-timing"
+                  storedMs={shown.overlayDelayMs}
+                  defaultMs={p.defaultMs}
+                  onSave={(ms) => save("overlayDelayMs", ms)}
+                  saveFailed={false}
+                />
+              </div>
+            )}
             {error !== null && (
               <p data-testid="club-score-error" role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                 {clubErrorText(msg, error)}
@@ -190,17 +200,21 @@ export function StreamClubScore(p: {
             <dd data-testid="club-score-readonly-style" className="min-w-0 text-right text-slate-700">
               {shown.overlayTemplate === null ? msg("streaming.club.style.none.short") : msg(resolveTemplate(shown.overlayTemplate, previewSport).labelKey as MessageKey)}
             </dd>
-            <dt className="font-medium text-slate-800">{msg("stream.timing.title")}</dt>
-            <dd data-testid="club-score-readonly-timing" className="text-right tabular-nums text-slate-700">
-              {msg("stream.timing.value", { seconds: fmtDelaySeconds(locale, effectiveDelay) })}
-              {shown.overlayDelayMs === null && <span className="ml-1.5 text-xs text-slate-600">{msg("stream.timing.default")}</span>}
-            </dd>
+            {timingOffered && (
+              <>
+                <dt className="font-medium text-slate-800">{msg("stream.timing.title")}</dt>
+                <dd data-testid="club-score-readonly-timing" className="text-right tabular-nums text-slate-700">
+                  {msg("stream.timing.value", { seconds: fmtDelaySeconds(locale, effectiveDelay) })}
+                  {shown.overlayDelayMs === null && <span className="ml-1.5 text-xs text-slate-600">{msg("stream.timing.default")}</span>}
+                </dd>
+              </>
+            )}
           </dl>
         )}
         <p data-testid="club-score-scope" className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[12.5px] text-slate-600">
           <Info aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.8} />
           <span>
-            <b className="font-semibold text-slate-700">{msg("streaming.club.scope.new")}</b> {msg("streaming.club.scope.rest", { seconds: fmtDelaySeconds(locale, p.courtDefaultMs) })}
+            <b className="font-semibold text-slate-700">{msg("streaming.club.scope.new")}</b> {timingOffered ? msg("streaming.club.scope.rest", { seconds: fmtDelaySeconds(locale, p.courtDefaultMs) }) : msg("streaming.club.scope.restStyle")}
           </span>
         </p>
       </div>

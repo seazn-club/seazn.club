@@ -115,12 +115,58 @@ async function wire(err: unknown): Promise<ApiV1Error> {
   }
   throw new Error("apiV1 resolved on an error response");
 }
+/** Score timing passed on: Stage A hides it (`SCORE_CHOICE_OFFERED`), the code is kept, so its tests render it on. */
+const ON = { timingOffered: true } as const;
 const OTHER = (sport: string) => templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!;
+
+// ═══ Stage A: what ships ═══════════════════════════════════════════════════════════════════════════════════════════════
+// The phone draws the score with no delay and a match has no choice (decision 21, cb03490fcc; owner, 2026-11-30: "as we are removing this"),
+// so the section offers the style alone. Props as the page passes them: no `timingOffered`.
+describe("Stage A: the club sets the style only, no Score timing", () => {
+  it("an editor: the style picker and no Score timing; a member who cannot edit: the style row and no timing row", () => {
+    const t = renderIsland(StreamClubScore, props()).tree();
+    expect(t.find((e) => e.type === ScoreTiming), "no Score timing control").toBeUndefined();
+    expect(picker(t).idPrefix, "the style picker stays").toBe("club-score");
+    expect(m("streaming.club.style.sub")).toBe("Every match uses the style you pick here.");
+    expect(picker(t).note, "the picker's note: no match choice").toBe(m("streaming.club.style.sub"));
+    const h = html({ stored: { overlayTemplate: null, overlayDelayMs: 4500, revision: 1 } });
+    expect(h, "nothing of the timing editor").not.toContain("club-timing");
+    expect(h).not.toContain(esc(m("stream.timing.title")));
+    const ro = html({ canEdit: false, stored: { overlayTemplate: OTHER(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } });
+    expect(ro).toContain('data-testid="club-score-readonly-style"');
+    expect(ro).toContain(esc(m(resolveTemplate(OTHER(SPORT_A).id, SPORT_A).labelKey as MessageKey)));
+    expect(ro, "no timing row").not.toContain("club-score-readonly-timing");
+    expect(ro).not.toContain(esc(m("stream.timing.title")));
+    expect(ro).not.toContain(esc(m("stream.timing.value", { seconds: "4.5" })));
+  });
+
+  it("the copy says only what is true now: the sub line without a match's own choice, the scope line without timing, in every locale", () => {
+    expect(m("streaming.club.sub")).toBe("How the score looks on your video, set once for the whole club.");
+    expect(m("streaming.club.scope.restStyle")).toBe("A stream that is already running keeps the style it started with.");
+    for (const locale of LOCALES) {
+      const dict = dictOf(locale);
+      for (const canEdit of [true, false]) {
+        const h = html({ canEdit, courtDefaultMs: 2500 }, dict, locale);
+        expect(h, `${locale}: sub`).toContain(esc(dict["streaming.club.sub"] as string));
+        expect(h, `${locale}: scope`).toContain(esc(dict["streaming.club.scope.new"] as string));
+        expect(h, `${locale}: scope, style only`).toContain(esc(dict["streaming.club.scope.restStyle"] as string));
+        expect(h, `${locale}: no timing half`).not.toContain(esc((dict["streaming.club.scope.rest"] as string).split("{seconds}")[0]!));
+      }
+    }
+  });
+
+  it("picking a style still PUTs { overlayTemplate } alone", () => {
+    const island = renderIsland(StreamClubScore, props());
+    const pick = OTHER(SPORT_A).id;
+    picker(island.tree()).onPick(pick);
+    expect(calls).toEqual([{ url: PATH, method: "PUT", json: { overlayTemplate: pick } }]);
+  });
+});
 
 // ═══ markup ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 describe("what a member who cannot edit sees: the facts in words, no controls", () => {
   it("nothing set: each sport's own default and the server's default timing marked as such — no button, no input", () => {
-    const h = html({ canEdit: false });
+    const h = html({ canEdit: false, ...ON });
     expect(h).toContain('data-testid="club-score"');
     expect(h).toContain('data-testid="club-score-readonly"');
     expect(h, "nothing to press").not.toContain("<button");
@@ -133,7 +179,7 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
 
   it("a club style and timing: the style's own label and the seconds, not the 'default' marker", () => {
     const t = OTHER(SPORT_A);
-    const h = html({ canEdit: false, stored: { overlayTemplate: t.id, overlayDelayMs: 4500, revision: 3 } });
+    const h = html({ canEdit: false, ...ON, stored: { overlayTemplate: t.id, overlayDelayMs: 4500, revision: 3 } });
     expect(h).toContain(esc(m(resolveTemplate(t.id, SPORT_A).labelKey as MessageKey)));
     expect(h).toContain(esc(m("stream.timing.value", { seconds: "4.5" })));
     expect(h).not.toContain(esc(m("stream.timing.default")));
@@ -141,9 +187,9 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
   });
 
   it("the scope line names the court default from the prop (never a typed 0 s): 0 reads 0.0, another value moves it; the 403 line is not the destinations one", () => {
-    const zero = html({ canEdit: false, courtDefaultMs: 0 });
+    const zero = html({ canEdit: false, ...ON, courtDefaultMs: 0 });
     expect(zero).toContain(esc(m("streaming.club.scope.rest", { seconds: "0.0" })));
-    const other = html({ canEdit: false, courtDefaultMs: 2500 });
+    const other = html({ canEdit: false, ...ON, courtDefaultMs: 2500 });
     expect(other, "the prop is what the line says").toContain(esc(m("streaming.club.scope.rest", { seconds: "2.5" })));
     expect(other).not.toContain("{seconds}");
     expect(m("streaming.club.error.forbidden"), "a club-specific 403").not.toBe(m("streamDest.error.forbidden"));
@@ -168,7 +214,7 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
     let checked = 0;
     for (const locale of LOCALES) {
       const dict = dictOf(locale);
-      const h = html({ canEdit: false, stored: { overlayTemplate: OTHER(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } }, dict, locale);
+      const h = html({ canEdit: false, ...ON, stored: { overlayTemplate: OTHER(SPORT_A).id, overlayDelayMs: 4500, revision: 1 } }, dict, locale);
       // scope.rest carries the court default ({seconds}); the render has the prop's 0 s as the timing field shows it.
       for (const k of KEYS) expect(h, `${locale}: ${k}`).toContain(esc((dict[k] as string).replace("{seconds}", new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(0))));
       expect(h, `${locale}: no raw key`).not.toMatch(/streaming\.club\./);
@@ -187,7 +233,7 @@ describe("what a member who cannot edit sees: the facts in words, no controls", 
 // ═══ driven ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 describe("the section, driven", () => {
   it("nothing set: no style is selected (each sport uses its own), the line says so, there is no Clear; timing is the server's default", () => {
-    const island = renderIsland(StreamClubScore, props());
+    const island = renderIsland(StreamClubScore, props(ON));
     const t = island.tree();
     expect(picker(t).selected).toBeNull();
     expect(byTestId(t, "club-score-style-none")).toBeDefined();
@@ -198,7 +244,7 @@ describe("the section, driven", () => {
   });
 
   it("picking a style PUTs { overlayTemplate } alone to the org's route, shows it at once, then Clear PUTs null", async () => {
-    const island = renderIsland(StreamClubScore, props());
+    const island = renderIsland(StreamClubScore, props(ON));
     const pick = OTHER(SPORT_A).id;
     picker(island.tree()).onPick(pick);
     expect(calls).toEqual([{ url: PATH, method: "PUT", json: { overlayTemplate: pick } }]);
@@ -215,7 +261,7 @@ describe("the section, driven", () => {
   });
 
   it("Score timing PUTs { overlayDelayMs } alone — a number, then null to go back to the default", async () => {
-    const island = renderIsland(StreamClubScore, props());
+    const island = renderIsland(StreamClubScore, props(ON));
     timing(island.tree()).onSave(4500);
     expect(calls[0]).toEqual({ url: PATH, method: "PUT", json: { overlayDelayMs: 4500 } });
     expect(timing(island.tree()).storedMs).toBe(4500);
@@ -233,15 +279,15 @@ describe("the section, driven", () => {
 
   it("the stored club style is what the picker opens on, as the previewed sport resolves it", () => {
     const t = OTHER(SPORT_A);
-    const island = renderIsland(StreamClubScore, props({ stored: { overlayTemplate: t.id, overlayDelayMs: 2500, revision: 4 } }));
+    const island = renderIsland(StreamClubScore, props({ ...ON, stored: { overlayTemplate: t.id, overlayDelayMs: 2500, revision: 4 } }));
     expect(picker(island.tree()).selected).toBe(resolveTemplate(t.id, SPORT_A).id);
     expect(timing(island.tree()).storedMs).toBe(2500);
   });
 
   it("the sport switch: one sport draws none; two draw a radio per sport, and choosing one re-draws the picker's options and its preview snapshot for THAT sport", () => {
-    const one = renderIsland(StreamClubScore, props());
+    const one = renderIsland(StreamClubScore, props(ON));
     expect(byTestId(one.tree(), "club-score-sports"), "a single sport has nothing to switch").toBeUndefined();
-    const two = renderIsland(StreamClubScore, props({ sports: [{ key: SPORT_A, name: "Football" }, { key: SPORT_B, name: "Cricket" }] }));
+    const two = renderIsland(StreamClubScore, props({ ...ON, sports: [{ key: SPORT_A, name: "Football" }, { key: SPORT_B, name: "Cricket" }] }));
     expect(byTestId(two.tree(), `club-score-sport-${SPORT_A}`)).toBeDefined();
     expect(propsOf(byTestId(two.tree(), `club-score-sport-${SPORT_A}`)!)["aria-checked"]).toBe(true);
     expect(propsOf(byTestId(two.tree(), `club-score-sport-${SPORT_B}`)!)["aria-checked"]).toBe(false);
@@ -267,7 +313,7 @@ describe("the section, driven", () => {
     let checked = 0;
     for (const [name, mk, key] of rows) {
       const refusal = await mk();
-      const island = renderIsland(StreamClubScore, props({ stored: { overlayTemplate: null, overlayDelayMs: 2500, revision: 1 } }));
+      const island = renderIsland(StreamClubScore, props({ ...ON, stored: { overlayTemplate: null, overlayDelayMs: 2500, revision: 1 } }));
       transport.impl = async () => { throw refusal; };
       timing(island.tree()).onSave(9000);
       expect(timing(island.tree()).storedMs, `${name}: shown at once`).toBe(9000);
@@ -279,7 +325,7 @@ describe("the section, driven", () => {
     }
     expect(checked).toBe(rows.length);
     // The positive pair: a save that lands shows no error.
-    const ok = renderIsland(StreamClubScore, props());
+    const ok = renderIsland(StreamClubScore, props(ON));
     transport.impl = async (_url, opts) => ({ overlayTemplate: null, overlayDelayMs: (opts?.json as { overlayDelayMs: number }).overlayDelayMs, revision: 20 });
     timing(ok.tree()).onSave(1000);
     await settle();
@@ -288,7 +334,7 @@ describe("the section, driven", () => {
 
   it("a new save clears the old refusal before it is sent", async () => {
     const refusal = await wire(new PaymentRequiredError("members.max"));
-    const island = renderIsland(StreamClubScore, props());
+    const island = renderIsland(StreamClubScore, props(ON));
     transport.impl = async () => { throw refusal; };
     timing(island.tree()).onSave(9000);
     await settle();
@@ -301,7 +347,7 @@ describe("the section, driven", () => {
   });
 
   it("REVISION order: an older answer arriving after a newer one never puts its value back (two saves of one field, answers crossed)", async () => {
-    const island = renderIsland(StreamClubScore, props());
+    const island = renderIsland(StreamClubScore, props(ON));
     const resolvers: (() => void)[] = [];
     transport.impl = (_url, opts) => new Promise((resolve) => {
       const v = (opts?.json as { overlayDelayMs: number }).overlayDelayMs;
@@ -319,7 +365,7 @@ describe("the section, driven", () => {
 
   it("an OVERTAKEN save that fails says nothing: the newer choice is on screen and in flight, so no refusal line and no rollback to the old value", async () => {
     const refusal = await wire(new PaymentRequiredError("members.max"));
-    const island = renderIsland(StreamClubScore, props());
+    const island = renderIsland(StreamClubScore, props(ON));
     const settlers: (() => void)[] = [];
     transport.impl = (_url, opts) => new Promise((resolve, reject) => {
       const v = (opts?.json as { overlayDelayMs: number }).overlayDelayMs;

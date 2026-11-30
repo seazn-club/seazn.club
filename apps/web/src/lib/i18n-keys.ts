@@ -11467,6 +11467,7 @@ export type DictionaryKey =
   | "streaming.club.previewAs"
   | "streaming.club.scope.new"
   | "streaming.club.scope.rest"
+  | "streaming.club.scope.restStyle"
   | "streaming.club.style.none"
   | "streaming.club.style.none.short"
   | "streaming.club.style.reset"

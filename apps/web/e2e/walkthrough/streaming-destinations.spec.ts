@@ -1349,9 +1349,12 @@ for (const width of [320, 768, 1280] as const) {
 // score, and no style row, override, picker or timing, whatever the match has stored. So this case asserts the note and the absence, with
 // the score stored on the match to show a stored choice brings nothing back. Nothing starts. Then a member who cannot edit reads the
 // club's facts in words, with no control.
+// The club's Score timing went too (owner, 2026-11-30: "as we are removing this"; the phone draws the score with no delay): the Streaming
+// page offers the style alone, says so in its sub and scope lines, and a timing stored through the org route (which still takes one) brings
+// no control or row back.
 const CLUB_SPORT = "generic"; // the seed's one division (seedRig)
 for (const width of CLUB_STYLE_WIDTHS) {
-  test(`13 @${width}: the club's Score style and timing — set on the Streaming page, read back and kept; the match's Phone tab offers no style or timing, only the phone note (Stage A); a viewer reads them in words`, async ({ page }) => {
+  test(`13 @${width}: the club's Score style — set on the Streaming page, read back and kept, no Score timing (Stage A); the match's Phone tab offers no style or timing, only the phone note; a viewer reads the style in words`, async ({ page }) => {
     // The clock is helpers/seazn-hosted-clock.ts's (the job's timeout in e2e.yml is held to the same sum by e2e-ci-wiring.test.ts).
     test.setTimeout(clubStyleCaseMs());
     await page.setViewportSize({ width, height: 900 });
@@ -1368,30 +1371,35 @@ for (const width of CLUB_STYLE_WIDTHS) {
     const label = (id: string): string => en(resolveTemplate(id, CLUB_SPORT).labelKey);
     const defaultsApi = async () => (await apiJson<{ overlayTemplate: string | null; overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`)).data;
 
-    // 1. The Streaming page: the section, nothing set; the style, then the timing.
+    // 1. The Streaming page: the section, nothing set, its copy saying only what is true now (no match choice, no timing); the style;
+    //    no Score timing, even with a timing stored through the org route.
     await page.goto(`/o/${rig.orgSlug}/streaming`);
     const club = page.getByTestId("club-score");
     await expect(club).toBeVisible({ timeout: NAV_MS });
     await expect(club.locator("h2")).toHaveText(en("streaming.club.heading"));
+    await expect(club.getByText(en("streaming.club.sub"), { exact: true }), "the sub line: the club's style, no match choice").toBeVisible();
+    await expect(club.getByText(en("streaming.club.style.sub"), { exact: true }), "the style's note: no match choice").toBeVisible();
     await expect(club.getByTestId("club-score-style-none"), "nothing set: each sport uses its own").toHaveText(en("streaming.club.style.none"));
     await expect(club.getByTestId("club-score-scope")).toContainText(en("streaming.club.scope.new"));
+    await expect(club.getByTestId("club-score-scope"), "the scope line names the style alone").toContainText(en("streaming.club.scope.restStyle"));
+    await expect(club.getByTestId("stream-timing"), "Stage A: no Score timing on the club's section").toHaveCount(0);
     expect(await defaultsApi(), "premise: the club sets nothing").toEqual({ overlayTemplate: null, overlayDelayMs: null, revision: null });
     await club.locator(`[role="radio"][data-template="${clubStyle}"]`).click();
     await expect.poll(async () => (await defaultsApi())?.overlayTemplate, { message: "the style saved", timeout: SAVE_MS }).toBe(clubStyle);
     await expect(club.locator(`[role="radio"][data-template="${clubStyle}"]`)).toHaveAttribute("aria-checked", "true");
     await expect(club.getByTestId("club-score-style-none")).toHaveCount(0);
-    await club.getByTestId("stream-timing").locator("summary").click();
-    const input = club.getByTestId("stream-timing-input");
-    await input.fill("4.5");
-    await input.press("Enter");
-    await expect.poll(async () => (await defaultsApi())?.overlayDelayMs, { message: "the timing saved", timeout: SAVE_MS }).toBe(4500);
+    // A timing stored the only way left, the org route (kept for the compositor's return), so the absences below are read with one held.
+    const timingBack = await apiJson<{ overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`, "PUT", { overlayDelayMs: 4500 });
+    expect(timingBack.status, `PUT stream-defaults { overlayDelayMs: 4500 }: ${JSON.stringify(timingBack.error)}`).toBe(200);
+    expect((await defaultsApi())?.overlayDelayMs, "the timing stored").toBe(4500);
     await expectNoHorizontalScroll(page);
     await shot(club, `13-${width}-club-section.png`);
 
-    // 2. Kept across a reload: the page reads the club's own row back.
+    // 2. Kept across a reload: the page reads the club's own row back; a stored timing brings no control back.
     await page.reload();
     await expect(club.locator(`[role="radio"][data-template="${clubStyle}"]`), "after a reload: the style is still selected").toHaveAttribute("aria-checked", "true", { timeout: NAV_MS });
-    await expect(club.getByTestId("stream-timing-value")).toHaveText(en("stream.timing.value", { seconds: "4.5" }));
+    await expect(club.getByTestId("stream-timing"), "a stored timing brings no Score timing back").toHaveCount(0);
+    await expect(club.getByText(en("stream.timing.title"), { exact: true })).toHaveCount(0);
 
     // 3. The match (Stage A, decision 21): the Phone tab says the phone draws the score, in the dictionary's words, and offers no style
     //    row, no Change for this match, no picker, no timing and no Camera only link, though the club has a style and a timing and the
@@ -1421,7 +1429,8 @@ for (const width of CLUB_STYLE_WIDTHS) {
     await page.goto(`/o/${rig.orgSlug}/streaming`);
     await expect(club).toBeVisible({ timeout: NAV_MS });
     await expect(club.getByTestId("club-score-readonly-style")).toHaveText(label(clubStyle));
-    await expect(club.getByTestId("club-score-readonly-timing")).toContainText(en("stream.timing.value", { seconds: "4.5" }));
+    await expect(club.getByTestId("club-score-readonly-timing"), "Stage A: no timing row, though the club stores one").toHaveCount(0);
+    await expect(club.getByText(en("stream.timing.value", { seconds: "4.5" }))).toHaveCount(0);
     await expect(club.locator("button, input"), "read-only: nothing to press or type in").toHaveCount(0);
     await expectNoHorizontalScroll(page);
     await shot(club, `13-${width}-club-viewer.png`);

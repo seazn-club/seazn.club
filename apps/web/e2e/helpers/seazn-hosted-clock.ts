@@ -74,7 +74,8 @@ export function seaznWalkClock(fakeConnectMs: number): SeaznWalkClock {
 }
 
 /** streaming-destinations.spec.ts case 13 (Task 38, the club's Score style and timing), one width: the seed; the Streaming page, its reload,
- *  the match page, the viewer's sign-in and Streaming page (6 loads); the match's stored score, the style, the timing, their API reads,
+ *  the match page, the viewer's sign-in and Streaming page (6 loads); the match's stored score, the style, the timing (through the API:
+ *  Stage A offers no timing control), their API reads,
  *  the viewer's read (6 round trips: Stage A took the match's own saves off its Phone tab). Kept here so the spec's own test timeout and
  *  e2e-seazn's job timeout are ONE derivation. */
 export const CLUB_STYLE_CASE_NAVS = 6;
