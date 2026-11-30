@@ -140,35 +140,37 @@ describe("Stage A Task 8: recordingJoiner", () => {
   const JOIN_ENV = { FLY_API_TOKEN: "fly-ZZ-tok", REPLAY_JOIN_APP: "seazn-join-stg", REPLAY_JOIN_IMAGE: "registry.fly.io/seazn-join:1", ENV_NAME: "stg", FLY_RELAY_APP: "seazn-relay-stg" };
   const refusal = (f: () => unknown) => { try { f(); return ""; } catch (e) { return (e as Error).message; } };
 
-  it("fake mode answers one fake joiner per process, uploading into this process's replay driver; a reset gives a new one", async () => {
+  it("fake mode answers one fake joiner per process; a reset gives a new one", async () => {
     setEnv({ REPLAY_DRIVER: "fake" });
-    const j = recordingJoiner();
+    const j = recordingJoiner("https://app.test");
     expect(j).toBeInstanceOf(FakeRecordingJoiner);
-    expect(recordingJoiner()).toBe(j);
+    expect(recordingJoiner("https://app.test")).toBe(j);
     const parts = [{ uid: "a", startedAt: new Date(0), durationSeconds: 1 }, { uid: "b", startedAt: new Date(1), durationSeconds: 1 }];
-    await j.join(parts, { jobKey: "k", into: { collectionId: "c", title: "t" } });
-    const done = await j.join(parts, { jobKey: "k", into: { collectionId: "c", title: "t" } });
-    expect(done.state).toBe("ready");
-    const videoId = done.state === "ready" && done.source.kind === "hosted" ? done.source.videoId : "";
-    expect((await replayDriver().video(videoId)).state, "the joined video is on the process's replay host").toBe("processing");
+    const o = { jobKey: "k", sessionId: "s", videoId: "vid-1" };
+    await j!.join(parts, o);
+    expect(await j!.join(parts, o)).toEqual({ state: "ready", source: { kind: "hosted", videoId: "vid-1" } });
     setReplayDriverForTest(null);
-    expect(recordingJoiner()).not.toBe(j);
+    expect(recordingJoiner("https://app.test")).not.toBe(j);
   });
 
-  it("bunny mode builds the Fly join from its own settings, and names every missing one", () => {
+  it("bunny mode: no join app or image is no joiner (I5: the parts move alone); a half-configured join names what is missing", () => {
     setEnv({ REPLAY_DRIVER: "bunny", ...BUNNY_ENV, FLY_API_TOKEN: "", REPLAY_JOIN_APP: "", REPLAY_JOIN_IMAGE: "", ENV_NAME: "" });
-    expect(refusal(() => recordingJoiner())).toBe("the replay join needs FLY_API_TOKEN, REPLAY_JOIN_APP, REPLAY_JOIN_IMAGE, ENV_NAME (REPLAY_DRIVER=bunny joins a match's recording parts on Fly)");
+    expect(recordingJoiner("https://app.test")).toBeNull();
+    setEnv({ REPLAY_JOIN_APP: "seazn-join-stg" });
+    expect(recordingJoiner("https://app.test"), "an image is needed too").toBeNull();
+    setEnv({ REPLAY_JOIN_IMAGE: "registry.fly.io/seazn-join:1" });
+    expect(refusal(() => recordingJoiner("https://app.test"))).toBe("the replay join needs FLY_API_TOKEN, ENV_NAME (REPLAY_DRIVER=bunny joins a match's recording parts on Fly)");
     setEnv(JOIN_ENV);
     setRelayDriversForTest({ ingest: new FakeIngest(), runner: new FakeRunner() });
-    const j = recordingJoiner();
+    const j = recordingJoiner("https://app.test");
     expect(j).toBeInstanceOf(FlyRecordingJoiner);
-    expect(recordingJoiner()).toBe(j);
+    expect(recordingJoiner("https://app.test")).toBe(j);
   });
 
   it("replayJoinConfig refuses the relay's own app (its sweep would list the join Machines) and defaults the region to the runner's", () => {
     expect(refusal(() => replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_APP: "seazn-relay-stg" }))).toMatch(/an app of its own/);
     expect(refusal(() => replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_APP: "seazn-relay" }))).toMatch(/an app of its own/);
     expect(replayJoinConfig(JOIN_ENV)).toEqual({ token: "fly-ZZ-tok", app: "seazn-join-stg", image: "registry.fly.io/seazn-join:1", region: "lhr", environment: "stg" });
-    expect(replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_REGION: "ams" }).region).toBe("ams");
+    expect(replayJoinConfig({ ...JOIN_ENV, REPLAY_JOIN_REGION: "ams" })?.region).toBe("ams");
   });
 });

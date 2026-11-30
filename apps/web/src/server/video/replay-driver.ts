@@ -12,7 +12,6 @@ import "server-only";
 import { bunnyConfig, replayDriverMode, replayJoinConfig } from "@/server/relay/config";
 import { dbRecorder, relayDrivers } from "@/server/relay/drivers";
 import { FlyRecordingJoiner } from "@/server/relay/recording-join-fly";
-import { processPlaybackTokenCache } from "./cf-playback";
 import { BunnyReplayHost } from "./replay-bunny";
 import { FakeReplayHost } from "./replay-fake";
 import { FakeRecordingJoiner } from "./replay-join-fake";
@@ -42,13 +41,16 @@ export function replayDriver(): ReplayHost {
 }
 
 /** Stage A Task 8: the joiner of a match's recording parts. Built on first use, so a process that never meets a two-part match never
- *  reads its settings; a missing setting refuses with its name (and caches nothing), which fails that match's lead, counted. */
-export function recordingJoiner(): RecordingJoiner {
+ *  reads its settings. Null when the join is not configured (fix round 1, I5: REPLAY_JOIN_IMAGE or REPLAY_JOIN_APP unset — the
+ *  match's parts then move on their own); a malformed setting refuses with its name (and caches nothing), which fails that
+ *  match's lead, counted and retried. `appUrl`: this deployment's address, where a job trades its token (the job route). */
+export function recordingJoiner(appUrl: string): RecordingJoiner | null {
   if (joinOverride) return joinOverride;
-  if (replayDriverMode() === "fake") return (slots[FAKE_JOIN_SLOT] ??= new FakeRecordingJoiner(replayDriver())) as FakeRecordingJoiner;
-  return (flyJoiner ??= FlyRecordingJoiner.forDeployment(replayJoinConfig(), {
-    ingest: relayDrivers().ingest, tokenCache: processPlaybackTokenCache(), replay: replayDriver(), recorder: dbRecorder,
-  }));
+  if (replayDriverMode() === "fake") return (slots[FAKE_JOIN_SLOT] ??= new FakeRecordingJoiner()) as FakeRecordingJoiner;
+  if (flyJoiner) return flyJoiner;
+  const cfg = replayJoinConfig();
+  if (cfg === null) return null;
+  return (flyJoiner = FlyRecordingJoiner.forDeployment(cfg, { appUrl, ingest: relayDrivers().ingest, recorder: dbRecorder }));
 }
 
 /** Tests only. A host installs itself as the driver; `null` clears the override, the shared fake AND the built Bunny adapter,

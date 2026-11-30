@@ -515,6 +515,16 @@ export const SEAZN_REPLAY_BACKOFF_MAX_MINUTES = 60;
  *  (`AbortSignal.timeout`) — under the tick's 8 s Seazn slice (`SEAZN_PASS_BUDGET_MS`), so one hung call cannot hold the tick for
  *  undici's 300 s. A call that times out is a failure like any other: retried after its backoff. */
 export const SEAZN_REPLAY_CALL_TIMEOUT_MS = 4_000;
+/** Stage A Task 8: a join job's hard stop (the job's own `timeout`, and its token's expiry): a 4 h match is ~5.4 GB at 3 Mbps,
+ *  minutes to fetch and to send, so two hours is a wide margin. */
+export const SEAZN_JOIN_DEADLINE_SECONDS = 2 * 3600;
+/** Fix round 1, I2: a job still answering in progress this long past its deadline is a failed attempt (the job is gone or
+ *  stuck; Fly may have stopped listing it). */
+export const SEAZN_JOIN_DEADLINE_MARGIN_MINUTES = 15;
+/** Fix round 1, I2/I5: a match's join is tried at most this many times; then its parts move on their own, one replay each. */
+export const SEAZN_JOIN_MAX_ATTEMPTS = 3;
+/** Fix round 1, C1: a lead whose input is not fully discovered waits this long before it asks again (discovery runs every firing). */
+export const SEAZN_JOIN_DISCOVERY_WAIT_MINUTES = 1;
 /** Plan decision: a `failed` move is retried from `found` while its recording is younger than this — the Cloudflare copy's own
  *  life, after which there is nothing left to fetch. */
 export const SEAZN_REPLAY_RETRY_DAYS = DELETE_RECORDING_AFTER_DAYS;
@@ -839,16 +849,16 @@ export function liveRunnerIdentity(env: Record<string, string | undefined> = pro
 
 /** Stage A Task 8: the replay join's Fly settings (relay/recording-join-fly.ts), read where the join is built (video/replay-driver.ts,
  *  only under REPLAY_DRIVER=bunny). Its own app, so the relay's daily orphan sweep never lists a join Machine; its own image (the
- *  relay image has no ffmpeg); the region defaults to the runner's. Every missing variable is named at once, and nothing defaults
- *  to a shared value. */
+ *  relay image has no ffmpeg); the region defaults to the runner's. Nothing defaults to a shared value.
+ *  Fix round 1, I5: with REPLAY_JOIN_IMAGE or REPLAY_JOIN_APP unset the join is OFF (null): a match's parts then move on their own,
+ *  one replay each, as before Task 8 — a deployment without the join image never loses a replay to it. With both set, every other
+ *  missing variable is named at once. */
 export interface ReplayJoinConfig { token: string; app: string; image: string; region: string; environment: string }
-export function replayJoinConfig(env: Record<string, string | undefined> = process.env): ReplayJoinConfig {
+export function replayJoinConfig(env: Record<string, string | undefined> = process.env): ReplayJoinConfig | null {
   const read = (k: string) => env[k]?.trim() || null;
   const found = { token: read("FLY_API_TOKEN"), app: read("REPLAY_JOIN_APP"), image: read("REPLAY_JOIN_IMAGE"), environment: envNameOf(env) };
-  const missing = [
-    ...(found.token ? [] : ["FLY_API_TOKEN"]), ...(found.app ? [] : ["REPLAY_JOIN_APP"]), ...(found.image ? [] : ["REPLAY_JOIN_IMAGE"]),
-    ...(found.environment ? [] : ["ENV_NAME"]),
-  ];
+  if (!found.app || !found.image) return null;
+  const missing = [...(found.token ? [] : ["FLY_API_TOKEN"]), ...(found.environment ? [] : ["ENV_NAME"])];
   if (missing.length > 0) throw new Error(`the replay join needs ${missing.join(", ")} (REPLAY_DRIVER=bunny joins a match's recording parts on Fly)`);
   if (found.app === FLY_RELAY_APP_RETIRED_DEFAULT || found.app === read("FLY_RELAY_APP")) {
     throw new Error("REPLAY_JOIN_APP must be an app of its own, not the relay's: the relay's daily sweep would list the join Machines");

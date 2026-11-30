@@ -1,18 +1,23 @@
 import "server-only";
-// server/usecases/seazn-replay-join.ts — one replay per match (Stage A Task 8): a session's recording PARTS, read, and the source the
-// replay move takes for them. The move (seazn-replays.ts) runs it; the decision of which part leads and which waits is
-// video/domain/replay-join.ts's.
+// server/usecases/seazn-replay-join.ts — one replay per match (Stage A Task 8): a session's recording PARTS, read, the source the
+// replay move takes for them, and what a joined copy is checked against. The move (seazn-replays.ts) runs it; the decision of which
+// part leads and which waits is video/domain/replay-join.ts's.
 //
-//   partsOf(db, sessionId)                 the session's parts, in start order: one row per recording, the organiser's removals left
-//                                          out, with whether the session's output input is fully discovered (every recording known).
+//   partsOf(db, sessionId)                 the session's parts, in start order: one row per recording (an organiser's removal
+//                                          included, with its `deletedAt`), with the lead's join columns (V564).
+//   partsComplete(db, sessionId)           whether the session's output input is fully discovered (every recording known).
 //   joinedReplaySource(parts, joiner, o)   one part: its own recording, unchanged — the joiner is never asked, so a single-part
 //                                          match costs nothing extra. Several: the joiner's answer for them, in start order, under
-//                                          the key `joinJobKey` builds (the same job on every sweep until it is ready or failed).
+//                                          the caller's key (the same job on every sweep until it answers ready or failed).
+//   copyExpectation(db, row)               the length and height a row's copy is checked against: its own recording's, or — for a
+//                                          lead holding a joined copy — the parts' lengths added and the lowest height, read
+//                                          from the parts' own rows at check time (fix round 1, C2: never written over a row).
 //
 // Provider-neutral: this module reaches the joiner through RecordingJoiner (video/replay-ports.ts) and never knows who joins.
 import type { Tx } from "@/lib/db";
 import { sql } from "@/lib/db";
-import { joinJobKey } from "@/server/video/domain/replay-join";
+import { SEAZN_JOIN_MAX_ATTEMPTS } from "@/server/relay/config";
+import { joinedHeight, joinedLengthSeconds } from "@/server/video/domain/replay-join";
 import type { ReplayRowState } from "@/server/video/domain/replay-move";
 import { outputInputMatch } from "@/server/video/output-input";
 import type { JoinAnswer, RecordingJoiner } from "@/server/video/replay-ports";
@@ -29,25 +34,29 @@ export interface RecordingPart {
   height: number | null;
   state: ReplayRowState;
   verifiedAt: Date | null;
-  attempts: number;
+  deletedAt: Date | null;
+  joinUids: string[] | null;
+  joinAttempts: number;
 }
 
 interface PartRow {
   id: string; session_id: string; cf_video_id: string; recorded_at: Date; cf_duration_seconds: number | null; cf_height: number | null;
-  state: ReplayRowState; verified_at: Date | null; attempts: number;
+  state: ReplayRowState; verified_at: Date | null; deleted_at: Date | null; join_uids: string[] | null; join_attempts: number;
 }
+const dateOrNull = (d: Date | null) => (d === null ? null : new Date(d));
 
-/** The session's parts in start order (`recorded_at`, then the row id), every one the organiser has not removed. A joined part
- *  (`deleted` with no `deleted_at`, video/domain/replay-join.ts) is still a part: its recording is in the joined copy. */
+/** The session's parts in start order (`recorded_at`, then the row id). A joined part (`deleted` with no `deleted_at`) is still a
+ *  part: its recording is in the joined copy. An organiser's removal is listed with its `deletedAt`, for the decision to leave out. */
 export async function partsOf(db: Db, sessionId: string): Promise<RecordingPart[]> {
   const rows = await db<PartRow[]>`
-    select id, session_id, cf_video_id, recorded_at, cf_duration_seconds, cf_height, state, verified_at, attempts
+    select id, session_id, cf_video_id, recorded_at, cf_duration_seconds, cf_height, state, verified_at, deleted_at, join_uids, join_attempts
       from fixture_video_replays
-     where session_id = ${sessionId} and deleted_at is null
+     where session_id = ${sessionId}
      order by recorded_at, id`;
   return rows.map((r) => ({
     replayId: r.id, sessionId: r.session_id, uid: r.cf_video_id, startedAt: new Date(r.recorded_at), durationSeconds: r.cf_duration_seconds,
-    height: r.cf_height, state: r.state, verifiedAt: r.verified_at === null ? null : new Date(r.verified_at), attempts: r.attempts,
+    height: r.cf_height, state: r.state, verifiedAt: dateOrNull(r.verified_at), deletedAt: dateOrNull(r.deleted_at),
+    joinUids: r.join_uids, joinAttempts: r.join_attempts,
   }));
 }
 
@@ -62,18 +71,53 @@ export async function partsComplete(db: Db, sessionId: string): Promise<boolean>
 }
 
 /** Where the replay of `parts` comes from. One part: its own recording, and the joiner is never called. Several: the joiner's
- *  answer for them in start order, keyed by the session, the lead's attempt count and the uids. None: a caller's bug, refused. */
+ *  answer for them in start order, under `o.jobKey`, into `o.videoId`. None, or parts of two sessions: a caller's bug, refused. */
 export async function joinedReplaySource(
-  parts: readonly RecordingPart[], joiner: RecordingJoiner, o: { into: { collectionId: string; title: string }; timeoutMs?: number },
+  parts: readonly RecordingPart[], joiner: RecordingJoiner, o: { jobKey: string; videoId: string; timeoutMs?: number },
 ): Promise<JoinAnswer> {
   if (parts.length === 0) throw new RangeError("joinedReplaySource: a replay needs one part at least");
   if (parts.length === 1) return { state: "ready", source: { kind: "recording", uid: parts[0]!.uid } };
   const ordered = [...parts].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || (a.replayId < b.replayId ? -1 : a.replayId > b.replayId ? 1 : 0));
   const sessions = new Set(ordered.map((p) => p.sessionId));
   if (sessions.size !== 1) throw new RangeError(`joinedReplaySource: the parts of one replay come from one session, got ${sessions.size}`);
-  const lead = ordered[0]!;
   return joiner.join(
     ordered.map((p) => ({ uid: p.uid, startedAt: p.startedAt, durationSeconds: p.durationSeconds })),
-    { jobKey: joinJobKey(lead.sessionId, lead.attempts, ordered.map((p) => p.uid)), into: o.into, timeoutMs: o.timeoutMs },
+    { jobKey: o.jobKey, sessionId: ordered[0]!.sessionId, videoId: o.videoId, timeoutMs: o.timeoutMs },
   );
+}
+
+/** The lead's join columns (V564), as the move and the webhook carry them. */
+export interface JoinColumns {
+  joinKey: string | null; joinUids: string[] | null; joinVideoId: string | null; joinStartedAt: Date | null; joinAttempts: number;
+}
+/** The same columns as a row write names them. */
+export interface JoinPatch {
+  join_key?: string | null; join_uids?: string[] | null; join_video_id?: string | null; join_started_at?: Date | null; join_attempts?: number;
+}
+/** A join given up: the session's parts move on their own from now on. The attempt count stays at (or is set to) the cap, which is
+ *  what the decision reads; the job's columns are cleared, so no part is ever taken for one of a joined copy again. */
+export function joinGivenUpPatch(): JoinPatch {
+  return { join_key: null, join_uids: null, join_video_id: null, join_started_at: null, join_attempts: SEAZN_JOIN_MAX_ATTEMPTS };
+}
+/** Fix round 1, I3: a JOINED copy that did not make it (lost on the host, failed by the host, or failing its check) is a failed join
+ *  attempt; at the cap the join is given up. A row holding no joined copy: nothing (`{}`). */
+export function joinedCopyFailedPatch(row: Pick<JoinColumns, "joinKey" | "joinAttempts">): JoinPatch {
+  if (row.joinKey === null) return {};
+  const n = row.joinAttempts + 1;
+  return n >= SEAZN_JOIN_MAX_ATTEMPTS ? joinGivenUpPatch() : { join_attempts: n };
+}
+
+/** What a row's copy is checked against. A lead whose copy is a JOIN (`joinUids` of two or more) is checked against the joined
+ *  parts' own lengths added and their lowest height, read now from their rows — so a retry checks against the same figures the
+ *  first try did (C2). Every other row: its own recording's figures, as before Task 8. */
+export async function copyExpectation(
+  db: Db, row: { sessionId: string; joinUids: readonly string[] | null; cfDurationSeconds: number | null; cfHeight: number | null },
+): Promise<{ cfDurationSeconds: number | null; cfHeight: number | null }> {
+  if (row.joinUids === null || row.joinUids.length < 2) return { cfDurationSeconds: row.cfDurationSeconds, cfHeight: row.cfHeight };
+  const rows = await db<{ cf_video_id: string; cf_duration_seconds: number | null; cf_height: number | null }[]>`
+    select cf_video_id, cf_duration_seconds, cf_height from fixture_video_replays
+     where session_id = ${row.sessionId} and cf_video_id in ${db([...row.joinUids])}`;
+  // A part whose row is gone cannot be accounted for: no expectation, so no copy passes (the check's own rule for an unknown).
+  if (rows.length !== row.joinUids.length) return { cfDurationSeconds: null, cfHeight: null };
+  return { cfDurationSeconds: joinedLengthSeconds(rows.map((r) => r.cf_duration_seconds)), cfHeight: joinedHeight(rows.map((r) => r.cf_height)) };
 }

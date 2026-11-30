@@ -140,17 +140,22 @@ export class BunnyReplayHost implements ReplayHost {
     return id;
   }
 
-  /** Stage A Task 8: `POST /videos` with `{title, collectionId}` makes the empty video (its `guid` is the id); the ticket is the
-   *  tus endpoint and the presigned headers (`BUNNY_TUS_ENDPOINT`). The API key goes into the signature's digest and never into a
-   *  header, a URL or a message; the signature itself is a secret of the ticket's and is never recorded (the create is). */
-  async createUpload(a: { collectionId: string; title: string; expiresAt: Date }): Promise<ReplayUpload> {
+  /** Stage A Task 8: `POST /videos` with `{title, collectionId}` makes the empty video (its `guid` is the id). */
+  async createVideo(a: { collectionId: string; title: string }): Promise<string> {
     const r = await this.api<{ guid?: unknown }>("POST", "/videos", { title: a.title, collectionId: a.collectionId }, {
-      operation: "createUpload", ids: [a.collectionId], subjectOf: (j) => (typeof j?.guid === "string" ? j.guid : null),
+      operation: "createVideo", ids: [a.collectionId], subjectOf: (j) => (typeof j?.guid === "string" ? j.guid : null),
     });
-    if (!r.ok) throw this.httpError(r.status, `createUpload: HTTP ${r.status} (collection ${a.collectionId})`, "api_key");
+    if (!r.ok) throw this.httpError(r.status, `createVideo: HTTP ${r.status} (collection ${a.collectionId})`, "api_key");
     const videoId = r.json?.guid;
-    if (typeof videoId !== "string" || videoId === "") throw this.error(`createUpload: HTTP ${r.status} answered no video id (collection ${a.collectionId})`);
-    const expire = Math.floor(a.expiresAt.getTime() / 1000);
+    if (typeof videoId !== "string" || videoId === "") throw this.error(`createVideo: HTTP ${r.status} answered no video id (collection ${a.collectionId})`);
+    return videoId;
+  }
+
+  /** Stage A Task 8: the tus endpoint and the presigned headers (`BUNNY_TUS_ENDPOINT`), signed here with no call: sha256 of the
+   *  library, the API key, the expiry and the video. The API key goes into the digest and never into a header, a URL or a message;
+   *  the signature is a secret of the ticket's, never recorded (nothing is: no call is made). */
+  uploadTicket(videoId: string, expiresAt: Date): ReplayUpload {
+    const expire = Math.floor(expiresAt.getTime() / 1000);
     const signature = createHash("sha256").update(`${this.config.libraryId}${this.config.apiKey}${expire}${videoId}`).digest("hex");
     return {
       videoId,

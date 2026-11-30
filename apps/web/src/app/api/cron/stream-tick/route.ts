@@ -93,8 +93,8 @@ async function moveReplays(deps: SessionDeps, budgetMs: number): Promise<SeaznRe
       ingest: deps.drivers.ingest,
       get replay() { return replayDriver(); },
       tokenCache: processPlaybackTokenCache(),
-      // Stage A Task 8: built only when a two-part match's lead asks for its join, so a missing join setting fails that lead alone.
-      get joiner() { return recordingJoiner(); },
+      // Stage A Task 8: built only when a two-part match's lead asks for its join; null (not configured) moves its parts alone.
+      get joiner() { return recordingJoiner(deps.appUrl); },
     };
     return await runSeaznReplays(replayDeps, { now: deps.now(), budgetMs });
   } catch (err) {

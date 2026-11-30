@@ -91,10 +91,12 @@ describe("BunnyReplayHost: the API calls (AccessKey header, library base URL)", 
     expect(await errorOf(refused.host.fetchFromUrl({ collectionId: "c1", title: "t", url: src }))).toMatch(/HTTP 500/);
   });
 
-  it("Stage A Task 8: createUpload POSTs /videos {title, collectionId} and answers the tus ticket — the presigned four headers, no API key in it; no guid throws", async () => {
+  it("Stage A Task 8: createVideo POSTs /videos {title, collectionId}; uploadTicket signs the tus ticket with no call — the presigned four headers, no API key in it; no guid throws", async () => {
     const { host, calls, recorder } = harness(() => ({ status: 200, body: { guid: GUID, title: "seazn:s:v", collectionId: "c1", status: 0 } }));
     const expiresAt = new Date("2026-11-21T16:00:00.750Z");
-    const up = await host.createUpload({ collectionId: "c1", title: "seazn:s:v", expiresAt });
+    expect(await host.createVideo({ collectionId: "c1", title: "seazn:s:v" })).toBe(GUID);
+    const up = host.uploadTicket(GUID, expiresAt);
+    expect(host.uploadTicket(GUID, expiresAt), "the same inputs, the same ticket").toEqual(up);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ url: `${API}/videos`, method: "POST", body: { title: "seazn:s:v", collectionId: "c1" } });
     expect(calls[0].headers.accesskey).toBe(CONFIG.apiKey);
@@ -108,13 +110,13 @@ describe("BunnyReplayHost: the API calls (AccessKey header, library base URL)", 
     });
     const ticket = JSON.stringify(up);
     for (const secret of SECRETS) expect(ticket, "no key of ours rides in the ticket").not.toContain(secret);
-    expect(recorder.calls.map((c) => c.operation)).toEqual(["createUpload"]);
+    expect(recorder.calls.map((c) => c.operation)).toEqual(["createVideo"]);
     expect(JSON.stringify(recorder.calls), "the signature is never recorded").not.toContain(signature);
 
     const none = harness(() => ({ status: 200, body: { title: "t" } }));
-    expect(await errorOf(none.host.createUpload({ collectionId: "c1", title: "t", expiresAt }))).toMatch(/no video id/);
+    expect(await errorOf(none.host.createVideo({ collectionId: "c1", title: "t" }))).toMatch(/no video id/);
     const refused = harness(() => ({ status: 401, body: { message: "nope" } }));
-    await expect(refused.host.createUpload({ collectionId: "c1", title: "t", expiresAt })).rejects.toBeInstanceOf(ReplayHostRefused);
+    await expect(refused.host.createVideo({ collectionId: "c1", title: "t" })).rejects.toBeInstanceOf(ReplayHostRefused);
   });
 
   it("video maps the video API's status table (Task 21's ruling) and a 404 to absent; an unknown status throws", async () => {

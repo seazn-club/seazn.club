@@ -59,15 +59,23 @@ export class FakeReplayHost implements ReplayHost {
     return id;
   }
 
-  /** Stage A Task 8: an empty video, `processing` as a fetched one is (a test moves it the same way), under a ticket whose
-   *  endpoint never resolves. `uploadsMade` counts the tickets. */
-  async createUpload(a: { collectionId: string; title: string; expiresAt: Date }): Promise<ReplayUpload> {
+  /** Stage A Task 8: an empty video, `processing` as a fetched one is (a test moves it the same way). `videosMade` counts them. */
+  async createVideo(a: { collectionId: string; title: string }): Promise<string> {
     const id = `${this.idPrefix}-${this.nextId++}`;
     this.videos.set(id, { collectionId: a.collectionId, title: a.title, url: "", state: "processing" });
-    this.uploadsMade++;
-    return { videoId: id, endpoint: `https://upload.fake.invalid/${encodeURIComponent(id)}`, headers: { "X-Fake-Ticket": `ticket-${id}` }, expiresAt: a.expiresAt };
+    this.videosMade++;
+    return id;
   }
-  uploadsMade = 0;
+  videosMade = 0;
+  /** Stage A Task 8: a ticket whose endpoint never resolves; its "signature" names the video and the expiry, so a test reads both
+   *  back, and it is the same for the same inputs (as the real, signed one is). */
+  uploadTicket(videoId: string, expiresAt: Date): ReplayUpload {
+    const expire = Math.floor(expiresAt.getTime() / 1000);
+    return {
+      videoId, endpoint: "https://upload.fake.invalid/tus",
+      headers: { "X-Fake-Signature": `fake-sig.${videoId}.${expire}`, "X-Fake-Video": videoId }, expiresAt: new Date(expire * 1000),
+    };
+  }
 
   async video(videoId: string): Promise<ReplayVideo> {
     const v = this.videos.get(videoId);

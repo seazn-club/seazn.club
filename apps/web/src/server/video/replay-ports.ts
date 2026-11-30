@@ -78,15 +78,17 @@ export interface ReplayHost {
    *  call, by every host. Null: the host holds no such video — never stored, or removed — so nothing about it can be read any more
    *  (Task 31: the host forgets a removed video's watch time with it). Never 0 in its place: a caller adds a number as minutes. */
   watchMinutes(videoId: string, from: Date, to: Date): Promise<number | null>;
-  /** Stage A Task 8: make an EMPTY video in the collection, titled `title`, and answer an upload ticket for its file: a resumable
-   *  upload (the open "tus" protocol, 1.0.0) to `endpoint` with `headers`, good until `expiresAt`. The ticket is for that one video
-   *  only and carries no key of ours, but it is a SECRET until the upload is made: never logged, stored or put in an error. The
-   *  video is not playable until a file arrives and is encoded; `remove` takes it away like any other. A second call makes a
-   *  second video: the caller keeps the id it was given. */
-  createUpload(a: { collectionId: string; title: string; expiresAt: Date }): Promise<ReplayUpload>;
+  /** Stage A Task 8: make an EMPTY video in the collection, titled `title`, and answer its id. It is not playable until a file
+   *  arrives and is encoded; `remove` takes it away like any other. A second call makes a second video: the caller keeps the id. */
+  createVideo(a: { collectionId: string; title: string }): Promise<string>;
+  /** Stage A Task 8: a ticket to upload the file of video `videoId` (made by `createVideo`): a resumable upload (the open "tus"
+   *  protocol, 1.0.0) to `endpoint` with `headers`, good until `expiresAt`. Signed here, with no call: the same inputs answer the
+   *  same ticket. It is for that one video only, but it is a SECRET until the upload is made: never logged, stored, put in an
+   *  error, or handed to anything but the one job that uploads (fix round 1, I4). */
+  uploadTicket(videoId: string, expiresAt: Date): ReplayUpload;
 }
 
-/** A ticket to upload ONE video's file (`createUpload`). `headers` go on every request of the upload, as they are. */
+/** A ticket to upload ONE video's file (`uploadTicket`). `headers` go on every request of the upload, as they are. */
 export interface ReplayUpload {
   videoId: string;
   endpoint: string;
@@ -105,17 +107,25 @@ export type ReplaySource = { kind: "recording"; uid: string } | { kind: "hosted"
  *  provider said one (null when it did not). The length is what lets an adapter refuse a part its provider cannot hand over. */
 export interface JoinPart { uid: string; startedAt: Date; durationSeconds: number | null }
 
-/** What a join answers. `inprogress`: ask again later; the same `jobKey` finds the same job. `ready`: one video the replay host
- *  holds. `failed`: the job cannot finish (the reason is a short word of the joiner's own, never a provider's text); the parts
- *  are untouched, and a NEW `jobKey` starts a new job. */
-export type JoinAnswer = { state: "ready"; source: ReplaySource } | { state: "inprogress" } | { state: "failed"; reason: string };
+/** What a join answers. `inprogress`: ask again later; the same `jobKey` finds the same job. `ready`: the video the job was given
+ *  holds the joined file. `failed`: the job cannot finish (the reason is a short word of the joiner's own, never a provider's
+ *  text); the parts are untouched. `final`: no other attempt can do better (a part the provider cannot hand over, parts the join
+ *  itself refuses), so the caller stops joining this match; otherwise a NEW `jobKey` may start a new job. */
+export type JoinAnswer =
+  | { state: "ready"; source: ReplaySource }
+  | { state: "inprogress" }
+  | { state: "failed"; reason: string; final: boolean };
 
 /** Joins a match's recording parts into one video. The application layer never knows who joins: an adapter does, or a fake. */
 export interface RecordingJoiner {
-  /** Joins `parts`, in the order given (the caller's: start order), into one video in `into.collectionId` titled `into.title`.
-   *  Idempotent per `jobKey`: a second call with the same key finds the same job and answers its state, never starts another.
-   *  Two parts at least; fewer is a caller's bug and is refused (a RangeError). `timeoutMs` bounds each call the joiner makes. */
-  join(parts: readonly JoinPart[], o: { jobKey: string; into: { collectionId: string; title: string }; timeoutMs?: number }): Promise<JoinAnswer>;
+  /** Joins `parts`, in the order given (the caller's: start order), into the replay-host video `videoId` (the caller made it with
+   *  `createVideo` and owns it: the joiner never removes it). `sessionId` names the match the job is for. Idempotent per `jobKey`:
+   *  a second call with the same key finds the same job and answers its state, never starts another. Two parts at least; fewer
+   *  is a caller's bug and is refused (a RangeError). `timeoutMs` bounds each call the joiner makes. */
+  join(parts: readonly JoinPart[], o: { jobKey: string; sessionId: string; videoId: string; timeoutMs?: number }): Promise<JoinAnswer>;
+  /** Stops job `jobKey` if it still runs, so nothing of it outlives the caller's decision to replace or give up the join (fix
+   *  round 1, I1). A key with no job is a no-op. Never touches the job's video: that is the caller's. */
+  discard(jobKey: string, o?: { timeoutMs?: number }): Promise<void>;
 }
 
 /** The window a `watchMinutes` read may ask about: two real instants, `from` no later than `to` (Task 30). Every host checks it
