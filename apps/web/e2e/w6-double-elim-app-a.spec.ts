@@ -83,7 +83,12 @@ test.describe("W6 dead lines never take a court", () => {
     const sheet = page.getByTestId("stage-run-sheet");
     // The draw's own byes (frame - n) plus the one-dead losers' lines: five rows, none of them playable.
     await expect(sheet.getByTestId("run-sheet-bye"), "the byes the reference lists").toHaveCount(byeRowsOf(5), { timeout: STEP_MS });
-    await expect(rowOf(page, voided), "the void line is on the sheet, named Bye").toContainText("Bye", { timeout: STEP_MS });
+    // The draw's own bye rows name the entrant who sits out, in the dictionary's sentence (seeds 1..frame-n hold them, RB4-D2).
+    for (let seed = 1; seed <= frameOf(5) - 5; seed++) {
+      await expect(sheet.getByTestId("run-sheet-bye").filter({ hasText: say("schedule.bye", { name: de.names[seed - 1]! }) }), `seed ${seed} sits out in round 1`).toHaveCount(1);
+    }
+    // The void line is not rendered here by its layout (the owner is choosing it; see the header): only what holds in any layout is pinned.
+    await expect(rowOf(page, voided), "the void line is on the sheet").toBeVisible({ timeout: STEP_MS });
     await expect(rowOf(page, voided).locator('[data-row-action="set_time"]'), "and cannot be given a time").toHaveCount(0);
     expect(byeRowsOf(5), "anti-vacuity: the sheet owes bye rows").toBeGreaterThan(0);
     await expectNoHorizontalScroll(page);
@@ -128,8 +133,10 @@ test.describe("W6 dead lines never take a court", () => {
 // T5 (RB6-B3, B4; Review Focus 5): a FED double elimination's draw row. A league of six feeds the top five (timing: setup); the finals are drawn on
 // day one with their dead seats already marked, the desk owes the draw until the seed proposal is confirmed, and owes none after.
 test.describe("W6 a fed double elimination: the draw row clears at the confirm", () => {
-  test("the desk's Needs-you names the draw until the confirm, then the row is gone and the marks stand", async ({ page, request }) => {
-    test.setTimeout(budget(3, 80));
+  test("the desk's Needs-you names the draw until the confirm, then the row is gone and the marks stand; a bye holder who leaves un-fills the draw and it is owed again", async ({ page, request }) => {
+    test.setTimeout(budget(5, 110));
+    const orgId = await activeOrgIdFromRequest(request);
+    const { courts } = await seedVenueWithCourts(request, [`Fed Court A ${TAG}`, `Fed Court B ${TAG}`], { orgId });
     const comp = await newCompetition(request, "W6 fed draw");
     const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.id}/divisions`, "POST", { name: "Fed", sport_key: "badminton", variant_key: "bwf", config: {} });
     expect(div.status, JSON.stringify(div.error)).toBe(201);
@@ -186,11 +193,42 @@ test.describe("W6 a fed double elimination: the draw row clears at the confirm",
     expect(confirmed.status, JSON.stringify(confirmed.error)).toBe(200);
 
     await page.reload();
-    await expect(page.getByTestId("desk-ledger-row").first().or(page.locator("main")).first()).toBeVisible({ timeout: STEP_MS });
+    // The desk's own positive first (the division's ledger row has rendered), so "no draw row" below is not just an empty page.
+    await expect(page.getByTestId("desk-ledger-row").filter({ hasText: "Fed" }).first(), "the desk rendered the division's row").toBeVisible({ timeout: STEP_MS });
     await expect(needsDraw, "after the confirm no draw is owed (the row is gone)").toHaveCount(0, { timeout: STEP_MS });
     const seated = (await all()).filter((f) => f.stage_id === finals.data!.id);
     expect(withMarks(seated), "the marks are unchanged by the confirm").toBe(totalDead(5));
     expect(new Set(seated.flatMap((f) => [f.home_entrant_id, f.away_entrant_id]).filter(Boolean)).size, "the five qualifiers are seated").toBe(5);
+
+    // THE UN-FILL (task 5 review I-1): the first seed holds a structural bye at five (RB4-D2: the top `frame - n` seeds). They leave AFTER the
+    // confirm, which stales the confirmed seed proposal and wipes every seat; the setup writer re-runs. The draw is owed again, the reference's
+    // marks and the void line are back, and BUILD still gives no dead line a time or a court.
+    const leaver = ents.data!.find((e) => e.seed === 1)!;
+    expect(frameOf(5) - 5, "premise: the draw has byes, and seed 1 is the first holder").toBeGreaterThanOrEqual(1);
+    expect(seated.some((f) => f.home_entrant_id === leaver.id || f.away_entrant_id === leaver.id), "premise: the leaver was seated by the confirm").toBe(true);
+    expect((await apiJson(request, `/api/v1/entrants/${leaver.id}/withdraw`, "POST")).status).toBe(200);
+    const unfilled = (await all()).filter((f) => f.stage_id === finals.data!.id);
+    expect(unfilled.filter((f) => f.home_entrant_id !== null || f.away_entrant_id !== null).length, "premise: the un-fill emptied every seat").toBe(0);
+    expect(withMarks(unfilled), "the reference's marks are back after the wipe").toBe(totalDead(5));
+    const voidKeyFed = [...deadOf(5)].find(([, v]) => v === 2)![0];
+    const voidFed = byKey(unfilled, voidKeyFed);
+    expect([voidFed.status, voidFed.outcome], `${voidKeyFed} is void again, with no result`).toEqual(["abandoned", null]);
+    await page.reload();
+    await expect(needsDraw, "the draw is owed again").toHaveCount(1, { timeout: STEP_MS });
+    await expect(needsDraw).toContainText(say("desk.needsYou.needs_draw", { division: "Fed", stage: "Finals" }));
+    await expectNoHorizontalScroll(page);
+
+    const put = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", scheduleSettings(courts.map((c) => c.id)));
+    expect(put.status, JSON.stringify(put.error)).toBeLessThan(300);
+    const build = await apiJson<{ assignments: { fixture_id: string; scheduled_at: string; court_id: string }[] }>(request, `/api/v1/stages/${finals.data!.id}/schedule/auto`, "POST", { only_unlocked: false });
+    expect(build.status, JSON.stringify(build.error)).toBe(200);
+    const applied = await apiJson(request, `/api/v1/stages/${finals.data!.id}/schedule/apply`, "POST", { assignments: build.data!.assignments.map((a) => ({ fixture_id: a.fixture_id, scheduled_at: a.scheduled_at, court_id: a.court_id })), source: "auto" });
+    expect(applied.status, JSON.stringify(applied.error)).toBe(200);
+    const built = (await all()).filter((f) => f.stage_id === finals.data!.id);
+    const deadFed = built.filter((f) => deadOf(5).has(f.ext_key ?? ""));
+    expect(deadFed.length, "the reference's three dead lines, read back").toBe(deadOf(5).size);
+    for (const f of deadFed) expect([f.scheduled_at, f.court_id], `${f.ext_key} holds no time and no court after the un-fill`).toEqual([null, null]);
+    expect(built.filter((f) => !deadOf(5).has(f.ext_key ?? "") && f.scheduled_at !== null && f.court_id !== null).length, "anti-vacuity: BUILD placed other lines").toBeGreaterThan(0);
   });
 });
 
@@ -274,8 +312,13 @@ test.describe("W6 Rebuild keeps the grand final's court", () => {
     await showAllFixtures(page);
     await expect(rowOf(page, gf), "the run sheet's grand final names the final's court").toContainText(courts[1]!.name, { timeout: STEP_MS });
     const unscheduled = after.filter((f) => f.scheduled_at === null && f.status === "scheduled" && f.home_entrant_id !== null && f.away_entrant_id !== null);
-    expect(unscheduled.length, "the new real lines hold no slot yet").toBeGreaterThan(0);
-    expect(after.filter((f) => marksOn(f) > 0).every((f) => f.scheduled_at === null && f.court_id === null), "no mark-carrying line took a slot").toBe(true);
+    expect(unscheduled.length, "the new real lines hold no slot yet (the notice said 2 unscheduled)").toBeGreaterThan(0);
+    for (const f of unscheduled.slice(0, 2)) {
+      await expect(rowOf(page, f), `${f.ext_key} reads "${say("runsheet.noTimeYet")}" on the run sheet`).toContainText(say("runsheet.noTimeYet"), { timeout: STEP_MS });
+    }
+    const marked = after.filter((f) => marksOn(f) > 0);
+    expect(marked.length, "anti-vacuity: the fresh draw of five has mark-carrying lines").toBeGreaterThan(0);
+    expect(marked.every((f) => f.scheduled_at === null && f.court_id === null), "no mark-carrying line took a slot").toBe(true);
   });
 });
 
@@ -395,8 +438,6 @@ test.describe("W6 a waiting arrival is placed by one tap", () => {
     test.setTimeout(budget(2, 10));
     const comp = await newCompetition(request, "W6 fed locked");
     // A frozen `config.qualified` list is what makes a stage fed from another (the stage `CreateStage` accepts it with, schemas/stages.ts).
-    const seeded = await apiJson<{ id: string }>(request, "/api/v1/competitions", "GET");
-    expect(seeded.status).toBeLessThan(500);
     const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.id}/divisions`, "POST", { name: "Fed locked", sport_key: "badminton", variant_key: "bwf", config: {} });
     expect(div.status, JSON.stringify(div.error)).toBe(201);
     const ents = await apiJson<{ id: string }[]>(
@@ -424,7 +465,7 @@ test.describe("W6 a waiting arrival is placed by one tap", () => {
     await expect(page.getByTestId("stage-run-sheet")).toBeVisible({ timeout: STEP_MS });
     await expect(page.getByTestId("stage-add-late-player"), "the rail offers no Add late player").toHaveCount(0);
     await page.goto(await divisionPath(request, div.data!.id, "?tab=entrants"));
-    await expect(page.getByTestId("entrants-roster-locked")).toHaveText(new RegExp(say("entrants.locked.note").slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), { timeout: STEP_MS });
+    await expect(page.getByTestId("entrants-roster-locked")).toHaveText(say("entrants.locked.note"), { timeout: STEP_MS });
     await expect(page.locator("#add-entrant"), "and the add form is not on the page").toHaveCount(0);
   });
 });
@@ -485,10 +526,9 @@ test.describe("W6 an empty double elimination says why", () => {
     expect(await divisionStatus(request, de.divisionId), "the division stays in setup").toBe("setup");
 
     await page.goto(await divisionPath(request, de.divisionId, "/schedule?tab=board"));
+    // The board's Start has no confirm dialog (`start-confirm*` belongs to the console's launch actions): one tap, and the red line is the refusal.
+    await expect(page.getByText(refusal(), { exact: true }), "premise: the refusal is not on the board before the tap").toHaveCount(0);
     await page.getByTestId("board-start-division").click();
-    const gate = page.getByRole("button", { name: say("board.start") });
-    await expect(gate.or(page.getByText(refusal(), { exact: true })).first()).toBeVisible({ timeout: STEP_MS });
-    if (await page.getByText(refusal(), { exact: true }).count() === 0) await page.getByTestId("start-confirm-confirm").click();
     await expect(page.getByText(refusal(), { exact: true }), "the board's Start line").toBeVisible({ timeout: STEP_MS });
     expect(await divisionStatus(request, de.divisionId), "and still in setup").toBe("setup");
   });
@@ -568,6 +608,7 @@ test.describe("W6 a roster that moved on a drawn double elimination", () => {
     await expect(page.getByTestId("roster-drift-banner")).toHaveCount(0, { timeout: STEP_MS });
     await pressStart(page);
     await expect(page.getByTestId("launch-start-division")).toHaveCount(0, { timeout: STEP_MS });
+    expect(await divisionStatus(request, de.divisionId), "Start went through").toBe("active");
     const rows = await de.rows();
     expect(withMarks(rows), "the drawn five's marks, by the reference").toBe(totalDead(5));
   });
@@ -589,6 +630,32 @@ test.describe("W6 a roster that moved on a drawn double elimination", () => {
     expect(rows.length, "a four: six lines").toBe(6);
     await pressStart(page);
     await expect(page.getByTestId("launch-start-division")).toHaveCount(0, { timeout: STEP_MS });
+    expect(await divisionStatus(request, de.divisionId), "Start went through").toBe("active");
+  });
+
+  // Task 12b's driven test (double-elim-start-reconcile.test.ts "Start after a withdrawal (6 -> 5)"): a departure INSIDE the frame is refused at Start too.
+  test("a departure inside the frame (six to five): Start is refused by name, Update draw settles it, Start goes through", async ({ page, request }) => {
+    test.setTimeout(budget(3, 10));
+    const comp = await newCompetition(request, "W6 leaver six");
+    const de = await deDivision(request, comp.id, "Leaver six", 6);
+    expect(frameOf(6), "premise: six and five share a frame").toBe(frameOf(5));
+    const leaver = await de.seeded(6);
+    expect((await apiJson(request, `/api/v1/entrants/${leaver.id}/withdraw`, "POST")).status).toBe(200);
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await pressStart(page);
+    await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "refused by name").toBeVisible({ timeout: STEP_MS });
+    expect(await divisionStatus(request, de.divisionId), "nothing started").toBe("setup");
+    await page.getByTestId("stage-generate").click();
+    await expect(page.getByText(say("schedule.notice.reconcileRedrawn")), "a departure on a double elimination is the draw made again").toBeVisible({ timeout: STEP_MS });
+    const rows = await de.rows();
+    expect(rows.some((f) => f.home_entrant_id === leaver.id || f.away_entrant_id === leaver.id), "the leaver sits on no line").toBe(false);
+    const ref5 = deadOf(5);
+    for (const f of rows) expect(marksOn(f), `${f.ext_key}: the reference's marks for five`).toBe(ref5.get(f.ext_key ?? "") ?? 0);
+    expect(rows.reduce((n, f) => n + marksOn(f), 0), "anti-vacuity: marks remain at five").toBe(totalDead(5));
+    await pressStart(page);
+    await expect(page.getByTestId("launch-start-division")).toHaveCount(0, { timeout: STEP_MS });
+    expect(await divisionStatus(request, de.divisionId), "Start went through").toBe("active");
   });
 
   test("Generate over a drawn bracket by the API: five + one is in place, four + one is regenerated, a repeat is noop, a started field after a withdrawal is noop", async ({ request }) => {

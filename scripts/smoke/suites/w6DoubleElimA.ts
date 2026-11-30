@@ -2,7 +2,7 @@
 import { appendScoreEvent, check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 // The reference's dead-seat table, written FROM THE RULEBOOK (RB6-B1..B3, E6) by a separate hand: every expected dead line below is its answer,
 // never what the app stored. `LB a.b` is the stored `ext_key` `lb-r{a-1}-i{b-1}` (plan, "The rules stated once").
-import { doubleElimDeadLines } from "../../../packages/reference/src/index.ts";
+import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-seats.ts";
 
 /**
  * W6 double elimination, app PR A (spec 2026-11-23-format-matrix-w6-double-elim-design.md) — the app PR's smoke proof, over real HTTP against a
@@ -43,6 +43,11 @@ import { doubleElimDeadLines } from "../../../packages/reference/src/index.ts";
  *
  * T12b: Start on a drawn four with a fifth entrant is refused by name, `KO_START_NEEDS_UPDATE_DRAW`, the division stays in setup, and after
  * Update draw (the same Generate) the same Start passes.
+ *
+ * Badminton only, on purpose: a bracket's dead seats, reconcile and late entry read no sport field (the generator and the reference are keyed on
+ * the field size), and the one sport-dependent write, the scorer's result, is the same `core.start` + game summaries for every line here. The
+ * second-sport halves live where a database runs both: `double-elim-start-reconcile.test.ts` ("repeats the placement in a second sport") and
+ * `open-count-void.test.ts` ("advances in another sport too").
  *
  * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
@@ -486,10 +491,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
 
   // Check 11: five drawn (a frame of eight), a sixth entrant, Generate. Expected: `in_place`, the newcomer placed, no line inserted or deleted, and
   // the stored draw equals the reference's n=6 (LB 1.1 and 1.2 one dead seat each; LB 2.2 live again).
-  let sixth: Awaited<ReturnType<typeof de>> | undefined;
   {
     const ko = await de("Reconcile in place", 5);
-    sixth = ko;
     const before = await ko.fixtures();
     const added = await addEntrant(ko.divId, "Reconcile P6", 6);
     const newcomer = v1data<{ id?: string } | undefined>(added)?.id;
@@ -531,11 +534,15 @@ export async function w6DoubleElimASuite(): Promise<void> {
     );
   }
 
-  // Check 13: Generate again is the named noop (first the in-place bracket of check 11, nothing changed since); and on a STARTED double elimination
-  // a withdrawal then Generate is a `noop` too — MB-010: it used to answer 500 (the bye-award bulk UPDATE would strand a label).
+  // Check 13: Generate again is the named noop (over its OWN five + sixth entrant, drawn in place and then asked a second time, so a failure of
+  // check 11's setup cannot turn this half into a pass or a silent undefined); and on a STARTED double elimination a withdrawal then Generate is a
+  // `noop` too — MB-010: it used to answer 500 (the bye-award bulk UPDATE would strand a label).
   {
-    const second = sixth ? await v1(owner, `/api/v1/stages/${sixth.stageId}/generate`, "POST") : undefined;
-    const recSecond = second ? reconcileOf(second) : undefined;
+    const twice = await de("Reconcile twice", 5);
+    await addEntrant(twice.divId, "Twice P6", 6);
+    const first = await v1(owner, `/api/v1/stages/${twice.stageId}/generate`, "POST");
+    const second = await v1(owner, `/api/v1/stages/${twice.stageId}/generate`, "POST");
+    const recSecond = reconcileOf(second);
     const ko = await de("Reconcile started", 4, { start: true });
     const before = await ko.fixtures();
     const leaver = (await ko.entrants()).find((e) => e.seed === 4)?.id;
@@ -545,12 +552,12 @@ export async function w6DoubleElimASuite(): Promise<void> {
     const rec = reconcileOf(gen);
     const afterGen = await ko.fixtures();
     const ok =
-      second?.status === 200 && recSecond?.kind === "noop" && recSecond.placed?.length === 0 &&
+      first.status === 200 && reconcileOf(first)?.kind === "in_place" && second.status === 200 && recSecond?.kind === "noop" && recSecond.placed?.length === 0 &&
       ko.started?.status === 200 && before.length === 6 && withdrawn?.status === 200 &&
       gen.status === 200 && rec?.kind === "noop" && JSON.stringify(afterGen) === JSON.stringify(afterWd);
     w6Check(
       "w6 MB-010: a second Generate is the named noop, and Generate on a Started double elimination after a withdrawal is a noop (200, nothing written), not a 500" +
-        (ok ? "" : ` — second ${second?.status} ${JSON.stringify(second?.json).slice(0, 200)}, start ${ko.started?.status}, withdraw ${withdrawn?.status ?? "-"}, generate ${gen.status} ${JSON.stringify(gen.json).slice(0, 240)}, unchanged ${JSON.stringify(afterGen) === JSON.stringify(afterWd)}`),
+        (ok ? "" : ` — first ${first.status}, second ${second.status} ${JSON.stringify(second.json).slice(0, 200)}, start ${ko.started?.status}, withdraw ${withdrawn?.status ?? "-"}, generate ${gen.status} ${JSON.stringify(gen.json).slice(0, 240)}, unchanged ${JSON.stringify(afterGen) === JSON.stringify(afterWd)}`),
       ok,
     );
   }

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type APIRequestContext } from "@playwright/test";
 import { TAG, apiJson } from "../helpers";
-import { doubleElimDeadLines } from "../../../../packages/reference/src/index.ts";
+import { doubleElimDeadLines } from "../../../../packages/reference/src/draw-dead-seats.ts";
 
 const dictionary = (locale: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../src/dictionaries/${locale}/ui.json`, import.meta.url)), "utf8")) as Record<string, string>;

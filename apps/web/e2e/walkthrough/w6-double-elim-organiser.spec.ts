@@ -37,9 +37,10 @@ const LINES_PLAYED = 9;
 const REACHES = 40 + LINES_PLAYED * 6;
 const REACH_MS = STEP_MS / 8;
 const BUDGET_MS = Math.max(180_000, NAVIGATIONS * STEP_MS + REACHES * REACH_MS);
-/** The ceiling the file owns (README: asserted as the FIRST act, never at module scope). The README's 90 s is the scorepad walkthroughs' own;
- *  the W4 knockout walkthroughs this one is modelled on carry 300 s. */
-const CEILING_MS = 300_000;
+/** The ceiling the file owns (README: asserted as the FIRST act, never at module scope). The README's 90 s is the scorepad walkthroughs' own and the W4
+ *  knockout walkthroughs carry 300 s; this one is five journeys in one test (fourteen page loads, ~94 reaches), so its DERIVED budget is 515 s
+ *  and the ceiling is 600 s, recorded in the README budget table. The guard stays live: add a navigation or a reach and it can go red. */
+const CEILING_MS = 600_000;
 
 test("W6 an organiser builds a double elimination of five, adds a sixth before Start, fixes a crossed frame, takes a late player, and plays the field to the end", async ({ page, request }) => {
   // The ceiling is the test's FIRST act.
@@ -150,6 +151,7 @@ test("W6 an organiser builds a double elimination of five, adds a sixth before S
   await page.getByTestId("launch-start-division").click();
   await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
   await expect(page.getByTestId("launch-start-division")).toHaveCount(0, { timeout: STEP_MS });
+  expect((await apiJson<{ status: string }>(request, `/api/v1/divisions/${crossed.divisionId}`)).data?.status, "the crossed four started").toBe("active");
 
   // ---- 4. A late player on the running six (the rail), then a waiting arrival on a frozen board ---------------------------------
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
@@ -183,11 +185,17 @@ test("W6 an organiser builds a double elimination of five, adds a sixth before S
   await expect(strip).toBeVisible({ timeout: STEP_MS });
   await expect(strip.getByTestId("knockout-waiting-row")).toContainText(waiting);
   await expect(strip.getByTestId("knockout-waiting-row")).toContainText(say("knockout.waiting.sub"));
+  const frozenHolder = await frozen.seeded(frameOf(5) - 5); // the lowest-seeded bye holder of the five
+  const tapped = page.waitForResponse((r) => r.url().includes("/late-entrants/") && r.url().endsWith("/place") && r.request().method() === "POST");
   await strip.getByTestId("knockout-waiting-place").click();
+  const answer = ((await (await tapped).json()) as { data: { case: string; opponent_id: string; schedule_frozen?: boolean } }).data;
+  expect(answer, "the tap seats them against the lowest-seeded bye holder and says the schedule is frozen").toMatchObject({ case: "bye", opponent_id: frozenHolder.id, schedule_frozen: true });
+  await expect(page.getByText(say("knockout.lateEntry.tookBye", { name: waiting, holder: frozenHolder.display_name })), "the notice names both").toBeVisible({ timeout: STEP_MS });
   await expect(strip, "one tap, and nobody waits").toHaveCount(0, { timeout: STEP_MS });
   const frozenRows = await frozen.rows();
   const waitingId = (await frozen.entrants()).find((e) => e.display_name === waiting)!.id;
-  expect(frozenRows.some((f) => f.home_entrant_id === waitingId || f.away_entrant_id === waitingId), "the newcomer now holds a seat").toBe(true);
+  const waitingSeat = frozenRows.find((f) => f.round_no === 1 && (f.home_entrant_id === waitingId || f.away_entrant_id === waitingId));
+  expect([waitingSeat?.home_entrant_id, waitingSeat?.away_entrant_id].sort(), "the newcomer holds the holder's bye line").toEqual([frozenHolder.id, waitingId].sort());
 
   // ---- 5. A field of five plays to the end: auto-progress, a void line, final places ---------------------------------------------
   const finish = await deDivision(request, comp.data!.id, `Walk finish ${TAG}`, 5, { autoProgress: true, start: true });
