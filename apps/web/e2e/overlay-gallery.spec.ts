@@ -1,43 +1,46 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { builtinModules } from "@seazn/engine/sports";
 import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 
-// THE STAFF OVERLAY GALLERY (R2007; spec 2026-10-15 §4.5 and §4.8). Every template × sport × scene × state, every
+// THE STAFF OVERLAY GALLERY (R2007; spec 2026-10-15 §4.5 and §4.8). Every sport's design × scene × state, every
 // moment sample and every Result-card variant, drawn through the shared preview render — and this spec reads the
-// RENDERED page against the floors and the layout the registry declares:
+// RENDERED page against the floors and the layout the design declares (per-sport overlay T1: one design per sport,
+// `designs/index.ts`; the bar template and its checks are gone):
 //   1. render fidelity      every cell the page declares is drawn, each with exactly one overlay root
 //   2. text floor           every visible text element in every cell computes ≥ 30 px (D9)
 //   2b. priority            a chase/result line ellipsises only when it alone fills its row (§4)
-//   3. bar lift             every bar sits ≥ 150 canvas px off the canvas floor (D9)
-//   4. safe area            each template stays inside its declared box; every card stays out of it (G2), and fits
+//   (3. bar lift            DELETED with the bar, per-sport overlay T1 — the sponsor slots' lift is check 9's)
+//   4. safe area            each design stays inside its declared box; every card stays out of it (G2), and fits
 //                           its region without clipping, a wrapped tile score or a pill cut at its first letter; the
-//                           slate's brand stays out of the template's box and off its own card
-//   5. slab placement       each moment cell's slab sits in the slot its template's registry entry names
+//                           slate's brand stays out of the design's box and off its own card
+//   5. slab placement       each moment cell draws its slab in exactly one `.ovl-moment-slot--bug`, and nowhere else
 //   6. no transport         the previews never fetch or subscribe (`snapshotOnly`)
 //   7. frames               `?frame=844` / `?frame=390` render each preview at that width
 //   8. figures              no crease figure or ball glyph is ellipsised, clipped or out of its entry, at every frame,
 //                           and the striker's mark leads its name (review a and confirm pass, PR #974)
-//   8b. squeeze             with one batter's name made hostile, every figure still sits whole inside its own entry
+//   8b. squeeze             with the bug's striker name made hostile, it ellipses and every figure still sits whole
+//                           inside its own entry
 //   4c. Result card         every Result card fits by its measured headline ladder (owner ruling 1, 2026-10-19): every
 //                           locale × every `fixture.decidedBy.*` sentence with a 43-character winner, through the real
 //                           producer (the gallery's stress mode); never clamped, nothing hidden, each rung only when
 //                           the one before does not fit on one line; the forced sentence on EVERY card that names a
 //                           winner, naming the side the outcome credits by that side's own code
 //   4d. side codes          two sides sharing a three-letter prefix (Harlow v Harrow) read two different codes on every
-//                           template — the bug, the bar's tightest rung, the tiles and the short Result rung — and
-//                           each side ONE code everywhere (the public site's `disambiguatedShorts`, owner 2026-10-19)
-//                           and the widest four-letter codes the ladder mints (WOME, TOWN; WWWW, MMMM, ÆÆÆÆ, ØØØØ)
-//                           fit the bug's code column, the bar's tightest rung and the tiles, at 1920, 844 and 390
+//                           sport's design — the bug, the tiles and the short Result rung — and each side ONE code
+//                           everywhere (the public site's `disambiguatedShorts`, owner 2026-10-19), every engine sport
+//                           drawn by exactly one design; and the widest four-letter codes the ladder mints (WOME, TOWN;
+//                           WWWW, MMMM, ÆÆÆÆ, ØØØØ) fit the bug's code column and the tiles, at 1920, 844 and 390
 //                           (#987 confirm pass N2 / M6)
-//   9. sponsor slots        R4 S7 (spec 2026-10-27 §3.5): every template × sport × slot the template declares draws the
+//   9. sponsor slots        R4 S7 (spec 2026-10-27 §3.5): every sport × slot its design declares draws the
 //                           real planner's card in that declared slot — clear of the scorebug's declared box, ≥ 150 px
 //                           off the floor, every text ≥ 30 px, nothing overflowing the card, the 43-character name
 //                           ellipsised (lower third) or clamped at two lines (banner) inside it; and the scene
 //                           carousel's card sits in the banner slot, clear of the scene's match card
-// The cells are `galleryCells(OVERLAY_TEMPLATES, …)` — the gallery's one cell source — so a template or scene added to
-// the registry is swept here with no edit. Every check prints its count, and zero checked fails it. The per-check
+// The cells are `galleryCells(designFor, …)` — the gallery's one cell source — so a design or scene added to its table
+// is swept here with no edit. Every check prints its count, and zero checked fails it. The per-check
 // verdicts are `expect.soft`, so one run reports EVERY check that fails rather than stopping at the first.
 //
 // /admin is staff-only and desktop-only (owner, 2026-09-28): 1280 only, no phone widths.
@@ -45,7 +48,7 @@ import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 
 const CANVAS_W = 1920;
 const TEXT_FLOOR_PX = 30; // spec §4.5 (D9)
-const BAR_BOTTOM_MIN_PX = 150; // spec §4.5 (D9)
+const BAR_BOTTOM_MIN_PX = 150; // spec §4.5 (D9) — the bar's lift once; check 9 still holds every sponsor card to it
 /** Sub-pixel rounding of a box scaled ×0.5 and read back. */
 const TOL = 1.5;
 
@@ -58,21 +61,20 @@ interface Box {
 
 interface CellProbe {
   key: string;
-  template: string;
+  /** The cell's `data-design` (was `data-template` before the per-sport overlay T1). */
+  design: string;
   snapshot: string;
   moment: string;
   resultStatus: string;
-  slabPlacement: string;
   safeArea: Box;
   roots: number;
-  /** 1 — the caption's parts (template, state, scene), as a staff member reads them. */
+  /** 1 — the caption's parts (state, scene), as a staff member reads them. */
   captionParts: string[];
   textChecked: number;
   violators: string[];
   /** 2b — chase/result sentences read, and the ones cut while something beside them kept its width. */
   emphasisChecked: number;
   emphasisCut: string[];
-  barLift: number | null;
   templateBox: Box | null;
   cardBox: Box | null;
   /** 4 — the corner brand badge (owner, 2026-11-17; the slate's own mark is gone): on EVERY cell, and it owes the
@@ -81,8 +83,11 @@ interface CellProbe {
   /** 4b — the card's own fit: content it clips, a score that wraps in its tile, a pill whose first letter is cut. */
   cardFit: string[];
   pillsChecked: number;
-  slotClass: string | null;
-  slotHasSlab: boolean;
+  /** 5 — every moment slot's class list, for the message. */
+  slotClasses: string[];
+  /** 5 — `.ovl-moment-slot--bug` boxes holding a slab, and slabs anywhere in the root. */
+  bugSlotsWithSlab: number;
+  slabs: number;
   previewWidth: number;
 }
 
@@ -97,7 +102,7 @@ async function openGallery(page: Page, query = ""): Promise<number> {
   return declared;
 }
 
-/** Everything checks 1–5 read, per cell, in canvas px (the preview's scale divided back out). */
+/** Everything checks 1, 2, 4 and 5 read, per cell, in canvas px (the preview's scale divided back out). */
 async function probeCells(page: Page): Promise<CellProbe[]> {
   return page.evaluate(
     ({ canvasW, floor }) => {
@@ -115,18 +120,17 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
         const root = roots[0] as HTMLElement | undefined;
         const base = {
           key: cell.dataset.galleryCell ?? "",
-          template: cell.dataset.template ?? "",
+          design: cell.dataset.design ?? "",
           snapshot: cell.dataset.snapshot ?? "",
           moment: cell.dataset.moment ?? "",
           resultStatus: cell.dataset.resultStatus ?? "",
-          slabPlacement: cell.dataset.slabPlacement ?? "",
           safeArea: JSON.parse(cell.dataset.safeArea ?? "null"),
           roots: roots.length,
           captionParts: [...cell.querySelectorAll("figcaption > span")].map((s) => (s.textContent ?? "").trim()),
           previewWidth: cell.querySelector('[data-testid="ovl-preview"]')?.getBoundingClientRect().width ?? 0,
         };
         if (!root) {
-          return { ...base, textChecked: 0, violators: [], emphasisChecked: 0, emphasisCut: [], barLift: null, templateBox: null, cardBox: null, brandBox: null, cardFit: [], pillsChecked: 0, slotClass: null, slotHasSlab: false };
+          return { ...base, textChecked: 0, violators: [], emphasisChecked: 0, emphasisCut: [], templateBox: null, cardBox: null, brandBox: null, cardFit: [], pillsChecked: 0, slotClasses: [], bugSlotsWithSlab: 0, slabs: 0 };
         }
         const canvas = root.getBoundingClientRect();
         const scale = canvas.width / canvasW;
@@ -165,11 +169,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           }
         }
 
-        // 3 — the bar's bottom edge above the canvas floor.
-        const bar = root.querySelector<HTMLElement>(".ovl-bar");
-        const barLift = bar ? (canvas.bottom - bar.getBoundingClientRect().bottom) / scale : null;
-
-        // 4 — the template's own elements (the `display: contents` wrapper's children) and the card.
+        // 4 — the design's own elements (the `display: contents` wrapper's children) and the card.
         const tpl = root.querySelector<HTMLElement>('[data-testid="ovl-template"]');
         const templateBox = toCanvas(union(tpl ? [...tpl.children].map((c) => c.getBoundingClientRect()) : []));
         const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"]');
@@ -200,22 +200,26 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           }
         }
 
-        // 5 — the slot and its slab.
-        const slot = root.querySelector<HTMLElement>('[data-testid="ovl-moment-slot"]');
+        // 5 — the slots and the slab: counted, so a second slot or a stray slab outside the bug's slot is seen.
+        const slotClasses = [...root.querySelectorAll<HTMLElement>('[data-testid="ovl-moment-slot"]')].map((el) => el.className);
+        const bugSlotsWithSlab = [...root.querySelectorAll<HTMLElement>(".ovl-moment-slot.ovl-moment-slot--bug")].filter(
+          (el) => el.querySelector('[data-testid="overlay-moment"]') !== null,
+        ).length;
+        const slabs = root.querySelectorAll('[data-testid="overlay-moment"]').length;
         return {
           ...base,
           textChecked,
           violators,
           emphasisChecked,
           emphasisCut,
-          barLift,
           templateBox,
           cardBox,
           brandBox,
           cardFit,
           pillsChecked,
-          slotClass: slot?.className ?? null,
-          slotHasSlab: slot?.querySelector('[data-testid="overlay-moment"]') != null,
+          slotClasses,
+          bugSlotsWithSlab,
+          slabs,
         };
       });
     },
@@ -254,18 +258,16 @@ interface CodeFit {
   code: string;
   /** The code's painted width, in canvas px (the preview's scale divided back out). */
   ink: number;
-  /** The room it has, in canvas px: the bug's column, the bar name box plus its slack, the tile's content box. */
+  /** The room it has, in canvas px: the bug's column, the tile's content box. */
   room: number;
-  /** Bar only: the name ladder settled on a rung that fits. */
-  settled?: boolean;
   /** Tiles only: the tile sits inside its card. */
   inCard?: boolean;
 }
 
-/** Check 4d's in-page read of every code a cell draws — the bug's code column, the bar's tightest rung (the LAST probe
- *  of each side's name ladder, the code it steps down to), the tiles — against the room each has. Self-contained. */
+/** Check 4d's in-page read of every code a cell draws — the bug's code column and the tiles — against the room each has.
+ *  Self-contained. (The bar's tightest name rung was read here too until the bar went, per-sport overlay T1.) */
 function probeCodeFit(canvasW: number) {
-  const out = { bug: [] as CodeFit[], bar: [] as CodeFit[], tiles: [] as CodeFit[] };
+  const out = { bug: [] as CodeFit[], tiles: [] as CodeFit[] };
   for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
     const root = cell.querySelector<HTMLElement>('[data-testid="ovl-root"]');
     if (!root) continue;
@@ -280,20 +282,6 @@ function probeCodeFit(canvasW: number) {
     for (const el of root.querySelectorAll<HTMLElement>(".ovl-bug-code")) {
       if (text(el) === "") continue;
       out.bug.push({ where, code: text(el), ink: inkOf(el), room: el.getBoundingClientRect().width / scale });
-    }
-    for (const box of root.querySelectorAll<HTMLElement>(".ovl-team-name")) {
-      const probes = box.querySelectorAll<HTMLElement>(".ovl-team-name-probe");
-      const last = probes[probes.length - 1];
-      if (!last) continue;
-      // `availableNameWidth`'s room, in canvas px: the box plus the slack before the next in-flow sibling.
-      const rect = box.getBoundingClientRect();
-      let room = rect.width / scale;
-      const next = box.nextElementSibling;
-      if (next instanceof HTMLElement && getComputedStyle(next).position !== "absolute") {
-        const gap = parseFloat(getComputedStyle(box.parentElement!).columnGap) || 0;
-        room += Math.max(0, (next.getBoundingClientRect().left - rect.right) / scale - gap);
-      }
-      out.bar.push({ where, code: text(last), ink: last.getBoundingClientRect().width / scale, room, settled: box.dataset.ladderSettled === "true" });
     }
     for (const el of root.querySelectorAll<HTMLElement>(".ovl-slate-tile-code")) {
       const tile = el.closest<HTMLElement>(".ovl-slate-tile");
@@ -314,8 +302,9 @@ function probeCodeFit(canvasW: number) {
 const HOSTILE_NAME = "Wolfeschlegelsteinhausenbergerdorff ".repeat(12).slice(0, 400);
 
 /**
- * Check 8's in-page read (run through `page.evaluate`, so it is self-contained). With `hostile`, the first name in
- * every crease band is replaced first (check 8b). Each crease figure, ball glyph and striker mark must be whole
+ * Check 8's in-page read (run through `page.evaluate`, so it is self-contained). With `hostile`, the name on every
+ * bug striker line is replaced first (check 8b; the bar's crease band, whose first name was squeezed here too, went
+ * with the bar — per-sport overlay T1). Each crease figure, ball glyph and striker mark must be whole
  * (never ellipsised), inside its own `.ovl-detail-entry`, and inside every ancestor that clips; each mark must sit in
  * its name's box, BEFORE the name and at its start edge, with the name between it and the figures; no ellipsised box
  * in an entry may hold a digit.
@@ -329,22 +318,10 @@ function probeFigures(hostile: string | null) {
   let bugNameEllipsised = 0;
   let marks = 0;
   let ellipsised = 0;
-  let squeezed = 0;
-  let floored = 0;
   const visible = (el: HTMLElement) =>
     el.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true } as CheckVisibilityOptions);
   const roots = [...document.querySelectorAll<HTMLElement>('[data-gallery-cell] [data-testid="ovl-root"]')];
   if (hostile !== null) {
-    for (const band of document.querySelectorAll<HTMLElement>('[data-gallery-cell] [data-testid="ovl-root"] .ovl-detail-band')) {
-      const name = band.querySelector<HTMLElement>(".ovl-detail-name");
-      if (name === null || !visible(name)) continue;
-      name.textContent = hostile;
-      squeezed++;
-    }
-    for (const band of document.querySelectorAll<HTMLElement>('[data-gallery-cell] [data-testid="ovl-root"] .ovl-detail-band')) {
-      const names = [...band.querySelectorAll<HTMLElement>(".ovl-detail-name")];
-      if (names.some((n) => n.textContent === hostile) && names.some((n) => n.getBoundingClientRect().width <= 1)) floored++;
-    }
     // The bug's striker line has one name: made hostile, it must ELLIPSE (the name yields), and the figures beside it
     // are held whole by the same reads below.
     for (const name of document.querySelectorAll<HTMLElement>('[data-gallery-cell] [data-testid="ovl-root"] .ovl-bug-footer .ovl-detail-name')) {
@@ -411,11 +388,11 @@ function probeFigures(hostile: string | null) {
       if (/\d/.test(el.textContent ?? "")) cut.push(`${key}: "${(el.textContent ?? "").slice(0, 40)}" is cut and holds a numeral`);
     }
   }
-  return { figures, marks, ellipsised, squeezed, floored, cut, bugFigures, bugSqueezed, bugNameEllipsised };
+  return { figures, marks, ellipsised, cut, bugFigures, bugSqueezed, bugNameEllipsised };
 }
 
 test.describe("the staff overlay gallery (R2007)", () => {
-  test("checks 1–5 over every cell: fidelity, the 30 px floor, the bar lift, the safe area and the slab placement", async ({ page }) => {
+  test("checks 1–5 over every cell: fidelity, the 30 px floor, the safe area and the slab placement", async ({ page }) => {
     test.setTimeout(240_000);
     await signInStaff(page);
     const declared = await openGallery(page);
@@ -449,17 +426,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(emphasisChecked, "anti-vacuity: no chase or result line was read").toBeGreaterThan(0);
     expect.soft(emphasisCut, "a chase/result line that gave way before the entries it leads").toEqual([]);
 
-    // 3 — the bar lift.
-    const barCells = cells.filter((c) => c.template === "bar");
-    const lowBars = barCells.filter((c) => c.barLift === null || c.barLift < BAR_BOTTOM_MIN_PX).map((c) => `${c.key}: ${c.barLift}`);
-    console.log(`[3] bar cells checked: ${barCells.length}, lowest lift: ${Math.min(...barCells.map((c) => c.barLift ?? 0)).toFixed(1)}`);
-    expect(barCells.length, "anti-vacuity: no bar cell").toBeGreaterThan(0);
-    expect.soft(lowBars, `bars under ${BAR_BOTTOM_MIN_PX} canvas px off the floor`).toEqual([]);
+    // 3 — the bar lift: DELETED with the bar (per-sport overlay T1). The bug sits at the canvas's top-left; the sponsor
+    // cards' lift off the floor is still held, by check 9.
 
-    // 4 — the safe area: each template inside its declared box, each card out of it.
+    // 4 — the safe area: each design's scorebug inside its declared box, each card out of it.
     const outside = cells
       .filter((c) => c.templateBox === null || !inside(c.templateBox, c.safeArea))
-      .map((c) => `${c.key}: template ${fmt(c.templateBox)} vs declared ${fmt(c.safeArea)}`);
+      .map((c) => `${c.key}: design ${fmt(c.templateBox)} vs declared ${fmt(c.safeArea)}`);
     const cardOwed = cells.filter((c) => c.snapshot === "warming" || c.snapshot === "ended" || c.resultStatus !== "");
     const cardless = cardOwed.filter((c) => c.cardBox === null).map((c) => c.key);
     const withCard = cells.filter((c) => c.cardBox !== null);
@@ -467,23 +440,23 @@ test.describe("the staff overlay gallery (R2007)", () => {
       .filter((c) => intersects(c.cardBox!, c.safeArea))
       .map((c) => `${c.key}: card ${fmt(c.cardBox)} meets declared ${fmt(c.safeArea)}`);
     console.log(
-      `[4] cells: ${cells.length}, templates checked: ${cells.length - cells.filter((c) => c.templateBox === null).length}, cards checked: ${withCard.length}, cards expected ≥ ${cardOwed.length}`,
+      `[4] cells: ${cells.length}, scorebugs checked: ${cells.length - cells.filter((c) => c.templateBox === null).length}, cards checked: ${withCard.length}, cards expected ≥ ${cardOwed.length}`,
     );
-    // Information only (review m1): the measured union box per template, beside the declared one.
-    for (const template of [...new Set(cells.map((c) => c.template))]) {
-      const boxes = cells.filter((c) => c.template === template && c.templateBox).map((c) => c.templateBox!);
+    // Information only (review m1): the measured union box per design, beside the declared one.
+    for (const design of [...new Set(cells.map((c) => c.design))]) {
+      const boxes = cells.filter((c) => c.design === design && c.templateBox).map((c) => c.templateBox!);
       const x = Math.min(...boxes.map((b) => b.x));
       const y = Math.min(...boxes.map((b) => b.y));
       const right = Math.max(...boxes.map((b) => b.x + b.width));
       const bottom = Math.max(...boxes.map((b) => b.y + b.height));
-      const declaredBox = cells.find((c) => c.template === template)!.safeArea;
-      console.log(`[4] ${template}: measured union ${fmt({ x, y, width: right - x, height: bottom - y })}, declared ${fmt(declaredBox)}`);
+      const declaredBox = cells.find((c) => c.design === design)!.safeArea;
+      console.log(`[4] ${design}: measured union ${fmt({ x, y, width: right - x, height: bottom - y })}, declared ${fmt(declaredBox)}`);
     }
     expect(withCard.length, "anti-vacuity: no card was checked").toBeGreaterThan(0);
     expect(withCard.length, "fewer cards than the warming, ended and variant cells owe").toBeGreaterThanOrEqual(cardOwed.length);
     expect.soft(cardless, "a warming, ended or variant cell with no card").toEqual([]);
-    expect.soft(outside, "templates outside their declared sceneCardSafeArea").toEqual([]);
-    expect.soft(overlapping, "cards over the template's declared box").toEqual([]);
+    expect.soft(outside, "scorebugs outside their design's declared sceneCardSafeArea").toEqual([]);
+    expect.soft(overlapping, "cards over the design's declared box").toEqual([]);
     // The corner brand badge (owner, 2026-11-17 — it replaced the slate's own mark, which once sat inside the bug's
     // declared box). On every cell it owes the template's box what the card does, and it must not sit on the card.
     const withBrand = cells.filter((c) => c.brandBox !== null);
@@ -499,20 +472,22 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(pills, "anti-vacuity: no context pill was checked").toBeGreaterThan(0);
     expect.soft(misfit, "cards that clip, wrap a score, or cut a pill's first letter").toEqual([]);
 
-    // 5 — the slab placement.
+    // 5 — the slab placement. Per-sport overlay T1: there is no per-template placement left to read (`data-slab-placement`
+    // is gone with the bar's), so every moment cell owes exactly ONE slab, drawn in exactly one `.ovl-moment-slot--bug`.
     const momentCells = cells.filter((c) => c.moment !== "");
     const misplaced = momentCells
-      .filter((c) => !(c.slotClass ?? "").split(/\s+/).includes(`ovl-moment-slot--${c.slabPlacement}`) || !c.slotHasSlab)
-      .map((c) => `${c.key}: slot "${c.slotClass}" (wants --${c.slabPlacement}), slab ${c.slotHasSlab ? "present" : "ABSENT"}`);
-    console.log(`[5] moment cells checked: ${momentCells.length}`);
+      .filter((c) => c.bugSlotsWithSlab !== 1 || c.slabs !== 1)
+      .map((c) => `${c.key}: slots [${c.slotClasses.join(" | ")}], ${c.bugSlotsWithSlab} --bug slot(s) holding a slab, ${c.slabs} slab(s)`);
+    const placed = momentCells.length - misplaced.length;
+    console.log(`[5] moment cells checked: ${momentCells.length}, slab in exactly one --bug slot: ${placed}`);
     expect(momentCells.length, "anti-vacuity: no moment cell").toBeGreaterThan(0);
-    expect.soft(misplaced, "slabs not where the template's registry entry puts them").toEqual([]);
+    expect.soft(misplaced, "moment cells whose slab is not drawn once, in one .ovl-moment-slot--bug").toEqual([]);
   });
 
   // 9 — R4 S7. Measured off the SLOT (placed by the declaration, never transformed) and the card's own layout box, not
   // the card's painted box: a carousel card that rotates mid-probe is sliding in, and its transform would read as a
   // card out of its slot for 250 ms. The slot clips (`overflow: hidden`), so nothing of the card paints outside it.
-  test("check 9 (sponsor slots): every template × sport × slot and the scene carousel — the declared slot, clear of the scorebug and the match card, the floors held, the 43-character name whole or cleanly cut, the longest name cut inside its card", async ({ page }) => {
+  test("check 9 (sponsor slots): every sport × slot its design declares and the scene carousel — the declared slot, clear of the scorebug and the match card, the floors held, the 43-character name whole or cleanly cut, the longest name cut inside its card", async ({ page }) => {
     test.setTimeout(240_000);
     await signInStaff(page);
     await openGallery(page);
@@ -550,7 +525,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const brand = root.querySelector<HTMLElement>('[data-testid="ovl-badge"]');
             const base = {
               key: cell.dataset.galleryCell ?? "",
-              template: cell.dataset.template ?? "",
+              design: cell.dataset.design ?? "",
               face: cell.dataset.sponsorFace ?? "",
               logo: root.querySelector('[data-testid="ovl-sponsor-card"] .ovl-sponsor-logo') !== null,
               mono: root.querySelector('[data-testid="ovl-sponsor-card"] .ovl-sponsor-mono') !== null,
@@ -604,12 +579,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
     console.log(`[9] sponsor slot cells: ${slotCells.length} of ${slotOwed}, carousel cells: ${carouselCells.length} of ${carouselOwed}`);
     expect(slotCells.length).toBe(slotOwed);
     expect(carouselCells.length).toBe(carouselOwed);
-    // Every template the gallery draws shows both of its declared slots.
-    const templates = [...new Set(slotCells.map((p) => p.template))];
-    for (const template of templates) {
-      expect(new Set(slotCells.filter((p) => p.template === template).map((p) => p.slot)), template).toEqual(new Set(["lower_third", "banner"]));
+    // Every design the gallery draws shows both of its declared slots.
+    const designs = [...new Set(slotCells.map((p) => p.design))];
+    for (const design of designs) {
+      expect(new Set(slotCells.filter((p) => p.design === design).map((p) => p.slot)), design).toEqual(new Set(["lower_third", "banner"]));
     }
-    expect(templates.length, "anti-vacuity: templates with sponsor cells").toBeGreaterThan(0);
+    expect(designs.length, "anti-vacuity: designs with sponsor cells").toBeGreaterThan(0);
 
     const cardless = probes.filter((p) => p.cards !== 1 || p.slotBox === null).map((p) => `${p.key}: ${p.cards} cards`);
     const wrongSlot = probes.filter((p) => p.slotBox !== null && p.slotData !== p.slot).map((p) => `${p.key}: drawn in ${p.slotData}`);
@@ -641,10 +616,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const plainWrong = plainFaces.filter((p) => p.link !== null || p.logo || !p.mono).map((p) => `${p.key}: link ${p.link}, logo ${p.logo}`);
     expect(fullFaces.length + plainFaces.length + witnessFaces.length, "every sponsor-slot cell names its face").toBe(slotCells.length);
     expect(plainFaces.length, "anti-vacuity: the plain face is drawn").toBeGreaterThan(0);
-    // The witness is drawn on EVERY template's every slot, and it is cut on each one (cleanly: `badCut` below).
-    const witnessSlots = new Set(witnessFaces.map((p) => `${p.template}|${p.slot}`));
-    const everySlot = new Set(templates.flatMap((t) => ["lower_third", "banner"].map((slot) => `${t}|${slot}`)));
-    expect([...witnessSlots].sort(), "the witness reaches every template's every slot").toEqual([...everySlot].sort());
+    // The witness is drawn on EVERY design's every slot, and it is cut on each one (cleanly: `badCut` below).
+    const witnessSlots = new Set(witnessFaces.map((p) => `${p.design}|${p.slot}`));
+    const everySlot = new Set(designs.flatMap((d) => ["lower_third", "banner"].map((slot) => `${d}|${slot}`)));
+    expect([...witnessSlots].sort(), "the witness reaches every design's every slot").toEqual([...everySlot].sort());
     const witnessWhole = witnessFaces.filter((p) => !p.nameCut).map((p) => p.key);
     // The scene's match card and its brand mark, where the scene draws them (Starting soon always does).
     const besideMatch = carouselCells.filter((p) => p.slotBox !== null && p.matchBox !== null);
@@ -669,7 +644,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect.soft(wrongSlot, "a card drawn in another look's slot").toEqual([]);
     expect.soft(undeclared, "a slot off its declared box").toEqual([]);
     expect.soft(notFilling, "a card that does not fill its slot").toEqual([]);
-    expect.soft(overScorebug, "a sponsor slot over the template's declared box").toEqual([]);
+    expect.soft(overScorebug, "a sponsor slot over the design's declared box").toEqual([]);
     expect.soft(low, `a sponsor card under ${BAR_BOTTOM_MIN_PX} canvas px off the floor`).toEqual([]);
     expect.soft(below, `sponsor text below the ${TEXT_FLOOR_PX}px floor`).toEqual([]);
     expect.soft(overflowing, "sponsor content escaping its card").toEqual([]);
@@ -706,14 +681,13 @@ test.describe("the staff overlay gallery (R2007)", () => {
 
   // 8b — confirm pass, PR #974: check 8 reads the gallery's own names, and those never squeeze an entry down to its
   // figures — so the floor that holds them (`.ovl-detail-entry--figures { min-width: auto }`) went unread, and that rule
-  // set to 0 passed check 8. Here the first name in every crease band is made hostile (400 characters, no digits): the
-  // band must give nearly all of it back, a flex row shrinks every entry in proportion to its width, and an entry with
-  // no floor is pushed under its own figures, which then spill out of it. The witness that the squeeze reached a floor:
-  // some name in a squeezed band gave every pixel it had. Cricket only, with no sweep: the crease is the only detail line
-  // that carries figures. R2005 change 12 adds the corner bug's striker line, whose ONE name is made hostile too: it
-  // must ellipse while its figures stay whole. Read at all three frames, as check 8 is (the brief's acceptance: "check 8
-  // and 8b at 1920, 844 and 390"); a frame scales the one 1920 layout, so all three must agree.
-  test("check 8b: a hostile name squeezes the crease band, and every figure still sits whole inside its own entry", async ({ page }) => {
+  // set to 0 passed check 8. Cricket only, with no sweep: the crease is the only detail line that carries figures.
+  // R2005 change 12's corner-bug striker line has ONE name, made hostile here (400 characters, no digits): it must
+  // ellipse while its figures stay whole. (The bar's crease band, whose first name was squeezed here as well, with a
+  // "reached a floor" witness of its own, went with the bar — per-sport overlay T1.) Read at all three frames, as check 8
+  // is (the brief's acceptance: "check 8 and 8b at 1920, 844 and 390"); a frame scales the one 1920 layout, so all three
+  // must agree.
+  test("check 8b: a hostile striker name ellipses on the bug, and every figure still sits whole inside its own entry", async ({ page }) => {
     test.setTimeout(300_000);
     await signInStaff(page);
     let frames = 0;
@@ -722,10 +696,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
       const declared = await openGallery(page, query);
       const read = await page.evaluate(probeFigures, HOSTILE_NAME);
       console.log(
-        `[8b] frame ${at}: cells ${declared}, crease bands squeezed: ${read.squeezed}, reaching a floor: ${read.floored}, bug striker names squeezed: ${read.bugSqueezed} (ellipsised: ${read.bugNameEllipsised}), figures + glyphs + marks checked: ${read.figures + read.marks} (bug figures: ${read.bugFigures}), figures cut: ${read.cut.length}`,
+        `[8b] frame ${at}: cells ${declared}, bug striker names squeezed: ${read.bugSqueezed} (ellipsised: ${read.bugNameEllipsised}), figures + glyphs + marks checked: ${read.figures + read.marks} (bug figures: ${read.bugFigures}), figures cut: ${read.cut.length}`,
       );
-      expect(read.squeezed, `anti-vacuity: no crease band was squeezed at ${at}`).toBeGreaterThan(0);
-      expect(read.floored, `anti-vacuity: the squeeze never reached a figures floor at ${at}`).toBeGreaterThan(0);
       expect(read.figures, `anti-vacuity: no figure was read at ${at}`).toBeGreaterThan(0);
       // R2005 change 12: the bug's striker name YIELDS (ellipses) and its figures stay whole (the `cut` read below).
       expect(read.bugSqueezed, `anti-vacuity: no bug striker name was squeezed at ${at}`).toBeGreaterThan(0);
@@ -892,10 +864,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
   // fix/overlay-team-code-disambiguation (owner ruling 2026-10-19): the overlay's side codes are the public site's
   // `disambiguatedShorts` pair. Three letters per name aired Harlow and Harrow as HAR / HAR — on the bug, at the bar's
   // tightest rung, on the tiles, and in the Result card's short rung ("HAR won 4–3 on penalties"), which named nobody.
-  // Every cell of every template, read off the RENDERED page: the two sides' codes differ wherever both are drawn, each
-  // side has ONE code across every template, and every short Result rung names the credited side (the cell's own
-  // `data-result-winner`, read off the snapshot) by that side's code.
-  test("check 4d: two sides sharing a three-letter prefix (Harlow v Harrow) read two different codes on every template — bug, bar, tiles, short Result rung — and the widest four-letter codes fit the bug, the bar and the tiles at 1920, 844 and 390", async ({
+  // Every cell of every sport's design, read off the RENDERED page: the two sides' codes differ wherever both are
+  // drawn, each side has ONE code across every design, and every short Result rung names the credited side (the cell's
+  // own `data-result-winner`, read off the snapshot) by that side's code. Per-sport overlay T1: the bar and its name
+  // ladder are gone, so the surfaces are the bug and the tiles, and the "≥ 2 templates" premise became one design per
+  // sport, counted against the engine's own sport registry.
+  test("check 4d: two sides sharing a three-letter prefix (Harlow v Harrow) read two different codes on every sport's design — bug, tiles, short Result rung — and the widest four-letter codes fit the bug and the tiles at 1920, 844 and 390", async ({
     page,
     baseURL,
   }) => {
@@ -920,8 +894,8 @@ test.describe("the staff overlay gallery (R2007)", () => {
         const text = (el: Element | null | undefined) => (el?.textContent ?? "").trim();
         const out = {
           cells: 0,
-          perTemplate: {} as Record<string, { cells: number; pairs: number }>,
-          pairs: { bug: 0, bar: 0, tiles: 0 } as Record<string, number>,
+          perSport: {} as Record<string, { designs: string[]; cells: number; pairs: number }>,
+          pairs: { bug: 0, tiles: 0 } as Record<string, number>,
           same: [] as string[],
           codes: [[], []] as string[][],
           winnerBearing: 0,
@@ -930,9 +904,11 @@ test.describe("the staff overlay gallery (R2007)", () => {
         };
         for (const cell of document.querySelectorAll<HTMLElement>("[data-gallery-cell]")) {
           const where = cell.dataset.galleryCell ?? "?";
-          const tpl = cell.dataset.template ?? "?";
+          const sport = cell.dataset.sport ?? "?";
+          const design = cell.dataset.design ?? "?";
           out.cells++;
-          const per = (out.perTemplate[tpl] ??= { cells: 0, pairs: 0 });
+          const per = (out.perSport[sport] ??= { designs: [], cells: 0, pairs: 0 });
+          if (!per.designs.includes(design)) per.designs.push(design);
           per.cells++;
           const pair = (surface: string, home: string, away: string) => {
             out.pairs[surface] = (out.pairs[surface] ?? 0) + 1;
@@ -944,13 +920,6 @@ test.describe("the staff overlay gallery (R2007)", () => {
           // The bug's code column — both rows, where both are drawn (cricket's bug carries one hero row).
           const bug = [...cell.querySelectorAll(".ovl-bug-code")].map(text);
           if (bug.length === 2) pair("bug", bug[0]!, bug[1]!);
-          // The bar's tightest rung — the LAST probe of each side's name ladder, the code it steps down to.
-          const rungOf = (side: string) => {
-            const probes = [...cell.querySelectorAll(`[data-testid="${side}"] .ovl-team-name-probe`)];
-            return probes.length > 0 ? text(probes[probes.length - 1]) : null;
-          };
-          const [barHome, barAway] = [rungOf("ovl-side-home"), rungOf("ovl-side-away")];
-          if (barHome !== null && barAway !== null) pair("bar", barHome, barAway);
           // The scene and Result cards' tiles.
           const tile = (i: number) => cell.querySelector(`[data-testid="ovl-slate-tile-${i}"] .ovl-slate-tile-code`);
           if (tile(0) && tile(1)) pair("tiles", text(tile(0)), text(tile(1)));
@@ -973,17 +942,24 @@ test.describe("the staff overlay gallery (R2007)", () => {
     );
     const unique = (xs: string[]) => [...new Set(xs)];
     console.log(
-      `[4d] cells ${read.cells}, pairs ${JSON.stringify(read.pairs)}, per template ${JSON.stringify(read.perTemplate)}, codes ${JSON.stringify(read.codes.map(unique))}, short Result rungs ${read.shortRungs}/${read.winnerBearing}`,
+      `[4d] cells ${read.cells}, pairs ${JSON.stringify(read.pairs)}, per sport ${JSON.stringify(read.perSport)}, codes ${JSON.stringify(read.codes.map(unique))}, short Result rungs ${read.shortRungs}/${read.winnerBearing}`,
     );
-    // Anti-vacuity: every template the registry ships drew codes to compare, and every surface was read.
-    const templates = Object.keys(read.perTemplate);
-    expect(templates.length, "anti-vacuity: the gallery's templates").toBeGreaterThanOrEqual(2);
-    for (const tpl of templates) expect(read.perTemplate[tpl]!.pairs, `anti-vacuity: ${tpl} drew both sides' codes`).toBeGreaterThan(0);
-    for (const surface of ["bug", "bar", "tiles"]) expect(read.pairs[surface] ?? 0, `anti-vacuity: ${surface} pairs read`).toBeGreaterThan(0);
-    // The verdicts: never one code for both sides, and ONE code per side on every template.
+    // Anti-vacuity, counted against the SPORTS — the engine's own registry, never a list typed here: every engine sport
+    // is drawn, by exactly one design (per-sport overlay T1), and drew both sides' codes; and every surface was read.
+    const engineSports = builtinModules.map((m) => m.key).sort();
+    const drawnSports = Object.keys(read.perSport).sort();
+    console.log(`[4d] sports checked: ${drawnSports.length} of the engine's ${engineSports.length}`);
+    expect(engineSports.length, "anti-vacuity: the engine's sports").toBeGreaterThan(0);
+    expect(drawnSports, "the gallery draws every engine sport, and nothing else").toEqual(engineSports);
+    for (const sport of drawnSports) {
+      expect(read.perSport[sport]!.designs, `${sport}: drawn by exactly one design`).toHaveLength(1);
+      expect(read.perSport[sport]!.pairs, `anti-vacuity: ${sport} drew both sides' codes`).toBeGreaterThan(0);
+    }
+    for (const surface of ["bug", "tiles"]) expect(read.pairs[surface] ?? 0, `anti-vacuity: ${surface} pairs read`).toBeGreaterThan(0);
+    // The verdicts: never one code for both sides, and ONE code per side on every design and surface.
     expect(read.same.slice(0, 25), `sides drawn with the same code (${read.same.length})`).toEqual([]);
-    expect(unique(read.codes[0]!), "Harlow reads one code on every template").toHaveLength(1);
-    expect(unique(read.codes[1]!), "Harrow reads one code on every template").toHaveLength(1);
+    expect(unique(read.codes[0]!), "Harlow reads one code everywhere").toHaveLength(1);
+    expect(unique(read.codes[1]!), "Harrow reads one code everywhere").toHaveLength(1);
     expect(unique(read.codes[0]!)[0]).not.toBe(unique(read.codes[1]!)[0]);
     // Every short Result rung names the credited side by its own code.
     expect(read.winnerBearing, "anti-vacuity: Result cards whose outcome names a winner").toBeGreaterThan(0);
@@ -991,35 +967,30 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(read.shortRungs).toBe(read.winnerBearing);
 
     // The fit (#987 confirm pass N2 / M6): the widest four-letter codes the ladder mints, at all three frames, on the
-    // bug, the bar's tightest rung and the tiles. Harlow / Harrow alone measured HARL / HARR (86.8 / 89.0 px), which
-    // fit a column that WOME (100.4) and TOWN (99.1) overflow — one lucky sample, so the sweep carries the widest.
+    // bug and the tiles. Harlow / Harrow alone measured HARL / HARR (86.8 / 89.0 px), which fit a column that WOME
+    // (100.4) and TOWN (99.1) overflow — one lucky sample, so the sweep carries the widest.
     for (const frame of FIT_FRAMES) {
       for (const { name, away, codes } of WIDE_CODE_PAIRS) {
         const params = new URLSearchParams({ name, away });
         if (frame !== "") params.set("frame", frame);
         await openGallery(page, `?${params.toString()}`);
         await page.evaluate(() => document.fonts.ready);
-        // A ladder whose tightest rung does not fit never settles: wait for it, and let the verdict below report it.
-        await expect
-          .poll(() => page.locator('.ovl-team-name:not([data-ladder-settled="true"])').count(), { timeout: 10_000 })
-          .toBe(0)
-          .catch(() => undefined);
         const fit = await page.evaluate(probeCodeFit, CANVAS_W);
         const at = `${frame || "1920"} ${codes.join("/")}`;
         const widest = (xs: CodeFit[]) => xs.reduce((m, x) => (x.ink > m.ink ? x : m), { ink: 0, room: 0, code: "", where: "" });
-        const summary = (["bug", "bar", "tiles"] as const).map((s) => {
+        const summary = (["bug", "tiles"] as const).map((s) => {
           const w = widest(fit[s]);
           return `${s} ${fit[s].length} (widest "${w.code}" ${w.ink.toFixed(1)} in ${w.room.toFixed(1)})`;
         });
         console.log(`[4d fit] frame ${at}: ${summary.join(", ")}`);
-        for (const surface of ["bug", "bar", "tiles"] as const) {
+        for (const surface of ["bug", "tiles"] as const) {
           expect(fit[surface].length, `anti-vacuity: ${surface} codes measured at ${at}`).toBeGreaterThan(0);
           // The premise: this load drew the codes it is here for, on this surface.
           const drawn = new Set(fit[surface].map((f) => f.code));
           for (const code of codes) expect(drawn.has(code), `premise: ${surface} drew "${code}" at ${at} (drew ${[...drawn].join(", ")})`).toBe(true);
           const misfit = fit[surface]
-            .filter((f) => f.ink > f.room + 0.5 || f.settled === false || f.inCard === false)
-            .map((f) => `${f.where}: "${f.code}" ${f.ink.toFixed(1)}px in ${f.room.toFixed(1)}px${f.settled === false ? ", ladder unsettled" : ""}${f.inCard === false ? ", tile out of its card" : ""}`);
+            .filter((f) => f.ink > f.room + 0.5 || f.inCard === false)
+            .map((f) => `${f.where}: "${f.code}" ${f.ink.toFixed(1)}px in ${f.room.toFixed(1)}px${f.inCard === false ? ", tile out of its card" : ""}`);
           expect.soft(misfit.slice(0, 25), `${surface} codes that do not fit at ${at} (${misfit.length})`).toEqual([]);
         }
       }
@@ -1044,14 +1015,15 @@ test.describe("the staff overlay gallery (R2007)", () => {
 
   // S2-5 ruling 110: football's overlay clock reads match time with added time, and its widest reading is `120+15:00`
   // (15 minutes past the end of extra time). `?clock=ET_H2.1800` holds football's live sample there; every clock cell
-  // that draws it — the bug's and the bar's — shows it whole, at every frame, inside every box that clips it.
+  // that draws it — the bug's (the bar's `.ovl-clock-cell` went with the bar, per-sport overlay T1) — shows it whole, at
+  // every frame, inside every box that clips it.
   test("check 9: football's widest clock reading, 120+15:00, fits every clock cell at every frame", async ({ page }) => {
     test.setTimeout(240_000);
     await signInStaff(page);
     for (const frame of ["full", "844", "390"]) {
       await openGallery(page, `?sport=football&clock=ET_H2.1800&frame=${frame}`);
       const probe = await page.evaluate(() => {
-        const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell] .ovl-bug-clock, [data-gallery-cell] .ovl-clock-cell")];
+        const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell] .ovl-bug-clock")];
         const misfit: string[] = [];
         const texts = new Set<string>();
         for (const el of cells) {

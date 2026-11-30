@@ -1380,6 +1380,10 @@ for (const width of CLUB_STYLE_WIDTHS) {
     expect(scoreBack.status, `PUT stream-settings { streamMode: "composed" }: ${JSON.stringify(scoreBack.error)}`).toBe(200);
     expect(scoreBack.data?.streamMode, "the stored mode is the score").toBe("composed");
     // The club's style, derived from the registry, never typed: not the sport's default, so it cannot be taken for the fallback.
+    // Per-sport overlay T1: the registry holds ONE template (`bug`), so a style that is not the sport's default does not exist —
+    // `find` is undefined by construction. Everything above runs live; the pick and the steps after it are owed to T7 (acceptance:
+    // `grep -a -rn "owed to T7" apps/web/e2e` = 0).
+    test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
     const sportDefault = defaultTemplateFor(CLUB_SPORT);
     const clubStyle = templatesForSport(CLUB_SPORT).find((t) => t.id !== sportDefault)!.id;
     const label = (id: string): string => en(resolveTemplate(id, CLUB_SPORT).labelKey);

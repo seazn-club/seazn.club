@@ -116,25 +116,30 @@ export async function streamOverlaySuite(): Promise<void> {
   await setBoolEntitlement(denied.orgId, "streaming.overlay", false);
 
   const anon = newSession();
-  const shut = await html(anon, `/overlay/fixtures/${denied.fixtureId}?style=bar`);
+  const shut = await html(anon, `/overlay/fixtures/${denied.fixtureId}`);
   check(
     `overlay smoke: an override switches overlay off → 404, not a broken overlay (got ${shut.status})`,
     shut.status === 404,
   );
 
-  const bar = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?style=bar`);
+  // Per-sport overlay T1: the page reads no `?style=`/`?template=` — every sport draws its ONE design — so the page is
+  // fetched plain. The bar (which drew one chip per card) is gone; the design's corner bug caps its footer at the two
+  // most recent entries (§4, "a corner bug is not a log"), so on the seed's three cards the cap must BITE.
+  const SEEDED_CARDS = 3; // the three `hockey.suspension.start` events `seedOverlayOrg` records (recent[] below counts them)
+  const BUG_FOOTER_CAP = 2; // spec 2026-10-15 §4 rule 1: a corner footer carries at most TWO entries
+  const plain = await html(anon, `/overlay/fixtures/${entitled.fixtureId}`);
   check(
-    `overlay smoke: with no override the plan's own grant (V426) answers 200 (got ${bar.status})`,
-    bar.status === 200,
+    `overlay smoke: with no override the plan's own grant (V426) answers 200 (got ${plain.status})`,
+    plain.status === 200,
   );
+  const chips = plain.body.split('data-testid="ovl-chip"').length - 1;
   check(
-    "overlay smoke: the bar renders the live dot and one chip per card",
-    bar.body.includes('data-testid="ovl-live-dot"') &&
-      bar.body.split('data-testid="ovl-chip"').length - 1 === 3,
+    `overlay smoke: the bug renders the live dot, and its footer cap bites on the seeded cards (${chips} chips for ${SEEDED_CARDS} cards, cap ${BUG_FOOTER_CAP})`,
+    plain.body.includes('data-testid="ovl-live-dot"') && chips === Math.min(BUG_FOOTER_CAP, SEEDED_CARDS) && chips < SEEDED_CARDS,
   );
   check(
     "overlay smoke: the segment renders no consent banner (OBS composites whatever is painted)",
-    !bar.body.includes('data-testid="cookie-consent"'),
+    !plain.body.includes('data-testid="cookie-consent"'),
   );
 
   // `overlay-tokens.ts`'s own palette, reaching the wire. `resolveSportPalette`
@@ -146,7 +151,7 @@ export async function streamOverlaySuite(): Promise<void> {
   // is a type-only `CSSProperties`, so it does.
   const palette = resolveSportPalette("hockey");
   const missing = SPORT_TOKENS.filter(
-    (token) => !bar.body.includes(`${sportCustomProperty(token)}:${palette[token]}`),
+    (token) => !plain.body.includes(`${sportCustomProperty(token)}:${palette[token]}`),
   );
   check(
     `overlay smoke: all seven --sport-* tokens reach the canvas for hockey${missing.length ? ` (missing: ${missing.join(", ")})` : ""}`,
@@ -187,40 +192,34 @@ export async function streamOverlaySuite(): Promise<void> {
     suspensions.map((e) => e.payload.class).join(",") === "green,yellow,red" &&
       suspensions.every((e) => e.payload.side === 1),
   );
-  const bug = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?style=bug`);
+  // Per-sport overlay T1 (it replaced R2007 decision 2's `?template=`-picks / `?style=`-alias rows): the resolved DESIGN
+  // reaches the server-rendered DOM — `data-design` on the root AND on the design's own wrapper, and the design's bug —
+  // and every query an OBS source written before T1 still carries, a retired `bar` included, draws exactly that.
+  // Hockey opened on `bug` before T1 too, so `?template=bar` / `?style=bar` are the discriminating rows: the pre-T1 route
+  // drew `.ovl-bar` for them. Anchored on `="` (AGENTS.md: React serialises an omitted prop as "$undefined", so a bare
+  // attribute probe passes in both states).
+  const drawsTheDesign = (body: string): boolean =>
+    body.split('data-design="default"').length - 1 >= 2 && body.includes('class="ovl-bug"');
   check(
-    "overlay smoke: ?style= picks the theme server-side",
-    bug.status === 200 &&
-      bug.body.includes('data-style="bug"') &&
-      bar.body.includes('data-style="bar"'),
+    "overlay smoke: the page draws the sport's one design server-side (data-design on the root and its wrapper, the bug)",
+    plain.status === 200 && drawsTheDesign(plain.body),
   );
-  // R2007 decision 2 (spec 2026-10-15 §4.4): `?template=` names the template, `?style=` stays its alias forever.
-  // Hockey opens on `bug`, so `?template=bar` is the discriminating row (a route ignoring `?template=` lands on bug),
-  // and `?template=bug&style=bar` proves template wins over the alias. Anchored on `="` (AGENTS.md: React serialises an
-  // omitted prop as "$undefined", so a bare attribute probe passes in both states).
-  const viaTemplate = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?template=bar`);
-  const bothParams = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?template=bug&style=bar`);
-  const viaStyle = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?style=bar`);
+  const legacyQueries = ["?template=bar", "?style=bar", "?template=bug&style=bar", "?style=bug", "?style=nonsense"];
+  const changedSomething: string[] = [];
+  let queriesChecked = 0;
+  for (const query of legacyQueries) {
+    const res = await html(anon, `/overlay/fixtures/${entitled.fixtureId}${query}`);
+    queriesChecked++;
+    if (res.status !== 200 || !drawsTheDesign(res.body)) changedSomething.push(`${query} → ${res.status}`);
+  }
   check(
-    `overlay smoke: ?template= picks the template server-side, and wins over ?style= (got ${viaTemplate.status}/${bothParams.status})`,
-    viaTemplate.status === 200 &&
-      viaTemplate.body.includes('data-style="bar"') &&
-      bothParams.status === 200 &&
-      bothParams.body.includes('data-style="bug"'),
-  );
-  check(
-    `overlay smoke: ?style= is still honoured as the alias (got ${viaStyle.status})`,
-    viaStyle.status === 200 && viaStyle.body.includes('data-style="bar"'),
-  );
-  const junk = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?style=nonsense`);
-  check(
-    `overlay smoke: an unusable ?style= falls back rather than taking a club off air (got ${junk.status})`,
-    junk.status === 200 && junk.body.includes('data-style="bug"'),
+    `overlay smoke: ?template= / ?style= change nothing — ${queriesChecked} pre-T1 queries, a retired bar included, each 200 and the same design${changedSomething.length ? ` (changed: ${changedSomething.join(", ")})` : ""}`,
+    queriesChecked === legacyQueries.length && queriesChecked > 0 && changedSomething.length === 0,
   );
 
-  const fr = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?style=bar&lang=fr`);
+  const fr = await html(anon, `/overlay/fixtures/${entitled.fixtureId}?lang=fr`);
   check(
-    "overlay smoke: ?lang= reaches the theme's own copy",
-    fr.status === 200 && fr.body.includes("En direct") && bar.body.includes(">Live<"),
+    "overlay smoke: ?lang= reaches the design's own copy",
+    fr.status === 200 && fr.body.includes("En direct") && plain.body.includes(">Live<"),
   );
 }

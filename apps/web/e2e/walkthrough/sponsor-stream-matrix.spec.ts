@@ -549,7 +549,7 @@ test("O1 OBS, no compositor: the break card shows on the page and NOTHING is rec
   const viewer = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const anon = await viewer.newPage();
-    await anon.goto(`/overlay/fixtures/${fx.fixtureId}?style=bar`);
+    await anon.goto(`/overlay/fixtures/${fx.fixtureId}`);
     await expect(anon.getByTestId("ovl-side-home"), "the overlay page drew the match").toBeVisible({ timeout: NAV_MS });
     expect(await anon.getByTestId("ovl-sponsor-card").count(), "no card before a set ends").toBe(0);
     await sendEvent(api, fx.fixtureId, "volleyball.set.summary", { home: 25, away: 20 });

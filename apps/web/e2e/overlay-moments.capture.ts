@@ -17,11 +17,14 @@
 // collect a sign-off on nothing. So every scene asserts the DOM state it is
 // photographing in the same step, and the final check asserts the files exist,
 // are non-empty, and DIFFER from one another byte-for-byte.
+//
+// Per-sport overlay T1: every sport draws ONE design (the corner bug, for now), and the overlay page reads no
+// `?style=`/`?template=`, so every scene below opens the plain URL. The bar's scenes are shot on the bug, and the bar's
+// own name-ladder scene went with the bar.
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { apiJson } from "./helpers";
 import {
   seedCricketOverlayFixture,
   seedFootballOverlayFixture,
@@ -66,7 +69,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   shots.push(path);
 }
 
-test("cricket — six and out, on the bar", async ({ page, browser }) => {
+test("cricket — six and out", async ({ page, browser }) => {
   test.setTimeout(300_000);
   const rig = await seedCricketOverlayFixture(page);
   const ctx = await browser.newContext({
@@ -74,7 +77,7 @@ test("cricket — six and out, on the bar", async ({ page, browser }) => {
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
   await expect(slab, "nothing replays on mount").toHaveCount(0);
 
@@ -91,7 +94,7 @@ test("cricket — six and out, on the bar", async ({ page, browser }) => {
   await ball(4, { runs: { bat: 6 }, boundary: 6 });
   await settled(view);
   await expect(slab).toHaveAttribute("data-kind", "six");
-  await shoot(view, "cricket-bar-six");
+  await shoot(view, "cricket-bug-six");
   await expect(slab).toHaveCount(0, { timeout: 40_000 });
 
   await ball(5, {
@@ -100,10 +103,10 @@ test("cricket — six and out, on the bar", async ({ page, browser }) => {
   });
   await settled(view);
   await expect(slab).toHaveAttribute("data-tone", "dismissal");
-  // The batter's line and the crease band in ONE frame — the wave's two
+  // The batter's line and the bug's striker line in ONE frame — the wave's two
   // surfaces together, which is what a reviewer actually needs to judge.
   await expect(slab).toContainText("(");
-  await shoot(view, "cricket-bar-out");
+  await shoot(view, "cricket-bug-out");
   await ctx.close();
 });
 
@@ -115,7 +118,7 @@ test("hockey — goal and red card, on the bug", async ({ page, browser }) => {
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
 
   await sendEvent(page.request, rig.fixtureId, "hockey.goal", { by: rig.homeEntrantId, kind: "fg" });
@@ -134,7 +137,7 @@ test("hockey — goal and red card, on the bug", async ({ page, browser }) => {
   await ctx.close();
 });
 
-test("football — a penalty goal names its taker AND says penalty, on the bar", async ({
+test("football — a penalty goal names its taker AND says penalty", async ({
   page,
   browser,
 }) => {
@@ -150,7 +153,7 @@ test("football — a penalty goal names its taker AND says penalty, on the bar",
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
 
   await sendEvent(page.request, rig.fixtureId, "football.goal", {
@@ -170,11 +173,11 @@ test("football — a penalty goal names its taker AND says penalty, on the bar",
   const line = view.locator('[data-testid="overlay-moment-line"]');
   await expect(line).toHaveText(/\S.*·\s*Penalty$/);
 
-  await shoot(view, "football-bar-penalty");
+  await shoot(view, "football-bug-penalty");
   await ctx.close();
 });
 
-test("hockey — a penalty stroke names its taker AND says stroke, on the bar", async ({
+test("hockey — a penalty stroke names its taker AND says stroke", async ({
   page,
   browser,
 }) => {
@@ -190,7 +193,7 @@ test("hockey — a penalty stroke names its taker AND says stroke, on the bar", 
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
   const line = view.locator('[data-testid="overlay-moment-line"]');
 
@@ -204,7 +207,7 @@ test("hockey — a penalty stroke names its taker AND says stroke, on the bar", 
   await settled(view);
   await expect(slab).toHaveAttribute("data-kind", "goal");
   await expect(line, "an open-play goal must carry the name ALONE").not.toHaveText(/·/);
-  await shoot(view, "hockey-bar-goal-openplay");
+  await shoot(view, "hockey-bug-goal-openplay");
   await expect(slab).toHaveCount(0, { timeout: 40_000 });
 
   await sendEvent(page.request, rig.fixtureId, "hockey.goal", {
@@ -218,56 +221,12 @@ test("hockey — a penalty stroke names its taker AND says stroke, on the bar", 
   // and is never hard-coded; the suffix is the English dictionary's own words
   // for `overlay.moment.goalKind.stroke`.
   await expect(line).toHaveText(/\S.*·\s*Penalty stroke$/);
-  await shoot(view, "hockey-bar-penalty-stroke");
+  await shoot(view, "hockey-bug-penalty-stroke");
   await ctx.close();
 });
 
-test("§1's ladder — a name the cell cannot hold falls to its three-letter code", async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(300_000);
-  // W2-F45. `_THEMES.md` §1: "a name longer than the cell can hold at 45 px
-  // falls to the entrant's short name, then to the three-letter code; this is
-  // the only size step." W1 rendered `side.name` unconditionally, so at
-  // 1920×1080 the home name ran 376 px past its cell (339→1438 in 297→1062),
-  // the home SCORE painted inside the away cell, and the away name reached
-  // 2000 — across the brand mark at 1708 and off the canvas.
-  //
-  // BOTH SIDES LONG, because that is the only arrangement that reproduces it:
-  // with one long name and one short one the long side simply grows and the
-  // short one shrinks, and nothing spills (measured, `stream-overlay.spec.ts`).
-  // This is therefore the frame to sign off — the one the defect lived in.
-  const rig = await seedFootballOverlayFixture(page);
-  for (const [id, name] of [
-    [rig.homeEntrantId, "Royal Kingsbridge & Wandsworth Wanderers Athletic Club Reserves"],
-    [rig.awayEntrantId, "Northbridge Athletic & Riverside Wanderers Reserve XI"],
-  ] as const) {
-    // Before the first public read: `getPublicFixture` caches for 30 s and the
-    // overlay page takes its entrant names from it.
-    const res = await apiJson(page.request, `/api/v1/entrants/${id}`, "PATCH", {
-      display_name: name,
-    });
-    if (res.status >= 300) throw new Error(`ladder scene: PATCH -> ${res.status}`);
-  }
-  const ctx = await browser.newContext({
-    storageState: { cookies: [], origins: [] },
-    viewport: { width: 1920, height: 1080 },
-  });
-  const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-
-  const home = view.locator('[data-testid="ovl-side-home"] [data-testid="ovl-team-name"]');
-  const away = view.locator('[data-testid="ovl-side-away"] [data-testid="ovl-team-name"]');
-  await expect(home).toBeVisible({ timeout: 30_000 });
-  await expect(home).toHaveText("ROY", { timeout: 15_000 });
-  // Different codes, so the picture cannot be of a bar showing one side twice.
-  // The "a name that fits is left alone" pair is the spec's, not a scene: it
-  // needs a second fixture and would photograph as an ordinary bar.
-  await expect(away).toHaveText("NOR");
-  await shoot(view, "bar-name-ladder");
-  await ctx.close();
-});
+// "§1's ladder" (W2-F45) was a scene here: the bar's `.ovl-team-name` stepping a too-long name down to its code. The
+// bar is gone (per-sport overlay T1); the bug draws the code, and `overlay-gallery.spec.ts` check 4d measures its fit.
 
 test("reduced motion — the slab still appears, it just does not slide", async ({ page, browser }) => {
   test.setTimeout(300_000);
@@ -278,7 +237,7 @@ test("reduced motion — the slab still appears, it just does not slide", async 
     reducedMotion: "reduce",
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   await sendEvent(page.request, rig.fixtureId, "hockey.goal", { by: rig.homeEntrantId, kind: "fg" });
   await settled(view);
   await shoot(view, "hockey-bug-goal-reduced");
@@ -289,7 +248,8 @@ test.afterAll(() => {
   if (!DIR) return;
   // The gate's own vacuous modes, both closed here: no file, an empty file, or
   // several identical pictures.
-  expect(shots.length, "no scene captured — the harness errored before shooting").toBeGreaterThan(8);
+  // Eight scenes since the bar's name-ladder scene went (per-sport overlay T1): every one of them, or the gate fails.
+  expect(shots.length, "no scene captured — the harness errored before shooting").toBeGreaterThanOrEqual(8);
   const digests = new Map<string, string>();
   for (const path of shots) {
     expect(existsSync(path), `${path} was never written`).toBe(true);

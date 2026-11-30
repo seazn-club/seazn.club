@@ -660,21 +660,25 @@ test("E2 second camera loss: live → reconnecting → live → reconnecting →
   }
 });
 
-test("E4 another sport — cricket (template=bar) and badminton (template=bug): E1's sequence, each row, the bug on top", async ({ page, browser }) => {
+// Per-sport overlay T1: one design per sport, and the page reads no `?template=` — so the session names no theme here, and
+// what is held is the design each sport's page draws (`data-design` on the root and on the design's own wrapper).
+// Cricket because it opened on the bar before T1; badminton as the second sport, two because each costs a composed
+// session on the stream pool (E1 is hockey's).
+test("E4 another sport — cricket and badminton, each on its sport's design: E1's sequence, each row, the bug on top", async ({ page, browser }) => {
   test.setTimeout(2 * (SEED_MS + POOL_HOLD.holdMs));
   let sports = 0;
-  for (const [sport, seed, template] of [
-    ["cricket", seedCricketOverlayFixture, "bar"],
-    ["badminton", seedBadmintonOverlayFixture, "bug"],
+  for (const [sport, seed] of [
+    ["cricket", seedCricketOverlayFixture],
+    ["badminton", seedBadmintonOverlayFixture],
   ] as const) {
     const rig = await seed(page);
-    const c = await composedSession(page, rig, { themeId: template });
-    expect(c.overlayUrl.searchParams.get("template"), `${sport}: the producer resolved the session's template`).toBe(template);
+    const c = await composedSession(page, rig);
     const cef = await cefBrowser(browser);
     try {
       const script = await scriptPhase(cef.context, c.overlayUrl.origin);
       expect((await cef.page.goto(pathOf(c.overlayUrl)))?.status(), sport).toBe(200);
-      await expect(cef.page.getByTestId("ovl-template"), sport).toHaveAttribute("data-template", template);
+      await expect(cef.page.getByTestId("ovl-root"), sport).toHaveAttribute("data-design", "default");
+      await expect(cef.page.getByTestId("ovl-template"), sport).toHaveAttribute("data-design", "default");
       const steps = await walk(cef.page, script, "live", ["live", "frozen", "reconnecting", "live", "final"], `E4 ${sport}`);
       expect(steps, sport).toBe(5);
       sports++;
@@ -1039,6 +1043,10 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
 
   // 2. A stored choice — the score, a style that is not the sport's default, and 2.5 s — through the settings PUT, which Stage A keeps.
   //    It persists (read back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
+  // Per-sport overlay T1: the registry holds ONE template (`bug`), so a style that is not the sport's default does not exist —
+  // `find` is undefined by construction. Everything above runs live; the pick and the steps after it are owed to T7 (acceptance:
+  // `grep -a -rn "owed to T7" apps/web/e2e` = 0).
+  test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
   const sport = await sportOf(rig.fixtureId);
   const other = templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!.id;
   await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: other, overlayDelayMs: 2500 });
@@ -1297,7 +1305,7 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
   try {
     const anon = await obs.newPage();
     await anon.setViewportSize(VIEWPORT);
-    await anon.goto(`/overlay/fixtures/${rig.fixtureId}?template=bug`);
+    await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
     const code = (p: Page, scope: string, side: "home" | "away") => p.locator(`${scope} [data-testid="ovl-side-${side}"] .ovl-bug-code`).first();
     await expect(code(anon, "", "home")).toBeVisible({ timeout: 30_000 });
     const aired = [(await code(anon, "", "home").innerText()).trim(), (await code(anon, "", "away").innerText()).trim()];
