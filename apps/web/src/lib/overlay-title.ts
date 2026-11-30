@@ -1,5 +1,5 @@
 // lib/overlay-title.ts — the overlay page's title channel as one contract, capture-overlay-title.v1 (sponsor airtime proof
-// spec 2026-11-30 §6.3, §7.3; web plan T1, R61). Client-safe (zod only): the overlay page that will write the card words
+// spec 2026-11-30 §6.3, §7.3; web plan T1, R61). Client-safe (zod and the import-free moment-id authority): the overlay page that will write the card words
 // (overlay plan T4b) imports these constants, so this module never imports the server's capture-schemas.ts.
 //
 // The page writes one word into `document.title` and the phone reads it. Stage A's four health words (ready, alive:<n>,

@@ -24,11 +24,13 @@ import { carouselMomentId } from "@/components/overlay/sponsor-card";
 import { sponsorMomentId } from "@/lib/sponsor-moment-id";
 import { CaptureOverlayTitle, OVERLAY_TITLE_HOLD_MS, OVERLAY_TITLE_MAX_LENGTH, OVERLAY_TITLE_WORDS } from "@/lib/overlay-title";
 import { RelayAiring } from "@/server/api-v1/schemas";
-import { isFrameMomentId } from "@/server/sponsors/airings";
+import { AIRING_HOLD_MS, isFrameMomentId } from "@/server/sponsors/airings";
 
 type Json = Record<string, unknown>;
 
 const CONTRACTS = resolve(import.meta.dirname, "../../../../../../docs/contracts");
+/** Stage A's only title writer (§6.3: "overlay-health.ts stays the only title writer"), read as SOURCE for the static sweep. */
+const OVERLAY_HEALTH_SRC = resolve(import.meta.dirname, "../../../components/overlay/live/overlay-health.ts");
 const FILE = "capture-overlay-title.v1.json";
 const ID = `https://seazn.club/contracts/${FILE}`;
 const file = (): Json => JSON.parse(readFileSync(resolve(CONTRACTS, FILE), "utf8")) as Json;
@@ -182,9 +184,12 @@ describe("capture-overlay-title.v1: the title channel, held to the spec", () => 
     expect(STALE_AFTER_MS).toBe(props.staleAfterMs!.const);
     expect(ALIVE_EVERY_MS).toBe(props.aliveEveryMs!.const);
     expect(OVERLAY_TITLE_HOLD_MS).toBe(props.titleHoldMs!.const);
-    // D1: a word holds far below a card's shortest hold (a minor break, 8 s) and above one 60 Hz frame.
+    // D1: a word holds far below a card's shortest hold (read off the airing writer's declaration, so a shorter hold — overlay
+    // T4's chip, plan D10 — moves this bound with it) and above one 60 Hz frame.
+    const holds = Object.values(AIRING_HOLD_MS);
+    expect(holds.length, "premise: the writer declares holds").toBeGreaterThan(0);
     expect(props.titleHoldMs!.const as number).toBeGreaterThan(1000 / 60);
-    expect(props.titleHoldMs!.const as number).toBeLessThan(8_000);
+    expect(props.titleHoldMs!.const as number).toBeLessThan(Math.min(...holds));
   });
 
   it("Stage A's page writes only contract words: ready, alive, stale and fresh, through drawn → beats → silence → fresh → stale", () => {
@@ -226,6 +231,28 @@ describe("capture-overlay-title.v1: the title channel, held to the spec", () => 
       "seazn-overlay:ready", "seazn-overlay:alive:1", "seazn-overlay:alive:2", "seazn-overlay:alive:3", "seazn-overlay:stale",
       "seazn-overlay:fresh", "seazn-overlay:alive:4", "seazn-overlay:stale", "seazn-overlay:fresh",
     ]);
+  });
+
+  it("every title literal in Stage A's writer is a contract word: overlay-health.ts's source, all four, counted (paths the sequence never reaches included)", () => {
+    const { admits } = validator();
+    // Comments removed (its header lists the words without quotes, as `<n>` placeholders): only code literals count.
+    const code = readFileSync(OVERLAY_HEALTH_SRC, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+    const literals = [...code.matchAll(/(["'`])(seazn-overlay:[^"'`]*)\1/g)].map((m) => m[2]!);
+    const words = new Set<string>();
+    let checked = 0;
+    for (const literal of literals) {
+      // A template's `${…}` is the count: substitute the first count the page writes.
+      const title = literal.replace(/\$\{[^}]*\}/g, "1");
+      expect(admits("", title), `the file admits ${literal} (as ${title})`).toBe(true);
+      const matched = wordsOf(title);
+      expect(matched, `${literal} is exactly one word`).toHaveLength(1);
+      words.add(matched[0]!);
+      checked++;
+    }
+    expect(checked, "title literals in overlay-health.ts").toBe(4);
+    expect([...words].sort()).toEqual([...SPEC_HEALTH_WORDS].sort());
+    // The prefix appears nowhere else in its code (a title built some other way would escape the literal scan).
+    expect(code.split("seazn-overlay:").length - 1, "every prefix occurrence is one of the four literals").toBe(4);
   });
 
   it("the page's largest count is still a contract word: alive at Number.MAX_SAFE_INTEGER is admitted and under the cap", () => {
@@ -312,11 +339,17 @@ describe("capture-overlay-title.v1: the title channel, held to the spec", () => 
       "Card words are not health", "makes no stale page fresh",
       "While the page's own health is stale it writes no card word",
       "On fresh, the page writes a card-off for each card that was on before stale and ended while stale, then the card-on of the card then on air, if any",
+      // Review m1: the resync words share the one coalescing queue, behind the health word.
+      "These resync words go through the same queue as every card word, behind the fresh health word",
+      "one queue keeps the order and the drain rule",
+      "a resync card-off still unsent when the resync card-on is queued is replaced by it, which costs nothing",
       // A repeat card-on (overlay team, after bf2c7b9b).
       "A repeat card-on for the same (session, momentId) is the same airing",
       "no second row", "started_at unchanged", "no second capture", "no restarted times",
-      // A card that ended while stale.
-      "ends at its explicit end", "else at started_at + hold_ms",
+      // A card that ended while stale. Review m2: hold_ms is the SERVER's crediting rule; the phone has its own end.
+      "on the server (its crediting rule; the phone has no hold_ms), its credit ends at its explicit end",
+      "else at started_at + hold_ms",
+      "on the phone, it ends at its card-off on fresh, else at the next card-on or the phone's own cap",
       // m12: phones in the field.
       "reads one as no signal",
     ];
