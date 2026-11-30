@@ -90,6 +90,33 @@ describe.skipIf(!HAS_DB)("audit ledger (PROMPT-63)", () => {
     expect(ledger.canonical_spec).toContain("sha256");
   });
 
+  // R55/R56 (review M6): the signed export carries the Correct's link. It names an event by id, so every event carries
+  // its own id too: otherwise neither `voids_event_id` nor `replaces_event_id` points at anything in the file.
+  it("a Correct's replacement names the event it replaces, every event names its own id, and the chain still verifies", async () => {
+    const { auth, fixtureId } = await seedFixture("pro");
+    const start = await appendEvent(auth.orgId, fixtureId, 0, { type: "core.start", payload: {} });
+    const original = await appendEvent(auth.orgId, fixtureId, 1, {
+      type: "generic.result",
+      payload: { p1Score: 2, p2Score: 1 },
+    });
+    const corrected = await appendEvent(auth.orgId, fixtureId, 2, {
+      type: "generic.result",
+      payload: { p1Score: 2, p2Score: 0 },
+      replaces: original.event.id,
+    });
+    const originalId = original.event.id;
+    const ledger = await readAuditLedger(auth, fixtureId);
+    expect(ledger.events.map((e) => [e.seq, e.id, e.type, e.voids_event_id, e.replaces_event_id])).toEqual([
+      [1, start.event.id, "core.start", null, null],
+      [2, originalId, "generic.result", null, null],
+      [3, corrected.void!.event.id, "core.void", originalId, null],
+      [4, corrected.event.id, "generic.result", null, originalId],
+    ]);
+    // The link is outside the chain's canonical (V565), so carrying it changes no hash.
+    expect(ledger.verified).toBe(true);
+    expect(ledger.canonical_spec).not.toContain("replaces_event_id");
+  });
+
   it("localises a tampered row (direct DB mutation bypassing the append path)", async () => {
     const { auth, fixtureId } = await seedFixture("pro");
     await appendEvent(auth.orgId, fixtureId, 0, {

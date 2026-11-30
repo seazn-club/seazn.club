@@ -16,7 +16,7 @@ The download needs a plan that includes it, or an **Event Pass** for that compet
 The file holds:
 
 - the fixture, with its number, sides and status
-- every event, with its type, what it recorded, who recorded it and when, the event it voids if it is a void, and its hashes
+- every event, with its id, its type, what it recorded, who recorded it and when, the event it voids if it is a void, the event it replaces if it is a correction, and its hashes
 - `head_hash`, the hash of the last event, and `verified`, which is `true` when the chain is intact
 - `signature`, described next
 

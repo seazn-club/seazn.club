@@ -23,6 +23,7 @@ import {
   type PositionGroupIn,
 } from "@/components/v2/lineup-editor";
 import { ScoringErrorBoundary } from "@/components/v2/scoring-error-boundary";
+import { ledgerAtStateTip, ledgerTip } from "@/components/v2/ledger-catchup";
 import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
 import {
   FixtureStreamPanel,
@@ -645,6 +646,10 @@ export function FixtureConsole({
   const router = useRouter();
   const [live, setLive] = useState<LiveState>(initialState);
   const [events, setEvents] = useState<EventIn[]>(initialEvents);
+  // The seqs of the pair on screen, for `resync`'s order guard (#1336 round 2, n3). A ref, not derived from `live` /
+  // `events` inside the callback: `resync` is keyed on `fixture.id` alone (see `handlePadEvents`), so it must read the
+  // latest pair without re-creating itself on every landing.
+  const shownSeqs = useRef({ state: initialState.last_seq, ledger: ledgerTip(initialEvents) });
   const [error, setError] = useState<string | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -724,10 +729,19 @@ export function FixtureConsole({
           ? null
           : setTimeout(() => controller.abort(new Error(`resync exceeded its ${budget}ms budget`)), budget);
       try {
-        const [state, all] = await Promise.all([
+        const readLedger = () =>
+          apiV1<EventIn[]>(`/api/v1/fixtures/${fixture.id}/events?since_seq=0`, { signal: controller?.signal });
+        const [state, first] = await Promise.all([
           apiV1<LiveState>(`/api/v1/fixtures/${fixture.id}/state`, { signal: controller?.signal }),
-          apiV1<EventIn[]>(`/api/v1/fixtures/${fixture.id}/events?since_seq=0`, { signal: controller?.signal }),
+          readLedger(),
         ]);
+        // The pair is CONCURRENT, so the ledger can be read before an event
+        // `/state` already counts — and a decided `/state` takes the pad off the
+        // page, so the ending's own ack never fires the resync that would have
+        // caught it up (#1336: the activity panel's newest row stayed the
+        // sanction). Re-read until the ledger reaches `/state`'s tip, bounded;
+        // see `ledger-catchup.ts`.
+        const all = await ledgerAtStateTip(first, state, readLedger, controller?.signal);
         // Never write a 200 whose body never arrived (G1 review round 2). A
         // connection dropped mid-body WITHOUT an abort (undici `TypeError:
         // terminated`) fails `apiV1`'s body parse, which defaults to `{}` —
@@ -742,6 +756,14 @@ export function FixtureConsole({
         if (state === null || typeof state !== "object" || !Array.isArray(all)) {
           throw Object.assign(new Error(), { name: "ResyncShapeError" });
         }
+        // Never land a pair OLDER than the one on screen (#1336 round 2, n3). Resyncs overlap — a pad ack's, a write's
+        // own, a tab return's — and the wire can answer them out of order. `last_seq` only grows: the ledger is
+        // append-only and every `match_states.last_seq` writer takes it from the ledger. So a pair below what is shown
+        // was read earlier, and landing it would put back exactly the stale ledger the catch-up above exists to
+        // prevent. Not a failure — what is on screen is newer — so it returns rather than throws. An EQUAL pair
+        // lands: a status can change at the same seq (an award cleared at last_seq 0).
+        if (state.last_seq < shownSeqs.current.state || ledgerTip(all) < shownSeqs.current.ledger) return;
+        shownSeqs.current = { state: state.last_seq, ledger: ledgerTip(all) };
         setLive(state);
         setEvents(all);
       } finally {

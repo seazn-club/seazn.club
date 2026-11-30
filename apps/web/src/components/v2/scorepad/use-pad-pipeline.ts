@@ -326,6 +326,7 @@ import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
 import {
   boundTo,
+  correctionsOf,
   depth,
   enqueue,
   enqueueHeld,
@@ -334,6 +335,7 @@ import {
   recordAttempt,
   releaseHeld,
   restampBehindDropped,
+  settleCorrectionsOf,
   stillHeld,
   takeBackHeld,
 } from "./queue";
@@ -385,6 +387,26 @@ export const DOUBLE_SUBMIT_WINDOW_MS = 250;
  * one has a side it can fail on.
  */
 export const HUMAN_FASTEST_REPEAT_MS = 350;
+
+/** The last action the double-submit guard accepted (`admitAction`). */
+type AcceptedAction = { type: string; payload: unknown; at: number };
+
+/**
+ * Review finding 2's double-submit guard, the ONE copy (R55 review M8: `submit`, `submitHeld` and `submitCorrection` each
+ * carried it inline, so a fix to one could miss the others — R7-42 already shipped once against the copy no real tap
+ * reached). Refuses an action identical in (type, payload) — structurally, via pipeline.ts's `deepEqual` — to the last
+ * accepted one within `DOUBLE_SUBMIT_WINDOW_MS`, and otherwise records it as the last accepted. Synchronous: a caller
+ * runs it before its first `await`, so two calls in the SAME tick (two handlers bound to one press) meet the window too.
+ * Returns whether the action may go on; the caller shows a refusal (R7-42/R7-30: never silently).
+ */
+function admitAction(lastAccepted: { current: AcceptedAction | null }, type: string, payload: unknown, now: number): boolean {
+  const last = lastAccepted.current;
+  if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+    return false; // identical action accepted too recently — likely one physical tap read twice
+  }
+  lastAccepted.current = { type, payload, at: now };
+  return true;
+}
 
 // A stable module-level fallback, not `params.auth ?? { kind: "session" }`
 // inline at call time — the latter would allocate a NEW object every render
@@ -1371,7 +1393,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // pipeline.ts's own deepEqual (structural, not reference — a fresh object
   // literal per render must still compare equal). ONE mechanism: an identical
   // action within DOUBLE_SUBMIT_WINDOW_MS of the last accepted one is
-  // refused. `submit`/`submitHeld` write `lastAccepted` synchronously, before
+  // refused. `submit`/`submitHeld`/`submitCorrection` write `lastAccepted` (`admitAction`, the one copy) synchronously, before
   // their first `await`, so the window also catches two calls landing in the
   // SAME tick (two bound handlers firing for one press). A same-tick latch
   // (`submitInFlight`) used to sit in front of it and could only ever fire
@@ -1380,7 +1402,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // store was slow (review m-1, removed). The window never fires for two
   // DIFFERENT actions, and is short enough that two genuinely separate
   // identical actions (two dot balls in a row) both still land.
-  const lastAccepted = useRef<{ type: string; payload: unknown; at: number } | null>(null);
+  const lastAccepted = useRef<AcceptedAction | null>(null);
 
   // S12/#421 — the last successfully computed fold, the "last good state" a
   // violating optimistic guess degrades to below rather than ever throwing
@@ -1715,6 +1737,27 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, commitPendingEnvelopes],
   );
 
+  // Review I-2/I-A + R55 follow-up m1 (#1336) — entries that leave WITHOUT landing: `left` (already out of the queue:
+  // a refusal, or an own Correct target found never to have landed), `followers` (bound to them, dropped here), and
+  // every Correct queued against any of them, settled durably (`settleCorrectionsOf`: its link removed, its bound void
+  // deleted). All of their rows leave in the synchronous step that reads `snapshot`, and everything behind any of them
+  // is re-aimed in ONE pass, so a tap behind an unsent void lands at the slot the void would have taken.
+  const dropUnlanded = useCallback(
+    async (snapshot: readonly PendingEvent[], left: readonly string[], followers: readonly string[]): Promise<void> => {
+      const unlanded = new Set([...left, ...followers]);
+      const { boundVoids } = correctionsOf(snapshot, unlanded);
+      const gone = new Set([...unlanded, ...boundVoids]);
+      const order = releaseRows(snapshot, gone);
+      // Through the queue's own write (review rr5), so it waits its turn: a re-aim already reading a follower (it sits
+      // behind a taken-back tap) would otherwise write it back after this delete, and it would drain alone after all.
+      for (const followerId of followers) await markDropped(store, followerId);
+      await settleCorrectionsOf(store, unlanded, null);
+      if (followers.length > 0 || boundVoids.length > 0) await refreshDepth();
+      await reaimBehind(order, gone);
+    },
+    [store, releaseRows, reaimBehind, refreshDepth],
+  );
+
   const runDrain = useCallback(async () => {
     // Wait out an already-running drain — never two loops on the store at
     // once — and, if it stopped on an EMPTY read, make a pass of our own.
@@ -1779,8 +1822,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // R55 — a Correct's replacement goes out with its bound void as ONE request: the void entry right behind it
         // (`submitCorrection` queues the two in one step). It is never sent on its own while the replacement is queued.
         // Absent (a record from before R55, or a void the tab lost after its pair was answered), the replacement still
-        // carries everything the request needs.
-        const boundVoid =
+        // carries everything the request needs. `let`: a Correct whose original never reached the server sends neither
+        // (below).
+        let boundVoid =
           next.replaces !== undefined && queued[1]?.type === "core.void" && queued[1].dropWith === next.idempotencyKey
             ? queued[1]
             : undefined;
@@ -1820,7 +1864,20 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               const withTarget = mergeEnvelopesIntoLedger(ledgerEventsRef.current, [resolution.envelope]);
               if (withTarget.length !== ledgerEventsRef.current.length) commitLedgerEvents(withTarget);
             }
-            if (resolution.kind === "unresolvable-permanent") {
+            if (resolution.kind === "unresolvable-permanent" && next.replaces !== undefined) {
+              // R55 review M2 — the event this Correct replaces never reached the server: it was this pad's own tap,
+              // queued when the Correct was made, then refused (`resolveVoidTargetId` answers permanent only for an own
+              // target that is in no ledger and was never acked). There is nothing to retire; the correction is the
+              // scorer's latest word on that tap, recorded as a plain append, its bound void unsent. The refusal
+              // normally settled this already, durably (`dropUnlanded`, below); this is the backstop for the one
+              // Correct it could not see — written while the refusal's read of the queue was in flight — settled the
+              // same way, by the same path.
+              await dropUnlanded(queued, [next.replaces], []);
+              boundVoid = undefined;
+              const plain: PendingEvent = { ...next };
+              delete plain.replaces;
+              eventToSend = plain;
+            } else if (resolution.kind === "unresolvable-permanent") {
               // Never silently dropped — the exact defect this pass fixes.
               // Surfaced exactly like any other permanent rejection, and
               // removed so it is not retried forever against a target that
@@ -1852,7 +1909,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               stalled = true;
               break;
             }
-            if (resolution.eventId !== targetId) {
+            if ((resolution.kind === "resolved" || resolution.kind === "same") && resolution.eventId !== targetId) {
               eventToSend =
                 next.type === "core.void" ? { ...next, payload: { event_id: resolution.eventId } } : { ...next, replaces: resolution.eventId };
             }
@@ -2018,6 +2075,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             }
           }
           commitPendingEnvelopes(remaining);
+          // R55 follow-up m1 (#1336) — a Correct made while this event was still queued names it by its key: record,
+          // durably, the seq it landed at, so the Correct finds the server's row after a reload too (`settleCorrectionsOf`).
+          await settleCorrectionsOf(store, new Set([next.idempotencyKey]), acked.seq);
           void reconcileAfterAck(withAck);
           // W2c Task 15: an answer naming a newer rules version (a replayed answer to a tap recorded before a
           // correction, or a write that raced one): the format moved under this pad — reload it before the next tap.
@@ -2045,18 +2105,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           });
           const queuedAfter = await store.list();
           const followers = boundTo(queuedAfter, next.idempotencyKey);
-          const gone = new Set([next.idempotencyKey, ...followers]);
-          const order = releaseRows([next, ...queuedAfter], gone);
-          // Through the queue's own write (review rr5), so it waits its turn: a
-          // re-aim already reading a follower (it sits behind a taken-back tap)
-          // would otherwise write it back after this delete, and it would drain
-          // alone after all.
-          for (const followerId of followers) await markDropped(store, followerId);
-          if (followers.length > 0) await refreshDepth();
-          // Review I-2: the refused entry and its followers never land, so the
-          // entries behind them move down into the slots they freed — left
-          // where they were stamped they claim a seq the ledger never reaches.
-          await reaimBehind(order, gone);
+          // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
+          // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
+          // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
+          await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers);
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.
@@ -2092,7 +2144,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     });
     drainInFlight.current = run;
     await run;
-  }, [store, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind]);
+  }, [store, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
@@ -2217,15 +2269,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // ahead of them leaves without landing: `runDrain` for a refusal or a
       // dead-lettered undo (review I-2), `dropHeldSubmission` for a take-back
       // (review I-B).
-      const isSameAction = (o: { type: string; payload: unknown } | null): boolean =>
-        o !== null && o.type === type && deepEqual(o.payload, payload);
-      const now = Date.now();
-      const last = lastAccepted.current;
-      // `last !== null` first, so it narrows `last` for BOTH the isSameAction
-      // call and the `.at` read that follows — `isSameAction`'s own null
-      // check is a plain boolean return, not a type predicate, so it cannot
-      // narrow `last` for TypeScript on its own.
-      if (last !== null && isSameAction(last) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+      if (!admitAction(lastAccepted, type, payload, Date.now())) {
         // R7-42/R7-30 — still refused, but no longer SILENTLY: "the pad
         // silently records less than the scorer did" was the exact defect
         // this guard shipped as. Client-only code, no ENGINE_ERROR_KEY/
@@ -2236,7 +2280,6 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return; // identical action accepted too recently — likely one physical tap read twice
       }
-      lastAccepted.current = { type, payload, at: now };
       // W3 task 1 — the TIP plus what is already in flight, never the
       // count. See `ledgerTipSeq` above: over a sparse {1,2,4} the count
       // claims seq 3, a slot the server already filled, and earns a 409
@@ -2321,11 +2364,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      const isSameAction = (o: { type: string; payload: unknown } | null): boolean =>
-        o !== null && o.type === type && deepEqual(o.payload, payload);
-      const now = Date.now();
-      const last = lastAccepted.current;
-      if (last !== null && isSameAction(last) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+      if (!admitAction(lastAccepted, type, payload, Date.now())) {
         // R7-42/R7-30 — the SAME visible-refusal fix as submit() above.
         // `submitHeld` is the copy every real v3 tap actually calls
         // (createSkinDispatch's `heldSubmit`, pad-host.tsx), so a fix that
@@ -2333,12 +2372,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // same-TICK repeat (two handlers bound to one physical press, a
         // `dblclick`-shaped pair, a re-render that re-invokes the dispatch)
         // is refused HERE too, and just as visibly (R7-46): `lastAccepted`
-        // is written below before the first `await`, so the repeat is
-        // inside the window by construction.
+        // is written by `admitAction` before the first `await`, so the repeat
+        // is inside the window by construction.
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return null; // identical action accepted too recently — same guard submit() uses
       }
-      lastAccepted.current = { type, payload, at: now };
       // W3 task 1 — the SECOND `expected_seq` copy of this cursor, and the
       // one that matters most: `submitHeld` is what `createSkinDispatch`'s
       // `heldSubmit` routes every real v3 tap through (see the R7-42 note
@@ -2392,14 +2430,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       holdMs: number,
       onDue: () => void,
     ): Promise<{ heldId: string; heldUntil: number } | null> => {
-      const now = Date.now();
-      const last = lastAccepted.current;
-      if (last !== null && last.type === type && deepEqual(last.payload, payload) && now - last.at < DOUBLE_SUBMIT_WINDOW_MS) {
+      if (!admitAction(lastAccepted, type, payload, Date.now())) {
         // `submitHeld`'s refusal, as visibly: a double tap on Correct makes one Correct.
         setLastRejection({ code: "DOUBLE_SUBMIT", message: "" });
         return null;
       }
-      lastAccepted.current = { type, payload, at: now };
       const nextExpectedSeq = ledgerTipSeq(ledgerEventsRef.current) + pendingEnvelopesRef.current.size;
       const createdAt = new Date().toISOString();
       const replacement: PendingEvent = {

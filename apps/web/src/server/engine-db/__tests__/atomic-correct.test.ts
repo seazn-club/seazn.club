@@ -21,10 +21,11 @@
 // code under test.
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { foldMatchWithStoppage, outcomeOf, summaryOf, type EventEnvelope } from "@seazn/engine/core";
+import { EngineError, foldMatchWithStoppage, outcomeOf, summaryOf, type EventEnvelope, type LineupPair } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import { makeEnvelope, onePlayEvent } from "@seazn/engine/testkit";
+import { buildWalk, forEachSportAsync, lineupFromCatalog, makeEnvelope, onePlayEvent } from "@seazn/engine/testkit";
+import { PUSH_AFTER_DELETE_BOUND_MS } from "@/lib/cache";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { requireFixtureActor, type AuthCtx } from "@/server/api-v1/auth";
@@ -38,6 +39,26 @@ const HAS_DB = !!process.env.DATABASE_URL;
 
 // A device link's secret is sealed at mint: a throwaway key of this file's own (device-links.test.ts's reasoning).
 vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex"));
+
+// R55 review M4: every realtime push a write sends goes through ONE `broadcast()` (hub-cache-invalidation.test.ts's
+// reasoning), so the spy counts them. It sends nothing: a local run must never push to a live realtime project.
+const broadcast = vi.hoisted(() =>
+  vi.fn(async (messages: ReadonlyArray<{ topic: string; payload: unknown }>, label: string) => {
+    void messages;
+    void label;
+  }),
+);
+vi.mock("@/lib/realtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/realtime")>();
+  return {
+    ...actual,
+    broadcast,
+    publishDivisionUpdate: (divisionId: string, reason: Parameters<typeof actual.publishDivisionUpdate>[1]) =>
+      broadcast(actual.divisionMessages(divisionId, reason), `division ${divisionId}`),
+    publishFixtureUpdate: (fixtureId: string, reason: Parameters<typeof actual.publishFixtureUpdate>[1]) =>
+      broadcast([actual.fixtureMessage(fixtureId, reason)], `fixture ${fixtureId}`),
+  };
+});
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -502,5 +523,222 @@ describe.skipIf(!HAS_DB)("R55 — every sport's play event corrects in one trans
     expect(skipped, "only chess has no undecided play event").toEqual(["boardgame"]);
     expect(checked).toEqual(expect.arrayContaining(["tennis", "cricket", "football", "carrom"]));
     expect(checked.length, "sports checked").toBe(builtinModules.length - 1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// R55 review follow-ups (M4, M5)
+// ---------------------------------------------------------------------------
+
+/** The engine's own generator (`buildWalk`, the module's `arbitraryEvent`) played to its FIRST decision, under the
+ *  scene's cfg and lineups: the first seed whose stream the write path's strict fold accepts event by event, and whose
+ *  deciding event is the sport's own (a forfeit or an abandon decides too, but is no Correct-able play). Null when no
+ *  seed in 1..40 gets there. The rules are the module's; nothing here is typed per sport. */
+function decidingStream(m: AnySportModule, cfg: unknown, lineups: LineupPair): { type: string; payload: unknown }[] | null {
+  for (let seed = 1; seed <= 40; seed++) {
+    let walk: EventEnvelope[];
+    try {
+      walk = buildWalk(m as never, cfg as never, lineups, seed, 3000).events;
+    } catch {
+      continue; // a draw the generator cannot finish under these lineups; the next seed
+    }
+    const evs = walk.map((e, i) => makeEnvelope(i + 1, { type: e.type, payload: e.payload }));
+    for (let i = 0; i < evs.length; i++) {
+      let folded: unknown;
+      try {
+        folded = foldMatchWithStoppage(m as never, cfg as never, lineups, evs.slice(0, i + 1), { strictFromSeq: i + 1 });
+      } catch {
+        break;
+      }
+      if (outcomeOf(m as never, folded as never) !== null) {
+        if (!evs[i]!.type.startsWith("core.")) return evs.slice(0, i + 1).map((e) => ({ type: e.type, payload: e.payload }));
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+/** A full team sheet for both sides, as the organiser's sheet saves it (`append-event.test.ts`'s `seedSheets`): the sport's
+ *  own catalog slots (`lineupFromCatalog`), each a real person in this org. With no sheet a cricket side has no batters to
+ *  send in after a wicket, and the generator cannot play a chase to its last ball. */
+async function seedTeamSheets(s: Scene): Promise<void> {
+  for (const entrantId of [s.home, s.away]) {
+    for (const slot of lineupFromCatalog(s.m.positions, entrantId).slots) {
+      const [{ id: personId }] = await sql<{ id: string }[]>`
+        insert into persons (org_id, full_name) values (${s.orgId}, ${`${slot.personId} ${randomUUID().slice(0, 4)}`}) returning id`;
+      await sql`insert into entrant_members (entrant_id, person_id, org_id) values (${entrantId}, ${personId}, ${s.orgId})`;
+      await sql`
+        insert into lineups (fixture_id, entrant_id, person_id, org_id, slot, position_key, order_no, roles)
+        values (${s.fixtureId}, ${entrantId}, ${personId}, ${s.orgId}, ${slot.slot}, ${slot.positionKey ?? null},
+                ${slot.orderNo}, ${sql.json((slot.roles ?? []) as never)})`;
+    }
+  }
+}
+
+describe.skipIf(!HAS_DB)("R55 review M5 — correcting the DECIDING event succeeds in every sport (registry sweep)", () => {
+  it("each sport, played to its first decision by the engine's own generator: the Correct of the deciding event is atomic and the board reads the engine's fold", async () => {
+    const checked: string[] = [];
+    const visited = await forEachSportAsync(async ({ module: m }) => {
+      const s = await scene(m.key);
+      await seedTeamSheets(s);
+      const lineups = await withTenant(s.orgId, (tx) => loadLineupPair(tx, s.fixtureId, s.home, s.away));
+      const stream = decidingStream(m, s.cfg, lineups);
+      expect(stream, `${m.key}: the engine's generator reaches a decision`).not.toBeNull();
+      let last: Awaited<ReturnType<typeof post>> | null = null;
+      for (const e of stream!) last = await post(s, e.type, e.payload);
+      expect(last!.outcome, `${m.key}: premise — the server read the stream as decided too`).not.toBeNull();
+      const deciding = s.sent.at(-1)!;
+      const before = await tip(s.fixtureId);
+      const out = await correct(s, deciding.id, deciding.type, deciding.payload);
+      await expectAtomicCorrect(s, before, deciding.id, out);
+      const expected = await engineReading(s, [...drop(s.sent, deciding.id), { type: deciding.type, payload: deciding.payload }]);
+      expect(expected.outcome, `${m.key}: premise — the corrected stream is decided`).not.toBeNull();
+      expect(await storedReading(s), m.key).toEqual(expected);
+      expect(out.outcome, m.key).toEqual(expected.outcome);
+      checked.push(`${m.key}:${deciding.type}`);
+    });
+    expect(visited, "every registered sport visited").toBe(builtinModules.length);
+    expect(checked.length, `deciding Corrects checked: ${checked.join(", ")}`).toBe(builtinModules.length);
+  });
+});
+
+describe.skipIf(!HAS_DB)("R55 review M4 — a Correct while the match waits on its ending", () => {
+  /** The sports whose declaration ends a match on a sanction: the engine's own list, never a typed one. */
+  const DECLARING = (builtinModules as readonly AnySportModule[]).filter((m) => (m.sanctionEnding?.endLevels.length ?? 0) > 0);
+
+  it("correcting the play BEFORE an ending sanction is refused ENDING_SANCTION_PENDING and writes nothing; correcting the sanction itself goes through", async () => {
+    let checked = 0;
+    for (const m of DECLARING) {
+      const s = await scene(m.key);
+      await post(s, "core.start");
+      const lineups = await withTenant(s.orgId, (tx) => loadLineupPair(tx, s.fixtureId, s.home, s.away));
+      const play = onePlayEvent(m, s.cfg, lineups, s.sent.map((e, i) => ({ ...e, seq: i + 1 })));
+      expect(play, `${m.key}: a play event after the start`).not.toBeNull();
+      const played = await post(s, play!.type, play!.payload);
+      const decl = m.sanctionEnding!;
+      const sanction = { by: s.home, level: decl.endLevels[0]! };
+      const card = await post(s, decl.eventType, sanction);
+      // The engine's own answer for the Correct's stream (`append-event.ts` folds it strict from the void's seq).
+      const n = s.sent.length;
+      const corrected = [
+        ...s.sent.map((e, i) => ({ ...e, seq: i + 1 })),
+        makeEnvelope(n + 1, { type: "core.void", payload: { event_id: played.event_id } }, played.event_id),
+        makeEnvelope(n + 2, { type: play!.type, payload: play!.payload }),
+      ];
+      const engineCode = (() => {
+        try {
+          foldMatchWithStoppage(m as never, s.cfg as never, lineups, corrected, { strictFromSeq: n + 1 });
+          return null;
+        } catch (err) {
+          if (err instanceof EngineError) return err.code;
+          throw err;
+        }
+      })();
+      expect(engineCode, `${m.key}: premise — the engine refuses play while the ending is owed`).toBe("ENDING_SANCTION_PENDING");
+
+      const before = await rowsOf(s.fixtureId);
+      const err = await correct(s, played.event_id, play!.type, play!.payload).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect((err as { code?: string } | null)?.code, m.key).toBe(engineCode);
+      expect((await rowsOf(s.fixtureId)).map((r) => r.id), `${m.key}: nothing written, the original still live`).toEqual(
+        before.map((r) => r.id),
+      );
+
+      // The positive pair: the sanction itself is the newest event and corrects — it is still the one owing the ending.
+      const tipNow = await tip(s.fixtureId);
+      const out = await correct(s, card.event_id, decl.eventType, sanction);
+      await expectAtomicCorrect(s, tipNow, card.event_id, out);
+      checked++;
+    }
+    expect(checked, "declaring sports checked").toBe(DECLARING.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe.skipIf(!HAS_DB)("R55 review M4 — a Correct names an event of THIS fixture", () => {
+  it("a real event of another fixture in the same division is refused at both doors, and neither ledger moves", async () => {
+    const s = await scene("football");
+    const [{ stage_id: stageId, division_id: divisionId }] = await sql<{ stage_id: string; division_id: string }[]>`
+      select stage_id, division_id from fixtures where id = ${s.fixtureId}`;
+    const [{ id: otherId }] = await sql<{ id: string }[]>`
+      insert into fixtures (stage_id, division_id, round_no, seq_in_round, home_entrant_id, away_entrant_id)
+      values (${stageId}, ${divisionId}, 2, 1, ${s.home}, ${s.away}) returning id`;
+    const other: Scene = { ...s, fixtureId: otherId, sent: [] };
+    await post(other, "core.start");
+    const foreignGoal = await post(other, "football.goal", { by: s.home });
+    await post(s, "core.start");
+    await post(s, "football.goal", { by: s.home });
+    const mine = await rowsOf(s.fixtureId);
+    const theirs = await rowsOf(otherId);
+
+    const viaScore = await correct(s, foreignGoal.event_id, "football.goal", { by: s.home, minute: 9 }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(viaScore, "scoreEvent's door refuses").toBeInstanceOf(HttpError);
+    expect([(viaScore as HttpError).status, (viaScore as HttpError).code], "scoreEvent's door").toEqual([409, "UNDO_TARGET_MISSING"]);
+    const viaAppend = await appendEvent(s.orgId, s.fixtureId, await tip(s.fixtureId), {
+      type: "football.goal",
+      payload: { by: s.home },
+      replaces: foreignGoal.event_id,
+    }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(viaAppend, "the append refuses").toBeInstanceOf(HttpError);
+    expect([(viaAppend as HttpError).status, (viaAppend as HttpError).code], "the append's own check, under the lock").toEqual([
+      409,
+      "UNDO_TARGET_MISSING",
+    ]);
+    expect((await rowsOf(s.fixtureId)).map((r) => r.id)).toEqual(mine.map((r) => r.id));
+    expect((await rowsOf(otherId)).map((r) => [r.id, r.voids_event_id])).toEqual(theirs.map((r) => [r.id, r.voids_event_id]));
+  });
+});
+
+describe.skipIf(!HAS_DB)("R55 review M4 — ONE Correct, ONE push and ONE notify", () => {
+  /** The fixture's own score pushes the spy was handed: `fixture:<id>` messages with reason "event". */
+  const scorePushes = (fixtureId: string) =>
+    broadcast.mock.calls
+      .flatMap(([messages]) => messages)
+      .filter((msg) => msg.topic === `fixture:${fixtureId}` && (msg.payload as { reason?: string }).reason === "event").length;
+  /** Every push goes out once the public cache delete settles, and never later than this bound (scoring.ts, R10 I1).
+   *  Postgres folds IDENTICAL notifies of one transaction into one, so the notify count witnesses one per written row
+   *  (each names its own seq), not a repeated call. */
+  const settle = () => new Promise((r) => setTimeout(r, PUSH_AFTER_DELETE_BOUND_MS + 100));
+
+  it("a Correct is announced once on each channel; an undo then a re-record is announced twice (the positive pair)", async () => {
+    const s = await scene("football");
+    const notified: string[] = [];
+    const listener = await sql.listen("fixture_events", (payload: string) => {
+      const p = JSON.parse(payload) as { fixtureId?: string };
+      if (p.fixtureId === s.fixtureId) notified.push(payload);
+    });
+    try {
+      await post(s, "core.start");
+      const goal = await post(s, "football.goal", { by: s.home });
+      await settle();
+      broadcast.mockClear();
+      notified.length = 0;
+
+      await correct(s, goal.event_id, "football.goal", { by: s.home, minute: 4 });
+      await settle();
+      expect(scorePushes(s.fixtureId), "one realtime push for the Correct").toBe(1);
+      expect(notified, "one fixture_events notify for the Correct").toHaveLength(1);
+
+      broadcast.mockClear();
+      notified.length = 0;
+      const tipNow = await tip(s.fixtureId);
+      const replacement = (await rowsOf(s.fixtureId)).find((r) => r.seq === tipNow)!;
+      await post(s, "core.void", { event_id: replacement.id });
+      await post(s, "football.goal", { by: s.home });
+      await settle();
+      expect(scorePushes(s.fixtureId), "two writes, two pushes: the count above is a witness").toBe(2);
+      expect(notified).toHaveLength(2);
+    } finally {
+      await listener.unlisten();
+    }
   });
 });

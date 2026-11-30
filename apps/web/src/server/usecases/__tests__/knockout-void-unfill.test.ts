@@ -453,6 +453,44 @@ describe.skipIf(!HAS_DB)("voiding a decided knockout result takes back the name 
     expect(seat(finalAfter, line.winner_to_slot), "the winner stays seated").toBe(seat(finalBefore, line.winner_to_slot));
   });
 
+  // R55 review M4 — a Correct (`replaces_event_id`) voids the deciding event and re-records it in ONE write, so it
+  // meets the same rule as a void: one that FLIPS the carried winner is refused once the next match has started, before
+  // anything is written; one that keeps the winner (a corrected score) moves no seat and goes through.
+  it("a Correct that FLIPS the carried winner is refused NEXT_MATCH_STARTED and writes nothing; one that keeps the winner goes through", async () => {
+    const rig = await knockout();
+    const [line, other] = rig.r1 as [Row, Row];
+    const decider = await decide(rig.auth, line.id);
+    await decide(rig.auth, other.id);
+    await append(rig.auth, rig.final.id, "core.start", {});
+
+    const lineBefore = await row(line.id);
+    const eventsBefore = await eventCount(line.id);
+    const finalBefore = await row(rig.final.id);
+    const correct = async (payload: unknown) =>
+      scoreEvent(rig.auth, line.id, {
+        expected_seq: await lastSeq(rig.auth, line.id),
+        type: "generic.result",
+        payload,
+        replaces_event_id: decider,
+      });
+
+    const err = await refusal(correct({ p1Score: 0, p2Score: 2 }));
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("NEXT_MATCH_STARTED");
+    await expectNamesTheBoardsWay(rig.auth, err, rig.final.id);
+    expect(await eventCount(line.id), "no void, no replacement").toBe(eventsBefore);
+    expect((await row(line.id)).outcome, "the result stands").toEqual(lineBefore.outcome);
+    expect(seat(await row(rig.final.id), line.winner_to_slot), "the winner stays seated").toBe(seat(finalBefore, line.winner_to_slot));
+
+    // The positive pair: the same winner by another score leaves the decision where it was, so the started final is
+    // nobody's business and the Correct lands as one write.
+    const kept = await correct({ p1Score: 2, p2Score: 1 });
+    expect(kept.void_event, "a Correct, answered with its void").toBeDefined();
+    expect(await eventCount(line.id)).toBe(eventsBefore + 2);
+    expect((await row(line.id)).outcome?.winner, "the same winner").toBe(lineBefore.outcome?.winner);
+    expect(seat(await row(rig.final.id), line.winner_to_slot)).toBe(seat(finalBefore, line.winner_to_slot));
+  });
+
   // The status clause on its own. Nothing in the product writes 'cancelled'
   // (stages/bracket-seats.ts `feederIsDead` says so), but it is a valid value an import can
   // carry, so the only way to reach it is raw SQL — the point of the test, not
