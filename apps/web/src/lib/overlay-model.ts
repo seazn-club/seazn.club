@@ -159,8 +159,8 @@ export interface OverlayModel {
     /** Fix round 3, F4 — the context LINE below it (`_THEMES.md` §3's
      *  "context line Geist 21/500 ink 70%"): the period/set label while
      *  live ("H1", "Set 1"). Absent for cricket/generic (no periods or
-     *  sets) and while scheduled — `overlay-bar.tsx` renders it only when
-     *  set.
+     *  sets) and while scheduled — the bug renders it only when set (the
+     *  bar, deleted in per-sport overlay T1, did the same).
      *
      *  Fix round 5, I2 — §3's "Decided / void" row gives this line a value
      *  in ALL THREE end cases, and round 3 gave it one in none of them.
@@ -201,34 +201,6 @@ export interface OverlayModel {
     bowler?: OverlayHighlight;
   };
 }
-
-/**
- * Does §3's bar carry its DETAIL BAND? One authority, three readers.
- *
- * `overlay-bar.tsx` reads it to decide whether to render the band, and
- * `overlay-stage.tsx` reads it to place the moment slot — because the slab's
- * underside has to meet the bar's TOP edge (`_THEMES.md` §5, owner-ruled
- * 2026-09-11) and the bar's height is 126 or 177 depending on this one
- * predicate ("an empty detail band is not rendered", §3).
- *
- * It was a literal inside `overlay-bar.tsx` and a hard-coded `bottom: 231px`
- * in the stylesheet — the same fact stated twice, and they disagreed. A
- * football fixture scoring before its first card, and a cricket fixture before
- * its first ball, aired the slab floating 51 px above the bar with its
- * deliberately-square bottom corners exposed.
- *
- * Truthiness, not `!== undefined`, so this is EXACTLY the predicate that was
- * inside the bar: an empty `chase` string rendered no band and must keep
- * rendering none.
- *
- * It lives HERE rather than in `template-registry.ts` because that module imports
- * the three theme components, and the bar importing it back would close a
- * cycle. This is a fact about the MODEL and needs nothing else.
- */
-export function hasDetailBand(model: OverlayModel): boolean {
-  return model.detail.length > 0 || Boolean(model.chase) || Boolean(model.result);
-}
-
 
 /**
  * W2's slot (R4). A TYPE ONLY in W1 — nothing constructs one, the stage

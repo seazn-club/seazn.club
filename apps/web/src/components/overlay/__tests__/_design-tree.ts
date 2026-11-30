@@ -5,6 +5,11 @@
 // stage test passes this as `renderIsland`'s `expand` so it keeps reading those elements where they are drawn. Only the
 // table's design components are expanded (they are hookless: a design only draws its frame); every other child stays an
 // element, exactly as `walk` leaves it.
+//
+// THE RULE THIS RESTS ON (T1 review m1): a design's TOP component must hold no hook. This helper (and
+// `designs/__tests__/design-contract.test.tsx`) calls `design.Component(props)` as a plain function, outside React; a
+// hook there throws "Invalid hook call" or silently reads nothing. A design that needs state puts it in a child
+// component, which `walk` leaves as an element for its own test to render.
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
 import type { OverlayFrame } from "../designs/types";

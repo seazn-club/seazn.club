@@ -64,9 +64,13 @@ describe("effectiveStreamMode — the score is the default; only Camera only or 
 });
 
 describe("isPickableTemplate — the write's refusal rule, over an injected registry", () => {
-  const stub = (id: string, extra: Partial<OverlayTemplateDef<string>> = {}): OverlayTemplateDef<string> =>
-    ({ id, labelKey: `stream.tab.${id}`, sports: "all", component: () => null, slabPlacement: "bar",
-       sceneCardSafeArea: { x: 0, y: 0, width: 1, height: 1 }, ...extra }) as unknown as OverlayTemplateDef<string>;
+  // The stored half's shape only (per-sport overlay T1): an id, its label key, where it is offered, and a retirement.
+  const stub = (id: string, extra: Partial<OverlayTemplateDef<string>> = {}): OverlayTemplateDef<string> => ({
+    id,
+    labelKey: `stream.tab.${id}`,
+    sports: "all",
+    ...extra,
+  });
   const registry: TemplateRegistry<string> = {
     open: stub("open"),
     old: stub("old", { retired: { replacedBy: "open" } }),
@@ -178,9 +182,13 @@ describe("effectiveDelayMs — match ?? club ?? default, and a COURT ignores the
 });
 
 describe("isKnownTemplate — the club write's refusal rule, over an injected registry", () => {
-  const stub = (id: string, extra: Partial<OverlayTemplateDef<string>> = {}): OverlayTemplateDef<string> =>
-    ({ id, labelKey: `stream.tab.${id}`, sports: "all", component: () => null, slabPlacement: "bar",
-       sceneCardSafeArea: { x: 0, y: 0, width: 1, height: 1 }, ...extra }) as unknown as OverlayTemplateDef<string>;
+  // The stored half's shape only (per-sport overlay T1): an id, its label key, where it is offered, and a retirement.
+  const stub = (id: string, extra: Partial<OverlayTemplateDef<string>> = {}): OverlayTemplateDef<string> => ({
+    id,
+    labelKey: `stream.tab.${id}`,
+    sports: "all",
+    ...extra,
+  });
   const registry: TemplateRegistry<string> = {
     open: stub("open"),
     old: stub("old", { retired: { replacedBy: "open" } }),

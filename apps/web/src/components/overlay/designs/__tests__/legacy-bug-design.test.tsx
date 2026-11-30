@@ -167,7 +167,9 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
   afterEach(() => vi.useRealTimers());
 
   it("the design draws the frame's reading in the header's clock slot, in the clock's own type", () => {
-    const { clock: _clock, ...header } = BASE_MODEL.header;
+    // A header with no clock of its own: a copy with the field removed (no binding left unread).
+    const header = { ...BASE_MODEL.header };
+    delete header.clock;
     const noClock = { ...BASE_MODEL, header };
     const html = draw(frameOf({ model: noClock, matchElapsed: "47:13" }));
     expect(timerOf(html)).toBe("47:13");

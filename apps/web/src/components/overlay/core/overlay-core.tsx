@@ -1,7 +1,10 @@
 "use client";
-// The overlay stage's body, moved verbatim out of `overlay-stage.tsx` (per-sport overlay plan T1 Step 3,
-// MODULARIZATION rule 2: a verbatim move, no behaviour riding along). Both stages — the OBS/compositor one and the
-// phone's — build their source and hand it here; this module draws from the source alone.
+// The overlay's core (per-sport overlay plan T1). Its body moved here verbatim from `overlay-stage.tsx` in Step 3
+// (d256ec3e5d); since then it is where the core DECIDES — the scene, the one item on air and its phase, the match
+// timer's reading (R25) — builds the `OverlayFrame` (`build-frame.ts`), and draws the scene backdrop, the Seazn
+// watermark (R14, `watermark.tsx`), `<design.Component frame />` for the sport's design (`designs/index.ts`), and
+// the scene carousel. Both stages — the OBS/compositor one and the phone's — build their source and hand it here
+// through `useStageElement`; this module draws from the source alone.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sportThemeAttr, sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
 import type { UseLiveFixtureResult } from "@/components/public-site/match-centre/use-live-fixture";

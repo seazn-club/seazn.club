@@ -160,8 +160,8 @@ export function OverlayBug({
               `display: contents` put separator, chip and label straight into
               the flex container as three independent items, which is what let
               the `·` land on the clipped line as a stray dot detached from its
-              label. The same shim was on `overlay-bar.tsx` and is gone there
-              too — the bar is merely wide enough to hide it today. */}
+              label. The bar (deleted in per-sport overlay T1) carried the same
+              shim and lost it the same way. */}
           {footer.map((line, i) => (
             <span key={line.text + i} className={detailEntryClass(line)}>
               {i > 0 ? "·" : null}
