@@ -1219,8 +1219,8 @@ for (const width of [320, 768, 1280] as const) {
     await expectNoHorizontalScroll(page);
     await shot(page.locator('[data-testid="stream-destinations"]'), `16-${width}-streaming-seazn-card.png`);
 
-    // Go live starts a session whose destination is Seazn (width 1280 only: one stream per run). A Seazn start is composed, which
-    // reserves two matches of recording (R2004), so it takes the WHOLE pool, as every composed walkthrough does.
+    // Go live starts a session whose destination is Seazn (width 1280 only: one stream per run). It takes the WHOLE pool, as the Seazn
+    // walk does (a Seazn start is passthrough since Stage A; the pool is held as before).
     if (width !== 1280) return;
     await takeWholePool(POOL_HOLD, { creditsKeyWaitMs: 1 });
     await pairPhoneOnFixture(page, `${rig.divPath}/f/${f.no}`);
@@ -1339,40 +1339,34 @@ for (const width of [320, 768, 1280] as const) {
 }
 
 // ===========================================================================
-// 13 — Seazn-hosted video (Task 38): the club's Score style and timing, on the Streaming page, reach the match's own panel
+// 13 — Seazn-hosted video (Task 38): the club's Score style and timing, on the Streaming page; Stage A: the match offers no choice
 // ===========================================================================
-// Runs in EVERY job that runs this file (the club section needs no Seazn switch; the match's score card needs the compositor image, which the
-// walkthrough leg's server and the e2e-seazn server both have). The organiser's round trip: the Streaming page's "Score on stream" (a
-// style that is NOT the sport's default, and a timing), each read back from the API and kept across a reload; then the match's Stream panel
-// — "Club style: X · 4.5 s — Change for this match", the controls closed; opened, they stand on the club's values; the match's own pick is
-// an override (read back from the match's settings), and "Use club style" puts BOTH of the match's fields back to none in one tap while the
-// club's own stay. Nothing starts. Then a member who cannot edit reads the same facts in words, with no control.
+// Runs in EVERY job that runs this file (the club section needs no Seazn switch). The organiser's round trip: the Streaming page's "Score on
+// stream" (a style that is NOT the sport's default, and a timing), each read back from the API and kept across a reload. Then the match's
+// Stream panel. Before Stage A it showed "Club style: X · 4.5 s — Change for this match" and a per-match override. Stage A (web PR #1328,
+// its commit 049acb5974 "the phone draws the score; setup says so"; decision 21: no per-match choice, the phone is the only score source)
+// took the choice off the setup screen behind `SCORE_CHOICE_OFFERED = false`: the Phone tab shows ONE note saying the phone draws the
+// score, and no style row, override, picker or timing, whatever the match has stored. So this case asserts the note and the absence, with
+// the score stored on the match to show a stored choice brings nothing back. Nothing starts. Then a member who cannot edit reads the
+// club's facts in words, with no control.
 const CLUB_SPORT = "generic"; // the seed's one division (seedRig)
 for (const width of CLUB_STYLE_WIDTHS) {
-  test(`13 @${width}: the club's Score style and timing — set on the Streaming page, read back, the match's row names them, Change for this match is an override, Use club style clears it; a viewer reads them in words`, async ({ page }) => {
+  test(`13 @${width}: the club's Score style and timing — set on the Streaming page, read back and kept; the match's Phone tab offers no style or timing, only the phone note (Stage A); a viewer reads them in words`, async ({ page }) => {
     // The clock is helpers/seazn-hosted-clock.ts's (the job's timeout in e2e.yml is held to the same sum by e2e-ci-wiring.test.ts).
     test.setTimeout(clubStyleCaseMs());
     await page.setViewportSize({ width, height: 900 });
     const rig = await seedRig(page, { entrants: 2 });
     const f = rig.fixtures[0]!;
-    // The rig stores Camera only on its fixtures (this file follows the camera's lifecycle); this case is about the SCORE's card, which
-    // Camera only replaces with one line — so the match gets the default back (null = the score), as the answer says.
-    const scoreBack = await apiJson<{ streamMode: string | null }>(page.request, `/api/v1/fixtures/${f.id}/stream-settings`, "PUT", { streamMode: null });
-    expect(scoreBack.status, `PUT stream-settings { streamMode: null }: ${JSON.stringify(scoreBack.error)}`).toBe(200);
-    expect(scoreBack.data?.streamMode, "the stored mode is none: the score is the default").toBeNull();
-    // Two styles of the sport, the club's and the match's own — derived from the registry, never typed (the club's is not the sport's default,
-    // so it cannot be taken for the fallback the match would show with no club style at all).
+    // The rig stores Camera only on its fixtures (this file follows the camera's lifecycle). The match is given the SCORE instead (the PUT
+    // still works: Stage A keeps the route), so the Phone tab below is shown the stored choice that, before Stage A, drew the style row.
+    const scoreBack = await apiJson<{ streamMode: string | null }>(page.request, `/api/v1/fixtures/${f.id}/stream-settings`, "PUT", { streamMode: "composed" });
+    expect(scoreBack.status, `PUT stream-settings { streamMode: "composed" }: ${JSON.stringify(scoreBack.error)}`).toBe(200);
+    expect(scoreBack.data?.streamMode, "the stored mode is the score").toBe("composed");
+    // The club's style, derived from the registry, never typed: not the sport's default, so it cannot be taken for the fallback.
     const sportDefault = defaultTemplateFor(CLUB_SPORT);
     const clubStyle = templatesForSport(CLUB_SPORT).find((t) => t.id !== sportDefault)!.id;
-    const ownStyle = sportDefault;
     const label = (id: string): string => en(resolveTemplate(id, CLUB_SPORT).labelKey);
     const defaultsApi = async () => (await apiJson<{ overlayTemplate: string | null; overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`)).data;
-    // The match's own stored choice, read from its row (the route has no GET): no row is the same as two nulls.
-    const settingsApi = async () => withDb(async (sql) => {
-      const [r] = await sql<{ overlay_template: string | null; overlay_delay_ms: number | null }[]>`
-        select overlay_template, overlay_delay_ms from fixture_stream_settings where fixture_id = ${f.id}`;
-      return { overlayTemplate: r?.overlay_template ?? null, overlayDelayMs: r?.overlay_delay_ms ?? null };
-    });
 
     // 1. The Streaming page: the section, nothing set; the style, then the timing.
     await page.goto(`/o/${rig.orgSlug}/streaming`);
@@ -1399,39 +1393,22 @@ for (const width of CLUB_STYLE_WIDTHS) {
     await expect(club.locator(`[role="radio"][data-template="${clubStyle}"]`), "after a reload: the style is still selected").toHaveAttribute("aria-checked", "true", { timeout: NAV_MS });
     await expect(club.getByTestId("stream-timing-value")).toHaveText(en("stream.timing.value", { seconds: "4.5" }));
 
-    // 3. The match: the row names both, the controls are closed; Change for this match opens them on the club's values.
+    // 3. The match (Stage A, decision 21): the Phone tab says the phone draws the score, in the dictionary's words, and offers no style
+    //    row, no Change for this match, no picker, no timing and no Camera only link, though the club has a style and a timing and the
+    //    match has the score stored. The positive first, so the absences are read on a rendered tab.
     const body = await openPhoneTab(page, rig, f.no);
-    const row = body.getByTestId("stream-club-text");
-    await expect(row).toHaveText(en("stream.club.row", { style: label(clubStyle), seconds: "4.5" }), { timeout: NAV_MS });
-    await expect(body.getByTestId("stream-club-override"), "closed").toHaveCount(0);
-    await expect(body.getByTestId("stream-template-picker"), "no picker while closed").toHaveCount(0);
-    await body.getByTestId("stream-club-change").click();
-    const override = body.getByTestId("stream-club-override");
-    await expect(override).toBeVisible();
-    await expect(override.locator(`[role="radio"][data-template="${clubStyle}"]`), "opens on the club's style").toHaveAttribute("aria-checked", "true");
-    await expect(override.getByTestId("stream-timing-value")).toHaveText(en("stream.timing.value", { seconds: "4.5" }));
-    await expect(override.getByTestId("stream-timing-default"), "the timing is marked as the CLUB's default").toHaveText(en("stream.timing.clubDefault"));
-    await expectNoHorizontalScroll(page);
-    await shot(override, `13-${width}-match-override-open.png`);
-
-    // 4. The match's own pick is an override: its own settings carry it, the club's row stays, and the tag appears.
-    await override.locator(`[role="radio"][data-template="${ownStyle}"]`).click();
-    await expect.poll(async () => (await settingsApi())?.overlayTemplate, { message: "the match saved its own style", timeout: SAVE_MS }).toBe(ownStyle);
-    await expect(body.getByTestId("stream-club-override-tag")).toHaveText(en("stream.club.overrideTag"));
-    expect((await defaultsApi())?.overlayTemplate, "the club's own style is untouched").toBe(clubStyle);
-
-    // 5. Use club style: BOTH of the match's fields go back to none in one tap; the club's stay.
-    await override.getByTestId("stream-timing").locator("summary").click();
-    await override.getByTestId("stream-timing-input").fill("1.5");
-    await override.getByTestId("stream-timing-input").press("Enter");
-    await expect.poll(async () => (await settingsApi())?.overlayDelayMs, { message: "the match saved its own timing", timeout: SAVE_MS }).toBe(1500);
-    await body.getByTestId("stream-club-use").click();
-    await expect.poll(async () => await settingsApi(), { message: "both fields cleared", timeout: SAVE_MS }).toMatchObject({ overlayTemplate: null, overlayDelayMs: null });
-    await expect(body.getByTestId("stream-club-override"), "the row stands alone again").toHaveCount(0, { timeout: SAVE_MS });
-    await expect(row).toHaveText(en("stream.club.row", { style: label(clubStyle), seconds: "4.5" }));
+    await expect(body.getByTestId("stream-phone-note"), "the one note: the phone draws the score").toHaveText(en("stream.scoreSource.phoneNote"), { timeout: NAV_MS });
+    const removed = ["stream-club", "stream-club-text", "stream-club-change", "stream-club-override", "stream-template-picker", "stream-timing", "stream-score", "stream-mode-toggle", "stream-camera-only"];
+    let absent = 0;
+    for (const id of removed) {
+      await expect(body.getByTestId(id), `Stage A: no ${id} on the match's Phone tab`).toHaveCount(0);
+      absent++;
+    }
+    expect(absent, "anti-vacuity: every removed control was looked for").toBe(removed.length);
     expect(await defaultsApi(), "the club's own defaults are untouched").toMatchObject({ overlayTemplate: clubStyle, overlayDelayMs: 4500 });
     expect(await sessionsOf(rig.orgId), "nothing started").toEqual([]);
     await expectNoHorizontalScroll(page);
+    await shot(body, `13-${width}-match-phone-note.png`);
 
     // 6. A member who cannot edit: the same facts in words, nothing to press.
     const viewerEmail = `delivered+dsd-club-viewer-${rig.tag}@resend.dev`;
