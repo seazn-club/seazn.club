@@ -90,7 +90,8 @@ export function SeaznPlayer({ src, title, unavailable, liveLabel, reconnecting, 
         </span>
       ) : null}
       {/* R64: over the middle of the picture, clear of the chip (top) and the controls (bottom), and never in the way of a tap. The
-          amber dot is the Live chip's own dot turned to "not arriving": the same grammar, so it reads as the live signal's state. */}
+          amber dot is the Live chip's own dot turned to "not arriving": the same grammar, so it reads as the live signal's state. `px-3`
+          keeps the English line on ONE line in a 320 px page's stage (measured: `px-4` wrapped it by 2 px); a longer locale wraps, balanced. */}
       {liveLabel ? (
         <div
           data-testid="seazn-player-status"
@@ -100,7 +101,7 @@ export function SeaznPlayer({ src, title, unavailable, liveLabel, reconnecting, 
           {reconnecting ? (
             <p
               data-testid="seazn-player-reconnecting"
-              className="flex max-w-full items-center gap-2 rounded-2xl bg-black/75 px-4 py-2 text-balance text-center text-sm font-semibold text-white"
+              className="flex max-w-full items-center gap-2 rounded-2xl bg-black/75 px-3 py-2 text-balance text-center text-sm font-semibold text-white"
             >
               <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse" />
               {reconnecting}
