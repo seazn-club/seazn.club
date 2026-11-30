@@ -65,7 +65,8 @@ const SHA256: Record<string, string> = {
   "capture-start.v1.json": "daf6383be934c600c6dbd439e8596f9af01f3d655578fa8b0b771d695672ad64",
   "capture-scoring-link.v1.json": "daa81ed4f907545f0fb1a8265d11011fab3b90a52d880dda8e3839f7651b5032",
   // Stage A (plan Task 9): - `overlayUrl` (the phone's score-page address, a credential, is never a record key).
-  "capture-record.v1.json": "136df552745591bbf605b0ef14c419e22bccf8279fbd6370090f1400b0d2a2d6",
+  // Final review M9 (same bump, Stage A): + $defs.secretS6, an unmasked key= query value, in secretShaped and the prose.
+  "capture-record.v1.json": "aefad4064090a62ffd0948a1ad9bead8679566dfcc680afbac8d9809c62607ee",
   // MD-1 Task 3 (capture S4 Match Day design §5, §9.3): a Match Day code's day read.
   // Task 8e (2026-11-13): + can_call, additive.
   // Task 17 (Seazn-hosted video, 2026-11-21): + live_seazn on every row, additive and required.
@@ -306,8 +307,8 @@ const MD_APPROVAL = "capture-matchday-approval.v1.json", MD_APPROVAL_DIR = "capt
 const MD_CALL = "capture-matchday-call.v1.json", MD_CALL_DIR = "capture-matchday-call.v1";
 // capture-matchday-realtime.v1 (push nudges, Task 9): the root is the token door's answer (the envelope's `data`), $defs.refusal its `error`.
 const MD_RT = "capture-matchday-realtime.v1.json", MD_RT_DIR = "capture-matchday-realtime.v1";
-/** The record file's `$defs`, exactly: the two answers and the secret-shaped rules S2–S5 the server runs. */
-const RECORD_DEFS = ["ok", "refusal", "secretS2", "secretS3", "secretS4", "secretS5", "secretShaped"];
+/** The record file's `$defs`, exactly: the two answers and the secret-shaped rules S2–S6 the server runs. */
+const RECORD_DEFS = ["ok", "refusal", "secretS2", "secretS3", "secretS4", "secretS5", "secretS6", "secretShaped"];
 /** Each file's `$defs`, exactly. */
 const DEFS: Record<string, string[]> = {
   [QR]: [], [DESCRIPTOR]: ["refusal"], [BEAT]: ["answer", "refusal"], [START]: ["ok", "refusal"], [SCORING]: ["ok", "refusal"], [RECORD]: RECORD_DEFS,
@@ -328,6 +329,7 @@ const RECORD_TWINS: [pointer: string, twin: Twin, exportName: string][] = [
   ["#/$defs/secretS3", S.CaptureRecordSecretS3, "CaptureRecordSecretS3"],
   ["#/$defs/secretS4", S.CaptureRecordSecretS4, "CaptureRecordSecretS4"],
   ["#/$defs/secretS5", S.CaptureRecordSecretS5, "CaptureRecordSecretS5"],
+  ["#/$defs/secretS6", S.CaptureRecordSecretS6, "CaptureRecordSecretS6"],
 ];
 
 /** Per directory: its contract file; [file prefix, twin, the shape's pointer in that file], first match wins; and the
@@ -343,7 +345,7 @@ const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
   "capture-beat.v1": { file: BEAT, routes: [["beat-", S.CaptureBeat, ""], ["answer-", S.CaptureBeatAnswer, "#/$defs/answer"], ["refusal-", S.CaptureRefusal, "#/$defs/refusal"]], count: 67 },
   "capture-start.v1": { file: START, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureStartOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 18 },
   "capture-scoring-link.v1": { file: SCORING, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureScoringLinkOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 20 },
-  [RECORD_DIR]: { file: RECORD, routes: [["line-", S.CaptureRecordLine, ""], ["ok-", S.CaptureRecordOk, "#/$defs/ok"], ["", S.CaptureRecordRefusal, "#/$defs/refusal"]], count: 69 },
+  [RECORD_DIR]: { file: RECORD, routes: [["line-", S.CaptureRecordLine, ""], ["ok-", S.CaptureRecordOk, "#/$defs/ok"], ["", S.CaptureRecordRefusal, "#/$defs/refusal"]], count: 71 },
   [MD_DAY_DIR]: { file: MD_DAY, routes: [["refusal-", S.CaptureMatchdayRefusal, "#/$defs/refusal"], ["", S.CaptureMatchdayDay, ""]], count: 15 },
   [MD_OPEN_DIR]: { file: MD_OPEN, routes: [["refusal-", S.CaptureMatchdayRefusal, "#/$defs/refusal"], ["", S.CaptureMatchdayOpen, ""]], count: 10 },
   [MD_APPROVAL_DIR]: {
@@ -376,7 +378,7 @@ const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
 // ---------------------------------------------------------------------------------------------------------------
 /** Per fixture prefix: the shape's pointer and the exact count (never 0). `line-` is ONE NDJSON line (the root). */
 const RECORD_ROUTES: [prefix: string, pointer: "" | "#/$defs/ok" | "#/$defs/refusal", count: number][] = [
-  ["line-", "", 55], ["ok-", "#/$defs/ok", 6], ["", "#/$defs/refusal", 8],
+  ["line-", "", 57], ["ok-", "#/$defs/ok", 6], ["", "#/$defs/refusal", 8],
 ];
 /** Capture's `modules/capture-engine/src/scrub/allow-list.json` at capture 2b4df80 (ebac190's lists plus the seven
  *  scalars its reasons tag R-990P), list for list: the rulebook the record's keys come from, typed here and never read
@@ -424,13 +426,15 @@ const SPEC_RECORD_REFUSALS: Record<string, number> = {
  *  `$defs.secretS<n>`; S1 needs the Bearer, so it is prose only, and its vector assumes this Bearer (the route's test
  *  sends it). */
 const RECORD_SENDING_TOK = "fake-tok-0000000000000";
-const RECORD_SERVER_ONLY: Record<string, [rule: "S1" | "S2" | "S3" | "S4" | "S5", stated: string]> = {
+const RECORD_SERVER_ONLY: Record<string, [rule: "S1" | "S2" | "S3" | "S4" | "S5" | "S6", stated: string]> = {
   "line-secret-sending-tok": ["S1", "S1 the Bearer token that sent the record"],
   "line-secret-ingest-url": ["S2", "S2 an RTMP(S) URL that carries a stream key"],
   "line-secret-srt-streamid": ["S3", "S3 a streamid or passphrase value"],
   "line-secret-streamid-space": ["S3", "S3 a streamid or passphrase value"],
   "line-secret-userinfo": ["S4", "S4 a URL with userinfo"],
   "line-secret-bearer": ["S5", "S5 a Bearer credential"],
+  // Final review M9 (Stage A): the phone's score-page address carries its key in the query; capture scrubs it first.
+  "line-secret-overlay-key": ["S6", "S6 an unmasked key= query value"],
 };
 /** Review fix 1 (PR #943): rules on a line's TEXT, which no JSON Schema can state because a parser has already applied
  *  them — a key named twice (JSON.parse keeps the LAST value, so a first, secret-shaped value would pass a screen of
@@ -445,7 +449,7 @@ const rawFixture = (dir: string, name: string): string => readFileSync(resolve(F
  *  near miss is a `line-valid-*` line whose `message` carries a credential masked in place (`***`): it trips no rule,
  *  and the same line with the mask replaced by a credential trips exactly the rule named here. The srt one is
  *  capture's vectors.json case 22, output verbatim. */
-const RECORD_NEAR_MISS: Record<string, "S2" | "S3" | "S4" | "S5"> = {
+const RECORD_NEAR_MISS: Record<string, "S2" | "S3" | "S4" | "S5" | "S6"> = {
   "line-valid-scrubbed-rtmps-key": "S2",
   "line-valid-scrubbed-srt-passphrase": "S3",
   "line-valid-scrubbed-userinfo": "S4",
@@ -457,6 +461,8 @@ const RECORD_NEAR_MISS: Record<string, "S2" | "S3" | "S4" | "S5"> = {
   "line-valid-scrubbed-streamid-paren": "S3",
   // Re-review fix 2: capture's vector 24 output (no `=`, a space, the mask).
   "line-valid-scrubbed-streamid-space": "S3",
+  // Final review M9: the score page's key as capture's scrub leaves it.
+  "line-valid-scrubbed-overlay-key": "S6",
 };
 /** Every name capture-schemas.ts exports at runtime: the 23 before the record, then the record's own (its seven
  *  twins in RECORD_TWINS, its refusal words, its ref pattern and its two limits). */
@@ -473,7 +479,7 @@ const CAPTURE_SCHEMAS_EXPORTS = [
   // capture-record.v1 (2026-10-12).
   "CAPTURE_RECORD_MAX_BYTES", "CAPTURE_RECORD_MAX_LINES", "CAPTURE_RECORD_REF_RE", "CaptureRecordLine", "CaptureRecordOk",
   "CaptureRecordRefusal", "CaptureRecordRefusalCode", "CaptureRecordSecretS2", "CaptureRecordSecretS3",
-  "CaptureRecordSecretS4", "CaptureRecordSecretS5",
+  "CaptureRecordSecretS4", "CaptureRecordSecretS5", "CaptureRecordSecretS6",
   // capture-matchday-day.v1 (MD-1 Task 3): the day read, its row, court and approval, its refusal and the MD_ words.
   "CaptureMatchdayRefusalCode", "CaptureMatchdayRow", "CaptureMatchdayApproval", "CaptureMatchdayCourt", "CaptureMatchdayDay",
   "CaptureMatchdayRefusal",
@@ -604,12 +610,12 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
         wholeChecked++;
       }
     }
-    expect(RECORD_TWINS).toHaveLength(7);
-    expect(wholeChecked).toBe((10 + 7 + 2 + 2 + 4 + 6 + 2) * 2);
-    // secretShaped is the union of S2–S5 by $ref, each once, in order — so "secret-shaped" is exactly the four twins.
+    expect(RECORD_TWINS).toHaveLength(8);
+    expect(wholeChecked).toBe((10 + 8 + 2 + 2 + 4 + 6 + 2) * 2);
+    // secretShaped is the union of S2–S6 by $ref, each once, in order — so "secret-shaped" is exactly the five twins.
     const shaped = defOf(record, "secretShaped");
     expect(shaped.type).toBe("string");
-    expect(shaped.anyOf).toEqual(["secretS2", "secretS3", "secretS4", "secretS5"].map((d) => ({ $ref: `#/$defs/${d}` })));
+    expect(shaped.anyOf).toEqual(["secretS2", "secretS3", "secretS4", "secretS5", "secretS6"].map((d) => ({ $ref: `#/$defs/${d}` })));
     // The slash unescape is the only liberty the normaliser takes with a pattern, and it is sound: each record pattern
     // with a `/` in it compiles to the same RegExp source either way.
     let slashed = 0;
@@ -681,7 +687,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(checked, `${dir}: fixtures checked`).toBe(count);
       total += checked;
     }
-    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 69 + 15 + 10 + 17 + 26 + 18);
+    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18);
     expect(byFile, "fixtures checked against the published bytes").toBe(total);
     // Every ZOD_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing, silently).
     expect(zodOnlySeen, "ZOD_ONLY fixtures swept").toBe(Object.keys(ZOD_ONLY).length);
@@ -1710,10 +1716,10 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       routes++;
     }
     expect(routes).toBe(3);
-    expect(names).toHaveLength(55 + 6 + 8);
+    expect(names).toHaveLength(57 + 6 + 8);
     // Every RECORD_SERVER_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing).
     expect(secrets, "secret-shaped vectors swept").toBe(Object.keys(RECORD_SERVER_ONLY).length);
-    expect(secrets).toBe(6);
+    expect(secrets).toBe(7);
     expect(serverOnly, "server-only text rules swept").toBe(Object.keys(RECORD_SERVER_TEXT_RULES).length);
     expect(serverOnly).toBe(1);
     // S1's vector is the Bearer the route's test will send, as a plain word the file cannot tell from any other.
@@ -1721,14 +1727,14 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect(Object.keys(contract(RECORD).$defs as Json).sort()).toEqual([...RECORD_DEFS].sort());
   });
 
-  it("capture-record.v1 secret-shaped rules S2–S5 are the file's own $defs and skip the scrub's mask: each secret vector trips its rule ALONE, each of capture's scrubbed outputs trips NONE and trips its rule once unmasked, and no string of any valid line is secret-shaped — counted", () => {
+  it("capture-record.v1 secret-shaped rules S2–S6 are the file's own $defs and skip the scrub's mask: each secret vector trips its rule ALONE, each of capture's scrubbed outputs trips NONE and trips its rule once unmasked, and no string of any valid line is secret-shaped — counted", () => {
     const fileAdmits = fileValidator();
-    const RULES = ["S2", "S3", "S4", "S5"] as const;
+    const RULES = ["S2", "S3", "S4", "S5", "S6"] as const;
     const stringsOf = (line: Json): string[] => Object.values(line).filter((v): v is string => typeof v === "string");
     /** The rules any string value of `line` trips, through the published bytes (each `$defs.secretS<n>`). */
     const tripped = (line: Json): string[] => RULES.filter((r) => stringsOf(line).some((s) => fileAdmits(RECORD, `#/$defs/secret${r}`, s)));
     const shaped = (line: Json): boolean => stringsOf(line).some((s) => fileAdmits(RECORD, "#/$defs/secretShaped", s));
-    // The secret vectors: S2–S5 each trip their own rule and no other; S1's needs the Bearer, so it trips none.
+    // The secret vectors: S2–S6 each trip their own rule and no other; S1's needs the Bearer, so it trips none.
     let vectors = 0;
     for (const [name, [rule]] of Object.entries(RECORD_SERVER_ONLY)) {
       const line = fixture(RECORD_DIR, name);
@@ -1736,7 +1742,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(shaped(line), `${name}: secretShaped`).toBe(rule !== "S1");
       vectors++;
     }
-    expect(vectors).toBe(6);
+    expect(vectors).toBe(7);
     // The near misses: capture's scrubbed output trips nothing; unmasked, it trips exactly its rule (the premise that
     // the mask, and only the mask, is what spares it).
     const CREDENTIAL = "FAKE0123456789ABCDEF";
@@ -1750,7 +1756,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(tripped(unmasked), `${name}: unmasked, it trips ${rule} alone`).toEqual([rule]);
       nearMisses++;
     }
-    expect(nearMisses).toBe(9);
+    expect(nearMisses).toBe(10);
     expect(fixture(RECORD_DIR, "line-valid-scrubbed-srt-passphrase").message, "capture's vectors.json case 22, verbatim").toBe("srt://h:1?passphrase=***&x=1");
     // Premise of the punctuation near misses: each puts exactly that character straight after the mask.
     let punctuated = 0;
@@ -1766,11 +1772,11 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect(fixture(RECORD_DIR, "line-valid-scrubbed-vectors").problems).toBe("streamid *** refused");
     // The skip is for a WHOLE mask only: *** with a letter or digit after it is a partial mask, and still trips.
     let partial = 0;
-    for (const [s, rule] of [["rtmps://live.cloudflare.com:443/live/***K3Y", "S2"], ["passphrase=***x1", "S3"], ["(streamid=***0)", "S3"]] as const) {
+    for (const [s, rule] of [["rtmps://live.cloudflare.com:443/live/***K3Y", "S2"], ["passphrase=***x1", "S3"], ["(streamid=***0)", "S3"], ["/o?host=phone&key=***K3Y", "S6"]] as const) {
       expect(fileAdmits(RECORD, `#/$defs/secret${rule}`, s), s).toBe(true);
       partial++;
     }
-    expect(partial).toBe(3);
+    expect(partial).toBe(4);
     // Capture's own prose about SRT credentials (SessionConfig.kt problems(), verbatim, as a pair-refused line's
     // problems) names the word with no credential after it: admitted, and it trips no rule, S3's whitespace form
     // included (its 16-character floor is what spares "passphrase is" and "streamId is").
@@ -1792,16 +1798,17 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       strings += stringsOf(line).length;
       validLines++;
     }
-    expect(validLines).toBe(27);
+    expect(validLines).toBe(28);
     expect(strings).toBeGreaterThan(validLines);
     // The bare ingest URLs W26 serves carry no credential; a masked RTMPS key or SRT passphrase is no secret either.
     let bare = 0;
     for (const s of ["rtmps://live.cloudflare.com:443/live/", "srt://live.cloudflare.com:778", "rtmps://live.cloudflare.com:443/live/***",
-      "srt://live.cloudflare.com:778?streamid=***&passphrase=***", "Bearer ***", "the bearer of the card", "https://***@example.com/x"]) {
+      "srt://live.cloudflare.com:778?streamid=***&passphrase=***", "Bearer ***", "the bearer of the card", "https://***@example.com/x",
+      "/o?host=phone&key=***", "/o?monkey=1&apikeyish=2", "/o?key=&x=1"]) {
       expect(fileAdmits(RECORD, "#/$defs/secretShaped", s), s).toBe(false);
       bare++;
     }
-    expect(bare).toBe(7);
+    expect(bare).toBe(10);
   });
 
   it("capture-record.v1 keys are capture's allow-list, class for class: the line's own three, every plain/publicUrl/text/scalars key (the field kind written field_kind), no never key, no unnamed key — each class proven through ajv, counted", () => {
@@ -2125,7 +2132,8 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect([...names].sort()).toEqual([...CAPTURE_SCHEMAS_EXPORTS].sort());
     // Task 46: + CaptureDelivery (26 → 27 before the realtime pair).
     // Stage A: + CAPTURE_SCORE_SOURCES and CaptureScoreSource (the trailing + 2).
-    expect(CAPTURE_SCHEMAS_EXPORTS).toHaveLength(27 + 2 + 3 + 11 + 6 + 1 + 3 + 9 + 1 + 2);
+    // Final review M9: + CaptureRecordSecretS6 (the trailing + 1).
+    expect(CAPTURE_SCHEMAS_EXPORTS).toHaveLength(27 + 2 + 3 + 11 + 6 + 1 + 3 + 9 + 1 + 2 + 1);
     // Every record-named export that is a SHAPE (a zod object or string) is a twin the parity test compares, by
     // identity — an enum is checked by its options instead, a constant by the contract's prose.
     const twins = new Map(RECORD_TWINS.map(([pointer, twin, name]) => [name, { pointer, twin }]));
@@ -2137,7 +2145,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       joined++;
     }
     expect(joined, "record twins joined to parity").toBe(RECORD_TWINS.length);
-    expect(joined).toBe(7);
+    expect(joined).toBe(8);
     // The refusal words twin: the file's closed list exactly, `too_large` among them and `replaced` never (R4) — and
     // the shared CaptureRefusalCode, which every other capture contract twins, did NOT gain the record's word (Q2).
     expect([...CS.CaptureRecordRefusalCode.options].sort()).toEqual(Object.keys(SPEC_RECORD_REFUSALS).sort());

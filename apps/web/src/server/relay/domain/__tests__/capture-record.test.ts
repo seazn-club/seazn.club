@@ -41,7 +41,7 @@ const OTHER_TOK = "Zq9rT4mW2xK7pL1vN8cB3d";
 const ajv = new Ajv2020({ strict: true, allErrors: true });
 addFormats(ajv);
 ajv.addSchema(CONTRACT);
-const fileTrips = (s: string): string[] => (["S2", "S3", "S4", "S5"] as const).filter((r) =>
+const fileTrips = (s: string): string[] => (["S2", "S3", "S4", "S5", "S6"] as const).filter((r) =>
   ajv.getSchema(`https://seazn.club/contracts/capture-record.v1.json#/$defs/secret${r}`)!(s) as boolean);
 /** The published line shape (the root) under ajv: the rulebook for "the server can read this line". */
 const fileReads = (line: unknown): boolean => ajv.getSchema("https://seazn.club/contracts/capture-record.v1.json")!(line) as boolean;
@@ -63,7 +63,7 @@ describe("tokenTag (§0.1, Q8 — confirmed final by capture 2026-10-12): FNV-1a
   });
 });
 
-describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1–S5 — one verdict per line, never a value", () => {
+describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1–S6 — one verdict per line, never a value", () => {
   it("the empty cases first: a line that is not UTF-8 (null) and an empty string are unreadable, never ok", () => {
     expect(screenRecordLine(null, OTHER_TOK)).toEqual({ ok: false, why: "shape" });
     expect(screenRecordLine("", OTHER_TOK)).toEqual({ ok: false, why: "shape" });
@@ -73,6 +73,7 @@ describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1�
     const SECRET_RULE: Record<string, string> = {
       "line-secret-sending-tok": "S1", "line-secret-ingest-url": "S2", "line-secret-srt-streamid": "S3",
       "line-secret-streamid-space": "S3", "line-secret-userinfo": "S4", "line-secret-bearer": "S5",
+      "line-secret-overlay-key": "S6",
     };
     let valid = 0, invalid = 0, secret = 0, server = 0;
     for (const name of lineNames) {
@@ -100,11 +101,11 @@ describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1�
         server++;
       } else expect.fail(`${name}: an unrouted line fixture`);
     }
-    expect(valid).toBe(27);
+    expect(valid).toBe(28);
     expect(invalid).toBe(21);
-    expect(secret).toBe(6);
+    expect(secret).toBe(7);
     expect(server).toBe(1);
-    expect(valid + invalid + secret + server).toBe(55);
+    expect(valid + invalid + secret + server).toBe(57);
   });
 
   it("S1 is the SENDING Bearer: its vector is ok under another Bearer (a plain word), and dropped as S1 under its own", () => {
@@ -128,12 +129,12 @@ describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1�
     expect(secretRulesOf("prefix tok with spacx!(x)~ suffix", bearer)).toEqual([]);
   });
 
-  it("the server's S2–S5 ARE the published $defs: on every string of every line fixture, every near miss unmasked and the partial masks, the rules each trips are the file's — counted", () => {
+  it("the server's S2–S6 ARE the published $defs: on every string of every line fixture, every near miss unmasked and the partial masks, the rules each trips are the file's — counted", () => {
     const strings: string[] = [];
     for (const name of lineNames) for (const v of Object.values(fixture(name))) if (typeof v === "string") strings.push(v);
     // Each near miss with its mask replaced by a credential, and the three partial masks (*** then a letter or digit).
     for (const name of lineNames.filter((n) => n.startsWith("line-valid-scrubbed-"))) strings.push(String(fixture(name).message).replaceAll("***", "FAKE0123456789ABCDEF"));
-    strings.push("rtmps://live.cloudflare.com:443/live/***K3Y", "passphrase=***x1", "(streamid=***0)");
+    strings.push("rtmps://live.cloudflare.com:443/live/***K3Y", "passphrase=***x1", "(streamid=***0)", "/o?host=phone&key=***K3Y");
     let compared = 0, tripping = 0;
     for (const s of strings) {
       const server = secretRulesOf(s, OTHER_TOK);
@@ -142,16 +143,16 @@ describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1�
       if (server.length > 0) tripping++;
     }
     expect(compared).toBeGreaterThan(100);
-    // Anti-vacuity: the comparison saw strings that trip (5 vectors + 9 unmasked near misses + 3 partials, at least).
-    expect(tripping).toBeGreaterThanOrEqual(17);
+    // Anti-vacuity: the comparison saw strings that trip (6 vectors + 10 unmasked near misses + 4 partials, at least).
+    expect(tripping).toBeGreaterThanOrEqual(20);
   });
 
   it("every near miss — capture's own scrubbed output — is ok (review fix 1, re-review fixes 1–2), counted", () => {
     const near = lineNames.filter((n) => n.startsWith("line-valid-scrubbed-"));
     let ok = 0;
     for (const n of near) if (screenRecordLine(JSON.stringify(fixture(n)), OTHER_TOK).ok) ok++;
-    expect(near).toHaveLength(10);   // the nine near misses and capture's cases 21/24 (`-vectors`)
-    expect(ok).toBe(10);
+    expect(near).toHaveLength(11);   // the ten near misses and capture's cases 21/24 (`-vectors`)
+    expect(ok).toBe(11);
   });
 
   it("not JSON, JSON that is not an object, an off-class value, a missing key and an unlisted key are each unreadable — and the verdict carries no value and no key name, counted", () => {

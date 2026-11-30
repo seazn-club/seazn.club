@@ -172,14 +172,21 @@ describe.skipIf(!HAS_DB)("the strip-playback migration, against seeded capture_r
     const ref = `R-${randomUUID().replace(/[^0-9A-HJKMNP-TV-Z]/gi, "").toUpperCase().replace(/[ILOU]/g, "7").slice(0, 4)}`;
     const { afterEach } = await seedAndRun({ orgId: rig.auth.orgId, competitionId: competition_id, fixtureId: rig.fixtureId, codeId }, [{ ref, lines }], 1);
     const stored = afterEach[0]![0]!.lines.split("\n");
-    let checked = 0;
+    // Stage A (plan Task 9): today's ingest refuses a line that names `overlayUrl` outright (no longer a record key), which is
+    // stricter than the backfill's strip of an OLD row; every other line is the one rule.
+    let checked = 0, refused = 0;
     for (const [i, line] of lines.entries()) {
       const v = screenRecordLine(line, "Zq9rT4mW2xK7pL1vN8cB3d");
-      if (!v.ok) throw new Error(`premise: line ${i} must screen ok`);
+      if (!v.ok) {
+        expect(Object.keys(JSON.parse(line) as object), `line ${i}: only an overlayUrl line is refused`).toContain("overlayUrl");
+        refused++;
+        continue;
+      }
       expect(stored[i], `line ${i}`).toBe(scrubPlaybackValues(v.text));
       checked++;
     }
-    expect(checked).toBe(DIRTY.length + CLEAN.length);
+    expect(refused, "the four overlayUrl lines of DIRTY").toBe(4);
+    expect(checked + refused).toBe(DIRTY.length + CLEAN.length);
     expect(stored).toHaveLength(lines.length);
   });
 });

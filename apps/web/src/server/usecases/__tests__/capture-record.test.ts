@@ -185,7 +185,9 @@ describe.skipIf(!HAS_DB)("postCaptureRecord (spec 2026-10-12)", () => {
     for (const entry of logged) expect(entry.includes("m3u8") || entry.includes("playbackUrl")).toBe(false);
   });
 
-  it("owner ruling 2026-11-26 (review I1): a Cloudflare playback address under `url` / `overlayUrl` is dropped and one in `message` is masked — the credential is the first PATH segment — through the real ingest, with the counts unchanged and a normal public url left alone", async () => {
+  // Stage A (plan Task 9): `overlayUrl` is no longer a record key — a line naming it is refused by the shape (the contract's
+  // line-invalid-overlayUrl fixture) — so `url` is the one public URL key this rule is proven on here.
+  it("owner ruling 2026-11-26 (review I1): a Cloudflare playback address under `url` is dropped and one in `message` is masked — the credential is the first PATH segment — through the real ingest, with the counts unchanged and a normal public url left alone", async () => {
     const r = await captureRig({ credits: 1 });
     const S = await r.start(phoneId("a"));
     const HOST = "customer-k7q2.cloudflarestream.com";
@@ -195,7 +197,6 @@ describe.skipIf(!HAS_DB)("postCaptureRecord (spec 2026-10-12)", () => {
     const sent = [
       pairLine(r.tok),
       { at: AT, kind: "armed", sid: S, url: addr(SIGNED), ms: 1 },
-      { at: AT, kind: "armed", sid: S, overlayUrl: addr(UNSIGNED), ms: 2 },
       { at: AT, kind: "armed", sid: S, message: `stalled on ${addr(UNSIGNED)} after 12s` },
       { at: AT, kind: "armed", sid: S, url: "https://example.test/a/b", ms: 3 },
       unpairedLine(),
@@ -203,26 +204,25 @@ describe.skipIf(!HAS_DB)("postCaptureRecord (spec 2026-10-12)", () => {
     const expected = [
       pairLine(r.tok),
       { at: AT, kind: "armed", sid: S, ms: 1 },
-      { at: AT, kind: "armed", sid: S, ms: 2 },
       { at: AT, kind: "armed", sid: S, message: `stalled on https://${HOST}/***/manifest/video.m3u8 after 12s` },
       { at: AT, kind: "armed", sid: S, url: "https://example.test/a/b", ms: 3 },
       unpairedLine(),
     ];
     const first = await postCaptureRecord(r.code, r.tok, post(ndjson(sent)), r.now());
-    expect(first).toMatchObject({ kept: 6, dropped: 0 });
+    expect(first).toMatchObject({ kept: 5, dropped: 0 });
     r.tick(60_000);
     const second = await postCaptureRecord(r.code, r.tok, post(ndjson(sent)), r.now());
-    expect(second).toMatchObject({ kept: 6, dropped: 0 });
+    expect(second).toMatchObject({ kept: 5, dropped: 0 });
     const rows = await records(r.fixtureId);
     expect(rows).toHaveLength(2);
     let checked = 0;
     for (const row of rows) {
-      expect(row).toMatchObject({ received_lines: 6, kept_lines: 6, dropped_lines: 0, invalid_lines: 0 });
+      expect(row).toMatchObject({ received_lines: 5, kept_lines: 5, dropped_lines: 0, invalid_lines: 0 });
       expect(row.lines.split("\n")).toEqual(expected.map((l) => JSON.stringify(l)));
       expect(row.lines.includes(SIGNED) || row.lines.includes(UNSIGNED), "no credential segment stored").toBe(false);
       checked += row.kept_lines;
     }
-    expect(checked).toBe(12);
+    expect(checked).toBe(10);
     for (const entry of logged) expect(entry.includes(SIGNED) || entry.includes(UNSIGNED)).toBe(false);
   });
 
@@ -436,7 +436,7 @@ describe.skipIf(!HAS_DB)("postCaptureRecord (spec 2026-10-12)", () => {
     const r = await captureRig();
     const dir = resolve(import.meta.dirname, "../../../../../../docs/contracts/fixtures/capture-record.v1");
     const near = readdirSync(dir).filter((f) => /^line-valid-(scrubbed|prose)-.+\.json$/.test(f)).sort();
-    expect(near).toHaveLength(12);   // the nine near misses, capture's cases 21/24, and the two SRT prose strings (Q4)
+    expect(near).toHaveLength(13);   // the ten near misses, capture's cases 21/24, and the two SRT prose strings (Q4)
     const read = (f: string) => JSON.parse(readFileSync(resolve(dir, f), "utf8")) as Record<string, unknown>;
     // capture ebac190's three new writers (rejoin-retry, preview-size, record.send). rejoin-retry's fixture sid is no
     // session of this code (A1 would drop it), so it is sent as the window line it is when no session is named.

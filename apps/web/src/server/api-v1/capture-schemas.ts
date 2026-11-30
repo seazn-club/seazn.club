@@ -347,7 +347,7 @@ const keyed = <K extends string, T extends z.ZodType>(keys: readonly K[], make: 
 /** ONE NDJSON line (§5). `at` is the beat's `at`, byte for byte (R5); `level` absent means info; `sid` only what
  *  attribution can judge (a uuid, the mask, null); `tokenTag` eight lowercase hex digits, never masked. Strict: a line
  *  with any other key — a never key included, even masked — is refused by this shape, and the server DROPS it (owner
- *  ruling RL, 2026-10-12: a bad line is dropped, never the body refused). The secret-shaped rules run on top (S1–S5).
+ *  ruling RL, 2026-10-12: a bad line is dropped, never the body refused). The secret-shaped rules run on top (S1–S6).
  *
  *  Review fix 2 (PR #943): zod's strict check SKIPS a key named `__proto__` (so the key cannot swap its result's
  *  prototype), and it skips it silently — such a line would pass, its value (any shape: a nested object escapes the
@@ -389,12 +389,14 @@ export type CaptureRecordRefusalCode = z.infer<typeof CaptureRecordRefusalCode>;
 export const CaptureRecordRefusal = z.strictObject({ code: CaptureRecordRefusalCode, message: z.string() });
 export type CaptureRecordRefusal = z.infer<typeof CaptureRecordRefusal>;
 
-/** P8, the contract's `$defs.secretS2`–`secretS5`, which the server runs on every string value. Each skips the scrub's
+/** P8, the contract's `$defs.secretS2`–`secretS6`, which the server runs on every string value. Each skips the scrub's
  *  mask: `***` with no letter or digit after it. The parity test pins each pattern to the published bytes. */
 export const CaptureRecordSecretS2 = z.string().regex(new RegExp("[Rr][Tt][Mm][Pp][Ss]?://[^\\s/?#]+/[^\\s/?#]+/(?!\\*\\*\\*(?![A-Za-z0-9]))[^\\s/?#]+"));
 export const CaptureRecordSecretS3 = z.string().regex(new RegExp("\\b(?:[Ss][Tt][Rr][Ee][Aa][Mm][Ii][Dd]|[Pp][Aa][Ss][Ss][Pp][Hh][Rr][Aa][Ss][Ee])(?:=(?!\\*\\*\\*(?![A-Za-z0-9]))[^\\s&]+|\\s+[A-Za-z0-9._~+/=-]{16,})"));
 export const CaptureRecordSecretS4 = z.string().regex(new RegExp("[A-Za-z][A-Za-z0-9+.-]*://(?:[^\\s/?#@:]*:)?(?!\\*\\*\\*@)[^\\s/?#@:]+@"));
 export const CaptureRecordSecretS5 = z.string().regex(new RegExp("\\b[Bb][Ee][Aa][Rr][Ee][Rr]\\s+[A-Za-z0-9._~+/=-]{16,}"));
+/** S6 (final review M9, Stage A): an unmasked `key=` query value — the phone's score-page key, defence in depth. */
+export const CaptureRecordSecretS6 = z.string().regex(new RegExp("[?&][Kk][Ee][Yy]=(?!\\*\\*\\*(?![A-Za-z0-9]))[^\\s&#]+"));
 
 export const CaptureRefusalCode = z.enum([
   "code_ended", "not_a_stream_code", "already_live", "replaced", "no_destination", "no_credit", "not_entitled",
