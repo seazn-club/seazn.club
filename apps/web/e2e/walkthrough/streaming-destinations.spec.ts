@@ -38,7 +38,7 @@ import { setRigPlan, signInAs } from "../overlay-kit";
 import { storeCameraOnly } from "../helpers/stream-mode";
 import { CLUB_STYLE_WIDTHS, clubStyleCaseMs } from "../helpers/seazn-hosted-clock";
 import { expectSelectedTarget, offeredTargetIds, offeredTargetNames, selectTarget, targetPicker } from "../helpers/stream-target-picker";
-import { defaultTemplateFor, resolveTemplate, templatesForSport } from "../../src/components/overlay/template-registry";
+import { resolveTemplate, templatesForSport } from "../../src/components/overlay/template-registry";
 import { ADDABLE_STREAM_PLATFORMS, STREAM_PLATFORMS, type AddableStreamPlatform, type StreamPlatform } from "../../src/lib/stream-destinations";
 import { STREAM_KIND_BRAND } from "../../src/components/v2/stream-platform-mark";
 import { STREAM_POLL_MS } from "../../src/lib/stream-session-view";
@@ -1356,7 +1356,7 @@ for (const width of [320, 768, 1280] as const) {
 // 13 — Seazn-hosted video (Task 38): the club's Score style and timing, on the Streaming page; Stage A: the match offers no choice
 // ===========================================================================
 // Runs in EVERY job that runs this file (the club section needs no Seazn switch). The organiser's round trip: the Streaming page's "Score on
-// stream" (a style that is NOT the sport's default, and a timing), each read back from the API and kept across a reload. Then the match's
+// stream" (the sport's one style, picked from none, and a timing), each read back from the API and kept across a reload. Then the match's
 // Stream panel. Before Stage A it showed "Club style: X · 4.5 s — Change for this match" and a per-match override. Stage A (web PR #1328,
 // its commit 049acb5974 "the phone draws the score; setup says so"; decision 21: no per-match choice, the phone is the only score source)
 // took the choice off the setup screen behind `SCORE_CHOICE_OFFERED = false`: the Phone tab shows no choice (and, since 2026-11-30, no
@@ -1379,13 +1379,12 @@ for (const width of CLUB_STYLE_WIDTHS) {
     const scoreBack = await apiJson<{ streamMode: string | null }>(page.request, `/api/v1/fixtures/${f.id}/stream-settings`, "PUT", { streamMode: "composed" });
     expect(scoreBack.status, `PUT stream-settings { streamMode: "composed" }: ${JSON.stringify(scoreBack.error)}`).toBe(200);
     expect(scoreBack.data?.streamMode, "the stored mode is the score").toBe("composed");
-    // The club's style, derived from the registry, never typed: not the sport's default, so it cannot be taken for the fallback.
-    // Per-sport overlay T1: the registry holds ONE template (`bug`), so a style that is not the sport's default does not exist —
-    // `find` is undefined by construction. Everything above runs live; the pick and the steps after it are owed to T7 (acceptance:
-    // `grep -a -rn "owed to T7" apps/web/e2e` = 0).
-    test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
-    const sportDefault = defaultTemplateFor(CLUB_SPORT);
-    const clubStyle = templatesForSport(CLUB_SPORT).find((t) => t.id !== sportDefault)!.id;
+    // The club's style, derived from the registry, never typed. Per-sport overlay T1 leaves ONE storable style, the bug (every sport's
+    // default too), so the club section has two states for it: none (null: each sport uses its own) and the bug. Picking it from none
+    // is a real change, told apart from null by the none line, the radio's aria-checked, the API's readback and the viewer's words.
+    const offered = templatesForSport(CLUB_SPORT);
+    expect(offered.map((t) => t.id), `T1: ${CLUB_SPORT} offers one style, the bug`).toEqual(["bug"]);
+    const clubStyle = offered[0]!.id;
     const label = (id: string): string => en(resolveTemplate(id, CLUB_SPORT).labelKey);
     const defaultsApi = async () => (await apiJson<{ overlayTemplate: string | null; overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`)).data;
 

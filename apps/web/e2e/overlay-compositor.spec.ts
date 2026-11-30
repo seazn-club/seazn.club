@@ -54,7 +54,7 @@ import {
 } from "../src/lib/overlay-compositor";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/components/overlay/moment-timing";
 import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
-import { defaultTemplateFor, resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
+import { resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -1104,21 +1104,21 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   await expectNoChoice("nothing stored");
   expect(previewReads, "no picker on the Phone tab: the preview's overlay read was never made").toEqual([]);
 
-  // 2. A stored choice — the score, a style that is not the sport's default, and 2.5 s — through the settings PUT, which Stage A keeps.
-  //    It persists (read back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
-  // Per-sport overlay T1: the registry holds ONE template (`bug`), so a style that is not the sport's default does not exist —
-  // `find` is undefined by construction. Everything above runs live; the pick and the steps after it are owed to T7 (acceptance:
-  // `grep -a -rn "owed to T7" apps/web/e2e` = 0).
-  test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
+  // 2. A stored choice — the score, the sport's one style, and 2.5 s — through the settings PUT, which Stage A keeps. It persists (read
+  //    back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
+  // Per-sport overlay T1 leaves ONE storable style, the bug (every sport's default too). Storing it over none (null) is a real change:
+  // the stored row and each session's own copy (`theme_id`, null when nothing was chosen) tell it apart from the fallback.
   const sport = await sportOf(rig.fixtureId);
-  const other = templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!.id;
-  await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: other, overlayDelayMs: 2500 });
-  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  const offered = templatesForSport(sport);
+  expect(offered.map((t) => t.id), `T1: ${sport} offers one style, the bug`).toEqual(["bug"]);
+  const style = offered[0]!.id;
+  await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: style, overlayDelayMs: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
   // Reset (the PUT's null clears the field back to the default; R2006's timing Reset), then 2.5 s again, as the panel's Reset did.
   await putSettings(page, rig.fixtureId, { overlayDelayMs: null });
-  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: null });
+  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: null });
   await putSettings(page, rig.fixtureId, { overlayDelayMs: 2500 });
-  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
   await openReady(page, path);
   await expect(goLive, "after a reload: the tab rendered").toBeVisible();
   await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
@@ -1136,19 +1136,19 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   if (answer.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: answer.data.sessionId });
   expect(createdRes.status(), `Go live is accepted: ${JSON.stringify(answer)}`).toBeLessThan(300);
   const camSid = answer.data!.sessionId!;
-  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: other, overlay_delay_ms: 0 });
+  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: style, overlay_delay_ms: 0 });
   // A start copies the stored choice and never writes it: the row still holds the score, the style and 2.5 s.
-  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
   await endNow(page, rig.fixtureId, camSid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
 
   // 4. The composed path, kept (Stage A: "compiled and tested, never started" by the panel): the API's own start names it, with a style
   //    and a timing, and the Machine's facts carry both.
-  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId, themeId: other, overlayDelayMs: 1500 });
+  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId, themeId: style, overlayDelayMs: 1500 });
   if (composed.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: composed.data.sessionId });
   expect(composed.status, `the composed start is accepted: ${JSON.stringify(composed.error)}`).toBeLessThan(300);
   const sid = composed.data!.sessionId;
-  expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", theme_id: other, overlay_delay_ms: 1500 });
+  expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", theme_id: style, overlay_delay_ms: 1500 });
   const jobToken = await jobTokenFor(sid);
   let overlayUrl: URL | null = null;
   await expect
@@ -1159,7 +1159,9 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
       return overlayUrl !== null;
     }, { message: "the composed session's facts never carried an overlayUrl", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [1_000] })
     .toBe(true);
-  expect(overlayUrl!.searchParams.get("template"), "the Machine renders the picked style").toBe(other);
+  // owed to T7: the URL resolves a null copy to the sport's default too, so with one style this line cannot tell the pick from the
+  // fallback (the session's `theme_id` above does); T7's second design makes it a witness again.
+  expect(overlayUrl!.searchParams.get("template"), "the Machine renders the picked style").toBe(style);
   expect(overlayUrl!.searchParams.get("delay"), "…at the timing the start named").toBe("1500");
 
   // 5. Live: the Machine plays; the panel says delivery is not monitored, shows the session's OWN style and timing read-only, and offers
@@ -1173,9 +1175,9 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
       return (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state;
     }, { message: "the composed session never went live on the Machine's beat", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [2_000] })
     .toBe("live");
-  const otherLabel = en(resolveTemplate(other, sport).labelKey);
+  const styleLabel = en(resolveTemplate(style, sport).labelKey);
   await expect(page.getByTestId("stream-live-unmonitored")).toHaveText(en("stream.live.deliveryUnmonitored", { platform: "YouTube" }), { timeout: POLL_WAIT_MS });
-  await expect(page.getByTestId("stream-live-template")).toHaveText(otherLabel);
+  await expect(page.getByTestId("stream-live-template")).toHaveText(styleLabel);
   await expect(page.getByTestId("stream-live-timing")).toHaveText(en("stream.timing.value", { seconds: "1.5" }));
   await expect(page.getByTestId("stream-live-timing-locked")).toHaveText(en("stream.timing.lockedLive"));
   await expect(page.getByTestId("stream-timing"), "no editable timing while live").toHaveCount(0);
@@ -1194,7 +1196,7 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   const obsNote = page.getByTestId("stream-template-picker").getByTestId("stream-template-note");
   await expect(obsNote).toHaveText(en("stream.template.nextStream"));
   await page.getByTestId("stream-tab-phone").click();
-  await expect(page.getByTestId("stream-live-template"), "back on the Phone tab: the running session's own style").toHaveText(otherLabel);
+  await expect(page.getByTestId("stream-live-template"), "back on the Phone tab: the running session's own style").toHaveText(styleLabel);
   // The positive pair: once the session has ended, the line goes.
   await endNow(page, rig.fixtureId, sid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
