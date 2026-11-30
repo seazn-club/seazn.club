@@ -58335,7 +58335,7 @@
     },
     "/api/v1/public/fixtures/{id}/realtime-token": {
       "get": {
-        "summary": "Realtime subscriber token with the public `url` and `apikey` a phone configures its client from (403 unless the org has the realtime entitlement; ?purpose=overlay is also granted when ?key= is the fixture's signed overlay key from the organiser's OBS URL and the org has streaming.overlay)",
+        "summary": "Realtime subscriber token with the public `url` and `apikey` a phone configures its client from (403 unless the org has the realtime entitlement; ?purpose=overlay is also granted when ?key= is the fixture's signed overlay key from the organiser's OBS URL, or the phone's overlay key while its stream code is active, or ?sid= and ?st= are a composed stream session's relay page access for this fixture — each when the org has streaming.overlay)",
         "tags": [
           "public"
         ],
@@ -58362,6 +58362,23 @@
           },
           {
             "name": "key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "st",
             "in": "query",
             "required": false,
             "schema": {

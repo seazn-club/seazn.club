@@ -35,7 +35,7 @@ function fakes() {
 
 type P = { deps: Partial<OverlayLiveDeps> };
 function Probe({ deps }: P) {
-  const live = useOverlayLive({ fixtureId: "f1", overlayKey: "k1", host: "phone" }, deps);
+  const live = useOverlayLive({ fixtureId: "f1", overlayKey: "k1", host: "phone", seedLastSeq: null }, deps);
   return <i data-health={live.health} data-seq={live.data ? String(live.data.lastSeq) : "none"} />;
 }
 // What the hook last handed the page, read off the rendered probe.
@@ -54,7 +54,7 @@ describe("useOverlayLive", () => {
     f.channel().joined(); // the mount's read is the first join's: one read, not two
     await settle();
     expect(f.read).toHaveBeenCalledTimes(1);
-    expect(f.read).toHaveBeenCalledWith({ fixtureId: "f1", overlayKey: "k1" });
+    expect(f.read).toHaveBeenCalledWith({ fixtureId: "f1", host: "phone", overlayKey: "k1" });
     expect(f.connect).toHaveBeenCalledTimes(1);
     expect(island.seq()).toBe("1");
     expect(island.health()).toBe("ready");
@@ -219,6 +219,8 @@ describe("useOverlayLive", () => {
     await settle();
     expect(f.titles).not.toContain("seazn-overlay:fresh");
     expect(island.health()).toBe("stale");
+    // The server is where the hung read found it: a recovery read BELOW 9 would be a staler read, dropped (R40, T2).
+    f.server.seq = 9;
     f.channel().heard(); // proof the socket is alive: the recovery read
     await settle();
     expect(f.titles.at(-1)).toBe("seazn-overlay:fresh");
@@ -332,4 +334,261 @@ describe("useOverlayLive", () => {
     await settle();
     expect(f.connect).toHaveBeenCalledTimes(1);
   });
+});
+
+// ---- Per-sport overlay T2: every host, the channel's state, and the stale-read drop (R40) ----
+
+type HostTarget = { host: "phone" | "compositor" | "browser"; overlayKey?: string; relay?: { sid: string; st: string } };
+const HOSTS: Record<HostTarget["host"], HostTarget> = {
+  phone: { host: "phone", overlayKey: "pk" },
+  browser: { host: "browser", overlayKey: "obs-key" },
+  compositor: { host: "compositor", relay: { sid: "s1", st: "st1" } },
+};
+type HP = { t: HostTarget; seed: number | null; deps: Partial<OverlayLiveDeps> };
+function HostProbe({ t, seed, deps }: HP) {
+  const live = useOverlayLive({ fixtureId: "f1", ...t, seedLastSeq: seed }, deps);
+  return (
+    <i
+      data-health={live.health}
+      data-seq={live.data ? String(live.data.lastSeq) : "none"}
+      data-channel={live.channel}
+      data-at={live.receivedAt === null ? "none" : String(live.receivedAt)}
+    />
+  );
+}
+function mountHost(t: HostTarget, deps: Partial<OverlayLiveDeps>, seed: number | null = null) {
+  const island = renderIsland<HP>(HostProbe, { t, seed, deps });
+  const seen = () =>
+    island.tree()[0]!.props as { "data-health": string; "data-seq": string; "data-channel": string; "data-at": string };
+  return {
+    ...island,
+    health: () => seen()["data-health"],
+    seq: () => seen()["data-seq"],
+    channel: () => seen()["data-channel"],
+    at: () => seen()["data-at"],
+  };
+}
+/** A read that answers each `lastSeq` in turn, then the last one for ever. */
+function scripted(...seqs: (number | null)[]) {
+  let i = 0;
+  return vi.fn(async () => data(seqs[Math.min(i++, seqs.length - 1)] as number));
+}
+
+describe("useOverlayLive on every host (per-sport overlay T2)", () => {
+  for (const host of ["browser", "compositor"] as const) {
+    it(`${host}: one read per join and per message, none on a clock`, async () => {
+      const f = fakes();
+      mountHost(HOSTS[host], f.deps);
+      await settle();
+      f.channel().joined();
+      await settle();
+      for (let i = 0; i < 12; i++) {
+        await vi.advanceTimersByTimeAsync(10_000); // 120 s idle, a heartbeat reply every keepalive proving life
+        f.channel().heard();
+      }
+      await settle();
+      expect(f.titles.filter((t) => t.startsWith("seazn-overlay:alive:")).length, "alive throughout").toBeGreaterThan(0);
+      expect(f.titles, "never stale").not.toContain("seazn-overlay:stale");
+      expect(f.read, "one read on join, none in 120 s idle").toHaveBeenCalledTimes(1);
+      f.channel().changed();
+      await settle();
+      expect(f.read, "one more for the one change").toHaveBeenCalledTimes(2);
+      const target = f.read.mock.calls[0]![0] as unknown as HostTarget & { fixtureId: string };
+      expect(target.host).toBe(host);
+      if (host === "compositor") expect(target.relay, "the compositor's read carries its relay access").toEqual({ sid: "s1", st: "st1" });
+      else expect(target.relay, "a host never carries a credential it was not given").toBeUndefined();
+    });
+  }
+
+  it("no channel: exactly one read, stale after 20 s, data kept, channel none", async () => {
+    const f = fakes();
+    f.connect.mockImplementationOnce(async () => {
+      throw new Error("403");
+    });
+    const island = mountHost(HOSTS.browser, f.deps);
+    await settle();
+    await settle();
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(island.health()).toBe("ready");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(island.health(), "no channel: nothing proves life").toBe("stale");
+    expect(island.seq(), "the score is kept").toBe("1");
+    expect(island.channel(), "never joined").toBe("none");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(f.read, "and never read again on a clock").toHaveBeenCalledTimes(1);
+  });
+
+  it("joined then left → lost; a refused join before any join stays none", async () => {
+    const f = fakes();
+    const island = mountHost(HOSTS.phone, f.deps);
+    await settle();
+    f.channel().left(); // a refused first join
+    await settle();
+    expect(island.channel(), "a leave before any join is not a lost channel").toBe("none");
+    f.channel().joined();
+    await settle();
+    expect(island.channel()).toBe("joined");
+    f.channel().left();
+    await settle();
+    expect(island.channel()).toBe("lost");
+    f.channel().joined();
+    await settle();
+    expect(island.channel(), "a rejoin").toBe("joined");
+  });
+
+  it("receivedAt is the wall time the newest read was applied", async () => {
+    const f = fakes();
+    const island = mountHost(HOSTS.phone, f.deps);
+    await settle();
+    expect(island.at(), "nothing received before the first read").toBe("none");
+    f.channel().joined();
+    await settle();
+    expect(island.at()).toBe(String(NOW));
+    await vi.advanceTimersByTimeAsync(7_000);
+    f.channel().changed();
+    await settle();
+    expect(island.at()).toBe(String(NOW + 7_000));
+  });
+
+  it("re-render with an equal new relay literal connects once (I11); a new st reconnects", async () => {
+    const f = fakes();
+    const island = renderIsland<HP>(HostProbe, { t: { host: "compositor", relay: { sid: "s1", st: "a" } }, seed: null, deps: f.deps });
+    await settle();
+    island.rerender({ t: { host: "compositor", relay: { sid: "s1", st: "a" } }, seed: null, deps: f.deps });
+    island.rerender({ t: { host: "compositor", relay: { sid: "s1", st: "a" } }, seed: null, deps: f.deps });
+    await settle();
+    expect(f.connect, "an equal literal is the same target").toHaveBeenCalledTimes(1);
+    island.rerender({ t: { host: "compositor", relay: { sid: "s1", st: "b" } }, seed: null, deps: f.deps });
+    await settle();
+    expect(f.connect, "the positive pair: a new st is a new target").toHaveBeenCalledTimes(2);
+    expect(f.close, "the old channel is closed").toHaveBeenCalledTimes(1);
+  });
+
+  // R40, the stale read (round 10, r7-I2; round 11, r8-m1): S1–S6, positive/negative pairs, on every host.
+  const STALE_ROWS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const;
+  for (const host of ["phone", "browser", "compositor"] as const) {
+    describe(`${host}: a staler read never reaches the page`, () => {
+      let rows = 0;
+      afterEach(() => {
+        rows += 1;
+      });
+
+      it("S1: seedLastSeq 0, reads 5 then 3 → data still carries 5 (pair: 5 then 6 → 6)", async () => {
+        for (const [second, want] of [
+          [3, "5"],
+          [6, "6"],
+        ] as const) {
+          const f = fakes();
+          f.deps.read = scripted(5, second);
+          const island = mountHost(HOSTS[host], f.deps, 0);
+          await settle();
+          f.channel().joined();
+          await settle();
+          expect(island.seq()).toBe("5");
+          f.channel().changed();
+          await settle();
+          expect(island.seq(), `then ${second}`).toBe(want);
+          island.unmount();
+        }
+      });
+
+      it("S2: 5 then 5 → applied (an equal lastSeq is not stale)", async () => {
+        const f = fakes();
+        const read = scripted(5, 5);
+        f.deps.read = read;
+        const island = mountHost(HOSTS[host], f.deps, 0);
+        await settle();
+        f.channel().joined();
+        await settle();
+        const at = island.at();
+        await vi.advanceTimersByTimeAsync(1_000);
+        f.channel().changed();
+        await settle();
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(island.at(), "the equal read was applied: a new arrival").not.toBe(at);
+      });
+
+      it("S3: seedLastSeq 7, a read at 6 → nothing applied (pair: a read at 7 → applied)", async () => {
+        for (const [answer, want] of [
+          [6, "none"],
+          [7, "7"],
+        ] as const) {
+          const f = fakes();
+          f.deps.read = scripted(answer);
+          const island = mountHost(HOSTS[host], f.deps, 7);
+          await settle();
+          f.channel().joined();
+          await settle();
+          expect(island.seq(), `a read at ${answer} under the seed 7`).toBe(want);
+          island.unmount();
+        }
+      });
+
+      it("S4: null after 0 → applied (null ≡ 0)", async () => {
+        const f = fakes();
+        f.deps.read = vi.fn(async () => ({ ...data(0), lastSeq: null }));
+        const island = mountHost(HOSTS[host], f.deps, 0);
+        await settle();
+        f.channel().joined();
+        await settle();
+        expect(island.seq(), "a null lastSeq at a 0 watermark is applied").toBe("null");
+      });
+
+      it("S5 loading: seed 7, the first read answers 6 → no ready, the next heartbeat reads again; 7 → ready (pair: 7 at once → ready)", async () => {
+        for (const [first, readyAtOnce] of [
+          [6, false],
+          [7, true],
+        ] as const) {
+          const f = fakes();
+          const read = scripted(first, 7);
+          f.deps.read = read;
+          mountHost(HOSTS[host], f.deps, 7);
+          await settle();
+          f.channel().joined();
+          await settle();
+          expect(f.titles.includes("seazn-overlay:ready"), `first read ${first}`).toBe(readyAtOnce);
+          if (!readyAtOnce) {
+            f.channel().heard(); // a loading page still needs a read: the heartbeat asks again
+            await settle();
+            expect(read, "the dropped read did not mark the page as having data").toHaveBeenCalledTimes(2);
+            expect(f.titles.at(-1)).toBe("seazn-overlay:ready");
+          }
+        }
+      });
+
+      it("S6 stale: a ready page at 5 goes stale; a heartbeat's read answers 4 → no fresh, the next reads again; 5 → fresh (pair: 5 at once → fresh)", async () => {
+        for (const [first, freshAtOnce] of [
+          [4, false],
+          [5, true],
+        ] as const) {
+          const f = fakes();
+          const read = scripted(5, first, 5);
+          f.deps.read = read;
+          mountHost(HOSTS[host], f.deps, 0);
+          await settle();
+          f.channel().joined();
+          await settle();
+          f.channel().heard();
+          await settle();
+          expect(f.titles.at(-1)).toBe("seazn-overlay:ready");
+          f.channel().left(); // the channel goes quiet
+          await vi.advanceTimersByTimeAsync(21_000);
+          expect(f.titles.at(-1)).toBe("seazn-overlay:stale");
+          f.channel().heard(); // recovery: one read
+          await settle();
+          expect(f.titles.at(-1) === "seazn-overlay:fresh", `the recovery read answers ${first}`).toBe(freshAtOnce);
+          if (!freshAtOnce) {
+            f.channel().heard();
+            await settle();
+            expect(read, "a stale page re-reads on each heartbeat until a read is applied").toHaveBeenCalledTimes(3);
+            expect(f.titles.at(-1)).toBe("seazn-overlay:fresh");
+          }
+        }
+      });
+
+      it("every row ran on this host", () => {
+        expect(rows, "S1–S6, counted").toBe(STALE_ROWS.length);
+      });
+    });
+  }
 });

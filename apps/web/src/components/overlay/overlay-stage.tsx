@@ -103,7 +103,12 @@ export function OverlayStage(props: OverlayStageProps) {
  *  load and after each reconnect, a realtime nudge for every change, no poll and no presentation delay. Until the first
  *  read lands it draws `initial`, the server's own first paint. A page with no key has no phone door, so none reaches here. */
 export function PhoneOverlayStage(props: OverlayStageProps) {
-  const live = useOverlayLive({ fixtureId: props.fixtureId, overlayKey: props.overlayKey ?? "", host: "phone" });
+  const live = useOverlayLive({
+    fixtureId: props.fixtureId,
+    overlayKey: props.overlayKey ?? "",
+    host: "phone",
+    seedLastSeq: props.initial.lastSeq,
+  });
   const data = live.data ?? props.initial;
   const source: StageSource = {
     data,

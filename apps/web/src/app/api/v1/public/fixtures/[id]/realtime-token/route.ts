@@ -2,10 +2,9 @@ import { v1, reply } from "@/server/api-v1/http";
 import { HttpError } from "@/lib/errors";
 import { getCurrentUser, getOrgRole } from "@/lib/auth";
 import { publicRateLimit } from "@/server/usecases/public";
-import { fixtureOverlayEntitled, fixtureRealtimeEligible } from "@/server/public-site/data";
-import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE, REALTIME_PURPOSE_PARAM } from "@/lib/realtime-purpose";
-import { verifyOverlayKey } from "@/server/overlay/overlay-key";
-import { phoneKeyEarnsRealtime } from "@/server/overlay/overlay-access";
+import { fixtureRealtimeEligible } from "@/server/public-site/data";
+import { OVERLAY_KEY_PARAM, REALTIME_PURPOSE_PARAM } from "@/lib/realtime-purpose";
+import { overlayEarnsRealtime } from "@/server/overlay/overlay-access";
 import { fixtureScope, acceptedOfficialCovers } from "@/server/usecases/scorers";
 import { mintPublicFixtureToken } from "@/lib/realtime";
 
@@ -24,22 +23,27 @@ type Ctx = { params: Promise<{ id: string }> };
  * `streaming.overlay` (`fixtureOverlayEntitled`). The purpose only asks; the
  * key is the grant. A keyless or bad-key request takes the normal path above,
  * and a spectator page, which sends neither, keeps the poll.
+ * Per-sport overlay T2 (C4): every overlay door — the OBS key, the phone's key,
+ * and the compositor's relay page access (`sid` + `st`) — is decided by ONE
+ * function, `overlayEarnsRealtime` (server/overlay/overlay-access.ts).
  */
 export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     await publicRateLimit(req);
     const { id } = await params;
     const query = new URL(req.url).searchParams;
-    // Both halves before any read: the declared purpose, and a key that verifies for the fixture in the PATH.
-    const declaresOverlay = query.get(REALTIME_PURPOSE_PARAM) === OVERLAY_REALTIME_PURPOSE;
-    const overlay = declaresOverlay && verifyOverlayKey(id, query.get(OVERLAY_KEY_PARAM));
     const eligible =
       (await fixtureRealtimeEligible(id)) ||
       (await isFixtureOfficial(id)) ||
       (await isFixtureDeviceLink(req, id)) ||
-      (overlay && (await fixtureOverlayEntitled(id))) ||
-      // Stage A: the phone's own key earns it on a private fixture too, under the same declared purpose.
-      (declaresOverlay && (await phoneKeyEarnsRealtime(id, query.get(OVERLAY_KEY_PARAM))));
+      // Every overlay door (OBS key, phone key, relay sid + st), under the declared purpose. A value the query repeats
+      // is not a value (`getAll` > 1 reads as absent), as the page reads it.
+      (await overlayEarnsRealtime(id, {
+        purpose: one(query, REALTIME_PURPOSE_PARAM),
+        key: one(query, OVERLAY_KEY_PARAM),
+        sid: one(query, "sid"),
+        st: one(query, "st"),
+      }));
     if (!eligible) throw new HttpError(403, "realtime not available for this competition");
     const token = await mintPublicFixtureToken(id);
     // `url` and `apikey` are the PUBLIC project URL and anon key the browser already ships (lib/supabase-browser.ts), so a phone
@@ -51,6 +55,12 @@ export async function GET(req: Request, { params }: Ctx) {
       apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || null,
     });
   });
+}
+
+/** A query value given exactly once, else undefined. */
+function one(q: URLSearchParams, name: string): string | undefined {
+  const all = q.getAll(name);
+  return all.length === 1 ? all[0] : undefined;
 }
 
 /** Doc 13 §7: a valid device link for THIS fixture gets the realtime token —

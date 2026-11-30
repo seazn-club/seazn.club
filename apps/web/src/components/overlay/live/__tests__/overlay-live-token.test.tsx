@@ -12,7 +12,7 @@ import { tokenClock } from "../overlay-token-life";
 import { expOf, fakeJwt, fakeMint, fakeRealtime, REJOIN_AFTER_MS } from "./fake-realtime";
 
 const NOW = 1_700_000_000_000;
-const TARGET = { fixtureId: "f1", overlayKey: "k1" };
+const TARGET = { fixtureId: "f1", host: "phone" as const, overlayKey: "k1" };
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
@@ -41,7 +41,7 @@ function connectWith(lifeSec: number) {
 
 type P = { deps: Partial<OverlayLiveDeps> };
 function Probe({ deps }: P) {
-  const live = useOverlayLive({ ...TARGET, host: "phone" }, deps);
+  const live = useOverlayLive({ ...TARGET, seedLastSeq: null }, deps);
   return <i data-health={live.health} data-seq={live.data ? String(live.data.lastSeq) : "none"} />;
 }
 

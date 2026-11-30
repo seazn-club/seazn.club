@@ -200,12 +200,23 @@ export { OVERLAY_REALTIME_PURPOSE, type RealtimePurpose };
 
 /** The token route's path. A declared `purpose` (the stream overlay's) and its signed `key` (RT) travel as query
  *  parameters whose names and value live in lib/realtime-purpose.ts, the route's own source for them. Neither → the bare
- *  path, exactly as a spectator page has always asked. */
-export function realtimeTokenPath(fixtureId: string, purpose?: RealtimePurpose, key?: string): string {
+ *  path, exactly as a spectator page has always asked. Per-sport overlay T2 (C4): the compositor's relay page access
+ *  (`sid` + `st`) rides as the overlay read carries it, so the route grants the composed session's page realtime as it
+ *  grants the key; `st` is a credential, masked by `scrubScoreUrl` on any path. */
+export function realtimeTokenPath(
+  fixtureId: string,
+  purpose?: RealtimePurpose,
+  key?: string,
+  relay?: { sid: string; st: string },
+): string {
   const path = `/api/v1/public/fixtures/${fixtureId}/realtime-token`;
   const q = new URLSearchParams();
   if (purpose) q.set(REALTIME_PURPOSE_PARAM, purpose);
   if (key) q.set(OVERLAY_KEY_PARAM, key);
+  if (relay) {
+    q.set("sid", relay.sid);
+    q.set("st", relay.st);
+  }
   const qs = q.toString();
   return qs ? `${path}?${qs}` : path;
 }
@@ -214,6 +225,7 @@ export async function fetchPublicRealtimeToken(
   fixtureId: string,
   purpose?: RealtimePurpose,
   key?: string,
+  relay?: { sid: string; st: string },
 ): Promise<PublicRealtimeToken> {
-  return api<PublicRealtimeToken>(realtimeTokenPath(fixtureId, purpose, key));
+  return api<PublicRealtimeToken>(realtimeTokenPath(fixtureId, purpose, key, relay));
 }
