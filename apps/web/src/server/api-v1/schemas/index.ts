@@ -37,8 +37,8 @@
 // needs are `export`ed from their module but are NOT re-exported here.
 
 // Capture QR v2 (PR-1 T1) — the phone↔web contract's zod twins (docs/contracts/capture-*.json), re-exported, never
-// re-typed. Relative + explicit `.ts`, same reason as above; capture-schemas.ts imports zod and lib/public-hub-root.mjs
-// (plain ESM that imports nothing) and nothing else.
+// re-typed. Relative + explicit `.ts`, same reason as above; capture-schemas.ts imports zod, lib/public-hub-root.mjs
+// (plain ESM that imports nothing) and lib/overlay-title.ts (zod and the import-free moment-id authority) and nothing else.
 export {
   CAPTURE_CODE_RE, CaptureEndReason, CaptureStartedBy, CaptureCause, CapturePhoneState, CaptureNotReady,
   CaptureStartFailed, CaptureWaiting, CaptureCred, CaptureSession, CaptureDescriptor, CaptureBeat, CaptureBeatAnswer,
@@ -68,6 +68,11 @@ export {
   CaptureMatchdayCandidates, CaptureMatchdayCallRequest, CaptureMatchdayCallPreview, CaptureMatchdayCallOk, CaptureMatchdayUndoOk,
   // capture-matchday-realtime.v1 (realtime push nudges, plan Task 9).
   CaptureMatchdayRealtime,
+  // capture-sponsor-proof.v1 (sponsor airtime, web plan T2).
+  CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES, CAPTURE_SPONSOR_PROOF_BODY_MAX_BYTES, CAPTURE_SPONSOR_PROOF_MAX_WIDTH,
+  CAPTURE_SPONSOR_PROOF_MAX_HEIGHT, CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS, CaptureSponsorProofShape, proofTimesAgree,
+  CaptureSponsorProof, CaptureSponsorProofOk, CaptureSponsorProofRefusalCode, CaptureSponsorProofRefusal,
+  CaptureSponsorProofStatuses, CaptureSponsorProofRetryable,
 } from "../capture-schemas.ts";
 export {
   Uuid, CourtId, RequiredCourtTags, VenueId, Slug, Visibility, CompetitionStatus, DivisionStatus, StageKind,

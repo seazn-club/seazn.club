@@ -1,13 +1,16 @@
 // apps/web/src/server/api-v1/capture-schemas.ts — the zod twins of docs/contracts/capture-*.json (spec §4, §6.3,
 // §6.14). The JSON files are the cross-repo authority; capture-contract.test.ts pins parity both ways.
 //
-// Imports zod and the public hub's root (lib/public-hub-root.mjs, plain ESM that imports nothing) and nothing else:
+// Imports zod, the public hub's root (lib/public-hub-root.mjs, plain ESM that imports nothing) and the title channel's
+// client-safe twins (lib/overlay-title.ts: zod and the import-free moment-id authority) and nothing else:
 // api-v1/schemas/ re-exports this file through a relative `.ts` specifier, and the standalone OpenAPI generator
 // (scripts/openapi-gen.ts, bare `node --experimental-strip-types`) loads api-v1/schemas/ — so relative specifiers only, never `@/`.
 // scripts/gen-capture-contracts.ts generates the JSON from these twins; it is kept for the next v-bump.
 import { z } from "zod";
 // LIVE1: the spectator tree's root is spelled in ONE module.
 import { PUBLIC_HUB_ROOT } from "../../lib/public-hub-root.mjs";
+// Sponsor airtime (web plan T2, m7): the proof's moment id IS the title channel's, so the two vendored files agree.
+import { CaptureOverlayMomentId } from "../../lib/overlay-title.ts";
 
 export const CAPTURE_CODE_RE = /^[0-9a-hjkmnp-tv-z]{12}$/;
 const Code = z.string().regex(CAPTURE_CODE_RE);
@@ -397,6 +400,85 @@ export const CaptureRecordSecretS4 = z.string().regex(new RegExp("[A-Za-z][A-Za-
 export const CaptureRecordSecretS5 = z.string().regex(new RegExp("\\b[Bb][Ee][Aa][Rr][Ee][Rr]\\s+[A-Za-z0-9._~+/=-]{16,}"));
 /** S6 (final review M9, Stage A): an unmasked `key=` query value — the phone's score-page key, defence in depth. */
 export const CaptureRecordSecretS6 = z.string().regex(new RegExp("[?&][Kk][Ee][Yy]=(?!\\*\\*\\*(?![A-Za-z0-9]))[^\\s&#]+"));
+
+// ---------------------------------------------------------------------------------------------------------------
+// capture-sponsor-proof.v1 (sponsor airtime proof spec 2026-11-30 §6.2, §7.2; web plan T2, R61): the phone's proof that a
+// sponsor card was in its video, `POST …/codes/{code}/sponsor-proofs`, ONE proof per request. The picture's limits below
+// are the route's checks (413, 415, 422), not the schema's: the schema admits any standard base64 string.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** §6.2.2: "the image decodes as base64 to at most 64 KiB" (413 too_large past it). */
+export const CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES = 65_536;
+/** D11: the body read with a counting cap before any parse (413 too_large past it). A 65 536-byte image is 87 384 base64
+ *  characters; the rest is room for the six other fields. */
+export const CAPTURE_SPONSOR_PROOF_BODY_MAX_BYTES = 90_112;
+/** §6.2.2: the JPEG's frame header says at most 640 × 360 (422 invalid past it). */
+export const CAPTURE_SPONSOR_PROOF_MAX_WIDTH = 640, CAPTURE_SPONSOR_PROOF_MAX_HEIGHT = 360;
+/** §7.2: `onAirMs` int ≥ 0, ≤ 60 000 (the phone closes a card with no card-off at its 60 s cap). */
+export const CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS = 60_000;
+
+const ProofMs = z.number().int().min(0).max(CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS);
+/** RFC 4648 §4 base64: the standard alphabet, padded, no line breaks, at least one quantum. Not `z.base64()`: it publishes
+ *  `format: "base64"`, which no ajv format set knows, so a strict ajv (this repo's and the phone's) refuses to compile the
+ *  file. The pattern says the same thing in a form every validator runs. */
+const ProofImage = z
+  .string()
+  .regex(new RegExp("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"))
+  .min(1)
+  .meta({ contentEncoding: "base64", contentMediaType: "image/jpeg" });
+
+/** The body, every field §7.2's. Strict: a later field is a contract bump. */
+export const CaptureSponsorProofShape = z.strictObject({
+  sid: z.uuid(),
+  momentId: CaptureOverlayMomentId,
+  capturedAt: BeatAt,
+  inVideoAtCapture: z.boolean(),
+  onAirMs: ProofMs,
+  inVideoMs: ProofMs,
+  image: ProofImage.nullable(),
+});
+export type CaptureSponsorProofShape = z.infer<typeof CaptureSponsorProofShape>;
+/** §7.2: `inVideoMs` ≤ `onAirMs`. JSON Schema cannot compare two fields, so the published file states it in prose, ajv
+ *  ADMITS a breach, and the server refuses it 400 invalid_item (the body is the item: one proof per request, D15). */
+export const proofTimesAgree = (p: { onAirMs: number; inVideoMs: number }): boolean => p.inVideoMs <= p.onAirMs;
+/** The body the route parses: the shape plus its one cross-field rule (capture-contract.test.ts's ZOD_ONLY holds its fixture). */
+export const CaptureSponsorProof = CaptureSponsorProofShape.refine(proofTimesAgree, {
+  path: ["inVideoMs"],
+  message: "inVideoMs is never more than onAirMs (§7.2): 400 invalid_item",
+});
+export type CaptureSponsorProof = z.infer<typeof CaptureSponsorProof>;
+
+/** 201 stored, 200 resent (the first proof for a (sid, momentId) stands; a re-send stores nothing). */
+export const CaptureSponsorProofOk = z.strictObject({ result: z.enum(["stored", "resent"]) });
+export type CaptureSponsorProofOk = z.infer<typeof CaptureSponsorProofOk>;
+
+/** Every refusal word with its HTTP status (§7.2, root's confirmation `25b8ae76`), published as `$defs.statuses`: the phone
+ *  reads `$defs.statuses.properties.<word>.const`. The route answers each word with this status and no other. */
+export const CaptureSponsorProofStatuses = z.strictObject({
+  code_ended: z.literal(401),
+  not_a_stream_code: z.literal(404),
+  invalid_moment: z.literal(400),
+  invalid_item: z.literal(400),
+  no_session: z.literal(404),
+  too_late: z.literal(410),
+  too_large: z.literal(413),
+  not_jpeg: z.literal(415),
+  invalid: z.literal(422),
+  rate_limited: z.literal(429),
+  unavailable: z.literal(503),
+});
+export type CaptureSponsorProofStatuses = z.infer<typeof CaptureSponsorProofStatuses>;
+/** The proof's OWN refusal words (as the record has its own, Q2): the statuses' keys, so one list. */
+export const CaptureSponsorProofRefusalCode = CaptureSponsorProofStatuses.keyof();
+export type CaptureSponsorProofRefusalCode = z.infer<typeof CaptureSponsorProofRefusalCode>;
+export const CaptureSponsorProofRefusal = z.strictObject({ code: CaptureSponsorProofRefusalCode, message: z.string() });
+export type CaptureSponsorProofRefusal = z.infer<typeof CaptureSponsorProofRefusal>;
+/** D15: the words worth retrying, exactly two — 429 is the only retryable 4xx. A bare tuple publishes `prefixItems` alone,
+ *  which admits `[]` and extras; the never rest and the length pin close it (R2-2). */
+export const CaptureSponsorProofRetryable = z
+  .tuple([z.literal("rate_limited"), z.literal("unavailable")])
+  .rest(z.never())
+  .meta({ minItems: 2, maxItems: 2 });
 
 export const CaptureRefusalCode = z.enum([
   "code_ended", "not_a_stream_code", "already_live", "replaced", "no_destination", "no_credit", "not_entitled",

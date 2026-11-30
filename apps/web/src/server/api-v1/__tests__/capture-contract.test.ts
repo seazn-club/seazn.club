@@ -87,7 +87,7 @@ const SHA256: Record<string, string> = {
   "capture-overlay-title.v1.json": "1a6ba07c6a7ad9ad26a6d8013cf2d2634114892675cbf0091ad7473d58725982",
   // Sponsor airtime (web plan T2, R61, 2026-11-30): the phone's proof — the body (one proof per request), its two answers, its
   // eleven refusal words with their statuses, and the two retryable words. New file, no earlier version.
-  "capture-sponsor-proof.v1.json": "0000000000000000000000000000000000000000000000000000000000000000",
+  "capture-sponsor-proof.v1.json": "a5ecf9c3b46987a883f4243a60914f4cadb48e962285c997a5c93b6d0f758e4c",
 };
 
 // ---------------------------------------------------------------------------------------------------------------
