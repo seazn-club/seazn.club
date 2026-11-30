@@ -87,7 +87,7 @@ const SHA256: Record<string, string> = {
   "capture-overlay-title.v1.json": "1a6ba07c6a7ad9ad26a6d8013cf2d2634114892675cbf0091ad7473d58725982",
   // Sponsor airtime (web plan T2, R61, 2026-11-30): the phone's proof — the body (one proof per request), its two answers, its
   // eleven refusal words with their statuses, and the two retryable words. New file, no earlier version.
-  "capture-sponsor-proof.v1.json": "a5ecf9c3b46987a883f4243a60914f4cadb48e962285c997a5c93b6d0f758e4c",
+  "capture-sponsor-proof.v1.json": "b17cbaf249e5e1174d0ce0057a0dfe283b5644b427739cdef72d75c86bf2c2ea",
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -408,7 +408,7 @@ const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
       ["retryable-", S.CaptureSponsorProofRetryable, "#/$defs/retryable"],
       ["", S.CaptureSponsorProofRefusal, "#/$defs/refusal"],
     ],
-    count: 31,
+    count: 32,
   },
 };
 
@@ -747,7 +747,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(checked, `${dir}: fixtures checked`).toBe(count);
       total += checked;
     }
-    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18 + 30 + 31);
+    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 71 + 15 + 10 + 17 + 26 + 18 + 30 + 32);
     expect(byFile, "fixtures checked against the published bytes").toBe(total);
     // Every ZOD_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing, silently).
     expect(zodOnlySeen, "ZOD_ONLY fixtures swept").toBe(Object.keys(ZOD_ONLY).length);

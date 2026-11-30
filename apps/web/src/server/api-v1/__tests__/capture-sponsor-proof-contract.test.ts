@@ -218,17 +218,24 @@ describe("capture-sponsor-proof.v1: the proof, held to the spec", () => {
       ["image empty", { ...base, image: "" }, false],
       ["image unpadded", { ...base, image: "AAA" }, false],
       ["image url-safe alphabet", { ...base, image: "-_-_" }, false],
-      ["image with a line break", { ...base, image: "AAAA\nAAAA" }, false],
+      // RFC 4648 §4 has no line breaks (Android's Base64.DEFAULT wraps at 76 and ends on "\n"; the phone sends NO_WRAP). Each
+      // string is a whole number of 4-character quanta, so only the alphabet can refuse it, never the length.
+      ["image with a line break inside", { ...base, image: "AAA\nAAAA" }, false],
+      ["image with a trailing line break", { ...base, image: "AAAAAAA\n" }, false],
+      ["image with a space", { ...base, image: "AAAA AAA" }, false],
+      ["image a progressive JPEG (SOF2)", fixture("request-valid-progressive") as Json, true],
       ["image absent", Object.fromEntries(Object.entries(base).filter(([k]) => k !== "image")), false],
       ["an extra key", fixture("request-invalid-extra-key") as Json, false],
     ];
+    const breaks = probes.filter(([what]) => /line break|space$/.test(what)).map(([, body]) => String(body.image));
+    expect(breaks.map((s) => s.length % 4), "premise: whole quanta, so the alphabet does the refusing").toEqual([0, 0, 0]);
     let probed = 0;
     for (const [what, body, verdict] of probes) {
       expect(admits("", body), `${what}: the file`).toBe(verdict);
       expect(CaptureSponsorProof.safeParse(body).success, `${what}: the twin`).toBe(verdict);
       probed++;
     }
-    expect(probed).toBe(24);
+    expect(probed).toBe(27);
     // The full fixture's picture is a real JPEG within the limits: SOI first, and its frame header's size (a premise, read here
     // by hand: the SOF0 marker FF C0, then length, precision, height, width).
     const jpeg = Buffer.from(base.image as string, "base64");
@@ -238,6 +245,18 @@ describe("capture-sponsor-proof.v1: the proof, held to the spec", () => {
     const [h, w] = [jpeg.readUInt16BE(sof + 5), jpeg.readUInt16BE(sof + 7)];
     expect(w <= SPEC_MAX_W && h <= SPEC_MAX_H && w > 0 && h > 0, `premise: ${w} × ${h} within 640 × 360`).toBe(true);
     expect(jpeg.length).toBeLessThanOrEqual(SPEC_IMAGE_MAX);
+    // The progressive vector differs from the full proof in its picture alone, and that picture's only frame header is SOF2
+    // (FF C2), never SOF0: the server must read it as a JPEG (T.81's frame headers include C2), so it stays a valid request.
+    const progressive = fixture("request-valid-progressive") as Json;
+    expect({ ...progressive, image: base.image }, "premise: only the image differs").toEqual(base);
+    const p = Buffer.from(progressive.image as string, "base64");
+    expect(p.subarray(0, 2).toString("hex"), "premise: SOI").toBe("ffd8");
+    expect(p.indexOf(Buffer.from([0xff, 0xc0])), "premise: no baseline frame header").toBe(-1);
+    const sof2 = p.indexOf(Buffer.from([0xff, 0xc2]));
+    expect(sof2, "premise: a progressive frame header").toBeGreaterThan(0);
+    const [ph, pw] = [p.readUInt16BE(sof2 + 5), p.readUInt16BE(sof2 + 7)];
+    expect(pw <= SPEC_MAX_W && ph <= SPEC_MAX_H && pw > 0 && ph > 0, `premise: ${pw} × ${ph} within 640 × 360`).toBe(true);
+    expect(p.length).toBeLessThanOrEqual(SPEC_IMAGE_MAX);
   });
 
   it("inVideoMs over onAirMs is admitted by the file, refused by the twin on inVideoMs alone, and STATED in the prose", () => {
@@ -322,16 +341,27 @@ describe("capture-sponsor-proof.v1: the proof, held to the spec", () => {
       [why, "or it is a composed session"],
       [why, "the broadcast ended more than 30 minutes ago"],
       [why, "starts with the JPEG start-of-image marker FF D8"],
+      // The 415 clause beyond §6.2.2 (which names only SOI): which markers are a frame header is T.81's list, typed here.
+      [why, "and carries a frame header (SOF) with its height and width"],
+      [why, "any T.81 SOFn marker, FF C0-C3, C5-C7, C9-CB or CD-CF, so baseline SOF0 and progressive SOF2 alike"],
+      [why, "FF C4 (DHT), C8 and CC are not frame headers"],
+      [why, "An image that ends before its frame header's width is read is not_jpeg too"],
+      [why, "wider than 640 or taller than 360 (640 × 360), or 0 wide or 0 tall"],
+      [why, "the server stops reading at the cap, before it parses anything"],
       [why, "240 proofs an hour for this code"],
       [String(props(file()).image!.description), "no line breaks"],
       [String(props(file()).image!.description), "null when the capture failed"],
+      // §6.2.2's order on the picture, and the empty string's answer.
+      [String(props(file()).image!.description), "checked in that order and the first check to fail answers: 413, then 415, then 422"],
+      [String(props(file()).image!.description), "never decodes the picture"],
+      [String(props(file()).image!.description), "An empty string is refused by this schema (422 invalid)"],
     ];
     let pinned = 0;
     for (const [where, text] of phrases) {
       expect(where, text).toContain(text);
       pinned++;
     }
-    expect(pinned).toBe(15);
+    expect(pinned).toBe(24);
   });
 
   it("every moment id the server mints fits the proof's momentId, at its widest (another sport: the whole registry)", () => {
