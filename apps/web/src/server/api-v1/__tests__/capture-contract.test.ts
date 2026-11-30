@@ -64,7 +64,8 @@ const SHA256: Record<string, string> = {
   "capture-beat.v1.json": "3035c47ba70f98edbdad99b86736a03f5cc3393310d443d5ea262dd1f540e798",
   "capture-start.v1.json": "daf6383be934c600c6dbd439e8596f9af01f3d655578fa8b0b771d695672ad64",
   "capture-scoring-link.v1.json": "daa81ed4f907545f0fb1a8265d11011fab3b90a52d880dda8e3839f7651b5032",
-  "capture-record.v1.json": "9c51829e4d1e9156cdf8ac19f1335476aa128bab62eaf126b1783fa182da8405",
+  // Stage A (plan Task 9): - `overlayUrl` (the phone's score-page address, a credential, is never a record key).
+  "capture-record.v1.json": "136df552745591bbf605b0ef14c419e22bccf8279fbd6370090f1400b0d2a2d6",
   // MD-1 Task 3 (capture S4 Match Day design §5, §9.3): a Match Day code's day read.
   // Task 8e (2026-11-13): + can_call, additive.
   // Task 17 (Seazn-hosted video, 2026-11-21): + live_seazn on every row, additive and required.
@@ -342,7 +343,7 @@ const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
   "capture-beat.v1": { file: BEAT, routes: [["beat-", S.CaptureBeat, ""], ["answer-", S.CaptureBeatAnswer, "#/$defs/answer"], ["refusal-", S.CaptureRefusal, "#/$defs/refusal"]], count: 67 },
   "capture-start.v1": { file: START, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureStartOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 18 },
   "capture-scoring-link.v1": { file: SCORING, routes: [["request-", S.CaptureStartBody, ""], ["ok-", S.CaptureScoringLinkOk, "#/$defs/ok"], ["", S.CaptureRefusal, "#/$defs/refusal"]], count: 20 },
-  [RECORD_DIR]: { file: RECORD, routes: [["line-", S.CaptureRecordLine, ""], ["ok-", S.CaptureRecordOk, "#/$defs/ok"], ["", S.CaptureRecordRefusal, "#/$defs/refusal"]], count: 68 },
+  [RECORD_DIR]: { file: RECORD, routes: [["line-", S.CaptureRecordLine, ""], ["ok-", S.CaptureRecordOk, "#/$defs/ok"], ["", S.CaptureRecordRefusal, "#/$defs/refusal"]], count: 69 },
   [MD_DAY_DIR]: { file: MD_DAY, routes: [["refusal-", S.CaptureMatchdayRefusal, "#/$defs/refusal"], ["", S.CaptureMatchdayDay, ""]], count: 15 },
   [MD_OPEN_DIR]: { file: MD_OPEN, routes: [["refusal-", S.CaptureMatchdayRefusal, "#/$defs/refusal"], ["", S.CaptureMatchdayOpen, ""]], count: 10 },
   [MD_APPROVAL_DIR]: {
@@ -375,7 +376,7 @@ const DIRS: Record<string, { file: string; routes: Route[]; count: number }> = {
 // ---------------------------------------------------------------------------------------------------------------
 /** Per fixture prefix: the shape's pointer and the exact count (never 0). `line-` is ONE NDJSON line (the root). */
 const RECORD_ROUTES: [prefix: string, pointer: "" | "#/$defs/ok" | "#/$defs/refusal", count: number][] = [
-  ["line-", "", 54], ["ok-", "#/$defs/ok", 6], ["", "#/$defs/refusal", 8],
+  ["line-", "", 55], ["ok-", "#/$defs/ok", 6], ["", "#/$defs/refusal", 8],
 ];
 /** Capture's `modules/capture-engine/src/scrub/allow-list.json` at capture 2b4df80 (ebac190's lists plus the seven
  *  scalars its reasons tag R-990P), list for list: the rulebook the record's keys come from, typed here and never read
@@ -388,7 +389,12 @@ const ALLOW_LIST = {
     "failure", "field", "from", "host", "intent", "key", "kind", "lastEnd", "lock", "mode", "ms", "notReady", "op", "phase",
     "pickSource", "problem", "reason", "refusal", "result", "retryAfterS", "rootError", "route", "scene", "shed", "side",
     "sid", "site", "slot", "source", "startFailed", "state", "status", "tag", "to", "tokenTag", "transport", "word"],
-  publicUrl: ["url", "playbackUrl", "overlayUrl"],
+  publicUrl: ["url", "playbackUrl"],
+  /** Stage A (plan Task 9 carry 1): `overlayUrl` WAS in capture's publicUrl class. It is the phone's score-page address and
+   *  carries its key, a credential: the phone never writes it into a record line, so the web no longer admits it. A line that
+   *  names it is refused by the shape like any key off the list (and the server drops the line). Not capture's at 2b4df80:
+   *  do not "correct" it back. */
+  refused: ["overlayUrl"],
   text: ["message", "problems"],
   /** Task 50 (owner "yes", 2026-11-25): the encoder's H.264 profile, level and entropy coding, each narrowed by its own
    *  reason (an enum, a level pattern, an enum), proven in the Task 50 test below. `level` stays the log level. */
@@ -675,7 +681,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       expect(checked, `${dir}: fixtures checked`).toBe(count);
       total += checked;
     }
-    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 68 + 15 + 10 + 17 + 26 + 18);
+    expect(total).toBe(12 + 60 + 67 + 18 + 20 + 69 + 15 + 10 + 17 + 26 + 18);
     expect(byFile, "fixtures checked against the published bytes").toBe(total);
     // Every ZOD_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing, silently).
     expect(zodOnlySeen, "ZOD_ONLY fixtures swept").toBe(Object.keys(ZOD_ONLY).length);
@@ -1704,7 +1710,7 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
       routes++;
     }
     expect(routes).toBe(3);
-    expect(names).toHaveLength(54 + 6 + 8);
+    expect(names).toHaveLength(55 + 6 + 8);
     // Every RECORD_SERVER_ONLY entry names a fixture that exists and was swept (a stale entry would excuse nothing).
     expect(secrets, "secret-shaped vectors swept").toBe(Object.keys(RECORD_SERVER_ONLY).length);
     expect(secrets).toBe(6);
@@ -1805,11 +1811,11 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     const expected = [...ALLOW_LIST.reserved, ...ALLOW_LIST.plain.map(written), ...ALLOW_LIST.publicUrl, ...ALLOW_LIST.text, ...ALLOW_LIST.scalars, ...ALLOW_LIST.encoder];
     // Premise: the lists are disjoint once `kind` is renamed, so the key count is their sum.
     expect(new Set(expected).size, "premise: disjoint lists").toBe(lists.reduce((n, l) => n + l.length, 0));
-    expect(expected).toHaveLength(3 + 48 + 3 + 2 + 48 + 3);
+    expect(expected).toHaveLength(3 + 48 + 2 + 2 + 48 + 3);
     expect(Object.keys(root.properties as Json).sort()).toEqual([...expected].sort());
     expect(root.additionalProperties).toBe(false);
     expect([...(root.required as string[])].sort()).toEqual(["at", "kind"]);
-    for (const k of ALLOW_LIST.never) expect(Object.keys(root.properties as Json), `never key ${k}`).not.toContain(k);
+    for (const k of [...ALLOW_LIST.never, ...ALLOW_LIST.refused]) expect(Object.keys(root.properties as Json), `never or refused key ${k}`).not.toContain(k);
 
     // Behaviour, through the published bytes: each key, on a minimal line, admits and refuses by its class.
     const fileAdmits = fileValidator();
@@ -1875,13 +1881,13 @@ describe("capture contracts (docs/contracts/capture-*.json)", () => {
     expect(fileAdmits(RECORD, "", without(base, "at")), "at absent").toBe(false);
     // Unlisted keys — every never key, a scalar under an unnamed key, a renamed reserved key no list names — are
     // refused whatever they hold, the mask included.
-    const unlisted = [...ALLOW_LIST.never, "battery", "cred", "field_at"];
+    const unlisted = [...ALLOW_LIST.never, ...ALLOW_LIST.refused, "battery", "cred", "field_at"];
     for (const k of unlisted) for (const v of ["***", 3, null]) probe(k, v, false);
     expect(plain).toHaveLength(46);
-    expect(unlisted).toHaveLength(11);
-    // plain 46 × 20, sid 11, tokenTag 10, publicUrl 3 × 16, text 2 × 10, scalars 44 × 8, the narrowed counts 3 × 14 and
-    // yes/no 1 × 8, at 12, kind 7, level 9, unlisted 11 × 3.
-    expect(probes).toBe(46 * 20 + 11 + 10 + 3 * 16 + 2 * 10 + 44 * 8 + 3 * 14 + 8 + 12 + 7 + 9 + 11 * 3);
+    expect(unlisted).toHaveLength(12);
+    // plain 46 × 20, sid 11, tokenTag 10, publicUrl 2 × 16, text 2 × 10, scalars 44 × 8, the narrowed counts 3 × 14 and
+    // yes/no 1 × 8, at 12, kind 7, level 9, unlisted 12 × 3.
+    expect(probes).toBe(46 * 20 + 11 + 10 + 2 * 16 + 2 * 10 + 44 * 8 + 3 * 14 + 8 + 12 + 7 + 9 + 12 * 3);
   });
 
   it("capture-record.v1 R-990P (capture 2b4df80): the seven bitrate scalars are the contract's own generic scalar class, exactly gapMs's and videoFps's — a number, a boolean or null admitted (a negative sendBufferMs included), every other JSON type refused, an unknown key still refused — by the published bytes AND the twin, counted; the three bitrate fixtures carry every one of the seven", () => {

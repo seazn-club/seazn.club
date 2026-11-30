@@ -311,7 +311,9 @@ const RECORD_PLAIN_KEYS = [
   "phase", "pickSource", "problem", "reason", "refusal", "result", "retryAfterS", "rootError", "route", "scene", "shed",
   "side", "site", "slot", "source", "startFailed", "state", "status", "tag", "to", "transport", "word",
 ] as const;
-const RECORD_PUBLIC_URL_KEYS = ["url", "playbackUrl", "overlayUrl"] as const;
+/** Stage A (plan Task 9): `overlayUrl` is no longer a record key. It is the phone's score-page address and carries its key, a
+ *  credential; the phone never writes it into a line, so a line that names it is refused like any key off the list. */
+const RECORD_PUBLIC_URL_KEYS = ["url", "playbackUrl"] as const;
 const RECORD_TEXT_KEYS = ["message", "problems"] as const;
 const RECORD_SCALAR_KEYS = [
   "audioFps", "bandwidthBps", "camera", "counted", "dropped", "egressBps", "encodeListed", "exitAtMs", "failed", "gapMs",

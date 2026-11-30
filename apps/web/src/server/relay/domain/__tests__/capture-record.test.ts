@@ -101,10 +101,10 @@ describe("screenRecordLine (§5 under owner ruling RL): the allow-list, then S1�
       } else expect.fail(`${name}: an unrouted line fixture`);
     }
     expect(valid).toBe(27);
-    expect(invalid).toBe(20);
+    expect(invalid).toBe(21);
     expect(secret).toBe(6);
     expect(server).toBe(1);
-    expect(valid + invalid + secret + server).toBe(54);
+    expect(valid + invalid + secret + server).toBe(55);
   });
 
   it("S1 is the SENDING Bearer: its vector is ok under another Bearer (a plain word), and dropped as S1 under its own", () => {
@@ -729,8 +729,8 @@ describe("screenRecordLine — a playbackUrl is never stored (owner ruling 2026-
       checked++;
     }
     expect(checked, "valid fixtures without the key").toBeGreaterThan(20);
-    // Hand-built, and the key ORDER is the sender's: playbackUrl absent, `url` and `overlayUrl` (other URL keys) untouched.
-    const other = { at: "2026-10-11T21:19:03.123Z", kind: "armed", url: "https://example.test/a", overlayUrl: "https://example.test/o", ms: 3 };
+    // Hand-built, and the key ORDER is the sender's: playbackUrl absent, `url` (the other URL key) untouched.
+    const other = { at: "2026-10-11T21:19:03.123Z", kind: "armed", url: "https://example.test/a", ms: 3 };
     expect(stored(screenRecordLine(JSON.stringify(other), OTHER_TOK))).toBe(JSON.stringify(other));
   });
 
