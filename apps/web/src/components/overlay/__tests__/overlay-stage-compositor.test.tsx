@@ -167,9 +167,15 @@ describe("the scene layer", () => {
   });
 
   it("the Reconnecting card renders its line and its lamp; the Stream-ended card its title and the score", () => {
-    const tree = renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, sceneOverride: "reconnecting" }), expandDesigns).tree();
+    // The compositor's card (Step 8b): it lost the camera or the stream, so it says the stream line (R63).
+    const tree = renderIsland<OverlayStageProps>(
+      OverlayStage,
+      props({ host: "compositor", snapshotOnly: true, sceneOverride: "reconnecting" }),
+      expandDesigns,
+    ).tree();
     const html = renderToStaticMarkup(cardOf(tree)!);
     expect(html).toContain(dict["overlay.scene.reconnecting.line"]);
+    expect(html, "never the score line a phone or browser host says").not.toContain(dict["overlay.scene.reconnecting.scoreLine"]);
     expect(html).toContain('data-testid="ovl-slate-status-dot"');
     expect(html).toContain('data-card="reconnecting"');
     const ended = renderToStaticMarkup(

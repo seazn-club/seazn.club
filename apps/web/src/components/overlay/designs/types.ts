@@ -5,6 +5,7 @@
 //
 // NOT a `"use client"` module: the server gallery page and the server-side resolvers read a design's declared boxes,
 // and those are plain data.
+import type { ReconnectingFeed } from "../core/phase";
 import type { ReactNode } from "react";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
@@ -49,6 +50,8 @@ export interface OverlayFrame {
   matchElapsed: string | null;
   reducedMotion: boolean;
   msg: OverlayMsg;
+  /** Which feed a Reconnecting card names (`reconnectingFeedFor(host)`, Step 8b). */
+  reconnectingFeed: ReconnectingFeed;
 }
 
 export interface SportDesign {

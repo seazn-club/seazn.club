@@ -103,6 +103,10 @@ describe("the core draws the phase from the live module's health and channel", (
     await vi.advanceTimersByTimeAsync(STALE_AFTER_MS + 1_000);
     expect(titles.at(-1)).toBe(STALE_TITLE);
     expect(sceneOf(html(island))).toBe("reconnecting");
+    // Step 8b through the real core: this page is a browser host (`?key=`), which keeps its video and loses the score.
+    const dict = en as Record<string, string>;
+    expect(html(island), "a browser host says the score line").toContain(dict["overlay.scene.reconnecting.scoreLine"]);
+    expect(html(island), "never the compositor's stream line").not.toContain(dict["overlay.scene.reconnecting.line"]);
     island.unmount();
   });
 });

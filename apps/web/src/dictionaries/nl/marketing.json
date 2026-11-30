@@ -583,7 +583,7 @@
   "product.streaming.faq.3.q": "Wat kost een wedstrijd?",
   "product.streaming.faq.3.a": "Eén credit, goed voor één wedstrijd van maximaal 3 uur. Gekochte credits verlopen nooit.",
   "product.streaming.faq.4.q": "Wat als de verbinding wegvalt?",
-  "product.streaming.faq.4.a": "Kijkers zien een melding dat de camera opnieuw verbindt, en de uitzending gaat verder zodra het signaal terug is.",
+  "product.streaming.faq.4.a": "Kijkers zien \"Livestream maakt opnieuw verbinding…\" zolang de camera of stream weg is, of \"Live score maakt opnieuw verbinding…\" als het beeld doorloopt maar de score is weggevallen, en de uitzending gaat verder zodra het signaal terug is.",
   "product.streaming.closing": "Zet je volgende wedstrijd in de lucht.",
   "sport.cricket.meta.title": "Crickettoernooien: scoren, standen en live",
   "sport.cricket.meta.description": "Organiseer een crickettoernooi: speelschema, bal-voor-bal scoren, standen met net run rate, DLS-doelen en een livepagina. Gratis voor kleine clubs.",

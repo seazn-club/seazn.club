@@ -5216,6 +5216,7 @@ export type DictionaryKey =
   | "overlay.replay"
   | "overlay.scene.ended.title"
   | "overlay.scene.reconnecting.line"
+  | "overlay.scene.reconnecting.scoreLine"
   | "overlay.slate.endedHeadline"
   | "overlay.slate.pillResult"
   | "overlay.slate.pillUpcoming"

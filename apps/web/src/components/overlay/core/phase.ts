@@ -18,6 +18,13 @@ import type { OverlayChannelState } from "../live/use-overlay-live";
 import type { OverlayHost } from "../live/overlay-live-transport";
 import type { SlateState } from "../overlay-slate";
 
+/** Which feed a Reconnecting card says dropped (Step 8b; R28 as amended by R63): the phone and a browser host keep their
+ *  video and lose the SCORE; the compositor loses the camera or the stream. */
+export type ReconnectingFeed = "camera" | "score";
+export function reconnectingFeedFor(host: OverlayHost): ReconnectingFeed {
+  return host === "compositor" ? "camera" : "score";
+}
+
 /** How long the Result slate holds before a non-compositor host shows Final (R17). */
 export const RESULT_TO_FINAL_MS = 60_000;
 

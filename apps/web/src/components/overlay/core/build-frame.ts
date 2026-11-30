@@ -8,9 +8,13 @@ import type { SponsorPlan } from "@/lib/sponsor-plan";
 import { momentIdOf, type Phase } from "../moment-queue";
 import type { SceneDecision } from "../overlay-scene";
 import type { OnAirItem, OverlayFrame } from "../designs/types";
+import type { OverlayHost } from "../live/overlay-live-transport";
+import { reconnectingFeedFor } from "./phase";
 
 export interface FrameInputs {
   sportKey: string;
+  /** The host the page runs on: which feed a Reconnecting card names (Step 8b). */
+  host: OverlayHost;
   live: OverlayLiveData;
   model: OverlayModel;
   tick: [boolean, boolean];
@@ -62,5 +66,6 @@ export function buildFrame(i: FrameInputs): OverlayFrame {
     matchElapsed: i.matchElapsed,
     reducedMotion: i.reducedMotion,
     msg: i.msg,
+    reconnectingFeed: reconnectingFeedFor(i.host),
   };
 }

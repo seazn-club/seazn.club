@@ -583,7 +583,7 @@
   "product.streaming.faq.3.q": "What does a match cost?",
   "product.streaming.faq.3.a": "One credit, which covers one match for up to 3 hours. Credits you buy never expire.",
   "product.streaming.faq.4.q": "What if the connection drops?",
-  "product.streaming.faq.4.a": "Viewers see \"Camera reconnecting, back shortly\" and the broadcast carries on when the signal returns.",
+  "product.streaming.faq.4.a": "Viewers see \"Live stream reconnecting…\" while the camera or stream is away, or \"Live score reconnecting…\" when the video is live but the score feed has dropped, and the broadcast carries on when the signal returns.",
   "product.streaming.closing": "Put your next match on air.",
   "sport.cricket.meta.title": "Cricket tournaments: scoring, tables and live scores",
   "sport.cricket.meta.description": "Run a cricket tournament: fixtures, ball-by-ball scoring from a phone, net run rate tables, DLS targets and a live page. Free for small clubs.",

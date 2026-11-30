@@ -50,6 +50,7 @@ function LegacyBug({ frame }: { frame: OverlayFrame }): ReactNode {
           carromToss={frame.live.carromToss}
           tennisToss={frame.live.tennisToss}
           {...(scene.scene !== null ? { card: scene.card } : {})}
+          reconnectingFeed={frame.reconnectingFeed}
         />
       ) : null}
       {/* `display: contents`: no box of its own, so the bug lays out exactly as before. It exists so the gallery e2e can

@@ -583,7 +583,7 @@
   "product.streaming.faq.3.q": "Combien coûte un match ?",
   "product.streaming.faq.3.a": "Un crédit, qui couvre un match jusqu'à 3 heures. Les crédits achetés n'expirent jamais.",
   "product.streaming.faq.4.q": "Et si la connexion tombe ?",
-  "product.streaming.faq.4.a": "Les spectateurs voient un message de reconnexion de la caméra et la diffusion reprend au retour du réseau.",
+  "product.streaming.faq.4.a": "Les spectateurs voient « Direct en reconnexion… » quand la caméra ou le direct est coupé, ou « Score en direct en reconnexion… » quand la vidéo continue mais que le score ne suit plus, et la diffusion reprend au retour du signal.",
   "product.streaming.closing": "Mettez votre prochain match à l'antenne.",
   "sport.cricket.meta.title": "Tournois de cricket : score, classements et direct",
   "sport.cricket.meta.description": "Gérez un tournoi de cricket : calendrier, score balle par balle, classements au net run rate, cibles DLS et page en direct. Gratuit pour les petits clubs.",
