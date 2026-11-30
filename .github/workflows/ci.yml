@@ -59,10 +59,11 @@ jobs:
   #
   # The floor moved on: that was smoke-db (350s on the same run). By 2026-11-30
   # five green PR runs (45875758476, 45892678538, 45902147721, 45909017633,
-  # 46430902544) put smoke-db-usecases [s-z] at 738-1062s, 958s of it the test
-  # step (276 files on 3 workers), with [e-h] 600-900s and DB + Redis 570-800s
-  # next. Do not split these three finer expecting more wall clock; the floor is
-  # the DB jobs, and the sixth of them ([st]) is why in the header above smoke-db.
+  # 46430902544) put smoke-db-usecases [s-z] at 738-1062s (its test step
+  # 661-1000s, median 960s; 276 files on 3 workers), with [e-h] 600-900s and
+  # DB + Redis 570-800s next. Do not split these three unit/lint jobs finer
+  # expecting more wall clock: the floor is the DB jobs. Why [st] became a DB
+  # job of its own: "WHY A SIXTH", in the header above smoke-db.
   # -------------------------------------------------------------------------
 
   # -------------------------------------------------------------------------
@@ -791,11 +792,12 @@ jobs:
   #
   # WHY A SIXTH, 2026-11-30. smoke-db-usecases [s-z] was the floor, by minutes.
   # Over the last five green PR runs (45875758476, 45892678538, 45902147721,
-  # 45909017633, 46430902544) it took 738-1062s, 958s of that its test step
-  # (276 files on 3 workers); the next-slowest were [e-h] at 600-900s and DB +
-  # Redis at 570-800s. The cut is from per-file times, as the fifth was: of the
-  # step's 2205s of per-file time, the 58 files whose name starts with `st`
-  # (stream-*, stage-*, standings-*, start-*, ...) were 913s, 41%, and
+  # 45909017633, 46430902544) it took 738-1062s, its test step 661-1000s
+  # (median 960s; 276 files on 3 workers); the next-slowest were [e-h] at
+  # 600-900s and DB + Redis at 570-800s. The cut is from per-file times, as the
+  # fifth was: of the step's ~2200s of per-file time (run 46430902544), the 58
+  # files whose name starts with `st` (stream-*, stage-*, standings-*, start-*,
+  # ...) were ~912s, 41%, and
   # stream-auto-model.test.ts alone 367s. So `st*` moved, whole, to smoke-db-st,
   # and [s-z] keeps the other 218 files and the solver-telemetry assertion. The
   # cut is a second letter because a first-letter range cannot split `s` (187 of

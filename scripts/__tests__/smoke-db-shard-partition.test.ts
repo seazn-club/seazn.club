@@ -247,6 +247,7 @@ describe("ci.yml's DB-job partition of src/server + src/lib", () => {
         expect(shares[i], `${j.id} was carved out of a heavier range, so it must hold fewer files than an even share`).toBeLessThan(even);
         return;
       }
+      // Headroom at the [st] carve (2026-11-30): even 210.25, bound ~315, [i-r] at 281, so ~34 new files there trip it.
       expect(
         shares[i],
         `${j.id} runs ${shares[i]} of ${uc} usecases files (even share ${even.toFixed(1)}). Recompute the boundary letters from a real run's per-file times (the DB jobs' vitest-results artifacts).`,
