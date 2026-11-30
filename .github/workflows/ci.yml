@@ -1728,6 +1728,7 @@ jobs:
     name: Smoke — src/app (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -2306,6 +2307,7 @@ jobs:
     name: Smoke — usecases [st] (Postgres container)
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.content != 'true'
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
