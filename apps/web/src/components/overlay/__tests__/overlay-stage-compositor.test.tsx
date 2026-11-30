@@ -162,8 +162,10 @@ describe("the scene layer", () => {
   });
 
   it("the backdrop's own markup: the testid, the scene, hidden from assistive tech, the house class", () => {
-    const html = renderToStaticMarkup(<OverlaySceneBackdrop scene="reconnecting" />);
-    expect(html).toBe('<div data-testid="ovl-scene" data-scene="reconnecting" class="ovl-scene" aria-hidden="true"></div>');
+    const html = renderToStaticMarkup(<OverlaySceneBackdrop scene="reconnecting" backdrop="solid" />);
+    expect(html).toBe(
+      '<div data-testid="ovl-scene" data-scene="reconnecting" data-backdrop="solid" class="ovl-scene" aria-hidden="true"></div>',
+    );
   });
 
   it("the Reconnecting card renders its line and its lamp; the Stream-ended card its title and the score", () => {

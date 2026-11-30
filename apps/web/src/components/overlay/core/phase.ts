@@ -25,6 +25,13 @@ export function reconnectingFeedFor(host: OverlayHost): ReconnectingFeed {
   return host === "compositor" ? "camera" : "score";
 }
 
+/** A scene's backdrop (Step 8; R20, owner 2026-11-29): the compositor lost its camera, so its scenes keep the opaque
+ *  night plate; the phone and a browser host keep their video, so their scenes paint no fill and the camera shows. */
+export type SceneBackdrop = "solid" | "see-through";
+export function sceneBackdropFor(host: OverlayHost): SceneBackdrop {
+  return host === "compositor" ? "solid" : "see-through";
+}
+
 /** How long the Result slate holds before a non-compositor host shows Final (R17). */
 export const RESULT_TO_FINAL_MS = 60_000;
 

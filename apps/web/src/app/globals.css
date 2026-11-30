@@ -2113,13 +2113,17 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    open — opaque, because there is no picture behind it to read through, and textless, because the card and the score
    bug carry every word. It is the canvas's FIRST child and sits at z 0: below the card (`.ovl-slate`, z 1) and below
    the template (z 3), so the score bug is never covered by a scene. */
-.ovl-scene { position: absolute; inset: 0; z-index: 0;
+.ovl-scene { position: absolute; inset: 0; z-index: 0; }
+/* R20 (per-sport overlay T2 Step 8): the backdrop is the host's. The compositor lost its camera: the night plate. */
+.ovl-scene[data-backdrop="solid"] {
              background:
                radial-gradient(ellipse 1500px 760px at 50% -6%,
                  color-mix(in srgb, var(--sport-board-2) 82%, transparent), transparent 72%),
                radial-gradient(ellipse 1100px 420px at 50% 112%,
                  color-mix(in srgb, var(--sport-led) 10%, transparent), transparent 70%),
                var(--sport-board); }
+/* The phone and a browser host keep their video: no fill, the camera shows; any dimming is the design's card. */
+.ovl-scene[data-backdrop="see-through"] { background: none; }
 /* §4.8: the slab sits ABOVE a scene card (a goal while the camera reconnects still reaches viewers), still below the
    template that clips it. Only under a scene: without one the stacking is exactly what OBS has always painted. */
 .ovl-scene ~ .ovl-moment-slot { z-index: 2; }

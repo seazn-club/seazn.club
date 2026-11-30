@@ -33,7 +33,7 @@ import type { SlateState } from "../overlay-slate";
 import type { HealthState } from "../live/overlay-health";
 import type { OverlayChannelState } from "../live/use-overlay-live";
 import type { OverlayHost } from "../live/overlay-live-transport";
-import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor } from "./phase";
+import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, sceneBackdropFor } from "./phase";
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
@@ -379,7 +379,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
         style={canvasStyle}
       >
         {/* R2005: the scene's opaque backdrop, FIRST — below the template, so the score bug paints over every scene. */}
-        {decision.scene !== null ? <OverlaySceneBackdrop scene={decision.scene} /> : null}
+        {decision.scene !== null ? (
+          <OverlaySceneBackdrop scene={decision.scene} backdrop={sceneBackdropFor(overlayHostOf(props.host))} />
+        ) : null}
         {/* R14 + R24: the one Seazn mark, top-right, on every design and scene — above the backdrop, below every card
             (a scene card carrying its own Seazn logo covers it). */}
         <OverlayWatermark alt={msg("overlay.watermark.alt")} />
