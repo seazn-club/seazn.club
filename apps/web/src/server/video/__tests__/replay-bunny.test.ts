@@ -105,7 +105,7 @@ describe("BunnyReplayHost: the API calls (AccessKey header, library base URL)", 
     expect(expire, "whole seconds (date -u -d 2026-11-21T16:00:00Z +%s)").toBe(1_795_276_800);
     const signature = createHash("sha256").update(`424242${CONFIG.apiKey}${expire}${GUID}`).digest("hex");
     expect(up).toEqual({
-      videoId: GUID, endpoint: "https://video.bunnycdn.com/tusupload", expiresAt: new Date(expire * 1000),
+      endpoint: "https://video.bunnycdn.com/tusupload",
       headers: { AuthorizationSignature: signature, AuthorizationExpire: "1795276800", VideoId: GUID, LibraryId: "424242" },
     });
     const ticket = JSON.stringify(up);

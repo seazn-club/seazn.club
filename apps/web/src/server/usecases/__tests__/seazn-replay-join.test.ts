@@ -26,7 +26,7 @@ import { FAKE_REPLAY_LENGTH_SECONDS, FakeReplayHost } from "@/server/video/repla
 import { FakeRecordingJoiner } from "@/server/video/replay-join-fake";
 import { installSeaznEnv, live, seaznRig, stopAndSettle } from "@/server/video/__tests__/_seazn-session-rig";
 import { type SeaznReplayDeps, discoverSeaznRecordings, moveSeaznRecordings } from "../seazn-replays";
-import { joinedReplaySource, partsOf } from "../seazn-replay-join";
+import { isCurrentJoinKey, joinedReplaySource, partsOf } from "../seazn-replay-join";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const MIN = 60_000;
@@ -102,11 +102,12 @@ describe.skipIf(!HAS_DB)("Stage A Task 8 — one replay per match, on the fakes"
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(w.ingest.downloadCalls, "the recording's own download").toEqual([s.ids[0]]);
     expect(new URL(w.host.sourceOf(row.bunny_video_id!)!).pathname).toContain(s.ids[0]!);
-    // The pure face of the same rule: one part answers its own recording and never reaches the joiner.
+    // The join source is asked only for two parts or more (final review M5): one part is a caller's bug, refused before the
+    // joiner is reached.
     const parts = await partsOf(sql, s.sid);
     expect(parts.map((p) => p.uid)).toEqual([s.ids[0]]);
     const join = vi.spyOn(w.joiner, "join");
-    expect(await joinedReplaySource(parts, w.joiner, { jobKey: "k", videoId: "v" })).toEqual({ state: "ready", source: { kind: "recording", uid: s.ids[0] } });
+    await expect(joinedReplaySource(parts, w.joiner, { jobKey: "k", videoId: "v" })).rejects.toThrow(RangeError);
     expect(join).not.toHaveBeenCalled();
   });
 
@@ -294,6 +295,10 @@ describe.skipIf(!HAS_DB)("Stage A Task 8 — one replay per match, on the fakes"
     await move(w, s.t0 + 3 * MIN);
     const k2 = w.joiner.calls[2]!.jobKey;
     expect(k2, "a new job").not.toBe(k1);
+    // Final review M8: the job route trades only the current job's token; the earlier attempt's is dead.
+    expect(await isCurrentJoinKey(sql, s.sid, k2), "the current job").toBe(true);
+    expect(await isCurrentJoinKey(sql, s.sid, k1), "the earlier attempt's job").toBe(false);
+    expect(await isCurrentJoinKey(sql, randomUUID(), k2), "another session").toBe(false);
     expect(w.joiner.discarded, "the old job discarded").toEqual([k1]);
     expect(w.host.videoIds(), "the old job's video removed; the new job's made").toEqual([w.joiner.calls[2]!.videoId]);
     expect(w.host.videoIds()).not.toContain(v1);

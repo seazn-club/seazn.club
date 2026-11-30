@@ -169,7 +169,23 @@ export class FlyRecordingJoiner implements RecordingJoiner {
     return job ? this.answerFor(job, o.videoId) : this.start(parts, o);
   }
 
-  async discard(jobKey: string): Promise<void> {
+  /** Bounded by `o.timeoutMs` when given (final review M5): past it the discard throws, which the caller takes as transient. */
+  async discard(jobKey: string, o: { timeoutMs?: number } = {}): Promise<void> {
+    const work = this.discardNow(jobKey);
+    if (o.timeoutMs === undefined) return work;
+    const ms = o.timeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bound = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`replay join: discard gave up after ${ms} ms`)), ms);
+    });
+    try {
+      await Promise.race([work, bound]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async discardNow(jobKey: string): Promise<void> {
     const job = await this.jobOf(jobKey);
     if (job === null || fromFlyState(job.state) === "destroyed") return;
     await this.o.client.destroyMachine(job.id);

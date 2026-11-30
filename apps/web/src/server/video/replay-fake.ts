@@ -72,8 +72,8 @@ export class FakeReplayHost implements ReplayHost {
   uploadTicket(videoId: string, expiresAt: Date): ReplayUpload {
     const expire = Math.floor(expiresAt.getTime() / 1000);
     return {
-      videoId, endpoint: "https://upload.fake.invalid/tus",
-      headers: { "X-Fake-Signature": `fake-sig.${videoId}.${expire}`, "X-Fake-Video": videoId }, expiresAt: new Date(expire * 1000),
+      endpoint: "https://upload.fake.invalid/tus",
+      headers: { "X-Fake-Signature": `fake-sig.${videoId}.${expire}`, "X-Fake-Video": videoId },
     };
   }
 

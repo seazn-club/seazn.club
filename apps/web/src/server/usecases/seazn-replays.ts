@@ -716,7 +716,7 @@ async function leadJoin(run: Run, row: Claimed, parts: readonly RecordingPart[],
     return "done";
   }
   if (answer.state === "failed") return joinAttemptFailed(run, row, answer.reason, answer.final);
-  if (answer.source.kind !== "hosted" || answer.source.videoId !== job.videoId) return joinAttemptFailed(run, row, "not_the_job_video", false);
+  if (answer.source.videoId !== job.videoId) return joinAttemptFailed(run, row, "not_the_job_video", false);
   return holdJoinedCopy(run, row, job.parts.length, job.videoId);
 }
 

@@ -25,7 +25,10 @@ const refused = { status: 401, code: "REPLAY_JOIN_TOKEN_INVALID" };
 function deps() {
   const ingest = new FakeIngest({ clock: () => NOW.getTime() });
   const tokens = vi.spyOn(ingest, "playbackToken");
-  return { d: { ingest, tokenCache: createPlaybackTokenCache(), replay: new FakeReplayHost() }, tokens };
+  // The lead row's current job is CLAIMS' own unless a test says otherwise.
+  const current = { sid: SID, jobKey: CLAIMS.jobKey };
+  const isCurrentJob = vi.fn(async (sid: string, jobKey: string) => sid === current.sid && jobKey === current.jobKey);
+  return { d: { ingest, tokenCache: createPlaybackTokenCache(), replay: new FakeReplayHost(), isCurrentJob }, tokens, current, isCurrentJob };
 }
 const bearer = (t: string) => `Bearer ${t}`;
 
@@ -88,6 +91,17 @@ describe("replayJoinJob — the route's answer", () => {
     for (const [name, auth] of cases) await expect(replayJoinJob(auth, d, NOW), name).rejects.toMatchObject(refused);
     expect(tokens, "nothing signed for a refused token").not.toHaveBeenCalled();
     expect(await replayJoinJob(bearer(good), d, NOW), "PREMISE: the good token passes").toContain("endpoint ");
+  });
+
+  it("final review M8: a token of a job that is no longer the lead row's current one gets the one 401, signing nothing", async () => {
+    const { d, tokens, current, isCurrentJob } = deps();
+    const t = await mintJoinToken(CLAIMS);
+    current.jobKey = `${SID}:j1:v-a,v-b`;   // a later attempt replaced the job (or the join was given up and its key cleared)
+    await expect(replayJoinJob(bearer(t), d, NOW)).rejects.toMatchObject(refused);
+    expect(isCurrentJob).toHaveBeenCalledWith(SID, CLAIMS.jobKey);
+    expect(tokens, "nothing signed for a replaced job").not.toHaveBeenCalled();
+    current.jobKey = CLAIMS.jobKey;
+    expect(await replayJoinJob(bearer(t), d, NOW), "PREMISE: the current job's token passes").toContain("endpoint ");
   });
 
   it("the answer's own clock judges the links' life: a token with under a second left at `now` is refused, signing nothing", async () => {

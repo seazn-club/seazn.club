@@ -6,9 +6,10 @@ import "server-only";
 //   partsOf(db, sessionId)                 the session's parts, in start order: one row per recording (an organiser's removal
 //                                          included, with its `deletedAt`), with the lead's join columns (V564).
 //   partsComplete(db, sessionId)           whether the session's output input is fully discovered (every recording known).
-//   joinedReplaySource(parts, joiner, o)   one part: its own recording, unchanged — the joiner is never asked, so a single-part
-//                                          match costs nothing extra. Several: the joiner's answer for them, in start order, under
-//                                          the caller's key (the same job on every sweep until it answers ready or failed).
+//   joinedReplaySource(parts, joiner, o)   the joiner's answer for two parts or more, in start order, under the caller's key (the
+//                                          same job on every sweep until it answers ready or failed). A single-part match never
+//                                          comes here: it moves its own recording (seazn-replays.ts), so it costs nothing extra.
+//   isCurrentJoinKey(db, sid, jobKey)      whether `jobKey` is the session's current job: the job route trades only its token.
 //   copyExpectation(db, row)               the length and height a row's copy is checked against: its own recording's, or — for a
 //                                          lead holding a joined copy — the parts' lengths added and the lowest height, read
 //                                          from the parts' own rows at check time (fix round 1, C2: never written over a row).
@@ -72,13 +73,12 @@ export async function partsComplete(db: Db, sessionId: string): Promise<boolean>
   return row?.done === true;
 }
 
-/** Where the replay of `parts` comes from. One part: its own recording, and the joiner is never called. Several: the joiner's
- *  answer for them in start order, under `o.jobKey`, into `o.videoId`. None, or parts of two sessions: a caller's bug, refused. */
+/** The joiner's answer for `parts`, in start order, under `o.jobKey`, into `o.videoId`. Fewer than two parts, or parts of two
+ *  sessions: a caller's bug, refused before the joiner is asked. */
 export async function joinedReplaySource(
   parts: readonly RecordingPart[], joiner: RecordingJoiner, o: { jobKey: string; videoId: string; timeoutMs?: number },
 ): Promise<JoinAnswer> {
-  if (parts.length === 0) throw new RangeError("joinedReplaySource: a replay needs one part at least");
-  if (parts.length === 1) return { state: "ready", source: { kind: "recording", uid: parts[0]!.uid } };
+  if (parts.length < 2) throw new RangeError(`joinedReplaySource: a join needs two parts at least, got ${parts.length}`);
   const ordered = [...parts].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || (a.replayId < b.replayId ? -1 : a.replayId > b.replayId ? 1 : 0));
   const sessions = new Set(ordered.map((p) => p.sessionId));
   if (sessions.size !== 1) throw new RangeError(`joinedReplaySource: the parts of one replay come from one session, got ${sessions.size}`);
@@ -86,6 +86,15 @@ export async function joinedReplaySource(
     ordered.map((p) => ({ uid: p.uid, startedAt: p.startedAt, durationSeconds: p.durationSeconds })),
     { jobKey: o.jobKey, sessionId: ordered[0]!.sessionId, videoId: o.videoId, timeoutMs: o.timeoutMs },
   );
+}
+
+/** Final review M8: is `jobKey` the session's CURRENT join job — the key its lead row holds now? A job replaced by a later
+ *  attempt, or a join given up (its key cleared), answers false, so the job route refuses that job's token even before it
+ *  expires. */
+export async function isCurrentJoinKey(db: Db, sessionId: string, jobKey: string): Promise<boolean> {
+  const [row] = await db<{ current: boolean }[]>`
+    select exists (select 1 from fixture_video_replays where session_id = ${sessionId} and join_key = ${jobKey}) as current`;
+  return row?.current === true;
 }
 
 /** The lead's join columns (V564), as the move and the webhook carry them. */

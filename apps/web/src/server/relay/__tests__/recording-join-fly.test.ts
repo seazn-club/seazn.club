@@ -244,6 +244,14 @@ describe("FlyRecordingJoiner: idempotent per jobKey", () => {
     expect(deletes(), "nothing more to stop").toBe(1);
   });
 
+  it("final review M5: discard gives up at its timeoutMs, so a hung provider cannot hold the sweep", async () => {
+    const w = world();
+    vi.spyOn(w.client, "listMachines").mockReturnValue(new Promise(() => {}));
+    const t0 = Date.now();
+    await expect(w.joiner.discard("k", { timeoutMs: 25 })).rejects.toThrow(/gave up after 25 ms/);
+    expect(Date.now() - t0, "bounded by the caller's timeout, not the client's deadline").toBeLessThan(2_000);
+  });
+
   it("a create Fly refuses throws; a 409 is the other call's job (inprogress)", async () => {
     const w = world();
     w.api.refuseCreates(500);

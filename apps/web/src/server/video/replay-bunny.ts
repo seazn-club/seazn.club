@@ -158,10 +158,8 @@ export class BunnyReplayHost implements ReplayHost {
     const expire = Math.floor(expiresAt.getTime() / 1000);
     const signature = createHash("sha256").update(`${this.config.libraryId}${this.config.apiKey}${expire}${videoId}`).digest("hex");
     return {
-      videoId,
       endpoint: BUNNY_TUS_ENDPOINT,
       headers: { AuthorizationSignature: signature, AuthorizationExpire: String(expire), VideoId: videoId, LibraryId: this.config.libraryId },
-      expiresAt: new Date(expire * 1000),
     };
   }
 

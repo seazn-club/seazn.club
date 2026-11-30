@@ -88,20 +88,18 @@ export interface ReplayHost {
   uploadTicket(videoId: string, expiresAt: Date): ReplayUpload;
 }
 
-/** A ticket to upload ONE video's file (`uploadTicket`). `headers` go on every request of the upload, as they are. */
+/** A ticket to upload ONE video's file (`uploadTicket`). `headers` go on every request of the upload, as they are; they hold the
+ *  video and the expiry the ticket was signed for. */
 export interface ReplayUpload {
-  videoId: string;
   endpoint: string;
   headers: Readonly<Record<string, string>>;
-  expiresAt: Date;
 }
 
 // ─── Stage A Task 8: one replay per match ───────────────────────────────────────────────────────────────────────────────
 
-/** Where a replay's file comes in for the move: a `recording` the live-video provider holds (today's path: its download is
- *  fetched into the replay host), or a video ALREADY `hosted` on the replay host (a joined recording, uploaded there by the job
- *  that joined it: the move only checks it). */
-export type ReplaySource = { kind: "recording"; uid: string } | { kind: "hosted"; videoId: string };
+/** Where a joined replay's file is: a video ALREADY `hosted` on the replay host, uploaded there by the job that joined it (the
+ *  move only checks it). A single recording never comes through the joiner: the move fetches its download itself. */
+export type ReplaySource = { kind: "hosted"; videoId: string };
 
 /** One part of a match's recording, as the joiner is handed it: the recording's uid, when it started, and its length when the
  *  provider said one (null when it did not). The length is what lets an adapter refuse a part its provider cannot hand over. */
