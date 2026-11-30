@@ -19,7 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
+import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 import { designFor } from "@/components/overlay/designs";
 
 const publicFixtureSlugs = vi.fn();
@@ -148,9 +148,10 @@ describe("OverlayPage — slateMeta uses stages.name, not division.name", () => 
 });
 
 // RT (lane-close fix, ruled 2026-09-29): the OBS URL the panel copies carries a signed `?key=`. The page hands the stage
-// that key WITH the overlay purpose, as props — the stage declares nothing of its own (overlay-stage-realtime-purpose
-// .test.tsx), so without this the key would stop at the page. Read under the route's own parameter name.
-describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with the overlay purpose (RT)", () => {
+// that key as a prop, so without this the key would stop at the page. Read under the route's own parameter name. Since
+// the per-sport overlay T2 the purpose is no prop: every overlay host mints under the overlay purpose
+// (`mintOverlayToken`), so the page passes the key alone.
+describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> (RT)", () => {
   async function renderWith(query: Record<string, string | string[]>): Promise<ReactElement> {
     publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
     getPublicFixture.mockResolvedValue(baseFixtureData());
@@ -167,12 +168,13 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with t
     return { realtimePurpose: p.realtimePurpose, overlayKey: p.overlayKey, realtime: p.realtime };
   };
 
-  it("a key in the URL → the stage gets it AND the overlay purpose; `realtime` stays the org's own", async () => {
+  it("a key in the URL → the stage gets it (and no purpose prop); `realtime` stays the org's own", async () => {
     const el = await renderWith({ style: "bug", [OVERLAY_KEY_PARAM]: "KEY_abc-123" });
-    expect(rtProps(el)).toEqual({ realtimePurpose: OVERLAY_REALTIME_PURPOSE, overlayKey: "KEY_abc-123", realtime: false });
+    expect(rtProps(el)).toEqual({ realtimePurpose: undefined, overlayKey: "KEY_abc-123", realtime: false });
+    expect("realtimePurpose" in (el.props as object), "the purpose is the mint's, never a prop").toBe(false);
   });
 
-  it("no key, an empty key or a REPEATED key → neither prop: the stage asks as a spectator would (and polls)", async () => {
+  it("no key, an empty key or a REPEATED key → no key prop: the stage mints keyless", async () => {
     const cases: [string, Record<string, string | string[]>][] = [
       ["absent", {}],
       ["empty", { [OVERLAY_KEY_PARAM]: "" }],

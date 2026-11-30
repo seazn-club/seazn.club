@@ -29,7 +29,7 @@ import { pageDoor, readsBaseTables } from "@/server/overlay/overlay-access";
 import { COMPOSITOR_HOST, isCompositorHost } from "@/lib/overlay-compositor";
 import { OverlayStage, PhoneOverlayStage } from "@/components/overlay/overlay-stage";
 import { resolveDelayMs } from "@/lib/overlay-delay";
-import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
+import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -138,12 +138,13 @@ export default async function OverlayPage({
   const initial = access?.programmePhase ? { ...live, programmePhase: access.programmePhase } : live;
 
   // RT (lane-close fix, ruled 2026-09-29): the signed key the organiser's panel put in this URL (`?key=`). Passed to the
-  // stage WITH the overlay purpose, so its transport asks the token route for realtime even on a plan without it; the
-  // route verifies the key (constant-time, fixture-bound) and a bad one simply leaves the stage on the poll. Not checked
-  // here: one authority for the grant. A repeated `?key=` is not a key.
+  // stage, whose live module mints with it under the overlay purpose (`mintOverlayToken`), so it gets realtime even on a
+  // plan without it; the route verifies the key (constant-time, fixture-bound) and a bad one leaves the page on its one
+  // read. Not checked here: one authority for the grant. A repeated `?key=` is not a key.
   const overlayKey = typeof key === "string" && key.length > 0 ? key : undefined;
 
-  // Stage A: the phone's door gets the phone's live module (no poll); every other door keeps today's transport.
+  // Every door reads through the live module (per-sport overlay T2: no poll on any host); the phone's stage has no
+  // presentation delay and reads by its own door.
   const Stage = door.door === "phone" ? PhoneOverlayStage : OverlayStage;
 
   return (
@@ -162,8 +163,8 @@ export default async function OverlayPage({
       dict={dict}
       decidedTemplates={decidedOutcomeTemplates((k, v) => msgFor(locale, k, v))}
       delayMs={delayMs}
-      {...(overlayKey ? { realtimePurpose: OVERLAY_REALTIME_PURPOSE, overlayKey } : {})}
-      // R2005: the relay access rides every poll; `host` only behind it (and the page never passes `sceneOverride`).
+      {...(overlayKey ? { overlayKey } : {})}
+      // R2005: the relay access rides every read and mint; `host` only behind it (and the page never passes `sceneOverride`).
       {...(access ? { relay: { sid: access.sid, st: access.st } } : {})}
       {...(access && isCompositorHost(query.host) ? { host: COMPOSITOR_HOST } : {})}
       {...(door.door === "phone" ? { host: "phone" as const } : {})}

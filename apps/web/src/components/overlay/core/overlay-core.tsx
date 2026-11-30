@@ -7,7 +7,6 @@
 // through `useStageElement`; this module draws from the source alone.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sportThemeAttr, sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
-import type { UseLiveFixtureResult } from "@/components/public-site/match-centre/use-live-fixture";
 import { maxSeq } from "@/lib/overlay-moments";
 import { closedOverBaselineOf } from "@/lib/overlay-end-of-over";
 import { stageIncoming } from "@/lib/overlay-incoming";
@@ -30,6 +29,11 @@ import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { COMPOSITOR_HOST } from "@/lib/overlay-compositor";
 import { SPONSOR_CAROUSEL_SCENES, momentsFireIn } from "../overlay-scenes";
 import { OverlaySceneBackdrop, phaseForScene, sceneFor } from "../overlay-scene";
+import type { SlateState } from "../overlay-slate";
+import type { HealthState } from "../live/overlay-health";
+import type { OverlayChannelState } from "../live/use-overlay-live";
+import type { OverlayHost } from "../live/overlay-live-transport";
+import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor } from "./phase";
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
@@ -83,19 +87,67 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-/** Where the stage's score comes from: the one poll+push transport of every host but the phone's, or the phone's live
- *  module. The stage body below reads only this shape, so it cannot tell which. */
-export type StageSource = Pick<UseLiveFixtureResult<OverlayLiveData>, "data" | "transport" | "presentationNowOffsetMs" | "awaitingDelay" | "received">;
+/** How the page's score arrives (`data-transport`): the realtime channel, CI's e2e bridge in its place, or neither yet
+ *  (no grant, or not joined) — the page then holds its one read. There is no poll on any host (per-sport overlay T2). */
+export type OverlayTransport = "realtime" | "bridge" | "none";
+
+/** Where the stage's score comes from: every host's live module (`live/use-overlay-live.ts`), behind the presentation
+ *  delay on a host that has one, or a preview's static snapshot. The stage body below reads only this shape. */
+export interface StageSource {
+  /** The snapshot to draw (the delayed one under `?delay=`). */
+  data: OverlayLiveData;
+  /** The newest RECEIVED snapshot, before any delay: the compositor's programme phase reads it (fallback B). */
+  latest: OverlayLiveData;
+  transport: OverlayTransport;
+  presentationNowOffsetMs: number;
+  awaitingDelay: boolean;
+  health: HealthState["phase"];
+  channel: OverlayChannelState;
+}
+
+/** The core's `host` for the phase rules: the page's `host` prop, a browser source (OBS, YoloBox) without one. */
+function overlayHostOf(host: OverlayStageProps["host"]): OverlayHost {
+  if (host === COMPOSITOR_HOST) return "compositor";
+  if (host === "phone") return "phone";
+  return "browser";
+}
+
+/** `endedForMs` for the phase rules (§6.3a's Result hold, R17): how long this page has seen the fixture ended — held at
+ *  once when it MOUNTED on an ended fixture, reset when the slate leaves `ended` (R40's undo) — re-rendered once when
+ *  the hold runs out. */
+function useEndedHold(slate: SlateState): number | null {
+  const [since, setSince] = useState<number | null>(() => nextEndedSince(null, slate, Date.now(), true));
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    // On the next turn, not in the effect body (react-hooks/set-state-in-effect): the phase reads `endedForMs` only
+    // while the slate is `ended`, so the one render in between answers what it would have.
+    const id = setTimeout(() => {
+      const now = Date.now();
+      setSince((prev) => nextEndedSince(prev, slate, now, false));
+      setNowMs(now);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [slate]);
+  useEffect(() => {
+    if (since === null || !Number.isFinite(since)) return;
+    const wait = since + RESULT_TO_FINAL_MS - Date.now();
+    if (wait <= 0) return;
+    const id = setTimeout(() => setNowMs(Date.now()), wait);
+    return () => clearTimeout(id);
+  }, [since]);
+  return endedForMsOf(since, nowMs);
+}
 
 export function useStageElement(props: OverlayStageProps, source: StageSource) {
-  const { data, transport, presentationNowOffsetMs, awaitingDelay, received } = source;
+  const { data, latest, transport, presentationNowOffsetMs, awaitingDelay, health, channel } = source;
   const compositor = props.host === COMPOSITOR_HOST && !props.snapshotOnly;
   // R2005 change 6: the programme phase — loopback first, fallback B off the newest RECEIVED snapshot (the phase is
   // the compositor's now, so it never waits out the score's presentation delay). No request without the host.
-  const programme = useProgrammePhase({ enabled: compositor, webPhase: received.snapshot.programmePhase ?? null });
+  const programme = useProgrammePhase({ enabled: compositor, webPhase: latest.programmePhase ?? null });
   // R2005 changes 2 and 10: ready, the alive beat and score stale. HERE, at the stage's top level and never under the
-  // scene or card subtree — a scene change must never unmount the beat (compositor PR #22 review G3).
-  useCompositorSignals({ enabled: compositor, contentReady: !awaitingDelay, lastSuccessAt: received.at });
+  // scene or card subtree — a scene change must never unmount the beat (compositor PR #22 review G3). Score stale is
+  // the live module's health (T2).
+  useCompositorSignals({ enabled: compositor, contentReady: !awaitingDelay, health });
   // The ONE timer in the overlay (Step 8a; _THEMES.md §6; owner 2026-09-06:
   // the clock TICKS). Formatted here, handed to the pure model as a string.
   // S2-5 ruling 110: a football clock reads the server's time, measured off the overlay's own polls
@@ -161,17 +213,27 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     slateMeta: props.slateMeta,
   });
 
-  // R2005 change 5: the scene layer and the one card on screen. The phase is the preview's override, else the
-  // channel's (null without the host: today's card layer, unchanged — `sceneFor`'s first row).
-  const scenePhase = props.sceneOverride !== undefined ? phaseForScene(props.sceneOverride) : programme.phase;
-  const decision = sceneFor(scenePhase, slateStateOf(model));
+  // R2005 change 5, per-sport overlay T2 (§6.3a): the scene layer and the one card on screen. The phase is the
+  // preview's override, else this host's (`overlayPhaseFor`: the compositor's programme phase; on the phone and a
+  // browser source, the page's own slate, health and channel). A static preview has no host phase: null, today's card
+  // layer — `sceneFor`'s first row.
+  const slate = slateStateOf(model);
+  const endedForMs = useEndedHold(slate);
+  const hostPhase = props.snapshotOnly
+    ? null
+    : overlayPhaseFor({ host: overlayHostOf(props.host), programmePhase: programme.phase, slate, health, channel, endedForMs });
+  const scenePhase = props.sceneOverride !== undefined ? phaseForScene(props.sceneOverride) : hostPhase;
+  const decision = sceneFor(scenePhase, slate);
   const showMatchCard = decision.card !== null && cardRegion !== null;
 
   // R4 S7 — the sponsor plan (S5's, on the payload). The carousel shows the TICKED cards only: `plan.cards` also carries
   // an unticked card an airing still names (S4), and `onStream` is the one thing that tells them apart.
   const sponsorPlan = data.sponsorPlan ?? null;
   const ticked = (sponsorPlan?.cards ?? []).filter((c) => c.onStream === true);
-  const carouselScene = decision.scene !== null && SPONSOR_CAROUSEL_SCENES.includes(decision.scene) ? decision.scene : null;
+  // A cancelled fixture's scene gets no carousel (T2, m1): no match will be played to sponsor.
+  const cancelled = data.status === "cancelled";
+  const carouselScene =
+    !cancelled && decision.scene !== null && SPONSOR_CAROUSEL_SCENES.includes(decision.scene) ? decision.scene : null;
   // The carousel's banner shares the scene with the match card, so the card moves into the region beside the banner
   // (`cardRegionBeside`). No room for the card there ⇒ no carousel: the match card outranks it.
   const carouselRegion =
