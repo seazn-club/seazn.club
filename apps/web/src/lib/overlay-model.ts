@@ -398,11 +398,20 @@ function headerContext(input: OverlayModelInput, ended: boolean): string {
  *  earlier. `overlayModel` still overrides this for the two cases that DO
  *  replace the line (decided and void-carrying-a-verdict, which take the
  *  short form of the result sentence). */
+/** A period phase token in the reader's words (T1 re-review N3, R62): a token is "a raw token, never copy — callers
+ *  resolve it through `term.<phase>`" (`public-site.ts`). The raw token only when no key exists: `t` answers a miss
+ *  with the key itself. */
+function periodTerm(phase: string, msg: OverlayMsg): string {
+  const key = `term.${phase}`;
+  const word = msg(key);
+  return word === key ? phase : word;
+}
+
 function sportPeriodLine(input: OverlayModelInput): string | undefined {
   const { data, msg, sportKey } = input;
   if (data.status === "scheduled") return undefined;
   const periods = periodBreakdown(data.summary);
-  if (periods && periods.length > 0) return periods[periods.length - 1]!.phase;
+  if (periods && periods.length > 0) return periodTerm(periods[periods.length - 1]!.phase, msg);
   const breakdown = setBreakdown(data.summary, sportKey);
   if (breakdown) {
     const n = breakdown.sets.length;
