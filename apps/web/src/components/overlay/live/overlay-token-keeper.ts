@@ -5,8 +5,8 @@
 // never asks its `accessToken` callback for another: renewing it is ours.
 //
 //   when        re-minted once due (`tokenClock`), asked on a heartbeat reply, a leave, or a replacement; never on a timer
-//   transient   a 5xx, 408, 429 or network failure: one more try at the next ask (a heartbeat reply), then nothing
-//               until the next join
+//   transient   a 5xx, 408, 429 or network failure, or a failed `setAuth`: one more try at the next ask (a heartbeat
+//               reply), then nothing until the next join or server close, each of which re-arms the tries
 //   refused     any other 4xx (a revoked phone key, a finished fixture): no mint again for this page's life; the page
 //               keeps the token it holds until it expires, then goes stale and the phone's reload takes over
 //   one at a time  a re-mint and a replacement share the one mint in flight
@@ -52,14 +52,18 @@ export function tokenKeeper(opts: {
     else if (policy.kind === "open") policy = { kind: "open", misses: policy.misses + 1 };
     return false;
   };
-  /** Resolves whether a fresh token was applied; never rejects. */
+  /** Resolves whether a fresh token was applied; never rejects: a failed mint AND a failed `apply` are both a miss. */
   const renew = (): Promise<boolean> =>
     (inflight ??= opts
       .mint()
-      .then(settle, fail)
+      .then(settle)
+      .catch(fail)
       .finally(() => {
         inflight = null;
       }));
+  const rearm = () => {
+    if (policy.kind === "open") policy = { kind: "open", misses: 0 };
+  };
 
   return {
     /** A heartbeat reply or a leave: re-mint if due and the policy allows. */
@@ -74,8 +78,10 @@ export function tokenKeeper(opts: {
       return opts.now() < clock.expiresAt;
     },
     /** A join re-arms a transient policy's tries: a socket event, never a timer. A refusal stands. */
-    joined() {
-      if (policy.kind === "open") policy = { kind: "open", misses: 0 };
-    },
+    joined: rearm,
+    /** So does the server closing the channel (fix round 2): a token-route blip near the re-mint point must not leave a
+     *  channel the server closed at expiry with no token to be replaced on. An event, never a timer: at most
+     *  `MINT_TRIES` mints per close. A refusal stands. */
+    serverClosed: rearm,
   };
 }

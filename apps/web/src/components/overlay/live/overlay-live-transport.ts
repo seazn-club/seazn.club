@@ -105,6 +105,7 @@ function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, ke
       keeper.joined();
       on.joined();
     }
+    if (input.kind === "status" && input.status === "CLOSED") keeper.serverClosed(); // before the replacement asks
     if (out.left) {
       keeper.ifDue(); // a rejoin carries the token `setAuth` last set (its join payload), so a due one is renewed first
       on.left();

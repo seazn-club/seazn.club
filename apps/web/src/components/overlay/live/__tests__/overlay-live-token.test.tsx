@@ -469,3 +469,100 @@ describe("tokenClock", () => {
     expect(cases.length).toBe(5);
   });
 });
+
+describe("fix round 2: a server close re-arms the token's transient tries", () => {
+  it("a token-route blip before expiry recovers at the close without a reload", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const read = vi.fn(async () => data(1));
+    const titles: string[] = [];
+    const island = renderIsland<P>(Probe, { deps: { read, connect, setTitle: (t) => titles.push(t) } });
+    await joinTurns();
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    // The route blips around 80% of the life: the re-mint and its one retry both fail, then it is back.
+    mint.mockRejectedValueOnce(new Error("503")).mockRejectedValueOnce(new Error("503"));
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() - 60_000); // a minute before expiry
+    expect(mint, "the first mint, the failed re-mint and its failed retry").toHaveBeenCalledTimes(3);
+    expect(rt.joinedToken(), "still on the first token").toBe(first);
+
+    await vi.advanceTimersByTimeAsync(2 * 60_000); // the token expires and the server closes the channel
+    expect(rt.log.closedByServer, "the server closed the expired channel").toBe(1);
+    expect(mint, "the close re-armed the tries: one more mint, which worked").toHaveBeenCalledTimes(4);
+    expect(rt.log.subscribes, "the channel was replaced").toBe(2);
+    expect(rt.channelStatus()).toBe("joined");
+    expect(expOf(rt.joinedToken()!), "on a fresh token").toBeGreaterThan(expOf(first));
+    const seen = island.tree()[0]!.props as { "data-health": string };
+    expect(seen["data-health"], "the page is live again, with no reload").toBe("ready");
+    expect(titles.at(-1)).toMatch(/^seazn-overlay:(alive:\d+|fresh)$/);
+    island.unmount();
+    rt.stop();
+  });
+
+  it("a close that keeps recurring mints at most 2 per close", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValue(new Error("503")); // the route stays down
+    await vi.advanceTimersByTimeAsync((expOf(first) * 1000 - Date.now()) * 0.85); // past the re-mint point
+    const mintsAtStart = mint.mock.calls.length;
+    const closesAtStart = rt.log.closedByServer;
+    rt.server.closeAfterJoin = true; // every replacement joins on the held token and is closed again
+    rt.closeChannel();
+    await vi.advanceTimersByTimeAsync(3 * 60_000); // well before the held token expires
+    const closes = rt.log.closedByServer - closesAtStart;
+    const mints = mint.mock.calls.length - mintsAtStart;
+    expect(closes, "the close recurred").toBeGreaterThanOrEqual(3);
+    expect(mints, "a close re-arms the tries: it does mint again").toBeGreaterThanOrEqual(1);
+    expect(mints, "never more than 2 mints per close").toBeLessThanOrEqual(2 * closes);
+    close();
+    rt.stop();
+  });
+
+  it("a refused rejoin re-arms nothing: only the server's close does", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValue(new Error("503"));
+    rt.drop(); // the network goes before the re-mint point and stays gone past expiry
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() + 60_000);
+    const mintsAtRestore = mint.mock.calls.length;
+    const refusedAtRestore = rt.log.refused;
+    rt.restore(); // every rejoin now carries the expired token: CHANNEL_ERROR, again and again, on phoenix's timer
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(rt.log.refused - refusedAtRestore, "phoenix kept rejoining").toBeGreaterThanOrEqual(10);
+    expect(rt.log.closedByServer, "no close").toBe(0);
+    expect(mint.mock.calls.length - mintsAtRestore, "a try and its retry, not a mint per refused rejoin").toBeLessThanOrEqual(
+      2,
+    );
+    close();
+    rt.stop();
+  });
+
+  it("one close with the route down mints at most 2, however many heartbeat replies follow", async () => {
+    const LIFE_SEC = 1500;
+    const { rt, mint, connect } = connectWith(LIFE_SEC);
+    const on = channelEvents();
+    const close = await connect(TARGET, on);
+    await joinTurns();
+    const first = rt.joinedToken()!;
+    mint.mockRejectedValue(new Error("503")); // down from before the re-mint point to the end
+    await vi.advanceTimersByTimeAsync(expOf(first) * 1000 - Date.now() - 1000);
+    const mintsBeforeClose = mint.mock.calls.length;
+    const repliesAtClose = rt.log.heartbeatReplies;
+    await vi.advanceTimersByTimeAsync(10 * 60_000); // the token expires, the server closes, the socket keeps answering
+    expect(rt.log.closedByServer, "one close").toBe(1);
+    expect(rt.log.heartbeatReplies - repliesAtClose, "many replies after it").toBeGreaterThanOrEqual(20);
+    const mints = mint.mock.calls.length - mintsBeforeClose;
+    expect(mints, "the close re-armed the tries").toBeGreaterThanOrEqual(1);
+    expect(mints, "and at most 2 mints followed it: a heartbeat reply re-arms nothing").toBeLessThanOrEqual(2);
+    close();
+    rt.stop();
+  });
+});
