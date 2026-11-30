@@ -27,10 +27,11 @@ import { ACTIVE_STATES, TERMINAL_STATES } from "@/server/relay/domain/session";
 import { RelayDriversDisabled, disabledRelayDrivers, setRelayDriversForTest } from "@/server/relay/drivers";
 import { FakeIngest, FakeRecorder, FakeRunner } from "@/server/relay/fakes";
 import { CloudflareIngest } from "@/server/relay/ingest-cf";
+import { parseCfLiveNotification } from "@/server/relay/cf-live-notification";
 import { pairPresentPhone, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { lockSeaznRecordings } from "@/server/usecases/seazn-recordings";
 import { grantCredits } from "@/server/usecases/stream-credits";
-import { type SessionDeps, createSession, currentSession, heartbeat, stopSession } from "@/server/usecases/stream-sessions";
+import { type SessionDeps, createSession, currentSession, heartbeat, recordLiveNotification, stopSession } from "@/server/usecases/stream-sessions";
 import { createStreamTarget } from "@/server/usecases/stream-targets";
 import { override } from "@/server/usecases/__tests__/_capture-rig";
 import { seedOrg, startedDivisionWithFixture } from "@/server/usecases/__tests__/_rig";
@@ -629,5 +630,187 @@ describe.skipIf(!HAS_DB)("seaznFixtureVideo — a fixture's Seazn video for the 
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+// R64 (owner 2026-11-30, "apply rec"): when a phone stream's network drops, the match page says "Live stream reconnecting…" over the stalled
+// player. What the page reads is `session.input`: while the latest Seazn session is LIVE, the last word recorded for the input viewers play
+// (output-input.ts: the camera of a passthrough session, the programme of a composed one), `connected` or `disconnected`, and absent
+// otherwise. Every word here comes from a REAL producer: Cloudflare's notification body through the real parser and the real recorder
+// (`recordLiveNotification`, the webhook's use case), and the organiser's poll through the real tick over the fake input's status. The
+// expected words are Cloudflare's meaning (cf-live-notification.ts quotes the contract): `live_input.disconnected` is the video gone,
+// `live_input.connected` back, `live_input.errored` neither, so it says nothing and is left out (the page keeps what it had).
+describe.skipIf(!HAS_DB)("R64: `session.input` — the last word recorded for the input viewers play, while the session is live", () => {
+  /** Cloudflare's notification for `event` on `uid`, at the rig's clock, through the REAL parser and the REAL recorder. */
+  async function notify(r: Rig, uid: string, event: string, at: number = r.clock.now): Promise<void> {
+    const parsed = parseCfLiveNotification({ data: { input_id: uid, event_type: event, updated_at: new Date(at).toISOString() } });
+    expect(parsed.ok, `PREMISE: ${event} parses`).toBe(true);
+    if (!parsed.ok) return;
+    expect((await recordLiveNotification(parsed.notification, new Date(r.clock.now))).outcome, `PREMISE: ${event} is recorded`).toBe("recorded");
+  }
+  /** One organiser poll, a claim window after the last one (ingest-poll.ts), reading what the fake input says now. */
+  async function poll(r: Rig, f: string): Promise<void> {
+    r.clock.now += 6_000;
+    await currentSession(r.auth, f, r.deps);
+  }
+  /** The public read's `session.input`, or "absent" when the key is not there; the organiser's read agrees and both fit the contract. */
+  async function inputOf(r: Rig, f: string): Promise<string> {
+    const pub = await read(r, f);
+    expect(PublicFixtureVideo.parse(pub), "the published contract").toEqual(pub);
+    expect((await readOrg(r, f)).session, "the organiser's read says the same").toEqual(pub.session);
+    return pub.session !== null && pub.session !== undefined && "input" in pub.session ? String(pub.session.input) : "absent";
+  }
+  const cameraOf = async (sid: string): Promise<string> => {
+    const [cam] = await sql<{ uid: string }[]>`select ingest_input_id as uid from fixture_stream_inputs where session_id = ${sid} and role = 'camera'`;
+    expect(cam?.uid, `PREMISE: ${sid} has a camera input with a uid`).toBeTruthy();
+    return cam!.uid;
+  };
+
+  it("the phone (passthrough, R53): warming has no word; Go live reads connected; Cloudflare's drop reads disconnected AT ONCE; an errored push says nothing, so the drop stands (review M1); the poll's own read, the return, a second drop the poll alone sees; Stop takes the word away", async () => {
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    await pairPresentPhone(f, { at: r.deps.now() });
+    const { sessionId: sid } = await createSession(r.auth, f, { mode: "passthrough", targetId: r.seazn }, r.deps);
+    const cam = await cameraOf(sid);
+    expect(await inputOf(r, f), "warming: nothing is live, so there is no word").toBe("absent");
+    r.clock.now += 4_000;   // the fake input connects 3 s after its create
+    await currentSession(r.auth, f, r.deps);
+    expect(await stateOf(sid), "PREMISE: the poll that saw the phone took it live").toBe("live");
+    const steps: [string, string][] = [];
+    const step = async (name: string, act: () => Promise<void>) => {
+      await act();
+      steps.push([name, await inputOf(r, f)]);
+    };
+    await step("live", async () => {});
+    await step("Cloudflare pushes the drop", async () => { r.clock.now += 10_000; await notify(r, cam, "live_input.disconnected"); });
+    await step("Cloudflare pushes an error", async () => { r.clock.now += 1_000; await notify(r, cam, "live_input.errored"); });
+    await step("the poll reads it disconnected", async () => { r.ingest.setState(cam, "disconnected"); await poll(r, f); });
+    await step("Cloudflare pushes the return", async () => { r.ingest.setState(cam, "connected"); r.clock.now += 1_000; await notify(r, cam, "live_input.connected"); });
+    await step("the poll agrees", async () => poll(r, f));
+    await step("a second drop, the poll alone", async () => { r.ingest.setState(cam, "disconnected"); await poll(r, f); });
+    expect(steps).toEqual([
+      ["live", "connected"],
+      ["Cloudflare pushes the drop", "disconnected"],
+      ["Cloudflare pushes an error", "disconnected"],   // `errored` is no word about video: the drop before it stands
+      ["the poll reads it disconnected", "disconnected"],
+      ["Cloudflare pushes the return", "connected"],
+      ["the poll agrees", "connected"],
+      ["a second drop, the poll alone", "disconnected"],
+    ]);
+    expect(await stateOf(sid), "PREMISE: still live through it all (the phone-lost end is minutes away)").toBe("live");
+    expect((await read(r, f)).live, "and the live still plays").not.toBeNull();
+    await stopSession(r.auth, f, sid, r.deps);
+    expect(await stateOf(sid), "PREMISE: stopped").not.toBe("live");
+    expect(await inputOf(r, f), "not live: no word, whatever was last recorded").toBe("absent");
+    expect((await read(r, f)).live).toBeNull();
+  });
+
+  // PR #1335 review I2. A poll that reads NO evidence (Cloudflare's `new_configuration_accepted`, ports.ts G-a) records the PREVIOUS POLL's
+  // word as its own, at its own moment (tick.ts); the raw status keeps the empty read. Read as a reading, it would put an older poll's word
+  // over a newer Cloudflare push. Cloudflare's meaning decides the expected words: the push is the newest thing said about video.
+  it("I2: a poll that read NO evidence never overrides a newer Cloudflare word — a carried `connected` over a pushed drop, and a carried `disconnected` over a pushed return", async () => {
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    await pairPresentPhone(f, { at: r.deps.now() });
+    const { sessionId: sid } = await createSession(r.auth, f, { mode: "passthrough", targetId: r.seazn }, r.deps);
+    const cam = await cameraOf(sid);
+    r.clock.now += 4_000;
+    await currentSession(r.auth, f, r.deps);
+    expect(await stateOf(sid), "PREMISE: live").toBe("live");
+    /** One organiser poll whose Cloudflare read carries no evidence; returns what the poll recorded, so the carry is witnessed, not assumed. */
+    const emptyPoll = async (): Promise<{ ingest_state: string | null; raw_state: string | null }> => {
+      const real = FakeIngest.prototype.inputStatus;
+      const spy = vi.spyOn(r.ingest, "inputStatus").mockImplementation(async function (this: FakeIngest, id, meta) {
+        return { ...(await real.call(r.ingest, id, meta)), state: null };
+      });
+      try {
+        await poll(r, f);
+        expect(spy, "PREMISE: the poll read Cloudflare").toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+      const [last] = await sql<{ ingest_state: string | null; raw_state: string | null }[]>`
+        select ingest_state, raw->>'state' as raw_state from fixture_stream_samples
+         where session_id = ${sid} and source = 'poll' order by sampled_at desc, id desc limit 1`;
+      return last!;
+    };
+    const steps: [string, string][] = [];
+    const step = async (name: string, act: () => Promise<void>) => {
+      await act();
+      steps.push([name, await inputOf(r, f)]);
+    };
+    await step("live (the poll read connected)", async () => {});
+    await step("Cloudflare pushes the drop", async () => { r.clock.now += 1_000; await notify(r, cam, "live_input.disconnected"); });
+    await step("a poll that read no evidence", async () => {
+      expect(await emptyPoll(), "PREMISE: the empty poll recorded the last POLL's word, its raw read empty").toEqual({ ingest_state: "connected", raw_state: null });
+    });
+    await step("the poll reads the drop itself", async () => { r.ingest.setState(cam, "disconnected"); await poll(r, f); });
+    await step("Cloudflare pushes the return", async () => { r.clock.now += 1_000; await notify(r, cam, "live_input.connected"); });
+    await step("a poll that read no evidence, again", async () => {
+      expect(await emptyPoll(), "PREMISE: this one carries the last POLL's disconnected").toEqual({ ingest_state: "disconnected", raw_state: null });
+    });
+    expect(steps).toEqual([
+      ["live (the poll read connected)", "connected"],
+      ["Cloudflare pushes the drop", "disconnected"],
+      ["a poll that read no evidence", "disconnected"],
+      ["the poll reads the drop itself", "disconnected"],
+      ["Cloudflare pushes the return", "connected"],
+      ["a poll that read no evidence, again", "connected"],
+    ]);
+  });
+
+  it("by MOMENT, not by arrival: a drop Cloudflare delivers late, stamped before the poll's newer reading, does not override it", async () => {
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    await pairPresentPhone(f, { at: r.deps.now() });
+    const { sessionId: sid } = await createSession(r.auth, f, { mode: "passthrough", targetId: r.seazn }, r.deps);
+    const cam = await cameraOf(sid);
+    r.clock.now += 4_000;
+    await currentSession(r.auth, f, r.deps);
+    expect(await stateOf(sid), "PREMISE: live").toBe("live");
+    const dropAt = r.clock.now + 1_000;
+    await poll(r, f);   // the poll reads connected, 6 s on
+    expect(dropAt, "PREMISE: the drop's own moment is before the poll's reading").toBeLessThan(r.clock.now);
+    await notify(r, cam, "live_input.disconnected", dropAt);
+    expect(await inputOf(r, f), "the poll's newer reading stands").toBe("connected");
+  });
+
+  it("the compositor (composed): the word is the PROGRAMME input's; the camera's own drop is not what viewers play (the compositor keeps publishing), so it moves nothing", async () => {
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    const sid = await live(r, f, r.seazn);
+    const prog = await programmeOf(sid);
+    const cam = await cameraOf(sid);
+    expect(await inputOf(r, f), "nothing heard yet: no word").toBe("absent");
+    r.clock.now += 1_000;
+    await notify(r, cam, "live_input.disconnected");
+    expect(await inputOf(r, f), "the camera dropped: not the input viewers play").toBe("absent");
+    r.clock.now += 1_000;
+    await notify(r, prog.uid, "live_input.disconnected");
+    expect(await inputOf(r, f), "the programme dropped").toBe("disconnected");
+    r.clock.now += 1_000;
+    await notify(r, prog.uid, "live_input.connected");
+    expect(await inputOf(r, f), "the programme is back").toBe("connected");
+  });
+
+  it("through the PUBLIC ROUTE: a viewer's poll carries the drop as one word — the session's three keys and nothing of Cloudflare's", async () => {
+    vi.stubEnv("REDIS_URL", "");   // the route's poll limit: in-process, never a developer's Redis
+    const r = await rig();
+    const f = r.fixtureIds[0];
+    await pairPresentPhone(f, { at: r.deps.now() });
+    const { sessionId: sid } = await createSession(r.auth, f, { mode: "passthrough", targetId: r.seazn }, r.deps);
+    const cam = await cameraOf(sid);
+    r.clock.now += 4_000;
+    await currentSession(r.auth, f, r.deps);
+    r.clock.now += 1_000;
+    await notify(r, cam, "live_input.disconnected");
+    setRelayDriversForTest({ ingest: r.ingest, runner: r.runner });
+    const res = await GET(new Request(`http://app.test/api/v1/public/fixtures/${f}/video`, { headers: { "x-forwarded-for": "203.0.113.78" } }), { params: Promise.resolve({ id: f }) });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; data: PublicFixtureVideo };
+    expect(body.data.live, "PREMISE: the live plays").not.toBeNull();
+    expect(body.data.session).toEqual({ state: "live", wentLive: true, input: "disconnected" });
+    expect(JSON.stringify(body.data.session), "no input id in the session").not.toContain(cam);
+    expect(PublicFixtureVideo.parse(body.data)).toEqual(body.data);
   });
 });

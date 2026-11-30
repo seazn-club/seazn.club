@@ -18,10 +18,10 @@ import { MATCH_DAY_SCORE_DICT_PREFIXES, matchDayScoreDict } from "../score-dict"
 
 const LOCALES: Record<string, Dict> = { en: publicEn, es: publicEs, fr: publicFr, nl: publicNl } as Record<string, Dict>;
 /** The island's own keys, from `seaznVideoLabels`'s documented reads (seazn-video-labels.ts), typed here. */
-const ISLAND_KEYS = ["seaznVideo.live", "seaznVideo.unavailable", "seaznVideo.part", "overlay.replay"];
+const ISLAND_KEYS = ["seaznVideo.live", "seaznVideo.unavailable", "seaznVideo.part", "overlay.replay", "seaznVideo.reconnecting"];
 
 describe("matchDayScoreDict: the slice the Match Day page hands the island", () => {
-  it("every locale: the island's four keys are in the slice with that locale's own words, so no label reads as a key name", () => {
+  it("every locale: the island's keys are in the slice with that locale's own words, so no label reads as a key name", () => {
     let checked = 0;
     for (const [locale, full] of Object.entries(LOCALES)) {
       const slice = matchDayScoreDict(full);
@@ -35,7 +35,7 @@ describe("matchDayScoreDict: the slice the Match Day page hands the island", () 
         expect(value, `${locale} ${field}`).not.toMatch(/^(seaznVideo|overlay)\./);
       }
     }
-    expect(checked, "anti-vacuity: 4 locales × 4 keys").toBe(16);
+    expect(checked, "anti-vacuity: 4 locales × 5 keys (R64 added the reconnecting line)").toBe(20);
   });
 
   it("the slice is the four prefixes and nothing more: the overlay group stays on the server except the one exact key", () => {

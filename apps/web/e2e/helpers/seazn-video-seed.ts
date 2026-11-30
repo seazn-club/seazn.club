@@ -112,6 +112,18 @@ export async function goLive(m: SeaznSession): Promise<void> {
   });
 }
 
+/** R64: Cloudflare's word for the input viewers play, as the webhook's recorder leaves it (`recordLiveNotification`, usecases/stream-sessions/
+ *  live-notification.ts): a `notification` sample of the PROGRAMME input (the seeded session is composed, so the programme is what viewers
+ *  play, output-input.ts), stamped now. Call it after `goLive`. The recorder, and the read that turns the sample into the answer's
+ *  `session.input`, are proved against the real producers in vitest (server/video/__tests__/seazn-video.test.ts, "R64"): what the specs that
+ *  use this prove is what the PAGE does with the word. Each call is newer than the one before it (`clock_timestamp()`), as the read orders. */
+export async function recordInputWord(m: SeaznSession, word: "connected" | "disconnected"): Promise<void> {
+  const event = word === "connected" ? "live_input.connected" : "live_input.disconnected";
+  await withDb((sql) => sql`
+    insert into fixture_stream_samples (session_id, sampled_at, source, ingest_state, raw)
+    values (${m.sessionId}, clock_timestamp(), 'notification', ${word}, ${sql.json({ event, role: "programme", inputUid: m.programmeUid, at: null })})`);
+}
+
 /** The session ends (a shared org must not keep a live Seazn session). Safe to call twice. */
 export async function finishSeaznMatch(m: SeaznSession): Promise<void> {
   await withDb((sql) => sql`

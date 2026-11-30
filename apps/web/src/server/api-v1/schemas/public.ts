@@ -138,9 +138,20 @@ export const PublicFixtureVideo = z.object({
    *  keeps what it was told when it was drawn). */
   // The published example is set by hand: the generator's first-enum-value example would pair `state: "requested"` (never went live)
   // with `wentLive: true`, which cannot happen (Phase 4 final review m1). A live answer's session is `live` and has gone live.
-  session: z.object({ state: StreamSessionState, wentLive: z.boolean() }).meta({ examples: [{ state: "live", wentLive: true }] }).nullable().optional(),
+  session: z.object({
+    state: StreamSessionState,
+    wentLive: z.boolean(),
+    /** R64 (owner 2026-11-30): while the session is LIVE, the last thing Cloudflare said about the video arriving at the input viewers
+     *  play: `connected` (it is arriving) or `disconnected` (the phone's network dropped, and the player has stalled). The page says
+     *  "Live stream reconnecting…" over the player while it reads `disconnected`. A word that says nothing about video (an errored
+     *  input, a configuration change) is passed over: the last definite word stands. Absent: the session is not live, or no definite
+     *  word has been heard yet; the page then keeps what it had. Two words only: no input id and none of Cloudflare's own detail. */
+    input: z.enum(["connected", "disconnected"]).optional(),
+  }).meta({ examples: [{ state: "live", wentLive: true, input: "connected" }] }).nullable().optional(),
 });
 export type PublicFixtureVideo = z.infer<typeof PublicFixtureVideo>;
+/** R64: the words `session.input` can carry. */
+export type PublicInputWord = NonNullable<NonNullable<PublicFixtureVideo["session"]>["input"]>;
 
 // ---------------------------------------------------------------------------
 // Public — GET /public/competitions/{id}/realtime-token (realtime push nudges, spec 2026-11-24 §4.1, plan Task 12)

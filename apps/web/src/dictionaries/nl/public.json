@@ -862,6 +862,7 @@
   "seaznVideo.startingLive": "De livevideo begint hier zo meteen",
   "seaznVideo.startingReplay": "De herhaling staat hier over een paar minuten klaar",
   "seaznVideo.delay": "De video loopt tot {seconds} seconden achter op de live-actie.",
+  "seaznVideo.reconnecting": "Livestream maakt opnieuw verbinding…",
   "paging.search.label": "Zoek een team",
   "paging.search.clear": "Wissen",
   "paging.search.none": "Geen team met de naam ‘{query}’",
