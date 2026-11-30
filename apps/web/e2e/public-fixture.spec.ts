@@ -27,7 +27,7 @@ import { routes } from "../src/lib/routes";
 import publicEn from "../src/dictionaries/en/public.json" with { type: "json" };
 import { SEAZN_VIDEO_POLL_FLOOR_MS } from "../src/components/public-site/match-centre/seazn-video-schedule";
 import { SEAZN_LIVE_TOKEN_TTL_SECONDS, SEAZN_TOKEN_REFRESH_BEFORE_SECONDS } from "../src/server/relay/config";
-import { finishSeaznMatch, goLive, lockRecordings, forceHlsJs, playsHlsNatively, seedSeaznMatch, signedAddressPattern, STUB_LADDER_HEIGHTS, stubFakePlaybackHost, stubRungWidth } from "./helpers/seazn-video-seed";
+import { finishSeaznMatch, goLive, lockRecordings, forceHlsJs, playsHlsNatively, recordInputWord, seedSeaznMatch, signedAddressPattern, STUB_LADDER_HEIGHTS, stubFakePlaybackHost, stubRungWidth } from "./helpers/seazn-video-seed";
 
 const SPONSOR_HOST = "sponsor-s10.example";
 /** A realistic long title sponsor (AGENTS.md: a 43-character name is what found the last phone overflow). */
@@ -465,6 +465,53 @@ for (const [width, deviceScaleFactor] of [[320, 3], [768, 1], [1280, 3]] as cons
 
 test.describe("the Seazn player over time (1280)", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
+
+  // R64 (owner 2026-11-30, "apply rec"): the whole sequence on ONE open page, with no reload. A phone stream's network drops (Cloudflare holds
+  // the input and the player stalls): the next read says "Live stream reconnecting…" over the picture; video comes back: the next read takes
+  // it away; it drops again: back; the session ends: the line goes with the live player, and the ended state (the held box, the replay's
+  // line) shows. Each word is a seeded sample (helpers/seazn-video-seed.ts `recordInputWord`; the producer's proof is vitest's, seazn-video
+  // .test.ts "R64"), and each change reaches the page at the island's next read (ONE_RE_READ_MS). The line is the owner's (R63/R64), typed.
+  test("R64: drop → return → drop again → the session ends, on one open page with no reload: the line follows the server's word and leaves with the live player", async ({ page }) => {
+    const RECONNECTING_LINE = "Live stream reconnecting…";
+    test.setTimeout(SEAZN_SEED_MS + SEAZN_NAV_MS + 5 * ONE_RE_READ_MS);
+    const m = await seedSeaznMatch(page, { name: `Seazn Reconnect ${TAG}`, live: true });
+    try {
+      await stubFakePlaybackHost(page);
+      await page.goto(m.publicPath);
+      await dismissCookieBanner(page);
+      const video = seaznPlayer(page);
+      const line = page.getByTestId("seazn-player-reconnecting");
+      await expect(video, "the live player is on the page").toBeVisible({ timeout: ONE_RE_READ_MS });
+      await expect(line, "live, nothing heard about the input: no line").toHaveCount(0);
+      await page.evaluate(() => { (window as unknown as { __seaznSameDocument: boolean }).__seaznSameDocument = true; });
+
+      await recordInputWord(m, "disconnected");
+      await expect(line, "the drop reaches the open page at the next read").toBeVisible({ timeout: ONE_RE_READ_MS });
+      await expect(line).toHaveText(RECONNECTING_LINE);
+      await expect(video, "the player stays under the line").toBeVisible();
+      const stage = await page.getByTestId("seazn-player").boundingBox();
+      const box = await line.boundingBox();
+      expect(stage && box, "the stage and the line have boxes").toBeTruthy();
+      expect(box!.x >= stage!.x && box!.x + box!.width <= stage!.x + stage!.width && box!.y >= stage!.y && box!.y + box!.height <= stage!.y + stage!.height,
+        "the line is inside the stage").toBe(true);
+      await expectNoHorizontalScroll(page);
+
+      await recordInputWord(m, "connected");
+      await expect(line, "video is back: the next read takes the line away").toHaveCount(0, { timeout: ONE_RE_READ_MS });
+      await expect(video).toBeVisible();
+
+      await recordInputWord(m, "disconnected");
+      await expect(line, "it drops again: the line is back").toBeVisible({ timeout: ONE_RE_READ_MS });
+
+      await finishSeaznMatch(m);
+      await expect(video, "the session ended: the live player goes").toHaveCount(0, { timeout: ONE_RE_READ_MS });
+      await expect(line, "and the line with it").toHaveCount(0);
+      await expect(page.getByTestId("seazn-video-starting").getByRole("status"), "the ended state shows: the replay is coming").toHaveText(REPLAY_COMING);
+      expect(await page.evaluate(() => (window as unknown as { __seaznSameDocument?: boolean }).__seaznSameDocument), "and nothing reloaded").toBe(true);
+    } finally {
+      await finishSeaznMatch(m);
+    }
+  });
 
   test("warming turns live with NO reload, and a refreshed address keeps the same element and does not reload the player", async ({ page }) => {
     // Seed + load, then two re-reads: warming -> live, and the live's refresh (the first live answer's token is already refresh-due, so
