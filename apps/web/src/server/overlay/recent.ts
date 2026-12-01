@@ -814,13 +814,19 @@ function nameLiveBlock(
   live: OverlayCricketCrease,
   personOf: (id: unknown) => RecentPerson | undefined,
 ): OverlayCricketCrease {
-  const named = (id: string | undefined) => (id === undefined ? undefined : personOf(id)?.name);
+  // The consent layer's own `masked` marker rides with the name (T6a review I2): present only when masked, so an
+  // unmasked person's wire shape is unchanged.
+  const named = (id: string | undefined): { name: string; masked?: true } | undefined => {
+    const person = id === undefined ? undefined : personOf(id);
+    if (person === undefined) return undefined;
+    return person.masked ? { name: person.name, masked: true } : { name: person.name };
+  };
   return {
     // Field by field (T5): every batter field the wire carries is named here, or it dies between the cache and the wire.
     batters: live.batters.map((b) => {
       const name = named(b.name);
       return {
-        ...(name === undefined ? {} : { name }),
+        ...(name ?? {}),
         runs: b.runs,
         balls: b.balls,
         onStrike: b.onStrike,
@@ -834,7 +840,7 @@ function nameLiveBlock(
       ? {}
       : (() => {
           const name = named(live.bowler.name);
-          return name === undefined ? {} : { bowler: { ...live.bowler, name } };
+          return name === undefined ? {} : { bowler: { ...live.bowler, ...name } };
         })()),
     thisOver: live.thisOver,
   };
@@ -902,6 +908,7 @@ function nameHighlights(
       name: person.name,
       line: c.line,
       ...(c.detail ? { detail: c.detail } : {}),
+      ...(person.masked ? { masked: true as const } : {}),
     };
   };
   const batter = chip(highlights.batter);

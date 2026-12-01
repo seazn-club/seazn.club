@@ -67,8 +67,17 @@ export interface OverlayMoment extends W1OverlayMoment {
   /** Per-sport overlay T6b (the out panel, T6a carry): a wicket's facts exactly as the wire carries them — the dismissed
    *  batter's consent-resolved name and figures (the replay's), the ENGINE's dismissal kind, and the bowler (only where
    *  the engine credits one) and fielder the wicket names. The cricket design draws its two lines from these and
-   *  re-derives nothing; `line` stays the legacy slab's sentence. Absent on every moment that is not a dismissal. */
-  out?: { how: string; batter?: string; runs?: number; balls?: number; bowler?: string; fielder?: string };
+   *  re-derives nothing; `line` stays the legacy slab's sentence. Absent on every moment that is not a dismissal.
+   *  Each person is the wire's own `RecentPerson`, so the consent layer's `masked` marker rides with the name and a
+   *  design that shortens names leaves a masked one as it came (T6a review I2). */
+  out?: {
+    how: string;
+    batter?: import("@/lib/overlay-recent-types").RecentPerson;
+    runs?: number;
+    balls?: number;
+    bowler?: import("@/lib/overlay-recent-types").RecentPerson;
+    fielder?: import("@/lib/overlay-recent-types").RecentPerson;
+  };
   /** Per-sport overlay T5 (r4-m3): the payload for `graphic: "batterCard"` — the arriving batter's batting ORDER; the
    *  design draws that batter's line off the stage's cricket face (`cricketLive.batters`, by `order`). Never a person id. */
   batterOrder?: number;
@@ -222,10 +231,10 @@ const ball: MomentRuleFn = (ev, { msg }) => {
           : (kind ?? who);
     const out: NonNullable<OverlayMoment["out"]> = {
       how: p.wicketKind,
-      ...(who === undefined ? {} : { batter: who }),
+      ...(p.person === undefined ? {} : { batter: p.person }),
       ...(figures === undefined ? {} : { runs: figures.runs, balls: figures.balls }),
-      ...(p.bowler === undefined ? {} : { bowler: p.bowler.name }),
-      ...(p.fielder === undefined ? {} : { fielder: p.fielder.name }),
+      ...(p.bowler === undefined ? {} : { bowler: p.bowler }),
+      ...(p.fielder === undefined ? {} : { fielder: p.fielder }),
     };
     return doubleBeat({
       kind: "wicket",

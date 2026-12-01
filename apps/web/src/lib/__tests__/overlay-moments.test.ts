@@ -626,8 +626,29 @@ describe("the wicket line degrades without trailing punctuation", () => {
     const beats = of("cricket", [ev]);
     expect(beats).toHaveLength(2);
     for (const m of beats) {
-      expect(m.out, m.kind).toEqual({ how: "caught", batter: "Ravi Okafor", runs: 58, balls: 38, bowler: "Jonah Cole", fielder: "Max Ross" });
+      expect(m.out, m.kind).toEqual({
+        how: "caught",
+        batter: { name: "Ravi Okafor", masked: false },
+        runs: 58,
+        balls: 38,
+        bowler: { name: "Jonah Cole", masked: false },
+        fielder: { name: "Max Ross", masked: false },
+      });
     }
+  });
+
+  it("`out` keeps the consent layer's masked marker on every person (T6a review I2)", () => {
+    const ev: RecentEvent = {
+      seq: 9,
+      type: "cricket.ball",
+      at: "",
+      payload: { wicketKind: "bowled", person: { name: "Kit M.", masked: true }, bowler: { name: "Wil B.", masked: true } },
+    };
+    expect(of("cricket", [ev])[0]!.out).toEqual({
+      how: "bowled",
+      batter: { name: "Kit M.", masked: true },
+      bowler: { name: "Wil B.", masked: true },
+    });
   });
 
   it("`out` carries only what the wire has: a run out names no bowler; a coarse innings has no figures", () => {
@@ -637,7 +658,7 @@ describe("the wicket line degrades without trailing punctuation", () => {
       at: "",
       payload: { wicketKind: "runout", person: { name: "Ravi Okafor", masked: false } },
     };
-    expect(of("cricket", [ev])[0]!.out).toEqual({ how: "runout", batter: "Ravi Okafor" });
+    expect(of("cricket", [ev])[0]!.out).toEqual({ how: "runout", batter: { name: "Ravi Okafor", masked: false } });
     // A FOUR is no dismissal: no `out` at all.
     const four: RecentEvent = { seq: 10, type: "cricket.ball", at: "", payload: { boundary: 4, runs: 4 } };
     expect(of("cricket", [four])[0]!.out).toBeUndefined();

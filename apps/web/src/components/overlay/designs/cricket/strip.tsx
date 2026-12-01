@@ -16,7 +16,7 @@ import { chaseTargetSource } from "@/lib/public-site";
 import type { BallGlyph } from "@seazn/engine/sports/cricket";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
-import { initialSurname } from "./names";
+import { drawnName } from "./names";
 
 /** Each glyph's look (spec §6.3): a dot ball, a run, FOUR lime, SIX orange, W red, and every extra an outlined chip. */
 export type ChipTone = "dot" | "run" | "four" | "six" | "wicket" | "extra";
@@ -100,7 +100,7 @@ function Note({ crease, frame }: { crease: OverlayCricketLive; frame: OverlayFra
 }
 
 function BatterRow({ batter }: { batter: OverlayCricketBatter }): ReactNode {
-  const name = initialSurname(batter.name ?? "");
+  const name = drawnName(batter);
   return (
     <div data-testid="cricket-batter" data-on-strike={batter.onStrike ? "1" : "0"} className={`cx-brow${batter.onStrike ? " cx-brow--on" : ""}`}>
       <span className="cx-who">
@@ -133,7 +133,7 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
     crease !== null && crease.thisOver.length === 0 && closed !== null && closed.inningsIndex === crease.inningsIndex;
   const bowler = crease?.bowler ?? (betweenOvers ? (closed.bowlers?.at(-1) ?? closed.bowler) : undefined);
   const chips = betweenOvers ? closed.glyphs : (crease?.thisOver ?? []);
-  const bowlerName = initialSurname(bowler?.name ?? "");
+  const bowlerName = drawnName(bowler);
   return (
     <div data-testid="cricket-strip" className="cx-strip">
       <div className="cx-inner">

@@ -12,7 +12,7 @@ import type { OverlayMsg } from "@/lib/overlay-model";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
-import { initialSurname } from "./names";
+import { drawnName } from "./names";
 
 /** The banner's word per cricket moment kind — the dictionary's (spec §6.9: FOUR, SIX, WICKET). */
 const WORD_KEY = {
@@ -100,14 +100,14 @@ export function dismissalLine(out: NonNullable<OverlayMoment["out"]>, msg: Overl
   if (!Object.hasOwn(HOW_KEY, out.how)) return "";
   const how = msg(HOW_KEY[out.how]!);
   if (out.bowler === undefined) return how;
-  const bowler = initialSurname(out.bowler);
+  const bowler = drawnName(out.bowler);
   if (out.fielder === undefined) return msg("overlay.cricket.dismissal.withBowler", { how, bowler });
-  return msg("overlay.cricket.dismissal.withFielder", { how, fielder: initialSurname(out.fielder), bowler });
+  return msg("overlay.cricket.dismissal.withFielder", { how, fielder: drawnName(out.fielder), bowler });
 }
 
 /** The out panel (mock v4 frame 4): line 1 the batter (R22) and his figures, line 2 the dismissal and the OUT tag. */
 function OutPanel({ out, tag, msg }: { out: NonNullable<OverlayMoment["out"]>; tag: string; msg: OverlayMsg }): ReactNode {
-  const batter = initialSurname(out.batter ?? "");
+  const batter = drawnName(out.batter);
   const how = dismissalLine(out, msg);
   return (
     <div data-testid="cricket-out" className="cx-out">

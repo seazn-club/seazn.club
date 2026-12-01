@@ -68,6 +68,8 @@ export const STRESS_NAMES: Readonly<Record<string, string>> = {
 export interface CricketFrameOpts {
   upTo?: number;
   names?: Readonly<Record<string, string>>;
+  /** Ids the consent layer masked (`RecentPerson.masked`): their names arrive already shortened ("Kit M."). */
+  masked?: ReadonlySet<string>;
   sides?: typeof SIDES;
   msg?: OverlayMsg;
   over?: Partial<OverlayFrame>;
@@ -80,7 +82,7 @@ export function cricketFrame(l: CricketLedger, opts: CricketFrameOpts = {}): Ove
   const msg = opts.msg ?? msgOf("en");
   const sides = opts.sides ?? SIDES;
   const personOf = (id: unknown) =>
-    typeof id === "string" && names[id] !== undefined ? { name: names[id], masked: false } : undefined;
+    typeof id === "string" && names[id] !== undefined ? { name: names[id], masked: opts.masked?.has(id) ?? false } : undefined;
   const inputs = { sportKey: "cricket", module: cricket as never, cfg: l.cfg, lineups: l.lineups };
   const envelopes = l.envelopes(upTo);
   const active = l.active(upTo);

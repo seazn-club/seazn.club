@@ -365,6 +365,34 @@ describe("R22 — names", () => {
     expect(drawn.length, "anti-vacuity").toBe(3);
     for (const p of people) expect(html, "never the full name").not.toContain(STRESS_NAMES[p]!);
   });
+
+  // T6a review I2: a youth division (`first_initial`) or an opted-out player arrives ALREADY masked by the consent layer
+  // ("Kit M."). R22 shortens a full name; it never touches a masked one — "K. M." would make two batters indistinguishable.
+  // The marker is the consent layer's own (`masked` on the wire), never a guess from the name's shape.
+  it("a name the consent layer masked is drawn as it came, on the crease, the bowler and the out panel; a full name still reads R22", () => {
+    const { l } = firstInnings();
+    l.ball({ bat: 6, boundary: 6 });
+    const wicket = l.ball({ out: true });
+    const sc = l.scorecard();
+    const outId = sc.innings.at(-1)!.batting.find((b) => b.dismissal?.kind === "bowled")!.person;
+    const bowlerId = sc.innings.at(-1)!.bowling[0]!.person;
+    const nonStriker = sc.live!.nonStriker!;
+    const names = { ...NAMES, [outId]: "Kit M.", [bowlerId]: "Wil B.", [nonStriker]: "Ana T." };
+    const frame = cricketFrame(l, { names, masked: new Set([outId, bowlerId, nonStriker]) });
+    const html = draw(frame);
+    const drawn = [...byTestId(html, "cricket-batter-name"), ...byTestId(html, "cricket-bowler-name")].map(textOf);
+    expect(drawn, "the masked non-striker and bowler as they came").toEqual(
+      expect.arrayContaining(["Ana T.", "Wil B."]),
+    );
+    expect(html).not.toContain("W. B.");
+    expect(html).not.toContain("A. T.");
+    expect(drawn, "the unmasked striker still reads R22").toContain(ruled(names[sc.live!.striker!]!));
+    const out = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment: momentsAt(frame, wicket)[0]! } }), "cricket-out");
+    expect(textOf(oneByTestId(out, "cricket-out-batter"))).toBe("Kit M.");
+    expect(textOf(oneByTestId(out, "cricket-out-how"))).toBe(
+      en("overlay.cricket.dismissal.withBowler", { how: EN["overlay.cricket.how.bowled"]!, bowler: "Wil B." }),
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -463,7 +491,9 @@ describe("moments — FOUR, SIX, WICKET", () => {
     const { l, frame, moments } = momentLedger();
     const sc = l.scorecard();
     const outLine = sc.innings.at(-1)!.batting.find((b) => b.dismissal?.kind === "bowled")!;
-    expect(outLine.dismissal!.kind, "premise: the ledger's wicket is bowled").toBe("bowled");
+    const dismissal = outLine.dismissal!;
+    if (dismissal.kind !== "bowled") throw new Error(`premise: the ledger's wicket is bowled, got ${dismissal.kind}`);
+    expect(dismissal.bowler, "premise: the engine credits the bowler").not.toBeNull();
     let checked = 0;
     for (const moment of moments.wicket) {
       const out = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-out");
@@ -472,7 +502,7 @@ describe("moments — FOUR, SIX, WICKET", () => {
       expect(textOf(oneByTestId(out, "cricket-out-how"))).toBe(
         en("overlay.cricket.dismissal.withBowler", {
           how: EN["overlay.cricket.how.bowled"]!,
-          bowler: ruled(NAMES[outLine.dismissal!.bowler!]!),
+          bowler: ruled(NAMES[dismissal.bowler!]!),
         }),
       );
       expect(textOf(oneByTestId(out, "cricket-out-tag"))).toBe(EN["overlay.moment.out"]);
@@ -494,14 +524,14 @@ describe("moments — FOUR, SIX, WICKET", () => {
       const hows = byTestId(html, "cricket-out-how");
       return { how: hows.length === 0 ? null : textOf(hows[0]!), tag: textOf(oneByTestId(html, "cricket-out-tag")), html };
     };
-    const caught = how({ how: "caught", batter: "Ravi Okafor", bowler: "Jonah Cole", fielder: "Max Ross" });
+    const caught = how({ how: "caught", batter: { name: "Ravi Okafor", masked: false }, bowler: { name: "Jonah Cole", masked: false }, fielder: { name: "Max Ross", masked: false } });
     expect(caught.how).toBe(
       en("overlay.cricket.dismissal.withFielder", { how: EN["overlay.cricket.how.caught"]!, fielder: "M. Ross", bowler: "J. Cole" }),
     );
     // The engine credits no bowler on a run out, so the wire carries none: the fielder it names does not ride alone.
-    expect(how({ how: "runout", batter: "Ravi Okafor", fielder: "Max Ross" }).how).toBe(EN["overlay.cricket.how.runout"]);
+    expect(how({ how: "runout", batter: { name: "Ravi Okafor", masked: false }, fielder: { name: "Max Ross", masked: false } }).how).toBe(EN["overlay.cricket.how.runout"]);
     // A kind the engine grows that this table does not name: no words, the OUT tag still airs.
-    const future = how({ how: "future_mode", batter: "Ravi Okafor", bowler: "Jonah Cole" });
+    const future = how({ how: "future_mode", batter: { name: "Ravi Okafor", masked: false }, bowler: { name: "Jonah Cole", masked: false } });
     expect(future.how).toBeNull();
     expect(future.tag).toBe(EN["overlay.moment.out"]);
     // No figures on the wire (a coarse innings): line 1 is the name alone.

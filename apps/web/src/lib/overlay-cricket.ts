@@ -24,6 +24,8 @@ export interface OverlayCricketBatter {
    *  placeholder — but it still rides on the wire, because "two batters are in"
    *  is a fact and only the rendering is a choice. */
   name?: string;
+  /** As `OverlayCricketBowler.masked` (T6a review I2). */
+  masked?: true;
   runs: number;
   balls: number;
   /**
@@ -47,6 +49,9 @@ export interface OverlayCricketBatter {
 
 export interface OverlayCricketBowler {
   name?: string;
+  /** T6a review I2: present (true) iff the consent layer masked `name` (`RecentPerson.masked`) — it arrives already
+   *  shortened ("Wil B."), and a design that shortens names must leave it as it came. */
+  masked?: true;
   /** The engine's own string — "0.3", never re-derived from a ball count. */
   overs: string;
   /** `null` at fidelity band 2, where the ledger cannot state it. */
@@ -278,8 +283,9 @@ export function lastClosedOverFromScorecard(
 
 /** One ended-card performer chip — same shape as `OverlayHighlight` on the model. */
 export type OverlayHighlights = {
-  batter?: { name: string; line: string; detail?: string };
-  bowler?: { name: string; line: string; detail?: string };
+  /** `masked`: as `OverlayCricketBowler.masked` (T6a review I2). */
+  batter?: { name: string; line: string; detail?: string; masked?: true };
+  bowler?: { name: string; line: string; detail?: string; masked?: true };
 };
 
 function fmt1(n: number): string {
