@@ -444,11 +444,13 @@ async function tombstoneOrLog(f: AiringFrameWrite, path: string): Promise<void> 
  * same tombstones and sweep for both kinds. A conflict rule per kind (§6.2.3):
  *
  *  - compositor: the row's kind is read first, and a PHONE row there means the compositor never touches it (plan D17:
- *    nothing put, nothing changed, one error logged, "resent" — unreachable while a composed session takes no phone
- *    proof, so the privacy promise does not rest on that). Else, as S9 always did: the object first (replacing an
+ *    nothing put, nothing changed, one error logged, "resent"). Else, as S9 always did: the object first (replacing an
  *    earlier still), then the row upserted — `where kind = 'compositor'`, so a phone row that landed in between is never
- *    taken over (it would read proven off the compositor's still): that is logged, "resent". A failed put is a reported
- *    FrameStorageFailed; a failed row write tombstones the path and rethrows.
+ *    taken over: that is logged, "resent". The object, though, is at the SHARED path: a phone proof that lands between
+ *    the kind read and the put has its picture replaced by the compositor's still, and one with no picture that lands
+ *    after the put leaves that still with no row and no tombstone. For that window the privacy promise RESTS ON D4 (a
+ *    composed session takes no phone proof, and a session's mode is never changed) — T5 review m1, found, not fixed.
+ *    A failed put is a reported FrameStorageFailed; a failed row write tombstones the path and rethrows.
  *  - phone (plan D6): the FIRST proof stands. The row is claimed first, its path null (`on conflict do nothing`); none
  *    claimed ⇒ "resent", nothing put. No picture ⇒ "stored" (its times only). Else the object is put, then the path set
  *    on the claimed row — so a row reads proven only once its object is stored. ANY failure after the claim (the put
