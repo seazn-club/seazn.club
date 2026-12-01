@@ -572,6 +572,9 @@ describe.skipIf(!HAS_DB)("aired stays \"any row\" (C1): rotation never reads cre
   // The on-air undo (spec §6.5 "Rotation", cross-check C1): the undo's own poll runs `deleteUndoneUnaired` BEFORE the page
   // sends the card's end, so the row is still OPEN — and during GOING LIVE it credits 0. Any rule that read credit would delete
   // the assignment, and the redo's break would hand the SAME sponsor a second showing. Both writers, the same answer.
+  // The undo takes back TWO breaks, the aired one and an earlier unaired one: `loadSponsorPlan` writes only when something is
+  // deletable by `assignmentsFor.aired`, so with the aired break alone `deleteUndoneUnaired` never runs and its own "aired"
+  // test is never asked. The unaired break makes the delete run over both — and is the positive pair (it IS deleted).
   for (const writer of ["compositor", "phone"] as const) {
     it(`the on-air undo replayed with an OPEN ${writer} row (pre-live, credited 0) keeps the assignment, and the redo's break takes the NEXT sponsor`, async () => {
       expect(SPONSOR_TIER_WEIGHTS.partner, "premise: two partners weigh the same, so the rotation alternates").toBeGreaterThan(0);
@@ -586,8 +589,12 @@ describe.skipIf(!HAS_DB)("aired stays \"any row\" (C1): rotation never reads cre
         { now: at },
       );
       const overEnd = (seq: number, at: number): BreakOpened => ({ seq, kind: OVER_END, size: "minor", at: new Date(at).toISOString() });
-      await poll([overEnd(6, now - SEC)], now);
-      const first = (await assignmentsFor(sql, p.fixtureId, p.orgId)).find((a) => a.seq === 6);
+      // Two overs end 100 s apart (past the cooldown); each break gets a partner.
+      await poll([overEnd(5, now - 101 * SEC)], now - 100 * SEC);
+      await poll([overEnd(5, now - 101 * SEC), overEnd(6, now - SEC)], now);
+      const both = await assignmentsFor(sql, p.fixtureId, p.orgId);
+      expect(both.map((a) => a.seq), "premise: both breaks assigned").toEqual([5, 6]);
+      const first = both.find((a) => a.seq === 6);
       expect(first?.sponsorId, "premise: the break got a partner").toBeOneOf(sponsors);
       // The card goes on air.
       const at = new Date(now);
@@ -603,9 +610,9 @@ describe.skipIf(!HAS_DB)("aired stays \"any row\" (C1): rotation never reads cre
       expect(await rowsOf(sid), "premise: the row is open").toEqual([expect.objectContaining({ writer, ended_at: null })]);
       expect(await creditOf(p.orgId, sid, sponsorMomentId(6, OVER_END)), "premise: credited 0 (pre-live) — only for the phone").toEqual(
         writer === "phone" ? { credited_ms: 0, counts_as_shown: false } : expect.objectContaining({ counts_as_shown: true }));
-      // The undo: a complete poll with the break gone.
+      // The undo: a complete poll with both breaks gone. The unaired one (5) is deleted; the aired one (6) is kept.
       await poll([], now + SEC);
-      expect((await assignmentsFor(sql, p.fixtureId, p.orgId)).map((a) => a.seq), "the aired assignment is kept").toEqual([6]);
+      expect((await assignmentsFor(sql, p.fixtureId, p.orgId)).map((a) => a.seq), "the aired assignment is kept, the unaired one deleted").toEqual([6]);
       // The redo: the over ends again as a new break, past the cooldown.
       await poll([overEnd(7, now + 100 * SEC - SEC)], now + 100 * SEC);
       const redo = (await assignmentsFor(sql, p.fixtureId, p.orgId)).find((a) => a.seq === 7);
