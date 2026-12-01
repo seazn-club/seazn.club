@@ -74,4 +74,28 @@ describe("X-TP-3 the table of a bracket's places", () => {
   it("negative pair: the same ranks on a league (an unbroken tie) carry no chip", () => {
     expect(chips(render([1, 2, 3, 3, 5], "league"))).toEqual([]);
   });
+
+  // W6 app PR B, Task 3 (X-FR-7, X-FR-9; RB6-R3, ruling 306(b)): a double elimination shares by exit round, so three may share one
+  // place. The words are the knockout's own (the chip `table.tieBreak.shared_place`); "5=" is never printed.
+  it("W6 a double elimination's 8-draw (1, 2, 3, 4, 5, 5, 7, 7): the four sharing wear the chip, in the chip's own words, the rest do not", () => {
+    const html = render([1, 2, 3, 4, 5, 5, 7, 7], "double_elim");
+    expect(chips(html)).toEqual(["e", "f", "g", "h"]);
+    expect(html).toContain("Shared place");
+    expect(html, "ruling 306(b): the number is the stored rank and nothing is appended to it").not.toMatch(/5=|5 =/);
+    expect(html).not.toContain(">6</span>");
+  });
+
+  it("W6 THREE share 4th (1, 2, 3, 4, 4, 4, 7, 7): it renders - it threw 'held by 3 rows' - with the chip on all five sharing rows", () => {
+    const html = render([1, 2, 3, 4, 4, 4, 7, 7], "double_elim");
+    expect(chips(html)).toEqual(["d", "e", "f", "g", "h"]);
+  });
+
+  it("W6 two at 2nd after a double walkover in the losers' final (1, 2, 2, 4): the chip on the two, none on the champion", () => {
+    expect(chips(render([1, 2, 2, 4], "double_elim"))).toEqual(["b", "c"]);
+  });
+
+  it("W6 negative pair: three at one rank still throws for a knockout, which shares between two at most (the guard stays for that kind)", () => {
+    expect(() => render([1, 2, 3, 3, 3], "knockout")).toThrow(/held by 3 rows/);
+    expect(() => render([1, 2, 3, 3, 3], "double_elim")).not.toThrow();
+  });
 });

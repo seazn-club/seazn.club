@@ -1,8 +1,10 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { appendScoreEvent, check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { appendScoreEvent, call, check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 // The reference's dead-seat table, written FROM THE RULEBOOK (RB6-B1..B3, E6) by a separate hand: every expected dead line below is its answer,
 // never what the app stored. `LB a.b` is the stored `ext_key` `lb-r{a-1}-i{b-1}` (plan, "The rules stated once").
 import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-seats.ts";
+// The same hand's places for a finished double elimination (RB6-R3, X-FR-7), from who went out where.
+import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
 
 /**
  * W6 double elimination, app PR A (spec 2026-11-23-format-matrix-w6-double-elim-design.md) — the app PR's smoke proof, over real HTTP against a
@@ -44,6 +46,11 @@ import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-s
  * T12b: Start on a drawn four with a fifth entrant is refused by name, `KO_START_NEEDS_UPDATE_DRAW`, the division stays in setup, and after
  * Update draw (the same Generate) the same Start passes.
  *
+ * T3 of app PR B (RB6-R3, X-FR-7, X-FR-9; ST-G33): a finished double elimination shares its places by exit round. An 8-draw of badminton,
+ * played out line by line (the home side wins) and completed, on a PUBLIC competition: the public standings document holds the rulebook's eight
+ * places, two entrants at 5th and two at 7th, none nulled. The expected places are the reference's (`placesRB6`) over the exits read from the
+ * stored losers'-bracket lines, never the app's own table.
+ *
  * Badminton only, on purpose: a bracket's dead seats, reconcile and late entry read no sport field (the generator and the reference are keyed on
  * the field size), and the one sport-dependent write, the scorer's result, is the same `core.start` + game summaries for every line here. The
  * second-sport halves live where a database runs both: `double-elim-start-reconcile.test.ts` ("repeats the placement in a second sport") and
@@ -53,8 +60,8 @@ import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-s
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1.
-  const EXPECTED_CHECKS = 14;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1.
+  const EXPECTED_CHECKS = 15;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -580,6 +587,63 @@ export async function w6DoubleElimASuite(): Promise<void> {
     w6Check(
       "w6 RB6 Start: Start on a four with a fifth entrant is refused 409 KO_START_NEEDS_UPDATE_DRAW (division stays in setup); after Update draw the same Start passes" +
         (ok ? "" : ` — add ${added.status}, start ${refused.status} ${refused.json?.error?.code}, division ${stillSetup}, redraw ${redraw.status} ${JSON.stringify(reconcileOf(redraw))?.slice(0, 120)}, start ${passed.status} ${JSON.stringify(passed.json).slice(0, 160)}, lines ${after.length}`),
+      ok,
+    );
+  }
+
+  // ─── Check 15 (app B T3; RB6-R3, X-FR-7, X-FR-9; ST-G33): an 8-draw's public standings hold two at 5th and two at 7th ───────────────────────────
+  // A public competition, an 8-draw played out (the home side wins every line), completed. The places are the reference's over the exits the stored
+  // losers'-bracket lines show (`lb-r{k}-i{j}` is LB round k + 1; the grand final names the champion and the runner-up).
+  {
+    const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[];
+    const org = orgs.find((o) => o.id === orgId);
+    const comp = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W6 Double Elim B places ${tag}`, visibility: "public" }),
+    );
+    const div = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${comp?.id}/divisions`, "POST", { name: "Places 8", sport_key: "badminton", variant_key: "bwf", config: {} }),
+    );
+    const added = await v1(
+      owner,
+      `/api/v1/divisions/${div?.id}/entrants`,
+      "POST",
+      Array.from({ length: 8 }, (_, i) => ({ kind: "individual", display_name: `Places 8 P${i + 1} ${tag}`, seed: i + 1 })),
+    );
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: "Places 8", config: {} }),
+    )?.id;
+    const generated = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
+    const started = await v1(owner, `/api/v1/divisions/${div?.id}/start`, "POST");
+    const lines = async () => (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${div?.id}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    let played = 0;
+    for (let pass = 0; pass < 40; pass++) {
+      const next = (await lines()).find(playable);
+      if (next === undefined) break;
+      if (await homeWins(next.id)) played++;
+    }
+    const completed = await v1(owner, `/api/v1/stages/${stageId}/complete`, "POST");
+    const rows = await lines();
+    const outcomeOf = (f: Fx) => f.outcome as { winner?: string; loser?: string } | null | undefined;
+    const grand = rows.find((f) => f.ext_key === "gf" && f.status === "decided");
+    const exits = rows
+      .filter((f) => /^lb-r\d+-i\d+$/.test(f.ext_key ?? "") && f.status === "decided")
+      .map((f) => ({ entrantId: outcomeOf(f)?.loser ?? "", lbRound: Number(/^lb-r(\d+)-/.exec(f.ext_key ?? "")?.[1]) + 1 }));
+    const want =
+      grand && outcomeOf(grand)?.winner && outcomeOf(grand)?.loser
+        ? placesRB6({ title: { kind: "champion", champion: outcomeOf(grand)!.winner!, runnerUp: outcomeOf(grand)!.loser! }, exits })
+        : undefined;
+    const pub = v1data<{ standings?: { stage_id: string; rows: { entrantId: string; rank: number | null }[] }[] } | undefined>(
+      await v1(newSession(), `/api/v1/public/orgs/${org?.slug}/competitions/${comp?.slug}/divisions/${div?.slug}/standings`),
+    );
+    const table = pub?.standings?.find((s) => s.stage_id === stageId)?.rows ?? [];
+    const ranks = table.map((r) => r.rank).sort((a, b) => (a ?? 99) - (b ?? 99));
+    const ok =
+      added.status === 201 && generated.status === 200 && started.status === 200 && played === 14 && completed.status === 200 && want !== undefined &&
+      table.length === 8 && table.every((r) => r.rank === want.get(r.entrantId)) &&
+      JSON.stringify(ranks) === JSON.stringify([1, 2, 3, 4, 5, 5, 7, 7]);
+    w6Check(
+      "w6 RB6-R3 X-FR-7: a finished 8-draw's public standings hold the rulebook's places, two entrants at 5th and two at 7th, none nulled" +
+        (ok ? "" : ` — played ${played}, complete ${completed.status}, rows ${table.length}, ranks ${JSON.stringify(ranks)}`),
       ok,
     );
   }

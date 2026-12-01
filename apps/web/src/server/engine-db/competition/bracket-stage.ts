@@ -297,6 +297,12 @@ export async function bracketStageIsDecided(tx: Tx, stageId: string): Promise<bo
   return isBracketStageComplete(bracketStage, bracketFixtures);
 }
 
+/** The bracket kinds whose stored placement snapshot a correction after completion rewrites (`refreshCompletedBracketPlacementTx`), and
+ *  whose dependent seed proposals it then marks stale (usecases/scoring.ts). One list for both call sites. Deliberately NOT
+ *  `RECONCILING_BRACKET_KINDS` (a reconcile-only list with four other gates) and not every bracket kind: a stepladder's and a page
+ *  playoff's stored placements are not rewritten by a correction today, and widening that is no part of this list's reason. */
+export const PLACEMENT_REFRESH_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim"]);
+
 /**
  * W4 T14 (FX-G16, X-QM-4): a correction inside a COMPLETED knockout rewrites its stored ranks. A table stage re-folds on
  * every decision (`recomputeStandings`, usecases/scoring.ts); a bracket wrote its placement snapshot once, at completion,
@@ -305,8 +311,10 @@ export async function bracketStageIsDecided(tx: Tx, stageId: string): Promise<bo
  *
  * Writes only when the bracket is decided again (mid-correction its old ranks stand until the replay ends, and the seeding
  * path refuses to read them, `bracketStageIsDecided`) and only when the ranks moved. The same computation as Complete's, and
- * the same D-G1 refusal: never a snapshot with a champion last. Knockout only — the kinds W4 owns; `stage_completed` in the
- * division's events stays what it was, the fact of that completion. Returns whether the stored ranks moved.
+ * the same D-G1 refusal: never a snapshot with a champion last. Knockout (W4) and double elimination (W6, X-FR-6: a corrected
+ * grand final swaps 1st and 2nd; RB6-G9 refuses a winner-changing correction once the reset has started) - the kinds that
+ * write a placement snapshot at completion and that `PLACEMENT_REFRESH_KINDS` names; `stage_completed` in the division's events
+ * stays what it was, the fact of that completion. Returns whether the stored ranks moved.
  */
 export async function refreshCompletedBracketPlacement(orgId: string, stageId: string): Promise<boolean> {
   return withTenant(orgId, async (tx) => {
@@ -321,7 +329,7 @@ export async function refreshCompletedBracketPlacement(orgId: string, stageId: s
  *  (B5a T11: a Reinstate that reverses a vacant title rewrites the snapshot in the SAME transaction as the reversal). */
 export async function refreshCompletedBracketPlacementTx(tx: Tx, stageId: string): Promise<boolean> {
   const inputs = await loadStageInputs(tx, stageId);
-  if (inputs.stage.status !== "complete" || inputs.kind !== "knockout") return false;
+  if (inputs.stage.status !== "complete" || !PLACEMENT_REFRESH_KINDS.has(inputs.kind)) return false;
   const { bracketStage, bracketFixtures } = await readBracketStage(tx, inputs, stageId);
   if (!isBracketStageComplete(bracketStage, bracketFixtures)) return false;
   if (unbeatenWithNoTitle(inputs, bracketFixtures).length > 0) return false;

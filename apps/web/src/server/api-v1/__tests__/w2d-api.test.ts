@@ -85,11 +85,12 @@ import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
 import * as S from "@/server/api-v1/schemas";
 import { buildOpenApiDocument } from "@/server/api-v1/openapi";
-import { generateStageFixtures, getStandings } from "@/server/usecases/stages";
+import { completeStage, generateStageFixtures, getStandings } from "@/server/usecases/stages";
 import { serialiseLevelRanks } from "@/server/api-v1/level-rank";
 import { startDivision } from "@/server/usecases/schedule";
 import { between, genericResult, seatedFixtures, tableScene } from "@/server/engine-db/__tests__/helpers/w2d-table-rig";
-import { fixtureRow, post } from "@/server/engine-db/__tests__/helpers/w2b-rig";
+import { fixtureRow, playBadminton, post, rowsOf as rigRowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
+import { seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { GENERIC_CONFIG } from "@/server/usecases/__tests__/_seed";
 import { GET as getStageRoute } from "@/app/api/v1/stages/[id]/route";
 import { PUT as putRulesRoute } from "@/app/api/v1/stages/[id]/rules/route";
@@ -681,6 +682,39 @@ describe.skipIf(!HAS_DB)("W2d T13 the table rules over API v1 (route handlers, l
     expect(isLevelTable(decided)).toBe(false);
     expect(decided.map((r) => rankText(r, isLevelTable(decided))).sort()).toEqual(["1", "2", "3", "4"]);
   });
+
+  it("W6 X-FR-7 a finished double elimination serves its shared places on both endpoints: two rows at rank 5 and two at 7, every rank present and none nulled (P17)", async () => {
+    // single-sport: badminton drives the real scorer through the rig; the places are sport-blind
+    // (server/__tests__/double-elim-place-surfaces.test.ts sweeps the registry).
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8 });
+    // seedBracket's caller is a null-user session; the routes need a real owner, so seat one in its org
+    const [owner] = await sql<{ id: string }[]>`insert into users (email, display_name, email_verified) values (${`p17-${s.stageId}@test.local`}, 'P17', true) returning id`;
+    await sql`insert into org_members (org_id, user_id, role) values (${s.auth.orgId}, ${owner!.id}, 'owner')`;
+    as({ auth: { userId: owner!.id } });
+    for (let guard = 0; guard < 40; guard++) {
+      const next = (await rigRowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null);
+      if (next === undefined) break;
+      await playBadminton(s.auth, next.id, true);
+    }
+    expect((await completeStage(s.auth, s.stageId)).completed, "rig: the double elimination completed").toBe(true);
+    const own = await stageTable(s.stageId);
+    const pub = (await publicTables(await publish(s.divisionId))).filter((t) => t.stage_id === s.stageId);
+    expect(pub.length, "premise: one public table, the stage's own").toBe(1);
+    // Rulebook RB6 section 10, an 8-draw: the four who went out in LB rounds 2 and 1 share 5th and 7th (never the by-seed 5, 6, 7, 8).
+    const RULEBOOK = [1, 2, 3, 4, 5, 5, 7, 7];
+    let checked = 0;
+    for (const [what, rows] of [["GET /stages/{id}/standings", own], ["the public read", pub[0]!.rows]] as const) {
+      expect(rows.length, `${what}: one row per entrant`).toBe(8);
+      for (const r of rows) {
+        expect(Object.hasOwn(r, "rank"), `${what}: ${r.entrantId} carries the rank key`).toBe(true);
+        expect(r.rank, `${what}: ${r.entrantId} keeps its place (a decided table, not a level one)`).not.toBeNull();
+        expect(r.level, `${what}: ${r.entrantId} is not level`).not.toBe(true);
+        checked++;
+      }
+      expect(rows.map((r) => r.rank as number).sort((a, b) => a - b), `${what}: the shared places, none renumbered`).toEqual(RULEBOOK);
+    }
+    expect(checked, "both endpoints, every entrant").toBe(16);
+  }, 300_000);
 
   it("PATCH division tiebreakers after activation → 200 with stagesKeptPinned naming the stage", async () => {
     const s = as(

@@ -136,7 +136,7 @@ export function StandingsTable({
   // X-TP-3 (R24 pick 2A): a bracket's shared place (two semi-final losers both 3rd) wears a small "Shared place" chip beside
   // the name; the number is the stored RANK (C8), so the next row reads 5. Only a bracket kind: a league's level rows are
   // an unbroken tie with their own popover, not a shared place.
-  const places = isBracketPlacement(stageKind ?? "") && !level ? bracketPlaceLabels(rows) : null;
+  const places = stageKind !== undefined && isBracketPlacement(stageKind) && !level ? bracketPlaceLabels(rows, stageKind) : null;
   const dateOf = (iso: string) => formatPublicInstant(locale, tz, iso, { dateStyle: "medium" });
   // Podium chips are fixed vocabulary (gold/silver/bronze) — deliberately NOT
   // org-themeable, so a red-branded org still reads gold as first place.

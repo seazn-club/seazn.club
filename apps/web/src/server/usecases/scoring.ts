@@ -19,7 +19,7 @@ import { epochFloorOverrideOrOff, judgeEngineEpoch } from "./engine-epoch-overri
 import { appendEvent, replayOutcomeFor, resolveModule, rulesVersionNow } from "@/server/engine-db";
 import type { CascadeWriter } from "@/server/engine-db/append-event";
 import { recomputeStandings, type SnapshotCause } from "@/server/engine-db";
-import { refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
+import { PLACEMENT_REFRESH_KINDS, refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
 import { advancingSides, lockStageSeats } from "@/server/engine-db/fed-seats";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "@/server/engine-db/level-seat";
@@ -1337,7 +1337,8 @@ export async function onDecided(
   // completion. They are rewritten once it is decided again, and the proposals it seeds answer for it, a confirmed one too:
   // the seats go back before the destination starts, and the lines they empty ride this score's DEL and push. Best-effort
   // like the table path above: the score already committed, and a failure here must not read as its failure.
-  if (context?.kind === "knockout" && context.stage_status === "complete") {
+  // W6 (X-FR-6): a COMPLETED double elimination is the same: a corrected grand final swaps its 1st and 2nd in the stored places.
+  if (context && PLACEMENT_REFRESH_KINDS.has(context.kind) && context.stage_status === "complete") {
     try {
       await refreshCompletedBracketPlacement(auth.orgId, context.stage_id);
       advanced.push(...(await markDependentSeedProposalsStale(auth, context.stage_id, { includeConfirmed: true })));

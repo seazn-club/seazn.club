@@ -44,6 +44,8 @@ import { createCourt, createVenue } from "../venues";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { confirmResolvingTies } from "./_confirm-with-ties";
 import { seedOrg } from "./_seed";
+import { seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { playBadminton as rigPlayBadminton, rowsOf as rigRowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -975,4 +977,46 @@ describe.runIf(HAS_DB)("W4 T14 a correction inside a completed knockout source (
       spy.mockRestore();
     }, 300_000);
   });
+});
+
+// W6 app PR B, Task 3 (X-FR-6; ST-G33): the same refresh answers for a COMPLETED DOUBLE ELIMINATION. The place a corrected grand final
+// moves is the stored placement snapshot; mid-correction (the grand final taken back, so the bracket is not decided) the old ranks stand
+// - the refresh writes only once the bracket is decided again, exactly as for a knockout. The full sequence (the public table, the stale
+// proposal, the score-only and the refused winner-changing correction) is server/__tests__/double-elim-place-surfaces.test.ts.
+describe.skipIf(!HAS_DB)("X-FR-6 a corrected double elimination rewrites its stored places once it is decided again", () => {
+  it("the grand final taken back leaves the old places standing and the refresh answers false; decided the other way, 1st and 2nd swap; a second refresh writes nothing", async () => {
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8 });
+    for (let guard = 0; guard < 40; guard++) {
+      const next = (await rigRowsOf(s.stageId)).find((x) => x.status === "scheduled" && x.home_entrant_id !== null && x.away_entrant_id !== null);
+      if (next === undefined) break;
+      await rigPlayBadminton(s.auth, next.id, true);
+    }
+    expect((await completeStage(s.auth, s.stageId)).completed, "rig: completed").toBe(true);
+    const stored = async () => (await sql<{ rows: { entrantId: string; rank: number }[] }[]>`select rows from standings_snapshots where stage_id = ${s.stageId} and pool_id is null`)[0]!.rows;
+    const before = await stored();
+    expect(before.map((x) => x.rank), "premise: the 8-draw's places").toEqual([1, 2, 3, 4, 5, 5, 7, 7]);
+    const gf = (await rigRowsOf(s.stageId)).find((x) => x.ext_key === "gf")!;
+    const [champion, runnerUp] = [before[0]!.entrantId, before[1]!.entrantId];
+
+    // taken back: every live event, newest first
+    const live = await sql<{ id: string }[]>`
+      select e.id from score_events e
+       where e.fixture_id = ${gf.id} and e.type <> 'core.void'
+         and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id)
+       order by e.seq desc`;
+    expect(live.length, "premise: the grand final holds live events").toBeGreaterThan(0);
+    for (const e of live) await post(s.auth, gf.id, "core.void", { event_id: e.id });
+    expect(await refreshCompletedBracketPlacement(s.auth.orgId, s.stageId), "mid-correction: the bracket is not decided, nothing is written").toBe(false);
+    expect(await stored(), "the old places stand").toEqual(before);
+
+    // decided the other way (the side that lost it wins): the stored 1st and 2nd swap, 3rd to 8th stand
+    await rigPlayBadminton(s.auth, gf.id, gf.home_entrant_id !== champion);
+    const after = await stored();
+    expect(after.slice(0, 2).map((x) => [x.entrantId, x.rank]), "differential: today the refresh is knockout-only and the table keeps the old champion").toEqual([
+      [runnerUp, 1],
+      [champion, 2],
+    ]);
+    expect(after.slice(2), "3rd to 8th stand").toEqual(before.slice(2));
+    expect(await refreshCompletedBracketPlacement(s.auth.orgId, s.stageId), "the second identical refresh has nothing to write").toBe(false);
+  }, 300_000);
 });

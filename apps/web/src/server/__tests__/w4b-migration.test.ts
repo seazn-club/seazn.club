@@ -137,7 +137,7 @@ describe.runIf(HAS_DB)("W4 delta V496: finished knockouts re-rank to a shared 3r
     expect(v.second.changed).toBe(0);
     expect(v.again).toEqual(v.after);
     // X-FR-4 history: the readers' own helper now reads two shared 3rds off the migrated rows
-    const labels = bracketPlaceLabels(v.after.rows as { entrantId: string; rank?: number }[]);
+    const labels = bracketPlaceLabels(v.after.rows as { entrantId: string; rank?: number }[], "knockout");
     expect([...labels].filter(([, l]) => l.shared).map(([id]) => id).sort()).toEqual(f.losers);
   }, 480_000);
 

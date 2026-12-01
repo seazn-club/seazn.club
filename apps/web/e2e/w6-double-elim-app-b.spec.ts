@@ -1,0 +1,122 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { test, expect } from "@playwright/test";
+import ExcelJS from "exceljs";
+import { apiJson, divisionPath, expectNoHorizontalScroll } from "./helpers";
+import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { deDivision, newCompetition, playOut, type Fx } from "./support/w6-double-elim-kit";
+import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
+
+// W6 double elimination, app PR B, Task 3 (ST-G33; X-FR-7, X-FR-9; rulebook-W6-double-elim.md section 10, RB6-R3). A finished double elimination
+// shares its places by exit round: an 8-draw's four out in the losers' rounds 2 and 1 hold 5th, 5th, 7th, 7th. One describe, driven over the real HTTP
+// API of a signed-in organiser and read back from three surfaces a person reaches: the private and the public standings, and the standings export.
+//
+// EXPECTED VALUES. Every place is the REFERENCE's (`placesRB6`, written from the rulebook by a separate hand) over the EXITS read from the fixture rows
+// the product stored (who lost which losers'-bracket line; `lb-r{k}-i{j}` is LB round k + 1), never the product's own table. The shared-place words
+// are the public dictionary's `table.sharedRank` (ruling 306(b): the export keeps those words, "5=" is never printed).
+//
+// WHAT THIS DOES NOT ASSERT, AND WHY. The brief expected a `standings-shared-place-<entrant>` chip on a page. No page mounts `StandingsTable` for a
+// bracket stage: the public live page, the embed and the hub draw the BRACKET (ST-G7, W4 app A Task 23), and the organiser's division page lists
+// league, group and Swiss stages only (`TABLE_KINDS`). The chip is reachable from the component alone, so a finished bracket's places reach a person
+// through the export and the API. The last test below pins that, positive pair first (the page draws the bracket), so a future page that does mount
+// the table for a bracket stage turns this red and is looked at on purpose.
+
+const STEP_MS = 20_000;
+const REACH_MS = 2_500;
+/** Test budget from its own counts (AGENTS.md class 20): page loads plus the reaches (API calls) it makes. */
+const budget = (navs: number, reaches = 0) => Math.max(120_000, navs * STEP_MS + reaches * REACH_MS);
+
+const publicDict = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/public.json", import.meta.url)), "utf8")) as Record<string, string>;
+const sharedWords = (rank: number): string => {
+  const template = publicDict["table.sharedRank"];
+  expect(template, 'the public dictionary has "table.sharedRank"').toBeDefined();
+  return template!.replace(/\{rank\}/g, String(rank));
+};
+
+type Outcome = { kind?: string; winner?: string; loser?: string } | null;
+type Row = { entrantId: string; rank: number | null };
+
+/** The rulebook's places for a finished double elimination of the home-side-always-wins kind, from the stored lines. */
+function rulebookPlaces(lines: readonly Fx[]): Map<string, number> {
+  const decided = lines.filter((l) => l.status === "decided");
+  const outcome = (l: Fx) => l.outcome as Outcome;
+  const grand = decided.find((l) => l.ext_key === "gf");
+  expect(grand, "premise: the grand final is decided").toBeDefined();
+  const exits = decided
+    .filter((l) => /^lb-r\d+-i\d+$/.test(l.ext_key ?? ""))
+    .map((l) => ({ entrantId: outcome(l)!.loser!, lbRound: Number(/^lb-r(\d+)-/.exec(l.ext_key!)![1]) + 1 }));
+  return new Map(
+    placesRB6({
+      title: { kind: "champion", champion: outcome(grand!)!.winner!, runnerUp: outcome(grand!)!.loser! },
+      exits,
+    }),
+  );
+}
+
+test.describe("X-FR-7 the finished bracket shows shared places", () => {
+  test("an 8-draw's standings hold two at 5th and two at 7th on the private API, the public API and the export, each place the rulebook's", async ({ request }) => {
+    test.setTimeout(budget(0, 160));
+    const comp = await newCompetition(request, "W6 B shared places", "public");
+    const de = await deDivision(request, comp.id, "Shared8", 8, { start: true });
+    expect(await playOut(request, de.rows), "premise: every line was played").toBeGreaterThan(10);
+    const done = await apiJson(request, `/api/v1/stages/${de.stageId}/complete`, "POST");
+    expect(done.status, JSON.stringify(done.error)).toBe(200);
+    expect(await de.stageStatus(), "the stage is complete").toBe("complete");
+
+    const want = rulebookPlaces(await de.rows());
+    expect([...want.values()].sort((a, b) => a - b), "the rulebook's 8-draw (RB6 section 10)").toEqual([1, 2, 3, 4, 5, 5, 7, 7]);
+
+    // private API
+    const own = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(own.status, JSON.stringify(own.error)).toBe(200);
+    // public API
+    const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(await divisionPath(request, de.divisionId))!;
+    const pub = await apiJson<{ standings: { stage_id: string; rows: Row[] }[] }>(
+      request,
+      `/api/v1/public/orgs/${orgSlug}/competitions/${compSlug}/divisions/${divSlug}/standings`,
+    );
+    expect(pub.status, JSON.stringify(pub.error)).toBe(200);
+    const pubRows = pub.data!.standings.find((s) => s.stage_id === de.stageId)?.rows;
+    expect(pubRows, "the public document holds the bracket's placement table").toBeDefined();
+    let checked = 0;
+    for (const [what, rows] of [["private API", own.data!.rows], ["public API", pubRows!]] as const) {
+      expect(rows.length, `${what}: one row per entrant`).toBe(8);
+      for (const r of rows) {
+        expect(r.rank, `${what}: ${r.entrantId} keeps the rulebook's place, never nulled or renumbered`).toBe(want.get(r.entrantId));
+        checked++;
+      }
+    }
+    expect(checked, "both documents, every entrant").toBe(16);
+
+    // the export: the four sharing wear the dictionary's words, the four others a plain number
+    const res = await request.get(`/api/v1/divisions/${de.divisionId}/exports/standings?format=xlsx`);
+    expect(res.status()).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load((await res.body()) as unknown as ExcelJS.Buffer);
+    const cells: string[] = [];
+    book.eachSheet((sheet) => sheet.eachRow((row) => row.eachCell((cell) => cells.push(String(cell.value ?? "")))));
+    const held = (rank: number) => [...want.values()].filter((p) => p === rank).length;
+    for (const rank of [5, 7]) {
+      expect(held(rank), `premise: the rulebook has two at ${rank}`).toBe(2);
+      expect(cells.filter((c) => c === sharedWords(rank)), `the export prints the shared words for ${rank}, once per holder`).toHaveLength(2);
+    }
+    expect(cells.filter((c) => /\d\s*=/.test(c)), 'ruling 306(b): "5=" is never printed').toEqual([]);
+  });
+
+  test("a finished double elimination's public page draws the bracket and no table of places, so no chip is on any screen (pin)", async ({ page, request }) => {
+    test.setTimeout(budget(1, 160));
+    const comp = await newCompetition(request, "W6 B shared places page", "public");
+    const de = await deDivision(request, comp.id, "Page8", 8, { start: true });
+    await playOut(request, de.rows);
+    expect((await apiJson(request, `/api/v1/stages/${de.stageId}/complete`, "POST")).status).toBe(200);
+    const lines = await de.rows();
+    const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(await divisionPath(request, de.divisionId))!;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/live/${orgSlug}/${compSlug}/${divSlug}?tab=standings`);
+    await dismissCookieBanner(page);
+    // positive pair first: the page is drawing this division's bracket, so the absence below is the page's, not an unmounted tab's
+    await expect(page.locator(`a[href$="/fixtures/${lines.find((l) => l.ext_key === "gf")!.id}"]`).first()).toBeAttached({ timeout: STEP_MS });
+    await expect(page.locator('[data-testid^="standings-shared-place-"]')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+});

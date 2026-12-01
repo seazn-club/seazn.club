@@ -74,4 +74,35 @@ describe("X-TP-3 standings export of a bracket's places", () => {
     expect(ranksPrinted([1, 2, 3, 3, 5], "league")).toEqual([1, 2, 3, 3, 5]);
     expect(ranksPrinted([1, 2, 3, 3, 5], undefined)).toEqual([1, 2, 3, 3, 5]);
   });
+
+  // W6 app PR B, Task 3 (X-FR-7, X-FR-9; ruling 306(b)): the export keeps `table.sharedRank` ("5 (shared)" in English) and prints "5="
+  // nowhere; a double elimination may share a place among three.
+  it("W6 a double elimination's 8-draw prints the shared words on the four sharing rows and plain numbers on the rest", () => {
+    const five = t(en as Dict, "table.sharedRank", { rank: 5 });
+    const seven = t(en as Dict, "table.sharedRank", { rank: 7 });
+    expect(five).not.toBe("5");
+    expect(five).not.toMatch(/=/);
+    expect(ranksPrinted([1, 2, 3, 4, 5, 5, 7, 7], "double_elim")).toEqual([1, 2, 3, 4, five, five, seven, seven]);
+  });
+
+  it("W6 THREE share 4th (1, 2, 3, 4, 4, 4, 7, 7): the export renders it, the share marked on all three - it threw 'held by 3 rows'", () => {
+    const four = t(en as Dict, "table.sharedRank", { rank: 4 });
+    const seven = t(en as Dict, "table.sharedRank", { rank: 7 });
+    expect(ranksPrinted([1, 2, 3, 4, 4, 4, 7, 7], "double_elim")).toEqual([1, 2, 3, four, four, four, seven, seven]);
+  });
+
+  it("W6 the words are the org's language for a double elimination too (es, fr and nl, counted 3)", () => {
+    let checked = 0;
+    for (const d of [es, fr, nl] as Dict[]) {
+      const w = t(d, "table.sharedRank", { rank: 4 });
+      expect(ranksPrinted([1, 2, 3, 4, 4, 4], "double_elim", d)).toEqual([1, 2, 3, w, w, w]);
+      expect(w).not.toBe(t(en as Dict, "table.sharedRank", { rank: 4 }));
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("W6 negative pair: three at one rank still throws for a knockout (the guard stays for the kinds whose rule is two at most)", () => {
+    expect(() => ranksPrinted([1, 2, 3, 3, 3], "knockout")).toThrow(/held by 3 rows/);
+  });
 });

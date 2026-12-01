@@ -249,3 +249,44 @@ describe.skipIf(!HAS_DB)("ST-G26 standings are read in stage then pool order", (
     expect(doc.standings).toEqual([]);
   });
 });
+
+// W6 app PR B, Task 3 (P20, P21; X-FR-7): a double elimination's placement snapshot carries SHARED places (1, 2, 3, 4, 5, 5, 7, 7, and
+// three at one rank after a double walkover), and the two readers of this file hand it on whole: the division read keeps every row, every
+// rank and the stored order within the table (`inStageThenPoolOrder` orders stages and pools, never the rows), and so does the API's.
+describe.skipIf(!HAS_DB)("W6 X-FR-7 a double elimination's shared places are read whole and in stored order", () => {
+  for (const [label, ranks] of [
+    ["an 8-draw: two at 5th and two at 7th", [1, 2, 3, 4, 5, 5, 7, 7]],
+    ["three at 4th after a double walkover in a losers' round", [1, 2, 3, 4, 4, 4, 7, 7]],
+  ] as const) {
+    it(`${label}: getPublicDivision and publicStandings return the stored rows and ranks, the sharing rows in the order stored`, async () => {
+      const slug = `de-${Math.random().toString(36).slice(2, 8)}`;
+      const div = await division(scene.auth, (await sql<{ id: string }[]>`select d.competition_id as id from stages s join divisions d on d.id = s.division_id where s.id = ${scene.koId}`)[0]!.id, slug);
+      const made = await createEntrants(
+        scene.auth,
+        div.id,
+        ranks.map((_, i) => ({ kind: "team" as const, display_name: `D${i + 1}`, seed: i + 1, members: [] })),
+      );
+      const [de] = await createStages(scene.auth, div.id, { seq: 1, kind: "double_elim", name: "Double", config: {} });
+      const places = made.map((e, i) => ({ entrantId: e.id, rank: ranks[i]! }));
+      await sql`delete from standings_snapshots where stage_id = ${de!.id}`;
+      await sql`
+        insert into standings_snapshots (stage_id, pool_id, rows, computed_through_seq)
+        values (${de!.id}, ${null}, ${sql.json(placementTable(places).rows as never)}, 0)`;
+      const storedOrder = places.map((p) => p.entrantId);
+      const wantRanks = ranks.map((r, i) => [made[i]!.id, r]);
+
+      const data = await getPublicDivision(scene.orgSlug, scene.compSlug, slug);
+      expect(data, "the public division").not.toBeNull();
+      const snap = data!.standings.find((x) => x.stage_id === de!.id);
+      expect(snap, "the placement snapshot is read").toBeDefined();
+      const rows = snap!.rows as { entrantId: string; rank: number }[];
+      expect(rows.length, "anti-vacuity: all eight rows").toBe(8);
+      expect(rows.map((r) => r.entrantId), "stored order kept").toEqual(storedOrder);
+      expect(rows.map((r) => [r.entrantId, r.rank]), "every stored rank, none renumbered").toEqual(wantRanks);
+
+      const doc = (await publicStandings(scene.orgSlug, scene.compSlug, slug)) as { standings: { stage_id: string; rows: { entrantId: string; rank: number }[] }[] };
+      const apiRows = doc.standings.find((x) => x.stage_id === de!.id)!.rows;
+      expect(apiRows.map((r) => [r.entrantId, r.rank])).toEqual(wantRanks);
+    });
+  }
+});
