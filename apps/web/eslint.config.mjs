@@ -165,9 +165,12 @@ const eslintConfig = defineConfig([
     // Quick match's `components/quick-match/**` (plan 2 pre-flight, T4): the setup island reads the server's preview table
     // and offer types, and the folder's server components take their data as props, so none of them reaches a server
     // module by value. Its tests are exempt: they drive the island with the real server producers, and never ship.
+    // Per-sport overlay T5b: `lib/overlay-serve.ts` is the one reader of who serves that a group 2 DESIGN (a client
+    // component) calls, so it is held to the same terms.
     files: [
       "src/lib/round-column.ts",
       "src/lib/invite-status.ts",
+      "src/lib/overlay-serve.ts",
       "src/lib/match-day/*.ts",
       "src/components/quick-match/**/*.{ts,tsx}",
     ],

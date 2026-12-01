@@ -26,6 +26,11 @@ import { CLOCK_SPORT_KEYS } from "../../use-match-elapsed";
 import { builtinModules } from "@seazn/engine/sports";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import { lineupFromCatalog, makeEnvelope } from "@seazn/engine/testkit";
+import { overlayModel } from "@/lib/overlay-model";
+import { foldFrom } from "@/server/engine-db/fold";
+import { projectOverlayLiveData } from "@/server/overlay/project";
+import { nameServe, serveIdsOf } from "@/server/overlay/serve";
 import { BASE_MODEL, ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf, keyMsg, sponsorOnAir } from "./_frame";
 
 const draw = (frame: OverlayFrame): string => renderToStaticMarkup(createElement(LEGACY_BUG_DESIGN.Component, { frame }));
@@ -293,5 +298,57 @@ describe("T4 — the title lockup and the partner chip", () => {
     } finally {
       for (const s of spies) s.mockRestore();
     }
+  });
+});
+
+// Per-sport overlay T5b (R18, wire only): the group 2 serve rides the wire as `serve`, and NOTHING draws it until the
+// group 2 design plan (R19). The legacy bug reads `summary.detail.serving` (tennis), which T5b leaves alone, so its look
+// does not change. Pinned until R65 deletes the bug. Every input is the server's own: the module's summary off a real fold,
+// `serve` off the engine's reader (`serveIdsOf`), the payload through `projectOverlayLiveData`, the model through
+// `overlayModel` — so a model that started reading `serve` would draw it here.
+describe("T5b — `serve` is on the wire only", () => {
+  const SIDES: [{ id: string; name: string }, { id: string; name: string }] = [
+    { id: "E-home", name: "Milton Keynes Rovers" },
+    { id: "E-away", name: "Northbridge Athletic" },
+  ];
+  function liveFrame(key: string, stream: readonly (readonly [string, unknown])[]): OverlayFrame {
+    const m = builtinModules.find((mod) => mod.key === key)!;
+    const cfg = m.configSchema.parse({});
+    const lineups = { home: lineupFromCatalog(m.positions, "E-home"), away: lineupFromCatalog(m.positions, "E-away") };
+    const envelopes = stream.map(([type, payload], i) => makeEnvelope(i + 1, { type, payload } as never));
+    const folded = foldFrom("fx-t5b", { sportKey: key, module: m, cfg, lineups, envelopes, stageKind: null });
+    const live = projectOverlayLiveData({
+      row: { status: "in_play", summary: folded.summary as OverlayLiveData["summary"], outcome: null, last_seq: envelopes.length },
+      folded,
+      venueTz: "UTC",
+      serve: nameServe(serveIdsOf(m, folded), () => undefined),
+    });
+    const model = overlayModel({ sportKey: key, data: live, sides: SIDES, startLabel: null, clockLabel: null, msg: keyMsg, decidedTemplates: decidedOutcomeTemplates(keyMsg) });
+    return frameOf({ sportKey: key, live, model });
+  }
+
+  it("a badminton frame with serve set and no summary.detail.serving draws no serve dot and no serving line", () => {
+    const frame = liveFrame("badminton", [
+      ["core.start", {}],
+      ["badminton.rally", { wonBy: "E-home", serving: "E-home" }],
+      ["badminton.rally", { wonBy: "E-away" }],
+    ]);
+    expect(frame.live.serve, "premise: the wire carries the serve").toEqual({ side: "away" });
+    expect((frame.live.summary?.detail as { serving?: unknown } | undefined)?.serving, "premise: the summary names no server").toBeUndefined();
+    const html = draw(frame);
+    expect(html, "premise: the bug drew").toContain('data-testid="ovl-template"');
+    expect(html).not.toContain("ovl-serve-dot");
+    expect(html).not.toContain("overlay.detail.serving");
+  });
+
+  it("pair: a tennis frame, whose summary names the server, draws the dot and the line", () => {
+    const frame = liveFrame("tennis", [
+      ["core.start", {}],
+      ["tennis.point", { by: "E-away" }],
+    ]);
+    expect(frame.live.serve, "premise: tennis ships no `serve`").toBeUndefined();
+    const html = draw(frame);
+    expect(html).toContain('class="ovl-serve-dot"');
+    expect(html).toContain("overlay.detail.serving");
   });
 });

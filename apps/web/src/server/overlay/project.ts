@@ -236,6 +236,9 @@ export function projectOverlayLiveData(input: {
   highlights?: OverlayHighlights | null;
   /** Per-sport overlay T5: the interval between innings, from the same scorecard fold. */
   cricketInningsBreak?: OverlayCricketInningsBreak | null;
+  /** Per-sport overlay T5b (R18): who serves (set-based sports), passed IN for the reason `cricketLive` is — its name needs
+   *  the line-up. Set on the wire iff non-null. */
+  serve?: OverlayLiveData["serve"];
 }): OverlayLiveData {
   const { row, folded, venueTz } = input;
   const out: OverlayLiveData = {
@@ -253,6 +256,7 @@ export function projectOverlayLiveData(input: {
       ? { highlights: input.highlights }
       : {}),
     ...(input.cricketInningsBreak ? { cricketInningsBreak: input.cricketInningsBreak } : {}),
+    ...(input.serve ? { serve: input.serve } : {}),
   };
   const scheduledAtMs = scheduledAtMsOf(row.scheduled_at);
   if (scheduledAtMs !== undefined) out.scheduledAtMs = scheduledAtMs;

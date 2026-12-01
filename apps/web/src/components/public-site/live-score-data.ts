@@ -143,6 +143,13 @@ export interface OverlayLiveData extends LiveFixtureData {
    *  states for the next innings (null unless it is the chase). Set iff the engine states no live innings, no result and
    *  a closed last innings; absent otherwise, and for every sport but cricket. */
   cricketInningsBreak?: OverlayCricketInningsBreak | null;
+  /** Per-sport overlay T5b (R18) — who serves the next rally, for the SET-BASED sports only (badminton, table tennis,
+   *  volleyball): the engine reader's side (`setBasedServeContext`, server-side off the fold), and `name`, the
+   *  consent-resolved name of the person the engine names. `name` is absent when the engine names nobody (every badminton
+   *  and indoor volleyball fixture, F14; singles; an undeclared pair order) or the line-up withholds it. ABSENT when the
+   *  engine does not know (nothing declared yet, the match over, a deciding set's toss) and for every other sport —
+   *  tennis's server rides `summary.detail.serving`. Read it through `serveOf` (`lib/overlay-serve.ts`), never directly. */
+  serve?: { side: "home" | "away"; name?: string } | null;
   /** Per-sport overlay T5 — the fixture's raw scheduled start (epoch ms), for the countdown. ABSENT when it has none, and
    *  for a division in setup on BOTH doors (the public view masks it there; the relay door applies the view's rule). */
   scheduledAtMs?: number;

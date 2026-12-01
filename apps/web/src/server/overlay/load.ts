@@ -36,6 +36,7 @@ import {
   type OverlayCricketBundleIds,
 } from "./recent";
 import { projectOverlayLiveData } from "./project";
+import { nameServe, serveIdsOf, servePersonIdsIn, type OverlayServeIds } from "./serve";
 
 interface PublicRow {
   id: string;
@@ -94,6 +95,9 @@ interface CachedOverlay {
   roots: Record<string, number>;
   /** R58: the sport's declared natural-break kinds and sizes (`naturalBreaks.kinds`), for the planner's freeze. */
   breakKinds: BreakDecl[];
+  /** Per-sport overlay T5b (R18): who serves (set-based sports), off the engine's reader over this fold. IDS ONLY: the
+   *  serving person is named per read, outside the cache (`nameServe`), because consent is not keyed on `last_seq`. */
+  serve: OverlayServeIds | null;
 }
 
 const EMPTY_CRICKET: OverlayCricketBundleIds = {
@@ -115,6 +119,7 @@ const UNFOLDED: CachedOverlay = {
   fellBack: [],
   roots: {},
   breakKinds: [],
+  serve: null,
 };
 
 /** Folds once per (fixture, last_seq), and derives in the SAME pass. The fold
@@ -139,7 +144,9 @@ const UNFOLDED: CachedOverlay = {
  *  The key is `overlay-fold-v6` (per-sport overlay T3): the VALUE's shape changed (`fellBack`, `roots`, `breakKinds`)
  *  and so did its MEANING — the fold is now BOUNDED at its key (R40 rule 6, r8-I3): it folds only the envelopes at or
  *  below the row's `last_seq` it is keyed on, so every machine serves the same window, positions and breaks for one
- *  `last_seq`, including the public door reading a row that lags the ledger. A v5 entry folded the live ledger. */
+ *  `last_seq`, including the public door reading a row that lags the ledger. A v5 entry folded the live ledger.
+ *  T5's cricket fields and T5b's `serve` change the shape again and ride the same bump: no `-v6` entry is deployed before
+ *  they land. Shipped on its own, either would take the next key after every sibling plan's. */
 /** R2005 change 1: the RELAY read (a composed session's compositor, `relay-access.ts`) folds under its own key,
  *  `overlay-fold-relay-v6`, so the bypass read never shares a cache entry with the public read — even where the VALUE
  *  would be the same, one namespace per door means no reasoning about which entries a public read may be handed. Two
@@ -186,6 +193,8 @@ function cachedFold(fixtureId: string, lastSeq: number, ns: FoldNamespace): () =
         fellBack,
         roots,
         breakKinds: (inputs.module.naturalBreaks?.kinds ?? []).map((k) => ({ kind: k.kind, size: k.size })),
+        // T5b: inside the cache, beside `cricket` — the reader replays the ledger, the expensive half.
+        serve: serveIdsOf(inputs.module, folded),
       };
     }) as Promise<CachedOverlay>;
   return ns === "relay"
@@ -302,6 +311,8 @@ async function overlayPersonOf(row: PublicRow, bundle: CachedOverlay): Promise<P
   try {
     const { home_entrant_id: home, away_entrant_id: away } = row;
     const ids = new Set(cricketBundlePersonIdsIn(bundle.cricket));
+    // T5b: the serving person rides the SAME read, or the name never resolves.
+    for (const id of servePersonIdsIn(bundle.serve)) ids.add(id);
     if (bundle.folded && home && away) {
       for (const id of personIdsIn(recentWindow(bundle.folded.active), [home, away])) ids.add(id);
     }
@@ -424,6 +435,7 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
     scoringStarted: cricket.scoringStarted,
     highlights: cricket.highlights,
     cricketInningsBreak: cricket.inningsBreak,
+    serve: nameServe(bundle.serve, personOf),
   });
   // Always set, null included: one shape for "no cards", as `recent` is always set.
   return { ...live, sponsorPlan, ...(fellBack.length > 0 ? { fellBack } : {}) };
