@@ -1538,8 +1538,13 @@ const stateOf = (n: LookProbe["name"]): NameState => (isCut(n) ? "ellipsised" : 
 const cutAboveFloor = (label: string, n: LookProbe["name"]): string[] =>
   isCut(n) && n.fit > FIT.FIT_FLOOR + FLOOR_TOL ? [`${label}: ellipsised at FIT ${n.fit.toFixed(3)}, above the ${FIT.FIT_FLOOR} floor — text ${n.content.toFixed(2)}px in a ${n.box.toFixed(2)}px box`] : [];
 const STATE_ORDER: readonly NameState[] = ["whole", "shrunk", "ellipsised"];
-/** Names of growing length: the same sponsor, each a longer name (the gallery's own two stress names among them). */
-const GROWING_NAMES = () => ["Acme", "Harbourside Supplies", "Harbourside Building Supplies", "Kestrel Tyres & Auto Services", SP.KESTREL, SP.WITNESS_NAME];
+/** Names of growing length: the same sponsor, each a longer name (the gallery's own two stress names among them). The
+ *  62-character name sits between KESTREL (33 characters) and the 80-character witness so that TWO names reach the cap on
+ *  any platform's fonts: on CI's Linux fonts KESTREL stops short of 1008 (run 46640994563). */
+const GROWING_NAMES = () => [
+  "Acme", "Harbourside Supplies", "Harbourside Building Supplies", "Kestrel Tyres & Auto Services", SP.KESTREL,
+  "Harbourside Building Supplies and Timber Company of Winchester", SP.WITNESS_NAME,
+];
 
 test("T6b-13 R23 — the gold banner grows with its name up to 1008 and no further, the name then shrinks (FIT, to 75 %), and only then is it ellipsised; the title banner (full width), silver and chip (fixed boxes) the same order", async ({ page }) => {
   await open(page);
