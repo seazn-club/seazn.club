@@ -33,7 +33,7 @@ A package with **Includes On stream** puts its sponsor on the stream when its de
 
 ## Showings
 
-Every row on **Overview** has **Showings**. It opens that sponsor's showings for the **Period** you are on: its **Times shown** and **On screen** at the top, then **Each showing**, newest first. A showing names the match, how long the card was on screen, and a still of the stream from when it played, or **No picture for this showing**. A card that is still on air reads **Still being counted**, and its time on screen so far already counts in **On screen**.
+Every row on **Overview** has **Showings**. It opens that sponsor's showings for the **Period** you are on: its **Times shown** and **On screen** at the top, then **Each showing**, newest first. A showing names the match, how long the card was on screen, and a picture taken while it played, or **No picture for this showing**. A card that is still on air reads **Still being counted**, and its time on screen so far already counts in **On screen**.
 
 Pick another **Period** and the sponsor stays open. **Back to Overview** returns to the list for the same period.
 
