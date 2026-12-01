@@ -27,7 +27,7 @@ A package with **Includes On stream** puts its sponsor on the stream when its de
 
 **Overview** shows each sponsor's numbers for a **Period**: **This year**, **Last 30 days**, or one competition.
 
-- **Times shown** and **On screen** count the sponsor's cards on every stream, the ones Seazn Club composes and the ones the Seazn Club Mobile App draws the score into. On a stream Seazn Club composes, a card counts for the time it was on screen. When the app draws the score into the video, the score page reports each card as it appears and as it leaves, and the app reports whether the card reached the video. A card the app saw in the video counts for the time it was on screen, and no more than the time the app saw it there. A card the app reported as missing from the video counts for nothing.
+- **Times shown** and **On screen** count the sponsor's cards on every stream, the ones Seazn Club composes and the ones the Seazn Club Mobile App draws the score into. On a stream Seazn Club composes, a card counts for the time it was on screen. When the app draws the score into the video, the score page reports each card as it appears and as it leaves, and the app reports whether the card reached the video. Only the time while the stream is live counts: a card shown before the stream goes live, or after it ends, counts for nothing. A card the app saw in the video counts for that time on screen, and no more than the time the app saw it there. A card the app reported as missing from the video counts for nothing.
 - **Link clicks** count taps on the sponsor's tracked links: the logos on your public pages.
 - **Viewer impressions** reads **Coming soon**. It is not measured yet.
 
