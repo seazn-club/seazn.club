@@ -1,7 +1,8 @@
 // Per-sport overlay T6a — CRICKET_DESIGN, "Broadcast strip" (spec §6.3; mock v4 option A): the strip, the FOUR / SIX /
 // WICKET moments and the always-on title lockup. T6b slice 1 adds the over, batter, innings and toss cards and the match
-// tag; the scenes and the sponsor looks follow, then cricket is switched to this design in `designs/index.ts`
-// (Sequencing 8) — until then nothing hands it out, and every sport keeps the legacy bug (R65).
+// tag; slice 2 the four scene cards (Starting soon, Result, Stream ended, Reconnecting); the sponsor looks follow, then
+// cricket is switched to this design in `designs/index.ts` (Sequencing 8) — until then nothing hands it out, and every
+// sport keeps the legacy bug (R65).
 //
 // R14 / R25: the core draws the one Seazn mark (its watermark); this design draws no "SEAZN LIVE", no badge and no match
 // timer, so `frame.matchElapsed` is not read here.
@@ -9,9 +10,9 @@
 // The top component is HOOKLESS (T1 review m1): it is a pure function of the frame, and `Fit` is the one child that holds
 // state. `prefers-reduced-motion` reaches it as `frame.reducedMotion` and freezes every animation through one class —
 // the same DOM, never removed content.
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
-import type { CanvasBox } from "../../canvas-geometry";
+import { CARD_CLEARANCE_PX, type CanvasBox } from "../../canvas-geometry";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
 import { CricketBatterCard } from "./batter-card";
@@ -20,6 +21,7 @@ import { CricketInningsCard } from "./innings-card";
 import { CricketMatchTag } from "./match-tag";
 import { CricketMoment } from "./moments";
 import { CricketOverCard } from "./over-card";
+import { CricketScene } from "./scenes";
 import { CricketStrip } from "./strip";
 import { CricketTossCard } from "./toss-card";
 import "./cricket.css";
@@ -30,6 +32,16 @@ const CANVAS_H = 1080;
  *  above it in the centre only (mock v4: 38.4 px), under no sponsor slot's clearance (T6b's placements end 192 up). */
 const STRIP_H = 144;
 const STRIP: CanvasBox = { x: 0, y: CANVAS_H - STRIP_H, width: CANVAS_W, height: STRIP_H };
+
+/** How far the strip's centre plate rises above the strip (mock v4: 38.4 px; `cricket.css` `.cx-plate` is 146.4 tall on a
+ *  108 px content floor — `cricket-scenes.test.tsx` reads the CSS and proves the two agree). */
+export const PLATE_RAISE_PX = 38.4;
+/** The plate's top edge, and the floor a scene card keeps above it: the plate less the card clearance (T6a review §2 row 6:
+ *  873.6). The core's own card region ends at the strip's top less the same clearance (912), which would let a tall card
+ *  touch the plate; the scene trims itself to this floor (`.cx-scene` height, `--cx-scene-floor`) instead of widening the
+ *  declared `sceneCardSafeArea`, whose slot-clearance invariant (`sponsor-slots.test.ts`) is the core's. */
+export const PLATE_TOP_PX = STRIP.y - PLATE_RAISE_PX;
+export const SCENE_FLOOR_PX = PLATE_TOP_PX - CARD_CLEARANCE_PX;
 
 /** T6b's pinned placements (plan, Batch 3): every break card left 48, bottom 192 — the gold banner 1008 wide (mock v4 `#s`:
  *  141.6 tall), the silver lower third 648 × 101, the partner chip 516 × 77. */
@@ -50,8 +62,14 @@ const LOCKUP_BOX: CanvasBox = { x: CANVAS_W - 48 - LOCKUP_W, y: CANVAS_H - STRIP
 
 function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
   return (
-    <div data-testid="cricket-design" className={`cx${frame.reducedMotion ? " cx-frozen" : ""}`}>
+    <div
+      data-testid="cricket-design"
+      className={`cx${frame.reducedMotion ? " cx-frozen" : ""}`}
+      style={{ "--cx-scene-floor": `${SCENE_FLOOR_PX}px` } as CSSProperties}
+    >
       <CricketMoment frame={frame} />
+      {/* The scene's card (Step 2), alone on its own plate in the core's card region, above the strip's plate. */}
+      <CricketScene frame={frame} />
       {/* The cards: each draws ONLY for its own on-air kind, from the cricket face, all pinned left 48 / bottom 192. */}
       <CricketOverCard frame={frame} />
       <CricketBatterCard frame={frame} />

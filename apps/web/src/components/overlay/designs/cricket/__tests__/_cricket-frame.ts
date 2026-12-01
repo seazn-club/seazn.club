@@ -36,6 +36,12 @@ export const msgOf = (locale: string): OverlayMsg => {
   const dict = dictOf(locale);
   return (key, vars) => t(dict, key, vars);
 };
+/** The UI dictionary's words in a locale: the decided sentences' templates (`fixture.decidedBy.*`) live there, and the stage
+ *  resolves them server-side (`decidedOutcomeTemplates` over the `ui` namespace) before the model reads them. */
+export const uiMsgOf = (locale: string): OverlayMsg => {
+  const dict = JSON.parse(readFileSync(join(DICT, locale, "ui.json"), "utf8")) as Record<string, string>;
+  return (key, vars) => t(dict, key, vars);
+};
 
 /** A two-over innings: short enough to fold fast, long enough for a chase with a balls-left denominator. */
 export const T4 = { ballsPerInnings: 24, minOversForResult: 1 };
@@ -75,6 +81,16 @@ export interface CricketFrameOpts {
   /** The slate's competition / stage (the match tag's label): the page passes it into the model, which carries it. */
   slateMeta?: { competition?: string; stage?: string };
   over?: Partial<OverlayFrame>;
+  /** T6b slice 2 (the scene cards): the fixture row's own columns. The default is the in-play row every earlier frame was
+   *  built on, so nothing that omits these moves. `outcome` is the ENGINE's (`ledger.state().outcome`), never typed. */
+  row?: { status?: string; outcome?: unknown; scheduledAt?: string | null };
+  /** The slate's formatted start (`startLabel`, the page's own weekday + time); null/absent: the fixture carries none. */
+  startLabel?: string | null;
+  /** Carry the bundle's top batter / bowler on the wire (`highlights`): what the ended fixture's loader sends. */
+  highlights?: boolean;
+  /** The words the decided sentence's templates resolve in (the `ui` namespace). Absent: the frame's own `msg`, in which a
+   *  decided sentence reads as its key. A frame that draws a Result sentence passes `uiMsgOf(locale)`. */
+  templatesMsg?: OverlayMsg;
 }
 
 /** The loader's snapshot of `l` through `upTo`, as the page's frame (nothing on air unless `over` says so). */
@@ -95,7 +111,13 @@ export function cricketFrame(l: CricketLedger, opts: CricketFrameOpts = {}): Ove
   const folded = foldFrom("fx-t6a", { ...inputs, envelopes, stageKind: null } as never);
   const recent = buildOverlayRecent({ active, sides: [sides[0].id, sides[1].id], personOf, derived: replay.bySeq, rootOf });
   const live = projectOverlayLiveData({
-    row: { status: "in_play", summary: folded.summary as never, outcome: null, last_seq: upTo },
+    row: {
+      status: opts.row?.status ?? "in_play",
+      summary: folded.summary as never,
+      outcome: (opts.row?.outcome ?? null) as never,
+      last_seq: upTo,
+      ...(opts.row?.scheduledAt === undefined ? {} : { scheduled_at: opts.row.scheduledAt }),
+    },
     folded,
     venueTz: "UTC",
     recent,
@@ -104,15 +126,16 @@ export function cricketFrame(l: CricketLedger, opts: CricketFrameOpts = {}): Ove
     lastClosedOver: bundle.lastClosedOver,
     scoringStarted: bundle.scoringStarted,
     cricketInningsBreak: bundle.inningsBreak,
+    ...(opts.highlights === true ? { highlights: bundle.highlights } : {}),
   });
   const model = overlayModel({
     sportKey: "cricket",
     data: live,
     sides,
-    startLabel: null,
+    startLabel: opts.startLabel ?? null,
     clockLabel: null,
     msg,
-    decidedTemplates: decidedOutcomeTemplates(msg),
+    decidedTemplates: decidedOutcomeTemplates(opts.templatesMsg ?? msg),
     ...(opts.slateMeta === undefined ? {} : { slateMeta: opts.slateMeta }),
   });
   return frameOf({ sportKey: "cricket", live, model, msg, faces: { plan: null, cricket: live }, ...opts.over });

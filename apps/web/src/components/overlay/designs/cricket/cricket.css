@@ -839,6 +839,396 @@
   letter-spacing: calc(2.4em / 30);
 }
 
+/* ---- the scene cards (T6b slice 2): Starting soon, Result, Stream ended, Reconnecting (mock match-screens v2, Option A) --
+   R20 + R53: each card sits ALONE on its own plate. The wrapper is the core's card region (`--ovl-card-x/y/w/h`, which the stage
+   writes on the canvas) and paints nothing; the plate is the only painted box, so a host that keeps its camera (the phone, a
+   browser source) shows it everywhere the card is not. The region ends 24 px above the strip (912); the strip's centre plate
+   rises 38.4 above it, so the wrapper is trimmed to `--cx-scene-floor` (873.6 = plate top 897.6 less the 24 px clearance,
+   written on `.cx` by the design). D9: every text is 30 px or more, a FIT box's base too (its floor is 75 % of it). --- */
+.cx-scene {
+  position: absolute;
+  left: var(--ovl-card-x);
+  top: var(--ovl-card-y);
+  width: var(--ovl-card-w);
+  height: min(var(--ovl-card-h), calc(var(--cx-scene-floor) - var(--ovl-card-y)));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+/* The plate: the cricket card's own look (night fill, lime lip), content-sized and centred. Its entry is the cards'. */
+.cx-sn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 1536px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 33.6px 48px 38.4px;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 7.2px solid #9ae600;
+  filter: drop-shadow(0 9.6px 16.8px rgba(0, 0, 0, 0.35));
+  text-align: center;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+/* Competition · stage, the line above everything (a FIT line). */
+.cx-sn-ctx {
+  max-width: 100%;
+  font-size: calc(33.6px * var(--cx-fit, 1));
+  font-weight: 700;
+  letter-spacing: calc(4.8em / 33.6);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+/* The accent word over a headline: a status word, STREAM ENDED. */
+.cx-sn-kicker {
+  display: block;
+  font-size: 40.8px;
+  font-weight: 700;
+  letter-spacing: calc(8.4em / 40.8);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.cx-sn-teams {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 48px;
+  width: 100%;
+}
+.cx-sn-team {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14.4px;
+}
+.cx-sn-vs {
+  flex: none;
+  align-self: flex-start;
+  padding-top: 24px;
+  font-size: 48px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+/* A side's code on its colour. */
+.cx-sn-tile {
+  flex: none;
+  min-width: 288px;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 33.6px;
+  min-height: 105.6px;
+  font-size: 84px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: calc(4.8em / 84);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sn-code {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A team's full name (and, in a highlight, the person's): one FIT line. */
+.cx-sn-name {
+  max-width: 100%;
+  font-size: calc(43.2px * var(--cx-fit, 1));
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 43.2);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+/* The pairing on the Reconnecting card: two names and a "vs", stacked and larger. */
+.cx-sn-pair {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4.8px;
+}
+.cx-sn-pair .cx-sn-name {
+  font-size: calc(76.8px * var(--cx-fit, 1));
+  letter-spacing: calc(3.6em / 76.8);
+}
+.cx-sn-pair .cx-sn-vs {
+  padding-top: 0;
+  align-self: center;
+}
+/* STARTING SOON, and a cancelled fixture's word, in the countdown's place. */
+.cx-sn-big {
+  margin: 0;
+  font-size: 115.2px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: calc(7.2em / 115.2);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+/* "Scheduled Sun 19:30": a FIT line under the countdown. */
+.cx-sn-sched {
+  max-width: 100%;
+  font-size: calc(38.4px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: calc(1.2em / 38.4);
+  color: #b7aede;
+}
+/* ---- the countdown (countdown.tsx): six `steps()` digit columns, no timer. The numbers are a column of digits stepped by a
+   keyframe animation whose NEGATIVE delay opens it part-way through its cycle (`countdown-math.ts`). */
+.cx-count {
+  --cx-swap-dur: 1ms;
+  display: grid;
+  justify-items: center;
+}
+.cx-count > * {
+  grid-area: 1 / 1;
+}
+/* Before a clock is read (a server render, a browser source with JS still starting): the boxes hold their place, unseen. */
+.cx-count--pending .cx-count-digits {
+  visibility: hidden;
+}
+.cx-count--due {
+  display: block;
+}
+.cx-sn-startsin {
+  display: block;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: calc(7.2em / 36);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.cx-count-digits {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9.6px;
+}
+.cx-count-groups {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.cx-count-group {
+  display: flex;
+  align-items: flex-start;
+}
+.cx-count-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cx-count-pair {
+  display: flex;
+}
+/* A digit window one em tall; its strip steps up one digit at a time. */
+.cx-reel {
+  display: block;
+  width: 0.64em;
+  height: 1em;
+  overflow: hidden;
+  font-size: 108px;
+  line-height: 1;
+  font-weight: 700;
+  text-align: center;
+  color: #f5f0e8;
+}
+.cx-reel-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+.cx-reel-strip > span {
+  display: block;
+  height: 1em;
+}
+/* The animation is the browser's own clock: `--cx-dur` the cycle, `--cx-delay` the negative start, `--cx-ease` the steps. */
+.cx-reel-strip--run {
+  animation: cx-reel var(--cx-dur) var(--cx-ease) var(--cx-delay) infinite both;
+}
+.cx-count-colon {
+  display: block;
+  width: 0.42em;
+  height: 1em;
+  font-size: 108px;
+  line-height: 1;
+  font-weight: 700;
+  text-align: center;
+  color: #9ae600;
+}
+.cx-count-label {
+  margin-top: 2.4px;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: calc(4.8em / 30);
+  color: #b7aede;
+}
+/* STARTING SHORTLY: drawn at once when the start has passed at mount; otherwise it waits behind the numbers and takes
+   over a second after the start (`--cx-swap`), the numbers going the same instant. */
+.cx-shortly {
+  display: block;
+  font-size: 96px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: calc(6em / 96);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-shortly--later {
+  visibility: hidden;
+  animation: cx-show var(--cx-swap-dur) linear var(--cx-swap) 1 forwards;
+}
+.cx-count-digits--run {
+  animation: cx-gone var(--cx-swap-dur) linear var(--cx-swap) 1 forwards;
+}
+/* The totals: each side's code tile and its score; the winner's score is lime and its top edge lit. */
+.cx-sn-scores {
+  display: flex;
+  gap: 36px;
+  width: 100%;
+}
+.cx-sn-box {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  background: rgba(10, 6, 30, 0.55);
+  border-top: 4.8px solid #3a2a6e;
+}
+.cx-sn-box[data-led="true"] {
+  border-top-color: #9ae600;
+}
+.cx-sn-box .cx-sn-tile {
+  min-width: 192px;
+  min-height: 0;
+  padding: 0 28.8px;
+  font-size: 57.6px;
+}
+.cx-sn-fig {
+  flex: 1 1 0;
+  align-self: center;
+  padding: 7.2px 19.2px;
+  font-size: calc(86.4px * var(--cx-fit, 1));
+  line-height: 1.1;
+  font-weight: 700;
+  color: #b7aede;
+}
+.cx-sn-box[data-led="true"] .cx-sn-fig b {
+  color: #9ae600;
+}
+.cx-sn-fig span {
+  margin-left: 0.14em;
+  font-size: 0.5em;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* The Result headline (the measured ladder): full and short at one size, compact and yield smaller. */
+.cx-sn-head {
+  margin: 0;
+  max-width: 100%;
+  font-size: 76.8px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 76.8);
+  text-transform: uppercase;
+  color: #f5f0e8;
+  text-wrap: balance;
+}
+.cx-sn-head--compact,
+.cx-sn-head--yield {
+  font-size: 57.6px;
+}
+/* The ladder's hidden probes: 0 x 0, clipped, each rung once and unwrapped. */
+.cx-sn-probes {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.cx-sn-head-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  max-width: none;
+}
+/* The top batter and bowler. */
+.cx-sn-hls {
+  display: flex;
+  gap: 36px;
+  width: 100%;
+}
+.cx-sn-hl {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "role role" "name fig";
+  column-gap: 19.2px;
+  align-items: baseline;
+  padding: 14.4px 24px;
+  background: rgba(10, 6, 30, 0.55);
+  border-left: 7.2px solid #fb923c;
+  text-align: left;
+}
+.cx-sn-hl-role {
+  grid-area: role;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: calc(4.8em / 30);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.cx-sn-hl .cx-sn-name {
+  grid-area: name;
+  font-size: calc(48px * var(--cx-fit, 1));
+}
+.cx-sn-hl-fig {
+  grid-area: fig;
+  font-size: 60px;
+  font-weight: 700;
+  color: #9ae600;
+}
+/* Stream ended's and Reconnecting's one line. */
+.cx-sn-line {
+  margin: 0;
+  max-width: 100%;
+  font-size: 57.6px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: calc(2.4em / 57.6);
+  text-transform: uppercase;
+  color: #b7aede;
+}
+.cx-sn--reconnecting .cx-sn-line {
+  font-size: 48px;
+  font-weight: 500;
+  text-transform: none;
+  color: #f5f0e8;
+}
+/* The signal lamp: a slow breath (3.6 s), never a flash. */
+.cx-sn-lamp {
+  flex: none;
+  width: 67.2px;
+  height: 67.2px;
+  border-radius: 50%;
+  background: #9ae600;
+  box-shadow: 0 0 0 14.4px rgba(154, 230, 0, 0.22);
+  animation: cx-lamp 3.6s ease-in-out infinite;
+}
+
 /* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
    its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
    the out line in) — with no motion on the way (T6a review I7: `animation: none` froze it at REST, stumps upright). The
@@ -849,6 +1239,21 @@
   animation-iteration-count: 1 !important;
   animation-fill-mode: both !important;
   transition: none !important;
+}
+/* The countdown is the one thing reduced motion does not freeze: its digits are a number the viewer reads, not a flourish, and
+   frozen at 00:00:00-from-mount they would be WRONG. The animations keep their own cycle and start (`--cx-dur`, `--cx-delay`,
+   `--cx-swap`); the selectors outrank `.cx-frozen *` by specificity, so their `!important` wins. */
+.cx-frozen .cx-count .cx-reel-strip {
+  animation-duration: var(--cx-dur) !important;
+  animation-delay: var(--cx-delay) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: both !important;
+}
+.cx-frozen .cx-count .cx-swap {
+  animation-duration: var(--cx-swap-dur) !important;
+  animation-delay: var(--cx-swap) !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
 }
 .cx-frozen .cx-racer,
 .cx-frozen .cx-flight,
@@ -879,3 +1284,7 @@
 @keyframes cx-cell-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes cx-tag-in { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
 @keyframes cx-coin-flip { from { transform: rotateX(0); } to { transform: rotateX(1440deg); } }
+@keyframes cx-reel { from { transform: translateY(0); } to { transform: translateY(calc(var(--cx-m) * -1em)); } }
+@keyframes cx-gone { to { visibility: hidden; } }
+@keyframes cx-show { to { visibility: visible; } }
+@keyframes cx-lamp { 0%, 100% { opacity: 0.55; transform: scale(0.92); } 50% { opacity: 1; transform: none; } }
