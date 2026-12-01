@@ -28,7 +28,8 @@ export async function markReversal(tx: Tx, a: { intent: string; orgId: string; p
 }
 
 /** What a pack bought at `since` has spent (§7.5): the org's bought (`pack`) consumes from `since` on (`>=`: a tie counts as spent,
- *  the claw-back's conservative direction), net of the package returns of credits that were spent from `since` on.
+ *  the claw-back's conservative direction), net of the package returns of credits that were spent from `since` on. `since` is the
+ *  `created_at` of the purchase row `purchaseId`, to the microsecond (see the boundary note in the body).
  *
  *  The netting is PER PACKAGE: a package nets `least(returned_since, consumed_since)` — its bought returns from `since` on, but
  *  never more than the bought credits it drew from `since` on (review I1). A return beyond what the package drew since was
@@ -41,22 +42,39 @@ export async function markReversal(tx: Tx, a: { intent: string; orgId: string; p
  *
  *  Never below 0: a package's netted share is at most its own consumes since `since`, each one of the consumes summed here. A
  *  negative answer is a ledger that breaks that, refused by name rather than read as unspent. */
-export async function netPackSpendSince(tx: Tx, orgId: string, since: Date): Promise<number> {
-  const [r] = await tx<{ consumed: number; netted: number }[]>`
+export async function netPackSpendSince(tx: Tx, orgId: string, purchaseId: string): Promise<number> {
+  // The boundary is the purchase ROW's own `created_at`, read here inside Postgres and never carried through a JS `Date`: the
+  // ledger stamps microseconds, a `Date` holds milliseconds, and a boundary floored to the millisecond counted a consume up to
+  // 999 µs BEFORE the purchase as spent from it (the `[st]` smoke flake of 2026-12-01, stream-credits-clawback.test.ts).
+  const [r] = await tx<{ found: boolean; since: string | null; consumed: number; netted: number }[]>`
+    with boundary as (
+      select created_at from org_stream_credits where id = ${purchaseId} and org_id = ${orgId} and reason = 'purchase')
     select
+      exists (select 1 from boundary) as found,
+      (select created_at::text from boundary) as since,
       (select coalesce(-sum(delta), 0)::int from org_stream_credits
-        where org_id = ${orgId} and reason = 'consume' and bucket = 'pack' and created_at >= ${since}) as consumed,
+        where org_id = ${orgId} and reason = 'consume' and bucket = 'pack'
+          and created_at >= (select created_at from boundary)) as consumed,
       (select coalesce(sum(least(p.returned_since, p.consumed_since)), 0)::int
-         from (select coalesce(sum(delta) filter (where reason = 'refund' and created_at >= ${since}), 0) as returned_since,
-                      coalesce(-sum(delta) filter (where reason = 'consume' and created_at >= ${since}), 0) as consumed_since
+         from (select coalesce(sum(delta) filter (where reason = 'refund' and created_at >= (select created_at from boundary)), 0) as returned_since,
+                      coalesce(-sum(delta) filter (where reason = 'consume' and created_at >= (select created_at from boundary)), 0) as consumed_since
                  from org_stream_credits
                 where org_id = ${orgId} and bucket = 'pack' and online_package_id is not null
                 group by online_package_id) p) as netted`;
+  // A named refusal, never a read of "nothing spent": with no boundary row every `created_at >= null` is null, the sums come
+  // back 0, and a purchase that does not exist would read as wholly unspent and be clawed back in full (assumptions are guards).
+  if (!r!.found) {
+    throw new HttpError(
+      500,
+      `Organisation ${orgId} has no purchase row ${purchaseId}; refusing to read its spend as zero`,
+      "reversal_purchase_missing",
+    );
+  }
   const net = r!.consumed - r!.netted;
   if (net < 0) {
     throw new HttpError(
       500,
-      `Organisation ${orgId} shows ${r!.consumed} bought credits spent since ${since.toISOString()} and ${r!.netted} returned; refusing to read a negative spend`,
+      `Organisation ${orgId} shows ${r!.consumed} bought credits spent since ${r!.since} and ${r!.netted} returned; refusing to read a negative spend`,
       "reversal_spend_negative",
     );
   }

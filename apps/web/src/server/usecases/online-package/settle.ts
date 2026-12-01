@@ -25,11 +25,15 @@ export { markReversal, netPackSpendSince } from "./reversals";
 export async function settleReversals(tx: Tx, orgId: string): Promise<number> {
   await lockOrg(tx, orgId);
   // The purchase row is the attribution boundary (`findStreamPurchase`'s reading: `reason = 'purchase'`, the org's own row).
-  const reversals = await tx<{ intent: string; purchased: number; purchased_at: Date | null }[]>`
-    select r.stripe_payment_intent_id as intent, r.purchased,
-           (select min(p.created_at) from org_stream_credits p
-             where p.org_id = r.org_id and p.reason = 'purchase' and p.stripe_payment_intent_id = r.stripe_payment_intent_id) as purchased_at
+  // The purchase is named by its row id, not read as a `Date`: the attribution boundary is its `created_at` to the microsecond
+  // (`netPackSpendSince` reads it in Postgres), and a JS `Date` floors it to the millisecond. `purchased_at` below is only the
+  // FIFO order key, millisecond-grained as before (a tie breaks on the intent).
+  const reversals = await tx<{ intent: string; purchased: number; purchase_id: string | null; purchased_at: Date | null }[]>`
+    select r.stripe_payment_intent_id as intent, r.purchased, p.id as purchase_id, p.created_at as purchased_at
       from stream_pack_reversals r
+      left join lateral (select id, created_at from org_stream_credits
+                          where org_id = r.org_id and reason = 'purchase' and stripe_payment_intent_id = r.stripe_payment_intent_id
+                          order by created_at, id limit 1) p on true
      where r.org_id = ${orgId}`;
   // Oldest pack first; an intent breaks a tie, so the order never depends on a scan.
   const ordered = [...reversals].sort((a, b) =>
@@ -37,10 +41,10 @@ export async function settleReversals(tx: Tx, orgId: string): Promise<number> {
   let revoked = 0;
   for (const r of ordered) {
     // "Cannot happen": a marker is written only by a claw-back that MATCHED a purchase row of this org.
-    if (r.purchased_at === null) {
+    if (r.purchase_id === null) {
       throw new HttpError(500, `Reversed payment intent ${r.intent} has no purchase row in organisation ${orgId}; nothing was settled`, "reversal_purchase_missing");
     }
-    const outstanding = r.purchased - (await netPackSpendSince(tx, orgId, r.purchased_at)) - (await revokedForIntent(tx, orgId, r.intent));
+    const outstanding = r.purchased - (await netPackSpendSince(tx, orgId, r.purchase_id)) - (await revokedForIntent(tx, orgId, r.intent));
     if (outstanding <= 0) continue;
     const { pack } = await creditBreakdown(tx, orgId);
     // A named refusal, never a clamp (the claw-back's own guard): a negative pack is a corrupt ledger.
