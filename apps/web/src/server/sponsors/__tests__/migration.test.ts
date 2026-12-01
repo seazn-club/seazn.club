@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
+import { SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
 import {
   SPONSOR_SHORT_CODE_ALPHABET,
   SPONSOR_SHORT_CODE_MAX_LENGTH,
@@ -44,9 +45,11 @@ const V492_FILE = resolve(DELTAS_DIR, V492_MATCHES[0] ?? "the-sponsor-rotation-d
 /** Tables the console writes under withTenant (S12 settings PUT, S13 create/revoke a link). */
 const TENANT_WRITTEN = new Set<string>(["sponsor_stream_settings", "sponsor_report_links"]);
 const FREQUENCIES = ["light", "normal", "busy"];
-const ASSIGNMENT_SOURCES = ["rotation", "operator"];
-const AIRING_SOURCES = ["rotation", "scene", "operator"];
-const STYLES = ["lower_third", "banner"];
+/** Per-sport overlay T4 (spec 2026-11-29 R10, plan m13): a major break claimed by a title card is source "title", and a
+ *  partner airs as the "chip". */
+const ASSIGNMENT_SOURCES = ["rotation", "operator", "title"];
+const AIRING_SOURCES = ["rotation", "scene", "operator", "title"];
+const STYLES = ["lower_third", "banner", "chip"];
 const CLICK_SOURCES = ["match", "stream", "site", "unknown"];
 /** Every FK whose parent the app deletes (a sponsor, a fixture, a session, a competition). Each delete walks it, so each
  *  has an index led by that column (V492 header). */
@@ -338,6 +341,36 @@ describe.skipIf(!HAS_DB)("V492 sponsors on stream — the constraints are real",
     expect(checked).toBe(ASSIGNMENT_SOURCES.length * STYLES.length);
     await expect(assignment(w, { fixture: f, source: "deal", position: null })).rejects.toMatchObject(refusedBy("23514", "sponsor_assignments_source_check"));
     await expect(assignment(w, { fixture: f, source: "operator", position: null, style: "fullscreen" })).rejects.toMatchObject(refusedBy("23514", "sponsor_assignments_style_check"));
+  });
+
+  it("T4: both style CHECKs admit exactly the planner's looks, and both source CHECKs admit title (read back from pg_constraint)", async () => {
+    const defs = await sql<{ conname: string; def: string }[]>`
+      select conname, pg_get_constraintdef(oid) as def from pg_constraint
+       where conname in ('sponsor_assignments_style_check', 'sponsor_airings_style_check',
+                         'sponsor_assignments_source_check', 'sponsor_airings_source_check')
+         and connamespace = current_schema()::regnamespace`;
+    const admitted = (name: string): string[] => {
+      const d = defs.find((x) => x.conname === name);
+      expect(d, `${name} exists`).toBeDefined();
+      return [...d!.def.matchAll(/'([^']*)'::text/g)].map((m) => m[1]!).sort();
+    };
+    expect(defs).toHaveLength(4);
+    // The planner's looks: one per tier, read off its own table (never a list typed here).
+    const looks = [...new Set(Object.values(SPONSOR_STYLE_BY_TIER))].sort();
+    expect(looks.length, "anti-vacuity: the planner names looks").toBeGreaterThan(0);
+    expect(admitted("sponsor_assignments_style_check")).toEqual(looks);
+    expect(admitted("sponsor_airings_style_check")).toEqual(looks);
+    expect(admitted("sponsor_assignments_source_check")).toContain("title");
+    expect(admitted("sponsor_airings_source_check")).toContain("title");
+    expect(admitted("sponsor_assignments_source_check")).toEqual([...ASSIGNMENT_SOURCES].sort());
+    expect(admitted("sponsor_airings_source_check")).toEqual([...AIRING_SOURCES].sort());
+  });
+
+  it("a title assignment carries no position (title cards have their own round robin, m13); with one it is refused", async () => {
+    const w = await world();
+    const f = w.fixtureIds[0]!;
+    await expect(assignment(w, { fixture: f, source: "title", position: 3 })).rejects.toMatchObject(refusedBy("23514", "sponsor_assignments_position_iff_rotation"));
+    await expect(assignment(w, { fixture: f, source: "title", position: null, style: "banner" })).resolves.toBeTruthy();
   });
 
   it("an assignment carries its sponsor's name, snapshotted at assign time: a row without one is refused, a row with one reads it back", async () => {
