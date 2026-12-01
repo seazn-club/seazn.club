@@ -1,7 +1,7 @@
 // Shared inputs for the design tests: one OverlayFrame and one on-air item per kind. INPUTS only — every expected value
 // in the tests that use these comes from the design's own declarations or the components it draws, never from here.
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
-import { SPONSOR_STYLE_BY_SIZE, type SponsorStyle } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { GALLERY_SPONSOR_CARDS } from "../../gallery-matrix";
 import type { OnAirItem, OverlayFrame } from "../types";
@@ -75,8 +75,8 @@ export const ON_AIR_SAMPLES: Partial<Record<Exclude<OnAirItem["kind"], "sponsor"
   "over-card": { kind: "over-card", moment: overCard },
 };
 
-/** Every SponsorStyle the plan can air, read off the planner's own size table — never a typed list. */
-export const SPONSOR_STYLES: readonly SponsorStyle[] = [...new Set(Object.values(SPONSOR_STYLE_BY_SIZE).map((s) => s.style))];
+/** Every SponsorStyle the plan can air, read off the planner's own tier table (per-sport overlay T4) — never a typed list. */
+export const SPONSOR_STYLES: readonly SponsorStyle[] = [...new Set(Object.values(SPONSOR_STYLE_BY_TIER))];
 
 export function sponsorOnAir(style: SponsorStyle): OnAirItem {
   return { kind: "sponsor", momentId: `41:sponsor.break`, card: GALLERY_SPONSOR_CARDS[0]!, style };

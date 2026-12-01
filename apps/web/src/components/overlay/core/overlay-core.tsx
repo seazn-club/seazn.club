@@ -31,6 +31,7 @@ import { designFor } from "../designs";
 import { cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
 import { sponsorSlotVars } from "../sponsor-slot-vars";
 import { buildFrame } from "./build-frame";
+import { useSponsorLogoPreload } from "./use-sponsor-logo-preload";
 import { slateStateOf } from "../overlay-slate";
 import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { COMPOSITOR_HOST } from "@/lib/overlay-compositor";
@@ -220,6 +221,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     faces = nextFaces(stage.faces, data, read);
     setStage({ data, baselines, faces });
   }
+  // T4 (R57): every on-stream sponsor's logo downloads at load, and again when a read adds one — from the LAST GOOD plan,
+  // so a plan fallback neither drops nor repeats one.
+  useSponsorLogoPreload(faces.plan);
   // R9: the match tag's on-load showing — up for the page's first `MATCH_TAG_ON_LOAD_MS`, then down for good.
   const [tagOnLoad, setTagOnLoad] = useState(true);
   useEffect(() => {

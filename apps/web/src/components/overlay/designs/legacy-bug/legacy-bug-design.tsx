@@ -15,7 +15,7 @@ import { OverlayMatchCard } from "../../overlay-slate";
 import { OverlayTossCard } from "../../overlay-toss-card";
 import { OVERLAY_SPORT_KEYS } from "../../overlay-tokens";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
-import { SponsorCardView } from "../../sponsor-card";
+import { SponsorCardView, TitleLockup } from "../../sponsor-card";
 import { sponsorSlotVars } from "../../sponsor-slot-vars";
 import { BREAK_ITEM_KINDS, type OverlayFrame, type SportDesign } from "../types";
 
@@ -26,14 +26,21 @@ const ID = "default" as const;
 // strip + ONE hero row + footer, which is shorter:
 //   height = 60 (`--ovl-bug-header-h`) + 2 × 90 (`--ovl-bug-row-h`) + 56 (`--ovl-bug-footer-h`) = 296
 const SCENE_CARD_SAFE_AREA = { x: 60, y: 54, width: 560, height: 296 };
-// Both on the bug's own left edge (60).
+// All on the bug's own left edge (60).
 //   lower third: at the foot of the canvas, its bottom exactly 150 px off the floor (1080 − 150 = 930).
 //   banner:      the bug's width, stacked under it (350 + 24 = 374) — and so outside the card region beside the
 //                bug (x ≥ 644), which a scene's match card keeps whole.
+//   chip (T4, the partner tier's look): the bug's width, at the lower third's floor (930), 96 tall — the compact row.
 const SPONSOR_SLOTS = {
   lower_third: { x: 60, y: 810, width: 1000, height: 120 },
   banner: { x: 60, y: 374, width: 560, height: 480 },
+  chip: { x: 60, y: 834, width: 560, height: 96 },
 };
+// T4 (R10): the title sponsor's lockup, bottom-right — 48 off the right edge (the watermark's margin), its bottom at the
+// floor lift (930). Every free box this design has to its left is a sponsor slot, so it sits INSIDE the card region
+// beside the bug: it yields while a match card is up (a scene), and is back the moment the card leaves. TEMPORARY (R65):
+// the per-sport designs own an always-on lockup.
+const LOCKUP_BOX = { x: 1920 - 48 - 560, y: 930 - 64, width: 560, height: 64 };
 
 function LegacyBug({ frame }: { frame: OverlayFrame }): ReactNode {
   const { onAir, phase, model, msg, scene } = frame;
@@ -58,6 +65,16 @@ function LegacyBug({ frame }: { frame: OverlayFrame }): ReactNode {
       <div data-testid="ovl-template" data-design={ID} style={{ display: "contents" }}>
         <OverlayBug model={model} tick={frame.tick} msg={msg} elapsed={frame.matchElapsed} />
       </div>
+      {/* T4 (R10): the title sponsor's "presented by" lockup. Draws only — not an airing, no line (spec §9 Q1). */}
+      {frame.titleSponsor !== null && scene.card === null ? (
+        <div
+          data-testid="ovl-lockup-slot"
+          className="ovl-lockup-slot"
+          style={{ left: LOCKUP_BOX.x, top: LOCKUP_BOX.y, width: LOCKUP_BOX.width, height: LOCKUP_BOX.height }}
+        >
+          <TitleLockup card={frame.titleSponsor} msg={msg} />
+        </div>
+      ) : null}
       {/* Toss is a CENTER card (A2), not the anchored moment slot. */}
       {onAir?.kind === "toss" ? <OverlayTossCard moment={onAir.moment} phase={phase} /> : null}
       {/* R4 S7: the break's sponsor card, in this design's declared slot for its look. The slot clips, as the slab's
@@ -94,4 +111,5 @@ export const LEGACY_BUG_DESIGN: SportDesign = {
   overCard: { holdMs: END_OF_OVER_HOLD_MS, beats: 2 },
   sceneCardSafeArea: SCENE_CARD_SAFE_AREA,
   sponsorSlots: SPONSOR_SLOTS,
+  lockupBox: LOCKUP_BOX,
 };

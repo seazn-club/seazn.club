@@ -14,7 +14,9 @@ import { OverlayMatchCard } from "../../overlay-slate";
 import { OverlayMomentSlab } from "../../overlay-moment";
 import { OverlayEndOfOverCard } from "../../overlay-end-of-over";
 import { OverlayTossCard } from "../../overlay-toss-card";
-import { SponsorCardView } from "../../sponsor-card";
+import { SponsorCardView, TitleLockup } from "../../sponsor-card";
+import { GALLERY_SPONSOR_CARDS } from "../../gallery-matrix";
+import { SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
 import { LEGACY_BUG_DESIGN } from "../index";
 import { BREAK_ITEM_KINDS, type OverlayFrame } from "../types";
@@ -111,10 +113,14 @@ describe("LEGACY_BUG_DESIGN — the bug as the stage drew it", () => {
 
   it("its boxes are the template registry's `bug` entry, verbatim (cb03490fcc template-registry.ts:112-131)", () => {
     expect(LEGACY_BUG_DESIGN.sceneCardSafeArea).toEqual({ x: 60, y: 54, width: 560, height: 296 });
-    expect(LEGACY_BUG_DESIGN.sponsorSlots).toEqual({
+    // The two the registry declared, verbatim; T4 added the chip (the partner tier's look) — its rules are
+    // sponsor-slots.test.ts's, not a registry's.
+    const { chip, ...registry } = LEGACY_BUG_DESIGN.sponsorSlots;
+    expect(registry).toEqual({
       lower_third: { x: 60, y: 810, width: 1000, height: 120 },
       banner: { x: 60, y: 374, width: 560, height: 480 },
     });
+    expect(chip, "T4: the chip slot is declared").toBeDefined();
   });
 });
 
@@ -236,5 +242,56 @@ describe("R25 — the match timer sits in the bug header (moved from the corner 
       .sort();
     expect(declared.length).toBeGreaterThan(0);
     expect([...CLOCK_SPORT_KEYS].sort()).toEqual(declared);
+  });
+});
+
+// Per-sport overlay T4 (R10, spec §6.2: the legacy bug "gains the title lockup and the partner chip"). Expected markup
+// is the real components rendered on their own, placed in the boxes the design DECLARES; the chip's look is the
+// planner's own tier table (`SPONSOR_STYLE_BY_TIER.partner`), never a typed string.
+describe("T4 — the title lockup and the partner chip", () => {
+  const TITLE_CARD = GALLERY_SPONSOR_CARDS[0]!;
+  const boxStyle = (b: { x: number; y: number; width: number; height: number }) =>
+    `left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px`;
+
+  it("title lockup drawn while a title sponsor is on the plan, in the declared lockup box; none without one", () => {
+    expect(TITLE_CARD.tier, "premise: the gallery's first card is a title card").toBe("title");
+    const box = LEGACY_BUG_DESIGN.lockupBox;
+    const lockup = markup(<TitleLockup card={TITLE_CARD} msg={keyMsg} />);
+    const html = draw(frameOf({ titleSponsor: TITLE_CARD }));
+    expect(html).toContain(`<div data-testid="ovl-lockup-slot" class="ovl-lockup-slot" style="${boxStyle(box)}">${lockup}</div>`);
+    // The lockup's words are the dictionary's (keyMsg echoes the key): "PRESENTED BY", then the sponsor's own name.
+    expect(lockup).toContain("overlay.sponsor.presentedBy");
+    // The name as React writes it (escaped: the gallery's realistic name carries an "&").
+    expect(lockup).toContain(`>${markup(<>{TITLE_CARD.name}</>)}</span>`);
+    // The pair: no title sponsor on the frame → no lockup.
+    expect(draw(frameOf({ titleSponsor: null }))).not.toContain('data-testid="ovl-title-lockup"');
+  });
+
+  it("the lockup yields to a match card (its box is inside the card region), and returns when the card leaves", () => {
+    const withCard = draw(frameOf({ titleSponsor: TITLE_CARD, scene: { scene: "starting", card: "upcoming" } }));
+    expect(withCard).not.toContain('data-testid="ovl-title-lockup"');
+    expect(draw(frameOf({ titleSponsor: TITLE_CARD, scene: { scene: null, card: null } }))).toContain('data-testid="ovl-title-lockup"');
+  });
+
+  it("a partner airing draws the chip, in the chip slot the design declares", () => {
+    const style = SPONSOR_STYLE_BY_TIER.partner;
+    const partner = { ...TITLE_CARD, id: "gallery-card-partner", sponsorId: "gallery-sponsor-partner", tier: "partner" as const };
+    const box = LEGACY_BUG_DESIGN.sponsorSlots[style];
+    const vars = `--ovl-sponsor-x:${box.x}px;--ovl-sponsor-y:${box.y}px;--ovl-sponsor-w:${box.width}px;--ovl-sponsor-h:${box.height}px;--ovl-slab-fold:${OVERLAY_MOMENT_FOLD_MS}ms`;
+    const html = draw(frameOf({ onAir: { kind: "sponsor", momentId: "41:sponsor.over_end", card: partner, style } }));
+    const card = markup(<SponsorCardView card={partner} style={style} phase="hold" />);
+    expect(card).toContain('data-style="chip"');
+    expect(html).toContain(`<div data-testid="ovl-sponsor-slot" data-slot="chip" class="ovl-sponsor-slot" style="${vars}">${card}</div>`);
+  });
+
+  it("the lockup draws only: rendering it logs nothing (no SIGNAL_SPONSOR_* line — it is not an airing, §9 Q1)", () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    try {
+      draw(frameOf({ titleSponsor: TITLE_CARD }));
+      markup(<TitleLockup card={TITLE_CARD} msg={keyMsg} />);
+      for (const s of spies) expect(s).not.toHaveBeenCalled();
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
   });
 });

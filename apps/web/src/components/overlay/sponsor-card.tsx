@@ -1,9 +1,10 @@
 "use client";
 // R4 sponsors on stream, S7 — the sponsor card's face and the scene carousel (spec 2026-10-27 §3.4, §3.5).
 //
-// THE CARD is one component for both looks. The stage places it in the slot its template declares for the look
-// (`OverlayTemplateDef.sponsorSlots`) and the card fills that slot: a lower third (a minor break, 8 s) reads as one row —
-// logo, then name over the short link; a banner (a major break, 15 s, and every carousel showing) stacks them. House
+// THE CARD is one component for every look. The design places it in the slot it declares for the look
+// (`SportDesign.sponsorSlots`) and the card fills that slot. The look comes from the sponsor's TIER (per-sport overlay
+// T4, R10): a lower third (silver) reads as one row — logo, then name over the short link; a banner (title and gold, and
+// every carousel showing) stacks them; a chip (partner) is the lower third's row, compact. House
 // theme: the scorebug's own board and ink, and its 8 px LED rail on the leading edge. What it prints is data, never copy
 // — the sponsor's name and, when the card carries a short code, `seazn.club/s/<code>` (owner ruling R7) — so it owes the
 // dictionaries nothing.
@@ -24,6 +25,7 @@ import {
 } from "@/lib/overlay-compositor";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 import { SCENE_CAROUSEL_MS, type SponsorCard, type SponsorStyle } from "@/lib/sponsor-plan";
+import type { OverlayMsg } from "@/lib/overlay-model";
 import { sceneMomentId } from "@/lib/sponsor-moment-id";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import type { Phase } from "./moment-queue";
@@ -31,10 +33,12 @@ import type { Phase } from "./moment-queue";
 /** The look every carousel showing uses: a scene is a full-screen layer, so the bigger card (spec §3.2's banner). */
 export const CAROUSEL_STYLE: SponsorStyle = "banner";
 
+/** A logo-less sponsor gets its name's first letter on the LED plate — never a broken-image box on a broadcast. */
+const initialOf = (name: string): string => (Array.from(name.trim())[0] ?? "").toUpperCase();
+
 export function SponsorCardView(p: { card: SponsorCard; style: SponsorStyle; phase: Phase }) {
   const link = sponsorShortLinkText(p.card.shortCode);
-  // A logo-less sponsor gets its name's first letter on the LED plate — never a broken-image box on a broadcast.
-  const initial = (Array.from(p.card.name.trim())[0] ?? "").toUpperCase();
+  const initial = initialOf(p.card.name);
   return (
     <div
       data-testid="ovl-sponsor-card"
@@ -61,6 +65,27 @@ export function SponsorCardView(p: { card: SponsorCard; style: SponsorStyle; pha
           </span>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** Per-sport overlay T4 (R10, spec 2026-11-29 §6.5): the title sponsor's permanent lockup — "PRESENTED BY", the plate,
+ *  the name. It DRAWS only: it is not an airing, logs no proof-of-play line and writes nothing (spec §9 Q1). The design
+ *  places it in its declared `lockupBox` while `frame.titleSponsor` is set. */
+export function TitleLockup(p: { card: SponsorCard; msg: OverlayMsg }) {
+  return (
+    <div data-testid="ovl-title-lockup" data-tier={p.card.tier} className="ovl-lockup">
+      <span className="ovl-lockup-label">{p.msg("overlay.sponsor.presentedBy")}</span>
+      {p.card.logoUrl ? (
+        // As the card's: any https host the organiser uploaded to; decorative, the name beside it says who it is.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="ovl-lockup-logo" src={p.card.logoUrl} alt="" />
+      ) : (
+        <span className="ovl-lockup-mono" aria-hidden="true">
+          {initialOf(p.card.name)}
+        </span>
+      )}
+      <span className="ovl-lockup-name">{p.card.name}</span>
     </div>
   );
 }

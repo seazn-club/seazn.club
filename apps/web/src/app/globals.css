@@ -2658,6 +2658,114 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   overflow-wrap: anywhere;
 }
 
+/* Per-sport overlay T4 (R10): the chip, the partner tier's look — the lower
+   third's row, compact: a smaller plate and name, the same link line. Its
+   stack (6 + 38.4 + 2 + 36 + 6 = 88.4) fits the shortest declared chip slot
+   (sponsor-card.test.tsx). Every size stays at the 30 px floor or above. */
+.ovl-sponsor-card[data-style="chip"] {
+  gap: 16px;
+  padding: 6px 24px 6px 28px;
+  border-radius: 10px;
+}
+.ovl-sponsor-card[data-style="chip"]::before {
+  width: 6px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-logo,
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-mono {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-logo {
+  padding: 6px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-mono {
+  font-size: 40px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-name {
+  font-size: 32px;
+}
+
+/* Per-sport overlay T4 (R10): the title sponsor's permanent lockup —
+   "PRESENTED BY", the plate, the name — on the board with the LED rail along
+   its top. Placed by the design from its declared `lockupBox`; it draws only
+   (no line, no write). Above the scene backdrop, below the scorebug, never a
+   hit target. `min-width: 0` down the chain so a long name ellipsises. */
+.ovl-lockup-slot {
+  position: absolute;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.ovl-lockup {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 20px 6px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--sport-board);
+  color: var(--sport-ink);
+  box-shadow: 0 12px 36px color-mix(in srgb, #000 40%, transparent);
+}
+.ovl-lockup::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background: var(--sport-led);
+}
+.ovl-lockup-label {
+  flex: none;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sport-ink) 72%, transparent);
+}
+.ovl-lockup-logo,
+.ovl-lockup-mono {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+}
+.ovl-lockup-logo {
+  padding: 4px;
+  box-sizing: border-box;
+  background: #ffffff;
+  object-fit: contain;
+}
+.ovl-lockup-mono {
+  display: grid;
+  place-items: center;
+  background: var(--sport-led);
+  color: var(--sport-board);
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+}
+.ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 /* The folds, on the slab's clock (`--ovl-slab-fold`): from the slot's leading
    edge, clipped by it. Keyframes, as the slab's, so `in` paints from its first
    frame and `hold` stays still for its whole length. */

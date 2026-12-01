@@ -8,9 +8,11 @@
 //     sponsor cards);
 //   - the clearance and the card minimum: `CARD_CLEARANCE_PX`, `CARD_MIN_W`, `CARD_MIN_H` (the registry's declared
 //     card rules, which every card on the canvas already keeps);
-//   - the two slot names: `SponsorStyle` (spec §3.2: minor → lower third, major → banner).
+//   - the slot names: the looks the planner's tier table hands out (per-sport overlay T4, spec 2026-11-29 R10 / §6.5:
+//     title and gold → banner, silver → lower third, partner → chip), and the title lockup's box (`lockupBox`).
 import { describe, expect, it } from "vitest";
-import { SPONSOR_STYLE_BY_SIZE, type SponsorStyle } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
+import { WATERMARK_BOX } from "../core/watermark";
 import { CARD_CLEARANCE_PX, CARD_MIN_H, CARD_MIN_W, cardRegionBeside, cardRegionFor, type CanvasBox } from "../canvas-geometry";
 import type { SportDesign } from "../designs/types";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
@@ -22,8 +24,8 @@ const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIG
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
 const FLOOR_LIFT_PX = 150;
-/** Spec §3.2's two looks, read off the planner's own declaration (every size names one). */
-const STYLES: readonly SponsorStyle[] = [...new Set(Object.values(SPONSOR_STYLE_BY_SIZE).map((s) => s.style))];
+/** The looks a break card can air in, read off the planner's own tier table (every tier names one). */
+const STYLES: readonly SponsorStyle[] = [...new Set(Object.values(SPONSOR_STYLE_BY_TIER))];
 
 const ENTRIES: readonly SportDesign[] = DESIGNS;
 
@@ -35,8 +37,8 @@ const inside = (b: CanvasBox, area: CanvasBox): boolean =>
 const fmt = (b: CanvasBox | null) => (b === null ? "none" : `{${b.x},${b.y},${b.width}×${b.height}}`);
 
 describe("sponsorSlots — every design (per-sport overlay T1: was every registry entry)", () => {
-  it("premise: the spec's two looks, lower third and banner", () => {
-    expect([...STYLES].sort()).toEqual(["banner", "lower_third"]);
+  it("premise: the spec's three looks (R10: banner, lower third, chip)", () => {
+    expect([...STYLES].sort()).toEqual(["banner", "chip", "lower_third"]);
     expect(ENTRIES.length, "anti-vacuity: the design table hands out designs").toBeGreaterThan(0);
   });
 
@@ -44,7 +46,7 @@ describe("sponsorSlots — every design (per-sport overlay T1: was every registr
     let checked = 0;
     const meeting: string[] = [];
     for (const def of ENTRIES) {
-      expect(Object.keys(def.sponsorSlots).sort(), `${def.id}: exactly the spec's two slots`).toEqual([...STYLES].sort());
+      expect(Object.keys(def.sponsorSlots).sort(), `${def.id}: exactly the spec's slots`).toEqual([...STYLES].sort());
       for (const style of STYLES) {
         const slot = def.sponsorSlots[style];
         checked++;
@@ -83,6 +85,16 @@ describe("sponsorSlots — every design (per-sport overlay T1: was every registr
     for (const def of ENTRIES) {
       const area = (b: CanvasBox) => b.width * b.height;
       expect(area(def.sponsorSlots.banner), def.id).toBeGreaterThan(area(def.sponsorSlots.lower_third));
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(ENTRIES.length);
+  });
+
+  it("a chip is the smallest look: on every entry its slot covers less canvas than the lower third's (R10: partner)", () => {
+    let checked = 0;
+    for (const def of ENTRIES) {
+      const area = (b: CanvasBox) => b.width * b.height;
+      expect(area(def.sponsorSlots.chip), def.id).toBeLessThan(area(def.sponsorSlots.lower_third));
       checked++;
     }
     expect(checked, "anti-vacuity").toBe(ENTRIES.length);
@@ -150,5 +162,41 @@ describe("cardRegionBeside — the card region, trimmed clear of a slot", () => 
     const small: CanvasBox = { x: 0, y: 0, width: 1000, height: 600 };
     const slot: CanvasBox = { x: 300, y: 200, width: 400, height: 200 };
     expect(cardRegionBeside(small, slot)).toBeNull();
+  });
+});
+
+// Per-sport overlay T4 (R10: the title sponsor's permanent "presented by" lockup). The lockup is drawn WHILE a break card
+// airs, so beside the four slot rules it keeps clear of every sponsor slot and of the core's watermark.
+describe("lockupBox — every design", () => {
+  const canvas: CanvasBox = { x: 0, y: 0, width: CANVAS_W, height: CANVAS_H };
+  it("the four slot rules: clear of the scorebug box, inside the canvas, 150 px off the floor, non-empty (count reported)", () => {
+    let checked = 0;
+    const bad: string[] = [];
+    for (const def of ENTRIES) {
+      const box = def.lockupBox;
+      checked++;
+      if (!apart(box, def.sceneCardSafeArea, CARD_CLEARANCE_PX)) bad.push(`${def.id}: ${fmt(box)} within ${CARD_CLEARANCE_PX}px of the scorebug box`);
+      if (!inside(box, canvas)) bad.push(`${def.id}: ${fmt(box)} leaves the canvas`);
+      if (CANVAS_H - (box.y + box.height) < FLOOR_LIFT_PX) bad.push(`${def.id}: ${fmt(box)} sits under the floor lift`);
+      if (!(box.width > 0 && box.height > 0)) bad.push(`${def.id}: ${fmt(box)} is empty`);
+    }
+    expect(checked, "anti-vacuity").toBe(ENTRIES.length);
+    expect(checked).toBeGreaterThan(0);
+    expect(bad).toEqual([]);
+  });
+
+  it("clear of every sponsor slot (it stays up while a card airs) and of the watermark (count reported)", () => {
+    let checked = 0;
+    const bad: string[] = [];
+    for (const def of ENTRIES) {
+      for (const style of STYLES) {
+        checked++;
+        if (!apart(def.lockupBox, def.sponsorSlots[style], CARD_CLEARANCE_PX)) bad.push(`${def.id}: lockup ${fmt(def.lockupBox)} meets ${style} ${fmt(def.sponsorSlots[style])}`);
+      }
+      checked++;
+      if (!apart(def.lockupBox, WATERMARK_BOX, CARD_CLEARANCE_PX)) bad.push(`${def.id}: lockup ${fmt(def.lockupBox)} meets the watermark ${fmt(WATERMARK_BOX)}`);
+    }
+    expect(checked, "anti-vacuity").toBe(ENTRIES.length * (STYLES.length + 1));
+    expect(bad).toEqual([]);
   });
 });

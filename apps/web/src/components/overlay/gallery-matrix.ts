@@ -8,7 +8,8 @@
 // `designFor`), never from the design table directly: `design-extensibility.test.ts` hands it a probe design and
 // expects that design's cells. Type-only, so this file stays free of React.
 import type { RecentEvent } from "@/lib/overlay-recent-types";
-import { SPONSOR_STYLE_BY_SIZE, planSponsors, type SponsorCard, type SponsorPlan, type SponsorStyle } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLE_BY_TIER, planSponsors, type SponsorCard, type SponsorPlan, type SponsorStyle } from "@/lib/sponsor-plan";
+import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { OVERLAY_SPORT_KEYS } from "./overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef, type SceneId } from "./overlay-scenes";
 import type { SportDesign } from "./designs/types";
@@ -235,31 +236,34 @@ export const GALLERY_SPONSOR_CARDS: readonly SponsorCard[] = [
  *  variants' pair. */
 export const GALLERY_SPONSOR_FACE_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
 
-/** The REAL planner's plan for a gallery sponsor cell: one break at the sample seq (41) whose size is the slot's look
- *  (`SPONSOR_STYLE_BY_SIZE`), so the airing is exactly what a broadcast would draw there — naming `cardId` (default: the
- *  title, the first gallery card), the only card ticked. `null` style: the carousel's plan — every card, no airing.
- *  Refuses by name when the planner plans otherwise. */
+/** The REAL planner's plan for a gallery sponsor cell: one minor break at the sample seq (41) aired by `cardId`
+ *  (default: the title, the first gallery card), the only card ticked, in the slot's look. Since per-sport overlay T4 the
+ *  look is the card's TIER (`SPONSOR_STYLE_BY_TIER`), so the cell's card carries the first tier that airs in `style` —
+ *  its face (name, logo, link) is the gallery card's own — and the airing is exactly what a broadcast would draw there.
+ *  `null` style: the carousel's plan — every card, no airing. Refuses by name when the planner plans otherwise. */
 export function gallerySponsorPlan(style: SponsorStyle | null, cardId: string = GALLERY_SPONSOR_CARDS[0]!.id): SponsorPlan {
-  const size = (Object.keys(SPONSOR_STYLE_BY_SIZE) as (keyof typeof SPONSOR_STYLE_BY_SIZE)[]).find(
-    (k) => SPONSOR_STYLE_BY_SIZE[k].style === style,
-  );
+  const tier = style === null ? undefined : SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] === style);
+  if (style !== null && tier === undefined) throw new Error(`overlay gallery: no tier airs in ${style}`);
+  const face = GALLERY_SPONSOR_CARDS.find((c) => c.id === cardId);
+  if (face === undefined) throw new Error(`overlay gallery: no gallery card ${cardId}`);
   const plan = planSponsors({
-    breaks: size === undefined ? [] : [{ seq: 41, at: AT, kind: size === "major" ? "innings_break" : "over_end", size }],
-    windowSeqs: size === undefined ? [] : [41],
+    breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: "over_end", size: "minor" }],
+    windowSeqs: tier === undefined ? [] : [41],
     settings: { enabled: true, frequency: "busy" },
-    cards: size === undefined ? GALLERY_SPONSOR_CARDS : GALLERY_SPONSOR_CARDS.filter((c) => c.id === cardId),
+    cards: tier === undefined ? GALLERY_SPONSOR_CARDS : [{ ...face, tier }],
     assignedCards: [],
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: Date.parse(AT) + 1_000,
     complete: true,
   }).plan;
-  if (plan === null || plan.airings.length !== (size === undefined ? 0 : 1)) {
+  if (plan === null || plan.airings.length !== (tier === undefined ? 0 : 1)) {
     throw new Error(`overlay gallery: the planner planned ${plan?.airings.length ?? "no plan"} airing(s) for ${String(style)}`);
   }
-  if (size !== undefined && plan.airings[0]!.cardId !== cardId) {
-    throw new Error(`overlay gallery: no gallery card ${cardId} aired for ${String(style)}`);
+  if (tier !== undefined && (plan.airings[0]!.cardId !== cardId || plan.airings[0]!.style !== style)) {
+    throw new Error(`overlay gallery: no gallery card ${cardId} aired in ${String(style)}`);
   }
   return plan;
 }

@@ -45,7 +45,8 @@ export interface OverlayFrame {
   phase: Phase;
   /** R9 (T3): the match tag — shown with the over and innings cards, and for its first 6 s after the page loads. */
   matchTag: { text: string; visible: boolean };
-  /** T4 fills it; null until then. */
+  /** T4 (R10): the title sponsor whose permanent "presented by" lockup the design draws in its `lockupBox` — the first
+   *  ticked title card of the LAST GOOD plan (`titleSponsorOf(faces.plan)`); null when there is none. */
   titleSponsor: SponsorCard | null;
   /** Round 12 (r9-I1): the last good data per loader source. A card whose face is read from the frame reads it from
    *  HERE (`faces.plan`, `faces.cricket`), never from `live`: a face read from `live` vanishes on the read whose source
@@ -72,4 +73,7 @@ export interface SportDesign {
   sceneCardSafeArea: CanvasBox;
   /** Where each sponsor look draws; the banner slot also hosts the core's scene carousel. */
   sponsorSlots: Readonly<Record<SponsorStyle, CanvasBox>>;
+  /** T4 (R10): where the title sponsor's "presented by" lockup draws. It stays up while a break card airs, so it keeps
+   *  clear of every sponsor slot and of the core's watermark (`sponsor-slots.test.ts`). */
+  lockupBox: CanvasBox;
 }

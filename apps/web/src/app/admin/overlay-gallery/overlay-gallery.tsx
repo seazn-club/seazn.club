@@ -46,6 +46,7 @@ export interface OverlayGalleryProps {
 const SPONSOR_SLOT_LABEL: Readonly<Record<SponsorStyle, string>> = {
   lower_third: "admin.overlayGallery.sponsorSlot.lowerThird",
   banner: "admin.overlayGallery.sponsorSlot.banner",
+  chip: "admin.overlayGallery.sponsorSlot.chip",
 };
 
 const FRAME_LABEL: Readonly<Record<GalleryFrame, string>> = {

@@ -5,6 +5,7 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayModel, OverlayMsg } from "@/lib/overlay-model";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import type { StageFaces } from "@/lib/overlay-incoming";
+import { titleSponsorOf } from "@/lib/sponsor-plan";
 import type { Phase } from "../moment-queue";
 import type { SceneDecision } from "../overlay-scene";
 import type { OverlayFrame } from "../designs/types";
@@ -56,8 +57,8 @@ export function buildFrame(i: FrameInputs): OverlayFrame {
       text: matchTagText(i.slateMeta, [i.model.sides[0].short, i.model.sides[1].short]),
       visible: matchTagVisible({ onAir, sinceMountMs: i.sinceMountMs }),
     },
-    // T4 fills it (plan :2267).
-    titleSponsor: null,
+    // T4 (R10; round 12, r9-I1): the title lockup reads the LAST GOOD plan, so a read whose plan fell back keeps it up.
+    titleSponsor: titleSponsorOf(i.faces.plan),
     faces: i.faces,
     matchElapsed: i.matchElapsed,
     reducedMotion: i.reducedMotion,
