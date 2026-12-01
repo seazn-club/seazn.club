@@ -169,17 +169,35 @@ describe("cardRegionBeside — the card region, trimmed clear of a slot", () => 
 // airs, so beside the four slot rules it keeps clear of every sponsor slot and of the core's watermark.
 describe("lockupBox — every design", () => {
   const canvas: CanvasBox = { x: 0, y: 0, width: CANVAS_W, height: CANVAS_H };
-  it("the four slot rules: clear of the scorebug box, inside the canvas, 150 px off the floor, non-empty (count reported)", () => {
+  // A lockup is FREE (the four slot rules, as the legacy bug's) or DOCKED on its design's scorebug box: its bottom edge ON
+  // the box's top edge and its width inside the box's — the plan's pinned cricket placement (T6b Batch 3: "title lockup
+  // right 48, bottom 144", mock v4 `.pres` sitting on the strip). A docked lockup touches its strip by design, so the
+  // clearance and the floor lift (both rules for a box that floats) do not apply; anything in between is neither.
+  const dockedOn = (box: CanvasBox, strip: CanvasBox): boolean =>
+    box.y + box.height === strip.y && box.x >= strip.x && box.x + box.width <= strip.x + strip.width;
+  it("PREMISE: docked means the bottom edge exactly on the box, inside its width", () => {
+    const strip: CanvasBox = { x: 0, y: 936, width: 1920, height: 144 };
+    expect(dockedOn({ x: 1312, y: 895, width: 560, height: 41 }, strip)).toBe(true);
+    expect(dockedOn({ x: 1312, y: 894, width: 560, height: 41 }, strip), "a pixel above floats").toBe(false);
+    expect(dockedOn({ x: 1312, y: 896, width: 560, height: 41 }, strip), "a pixel into the strip overlaps").toBe(false);
+    expect(dockedOn({ x: 1400, y: 895, width: 560, height: 41 }, strip), "past the strip's right edge").toBe(false);
+  });
+
+  it("the four slot rules: clear of the scorebug box, inside the canvas, 150 px off the floor, non-empty — or docked on the scorebug box (count reported)", () => {
     let checked = 0;
+    let docked = 0;
     const bad: string[] = [];
     for (const def of ENTRIES) {
       const box = def.lockupBox;
       checked++;
-      if (!apart(box, def.sceneCardSafeArea, CARD_CLEARANCE_PX)) bad.push(`${def.id}: ${fmt(box)} within ${CARD_CLEARANCE_PX}px of the scorebug box`);
+      const onStrip = dockedOn(box, def.sceneCardSafeArea);
+      if (onStrip) docked++;
+      if (!onStrip && !apart(box, def.sceneCardSafeArea, CARD_CLEARANCE_PX)) bad.push(`${def.id}: ${fmt(box)} within ${CARD_CLEARANCE_PX}px of the scorebug box`);
       if (!inside(box, canvas)) bad.push(`${def.id}: ${fmt(box)} leaves the canvas`);
-      if (CANVAS_H - (box.y + box.height) < FLOOR_LIFT_PX) bad.push(`${def.id}: ${fmt(box)} sits under the floor lift`);
+      if (!onStrip && CANVAS_H - (box.y + box.height) < FLOOR_LIFT_PX) bad.push(`${def.id}: ${fmt(box)} sits under the floor lift`);
       if (!(box.width > 0 && box.height > 0)) bad.push(`${def.id}: ${fmt(box)} is empty`);
     }
+    console.log(`lockups checked: ${checked}, docked on their scorebug: ${docked}`);
     expect(checked, "anti-vacuity").toBe(ENTRIES.length);
     expect(checked).toBeGreaterThan(0);
     expect(bad).toEqual([]);
