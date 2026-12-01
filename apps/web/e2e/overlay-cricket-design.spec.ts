@@ -32,6 +32,7 @@ type Frames = typeof import("../src/components/overlay/designs/cricket/__tests__
 type Fit = typeof import("../src/components/overlay/designs/cricket/fit");
 type Gallery = typeof import("../src/components/overlay/gallery-matrix");
 type Ledgers = typeof import("../src/lib/__tests__/_cricket-ledger");
+type Cards = typeof import("../src/components/overlay/designs/cricket/__tests__/_card-frames");
 
 const SRC = "/src/components/overlay";
 let harness: Harness;
@@ -39,6 +40,7 @@ let F: Frames;
 let FIT: Fit;
 let GALLERY: Gallery;
 let LEDGER: Ledgers;
+let C: Cards;
 let LOCKUP_CSS: string;
 
 test.use({
@@ -53,6 +55,7 @@ test.beforeAll(async () => {
   FIT = await harness.load<Fit>(`${SRC}/designs/cricket/fit.tsx`);
   GALLERY = await harness.load<Gallery>(`${SRC}/gallery-matrix.ts`);
   LEDGER = await harness.load<Ledgers>("/src/lib/__tests__/_cricket-ledger.ts");
+  C = await harness.load<Cards>(`${SRC}/designs/cricket/__tests__/_card-frames.ts`);
   LOCKUP_CSS = lockupRules();
 });
 test.afterAll(async () => {
@@ -720,4 +723,259 @@ test("m3/m4 — the bowler's name is the mock's 600 #cfc7ea, and the plate's not
     checked++;
   }
   expect(checked).toBe(cases.length);
+});
+
+// =====================================================================================================================
+// T6b slice 1 — the cards and the match tag, at 1920 with the stress data (plan Task 6b Step 1, browser rows).
+//
+// Each row draws the card the REAL producer raises on a real ledger (`_card-frames.ts`), with the plan's stress names and
+// sides, in every locale the product ships, and reads what Chromium laid out. D9: every text is 30 px or more — the cards
+// claim NO named exemption — or a FIT box shrunk to at most its floor (75 % of a base that is itself 30 px or more).
+// "Nothing overflows" is two reads: no element of the card lies outside the card's own box, and every FIT box that overflows
+// has first been shrunk to its floor (`breaches`, the I3 rule). The box is where the design says: left 48, bottom 192.
+//
+// The frames are drawn with `reducedMotion` so every animation sits at its END state (`.cx-frozen`): a measured box is the
+// settled one, never a card mid-entry.
+
+/** D9 (owner, 2026-11-29): the smallest a text may be drawn at 1920 x 1080. */
+const D9_MIN_PX = 30;
+/** The plan's canvas pins (Batch 3): every break card left 48, bottom 192; the match tag top-left 48 / 36. */
+const CANVAS_H = 1080;
+const CARD_LEFT = 48;
+const CARD_BOTTOM_GAP = 192;
+const TAG_TOP = 36;
+const LOCALES = ["en", "es", "fr", "nl"] as const;
+/** The gallery's declared slate (`server/overlay/gallery-snapshots.ts`): the longest competition + stage the tag meets. */
+const LONG_SLATE = { competition: "Ashgrove & District Midweek Twenty20 Championship", stage: "Quarter-finals" };
+
+interface TextProbe {
+  text: string;
+  size: number;
+  fitted: boolean;
+  fit: number;
+}
+interface CardProbe {
+  count: number;
+  box: { left: number; top: number; right: number; bottom: number; width: number };
+  texts: TextProbe[];
+  fits: FitBox[];
+  /** Each FIT box that was shrunk: its drawn font size and the size the same box draws at `--cx-fit: 1` (measured by setting
+   *  it, then restoring it) — FIT must move the FONT, not just the variable. */
+  scaling: { id: string; fit: number; size: number; sizeAtOne: number }[];
+  /** Elements outside any FIT box whose rect leaves the card's own. */
+  escapes: string[];
+}
+const probeCard = (page: Page, testId: string): Promise<CardProbe> =>
+  page.evaluate((id) => {
+    const all = document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`);
+    const card = all[0];
+    const empty = { count: all.length, box: { left: 0, top: 0, right: 0, bottom: 0, width: 0 }, texts: [], fits: [], scaling: [], escapes: [] };
+    if (card === undefined) return empty;
+    const r = card.getBoundingClientRect();
+    const scale = (el: HTMLElement | null): number => {
+      if (el === null) return 1;
+      const raw = getComputedStyle(el).getPropertyValue("--cx-fit").trim();
+      return raw === "" ? 1 : Number.parseFloat(raw);
+    };
+    const texts: TextProbe[] = [];
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+      const text = (n.textContent ?? "").trim();
+      if (text === "") continue;
+      const el = n.parentElement!;
+      const box = el.closest<HTMLElement>(".cx-fit");
+      texts.push({ text, size: Number.parseFloat(getComputedStyle(el).fontSize), fitted: box !== null, fit: scale(box) });
+    }
+    const fits = [...card.querySelectorAll<HTMLElement>(".cx-fit")].map((el) => ({
+      id: el.getAttribute("data-testid") ?? el.className.replace(/^cx-fit\s+/, ""),
+      text: (el.textContent ?? "").trim(),
+      fit: scale(el),
+      scroll: el.scrollWidth,
+      client: el.clientWidth,
+    }));
+    const scaling: { id: string; fit: number; size: number; sizeAtOne: number }[] = [];
+    for (const el of card.querySelectorAll<HTMLElement>(".cx-fit")) {
+      const fit = scale(el);
+      if (fit >= 1) continue;
+      const kept = el.style.getPropertyValue("--cx-fit");
+      const size = Number.parseFloat(getComputedStyle(el).fontSize);
+      el.style.setProperty("--cx-fit", "1");
+      const sizeAtOne = Number.parseFloat(getComputedStyle(el).fontSize);
+      el.style.setProperty("--cx-fit", kept);
+      scaling.push({ id: el.getAttribute("data-testid") ?? el.className, fit, size, sizeAtOne });
+    }
+    const escapes: string[] = [];
+    for (const el of card.querySelectorAll<HTMLElement>("*")) {
+      if (el.closest(".cx-fit") !== null && !el.classList.contains("cx-fit")) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 && b.height === 0) continue;
+      if (b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5) {
+        escapes.push(`${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? "").trim().slice(0, 30)}" ${b.left.toFixed(1)}..${b.right.toFixed(1)} x ${b.top.toFixed(1)}..${b.bottom.toFixed(1)}`);
+      }
+    }
+    return { count: all.length, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }, texts, fits, scaling, escapes };
+  }, testId);
+
+/** D9: a text is 30 px or more; a FIT box's text has a base of 30 px or more and is at most shrunk to the floor. */
+function undersized(label: string, texts: readonly TextProbe[]): string[] {
+  const TOL = 0.05;
+  return texts
+    .filter((t) => (t.fitted ? !(t.size / t.fit >= D9_MIN_PX - TOL && t.fit >= FIT.FIT_FLOOR - FLOOR_TOL) : t.size < D9_MIN_PX - TOL))
+    .map((t) => `${label}: "${t.text}" is ${t.size.toFixed(2)}px${t.fitted ? ` (FIT ${t.fit.toFixed(3)}, base ${(t.size / t.fit).toFixed(2)}px)` : ""}`);
+}
+
+/** One drawn state's reads, all of them counted. */
+async function checkCard(
+  page: Page,
+  row: string,
+  label: string,
+  frame: OverlayFrame,
+  locale: string,
+  testId: string,
+  at: { width?: number; left: number; bottom?: number; top?: number },
+  tally: { states: number; texts: number; fits: number; bad: string[] },
+): Promise<CardProbe> {
+  await draw(page, { ...frame, reducedMotion: true }, locale, { fresh: true });
+  const p = await probeCard(page, testId);
+  expect(p.count, `${label}: exactly one ${testId} on the page`).toBe(1);
+  tally.states++;
+  tally.texts += p.texts.length;
+  tally.fits += p.fits.length;
+  for (const t of p.texts) report(row, `${label}: "${t.text}" ${t.size.toFixed(2)}px${t.fitted ? ` fit ${t.fit.toFixed(3)}` : ""}`);
+  tally.bad.push(...undersized(label, p.texts));
+  tally.bad.push(...breaches(label, p.fits));
+  for (const sc of p.scaling) {
+    tally.shrunk++;
+    if (Math.abs(sc.size - sc.sizeAtOne * sc.fit) > 0.1) {
+      tally.bad.push(`${label}: ${sc.id} has --cx-fit ${sc.fit.toFixed(3)} but is drawn at ${sc.size.toFixed(2)}px (${sc.sizeAtOne.toFixed(2)}px x ${sc.fit.toFixed(3)} = ${(sc.sizeAtOne * sc.fit).toFixed(2)}px): FIT moved the variable, not the font`);
+    }
+  }
+  tally.bad.push(...p.escapes.map((e) => `${label}: outside its card: ${e}`));
+  const tol = 0.5;
+  if (Math.abs(p.box.left - at.left) > tol) tally.bad.push(`${label}: left ${p.box.left.toFixed(1)}, declared ${at.left}`);
+  if (at.bottom !== undefined && Math.abs(p.box.bottom - (CANVAS_H - at.bottom)) > tol) {
+    tally.bad.push(`${label}: bottom edge ${p.box.bottom.toFixed(1)}, declared ${CANVAS_H - at.bottom} (${at.bottom} up from the floor)`);
+  }
+  if (at.top !== undefined && Math.abs(p.box.top - at.top) > tol) tally.bad.push(`${label}: top ${p.box.top.toFixed(1)}, declared ${at.top}`);
+  if (at.width !== undefined && Math.abs(p.box.width - at.width) > tol) tally.bad.push(`${label}: width ${p.box.width.toFixed(1)}, declared ${at.width}`);
+  if (p.box.top < 0) tally.bad.push(`${label}: the card's top ${p.box.top.toFixed(1)} is above the canvas`);
+  return p;
+}
+const newTally = () => ({ states: 0, texts: 0, fits: 0, shrunk: 0, bad: [] as string[] });
+const finish = (row: string, t: ReturnType<typeof newTally>, opts: { noFit?: boolean } = {}): void => {
+  report(row, `checked ${t.states} states, ${t.texts} texts, ${t.fits} FIT boxes (${t.shrunk} shrunk); ${t.bad.length} breach(es)`);
+  expect(t.states, "anti-vacuity: states drawn").toBeGreaterThan(0);
+  expect(t.texts, "anti-vacuity: texts measured").toBeGreaterThan(0);
+  // A card with no FIT line (the toss's headline wraps) says so, and the row proves it drew none rather than skipping the read.
+  if (opts.noFit === true) expect(t.fits, "this card draws no FIT box").toBe(0);
+  else {
+    expect(t.fits, "anti-vacuity: FIT boxes measured").toBeGreaterThan(0);
+    expect(t.shrunk, "anti-vacuity: the stress data pressed at least one FIT box under 1").toBeGreaterThan(0);
+  }
+  expect(t.bad, "D9, no overflow, and the pinned box").toEqual([]);
+};
+
+const stressOf = (locale: string) => ({ names: F.STRESS_NAMES, sides: F.STRESS_SIDES, slateMeta: LONG_SLATE, msg: F.msgOf(locale) });
+const tagged = (f: OverlayFrame): OverlayFrame => ({ ...f, matchTag: { text: "", visible: true } });
+
+test("T6b-1 over card — 1920: left 48 / bottom 192 / 1008 wide, every text >= 30 px (or FIT >= 75 %), nothing overflows; stress names, four locales, and a 12-chip over", async ({ page }) => {
+  await open(page);
+  const t = newTally();
+  const at = { left: CARD_LEFT, bottom: CARD_BOTTOM_GAP, width: 1008 };
+  for (const locale of LOCALES) {
+    // The chase is the AWAY side's (its 43-character name is the SCORE cell's team); batting first is the home side's.
+    for (const [label, ledger, team] of [["chase", C.chaseOver(), F.STRESS_SIDES[1].name], ["batting first", C.firstOver(), F.STRESS_SIDES[0].name]] as const) {
+      const frame = quiet(() => C.overOn(ledger, stressOf(locale)));
+      const p = await checkCard(page, "T6b-1", `${label} · ${locale}`, tagged(frame), locale, "cricket-over-card", at, t);
+      const cells = await page.locator('[data-testid="cricket-over-card"] [data-testid="cricket-card-cell"]').count();
+      expect(cells, `${label} · ${locale}: all four cells`).toBe(4);
+      expect(p.texts.some((x) => x.text === team), `${label} · ${locale}: the team is drawn whole`).toBe(true);
+      expect(F.STRESS_SIDES[0].name.length, "premise: a 43-character name").toBeGreaterThanOrEqual(43);
+    }
+  }
+  // Every person long-named: the bowler's name and the partnership's two names press their FIT boxes.
+  const everyone = Object.fromEntries(Object.keys(F.NAMES).map((id) => [id, "Christopher Montgomery-Featherstonehaugh"]));
+  for (const locale of LOCALES) {
+    const frame = quiet(() => C.overOn(C.chaseOver(), { ...stressOf(locale), names: everyone }));
+    await checkCard(page, "T6b-1", `everyone long-named · ${locale}`, tagged(frame), locale, "cricket-over-card", at, t);
+  }
+  // An over of many deliveries: six wides, then six legal balls — 12 chips, which wrap rather than push the card wider.
+  const many = new F.CricketLedger(F.T4);
+  for (let i = 0; i < 6; i++) many.ball({ wide: true });
+  for (const bat of [1, 0, 4, 0, 6, 1]) many.ball({ bat, ...(bat === 4 ? { boundary: 4 as const } : bat === 6 ? { boundary: 6 as const } : {}) });
+  const wide = quiet(() => C.overOn(many, stressOf("en")));
+  await checkCard(page, "T6b-1", "12 chips", wide, "en", "cricket-over-card", at, t);
+  const chips = await page.locator('[data-testid="cricket-over-chip"]').count();
+  expect(chips, "premise: the over's twelve chips are drawn").toBe(12);
+  finish("T6b-1", t);
+});
+
+test("T6b-2 batter card — 1920: left 48 / bottom 192 / 912 wide, every text >= 30 px (or FIT >= 75 %), nothing overflows; stress name and three-digit figures, four locales", async ({ page }) => {
+  await open(page);
+  const t = newTally();
+  for (const locale of LOCALES) {
+    const l = C.arrival().l;
+    l.ball({ bat: 4, boundary: 4 });
+    const base = quiet(() => C.batterOn(l, { ...stressOf(locale), names: { ...F.STRESS_NAMES, "H-3": "Alexandra Kowalczyk-Fitzgerald" } }));
+    const order = base.onAir && "moment" in base.onAir ? base.onAir.moment.batterOrder : undefined;
+    expect(order, "premise: the card names its batter by order").toBeDefined();
+    // A WIRE edit: a ledger would need an 87-ball innings to reach 104 (87) and a 131-ball stand of 187.
+    const frame = withCrease(base, (c) => ({
+      ...c,
+      partnership: { runs: 187, balls: 131 },
+      batters: c.batters.map((b) => (b.order === order ? { ...b, runs: 104, balls: 87, fours: 12, sixes: 5, strikeRate: 119.5 } : b)),
+    }));
+    const p = await checkCard(page, "T6b-2", `arrival · ${locale}`, frame, locale, "cricket-batter-card", { left: CARD_LEFT, bottom: CARD_BOTTOM_GAP, width: 912 }, t);
+    const cells = await page.locator('[data-testid="cricket-batter-card"] [data-testid="cricket-card-cell"]').count();
+    expect(cells, `${locale}: FOURS, SIXES, STRIKE RATE and P'SHIP`).toBe(4);
+    expect(p.texts.map((x) => x.text), `${locale}: the three-digit figures are drawn`).toEqual(expect.arrayContaining(["104", "(87)", "187 (131)"]));
+  }
+  finish("T6b-2", t);
+});
+
+test("T6b-3 innings card — 1920: left 48 / bottom 192 / 912 wide, every text >= 30 px (or FIT >= 75 %), nothing overflows; stress side, 246-9 and a target, four locales", async ({ page }) => {
+  await open(page);
+  const t = newTally();
+  for (const locale of LOCALES) {
+    const base = quiet(() => C.inningsOn(C.breakLedger(), stressOf(locale)));
+    const face = base.faces.cricket!;
+    const brk = face.cricketInningsBreak!;
+    // A WIRE edit: the closed innings' total and the target it sets (a ledger would need a 246-run innings).
+    const innings = face.cricket!.innings.map((inn, i) => (i === brk.inningsIndex ? { ...inn, runs: 246, wickets: 9 } : inn));
+    const frame: OverlayFrame = {
+      ...base,
+      faces: { ...base.faces, cricket: { ...face, cricket: { ...face.cricket!, innings }, cricketInningsBreak: { ...brk, target: 247 } } },
+    };
+    const p = await checkCard(page, "T6b-3", `break · ${locale}`, tagged(frame), locale, "cricket-innings-card", { left: CARD_LEFT, bottom: CARD_BOTTOM_GAP, width: 912 }, t);
+    expect(p.texts.some((x) => x.text === "246-9"), `${locale}: the score`).toBe(true);
+    expect(p.texts.some((x) => x.text.includes("247")), `${locale}: the target`).toBe(true);
+    expect(p.texts.some((x) => x.text.includes(F.STRESS_SIDES[0].name)), `${locale}: the 43-character team is drawn whole`).toBe(true);
+  }
+  finish("T6b-3", t);
+});
+
+test("T6b-4 toss card — 1920: left 48 / bottom 192 / 1080 wide, every text >= 30 px, nothing overflows; the 43-character winner's headline wraps, four locales", async ({ page }) => {
+  await open(page);
+  const t = newTally();
+  for (const locale of LOCALES) {
+    const frame = quiet(() => C.tossOn(new F.CricketLedger(F.T4), stressOf(locale)));
+    const p = await checkCard(page, "T6b-4", `toss · ${locale}`, frame, locale, "cricket-toss-card", { left: CARD_LEFT, bottom: CARD_BOTTOM_GAP, width: 1080 }, t);
+    expect(p.texts.some((x) => x.text === F.STRESS_SIDES[0].name[0]!.toUpperCase()), `${locale}: the coin carries the winner's initial`).toBe(true);
+    expect(p.texts.some((x) => x.text.includes(F.STRESS_SIDES[0].name)), `${locale}: the headline names the winner whole`).toBe(true);
+  }
+  finish("T6b-4", t, { noFit: true });
+});
+
+test("T6b-5 match tag — 1920: top-left 48 / 36, <= 1320 wide, >= 30 px (or FIT >= 75 %), nothing overflows; the longest slate and the stress sides", async ({ page }) => {
+  await open(page);
+  const t = newTally();
+  for (const locale of LOCALES) {
+    const frame = tagged(quiet(() => C.overOn(C.chaseOver(), stressOf(locale))));
+    const p = await checkCard(page, "T6b-5", `tag · ${locale}`, frame, locale, "cricket-match-tag", { left: CARD_LEFT, top: TAG_TOP }, t);
+    expect(p.box.width, `${locale}: no wider than the mock's 1100 x 1.2`).toBeLessThanOrEqual(1320 + 0.5);
+    const line = p.texts.map((x) => x.text).join(" ");
+    expect(line, `${locale}: both full team names, upper case`).toContain(F.STRESS_SIDES[0].name.toUpperCase());
+    expect(line).toContain(F.STRESS_SIDES[1].name.toUpperCase());
+  }
+  finish("T6b-5", t);
 });
