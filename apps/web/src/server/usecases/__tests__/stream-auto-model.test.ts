@@ -58,7 +58,7 @@
 // alone is what withheld the start or stop). `phone_present` cannot fail on a beat (the arriving beat is present) and is the one
 // named exemption. CAPTURE_AUTO_MODEL_RUNS sets how many sequences are drawn (default 90, R80: the measured minimum 60 plus 50 %;
 // CAPTURE_AUTO_MODEL_RUNS=200 is the full run — see the note at `DEFAULT_RUNS` below). The seed comes from CAPTURE_AUTO_MODEL_SEED (default fixed) and is written, with the tally, to
-// CAPTURE_AUTO_MODEL_REPORT (default: the OS tmpdir), into the test's title, and to stdout (pass or fail: a failing property's
+// CAPTURE_AUTO_MODEL_REPORT (default: a per-process file in the OS tmpdir), into the test's title, and to stdout (pass or fail: a failing property's
 // report is printed before fast-check's own error, which names the seed and the path again). CAPTURE_AUTO_MODEL_SHRINK=0 reports the first
 // failing sequence unshrunk (a mutation sweep needs the kill, not the minimal case). CAPTURE_AUTO_MODEL_TRACE=<file> writes one line
 // per settled step (the command, the rig clock, the model's sessions) for reading a counterexample.
@@ -137,7 +137,9 @@ const SEED = Number(process.env.CAPTURE_AUTO_MODEL_SEED ?? 20261008);
 const MAX_COMMANDS = 40;
 /** CAPTURE_AUTO_MODEL_TRACE=<file>: one line per settled step (the command, the rig clock since the run began, the model's sessions). */
 const TRACE = process.env.CAPTURE_AUTO_MODEL_TRACE ?? null;
-const REPORT = process.env.CAPTURE_AUTO_MODEL_REPORT ?? `${tmpdir()}/stream-auto-model-report.txt`;
+// The default is ONE FILE PER PROCESS (the pid): two runs on a machine (two worktrees, a CI job and a local run) appended to one shared
+// `$TMPDIR` file and read each other's tallies (T4b review M9). CAPTURE_AUTO_MODEL_REPORT still names the file when a run wants it.
+const REPORT = process.env.CAPTURE_AUTO_MODEL_REPORT ?? `${tmpdir()}/stream-auto-model-report-${process.pid}.txt`;
 
 // The spec's figures, from the declarations (never typed here).
 const RETRY_MS = AUTO_START_RETRY_SECONDS * SEC;
