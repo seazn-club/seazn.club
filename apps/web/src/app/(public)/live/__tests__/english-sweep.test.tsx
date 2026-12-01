@@ -1199,6 +1199,7 @@ const sponsorShowing = (n: number, over: Partial<SponsorReportShowing>): Sponsor
   match: { home: "9zqhome 8zqclub", away: "9zqaway 8zqclub" },
   breakKind: "half_time",
   source: "rotation",
+  verdict: "compositor",
   frameUrl: `https://storage.test/signed/9zqframe${n}`,
   viewers: null,
   watchUrl: null,
@@ -1207,7 +1208,8 @@ const sponsorShowing = (n: number, over: Partial<SponsorReportShowing>): Sponsor
 
 /** The public sponsor report (R4 S14), every answer it gives: a competition's report whose showings draw every label - a break
  *  with its own name, the scene carousel's, the unnamed-break fallback, an open showing, a missing frame, an empty seat, a
- *  deleted match, and "the latest N of M" - then an all-matches report with no showings (its scope and empty line), then the
+ *  deleted match, each phone verdict's line (proven, not proven while still open, not in the video: sponsor airtime T6), and
+ *  "the latest N of M" - then an all-matches report with no showings (its scope and empty line), then the
  *  throttled screen (the limiter's counter past the public read budget), and the served metadata. Each is witnessed by its
  *  testid, so a render that fell through to another answer cannot pass on the others' words. */
 async function renderSponsorReports(): Promise<Segment[]> {
@@ -1222,12 +1224,16 @@ async function renderSponsorReports(): Promise<Segment[]> {
       asOf: ISO,
       timesShown: 12,
       onScreenMs: 3_725_000,
+      showingsTotal: 14,
       viewerImpressions: null,
       streamVisits: 7,
       showings: [
         sponsorShowing(1, {}),
         sponsorShowing(2, { source: "scene", breakKind: null, onScreenMs: null, frameUrl: null, match: { home: "9zqhome 8zqclub", away: null } }),
         sponsorShowing(3, { source: "operator", breakKind: "9zqunknown", match: null }),
+        sponsorShowing(4, { verdict: "proven" }),
+        sponsorShowing(5, { verdict: "unproven", onScreenMs: null, frameUrl: null }),
+        sponsorShowing(6, { verdict: "not_in_video", onScreenMs: 0, frameUrl: null }),
       ],
     },
     {
@@ -1238,6 +1244,7 @@ async function renderSponsorReports(): Promise<Segment[]> {
       asOf: ISO,
       timesShown: 0,
       onScreenMs: 0,
+      showingsTotal: 0,
       viewerImpressions: null,
       streamVisits: 1,
       showings: [],

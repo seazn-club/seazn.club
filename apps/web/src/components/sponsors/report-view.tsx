@@ -9,11 +9,16 @@
 //
 // Long names (Review Focus 5): a showing's match is two lines (home; the join and away - final review S14 m2), each truncating
 // with `min-w-0` on every box down to it, the full label kept in `title`; the sponsor's own name WRAPS (`break-words`) - a report never cuts off the name of the company it is for.
+//
+// Sponsor airtime (web plan T6, D12; owner pick R69): a PHONE showing says what proves it - a text line UNDER its on-screen
+// time, an icon and the words, wrapping (never truncated, never a chip on the picture); a compositor showing says nothing,
+// its frame is its proof. The verdict is the credited view's word, read through `shownVerdict` only.
 import type { CSSProperties } from "react";
+import { CircleCheck, CircleMinus, EyeOff, type LucideIcon } from "lucide-react";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
 import { fmtNumber } from "@/lib/format";
-import { fmtOnScreen, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
+import { fmtOnScreen, type AiringVerdict, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
 // The public day as the invoice prints it: English day-month-year ("2 Jun 2026"), never bare `en`'s US order (final re-review N3).
 import { invoiceDay } from "@/lib/sponsor-invoice";
 import { PrintButton } from "@/components/print-button";
@@ -58,6 +63,41 @@ export function matchLines(ui: Dict, match: SponsorReportShowing["match"]): [str
   return [match.home ?? tbd, t(ui, "sponsorReport.match.sides", { home: "", away: match.away ?? tbd }).trimStart()];
 }
 
+/** A verdict a card says out loud: every one but the compositor's (plan D12). */
+export type ShownVerdict = Exclude<AiringVerdict, "compositor">;
+
+/** OWNER QUESTION OPEN (2026-12-01): does an OPEN phone showing say its verdict while it is still being counted? Built per
+ *  the plan (D12): yes - "Not proven" sits beside "Still being counted" until the picture lands. The recommendation put to
+ *  the owner is no (only "Still being counted" until the showing closes): that is this constant set to false, and the test
+ *  "an OPEN phone showing says its verdict as it stands" (report-view.test.tsx) flips with it. */
+export const OPEN_SHOWING_SAYS_VERDICT = true;
+
+/** The verdict a showing's card says, or null for none - the ONE place it is decided. A compositor showing says none (its
+ *  frame is its proof); an open one follows OPEN_SHOWING_SAYS_VERDICT; every other phone showing says the view's word. */
+export function shownVerdict(s: Pick<SponsorReportShowing, "verdict" | "onScreenMs">): ShownVerdict | null {
+  if (s.verdict === "compositor") return null;
+  if (s.onScreenMs === null && !OPEN_SHOWING_SAYS_VERDICT) return null;
+  return s.verdict;
+}
+
+/** Each verdict's words, icon and tone. Proven reads as the house's done-green; not in the video as its caution-amber (it is
+ *  listed but not counted); unproven stays quiet in the muted ink - no picture is a gap, not a fault. */
+const VERDICT_LINE: Record<ShownVerdict, { msg: string; Icon: LucideIcon; tone: string }> = {
+  proven: { msg: "sponsorReport.showing.verdict.proven", Icon: CircleCheck, tone: "text-emerald-700" },
+  unproven: { msg: "sponsorReport.showing.verdict.unproven", Icon: CircleMinus, tone: "text-ink-muted" },
+  not_in_video: { msg: "sponsorReport.showing.verdict.notInVideo", Icon: EyeOff, tone: "text-amber-800" },
+};
+
+function VerdictLine({ verdict, ui }: { verdict: ShownVerdict; ui: Dict }) {
+  const { msg, Icon, tone } = VERDICT_LINE[verdict];
+  return (
+    <p data-testid="report-verdict" data-verdict={verdict} className={`mt-1.5 flex min-w-0 items-start gap-1.5 text-xs leading-snug font-medium ${tone}`}>
+      <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" strokeWidth={2.25} />
+      <span className="min-w-0">{t(ui, msg)}</span>
+    </p>
+  );
+}
+
 /** Two initials for a sponsor with no logo (the hub's tile rule): the first letters of the first two words. */
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -67,6 +107,7 @@ function initials(name: string): string {
 function Showing({ s, ui, locale }: { s: SponsorReportShowing; ui: Dict; locale: Locale }) {
   const match = matchLabel(ui, s.match);
   const lines = matchLines(ui, s.match);
+  const verdict = shownVerdict(s);
   return (
     <li data-testid="report-showing" className="min-w-0 break-inside-avoid">
       <figure className="min-w-0 overflow-hidden rounded-xl border border-accent-line bg-surface print:rounded-md">
@@ -107,7 +148,8 @@ function Showing({ s, ui, locale }: { s: SponsorReportShowing; ui: Dict; locale:
                 : t(ui, "sponsorReport.showing.onScreen", { duration: fmtOnScreen(locale, s.onScreenMs) })}
             </span>
           </p>
-          <p className="mt-0.5 text-xs text-ink-muted">
+          {verdict !== null ? <VerdictLine verdict={verdict} ui={ui} /> : null}
+          <p className={`${verdict !== null ? "mt-1" : "mt-0.5"} text-xs text-ink-muted`}>
             <time dateTime={s.startedAt}>{invoiceDay(locale, s.startedAt.slice(0, 10))}</time>
           </p>
         </figcaption>
@@ -120,7 +162,8 @@ export function SponsorReportView({ report, ui, locale }: { report: SponsorRepor
   const { sponsor } = report;
   const scope = report.competition ?? t(ui, "sponsorReport.scope.all");
   const period = t(ui, "sponsorReport.period", { from: invoiceDay(locale, report.period.from), to: invoiceDay(locale, report.period.to) });
-  const latest = report.timesShown > report.showings.length;
+  // The list holds counted and uncounted showings alike, so "the latest N of M" counts every showing in scope.
+  const latest = report.showingsTotal > report.showings.length;
   return (
     <main
       data-testid="sponsor-report"
@@ -189,7 +232,7 @@ export function SponsorReportView({ report, ui, locale }: { report: SponsorRepor
             </h2>
             {latest ? (
               <p className="text-xs text-ink-muted">
-                {t(ui, "sponsorReport.showings.latest", { shown: fmtNumber(locale, report.showings.length), total: fmtNumber(locale, report.timesShown) })}
+                {t(ui, "sponsorReport.showings.latest", { shown: fmtNumber(locale, report.showings.length), total: fmtNumber(locale, report.showingsTotal) })}
               </p>
             ) : null}
           </div>

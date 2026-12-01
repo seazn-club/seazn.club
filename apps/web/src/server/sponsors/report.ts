@@ -3,12 +3,19 @@ import "server-only";
 // link (spec 2026-10-27 §4, §5.1, §5.2, §7). S14 extends this file with the public report (`sponsorReport`), which reads the
 // same rules.
 //
-// THE NUMBERS (the money-facing figures a club shows its sponsors; controller addenda 2026-11-01):
-//   - Times shown  = how many airings started in the period, scene airings included. An OPEN airing (ended_at null, still on
-//                    air or its session not closed yet) is a showing. "Skipped before start" never makes a row (S8).
-//   - On screen    = Σ (ended_at − started_at) over CLOSED airings only. An open airing adds nothing: SQL's own null rule
-//                    (the difference is null, and `greatest(null, 0)` is 0) — it is never measured to `now`. A row whose end is
-//                    before its start (no writer makes one, but the table has no check) adds 0, never a negative.
+// THE NUMBERS (the money-facing figures a club shows its sponsors; controller addenda 2026-11-01; sponsor airtime, web plan
+// T6): every reader reads the ONE credited figure, the view `sponsor_airings_credited` (V566), and never re-derives it —
+// no TypeScript copy of the verdict, the trim or the open-row rule (plan Global Constraints, "one credited figure, one
+// source"). Under `withTenant`, so the view's live window resolves for the org's own sessions (C2):
+//   - Times shown  = how many COUNTED showings started in the period (`counts_as_shown`): every compositor airing, scene
+//                    airings and OPEN ones included, and a phone airing only when it credits time. "Skipped before start"
+//                    never makes a row (S8).
+//   - On screen    = Σ `credited_ms`: a compositor airing its whole span (a row whose end is before its start adds 0, never a
+//                    negative); a phone airing its span inside its broadcast's live window, at most its proof's time in the
+//                    video, 0 when not in the video. An OPEN airing counts its elapsed time to the DATABASE's now(), at most
+//                    its hold (D13); with no hold it adds nothing. The reader's `now` places the period windows only.
+//   - The showings = EVERY airing in scope, counted or not (a not-in-video one is listed with its verdict): the public report
+//                    lists the newest of them and says how many there are (`showingsTotal`).
 //   - Link clicks  = count(*) of `sponsor_clicks` in the period, every source. `sponsors.click_count` is NOT read: it is an
 //                    all-time counter that predates the click rows and cannot be cut to a period. Clicks are not people — the
 //                    /s/ route drops automated previews and repeat taps inside 30 s (S10), nothing more.
@@ -43,6 +50,7 @@ import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { hashReportToken, mintReportToken } from "./report-token";
 import {
   REPORT_SHOWINGS_MAX,
+  airingVerdictOf,
   isIsoDay,
   isoDay,
   linkWindow,
@@ -82,9 +90,11 @@ async function assertCompetition(tx: Tx, orgId: string, competitionId: string): 
 
 /**
  * One row per sponsor of the org (in a competition period: the org-wide sponsors and that competition's own), tier-ranked as
- * every sponsor list here is, an ARCHIVED one only while it has airings or clicks in the period (archive spec D15: its numbers
- * are history and must still add up; an empty row each period is clutter), then one row per DELETED sponsor that aired in the
- * period, by name. Every member may read it
+ * every sponsor list here is, an ARCHIVED one only while it has COUNTED showings or clicks in the period (archive spec D15:
+ * its numbers are history and must still add up; an empty row each period is clutter), then one row per DELETED sponsor with
+ * a counted showing in the period, by name. Plan D18: only `counts_as_shown` rows reach the numbers, so a sponsor whose only
+ * showings were uncounted (not in the video, or outside their broadcast) is no 0/0 row; no sum moves, as an uncounted row
+ * credits 0. Every member may read it
  * (R19: read-only for viewers). `now` places the time windows; nothing here reads the clock.
  */
 export async function sponsorOverview(auth: AuthCtx, orgId: string, p: SponsorPeriod, now: Date): Promise<SponsorOverviewRow[]> {
@@ -105,9 +115,9 @@ export async function sponsorOverview(auth: AuthCtx, orgId: string, p: SponsorPe
         select a.sponsor_id,
                case when a.sponsor_id is null then a.sponsor_name end as gone_name,
                count(*)::int as shown,
-               (coalesce(sum(greatest(extract(epoch from (a.ended_at - a.started_at)), 0)), 0) * 1000)::float8 as on_ms
-          from sponsor_airings a
-         where a.org_id = ${orgId} and ${inPeriod(tx`a.started_at`, tx`a.competition_id`)}
+               coalesce(sum(a.credited_ms), 0)::float8 as on_ms
+          from sponsor_airings_credited a
+         where a.org_id = ${orgId} and a.counts_as_shown and ${inPeriod(tx`a.started_at`, tx`a.competition_id`)}
          group by 1, 2
       ), clk as (
         select c.sponsor_id, count(*)::int as clicks
@@ -260,7 +270,8 @@ interface ShowingRow {
   id: string;
   started_at: Date;
   ended_at: Date | null;
-  on_ms: number | null;
+  credited_ms: number;
+  verdict: string;
   source: SponsorReportShowing["source"];
   break_kind: string | null;
   frame_path: string | null;
@@ -285,8 +296,11 @@ interface ShowingRow {
  * The figures are S13's rules (see the top of this file) over the link's own scope: its inclusive dates as the half-open UTC
  * window `[from_date, to_date + 1 day)` (`linkWindow`), AND, when the link names a competition, S13's competition filter (the
  * row's competition snapshot is it - kept after the row's fixture goes; a row that never had a fixture has none). "Visits from the stream" are the `stream` clicks only, never S13's
- * all-sources link clicks. Each listed showing's frame is the LEFT JOIN on (session_id, moment_id) and is handed out only as a
- * signed url (TTL REPORT_FRAME_TTL_SEC); a frame that cannot be signed is the placeholder, logged once per read.
+ * all-sources link clicks. Both statements read the credited view: the totals (`counts_as_shown`, `credited_ms`, and every
+ * row for `showingsTotal`) and the showings, each with its `verdict` and its frame - the view's own left join on
+ * (session_id, moment_id), kind-free (a compositor still or a phone proof's picture alike), handed out only as a signed url
+ * (TTL REPORT_FRAME_TTL_SEC); a frame that cannot be signed is the placeholder, logged once per read. A showing's own time is
+ * null while it is open (plan D12: the card says it is still being counted), while its elapsed credit is in the total.
  */
 export async function sponsorReport(token: string, now: Date): Promise<SponsorReport | null> {
   if (Number.isNaN(now.getTime())) throw new RangeError("sponsorReport: `now` is not a valid date");
@@ -311,21 +325,20 @@ export async function sponsorReport(token: string, now: Date): Promise<SponsorRe
       link.competition_id === null
         ? tx`${time} >= ${w.from} and ${time} < ${w.to}`
         : tx`${time} >= ${w.from} and ${time} < ${w.to} and ${competition} = ${link.competition_id}`;
-    const [totals] = await tx<{ shown: number; on_ms: number; visits: number }[]>`
-      select (select count(*)::int from sponsor_airings a
-               where a.org_id = ${orgId} and a.sponsor_id = ${link.sponsor_id} and ${inScope(tx`a.started_at`, tx`a.competition_id`)}) as shown,
-             (select (coalesce(sum(greatest(extract(epoch from (a.ended_at - a.started_at)), 0)), 0) * 1000)::float8 from sponsor_airings a
-               where a.org_id = ${orgId} and a.sponsor_id = ${link.sponsor_id} and ${inScope(tx`a.started_at`, tx`a.competition_id`)}) as on_ms,
+    const [totals] = await tx<{ shown: number; on_ms: number; total: number; visits: number }[]>`
+      select count(*) filter (where a.counts_as_shown)::int as shown,
+             coalesce(sum(a.credited_ms), 0)::float8 as on_ms,
+             count(*)::int as total,
              (select count(*)::int from sponsor_clicks c
                where c.org_id = ${orgId} and c.sponsor_id = ${link.sponsor_id} and c.source = 'stream'
-                 and ${inScope(tx`c.at`, tx`c.competition_id`)}) as visits`;
+                 and ${inScope(tx`c.at`, tx`c.competition_id`)}) as visits
+        from sponsor_airings_credited a
+       where a.org_id = ${orgId} and a.sponsor_id = ${link.sponsor_id} and ${inScope(tx`a.started_at`, tx`a.competition_id`)}`;
     const showings = await tx<ShowingRow[]>`
-      select a.id, a.started_at, a.ended_at,
-             (greatest(extract(epoch from (a.ended_at - a.started_at)), 0) * 1000)::float8 as on_ms,
-             a.source, a.break_kind, fr.path as frame_path, a.fixture_id,
+      select a.id, a.started_at, a.ended_at, a.credited_ms, a.verdict,
+             a.source, a.break_kind, a.frame_path, a.fixture_id,
              f.home_entrant_id, f.away_entrant_id, f.division_id, d.youth, d.player_name_display
-        from sponsor_airings a
-        left join sponsor_airing_frames fr on fr.session_id = a.session_id and fr.moment_id = a.moment_id and fr.org_id = a.org_id
+        from sponsor_airings_credited a
         left join fixtures f on f.id = a.fixture_id
         left join divisions d on d.id = f.division_id
        where a.org_id = ${orgId} and a.sponsor_id = ${link.sponsor_id} and ${inScope(tx`a.started_at`, tx`a.competition_id`)}
@@ -370,12 +383,14 @@ export async function sponsorReport(token: string, now: Date): Promise<SponsorRe
     asOf: now.toISOString(),
     timesShown: read.totals.shown,
     onScreenMs: Math.round(read.totals.on_ms),
+    showingsTotal: read.totals.total,
     viewerImpressions: null,
     streamVisits: read.totals.visits,
     showings: read.showings.map((r, i) => ({
       airingId: r.id,
       startedAt: r.started_at.toISOString(),
-      onScreenMs: r.ended_at === null || r.on_ms === null ? null : Math.round(r.on_ms),
+      onScreenMs: r.ended_at === null ? null : Math.round(r.credited_ms),
+      verdict: airingVerdictOf(r.verdict),
       match: r.fixture_id === null ? null : { home: side(r.home_entrant_id), away: side(r.away_entrant_id) },
       breakKind: r.break_kind,
       source: r.source,

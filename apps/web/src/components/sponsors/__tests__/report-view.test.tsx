@@ -6,19 +6,24 @@
 //     fallback, "a break in play" (`BREAK_FALLBACK_MSG`), a scene showing is the break screen - never a raw kind;
 //   - the match line: both sides, an empty seat ("to be decided"), a deleted fixture;
 //   - an OPEN showing says it is still being counted, never "0 s";
+//   - the verdict line (sponsor airtime, plan T6; owner pick R69: a TEXT LINE under the on-screen time, never a chip on the
+//     picture): each phone verdict says the plan's own words, a compositor showing says none (D12); an OPEN phone showing
+//     says its verdict as it stands, beside "Still being counted" (plan D12 as built; the owner question is open, and the
+//     one place it is decided is `shownVerdict`);
 //   - viewers with no number is the "Coming soon" legend (owner ruling 2026-11-01, PR B deferred): real text, never
 //     aria-hidden, never a dash or 0, and it prints; a number replaces it (0 too); the footnote promises no YouTube;
-//   - the list says it is the latest N of M when the report holds more showings than it lists, and only then;
+//   - the list says it is the latest N of M when the period holds more showings than it lists (every showing in scope,
+//     `showingsTotal`, counted or not), and only then;
 //   - the empty report: the empty sentence, no card.
 // Sports: every shipped sport's declared kinds (the registry sweep).
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { builtinModules } from "@seazn/engine/sports";
 import { getDictionary, t } from "@/lib/i18n";
-import { fmtOnScreen, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
+import { fmtOnScreen, type AiringVerdict, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
 import { BREAK_FALLBACK_MSG, BREAK_MSG } from "../break-labels";
 import * as reportView from "../report-view";
-import { SponsorReportView, breakLabel, matchLabel, matchLines } from "../report-view";
+import { SponsorReportView, breakLabel, matchLabel, matchLines, shownVerdict } from "../report-view";
 
 const en = await getDictionary("en", "ui");
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
@@ -30,6 +35,7 @@ const showing = (over: Partial<SponsorReportShowing> = {}): SponsorReportShowing
   match: { home: "Riverside", away: "Kingsway" },
   breakKind: "over_end",
   source: "rotation",
+  verdict: "compositor",
   frameUrl: null,
   viewers: null,
   watchUrl: null,
@@ -46,6 +52,7 @@ const report = (over: Partial<SponsorReport> = {}): SponsorReport => ({
   viewerImpressions: null,
   streamVisits: 0,
   showings: [showing()],
+  showingsTotal: 1,
   ...over,
 });
 const draw = (r: SponsorReport) => renderToStaticMarkup(<SponsorReportView report={r} ui={en} locale="en" />);
@@ -190,11 +197,16 @@ describe("the figures and the list", () => {
     expect(checked).toBe(4);
   });
 
-  it("says it lists the latest N of M only when it lists fewer than were shown", () => {
+  it("says it lists the latest N of M only when it lists fewer than the period holds - M is every showing in scope (showingsTotal), counted or not", () => {
     const latest = (shown: number, total: number) => esc(t(en, "sponsorReport.showings.latest", { shown, total }));
-    expect(draw(report({ timesShown: 50, showings: [showing(), showing()] }))).toContain(latest(2, 50));
+    expect(draw(report({ timesShown: 50, showingsTotal: 50, showings: [showing(), showing()] }))).toContain(latest(2, 50));
     // Final review S14 m7: the negative is built from the dictionary - the very sentence the guard would draw - never typed.
-    expect(draw(report({ timesShown: 2, showings: [showing(), showing()] }))).not.toContain(latest(2, 2));
+    expect(draw(report({ timesShown: 2, showingsTotal: 2, showings: [showing(), showing()] }))).not.toContain(latest(2, 2));
+    // Sponsor airtime (T6): the list holds uncounted showings too (a not-in-video one is listed, never counted), so M is
+    // showingsTotal, never timesShown. Here only ONE of 50 listed-or-not showings counted: the note still says 50, and a list
+    // that holds every showing says nothing however few of them counted.
+    expect(draw(report({ timesShown: 1, showingsTotal: 50, showings: [showing(), showing()] }))).toContain(latest(2, 50));
+    expect(draw(report({ timesShown: 1, showingsTotal: 2, showings: [showing(), showing()] }))).not.toContain(latest(2, 1));
   });
 
   it("the empty report: the empty sentence and no card; a frame-less showing the placeholder, a framed one its image", () => {
@@ -213,5 +225,86 @@ describe("the figures and the list", () => {
   it("a sponsor with no logo gets its initials; one with a logo its image, as stored", () => {
     expect(draw(report())).toContain(">MB<");
     expect(draw(report({ sponsor: { name: "Meridian Bank", logoUrl: "https://cdn.example/mb.png" } }))).toContain('src="https://cdn.example/mb.png"');
+  });
+});
+
+// Sponsor airtime, plan T6 (D12; owner pick R69, mock `2026-11-30_airtime-t7-showings-picks` section 1 Option A, layout
+// only): a phone showing carries its verdict as a text line UNDER the on-screen time; a compositor showing carries none (its
+// frame is its proof). The keys and the English words are the plan's own (T6 "Copy"), typed here - never read from the view.
+const VERDICT_KEYS = {
+  proven: "sponsorReport.showing.verdict.proven",
+  unproven: "sponsorReport.showing.verdict.unproven",
+  not_in_video: "sponsorReport.showing.verdict.notInVideo",
+} as const;
+const PLAN_EN = {
+  proven: "Proven by a picture of the score graphics",
+  unproven: "Not proven",
+  not_in_video: "Not in the video \u2014 not counted",
+} as const;
+const verdictLines = (html: string) => [...html.matchAll(/<p data-testid="report-verdict" data-verdict="([a-z_]+)"[^>]*>(.*?)<\/p>/g)];
+
+describe("the verdict line (T6, D12, R69)", () => {
+  it("each phone verdict says the plan's own words under the time, a compositor showing says none (count 4)", () => {
+    const verdicts: AiringVerdict[] = ["proven", "unproven", "not_in_video", "compositor"];
+    let checked = 0;
+    for (const verdict of verdicts) {
+      const html = draw(report({ showings: [showing({ verdict })] }));
+      const lines = verdictLines(html);
+      if (verdict === "compositor") {
+        expect(lines, "a compositor showing carries no verdict").toEqual([]);
+        for (const key of Object.values(VERDICT_KEYS)) expect(html, key).not.toContain(esc(t(en, key)));
+      } else {
+        expect(t(en, VERDICT_KEYS[verdict]), `the plan's English for ${verdict}`).toBe(PLAN_EN[verdict]);
+        expect(lines.map((m) => m[1]), verdict).toEqual([verdict]);
+        expect(lines[0]![2], verdict).toContain(`>${esc(t(en, VERDICT_KEYS[verdict]))}</span>`);
+        // R69: a line UNDER the time - after the time in the card, before the day - never on the picture.
+        const time = html.indexOf(esc(t(en, "sponsorReport.showing.onScreen", { duration: fmtOnScreen("en", 8_000) })));
+        expect(time, "premise: the time is drawn").toBeGreaterThan(0);
+        expect(lines[0]!.index!, `${verdict}: under the time`).toBeGreaterThan(time);
+        expect(lines[0]!.index!, `${verdict}: above the day`).toBeLessThan(html.indexOf("<time "));
+        expect(html.indexOf("report-frame-missing"), `${verdict}: the picture's box comes first`).toBeLessThan(lines[0]!.index!);
+      }
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the line wraps and never truncates: min-w-0 on the line, no truncate, its icon hidden from a reader", () => {
+    const html = draw(report({ showings: [showing({ verdict: "not_in_video" })] }));
+    const [line] = verdictLines(html);
+    expect(line, "premise: the line is drawn").toBeDefined();
+    const tag = html.slice(line!.index!, html.indexOf(">", line!.index!) + 1);
+    expect(tag).toMatch(/class="[^"]*\bmin-w-0\b/);
+    expect(tag).not.toMatch(/\btruncate\b/);
+    expect(line![2]).toMatch(/^<svg[^>]*aria-hidden="true"/);
+  });
+
+  // THE OPEN STATE (owner question open, 2026-12-01). Built per the plan (D12): an open phone showing says its verdict as it
+  // stands, so "Not proven" sits beside "Still being counted" until its picture lands. If the owner takes the recommendation
+  // (only "Still being counted" until it closes), `OPEN_SHOWING_SAYS_VERDICT` flips and THIS test flips with it.
+  it("an OPEN phone showing says its verdict as it stands, beside Still being counted; an open compositor showing says none", () => {
+    expect(shownVerdict({ verdict: "unproven", onScreenMs: null })).toBe("unproven");
+    expect(shownVerdict({ verdict: "proven", onScreenMs: null })).toBe("proven");
+    expect(shownVerdict({ verdict: "compositor", onScreenMs: null })).toBeNull();
+    const html = draw(report({ showings: [showing({ verdict: "unproven", onScreenMs: null })] }));
+    expect(html).toContain(esc(t(en, "sponsorReport.showing.open")));
+    expect(verdictLines(html).map((m) => m[1])).toEqual(["unproven"]);
+    expect(verdictLines(draw(report({ showings: [showing({ verdict: "compositor", onScreenMs: null })] })))).toEqual([]);
+  });
+
+  it("every locale says each verdict in its own words, never English in another locale (3 x 4, counted)", async () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const ui = await getDictionary(locale, "ui");
+      for (const verdict of ["proven", "unproven", "not_in_video"] as const) {
+        const key = VERDICT_KEYS[verdict];
+        expect(t(ui, key), `${locale} ${key} exists`).not.toBe(key);
+        if (locale !== "en") expect(t(ui, key), `${locale} ${key} is translated`).not.toBe(t(en, key));
+        const html = renderToStaticMarkup(<SponsorReportView report={report({ showings: [showing({ verdict })] })} ui={ui} locale={locale} />);
+        expect(verdictLines(html)[0]?.[2], `${locale} ${verdict}`).toContain(`>${esc(t(ui, key))}</span>`);
+        checked++;
+      }
+    }
+    expect(checked).toBe(12);
   });
 });

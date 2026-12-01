@@ -114,13 +114,33 @@ export function linkWindow(from: string, to: string): { from: Date; to: Date } {
  *  visitor (a season can hold hundreds of showings). */
 export const REPORT_SHOWINGS_MAX = 48;
 
+/** What proves a showing (sponsor airtime, capture spec 2026-11-30 §6.2.4; web plan T6): the credited view's own word
+ *  (`sponsor_airings_credited.verdict`, V566), never computed here. A compositor showing's frame is its proof; a phone
+ *  showing is `proven` by a stored picture of the score graphics with time in the video, `unproven` with no picture (or no
+ *  proof yet), and `not_in_video` when the phone says the card never reached the video (listed, never counted). */
+export type AiringVerdict = "compositor" | "proven" | "unproven" | "not_in_video";
+
+/** The view's verdict words, every one (pinned against V566's own case in lib/__tests__/sponsor-report.test.ts). */
+export const AIRING_VERDICTS: readonly AiringVerdict[] = ["compositor", "proven", "unproven", "not_in_video"];
+
+/** The view's word as a verdict. Any other word is refused by name: a verdict a later migration adds must reach the card
+ *  through a decision here, never as a missing label or a wrong one. */
+export function airingVerdictOf(word: string): AiringVerdict {
+  const verdict = AIRING_VERDICTS.find((v) => v === word);
+  if (verdict === undefined) throw new RangeError(`sponsor report: the credited view answered an unknown verdict ${JSON.stringify(word)}`);
+  return verdict;
+}
+
 /** One showing on the public report (S14; spec §5.2): the card on air once. */
 export interface SponsorReportShowing {
   airingId: string;
   startedAt: string;
-  /** Time on screen of a CLOSED airing; null while it is still open (on air, or its session not closed): never measured to
-   *  now, and it adds nothing to the report's total (S13's rule). */
+  /** Time on screen of a CLOSED airing, as credited (`credited_ms`: a phone showing trimmed to its broadcast and to its
+   *  proof's time in the video); null while it is still open (on air, or its session not closed) — the card says "Still
+   *  being counted", while its elapsed credit already counts in the report's total (plan D12). */
   onScreenMs: number | null;
+  /** The credited view's verdict (plan D12: a compositor showing carries no label; a phone showing carries one). */
+  verdict: AiringVerdict;
   /** The match it aired in, its sides' public names (null for an empty seat); null when the fixture has since been deleted. */
   match: { home: string | null; away: string | null } | null;
   /** The break it filled (a `naturalBreaks` kind), null for a scene carousel showing. */
@@ -145,10 +165,14 @@ export interface SponsorReport {
   competition: string | null;
   /** The instant the figures were read at (ISO). */
   asOf: string;
-  /** Every showing in the period, open ones included (S13's "times shown"). */
+  /** The period's COUNTED showings (`counts_as_shown`): every compositor showing, open ones included, and a phone showing
+   *  only when it credits time. A not-in-video showing, or one outside its broadcast, is listed but not counted. */
   timesShown: number;
-  /** Σ time on screen of the period's CLOSED showings. */
+  /** Σ credited time on screen of the period's showings (`credited_ms`): a closed showing's credit, and an open one's elapsed
+   *  time so far, at most its hold. */
   onScreenMs: number;
+  /** Every showing in the period, counted or not: what the list draws from (its "latest N of M"). */
+  showingsTotal: number;
   /** Null: viewer counts (PR B) are deferred (owner ruling 2026-11-01). Shown as "Coming soon", never a dash or 0. */
   viewerImpressions: number | null;
   /** Spec §5.2's "visits from the stream": the sponsor's `sponsor_clicks` with source `stream` in the period - never the

@@ -19,8 +19,9 @@
 //   - the Overview listing:  archive spec D15 and the Overview's own contract (`sponsorOverview`'s doc, server/sponsors/report.ts):
 //     a sponsor is listed in a competition's Overview when its scope reaches the competition (the whole org, or that competition)
 //     and it is not archived - whatever its deal's state, so a sponsor hidden from the stream and the strip (a deal waiting, or
-//     ended) is still listed - and an ARCHIVED one only while it has airings or clicks in the period. The matrix writes neither,
-//     so that second arm is never met here (a KNOWN GAP, said in the test file's header). The scope the sponsor holds at the end
+//     ended) is still listed - and an ARCHIVED one only while it has COUNTED showings (sponsor airtime plan D18:
+//     `counts_as_shown` in the credited view) or clicks in the period. The matrix writes neither, so that second arm is never
+//     met here (a KNOWN GAP, said in the test file's header; report-overview.test.ts "D18" pins it). The scope the sponsor holds at the end
 //     of the script is the spec's: a LIVE deal's scope (§5.3), the whole org after every deal ended (D8's reset), the whole org
 //     while a deal waits or is queued (nothing of it reaches the sponsor yet, §8a);
 //   - write off:  spec §5.2 / archive spec D9 - only an OFFLINE invoice still due after its deal ran out (`expired`) is waived;
