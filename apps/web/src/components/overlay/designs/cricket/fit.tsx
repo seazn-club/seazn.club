@@ -51,16 +51,24 @@ export function fitTo(measureAt: (scale: number) => { client: number; scroll: nu
  * A one-line text that fits its box: `--cx-fit` scales the font size its class declares (`cricket.css`). `target` names a
  * descendant to measure instead of the span itself — for a component this design draws but does not own (the title
  * lockup's name, `sponsor-card.tsx`), which keeps its own ellipsis and reads the inherited `--cx-fit`.
+ *
+ * `exact` (default off — every other caller measures as before) reads the FRACTIONAL widths instead of `scrollWidth` and
+ * `clientWidth`. Those two are ROUNDED integers, so a line up to a pixel over its box still reads as fitting at an early
+ * scale — and the browser, which compares the real fractions, then ellipsises its last letters with room left to shrink (the
+ * sponsor looks' fixed boxes: a 507.11px line in a 507.02px box cut "LTD" to "L…" at 85 %). It is for a box with no padding or
+ * border of its own, that a fixed width holds: the text's width is its content range's, the box's its own rect's.
  */
 export function Fit({
   className,
   testId,
   target,
+  exact = false,
   children,
 }: {
   className: string;
   testId?: string;
   target?: string;
+  exact?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -80,7 +88,10 @@ export function Fit({
       apply(
         fitTo((scale) => {
           apply(scale);
-          return { client: box.clientWidth, scroll: box.scrollWidth };
+          if (!exact) return { client: box.clientWidth, scroll: box.scrollWidth };
+          const range = document.createRange();
+          range.selectNodeContents(box);
+          return { client: box.getBoundingClientRect().width, scroll: range.getBoundingClientRect().width };
         }),
       );
       fittedAt = el.clientWidth;
@@ -96,7 +107,7 @@ export function Fit({
       live = false;
       resized?.disconnect();
     };
-  }, [children, target]);
+  }, [children, target, exact]);
   return (
     <span ref={ref} className={`cx-fit ${className}`} data-testid={testId} data-fit-target={target}>
       {children}

@@ -33,6 +33,7 @@ type Fit = typeof import("../src/components/overlay/designs/cricket/fit");
 type Gallery = typeof import("../src/components/overlay/gallery-matrix");
 type Ledgers = typeof import("../src/lib/__tests__/_cricket-ledger");
 type Cards = typeof import("../src/components/overlay/designs/cricket/__tests__/_card-frames");
+type Sponsors = typeof import("../src/components/overlay/designs/cricket/__tests__/_sponsor-frames");
 
 const SRC = "/src/components/overlay";
 let harness: Harness;
@@ -41,7 +42,9 @@ let FIT: Fit;
 let GALLERY: Gallery;
 let LEDGER: Ledgers;
 let C: Cards;
+let SP: Sponsors;
 let LOCKUP_CSS: string;
+let SPONSOR_CSS: string;
 
 test.use({
   viewport: { width: 1920, height: 1080 },
@@ -56,7 +59,9 @@ test.beforeAll(async () => {
   GALLERY = await harness.load<Gallery>(`${SRC}/gallery-matrix.ts`);
   LEDGER = await harness.load<Ledgers>("/src/lib/__tests__/_cricket-ledger.ts");
   C = await harness.load<Cards>(`${SRC}/designs/cricket/__tests__/_card-frames.ts`);
+  SP = await harness.load<Sponsors>(`${SRC}/designs/cricket/__tests__/_sponsor-frames.ts`);
   LOCKUP_CSS = lockupRules();
+  SPONSOR_CSS = sponsorRules();
 });
 test.afterAll(async () => {
   await harness.close();
@@ -73,6 +78,22 @@ function lockupRules(): string {
     if (!joined.includes(sel)) throw new Error(`harness: globals.css declares no \`${sel}\` rule — the lockup rows would run unstyled`);
   }
   return joined;
+}
+
+/** The core's bare `.ovl-sponsor-logo`, `.ovl-sponsor-mono` and `.ovl-sponsor-link` rules, verbatim out of `app/globals.css`
+ *  (T6b slice 3): the sponsor looks keep those class names for the e2e hooks, so in the product those rules sit UNDER the
+ *  design's own and the rows must run with them there — a design rule that only wins in an unstyled page is no proof. The
+ *  card, slot and text rules are not injected: the looks carry no `ovl-sponsor-card`, `-slot` or `-text` class. */
+function sponsorRules(): string {
+  const css = readFileSync(join(WEB_ROOT, "src/app/globals.css"), "utf8");
+  const rules = ["logo", "mono", "link"].map((part) => {
+    const head = `.ovl-sponsor-${part} {`;
+    const at = css.indexOf(`\n${head}`);
+    if (at < 0) throw new Error(`harness: globals.css declares no bare \`${head}\` rule — the sponsor rows would run without the core's cascade`);
+    const from = at + 1;
+    return css.slice(from, css.indexOf("}", from) + 1);
+  });
+  return rules.join("\n");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -158,6 +179,7 @@ async function open(page: Page): Promise<void> {
   await page.goto(harness.url);
   await page.waitForFunction(() => (window as unknown as Partial<HarnessApi>).__ready === true);
   await page.addStyleTag({ content: LOCKUP_CSS });
+  await page.addStyleTag({ content: SPONSOR_CSS });
   // The root is `pointer-events: none` (it draws only); the visibility probe needs to hit what it measures.
   await page.addStyleTag({ content: "* { pointer-events: auto !important; }" });
   expect(errors, "the harness page threw").toEqual([]);
@@ -1333,5 +1355,255 @@ test("T6b-11 scene cards paint on their own plate only — the video shows throu
   }
   report("T6b-11", `${kinds} cards, ${bands} bands compared; ${bad.length} painted`);
   expect(kinds, "anti-vacuity: seven cards").toBe(7);
+  expect(bad).toEqual([]);
+});
+
+// =====================================================================================================================
+// T6b slice 3 — the sponsor looks (R10, §6.5; R23; D9). Every frame is the planner's own airing through the moments' mapper
+// and the core's `onAirOf` (`_sponsor-frames.ts`), drawn by the real design with the real `cricket.css` and the core's own
+// bare `.ovl-sponsor-logo/-mono/-link` rules under it (so the design's rules are proven against the cascade the product has).
+//
+// EXPECTED BOXES. Gold, silver and partner sit at the design's DECLARED sponsor slots (`sponsorSlots`: banner 1008 x 142, lower
+// third 648 x 101, chip 516 x 77, all left 48 / bottom 192); the title banner is the plan's pinned placement (the approved
+// mock, plan "Pinned placements": full width, bottom 185, 180 tall) — the one box typed here, named where it appears.
+type SponsorCardT = ReturnType<Sponsors["fullCard"]>;
+type Tier = "title" | "gold" | "silver" | "partner";
+const TITLE_BANNER = { left: 0, width: 1920, bottom: 185, height: 180 };
+const LOOK_AT: readonly { look: Tier; size: "major" | "minor" }[] = [
+  { look: "title", size: "major" },
+  { look: "gold", size: "minor" },
+  { look: "silver", size: "minor" },
+  { look: "partner", size: "minor" },
+];
+const sponsorFrame = (card: SponsorCardT, size: "major" | "minor", locale: string): OverlayFrame =>
+  quiet(() => SP.sponsorOn(SP.sponsorLedger(), card, { msg: F.msgOf(locale), breakKind: SP.cricketBreakOf(size) }));
+const sponsorSlotsOf = async () => (await scenesKit()).DESIGN.CRICKET_DESIGN.sponsorSlots;
+
+interface LookProbe {
+  slot: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  card: { left: number; top: number; right: number; bottom: number };
+  /** `content` / `box`: the text's own width and its box's, both FRACTIONAL (`scrollWidth` and `clientWidth` are rounded
+   *  integers, so a line a fraction of a pixel over still reads as fitting — and the ellipsis then cuts its last letters). */
+  name: FitBox & { textOverflow: string; overflowX: string; whiteSpace: string; content: number; box: number };
+  kicker: { text: string; size: number; clipped: boolean } | null;
+  link: { text: string; size: number; clipped: boolean } | null;
+  logo: boolean;
+  mono: string | null;
+  look: string | null;
+  pageScroll: number;
+}
+const readLook = (page: Page): Promise<LookProbe> =>
+  page.evaluate(() => {
+    const one = (id: string): HTMLElement => {
+      const all = document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`);
+      if (all.length !== 1) throw new Error(`expected one ${id}, found ${all.length}`);
+      return all[0]!;
+    };
+    const rect = (el: HTMLElement) => {
+      const b = el.getBoundingClientRect();
+      return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };
+    };
+    const slot = one("ovl-sponsor-slot");
+    const card = one("ovl-sponsor-card");
+    const name = one("cricket-sponsor-name");
+    const cs = getComputedStyle(name);
+    const raw = getComputedStyle(name).getPropertyValue("--cx-fit").trim();
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const side = (id: string) => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      return el === null ? null : { text: (el.textContent ?? "").trim(), size: Number.parseFloat(getComputedStyle(el).fontSize), clipped: el.scrollWidth > el.clientWidth + 0.5 };
+    };
+    return {
+      slot: rect(slot),
+      card: rect(card),
+      name: {
+        id: "cricket-sponsor-name",
+        text: (name.textContent ?? "").trim(),
+        fit: raw === "" ? 1 : Number.parseFloat(raw),
+        scroll: name.scrollWidth,
+        client: name.clientWidth,
+        textOverflow: cs.textOverflow,
+        overflowX: cs.overflowX,
+        whiteSpace: cs.whiteSpace,
+        content: range.getBoundingClientRect().width,
+        box: name.getBoundingClientRect().width,
+      },
+      kicker: side("cricket-sponsor-kicker"),
+      link: side("ovl-sponsor-link"),
+      logo: card.querySelector("img.ovl-sponsor-logo") !== null,
+      mono: card.querySelector(".ovl-sponsor-mono")?.textContent ?? null,
+      look: card.getAttribute("data-look"),
+      pageScroll: Math.max(document.documentElement.scrollWidth, document.getElementById("stage")!.scrollWidth),
+    };
+  });
+
+test("T6b-12 sponsor looks — 1920: each look in its measured box (title banner 1920 x 180 at bottom 185; gold at 48 / 192 <= 1008; silver 648 x 101; chip 516 x 77), every text >= 30 px (or FIT >= 75 %), nothing overflows; logo and logo-less cards, the stress name, four locales", async ({ page }) => {
+  await open(page);
+  const slots = await sponsorSlotsOf();
+  const t = newTally();
+  const full = (tier: Tier): SponsorCardT => SP.fullCard(tier);
+  const plain = (tier: Tier): SponsorCardT => SP.plainCard(tier, { name: SP.fullCard(tier).name });
+  let looks = 0;
+  let kickers = 0;
+  let logos = 0;
+  let monos = 0;
+  let links = 0;
+  const bad: string[] = [];
+  for (const { look, size } of LOOK_AT) {
+    for (const locale of LOCALES) {
+      const cards: [string, SponsorCardT][] = [
+        ["gallery card", full(look)],
+        ["no logo, no link", plain(look)],
+        ["stress name", SP.fullCard(look, { name: SP.KESTREL })],
+        ["80 characters", SP.fullCard(look, { name: SP.WITNESS_NAME })],
+      ];
+      for (const [what, card] of cards) {
+        const label = `${look} · ${what} · ${locale}`;
+        const at =
+          look === "title" ? { left: TITLE_BANNER.left, bottom: TITLE_BANNER.bottom, width: TITLE_BANNER.width } : look === "gold" ? { left: slots.banner.x, bottom: CANVAS_H - (slots.banner.y + slots.banner.height) } : look === "silver" ? { left: slots.lower_third.x, bottom: CANVAS_H - (slots.lower_third.y + slots.lower_third.height), width: slots.lower_third.width } : { left: slots.chip.x, bottom: CANVAS_H - (slots.chip.y + slots.chip.height), width: slots.chip.width };
+        await checkCard(page, "T6b-12", label, sponsorFrame(card, size, locale), locale, "ovl-sponsor-slot", at, t);
+        const p = await readLook(page);
+        looks++;
+        // The look the card drew, and its height: the title banner's 180, the fixed boxes' declared height, the gold banner's
+        // content (the declared slot's 142, to a pixel — the plate, the padding and the rail add up to it).
+        if (p.look !== look) bad.push(`${label}: drawn as the ${p.look} look`);
+        const wantH = look === "title" ? TITLE_BANNER.height : look === "gold" ? slots.banner.height : look === "silver" ? slots.lower_third.height : slots.chip.height;
+        const tolH = look === "gold" ? 1 : 0.5;
+        if (Math.abs(p.slot.height - wantH) > tolH) bad.push(`${label}: height ${p.slot.height.toFixed(2)}, declared ${wantH}`);
+        if (look === "gold" && p.slot.width > slots.banner.width + 0.5) bad.push(`${label}: wider than the declared banner slot: ${p.slot.width.toFixed(1)} > ${slots.banner.width}`);
+        // The card fills its slot (no gap the video would show through, nothing the slot clips).
+        for (const edge of ["left", "right", "top", "bottom"] as const) {
+          if (Math.abs(p.card[edge] - p.slot[edge]) > 0.5) bad.push(`${label}: the card's ${edge} ${p.card[edge].toFixed(1)} is not its slot's ${p.slot[edge].toFixed(1)}`);
+        }
+        bad.push(...cutAboveFloor(label, p.name));
+        if (p.pageScroll > 1920 + 0.5) bad.push(`${label}: the page scrolls horizontally (${p.pageScroll}px)`);
+        // The kicker is the title banner's alone, in the locale's own words, whole.
+        if (look === "title") {
+          const word = F.dictOf(locale)["overlay.sponsor.titleSponsor"];
+          if (p.kicker === null || p.kicker.text !== word) bad.push(`${label}: kicker ${JSON.stringify(p.kicker?.text)}, wanted ${JSON.stringify(word)}`);
+          else if (p.kicker.clipped) bad.push(`${label}: the kicker is clipped`);
+          if (p.kicker !== null && p.kicker.size < D9_MIN_PX - 0.05) bad.push(`${label}: the kicker is ${p.kicker.size}px`);
+          kickers++;
+        } else if (p.kicker !== null) bad.push(`${label}: a ${look} look drew a kicker`);
+        // The face: a logo or the first letter, and the short link where there is a code.
+        if (card.logoUrl) {
+          if (!p.logo || p.mono !== null) bad.push(`${label}: wanted the logo alone (logo ${p.logo}, letter ${p.mono})`);
+          logos++;
+        } else {
+          if (p.logo || p.mono === null || p.mono === "") bad.push(`${label}: wanted the first letter alone (logo ${p.logo}, letter ${JSON.stringify(p.mono)})`);
+          monos++;
+        }
+        if (card.shortCode) {
+          if (p.link === null || p.link.clipped) bad.push(`${label}: the short link is ${p.link === null ? "missing" : "clipped"}`);
+          links++;
+        } else if (p.link !== null) bad.push(`${label}: a link with no code`);
+      }
+    }
+  }
+  report("T6b-12", `${looks} looks measured; ${kickers} kickers, ${logos} logos, ${monos} first letters, ${links} links`);
+  expect(looks, "anti-vacuity: four looks x four locales x four cards").toBe(4 * LOCALES.length * 4);
+  expect(kickers, "the title banner's kicker, in every locale and card").toBe(LOCALES.length * 4);
+  expect(logos + monos, "every look drew a face").toBe(looks);
+  expect(links, "links where there was a code").toBeGreaterThan(0);
+  t.bad.push(...bad);
+  finish("T6b-12", t);
+});
+
+interface Growth {
+  name: string;
+  width: number;
+  probe: LookProbe;
+}
+async function growthOf(page: Page, look: Tier, names: readonly string[], size: "major" | "minor"): Promise<Growth[]> {
+  const out: Growth[] = [];
+  for (const name of names) {
+    await draw(page, { ...sponsorFrame(SP.fullCard(look, { name }), size, "en"), reducedMotion: true }, "en", { fresh: true });
+    const probe = await readLook(page);
+    out.push({ name, width: probe.slot.width, probe });
+    report("T6b-13", `${look} · ${name.length} chars: slot ${probe.slot.width.toFixed(1)}px, name fit ${probe.name.fit.toFixed(3)}, scroll ${probe.name.scroll} / client ${probe.name.client}`);
+  }
+  return out;
+}
+/** What a name did in its box: drawn whole, shrunk by FIT, or shrunk to the floor and still cut (ellipsised). The cut is read
+ *  off the FRACTIONAL widths (the browser ellipsises a line the rounded integers call fitting). */
+type NameState = "whole" | "shrunk" | "ellipsised";
+const SUBPIXEL = 0.02;
+const isCut = (n: LookProbe["name"]): boolean => n.content > n.box + SUBPIXEL;
+const stateOf = (n: LookProbe["name"]): NameState => (isCut(n) ? "ellipsised" : n.fit < 1 - FLOOR_TOL ? "shrunk" : "whole");
+/** A name the browser ellipsises while FIT has room left to shrink it (above the floor): the line is cut for a fraction of a pixel. */
+const cutAboveFloor = (label: string, n: LookProbe["name"]): string[] =>
+  isCut(n) && n.fit > FIT.FIT_FLOOR + FLOOR_TOL ? [`${label}: ellipsised at FIT ${n.fit.toFixed(3)}, above the ${FIT.FIT_FLOOR} floor — text ${n.content.toFixed(2)}px in a ${n.box.toFixed(2)}px box`] : [];
+const STATE_ORDER: readonly NameState[] = ["whole", "shrunk", "ellipsised"];
+/** Names of growing length: the same sponsor, each a longer name (the gallery's own two stress names among them). */
+const GROWING_NAMES = () => ["Acme", "Harbourside Supplies", "Harbourside Building Supplies", "Kestrel Tyres & Auto Services", SP.KESTREL, SP.WITNESS_NAME];
+
+test("T6b-13 R23 — the gold banner grows with its name up to 1008 and no further, the name then shrinks (FIT, to 75 %), and only then is it ellipsised; the title banner (full width), silver and chip (fixed boxes) the same order", async ({ page }) => {
+  await open(page);
+  const slots = await sponsorSlotsOf();
+  const cap = slots.banner.width;
+  expect(FIT.FIT_FLOOR, "the ruling's floor (R23, Batch 3): 75 %").toBe(0.75);
+  const bad: string[] = [];
+  const names = GROWING_NAMES();
+  expect(names.map((n) => n.length), "premise: the names grow").toEqual([...names.map((n) => n.length)].sort((a, b) => a - b));
+
+  // Gold: sized by its content up to the cap.
+  const gold = await growthOf(page, "gold", names, "minor");
+  const uncapped = gold.filter((g) => g.width < cap - 1);
+  const capped = gold.filter((g) => g.width >= cap - 1);
+  expect(uncapped.length, "premise: some names are short enough for the banner to grow with them").toBeGreaterThanOrEqual(2);
+  expect(capped.length, "premise: some names are long enough to reach the cap").toBeGreaterThanOrEqual(2);
+  for (let i = 1; i < gold.length; i++) {
+    if (gold[i]!.width < gold[i - 1]!.width - 0.5) bad.push(`gold: ${gold[i]!.name.length} chars is narrower (${gold[i]!.width.toFixed(1)}) than ${gold[i - 1]!.name.length} chars (${gold[i - 1]!.width.toFixed(1)})`);
+  }
+  for (let i = 1; i < uncapped.length; i++) {
+    if (!(uncapped[i]!.width > uncapped[i - 1]!.width + 1)) bad.push(`gold: the banner did not grow from ${uncapped[i - 1]!.name.length} to ${uncapped[i]!.name.length} chars (${uncapped[i - 1]!.width.toFixed(1)} -> ${uncapped[i]!.width.toFixed(1)})`);
+  }
+  for (const g of gold) {
+    if (g.width > cap + 0.5) bad.push(`gold: ${g.name.length} chars is ${g.width.toFixed(1)}px wide, past the ${cap}px cap`);
+  }
+  // Grown, not shrunk: a name that fits the cap is drawn at full size (the box grew instead of the font shrinking).
+  for (const g of uncapped) {
+    if (g.probe.name.fit < 1 - FLOOR_TOL) bad.push(`gold: ${g.name.length} chars shrank (--cx-fit ${g.probe.name.fit.toFixed(3)}) at ${g.width.toFixed(1)}px, below the ${cap}px cap — the banner should have grown first`);
+    if (isCut(g.probe.name)) bad.push(`gold: ${g.name.length} chars is cut at ${g.width.toFixed(1)}px, below the cap`);
+  }
+  // At the cap the font shrinks (never past the floor), and only the 80-character name is cut.
+  const stress = gold.find((g) => g.name === SP.KESTREL)!;
+  report("T6b-13", `gold stress name: slot ${stress.width.toFixed(1)}px, fit ${stress.probe.name.fit.toFixed(3)}`);
+  if (!(stress.width >= cap - 1)) bad.push(`gold: the stress name did not reach the cap (${stress.width.toFixed(1)})`);
+  if (!(stress.probe.name.fit < 1 - FLOOR_TOL && stress.probe.name.fit >= FIT.FIT_FLOOR - FLOOR_TOL)) bad.push(`gold: the stress name's FIT ${stress.probe.name.fit.toFixed(3)} is not in [floor, 1)`);
+  if (isCut(stress.probe.name)) bad.push(`gold: the stress name is ellipsised at FIT ${stress.probe.name.fit.toFixed(3)}, above the floor`);
+  if (stateOf(stress.probe.name) !== "shrunk") bad.push(`gold: the stress name should be shrunk, not ${stateOf(stress.probe.name)}`);
+
+  // Every look: whole, then shrunk, then ellipsised — in that order as the name grows; the 80-character name is cut at the floor.
+  const lookStates = new Map<Tier, NameState[]>();
+  lookStates.set("gold", gold.map((g) => stateOf(g.probe.name)));
+  for (const g of gold) bad.push(...cutAboveFloor(`gold · ${g.name.length} chars`, g.probe.name));
+  for (const [look, size] of [["title", "major"], ["silver", "minor"], ["partner", "minor"]] as const) {
+    const g = await growthOf(page, look, names, size);
+    lookStates.set(look, g.map((x) => stateOf(x.probe.name)));
+    const witness = g[g.length - 1]!.probe.name;
+    if (look === "title" && g.some((x) => Math.abs(x.width - TITLE_BANNER.width) > 0.5)) bad.push(`title: the banner is not the full width: ${g.map((x) => x.width.toFixed(1)).join(", ")}`);
+    if (look !== "title" && g.some((x) => Math.abs(x.width - (look === "silver" ? slots.lower_third.width : slots.chip.width)) > 0.5)) bad.push(`${look}: not a fixed box: ${g.map((x) => x.width.toFixed(1)).join(", ")}`);
+    for (const x of g) bad.push(...breaches(`${look} · ${x.name.length} chars`, [x.probe.name]), ...cutAboveFloor(`${look} · ${x.name.length} chars`, x.probe.name));
+    if (Math.abs(witness.fit - FIT.FIT_FLOOR) > FLOOR_TOL) bad.push(`${look}: the 80-character name is at FIT ${witness.fit.toFixed(3)}, not the floor`);
+  }
+  let ellipsised = 0;
+  let orders = 0;
+  for (const [look, states] of lookStates) {
+    const ranks = states.map((s) => STATE_ORDER.indexOf(s));
+    if (ranks.some((r, i) => i > 0 && r < ranks[i - 1]!)) bad.push(`${look}: a longer name was drawn less cut than a shorter one: ${states.join(" > ")}`);
+    if (states[states.length - 1] !== "ellipsised") bad.push(`${look}: the 80-character name is ${states[states.length - 1]}, not ellipsised`);
+    else ellipsised++;
+    if (states[0] !== "whole") bad.push(`${look}: the 4-character name is ${states[0]}, not whole`);
+    orders++;
+  }
+  // The cut is an ellipsis on a single line (what `.cx-fit` declares), read off the DOM of the witness, not assumed.
+  await draw(page, { ...sponsorFrame(SP.fullCard("gold", { name: SP.WITNESS_NAME }), "minor", "en"), reducedMotion: true }, "en", { fresh: true });
+  const w = await readLook(page);
+  if (w.name.textOverflow !== "ellipsis" || w.name.overflowX !== "hidden" || w.name.whiteSpace !== "nowrap") bad.push(`the witness is cut by ${w.name.textOverflow} / ${w.name.overflowX} / ${w.name.whiteSpace}, not an ellipsis on one line`);
+  report("T6b-13", `${orders} looks ordered whole > shrunk > ellipsised; ${ellipsised} ellipsise the 80-character name; ${bad.length} breach(es)`);
+  expect(orders, "anti-vacuity: four looks").toBe(4);
+  expect(ellipsised, "anti-vacuity: the 80-character name is cut in every look").toBe(4);
   expect(bad).toEqual([]);
 });
