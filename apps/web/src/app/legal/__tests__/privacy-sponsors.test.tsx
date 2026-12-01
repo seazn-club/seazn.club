@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 // R4 sponsors on stream, final review 2 m10: the privacy page says what the sponsor features keep, as they behave TODAY.
 //   - Proof-of-play stills (S9): one still of the composed stream a moment after a sponsor card airs; it can show players.
 //     Kept in the private `sponsor-frames` bucket with the showing's record (sponsor_airing_frames, keyed by the session),
-//     shown only through the sponsor report link (S13/S14: created and revoked by the org) as a signed url
-//     (REPORT_FRAME_TTL_SEC). Deleting the sponsor cascades its LINKS (V492) but sets the airing's sponsor null and leaves
-//     the airing and its frame: nothing shows it again, and it is not deleted then. It goes with the organisation (V492:
+//     shown through the sponsor report link (S13/S14: created and revoked by the org) and, since airtime T7, to the org's
+//     members in the hub (below), each as a signed url (REPORT_FRAME_TTL_SEC). Deleting the sponsor cascades its LINKS (V492)
+//     but sets the airing's sponsor null and leaves the airing and its frame: the hub withholds it (R66), so nothing shows it
+//     again, and it is not deleted then. It goes with the organisation (V492:
 //     org cascade, the tombstone drain removes the object), and a frame no airing row names is purged by the first daily
 //     relay sweep that finds its session ended more than ORPHAN_FRAME_GRACE_MS ago (purgeOrphanFrames, step 7d): so
 //     WITHIN the grace plus one sweep period (fix batch 3, B2 - the page used to say "one day after", the grace alone).
