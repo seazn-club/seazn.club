@@ -100,7 +100,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">13. Changes</h2>
-            <p>We will notify you of material changes by email at least 14 days before they take effect. Continued use after that date constitutes acceptance.</p>
+            <p>We will tell you by email or in the app before significant changes take effect. Continued use after that date constitutes acceptance.</p>
           </section>
 
           <section>
