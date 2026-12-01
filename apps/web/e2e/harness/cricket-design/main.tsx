@@ -17,6 +17,9 @@ export type FrameJson = Omit<OverlayFrame, "msg">;
 export interface RenderOpts {
   /** Unmount the previous root and mount a new one (a page load, rather than a poll's re-render). */
   fresh?: boolean;
+  /** The card region the core hands a scene card (`--ovl-card-x/y/w/h`, canvas px — what `overlay-core.tsx` writes on
+   *  `.ovl-canvas`). Set or cleared on EVERY render, so a row never inherits the last one's region. */
+  region?: { x: number; y: number; width: number; height: number } | null;
 }
 export interface HarnessApi {
   __render: (frame: FrameJson, dict: Record<string, string>, opts?: RenderOpts) => Promise<void>;
@@ -42,6 +45,10 @@ async function render(frame: FrameJson, dict: Record<string, string>, opts: Rend
     stage.replaceChildren();
   }
   root ??= createRoot(stage);
+  for (const [name, key] of [["--ovl-card-x", "x"], ["--ovl-card-y", "y"], ["--ovl-card-w", "width"], ["--ovl-card-h", "height"]] as const) {
+    if (opts.region === undefined || opts.region === null) stage.style.removeProperty(name);
+    else stage.style.setProperty(name, `${opts.region[key]}px`);
+  }
   const msg: OverlayMsg = (key, vars) => t(dict, key, vars);
   const Design = CRICKET_DESIGN.Component;
   const tree = <Design frame={{ ...frame, msg }} />;

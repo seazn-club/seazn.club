@@ -765,8 +765,8 @@ interface CardProbe {
   /** Elements outside any FIT box whose rect leaves the card's own. */
   escapes: string[];
 }
-const probeCard = (page: Page, testId: string): Promise<CardProbe> =>
-  page.evaluate((id) => {
+const probeCard = (page: Page, testId: string, clipped = ""): Promise<CardProbe> =>
+  page.evaluate(([id, clip]) => {
     const all = document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`);
     const card = all[0];
     const empty = { count: all.length, box: { left: 0, top: 0, right: 0, bottom: 0, width: 0 }, texts: [], fits: [], scaling: [], escapes: [] };
@@ -807,6 +807,8 @@ const probeCard = (page: Page, testId: string): Promise<CardProbe> =>
     const escapes: string[] = [];
     for (const el of card.querySelectorAll<HTMLElement>("*")) {
       if (el.closest(".cx-fit") !== null && !el.classList.contains("cx-fit")) continue;
+      // A clipping window's own children (the countdown's digit columns, ten digits tall in a one-digit window) are not paint.
+      if (clip !== "" && el.parentElement?.closest(clip) != null) continue;
       const b = el.getBoundingClientRect();
       if (b.width === 0 && b.height === 0) continue;
       if (b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5) {
@@ -814,7 +816,7 @@ const probeCard = (page: Page, testId: string): Promise<CardProbe> =>
       }
     }
     return { count: all.length, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }, texts, fits, scaling, escapes };
-  }, testId);
+  }, [testId, clipped] as const);
 
 /** D9: a text is 30 px or more; a FIT box's text has a base of 30 px or more and is at most shrunk to the floor. */
 function undersized(label: string, texts: readonly TextProbe[]): string[] {
@@ -980,4 +982,356 @@ test("T6b-5 match tag — 1920: top-left 48 / 36, <= 1320 wide, >= 30 px (or FIT
     expect(line).toContain(F.STRESS_SIDES[1].name.toUpperCase());
   }
   finish("T6b-5", t);
+});
+
+// =====================================================================================================================
+// T6b slice 2 — the four scene cards at 1920 (plan Task 6b Step 2, browser rows).
+//
+// The frames are the page's own (`_scene-frames.ts`: the real `sceneFor` + `buildFrame` over a real ledger), drawn in the card
+// region the core would hand the card — `cardRegionFor(CRICKET_DESIGN.sceneCardSafeArea)` with no sponsor carousel, and
+// `cardRegionBeside(region, banner)` with one — written by the harness as `--ovl-card-x/y/w/h` exactly as `overlay-core.tsx`
+// writes them. The clock is FIXED (`page.clock.setFixedTime`), so the countdown reads the same `Date.now()` at every mount.
+type Scenes = typeof import("../src/components/overlay/designs/cricket/__tests__/_scene-frames");
+type Geometry = typeof import("../src/components/overlay/canvas-geometry");
+type Design = typeof import("../src/components/overlay/designs/cricket/cricket-design");
+interface Region {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+let loadedScenes: Promise<{ SC: Scenes; GEO: Geometry; DESIGN: Design }> | null = null;
+const scenesKit = (): Promise<{ SC: Scenes; GEO: Geometry; DESIGN: Design }> =>
+  (loadedScenes ??= (async () => ({
+    SC: await harness.load<Scenes>(`${SRC}/designs/cricket/__tests__/_scene-frames.ts`),
+    GEO: await harness.load<Geometry>(`${SRC}/canvas-geometry.ts`),
+    DESIGN: await harness.load<Design>(`${SRC}/designs/cricket/cricket-design.tsx`),
+  }))());
+
+/** The mount instant every scene row's page reads. */
+const T0 = Date.UTC(2026, 11, 1, 18, 0, 0);
+const openAtT0 = async (page: Page): Promise<void> => {
+  await page.clock.setFixedTime(T0);
+  await open(page);
+};
+
+/** The two regions the core can hand a scene card: with no carousel, and beside the banner when there is one. */
+async function sceneRegions(): Promise<{ name: string; box: Region }[]> {
+  const { GEO, DESIGN } = await scenesKit();
+  const full = GEO.cardRegionFor(DESIGN.CRICKET_DESIGN.sceneCardSafeArea);
+  if (full === null) throw new Error("premise: the design leaves the scene card a region");
+  const beside = GEO.cardRegionBeside(full, DESIGN.CRICKET_DESIGN.sponsorSlots.banner);
+  if (beside === null) throw new Error("premise: the banner leaves the scene card a region");
+  return [
+    { name: "no carousel", box: { x: full.x, y: full.y, width: full.width, height: full.height } },
+    { name: "carousel", box: { x: beside.x, y: beside.y, width: beside.width, height: beside.height } },
+  ];
+}
+
+const SCHEDULED_IN_MS = (3 * 3600 + 25 * 60 + 40) * 1000;
+/** Every scene card the design draws, from the page's own frames; `stress` puts the plan's long names on every side. */
+async function sceneFrames(locale: string, stress: boolean): Promise<[string, OverlayFrame][]> {
+  const { SC } = await scenesKit();
+  const o = {
+    locale,
+    slateMeta: LONG_SLATE,
+    ...(stress ? { names: F.STRESS_NAMES, sides: F.STRESS_SIDES } : {}),
+  };
+  const label = stress ? "Wednesday 30 December 2026 · 19:30 GMT+01:00" : "Sun 19:30";
+  return quiet(() => [
+    ["upcoming, counting", SC.startingFrame(T0 + SCHEDULED_IN_MS, { ...o, startLabel: label })],
+    ["upcoming, no start", SC.startingFrame(null, o)],
+    ["result", SC.resultFrame(o)],
+    ["result, abandoned", SC.voidFrame("abandoned", { kind: "no_result" }, o)],
+    ["ended", SC.endedFrame(o)],
+    ["reconnecting, phone", SC.reconnectingFrame("phone", o)],
+    ["reconnecting, compositor", SC.reconnectingFrame("compositor", o)],
+  ]);
+}
+
+interface SceneBoxes {
+  region: Region;
+  wrapper: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  card: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  /** The strip's own plate (`[data-testid="cricket-plate"]`), the real element the floor is measured from. */
+  stripPlate: { top: number } | null;
+}
+const readSceneBoxes = (page: Page, region: Region): Promise<SceneBoxes> =>
+  page.evaluate((region) => {
+    const box = (el: Element | null) => {
+      if (el === null) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const wrapper = box(document.querySelector('[data-testid="cricket-scene"]'));
+    const card = box(document.querySelector('[data-testid="cricket-scene-card"]'));
+    if (wrapper === null || card === null) throw new Error("no scene card on the page");
+    const strip = document.querySelector('[data-testid="cricket-plate"]')?.getBoundingClientRect();
+    return { region, wrapper, card, stripPlate: strip === undefined ? null : { top: strip.top } };
+  }, region);
+
+/** The clearance the core keeps between a card and anything below it (`canvas-geometry.ts`), read, never typed. */
+const clearance = async (): Promise<number> => (await scenesKit()).GEO.CARD_CLEARANCE_PX;
+
+// ---------------------------------------------------------------------------------------------------------------------
+test("T6b-6 scene cards — 1920: every text >= 30 px (or FIT >= 75 %), nothing overflows, centred in the core's region and ending above the strip plate; stress names, four locales, both regions", async ({ page }) => {
+  await openAtT0(page);
+  const gap = await clearance();
+  const t = newTally();
+  let boxes = 0;
+  for (const region of await sceneRegions()) {
+    for (const locale of LOCALES) {
+      for (const [kind, frame] of await sceneFrames(locale, true)) {
+        const label = `${kind} · ${locale} · ${region.name}`;
+        await draw(page, { ...frame, reducedMotion: true }, locale, { fresh: true, region: region.box });
+        const p = await probeCard(page, "cricket-scene-card", ".cx-reel");
+        expect(p.count, `${label}: exactly one plate`).toBe(1);
+        t.states++;
+        t.texts += p.texts.length;
+        t.fits += p.fits.length;
+        t.bad.push(...undersized(label, p.texts));
+        t.bad.push(...breaches(label, p.fits));
+        for (const sc of p.scaling) {
+          t.shrunk++;
+          if (Math.abs(sc.size - sc.sizeAtOne * sc.fit) > 0.1) t.bad.push(`${label}: ${sc.id} has --cx-fit ${sc.fit.toFixed(3)} but is drawn at ${sc.size.toFixed(2)}px: FIT moved the variable, not the font`);
+        }
+        t.bad.push(...p.escapes.map((e) => `${label}: outside its plate: ${e}`));
+        const b = await readSceneBoxes(page, region.box);
+        boxes++;
+        if (b.stripPlate === null) throw new Error(`${label}: the strip's plate is on the page`);
+        const floor = b.stripPlate.top - gap;
+        const tol = 0.5;
+        if (b.card.bottom > floor + tol) t.bad.push(`${label}: the plate ends at ${b.card.bottom.toFixed(1)}, below the floor ${floor.toFixed(1)} (strip plate top ${b.stripPlate.top.toFixed(1)} - ${gap})`);
+        if (b.card.top < region.box.y - tol) t.bad.push(`${label}: the plate starts at ${b.card.top.toFixed(1)}, above its region's top ${region.box.y}`);
+        if (b.card.left < region.box.x - tol || b.card.right > region.box.x + region.box.width + tol) {
+          t.bad.push(`${label}: the plate ${b.card.left.toFixed(1)}..${b.card.right.toFixed(1)} leaves its region ${region.box.x}..${region.box.x + region.box.width}`);
+        }
+        const centre = (b.card.left + b.card.right) / 2 - (region.box.x + region.box.width / 2);
+        if (Math.abs(centre) > tol) t.bad.push(`${label}: the plate is ${centre.toFixed(1)}px off its region's centre`);
+      }
+    }
+  }
+  report("T6b-6", `${boxes} plates placed`);
+  expect(boxes, "anti-vacuity: 2 regions x 4 locales x 7 cards").toBe(2 * 4 * 7);
+  finish("T6b-6", t);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+test("T6b-7 scene floor — the card's box is the core's region trimmed to the strip plate's top less the clearance (measured on the real plate), in both regions, for every card", async ({ page }) => {
+  await openAtT0(page);
+  const gap = await clearance();
+  let checked = 0;
+  let trimmed = 0;
+  const bad: string[] = [];
+  for (const region of await sceneRegions()) {
+    for (const [kind, frame] of await sceneFrames("en", false)) {
+      await draw(page, { ...frame, reducedMotion: true }, "en", { fresh: true, region: region.box });
+      const b = await readSceneBoxes(page, region.box);
+      if (b.stripPlate === null) throw new Error("premise: the strip's plate is on the page");
+      const floor = b.stripPlate.top - gap;
+      const expected = Math.min(region.box.height, floor - region.box.y);
+      if (region.box.height > floor - region.box.y) trimmed++;
+      const label = `${kind} · ${region.name}`;
+      report("T6b-7", `${label}: region ${region.box.y}..${region.box.y + region.box.height}, floor ${floor.toFixed(1)}, wrapper ${b.wrapper.top.toFixed(1)}..${b.wrapper.bottom.toFixed(1)} (${b.wrapper.height.toFixed(1)} tall, expected ${expected.toFixed(1)}), plate bottom ${b.card.bottom.toFixed(1)}`);
+      if (Math.abs(b.wrapper.height - expected) > 0.5) bad.push(`${label}: the box is ${b.wrapper.height.toFixed(1)} tall, expected ${expected.toFixed(1)}`);
+      if (Math.abs(b.wrapper.top - region.box.y) > 0.5 || Math.abs(b.wrapper.left - region.box.x) > 0.5 || Math.abs(b.wrapper.width - region.box.width) > 0.5) {
+        bad.push(`${label}: the box does not sit in its region`);
+      }
+      if (b.wrapper.bottom > floor + 0.5) bad.push(`${label}: the box ends at ${b.wrapper.bottom.toFixed(1)}, below the floor ${floor.toFixed(1)}`);
+      checked++;
+    }
+  }
+  report("T6b-7", `checked ${checked} placements; the trim was binding in ${trimmed}`);
+  expect(checked, "anti-vacuity: 2 regions x 7 cards").toBe(14);
+  expect(trimmed, "the trim is exercised: the no-carousel region reaches below the floor, for all seven cards").toBe(7);
+  expect(bad).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+/** What the countdown shows `t` ms after mount, read from the DOM with every animation set to that instant (the browser's own
+ *  CSS animation clock is not Playwright's, so the row seeks it). */
+interface CountFace {
+  reels: string[];
+  countingShown: boolean;
+  shortlyShown: boolean;
+  state: string | null;
+  shortlyText: string;
+}
+const readCountAt = (page: Page, t: number): Promise<CountFace> =>
+  page.evaluate((t) => {
+    const root = document.querySelector('[data-testid="cricket-scene-countdown"]');
+    if (root === null) throw new Error("no countdown on the page");
+    for (const a of root.getAnimations({ subtree: true })) {
+      a.pause();
+      a.currentTime = t;
+    }
+    const shown = (el: Element | null): boolean => el !== null && getComputedStyle(el).visibility !== "hidden";
+    const digits = root.querySelector(".cx-count-digits");
+    const shortly = root.querySelector('[data-testid="cricket-scene-shortly"]');
+    const reels = [...root.querySelectorAll('[data-testid="cricket-scene-reel"]')].map((reel) => {
+      const box = reel.getBoundingClientRect();
+      return [...reel.querySelectorAll(".cx-reel-strip > span")]
+        .filter((d) => {
+          const r = d.getBoundingClientRect();
+          const mid = (r.top + r.bottom) / 2;
+          return mid > box.top && mid < box.bottom;
+        })
+        .map((d) => d.textContent ?? "")
+        .join("");
+    });
+    return { reels, countingShown: shown(digits), shortlyShown: shown(shortly), state: root.getAttribute("data-count-state"), shortlyText: (shortly?.textContent ?? "").trim() };
+  }, t);
+
+/** The plain reading, written from the spec of the face and nothing else: whole seconds left, rounded up, never below zero. */
+const secondsLeft = (remainingMs: number, t: number): number => Math.max(0, Math.ceil((remainingMs - t) / 1000));
+const hhmmss = (n: number): string[] => {
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const s = n % 60;
+  return [h, m, s].flatMap((x) => String(x).padStart(2, "0").split(""));
+};
+
+/** The instants worth reading for a start `remainingMs` away: each side of the ticks that carry a digit over, the first ticks,
+ *  the last, the start itself, and either side of STARTING SHORTLY's swap. A tick's own millisecond is never read: Chromium
+ *  computes a `steps()` boundary in floating point (`floor(progress x m)`), so an instant ON the boundary can land either side
+ *  of it (observed: 56 at 10 500 ms of a 65 500 ms start) — an error of far under a millisecond that no frame can show. */
+function instantsFor(remainingMs: number): number[] {
+  const n0 = Math.ceil(remainingMs / 1000);
+  const at = new Set<number>([0, 1, 2, 250, 499, 501, 998, 999, 1002]);
+  for (const j of [n0 - 1, n0 - 2, n0 - 11, 3600, 3599, 600, 599, 60, 59, 10, 9, 1, 0]) {
+    if (j < 0 || j >= n0) continue;
+    const tick = remainingMs - 1000 * j;
+    at.add(tick - 1);
+    at.add(tick + 1);
+  }
+  for (const d of [-1, 1, 500, 998, 1002, 2500]) at.add(remainingMs + d);
+  return [...at].filter((t) => t >= 0 && (remainingMs - t) % 1000 !== 0).sort((a, b) => a - b);
+}
+
+async function countdownRow(page: Page, reducedMotion: boolean, row: string): Promise<void> {
+  await openAtT0(page);
+  const { SC } = await scenesKit();
+  const region = (await sceneRegions())[0]!.box;
+  let reads = 0;
+  let digitsReads = 0;
+  let shortlyReads = 0;
+  const bad: string[] = [];
+  // 1:05.5 (a start part-way into a second), 1:02:03 exactly (a whole second), 0:00:03 (the last ticks), and the 99:59:59 ceiling.
+  for (const remaining of [65_500, 3_723_000, 3_000, 359_999_000]) {
+    const frame = quiet(() => SC.startingFrame(T0 + remaining, { slateMeta: LONG_SLATE }));
+    expect(frame.live.scheduledAtMs, "premise: the wire carries the raw start").toBe(T0 + remaining);
+    await draw(page, { ...frame, reducedMotion }, "en", { fresh: true, region });
+    for (const t of instantsFor(remaining)) {
+      const face = await readCountAt(page, t);
+      reads++;
+      const left = secondsLeft(remaining, t);
+      const swapped = t >= remaining + 1000 + 1;
+      const label = `${remaining} ms away, ${t} ms in (${left} s left)`;
+      if (face.state !== "counting") bad.push(`${label}: state ${face.state}`);
+      if (swapped) {
+        shortlyReads++;
+        if (!face.shortlyShown) bad.push(`${label}: STARTING SHORTLY is not on the screen after the start`);
+        if (face.countingShown) bad.push(`${label}: the numbers are still shown after STARTING SHORTLY`);
+      } else {
+        digitsReads++;
+        if (face.shortlyShown) bad.push(`${label}: STARTING SHORTLY is on the screen before the start's second is up`);
+        if (!face.countingShown) bad.push(`${label}: the numbers are hidden before the start's second is up`);
+        const want = hhmmss(left);
+        if (face.reels.join("") !== want.join("")) bad.push(`${label}: the face reads ${face.reels.join("")}, expected ${want.join("")}`);
+      }
+    }
+  }
+  report(row, `${reads} instants read (${digitsReads} on the numbers, ${shortlyReads} on STARTING SHORTLY); ${bad.length} breach(es)`);
+  expect(digitsReads, "anti-vacuity: the numbers were read").toBeGreaterThan(60);
+  expect(shortlyReads, "anti-vacuity: STARTING SHORTLY was read after each start").toBeGreaterThanOrEqual(4);
+  expect(bad.slice(0, 20)).toEqual([]);
+}
+
+test("T6b-8 countdown — under a fixed clock the six columns read the plain HH:MM:SS at every instant (whole seconds left, rounded up, never negative), and STARTING SHORTLY takes over one second after the start", async ({ page }) => {
+  await countdownRow(page, false, "T6b-8");
+});
+
+test("T6b-9 countdown (reduced motion) — the same frames with `reducedMotion` still count: the digits are a number, not a flourish", async ({ page }) => {
+  await countdownRow(page, true, "T6b-9");
+});
+
+test("T6b-10 countdown — a start already past, exactly now, and a start more than 99:59:59 away draw no numbers; a moved start restarts from the new one under the SAME root", async ({ page }) => {
+  await openAtT0(page);
+  const { SC } = await scenesKit();
+  const region = (await sceneRegions())[0]!.box;
+  const dict = F.dictOf("en");
+  const frameAt = (remaining: number): OverlayFrame => quiet(() => SC.startingFrame(T0 + remaining, { slateMeta: LONG_SLATE }));
+  let checked = 0;
+  for (const remaining of [-5_000, 0]) {
+    await draw(page, frameAt(remaining), "en", { fresh: true, region });
+    const face = await readCountAt(page, 0);
+    expect(face.state, `${remaining}: due`).toBe("due");
+    expect(face.shortlyShown, `${remaining}: STARTING SHORTLY at once`).toBe(true);
+    expect(face.shortlyText).toBe(dict["overlay.scene.startingShortly"]);
+    expect(face.reels, `${remaining}: no columns`).toEqual([]);
+    checked++;
+  }
+  await draw(page, frameAt((99 * 3600 + 59 * 60 + 59) * 1000 + 1), "en", { fresh: true, region });
+  const far = await readCountAt(page, 0);
+  expect(far.state, "far").toBe("far");
+  expect(far.reels, "far: no columns").toEqual([]);
+  expect(far.shortlyText, "far: the page names no number it cannot show").toBe(dict["overlay.scene.startingSoon"]);
+  checked++;
+  // A re-render with a new start, on the root already mounted: the face restarts from the NEW start, never the old one's.
+  await draw(page, frameAt(3_723_000), "en", { fresh: true, region });
+  const first = await readCountAt(page, 0);
+  expect(first.reels.join(""), "the first start").toBe(hhmmss(3723).join(""));
+  await draw(page, frameAt(65_500), "en", { region });
+  const moved = await readCountAt(page, 0);
+  expect(moved.reels.join(""), "the moved start").toBe(hhmmss(66).join(""));
+  checked += 2;
+  report("T6b-10", `${checked} states read`);
+  expect(checked).toBe(5);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+test("T6b-11 scene cards paint on their own plate only — the video shows through everywhere else in the region (pixels outside the plate match the same frame with no card)", async ({ page }) => {
+  await openAtT0(page);
+  const margin = 72;
+  let kinds = 0;
+  let bands = 0;
+  const bad: string[] = [];
+  const region = (await sceneRegions())[0]!.box;
+  for (const [kind, frame] of await sceneFrames("en", false)) {
+    const withCard: OverlayFrame = { ...frame, reducedMotion: true };
+    const noCard: OverlayFrame = { ...withCard, scene: { ...frame.scene, card: null } };
+    await draw(page, withCard, "en", { fresh: true, region });
+    const b = await readSceneBoxes(page, region);
+    // Nothing the wrapper itself paints: no fill, image, shadow, border, outline or filter.
+    const paint = await page.evaluate(() => {
+      const w = document.querySelector('[data-testid="cricket-scene"]')!;
+      const cs = getComputedStyle(w);
+      return [cs.backgroundColor, cs.backgroundImage, cs.boxShadow, cs.filter, cs.backdropFilter, cs.outlineStyle, cs.borderTopStyle, getComputedStyle(w, "::before").content, getComputedStyle(w, "::after").content];
+    });
+    expect(paint, `${kind}: the wrapper paints nothing`).toEqual(["rgba(0, 0, 0, 0)", "none", "none", "none", "none", "none", "none", "none", "none"]);
+    // The bands of the region the plate does not cover (a margin clear of the plate's own drop shadow): left, right, above, below.
+    const rect = (x0: number, y0: number, x1: number, y1: number) => ({ x: Math.round(x0), y: Math.round(y0), width: Math.floor(x1 - x0), height: Math.floor(y1 - y0) });
+    const clips = [
+      rect(b.wrapper.left, b.wrapper.top, b.card.left - margin, b.wrapper.bottom),
+      rect(b.card.right + margin, b.wrapper.top, b.wrapper.right, b.wrapper.bottom),
+      rect(b.card.left, b.wrapper.top, b.card.right, b.card.top - margin),
+      rect(b.card.left, b.card.bottom + margin, b.card.right, b.wrapper.bottom),
+    ].filter((c) => c.width >= 8 && c.height >= 8);
+    const plate = rect(b.card.left + 8, b.card.top + 8, b.card.right - 8, b.card.bottom - 8);
+    const shotsWith = await Promise.all(clips.map((clip) => page.screenshot({ clip })));
+    const plateWith = await page.screenshot({ clip: plate });
+    await draw(page, noCard, "en", { fresh: true, region });
+    const shotsWithout = await Promise.all(clips.map((clip) => page.screenshot({ clip })));
+    const plateWithout = await page.screenshot({ clip: plate });
+    expect(plateWith.equals(plateWithout), `${kind}: control — the plate itself paints (the screenshot can see a card)`).toBe(false);
+    clips.forEach((clip, i) => {
+      bands++;
+      if (!shotsWith[i]!.equals(shotsWithout[i]!)) bad.push(`${kind}: the band ${clip.x},${clip.y} ${clip.width}x${clip.height} outside the plate is painted`);
+    });
+    expect(clips.length, `${kind}: anti-vacuity — bands outside the plate were compared`).toBeGreaterThanOrEqual(2);
+    kinds++;
+  }
+  report("T6b-11", `${kinds} cards, ${bands} bands compared; ${bad.length} painted`);
+  expect(kinds, "anti-vacuity: seven cards").toBe(7);
+  expect(bad).toEqual([]);
 });
