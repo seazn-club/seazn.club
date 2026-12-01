@@ -139,13 +139,13 @@ import { broadcast, publishFixtureUpdate, sponsorsMessage } from "@/lib/realtime
 import { momentsFor, MOMENT_RULES, sponsorMoments } from "@/lib/overlay-moments";
 import { BATTER_CARD_HOLD_MS, INNINGS_CARD_HOLD_MS, endOfOverSeq } from "@/lib/overlay-end-of-over";
 import { batterCardPosition } from "@/lib/overlay-cricket-cards";
+import { ballGlyphText } from "@/lib/overlay-cricket";
 import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { recordAirings } from "@/server/sponsors/airings";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import type { OverlayMoment } from "@/lib/overlay-moments";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
 import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
 import { insertStreamCode } from "@/server/relay/secret-columns";
@@ -153,11 +153,21 @@ import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { designFor } from "../designs";
-import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import { expandDesigns, frameOf } from "./_design-tree";
 import { byTestId, textOf } from "../designs/cricket/__tests__/_markup";
-import { cricketMarkup, domKey, domOf, frameFor, type CardKind, type CricketDom } from "./_r40-cricket-dom";
+import {
+  cricketMarkup,
+  domKey,
+  domOf,
+  frameFor,
+  type BatterCardFace,
+  type CardKind,
+  type CricketDom,
+  type InningsCardFace,
+  type OverCardFace,
+} from "./_r40-cricket-dom";
+import { MATCH_TAG_ON_LOAD_MS } from "../core/match-tag";
 import { realPathHarness, type RealPath } from "./_live-harness";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -478,8 +488,12 @@ async function correct(r: Rig, replacesEventId: string, type: string, payload: u
 // ---------------------------------------------------------------------------------------------------------------------
 // The page, mounted exactly as the OBS page and the phone's page mount it, with the hold log.
 // ---------------------------------------------------------------------------------------------------------------------
-/** The phone's key, as its door mints it: from an ACTIVE stream code on the fixture. */
+/** The phone's key, as its door mints it: from an ACTIVE stream code on the fixture. A fixture holds ONE active code
+ *  (`fixture_stream_codes_one_active`), so a second page mounted on the same rig (a late joiner) reuses the first's key. */
+const phoneKeys = new WeakMap<Rig, string>();
 async function phoneKeyFor(r: Rig): Promise<string> {
+  const known = phoneKeys.get(r);
+  if (known !== undefined) return known;
   const { id: codeId } = await sql.begin(async (tx) =>
     insertStreamCode(tx, {
       orgId: r.auth.orgId,
@@ -492,6 +506,7 @@ async function phoneKeyFor(r: Rig): Promise<string> {
   );
   const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: codeId });
   if (!key) throw new Error("rig: the server cannot sign a phone key");
+  phoneKeys.set(r, key);
   return key;
 }
 
@@ -619,6 +634,7 @@ async function mountOverlay(r: Rig, host: Host, opts: { foldFault?: boolean } = 
       if (r.sportKey === "cricket") {
         const d = domOf(cricketMarkup(o.tree()));
         o.samples++;
+        cricketStats.samples++;
         const prev = o.domLog.at(-1);
         if (prev === undefined || domKey(prev.dom) !== domKey(d)) o.domLog.push({ at: Date.now(), dom: d });
       }
@@ -994,6 +1010,9 @@ const SKIPPED = Object.entries(MOMENT_RULES)
 /** One row's number each, counted (anti-vacuity): a row ran on a host exactly once. */
 const ran: string[] = [];
 const sweepStats = { p17a: 0, windowFallback: 0, mountFallback: 0 };
+/** What the cricket-design rows (C1–C19) looked at, counted (anti-vacuity: zero checked is a failure). `samples`: DOM states
+ *  read; `drawsReads`: times a row asked how often a card was drawn; `drawn`: card appearances those reads found. */
+const cricketStats = { samples: 0, drawsReads: 0, drawn: 0 };
 
 // =====================================================================================================================
 // RP1 … RP14
@@ -2007,6 +2026,883 @@ async function mountFallback(host: Host, sportKey: string) {
 }
 
 // =====================================================================================================================
+// R40 on the cricket design (per-sport overlay T6b Step 5; plan round 9): 19 rows, each on BOTH hosts, `host=phone` first.
+//
+// Cricket draws CRICKET_DESIGN now, not the legacy bug: its over, batter and innings cards, match tag and strip are the
+// design's own components, and every row reads what a viewer would SEE — the design's markup (`_r40-cricket-dom.ts`),
+// sampled on every step the page clock takes (`o.record()`), never the element tree (a child that returns null is still an
+// element there). The DOM log therefore says "this card was drawn N times, from here to there", and a card drawn for a single
+// frame is in it.
+//
+// EVERY EXPECTED NUMBER comes from the route's own answer (`lastData()`: the engine's fold of the ledger through the real
+// loader) or from a declaration (the hold lengths, the fold, the beats, the dictionary). The writes are the real
+// `scoreEvent`; an undo is `core.void`; a Correct is its atomic request.
+// =====================================================================================================================
+
+/** Two overs an innings (the engine's own `ballsPerInnings`), so innings 1 closes in twelve balls and the chase can be reached
+ *  through the real route. One innings a side. The bowler's quota (`maxOversPerBowler`, T20's four) must not exceed the
+ *  innings (`CricketCfg`'s own refinement), so it is set to the two overs there are. */
+const SHORT_OVERS = 2;
+const SHORT_BALLS = SHORT_OVERS * BALLS_PER_OVER;
+const SHORT = { ballsPerInnings: SHORT_BALLS, minOversForResult: 1, maxOversPerBowler: SHORT_OVERS };
+
+const FACE = { over: "overFace", batter: "batterFace", innings: "inningsFace" } as const;
+
+/** How many SEPARATE times each card of `kind` was drawn from log index `from` on, by the `data-moment` it carried (a rising
+ *  edge: absent in one sample, drawn in the next). A card already drawn at `from` is not an appearance. */
+function draws(o: Overlay, kind: CardKind, from = 0): Record<string, number> {
+  let held = new Set<string>(from > 0 ? (o.domLog[from - 1]?.dom[kind] ?? []) : []);
+  const out: Record<string, number> = {};
+  for (const { dom } of o.domLog.slice(from)) {
+    const now = new Set(dom[kind]);
+    for (const k of now) if (!held.has(k)) out[k] = (out[k] ?? 0) + 1;
+    held = now;
+  }
+  cricketStats.drawsReads++;
+  cricketStats.drawn += Object.values(out).reduce((a, n) => a + n, 0);
+  return out;
+}
+/** The face of `key`'s card at the START of each of its appearances. */
+function appearanceFaces<T>(o: Overlay, kind: CardKind, key: string): T[] {
+  const out: T[] = [];
+  let was = false;
+  for (const { dom } of o.domLog) {
+    const now = dom[kind].includes(key);
+    if (now && !was) out.push(dom[FACE[kind]] as T);
+    was = now;
+  }
+  return out;
+}
+/** When the card was in the DOM on its `n`-th appearance, on the page clock (`to` null while it is still drawn). */
+function presence(o: Overlay, kind: CardKind, key: string, n = 0): { from: number; to: number | null } {
+  let seen = -1;
+  let from: number | null = null;
+  let was = false;
+  for (const { at, dom } of o.domLog) {
+    const now = dom[kind].includes(key);
+    if (now && !was) {
+      seen++;
+      if (seen === n) from = at;
+    }
+    if (!now && was && seen === n) return { from: from!, to: at };
+    was = now;
+  }
+  if (from === null) throw new Error(`the DOM never drew ${key} (${n + 1}th time); it drew ${JSON.stringify(draws(o, kind))}`);
+  return { from, to: null };
+}
+/** A card drawn for its whole beat (fold in, hold, fold out), within the sampling grain; the declared length is the caller's. */
+function expectFullBeat(o: Overlay, kind: CardKind, key: string, beatLen: number, why: string, n = 0) {
+  const p = presence(o, kind, key, n);
+  expect(p.to, `${why}: ${key} left the DOM`).not.toBeNull();
+  expect(Math.abs(p.to! - p.from - beatLen), `${why}: ${key} was drawn ${p.to! - p.from} ms, a beat is ${beatLen}`).toBeLessThanOrEqual(HOLD_TOLERANCE_MS);
+}
+/** A card pulled by an undo leaves the DOM within one fold of the undo's read, and ran short of its beat. */
+function expectPulled(o: Overlay, kind: CardKind, key: string, undoneAt: number, beatLen: number, why: string, n = 0) {
+  const p = presence(o, kind, key, n);
+  expect(p.to, `${why}: ${key} left the DOM`).not.toBeNull();
+  expect(p.to! - undoneAt, `${why}: ${key} left ${p.to! - undoneAt} ms after the undo's read, a fold is ${FOLD_MS}`).toBeLessThanOrEqual(FOLD_MS + HOLD_TOLERANCE_MS);
+  expect(p.to! - p.from, `${why}: ${key} was cut short of its ${beatLen} ms beat (drawn ${p.to! - p.from})`).toBeLessThan(beatLen - 4 * AIR_STEP_MS);
+}
+/** The page watched at least `n` clock steps since `s0` — a "never drawn" over a handful of samples is not a proof. */
+function expectWatched(o: Overlay, s0: number, why: string, minSteps = 40) {
+  expect(o.samples - s0, `${why}: the DOM was sampled ${o.samples - s0} times (anti-vacuity: at least ${minSteps})`).toBeGreaterThanOrEqual(minSteps);
+}
+const key0 = (seq: number): string => cardIds(seq)[0]!;
+/** The innings card's key: the break's own ledger seq (`seq:kind`, as the card is keyed). */
+function inningsKey(d: OverlayLiveData): string {
+  const brk = d.cricketInningsBreak;
+  if (!brk) throw new Error(`rig: the answer at ${d.lastSeq} states no innings break`);
+  return `${brk.seq}:inningsCard`;
+}
+/** The wire's batter of that arrival order (the engine's batting line), or fail by name. */
+function batterAt(d: OverlayLiveData, order: number) {
+  const b = d.cricketLive?.batters.find((x) => x.order === order);
+  if (b === undefined) throw new Error(`rig: the answer at ${d.lastSeq} has no batter of order ${order}`);
+  return b;
+}
+/** The tokens after the first, as the wire names them: R22 draws "initial. surname", and the rig's surnames are one per person. */
+const surnameOf = (name: string | undefined): string => (name ?? "").trim().split(/\s+/).slice(1).join(" ");
+
+/** Innings 1 of the short match, up to its closing ball: a wicket first (the arriving batter's card airs and finishes — T5b's
+ *  m1 probe needs a card of the closing innings), a four, then dots; the page ends idle. Answers the four's... nothing: the
+ *  closing ball is the caller's. */
+async function shortInnings1(o: Overlay): Promise<void> {
+  await bowl(o, 1, { out: "bowled" });
+  await o.idle("the wicket's slab and its batter's card ran");
+  await bowl(o, 1, "four");
+  await bowl(o, SHORT_BALLS - 3);
+  await o.idle("over 1's card ran");
+}
+
+// --- over card ------------------------------------------------------------------------------------------------------
+
+/** C1 — the over card QUEUED → never in the DOM. Over n closes on a wicket, so the OUT's two beats and the batter's card are
+ *  ahead of it; the closing ball is undone while the OUT holds. Pair: no undo → the card is drawn exactly once. */
+async function c1(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  expect(o.dom().design, "the page draws CRICKET_DESIGN").toBe(true);
+  const pair = await finishOver(o, { out: "bowled" });
+  const over1 = lastClosed(lastData());
+  expect(over1.over, "premise: the pair closes over 1").toBe(1);
+  await o.idle();
+  expect(draws(o, "over"), "pair: no undo → over 1's card is drawn exactly once").toEqual({ [key0(over1.seq)]: 1 });
+  expect(pair.seq).toBeGreaterThan(0);
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  await bowl(o, BALLS_PER_OVER - 1);
+  const closing = await bowl(o, 1, { out: "bowled" });
+  const over2 = lastClosed(lastData());
+  expect(over2.over, "premise: over 2 closed on the wicket (so its card is queued)").toBe(2);
+  const [out1] = slabIdsAt("cricket", lastData(), closing.seq);
+  await o.until("the OUT holds", () => isOnAir(o, out1!, "hold"));
+  expect(draws(o, "over", mark), "queued behind the OUT: not in the DOM").toEqual({});
+  await undo(r, closing.event_id);
+  await o.settled();
+  expect(lastClosed(lastData()).over, "the undo reopened over 2: over 1 is the last closed again").toBe(1);
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "over", mark), "queued, then undone: over 2's card was never in the DOM").toEqual({});
+  expect(holdsAt(o, "overCard", over2.seq), "and never held").toBe(0);
+  expectWatched(o, s0, "C1");
+  o.island.unmount();
+}
+
+/** C2 — the over card ON AIR → leaves the DOM within one fold of the undo's read. Pair: no undo → drawn for its whole beat. */
+async function c2(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await finishOver(o);
+  const over1 = lastClosed(lastData());
+  await o.idle();
+  expect(draws(o, "over"), "pair: no undo → drawn once").toEqual({ [key0(over1.seq)]: 1 });
+  expectFullBeat(o, "over", key0(over1.seq), OVER_CARD_MS, "pair: no undo");
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  const closing = await finishOver(o);
+  const key2 = key0(lastClosed(lastData()).seq);
+  await o.until("over 2's card holds", () => isOnAir(o, key2, "hold"));
+  expect(o.dom().over, "premise: the card is in the DOM while it is on air").toEqual([key2]);
+  const undoneAt = Date.now();
+  await undo(r, closing.event_id);
+  await o.settled();
+  await o.until("the card has left the DOM", () => o.dom().over.length === 0, FOLD_MS + 4 * AIR_STEP_MS);
+  expectPulled(o, "over", key2, undoneAt, OVER_CARD_MS, "the undo");
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "over", mark), "drawn once, and not again").toEqual({ [key2]: 1 });
+  expectWatched(o, s0, "C2");
+  o.island.unmount();
+}
+
+/** C3 — the over card FINISHED → never back (P17 (b)). Overs 1 and 2 aired; over 2's closing ball undone → neither card
+ *  returns. Pair: no undo → each drawn exactly once. */
+async function c3(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await finishOver(o);
+  const over1 = lastClosed(lastData());
+  await o.idle();
+  const closing = await finishOver(o);
+  const over2 = lastClosed(lastData());
+  await o.idle();
+  expect(over2.over, "premise").toBe(2);
+  expect(draws(o, "over"), "pair: no undo → each over's card exactly once").toEqual({ [key0(over1.seq)]: 1, [key0(over2.seq)]: 1 });
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  await undo(r, closing.event_id);
+  await o.settled();
+  expect(lastClosed(lastData()).over, "the undo reopens over 2: over 1 is the last closed again (so a page that forgot would draw it)").toBe(1);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "over", mark), "P17 (b): neither over 1's card nor over 2's is drawn again").toEqual({});
+  expectWatched(o, s0, "C3");
+  o.island.unmount();
+}
+
+/** C4 — the over card undone, then REDONE → drawn exactly once more, carrying the redone ball's runs and chips. */
+async function c4(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  const closing = await finishOver(o); // a dot closes over 1
+  const over1 = lastClosed(lastData());
+  const first = lastData().lastClosedOver!;
+  await o.idle();
+  const key = key0(over1.seq);
+  expect(draws(o, "over"), "pair: before the undo the card was drawn once").toEqual({ [key]: 1 });
+
+  const mark = o.domLog.length;
+  await undo(r, closing.event_id);
+  await o.settled();
+  expect(lastData().lastClosedOver ?? null, "the undo reopens over 1: no over is closed").toBeNull();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "over", mark), "undone, not redone: nothing is drawn").toEqual({});
+  await bowl(o, 1, "four"); // the redone closing ball: a boundary, not the dot
+  const redone = lastData().lastClosedOver!;
+  expect(key0(lastClosed(lastData()).seq), "premise: the redo closes the SAME over (same card id)").toBe(key);
+  expect(redone.runs, "premise: the redone ball changed the over's runs").not.toBe(first.runs);
+  await o.idle();
+  expect(draws(o, "over"), "undone and redone → drawn exactly once more").toEqual({ [key]: 2 });
+  const faces = appearanceFaces<OverCardFace>(o, "over", key);
+  expect(faces, "two appearances, two faces").toHaveLength(2);
+  expect(faces[0]!.runs, "the first airing carried the original over").toBe(first.runs);
+  expect(faces[1]!.runs, "the second carries the REDONE ball's runs, the engine's").toBe(redone.runs);
+  expect(faces[1]!.chips.map((c) => c.text), "and its chips: the over's six balls, the last the redone one").toEqual(redone.glyphs.map(ballGlyphText));
+  expect(faces[1]!.chips.map((c) => c.text), "which are not the first airing's").not.toEqual(faces[0]!.chips.map((c) => c.text));
+  o.island.unmount();
+}
+
+// --- batter card ----------------------------------------------------------------------------------------------------
+
+/** C5 — the batter card QUEUED → never in the DOM. A wicket's arriving batter's card waits behind the OUT's two beats; the
+ *  wicket is undone while the OUT holds. Pair: no undo → the card is drawn exactly once. */
+async function c5(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await bowl(o, 1, { out: "bowled" });
+  const key1 = batterCardId(lastData());
+  await o.idle();
+  expect(draws(o, "batter"), "pair: no undo → the first arrival's card exactly once").toEqual({ [key1]: 1 });
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  const w2 = await bowl(o, 1, { out: "bowled" });
+  const key2 = batterCardId(lastData());
+  expect(key2, "premise: a second arrival, another card").not.toBe(key1);
+  const [out1] = slabIdsAt("cricket", lastData(), w2.seq);
+  await o.until("the OUT holds", () => isOnAir(o, out1!, "hold"));
+  expect(draws(o, "batter", mark), "queued behind the OUT: not in the DOM").toEqual({});
+  await undo(r, w2.event_id);
+  await o.settled();
+  expect(batterCardId(lastData()), "the undo took the arrival back: the crease is the first wicket's").toBe(key1);
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "batter", mark), "queued, then undone: the second batter's card was never in the DOM").toEqual({});
+  expectWatched(o, s0, "C5");
+  o.island.unmount();
+}
+
+/** C6 — the batter card ON AIR → leaves the DOM within one fold. Pair: no undo → drawn for its whole beat. */
+async function c6(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await bowl(o, 1, { out: "bowled" });
+  const key1 = batterCardId(lastData());
+  await o.idle();
+  expectFullBeat(o, "batter", key1, BATTER_CARD_MS, "pair: no undo");
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  const w2 = await bowl(o, 1, { out: "bowled" });
+  const key2 = batterCardId(lastData());
+  await o.until("the second batter's card holds", () => isOnAir(o, key2, "hold"), RUN_MS);
+  expect(o.dom().batter, "premise: the card is in the DOM while it is on air").toEqual([key2]);
+  const undoneAt = Date.now();
+  await undo(r, w2.event_id);
+  await o.settled();
+  await o.until("the card has left the DOM", () => o.dom().batter.length === 0, FOLD_MS + 4 * AIR_STEP_MS);
+  expectPulled(o, "batter", key2, undoneAt, BATTER_CARD_MS, "the undo");
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "batter", mark), "drawn once, and not again").toEqual({ [key2]: 1 });
+  expectWatched(o, s0, "C6");
+  o.island.unmount();
+}
+
+/** C7 — the batter card FINISHED → never back (P17 (c)). Wickets 1 and 2 both aired; wicket 2 undone → the order-3 card does
+ *  not return (the crease is order 3 again, whose id the page has seen). Pair: no undo → each exactly once. */
+async function c7(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await bowl(o, 1, { out: "bowled" });
+  const key1 = batterCardId(lastData());
+  await o.idle();
+  const w2 = await bowl(o, 1, { out: "bowled" });
+  const key2 = batterCardId(lastData());
+  await o.idle();
+  expect(draws(o, "batter"), "pair: no undo → each arrival's card exactly once").toEqual({ [key1]: 1, [key2]: 1 });
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  await undo(r, w2.event_id);
+  await o.settled();
+  expect(batterCardId(lastData()), "the undo lowers the crease to order 3 (so a page that forgot would draw its card again)").toBe(key1);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "batter", mark), "P17 (c): the order-3 card does not return, nor does the order-4 card").toEqual({});
+  expectWatched(o, s0, "C7");
+  o.island.unmount();
+}
+
+/** C8 — the batter card undone, then REDONE → drawn exactly once more, carrying the REDONE wicket's batter. The redo walks in
+ *  a DIFFERENT batter (the second unused one), so the line the card draws differs from the first airing's. */
+async function c8(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  const w1 = await bowl(o, 1, { out: "bowled" });
+  const key = batterCardId(lastData());
+  const first = batterAt(lastData(), 3);
+  await o.idle();
+  expect(draws(o, "batter"), "pair: before the undo the card was drawn once").toEqual({ [key]: 1 });
+
+  const mark = o.domLog.length;
+  await undo(r, w1.event_id);
+  await o.settled();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "batter", mark), "undone, not redone: nothing is drawn").toEqual({});
+  await bowl(o, 1, { out: "bowled", incoming: "alt" });
+  const redone = batterAt(lastData(), 3);
+  expect(batterCardId(lastData()), "premise: the redo's arrival is order 3 again (the same card id)").toBe(key);
+  expect(surnameOf(redone.name), "premise: the redo walked in a different batter").not.toBe(surnameOf(first.name));
+  await o.idle();
+  expect(draws(o, "batter"), "undone and redone → drawn exactly once more").toEqual({ [key]: 2 });
+  const faces = appearanceFaces<BatterCardFace>(o, "batter", key);
+  expect(faces, "two appearances").toHaveLength(2);
+  expect(faces[0]!.name.endsWith(surnameOf(first.name)), `the first airing named the first arrival (${faces[0]!.name})`).toBe(true);
+  expect(faces[1]!.name.endsWith(surnameOf(redone.name)), `the second names the REDONE wicket's batter (${faces[1]!.name})`).toBe(true);
+  expect([faces[1]!.runs, faces[1]!.balls], "with the engine's line for him").toEqual([redone.runs, redone.balls]);
+  o.island.unmount();
+}
+
+// --- innings card ---------------------------------------------------------------------------------------------------
+
+/** C9 — the innings card QUEUED → never in the DOM. Innings 1's closing ball closes the over and the innings; the closing ball
+ *  is undone while the over's card holds, the innings card queued behind it. Also T5b's m1 probe: the page read the break and
+ *  the undo's read after it — the wicket's batter's card of the closed innings is not drawn again. Pair: no undo → once. */
+async function c9(host: Host) {
+  const pair = await cricketPage(host, false, { config: SHORT });
+  await shortInnings1(pair.o);
+  const pairClosing = await bowl(pair.o, 1);
+  const pairKey = inningsKey(lastData());
+  expect(lastData().cricketInningsBreak?.seq, "premise: the closing ball opened the break").toBe(pairClosing.seq);
+  await pair.o.idle();
+  expect(draws(pair.o, "innings"), "pair: no undo → the innings card exactly once").toEqual({ [pairKey]: 1 });
+  pair.o.island.unmount();
+
+  const { r, o } = await cricketPage(host, false, { config: SHORT });
+  await shortInnings1(o);
+  const batterKey = batterCardId(lastData());
+  expect(draws(o, "batter"), "premise: the closed innings' wicket card aired once, before the break").toEqual({ [batterKey]: 1 });
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  const closing = await bowl(o, 1);
+  const over2Key = key0(lastClosed(lastData()).seq);
+  expect(lastData().cricketInningsBreak?.seq, "premise: the innings card is derived (the break is on the wire)").toBe(closing.seq);
+  await o.until("over 2's card holds, the innings card queued behind it", () => isOnAir(o, over2Key, "hold"));
+  expect(draws(o, "innings", mark), "queued: not in the DOM").toEqual({});
+  await undo(r, closing.event_id);
+  await o.settled();
+  expect(lastData().cricketInningsBreak ?? null, "the undo reopened innings 1").toBeNull();
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "innings", mark), "queued, then undone: never in the DOM").toEqual({});
+  expect(draws(o, "batter"), "m1: the break's read and the undo's read did not draw the closed innings' wicket card again").toEqual({ [batterKey]: 1 });
+  expectWatched(o, s0, "C9");
+  o.island.unmount();
+}
+
+/** C10 — the innings card ON AIR → leaves the DOM within one fold. Pair: no undo → drawn for its whole beat. */
+async function c10(host: Host) {
+  const pair = await cricketPage(host, false, { config: SHORT });
+  await shortInnings1(pair.o);
+  await bowl(pair.o, 1);
+  const pairKey = inningsKey(lastData());
+  await pair.o.idle();
+  expectFullBeat(pair.o, "innings", pairKey, INNINGS_CARD_MS, "pair: no undo");
+  pair.o.island.unmount();
+
+  const { r, o } = await cricketPage(host, false, { config: SHORT });
+  await shortInnings1(o);
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  const closing = await bowl(o, 1);
+  const key = inningsKey(lastData());
+  await o.until("the innings card holds", () => isOnAir(o, key, "hold"), RUN_MS);
+  expect(o.dom().innings, "premise: the card is in the DOM while it is on air").toEqual([key]);
+  const undoneAt = Date.now();
+  await undo(r, closing.event_id);
+  await o.settled();
+  await o.until("the card has left the DOM", () => o.dom().innings.length === 0, FOLD_MS + 4 * AIR_STEP_MS);
+  expectPulled(o, "innings", key, undoneAt, INNINGS_CARD_MS, "the undo");
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "innings", mark), "drawn once, and not again").toEqual({ [key]: 1 });
+  expectWatched(o, s0, "C10");
+  o.island.unmount();
+}
+
+/** C11 — the innings card FINISHED → never back: innings 2's FIRST ball undone brings the break back, and the card does not
+ *  return with it. Pair: that ball bowled and not undone → still exactly one. Then, T5's `inningsBreaksAtMount` and T5b's m7:
+ *  a page that mounts DURING the break never draws the card, not even across an atomic Correct of the closing ball (R56), and
+ *  that Correct puts the replacement's own seq on the wire as the break's `openedSeq`. Pair: a page mounted BEFORE a Correct
+ *  that opens the break (R60) draws the card exactly once. */
+async function c11(host: Host) {
+  const { r, o } = await cricketPage(host, false, { config: SHORT });
+  await shortInnings1(o);
+  const closing = await bowl(o, 1);
+  const key = inningsKey(lastData());
+  await o.idle();
+  expect(draws(o, "innings"), "premise: the card aired once").toEqual({ [key]: 1 });
+  const chase1 = await bowl(o, 1); // innings 2's first ball: the break is over
+  expect(lastData().cricketInningsBreak ?? null, "innings 2 is under way: no break").toBeNull();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "innings"), "pair: no undo → still exactly one").toEqual({ [key]: 1 });
+
+  const mark = o.domLog.length;
+  const s0 = o.samples;
+  await undo(r, chase1.event_id);
+  await o.settled();
+  expect(inningsKey(lastData()), "the undo brought the break back, at the same ledger seq").toBe(key);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "innings", mark), "the card does not come back with it").toEqual({});
+  expectWatched(o, s0, "C11");
+  o.island.unmount();
+
+  // A page that mounts DURING the break: the break is in its mount snapshot, so a Correct of the closing ball (the same break,
+  // re-opened at the same root seq by a new event) draws nothing — and the wire says which event opened it.
+  const late = await mountOverlay(r, host);
+  expect(inningsKey(lastData()), "the late page's mount snapshot carries the break").toBe(key);
+  const fix = await correct(r, closing.event_id, "cricket.ball", { ...closing.payload, runs: { bat: 1 } });
+  await late.settled();
+  const brk = lastData().cricketInningsBreak;
+  expect(brk?.seq, "the corrected break is still keyed at the ORIGINAL ball's seq").toBe(closing.seq);
+  expect(brk?.openedSeq, "T5b m7: and the wire names the replacement as the event that opened it").toBe(fix.seq);
+  await late.watch(QUIET_MS + INNINGS_CARD_MS);
+  expect(draws(late, "innings"), "a late page never draws a break it mounted into, corrected or not").toEqual({});
+  expectWatched(late, 0, "C11 late page");
+  late.island.unmount();
+
+  // Pair: a page mounted BEFORE a Correct that opens the break draws it once. The innings' twelfth delivery is a wide, so the
+  // innings is still open at the mount; the wide corrected to a legal ball closes it.
+  const pairRig = await seedRig("cricket", "t20", { persons: CRICKET_PERSONS, config: SHORT });
+  await score(pairRig, "core.start");
+  for (let i = 0; i < SHORT_BALLS - 1; i++) await ball(pairRig, "dot");
+  const wide = await ball(pairRig, "wide");
+  const p = await mountOverlay(pairRig, host);
+  expect(lastData().cricketInningsBreak ?? null, "pair: the wide left the innings open").toBeNull();
+  await correct(pairRig, wide.event_id, "cricket.ball", ballPayload(wide.coords, "dot"));
+  await p.settled();
+  const opened = inningsKey(lastData());
+  expect(opened, "pair: the Correct opened the break, keyed at the wide's seq").toBe(`${wide.seq}:inningsCard`);
+  await p.idle();
+  await p.watch(QUIET_MS);
+  expect(draws(p, "innings"), "pair: a Correct that OPENS the break draws the card exactly once").toEqual({ [opened]: 1 });
+  p.island.unmount();
+}
+
+/** C12 — the innings card undone, then REDONE → drawn exactly once more, carrying the redone ball's total and target. */
+async function c12(host: Host) {
+  const { r, o } = await cricketPage(host, false, { config: SHORT });
+  await shortInnings1(o);
+  const closing = await bowl(o, 1);
+  const firstKey = inningsKey(lastData());
+  const first = lastData();
+  await o.idle();
+  expect(draws(o, "innings"), "pair: before the undo the card was drawn once").toEqual({ [firstKey]: 1 });
+
+  const mark = o.domLog.length;
+  await undo(r, closing.event_id);
+  await o.settled();
+  await o.watch(QUIET_MS);
+  expect(draws(o, "innings", mark), "undone, not redone: nothing is drawn").toEqual({});
+  await bowl(o, 1, "six"); // the redone closing ball
+  const second = lastData();
+  const secondKey = inningsKey(second);
+  expect(secondKey, "premise: the redo opened a NEW break (a new ledger seq: a redo is a new event)").not.toBe(firstKey);
+  expect(second.cricketInningsBreak?.target, "premise: the redone ball moved the target").not.toBe(first.cricketInningsBreak?.target);
+  await o.idle();
+  expect(draws(o, "innings", mark), "undone and redone → drawn exactly once more, under the new break's key").toEqual({ [secondKey]: 1 });
+  const [face] = appearanceFaces<InningsCardFace>(o, "innings", secondKey);
+  const total = second.cricket?.innings[second.cricketInningsBreak!.inningsIndex];
+  expect(face?.score, "the card carries the redone innings' total, the engine's").toBe(`${total?.runs}-${total?.wickets}`);
+  expect(face?.target, "and its target").toBe(DICT["overlay.cricket.target"]!.replace("{target}", String(second.cricketInningsBreak!.target)));
+  const prior = first.cricket?.innings[first.cricketInningsBreak!.inningsIndex];
+  expect(face?.score, "which is not the undone ball's total").not.toBe(`${prior?.runs}-${prior?.wickets}`);
+  o.island.unmount();
+}
+
+// --- out of order (r7-I3): the two position cards ---------------------------------------------------------------------
+
+/** C13 — the batter card, out of order. Wicket 2's card aired and finished, then only NON-BALL module events, then the
+ *  ACTIVITY Void of wicket 2 (`scoring.ts` allows it: no later ball) → the card does not return; the wicket re-recorded → its
+ *  card is drawn exactly once more, naming the batter the fold walked in. Pair: the void of the later event instead → neither
+ *  card returns. */
+async function c13(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  const nonBall = () => score(r, "cricket.newball", {});
+  await bowl(o, 1, { out: "bowled" });
+  const key1 = batterCardId(lastData());
+  await o.idle();
+  const x1 = await nonBall();
+  await o.settled();
+  const pairMark = o.domLog.length;
+  const s0 = o.samples;
+  await undo(r, x1.event_id);
+  await o.settled();
+  expect(batterCardId(lastData()), "pair: voiding the later event leaves wicket 1's arrival in place").toBe(key1);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "batter", pairMark), "pair: the void of the later event instead → neither card returns").toEqual({});
+
+  const w2 = await bowl(o, 1, { out: "bowled" });
+  const key2 = batterCardId(lastData());
+  await o.idle();
+  await nonBall();
+  await o.settled();
+  expect(draws(o, "batter"), "premise: both arrivals' cards aired once, wicket 2's with a non-ball event after it").toEqual({ [key1]: 1, [key2]: 1 });
+  const mark = o.domLog.length;
+  await undo(r, w2.event_id); // the activity Void: wicket 2 is not the newest entry
+  await o.settled();
+  expect(batterCardId(lastData()), "the void took wicket 2's arrival back (the crease is order 3 again)").toBe(key1);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "batter", mark), "the card does not return").toEqual({});
+  await bowl(o, 1, { out: "bowled", incoming: "alt" });
+  const redone = batterAt(lastData(), 4);
+  expect(batterCardId(lastData()), "premise: the re-recorded wicket's arrival is order 4 again").toBe(key2);
+  await o.idle();
+  expect(draws(o, "batter", mark), "the re-recorded wicket's card: exactly once more").toEqual({ [key2]: 1 });
+  const faces = appearanceFaces<BatterCardFace>(o, "batter", key2);
+  expect(faces, "wicket 2's card was drawn twice in all").toHaveLength(2);
+  expect(faces[1]!.name.endsWith(surnameOf(redone.name)), `it names the folded line's batter (${faces[1]!.name})`).toBe(true);
+  expect(surnameOf(batterAt(lastData(), 4).name), "premise: and he is not the batter of the voided wicket").not.toBe(
+    faces[0]!.name.slice(faces[0]!.name.indexOf(" ") + 1),
+  );
+  expect([faces[1]!.runs, faces[1]!.balls], "with the engine's line").toEqual([redone.runs, redone.balls]);
+  expectWatched(o, s0, "C13");
+  o.island.unmount();
+}
+
+/** C14 — the over card, out of order (review-7's sequence). Over 3 closes and airs, a wide follows, then the ACTIVITY Void of
+ *  the closing ball → the card does not return; a legal ball re-closes over 3 → its card is drawn exactly once more, carrying
+ *  the re-closed over's chips (the wide among them). Pair: the void of the WIDE instead → nothing returns. */
+async function c14(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  const bowlAndAir = async () => {
+    const c = await finishOver(o);
+    await o.idle();
+    return c;
+  };
+  await bowlAndAir(); // over 1
+  const over1 = lastClosed(lastData());
+  const c2 = await bowlAndAir();
+  const over2 = lastClosed(lastData());
+  const wide2 = await ball(r, "wide");
+  await o.settled();
+  const pairMark = o.domLog.length;
+  const s0 = o.samples;
+  await undo(r, wide2.event_id);
+  await o.settled();
+  expect(lastClosed(lastData()).seq, "pair: voiding the wide leaves over 2 closed").toBe(over2.seq);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "over", pairMark), "pair: the void of the later event instead → nothing returns").toEqual({});
+  expect(c2.seq).toBeLessThan(wide2.seq);
+
+  const c3 = await bowlAndAir();
+  const over3 = lastClosed(lastData());
+  const key3 = key0(over3.seq);
+  expect(over3.over, "premise: over 3 closed").toBe(3);
+  expect(draws(o, "over"), "premise: overs 1–3 each aired once").toEqual({
+    [key0(over1.seq)]: 1,
+    [key0(over2.seq)]: 1,
+    [key3]: 1,
+  });
+  const wide3 = await ball(r, "wide");
+  await o.settled();
+  expect(wide3.seq, "premise: the wide is newer than the closing ball").toBeGreaterThan(c3.seq);
+  const mark = o.domLog.length;
+  await undo(r, c3.event_id); // out of order: the wide is after it
+  await o.settled();
+  expect(lastClosed(lastData()).over, "the void of the closing ball: the route's last closed over is over 2").toBe(2);
+  await o.watch(QUIET_MS);
+  expect(draws(o, "over", mark), "nothing is drawn on the void itself").toEqual({});
+  await bowl(o, 1); // a legal ball re-closes over 3, the wide inside it
+  const reclosed = lastData().lastClosedOver!;
+  expect(reclosed.over, "premise: the legal ball re-closed over 3").toBe(3);
+  await o.idle();
+  expect(draws(o, "over", mark), "over 3's card exactly once more").toEqual({ [key3]: 1 });
+  const faces = appearanceFaces<OverCardFace>(o, "over", key3);
+  expect(faces, "over 3's card was drawn twice in all").toHaveLength(2);
+  expect(faces[0]!.chips.some((c) => c.kind === "wide"), "the first airing had no wide in it").toBe(false);
+  expect(faces[1]!.chips.map((c) => c.text), "the second carries the re-closed over's chips, the engine's").toEqual(reclosed.glyphs.map(ballGlyphText));
+  expect(faces[1]!.chips.some((c) => c.kind === "wide"), "the wide is among them").toBe(true);
+  expectWatched(o, s0, "C14");
+  o.island.unmount();
+}
+
+// --- the match tag ----------------------------------------------------------------------------------------------------
+
+/** The match tag's own rule, read off every logged state from `from`: drawn exactly while a position card is. Answers how
+ *  many states it read, how many had the tag up, and how many times it ROSE. */
+function tagWithCard(o: Overlay, from: number): { states: number; up: number; rises: number } {
+  let was = from > 0 ? (o.domLog[from - 1]?.dom.tag ?? false) : false;
+  let up = 0;
+  let rises = 0;
+  const slice = o.domLog.slice(from);
+  for (const { at, dom } of slice) {
+    const card = dom.over.length > 0 || dom.innings.length > 0;
+    expect(dom.tag, `at ${at}: the tag is drawn exactly while a position card is (over ${JSON.stringify(dom.over)}, innings ${JSON.stringify(dom.innings)})`).toBe(card);
+    if (dom.tag) up++;
+    if (dom.tag && !was) rises++;
+    was = dom.tag;
+  }
+  return { states: slice.length, up, rises };
+}
+
+/** C15 — the match tag leaves with a PULLED over card, in the same step. Pair: no undo → it rose with the card and left with it. */
+async function c15(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await o.watch(MATCH_TAG_ON_LOAD_MS + 4 * AIR_STEP_MS);
+  expect(o.dom().tag, "premise: the page's on-load showing is over — no tag with nothing on air").toBe(false);
+  const mark0 = o.domLog.length;
+  const s0 = o.samples;
+  await finishOver(o);
+  await o.idle();
+  const pair = tagWithCard(o, mark0);
+  expect(pair.up, "pair: the tag was up with the card (the invariant read a tag, not an empty log)").toBeGreaterThan(0);
+  expect(pair.rises, "pair: no undo → it rose once, with the card, and left with it").toBe(1);
+  expect(o.dom().tag, "pair: and it is down now").toBe(false);
+
+  const mark = o.domLog.length;
+  const closing = await finishOver(o);
+  const key = key0(lastClosed(lastData()).seq);
+  await o.until("the over's card holds", () => isOnAir(o, key, "hold"));
+  expect([o.dom().over, o.dom().tag], "premise: the card and the tag are both in the DOM").toEqual([[key], true]);
+  await undo(r, closing.event_id);
+  await o.settled();
+  await o.idle();
+  const row = tagWithCard(o, mark);
+  expect(row.up, "the tag was up with the pulled card").toBeGreaterThan(0);
+  expect(row.rises, "it rose once, with the card, and left with it in the same step (never a step without the card)").toBe(1);
+  expect(o.dom().tag, "and it is down").toBe(false);
+  await o.watch(QUIET_MS);
+  expect(tagWithCard(o, mark).rises, "and it does not come back").toBe(1);
+  expectWatched(o, s0, "C15");
+  o.island.unmount();
+}
+
+/** C16 — the match tag RETURNS once with the REDONE over card. Pair: undone and not redone → it does not return. */
+async function c16(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await o.watch(MATCH_TAG_ON_LOAD_MS + 4 * AIR_STEP_MS);
+  expect(o.dom().tag, "premise: the on-load showing is over").toBe(false);
+  const s0 = o.samples;
+  const closing = await finishOver(o);
+  const key = key0(lastClosed(lastData()).seq);
+  await o.until("the over's card holds", () => isOnAir(o, key, "hold"));
+  await undo(r, closing.event_id);
+  await o.settled();
+  await o.idle();
+  const afterUndo = o.domLog.length;
+  await o.watch(QUIET_MS);
+  expect(tagWithCard(o, afterUndo).rises, "pair: undone and not redone → the tag does not return").toBe(0);
+  expect(o.dom().tag, "pair: it stays down").toBe(false);
+
+  const mark = o.domLog.length;
+  await bowl(o, 1); // the redo of the closing ball
+  expect(lastClosed(lastData()).seq, "premise: the redo closes the same over").toBe(lastClosed(lastData()).seq);
+  expect(key0(lastClosed(lastData()).seq), "premise: with the same card id").toBe(key);
+  await o.idle();
+  const redo = tagWithCard(o, mark);
+  expect(draws(o, "over", mark), "the redone card is drawn once").toEqual({ [key]: 1 });
+  expect(redo.up, "the tag was up with it").toBeGreaterThan(0);
+  expect(redo.rises, "the tag returned exactly once, with the redone card").toBe(1);
+  expectWatched(o, s0, "C16");
+  o.island.unmount();
+}
+
+// --- the strip --------------------------------------------------------------------------------------------------------
+
+/** What the strip draws equals the route's own answer `wire`, and the face it draws FROM is the wire's crease. */
+function expectStripIs(o: Overlay, wire: OverlayLiveData, why: string) {
+  const crease = wire.cricketLive;
+  if (!crease) throw new Error(`rig: the answer at ${wire.lastSeq} states no live innings`);
+  expect(frameFor(o.tree()).faces.cricket?.cricketLive, `${why}: the face the strip draws from is the wire's crease`).toEqual(crease);
+  const strip = o.dom().strip;
+  expect(
+    strip.batters.map((b) => [b.runs, b.balls, b.onStrike]),
+    `${why}: the batters' runs, balls and who is on strike`,
+  ).toEqual(crease.batters.map((b) => [b.runs, b.balls, b.onStrike]));
+  const inn = wire.cricket?.innings.at(-1);
+  expect(strip.score, `${why}: the plate's score is the open innings'`).toBe(`${inn?.runs}-${inn?.wickets}`);
+  const b = crease.bowler;
+  expect(strip.figures, `${why}: the bowler's figures`).toBe(b === undefined ? null : `${b.wickets}-${b.runs} (${b.overs})`);
+  expect(strip.chips.length, `${why}: one chip a ball of this over`).toBe(crease.thisOver.length);
+  expect(strip.chips.map((c) => c.text), `${why}: the over's chips, the engine's glyphs`).toEqual(crease.thisOver.map(ballGlyphText));
+  if (crease.needRuns !== null) {
+    expect(strip.note, `${why}: the chase's note names the runs needed`).toContain(String(crease.needRuns));
+    if (crease.rrr !== null) expect(strip.note, `${why}: and the required rate`).toContain(crease.rrr.toFixed(2));
+  } else if (crease.crr !== null) {
+    expect(strip.note, `${why}: the run rate`).toContain(crease.crr.toFixed(2));
+  }
+}
+/** The crease numbers the strip and the cards draw from: the ones R40 owes (partnership, rates, need, target, the batters'
+ *  fours, sixes and strike rate), off the route's answer. */
+const creaseNumbers = (d: OverlayLiveData) => {
+  const c = d.cricketLive;
+  if (!c) throw new Error(`rig: the answer at ${d.lastSeq} states no live innings`);
+  return {
+    partnership: c.partnership,
+    crr: c.crr,
+    rrr: c.rrr,
+    needRuns: c.needRuns,
+    ballsLeft: c.ballsLeft,
+    target: c.target,
+    batters: c.batters.map((b) => ({ order: b.order, runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes, strikeRate: b.strikeRate, onStrike: b.onStrike })),
+    thisOver: c.thisOver,
+  };
+};
+/** Undo and redo one ball: the strip after the undo is the fold WITHOUT it, after the redo the fold WITH the redone ball. */
+async function stripCycle(o: Overlay, r: Rig, why: string, played: Ball, redone: Ball) {
+  const without = lastData();
+  const wrote = await ball(r, played);
+  await o.settled();
+  const withBall = lastData();
+  expect(creaseNumbers(withBall), `${why}: premise: the ball changed what the strip carries`).not.toEqual(creaseNumbers(without));
+  expectStripIs(o, withBall, `${why}: with the ball`);
+  const withDom = o.dom().strip;
+
+  await undo(r, wrote.event_id);
+  await o.settled();
+  const after = lastData();
+  expect(creaseNumbers(after), `${why}: the wire after the undo is the fold without the ball`).toEqual(creaseNumbers(without));
+  expectStripIs(o, after, `${why}: after the undo`);
+  expect(o.dom().strip, `${why}: the strip after the undo reads exactly as it did before the ball`).not.toEqual(withDom);
+
+  await ball(r, redone);
+  await o.settled();
+  const redoneWire = lastData();
+  expect(creaseNumbers(redoneWire), `${why}: premise: the redone ball is not the undone one`).not.toEqual(creaseNumbers(withBall));
+  expectStripIs(o, redoneWire, `${why}: after the redo`);
+  return { without, withBall, after, redoneWire };
+}
+
+/** C17 — the strip, first innings (partnership, crr, the batters' fours, sixes and strike rate, the chips): after the undo it
+ *  equals the fold without the ball; after the redo (a SIX, not the FOUR) the fold with it. */
+async function c17(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  await bowl(o, 2);
+  await bowl(o, 1, "single");
+  const s0 = o.samples;
+  const stripBefore = o.dom().strip;
+  const c = await stripCycle(o, r, "first innings", "four", "six");
+  expect(o.dom().strip, "the strip equals the fold with the redone ball, and not the undone one's").not.toEqual(stripBefore);
+  const [wFour, wSix] = [c.withBall.cricketLive!.batters.map((b) => [b.fours, b.sixes]), c.redoneWire.cricketLive!.batters.map((b) => [b.fours, b.sixes])];
+  expect(wFour, "premise: the four counted a four").not.toEqual(wSix);
+  await o.watch(2 * AIR_STEP_MS);
+  expectWatched(o, s0, "C17", 2);
+  o.island.unmount();
+}
+
+/** C18 — the strip in the chase (rrr, needRuns, target): the innings break's target after an undo and a redo of the closing
+ *  ball, then the chase's need and rate after an undo and a redo of a chase ball. */
+async function c18(host: Host) {
+  const { r, o } = await cricketPage(host, false, { config: SHORT });
+  const s0 = o.samples;
+  await shortInnings1(o);
+  // The innings break: the strip names the target the engine states.
+  const closing = await bowl(o, 1);
+  const brk = lastData().cricketInningsBreak!;
+  expect(brk.target, "premise: the break states a target").toEqual(expect.any(Number));
+  const note = () => o.dom().strip.note;
+  expect(note(), "the strip's note names the break and the engine's target").toContain(DICT["overlay.cricket.target"]!.replace("{target}", String(brk.target)));
+  await undo(r, closing.event_id);
+  await o.settled();
+  expect(lastData().cricketInningsBreak ?? null, "the undo reopened innings 1").toBeNull();
+  expect(note(), "after the undo the strip no longer names a target").not.toContain(DICT["overlay.cricket.target"]!.replace("{target}", String(brk.target)));
+  expect(note(), "it is back to the run rate").toContain(lastData().cricketLive!.crr!.toFixed(2));
+  await bowl(o, 1, "six"); // the redone closing ball
+  const brk2 = lastData().cricketInningsBreak!;
+  expect(brk2.target, "premise: the redone ball moved the target").not.toBe(brk.target);
+  expect(note(), "after the redo: the redone innings' target, the engine's").toContain(DICT["overlay.cricket.target"]!.replace("{target}", String(brk2.target)));
+
+  // The chase.
+  await bowl(o, 1, "single");
+  expect(lastData().cricketLive?.target, "premise: the chase states its target").toBe(brk2.target);
+  expect(lastData().cricketLive?.needRuns, "premise: and the runs needed").toEqual(expect.any(Number));
+  expectStripIs(o, lastData(), "chase, before the cycle");
+  const c = await stripCycle(o, r, "chase", "four", "six");
+  expect(c.withBall.cricketLive!.needRuns, "need falls with the boundary").toBeLessThan(c.without.cricketLive!.needRuns!);
+  expect(c.redoneWire.cricketLive!.needRuns, "and falls further with the redone six").toBeLessThan(c.withBall.cricketLive!.needRuns!);
+  expect(c.redoneWire.cricketLive!.rrr, "premise: the required rate is stated").toEqual(expect.any(Number));
+  await o.watch(2 * AIR_STEP_MS);
+  expectWatched(o, s0, "C18", 2);
+  o.island.unmount();
+}
+
+// --- the fallback -----------------------------------------------------------------------------------------------------
+
+/** C19 — a card stays drawn across a cricket FALLBACK (round 12, r9-I1). The batter's card is on air; one read's scorecard
+ *  throws (L6's fault: the answer says `fellBack: ["cricket"]` and carries no crease) → the card stays in the DOM with the same
+ *  line until its natural out. Pair: the wicket undone on a KNOWN read → it leaves within one fold. */
+async function c19(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  const s0 = o.samples;
+  await bowl(o, 1, { out: "bowled" });
+  const key = batterCardId(lastData());
+  const arrival = batterAt(lastData(), 3);
+  await o.until("the batter's card holds", () => isOnAir(o, key, "hold"), RUN_MS);
+  const before = appearanceFaces<BatterCardFace>(o, "batter", key)[0]!;
+  expect(before.name.endsWith(surnameOf(arrival.name)), "premise: the card draws the arriving batter").toBe(true);
+
+  // The read that falls back is a NON-ball event, so no later (known) read can move the batter's line: the card's line staying
+  // put is the fallback's doing alone.
+  F.scorecard = true;
+  const faultAt = Date.now();
+  await score(r, "cricket.newball", {});
+  await o.settled();
+  expect(F.fired, "the scorecard fault was reached").toEqual(["scorecard"]);
+  const faulted = lastData();
+  expect(faulted.fellBack, "the faulted answer says the cricket source fell back").toEqual(["cricket"]);
+  expect(faulted.cricketLive ?? null, "and carries no crease").toBeNull();
+  expect(frameFor(o.tree()).live.cricketLive ?? null, "the frame's own `live` has none (a card drawn from it would vanish)").toBeNull();
+  // Every frame until the natural out: drawn, the same line.
+  let frames = 0;
+  while (o.last !== null && o.last.id === key && o.last.phase !== "out") {
+    const d = o.dom();
+    expect(d.batter, `the card is in the DOM on every frame (${o.last.phase})`).toEqual([key]);
+    expect([d.batterFace?.name, d.batterFace?.runs, d.batterFace?.balls], "with the same line").toEqual([before.name, before.runs, before.balls]);
+    frames++;
+    await vi.advanceTimersByTimeAsync(AIR_STEP_MS);
+    await settle();
+    o.record();
+  }
+  expect(frames, "premise: frames were read after the fault (not vacuous)").toBeGreaterThan(BATTER_CARD_HOLD_MS / AIR_STEP_MS / 4);
+  await o.idle(); // the fold-out: the card leaves the DOM only when its beat is over
+  expectFullBeat(o, "batter", key, BATTER_CARD_MS, "the fallback");
+  expect(presence(o, "batter", key).to! - faultAt, "the card outlived the fault: it left at its own natural out").toBeGreaterThan(AIR_STEP_MS);
+  await o.idle();
+  expect(draws(o, "batter"), "drawn once through the fallback").toEqual({ [key]: 1 });
+
+  // Pair: the next wicket undone on a KNOWN read → the card leaves within one fold.
+  const w2 = await bowl(o, 1, { out: "bowled" });
+  const key2 = batterCardId(lastData());
+  expect(lastData().fellBack, "pair: a known read").toBeUndefined();
+  await o.until("the second batter's card holds", () => isOnAir(o, key2, "hold"), RUN_MS);
+  const undoneAt = Date.now();
+  await undo(r, w2.event_id);
+  await o.settled();
+  expect(lastData().fellBack, "pair: the undo's read is a known one").toBeUndefined();
+  await o.until("the card has left the DOM", () => o.dom().batter.length === 0, FOLD_MS + 4 * AIR_STEP_MS);
+  expectPulled(o, "batter", key2, undoneAt, BATTER_CARD_MS, "pair: the undo on a known read");
+  expectWatched(o, s0, "C19");
+  o.island.unmount();
+}
+
+const CRICKET_ROWS: { id: string; name: string; run: (host: Host) => Promise<void> }[] = [
+  { id: "C1", name: "the over card QUEUED behind a wicket → never in the DOM when the closing ball is undone (pair: no undo → drawn once)", run: c1 },
+  { id: "C2", name: "the over card ON AIR → leaves the DOM within one fold of the undo's read (pair: no undo → its whole beat)", run: c2 },
+  { id: "C3", name: "P17 (b) the over card FINISHED → neither over's card is drawn again after the closing ball is undone (pair: no undo → once each)", run: c3 },
+  { id: "C4", name: "the over card undone then REDONE → drawn exactly once more, carrying the redone ball's runs and chips", run: c4 },
+  { id: "C5", name: "the batter card QUEUED behind the OUT → never in the DOM when the wicket is undone (pair: no undo → drawn once)", run: c5 },
+  { id: "C6", name: "the batter card ON AIR → leaves the DOM within one fold of the undo's read (pair: no undo → its whole beat)", run: c6 },
+  { id: "C7", name: "P17 (c) the batter card FINISHED → undo of wicket 2 draws neither the order-3 nor the order-4 card (pair: no undo → once each)", run: c7 },
+  { id: "C8", name: "the batter card undone then REDONE → drawn exactly once more, naming the redone wicket's batter", run: c8 },
+  { id: "C9", name: "the innings card QUEUED behind the over's card → never in the DOM when the closing ball is undone; m1: the closed innings' wicket card is not re-drawn (pair: no undo → once)", run: c9 },
+  { id: "C10", name: "the innings card ON AIR → leaves the DOM within one fold of the undo's read (pair: no undo → its whole beat)", run: c10 },
+  { id: "C11", name: "the innings card FINISHED → innings 2's first ball undone does not bring it back; a late page never draws it across a Correct, and the wire carries openedSeq (pair: a Correct that opens the break → once)", run: c11 },
+  { id: "C12", name: "the innings card undone then REDONE → drawn exactly once more, carrying the redone total and target", run: c12 },
+  { id: "C13", name: "out of order (r7-I3): the activity Void of wicket 2 under a later non-ball event → its card does not return, the re-recorded wicket's is drawn once (pair: the later event voided → nothing)", run: c13 },
+  { id: "C14", name: "out of order (r7-I3): the closing ball voided under a later wide → the card does not return, the re-closed over's is drawn once with the wide in its chips (pair: the wide voided → nothing)", run: c14 },
+  { id: "C15", name: "the match tag leaves with a PULLED over card, in the same step (pair: no undo → it rose with the card and left with it)", run: c15 },
+  { id: "C16", name: "the match tag returns once with the REDONE over card (pair: undone and not redone → it does not return)", run: c16 },
+  { id: "C17", name: "the strip, first innings: after the undo the fold without the ball, after the redo the fold with it", run: c17 },
+  { id: "C18", name: "the strip in the chase: the break's target and the chase's need and rate follow an undo and a redo", run: c18 },
+  { id: "C19", name: "a batter's card stays drawn across a cricket fallback, same line, until its natural out (pair: the wicket undone on a known read → it leaves within one fold)", run: c19 },
+];
+
+// =====================================================================================================================
 // The rows
 // =====================================================================================================================
 const ROWS: { name: string; run: (host: Host) => Promise<void> }[] = [
@@ -2046,6 +2942,15 @@ describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R4
     }
   }
 
+  for (const row of CRICKET_ROWS) {
+    for (const host of HOSTS) {
+      it(`${host}: ${row.id} ${row.name}`, async () => {
+        await row.run(host);
+        ran.push(`${host}:${row.id}`);
+      }, 600_000);
+    }
+  }
+
   for (const sportKey of SWEEP) {
     const rows: [string, string, (host: Host, sportKey: string) => Promise<void>][] = [
       ["P17a", "P17 (a): the window moves on, the newest undone → the older moment is back and never holds again", p17a],
@@ -2062,10 +2967,19 @@ describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R4
     }
   }
 
-  it("every row ran on both hosts: checked === 2 × (17 + 3 × the swept sports), counted", () => {
-    const expected = HOSTS.length * (ROWS.length + 3 * SWEEP.length);
+  it("every row ran on both hosts: checked === 2 × (17 + 19 + 3 × the swept sports), counted", () => {
+    const expected = HOSTS.length * (ROWS.length + CRICKET_ROWS.length + 3 * SWEEP.length);
     expect(SWEEP.length, "the swept sports, read from the registry").toBeGreaterThan(0);
     expect(ROWS.length, "the named rows").toBe(17);
+    expect(CRICKET_ROWS.length, "the cricket-design rows (T6b Step 5)").toBe(19);
+    expect(
+      CRICKET_ROWS.map((r) => r.id),
+      "named C1…C19, in order",
+    ).toEqual(Array.from({ length: 19 }, (_, i) => `C${i + 1}`));
+    // Anti-vacuity: the design's DOM was read, cards were found in it, and every row asked.
+    expect(cricketStats.samples, "DOM states read across the cricket rows").toBeGreaterThan(CRICKET_ROWS.length * HOSTS.length * 40);
+    expect(cricketStats.drawsReads, "draw counts taken").toBeGreaterThanOrEqual(CRICKET_ROWS.filter((r) => !["C17", "C18"].includes(r.id)).length * HOSTS.length);
+    expect(cricketStats.drawn, "card appearances those counts found (a row that never saw a card proves no absence)").toBeGreaterThan(CRICKET_ROWS.length);
     expect(ran.length, "rows that ran to their end").toBe(expected);
     expect(new Set(ran).size, "each exactly once").toBe(expected);
     expect(sweepStats, "each sweep row ran for every sport on both hosts").toEqual({
