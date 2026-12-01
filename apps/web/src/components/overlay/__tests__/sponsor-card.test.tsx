@@ -13,8 +13,19 @@ import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepa
 import { SCENE_CAROUSEL_MS, type SponsorCard } from "@/lib/sponsor-plan";
 import { SPONSOR_SHORT_CODE_ALPHABET, SPONSOR_SHORT_CODE_MAX_LENGTH } from "@/lib/sponsor-short-code";
 import { sponsorLinkHost } from "@/lib/sponsor-clicks";
-import { OVERLAY_TEMPLATES } from "../template-registry";
-import { SponsorCardView, SponsorCarousel, carouselMemoryStore, carouselMomentId } from "../sponsor-card";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
+import type { SportDesign } from "../designs/types";
+import type { SponsorStyle } from "@/lib/sponsor-plan";
+import { frameOf } from "../designs/__tests__/_frame";
+import { sponsorFrameFor } from "../designs/__tests__/_samples";
+import { designSheetsText } from "../designs/__tests__/_design-sheets";
+
+/** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
+ *  the template registry onto the designs). */
+const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
+import { CAROUSEL_INITIAL, SponsorCardView, SponsorCarousel, carouselMemoryStore, carouselMomentId, trackCarousel, type CarouselState } from "../sponsor-card";
+import type { SponsorAiringEvent } from "@/lib/overlay-compositor";
+import { consoleSink } from "../sponsor-airing-sink";
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID } from "../gallery-matrix";
 import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import { CreateSponsor } from "@/server/api-v1/schemas";
@@ -95,7 +106,10 @@ describe("SponsorCardView — the face", () => {
 });
 
 describe("the stylesheet: truncation chain and the 43-character name (Review Focus 5)", () => {
-  const RULES = parseCss(readGlobalsCss());
+  // The app's stylesheets: globals.css and every design sheet the overlay core loads (`core/design-sheets.ts`) — since the
+  // switch (per-sport overlay T6b) a design's own sheet reaches the page that way, and may rearrange the core card in its slots.
+  const GLOBALS = readGlobalsCss();
+  const RULES = parseCss([GLOBALS, designSheetsText()].join("\n"));
   const value = (selector: string, prop: string) => {
     const found = RULES.filter((r) => r.selector === selector).map((r) => declaredValue(r, prop)).filter((v) => v !== undefined);
     return found.at(-1);
@@ -167,34 +181,68 @@ describe("the stylesheet: truncation chain and the 43-character name (Review Foc
     }
   });
 
-  it("the lower third's stack fits the SHORTEST declared lower-third slot; the banner's two-line stack the shortest banner", () => {
-    const px = (sel: string, prop: string) => parseFloat(need(sel, prop));
-    const pad = (sel: string) => {
-      const parts = need(sel, "padding").split(/\s+/).map(parseFloat);
-      return { top: parts[0]!, bottom: parts[2] ?? parts[0]! };
-    };
-    const lineOf = (sel: string, nameSel = sel) => px(nameSel, "font-size") * Number(need(sel, "line-height"));
-    const slots = Object.values(OVERLAY_TEMPLATES);
-    const lowest = Math.min(...slots.map((t) => t.sponsorSlots.lower_third.height));
-    const lowestBanner = Math.min(...slots.map((t) => t.sponsorSlots.banner.height));
+  // Per-sport overlay T6b (the switch): the core card is drawn in a design's lower-third slot only by a design whose OWN
+  // markup draws it there (the legacy bug) — cricket draws its own looks in its slots (`cricket-sponsor-looks.test.tsx`).
+  // In EVERY design's banner slot the core draws the scene carousel: the core card, banner style. A design may rearrange
+  // that card in its own sheet (`.<root> ~ .ovl-sponsor-slot[data-carousel] …`, cricket's 142-tall slot does), so the
+  // carousel's stack is read through the cascade: the design's own rule where it declares one, the core's otherwise.
+  const B = '.ovl-sponsor-card[data-style="banner"]';
+  const CAROUSEL = `.ovl-sponsor-slot[data-carousel] ${B}`;
+  const draw = (d: SportDesign, frame: ReturnType<typeof frameOf>) => renderToStaticMarkup(<d.Component frame={frame} />);
+  /** The design draws the CORE card (its class, not just the shared testid) for a `style` sponsor the plan holds. */
+  const drawsCoreCard = (d: SportDesign, style: SponsorStyle) => draw(d, sponsorFrameFor(style)).includes('class="ovl-sponsor-card ');
+  /** The class on the design's outermost element — the carousel slot's preceding sibling on the canvas. */
+  const rootClassOf = (d: SportDesign) => /^<[a-z]+\b[^>]*?\sclass="([^" ]+)/.exec(draw(d, frameOf()))?.[1] ?? null;
+  /** A declaration of the carousel card (`tail` "" or " .ovl-sponsor-x"), as the cascade resolves it for design `d`. */
+  const carousel = (d: SportDesign, tail: string, prop: string): string => {
+    const root = rootClassOf(d);
+    const own = root === null ? undefined : value(`.${root} ~ ${CAROUSEL}${tail}`, prop);
+    const v = own ?? value(`${B}${tail}`, prop) ?? value(tail === "" ? ".ovl-sponsor-card" : tail.trim(), prop);
+    if (v === undefined) throw new Error(`${d.id}: the carousel card${tail} declares no ${prop} the reader can see`);
+    return v;
+  };
+  const fourOf = (padding: string) => {
+    const [top, right = top, bottom = top, left = right] = padding.split(/\s+/).map(parseFloat);
+    return { top: top!, right: right!, bottom: bottom!, left: left! };
+  };
+  /** The carousel card's arrangement in design `d`'s banner slot: its stack height, its name column and its name lines. */
+  const carouselBox = (d: SportDesign) => {
+    const px = (tail: string, prop: string) => parseFloat(carousel(d, tail, prop));
+    const line = (tail: string) => px(tail, "font-size") * Number(carousel(d, tail, "line-height"));
+    const pad = fourOf(carousel(d, "", "padding"));
+    const row = carousel(d, "", "flex-direction") === "row";
+    const lines = carousel(d, " .ovl-sponsor-name", "white-space") === "nowrap" ? 1 : Number(carousel(d, " .ovl-sponsor-name", "-webkit-line-clamp"));
+    const text = lines * line(" .ovl-sponsor-name") + px(" .ovl-sponsor-text", "gap") + line(" .ovl-sponsor-link");
+    const plate = px(" .ovl-sponsor-logo", "height");
+    expect(px(" .ovl-sponsor-mono", "height"), `${d.id}: the monogram is the plate's height`).toBe(plate);
+    const slot = d.sponsorSlots.banner;
+    const stack = pad.top + (row ? Math.max(plate, text) : plate + px("", "gap") + text) + pad.bottom;
+    const column = slot.width - pad.left - pad.right - (row ? px(" .ovl-sponsor-logo", "width") + px("", "gap") : 0);
+    return { row, stack, column, lines, slot };
+  };
 
-    const lp = pad(".ovl-sponsor-card");
+  it("the lower third's stack fits the shortest lower-third slot that draws the core card; the carousel's stack fits every design's banner slot", () => {
+    const px = (sel: string, prop: string) => parseFloat(need(sel, prop));
+    const lineOf = (sel: string) => px(sel, "font-size") * Number(need(sel, "line-height"));
+    const coreLower = DESIGNS.filter((d) => drawsCoreCard(d, "lower_third"));
+    console.log(`designs drawing the core card in their lower third: ${coreLower.map((d) => (d.sports.length === 1 ? d.sports[0]! : d.id)).join(", ")} (${coreLower.length} of ${DESIGNS.length})`);
+    expect(coreLower.length, "anti-vacuity: a design draws the core lower third").toBeGreaterThan(0);
+    const lowest = Math.min(...coreLower.map((t) => t.sponsorSlots.lower_third.height));
+    const lp = fourOf(need(".ovl-sponsor-card", "padding"));
     const lower = lp.top + lineOf(".ovl-sponsor-name") + px(".ovl-sponsor-text", "gap") + lineOf(".ovl-sponsor-link") + lp.bottom;
-    const B = '.ovl-sponsor-card[data-style="banner"]';
-    const bp = pad(B);
-    const banner =
-      bp.top +
-      px(`${B} .ovl-sponsor-logo`, "height") +
-      px(B, "gap") +
-      2 * lineOf(".ovl-sponsor-name") +
-      px(`${B} .ovl-sponsor-text`, "gap") +
-      lineOf(".ovl-sponsor-link") +
-      bp.bottom;
-    console.log(`lower third stack ${lower}px in ${lowest}px; banner stack ${banner}px in ${lowestBanner}px (templates: ${slots.length})`);
-    expect(slots.length, "anti-vacuity").toBeGreaterThan(0);
+    console.log(`lower third stack ${lower}px in ${lowest}px`);
     expect(lower).toBeLessThanOrEqual(lowest);
     expect(px(".ovl-sponsor-logo", "height"), "the plate fits too").toBeLessThanOrEqual(lowest - lp.top - lp.bottom);
-    expect(banner).toBeLessThanOrEqual(lowestBanner);
+
+    let checked = 0;
+    for (const d of DESIGNS) {
+      const box = carouselBox(d);
+      console.log(`${d.sports.length === 1 ? d.sports[0] : d.id}: carousel ${box.row ? "row" : "column"} stack ${box.stack}px in ${box.slot.height}px`);
+      expect(box.stack, `${d.sports.join("/")}: the carousel card's stack fits its banner slot`).toBeLessThanOrEqual(box.slot.height);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: designs").toBe(DESIGNS.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   // Fix round 2 (CI check 9's anti-vacuity): whether a name is cut is a property of the FONT and the declared slots, so it
@@ -212,7 +260,6 @@ describe("the stylesheet: truncation chain and the 43-character name (Review Foc
     };
     const px = (sel: string, prop: string) => parseFloat(need(sel, prop));
     const NAME = ".ovl-sponsor-name";
-    const B = '.ovl-sponsor-card[data-style="banner"]';
     const weight = Number(need(NAME, "font-weight"));
     const FONTS = join(dirname(fileURLToPath(import.meta.url)), "../../../../assets/fonts");
     const face = openFace(join(FONTS, "BarlowCondensed-Bold.ttf"), "Barlow Condensed Bold");
@@ -245,28 +292,31 @@ describe("the stylesheet: truncation chain and the 43-character name (Review Foc
     expect(CreateSponsor.shape.name.safeParse(`${witness.name}x`).success, "the witness is AT the cap").toBe(false);
 
     const card = four(".ovl-sponsor-card");
-    const banner = four(B);
     const plate = px(".ovl-sponsor-logo", "width");
     expect(px(".ovl-sponsor-mono", "width"), "the monogram is the plate's width too").toBe(plate);
     let checked = 0;
-    for (const t of Object.values(OVERLAY_TEMPLATES)) {
-      // The lower third: one line, beside the plate. The banner: the panel's width, two lines before the clamp.
-      const lowerColumn = t.sponsorSlots.lower_third.width - card.left - card.right - plate - px(".ovl-sponsor-card", "gap");
-      const bannerColumn = t.sponsorSlots.banner.width - banner.left - banner.right;
-      const clamp = Number(need(`${B} ${NAME}`, "-webkit-line-clamp"));
-      expect(width(title.name), `${t.id}: the title fits the lower third whole`).toBeLessThan(lowerColumn);
-      expect(linesAt(title.name, bannerColumn), `${t.id}: the title fits the banner in ${clamp} lines`).toBeLessThanOrEqual(clamp);
-      expect(width(witness.name), `${t.id}: the witness overflows the lower third`).toBeGreaterThan(CUT_MARGIN * lowerColumn);
-      // `clamp` lines hold at most clamp × column of text, plus the spaces their breaks swallow.
-      expect(width(witness.name) - (clamp - 1) * space, `${t.id}: the witness needs more than ${clamp} banner lines`).toBeGreaterThan(
-        CUT_MARGIN * clamp * bannerColumn,
+    let lowerChecked = 0;
+    for (const t of DESIGNS) {
+      // The lower third (a design that draws the core card there): one line, beside the plate.
+      if (drawsCoreCard(t, "lower_third")) {
+        const lowerColumn = t.sponsorSlots.lower_third.width - card.left - card.right - plate - px(".ovl-sponsor-card", "gap");
+        expect(width(title.name), `${t.id}: the title fits the lower third whole`).toBeLessThan(lowerColumn);
+        expect(width(witness.name), `${t.id}: the witness overflows the lower third`).toBeGreaterThan(CUT_MARGIN * lowerColumn);
+        lowerChecked++;
+      }
+      // The scene carousel, in every design's banner slot, in the arrangement the cascade gives it there.
+      const box = carouselBox(t);
+      const where = t.sports.length === 1 ? t.sports[0]! : t.id;
+      expect(carousel(t, " .ovl-sponsor-name", "font-size"), `${where}: the widths below are the carousel name's own size`).toBe(`${size}px`);
+      expect(linesAt(title.name, box.column), `${where}: the title fits the carousel in ${box.lines} lines`).toBeLessThanOrEqual(box.lines);
+      // `lines` lines hold at most lines × column of text, plus the spaces their breaks swallow.
+      expect(width(witness.name) - (box.lines - 1) * space, `${where}: the witness needs more than ${box.lines} carousel lines`).toBeGreaterThan(
+        CUT_MARGIN * box.lines * box.column,
       );
-      console.log(
-        `${t.id}: title ${width(title.name).toFixed(1)}px, witness ${width(witness.name).toFixed(1)}px; ` +
-          `lower-third column ${lowerColumn}px, banner column ${bannerColumn}px × ${clamp} lines`,
-      );
+      console.log(`${where}: title ${width(title.name).toFixed(1)}px, witness ${width(witness.name).toFixed(1)}px; carousel column ${box.column}px × ${box.lines} lines`);
       checked++;
     }
+    expect(lowerChecked, "anti-vacuity: a core lower third").toBeGreaterThan(0);
     expect(checked, "anti-vacuity: templates").toBeGreaterThan(0);
   });
 });
@@ -302,7 +352,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
   // A fresh memory box per test: the stage's ref, which outlives every carousel mount.
   let base: CarouselProps;
   beforeEach(() => {
-    base = { cards: [SILVER, GOLD, TITLE], scene: "starting", host: "compositor", yielding: false, memory: carouselMemoryStore() };
+    base = { cards: [SILVER, GOLD, TITLE], scene: "starting", sink: consoleSink(), yielding: false, memory: carouselMemoryStore() };
   });
 
   it("the first card (title) shows at mount, then gold at 10 s, then silver, wrapping — one start and one end each", async () => {
@@ -364,7 +414,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
   });
 
   it("no host (a preview, an OBS page): it still rotates, and logs nothing", async () => {
-    const island = renderIsland<CarouselProps>(SponsorCarousel, { ...base, host: null });
+    const island = renderIsland<CarouselProps>(SponsorCarousel, { ...base, sink: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(shown(island)).toBe("card-t");
     await vi.advanceTimersByTimeAsync(SCENE_CAROUSEL_MS);
@@ -392,7 +442,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
   });
 
   it("unmount with no host, or with nothing showing, logs nothing", async () => {
-    const quiet = renderIsland<CarouselProps>(SponsorCarousel, { ...base, host: null });
+    const quiet = renderIsland<CarouselProps>(SponsorCarousel, { ...base, sink: null });
     await vi.advanceTimersByTimeAsync(4_000);
     quiet.unmount();
     const empty = renderIsland<CarouselProps>(SponsorCarousel, { ...base, cards: [] });
@@ -405,7 +455,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
 describe("fix round 1, I1 — the rotation survives a remount (the stage keeps its memory)", () => {
   it("unmount at 12 s, remount at 15 s (same memory): no start before 20 s, then the NEXT card (silver, not the title); every id distinct", async () => {
     const memory = carouselMemoryStore();
-    const props: CarouselProps = { cards: [SILVER, GOLD, TITLE], scene: "reconnecting", host: "compositor", yielding: false, memory };
+    const props: CarouselProps = { cards: [SILVER, GOLD, TITLE], scene: "reconnecting", sink: consoleSink(), yielding: false, memory };
     const first = renderIsland<CarouselProps>(SponsorCarousel, props);
     await vi.advanceTimersByTimeAsync(12_000); // title 0–10 s, gold from 10 s
     expect(shown(first)).toBe("card-g");
@@ -432,7 +482,7 @@ describe("fix round 1, I1 — the rotation survives a remount (the stage keeps i
     const island = renderIsland<CarouselProps>(SponsorCarousel, {
       cards: [GOLD, TITLE],
       scene: "starting",
-      host: null,
+      sink: null,
       yielding: false,
       memory: carouselMemoryStore(),
     });
@@ -449,7 +499,7 @@ describe("fix round 1, m2 — a line sponsorLine refuses is dropped at the emit 
     const island = renderIsland<CarouselProps>(SponsorCarousel, {
       cards: [LONG_T, LONG_G, SILVER],
       scene: "starting",
-      host: "compositor",
+      sink: consoleSink(),
       yielding: false,
       memory: carouselMemoryStore(),
     });
@@ -465,5 +515,53 @@ describe("fix round 1, m2 — a line sponsorLine refuses is dropped at the emit 
     expect(lines.map(parse).map((l) => [l.prefix, l.body.cardId])).toEqual([["seazn:sponsor:start", "card-s"]]);
     island.unmount();
     expect(lines.map(parse).map((l) => l.prefix)).toEqual(["seazn:sponsor:start", "seazn:sponsor:end"]);
+  });
+});
+
+describe("trackCarousel (the showing tracker, host-free)", () => {
+  const ID_A = carouselMomentId("starting", NOW);
+  const ID_B = carouselMomentId("starting", NOW + SCENE_CAROUSEL_MS);
+  const showingOf = (momentId: string): CarouselState["showing"] => ({ cardId: "card-s", momentId, startedAt: NOW });
+  const AT = "2026-10-31T10:00:00.000Z";
+  const events = () => {
+    const seen: SponsorAiringEvent[] = [];
+    return {
+      seen,
+      accept: (e: SponsorAiringEvent) => {
+        seen.push(e);
+        return true;
+      },
+    };
+  };
+
+  it("a showing that appears is ONE start; the same state again says nothing; its going is ONE end", () => {
+    const { seen, accept } = events();
+    const on = trackCarousel(null, { ...CAROUSEL_INITIAL, showing: showingOf(ID_A) }, AT, accept);
+    expect(on).toBe(ID_A);
+    expect(trackCarousel(on, { ...CAROUSEL_INITIAL, showing: showingOf(ID_A) }, AT, accept), "re-fed: still tracked").toBe(ID_A);
+    expect(seen.map((e) => e.kind), "one start so far").toEqual(["start"]);
+    const off = trackCarousel(on, { ...CAROUSEL_INITIAL, ended: { momentId: ID_A, cutShort: false } }, AT, accept);
+    expect(off).toBeNull();
+    expect(seen.map((e) => e.kind)).toEqual(["start", "end"]);
+    expect(seen[1]).toMatchObject({ kind: "end", body: { momentId: ID_A, cutShort: false } });
+  });
+
+  it("an end the reducer reported keeps its own cutShort; one it did NOT report (the showing just left) ran short", () => {
+    const reported = events();
+    trackCarousel(ID_A, { ...CAROUSEL_INITIAL, ended: { momentId: ID_A, cutShort: false } }, AT, reported.accept);
+    expect(reported.seen[0]).toMatchObject({ kind: "end", body: { cutShort: false } });
+    // `ended` names ANOTHER showing, or none: this one's reason is unknown, and an unknown exit is a short one.
+    const other = events();
+    trackCarousel(ID_A, { ...CAROUSEL_INITIAL, ended: { momentId: ID_B, cutShort: false } }, AT, other.accept);
+    expect(other.seen[0]).toMatchObject({ kind: "end", body: { momentId: ID_A, cutShort: true } });
+    const none = events();
+    trackCarousel(ID_A, CAROUSEL_INITIAL, AT, none.accept);
+    expect(none.seen[0]).toMatchObject({ kind: "end", body: { momentId: ID_A, cutShort: true } });
+  });
+
+  it("a start the sink drops is not tracked: no end can follow it", () => {
+    const refusing = (e: SponsorAiringEvent) => e.kind !== "start";
+    const on = trackCarousel(null, { ...CAROUSEL_INITIAL, showing: showingOf(ID_A) }, AT, refusing);
+    expect(on).toBeNull();
   });
 });

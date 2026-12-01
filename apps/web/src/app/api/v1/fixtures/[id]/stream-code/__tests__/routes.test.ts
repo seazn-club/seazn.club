@@ -297,15 +297,15 @@ describe.skipIf(!HAS_DB)("PUT …/stream-settings: the score preferences (R2006)
     expect(await rowOf(o.fixtureId), "no row was written").toBeUndefined();
   });
 
-  it("overlayTemplate (P1): 'bar' persists and the answer says 'bar'; alone it passes the refine; absent leaves it; null resets; the pick is never touched", async () => {
+  it("overlayTemplate (P1): 'bug' persists and the answer says 'bug'; alone it passes the refine; absent leaves it; null resets; the pick is never touched", async () => {
     const o = await organiser();
     const target = await createStreamTarget(o.auth, o.auth.orgId, { kind: "youtube", label: "Court", streamKey: `k-${randomUUID().slice(0, 8)}` });
     await putOk(o.fixtureId, { targetId: target.id });
-    expect((await putOk(o.fixtureId, { overlayTemplate: "bar" })).overlayTemplate).toBe("bar");
+    expect((await putOk(o.fixtureId, { overlayTemplate: "bug" })).overlayTemplate).toBe("bug");
     const after = (await rowOf(o.fixtureId))!;
-    expect(after.overlay_template).toBe("bar");
+    expect(after.overlay_template).toBe("bug");
     expect({ target: after.target_id, chosen: after.target_chosen }, "a template write never moves the pick").toEqual({ target: target.id, chosen: true });
-    expect((await putOk(o.fixtureId, { autoStream: true })).overlayTemplate, "absent leaves it").toBe("bar");
+    expect((await putOk(o.fixtureId, { autoStream: true })).overlayTemplate, "absent leaves it").toBe("bug");
     expect((await putOk(o.fixtureId, { overlayTemplate: null })).overlayTemplate, "null resets to the sport default").toBeNull();
     expect((await rowOf(o.fixtureId))!.overlay_template).toBeNull();
   });

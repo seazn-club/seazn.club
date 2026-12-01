@@ -16,6 +16,9 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
 import { log } from "@/server/logger";
+import { OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
+import { fixtureOverlayEntitled } from "@/server/public-site/data";
+import { verifyOverlayKey } from "./overlay-key";
 import { phoneKeyReadsFixture } from "./phone-overlay-key";
 import { relayPageAccess, relayParamsOf, type RelayPageAccess } from "./relay-access";
 
@@ -87,14 +90,9 @@ export async function readDoor(fixtureId: string, q: DoorQuery): Promise<Overlay
 /** Does the door read off the base tables (visibility not applied, folded under the relay cache namespace)? */
 export const readsBaseTables = (d: OverlayDoor): boolean => d.door !== "public";
 
-/**
- * May the realtime token be minted on this phone key? True when it reads the fixture and the fixture's org has
- * `streaming.overlay` — read off the base tables, since the fixture may be private (the OBS key's own entitlement read
- * is the public views').
- */
-export async function phoneKeyEarnsRealtime(fixtureId: string, key: string | null): Promise<boolean> {
-  if (key === null || key.length === 0 || !/^[0-9a-f-]{36}$/i.test(fixtureId)) return false;
-  if (!(await phoneKeyReadsFixture(sql, fixtureId, key))) return false;
+/** Does the fixture's org hold `streaming.overlay` — read off the base tables, since a phone or relay page may stream a
+ *  private fixture (the OBS key's own entitlement read is the public views', `fixtureOverlayEntitled`). */
+async function overlayEntitledOnBaseTables(fixtureId: string): Promise<boolean> {
   const [row] = await sql<{ org_id: string; competition_id: string }[]>`
     select c.org_id, c.id as competition_id
       from fixtures f
@@ -102,4 +100,41 @@ export async function phoneKeyEarnsRealtime(fixtureId: string, key: string | nul
       join competitions c on c.id = d.competition_id
      where f.id = ${fixtureId}`;
   return row !== undefined && hasFeature(row.org_id, "streaming.overlay", row.competition_id);
+}
+
+/**
+ * May the realtime token be minted on this phone key? True when it reads the fixture and the fixture's org has
+ * `streaming.overlay`.
+ */
+async function phoneKeyEarnsRealtime(fixtureId: string, key: string | null): Promise<boolean> {
+  if (key === null || key.length === 0 || !/^[0-9a-f-]{36}$/i.test(fixtureId)) return false;
+  if (!(await phoneKeyReadsFixture(sql, fixtureId, key))) return false;
+  return overlayEntitledOnBaseTables(fixtureId);
+}
+
+/**
+ * Every overlay door's realtime decision, in one place (per-sport overlay T2; C4, I13). Only a request that DECLARES
+ * the overlay purpose is judged here; anything else is a spectator's and the token route's own rules decide.
+ *
+ *  - RELAY (`sid` + `st`): the composed session's page access verifies for this fixture and the org has
+ *    `streaming.overlay`. Exclusive, as the page door is: a refused relay is a refusal, never a fall-through to a key.
+ *  - OBS (`?key=`): the signed overlay key verifies for this fixture (constant-time) and the PUBLIC fixture's org has
+ *    `streaming.overlay` (`fixtureOverlayEntitled`, moved here from the route).
+ *  - PHONE (the same `key` parameter, no `host` — the phone's token URL carries none): the key reads the fixture while
+ *    its stream code is active, and the org has `streaming.overlay`, private fixtures included.
+ *
+ * A keyless, relay-less page earns nothing here: it subscribes only if the org has `realtime` (the route's spectator
+ * rule), and otherwise draws from its one read.
+ */
+export async function overlayEarnsRealtime(fixtureId: string, q: DoorQuery & { purpose?: unknown }): Promise<boolean> {
+  if (q.purpose !== OVERLAY_REALTIME_PURPOSE) return false;
+  const relay = relayParamsOf(q);
+  if (relay) {
+    const access = await relayPageAccess(fixtureId, relay);
+    return access !== null && (await overlayEntitledOnBaseTables(fixtureId));
+  }
+  const key = typeof q.key === "string" && q.key.length > 0 ? q.key : null;
+  if (key === null) return false;
+  if (verifyOverlayKey(fixtureId, key) && (await fixtureOverlayEntitled(fixtureId))) return true;
+  return phoneKeyEarnsRealtime(fixtureId, key);
 }

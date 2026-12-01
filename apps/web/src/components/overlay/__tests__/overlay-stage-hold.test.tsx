@@ -24,8 +24,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentType, ReactElement } from "react";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OVERLAY_TEMPLATES } from "../template-registry";
+import { OverlayBug } from "../overlay-bug";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { expandDesigns } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayModel } from "@/lib/overlay-model";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -35,10 +36,9 @@ const FIXED_NOW = 1_700_000_000_000;
 const ANCHOR_MS = FIXED_NOW - 60_000;
 const DELAY_MS = 5_000;
 
-/** Every registered theme's component, derived from the registry rather than
- *  named — a set written by hand freezes today's default (see
- *  `template-registry.ts`'s own note about exactly this). */
-const THEME_COMPONENTS = new Set<unknown>(Object.values(OVERLAY_TEMPLATES).map((t) => t.component));
+/** The scorebug every design draws today (per-sport overlay T1: the legacy bug is the only one). The design table
+ *  is swept in `designs/__tests__/design-lookup.test.ts`; this test reads the model the scorebug was handed. */
+const THEME_COMPONENTS = new Set<unknown>([OverlayBug]);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -72,7 +72,6 @@ function baseProps(delayMs: number | undefined): OverlayStageProps {
     initial,
     realtime: false,
     sportKey: "football",
-    style: "bug",
     sides: [
       { id: "home", name: "Home XI" },
       { id: "away", name: "Away XI" },
@@ -104,10 +103,10 @@ function decidedProps(delayMs: number | undefined): OverlayStageProps {
 }
 
 const mount = (delayMs: number | undefined) =>
-  renderIsland<OverlayStageProps>(OverlayStage, baseProps(delayMs));
+  renderIsland<OverlayStageProps>(OverlayStage, baseProps(delayMs), expandDesigns);
 
 const mountDecided = (delayMs: number | undefined) =>
-  renderIsland<OverlayStageProps>(OverlayStage, decidedProps(delayMs));
+  renderIsland<OverlayStageProps>(OverlayStage, decidedProps(delayMs), expandDesigns);
 
 const themeElOf = (tree: ReactElement[]): ReactElement | undefined =>
   tree.find((el) => THEME_COMPONENTS.has(el.type as ComponentType<unknown>));

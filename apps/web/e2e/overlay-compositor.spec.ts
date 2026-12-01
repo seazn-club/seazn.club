@@ -28,6 +28,7 @@ import { SignJWT } from "jose";
 import { TAG, addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll, overflowingIn } from "./helpers";
 import { builtinModules } from "@seazn/engine/sports";
 import {
+  PUSH_STEP_MS,
   grantRigPackCredits,
   seedCricketOverlayFixture,
   seedCricketOverlayFreshOver,
@@ -39,10 +40,13 @@ import {
 import { disposeFakePhones, pairPhoneOnFixture } from "./helpers/fake-capture-phone";
 import { FAKE_CONNECT_MS, POLL_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "./helpers/stream-slot-pool";
 import { STREAM_POLL_MS } from "../src/lib/stream-session-view";
+import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
+import { ALIVE_EVERY_MS, STALE_AFTER_MS } from "../src/components/overlay/live/overlay-health";
+import { E2E_BRIDGE_PATH } from "../src/components/overlay/live/e2e-bridge-transport";
+import { E2E_BRIDGE_RETRY_MS, KEEPALIVE_MS } from "../src/lib/realtime-events";
 import {
   OVERLAY_ALIVE_EVERY_MS,
   PHASE_LOOPBACK_FAILURES_TO_FALLBACK,
-  SCORE_STALE_AFTER_MS,
   SIGNAL_ALIVE,
   SIGNAL_READY,
   SIGNAL_SPONSOR_END,
@@ -50,9 +54,11 @@ import {
 } from "../src/lib/overlay-compositor";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/components/overlay/moment-timing";
 import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
-import { defaultTemplateFor, resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
+import { resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
+import { designFor } from "../src/components/overlay/designs";
+import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
-import { SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
 
 /** Compositor spec 2026-10-15 §4.2: Final holds the programme `FINAL_HOLD_MS` = 10 000 ms before EOS. */
@@ -60,6 +66,9 @@ const FINAL_HOLD_MS = 10_000;
 /** The phase a script serves, typed from compositor spec §4.3 (C08's `ProgrammePhase`). */
 type Phase = "waiting" | "live" | "frozen" | "reconnecting" | "final";
 type Card = "upcoming" | "result" | "reconnecting" | "ended" | null;
+/** The design a sport's page draws (T6b step 5): cricket its own, every other sport the legacy bug. Read off the registry. */
+type DrawnDesign = "bug" | "cricket";
+const drawnDesignOf = (sport: string): DrawnDesign => (designFor(sport) === CRICKET_DESIGN ? "cricket" : "bug");
 type Slate = "warming" | "live" | "ended";
 /** The brief's A1 table (spec §4.2), per phase and slate: the scene on screen and the card on it. */
 const A1: Record<Phase, Record<Slate, { scene: string | null; card: Card }>> = {
@@ -75,7 +84,7 @@ const A1: Record<Phase, Record<Slate, { scene: string | null; card: Card }>> = {
 };
 
 /** The longest any case here holds a stream slot: one session's create and facts (a cycle), then E6's sticky window,
- *  its beat-driven scenes and the hold (each a poll plus slack), plus E7's three legs. */
+ *  its beat-driven scenes and the hold (each a push plus slack), plus E7's three legs. */
 const POOL_HOLD = { file: "overlay-compositor.spec.ts", holdMs: 3 * cycleMs(FAKE_CONNECT_MS) } as const;
 /** A case's whole budget: the seed and the session (SEED_MS), plus its streaming hold. */
 const SEED_MS = 120_000;
@@ -387,37 +396,75 @@ const withoutHost = (u: URL) => {
 // ---------------------------------------------------------------------------------------------------------------------
 // What is on screen.
 // ---------------------------------------------------------------------------------------------------------------------
-function cardLocator(page: Page, card: Exclude<Card, null>) {
+function cardLocator(page: Page, card: Exclude<Card, null>, design: DrawnDesign = "bug") {
+  // Cricket's scene cards are its own (`cricket-scene`, `designs/cricket/scenes.tsx`): the kind IS the attribute — upcoming,
+  // reconnecting, ended (STREAM ENDED), result — where the bug's slate says it by `data-card` and `data-slate-state`.
+  if (design === "cricket") return page.locator(`[data-testid="cricket-scene"][data-scene-card="${card}"]`);
   if (card === "reconnecting" || card === "ended") return page.locator(`[data-testid="ovl-slate"][data-card="${card}"]`);
   // The card layer's own two cards carry no `data-card`: `data-slate-state` names them (warming = upcoming).
   const state = card === "upcoming" ? "warming" : "ended";
   return page.locator(`[data-testid="ovl-slate"][data-slate-state="${state}"]:not([data-card])`);
 }
 
-async function expectScene(page: Page, want: { scene: string | null; card: Card }, step: string): Promise<void> {
+async function expectScene(page: Page, want: { scene: string | null; card: Card }, step: string, design: DrawnDesign = "bug"): Promise<void> {
   // A delayed page draws no template until its seed matures (`awaitingDelay`): wait for the scorebug first.
   await expect(page.getByTestId("ovl-root"), `${step}: the stage is past its delay`).not.toHaveAttribute("data-awaiting-delay", "1", { timeout: 15_000 });
   const scene = page.getByTestId("ovl-scene");
   if (want.scene === null) await expect(scene, `${step}: no scene`).toHaveCount(0);
   else await expect(scene, `${step}: scene ${want.scene}`).toHaveAttribute("data-scene", want.scene);
-  if (want.card === null) await expect(page.getByTestId("ovl-slate"), `${step}: no card`).toHaveCount(0);
+  const cardTestId = design === "cricket" ? "cricket-scene" : "ovl-slate";
+  if (want.card === null) await expect(page.getByTestId(cardTestId), `${step}: no card`).toHaveCount(0);
   else {
-    await expect(cardLocator(page, want.card), `${step}: the ${want.card} card`).toBeVisible();
-    await expectCardFits(page, step);
+    await expect(cardLocator(page, want.card, design), `${step}: the ${want.card} card`).toBeVisible();
+    await expectCardFits(page, step, design);
   }
-  await expectBugOnTop(page, step);
+  await expectBugOnTop(page, step, design);
 }
 
 /** The card on screen fits its region by LAYOUT, never by clipping (`.ovl-slate-card` is `overflow: hidden`, max-height
  *  100%): it hides none of its content, and no line in it — the context pill, the headline, the status — is cut
  *  short vertically. A seed's long entrant names (E4's cricket teams are 38 characters) are what reach this: a
  *  three-line headline once squeezed the context pill to half its height. Every line read is counted. */
-async function expectCardFits(page: Page, step: string): Promise<void> {
-  const fit = await page.evaluate(() => {
-    const card = document.querySelector<HTMLElement>('[data-testid="ovl-slate-card"]');
+async function expectCardFits(page: Page, step: string, design: DrawnDesign = "bug"): Promise<void> {
+  const fit = await page.evaluate((design) => {
+    const card = document.querySelector<HTMLElement>(design === "cricket" ? '[data-testid="cricket-scene-card"]' : '[data-testid="ovl-slate-card"]');
     if (card === null) return { lines: 0, cut: ["no card element"] };
     const cut: string[] = [];
     if (card.scrollHeight > card.clientHeight + 1) cut.push(`the card hides ${card.scrollHeight - card.clientHeight}px of content`);
+    if (design === "cricket") {
+      // Cricket's card (T6b): no clamp anywhere (a name is one FIT line, an ellipsis after FIT_FLOOR), so a line is cut when a
+      // plain box hides vertical content, a total is ellipsised, or a line is squeezed to a sliver of its own font — the
+      // defect this check was written for (a long name squeezing the context pill to half its height). A `.cx-fit` box is
+      // `overflow: hidden` with a 1.1 line-height, so its glyph box overhangs by a pixel or two: not a cut.
+      let lines = 0;
+      for (const el of card.querySelectorAll<HTMLElement>("*")) {
+        const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
+        if (!own) continue;
+        lines++;
+        const cs = getComputedStyle(el);
+        const said = `"${(el.textContent ?? "").slice(0, 32)}"`;
+        const clamp = (cs as CSSStyleDeclaration & { webkitLineClamp?: string }).webkitLineClamp;
+        if (clamp !== undefined && clamp !== "" && clamp !== "none") cut.push(`${said} is line-clamped (${clamp}); cricket's card clamps nothing`);
+        // A ONE-LINE box (`nowrap`: a FIT line, the code in its tile) overhangs its line box by the font's own glyph box — a few
+        // px under `line-height: 1`, which is not a cut. It passes on that proof, not on its class: `nowrap`, and no more than
+        // ONE line of its own face — measured with `line-height: normal` on a probe of the same font, so a wrapped-and-cut box
+        // (a second line) still fails. (The same proof `overlay-gallery.spec.ts` check 4c uses.)
+        let oneLine = false;
+        if (cs.whiteSpace === "nowrap") {
+          const probe = document.createElement("span");
+          probe.textContent = "Hg";
+          probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;line-height:normal;font:${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily};letter-spacing:${cs.letterSpacing};`;
+          el.parentElement!.append(probe);
+          const oneLineHeight = probe.offsetHeight;
+          probe.remove();
+          oneLine = el.scrollHeight <= Math.ceil(oneLineHeight) + 1;
+        }
+        if (!oneLine && el.scrollHeight > el.clientHeight + 1 && cs.overflowY !== "visible") cut.push(`${said} is cut to ${el.clientHeight}px of ${el.scrollHeight}px`);
+        if (el.getAttribute("data-testid") === "cricket-scene-figure" && el.scrollWidth > el.clientWidth + 1) cut.push(`the total ${said} is ellipsised`);
+        if (el.getBoundingClientRect().height < parseFloat(cs.fontSize) * 0.9 && el.getBoundingClientRect().height > 0) cut.push(`${said} is squeezed to ${el.getBoundingClientRect().height}px of a ${cs.fontSize} line`);
+      }
+      return { lines, cut };
+    }
     // The card's KIND from its own attributes, never from the class under test: an "A vs B" card is the Upcoming one
     // (`data-slate-state="warming"`) or the Reconnecting scene card.
     const slate = card.closest('[data-testid="ovl-slate"]');
@@ -440,7 +487,7 @@ async function expectCardFits(page: Page, step: string): Promise<void> {
       }
     }
     return { lines, cut };
-  });
+  }, design);
   expect(fit.lines, `${step}: anti-vacuity — the card's text lines read`).toBeGreaterThan(0);
   expect(fit.cut, `${step}: the card fits by layout, not by clipping`).toEqual([]);
 }
@@ -448,23 +495,31 @@ async function expectCardFits(page: Page, step: string): Promise<void> {
 /** The score bug is on top: a hit-test at the centre of the template's first element lands inside the template, and
  *  the scene card's box (when one is up) does not intersect the template's — the union of the `display: contents`
  *  wrapper's CHILDREN, the box `overlay-gallery.spec.ts` check 4 measures. */
-async function expectBugOnTop(page: Page, step: string): Promise<void> {
-  const r = await page.evaluate(() => {
-    const tpl = document.querySelector('[data-testid="ovl-template"]');
+async function expectBugOnTop(page: Page, step: string, design: DrawnDesign = "bug"): Promise<void> {
+  const r = await page.evaluate((design) => {
+    // The bug's template, or — cricket (T6b) — its strip: the design's scorebug, whose raised plate is part of it.
+    const tpl = document.querySelector(design === "cricket" ? '[data-testid="cricket-strip"]' : '[data-testid="ovl-template"]');
     if (!tpl) return { error: "no template" };
-    const boxes = [...tpl.children]
+    const boxes = (design === "cricket" ? [tpl, ...tpl.querySelectorAll('[data-testid="cricket-plate"]')] : [...tpl.children])
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     if (boxes.length === 0) return { error: "the template painted nothing" };
-    const root = (tpl.firstElementChild as HTMLElement).getBoundingClientRect();
+    // Cricket's design root is `pointer-events: none` (`.cx`, inherited by everything in it), so a plain hit-test answers
+    // the canvas for ANY point of it and proves nothing. Hit-test its PLATE (the opaque element at the strip's end — a
+    // gap between batters is transparent), with pointer events switched on for the read alone: what is painted on top.
+    const root = (design === "cricket" ? (tpl.querySelector('[data-testid="cricket-plate"]') as HTMLElement) : (tpl.firstElementChild as HTMLElement)).getBoundingClientRect();
     const cx = root.left + root.width / 2;
     const cy = root.top + root.height / 2;
+    const pe = document.createElement("style");
+    pe.textContent = "*{pointer-events:auto !important}";
+    if (design === "cricket") document.head.append(pe);
     const hit = document.elementFromPoint(cx, cy);
+    pe.remove();
     const union = boxes.reduce(
       (u, b) => ({ l: Math.min(u.l, b.left), t: Math.min(u.t, b.top), r: Math.max(u.r, b.right), b: Math.max(u.b, b.bottom) }),
       { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity },
     );
-    const card = document.querySelector('[data-testid="ovl-slate-card"]')?.getBoundingClientRect() ?? null;
+    const card = document.querySelector(design === "cricket" ? '[data-testid="cricket-scene-card"]' : '[data-testid="ovl-slate-card"]')?.getBoundingClientRect() ?? null;
     const overlap = card ? !(card.right <= union.l || card.left >= union.r || card.bottom <= union.t || card.top >= union.b) : false;
     return {
       inside: hit !== null && tpl.contains(hit),
@@ -473,18 +528,18 @@ async function expectBugOnTop(page: Page, step: string): Promise<void> {
       union,
       card: card ? { l: card.left, t: card.top, r: card.right, b: card.bottom } : null,
     };
-  });
+  }, design);
   expect("error" in r ? r.error : null, `${step}: the template is there`).toBeNull();
   expect((r as { inside: boolean }).inside, `${step}: the score bug is on top (hit ${(r as { hit: string }).hit})`).toBe(true);
   expect((r as { overlap: boolean }).overlap, `${step}: the scene card clears the template (${JSON.stringify(r)})`).toBe(false);
 }
 
 /** A1's sequence for one slate, step by step: the script serves the phase, the screen shows the table's row. */
-async function walk(page: Page, script: PhaseScript, slate: Slate, phases: Phase[], label: string): Promise<number> {
+async function walk(page: Page, script: PhaseScript, slate: Slate, phases: Phase[], label: string, design: DrawnDesign = "bug"): Promise<number> {
   let steps = 0;
   for (const phase of phases) {
     script.serve(phase);
-    await expectScene(page, A1[phase][slate], `${label} ${phase}`);
+    await expectScene(page, A1[phase][slate], `${label} ${phase}`, design);
     steps++;
   }
   return steps;
@@ -596,44 +651,71 @@ test("E1 sequence: live → frozen → reconnecting → live → final, each ste
   }
 });
 
-test("E0 score stale: the feed cut off reads stale within the rule plus one poll, and fresh again once it returns", async ({ page, browser }) => {
+// Per-sport overlay T2 (I-3, I5-1): there is no poll to refuse any more — cutting the `/overlay` reads would leave the
+// page healthy on the bridge's keepalive — so the cut is the CHANNEL's: the e2e bridge's DELETE ends this fixture's open
+// streams and refuses new ones until its POST restore. The score-stale line is the live module's health
+// (`STALE_AFTER_MS`, `overlay-health.ts`). Compositor (dormant path, R53): kept because the poll's removal moved its
+// premise. Its phone row is T9 Step 2's channel cut on `host=phone`, read off the page's title.
+test("E0 score stale: the channel cut off reads stale within the health rule, and fresh again on the rejoin", async ({ page, browser }) => {
+  // The cut is the bridge's (test infrastructure; its route answers 404 off the flag): only a bridge build can run it.
+  test.skip(!OVERLAY_BRIDGE_BUILD, "E0 cuts the e2e realtime bridge's channel: it needs a bridge build (CI's e2e jobs)");
   const rig = await seedOverlayFixture(page);
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);
   // The compositor spec §6 line, typed here (C11's `ScoreStale(bool)`), never imported from the code under test.
   const STALE = "seazn:score-stale=true";
   const FRESH = "seazn:score-stale=false";
+  // The channel the page's token names (the realtime-token route's `channel`), as the bridge client passes it.
+  const bridge = (method: "DELETE" | "POST") =>
+    page.request.fetch(`${E2E_BRIDGE_PATH}?channel=${encodeURIComponent(`fixture:${rig.fixtureId}`)}${method === "POST" ? "&restore=1" : ""}`, { method });
+  let cut = false;
   try {
+    const watch = await watchFixtureRealtime(cef.page, rig.fixtureId, { requireRealtime: true });
     await scriptPhase(cef.context, c.overlayUrl.origin);
     expect((await cef.page.goto(pathOf(c.overlayUrl)))?.status()).toBe(200);
     await expect.poll(() => cef.linesOf(SIGNAL_READY).length, { message: "ready" }).toBe(1);
     // The first value is the change from "unknown": a fresh feed at ready.
     await expect.poll(() => cef.linesOf(FRESH).length, { message: "the first stale value, at ready, is false" }).toBe(1);
-    expect(cef.linesOf(STALE), "nothing stale while the feed answers").toHaveLength(0);
+    expect(await realtimeJoined(watch, "E0: the compositor page"), "premise: the page joined its channel before the cut").toBe(true);
+    expect(cef.linesOf(STALE), "nothing stale while the channel is up").toHaveLength(0);
 
-    // Cut the live-data feed: every overlay poll (the page's own route, with its relay access) now fails.
-    let blocked = 0;
-    await cef.context.route("**/api/v1/public/fixtures/*/overlay**", async (route) => {
-      blocked++;
-      await route.abort("connectionrefused").catch(() => {});
-    });
+    // Cut the CHANNEL: the bridge ends the page's open stream and refuses its reconnects.
+    const res = await bridge("DELETE");
+    expect(res.status(), "the bridge's cut").toBe(200);
+    cut = true;
     const cutAt = Date.now();
+    const { ended } = (await res.json()) as { ended: number };
+    expect(ended, "the cut ended the page's open stream (replacing the poll era's `blocked > 0`)").toBeGreaterThan(0);
     await expect
-      .poll(() => cef.linesOf(STALE).length, { message: "stale within the rule plus one poll", timeout: SCORE_STALE_AFTER_MS + STREAM_POLL_MS + 3_000, intervals: [250] })
+      .poll(() => cef.linesOf(STALE).length, {
+        message: "stale within the health rule",
+        timeout: STALE_AFTER_MS + KEEPALIVE_MS + 3_000,
+        intervals: [250],
+      })
       .toBe(1);
     const staleAt = cef.linesOf(STALE)[0]!.at;
-    console.log(`E0 stale after ${staleAt - cutAt} ms of a cut feed (${blocked} poll(s) refused)`);
-    expect(blocked, "the cut reached the page's polls").toBeGreaterThan(0);
-    // Never sooner than the rule allows: the last success was at or before the cut.
-    expect(staleAt - cutAt, "not before the rule").toBeGreaterThanOrEqual(SCORE_STALE_AFTER_MS - STREAM_POLL_MS - 1_000);
+    console.log(`E0 stale after ${staleAt - cutAt} ms of a cut channel (${ended} stream(s) ended)`);
+    // Never sooner than the rule allows: the last `heard` came at most one keepalive before the cut.
+    expect(staleAt - cutAt, "not before the rule").toBeGreaterThanOrEqual(STALE_AFTER_MS - KEEPALIVE_MS);
 
-    // Restore it: the next successful poll flips it back, once.
-    await cef.context.unroute("**/api/v1/public/fixtures/*/overlay**");
+    // Restore it: the bridge client, whose source the cut's 404 closed for good, recreates it every E2E_BRIDGE_RETRY_MS
+    // (I5-1); the first one let through joins, and the bridge's first `heard` lifts the stale — once. A recreate already
+    // pending at the restore may be refused once more, hence two periods.
+    const streamsBefore = watch.bridgeStreams();
+    expect((await bridge("POST")).status(), "the bridge's restore").toBe(200);
+    cut = false;
     await expect
-      .poll(() => cef.linesOf(FRESH).length, { message: "fresh again on the next success", timeout: STREAM_POLL_MS + 3_000, intervals: [250] })
+      .poll(() => cef.linesOf(FRESH).length, {
+        message: "fresh again on the rejoin",
+        timeout: 2 * E2E_BRIDGE_RETRY_MS + PUSH_STEP_MS,
+        intervals: [250],
+      })
       .toBe(2);
+    expect(watch.bridgeStreams(), "the page rejoined on a NEW stream (the client recreated its refused source)").toBeGreaterThan(streamsBefore);
     expect(cef.linesOf(STALE), "one stale edge, logged once").toHaveLength(1);
   } finally {
+    // A failed run must not leave this fixture's channel cut for anything after it.
+    if (cut) await bridge("POST").catch(() => null);
     await cef.context.close();
   }
 });
@@ -660,23 +742,32 @@ test("E2 second camera loss: live → reconnecting → live → reconnecting →
   }
 });
 
-test("E4 another sport — cricket (template=bar) and badminton (template=bug): E1's sequence, each row, the bug on top", async ({ page, browser }) => {
+// Per-sport overlay T1: one design per sport, and the page reads no `?template=` — so the session names no theme here, and
+// what is held is the design each sport's page draws (`data-design` on the root and on the design's own wrapper).
+// Cricket because it opened on the bar before T1; badminton as the second sport, two because each costs a composed
+// session on the stream pool (E1 is hockey's).
+test("E4 another sport — cricket and badminton, each on its sport's design: E1's sequence, each row, the bug on top", async ({ page, browser }) => {
   test.setTimeout(2 * (SEED_MS + POOL_HOLD.holdMs));
   let sports = 0;
-  for (const [sport, seed, template] of [
-    ["cricket", seedCricketOverlayFixture, "bar"],
-    ["badminton", seedBadmintonOverlayFixture, "bug"],
+  const designs = new Set<DrawnDesign>();
+  for (const [sport, seed] of [
+    ["cricket", seedCricketOverlayFixture],
+    ["badminton", seedBadmintonOverlayFixture],
   ] as const) {
     const rig = await seed(page);
-    const c = await composedSession(page, rig, { themeId: template });
-    expect(c.overlayUrl.searchParams.get("template"), `${sport}: the producer resolved the session's template`).toBe(template);
+    const c = await composedSession(page, rig);
     const cef = await cefBrowser(browser);
     try {
       const script = await scriptPhase(cef.context, c.overlayUrl.origin);
       expect((await cef.page.goto(pathOf(c.overlayUrl)))?.status(), sport).toBe(200);
-      await expect(cef.page.getByTestId("ovl-template"), sport).toHaveAttribute("data-template", template);
-      const steps = await walk(cef.page, script, "live", ["live", "frozen", "reconnecting", "live", "final"], `E4 ${sport}`);
+      const design = drawnDesignOf(sport);
+      await expect(cef.page.getByTestId("ovl-root"), sport).toHaveAttribute("data-design", "default");
+      // The design this sport's page drew, by its own DOM: the bug's template wrapper, or cricket's design root (T6b step 5).
+      if (design === "cricket") await expect(cef.page.getByTestId("cricket-design"), `${sport}: cricket's own design is drawn`).toHaveCount(1);
+      else await expect(cef.page.getByTestId("ovl-template"), sport).toHaveAttribute("data-design", "default");
+      const steps = await walk(cef.page, script, "live", ["live", "frozen", "reconnecting", "live", "final"], `E4 ${sport}`, design);
       expect(steps, sport).toBe(5);
+      designs.add(design);
       sports++;
     } finally {
       await cef.context.close();
@@ -687,36 +778,69 @@ test("E4 another sport — cricket (template=bar) and badminton (template=bug): 
     await disposePhones();
     await releaseStreamSlot();
   }
-  console.log(`E4 sports checked: ${sports}`);
+  console.log(`E4 sports checked: ${sports}, designs read: ${[...designs].join(", ")}`);
   expect(sports).toBe(2);
+  // Each design drawn once: a sport row that fell back to the other design's reads would pass its own walk and not this.
+  expect([...designs].sort(), "E4 reads both the cricket design and the bug").toEqual(["bug", "cricket"]);
 });
 
-test("E5 OBS: the same URL without host=compositor — no scene ever, and the loopback is never called", async ({ page, browser }) => {
+// Per-sport overlay T2: a browser host DOES draw scenes now, from its own slate and health (the phase rules), so "no
+// scene ever" is no longer the claim. What is kept: the compositor's phase never reaches it — the loopback script serves
+// `reconnecting` — and the loopback is never called. On a live, healthy fixture the soonest a browser host could draw a
+// scene of its own is a stale, so the window is the stale rule plus one keepalive. Compositor (dormant path), from the
+// browser host's side; there is no phone row, because the phone never takes the compositor's phase.
+// The same idle window carries T2 Step 6's P1 checks where the page joined: it holds `seazn-overlay:alive:<n>` past the
+// stale rule and never goes stale (the bridge's `heard` keepalive is proof of life in the browser), and it reads the
+// overlay ZERO times beyond its join read (no poll on any host).
+test("E5 OBS: the same URL without host=compositor — the compositor's phase never reaches it, and the loopback is never called", async ({ page, browser }) => {
   const rig = await seedOverlayFixture(page);
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);
   try {
     const script = await scriptPhase(cef.context, c.overlayUrl.origin, "reconnecting");
+    const readPath = `/api/v1/public/fixtures/${rig.fixtureId}/overlay`;
+    let reads = 0;
+    cef.page.on("request", (r) => {
+      if (new URL(r.url()).pathname === readPath) reads++;
+    });
+    const watch = await watchFixtureRealtime(cef.page, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
     expect((await cef.page.goto(pathOf(withoutHost(c.overlayUrl))))?.status(), "the relay door still opens it").toBe(200);
     await expect(cef.page.getByTestId("ovl-root")).toBeAttached();
-    // Watch for longer than one steady poll and one loopback hold: a scene would have come by now.
+    const joined = await realtimeJoined(watch, "E5: the OBS page");
+    if (joined) await expect.poll(() => reads, { message: "the join read", timeout: PUSH_STEP_MS }).toBeGreaterThanOrEqual(1);
+    const readsAtJoin = reads;
+    // The phone's contract strings, typed from Stage A's protocol (never imported from the code under test).
+    const titles = new Set<string>();
     let samples = 0;
-    const until = Date.now() + STREAM_POLL_MS + 3_000;
+    const until = Date.now() + STALE_AFTER_MS + KEEPALIVE_MS;
     while (Date.now() < until) {
-      expect(await cef.page.getByTestId("ovl-scene").count(), "no scene on an OBS page").toBe(0);
+      expect(await cef.page.getByTestId("ovl-scene").count(), "no scene on a live, healthy OBS page: the compositor's Reconnecting never reaches it").toBe(0);
+      titles.add(await cef.page.title());
       samples++;
       await cef.page.waitForTimeout(250);
     }
-    console.log(`E5 samples checked: ${samples}`);
+    console.log(`E5 samples checked: ${samples}; titles seen: ${[...titles].join(", ")}; reads after the join read: ${reads - readsAtJoin}`);
     expect(samples).toBeGreaterThan(0);
     expect(script.calls, "the loopback handler is never called").toBe(0);
     expect(cef.lines.filter((l) => l.text.startsWith("seazn:")), "and nothing is signalled").toEqual([]);
+    if (joined) {
+      expect([...titles], "an idle, joined page never goes stale: the keepalive is proof of life").not.toContain("seazn-overlay:stale");
+      const last = await cef.page.title();
+      expect(last, "past the stale rule the page still says alive").toMatch(/^seazn-overlay:alive:\d+$/);
+      expect(Number(last.split(":")[2]), "and its beat kept counting across the window").toBeGreaterThanOrEqual(
+        Math.floor((STALE_AFTER_MS + KEEPALIVE_MS) / ALIVE_EVERY_MS) - 1,
+      );
+      expect(reads - readsAtJoin, "no read in an idle window longer than a keepalive: there is no poll").toBe(0);
+    }
   } finally {
     await cef.context.close();
   }
 });
 
-test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives by the poll; the hold survives a reload", async ({ page, browser }) => {
+// Per-sport overlay T2: with the poll gone, the beat's phase reaches the page by the heartbeat's FIXTURE NUDGE (a stored
+// programme-phase change publishes on the fixture's channel, `heartbeat.ts`) and the read it brings. Compositor (dormant
+// path): the programme phase is the compositor's alone; on a phone the phase follows fixture status.
+test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives by the heartbeat's fixture nudge; the hold survives a reload", async ({ page, browser }) => {
   const rig = await seedOverlayFixture(page);
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);
@@ -735,8 +859,8 @@ test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives
 
     // The phase now comes from the compositor's beat, through the internal route and the overlay route's relay answer.
     await beat(page, c, "reconnecting");
-    await expect(cef.page.getByTestId("ovl-scene"), "the Reconnecting scene arrives by the poll").toHaveAttribute("data-scene", "reconnecting", {
-      timeout: STREAM_POLL_MS + 3_000,
+    await expect(cef.page.getByTestId("ovl-scene"), "the Reconnecting scene arrives by the heartbeat's fixture nudge").toHaveAttribute("data-scene", "reconnecting", {
+      timeout: PUSH_STEP_MS + 3_000,
     });
     await expectScene(cef.page, A1.reconnecting.live, "E6 reconnecting by the beat");
 
@@ -746,14 +870,14 @@ test("E6 fallback B: 3 refusals switch to web for good; the beat's phase arrives
     const [{ state }] = await withDb((sql) => sql<{ state: string }[]>`select state from fixture_stream_sessions where id = ${c.sid}`);
     expect(state, "the stop leaves the composed session in its final hold").toBe("ending");
     await beat(page, c, "final");
-    await expect(cef.page.getByTestId("ovl-scene"), "the Final scene arrives by the poll").toHaveAttribute("data-scene", "final", {
-      timeout: STREAM_POLL_MS + 3_000,
+    await expect(cef.page.getByTestId("ovl-scene"), "the Final scene arrives by the heartbeat's fixture nudge").toHaveAttribute("data-scene", "final", {
+      timeout: PUSH_STEP_MS + 3_000,
     });
     await expectScene(cef.page, A1.final.live, "E6 final by the beat");
     const reload = await cef.page.reload();
     expect(reload?.status(), "a CEF reload during the hold loads").toBe(200);
     await expect(cef.page.getByTestId("ovl-scene"), "and shows the Final scene again").toHaveAttribute("data-scene", "final", {
-      timeout: STREAM_POLL_MS + 3_000 + (PHASE_LOOPBACK_FAILURES_TO_FALLBACK + 1) * 2_000,
+      timeout: PUSH_STEP_MS + 3_000 + (PHASE_LOOPBACK_FAILURES_TO_FALLBACK + 1) * 2_000,
     });
   } finally {
     await cef.context.close();
@@ -785,7 +909,8 @@ test("E7 moments by scene: Reconnecting airs the slab after the delay, Starting 
     const atReady = await cef.readyDom();
     expect(atReady?.awaiting, "ready waited out the URL's delay").toBe(false);
     expect(atReady?.template ?? 0, "and the template had drawn when it was logged").toBeGreaterThan(0);
-    const latest = DELAY_MS + STREAM_POLL_MS + 2_000;
+    // The goal's push, then the URL's delay (per-sport overlay T2: no poll; compositor, dormant path).
+    const latest = DELAY_MS + PUSH_STEP_MS + 2_000;
 
     // Leg 1 — Reconnecting.
     script.serve("reconnecting");
@@ -1037,17 +1162,21 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   await expectNoChoice("nothing stored");
   expect(previewReads, "no picker on the Phone tab: the preview's overlay read was never made").toEqual([]);
 
-  // 2. A stored choice — the score, a style that is not the sport's default, and 2.5 s — through the settings PUT, which Stage A keeps.
-  //    It persists (read back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
+  // 2. A stored choice — the score, the sport's one style, and 2.5 s — through the settings PUT, which Stage A keeps. It persists (read
+  //    back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
+  // Per-sport overlay T1 leaves ONE storable style, the bug (every sport's default too). Storing it over none (null) is a real change:
+  // the stored row and each session's own copy (`theme_id`, null when nothing was chosen) tell it apart from the fallback.
   const sport = await sportOf(rig.fixtureId);
-  const other = templatesForSport(sport).find((t) => t.id !== defaultTemplateFor(sport))!.id;
-  await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: other, overlayDelayMs: 2500 });
-  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  const offered = templatesForSport(sport);
+  expect(offered.map((t) => t.id), `T1: ${sport} offers one style, the bug`).toEqual(["bug"]);
+  const style = offered[0]!.id;
+  await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: style, overlayDelayMs: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
   // Reset (the PUT's null clears the field back to the default; R2006's timing Reset), then 2.5 s again, as the panel's Reset did.
   await putSettings(page, rig.fixtureId, { overlayDelayMs: null });
-  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: null });
+  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: null });
   await putSettings(page, rig.fixtureId, { overlayDelayMs: 2500 });
-  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
   await openReady(page, path);
   await expect(goLive, "after a reload: the tab rendered").toBeVisible();
   await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
@@ -1065,19 +1194,19 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   if (answer.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: answer.data.sessionId });
   expect(createdRes.status(), `Go live is accepted: ${JSON.stringify(answer)}`).toBeLessThan(300);
   const camSid = answer.data!.sessionId!;
-  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: other, overlay_delay_ms: 0 });
+  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: style, overlay_delay_ms: 0 });
   // A start copies the stored choice and never writes it: the row still holds the score, the style and 2.5 s.
-  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: other, overlay_delay_ms: 2500 });
+  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
   await endNow(page, rig.fixtureId, camSid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
 
   // 4. The composed path, kept (Stage A: "compiled and tested, never started" by the panel): the API's own start names it, with a style
   //    and a timing, and the Machine's facts carry both.
-  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId, themeId: other, overlayDelayMs: 1500 });
+  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId, themeId: style, overlayDelayMs: 1500 });
   if (composed.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: composed.data.sessionId });
   expect(composed.status, `the composed start is accepted: ${JSON.stringify(composed.error)}`).toBeLessThan(300);
   const sid = composed.data!.sessionId;
-  expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", theme_id: other, overlay_delay_ms: 1500 });
+  expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", theme_id: style, overlay_delay_ms: 1500 });
   const jobToken = await jobTokenFor(sid);
   let overlayUrl: URL | null = null;
   await expect
@@ -1088,7 +1217,9 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
       return overlayUrl !== null;
     }, { message: "the composed session's facts never carried an overlayUrl", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [1_000] })
     .toBe(true);
-  expect(overlayUrl!.searchParams.get("template"), "the Machine renders the picked style").toBe(other);
+  // owed to T7: the URL resolves a null copy to the sport's default too, so with one style this line cannot tell the pick from the
+  // fallback (the session's `theme_id` above does); T7's second design makes it a witness again.
+  expect(overlayUrl!.searchParams.get("template"), "the Machine renders the picked style").toBe(style);
   expect(overlayUrl!.searchParams.get("delay"), "…at the timing the start named").toBe("1500");
 
   // 5. Live: the Machine plays; the panel says delivery is not monitored, shows the session's OWN style and timing read-only, and offers
@@ -1102,9 +1233,9 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
       return (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state;
     }, { message: "the composed session never went live on the Machine's beat", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [2_000] })
     .toBe("live");
-  const otherLabel = en(resolveTemplate(other, sport).labelKey);
+  const styleLabel = en(resolveTemplate(style, sport).labelKey);
   await expect(page.getByTestId("stream-live-unmonitored")).toHaveText(en("stream.live.deliveryUnmonitored", { platform: "YouTube" }), { timeout: POLL_WAIT_MS });
-  await expect(page.getByTestId("stream-live-template")).toHaveText(otherLabel);
+  await expect(page.getByTestId("stream-live-template")).toHaveText(styleLabel);
   await expect(page.getByTestId("stream-live-timing")).toHaveText(en("stream.timing.value", { seconds: "1.5" }));
   await expect(page.getByTestId("stream-live-timing-locked")).toHaveText(en("stream.timing.lockedLive"));
   await expect(page.getByTestId("stream-timing"), "no editable timing while live").toHaveCount(0);
@@ -1117,19 +1248,18 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   await expect(page.getByTestId("stream-live-timing"), "a running session keeps its own timing").toHaveText(en("stream.timing.value", { seconds: "1.5" }));
   expect((await sessionModeOf(sid))!.overlay_delay_ms).toBe(1500);
 
-  // 6. PR #989 review m1: the OBS tab's grid stays editable while the score is on air, and says a pick applies to the NEXT stream — read
-  //    from the page's ONE session (the console's provider), the real producer of that fact.
+  // 6. The OBS tab keeps its state preview while the score is on air, and the Phone tab keeps the running session's own style. R81: the
+  //    registry offers one template, so the OBS tab previews it instead of offering a pick, and the "Applies to the next stream" line
+  //    (PR #989 review m1, which described a pick) is not shown; fixture-stream-panel.test.tsx covers that line with two templates.
   await page.getByTestId("stream-tab-obs").click();
-  const obsNote = page.getByTestId("stream-template-picker").getByTestId("stream-template-note");
-  await expect(obsNote).toHaveText(en("stream.template.nextStream"));
+  await expect(page.getByTestId("stream-template-preview"), "on air: the OBS tab previews the one look").toBeVisible();
   await page.getByTestId("stream-tab-phone").click();
-  await expect(page.getByTestId("stream-live-template"), "back on the Phone tab: the running session's own style").toHaveText(otherLabel);
-  // The positive pair: once the session has ended, the line goes.
+  await expect(page.getByTestId("stream-live-template"), "back on the Phone tab: the running session's own style").toHaveText(styleLabel);
+  // Once the session has ended, the OBS tab still previews it.
   await endNow(page, rig.fixtureId, sid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
   await page.getByTestId("stream-tab-obs").click();
-  await expect(page.getByTestId("stream-template-picker")).toBeVisible();
-  await expect(obsNote, "no session up: no line").toHaveCount(0, { timeout: STREAM_POLL_MS * 3 });
+  await expect(page.getByTestId("stream-template-preview")).toBeVisible();
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1297,7 +1427,7 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
   try {
     const anon = await obs.newPage();
     await anon.setViewportSize(VIEWPORT);
-    await anon.goto(`/overlay/fixtures/${rig.fixtureId}?template=bug`);
+    await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
     const code = (p: Page, scope: string, side: "home" | "away") => p.locator(`${scope} [data-testid="ovl-side-${side}"] .ovl-bug-code`).first();
     await expect(code(anon, "", "home")).toBeVisible({ timeout: 30_000 });
     const aired = [(await code(anon, "", "home").innerText()).trim(), (await code(anon, "", "away").innerText()).trim()];
@@ -1314,7 +1444,7 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
     await expect(control).toHaveCount(1, { timeout: 30_000 });
     await control.click();
     await page.getByTestId("stream-tab-obs").click();
-    const thumb = '[data-testid="stream-template-picker"] [data-testid="stream-template-bug"]';
+    const thumb = '[data-testid="stream-template-preview"] [data-testid="ovl-preview"]';
     await expect(code(page, thumb, "home")).toBeAttached({ timeout: 30_000 });
     const previewed = [(await code(page, thumb, "home").innerText()).trim(), (await code(page, thumb, "away").innerText()).trim()];
     expect(previewed, "the thumbnail's codes are the aired codes").toEqual(aired);
@@ -1328,14 +1458,18 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
 // the Starting soon scene's carousel, then a cricket over's break card. The page prints each showing's start and end
 // on the console (`sponsorQueueLines`, `carouselLines`), the compositor converts them (SC1) and beats them in — done here
 // with the job token, then the `sponsor_airings` rows are read back. Expected values are declarations: the break's size
-// is the cricket module's `naturalBreaks`, its style `SPONSOR_STYLE_BY_SIZE[size]`, the first card the heavier tier.
+// is the cricket module's `naturalBreaks`, its hold `SPONSOR_HOLD_MS_BY_SIZE[size]`, the first card the heavier tier, and its
+// look that card's tier's (`SPONSOR_STYLE_BY_TIER`, per-sport overlay T4).
 // ---------------------------------------------------------------------------------------------------------------------
-test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over airs ONE start and ONE end line for the heavier tier's lower third; beaten in, they are two closed airing rows", async ({ page, browser }) => {
+test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over airs ONE start and ONE end line for the heavier tier's card, in its tier's look; beaten in, they are two closed airing rows", async ({ page, browser }) => {
   const declared = builtinModules.find((m) => m.key === "cricket")?.naturalBreaks?.kinds.find((k) => k.kind === "over_end");
   if (declared === undefined) throw new Error("cricket declares no over_end break");
-  const look = SPONSOR_STYLE_BY_SIZE[declared.size];
+  // The heavier tier takes the rotation's first turn (P7); T4: the look is its tier's, the hold the over's end's size's.
+  const heavierTier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? "title" : "gold";
+  const look = { style: SPONSOR_STYLE_BY_TIER[heavierTier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[declared.size] };
   const EOO_CYCLE_MS = (OVERLAY_MOMENT_FOLD_MS * 2 + END_OF_OVER_HOLD_MS) * 2;
-  const BREAK_LINES_MS = STREAM_POLL_MS + EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS * 2 + look.holdMs + 10_000;
+  // The over's push (per-sport overlay T2: no poll), the end-of-over card's beats, the break card's showing.
+  const BREAK_LINES_MS = PUSH_STEP_MS + EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS * 2 + look.holdMs + 10_000;
   test.setTimeout(240_000 + cycleMs(FAKE_CONNECT_MS) + BREAK_LINES_MS + HOLD_MS * 2);
 
   const { rig, striker, nonStriker, bowler } = await seedCricketOverlayFreshOver(page);
@@ -1351,7 +1485,7 @@ test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over
   }
   expect((await apiJson(page.request, `/api/v1/orgs/${rig.orgId}/sponsor-stream-settings`, "PUT", { competitionId: null, enabled: true, frequency: "busy" })).status).toBe(200);
   expect(SPONSOR_TIER_WEIGHTS.title, "premise (D9): the tiers are not tied").not.toBe(SPONSOR_TIER_WEIGHTS.gold);
-  const heavierId = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? ids.title : ids.gold;
+  const heavierId = ids[heavierTier];
 
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);

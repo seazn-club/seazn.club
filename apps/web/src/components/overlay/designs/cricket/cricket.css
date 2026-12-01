@@ -1,0 +1,1592 @@
+/* Per-sport overlay T6a — the cricket design, "Broadcast strip" (spec §6.3; mock v4 option A,
+   `~/seazn-artifacts/2026-11-29_cricket-overlay-mockups_ovc29a11/v4.html`).
+
+   Canvas px (1920 × 1080). The mock draws at 1280 × 720: the strip and the lockup are v3 at `scale: .8`, so their mock
+   px × 1.2 here; the moment stage is unscaled, so its mock px × 1.5. Colours are Batch 3's table (plan): lime #9ae600,
+   SIX #fb923c, W #ef4444, extras outlined #b7aede.
+
+   Animation is transforms and opacity only. The moment keyframes keep the mock's percentages of its 7 s loop (each
+   plays ONCE, `forwards`, and the queue's beat ends long before 7 s), so the effect lands exactly as signed off. */
+
+.cx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+}
+.cx *,
+.cx *::before,
+.cx *::after {
+  box-sizing: border-box;
+}
+
+/* FIT (Batch 3): one line; `fit.tsx` scales the font through `--cx-fit` down to 75 %, then the ellipsis cuts.
+   `geometricPrecision` (T6b slice 4): Linux Chromium hints each glyph to a WHOLE-pixel advance, so a line's width is a staircase in
+   the font size (steps of up to 10 px, measured on CI) and a sponsor banner that grows with its name stops up to 6 px short of its
+   cap; this asks for the fractional advances macOS draws, which the whole design was laid out on (Blink honours it on Linux).
+   `fit.tsx` finds the largest scale that fits either way — a host that ignores this still gets a name that fits. */
+.cx-fit {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-rendering: geometricPrecision;
+}
+
+/* ---- the strip ---------------------------------------------------------------------------------------------------- */
+.cx-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 144px;
+  z-index: 3;
+  background: linear-gradient(rgba(34, 20, 82, 0.97), rgba(21, 11, 54, 0.98));
+  border-top: 4.8px solid #9ae600;
+  filter: drop-shadow(0 -4.8px 16.8px rgba(0, 0, 0, 0.3));
+}
+.cx-inner {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0 48px 36px;
+}
+.cx-bat,
+.cx-bowl {
+  flex: 1;
+  min-width: 0;
+  height: 110.4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4.8px;
+}
+.cx-bat {
+  padding-right: 26.4px;
+  border-right: 1.2px solid #3a2a6e;
+}
+.cx-bowl {
+  padding-left: 28.8px;
+  border-left: 1.2px solid #3a2a6e;
+}
+.cx-brow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 48px;
+}
+.cx-bowl .cx-brow {
+  height: 43.2px;
+}
+.cx-brow > .cx-fit,
+.cx-who {
+  flex: 1;
+  min-width: 0;
+}
+.cx-who {
+  display: flex;
+  align-items: center;
+}
+/* Spacing inside a fitted line rides in em — the mock's px over its base size — so it shrinks with the text (T6a review
+   I3): a fixed-px share was what left FIT a pixel over before its floor. */
+.cx-nm {
+  font-size: calc(37.2px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: calc(0.6em / 37.2);
+  text-transform: uppercase;
+  color: #cfc7ea;
+}
+/* The striker reads 700 cream; the non-striker and the bowler keep the mock's 600 #cfc7ea (`.bowl .nm`, T6a review m3). */
+.cx-brow--on .cx-nm {
+  font-weight: 700;
+  color: #f5f0e8;
+}
+.cx-mk {
+  flex: none;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 12px;
+  border-style: solid;
+  border-width: 9.6px 0 9.6px 14.4px;
+  border-color: transparent transparent transparent #9ae600;
+}
+.cx-mk--off {
+  border-color: transparent;
+}
+.cx-sc {
+  flex: none;
+  white-space: nowrap;
+  font-size: 40.8px;
+}
+.cx-sc b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-sc em {
+  font-style: normal;
+  font-size: 26.4px;
+  font-weight: 600;
+  color: #b7aede;
+}
+
+/* The raised plate: 547.2 wide, its top 38.4 above the strip (mock v4), slanted 31.2 at each shoulder. */
+.cx-plate {
+  flex: none;
+  width: 547.2px;
+  height: 146.4px;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 6px solid #9ae600;
+  clip-path: polygon(0 100%, 31.2px 0, calc(100% - 31.2px) 0, 100% 100%);
+}
+/* The total row is a FIT box (T6a review I6): an 8-letter R51 code with a long score outgrew the plate and its slanted
+   clip cut the chip ("TROLLER"). Its side padding is the clip's shoulder, so nothing sits under the slant at any height,
+   and every part scales with `--cx-fit`. */
+.cx-total {
+  flex: none;
+  height: 98.4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(19.2px * var(--cx-fit, 1));
+  padding: 0 31.2px;
+}
+.cx-team,
+.cx-score,
+.cx-overs {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cx-team {
+  flex: none;
+  padding: 4.8px calc(14.4em / 43.2);
+  font-size: calc(43.2px * var(--cx-fit, 1));
+  line-height: 48px;
+  letter-spacing: calc(3.6em / 43.2);
+  background: #9ae600;
+  color: #150b36;
+}
+.cx-score {
+  flex: none;
+  font-size: calc(84px * var(--cx-fit, 1));
+  line-height: 91.2px;
+}
+.cx-overs {
+  flex: none;
+  padding: 6px calc(14.4em / 38.4);
+  font-size: calc(38.4px * var(--cx-fit, 1));
+  line-height: 40.8px;
+  background: #fb923c;
+  color: #150b36;
+}
+.cx-overs small {
+  font-size: 0.6em;
+  font-weight: 700;
+  letter-spacing: calc(1.2em / 23.04);
+}
+/* All caps, whatever the template's case ("Need", "Revised" — T6a review m4). */
+.cx-note {
+  text-transform: uppercase;
+  height: 42px;
+  padding: 0 24px;
+  line-height: 42px;
+  text-align: center;
+  background: #150b36;
+}
+.cx-note-text {
+  font-size: calc(30px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: calc(1.8em / 30);
+  color: #d8d1ef;
+}
+.cx-note b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-sep {
+  font-style: normal;
+  margin: 0 calc(4.8em / 30);
+  color: #fb923c;
+}
+
+/* This over: one chip per delivery, extras included (an over can draw more than six). */
+/* The newest ball is never the one cut (T6a review I5): an over with many extras outgrows the panel (8 wides + 5 legal
+   is 13 chips). The row is an RTL line holding one LTR run, aligned left: a run that fits sits left as the mock draws it;
+   one that does not is start-aligned (CSS Text: too-long inline content aligns to the line's START edge, here the
+   right), so it overflows on the left and the OLDEST balls are the ones clipped. */
+.cx-dots {
+  direction: rtl;
+  text-align: left;
+  white-space: nowrap;
+  min-width: 0;
+  height: 43.2px;
+  line-height: 43.2px;
+  overflow: hidden;
+}
+.cx-dots-run {
+  direction: ltr;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: top;
+}
+.cx-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 43.2px;
+  height: 43.2px;
+  border-radius: 50%;
+  font-size: 26.4px;
+  font-weight: 700;
+  color: #f5f0e8;
+}
+.cx-chip--run {
+  background: #3a2a6e;
+}
+.cx-chip--dot {
+  background: #2b1d57;
+  color: #cfc7ea;
+  font-size: 33px;
+}
+.cx-chip--four {
+  background: #9ae600;
+  color: #150b36;
+}
+.cx-chip--six {
+  background: #fb923c;
+  color: #150b36;
+}
+.cx-chip--wicket {
+  background: #ef4444;
+  color: #ffffff;
+}
+.cx-chip--extra {
+  width: auto;
+  min-width: 43.2px;
+  padding: 0 8.4px;
+  border-radius: 21.6px;
+  font-size: 21.6px;
+  background: transparent;
+  border: 2.4px solid;
+  border-color: #b7aede;
+}
+
+/* ---- the title lockup (R10): right 48, bottom 144, on the strip's right end (mock v4 `.pres`) ---------------------- */
+.cx-lockup-slot {
+  z-index: 4;
+  height: 40.8px;
+}
+.cx-lockup .ovl-lockup {
+  height: 40.8px;
+  gap: 12px;
+  padding: 0 16.8px;
+  border-radius: 0;
+  border-top: 3.6px solid #9ae600;
+  background: #150b36;
+  color: #f5f0e8;
+  box-shadow: none;
+}
+.cx-lockup .ovl-lockup::before {
+  display: none;
+}
+/* PRESENTED BY is a D9 exemption pinned at the mock's 21.6px: it never shrinks with the name beside it (T6a review m1). */
+.cx-lockup .ovl-lockup-label {
+  font-size: 21.6px;
+  letter-spacing: 2.4px;
+  color: #b7aede;
+}
+.cx-lockup .ovl-lockup-logo,
+.cx-lockup .ovl-lockup-mono {
+  width: 26.4px;
+  height: 26.4px;
+  border-radius: 3.6px;
+}
+.cx-lockup .ovl-lockup-mono {
+  font-size: 18px;
+  background: #9ae600;
+  color: #150b36;
+}
+.cx-lockup .ovl-lockup-name {
+  font-size: calc(26.4px * var(--cx-fit, 1));
+  letter-spacing: calc(2.4em / 26.4);
+  color: #f5f0e8;
+}
+
+/* ---- the moments: a stage above the strip, 630 tall (mock v4 `.event`, × 1.5) ------------------------------------ */
+.cx-event {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 144px;
+  height: 630px;
+  overflow: hidden;
+  z-index: 1;
+  opacity: 1;
+}
+.cx-phase-out {
+  opacity: 0;
+  transition: opacity var(--cx-fold, 250ms) ease-in;
+}
+.cx-ev-band,
+.cx-ev-word {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 498px;
+}
+.cx-ev-band {
+  height: 132px;
+  transform-origin: left;
+  background: #2c1a68;
+  animation: cx-wipe0 7s both;
+}
+.cx-ev-word {
+  height: 90px;
+  line-height: 90px;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 93px;
+  font-weight: 800;
+  letter-spacing: 16.5px;
+  color: #f5f0e8;
+}
+/* A kind the moments table does not name (a rule the engine grows) airs on the plate's own colours — named here, so its
+   look is a declared one and not whatever the base rule happens to hold. */
+.cx-event--other .cx-ev-band {
+  background: #2c1a68;
+}
+.cx-event--four .cx-ev-band {
+  background: #9ae600;
+}
+.cx-event--four .cx-ev-word {
+  color: #150b36;
+  animation: cx-run45 7s both;
+}
+.cx-event--six .cx-ev-band {
+  background: #fb923c;
+}
+.cx-event--six .cx-ev-word {
+  color: #150b36;
+  animation: cx-slam125 7s both;
+}
+.cx-event--wicket .cx-ev-band {
+  background: #ef4444;
+  animation-name: cx-wipe45;
+}
+.cx-event--wicket .cx-ev-word {
+  color: #ffffff;
+  animation: cx-slam65 7s both;
+}
+/* The `.bis` beat re-enters on the banner alone: the word is up at once, the out line already in. */
+.cx-event[data-beat="2"] .cx-ev-word,
+.cx-event[data-beat="2"] .cx-out {
+  animation: none;
+}
+/* ...and so is the band: the wicket band waits 450 ms (`cx-wipe45`) for the stumps' effect, and the `.bis` beat plays none. Left
+   to inherit the wait, the second beat stood the white word and the out panel on bare video for 450 ms and then wiped the red in
+   behind them (T6b review nit: a red remnant on the out panel). It wipes at once instead, as the other kinds' bands do. */
+.cx-event--wicket[data-beat="2"] .cx-ev-band {
+  animation-name: cx-wipe0;
+}
+
+.cx-fx div {
+  position: absolute;
+}
+.cx-ball {
+  width: 66px;
+  height: 66px;
+  border-radius: 33px;
+  background: #c62828;
+  border: 4.5px solid #ffffff;
+  animation: cx-spin 0.4s linear infinite;
+}
+.cx-ball::after {
+  content: "";
+  position: absolute;
+  left: 25.5px;
+  top: -1.5px;
+  width: 6px;
+  height: 60px;
+  background: #f5f0e8;
+}
+/* FOUR: the ball races to the rope, which kicks. */
+.cx-racer {
+  left: 0;
+  top: 375px;
+  width: 66px;
+  height: 66px;
+  animation: cx-race 7s both;
+}
+.cx-racer .cx-ball,
+.cx-flight .cx-ball,
+.cx-bowled .cx-ball {
+  left: 0;
+  top: 0;
+}
+.cx-trail {
+  right: 33px;
+  top: 18px;
+  width: 510px;
+  height: 30px;
+  border-radius: 15px;
+  background: linear-gradient(90deg, rgba(154, 230, 0, 0), #9ae600);
+}
+.cx-rope {
+  left: 1800px;
+  top: 348px;
+  width: 21px;
+  height: 114px;
+  border-radius: 10.5px;
+  background: #f5f0e8;
+  animation: cx-ropeHit 7s both;
+}
+/* SIX: the ball arcs over and bursts. */
+.cx-flight {
+  left: 0;
+  top: 0;
+  animation: cx-across 7s both;
+}
+.cx-rise {
+  left: 0;
+  top: 0;
+  animation: cx-arc 7s both;
+}
+.cx-burst {
+  left: 1593px;
+  top: 162px;
+}
+.cx-spark {
+  left: 0;
+  top: -7.5px;
+  width: 81px;
+  height: 15px;
+  border-radius: 7.5px;
+  background: #fb923c;
+  transform-origin: left center;
+  opacity: 0;
+  animation: cx-spark 7s both;
+}
+.cx-spark--alt {
+  width: 51px;
+  background: #9ae600;
+}
+.cx-ring {
+  left: -90px;
+  top: -90px;
+  width: 180px;
+  height: 180px;
+  border-radius: 90px;
+  border: 12px solid #f5f0e8;
+  opacity: 0;
+  animation: cx-ring 7s both;
+}
+/* WICKET: the ball hits the stumps, the bails fly, the out batter's line slides in. */
+.cx-wk {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+.cx-stump {
+  top: 225px;
+  width: 27px;
+  height: 240px;
+  border-radius: 9px 9px 0 0;
+  background: #f5d48a;
+  border: 3px solid #150b36;
+  transform-origin: 50% 100%;
+}
+.cx-stump--1 {
+  left: 255px;
+  animation: cx-tiltBack 7s both;
+}
+.cx-stump--2 {
+  left: 321px;
+  animation: cx-knocked 7s both;
+}
+.cx-stump--3 {
+  left: 387px;
+  animation: cx-tiltOn 7s both;
+}
+.cx-bail {
+  top: 208.5px;
+  width: 69px;
+  height: 16.5px;
+  border-radius: 7.5px;
+  background: #f5d48a;
+  border: 3px solid #150b36;
+}
+.cx-bail--1 {
+  left: 264px;
+  animation: cx-bailLeft 7s both;
+}
+.cx-bail--2 {
+  left: 336px;
+  animation: cx-bailRight 7s both;
+}
+.cx-bowled {
+  left: 0;
+  top: 307.5px;
+  width: 66px;
+  height: 66px;
+  animation: cx-into 7s both;
+}
+.cx-out {
+  position: absolute;
+  top: 225px;
+  right: 135px;
+  width: 624px;
+  padding: 15px 30px;
+  font-weight: 700;
+  background: rgba(21, 11, 54, 0.96);
+  border-left: 12px solid #ef4444;
+  animation: cx-outIn 7s both;
+}
+/* T6b: the mock's two lines — the batter and his figures (35 × 1.5), then the dismissal and the OUT tag (22 × 1.5). */
+.cx-out p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  margin: 0;
+  min-width: 0;
+}
+.cx-out-l1 {
+  font-size: 52.5px;
+  line-height: 67.5px;
+}
+.cx-out-l2 {
+  font-size: 33px;
+  line-height: 48px;
+  color: #b7aede;
+}
+.cx-out-line {
+  flex: 1;
+  font-size: calc(52.5px * var(--cx-fit, 1));
+  text-transform: uppercase;
+}
+.cx-out-fig {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.cx-out-how {
+  flex: 1;
+  font-size: calc(33px * var(--cx-fit, 1));
+  text-transform: uppercase;
+}
+.cx-out-tag {
+  flex: none;
+  margin-left: auto;
+  font-size: 33px;
+  color: #b7aede;
+}
+
+/* ---- the cards (T6b slice 1): left 48, bottom 192, each its own width (mock v4 `.card` at `scale: .8` × 1.5 = × 1.2;
+   the over card is v5 §5 L3, the four figures in two columns of two). D9: every card text is 30 px or more — the mock's
+   smaller kickers, labels and sub-lines (20–26 px) are drawn at 30 — and a FIT box shrinks to 75 % of its base at most. --- */
+.cx-card {
+  position: absolute;
+  left: 48px;
+  bottom: 192px;
+  z-index: 2;
+}
+.cx-card--over {
+  width: 1008px;
+}
+.cx-card--batter,
+.cx-card--innings {
+  width: 912px;
+}
+.cx-card--toss {
+  width: 1080px;
+}
+/* The entry rides the body, and its fill is `backwards` only: the fold-out's opacity (`.cx-phase-out`, on the shell) is
+   never held up by a `forwards` keyframe. */
+.cx-card-body {
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 7.2px solid #9ae600;
+  filter: drop-shadow(0 9.6px 16.8px rgba(0, 0, 0, 0.35));
+  transform-origin: 0 100%;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.cx-ch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 16.8px 33.6px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.cx-card--over .cx-ch {
+  padding: 9.6px 28.8px;
+}
+.cx-hd {
+  flex: 1;
+  min-width: 0;
+}
+.cx-kick {
+  display: block;
+  margin-bottom: 4.8px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: calc(4.8em / 30);
+  color: #fb923c;
+}
+.cx-card-h {
+  margin: 0;
+  font-size: 57.6px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 57.6);
+}
+.cx-card-name {
+  font-size: calc(76.8px * var(--cx-fit, 1));
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 76.8);
+  text-transform: uppercase;
+}
+.cx-bigs {
+  flex: none;
+  white-space: nowrap;
+}
+.cx-bigs b {
+  font-size: 86.4px;
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-bigs span {
+  margin-left: 12px;
+  font-size: 43.2px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.cx-runsb {
+  flex: none;
+  white-space: nowrap;
+}
+.cx-runsb b {
+  font-size: 60px;
+  font-weight: 700;
+  color: #fb923c;
+}
+.cx-runsb span {
+  margin-left: 9.6px;
+  font-size: 31.2px;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 31.2);
+  color: #b7aede;
+}
+/* The over's chips: one per delivery, extras included; an over of many extras wraps to a second row rather than cutting
+   the oldest ball. The tone colours are the strip's (`.cx-chip--*`); only the size is the card's. */
+.cx-ochips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10.8px;
+  padding: 12px 24px;
+}
+.cx-ochips .cx-chip {
+  width: 57.6px;
+  height: 57.6px;
+  font-size: 33.6px;
+}
+.cx-ochips .cx-chip--dot {
+  font-size: 50.4px;
+}
+.cx-ochips .cx-chip--extra {
+  width: auto;
+  min-width: 57.6px;
+  padding: 0 14.4px;
+  border-radius: 28.8px;
+  font-size: 31.2px;
+}
+.cx-cells {
+  display: grid;
+}
+.cx-cells--grid {
+  grid-template-columns: 1fr 1fr;
+}
+.cx-cells--row {
+  display: flex;
+}
+.cx-cell {
+  min-width: 0;
+  padding: 9.6px 24px;
+  border-top: 1.2px solid #3a2a6e;
+  border-right: 1.2px solid #3a2a6e;
+  animation: cx-cell-in 0.35s ease-out backwards;
+  animation-delay: calc(var(--cx-i, 0) * 70ms + 120ms);
+}
+.cx-cells--grid .cx-cell:nth-child(2n),
+.cx-cell:last-child {
+  border-right: 0;
+}
+.cx-cells--row .cx-cell {
+  flex: 1 1 0;
+  padding: 16.8px 24px;
+}
+.cx-cells--row .cx-cell[data-cell="strikeRate"] {
+  flex-grow: 1.25;
+}
+.cx-cells--row .cx-cell[data-cell="partnership"] {
+  flex-grow: 1.5;
+}
+.cx-cell-l {
+  font-size: calc(30px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: calc(2.4em / 30);
+  color: #b7aede;
+}
+.cx-cell-v {
+  margin-top: 2.4px;
+  font-size: calc(33.6px * var(--cx-fit, 1));
+  line-height: 1.15;
+  font-weight: 700;
+}
+.cx-cells--row .cx-cell-v {
+  margin-top: 4.8px;
+  font-size: calc(52.8px * var(--cx-fit, 1));
+}
+.cx-cell-v b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-cell-s {
+  margin-top: 2.4px;
+  font-size: calc(30px * var(--cx-fit, 1));
+  line-height: 1.15;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* SCORE's sub-line: the team in a FIT box beside a fixed "· 17.0 OV", so the overs stay when the name is cut. */
+.cx-cell-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 2.4px;
+}
+.cx-cell-row > .cx-cell-s {
+  margin-top: 0;
+}
+.cx-cell-team {
+  flex: 0 1 auto;
+}
+.cx-cell-ov {
+  flex: none;
+  white-space: nowrap;
+}
+.cx-cell-team + .cx-cell-ov::before {
+  content: "·";
+  margin-right: 10px;
+  color: #fb923c;
+}
+/* The innings card's target line: only built where the engine states one. */
+.cx-target {
+  padding: 12px 33.6px;
+  border-top: 1.2px solid #3a2a6e;
+  font-size: 45.6px;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 45.6);
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.cx-target b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-ch--toss {
+  justify-content: flex-start;
+  gap: 31.2px;
+  padding: 19.2px 33.6px;
+}
+.cx-coin {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 124.8px;
+  height: 124.8px;
+  border-radius: 50%;
+  border: 7.2px solid #f5d48a;
+  box-shadow: inset 0 0 0 3.6px rgba(21, 11, 54, 0.4);
+  font-size: 76.8px;
+  font-weight: 800;
+  color: #150b36;
+  background: radial-gradient(circle at 35% 30%, #ffe9a8, #e6b422 62%, #b8860b);
+  animation: cx-coin-flip 1s cubic-bezier(0.3, 0.5, 0.4, 1) backwards;
+}
+.cx-toss-line {
+  margin: 0;
+  font-size: 55.2px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 55.2);
+  text-transform: uppercase;
+  color: #9ae600;
+}
+/* The match tag (R9): top-left 48 / 36, content-sized up to 1320; one FIT line, so a long pair of names shrinks to 75 %
+   and then ends in an ellipsis rather than pushing the box. */
+.cx-tag {
+  position: absolute;
+  left: 48px;
+  top: 36px;
+  z-index: 5;
+  max-width: 1320px;
+  padding: 6px 16.8px;
+  background: rgba(21, 11, 54, 0.9);
+  border-left: 7.2px solid #fb923c;
+  animation: cx-tag-in 0.4s ease-out backwards;
+}
+.cx-tag-text {
+  font-size: calc(30px * var(--cx-fit, 1));
+  line-height: 33.6px;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 30);
+}
+
+/* ---- the scene cards (T6b slice 2): Starting soon, Result, Stream ended, Reconnecting (mock match-screens v2, Option A) --
+   R20 + R53: each card sits ALONE on its own plate. The wrapper is the core's card region (`--ovl-card-x/y/w/h`, which the stage
+   writes on the canvas) and paints nothing; the plate is the only painted box, so a host that keeps its camera (the phone, a
+   browser source) shows it everywhere the card is not. The region ends 24 px above the strip (912); the strip's centre plate
+   rises 38.4 above it, so the wrapper is trimmed to `--cx-scene-floor` (873.6 = plate top 897.6 less the 24 px clearance,
+   written on `.cx` by the design). D9: every text is 30 px or more, a FIT box's base too (its floor is 75 % of it). --- */
+/* The box starts at the core's region top, or below the match tag where the tag reaches lower (the tag's bottom is 81.6, the
+   region's top 72, and the tag shows over every scene: a plate as tall as the beside-the-carousel region met it by ~4 px). It
+   ends at the region's bottom or the floor, whichever is higher. `--cx-tag-bottom` and `--cx-scene-floor` are written on `.cx`. */
+.cx-scene {
+  --cx-scene-top: max(var(--ovl-card-y), var(--cx-tag-bottom));
+  position: absolute;
+  left: var(--ovl-card-x);
+  top: var(--cx-scene-top);
+  width: var(--ovl-card-w);
+  height: min(calc(var(--ovl-card-y) + var(--ovl-card-h) - var(--cx-scene-top)), calc(var(--cx-scene-floor) - var(--cx-scene-top)));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+/* The plate: the cricket card's own look (night fill, lime lip), content-sized and centred. Its entry is the cards'.
+   R77: the lime lip keeps `--cx-tag-gap` (written on `.cx`) below the match tag at every size. The top margin is the gap and the
+   max-height gives it back, so a plate that fills its box ends where the box does and still starts a gap below the box's top. */
+.cx-sn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 1536px;
+  max-width: 100%;
+  margin-top: var(--cx-tag-gap);
+  max-height: calc(100% - var(--cx-tag-gap));
+  padding: 33.6px 48px 38.4px;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 7.2px solid #9ae600;
+  filter: drop-shadow(0 9.6px 16.8px rgba(0, 0, 0, 0.35));
+  text-align: center;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+/* Competition · stage, the line above everything (a FIT line). */
+.cx-sn-ctx {
+  max-width: 100%;
+  font-size: calc(33.6px * var(--cx-fit, 1));
+  font-weight: 700;
+  letter-spacing: calc(4.8em / 33.6);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+/* The accent word over a headline: a status word, STREAM ENDED. */
+.cx-sn-kicker {
+  display: block;
+  font-size: 40.8px;
+  font-weight: 700;
+  letter-spacing: calc(8.4em / 40.8);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.cx-sn-teams {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 48px;
+  width: 100%;
+}
+.cx-sn-team {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14.4px;
+}
+.cx-sn-vs {
+  flex: none;
+  align-self: flex-start;
+  padding-top: 24px;
+  font-size: 48px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+/* A side's code on its colour. */
+.cx-sn-tile {
+  flex: none;
+  min-width: 288px;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 33.6px;
+  min-height: 105.6px;
+  font-size: 84px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: calc(4.8em / 84);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sn-code {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A team's full name (and, in a highlight, the person's): one FIT line. */
+.cx-sn-name {
+  max-width: 100%;
+  font-size: calc(43.2px * var(--cx-fit, 1));
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 43.2);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+/* The pairing on the Reconnecting card: two names and a "vs", stacked and larger. */
+.cx-sn-pair {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4.8px;
+}
+.cx-sn-pair .cx-sn-name {
+  font-size: calc(76.8px * var(--cx-fit, 1));
+  letter-spacing: calc(3.6em / 76.8);
+}
+.cx-sn-pair .cx-sn-vs {
+  padding-top: 0;
+  align-self: center;
+}
+/* STARTING SOON, and a cancelled fixture's word, in the countdown's place. */
+.cx-sn-big {
+  margin: 0;
+  font-size: 115.2px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: calc(7.2em / 115.2);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+/* "Scheduled Sun 19:30": a FIT line under the countdown. */
+.cx-sn-sched {
+  max-width: 100%;
+  font-size: calc(38.4px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: calc(1.2em / 38.4);
+  color: #b7aede;
+}
+/* ---- the countdown (countdown.tsx): six `steps()` digit columns, no timer. The numbers are a column of digits stepped by a
+   keyframe animation whose NEGATIVE delay opens it part-way through its cycle (`countdown-math.ts`). */
+.cx-count {
+  --cx-swap-dur: 1ms;
+  display: grid;
+  justify-items: center;
+}
+.cx-count > * {
+  grid-area: 1 / 1;
+}
+/* Before a clock is read (a server render, a browser source with JS still starting): the boxes hold their place, unseen. */
+.cx-count--pending .cx-count-digits {
+  visibility: hidden;
+}
+.cx-count--due {
+  display: block;
+}
+.cx-sn-startsin {
+  display: block;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: calc(7.2em / 36);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.cx-count-digits {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9.6px;
+}
+.cx-count-groups {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.cx-count-group {
+  display: flex;
+  align-items: flex-start;
+}
+.cx-count-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cx-count-pair {
+  display: flex;
+}
+/* A digit window one em tall; its strip steps up one digit at a time. */
+.cx-reel {
+  display: block;
+  width: 0.64em;
+  height: 1em;
+  overflow: hidden;
+  font-size: 108px;
+  line-height: 1;
+  font-weight: 700;
+  text-align: center;
+  color: #f5f0e8;
+}
+.cx-reel-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+.cx-reel-strip > span {
+  display: block;
+  height: 1em;
+}
+/* The animation is the browser's own clock: `--cx-dur` the cycle, `--cx-delay` the negative start, `--cx-ease` the steps. */
+.cx-reel-strip--run {
+  animation: cx-reel var(--cx-dur) var(--cx-ease) var(--cx-delay) infinite both;
+}
+.cx-count-colon {
+  display: block;
+  width: 0.42em;
+  height: 1em;
+  font-size: 108px;
+  line-height: 1;
+  font-weight: 700;
+  text-align: center;
+  color: #9ae600;
+}
+.cx-count-label {
+  margin-top: 2.4px;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: calc(4.8em / 30);
+  color: #b7aede;
+}
+/* STARTING SHORTLY: drawn at once when the start has passed at mount; otherwise it waits behind the numbers and takes
+   over a second after the start (`--cx-swap`), the numbers going the same instant. */
+.cx-shortly {
+  display: block;
+  font-size: 96px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: calc(6em / 96);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-shortly--later {
+  visibility: hidden;
+  animation: cx-show var(--cx-swap-dur) linear var(--cx-swap) 1 forwards;
+}
+.cx-count-digits--run {
+  animation: cx-gone var(--cx-swap-dur) linear var(--cx-swap) 1 forwards;
+}
+/* The totals: each side's code tile and its score; the winner's score is lime and its top edge lit. */
+.cx-sn-scores {
+  display: flex;
+  gap: 36px;
+  width: 100%;
+}
+.cx-sn-box {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  background: rgba(10, 6, 30, 0.55);
+  border-top: 4.8px solid #3a2a6e;
+}
+.cx-sn-box[data-led="true"] {
+  border-top-color: #9ae600;
+}
+.cx-sn-box .cx-sn-tile {
+  min-width: 192px;
+  min-height: 0;
+  padding: 0 28.8px;
+  font-size: 57.6px;
+}
+.cx-sn-fig {
+  flex: 1 1 0;
+  align-self: center;
+  padding: 7.2px 19.2px;
+  font-size: calc(86.4px * var(--cx-fit, 1));
+  line-height: 1.1;
+  font-weight: 700;
+  color: #b7aede;
+}
+.cx-sn-box[data-led="true"] .cx-sn-fig b {
+  color: #9ae600;
+}
+.cx-sn-fig span {
+  margin-left: 0.14em;
+  font-size: 0.5em;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* The Result headline (the measured ladder): full and short at one size, compact and yield smaller. */
+.cx-sn-head {
+  margin: 0;
+  max-width: 100%;
+  font-size: 76.8px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 76.8);
+  text-transform: uppercase;
+  color: #f5f0e8;
+  text-wrap: balance;
+}
+.cx-sn-head--compact,
+.cx-sn-head--yield {
+  font-size: 57.6px;
+}
+/* The ladder's hidden probes: 0 x 0, clipped, each rung once and unwrapped. */
+.cx-sn-probes {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.cx-sn-head-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  max-width: none;
+}
+/* The top batter and bowler. */
+.cx-sn-hls {
+  display: flex;
+  gap: 36px;
+  width: 100%;
+}
+.cx-sn-hl {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "role role" "name fig";
+  column-gap: 19.2px;
+  align-items: baseline;
+  padding: 14.4px 24px;
+  background: rgba(10, 6, 30, 0.55);
+  border-left: 7.2px solid #fb923c;
+  text-align: left;
+}
+.cx-sn-hl-role {
+  grid-area: role;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: calc(4.8em / 30);
+  text-transform: uppercase;
+  color: #fb923c;
+}
+.cx-sn-hl .cx-sn-name {
+  grid-area: name;
+  font-size: calc(48px * var(--cx-fit, 1));
+}
+.cx-sn-hl-fig {
+  grid-area: fig;
+  font-size: 60px;
+  font-weight: 700;
+  color: #9ae600;
+}
+/* Stream ended's and Reconnecting's one line. */
+.cx-sn-line {
+  margin: 0;
+  max-width: 100%;
+  font-size: 57.6px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: calc(2.4em / 57.6);
+  text-transform: uppercase;
+  color: #b7aede;
+}
+.cx-sn--reconnecting .cx-sn-line {
+  font-size: 48px;
+  font-weight: 500;
+  text-transform: none;
+  color: #f5f0e8;
+}
+/* The signal lamp: a slow breath (3.6 s), never a flash. */
+.cx-sn-lamp {
+  flex: none;
+  width: 67.2px;
+  height: 67.2px;
+  border-radius: 50%;
+  background: #9ae600;
+  box-shadow: 0 0 0 14.4px rgba(154, 230, 0, 0.22);
+  animation: cx-lamp 3.6s ease-in-out infinite;
+}
+
+/* ---- the sponsor looks (T6b slice 3; spec §6.5, R10, R23; mock v4 §3 and v5 §5): each tier its own look, all at the cards' corner
+   (left 48 / bottom 192) except the title banner. Mock px × 1.2 (the sponsors are v4 at `scale: .8` × 1.5). D9: every text is
+   30 px or more (a FIT name's base too) — the mock's smaller link lines (19-26 px) and its 20 px kicker are drawn at 30.
+   The mock's per-look tier labels ("GOLD · BANNER", "SILVER") name the look for the reader of the mock and are not drawn.
+   The core's `.ovl-sponsor-logo`, `.ovl-sponsor-mono` and `.ovl-sponsor-link` rules (globals.css, one class deep) still reach
+   the elements that keep those class names for the e2e hooks, so every rule that restyles them is two classes deep. The name
+   carries no `ovl-sponsor-name`: its look is the FIT class alone. ---- */
+.cx-sp-slot {
+  position: absolute;
+  z-index: 2;
+}
+/* R23: the gold banner is sized by its content and capped at the declared banner slot's width (1008). */
+.cx-sp-slot--gold {
+  left: 48px;
+  bottom: 192px;
+  width: max-content;
+  max-width: 1008px;
+}
+/* The lower third and the chip keep fixed boxes (the declared slots' size). */
+.cx-sp-slot--silver {
+  left: 48px;
+  bottom: 192px;
+  width: 648px;
+  height: 101px;
+}
+.cx-sp-slot--partner {
+  left: 48px;
+  bottom: 192px;
+  width: 516px;
+  height: 77px;
+}
+/* The title banner: the approved mock's full-width bar, its cap the canvas; not a declared slot. */
+.cx-sp-slot--title {
+  left: 0;
+  bottom: 185px;
+  width: 100%;
+  max-width: 1920px;
+  height: 180px;
+}
+/* The entry rides the body (fill `backwards` only, so the shell's fold-out is never held up). */
+.cx-sp {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  background: rgba(21, 11, 54, 0.95);
+  color: #f5f0e8;
+  filter: drop-shadow(0 9.6px 16.8px rgba(0, 0, 0, 0.35));
+  transform-origin: 0 100%;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.cx-sp-slot--gold .cx-sp {
+  gap: 26.4px;
+  padding: 16.8px 28.8px;
+  border-top: 7.2px solid #e6b422;
+}
+.cx-sp-slot--silver .cx-sp {
+  gap: 19.2px;
+  padding: 0 24px 0 16.8px;
+  border-left: 9.6px solid #c0c6d4;
+}
+.cx-sp-slot--partner .cx-sp {
+  gap: 14.4px;
+  padding: 0 19.2px 0 12px;
+  border-left: 7.2px solid #b7aede;
+}
+.cx-sp-slot--title .cx-sp {
+  gap: 33.6px;
+  padding: 0 48px;
+  border-top: 7.2px solid #9ae600;
+}
+/* The plate: the sponsor's logo on white (its artwork is drawn for a light ground), or the first letter on the lime. */
+.cx .cx-sp-logo {
+  flex: none;
+  box-sizing: border-box;
+  background: #ffffff;
+  object-fit: contain;
+}
+.cx .cx-sp-mono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #9ae600;
+  color: #150b36;
+  font-weight: 800;
+  line-height: 1;
+}
+.cx-sp-slot--gold .cx-sp-logo,
+.cx-sp-slot--gold .cx-sp-mono {
+  width: 100.8px;
+  height: 100.8px;
+  border-radius: 9.6px;
+}
+.cx-sp-slot--gold .cx-sp-logo {
+  padding: 11.5px;
+}
+.cx-sp-slot--gold .cx-sp-mono {
+  font-size: 67.2px;
+}
+.cx-sp-slot--silver .cx-sp-logo,
+.cx-sp-slot--silver .cx-sp-mono {
+  width: 72px;
+  height: 72px;
+  border-radius: 7.2px;
+}
+.cx-sp-slot--silver .cx-sp-logo {
+  padding: 8.2px;
+}
+.cx-sp-slot--silver .cx-sp-mono {
+  font-size: 48px;
+}
+.cx-sp-slot--partner .cx-sp-logo,
+.cx-sp-slot--partner .cx-sp-mono {
+  width: 52.8px;
+  height: 52.8px;
+  border-radius: 6px;
+}
+.cx-sp-slot--partner .cx-sp-logo {
+  padding: 6px;
+}
+.cx-sp-slot--partner .cx-sp-mono {
+  font-size: 33.6px;
+}
+.cx-sp-slot--title .cx-sp-logo,
+.cx-sp-slot--title .cx-sp-mono {
+  width: 124.8px;
+  height: 124.8px;
+  border-radius: 12px;
+}
+.cx-sp-slot--title .cx-sp-logo {
+  padding: 14.2px;
+}
+.cx-sp-slot--title .cx-sp-mono {
+  font-size: 86.4px;
+}
+/* The text column: a fixed box's gives the name all the room the plate leaves; the gold banner's is as wide as its content
+   (so the card grows with the name) until the slot's cap makes it shrink. `min-width: 0` all the way down, or a long name
+   widens the row instead of ellipsising. */
+.cx-sp-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cx-sp-slot--gold .cx-sp-text {
+  flex: 0 1 auto;
+}
+/* R76: a TITLE card at a minor break is the gold banner WITH its kicker. Stacked over the name and the link the three lines
+   (33 + 63 + 34 px) would grow the banner past the declared 142-tall slot, so the kicker and the link share the line under
+   the name — the name on the first row across both columns, then the kicker, then the link beside it (two lines, ~98 px, inside
+   the plate's 100.8). A grid, not a wrapper: the DOM is the same for every look (kicker, name, link in source order). */
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-text {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 24px;
+  align-items: baseline;
+  align-content: center;
+}
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-name-gold {
+  grid-area: 1 / 1 / 2 / 3;
+}
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-kick {
+  grid-area: 2 / 1;
+  margin-bottom: 0;
+}
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-link {
+  grid-area: 2 / 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cx-sp-kick {
+  display: block;
+  min-width: 0;
+  margin-bottom: 4.8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(3.6em / 30);
+  text-transform: uppercase;
+  color: #9ae600;
+}
+.cx-sp-name-title {
+  font-size: calc(81.6px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(4.8em / 81.6);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sp-name-gold {
+  font-size: calc(57.6px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(3.6em / 57.6);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sp-name-silver {
+  font-size: calc(40.8px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(1.2em / 40.8);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sp-name-partner {
+  font-size: calc(31.2px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(1.2em / 31.2);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx .cx-sp-link {
+  font-weight: 600;
+  line-height: 1.1;
+  color: #b7aede;
+}
+.cx-sp-slot--title .cx-sp-link {
+  font-size: 33.6px;
+}
+.cx-sp-slot--gold .cx-sp-link {
+  font-size: 31.2px;
+}
+.cx-sp-slot--silver .cx-sp-link,
+.cx-sp-slot--partner .cx-sp-link {
+  font-size: 30px;
+}
+
+/* ---- the core's scene carousel in this design's banner slot (T6b switch; spec R4 S7) ----------------------------------
+   On Starting soon and Reconnecting the CORE draws its carousel card (`SponsorCardView`, style `banner`) in the banner slot
+   this design declares — 1008 x 142, the gold banner's box. The core's banner style is a column panel (a 176 px plate over
+   two lines over the link: ~270 px) sized for a tall slot, so here it clipped to its plate. In this design the carousel card
+   takes the gold banner's arrangement instead — one row: the plate, then the name over the link — the core card's own
+   elements, its own sizes (the name 48 px, the link 30 px), the rail on its leading edge: 10 + 112 + 10 = 132 tall, and a
+   800 px name column (the 43-character gallery name, 760 px, whole). The slot is the core's, placed after this design's
+   root, so the sibling selector reaches it and nothing else. */
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+
+/* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
+   its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
+   the out line in) — with no motion on the way (T6a review I7: `animation: none` froze it at REST, stumps upright). The
+   travelling ball, which has no hold state, is not drawn mid-flight. */
+.cx-frozen * {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  transition: none !important;
+}
+/* The countdown is the one thing reduced motion does not freeze: its digits are a number the viewer reads, not a flourish, and
+   frozen at 00:00:00-from-mount they would be WRONG. The animations keep their own cycle and start (`--cx-dur`, `--cx-delay`,
+   `--cx-swap`); the selectors outrank `.cx-frozen *` by specificity, so their `!important` wins. */
+.cx-frozen .cx-count .cx-reel-strip {
+  animation-duration: var(--cx-dur) !important;
+  animation-delay: var(--cx-delay) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: both !important;
+}
+.cx-frozen .cx-count .cx-swap {
+  animation-duration: var(--cx-swap-dur) !important;
+  animation-delay: var(--cx-swap) !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+}
+.cx-frozen .cx-racer,
+.cx-frozen .cx-flight,
+.cx-frozen .cx-bowled {
+  opacity: 0;
+}
+
+@keyframes cx-spin { to { transform: rotate(360deg); } }
+@keyframes cx-wipe0 { 0% { transform: scaleX(0); animation-timing-function: ease-out; } 5% { transform: scaleX(1); } 100% { transform: scaleX(1); } }
+@keyframes cx-wipe45 { 0% { transform: scaleX(0); } 6.429% { transform: scaleX(0); animation-timing-function: ease-out; } 11.429% { transform: scaleX(1); } 100% { transform: scaleX(1); } }
+@keyframes cx-run45 { 0% { transform: translateX(-100%); } 6.429% { transform: translateX(-100%); animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); } 13.571% { transform: none; } 100% { transform: none; } }
+@keyframes cx-slam125 { 0% { transform: scale(3.2); opacity: 0; } 17.857% { transform: scale(3.2); opacity: 0; animation-timing-function: cubic-bezier(0.2, 1.6, 0.4, 1); } 25.714% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes cx-slam65 { 0% { transform: scale(3.2); opacity: 0; } 9.286% { transform: scale(3.2); opacity: 0; animation-timing-function: cubic-bezier(0.2, 1.6, 0.4, 1); } 17.143% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes cx-race { 0% { transform: translateX(-90px); opacity: 1; animation-timing-function: cubic-bezier(0.35, 0.1, 0.7, 1); } 14.286% { transform: translateX(1734px); opacity: 1; } 14.571% { transform: translateX(1734px); opacity: 0; } 100% { transform: translateX(1734px); opacity: 0; } }
+@keyframes cx-ropeHit { 0% { transform: none; } 13.571% { transform: none; animation-timing-function: ease-out; } 18.571% { transform: rotate(32deg) scaleY(1.2); } 23.571% { transform: rotate(-12deg); } 27.857% { transform: none; } 100% { transform: none; } }
+@keyframes cx-across { 0% { transform: translateX(90px); opacity: 1; animation-timing-function: linear; } 17.857% { transform: translateX(1560px); opacity: 1; } 18% { transform: translateX(1560px); opacity: 0; } 100% { transform: translateX(1560px); opacity: 0; } }
+@keyframes cx-arc { 0% { transform: translateY(450px); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); } 10.714% { transform: translateY(6px); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); } 17.857% { transform: translateY(129px); } 100% { transform: translateY(129px); } }
+@keyframes cx-spark { 0% { opacity: 0; transform: rotate(var(--turn)) translateX(30px); } 17.714% { opacity: 0; transform: rotate(var(--turn)) translateX(30px); } 17.857% { opacity: 1; transform: rotate(var(--turn)) translateX(30px); animation-timing-function: ease-out; } 29.286% { opacity: 0; transform: rotate(var(--turn)) translateX(195px) scaleX(0.3); } 100% { opacity: 0; } }
+@keyframes cx-ring { 0% { opacity: 0; transform: scale(0.2); } 17.714% { opacity: 0; transform: scale(0.2); } 17.857% { opacity: 1; transform: scale(0.2); animation-timing-function: ease-out; } 27.857% { opacity: 0; transform: scale(1.9); } 100% { opacity: 0; } }
+@keyframes cx-into { 0% { transform: translate(-90px, -135px); opacity: 1; animation-timing-function: linear; } 6.429% { transform: translate(264px, 0); opacity: 1; } 10.714% { transform: translate(264px, 0); opacity: 1; } 10.857% { opacity: 0; transform: translate(264px, 0); } 100% { opacity: 0; transform: translate(264px, 0); } }
+@keyframes cx-tiltBack { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 13.571% { transform: rotate(-17deg); } 100% { transform: rotate(-17deg); } }
+@keyframes cx-tiltOn { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 13.571% { transform: rotate(24deg); } 100% { transform: rotate(24deg); } }
+@keyframes cx-knocked { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1); } 17.857% { transform: translate(225px, -135px) rotate(205deg); } 100% { transform: translate(225px, -135px) rotate(205deg); } }
+@keyframes cx-bailLeft { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 12.857% { transform: translate(-90px, -195px) rotate(-250deg); animation-timing-function: ease-out; } 19.286% { transform: translate(-165px, 60px) rotate(-520deg); } 100% { transform: translate(-165px, 60px) rotate(-520deg); } }
+@keyframes cx-bailRight { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 12.857% { transform: translate(165px, -210px) rotate(300deg); animation-timing-function: ease-out; } 19.286% { transform: translate(345px, 30px) rotate(640deg); } 100% { transform: translate(345px, 30px) rotate(640deg); } }
+@keyframes cx-outIn { 0% { transform: translateX(1050px); } 14.286% { transform: translateX(1050px); animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); } 21.429% { transform: none; } 100% { transform: none; } }
+@keyframes cx-card-in { from { opacity: 0; transform: translateY(40px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes cx-cell-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes cx-tag-in { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+@keyframes cx-coin-flip { from { transform: rotateX(0); } to { transform: rotateX(1440deg); } }
+@keyframes cx-reel { from { transform: translateY(0); } to { transform: translateY(calc(var(--cx-m) * -1em)); } }
+@keyframes cx-gone { to { visibility: hidden; } }
+@keyframes cx-show { to { visibility: visible; } }
+@keyframes cx-lamp { 0%, 100% { opacity: 0.55; transform: scale(0.92); } 50% { opacity: 1; transform: none; } }

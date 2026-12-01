@@ -20,6 +20,9 @@ import { LADDER_RUNGS } from "../../relay/domain/ladder.ts";
 // D6 (fixture-page stream, 2026-09-30) — the platforms a NEW destination may name. RELATIVE with `.ts`, never `@/`,
 // for the same reason as the imports above; lib/stream-destinations.ts is deliberately import-free.
 import { STREAM_PLATFORMS } from "../../../lib/stream-destinations.ts";
+// Per-sport overlay T4: the looks a sponsor card airs in. RELATIVE with `.ts`, same reason; lib/sponsor-styles.ts is
+// deliberately import-free.
+import { SPONSOR_STYLES } from "../../../lib/sponsor-styles.ts";
 // YouTube Connect (T8): the privacy vocabulary is lib/youtube.ts's own list (constants only; loads bare under strip-types).
 import { YOUTUBE_PRIVACIES, YOUTUBE_STATUS_VIEWS } from "../../../lib/youtube.ts";
 // R2007 PR B — the compositor's programme phases, the overlay page's phase channels and the loopback phase endpoint's
@@ -598,11 +601,13 @@ export type YoutubeChannelSafety = z.infer<typeof YoutubeChannelSafety>;
  *  compositor with `kind` from the line's name. STRICT per item: a key the page never writes is refused, and since the
  *  beat is strict too that refuses the whole beat — so the compositor (SC1) validates each line before buffering it.
  *  `source` is the page's word: `scene` for a carousel showing, `rotation` for every break card (ruling R5: the server
- *  takes rotation vs operator from `sponsor_assignments`). `at` is UTC `Z`, as the page's `toISOString()` writes it. */
+ *  takes rotation vs operator from `sponsor_assignments`). `title` too (per-sport overlay T4, V567: a major break's title
+ *  card is a `source = 'title'` assignment), so a writer that sends its assignment's source is not refused; the row's
+ *  source is still the assignment's. `at` is UTC `Z`, as the page's `toISOString()` writes it. */
 export const RelayAiring = z.discriminatedUnion("kind", [
   z.object({
-    kind: z.literal("start"), momentId: z.string().max(80), cardId: z.string().max(80), style: z.enum(["lower_third", "banner"]),
-    source: z.enum(["rotation", "scene", "operator"]), breakKind: z.string().max(40).nullable(), at: z.string().datetime(),
+    kind: z.literal("start"), momentId: z.string().max(80), cardId: z.string().max(80), style: z.enum(SPONSOR_STYLES),
+    source: z.enum(["rotation", "scene", "operator", "title"]), breakKind: z.string().max(40).nullable(), at: z.string().datetime(),
   }).strict(),
   z.object({ kind: z.literal("end"), momentId: z.string().max(80), at: z.string().datetime(), cutShort: z.boolean() }).strict(),
 ]);

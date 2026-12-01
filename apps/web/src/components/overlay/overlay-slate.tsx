@@ -11,8 +11,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { OverlayCricketToss } from "@/lib/overlay-cricket";
 import { warmingLine } from "@/lib/overlay-openers";
 import { overlayTossOf, type OverlayCarromToss, type OverlayTennisToss } from "@/lib/overlay-toss";
-import type { OverlayHighlight, OverlayModel, OverlaySide } from "@/lib/overlay-model";
-import type { OverlayThemeProps } from "./template-registry";
+import type { OverlayHighlight, OverlayModel, OverlayMsg, OverlaySide } from "@/lib/overlay-model";
+import type { ReconnectingFeed } from "./core/phase";
 import type { SceneCard } from "./overlay-scene";
 import { RESULT_RUNG_NAMES, resultLadderTexts } from "./result-ladder";
 import { useResultRung } from "./use-result-rung";
@@ -34,7 +34,7 @@ function tileStyle(side: OverlaySide, index: 0 | 1): CSSProperties {
 function metaPill(
   state: "warming" | "ended" | null,
   model: OverlayModel,
-  msg: OverlayThemeProps["msg"],
+  msg: OverlayMsg,
 ): string {
   // R2005: a scene card (`state` null) has no lead word — its own line or title says what it is.
   const lead = state === null ? undefined : msg(state === "warming" ? "overlay.slate.pillUpcoming" : "overlay.slate.pillResult");
@@ -54,7 +54,7 @@ function layerCardOf(state: SlateState): SceneCard | null {
 function HighlightBox(props: {
   role: "batter" | "bowler";
   item: OverlayHighlight;
-  msg: OverlayThemeProps["msg"];
+  msg: OverlayMsg;
 }) {
   return (
     <div className="ovl-slate-highlight" data-testid={`ovl-slate-highlight-${props.role}`}>
@@ -83,7 +83,8 @@ export function OverlayMatchCard({
   carromToss,
   tennisToss,
   card,
-}: Pick<OverlayThemeProps, "model" | "msg"> & {
+  reconnectingFeed = "camera",
+}: { model: OverlayModel; msg: OverlayMsg } & {
   /** Whose warming line this is: only a sport that declares a toss shows one (review d, PR #974). */
   sportKey: string;
   cricketToss?: OverlayCricketToss | null;
@@ -93,6 +94,8 @@ export function OverlayMatchCard({
   tennisToss?: OverlayTennisToss | null;
   /** R2005: the card the active SCENE picked (`sceneFor`). Absent: the slate state's own card, exactly as before. */
   card?: SceneCard | null;
+  /** Step 8b: which feed the Reconnecting card says dropped (`frame.reconnectingFeed`). Absent: the camera's line. */
+  reconnectingFeed?: ReconnectingFeed;
 }) {
   const state = slateStateOf(model);
   const variant = card === undefined ? layerCardOf(state) : card;
@@ -115,7 +118,9 @@ export function OverlayMatchCard({
 
   if (variant === null) return null;
   if (variant === "reconnecting" || variant === "ended") {
-    return <SceneMatchCard variant={variant} state={state} model={model} msg={msg} fading={fading} />;
+    return (
+      <SceneMatchCard variant={variant} state={state} model={model} msg={msg} fading={fading} reconnectingFeed={reconnectingFeed} />
+    );
   }
   // Upcoming is the warming card and Result the ended one (`sceneFor` pairs them with those slate states only).
   const cardState: "warming" | "ended" = variant === "upcoming" ? "warming" : "ended";
@@ -289,12 +294,14 @@ function SceneMatchCard({
   model,
   msg,
   fading,
+  reconnectingFeed,
 }: {
   variant: "reconnecting" | "ended";
   state: SlateState;
   model: OverlayModel;
-  msg: OverlayThemeProps["msg"];
+  msg: OverlayMsg;
   fading: boolean;
+  reconnectingFeed: ReconnectingFeed;
 }) {
   const home = model.sides[0];
   const away = model.sides[1];
@@ -327,7 +334,7 @@ function SceneMatchCard({
           {reconnecting ? (
             <span data-testid="ovl-slate-line" className="ovl-slate-line ovl-slate-status">
               <span data-testid="ovl-slate-status-dot" className="ovl-slate-status-dot" aria-hidden="true" />
-              {msg("overlay.scene.reconnecting.line")}
+              {msg(reconnectingFeed === "score" ? "overlay.scene.reconnecting.scoreLine" : "overlay.scene.reconnecting.line")}
             </span>
           ) : null}
         </div>

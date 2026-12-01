@@ -165,9 +165,12 @@ const eslintConfig = defineConfig([
     // Quick match's `components/quick-match/**` (plan 2 pre-flight, T4): the setup island reads the server's preview table
     // and offer types, and the folder's server components take their data as props, so none of them reaches a server
     // module by value. Its tests are exempt: they drive the island with the real server producers, and never ship.
+    // Per-sport overlay T5b: `lib/overlay-serve.ts` is the one reader of who serves that a group 2 DESIGN (a client
+    // component) calls, so it is held to the same terms.
     files: [
       "src/lib/round-column.ts",
       "src/lib/invite-status.ts",
+      "src/lib/overlay-serve.ts",
       "src/lib/match-day/*.ts",
       "src/components/quick-match/**/*.{ts,tsx}",
     ],
@@ -182,6 +185,53 @@ const eslintConfig = defineConfig([
               allowTypeImports: true,
               message:
                 "This module is imported by client components: only a type-only import (`import type`) may reach @/server/**. A value import fails the client build.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // R50 (per-sport overlay, owner 2026-11-30) — a design draws ONLY from the `OverlayFrame` the core hands it. A design
+    // that needs more asks the core for a FRAME field, never for an import: no server module, no DB or Supabase client, no
+    // request-time Next API, and nothing of the overlay core or its live layer (which own the transport, the clock and the
+    // queue). Type-only imports are erased and stay legal. The core rule, as in the client-import block above, so the
+    // tools-import guard below (`@typescript-eslint/no-restricted-imports`, another rule) cannot replace it. The second
+    // guard is `components/overlay/designs/__tests__/import-boundary.test.ts`, because `rtk` hides lint output.
+    files: ["src/components/overlay/designs/**/*.{ts,tsx}"],
+    ignores: ["src/components/overlay/designs/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/server/*", "@/server/**", "**/server/**", "server-only"],
+              allowTypeImports: true,
+              message: "R50: a design draws only from its OverlayFrame — never a server module. Add a frame field instead.",
+            },
+            {
+              group: [
+                "@/lib/db",
+                "@/lib/supabase-admin",
+                "@/lib/supabase-browser",
+                "@/lib/supabase-storage",
+                "postgres",
+                "@supabase/*",
+              ],
+              allowTypeImports: true,
+              message: "R50: a design draws only from its OverlayFrame — never a DB or Supabase client.",
+            },
+            {
+              group: ["next/headers", "next/cache"],
+              allowTypeImports: true,
+              message: "R50: a design draws only from its OverlayFrame — never a request-time Next API.",
+            },
+            {
+              regex: "^(@/components/overlay/|(\\.\\./)+)(core|live)(/|$)",
+              allowTypeImports: true,
+              message:
+                "R50: a design draws only from its OverlayFrame — never the overlay core or its live layer. Add a frame field instead.",
             },
           ],
         },

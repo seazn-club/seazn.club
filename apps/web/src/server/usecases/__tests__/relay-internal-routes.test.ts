@@ -2285,10 +2285,11 @@ describe.skipIf(!HAS_DB)("R2004: a composed session's facts — Input A to read,
     await expect(verifyRelayToken(st, { sid: other.sessionId, scope: "relay-page" }), "never another session's").rejects.toMatchObject({ status: 401 });
   });
 
-  it("test 9: the overlay URL's template follows the STORED choice, resolved — null + cricket → bar, null + badminton → bug, 'bar' + football → bar, a retired 'gone' + football → bug (and the create does not throw)", async () => {
-    // Spec §3's default rule, typed: cricket opens on the bar, every other sport on the bug.
+  it("test 9 (T1): the overlay URL's template follows the STORED choice, resolved — every sport on the bug: null + cricket, null + badminton, 'bug' + football, a pre-T1 'bar' + football, a retired 'gone' + football (and the create does not throw)", async () => {
+    // The per-sport overlay T1 ruling, typed: every sport opens on the bug, the one storable style. A pre-T1 row's 'bar' (seeded
+    // by SQL, as a row written before T1 holds it) resolves to the bug like any id the registry no longer holds.
     const cases: [sport: string, stored: string | null, want: string][] = [
-      ["cricket", null, "bar"], ["badminton", null, "bug"], ["football", "bar", "bar"], ["football", "gone", "bug"],
+      ["cricket", null, "bug"], ["badminton", null, "bug"], ["football", "bug", "bug"], ["football", "bar", "bug"], ["football", "gone", "bug"],
     ];
     let checked = 0;
     for (const [sport, stored, want] of cases) {
@@ -2299,15 +2300,18 @@ describe.skipIf(!HAS_DB)("R2004: a composed session's facts — Input A to read,
     expect(checked, "anti-vacuity: every case ran").toBe(cases.length);
   });
 
-  it("test 10: the template choice is COPIED at create — 'bar' stays 'bar' after the setting moves to 'bug' (facts and theme_id); a passthrough create copies it too; the body's themeId wins over the setting", async () => {
-    const s = await session("composed", { settings: { overlay_template: "bar" } });
-    await sql`update fixture_stream_settings set overlay_template = 'bug' where fixture_id = ${s.fixtureId}`;
+  // T1: one storable style — the setting moves 'bug' → null (cleared), so the copy is witnessed by the row and the facts' themeId
+  // (still 'bug', never null); the resolved URL template cannot differ from the default and is checked for the bug only.
+  it("test 10 (T1): the template choice is COPIED at create — 'bug' stays 'bug' after the setting is cleared (facts and theme_id); a passthrough create copies it too; the body's themeId wins over the setting", async () => {
+    const s = await session("composed", { settings: { overlay_template: "bug" } });
+    await sql`update fixture_stream_settings set overlay_template = null where fixture_id = ${s.fixtureId}`;
     const f = await factsOf(s);
-    expect(templateOf(f), "a running session never moves").toBe("bar");
-    expect(f.themeId).toBe("bar");
-    expect((await columnsOf(s.sessionId)).theme_id).toBe("bar");
-    const pass = await session("passthrough", { settings: { overlay_template: "bar" } });
-    expect((await columnsOf(pass.sessionId)).theme_id, "passthrough copies the choice too").toBe("bar");
+    expect(templateOf(f), "a running session never moves").toBe("bug");
+    expect(f.themeId, "the session's own copy, not the cleared setting").toBe("bug");
+    expect((await columnsOf(s.sessionId)).theme_id).toBe("bug");
+    const pass = await session("passthrough", { settings: { overlay_template: "bug" } });
+    expect((await columnsOf(pass.sessionId)).theme_id, "passthrough copies the choice too").toBe("bug");
+    // The losing link is a pre-T1 row's 'bar' (seeded by SQL, as such a row holds it): the body's 'bug' visibly wins over it.
     const body = await session("composed", { settings: { overlay_template: "bar" }, themeId: "bug" });
     expect((await columnsOf(body.sessionId)).theme_id, "the body's themeId wins").toBe("bug");
     expect(templateOf(await factsOf(body))).toBe("bug");

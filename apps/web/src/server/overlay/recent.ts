@@ -38,7 +38,8 @@ import {
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
 import { breakSizeOf, type AnySportModule } from "@seazn/engine/sport";
 import type { BreakOpened } from "@/lib/sponsor-plan";
-import { activeInnings, deriveCricketScorecard } from "@seazn/engine/sports/cricket";
+import { foldMatch } from "@seazn/engine/core";
+import { activeInnings, chaseTarget, deriveCricketScorecard, type CricketScorecard, type CricketState } from "@seazn/engine/sports/cricket";
 import {
   highlightsFromScorecard,
   lastClosedOverFromScorecard,
@@ -46,6 +47,8 @@ import {
   scoringStartedFromScorecard,
   tossFromScorecard,
   type OverlayClosedOver,
+  type OverlayCricketCrease,
+  type OverlayCricketInningsBreak,
   type OverlayCricketLive,
   type OverlayCricketToss,
   type OverlayHighlights,
@@ -80,15 +83,20 @@ const strip = (o: RecentPayload): RecentPayload =>
  *  entrant, so there is no side to name — the batting side is a property of the
  *  innings, not of the delivery, and guessing one here would be a second
  *  authority for it. The person named is the DISMISSED batter: the only one of
- *  the three the moment line is about. */
+ *  the three the moment line is about. Since per-sport overlay T6b a wicket also
+ *  names its bowler (where credited) and its fielder, for the out panel. */
 const ball: Project = (p, ctx) => {
   const bat = (p.runs as { bat?: unknown } | undefined)?.bat;
-  const wicket = p.wicket as { kind?: unknown; out?: unknown } | undefined;
+  const wicket = p.wicket as { kind?: unknown; out?: unknown; fielder?: unknown; bowlerCredited?: unknown } | undefined;
   return strip({
     runs: typeof bat === "number" ? bat : undefined,
     boundary: p.boundary === 4 || p.boundary === 6 ? p.boundary : undefined,
     wicketKind: typeof wicket?.kind === "string" ? wicket.kind : undefined,
     person: wicket === undefined ? undefined : ctx.personOf(wicket.out),
+    // Per-sport overlay T6b (the out panel's second line): the bowler ONLY where the engine credits him — its own
+    // `bowlerCredited`, never a re-typed list of modes — and the fielder the wicket names.
+    bowler: wicket?.bowlerCredited === true ? ctx.personOf(p.bowler) : undefined,
+    fielder: wicket === undefined ? undefined : ctx.personOf(wicket.fielder),
   });
 };
 
@@ -182,11 +190,48 @@ export function recentWindow(
     .slice(-window);
 }
 
+/**
+ * Per-sport overlay T3 (R56, Calls R40 rule 9) — the ONE root function. R55's atomic Correct writes a `core.void` of the
+ * old event and its replacement in one transaction, the replacement naming the event it replaces (`replaces_event_id`,
+ * carried as the envelope's `replaces`). This follows those links over the ledger it is given (the BOUNDED fold's, so
+ * every machine answers the same for one `last_seq`) to an event that replaces nothing, and answers that event's seq: a
+ * correction of a correction lands on the original.
+ *
+ * Every seq a moment or a server key is derived from goes through it, at the place that key is minted: the window's
+ * `rootSeq`, the natural breaks' seq (so the sponsor's moment id and its `sponsor_assignments` row stay the original
+ * break's), the window seqs the planner reads, and the groups plan's `decidedSeq`. Never in the client.
+ *
+ * A link naming an event this ledger does not hold (impossible: the FK and the void sit in the same ledger) stops the
+ * walk where it is, and so does a cycle — the seq it reached is answered rather than a loop.
+ */
+export function correctionRootOf(
+  envelopes: readonly (EventEnvelope & { replaces?: string })[],
+): (seq: number) => number {
+  const seqOfId = new Map<string, number>();
+  const replacedBy = new Map<number, string>();
+  for (const e of envelopes) {
+    seqOfId.set(e.id, e.seq);
+    if (e.replaces !== undefined) replacedBy.set(e.seq, e.replaces);
+  }
+  return (seq) => {
+    let at = seq;
+    const visited = new Set<number>([at]);
+    for (;;) {
+      const link = replacedBy.get(at);
+      const next = link === undefined ? undefined : seqOfId.get(link);
+      if (next === undefined || visited.has(next)) return at;
+      visited.add(next);
+      at = next;
+    }
+  };
+}
+
 function projectRecent(
   window: readonly EventEnvelope[],
   sides: readonly [string, string],
   personOf: (id: unknown) => RecentPerson | undefined,
   derived?: ReadonlyMap<number, RecentDerived>,
+  rootOf?: (seq: number) => number,
 ): RecentEvent[] {
   const sideOf = (id: unknown): 0 | 1 | undefined =>
     id === sides[0] ? 0 : id === sides[1] ? 1 : undefined;
@@ -196,7 +241,15 @@ function projectRecent(
       ? project((e.payload ?? {}) as Record<string, unknown>, { sideOf, personOf })
       : {};
     const d = derived?.get(e.seq);
-    return { seq: e.seq, type: e.type, at: e.recordedAt, payload, ...(d ? { derived: d } : {}) };
+    const root = rootOf?.(e.seq) ?? e.seq;
+    return {
+      seq: e.seq,
+      type: e.type,
+      at: e.recordedAt,
+      payload,
+      ...(d ? { derived: d } : {}),
+      ...(root !== e.seq ? { rootSeq: root } : {}),
+    };
   });
 }
 
@@ -231,12 +284,15 @@ export function buildOverlayRecent(args: {
   /** From `replayDerived`. Omitted for a sport with no sets, and for any caller
    *  that only needs the recorded facts. */
   derived?: ReadonlyMap<number, RecentDerived>;
+  /** R56: `correctionRootOf` over the ledger the window came from. Each corrected event carries its root as `rootSeq`. */
+  rootOf?: (seq: number) => number;
 }): RecentEvent[] {
   return projectRecent(
     recentWindow(args.active, args.window),
     args.sides,
     args.personOf,
     args.derived,
+    args.rootOf,
   );
 }
 
@@ -434,8 +490,12 @@ export function replayDerived(args: {
   lineups: LineupPair;
   active: readonly EventEnvelope[];
   window?: number;
+  /** R56: `correctionRootOf` over the same ledger. A break opened by a correction takes its ROOT's seq (and says it was
+   *  corrected), so its sponsor's moment id and assignment stay the original break's. Absent: every seq is its own. */
+  rootOf?: (seq: number) => number;
 }): DerivedReplay {
   const { sportKey, module, cfg, lineups } = args;
+  const rootOf = args.rootOf ?? ((seq: number) => seq);
   // The probe's entrant ids come from the LINE-UP PAIR, which is the same
   // authority the fold itself was given — not from the fixture row read
   // separately, which could disagree with what was folded.
@@ -501,8 +561,17 @@ export function replayDerived(args: {
         // The REAL envelope and the states either side of `apply` (cricket reads `ev.type`). Isolated: a throw here (an
         // engine bug, or a kind the sport never declared — `breakSizeOf` refuses it) stops the BREAKS, not the replay.
         try {
+          const root = rootOf(event.seq);
           for (const kind of natural.opensAt(event as never, before as never, state as never)) {
-            breaks.push({ seq: event.seq, at: event.recordedAt, kind, size: breakSizeOf(natural as never, kind) });
+            breaks.push({
+              seq: root,
+              at: event.recordedAt,
+              kind,
+              size: breakSizeOf(natural as never, kind),
+              // T3 review I1: the replacement's OWN seq beside the root's — a page that mounted between the original
+              // and its Correct compares a NEW break's card by it (`sponsorAfterMount`, lib/overlay-incoming.ts).
+              ...(root !== event.seq ? { corrected: true as const, openedSeq: event.seq } : {}),
+            });
           }
         } catch (err) {
           breaksFailed = true;
@@ -542,6 +611,9 @@ export function replayDerived(args: {
       "overlay: derived replay stopped; set-won and point-state beyond this seq are absent",
     );
   }
+  // R56: a corrected break sits at its ROOT's seq, which can be below breaks opened after it — the planner takes them in
+  // ascending seq. Stable, so the breaks one event opened keep `opensAt`'s order.
+  breaks.sort((a, b) => a.seq - b.seq);
   return { bySeq, complete, breaks, breaksComplete: complete && !breaksFailed };
 }
 
@@ -589,6 +661,12 @@ export type OverlayCricketBundleIds = {
   scoringStarted: boolean;
   /** Ended-card top batter / bowler; `name` holds person id until named. */
   highlights: OverlayHighlights | null;
+  /** Per-sport overlay T5: the interval between innings (`inningsBreakOf`), null outside it. Names nobody. */
+  inningsBreak: OverlayCricketInningsBreak | null;
+  /** Per-sport overlay T3 (R40 rule 4): PRESENT when this cricket bundle is empty because a catch fired (the cfg did not
+   *  parse, the scorecard threw) — not because the fixture has nothing to show. A non-cricket sport's empty bundle is
+   *  not a fallback. The loader marks the read's `fellBack` with `cricket` from it. */
+  fellBack?: true;
 };
 
 /**
@@ -624,6 +702,9 @@ export type OverlayCricketBundleIds = {
 export function overlayCricketBundleIds(
   inputs: { sportKey: string; module: AnySportModule; cfg: unknown; lineups: LineupPair },
   active: readonly EventEnvelope[],
+  /** T5: the replay's natural breaks over the SAME stream — only when complete (`DerivedReplay.breaksComplete`); null or
+   *  absent ⇒ the break's seq is unproven and no innings break is named. */
+  breaks?: readonly BreakOpened[] | null,
 ): OverlayCricketBundleIds {
   const empty: OverlayCricketBundleIds = {
     live: null,
@@ -631,12 +712,13 @@ export function overlayCricketBundleIds(
     lastClosedOver: null,
     scoringStarted: false,
     highlights: null,
+    inningsBreak: null,
   };
   if (inputs.sportKey !== "cricket") return empty;
   const parsed = inputs.module.configSchema.safeParse(inputs.cfg);
   if (!parsed.success) {
     log.warn({ sportKey: inputs.sportKey }, "overlay: cricket cfg did not parse, serving no crease band");
-    return empty;
+    return { ...empty, fellBack: true };
   }
   try {
     const scorecard = deriveCricketScorecard({
@@ -654,11 +736,116 @@ export function overlayCricketBundleIds(
       lastClosedOver: lastClosedOverFromScorecard(scorecard, idAsName),
       scoringStarted: scoringStartedFromScorecard(scorecard),
       highlights: highlightsFromScorecard(scorecard, idAsName),
+      inningsBreak: inningsBreakOf(scorecard, breaks ?? null, sides, () =>
+        foldMatch(inputs.module, parsed.data, inputs.lineups, active) as CricketState,
+      ),
     };
   } catch (err) {
     log.warn({ err }, "overlay: cricket scorecard failed, serving no crease band");
-    return empty;
+    return { ...empty, fellBack: true };
   }
+}
+
+/** The engine's declared kind for the interval between innings (`cricket.naturalBreaks`: `innings_break`, a major). */
+const INNINGS_BREAK_KIND = "innings_break";
+
+/**
+ * Per-sport overlay T5 — the interval between innings, or null.
+ *
+ * Set iff the engine states no live innings, no result, and a closed last innings. Its `seq` is the LAST break of the
+ * declared innings-break kind the replay opened over the same stream (the closing event's, or its correction ROOT's —
+ * the seq that break's sponsor is assigned at), so the card and the sponsor share one ledger seq. Without the replay's
+ * complete break list there is no proven seq, and so no innings break: never a stale one.
+ *
+ * The TARGET (round 12): the scorecard states none at the break (`live` is null there), so it is read from the engine's
+ * own authority, `chaseTarget` (DLS revisions and two-innings aggregates included — the value the scorecard's `live.target`
+ * states once the chase opens), over a fold with the PARSED config (the raw one leaves `cfg.inningsPerSide` unset), and
+ * null while the engine's DLS figure is still pending (`dlsTargetPending`, T5 review I1). Only
+ * when the NEXT innings is the chase: the engine's own rule (`inningsPerSide * 2 - 1`, no super over), which the
+ * scorecard mirrors for the same reason. The fold runs only here, at a break, once per cached ledger position.
+ */
+function inningsBreakOf(
+  scorecard: CricketScorecard,
+  breaks: readonly BreakOpened[] | null,
+  sides: readonly [string, string],
+  stateOf: () => CricketState,
+): OverlayCricketInningsBreak | null {
+  if (scorecard.live !== null || scorecard.result !== null) return null;
+  const inningsIndex = scorecard.innings.length - 1;
+  if (scorecard.innings[inningsIndex]?.closed !== true) return null;
+  const brk = breaks?.filter((b) => b.kind === INNINGS_BREAK_KIND).at(-1);
+  if (brk === undefined) return null;
+  const state = stateOf();
+  // `superOver === null` is kept though it is equivalent today (T5 review m5, MW11): a super over needs one innings a side
+  // (the cfg refines it) and `state.innings` stays at 2 through it, so the length test alone is false there. It says the
+  // rule — a super over's innings is never "the chase" of this target — rather than leaning on that coincidence.
+  const chaseIsNext = state.superOver === null && state.innings.length === state.cfg.inningsPerSide * 2 - 1;
+  const closed = scorecard.innings[inningsIndex]!;
+  const row = sides.indexOf(closed.side);
+  return {
+    seq: brk.seq,
+    // T5 review m1: a Correct that opened the break carries the replacement's own seq, for the card's mount test.
+    ...(brk.openedSeq === undefined ? {} : { openedSeq: brk.openedSeq }),
+    inningsIndex,
+    target: chaseIsNext && !dlsTargetPending(state) ? chaseTarget(state) : null,
+    ...(row === 0 || row === 1 ? { side: row } : {}),
+    crease: lastCreaseOf(closed),
+  };
+}
+
+/**
+ * T6a review I1: a closed innings' last crease, every figure the scorecard's own. The batters are the ones it lists not
+ * out; when fewer than two remain (all out), the batter whose fall closed the innings (`fallOfWickets`' last) joins
+ * them, so the strip still shows the pair the innings ended with. Nobody is on strike between innings. The bowler is the
+ * last over's last (a split over's, Law 17.8), with his innings figures; the balls are that over's, finished or not.
+ */
+function lastCreaseOf(innings: CricketScorecard["innings"][number]): OverlayCricketCrease {
+  const notOut = innings.batting.filter((b) => b.dismissal.kind === "not_out");
+  const lastOut = notOut.length >= 2 ? undefined : innings.fallOfWickets.at(-1)?.batter;
+  const lastOutLine = lastOut === undefined ? undefined : innings.batting.find((b) => b.person === lastOut);
+  const lines = [...notOut, ...(lastOutLine === undefined ? [] : [lastOutLine])].sort((a, b) => a.order - b.order);
+  const over = innings.overs.at(-1);
+  const bowlerId = over === undefined ? null : (over.bowlers?.at(-1) ?? over.bowler);
+  const bowlLine = bowlerId === null ? undefined : innings.bowling.find((b) => b.person === bowlerId);
+  return {
+    batters: lines.map((b) => ({
+      name: b.person,
+      runs: b.runs,
+      balls: b.balls,
+      onStrike: false,
+      order: b.order,
+      fours: b.fours,
+      sixes: b.sixes,
+      strikeRate: b.strikeRate,
+    })),
+    ...(bowlLine === undefined
+      ? {}
+      : {
+          bowler: {
+            name: bowlLine.person,
+            overs: bowlLine.overs,
+            maidens: bowlLine.maidens,
+            runs: bowlLine.runs,
+            wickets: bowlLine.wickets,
+          },
+        }),
+    thisOver: over?.balls ?? [],
+  };
+}
+
+/**
+ * T5 review I1 (orchestrator decision 2026-12-01, app side, no engine release): true while the engine has yet to state
+ * its DLS figure for the chase. It computes one only when the chase OPENS (`createInnings` index 1 sets `r2`, then
+ * `maybeComputeDlsTarget`) or on a revise between innings, so until then `chaseTarget` answers total + 1, which a
+ * shortened first innings makes wrong (83 against the engine's 88). The conditions are the engine's own preconditions for
+ * computing it, read off its state: DLS on, no manual target (which always wins), one innings a side (the engine runs
+ * DLS for no other shape), the chase's resources not yet set. Its `r1 !== null` precondition is not mirrored: the config
+ * refuses DLS without a quota, so `r1` is always set, and were it not, null is the safe answer. The card then airs with
+ * no target, and the chase's `live.target` states the figure once it opens. An engine-stated "target at the break"
+ * would retire this.
+ */
+function dlsTargetPending(state: CricketState): boolean {
+  return state.cfg.dls.enabled && state.targetSource !== "manual" && state.cfg.inningsPerSide === 1 && state.r2 === null;
 }
 
 /**
@@ -669,20 +856,36 @@ export function overlayCricketBundleIds(
  * consent.
  */
 function nameLiveBlock(
-  live: OverlayCricketLive,
+  live: OverlayCricketCrease,
   personOf: (id: unknown) => RecentPerson | undefined,
-): OverlayCricketLive {
-  const named = (id: string | undefined) => (id === undefined ? undefined : personOf(id)?.name);
+): OverlayCricketCrease {
+  // The consent layer's own `masked` marker rides with the name (T6a review I2): present only when masked, so an
+  // unmasked person's wire shape is unchanged.
+  const named = (id: string | undefined): { name: string; masked?: true } | undefined => {
+    const person = id === undefined ? undefined : personOf(id);
+    if (person === undefined) return undefined;
+    return person.masked ? { name: person.name, masked: true } : { name: person.name };
+  };
   return {
+    // Field by field (T5): every batter field the wire carries is named here, or it dies between the cache and the wire.
     batters: live.batters.map((b) => {
       const name = named(b.name);
-      return { ...(name === undefined ? {} : { name }), runs: b.runs, balls: b.balls, onStrike: b.onStrike };
+      return {
+        ...(name ?? {}),
+        runs: b.runs,
+        balls: b.balls,
+        onStrike: b.onStrike,
+        order: b.order,
+        fours: b.fours,
+        sixes: b.sixes,
+        strikeRate: b.strikeRate,
+      };
     }),
     ...(live.bowler === undefined
       ? {}
       : (() => {
           const name = named(live.bowler.name);
-          return name === undefined ? {} : { bowler: { ...live.bowler, name } };
+          return name === undefined ? {} : { bowler: { ...live.bowler, ...name } };
         })()),
     thisOver: live.thisOver,
   };
@@ -692,7 +895,18 @@ export function nameCricketLive(
   live: OverlayCricketLive | null,
   personOf: (id: unknown) => RecentPerson | undefined,
 ): OverlayCricketLive | null {
-  return live === null ? null : nameLiveBlock(live, personOf);
+  if (live === null) return null;
+  // The crease is named; the innings' numbers name nobody and pass through, each one by name (T5).
+  return {
+    ...nameLiveBlock(live, personOf),
+    inningsIndex: live.inningsIndex,
+    partnership: live.partnership,
+    crr: live.crr,
+    rrr: live.rrr,
+    needRuns: live.needRuns,
+    ballsLeft: live.ballsLeft,
+    target: live.target,
+  };
 }
 
 function nameClosedOver(
@@ -739,6 +953,7 @@ function nameHighlights(
       name: person.name,
       line: c.line,
       ...(c.detail ? { detail: c.detail } : {}),
+      ...(person.masked ? { masked: true as const } : {}),
     };
   };
   const batter = chip(highlights.batter);
@@ -757,13 +972,18 @@ export function nameCricketBundle(
     lastClosedOver: nameClosedOver(bundle.lastClosedOver, personOf),
     scoringStarted: bundle.scoringStarted,
     highlights: nameHighlights(bundle.highlights, personOf),
+    // T6a review I1: the break's last crease is named like the live one; the rest of the break names nobody.
+    inningsBreak:
+      bundle.inningsBreak?.crease === undefined
+        ? bundle.inningsBreak
+        : { ...bundle.inningsBreak, crease: nameLiveBlock(bundle.inningsBreak.crease, personOf) },
   };
 }
 
 /** The person ids the cricket band will publish — the two at the crease and the
  *  bowler. Read off the id-carrying block itself, so the lookup cannot drift
  *  from what is rendered. */
-export function cricketPersonIdsIn(live: OverlayCricketLive | null): string[] {
+export function cricketPersonIdsIn(live: OverlayCricketCrease | null): string[] {
   if (live === null) return [];
   const ids = [...live.batters.map((b) => b.name), live.bowler?.name];
   return [...new Set(ids.filter((id): id is string => typeof id === "string"))];
@@ -781,6 +1001,7 @@ export function cricketBundlePersonIdsIn(bundle: OverlayCricketBundleIds): strin
     }
     for (const b of bundle.lastClosedOver.bowlers ?? []) if (b.name !== undefined) ids.add(b.name);
   }
+  for (const id of cricketPersonIdsIn(bundle.inningsBreak?.crease ?? null)) ids.add(id);
   if (bundle.highlights?.batter?.name) ids.add(bundle.highlights.batter.name);
   if (bundle.highlights?.bowler?.name) ids.add(bundle.highlights.bowler.name);
   return [...ids];

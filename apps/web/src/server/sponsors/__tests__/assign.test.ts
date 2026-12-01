@@ -31,7 +31,7 @@ import { log } from "@/server/logger";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { builtinModules } from "@seazn/engine/sports";
 import {
-  SPONSOR_STALE_MS, SPONSOR_STYLE_BY_SIZE, sponsorMomentId,
+  SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STALE_MS, SPONSOR_STYLE_BY_TIER, sponsorMomentId,
   type BreakOpened, type SponsorAssignment, type SponsorCard, type SponsorFrequency,
 } from "@/lib/sponsor-plan";
 import { SPONSOR_SHORT_CODE_PATTERN, SPONSOR_SHORT_CODE_MAX_LENGTH, SPONSOR_SHORT_CODE_MIN_LENGTH } from "@/lib/sponsor-short-code";
@@ -180,11 +180,13 @@ const within = <T,>(p: Promise<T>, ms: number) =>
   Promise.race([p.then((v) => ({ done: true as const, v })), new Promise<{ done: false }>((res) => setTimeout(() => res({ done: false }), ms))]);
 
 describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
-  it("back to back (D14): on Light a T20's single innings break airs TITLE in match 1 and GOLD in match 2 — one org cycle, match 2's position is match 1's + 1", async () => {
+  it("back to back (D14): on Light a T20's single innings break airs GOLD in match 1 and SILVER in match 2 — one org cycle, match 2's position is match 1's + 1", async () => {
+    // No ticked TITLE card: per-sport overlay T4 gives a major to a ticked title card's claim (no position), and the org's
+    // ROTATION cycle is this row's subject. (Was title + gold, which T4 turns into two title claims.)
     const r = await rig({ fixtures: 2 });
     await settings(r.orgId, null, true, "light");
-    const title = await sponsor(r.orgId, "Title Co", { tier: "title" });
     const gold = await sponsor(r.orgId, "Gold Co", { tier: "gold" });
+    const silver = await sponsor(r.orgId, "Silver Co", { tier: "silver" });
     const now = Date.now();
     const m1 = t20Breaks(now);
     // Premise, from the engine: the T20 opened over ends (minors) and exactly ONE major, the innings break.
@@ -194,21 +196,60 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const id = sponsorMomentId(ib.seq, ib.kind);
 
     const p1 = await poll(r, r.fixtureIds[0]!, m1.breaks, { now, windowSeqs: m1.windowSeqs });
-    // P7's smooth weighted round robin over title 3 + gold 2 opens T, G, …: position 0 is the title.
-    expect(airedBy(p1)).toEqual({ [id]: title });
+    // P7's smooth weighted round robin over gold 2 + silver 1 opens G, S, …: position 0 is the gold.
+    expect(airedBy(p1)).toEqual({ [id]: gold });
     const m2 = t20Breaks(now + 60 * 60 * SEC);
     const p2 = await poll(r, r.fixtureIds[1]!, m2.breaks, { now: now + 60 * 60 * SEC, windowSeqs: m2.windowSeqs });
-    expect(airedBy(p2), "match 2 continues the org's cycle instead of restarting it").toEqual({ [id]: gold });
+    expect(airedBy(p2), "match 2 continues the org's cycle instead of restarting it").toEqual({ [id]: silver });
 
     const [a1] = await rowsOf(r.fixtureIds[0]!);
     const [a2] = await rowsOf(r.fixtureIds[1]!);
-    expect(a1).toMatchObject({ moment_id: id, sponsor_id: title, sponsor_name: "Title Co", position: 0, source: "rotation", break_kind: "innings_break",
-      style: SPONSOR_STYLE_BY_SIZE.major.style, hold_ms: SPONSOR_STYLE_BY_SIZE.major.holdMs });
-    expect(a2).toMatchObject({ moment_id: id, sponsor_id: gold, sponsor_name: "Gold Co", position: a1!.position! + 1 });
+    // T4: the look is the card's tier's (gold's banner, silver's lower third), the hold the major's.
+    expect(a1).toMatchObject({ moment_id: id, sponsor_id: gold, sponsor_name: "Gold Co", position: 0, source: "rotation", break_kind: "innings_break",
+      style: SPONSOR_STYLE_BY_TIER.gold, hold_ms: SPONSOR_HOLD_MS_BY_SIZE.major });
+    expect(a2).toMatchObject({ moment_id: id, sponsor_id: silver, sponsor_name: "Silver Co", position: a1!.position! + 1,
+      style: SPONSOR_STYLE_BY_TIER.silver, hold_ms: SPONSOR_HOLD_MS_BY_SIZE.major });
     expect((await rowsOf(r.fixtureIds[0]!)).length, "Light: the over ends got nothing").toBe(1);
     // A second poll of match 1 (the same breaks): served from the frozen row, nothing new.
-    expect(airedBy(await poll(r, r.fixtureIds[0]!, m1.breaks, { now, windowSeqs: m1.windowSeqs }))).toEqual({ [id]: title });
+    expect(airedBy(await poll(r, r.fixtureIds[0]!, m1.breaks, { now, windowSeqs: m1.windowSeqs }))).toEqual({ [id]: gold });
     expect(await rowsOf(r.fixtureIds[0]!)).toHaveLength(1);
+  });
+
+  it("title cards take turns across the ORG's matches (T4 review I3, m13): the cursor counts every fixture's claims, not one fixture's", async () => {
+    // Three matches of one org, each a real T20 with ONE major (its innings break): matches 1 and 3 in one competition,
+    // match 2 in ANOTHER (T5 review m4: second, so the competition split decides it). Two ticked title cards: match 1
+    // claims one, match 2 the OTHER, match 3 comes back round — so a cursor that counted only this fixture's claims
+    // (match 2 = match 1), only this COMPETITION's (match 2 counts none, = match 1) or only the latest fixture's
+    // (match 3 = match 2) reds.
+    const r = await rig({ fixtures: 2 });
+    const extra = await startedDivisionWithFixture(r.auth);
+    const [d3] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${extra.divisionId}`;
+    const r3: Rig = { ...r, competitionId: d3!.competition_id, fixtureIds: [extra.fixtureId] };
+    expect(r3.competitionId, "premise: the third match is another competition of the same org").not.toBe(r.competitionId);
+    await settings(r.orgId, null, true, "light");
+    const titles = [await sponsor(r.orgId, "Title A", { tier: "title" }), await sponsor(r.orgId, "Title B", { tier: "title" })];
+    const now = Date.now();
+    const matches = [
+      { rig: r, fixtureId: r.fixtureIds[0]!, at: now },
+      { rig: r3, fixtureId: extra.fixtureId, at: now + 60 * 60 * SEC },
+      { rig: r, fixtureId: r.fixtureIds[1]!, at: now + 2 * 60 * 60 * SEC },
+    ];
+    const aired: string[] = [];
+    for (const [k, m] of matches.entries()) {
+      const t = t20Breaks(m.at);
+      const majors = t.breaks.filter((b) => b.size === "major");
+      expect(majors.map((b) => b.kind), `premise (match ${k + 1}): one major, the innings break`).toEqual(["innings_break"]);
+      const id = sponsorMomentId(majors[0]!.seq, majors[0]!.kind);
+      const by = airedBy(await poll(m.rig, m.fixtureId, t.breaks, { now: m.at, windowSeqs: t.windowSeqs }));
+      expect(Object.keys(by), `match ${k + 1}: Light airs the major alone`).toEqual([id]);
+      expect((await rowsOf(m.fixtureId)).map((x) => [x.source, x.position]), `match ${k + 1}: a title claim, no rotation position`)
+        .toEqual([["title", null]]);
+      aired.push(by[id]!);
+    }
+    expect(titles, "premise: match 1 airs a title card").toContain(aired[0]);
+    const other = titles.find((t) => t !== aired[0]);
+    expect(aired[1], "match 2 (another competition) takes the OTHER title card: the cursor counted match 1's claim across competitions").toBe(other);
+    expect(aired[2], "match 3 comes back round: the cursor counted both earlier matches' claims").toBe(aired[0]);
   });
 
   it("hockey's shoot-out break is a MAJOR: Light assigns it, and the same dial skips the restart after a goal", async () => {
@@ -218,7 +259,8 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const now = Date.now();
     const breaks = [brk(3, "after_goal", hockeySize("after_goal"), now - 3 * SEC), brk(7, "shootout_break", hockeySize("shootout_break"), now - SEC)];
     expect(airedBy(await poll(r, r.fixtureIds[0]!, breaks, { now }))).toEqual({ [sponsorMomentId(7, "shootout_break")]: a });
-    expect((await rowsOf(r.fixtureIds[0]!)).map((x) => [x.break_kind, x.style])).toEqual([["shootout_break", SPONSOR_STYLE_BY_SIZE.major.style]]);
+    // T4: the look is the card's tier's — the helper's default sponsor is a partner, so the chip — never the break's size.
+    expect((await rowsOf(r.fixtureIds[0]!)).map((x) => [x.break_kind, x.style])).toEqual([["shootout_break", SPONSOR_STYLE_BY_TIER.partner]]);
   });
 
   it("concurrent: two fixtures of one org polled at once both commit, with DISTINCT positions", async () => {
@@ -421,7 +463,9 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined as never);
     try {
       const now = Date.now();
-      expect(await poll(r, r.fixtureIds[0]!, [overEnd(6, now - SEC)], { now, source: twoCards })).toBeNull();
+      // Per-sport overlay T3 (R40 rule 4): a refusal answers UNDEFINED — a failure the loader marks as its plan having
+      // fallen back — where rotation off answers `null`.
+      expect(await poll(r, r.fixtureIds[0]!, [overEnd(6, now - SEC)], { now, source: twoCards })).toBeUndefined();
       expect(warn).toHaveBeenCalledWith(expect.objectContaining({ fixtureId: r.fixtureIds[0] }), expect.stringContaining("refused"));
     } finally {
       warn.mockRestore();
@@ -459,7 +503,7 @@ describe.skipIf(!HAS_DB)("S5: guards", () => {
     const a = await sponsor(r.orgId, "Acme");
     const row = (seq: number, position: number): SponsorAssignment => ({
       momentId: sponsorMomentId(seq, "over_end"), seq, sponsorId: a, sponsorName: "Acme", position, source: "rotation", breakKind: "over_end",
-      style: SPONSOR_STYLE_BY_SIZE.minor.style, holdMs: SPONSOR_STYLE_BY_SIZE.minor.holdMs, operatorChoiceAt: null,
+      style: SPONSOR_STYLE_BY_TIER.partner, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor, operatorChoiceAt: null, // Acme: the default partner
     });
     const scope = { fixtureId: r.fixtureIds[0]!, orgId: r.orgId };
     expect(await sql.begin((tx: Tx) => writeAssignments(tx, scope, [row(6, 0)]))).toBe(1);
@@ -773,6 +817,13 @@ describe.skipIf(!HAS_DB)("S5 fix round 1", () => {
 });
 
 describe("S5: the freshness premise the tests above lean on", () => {
+  it("a break goes stale (20 s) before the cooldown (90 s) ends (T4 review m1): the title claim's I7 rests on it", () => {
+    // `planSponsors` claims a major for a title card without moving the minors' cycle (I7). A `position++` there is
+    // unobservable only because a minor that follows a claim inside one plan is still inside the cooldown when it is
+    // fresh enough to plan — so this order of the two constants is a premise, asserted, not a coincidence.
+    expect(SPONSOR_STALE_MS, "SPONSOR_STALE_MS < SPONSOR_COOLDOWN_MS (I7)").toBeLessThan(SPONSOR_COOLDOWN_MS);
+  });
+
   it("a break 200 s old is past the planner's freshness cut and a 1 s old one is not (R2)", () => {
     expect(200 * SEC).toBeGreaterThan(SPONSOR_STALE_MS);
     expect(SEC).toBeLessThan(SPONSOR_STALE_MS);

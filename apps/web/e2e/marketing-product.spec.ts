@@ -389,17 +389,12 @@ test.describe("product pages: the working demo", () => {
     await expect(me.nth(3)).toHaveText("0");
   });
 
-  test("streaming: the pad drives the stream, and the style and state switches change it", async ({ page }) => {
+  test("streaming: the pad drives the stream, and the state switches change it", async ({ page }) => {
     await visit(page, "/product/streaming");
     const stream = page.getByTestId("chase-stream");
     await expect(page.getByTestId("chase-tile-table")).toHaveCount(0);
     await tapKey(page, "2");
     await expect(score(page, "chase-stream-score")).toHaveText("29/2");
-    await expect(stream).toHaveAttribute("data-stream-style", "bar");
-    await page.getByTestId("chase-seg-style-bug").click();
-    await expect(stream).toHaveAttribute("data-stream-style", "bug");
-    await expect(page.getByTestId("chase-seg-style-bug")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("chase-seg-style-bar")).toHaveAttribute("aria-pressed", "false");
     for (const [state, word] of [["recon", "Reconnecting"], ["final", "Final"], ["soon", "Starting soon"], ["live", "Live"]] as const) {
       await page.getByTestId(`chase-seg-state-${state}`).click();
       await expect(stream).toHaveAttribute("data-stream-state", state);
@@ -407,6 +402,45 @@ test.describe("product pages: the working demo", () => {
     }
     // The score survived every switch.
     await expect(score(page, "chase-stream-score")).toHaveText("29/2");
+  });
+
+  // PR 1 whole-branch review M6: the strip's font floors at 8px, so on a phone its one row was wider than the strip and the overs
+  // figure ("(3.1)") was cut at the tile's edge. Every box of the strip must lie inside it, in every state's word (the longest
+  // is "Reconnecting"), at the three narrowest phone widths — and the strip must stay inside the picture it is drawn on.
+  test("streaming: the score strip clips nothing on a phone, in every state (320, 360, 375)", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await visit(page, "/product/streaming");
+    let checked = 0;
+    for (const width of [320, 360, 375] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const state of ["live", "recon", "soon", "final"] as const) {
+        await page.getByTestId(`chase-seg-state-${state}`).click();
+        await expect(page.getByTestId("chase-stream")).toHaveAttribute("data-stream-state", state);
+        const { shown, out } = await page.evaluate(() => {
+          const vid = document.querySelector('[data-testid="chase-stream"]') as HTMLElement;
+          const strip = vid.querySelector(".mkp-ov") as HTMLElement;
+          const frame = vid.getBoundingClientRect();
+          const box = strip.getBoundingClientRect();
+          const out: string[] = [];
+          let shown = 0;
+          const name = (el: Element) => el.className || el.tagName;
+          for (const el of strip.querySelectorAll<HTMLElement>(".mkp-ov-a, .mkp-ov-a > *, .mkp-ov-b")) {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) continue; // display:none: not drawn, nothing to clip
+            shown++;
+            if (r.left < box.left - 0.5 || r.right > box.right + 0.5) out.push(`${name(el)} spans ${Math.round(r.left - box.left)}..${Math.round(r.right - box.left)} of a ${Math.round(box.width)}px strip`);
+            if (el.scrollWidth > el.clientWidth + 1) out.push(`${name(el)} holds ${el.scrollWidth}px in ${el.clientWidth}px`);
+          }
+          if (box.top < frame.top - 0.5 || box.bottom > frame.bottom + 0.5) out.push(`the strip (${Math.round(box.top - frame.top)}..${Math.round(box.bottom - frame.top)}) leaves the ${Math.round(frame.height)}px picture`);
+          return { shown, out };
+        });
+        expect(out, `${width}px, ${state}: nothing in the strip is cut`).toEqual([]);
+        // Anti-vacuity: a drawn strip has its row, state, target and name (4), and all but "Starting soon" add the score, the overs and the need line (7).
+        expect(shown, `${width}px, ${state}: boxes measured`).toBeGreaterThanOrEqual(state === "soon" ? 4 : 7);
+        checked++;
+      }
+    }
+    expect(checked, "widths x states").toBe(12);
   });
 
   test("a tap flashes the screens it changed, and never under reduced motion", async ({ browser }) => {

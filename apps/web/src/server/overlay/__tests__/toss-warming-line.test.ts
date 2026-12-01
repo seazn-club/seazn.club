@@ -58,7 +58,7 @@ function lineAfter(sportKey: string, stream: ReadonlyArray<{ type: string; paylo
   const folded =
     envelopes.length === 0 ? null : foldFrom("fx", { sportKey, module: sportModule, cfg, lineups, envelopes, stageKind: null });
   const cricket = nameCricketBundle(
-    folded ? overlayCricketBundleIds({ sportKey, module: sportModule, cfg, lineups }, folded.active) : { live: null, toss: null, lastClosedOver: null, scoringStarted: false, highlights: null },
+    folded ? overlayCricketBundleIds({ sportKey, module: sportModule, cfg, lineups }, folded.active) : { live: null, toss: null, lastClosedOver: null, scoringStarted: false, highlights: null, inningsBreak: null },
     () => undefined,
   );
   const data = projectOverlayLiveData({

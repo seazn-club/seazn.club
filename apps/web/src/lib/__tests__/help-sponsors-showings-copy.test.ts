@@ -21,6 +21,9 @@ const LABEL_KEYS = [
   "sponsorReport.showings.title", // the list's heading (showings-panel.tsx)
   "sponsorReport.showing.open", // an open showing's line (report-view.tsx)
   "sponsorReport.frame.missing", // a showing with no picture
+  "sponsorReport.showing.verdict.proven", // the three verdict lines a phone-drawn showing carries (report-view.tsx)
+  "sponsorReport.showing.verdict.unproven",
+  "sponsorReport.showing.verdict.notInVideo",
   "sponsors.showings.deletedNote", // a deleted sponsor (R66)
   "sponsors.showings.managersOnly", // a reader who cannot manage sponsors (R71)
 ] as const;

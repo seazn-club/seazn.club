@@ -12,7 +12,6 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { OverlayMatchCard, OverlaySlate, slateStateOf } from "../overlay-slate";
-import type { OverlayThemeProps } from "../template-registry";
 import { t } from "@/lib/i18n-runtime";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 
@@ -113,7 +112,7 @@ describe("OverlayMatchCard — card-only layer (no nested scorebug)", () => {
   ])("%s: .ovl-slate and card mount — never ovl-bar / ovl-bug, and no brand mark of its own", (_label, model) => {
     const tree = render(model).tree();
     expect(tree.some((el) => classesOf(el) === "ovl-slate"), "root").toBe(true);
-    // Owner, 2026-11-17: the corner badge (`overlay-brand-badge.tsx`) is the one brand mark on the picture.
+    // Owner, 2026-11-17: the slate carries no mark of its own; the core's watermark (R14) is the one on the picture.
     expect(tree.some((el) => classesOf(el).includes("ovl-slate-brand")), "no slate brand").toBe(false);
     expect(tree.some((el) => textOf(el) === "seazn"), "no wordmark text").toBe(false);
     expect(byTestId(tree, "ovl-slate-card"), "card").toBeDefined();
@@ -406,7 +405,7 @@ describe("public.overlay.slate.* actually reaches the screen, in every locale", 
 });
 
 describe("OverlayMatchCard — the state-swap cross-fade", () => {
-  const themeProps = (model: OverlayModel): Pick<OverlayThemeProps, "model" | "msg"> & { sportKey: string } => ({
+  const themeProps = (model: OverlayModel): { model: OverlayModel; msg: OverlayMsg; sportKey: string } => ({
     model,
     msg: msgOf("en"),
     sportKey: "cricket",

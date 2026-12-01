@@ -9,22 +9,17 @@
 //    ready (cefsrc emits a buffer only when the page paints, so frame silence is no signal), so the page beats. A
 //    `setInterval` on the MAIN thread on purpose — a hung main thread must stop it; never a worker or a
 //    `requestAnimationFrame` loop that could keep beating while the score logic hangs.
-//  - SCORE STALE, on change only (compositor spec §6): true once the last successful live-data update is
-//    SCORE_STALE_AFTER_MS old, false again on the next. Its first value, at ready, is the change from "unknown".
+//  - SCORE STALE, on change only (compositor spec §6): true while the live module's health is `stale`, false again
+//    once it is not. Since the per-sport overlay T2 the page has no poll, so the 20 s rule is the live module's
+//    (`overlay-health.ts`, `STALE_AFTER_MS`) and this hook keeps no clock of its own for it. Its first value, at ready,
+//    is the change from "unknown".
 //
 // MOUNT POINT (review G3 of compositor PR #22): this hook belongs to the STAGE's top level, never under the scene or
 // card subtree. A beat that unmounted at a scene change would read to the compositor as a hang, and it would hide the
 // score at every Reconnecting.
 import { useEffect, useRef, useState } from "react";
-import {
-  changeOnly,
-  isScoreStale,
-  OVERLAY_ALIVE_EVERY_MS,
-  SCORE_STALE_AFTER_MS,
-  scoreStaleSignal,
-  SIGNAL_ALIVE,
-  SIGNAL_READY,
-} from "@/lib/overlay-compositor";
+import { changeOnly, OVERLAY_ALIVE_EVERY_MS, scoreStaleSignal, SIGNAL_ALIVE, SIGNAL_READY } from "@/lib/overlay-compositor";
+import type { HealthState } from "./live/overlay-health";
 
 /** F-001's "theme assets loaded": the document's fonts, and every image that has not yet loaded or failed. Nothing to
  *  wait for outside a browser. An image that ERRORS still settles — a missing crest must not keep the score off air. */
@@ -46,14 +41,14 @@ export async function documentAssetsReady(): Promise<void> {
 export function useCompositorSignals({
   enabled,
   contentReady,
-  lastSuccessAt,
+  health,
   assetsReady = documentAssetsReady,
 }: {
   enabled: boolean;
   /** The first live-data snapshot is on the page (the stage: no longer `awaitingDelay`). */
   contentReady: boolean;
-  /** Wall time of the last successful live-data update (`useLiveFixture().received.at`). */
-  lastSuccessAt: number;
+  /** The live module's health (`useOverlayLive().health`): `stale` is score stale. */
+  health: HealthState["phase"];
   /** Injectable for the node test harness, which has no document. */
   assetsReady?: () => Promise<void>;
 }): { ready: boolean } {
@@ -85,18 +80,14 @@ export function useCompositorSignals({
     return () => clearInterval(id);
   }, [enabled, ready]);
 
-  // Score stale: re-armed on every success; one timer, to the exact boundary.
+  // Score stale: the health's word, on change only.
   const staleEmit = useRef<((stale: boolean) => void) | null>(null);
+  const stale = health === "stale";
   useEffect(() => {
     if (!enabled || !ready) return;
-    staleEmit.current ??= changeOnly<boolean>((stale) => console.info(scoreStaleSignal(stale)));
-    const emit = staleEmit.current;
-    emit(isScoreStale(lastSuccessAt, Date.now()));
-    const wait = lastSuccessAt + SCORE_STALE_AFTER_MS - Date.now();
-    if (wait <= 0) return;
-    const id = setTimeout(() => emit(isScoreStale(lastSuccessAt, Date.now())), wait);
-    return () => clearTimeout(id);
-  }, [enabled, ready, lastSuccessAt]);
+    staleEmit.current ??= changeOnly<boolean>((v) => console.info(scoreStaleSignal(v)));
+    staleEmit.current(stale);
+  }, [enabled, ready, stale]);
 
   return { ready };
 }

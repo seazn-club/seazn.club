@@ -212,6 +212,62 @@ describe("the payload projection", () => {
     expect(out.at(-1)!.payload.person).toEqual({ name: "H. One", masked: true });
   });
 
+  // Per-sport overlay T6b (the out panel's second line, T6a carry): the dismissal's bowler and fielder ride the wire
+  // from the ENGINE's own fields — the ball's `bowler` only where `wicket.bowlerCredited` says the Laws credit him, and
+  // `wicket.fielder` as recorded — consent-resolved like the batter. Every id below is a DIFFERENT person, so a projector
+  // reading the striker, the non-striker or the wrong field names the wrong one (or nobody).
+  describe("the dismissal's bowler and fielder (T6b)", () => {
+    const people: Record<string, RecentPerson> = {
+      "H-p1": { name: "Ravi Okafor", masked: false },
+      "H-p2": { name: "Tom Ashdown", masked: false },
+      "A-p1": { name: "Jonah Cole", masked: false },
+      "A-p2": { name: "Max Ross", masked: false },
+    };
+    const named = (id: unknown) => (typeof id === "string" ? people[id] : undefined);
+    const wicketBall = (wicket: Record<string, unknown>) =>
+      buildOverlayRecent({
+        active: active("cricket", [
+          ["cricket.toss", { wonBy: "H", elected: "bat" }],
+          ["core.start", {}],
+          ball(0, 1, "H-p1", "A-p1", 0, { wicket: { out: "H-p1", ...wicket } }),
+        ]),
+        sides: SIDES,
+        personOf: named,
+      }).at(-1)!.payload;
+
+    it("bowled: the credited bowler, no fielder", () => {
+      const p = wicketBall({ kind: "bowled", bowlerCredited: true });
+      expect(p.bowler).toEqual(people["A-p1"]);
+      expect(p.fielder).toBeUndefined();
+      expect(p.person, "the dismissed batter is still the batter").toEqual(people["H-p1"]);
+    });
+
+    it("caught: the fielder the wicket names AND the credited bowler, each the right person", () => {
+      const p = wicketBall({ kind: "caught", fielder: "A-p2", bowlerCredited: true });
+      expect(p.fielder).toEqual(people["A-p2"]);
+      expect(p.bowler).toEqual(people["A-p1"]);
+    });
+
+    it("run out: the fielder, and NO bowler — the engine credits none, though the ball names one", () => {
+      const p = wicketBall({ kind: "runout", fielder: "A-p2", bowlerCredited: false });
+      expect(p.fielder).toEqual(people["A-p2"]);
+      expect(p.bowler).toBeUndefined();
+    });
+
+    it("a ball without a wicket carries neither (the bowler bowls every ball; only a dismissal names him)", () => {
+      const out = buildOverlayRecent({
+        active: active("cricket", [
+          ["cricket.toss", { wonBy: "H", elected: "bat" }],
+          ["core.start", {}],
+          ball(0, 1, "H-p1", "A-p1", 4, { boundary: 4 }),
+        ]),
+        sides: SIDES,
+        personOf: named,
+      });
+      expect(out.at(-1)!.payload).toEqual({ runs: 4, boundary: 4 });
+    });
+  });
+
   it("tennis: the point credits a side, names its scorer and carries the shot type", () => {
     const out = build("tennis", [
       ["core.start", {}],
@@ -261,11 +317,21 @@ describe("personIdsIn", () => {
         wicket: { kind: "runout", out: "H-p1", fielder: "A-p1", bowlerCredited: false },
       }),
     ]);
-    // The ball records a striker (H-p2), a non-striker, a bowler and a fielder;
-    // only the DISMISSED batter (H-p1) is ever spoken, so only that id may be
-    // looked up. Three of the four ids on this payload are wrong answers, and
-    // each of them is a different person from the right one.
-    expect(personIdsIn(recentWindow(stream), SIDES)).toEqual(["H-p1"]);
+    // The ball records a striker (H-p2), a non-striker, a bowler and a fielder. Since per-sport overlay T6b the out
+    // panel speaks the DISMISSED batter (H-p1) and the fielder the wicket names (A-p1) — and the bowler only where the
+    // engine credits one, which a run out never is. So the striker, the non-striker and this ball's bowler are wrong
+    // answers here, each a different person from the right ones.
+    expect(personIdsIn(recentWindow(stream), SIDES).sort()).toEqual(["A-p1", "H-p1"]);
+  });
+
+  it("a bowler the engine CREDITS is asked for; the same ball without a wicket asks for nobody (T6b)", () => {
+    const stream = active("cricket", [
+      ["cricket.toss", { wonBy: "H", elected: "bat" }],
+      ["core.start", {}],
+      ball(0, 1, "H-p1", "A-p2", 1),
+      ball(0, 2, "H-p2", "A-p2", 0, { wicket: { kind: "bowled", out: "H-p2", bowlerCredited: true } }),
+    ]);
+    expect(personIdsIn(recentWindow(stream), SIDES).sort()).toEqual(["A-p2", "H-p2"]);
   });
 
   it("collects across the window and dedupes", () => {
@@ -680,6 +746,7 @@ describe("nameCricketBundle — the ended-card name resolution (I2/M11)", () => 
     lastClosedOver: null,
     scoringStarted: true,
     highlights: null,
+    inningsBreak: null,
   };
 
   it("a MASKED person's highlight renders — masked means shortened for consent, not suppressed", () => {
@@ -693,7 +760,8 @@ describe("nameCricketBundle — the ended-card name resolution (I2/M11)", () => 
       highlights: { batter: { name: "H-p1", line: "50 (30)", detail: "SR 166.7" } },
     };
     const named = nameCricketBundle(bundle, personOf);
-    expect(named.highlights?.batter).toEqual({ name: "H. One", line: "50 (30)", detail: "SR 166.7" });
+    // T6a review I2: and it carries the consent layer's marker, so a design that shortens names leaves it as it came.
+    expect(named.highlights?.batter).toEqual({ name: "H. One", line: "50 (30)", detail: "SR 166.7", masked: true });
   });
 
   it("an unresolved person is still dropped from highlights — the guard still refuses something", () => {
@@ -715,11 +783,13 @@ describe("nameCricketBundle — the ended-card name resolution (I2/M11)", () => 
         score: "24/2",
         glyphs: [],
         bowler: { name: "A-p1", overs: "3.0", maidens: 0, runs: 8, wickets: 1 },
-        batters: [{ name: "H-p1", runs: 12, balls: 9, onStrike: true }],
+        batters: [{ name: "H-p1", runs: 12, balls: 9, onStrike: true, order: 1, fours: 1, sixes: 0, strikeRate: 133.33 }],
       },
     };
     const named = nameCricketBundle(bundle, personOf);
-    expect(named.lastClosedOver?.batters).toEqual([{ name: "H. One", runs: 12, balls: 9, onStrike: true }]);
+    expect(named.lastClosedOver?.batters).toEqual([
+      { name: "H. One", masked: true, runs: 12, balls: 9, onStrike: true, order: 1, fours: 1, sixes: 0, strikeRate: 133.33 },
+    ]);
     expect(named.lastClosedOver?.bowler).toEqual({
       name: "Away One",
       overs: "3.0",
@@ -727,6 +797,72 @@ describe("nameCricketBundle — the ended-card name resolution (I2/M11)", () => 
       runs: 8,
       wickets: 1,
     });
+  });
+});
+
+// T6a review I2 (per-sport overlay T6b): the consent layer's own `masked` marker rides on every crease person it names,
+// so a design that shortens names (R22, "R. Okafor") leaves an already-masked one ("Kit M.") as it is. Present only when
+// masked: an unmasked person's wire shape is unchanged.
+describe("nameCricketBundle — the consent layer's masked marker rides with the name (T6a review I2)", () => {
+  const people: Record<string, RecentPerson> = {
+    "H-p1": { name: "Kit M.", masked: true },
+    "H-p2": { name: "Ravi Okafor", masked: false },
+    "A-p1": { name: "Wil B.", masked: true },
+    "A-p2": { name: "Jonah Cole", masked: false },
+  };
+  const lookup = (id: unknown) => (typeof id === "string" ? people[id] : undefined);
+  const batter = (name: string, order: number) => ({
+    name, runs: 4, balls: 3, onStrike: order === 1, order, fours: 1, sixes: 0, strikeRate: 133.33,
+  });
+  const BUNDLE: OverlayCricketBundleIds = {
+    live: {
+      batters: [batter("H-p1", 1), batter("H-p2", 2)],
+      bowler: { name: "A-p1", overs: "0.3", maidens: 0, runs: 4, wickets: 0 },
+      thisOver: [],
+      inningsIndex: 0,
+      partnership: { runs: 8, balls: 6 },
+      crr: 8,
+      rrr: null,
+      needRuns: null,
+      ballsLeft: null,
+      target: null,
+    },
+    toss: null,
+    scoringStarted: true,
+    highlights: { batter: { name: "H-p1", line: "4 (3)" }, bowler: { name: "A-p2", line: "0-4" } },
+    inningsBreak: null,
+    lastClosedOver: {
+      inningsIndex: 0, over: 1, runs: 4, wickets: 0, score: "4/0", glyphs: [],
+      bowler: { name: "A-p1", overs: "1", maidens: 0, runs: 4, wickets: 0 },
+      bowlers: [
+        { name: "A-p1", overs: "0.3", maidens: 0, runs: 2, wickets: 0 },
+        { name: "A-p2", overs: "0.3", maidens: 0, runs: 2, wickets: 0 },
+      ],
+      batters: [batter("H-p1", 1), batter("H-p2", 2)],
+    },
+  };
+
+  it("a masked person carries `masked: true` on the crease, the closed over (every bowler) and the highlights; an unmasked one carries no field", () => {
+    const named = nameCricketBundle(BUNDLE, lookup);
+    let checked = 0;
+    const expectMasked = (p: { name?: string; masked?: boolean } | undefined, where: string, masked: boolean) => {
+      expect(p, where).toBeDefined();
+      if (masked) expect(p!.masked, where).toBe(true);
+      else expect(Object.keys(p!), where).not.toContain("masked");
+      checked++;
+    };
+    expectMasked(named.live!.batters[0], "live striker Kit M.", true);
+    expectMasked(named.live!.batters[1], "live non-striker Ravi Okafor", false);
+    expectMasked(named.live!.bowler, "live bowler Wil B.", true);
+    expectMasked(named.lastClosedOver!.batters[0], "closed-over batter", true);
+    expectMasked(named.lastClosedOver!.bowler, "closed-over bowler", true);
+    expectMasked(named.lastClosedOver!.bowlers![0], "split over first bowler", true);
+    expectMasked(named.lastClosedOver!.bowlers![1], "split over second bowler", false);
+    expectMasked(named.highlights!.batter, "top batter", true);
+    expectMasked(named.highlights!.bowler, "top bowler", false);
+    expect(named.live!.batters[0]!.name, "the masked name itself, untouched").toBe("Kit M.");
+    console.log(`[T6b I2] masked markers checked: ${checked}`);
+    expect(checked).toBe(9);
   });
 });
 
@@ -738,6 +874,7 @@ describe("nameCricketBundle — a split over's bowlers (S2-4)", () => {
     toss: null,
     scoringStarted: true,
     highlights: null,
+    inningsBreak: null,
     lastClosedOver: {
       inningsIndex: 0,
       over: 1,
@@ -864,6 +1001,9 @@ describe("overlayCricketBundleIds — the events the kernel folds itself", () =>
       lastClosedOver: null,
       scoringStarted: false,
       highlights: null,
+      inningsBreak: null,
+      // Per-sport overlay T3 (R40 rule 4): empty BECAUSE the scorecard threw — the loader marks the cricket source.
+      fellBack: true,
     });
   });
 });

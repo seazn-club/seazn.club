@@ -5,7 +5,7 @@
 // legacy `LiveScore` scoreboard share ONE transport instead of two copies of
 // the same wiring. `LiveScore` now delegates here (see `../live-score.tsx`).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchLiveFixture, fetchPublicRealtimeToken, type LiveFixtureData, type RealtimePurpose } from "../live-score-data";
+import { fetchLiveFixture, fetchPublicRealtimeToken, type LiveFixtureData } from "../live-score-data";
 import { FIXTURE_STATUSES, LOCKED_FIXTURE_STATUSES, SETTLED_FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { publishBoardPush } from "./live-board-channel";
 
@@ -71,150 +71,17 @@ export function listenTierOf(status: string): ListenTier {
   return "open";
 }
 
-/** How often the presentation buffer is drained (review MINOR 2). It is a
- *  FIXED tick, not a per-snapshot timer, so a snapshot received at `t` is
- *  presented at the first tick at or after `t + delayMs` — the cold start is
- *  bounded by `[delayMs, delayMs + DRAIN_MS)`, never "exactly delayMs". */
-export const DRAIN_MS = 1000;
-
-/** Stream overlay W1 (design §3.3): the ONE transport now serves two payloads
- *  — the public fixture JSON (`MatchCentre`, the default) and the overlay
- *  endpoint (`OverlayStage`, via `fetcher`). `delayMs` is R2's presentation
- *  buffer, built here so the seam is real from W1; with it absent the hook is
- *  byte-identical to the spectator-W1 version.
- *
- *  `fetcher` does NOT have to be referentially stable: it is held in a ref and
- *  re-pointed every render, so `refresh` keeps one identity for the life of the
- *  hook. It used to be a `useCallback` dependency of `refresh`, which is itself
- *  a dependency of the poll effect — a caller minting an inline arrow therefore
- *  cleared and re-armed the POLL_MS interval on EVERY render, and a component
- *  that re-renders faster than POLL_MS would never poll at all. Silent, and
- *  invisible to a props-stable test harness. */
-export interface UseLiveFixtureOptions<T extends LiveFixtureData> {
-  fetcher?: (fixtureId: string) => Promise<T>;
-  /** Present snapshots no sooner than `delayMs` after they were received —
-   *  `initial` included (I1, 2026-09-10), which is why a delayed hook presents
-   *  nothing at all for its first `delayMs`. See `awaitingDelay`.
-   *
-   *  NO SOONER, not "exactly": the drain is a fixed `DRAIN_MS` tick, so the
-   *  wait is in `[delayMs, delayMs + DRAIN_MS)` (review MINOR 2). */
-  delayMs?: number;
-  /** RT (lane-close fix, ruled 2026-09-29): the purpose this caller DECLARES on its realtime-token request — the OBS
-   *  overlay's `overlay`, passed down from its page. Only WITH `overlayKey` does it make the hook ask when `realtime` is
-   *  false: the route grants a community org's overlay on a key that verifies and refuses otherwise, so a purpose
-   *  without a key would be a request certain to 403. A refusal leaves the hook on the poll exactly as before. A string,
-   *  so a caller that re-mints its options object every render never re-subscribes. */
-  realtimePurpose?: RealtimePurpose;
-  /** RT: the signed overlay key from the OBS URL (server/overlay/overlay-key.ts), sent beside the purpose. A string for
-   *  the same reason. The route verifies it; the client never can. */
-  overlayKey?: string;
-  /** R2005 (change 2): poll at exactly this interval in EVERY tier — open, settled past its listen window, locked, and
-   *  with a realtime channel up — in place of the tier's own (15 s, 60 s, never). The compositor host passes
-   *  `STREAM_POLL_MS` (5 s), because its score-stale rule (`SCORE_STALE_AFTER_MS`, 10 s) would read any of the tier
-   *  intervals as a dead feed between two healthy polls. Absent: the tiers, unchanged. A number, so a caller that
-   *  re-mints its options object every render never re-arms the interval. */
-  steadyPollMs?: number;
-}
-
-export interface UseLiveFixtureResult<T extends LiveFixtureData = LiveFixtureData> {
-  data: T;
+/** The spectator transport's result. The stream overlay has its own live module since per-sport overlay T2
+ *  (`components/overlay/live/`), and with it went this hook's fetcher, presentation delay, declared purpose and steady
+ *  poll: one payload, one caller kind. */
+export interface UseLiveFixtureResult {
+  data: LiveFixtureData;
   transport: "realtime" | "poll";
-  /** How far behind wall time the PRESENTED snapshot is (= `delayMs`, 0 by
-   *  default). The overlay clock subtracts it (design §3.6); nothing else
-   *  reads it. A FIELD here, never a module export — one authority per hook
-   *  instance (design FS17). */
-  presentationNowOffsetMs: number;
-  /**
-   * True while a DELAYED hook has not yet presented anything — i.e. `initial`
-   * was received less than `delayMs` ago and no buffered snapshot is due.
-   * Always `false` when `delayMs` is 0 or absent, so a three-argument caller
-   * never sees it turn true and needs no branch for it.
-   *
-   * **A delayed consumer MUST gate its render on this.** While it is true,
-   * `data` is still the un-presented seed: non-null so the type stays
-   * `T` for every existing caller, but not a snapshot this hook is willing to
-   * vouch for as "how things were `delayMs` ago". Painting it anyway is
-   * exactly the I1 defect (below).
-   */
-  awaitingDelay: boolean;
-  /** R2005: the newest snapshot the TRANSPORT took and the wall time it took it — `initial` at mount, then every
-   *  successful fetch (a failed one moves nothing). Not the presented `data`: a delayed hook presents late on purpose,
-   *  and the compositor's score-stale signal measures the feed, not the picture. The programme phase rides it too
-   *  (fallback B), because a phase describes the compositor NOW, not `delayMs` ago. */
-  received: { at: number; snapshot: T };
 }
 
-export function useLiveFixture<T extends LiveFixtureData = LiveFixtureData>(
-  fixtureId: string,
-  initial: T,
-  realtime: boolean,
-  options: UseLiveFixtureOptions<T> = {},
-): UseLiveFixtureResult<T> {
-  const fetcher = options.fetcher ?? (fetchLiveFixture as (id: string) => Promise<T>);
-  // Held in a ref so `refresh` — and therefore the poll effect that depends on
-  // it — keeps ONE identity however often the caller re-mints its fetcher.
-  //
-  // Re-pointed in an effect, not in the render body: a render-phase ref write
-  // is exactly what `react-hooks/refs` refuses (it is unsound under concurrent
-  // rendering), and it buys nothing here. `useRef`'s initial value already
-  // covers the first render, and an effect commits immediately after its
-  // render — so the only window in which a poll would see the PREVIOUS
-  // render's fetcher is between a re-render and its own commit, which a
-  // POLL_MS tick would have to land inside.
-  const fetcherRef = useRef(fetcher);
-  useEffect(() => {
-    fetcherRef.current = fetcher;
-  });
-  const delayMs = options.delayMs ?? 0;
-  const [data, setData] = useState<T>(initial);
-  // The delay buffer: snapshots RECEIVED, waiting to be PRESENTED. Empty and
-  // unused when delayMs is 0.
-  const bufferRef = useRef<{ receivedAt: number; snapshot: T }[]>([]);
-  // `initial` as of mount. A ref, so the seeding effect below reads the
-  // mount-time document without listing a prop object in its dependencies —
-  // this hook has always seeded ONCE and a changed `initial` has always needed
-  // a `key` change (fixture-stream-panel/ does exactly that).
-  const initialRef = useRef(initial);
-  // I1 (review-unreviewed-range.md, 2026-09-10). `initial` used to be
-  // presented at once even under a delay, because only POLLED snapshots went
-  // through the buffer. `?delay=30000` therefore delayed the CLOCK and not the
-  // SCORE for the first delayMs after every load, and OBS reloads a browser
-  // source on every scene change — so a delayed overlay announced a goal up to
-  // 30 s before the picture reached it, which is the one thing the parameter
-  // exists to prevent.
-  //
-  // `initial` is now the buffer's FIRST entry, received at mount and matured
-  // by the same drain as every polled one. One rule, no exceptions: with
-  // `?delay=N`, nothing is presented that was not in hand N ms ago. The trade
-  // is a cold start — a delayed overlay presents nothing for its first
-  // delayMs, and its consumer must render nothing meanwhile (`awaitingDelay`).
-  // That is deliberate and it is the smaller harm: a scorebug that is missing
-  // reads as "graphics not up yet", a scorebug that is EARLY is a broadcast
-  // failure. It is also paid only by an operator who explicitly typed
-  // `?delay=`; without it this hook is byte-identical to the pre-fix version.
-  //
-  // Seeding through the buffer rather than a separate timer is what keeps that
-  // cold start to one delay rather than two: starting it at the first poll
-  // would have made it delayMs + POLL_MS (15 s more).
-  //
-  // IT IS NOT "EXACTLY delayMs" (review MINOR 2, 2026-09-10 — an earlier
-  // revision of this comment and of `3e450e7d7`'s message both claimed it
-  // was). The drain is a FIXED DRAIN_MS tick, so the seed is presented at the
-  // first tick at or after delayMs: the bound is [delayMs, delayMs + DRAIN_MS)
-  // and only a delayMs that is a whole multiple of DRAIN_MS hits its own
-  // number. `resolveDelayMs` (`lib/overlay-delay.ts`) accepts any whole
-  // millisecond value in 0..300 000, so `?delay=250` really does hold for a
-  // full second — four times what the operator typed.
-  //
-  // Left as is rather than rounded or refused: an OBS operator plans scene
-  // timing against the number, and quietly rewriting 250 to 1 000 would be a
-  // second, invisible discrepancy on top of this one. A sub-second delay is
-  // also not a use case anyone has — every real `?delay=` is seconds of
-  // broadcast latency. If it ever becomes one, the fix is a shorter DRAIN_MS
-  // (the buffer is a list scan, not a cost), not a rounded delayMs.
-  const seededRef = useRef(false);
-  const [awaitingDelay, setAwaitingDelay] = useState(delayMs > 0);
-  const [received, setReceived] = useState<{ at: number; snapshot: T }>(() => ({ at: Date.now(), snapshot: initial }));
+export function useLiveFixture(fixtureId: string, initial: LiveFixtureData, realtime: boolean): UseLiveFixtureResult {
+  const [data, setData] = useState<LiveFixtureData>(initial);
+
   // NO `updatedAt` state here. The freshness line ("Updated 5s ago") derives
   // from `header.updatedAt` — the DOCUMENT's own timestamp, ticked every
   // second by `useNow()` in `court-card.tsx` — never from when this hook last
@@ -236,18 +103,13 @@ export function useLiveFixture<T extends LiveFixtureData = LiveFixtureData>(
 
   const refresh = useCallback(async () => {
     try {
-      const next = await fetcherRef.current(fixtureId);
+      const next = await fetchLiveFixture(fixtureId);
       if (!mountedRef.current) return;
-      setReceived({ at: Date.now(), snapshot: next });
-      if (delayMs <= 0) {
-        setData(next);
-        return;
-      }
-      bufferRef.current.push({ receivedAt: Date.now(), snapshot: next });
+      setData(next);
     } catch {
       // transient — keep the last known data (never throw to the UI)
     }
-  }, [fixtureId, delayMs]);
+  }, [fixtureId]);
 
   // `live` = this hook keeps its realtime channel and its poll. Three tiers
   // (`listenTierOf`), all read from `lib/fixture-status.ts` so they cannot
@@ -279,8 +141,7 @@ export function useLiveFixture<T extends LiveFixtureData = LiveFixtureData>(
   }, [tier]);
   const live = tier === "open" || (tier === "settled" && !settledExpired);
 
-  // Realtime push (entitled orgs; and the OBS stream overlay, which declares
-  // its purpose with its signed key — RT). Any failure — no entitlement (403), env missing,
+  // Realtime push (entitled orgs). Any failure — no entitlement (403), env missing,
   // websocket refused — leaves `subscribed` false and polling takes over.
   //
   // Private channel + setAuth (scorepad shape). Mint is ES256 via
@@ -288,12 +149,8 @@ export function useLiveFixture<T extends LiveFixtureData = LiveFixtureData>(
   // realtime.messages binds topic to JWT fixture_id claim (proved 2026-09-13).
   // Polling stays as safety net; publishFixtureUpdate sends the private message only.
   const [subscribed, setSubscribed] = useState(false);
-  const realtimePurpose = options.realtimePurpose;
-  const overlayKey = options.overlayKey;
-  // RT: a declared purpose asks only WITH its key — both, or it is a spectator's hook and `realtime` alone decides.
-  const overlayAsk = Boolean(realtimePurpose && overlayKey);
   useEffect(() => {
-    if ((!realtime && !overlayAsk) || !live) return;
+    if (!realtime || !live) return;
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
     if (!supabaseUrl) return;
     // CI's stub host has no Realtime websocket. Still mint (the e2e asserts
@@ -308,11 +165,7 @@ export function useLiveFixture<T extends LiveFixtureData = LiveFixtureData>(
     (async () => {
       let token: { token: string; channel: string };
       try {
-        token = await fetchPublicRealtimeToken(
-          fixtureId,
-          overlayAsk ? realtimePurpose : undefined,
-          overlayAsk ? overlayKey : undefined,
-        );
+        token = await fetchPublicRealtimeToken(fixtureId);
       } catch {
         return; // not entitled or server error → polling
       }
@@ -350,74 +203,25 @@ export function useLiveFixture<T extends LiveFixtureData = LiveFixtureData>(
       channel?.unsubscribe();
       setSubscribed(false);
     };
-  }, [fixtureId, realtime, overlayAsk, realtimePurpose, overlayKey, live, refresh]);
-
-  // Drain the delay buffer every DRAIN_MS: present the newest snapshot whose
-  // receivedAt ≤ now − delayMs, drop everything older. One interval, armed only
-  // while delayMs > 0 — the no-option path never creates it.
-  useEffect(() => {
-    if (delayMs <= 0) {
-      // Review MINOR 2026-09-10 (MINOR 1) — AN UNDELAYED PASS COUNTS AS
-      // SEEDED. This early return used to sit above the once-guard, so a hook
-      // that mounted with no delay and later received a non-zero `delayMs`
-      // seeded the MOUNT-TIME document and presented it `delayMs` later,
-      // winding the overlay back to the page-load score: exactly the defect
-      // the guard below names, through the one transition it did not cover.
-      // While `delayMs` was 0 every snapshot — `initial` first — was presented
-      // the instant it arrived, so there is nothing left to mature.
-      seededRef.current = true;
-      return;
-    }
-    // I1: `initial` is the first thing in the buffer, received at mount. Once
-    // only — a `delayMs` that changed mid-life would otherwise re-seed a
-    // document that is by then long stale.
-    if (!seededRef.current) {
-      seededRef.current = true;
-      bufferRef.current = [{ receivedAt: Date.now(), snapshot: initialRef.current }, ...bufferRef.current];
-    }
-    const id = setInterval(() => {
-      const due = Date.now() - delayMs;
-      const buf = bufferRef.current;
-      let idx = -1;
-      for (let i = 0; i < buf.length; i++) if (buf[i]!.receivedAt <= due) idx = i;
-      if (idx >= 0 && mountedRef.current) {
-        setData(buf[idx]!.snapshot);
-        bufferRef.current = buf.slice(idx + 1);
-        setAwaitingDelay(false);
-      }
-    }, DRAIN_MS);
-    return () => clearInterval(id);
-  }, [delayMs]);
+  }, [fixtureId, realtime, live, refresh]);
 
   // 15 s polling — primary on Community / when push is not connected; slower
   // safety net once SUBSCRIBED (slideshow pattern), and SETTLED_POLL_MS inside
   // a settled window. NEVER stop polling entirely while live: a SUBSCRIBED
   // private channel that receives no broadcasts (e.g. public HTTP publish vs
   // private subscribe mismatch, fixed 2026-09-12) would otherwise freeze the
-  // overlay on first paint.
+  // page on first paint.
   //
-  // Immediate refresh only when undelayed: under `?delay=` a mount-time fetch
-  // would land in the buffer next to the seed and the drain would present the
-  // NEWER undelayed tip first (I1 regression). Interval still arms either way.
   // A NUMBER in the deps, so a settled transition on a subscribed channel
   // (60 s either way) does not re-arm the interval or re-fetch.
-  const steadyPollMs = options.steadyPollMs;
-  const pollMs = steadyPollMs ?? (tier === "settled" ? SETTLED_POLL_MS : subscribed ? SUBSCRIBED_POLL_MS : POLL_MS);
-  // A steady interval polls whatever the tier says (R2005): the compositor host must hear from the feed every
-  // `steadyPollMs`, a finished match included, or its score-stale signal would fire on a healthy page.
-  const polling = steadyPollMs !== undefined || live;
+  const pollMs = tier === "settled" ? SETTLED_POLL_MS : subscribed ? SUBSCRIBED_POLL_MS : POLL_MS;
   useEffect(() => {
-    if (!polling) return;
-    if (delayMs <= 0) void refresh();
+    if (!live) return;
+    // The immediate read as a microtask, not a call in the effect body (react-hooks/set-state-in-effect).
+    void Promise.resolve().then(refresh);
     const id = setInterval(refresh, pollMs);
     return () => clearInterval(id);
-  }, [polling, pollMs, refresh, delayMs]);
+  }, [live, pollMs, refresh]);
 
-  return {
-    data,
-    transport: subscribed ? "realtime" : "poll",
-    presentationNowOffsetMs: delayMs,
-    awaitingDelay,
-    received,
-  };
+  return { data, transport: subscribed ? "realtime" : "poll" };
 }

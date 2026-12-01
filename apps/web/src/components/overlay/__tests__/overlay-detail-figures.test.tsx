@@ -2,18 +2,18 @@
 // `${name} ${figures}` cut the FIGURES ("Bowl 11 … 0.3-0-…") while the name stayed whole. A number is the fact a
 // broadcast graphic exists to carry — a name may yield, a figure never does.
 //
-// The node-provable half: the crease line reaches the renderers as people (name, striker mark, figures), the bar draws
-// each as a NAME box that can ellipse beside FIGURES boxes that cannot, and the stylesheet declares that. The lines come
-// from the REAL `cricketDetail` over a ledger folded by the REAL engine — never a typed fixture of what a crease looks
-// like. The layout half (the name yields, the figures stay whole and inside the band, at every frame) is
-// `e2e/overlay-gallery.spec.ts` check 8, which reads it in a browser.
+// The node-provable half: the crease line reaches the renderer as people (name, striker mark, figures), each drawn as a
+// NAME box that can ellipse beside a FIGURES box that cannot, and the stylesheet declares that. The lines come from the
+// REAL `cricketDetail` over a ledger folded by the REAL engine — never a typed fixture of what a crease looks like. The
+// layout half (the name yields, the figures stay whole, at every frame) is `e2e/overlay-gallery.spec.ts` check 8,
+// which reads it in a browser.
 //
-// And the bug (same review, same cause): its 512 px footer at the 30 px floor cannot hold a crease PAIR's figures
-// beside the chase, let alone the bowler's analysis and this over's glyphs. The pair, the bowler and the glyphs are the
-// BAR band's content (the W2 plan: "The cricket bar's second band carries the batters at the crease and the bowler's
-// figures"). R2005 change 12 (owner, 2026-10-18) gives the bug back the STRIKER alone — one batter's figures fit whole
-// beside the chase where a pair's did not — so the bug draws the chase or result and the striker, never the pair.
-// `bug-striker-line.test.tsx` owns the striker line's own rules; this file keeps the "never the pair" half.
+// The bug (same review, same cause): its footer at the 30 px floor cannot hold a crease PAIR's figures beside the
+// chase, let alone the bowler's analysis and this over's glyphs. Those were the bar band's content until per-sport
+// overlay T1 deleted the bar (its pair/bowler rendering cases went with it). R2005 change 12 (owner, 2026-10-18) gives
+// the bug back the STRIKER alone — one batter's figures fit whole beside the chase where a pair's did not — so the bug
+// draws the chase or result and the striker, never the pair. `bug-striker-line.test.tsx` owns the striker line's own
+// rules (its name, figures and leading mark); this file keeps the "never the pair" half.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,6 @@ import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/test
 import { propsOf, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { cricketDetail, liveFromScorecard } from "@/lib/overlay-cricket";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
 import { OverlayEndOfOverCard } from "../overlay-end-of-over";
 import type { ReactElement } from "react";
@@ -79,7 +78,7 @@ const MODEL: OverlayModel = {
   detail: lines,
 };
 
-const render = (Component: typeof OverlayBar | typeof OverlayBug, model: OverlayModel) =>
+const render = (Component: typeof OverlayBug, model: OverlayModel) =>
   walk(Component({ model, tick: [false, false], msg }));
 /** Strings concatenated as the DOM does (`textOf` joins with spaces, which is not what a reader hears). */
 const rawText = (node: unknown): string => {
@@ -98,7 +97,7 @@ const ruleBody = (selector: string): string => {
   return m ? m[1]! : "";
 };
 
-describe("the crease reaches the renderers as people: a name, a striker mark, and figures", () => {
+describe("the crease reaches the renderer as people: a name, a striker mark, and figures", () => {
   it("premise: the real fold names a striker, a partner and a bowler, each with figures", () => {
     const people = lines.flatMap((l) => l.people ?? []);
     console.log(`crease lines: ${lines.length}, people: ${people.length}`);
@@ -108,57 +107,7 @@ describe("the crease reaches the renderers as people: a name, a striker mark, an
   });
 });
 
-describe("the bar draws each person as a NAME that may ellipse beside FIGURES that may not", () => {
-  const tree = render(OverlayBar, MODEL);
-  const people = lines.flatMap((l) => l.people ?? []);
-
-  it("one name box and one figures box per person, the figures the engine's own, never inside the name", () => {
-    const names = ofClass(tree, "ovl-detail-name");
-    const figures = ofClass(tree, "ovl-detail-figures");
-    console.log(`people checked: ${people.length}, name boxes: ${names.length}, figures boxes: ${figures.length}`);
-    expect(people.length, "anti-vacuity").toBeGreaterThan(0);
-    expect(names.map((n) => textOf(n))).toEqual(people.map((p) => p.name));
-    expect(figures.map((f) => textOf(f))).toEqual(people.map((p) => p.figures));
-    // The figures are the ENGINE's: the bowler's O-M-R-W off the folded scorecard, and the partner's runs (balls).
-    const bowl = scorecard.innings.at(-1)!.bowling.find((b) => b.person === "A-p11")!;
-    const partner = scorecard.innings.at(-1)!.batting.find((b) => b.person === "H-p1")!;
-    expect(textOf(figures[2]!)).toBe(`${bowl.overs}-${bowl.maidens}-${bowl.runs}-${bowl.wickets}`);
-    expect(textOf(figures[1]!)).toBe(`${partner.runs} (${partner.balls})`);
-    for (const n of names) expect(walk(propsOf(n).children as never).some((el) => cls(el).includes("figures"))).toBe(false);
-  });
-
-  it("the striker's mark is its own box, so a name that yields never takes the mark with it", () => {
-    const marks = ofClass(tree, "ovl-detail-mark");
-    expect(marks.map((m) => textOf(m))).toEqual(["*"]);
-    expect(ofClass(tree, "ovl-detail-name").some((n) => textOf(n).includes("*"))).toBe(false);
-  });
-
-  // Confirm pass, PR #974 (coordinator ruling, owner may override at sign-off): the mark is the STRIKER's
-  // (overlay.cricket.strikerMark), and every batter at the crease is not out — so a mark AFTER the name drifts toward
-  // the figures ("Fuji… * 31") and reads as the not-out "31*". And it can never hug an ellipsis: `text-overflow`
-  // truncates whole glyphs, so the glyph that did not fit leaves empty slack inside the name's box. The mark LEADS the
-  // name instead, the pad's own on-strike treatment (`▸${strikerName}`, skins/cricket.tsx): it shares one box with the
-  // name (`.ovl-detail-who`), sits at the name's START edge, and the name stands between it and the figures. The browser
-  // half is the gallery's check 8.
-  it("the mark LEADS its name: one who-box holds the mark then the name, and never the figures", () => {
-    const whos = ofClass(tree, "ovl-detail-who");
-    console.log(`who boxes checked: ${whos.length}, people: ${people.length}`);
-    expect(whos.length, "one who-box per person").toBe(people.length);
-    let marked = 0;
-    whos.forEach((who, i) => {
-      const inside = walk(propsOf(who).children as never).map(cls);
-      expect(inside, `who-box ${i} holds its name`).toContain("ovl-detail-name");
-      expect(inside.some((c) => c.includes("ovl-detail-figures")), `who-box ${i} holds no figures`).toBe(false);
-      if (people[i]!.mark !== undefined) {
-        marked++;
-        expect(inside, `who-box ${i}: the striker's mark first, then the name`).toEqual(["ovl-detail-mark", "ovl-detail-name"]);
-      } else {
-        expect(inside, `who-box ${i}: no mark for a non-striker`).toEqual(["ovl-detail-name"]);
-      }
-    });
-    expect(marked, "anti-vacuity: the striker was checked").toBe(1);
-  });
-
+describe("the end-of-over card names its people as the crease does", () => {
   it("the end-of-over card leads its striker with the same mark (one striker vocabulary on one frame)", () => {
     const closed = {
       inningsIndex: 0,
@@ -269,21 +218,6 @@ describe("the bar draws each person as a NAME that may ellipse beside FIGURES th
     const card = endOfOver({ ...SPLIT_BASE, bowler: { overs: "1.0", maidens: 0, runs: 12, wickets: 0 } });
     expect(ofClass(card, "ovl-end-of-over-bowler")).toEqual([]);
   });
-
-  it("no crease text rides in an ellipsis LABEL any more, and each entry reads exactly its line's text", () => {
-    const entries = ofClass(tree, "ovl-detail-entry");
-    expect(entries.length).toBe(lines.length);
-    expect(ofClass(tree, "ovl-detail-label").map((l) => textOf(l))).toEqual([]);
-    entries.forEach((entry, i) => expect(rawText(entry)).toBe(lines[i]!.text));
-    // The entry carries the floor modifier: its minimum is its figures, not zero.
-    for (const entry of entries) expect(cls(entry).split(" ")).toContain("ovl-detail-entry--figures");
-  });
-
-  it("a non-crease line keeps its label and no figures floor (hockey's strength and cards are unchanged)", () => {
-    const hockey = render(OverlayBar, { ...MODEL, detail: [{ text: "11v8" }, { text: "AWA Red card", tone: "dismissal" }] });
-    expect(ofClass(hockey, "ovl-detail-label").map((l) => textOf(l))).toEqual(["11v8", "AWA Red card"]);
-    expect(ofClass(hockey, "ovl-detail-entry--figures")).toEqual([]);
-  });
 });
 
 describe("the bug draws the chase and the striker — never the crease pair (R2005 change 12)", () => {
@@ -298,7 +232,7 @@ describe("the bug draws the chase and the striker — never the crease pair (R20
     expect(otherNames.length, "a non-striker and a bowler to leave out").toBeGreaterThanOrEqual(2);
   });
 
-  it("cricket live on the bug: the chase leads, then ONE person — the striker; the pair and the bowler are the bar's", () => {
+  it("cricket live on the bug: the chase leads, then ONE person — the striker; the pair and the bowler stay off it", () => {
     const tree = render(OverlayBug, { ...MODEL, chase: "Need 45 off 30" });
     console.log(`bug entries: ${ofClass(tree, "ovl-detail-entry").length}`);
     expect(textOf(tree.find((el) => propsOf(el)["data-testid"] === "ovl-chase")!)).toBe("Need 45 off 30");
@@ -313,6 +247,15 @@ describe("the bug draws the chase and the striker — never the crease pair (R20
     const tree = render(OverlayBug, MODEL);
     expect(tree.filter((el) => propsOf(el)["data-testid"] === "ovl-detail")).toHaveLength(1);
     expect(ofClass(tree, "ovl-detail-entry").map((e) => textOf(ofClass(walk(e), "ovl-detail-name")[0]!))).toEqual([strikerName]);
+    // No crease text rides in an ellipsis LABEL: the striker is people boxes, and the entry keeps its figures floor.
+    expect(ofClass(tree, "ovl-detail-label").map((l) => textOf(l))).toEqual([]);
+    for (const entry of ofClass(tree, "ovl-detail-entry")) expect(cls(entry).split(" ")).toContain("ovl-detail-entry--figures");
+  });
+
+  it("a non-crease line keeps its label and no figures floor (hockey's strength and cards are unchanged)", () => {
+    const hockey = render(OverlayBug, { ...MODEL, detail: [{ text: "11v8" }, { text: "AWA Red card", tone: "dismissal" }] });
+    expect(ofClass(hockey, "ovl-detail-label").map((l) => textOf(l))).toEqual(["11v8", "AWA Red card"]);
+    expect(ofClass(hockey, "ovl-detail-entry--figures")).toEqual([]);
   });
 
   it("a non-crease line still reaches the bug, after the striker (the filter is the crease's, not the detail list's)", () => {

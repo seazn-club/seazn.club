@@ -38,7 +38,8 @@ import { EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
 import { renderIsland, propsOf, walk, expandWithHooks, textOf } from "@/components/__tests__/_hook-harness";
 import { Modal } from "@/components/modal";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import { defaultTemplateFor, resolveTemplate, templatesForSport } from "@/components/overlay/template-registry";
+import { OVERLAY_TEMPLATES, defaultTemplateFor, resolveTemplate, templatesForSport, type OverlayTemplateDef, type TemplateId } from "@/components/overlay/template-registry";
+import { designFor } from "@/components/overlay/designs";
 import { OVERLAY_SCENES } from "@/components/overlay/overlay-scenes";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { StreamTemplatePicker, radioIndexForKey } from "@/components/v2/stream-template-picker";
@@ -382,10 +383,25 @@ const pickerProps = (tree: ReactElement[]) =>
   propsOf(pickerOf(tree)) as unknown as Parameters<typeof StreamTemplatePicker>[0];
 const linkOf = (tree: ReactElement[]) => new URL(String(propsOf(byTestId(tree, "stream-link")!).value), "http://origin.test");
 
+// R81: one template is no choice, so the picker's own behaviour (the title, the radios, the note, the arrow keys) is
+// exercised with a list that IS a choice: the registry's one real template and a second the registry does not hold. The
+// component reads only a template's `id` and `labelKey`, so the second is the first with its own id and an existing label.
+const PROBE_ID = "probe" as unknown as TemplateId;
+const TWO_TEMPLATES: readonly OverlayTemplateDef[] = [
+  OVERLAY_TEMPLATES.bug,
+  { ...OVERLAY_TEMPLATES.bug, id: PROBE_ID, labelKey: "stream.scene.final" },
+];
+
 describe("R2006 P3: the OBS tab's picker is built from the registry and opens on the STORED style", () => {
-  // A sport whose default differs from another's, so a selection mistake cannot hide behind one lucky constant.
-  it("premise: two sports really do open on different themes", () => {
-    expect(defaultTemplateFor("cricket")).not.toBe(defaultTemplateFor("football"));
+  // Per-sport overlay T1 (the plan's ruling, typed here): ONE storable style, the bug, which every sport opens on. So no selection
+  // below can differ from the sport's default; where that was a test's only witness for the style half it says so (T7 deletes it).
+  it("T1: every swept sport opens on the bug, the one storable style", () => {
+    let checked = 0;
+    for (const sportKey of ["football", "cricket", "badminton"]) {
+      expect(defaultTemplateFor(sportKey), sportKey).toBe("bug");
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 
   it.each(["football", "cricket", "badminton"])(
@@ -393,7 +409,7 @@ describe("R2006 P3: the OBS tab's picker is built from the registry and opens on
     (sportKey) => {
       const props = pickerProps(open({ sportKey }).tree());
       const expected = templatesForSport(sportKey).map((t) => t.id);
-      expect(expected.length, "premise: the registry offers more than one theme").toBeGreaterThan(1);
+      expect(expected, "T1: the registry offers one style, the bug").toEqual(["bug"]);
       expect(props.templates.map((t) => t.id)).toEqual(expected);
       expect(props.selected).toBe(defaultTemplateFor(sportKey));
     },
@@ -415,29 +431,33 @@ describe("R2006 P3: the OBS tab's picker is built from the registry and opens on
     expect(pickerOf(tree)).toBeDefined();
   });
 
-  it("opens on the fixture's STORED style — the non-default one — and the OBS link carries it as template=, never style=", () => {
-    const other = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
-    const tree = open({ sportKey: "football", streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: other.id, overlayDelayMs: null, revision: 1 } } }).tree();
-    expect(pickerProps(tree).selected).toBe(other.id);
-    expect(linkOf(tree).searchParams.get("template")).toBe(other.id);
+  it("opens on the fixture's STORED style and the OBS link carries it as template=, never style=", () => {
+    // T1: one storable style — the stored 'bug' cannot differ from the default here; T7 deletes this half. The param name still can.
+    const stored = templatesForSport("football")[0]!;
+    const tree = open({ sportKey: "football", streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: stored.id, overlayDelayMs: null, revision: 1 } } }).tree();
+    expect(pickerProps(tree).selected).toBe(stored.id);
+    expect(linkOf(tree).searchParams.get("template")).toBe(stored.id);
     expect(linkOf(tree).searchParams.has("style"), "the panel no longer writes ?style=").toBe(false);
   });
 
-  it("a stored id the registry does not offer resolves as the overlay page resolves it (resolveTemplate) — never a dead selection", () => {
-    const tree = open({ sportKey: "cricket", streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: "nope", overlayDelayMs: null, revision: 1 } } }).tree();
-    expect(pickerProps(tree).selected).toBe(resolveTemplate("nope", "cricket").id);
-    expect(pickerProps(tree).selected, "premise: that is the sport's default").toBe(defaultTemplateFor("cricket"));
+  // T1 (I1): a pre-T1 row may still hold "bar"; it reads as the bug like any id the registry does not hold.
+  it("a stored id the registry does not offer ('nope', a pre-T1 'bar') resolves as the overlay page resolves it (resolveTemplate) — never a dead selection", () => {
+    let checked = 0;
+    for (const id of ["nope", "bar"]) {
+      const tree = open({ sportKey: "cricket", streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: id, overlayDelayMs: null, revision: 1 } } }).tree();
+      expect(pickerProps(tree).selected, id).toBe(resolveTemplate(id, "cricket").id);
+      expect(pickerProps(tree).selected, `${id}: premise: that is the sport's default`).toBe(defaultTemplateFor("cricket"));
+      expect(linkOf(tree).searchParams.get("template"), `${id}: the link names the bug, never the raw id`).toBe("bug");
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
-  it("another fixture's stored style is never this row's", () => {
-    const other = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
-    const tree = open({ streamPrefs: { "f-other": { streamMode: null, overlayTemplate: other.id, overlayDelayMs: null, revision: 1 } } }).tree();
-    expect(pickerProps(tree).selected).toBe(defaultTemplateFor("football"));
-  });
-
+  // T1: one storable style — the save, its body and its failure line still witness; the selection and the link cannot differ from
+  // the default (T7 deletes those halves).
   it("a pick is saved at once — PUT stream-settings { overlayTemplate } alone — and moves the selection AND the OBS link", async () => {
     const island = open({ sportKey: "football" });
-    const other = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
+    const other = templatesForSport("football")[0]!;
     pickerProps(island.tree()).onPick(other.id);
     expect(apiV1).toHaveBeenCalledWith(`/api/v1/fixtures/${FIXTURE.id}/stream-settings`, { method: "PUT", json: { overlayTemplate: other.id } });
     expect(pickerProps(island.tree()).selected).toBe(other.id);
@@ -447,7 +467,7 @@ describe("R2006 P3: the OBS tab's picker is built from the registry and opens on
 
   it("a pick whose save FAILS goes back to the stored style and says so; the next pick clears the line", async () => {
     const island = open({ sportKey: "football" });
-    const other = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
+    const other = templatesForSport("football")[0]!;
     apiV1.mockRejectedValueOnce(new Error("offline"));
     pickerProps(island.tree()).onPick(other.id);
     await vi.waitFor(() => expect(pickerProps(island.tree()).saveFailed).toBe(true));
@@ -501,6 +521,8 @@ describe("R2006 P3: the OBS tab's picker is built from the registry and opens on
     expect(off.find((el) => el.type === PhoneTab), "the phone container").toBeUndefined();
     // The OBS tab's own content, without a tap.
     expect(textAt(off, "stream-lead")).toBe(m("stream.line"));
+    // Not a "scorebug": cricket's design draws more than a score bug (R81 retired the word on the marketing pages too).
+    expect(m("stream.line")).toMatch(/score graphics/);
     expect(pickerOf(off), "the OBS tab's picker").toBeDefined();
     // The routes are not gated: a stream a phone already started keeps its way out.
     const probe = off.find((el) => el.type === PhoneStopProbe);
@@ -552,35 +574,45 @@ describe("R2006 P3/P4: StreamTemplatePicker — one radio per template, real thu
     decidedTemplates: decidedOutcomeTemplates((k: string) => k, "football"),
   } as unknown as Parameters<typeof StreamTemplatePicker>[0]["preview"];
   const props = (over: Partial<Parameters<typeof StreamTemplatePicker>[0]> = {}): Parameters<typeof StreamTemplatePicker>[0] => ({
-    templates: templatesForSport("football"), selected: defaultTemplateFor("football"), onPick: () => {}, preview: PREVIEW,
+    templates: TWO_TEMPLATES, selected: defaultTemplateFor("football"), onPick: () => {}, preview: PREVIEW,
     idPrefix: "t", saveFailed: false, ...over,
   });
   const optionsOf = (tree: ReactElement[]) => tree.filter((el) => typeof propsOf(el).def === "object" && "scene" in propsOf(el));
 
-  it("P3: one role=radio option per templatesForSport entry, each thumbnail an ovl-preview of THIS fixture's sides, exactly one checked", () => {
+  it("P3: one role=radio option per template offered, each thumbnail an ovl-preview of THIS fixture's sides, exactly one checked", () => {
     const html = renderToStaticMarkup(<StreamTemplatePicker {...props()} />);
-    const ids = templatesForSport("football").map((t) => t.id);
-    const thumbs = [...html.matchAll(/data-testid="ovl-preview" data-template="([^"]+)"/g)].map((x) => x[1]);
-    expect(thumbs, "one real preview per option, in registry order").toEqual(ids);
+    const ids = TWO_TEMPLATES.map((t) => t.id);
+    // T1: a thumbnail draws the SPORT's design (overlay-preview.tsx `data-design`), no longer the option's template — one per option.
+    const thumbs = [...html.matchAll(/data-testid="ovl-preview" data-design="([^"]+)"/g)].map((x) => x[1]);
+    expect(thumbs, "one real preview per option, each the sport's own design").toEqual(ids.map(() => designFor("football").id));
     const radios = [...html.matchAll(/role="radio" aria-checked="(true|false)" data-testid="stream-template-([^"]+)"/g)];
     expect(radios.map((r) => r[2])).toEqual(ids);
     expect(radios.filter((r) => r[1] === "true").map((r) => r[2])).toEqual([defaultTemplateFor("football")]);
-    for (const name of [ENTRANTS.e1, ENTRANTS.e2]) {
-      expect(html.split(name).length - 1, `${name} in every thumbnail`).toBeGreaterThanOrEqual(ids.length);
+    // T1: the sport's design draws each side as its CODE (the I3 case below reads the same ink), not the full name — so THIS fixture's
+    // sides are its two codes, as the model codes the row's names (the console preview hands no code of its own).
+    const codes = overlaySideCodes(PREVIEW.sides);
+    expect(codes, "premise: the two sides code differently").not.toEqual([codes[0], codes[0]]);
+    for (const code of codes) {
+      expect(html.split(`>${code}<`).length - 1, `${code} in every thumbnail`).toBeGreaterThanOrEqual(ids.length);
     }
     // Labels from the registry's own labelKey — never English typed here.
-    for (const t of templatesForSport("football")) expect(html).toContain((messages as Record<string, string>)[t.labelKey]);
+    for (const t of TWO_TEMPLATES) expect(html).toContain((messages as Record<string, string>)[t.labelKey]);
+    // The picker's own title, over the group it labels.
+    expect(html).toContain(m("stream.template.title"));
   });
 
-  it("P3: tapping another option asks for it; tapping the selected one asks for nothing", () => {
-    const onPick = vi.fn();
-    const island = renderIsland(StreamTemplatePicker, props({ onPick }));
-    const other = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
-    const opts = optionsOf(island.tree());
-    expect(opts).toHaveLength(templatesForSport("football").length);
-    (propsOf(opts.find((o) => (propsOf(o).def as { id: string }).id === other.id)!).onPick as () => void)();
-    (propsOf(opts.find((o) => (propsOf(o).def as { id: string }).id === defaultTemplateFor("football"))!).onPick as () => void)();
-    expect(onPick.mock.calls).toEqual([[other.id]]);
+  it("P3: tapping an option that is not selected asks for it; tapping the selected one asks for nothing", () => {
+    const [first, second] = TWO_TEMPLATES as [OverlayTemplateDef, OverlayTemplateDef];
+    const tap = (selected: Parameters<typeof StreamTemplatePicker>[0]["selected"], target: OverlayTemplateDef) => {
+      const onPick = vi.fn();
+      const opts = optionsOf(renderIsland(StreamTemplatePicker, props({ onPick, selected })).tree());
+      expect(opts).toHaveLength(TWO_TEMPLATES.length);
+      (propsOf(opts.find((o) => (propsOf(o).def as { id: string }).id === target.id)!).onPick as () => void)();
+      return onPick.mock.calls;
+    };
+    expect(tap(null, first), "nothing selected: the tap asks for it").toEqual([[first.id]]);
+    expect(tap(first.id, second), "another option than the selected: the tap asks for it").toEqual([[second.id]]);
+    expect(tap(first.id, first), "the selected one: nothing").toEqual([]);
   });
 
   it("P4: each scene segment sets data-scene on EVERY thumbnail, and starts on the first declared scene", () => {
@@ -612,9 +644,9 @@ describe("R2006 P3/P4: StreamTemplatePicker — one radio per template, real thu
     }
     const html = renderToStaticMarkup(<StreamTemplatePicker {...props()} />);
     const optionClasses = [...html.matchAll(/role="radio"[^>]*data-testid="stream-template-[^"]+"[^>]*class="([^"]+)"/g)].map((x) => x[1]!.split(/\s+/));
-    expect(optionClasses).toHaveLength(templatesForSport("football").length);
+    expect(optionClasses).toHaveLength(TWO_TEMPLATES.length);
     for (const cls of optionClasses) expect(cls).toContain("min-h-11");
-    expect(checked + optionClasses.length).toBe(OVERLAY_SCENES.length + templatesForSport("football").length);
+    expect(checked + optionClasses.length).toBe(OVERLAY_SCENES.length + TWO_TEMPLATES.length);
   });
 
   it("a failed save says so under the options; none by default", () => {
@@ -622,6 +654,58 @@ describe("R2006 P3/P4: StreamTemplatePicker — one radio per template, real thu
     const html = renderToStaticMarkup(<StreamTemplatePicker {...props({ saveFailed: true })} />);
     expect(html).toContain('data-testid="stream-template-error"');
     expect(html).toContain(m("stream.template.saveFailed").replace("'", "&#x27;"));
+  });
+
+  // R81 (owner, 2026-12-02): a choice of one is not a choice. The positive pair is the two-or-more case, which is the picker above.
+  describe("R81: one template renders no picker; two or more render it", () => {
+    const picks = (html: string) => [...html.matchAll(/role="radio" aria-checked="[a-z]+" data-testid="stream-template-([^"]+)"/g)].map((x) => x[1]);
+    const SPORTS = ["football", "cricket", "badminton"];
+
+    it.each(SPORTS)("%s: the one template the registry offers shows no title, no radio and no note — and still previews its one look in every scene", (sportKey) => {
+      const templates = templatesForSport(sportKey);
+      expect(templates, "premise: the registry offers this sport exactly one template").toHaveLength(1);
+      const html = renderToStaticMarkup(<StreamTemplatePicker {...props({ templates, preview: { ...PREVIEW, sportKey }, note: m("stream.template.nextStream"), saveFailed: true })} />);
+      expect(html).not.toContain('data-testid="stream-template-picker"');
+      expect(html).not.toContain(m("stream.template.title"));
+      expect(html).not.toContain('data-testid="stream-template-note"');
+      expect(html).not.toContain('data-testid="stream-template-error"');
+      expect(picks(html), "no lone radio").toEqual([]);
+      expect(html).not.toContain('data-testid="stream-template-group"');
+      // What stays: the preview of this fixture's one look, and the scene toggle that moves it.
+      expect(html).toContain('data-testid="stream-template-preview"');
+      expect(html.split('data-testid="ovl-preview"').length - 1, "one thumbnail").toBe(1);
+      for (const scene of OVERLAY_SCENES) expect(html, `scene ${scene.id} is offered`).toContain(`data-testid="stream-scene-${scene.id}"`);
+      expect(html).toContain('data-testid="stream-scene-group"');
+      const island = renderIsland(StreamTemplatePicker, props({ templates, preview: { ...PREVIEW, sportKey } }));
+      const sceneOf = () => /data-scene="([^"]+)"/.exec(renderToStaticMarkup(island.tree().find((el) => typeof propsOf(el).scene === "string" && "preview" in propsOf(el)) as ReactElement))?.[1];
+      let checked = 0;
+      for (const scene of [...OVERLAY_SCENES].reverse()) {
+        click(byTestId(island.tree(), `stream-scene-${scene.id}`));
+        expect(sceneOf(), scene.id).toBe(scene.id);
+        checked++;
+      }
+      expect(checked).toBe(OVERLAY_SCENES.length);
+    });
+
+    it("two or more templates show the picker: the title, the group, one radio each, and the note and the save error when handed", () => {
+      let checked = 0;
+      for (const templates of [TWO_TEMPLATES, [...TWO_TEMPLATES, { ...TWO_TEMPLATES[0]!, id: "third" as unknown as TemplateId }]]) {
+        const html = renderToStaticMarkup(<StreamTemplatePicker {...props({ templates, note: m("stream.template.nextStream"), saveFailed: true })} />);
+        expect(html).toContain('data-testid="stream-template-picker"');
+        expect(html).toContain(m("stream.template.title"));
+        expect(html).toContain('data-testid="stream-template-group"');
+        expect(picks(html), "one radio per template").toEqual(templates.map((t) => t.id));
+        expect(html).toContain('data-testid="stream-template-note"');
+        expect(html).toContain('data-testid="stream-template-error"');
+        expect(html).not.toContain('data-testid="stream-template-preview"');
+        checked++;
+      }
+      expect(checked).toBe(2);
+    });
+
+    it("no template at all renders nothing", () => {
+      expect(renderToStaticMarkup(<StreamTemplatePicker {...props({ templates: [] })} />)).toBe("");
+    });
   });
 });
 
@@ -3397,7 +3481,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   // never races the timing's own save; null is the server's default, sent as null). Expected values are the RULING's
   // (a table), never `effectiveStreamMode`.
   it("Stage A: Go live always starts the camera (mode passthrough), whatever mode, style or timing is stored and whether or not the compositor is available", async () => {
-    const shown = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!.id;
+    const shown = templatesForSport("football")[0]!.id; // T1: the one storable style — a style shown, whichever it is
     const rows: [string, Pick<PhoneScore, "available" | "stored" | "delayMs">, unknown][] = [
       // Stage A (decisions 21, 22): every start names the camera, with no style or timing — the phone draws the score.
       ["never chosen, available", { available: true, stored: null, delayMs: 2500 }, { mode: "passthrough", targetId: "t1" }],
@@ -3429,7 +3513,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   // Task 38: a match with no style of its own sends NO themeId — the club's is the server's to apply, and a body that named the style the
   // picker merely showed would turn the club's default into this match's own choice and beat it.
   it("Task 38 (Stage A): Go live sends no themeId and no timing whatever the match's own style is — the phone draws the score", async () => {
-    const own = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!.id;
+    const own = templatesForSport("football")[0]!.id; // T1: the one storable style — a style of its own against none
     const rows: [string, PhoneScore["template"], unknown][] = [
       ["no style of its own", null, { mode: "passthrough", targetId: "t1" }],
       ["its own style", own, { mode: "passthrough", targetId: "t1" }],
@@ -5830,14 +5914,16 @@ describe("Stage A: PhoneTabBody — no score choice, and the phone note", () => 
   });
 
   it("a live SCORE session: the honest delivery line (the destination's platform), its OWN style and timing read-only, 'Set before going live'; a camera session shows none of it", () => {
-    const bar = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
+    // T1 (I1): the session's own copy is a pre-T1 'bar' — a session started before T1 holds it — so its label reads as the bug's
+    // (the registry's own declaration), never a crash and never the raw id.
+    const bug = OVERLAY_TEMPLATES.bug;
     const live = (o: Partial<StreamSessionView>) =>
       session({ state: "live", startedAt: "2026-09-14T11:50:00Z", ingest: { state: "connected", protocol: "srt" }, ...o });
-    const tree = body({ view: live({ mode: "composed", overlay: { themeId: bar.id, delayMs: 2500 } }), balance: 1, score: score({ available: true, stored: "passthrough" }) });
+    const tree = body({ view: live({ mode: "composed", overlay: { themeId: "bar", delayMs: 2500 } }), balance: 1, score: score({ available: true, stored: "passthrough" }) });
     expect(textAt(tree, "stream-live-unmonitored")).toBe(m("stream.live.deliveryUnmonitored", { platform: platformName(m, "youtube") }));
     expect(textAt(tree, "stream-live-unmonitored"), "the ruling's own sentence for a YouTube destination").toBe("YouTube delivery isn't monitored for score streams yet");
     const summary = tree.find((el) => el.type === ScoreLiveSummary);
-    expect(propsOf(summary!)).toEqual({ templateLabel: m(bar.labelKey as MessageKey), delayMs: 2500 });
+    expect(propsOf(summary!)).toEqual({ templateLabel: m(bug.labelKey as MessageKey), delayMs: 2500 });
     // The session's own values, not the settings: the stored mode above is Camera only, and nothing here reads it.
     const html = renderToStaticMarkup(summary!);
     expect(html).toContain(m("stream.timing.value", { seconds: "2.5" }));
@@ -5983,7 +6069,7 @@ describe("The parked stream-mode prefs (the PUT still works, nothing places the 
   const scoreOf = (island: ReturnType<typeof openPanel>) => propsOf(island.tree().find((el) => el.type === PhoneTab)!).score as PhoneScore;
 
   it("availability is the context's (composedAvailable), the stored mode the page's read, the style the picker's", () => {
-    const other = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
+    const other = templatesForSport("football")[0]!; // T1: the one storable style, against none (null) below
     let checked = 0;
     for (const available of [true, false]) {
       for (const stored of [null, "passthrough", "composed"] as const) {
@@ -6048,56 +6134,58 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
   const answer = (over: Record<string, unknown>, revision: number) =>
     ({ targetId: null, autoStream: false, streamMode: null, overlayTemplate: null, overlayDelayMs: null, ...over, revision });
   const flush = () => new Promise<void>((r) => setImmediate(r));
-  const two = () => {
-    const def = defaultTemplateFor("football");
-    const other = templatesForSport("football").find((t) => t.id !== def)!.id;
-    return { def, other };
+  // Per-sport overlay T1 leaves the style field ONE storable value, so two picks can no longer be two different saves. The two I2
+  // cases below were the style's; they now drive the TIMING (A = 1 s, B = 2 s: two different bodies of one field) through the same
+  // hook rule, which is one rule per field (the next case). The style's own save is "a pick is saved at once" above.
+  const timingRig = () => {
+    const island = openPanel({ relayEntitled: true, composedAvailable: true });
+    const timingOf = () => propsOf(openScoreEditor(island).find((el) => el.type === ScoreTiming)!) as unknown as Parameters<typeof ScoreTiming>[0];
+    return { timingOf };
   };
 
-  it("I2 success: pick A then B; B answers first, then A's slower answer lands — the selection and the OBS link stay on B", async () => {
+  it("I2 success (T1: on the timing): save A then B; B answers first, then A's slower answer lands — the shown timing stays on B; both orders", async () => {
     const held = deferSettings();
-    const { def, other } = two();
-    const island = open({ sportKey: "football" });
-    pickerProps(island.tree()).onPick(other); // A
-    pickerProps(island.tree()).onPick(def); // B
-    expect(held.map((h) => h.json), "two saves in flight, in order").toEqual([{ overlayTemplate: other }, { overlayTemplate: def }]);
-    held[1]!.resolve(answer({ overlayTemplate: def }, 2));
+    const { timingOf } = timingRig();
+    timingOf().onSave(1000); // A
+    timingOf().onSave(2000); // B
+    expect(held.map((h) => h.json), "two saves in flight, in order").toEqual([{ overlayDelayMs: 1000 }, { overlayDelayMs: 2000 }]);
+    held[1]!.resolve(answer({ overlayDelayMs: 2000 }, 2));
     await flush();
-    expect(pickerProps(island.tree()).selected).toBe(def);
-    held[0]!.resolve(answer({ overlayTemplate: other }, 1)); // A landed first on the server (revision 1), answered last
+    expect(timingOf().storedMs).toBe(2000);
+    held[0]!.resolve(answer({ overlayDelayMs: 1000 }, 1)); // A landed first on the server (revision 1), answered last
     await flush();
-    expect(pickerProps(island.tree()).selected, "the overtaken answer never lands").toBe(def);
-    expect(linkOf(island.tree()).searchParams.get("template")).toBe(def);
-    expect(pickerProps(island.tree()).saveFailed).toBe(false);
+    expect(timingOf().storedMs, "the overtaken answer never lands").toBe(2000);
+    expect(timingOf().saveFailed).toBe(false);
     // The other order: A's answer arrives FIRST, while B is still out — the newer choice stays on screen until B lands.
-    pickerProps(island.tree()).onPick(other); // C
-    pickerProps(island.tree()).onPick(def); // D
-    held[2]!.resolve(answer({ overlayTemplate: other }, 3));
+    timingOf().onSave(1000); // C
+    timingOf().onSave(2000); // D
+    held[2]!.resolve(answer({ overlayDelayMs: 1000 }, 3));
     await flush();
-    expect(pickerProps(island.tree()).selected, "an overtaken answer while the newest is out never shows").toBe(def);
-    held[3]!.resolve(answer({ overlayTemplate: def }, 4));
+    expect(timingOf().storedMs, "an overtaken answer while the newest is out never shows").toBe(2000);
+    held[3]!.resolve(answer({ overlayDelayMs: 2000 }, 4));
     await flush();
-    expect(pickerProps(island.tree()).selected).toBe(def);
+    expect(timingOf().storedMs).toBe(2000);
+    expect(held, "four saves, each answered").toHaveLength(4);
   });
 
-  it("I2 failure: pick A then B; B saves, then A fails late — nothing reverts and no line shows; the positive pair: the NEWEST save failing does both", async () => {
+  it("I2 failure (T1: on the timing): save A then B; B saves, then A fails late — nothing reverts and no line shows; the positive pair: the NEWEST save failing does both", async () => {
     const held = deferSettings();
-    const { def, other } = two();
-    const island = open({ sportKey: "football" });
-    pickerProps(island.tree()).onPick(other); // A
-    pickerProps(island.tree()).onPick(def); // B
-    held[1]!.resolve(answer({ overlayTemplate: def }, 2));
+    const { timingOf } = timingRig();
+    timingOf().onSave(1000); // A
+    timingOf().onSave(2000); // B
+    held[1]!.resolve(answer({ overlayDelayMs: 2000 }, 2));
     await flush();
     held[0]!.reject(new Error("offline"));
     await flush();
-    expect(pickerProps(island.tree()).selected, "the overtaken failure never reverts").toBe(def);
-    expect(pickerProps(island.tree()).saveFailed, "and never says so").toBe(false);
+    expect(timingOf().storedMs, "the overtaken failure never reverts").toBe(2000);
+    expect(timingOf().saveFailed, "and never says so").toBe(false);
     // Positive pair: a newest save that fails puts back what the server holds (B's answer) and says so.
-    pickerProps(island.tree()).onPick(other);
+    timingOf().onSave(1000);
+    expect(timingOf().storedMs, "shown at once").toBe(1000);
     held[2]!.reject(new Error("offline"));
     await flush();
-    expect(pickerProps(island.tree()).selected).toBe(def);
-    expect(pickerProps(island.tree()).saveFailed).toBe(true);
+    expect(timingOf().storedMs).toBe(2000);
+    expect(timingOf().saveFailed).toBe(true);
   });
 
   it("I2: the same holds for the timing and the mode (one rule per field, never shared across fields)", async () => {
@@ -6379,7 +6467,7 @@ describe("PR #989 review m1: while a composed session is open, the OBS tab's gri
   });
 
   it("the picker renders the line it is handed, under the title, and nothing without one", () => {
-    const base = { templates: templatesForSport("football"), selected: defaultTemplateFor("football"), onPick: () => {}, idPrefix: "t", saveFailed: false };
+    const base = { templates: TWO_TEMPLATES, selected: defaultTemplateFor("football"), onPick: () => {}, idPrefix: "t", saveFailed: false };
     const preview = pickerProps(open().tree()).preview;
     expect(renderToStaticMarkup(<StreamTemplatePicker {...base} preview={preview} />)).not.toContain("stream-template-note");
     const html = renderToStaticMarkup(<StreamTemplatePicker {...base} preview={preview} note={m("stream.template.nextStream")} />);
@@ -6419,30 +6507,36 @@ describe("PR #989 review m6: both radiogroups are one tab stop each, and the arr
     return { focused, prevented };
   };
 
-  it("the template group: exactly one tab stop — the checked option — and an arrow PICKS the next in registry order and moves focus to it", () => {
-    const templates = templatesForSport("football");
-    expect(templates.length, "premise: more than one option").toBeGreaterThan(1);
+  // The group the keys act on exists only for a choice (R81), so it is driven with two options: the wrap and jump arithmetic is
+  // radioIndexForKey's table above; this is the group's wiring — one tab stop, the arrow PICKS and focus follows, a key landing on the
+  // checked option re-saves nothing.
+  it("the template group: exactly one tab stop; from nothing checked an arrow PICKS the first and moves focus to it; an arrow, Home or End picks the option it lands on; one that lands on the checked option re-saves nothing", () => {
+    const templates = TWO_TEMPLATES;
+    const [first, second] = templates.map((t) => t.id) as [TemplateId, TemplateId];
     const onPick = vi.fn();
-    const island = renderIsland(StreamTemplatePicker, { templates, selected: templates[0]!.id, onPick, preview: preview(), idPrefix: "t", saveFailed: false });
-    const html = renderToStaticMarkup(<StreamTemplatePicker templates={templates} selected={templates[1]!.id} onPick={() => {}} preview={preview()} idPrefix="t" saveFailed={false} />);
-    const stops = [...html.matchAll(/data-testid="stream-template-([^"]+)" data-template="[^"]+" tabindex="(-?\d)"/g)].map((x) => [x[1], x[2]]);
-    expect(stops, "every option carries a tabindex").toHaveLength(templates.length);
-    expect(stops.filter(([, t]) => t === "0").map(([id]) => id), "one tab stop: the checked option").toEqual([templates[1]!.id]);
-    const group = byTestId(island.tree(), "stream-template-group")!;
-    const right = keyOn(group, "ArrowRight");
-    expect(onPick.mock.calls).toEqual([[templates[1]!.id]]);
-    expect(right).toEqual({ focused: [1], prevented: true });
-    const end = keyOn(byTestId(island.tree(), "stream-template-group")!, "End");
-    expect(onPick.mock.calls.at(-1)).toEqual([templates[templates.length - 1]!.id]);
-    expect(end.focused).toEqual([templates.length - 1]);
+    const html = (selected: TemplateId | null) => renderToStaticMarkup(<StreamTemplatePicker templates={templates} selected={selected} onPick={() => {}} preview={preview()} idPrefix="t" saveFailed={false} />);
+    const stopsOf = (h: string) => [...h.matchAll(/data-testid="stream-template-([^"]+)" data-template="[^"]+" tabindex="(-?\d)"/g)].map((x) => [x[1], x[2]]);
+    expect(stopsOf(html(second)), "one tab stop: the checked option").toEqual([[first, "-1"], [second, "0"]]);
+    expect(stopsOf(html(null)), "nothing checked: the first option is the tab stop").toEqual([[first, "0"], [second, "-1"]]);
+    const unpicked = renderIsland(StreamTemplatePicker, { templates, selected: null, onPick, preview: preview(), idPrefix: "t", saveFailed: false });
+    const right = keyOn(byTestId(unpicked.tree(), "stream-template-group")!, "ArrowRight");
+    expect(onPick.mock.calls, "from nothing checked: the arrow picks the first").toEqual([[first]]);
+    expect(right).toEqual({ focused: [0], prevented: true });
+    const picked = vi.fn();
+    const island = renderIsland(StreamTemplatePicker, { templates, selected: first, onPick: picked, preview: preview(), idPrefix: "t", saveFailed: false });
+    const groupKey = (key: string) => keyOn(byTestId(island.tree(), "stream-template-group")!, key);
     // Tab is the browser's: nothing picked, nothing prevented, focus untouched.
-    const calls = onPick.mock.calls.length;
-    expect(keyOn(byTestId(island.tree(), "stream-template-group")!, "Tab")).toEqual({ focused: [], prevented: false });
-    expect(onPick.mock.calls.length).toBe(calls);
-    // A key that lands on the option already checked (Home on the first) asks for nothing — and still holds focus there.
-    const home = keyOn(byTestId(island.tree(), "stream-template-group")!, "Home");
-    expect(onPick.mock.calls.length, "the checked option is never re-saved").toBe(calls);
-    expect(home.focused).toEqual([0]);
+    expect(groupKey("Tab")).toEqual({ focused: [], prevented: false });
+    expect(picked.mock.calls).toEqual([]);
+    // Each key and the option it lands on, from the checked first one (index 0 of 2): the arrows wrap, Home and End jump.
+    let checked = 0;
+    for (const [key, lands] of [["ArrowRight", 1], ["ArrowDown", 1], ["ArrowLeft", 1], ["ArrowUp", 1], ["End", 1], ["Home", 0]] as const) {
+      picked.mockClear();
+      expect(groupKey(key), key).toEqual({ focused: [lands], prevented: true });
+      expect(picked.mock.calls, `${key} picks the option it lands on, and none that is already checked`).toEqual(lands === 0 ? [] : [[templates[lands]!.id]]);
+      checked++;
+    }
+    expect(checked).toBe(6);
   });
 
   it("the scene group: one tab stop — the checked scene — and an arrow moves the scene (aria-checked) and focus", () => {
@@ -7358,7 +7452,7 @@ describe("the preview's fetch is the read-only door", () => {
 
   // Review m2: the gate follows whether a picker can be on screen, not just whether something is stored.
   it("Task 49: a stored override fetches nothing, with a stored passthrough mode, the compositor unavailable or the relay not offered (the editor is never placed in Stage A)", () => {
-    const stored = { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bar", overlayDelayMs: null, revision: 1 } };
+    const stored = { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bug", overlayDelayMs: null, revision: 1 } };
     let checked = 0;
     for (const [name, o] of [
       ["Camera only", { relayEntitled: true, composedAvailable: true, streamPrefs: { [FIXTURE.id]: { ...stored[FIXTURE.id]!, streamMode: "passthrough" } } }],
@@ -7374,7 +7468,7 @@ describe("the preview's fetch is the read-only door", () => {
   });
 
   it("Task 49 (Stage A): a match with its OWN style fetches nothing either — the row is not placed", () => {
-    openPanel({ relayEntitled: true, composedAvailable: true, streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bar", overlayDelayMs: null, revision: 1 } } });
+    openPanel({ relayEntitled: true, composedAvailable: true, streamPrefs: { [FIXTURE.id]: { streamMode: null, overlayTemplate: "bug", overlayDelayMs: null, revision: 1 } } });
     expect(fetchOverlayFixture).not.toHaveBeenCalled();
   });
 });
@@ -7383,7 +7477,11 @@ describe("the preview's fetch is the read-only door", () => {
 // Change for this match" — opens today's controls as a per-match override; "Use club style" writes null for BOTH fields in one save. The
 // expected words come from the dictionary (`m`) and the registry, never typed here (TEST-STRATEGY rule 3).
 describe("Task 38: the match panel's club row, the override box and Use club style", () => {
-  const OTHER = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
+  // Per-sport overlay T1 leaves ONE storable style, the bug — also football's default — so the club's style (OTHER), the match's own
+  // and the sport's default are one id and one label. Every half below that chose between them cannot differ (T7 deletes those); the
+  // row's SHAPE (which sentence: the club's, timing-only, the default's), the seconds, the override box, the saves and null-vs-'bug'
+  // on the match's own choice still witness at full strength.
+  const OTHER = templatesForSport("football")[0]!;
   const OTHER_LABEL = m(resolveTemplate(OTHER.id, "football").labelKey as MessageKey);
   const DEFAULT_LABEL = m(resolveTemplate(defaultTemplateFor("football"), "football").labelKey as MessageKey);
   const CLUB = { overlayTemplate: OTHER.id, overlayDelayMs: 4500 };
@@ -7467,17 +7565,18 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
     },
   );
 
-  it("Task 49: the rendered MARKUP of the closed row holds no picker, no thumbnail, no image, no iframe; open, it holds the picker and one real thumbnail per option", () => {
+  it("Task 49: the rendered MARKUP of the closed row holds no picker, no thumbnail, no image, no iframe; open, it holds the preview (one template is no choice, R81) and one real thumbnail per option", () => {
     const island = withClub(NONE);
     const html = (tree: ReactElement) => renderToStaticMarkup(tree);
     const closed = html(scoreOf(island).editor as ReactElement);
     expect(closed, "the row is there").toContain('data-testid="stream-club-row"');
-    for (const needle of ["stream-template-picker", "ovl-preview", "<img", "<iframe", "stream-timing"]) {
+    for (const needle of ["stream-template-picker", "stream-template-preview", "ovl-preview", "<img", "<iframe", "stream-timing"]) {
       expect(closed, `closed row holds no ${needle}`).not.toContain(needle);
     }
     click(byTestId(editor(island), "stream-club-change"));
     const opened = html(scoreOf(island).editor as ReactElement);
-    expect(opened).toContain('data-testid="stream-template-picker"');
+    expect(templatesForSport("football"), "premise: one template, so the opened editor previews it rather than offering a pick").toHaveLength(1);
+    expect(opened).toContain('data-testid="stream-template-preview"');
     expect(opened.split('data-testid="ovl-preview"').length - 1, "one thumbnail per option the sport offers").toBe(templatesForSport("football").length);
     expect(opened).toContain('data-testid="stream-timing"');
   });
@@ -7499,7 +7598,7 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
   });
 
   it("Task 49: a match with its own choice and NO club default opens at once, with Override and the way back worded without a club; Use the default writes null for both fields in ONE save", () => {
-    const mine = templatesForSport("football").find((t) => t.id !== defaultTemplateFor("football"))!;
+    const mine = OTHER; // T1: the one storable style — a choice of its own (stored, not null)
     answerSettingsLikeTheRoute({ streamMode: null, overlayTemplate: mine.id, overlayDelayMs: 2500 }, [2]);
     const island = withClub(NONE, { overlayTemplate: mine.id, overlayDelayMs: 2500 });
     const t = editor(island);
@@ -7521,8 +7620,8 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
   // -> back — each state read from the row the organiser sees. Expected words come from the registry and the dictionary; the
   // seconds are typed from the rulebook (the match's stored 2.5 s, else the default: 3.1 s for a match, 0 s for a court).
   describe.each([false, true])("I1 sequence (court: %s)", (court) => {
-    // football offers two themes: the club's style (OTHER) is the non-default one, so the no-club match picks OTHER and the club match
-    // picks the sport's default — each a real change from where it starts.
+    // T1: football offers one style (the bug), so the picks below re-pick it: each is a real SAVE (the match's own, stored) whose
+    // row text cannot differ from the default's; the timing steps and the saves' bodies still move.
     const mine = OTHER;
     const mineLabel = m(resolveTemplate(mine.id, "football").labelKey as MessageKey);
     const defSecs = court ? "0.0" : (RELAY_OVERLAY_DELAY_DEFAULT_MS / 1000).toFixed(1);
@@ -7532,9 +7631,10 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
     const setTiming = (island: ReturnType<typeof openPanel>, ms: number | null) => timingProps(editor(island, court)).onSave(ms);
     const putsOf = () => apiV1.mock.calls.filter(([url, o]) => url.endsWith("/stream-settings") && o?.method === "PUT");
 
-    it("premise: the picks below are real changes", () => {
-      expect(mine.id).not.toBe(defaultTemplateFor("football"));
-      expect(defaultTemplateFor("football")).not.toBe(OTHER.id);
+    it("T1 premise: football offers one style, the bug, which is its default — so the picks below cannot change the style shown", () => {
+      expect(templatesForSport("football").map((t) => t.id)).toEqual(["bug"]);
+      expect(defaultTemplateFor("football")).toBe("bug");
+      expect(mine.id).toBe("bug");
     });
 
     it("no club default: the row reads the effective style and timing at every step, and Use the default returns to the default values", () => {
@@ -7597,16 +7697,18 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
     answerSettingsLikeTheRoute({ streamMode: null, overlayTemplate: null, overlayDelayMs: null }, [2]);
     const island = withClub(CLUB);
     click(byTestId(editor(island), "stream-club-change"));
-    const bar = templatesForSport("football").find((t) => t.id !== OTHER.id)!;
-    (propsOf(editor(island).find((el) => el.type === StreamTemplatePicker)!).onPick as (id: string) => void)(bar.id);
-    expect(apiV1).toHaveBeenLastCalledWith(`/api/v1/fixtures/${FIXTURE.id}/stream-settings`, { method: "PUT", json: { overlayTemplate: bar.id } });
-    expect(scoreOf(island).template).toBe(bar.id);
+    // T1: the one storable style — the pick is still the MATCH's own (stored 'bug' where it had none), though it equals the club's.
+    const pick = OTHER;
+    expect(scoreOf(island).template, "before the pick: no style of its own").toBeNull();
+    (propsOf(editor(island).find((el) => el.type === StreamTemplatePicker)!).onPick as (id: string) => void)(pick.id);
+    expect(apiV1).toHaveBeenLastCalledWith(`/api/v1/fixtures/${FIXTURE.id}/stream-settings`, { method: "PUT", json: { overlayTemplate: pick.id } });
+    expect(scoreOf(island).template).toBe(pick.id);
     expect(byTestId(editor(island), "stream-club-override-tag"), "an override now").toBeDefined();
     expect(byTestId(editor(island), "stream-club-override-title"), "an override now: the title is said").toBeDefined();
   });
 
   it("an override already stored: the box is open with its Override tag; Use club style writes null for BOTH fields in ONE save and the row stands alone again", async () => {
-    const mine = templatesForSport("football").find((t) => t.id !== OTHER.id)!;
+    const mine = OTHER; // T1: the one storable style, stored as the match's own
     answerSettingsLikeTheRoute({ streamMode: null, overlayTemplate: mine.id, overlayDelayMs: 2500 }, [2]);
     const island = withClub(CLUB, { overlayTemplate: mine.id, overlayDelayMs: 2500 });
     const t = editor(island);
@@ -7627,7 +7729,7 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
   });
 
   it("a failed Use club style puts the match's own choice back, with the way to retry — never a half-cleared override", async () => {
-    const own = templatesForSport("football").find((t) => t.id !== OTHER.id)!.id;
+    const own = OTHER.id; // T1: the one storable style — null at once, then 'bug' back
     const island = withClub(CLUB, { overlayTemplate: own, overlayDelayMs: 2500 });
     apiV1.mockReset();
     apiV1.mockRejectedValueOnce(new Error("offline"));
@@ -7638,8 +7740,10 @@ describe("Task 38: the match panel's club row, the override box and Use club sty
     expect(byTestId(editor(island), "stream-club-use"), "retry is there").toBeDefined();
   });
 
-  it("the OBS tab's link follows the chain: the club's style while the match has none, the match's own once it does, the sport's default with neither", () => {
-    const own = templatesForSport("football").find((t) => t.id !== OTHER.id)!.id;
+  // T1: one storable style — every link of the chain names the bug, so the link cannot show WHICH link chose it (T7 deletes this);
+  // what still witnesses is that each state of the chain yields a link carrying template=bug.
+  it("the OBS tab's link follows the chain (T1: every link names the bug): the club's style while the match has none, the match's own once it does, the sport's default with neither", () => {
+    const own = OTHER.id;
     const urlOf = (club: StreamPanelContext["clubStyle"], stored: { overlayTemplate: string | null; overlayDelayMs: number | null }) => {
       const island = open({ relayEntitled: true, composedAvailable: true, clubStyle: club, streamPrefs: { [FIXTURE.id]: { streamMode: null, ...stored, revision: 1 } } });
       return String(attr(byTestId(island.tree(), "stream-link")!, "value"));

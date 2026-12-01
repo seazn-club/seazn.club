@@ -28,12 +28,21 @@
 // the same reason.
 import { GAME_UNIT_SPORTS, disciplineLabel } from "@/lib/public-site";
 import type { OverlayMoment as W1OverlayMoment, OverlayMsg } from "@/lib/overlay-model";
+import type { OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
 import type { SponsorPlan, SponsorStyle } from "@/lib/sponsor-plan";
 import { SPONSOR_MOMENT_KIND_PREFIX, isSponsorMomentId, sponsorMomentId, sponsorMomentKind } from "@/lib/sponsor-moment-id";
 
 /** R4 S6 (spec 2026-10-27 §3.4): the queue's one ordering rule. A score moment always outranks a sponsor moment. */
 export type MomentPriority = "score" | "sponsor";
+
+/**
+ * Per-sport overlay T3 (R40 rule 2): the producers whose moments carry a SYNTHETIC seq — a position a redo re-derives
+ * unchanged (an over's `endOfOverSeq`, a batter's arrival, the toss's 0) rather than the ledger seq that raised them.
+ * Only these ids are ever forgotten by the queue, and only when the producer's live position falls below them. Each
+ * member registers ONE arm in `POSITION_OF` (lib/overlay-incoming.ts), which tsc holds complete.
+ */
+export type PositionProducer = "endOfOver" | "batterCard" | "toss";
 
 /**
  * Spec "Step two", plus `seq` — the React key and the queue's identity.
@@ -50,16 +59,47 @@ export interface OverlayMoment extends W1OverlayMoment {
    * How this graphic renders. Default / absent = W2 moment slab.
    * `endOfOver` and `toss` are structured cards (2026-09-12 design).
    */
-  graphic?: "slab" | "endOfOver" | "toss" | "sponsor";
+  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard";
   /** Per-item hold override (toss uses 8s). Absent → queue default (`OVERLAY_MOMENT_HOLD_MS`). */
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */
   endOfOver?: import("@/lib/overlay-cricket").OverlayClosedOver;
+  /** Per-sport overlay T6b (the out panel, T6a carry): a wicket's facts exactly as the wire carries them — the dismissed
+   *  batter's consent-resolved name and figures (the replay's), the ENGINE's dismissal kind, and the bowler (only where
+   *  the engine credits one) and fielder the wicket names. The cricket design draws its two lines from these and
+   *  re-derives nothing; `line` stays the legacy slab's sentence. Absent on every moment that is not a dismissal.
+   *  Each person is the wire's own `RecentPerson`, so the consent layer's `masked` marker rides with the name and a
+   *  design that shortens names leaves a masked one as it came (T6a review I2). */
+  out?: {
+    how: string;
+    batter?: import("@/lib/overlay-recent-types").RecentPerson;
+    runs?: number;
+    balls?: number;
+    bowler?: import("@/lib/overlay-recent-types").RecentPerson;
+    fielder?: import("@/lib/overlay-recent-types").RecentPerson;
+  };
+  /** Per-sport overlay T5 (r4-m3): the payload for `graphic: "batterCard"` — the arriving batter's batting ORDER; the
+   *  design draws that batter's line off the stage's cricket face (`cricketLive.batters`, by `order`). Never a person id. */
+  batterOrder?: number;
   /** R4 S6: what the queue ranks this moment as. ABSENT = "score": every moment built before sponsors existed (slabs,
    *  the end-of-over card, the toss) is a score moment without saying so. Only `sponsorMoments` writes "sponsor". */
   priority?: MomentPriority;
   /** Payload for `graphic: "sponsor"` — the plan's card (`SponsorPlan.cards` by id), its style and its break. */
-  sponsor?: { cardId: string; style: SponsorStyle; breakKind: string };
+  sponsor?: { cardId: string; style: SponsorStyle; breakKind: string; openedSeq?: number };
+  /** Per-sport overlay T3 (R40 rule 2). PRESENT = position-keyed: `seq` is the producer's synthetic position, and the
+   *  queue forgets this id once that producer's live position falls below it (an undo). ABSENT = ledger-keyed (a score
+   *  slab, a break sponsor, the innings card): `seq` is the ledger seq that raised it, which a void never returns and a
+   *  redo never reuses, so the id is NEVER forgotten (rule 1). */
+  retractBy?: PositionProducer;
+  /** Per-sport overlay T3 (R40 rule 4): the loader source this moment is derived from. ABSENT = "window" (the `priority`
+   *  precedent above): every slab. The over card, the toss and the innings and batter cards are "cricket"; sponsors are
+   *  "plan". The queue pulls an absent id only on a read where ITS source is known. */
+  source?: OverlaySource;
+  /** Per-sport overlay T3 (R58): the moment's FAMILY, stable when a correction changes its kind (a FOUR corrected to a
+   *  SIX stays `ball`). `momentsFor` stamps it from the rule's declared slot (`momentRule`); `.bis` / `.<i>` on an
+   *  event's later elements. ABSENT on sponsor, over-card, toss, innings and batter moments, whose id keeps its kind.
+   *  The queue's id is `${seq}:${slot ?? kind}` (`momentIdOf`). */
+  slot?: string;
 }
 
 /** The sponsor moment's kind prefix and queue-id test: the grammar's one authority is lib/sponsor-moment-id.ts. */
@@ -93,21 +133,36 @@ export function sponsorMoments(plan: SponsorPlan): OverlayMoment[] {
       kind: sponsorMomentKind(a.breakKind),
       graphic: "sponsor",
       priority: "sponsor",
+      source: "plan",
       // The W1 shape requires a headline and a tone; the sponsor card (S7) renders its own face, so these are the
       // card's name and the neutral slab tone, never painted as a slab.
       headline: card.name,
       tone: "led",
       holdMs: a.holdMs,
-      sponsor: { cardId: a.cardId, style: a.style, breakKind: a.breakKind },
+      sponsor: { cardId: a.cardId, style: a.style, breakKind: a.breakKind, ...(a.openedSeq === undefined ? {} : { openedSeq: a.openedSeq }) },
     });
   }
   return out;
 }
 
-export type MomentRule = (
+/** One rule's body: an event → the moment(s) it raises, or none. */
+export type MomentRuleFn = (
   ev: RecentEvent,
   ctx: { msg: OverlayMsg; sportKey: string; sides: readonly [string, string] },
 ) => OverlayMoment | readonly OverlayMoment[] | null;
+
+/** Per-sport overlay T3 (R58): a rule and the SLOT it declares — the moment family its output belongs to, whatever
+ *  kind the payload makes it. A correction that turns a FOUR into a SIX keeps the slot (`ball`), so the queue's id
+ *  (`${seq}:${slot}`) is the same moment and never re-airs. */
+export interface MomentRule {
+  readonly slot: string;
+  readonly fn: MomentRuleFn;
+}
+
+/** Declares a rule's slot next to the rule (R58). */
+export function momentRule(slot: string, fn: MomentRuleFn): MomentRule {
+  return { slot, fn };
+}
 
 const name = (ev: RecentEvent): string | undefined => ev.payload.person?.name;
 
@@ -150,7 +205,7 @@ export const doubleBeat = (moment: OverlayMoment): readonly [OverlayMoment, Over
   { ...moment, kind: `${moment.kind}.bis` },
 ];
 
-const ball: MomentRule = (ev, { msg }) => {
+const ball: MomentRuleFn = (ev, { msg }) => {
   const p = ev.payload;
   if (p.wicketKind !== undefined) {
     const key = WICKET_KEYS[p.wicketKind];
@@ -174,10 +229,18 @@ const ball: MomentRule = (ev, { msg }) => {
         : who !== undefined && figures !== undefined
           ? `${who} ${figures.runs} (${figures.balls})`
           : (kind ?? who);
+    const out: NonNullable<OverlayMoment["out"]> = {
+      how: p.wicketKind,
+      ...(p.person === undefined ? {} : { batter: p.person }),
+      ...(figures === undefined ? {} : { runs: figures.runs, balls: figures.balls }),
+      ...(p.bowler === undefined ? {} : { bowler: p.bowler }),
+      ...(p.fielder === undefined ? {} : { fielder: p.fielder }),
+    };
     return doubleBeat({
       kind: "wicket",
       headline: msg("overlay.moment.out"),
       ...(line === undefined ? {} : { line }),
+      out,
       tone: "dismissal",
       seq: ev.seq,
     });
@@ -242,7 +305,7 @@ export const GOAL_KIND_KEYS: Readonly<Record<string, string>> = {
  * template so a locale can reorder the two halves; a `[label, who].join(" · ")`
  * here would freeze the order in code for every language at once.
  */
-const goal: MomentRule = (ev, { msg }) => {
+const goal: MomentRuleFn = (ev, { msg }) => {
   const who = name(ev);
   const kind = ev.payload.penalty === true ? "penalty" : ev.payload.kind;
   const key = typeof kind === "string" ? GOAL_KIND_KEYS[kind] : undefined;
@@ -281,7 +344,7 @@ const CARDS: Readonly<Record<string, { key: string; tone: OverlayMoment["tone"] 
 
 /** Football reads `colour`; the period kernel reads `class`. Same slab. */
 const card =
-  (field: "colour" | "class"): MomentRule =>
+  (field: "colour" | "class"): MomentRuleFn =>
   (ev, { msg }) => {
     const value = ev.payload[field];
     if (value === undefined) return null;
@@ -312,7 +375,7 @@ const PENALTY_TONE: Readonly<Record<string, OverlayMoment["tone"]>> = {
   game_misconduct: "dismissal",
   match: "dismissal",
 };
-const penalty: MomentRule = (ev, { msg }) => {
+const penalty: MomentRuleFn = (ev, { msg }) => {
   const cls = ev.payload.class;
   if (cls === undefined) return null;
   const tone = PENALTY_TONE[cls];
@@ -329,7 +392,7 @@ const penalty: MomentRule = (ev, { msg }) => {
 
 /** The one tennis point worth a slab on its own. `meta.kind` is the SHOT type,
  *  which the server projects to `payload.kind`. */
-const ace: MomentRule = (ev, { msg }) =>
+const ace: MomentRuleFn = (ev, { msg }) =>
   ev.payload.kind === "ace"
     ? {
         kind: "ace",
@@ -347,7 +410,7 @@ const ace: MomentRule = (ev, { msg }) =>
  * `fresh` is the whole guard. A deuce fought out over ten points is ONE match
  * point arriving, not ten slabs.
  */
-const pointState: MomentRule = (ev, { msg, sportKey }) => {
+const pointState: MomentRuleFn = (ev, { msg, sportKey }) => {
   const ps = ev.derived?.pointState;
   if (ps === undefined || !ps.fresh) return null;
   const key =
@@ -361,7 +424,7 @@ const pointState: MomentRule = (ev, { msg, sportKey }) => {
   return { kind: `point.${ps.kind}`, headline: msg(key), tone: "led", seq: ev.seq };
 };
 
-const setWon: MomentRule = (ev, { msg, sportKey, sides }) => {
+const setWon: MomentRuleFn = (ev, { msg, sportKey, sides }) => {
   const s = ev.derived?.setWon;
   if (s === undefined) return null;
   const unitIsGame = GAME_UNIT_SPORTS.has(sportKey);
@@ -386,19 +449,25 @@ const setWon: MomentRule = (ev, { msg, sportKey, sides }) => {
  * SET POINT and SET {n} with no per-sport branch anywhere — which is the whole
  * reason the unit lives in one shared set.
  */
+// R58: each rule's slot, declared once here and shared wherever the rule is (a FOUR, a SIX and a wicket are all `ball`).
+const BALL = momentRule("ball", ball);
+const GOAL = momentRule("goal", goal);
+const SET_WON = momentRule("setWon", setWon);
+const POINT_STATE = momentRule("pointState", pointState);
+
 export const MOMENT_RULES: Readonly<Record<string, Readonly<Record<string, MomentRule>>>> = {
-  cricket: { "cricket.ball": ball, "cricket.superover.ball": ball },
-  football: { "football.goal": goal, "football.card": card("colour") },
-  hockey: { "hockey.goal": goal, "hockey.suspension.start": card("class") },
-  icehockey: { "icehockey.goal": goal, "icehockey.suspension.start": penalty },
+  cricket: { "cricket.ball": BALL, "cricket.superover.ball": BALL },
+  football: { "football.goal": GOAL, "football.card": momentRule("card", card("colour")) },
+  hockey: { "hockey.goal": GOAL, "hockey.suspension.start": momentRule("card", card("class")) },
+  icehockey: { "icehockey.goal": GOAL, "icehockey.suspension.start": momentRule("penalty", penalty) },
   tennis: {
-    "tennis.point": ace,
-    "derived.setWon": setWon,
-    "derived.pointState": pointState,
+    "tennis.point": momentRule("ace", ace),
+    "derived.setWon": SET_WON,
+    "derived.pointState": POINT_STATE,
   },
-  badminton: { "derived.setWon": setWon, "derived.pointState": pointState },
-  tabletennis: { "derived.setWon": setWon, "derived.pointState": pointState },
-  volleyball: { "derived.setWon": setWon, "derived.pointState": pointState },
+  badminton: { "derived.setWon": SET_WON, "derived.pointState": POINT_STATE },
+  tabletennis: { "derived.setWon": SET_WON, "derived.pointState": POINT_STATE },
+  volleyball: { "derived.setWon": SET_WON, "derived.pointState": POINT_STATE },
   boardgame: {},
   carrom: {},
   generic: {},
@@ -457,7 +526,10 @@ export function momentsFor(
   if (rules === undefined) return [];
   const ctx = { msg, sportKey, sides };
   const out: OverlayMoment[] = [];
-  for (const ev of [...recent].sort((a, b) => a.seq - b.seq)) {
+  for (const recorded of [...recent].sort((a, b) => a.seq - b.seq)) {
+    // R56: a corrected event is the SAME moment as the one it replaced — every rule reads it at its ROOT's seq, and the
+    // mount filter compares the root too, so the correction of an event the page mounted past stages nothing.
+    const ev = recorded.rootSeq === undefined ? recorded : { ...recorded, seq: recorded.rootSeq };
     if (ev.seq <= sinceSeq) continue;
     const candidates = [
       rules[ev.type],
@@ -465,15 +537,17 @@ export function momentsFor(
       ev.derived?.pointState === undefined ? undefined : rules["derived.pointState"],
     ];
     for (const rule of candidates) {
-      const moment = rule?.(ev, ctx);
-      if (moment === null || moment === undefined) continue;
+      const raised = rule?.fn(ev, ctx);
+      if (raised === null || raised === undefined) continue;
       // `Array.isArray` does not exclude `readonly T[]` from `T | readonly T[]`
       // in the else branch — narrow via explicit branch assignment.
-      if (Array.isArray(moment)) {
-        out.push(...moment);
-      } else {
-        out.push(moment as OverlayMoment);
-      }
+      const list: readonly OverlayMoment[] = Array.isArray(raised) ? raised : [raised as OverlayMoment];
+      // R58: the rule's slot on its first element; a `doubleBeat`'s second beat is `${slot}.bis`, any other later
+      // element `${slot}.${i}` — so one event's moments keep distinct ids, and each keeps its id across a kind change.
+      list.forEach((m, i) => {
+        const slot = i === 0 ? rule!.slot : m.kind.endsWith(".bis") ? `${rule!.slot}.bis` : `${rule!.slot}.${i}`;
+        out.push({ ...m, slot });
+      });
     }
   }
   return out;

@@ -6,15 +6,19 @@
 //   GALLERY_DIR=/tmp/ovl-before PLAYWRIGHT_BASE=http://localhost:PORT E2E_PROD_TARGET=1 \
 //     pnpm exec playwright test --project=gallery e2e/overlay-readability.capture.ts
 //
-// What it shoots: the two default scorebugs at the size they are authored at (1920×1080), live and ended — cricket on
-// the bar, badminton on the bug — through the `?style=` alias, which both the base and the branch read, so the before
-// and after pictures come from the same URL. The phone frames (844×475 landscape, 390×219 portrait: the size a viewer
+// What it shoots: two sports' scorebugs at the size they are authored at (1920×1080), live and ended — cricket and
+// badminton, each on its sport's ONE design (per-sport overlay T1: the bar is gone, and the page reads no `?style=` or
+// `?template=`, so both are shot through the plain URL — on a pre-T1 base build that URL draws each sport's old
+// default, cricket's bar). Since T6b step 5 the two sports draw DIFFERENT designs: cricket its own (the strip, its
+// plate and its Result scene — `designs/cricket/`), badminton the legacy bug (and its slate). `shoot` is told which
+// and asserts that design's own DOM, so a cricket capture that quietly fell back to the bug fails here, not in review.
+// The phone frames (844×475 landscape, 390×219 portrait: the size a viewer
 // watching the broadcast in a phone's YouTube app sees the 1920 canvas at) are the same captures scaled down by the
 // browser itself, through a 1920-wide canvas transformed into a frame-sized box — never a resized PNG.
 //
 // With `OVERLAY_GALLERY=1` (a build that has `/admin/overlay-gallery`, i.e. the branch), it also shoots the staff gallery
-// at 1280 — the `/admin` width — at each of its three frames, one crop per template × sport of the live cell, plus the
-// warming and ended cells of the two default pairs (cricket on the bar, badminton on the bug): spec step 14. R4 S7 adds
+// at 1280 — the `/admin` width — at each of its three frames, one crop per sport's design of the live cell, plus the
+// warming and ended cells of cricket and badminton: spec step 14. R4 S7 adds
 // the sponsor cards: every sponsor-slot cell (a live cell, so the live set already holds it) and every scene-carousel
 // cell, shot with CSS animations finished so a showing that rotates mid-shot is photographed in place.
 //
@@ -52,15 +56,33 @@ async function anon(page: Page): Promise<Page> {
   return ctx.newPage();
 }
 
+/** The design a capture is of: the legacy bug (every sport but cricket) or cricket's own (T6b step 5). */
+type Design = "bug" | "cricket";
+
+/** The DOM that says which design is on screen, and the card a decided match raises, per design — read off the
+ *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the bug's `ovl-bug` and `ovl-slate`). */
+async function expectDesign(page: Page, design: Design, state: "live" | "ended"): Promise<void> {
+  const root = page.getByTestId("ovl-root");
+  await expect(root).toHaveAttribute("data-design", "default");
+  if (design === "cricket") {
+    await expect(page.getByTestId("cricket-design"), "cricket draws its own design").toHaveCount(1);
+    await expect(page.getByTestId("cricket-strip"), "its strip is the scorebug").toHaveCount(1);
+    await expect(page.locator(".ovl-bug"), "and not the legacy bug").toHaveCount(0);
+    if (state === "ended") await expect(page.getByTestId("cricket-scene")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
+    else await expect(page.getByTestId("cricket-scene")).toHaveCount(0);
+  } else {
+    await expect(page.locator(".ovl-bug"), "the legacy bug is drawn").toHaveCount(1);
+    await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
+    if (state === "ended") await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
+    else await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
+  }
+}
+
 /** Shoots the overlay at 1920×1080, then the same page scaled into each phone frame. */
-async function shoot(page: Page, url: string, name: string, state: "live" | "ended"): Promise<void> {
+async function shoot(page: Page, url: string, name: string, state: "live" | "ended", design: Design): Promise<void> {
   await page.goto(url);
   await expect(page.getByTestId("ovl-root")).toHaveCount(1);
-  if (state === "ended") {
-    await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
-  } else {
-    await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
-  }
+  await expectDesign(page, design, state);
   await page.evaluate(() => document.fonts.ready);
   // Let every entrance transition finish: a motion frame photographs like a layout defect.
   await page.waitForTimeout(1_500);
@@ -97,13 +119,12 @@ test.beforeAll(() => {
   if (DIR) mkdirSync(DIR, { recursive: true });
 });
 
-test("cricket on the bar: live, then ended", async ({ page }) => {
+test("cricket: live, then ended", async ({ page }) => {
   test.setTimeout(240_000);
-  // Live: the rostered over (a single, a four, a wide, a wicket) — the bar's crease band and this-over glyphs.
+  // Live: the rostered over (a single, a four, a wide, a wicket) — cricket's strip: its batters, plate and bowler.
   const live = await seedCricketOverlayFixture(page);
   const viewer = await anon(page);
-  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}?style=bar`, "cricket-bar-live", "live");
-  await expect(viewer.locator(".ovl-bar")).toHaveCount(1);
+  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "cricket-live", "live", "cricket");
 
   // Ended: a T20 decided by its second innings' summary (the undo e2e's own deciding write).
   const ended = await seedUndoOverlayFixture(page, {
@@ -114,11 +135,11 @@ test("cricket on the bar: live, then ended", async ({ page }) => {
   });
   await sendEvent(page.request, ended.fixtureId, "cricket.innings.summary", { runs: 168, wickets: 5, legalBalls: 120 });
   await sendEvent(page.request, ended.fixtureId, "cricket.innings.summary", { runs: 141, wickets: 9, legalBalls: 120 });
-  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}?style=bar`, "cricket-bar-ended", "ended");
+  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "cricket-ended", "ended", "cricket");
   await viewer.context().close();
 });
 
-test("badminton on the bug: live, then ended", async ({ page }) => {
+test("badminton: live, then ended", async ({ page }) => {
   test.setTimeout(240_000);
   const rally = (fixtureId: string, wonBy: string) => sendEvent(page.request, fixtureId, "badminton.rally", { wonBy });
 
@@ -141,8 +162,7 @@ test("badminton on the bug: live, then ended", async ({ page }) => {
   await rally(live.fixtureId, live.awayEntrantId);
   await rally(live.fixtureId, live.awayEntrantId);
   const viewer = await anon(page);
-  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}?style=bug`, "badminton-bug-live", "live");
-  await expect(viewer.locator(".ovl-bug")).toHaveCount(1);
+  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "badminton-live", "live", "bug");
 
   // Ended: home wins 11-7, 11-9.
   const ended = await seedUndoOverlayFixture(page, {
@@ -162,11 +182,11 @@ test("badminton on the bug: live, then ended", async ({ page }) => {
   }
   await rally(ended.fixtureId, ended.homeEntrantId);
   await rally(ended.fixtureId, ended.homeEntrantId);
-  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}?style=bug`, "badminton-bug-ended", "ended");
+  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "badminton-ended", "ended", "bug");
   await viewer.context().close();
 });
 
-test("the staff gallery at each frame: one crop per template × sport (live), and the default pairs' cards", async ({ page }) => {
+test("the staff gallery at each frame: one crop per sport's design (live), and cricket's and badminton's cards", async ({ page }) => {
   test.skip(!WITH_GALLERY, "OVERLAY_GALLERY=1 on a build that has /admin/overlay-gallery");
   test.setTimeout(600_000);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -190,10 +210,11 @@ test("the staff gallery at each frame: one crop per template × sport (live), an
     const wanted = [
       ...new Set([
         ...(await live.evaluateAll(keysOf)),
-        "bar|cricket|live|warming",
-        "bar|cricket|live|ended",
-        "bug|badminton|live|warming",
-        "bug|badminton|live|ended",
+        // Keys are `<design>|<sport>|…` (gallery-matrix.ts); every sport's design is `default` since per-sport overlay T1.
+        "default|cricket|live|warming",
+        "default|cricket|live|ended",
+        "default|badminton|live|warming",
+        "default|badminton|live|ended",
         ...carouselKeys,
       ]),
     ];

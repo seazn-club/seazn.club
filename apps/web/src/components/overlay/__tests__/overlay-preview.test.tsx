@@ -3,10 +3,11 @@
 // what is asserted is the markup a browser receives.
 //
 // The no-network half is a seam with two ends: the preview must ASK for a snapshot-only stage, and the stage must
-// HONOUR it by handing the live-fixture hook a fetcher that never leaves the page. `useLiveFixture` is wrapped (never
-// replaced — the real hook still runs) so the fetcher the stage hands it can be called here: under `environment: "node"`
-// no effect runs, so the hook itself never would. The browser end — zero fixture requests across every gallery cell —
-// is `e2e/overlay-gallery.spec.ts` check 6.
+// HONOUR it by handing the live module (`useOverlayLive`, every host's since the per-sport overlay T2) I/O that never
+// leaves the page: no channel, and a read that hands back the snapshot. `useOverlayLive` is wrapped (never replaced —
+// the real hook still runs) so the I/O the stage hands it can be called here: under `environment: "node"` no effect
+// runs, so the hook itself never would. The browser end — zero fixture requests across every gallery cell — is
+// `e2e/overlay-gallery.spec.ts` check 6.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { readFileSync } from "node:fs";
@@ -18,17 +19,24 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { OverlayPreview, type OverlayPreviewProps } from "../overlay-preview";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OVERLAY_TEMPLATES } from "../template-registry";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
+import { readOverlay, type ChannelEvents, type OverlayLiveTarget } from "../live/overlay-live-transport";
 
-type HookOptions = { fetcher?: (fixtureId: string) => Promise<OverlayLiveData> };
-const hookCalls = vi.hoisted(() => [] as { fixtureId: string; options: unknown }[]);
-vi.mock("@/components/public-site/match-centre/use-live-fixture", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/components/public-site/match-centre/use-live-fixture")>();
+/** Per-sport overlay T1: the preview takes no template — the sport picks the design. Swept over every sport the design
+ *  table declares, so a sport added there is previewed here with no edit. */
+const SPORTS = Object.keys(DESIGN_BY_SPORT);
+
+type LiveOverrides = Partial<import("../live/use-overlay-live").OverlayLiveDeps> | undefined;
+const hookCalls = vi.hoisted(() => [] as { target: OverlayLiveTarget; overrides: unknown }[]);
+vi.mock("../live/use-overlay-live", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../live/use-overlay-live")>();
   return {
     ...real,
-    useLiveFixture: (...args: Parameters<typeof real.useLiveFixture>) => {
-      hookCalls.push({ fixtureId: args[0], options: args[3] });
-      return real.useLiveFixture(...args);
+    useOverlayLive: (...args: Parameters<typeof real.useOverlayLive>) => {
+      const { seedLastSeq: _seed, ...target } = args[0];
+      void _seed;
+      hookCalls.push({ target, overrides: args[1] });
+      return real.useOverlayLive(...args);
     },
   };
 });
@@ -71,7 +79,6 @@ const LIVE: OverlayLiveData = {
 const MOMENT: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Ada Okafor", tone: "led", seq: 7 };
 
 const props = (over: Partial<OverlayPreviewProps>): OverlayPreviewProps => ({
-  template: "bug",
   sportKey: "football",
   scene: "live",
   snapshot: LIVE,
@@ -87,23 +94,21 @@ const props = (over: Partial<OverlayPreviewProps>): OverlayPreviewProps => ({
 });
 
 describe("OverlayPreview", () => {
-  it("for every template: its root, its template and scene, the stage's data-style, and the frame's scale", () => {
+  it("for every sport: its root names the sport's design and the scene, the stage names the design, and the frame's scale", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
-      const html = renderToStaticMarkup(<OverlayPreview {...props({ template: def.id })} />);
-      expect(html, def.id).toContain('data-testid="ovl-preview"');
-      expect(html, def.id).toContain(`data-template="${def.id}"`);
-      expect(html, def.id).toContain('data-scene="live"');
-      expect(html, def.id).toContain(`data-style="${def.id}"`);
+    for (const sportKey of SPORTS) {
+      const id = designFor(sportKey).id;
+      const html = renderToStaticMarkup(<OverlayPreview {...props({ sportKey })} />);
+      expect(html, sportKey).toMatch(new RegExp(`data-testid="ovl-preview" data-design="${id}" data-scene="live"`));
+      // The stage's own root carries the same design: the preview draws what the OBS page draws.
+      expect(html, sportKey).toMatch(new RegExp(`data-testid="ovl-root"[^>]*data-design="${id}"`));
       // 390 / 1920, the frame's own ratio — the whole 1920×1080 canvas, scaled, never cropped.
-      expect(html, def.id).toContain(`scale(${390 / 1920})`);
+      expect(html, sportKey).toContain(`scale(${390 / 1920})`);
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
-    // The registry's own size (review, PR #974): a third template is swept here with no edit; ≥ 2 is the floor the
-    // spec's bar and bug set, so an emptied registry still fails.
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
-    expect(checked).toBeGreaterThanOrEqual(2);
+    console.log(`sports checked: ${checked}`);
+    expect(checked).toBe(SPORTS.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("the frame's height is width × 1080 / 1920", () => {
@@ -113,18 +118,18 @@ describe("OverlayPreview", () => {
     expect(html).toContain(`scale(${844 / 1920})`);
   });
 
-  it("asks for a snapshot-only stage: no realtime, no purpose, no key", () => {
+  it("asks for a snapshot-only stage: no realtime, no key", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
-      const stage = stageElementOf(OverlayPreview(props({ template: def.id })));
-      expect(stage.props.snapshotOnly, def.id).toBe(true);
-      expect(stage.props.realtime, def.id).toBe(false);
-      expect(stage.props.realtimePurpose, def.id).toBeUndefined();
-      expect(stage.props.overlayKey, def.id).toBeUndefined();
+    for (const sportKey of SPORTS) {
+      const stage = stageElementOf(OverlayPreview(props({ sportKey })));
+      expect(stage.props.snapshotOnly, sportKey).toBe(true);
+      expect(stage.props.realtime, sportKey).toBe(false);
+      expect(stage.props.overlayKey, sportKey).toBeUndefined();
+      expect(stage.props.sportKey, sportKey).toBe(sportKey);
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
+    console.log(`sports checked: ${checked}`);
+    expect(checked).toBe(SPORTS.length);
     expect(checked).toBeGreaterThan(0);
   });
 
@@ -134,29 +139,33 @@ describe("OverlayPreview", () => {
     expect(stageElementOf(OverlayPreview(props({}))).props.slateMeta).toBeUndefined();
   });
 
-  it("the stage it draws hands the live-fixture hook a fetcher that returns the snapshot and never calls fetch", async () => {
+  it("the stage it draws hands the live module no channel and a read that returns the snapshot — fetch is never called", async () => {
     const fetchSpy = vi.fn(async () => new Response("{}"));
     vi.stubGlobal("fetch", fetchSpy);
     renderToStaticMarkup(<OverlayPreview {...props({})} />);
     expect(hookCalls.length, "anti-vacuity: the stage reached the hook").toBeGreaterThan(0);
+    const events: ChannelEvents = { changed: () => {}, heard: () => {}, joined: () => {}, left: () => {} };
     for (const call of hookCalls) {
-      const fetcher = (call.options as HookOptions).fetcher;
-      expect(typeof fetcher, call.fixtureId).toBe("function");
-      await expect(fetcher!(call.fixtureId)).resolves.toBe(LIVE);
+      const deps = call.overrides as LiveOverrides;
+      expect(typeof deps?.read, call.target.fixtureId).toBe("function");
+      expect(typeof deps?.connect, call.target.fixtureId).toBe("function");
+      await expect(deps!.read!(call.target)).resolves.toBe(LIVE);
+      await expect(deps!.connect!(call.target, events), "no channel for a preview").rejects.toThrow();
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("…the positive pair: a stage WITHOUT snapshotOnly hands the hook a fetcher that does go to the network", async () => {
-    const fetchSpy = vi.fn(async () => new Response(JSON.stringify(LIVE), { status: 200 }));
+  it("…the positive pair: a stage WITHOUT snapshotOnly hands the hook no overrides, and its default read goes to the network", async () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: LIVE }), { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const stage = stageElementOf(OverlayPreview(props({})));
     const { snapshotOnly: _omit, ...live } = stage.props;
     void _omit;
     renderToStaticMarkup(<OverlayStage {...live} />);
     expect(hookCalls.length).toBeGreaterThan(0);
-    const fetcher = (hookCalls.at(-1)!.options as HookOptions).fetcher!;
-    await fetcher(hookCalls.at(-1)!.fixtureId).catch(() => undefined);
+    const last = hookCalls.at(-1)!;
+    expect(last.overrides, "a page's live module runs on its real I/O").toBeUndefined();
+    await readOverlay(last.target).catch(() => undefined);
     expect(fetchSpy).toHaveBeenCalled();
   });
 

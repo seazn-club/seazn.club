@@ -14,6 +14,7 @@ import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 import { SIGNAL_SPONSOR_START, sponsorLine } from "@/lib/overlay-compositor";
 import { CAROUSEL_STYLE } from "@/components/overlay/sponsor-card";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
+import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
 import { credentialKeyOf } from "@/server/api-v1/capture-http";
 import { OverlayAiringRefusal, OverlayAiringsRecorded } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
@@ -216,7 +217,10 @@ describe.skipIf(!HAS_DB)("POST /public/fixtures/{id}/overlay/airings — the wir
   it("200 is the bare {written, refused, why} — never startsWritten — and every answer of this file is private, no-store (count reported)", async () => {
     const p = await rig();
     await p.session();
-    const res = await call(p.fixtureId, batch([start(p.sponsorId, 1), { ...start(p.sponsorId, 2), style: "chip" }]), { auth: bearer(p.key) });
+    // A style no look has (was "chip" until per-sport overlay T4 made the chip a look; rebase onto #1339).
+    const unknownStyle = "ticker";
+    expect(SPONSOR_STYLES as readonly string[], "premise: no look is called this").not.toContain(unknownStyle);
+    const res = await call(p.fixtureId, batch([start(p.sponsorId, 1), { ...start(p.sponsorId, 2), style: unknownStyle }]), { auth: bearer(p.key) });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ written: 1, refused: 1, why: ["invalid_item"] });
     expect(Object.keys(res.body).sort()).toEqual(["refused", "why", "written"]);

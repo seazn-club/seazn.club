@@ -17,6 +17,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { sql, statementCount } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { PROGRAMME_PHASES, type ProgrammePhaseWire } from "@/lib/relay-phase";
+import { FIXTURE_CHANGED_EVENT } from "@/lib/realtime-events";
+import { subscribeE2eBus } from "@/lib/e2e-realtime-bus";
+import { flushDeferred } from "@/lib/deferred";
 import { STREAM_POLL_MS } from "@/lib/stream-session-view";
 import { StreamLostCountdown } from "@/server/api-v1/schemas";
 import {
@@ -2237,5 +2240,42 @@ describe.skipIf(!HAS_DB)("R2008: a COMPOSED live stream whose camera is gone for
       cheap++;
     }
     expect(cheap, "anti-vacuity").toBeGreaterThanOrEqual(2);
+  });
+});
+
+// Per-sport overlay T2 (I10, m9): with the overlay's poll gone, the compositor's programme phase reaches a page only by a
+// push. The beat that CHANGES the stored phase — any change, not only the `programmePhaseRowMatters` subset the event log
+// keeps — publishes one fixture message after its transaction commits; a beat on the stored phase publishes none. Heard
+// on the e2e bus, the tap `broadcast()` makes first (no Realtime here: REALTIME_PUBLISH off, the bridge flag on).
+describe.skipIf(!HAS_DB)("per-sport overlay T2: a stored programme-phase change nudges the fixture channel", () => {
+  it("a recorded phase change publishes one fixture message; an unchanged phase publishes none", async () => {
+    vi.stubEnv("E2E_REALTIME_BRIDGE", "1");
+    vi.stubEnv("FLY_APP_NAME", "");
+    vi.stubEnv("REALTIME_PUBLISH", "off");
+    const r = await rig({ mode: "composed" });
+    const token = r.runner.created[0]!.jobToken;
+    const heard: string[] = [];
+    const off = subscribeE2eBus(`fixture:${r.fixtureId}`, (m) => heard.push(m.event), () => {});
+    const beat = async (phase: ProgrammePhaseWire | null) => {
+      r.tick(1_000);
+      await heartbeat(r.sessionId, token, phase === null ? { state: "playing" } : { state: "playing", programmePhase: phase }, r.deps);
+      await flushDeferred(); // the nudge is the beat's tail work (T2 review m2), never on its reply path
+    };
+    try {
+      // The sequence, each step's expected count typed: null → live (a change), live (none), live → frozen (a change the
+      // event log calls a blip and keeps no row for), frozen (none), → no phase reported (a change), none again (none).
+      const steps: [ProgrammePhaseWire | null, number][] = [["live", 1], ["live", 1], ["frozen", 2], ["frozen", 2], [null, 3], [null, 3]];
+      let checked = 0;
+      for (const [phase, want] of steps) {
+        await beat(phase);
+        expect(heard.filter((e) => e === FIXTURE_CHANGED_EVENT), `after a beat on ${phase}`).toHaveLength(want);
+        checked++;
+      }
+      expect(checked, "every step ran").toBe(steps.length);
+      expect(heard.every((e) => e === FIXTURE_CHANGED_EVENT), "fixture messages only").toBe(true);
+    } finally {
+      off();
+      vi.unstubAllEnvs();
+    }
   });
 });

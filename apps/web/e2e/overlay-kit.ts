@@ -30,6 +30,15 @@ import {
   seedRosteredFixture,
   setBoolEntitlementOverrideSql,
 } from "./helpers";
+import { KEEPALIVE_MS } from "../src/lib/realtime-events";
+
+/**
+ * ONE budget for every overlay change that arrives by push (per-sport overlay T2, Step 0b, I-3): since T2 no host polls
+ * (the page reads once on a join and once per `changed`), so every overlay wait that was a poll's interval is this. A
+ * change that takes longer than one keepalive period to paint is no faster than proof of life, so it is not a push.
+ * Derived from the declaration (`KEEPALIVE_MS`, `lib/realtime-events.ts`), never typed (AGENTS.md #20).
+ */
+export const PUSH_STEP_MS = KEEPALIVE_MS;
 
 /** `_THEMES.md` §2a / `lib/overlay-model.ts`'s `DISCIPLINE_CLASS_TONE`: hockey
  *  is the ONLY sport that reaches all three chip tones, and it reaches each

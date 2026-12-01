@@ -5,14 +5,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import { createOverlayChannelConnector, type ChannelEvents } from "../overlay-live-transport";
+import { OVERLAY_REALTIME_PURPOSE, realtimeTokenPath } from "@/components/public-site/live-score-data";
+import { FIXTURE_CHANGED_EVENT, SPONSORS_CHANGED_EVENT } from "@/lib/realtime-events";
+import { createOverlayChannelConnector, type ChannelEvents, type OverlayLiveTarget } from "../overlay-live-transport";
+import { mintOverlayToken } from "../overlay-token-mint";
 import { useOverlayLive, type OverlayLiveDeps } from "../use-overlay-live";
 import { ApiError } from "@/lib/client";
 import { tokenClock } from "../overlay-token-life";
 import { expOf, fakeJwt, fakeMint, fakeRealtime, REJOIN_AFTER_MS } from "./fake-realtime";
 
 const NOW = 1_700_000_000_000;
-const TARGET = { fixtureId: "f1", overlayKey: "k1" };
+const TARGET = { fixtureId: "f1", host: "phone" as const, overlayKey: "k1" };
+const HOST_TARGETS: Record<OverlayLiveTarget["host"], OverlayLiveTarget> = {
+  phone: { fixtureId: "f1", host: "phone", overlayKey: "phone-key" },
+  browser: { fixtureId: "f1", host: "browser", overlayKey: "obs-key" },
+  compositor: { fixtureId: "f1", host: "compositor", relay: { sid: "s-1", st: "st-1" } },
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
@@ -39,46 +47,85 @@ function connectWith(lifeSec: number) {
   return { rt, mint, connect };
 }
 
-type P = { deps: Partial<OverlayLiveDeps> };
-function Probe({ deps }: P) {
-  const live = useOverlayLive({ ...TARGET, host: "phone" }, deps);
+type P = { deps: Partial<OverlayLiveDeps>; target?: OverlayLiveTarget };
+function Probe({ deps, target = TARGET }: P) {
+  const live = useOverlayLive({ ...target, seedLastSeq: null }, deps);
   return <i data-health={live.health} data-seq={live.data ? String(live.data.lastSeq) : "none"} />;
 }
 
 describe("the overlay channel's token", () => {
-  it("a session longer than the token's life keeps receiving changes with no timed read", async () => {
-    const LIFE_SEC = 3600; // the route's mint life today; the client must not depend on it (next test uses another)
-    const { rt, mint, connect } = connectWith(LIFE_SEC);
-    const server = { seq: 0 };
-    const read = vi.fn(async () => data(server.seq));
-    const titles: string[] = [];
-    const island = renderIsland<P>(Probe, { deps: { read, connect, setTitle: (t) => titles.push(t) } });
-    await settle();
-    await settle();
-
-    // A change every 7 minutes for 3 h 30 m: past three token lives.
-    const MATCH_MS = 3.5 * 3600_000;
-    const EVERY_MS = 7 * 60_000;
-    let published = 0;
-    for (let t = EVERY_MS; t <= MATCH_MS; t += EVERY_MS) {
-      await vi.advanceTimersByTimeAsync(EVERY_MS);
-      server.seq += 1;
-      if (rt.publish()) published += 1;
+  // Step 9 (per-sport overlay T2, I-4): the case runs on every host, its mint the REAL `mintOverlayToken` over a stubbed
+  // `fetch` that answers 3 600 s tokens (the route's `mintPublicFixtureToken` life), so each re-mint is asked with THAT
+  // host's credentials. Past the token's life each host is also sent one FIXTURE_CHANGED_EVENT and one
+  // SPONSORS_CHANGED_EVENT: both filters are proven on the re-minted channel, not whichever registered last.
+  let tokenHosts = 0;
+  for (const host of ["phone", "browser", "compositor"] as const) {
+    it(`${host}: a session longer than the token's life keeps receiving changes with no timed read`, async () => {
+      const LIFE_SEC = 3600; // the route's mint life today; the client must not depend on it (next test uses another)
+      const target = HOST_TARGETS[host];
+      const urls: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          urls.push(url);
+          const iat = Math.floor(Date.now() / 1000);
+          return new Response(JSON.stringify({ ok: true, data: { token: fakeJwt(iat, iat + LIFE_SEC), channel: "fixture:f1" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }),
+      );
+      const rt = fakeRealtime();
+      const connect = createOverlayChannelConnector({ mint: mintOverlayToken, client: async () => rt.client, now: () => Date.now() });
+      const server = { seq: 0 };
+      const read = vi.fn(async () => data(server.seq));
+      const titles: string[] = [];
+      const island = renderIsland<P>(Probe, { target, deps: { read, connect, setTitle: (t) => titles.push(t) } });
       await settle();
-    }
-    const changes = MATCH_MS / EVERY_MS;
-    expect(changes, "the match has changes to deliver").toBe(30);
-    expect(published, "every change found a joined channel: none was published to a closed one").toBe(changes);
-    expect(rt.log.closedByServer, "the server never closed the channel for an expired token").toBe(0);
-    expect(rt.log.joins.length, "one join, never a rejoin").toBe(1);
-    expect(read, "reads are joins plus changes, and nothing else").toHaveBeenCalledTimes(rt.log.joins.length + changes);
-    const seen = island.tree()[0]!.props as { "data-health": string; "data-seq": string };
-    expect(seen["data-seq"]).toBe(String(changes));
-    expect(seen["data-health"]).toBe("ready");
-    expect(titles, "never stale").not.toContain("seazn-overlay:stale");
-    expect(mint.mock.calls.length, "the token was re-minted past its first life").toBeGreaterThan(1);
-    island.unmount();
-    rt.stop();
+      await settle();
+
+      // A change every 7 minutes for 3 h 30 m: past three token lives.
+      const MATCH_MS = 3.5 * 3600_000;
+      const EVERY_MS = 7 * 60_000;
+      let published = 0;
+      for (let t = EVERY_MS; t <= MATCH_MS; t += EVERY_MS) {
+        await vi.advanceTimersByTimeAsync(EVERY_MS);
+        server.seq += 1;
+        if (rt.publish()) published += 1;
+        await settle();
+      }
+      const changes = MATCH_MS / EVERY_MS;
+      expect(changes, "the match has changes to deliver").toBe(30);
+      expect(published, "every change found a joined channel: none was published to a closed one").toBe(changes);
+      expect(rt.log.closedByServer, "the server never closed the channel for an expired token").toBe(0);
+      expect(rt.log.joins.length, "one join, never a rejoin").toBe(1);
+      expect(read, "reads are joins plus changes, and nothing else").toHaveBeenCalledTimes(rt.log.joins.length + changes);
+
+      // Past the TTL, on the re-minted channel: one of each overlay event, each one read (2, counted).
+      const before = read.mock.calls.length;
+      server.seq += 1;
+      expect(rt.publish(FIXTURE_CHANGED_EVENT), "state_changed on the re-minted channel").toBe(true);
+      await settle();
+      server.seq += 1;
+      expect(rt.publish(SPONSORS_CHANGED_EVENT), "sponsors_changed on the re-minted channel").toBe(true);
+      await settle();
+      expect(read.mock.calls.length - before, "both filters heard past the TTL").toBe(2);
+
+      const seen = island.tree()[0]!.props as { "data-health": string; "data-seq": string };
+      expect(seen["data-seq"]).toBe(String(changes + 2));
+      expect(seen["data-health"]).toBe("ready");
+      expect(titles, "never stale").not.toContain("seazn-overlay:stale");
+      expect(urls.length, "the token was re-minted past its first life").toBeGreaterThan(1);
+      const want = realtimeTokenPath(target.fixtureId, OVERLAY_REALTIME_PURPOSE, target.overlayKey, target.relay);
+      expect(new Set(urls), "every mint, first and re-mint, asked with this host's credentials").toEqual(new Set([want]));
+      island.unmount();
+      rt.stop();
+      vi.unstubAllGlobals();
+      tokenHosts += 1;
+    });
+  }
+  it("the token-life case ran on every host", () => {
+    expect(tokenHosts).toBe(3);
   });
 
   it("the token is re-minted before it expires", async () => {

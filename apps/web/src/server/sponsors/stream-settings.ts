@@ -5,10 +5,12 @@ import "server-only";
 // OVERRIDES the org row — whole, `enabled` included, so a competition can be switched off under an org that is on.
 import type postgres from "postgres";
 import type { Tx } from "@/lib/db";
+import { deferred } from "@/lib/deferred";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { SPONSOR_FREQUENCIES, type SponsorFrequency } from "@/lib/sponsor-frequencies";
+import { nudgeSponsorOverlays } from "./overlay-nudge";
 
 /** V492's `sponsor_stream_settings_frequency_check`, in the planner's vocabulary: declared once in the dependency-free
  *  `lib/sponsor-frequencies.ts` (R4 S12 moved it there so the tab's dial and the PUT's zod enum can read it), re-exported
@@ -82,6 +84,8 @@ export async function putStreamSettings(
       do update set enabled = excluded.enabled, frequency = excluded.frequency,
                     updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
   });
+  // R29 (I5-2): the rotation decides whether an overlay plans sponsors at all, and nothing else here busts.
+  deferred(() => nudgeSponsorOverlays(orgId));
 }
 
 /**

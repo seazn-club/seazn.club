@@ -49,10 +49,14 @@ function BugCode({ code }: { code: string }) {
 export function OverlayBug({
   model,
   tick,
+  elapsed = null,
 }: {
   model: OverlayModel;
   tick: [boolean, boolean];
   msg: OverlayMsg;
+  /** R25 (per-sport overlay T1 Step 9a): time since the match started, for a sport whose header has no clock of its
+   *  own — drawn in the clock's slot and type. The core decides it and its gate (`useMatchElapsed`); null = none. */
+  elapsed?: string | null;
 }) {
   // §4 rule 1 (at most TWO entries), over the lines a corner footer can carry. Review a (PR #974) took the whole
   // crease off the bug: at the 30 px floor its 512 px footer could not hold a PAIR's figures beside the chase, let alone
@@ -85,10 +89,16 @@ export function OverlayBug({
           <span className="ovl-bug-context">{model.header.period}</span>
         ) : null}
         {/* Fix round 5, I3 — the football family's clock is its OWN type token (Barlow 33/700 LED), never the
-            brand's. The header's brand word is gone (owner, 2026-11-17): the corner badge
-            (`overlay-brand-badge.tsx`) carries the brand for every template, so a header without a clock ends at
-            its context line. */}
+            brand's. The header's brand word is gone (owner, 2026-11-17): the core's watermark (R14,
+            `core/watermark.tsx`) carries the brand for every design, so a header without a clock ends at its
+            context line — or at the match timer (R25). */}
         {model.header.clock ? <span className="ovl-bug-clock ovl-display">{model.header.clock}</span> : null}
+        {/* R25 — one timer per picture: the sport's own clock wins, and the core never hands a clock sport a reading. */}
+        {!model.header.clock && elapsed ? (
+          <span data-testid="ovl-bug-timer" className="ovl-bug-clock ovl-display">
+            {elapsed}
+          </span>
+        ) : null}
       </div>
       {model.focus?.strip ? (
         <div data-testid="ovl-innings-strip" className="ovl-bug-innings-strip ovl-label">
@@ -150,8 +160,8 @@ export function OverlayBug({
               `display: contents` put separator, chip and label straight into
               the flex container as three independent items, which is what let
               the `·` land on the clipped line as a stray dot detached from its
-              label. The same shim was on `overlay-bar.tsx` and is gone there
-              too — the bar is merely wide enough to hide it today. */}
+              label. The bar (deleted in per-sport overlay T1) carried the same
+              shim and lost it the same way. */}
           {footer.map((line, i) => (
             <span key={line.text + i} className={detailEntryClass(line)}>
               {i > 0 ? "·" : null}

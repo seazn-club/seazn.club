@@ -813,6 +813,15 @@ jobs:
   # longest file), so the floor moves to [e-h] and DB + Redis. Cost: one more
   # install + migrate + placement pull (~1.7 runner-minutes).
   #
+  # R80, 2026-12-01: the 367s above is stream-auto-model's OLD 200-run default.
+  # Its default is now 90 runs (the measured minimum with the fixed seed, 60,
+  # plus 50%; the file's own anti-vacuity asserts prove every counter and action
+  # is reached), about 45% of the work. The full 200 is `CAPTURE_AUTO_MODEL_RUNS=200`
+  # with a rotating `CAPTURE_AUTO_MODEL_SEED`, run by hand when stream code
+  # changes; no workflow here schedules it (none of the scheduled workflows,
+  # help-shots and matrix-truth, runs vitest). The per-file times above are
+  # historical, from before this change.
+  #
   # WHY A SEVENTH, 2026-11-30. After the [st] cut, smoke-db-app was the PR
   # critical path: 875s on PR run 46445393123, two test steps in series, the
   # usecases [e-h] step 433s and the src/app step 375s (the other ~67s is setup
@@ -2007,8 +2016,13 @@ jobs:
       # and sits outside src/server|lib|app - the guard named it on PR #1279's first push.
       # Match Day T10 fix round 1: `round-focus-d17` (src/components/v2/match-day) drives the void -> re-arm through the real producer
       # (`readOnlineRounds`) into the mounted RoundFocus - it replaces the retired arbiter-panel-d17 proof; the guard named it.
+      # Per-sport overlay T3/T4: `overlay-stage-undo-moments` (src/components/overlay) drives scorer undos and Corrects through the
+      # real overlay route into the mounted stage on both hosts (R40, R56), and `sponsor-logo-preload` (src/components/overlay/core)
+      # drives the phone page's real loader and route (R57) - both DB-gated, both outside src/server|lib|app; the guard named them.
+      # Sponsor airtime T4b: `airtime-emitter` (src/components/overlay/core) drives the mounted stage's showings through the real
+      # airing route and writer into the credited view - DB-gated, outside src/server|lib|app; the guard named it on PR #1342.
       - name: DB-gated suites outside src/server|lib|app (real Postgres)
-        run: npm test --workspace apps/web -- --reporter=default --reporter=json --outputFile=vitest-results-outliers.json src/components/v2/__tests__/youtube-connect-seam.test.tsx src/components/__tests__/upgrade-gate-pass-features.test.ts src/components/v2/__tests__/public-quota-degraded-numbers.test.tsx src/config/__tests__/stripe-plans-ladder.test.ts src/demo/ai-templates/__capture__/__tests__/seeds.test.ts src/demo/ai-templates/__capture__/capture.test.ts src/__tests__/stripe-connect-fixture-drift.test.ts src/components/overlay/__tests__/overlay-stage-undo-reopens.test.tsx src/components/public-site/__tests__/your-board-route.test.tsx src/components/v2/__tests__/online-game-exists-route.test.tsx src/components/v2/desk/__tests__/open-round-batches-reachability.test.tsx src/components/v2/__tests__/division-settings-locks.test.ts src/components/public-site/__tests__/pool-before-results.test.tsx src/components/v2/match-day/__tests__/round-focus-d17.test.tsx
+        run: npm test --workspace apps/web -- --reporter=default --reporter=json --outputFile=vitest-results-outliers.json src/components/v2/__tests__/youtube-connect-seam.test.tsx src/components/__tests__/upgrade-gate-pass-features.test.ts src/components/v2/__tests__/public-quota-degraded-numbers.test.tsx src/config/__tests__/stripe-plans-ladder.test.ts src/demo/ai-templates/__capture__/__tests__/seeds.test.ts src/demo/ai-templates/__capture__/capture.test.ts src/__tests__/stripe-connect-fixture-drift.test.ts src/components/overlay/__tests__/overlay-stage-undo-reopens.test.tsx src/components/public-site/__tests__/your-board-route.test.tsx src/components/v2/__tests__/online-game-exists-route.test.tsx src/components/v2/desk/__tests__/open-round-batches-reachability.test.tsx src/components/v2/__tests__/division-settings-locks.test.ts src/components/public-site/__tests__/pool-before-results.test.tsx src/components/v2/match-day/__tests__/round-focus-d17.test.tsx src/components/overlay/__tests__/overlay-stage-undo-moments.test.tsx src/components/overlay/core/__tests__/sponsor-logo-preload.test.tsx src/components/overlay/core/__tests__/airtime-emitter.test.tsx
 
       # Same #339 guard smoke-db carries, over this job's usecases share. The
       # outliers step above names its files one by one, so it has no listing
@@ -2294,7 +2308,8 @@ jobs:
   # -------------------------------------------------------------------------
   # usecases [st] — the 58 `st*` files (stream-*, stage-*, standings-*, ...) that
   # ran in smoke-db-usecases until 2026-11-30: 913s of that job's 2205s of
-  # per-file time, stream-auto-model.test.ts alone 367s ("WHY A SIXTH", in the
+  # per-file time, stream-auto-model.test.ts alone 367s at its old 200-run
+  # default (90 since R80, 2026-12-01; "WHY A SIXTH" and the R80 note, in the
   # header above smoke-db). A COPY of that job's setup, on purpose: same Postgres
   # image and time zone, same job env, same step env, same placement service.
   # The file set is the one thing that differs, and scripts/__tests__/

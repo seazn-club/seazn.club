@@ -19,7 +19,9 @@
 //   airs        the sponsor is a ticked card in the overlay payload of a fixture of THIS competition (relay and public door alike)
 //   aired tier  the tier on that card, after the no-`sponsors.tiers` flattening to partner (ruling R13)
 //   weight      its share of the rotation: one poll over exactly 2 full cycles of majors hands it 2 x SPONSOR_TIER_WEIGHTS[tier]
-//               airings, and the control sponsor (a partner, on every cell) 2 x the partner weight - and every break got a card
+//               airings, and the control sponsor (a partner, on every cell) 2 x the partner weight - and every break got a card.
+//               Per-sport overlay T4 (R10): an aired TITLE card claims EVERY major, so then it takes them all and the control
+//               none (the oracle's `majorsHandedTo`)
 //   public page the sponsor is on the competition's public strip (`resolveSponsors` with the page's own `tiered` flag), with the
 //               tier the strip shows
 //   report      the sponsor is listed in the competition's Overview (`sponsorOverview`, archive spec D15): a DB-only reader, no
@@ -93,7 +95,7 @@ import {
   AXES, BASELINE, NO_PAYMENT, PAYMENTS, PLANS, SCOPES, STATES, STREAMS, cellId, generateCells, pairsOf,
   type Cell, type Payment, type Plan,
 } from "./stream-matrix-cells";
-import { cycleLength, expectedFor, type Expected, type PlanGrants } from "./stream-matrix-oracle";
+import { cycleLength, expectedFor, majorsHandedTo, type Expected, type PlanGrants } from "./stream-matrix-oracle";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -338,6 +340,8 @@ async function spin(rig: Rig, from: number, n: number): Promise<Spin> {
     all.set(sponsorId, (all.get(sponsorId) ?? 0) + 1);
     if (a.seq >= from) fresh.set(sponsorId, (fresh.get(sponsorId) ?? 0) + 1);
   }
+  // `undefined` is the planner's refusal (T3): a matrix row never feeds it a refusable input, so it is a premise here.
+  if (plan === undefined) throw new Error("premise: the planner refused the spin's input");
   return { plan, all, fresh, offered: n };
 }
 
@@ -578,16 +582,22 @@ describe.skipIf(!HAS_DB)("L1 cells - every generated combination, driven through
       relay.map((c) => `${c.sponsorId}:${c.tier}:${c.onStream}`).sort(),
     );
 
-    // The rotation: two full cycles of the tiers the oracle says are on the stream.
-    const cycle = windowFor(["partner", ...(exp.airedTier === null ? [] : [exp.airedTier])]);
+    // The rotation: two full cycles of the tiers the oracle says are on the stream. Every break is a major, so (T4, R10) an aired
+    // TITLE card claims them all and the rotation shares none; otherwise each card takes its P7 weight per cycle.
+    const onStream: SponsorTier[] = ["partner", ...(exp.airedTier === null ? [] : [exp.airedTier])];
+    const cycle = windowFor(onStream);
     const sp = await spin(rig, 1, cycle);
     expect(sp.plan?.airings.length, "every break was handed a card").toBe(cycle);
     // The sequence's second call: the same polled again answers the same and writes no second assignment.
     const again = await spin(rig, 1, cycle);
     expect([...again.all.entries()].sort(), "a second poll answers the same").toEqual([...sp.all.entries()].sort());
     expect(await assignmentCount(rig.fixtureId), "a second poll wrote nothing").toBe(cycle);
-    expect(sp.fresh.get(idOfCell) ?? 0, `weight: 2 cycles x SPONSOR_TIER_WEIGHTS[${exp.airedTier}]`).toBe(exp.weight === null ? 0 : 2 * exp.weight);
-    expect(sp.fresh.get(rig.refId) ?? 0, "the control's weight: 2 cycles x the partner weight").toBe(2 * SPONSOR_TIER_WEIGHTS.partner);
+    expect(sp.fresh.get(idOfCell) ?? 0, `weight: its share of ${cycle} majors (${exp.airedTier}, ${exp.weight} a cycle; a title claims all)`).toBe(
+      exp.airedTier === null ? 0 : majorsHandedTo(exp.airedTier, onStream, cycle),
+    );
+    expect(sp.fresh.get(rig.refId) ?? 0, "the control's weight: 2 cycles x the partner weight, or none beside a title claim").toBe(
+      majorsHandedTo("partner", onStream, cycle),
+    );
 
     const strip = await publicStrip(rig, sponsorId);
     expect(strip.onPage, "on the competition's public sponsor strip").toBe(exp.onPublicPage);
@@ -800,7 +810,8 @@ describe.skipIf(!HAS_DB)("L1 sequences (G2) - a deal ends, a queued deal is prom
       for (const t of SPONSOR_TIERS) {
         const id = sponsors.get(t)!;
         expect(cards.find((c) => c.sponsorId === id)?.tier, `${label}: ${t} sponsor's card tier`).toBe(aired(t));
-        expect(r.fresh.get(id), `${label}: ${t} sponsor's weight (2 cycles)`).toBe(2 * SPONSOR_TIER_WEIGHTS[aired(t)]);
+        // T4 (R10): with tiers on, the title card claims every major and the others take none; flattened, the P7 weights.
+        expect(r.fresh.get(id) ?? 0, `${label}: ${t} sponsor's share of the majors (2 cycles)`).toBe(majorsHandedTo(aired(t), SPONSOR_TIERS.map(aired), n));
         expect(strip.find((s) => s.id === id)?.tier, `${label}: ${t} sponsor on the public strip`).toBe(aired(t));
         // The ROW is never rewritten by a plan change: the flattening is a read, so an upgrade gets the tier back.
         expect((await sponsorRow(id)).tier, `${label}: ${t} sponsor's row`).toBe(t);
@@ -828,7 +839,8 @@ describe.skipIf(!HAS_DB)("L1 sequences (G2) - a deal ends, a queued deal is prom
     const n1 = windowFor(["title", "partner"]);
     const before = await spin(rig, 1, n1);
     expect(before.plan?.cards.find((c) => c.sponsorId === x), "premise: on Pro the title card is a title").toMatchObject({ tier: "title", onStream: true });
-    expect(before.fresh.get(x), "premise: title weight over 2 cycles").toBe(2 * SPONSOR_TIER_WEIGHTS.title);
+    // T4 (R10): a ticked title card claims every major — the oracle's share, all of them.
+    expect(before.fresh.get(x), "premise: the title card's claim on the majors").toBe(majorsHandedTo("title", ["title", "partner"], n1));
 
     await setPlan(rig, "free");
     await patchSponsor(rig.auth, x, { on_stream: false }); // no tier, no scope: ungated on every plan

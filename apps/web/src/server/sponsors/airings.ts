@@ -42,7 +42,7 @@ import "server-only";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, type SponsorStyle } from "@/lib/sponsor-plan";
+import { SCENE_CAROUSEL_MS, SPONSOR_HOLD_MS_BY_SIZE, type BreakSize, type SponsorStyle } from "@/lib/sponsor-plan";
 import { putStorageObject, removeStorageObjects } from "@/lib/supabase-storage";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES, RelayAiring, type OverlayAiringsRecorded } from "@/server/api-v1/schemas";
@@ -240,42 +240,71 @@ export async function recordAirings(
   return out;
 }
 
-/** The hold of the slot an airing filled, from the declarations the page holds by (S6/S7): a scene carousel showing is
- *  SCENE_CAROUSEL_MS; a break card is its style's hold in SPONSOR_STYLE_BY_SIZE (lower third 8 s, banner 15 s). */
-function holdOfStyle(style: "lower_third" | "banner"): number {
-  const found = Object.values(SPONSOR_STYLE_BY_SIZE).filter((look) => look.style === style);
-  // A guard, not a comment: each style is ONE break size's, or "the card's hold" would be ambiguous.
-  if (found.length !== 1) throw new Error(`sponsor airings: style ${style} is declared by ${found.length} break sizes — want exactly 1`);
-  return found[0]!.holdMs;
+/** A sport module's break declarations, structurally the engine's (`naturalBreaks.kinds`): all this file reads of one. */
+type DeclaresBreaks = { naturalBreaks?: { kinds: readonly { kind: string; size: BreakSize }[] } };
+
+/** Each declared break kind's size, across `modules` (per-sport overlay T4, m10). Since T4 a card's LOOK comes from its
+ *  tier, so the look no longer names a hold: the break's size does, and the airing row carries its break kind. A guard,
+ *  not a comment: a kind declared with two sizes would make "the airing's hold" ambiguous, so it is refused by name. */
+export function breakSizeByKind(modules: readonly DeclaresBreaks[]): ReadonlyMap<string, BreakSize> {
+  const sizes = new Map<string, BreakSize>();
+  for (const m of modules) {
+    for (const k of m.naturalBreaks?.kinds ?? []) {
+      const had = sizes.get(k.kind);
+      if (had !== undefined && had !== k.size) {
+        throw new Error(`sponsor airings: break kind ${k.kind} is declared both ${had} and ${k.size} — want exactly one size`);
+      }
+      sizes.set(k.kind, k.size);
+    }
+  }
+  return sizes;
 }
-export const AIRING_HOLD_MS: { readonly scene: number } & Readonly<Record<SponsorStyle, number>> = {
+/** The kinds a shipped sport declares MAJOR: an airing at one holds the major hold; any other (minor, a kind no sport
+ *  declares, a scene's null) the minor hold — the shorter, so an estimate never claims airtime it may not have had.
+ *  Resolved on first use and kept, never at import (PR 1 whole-branch review M4): a bad engine bump (one kind declared with
+ *  two sizes) must fail the call that needs the table, with `breakSizeByKind`'s named error, not 500 every route and report
+ *  that merely imports this module. A failed resolution is not kept: the next call fails the same way. */
+let majorBreakKindsMemo: readonly string[] | null = null;
+function majorBreakKinds(): readonly string[] {
+  return (majorBreakKindsMemo ??= [...breakSizeByKind(builtinModules)].filter(([, size]) => size === "major").map(([kind]) => kind));
+}
+
+/** The holds a row is stamped with (V566), keyed by what decides them since per-sport overlay T4: a scene showing's
+ *  SCENE_CAROUSEL_MS, a break card's by its break's declared SIZE (`SPONSOR_HOLD_MS_BY_SIZE`) — never its look, which
+ *  comes from the card's tier. (Was keyed by SponsorStyle before the rebase onto the airtime PR #1339.) */
+export const AIRING_HOLD_MS: Readonly<{ scene: number } & Record<BreakSize, number>> = {
   scene: SCENE_CAROUSEL_MS,
-  lower_third: holdOfStyle("lower_third"),
-  banner: holdOfStyle("banner"),
+  minor: SPONSOR_HOLD_MS_BY_SIZE.minor,
+  major: SPONSOR_HOLD_MS_BY_SIZE.major,
 };
 
+/** A break kind's size for its hold: major only when a shipped sport declares it so, else minor (see majorBreakKinds). */
+export const airingBreakSize = (breakKind: string | null): BreakSize =>
+  breakKind !== null && majorBreakKinds().includes(breakKind) ? "major" : "minor";
+
 /** A new row's `hold_ms` (V566): the hold of the slot it fills, from the row's own facts — a scene showing's
- *  SCENE_CAROUSEL_MS, else its style's hold. Keyed by SponsorStyle, so a style added to the wire without a hold fails tsc. */
-export function airingHoldMs(start: { source: string; style: SponsorStyle }): number {
-  return start.source === "scene" ? AIRING_HOLD_MS.scene : AIRING_HOLD_MS[start.style];
+ *  SCENE_CAROUSEL_MS, else its break kind's size's hold. */
+export function airingHoldMs(start: { source: string; breakKind: string | null }): number {
+  return start.source === "scene" ? AIRING_HOLD_MS.scene : AIRING_HOLD_MS[airingBreakSize(start.breakKind)];
 }
 
 /**
  * Spec §3.6.4: "An airing with no `end` by session end closes at the last beat and is flagged `ended_estimated`" — and,
  * coordinator addendum (SC1 review): TRUTHFULLY. A start with no end is a crashed page or compositor (a retired page
  * sends its own `end`, cutShort), so the card left the screen no later than its hold ran out: the end is the EARLIER of
- * `sessionEndAt` (the last beat received) and the start plus its slot's hold (AIRING_HOLD_MS), never before the start
- * itself, and the row is marked cut_short (it did not end as the page meant it to). The hold is the ROW's own `hold_ms`
- * (stamped at its start, V566); a row written before V566 has none and takes its slot's hold from the declarations, as
- * before. Called once, from the transition that ends the session. Returns how many it closed.
+ * `sessionEndAt` (the last beat received) and the start plus its hold, never before the start itself, and the row is
+ * marked cut_short (it did not end as the page meant it to). The hold is the ROW's own `hold_ms` (stamped at its start,
+ * V566); a row written before V566 has none and takes it from the declarations — a scene showing's SCENE_CAROUSEL_MS, a
+ * break card's by its break kind's declared size (T4: `SPONSOR_HOLD_MS_BY_SIZE`, never its look). Called once, from the
+ * transition that ends the session. Returns how many it closed.
  */
 export async function closeOpenAirings(tx: Tx, sessionId: string, sessionEndAt: Date): Promise<number> {
   const closed = await tx`
     update sponsor_airings
        set ended_at = greatest(started_at, least(${sessionEndAt}::timestamptz, started_at + make_interval(secs => coalesce(hold_ms,
              case when source = 'scene' then ${AIRING_HOLD_MS.scene}::int
-                  when style = 'lower_third' then ${AIRING_HOLD_MS.lower_third}::int
-                  when style = 'banner' then ${AIRING_HOLD_MS.banner}::int end) / 1000.0))),
+                  when break_kind = any(${majorBreakKinds() as string[]}::text[]) then ${AIRING_HOLD_MS.major}::int
+                  else ${AIRING_HOLD_MS.minor}::int end) / 1000.0))),
            ended_estimated = true, cut_short = true
      where session_id = ${sessionId} and ended_at is null
     returning id`;

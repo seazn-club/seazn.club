@@ -4,20 +4,24 @@
 //    canvas's FIRST child, before the template, and the scene picks the card (`sceneFor`)
 //  - moments follow the active scene's `momentsFire` (Final discards, Reconnecting shows) — the stage's own wiring of
 //    A3's rule, so a stage that hard-codes `discard: false` (M12) or `true` (M6) goes red here as well as in e2e
-//  - the host: ready, the alive beat across a scene change and a reconnect, the steady poll, the relay poll access;
-//    and without it (OBS): no console line, no loopback request, the default poll
+//  - the host: ready, the alive beat across a scene change and a reconnect, the relay read access, one read per change
+//    and none on a clock (per-sport overlay T2: no poll on any host); and without it (OBS): no console line, no
+//    loopback request, the public read
 //  - carrom's toss reaches the warming card (change 11's seam: the stage hands `data.carromToss` on)
 //
-// One substitution: `fetchOverlayFixture` (the overlay route) and `fetch` (the loopback endpoint) are stubbed — the
-// network hop. Everything between them and the tree is production code.
+// Substitutions: `fetchOverlayFixture` (the overlay route) and `fetch` (the loopback endpoint) are stubbed — the
+// network hop — and the realtime channel is `_live-harness.ts`'s manual one (joins, proves life every keepalive, and
+// carries a change when the test sends one). Everything between them and the tree is production code.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { expandDesigns } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import en from "@/dictionaries/en/public.json";
 import { OVERLAY_SCENES, type SceneId } from "../overlay-scenes";
+import { manualChannel, type ManualChannel } from "./_live-harness";
 
 const live = vi.hoisted(() => ({ calls: [] as unknown[][], next: null as null | (() => unknown) }));
 vi.mock("@/components/public-site/live-score-data", async () => {
@@ -42,6 +46,7 @@ const dict = en as Record<string, string>;
 let lines: string[] = [];
 let loopback: string[] = [];
 let phases: Array<{ phase: string; seq: number }> = [];
+let channel: ManualChannel;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
@@ -49,7 +54,10 @@ beforeEach(() => {
   loopback = [];
   phases = [];
   live.calls = [];
-  live.next = null;
+  // The overlay route's answer when a test scripts none: the stage's own first paint (lastSeq 1). A read BELOW the
+  // server render's lastSeq is dropped (R40), so a junk default would make every heartbeat re-read.
+  live.next = () => snap();
+  channel = manualChannel();
   vi.spyOn(console, "info").mockImplementation((...a: unknown[]) => void lines.push(String(a[0])));
   vi.stubGlobal("fetch", (url: string, init: { signal: AbortSignal }) => {
     loopback.push(url);
@@ -87,7 +95,6 @@ function props(over: Partial<OverlayStageProps> = {}): OverlayStageProps {
     initial: snap(),
     realtime: false,
     sportKey: "football",
-    style: "bug",
     sides: [
       { id: "home", name: "Kings" },
       { id: "away", name: "Royals" },
@@ -95,6 +102,7 @@ function props(over: Partial<OverlayStageProps> = {}): OverlayStageProps {
     startLabel: null,
     dict,
     decidedTemplates: decidedOutcomeTemplates((k) => k),
+    liveDeps: channel.deps,
     ...over,
   };
 }
@@ -111,7 +119,7 @@ describe("the scene layer", () => {
   it("no host and no override: no scene in any slate state — the OBS page's tree carries no backdrop", () => {
     let checked = 0;
     for (const [slate, over] of Object.entries(SLATES)) {
-      const tree = renderIsland<OverlayStageProps>(OverlayStage, props({ initial: snap(over), snapshotOnly: true })).tree();
+      const tree = renderIsland<OverlayStageProps>(OverlayStage, props({ initial: snap(over), snapshotOnly: true }), expandDesigns).tree();
       expect(scenesOf(tree), slate).toHaveLength(0);
       const card = cardOf(tree);
       if (card) expect(propsOf(card).card, `${slate}: the layer's card, no scene prop`).toBeUndefined();
@@ -132,7 +140,7 @@ describe("the scene layer", () => {
       for (const [slate, over] of Object.entries(SLATES)) {
         const tree = renderIsland<OverlayStageProps>(
           OverlayStage,
-          props({ initial: snap(over), snapshotOnly: true, sceneOverride: def.id }),
+          props({ initial: snap(over), snapshotOnly: true, sceneOverride: def.id }), expandDesigns,
         ).tree();
         const scenes = scenesOf(tree);
         if (def.id === "live") {
@@ -154,18 +162,26 @@ describe("the scene layer", () => {
   });
 
   it("the backdrop's own markup: the testid, the scene, hidden from assistive tech, the house class", () => {
-    const html = renderToStaticMarkup(<OverlaySceneBackdrop scene="reconnecting" />);
-    expect(html).toBe('<div data-testid="ovl-scene" data-scene="reconnecting" class="ovl-scene" aria-hidden="true"></div>');
+    const html = renderToStaticMarkup(<OverlaySceneBackdrop scene="reconnecting" backdrop="solid" />);
+    expect(html).toBe(
+      '<div data-testid="ovl-scene" data-scene="reconnecting" data-backdrop="solid" class="ovl-scene" aria-hidden="true"></div>',
+    );
   });
 
   it("the Reconnecting card renders its line and its lamp; the Stream-ended card its title and the score", () => {
-    const tree = renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, sceneOverride: "reconnecting" })).tree();
+    // The compositor's card (Step 8b): it lost the camera or the stream, so it says the stream line (R63).
+    const tree = renderIsland<OverlayStageProps>(
+      OverlayStage,
+      props({ host: "compositor", snapshotOnly: true, sceneOverride: "reconnecting" }),
+      expandDesigns,
+    ).tree();
     const html = renderToStaticMarkup(cardOf(tree)!);
     expect(html).toContain(dict["overlay.scene.reconnecting.line"]);
+    expect(html, "never the score line a phone or browser host says").not.toContain(dict["overlay.scene.reconnecting.scoreLine"]);
     expect(html).toContain('data-testid="ovl-slate-status-dot"');
     expect(html).toContain('data-card="reconnecting"');
     const ended = renderToStaticMarkup(
-      cardOf(renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, sceneOverride: "final" })).tree())!,
+      cardOf(renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, sceneOverride: "final" }), expandDesigns).tree())!,
     );
     expect(ended).toContain(dict["overlay.scene.ended.title"]);
     expect(ended).toContain('class="ovl-slate-tile-score">1<');
@@ -177,10 +193,10 @@ describe("moments follow the active scene (change 7)", () => {
   const goal = { seq: 2, type: "football.goal", at: new Date(NOW).toISOString(), payload: { side: 0 as const } };
   const slabAfterGoal = async (scene: SceneId) => {
     const p = props({ snapshotOnly: true, sceneOverride: scene });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
-    // The snapshot fetcher hands back the newest `initial`: the next poll carries the goal.
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
+    // A static preview draws the snapshot it is handed (T2: no poll, no fetcher): the re-render carries the goal.
     island.rerender({ ...p, initial: snap({ lastSeq: 2, recent: [goal] }) });
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(250);
     const slot = byTestId(island.tree(), "ovl-moment-slot")[0]!;
     return (propsOf(slot).children ?? null) !== null;
   };
@@ -209,7 +225,7 @@ describe("Final flushes the queue (owner ruling 4, 2026-10-19)", () => {
   };
   it("a goal queued behind another never plays once Final arrives; leave Final, undo, a new goal — it plays", async () => {
     const base = props({ snapshotOnly: true, sceneOverride: "live" });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, base);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, base, expandDesigns);
     // Two goals in one poll: goal 2 airs, goal 3 queues behind it.
     island.rerender({ ...base, initial: snap({ lastSeq: 3, recent: [goalAt(2), goalAt(3)] }) });
     expect(await until(island, 2, new Set()), "premise: goal 2 airs").toBe(true);
@@ -237,7 +253,7 @@ describe("Final flushes the queue (owner ruling 4, 2026-10-19)", () => {
 describe("the compositor host", () => {
   it("ready once, then the beat every 2 s — through a scene change (reconnecting → live) and back", async () => {
     phases.push({ phase: "live", seq: 0 }, { phase: "reconnecting", seq: 1 });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor" }));
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor" }), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     expect(lines.filter((l) => l === "seazn:ready")).toHaveLength(1);
     expect(scenesOf(island.tree()), "reconnecting on air").toEqual(["reconnecting"]);
@@ -254,24 +270,29 @@ describe("the compositor host", () => {
     expect(lines).toContain("seazn:phase-channel=loopback");
   });
 
-  it("polls the overlay route every STREAM_POLL_MS, with the relay access when the page has it", async () => {
-    renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", relay: { sid: "s1", st: "tok" } }));
+  it("compositor (dormant path): one read per join and per change by the relay door, none on a clock", async () => {
+    renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", relay: { sid: "s1", st: "tok" } }), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
-    const atMount = live.calls.length;
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(live.calls.length - atMount).toBe(1);
+    expect(live.calls.length, "the join's read").toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(live.calls.length, "a minute of proof of life: no read on a clock").toBe(1);
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(live.calls.length, "one change, one read").toBe(2);
     expect(live.calls.at(-1)).toEqual(["f1", { sid: "s1", st: "tok" }]);
+    expect(channel.targets).toEqual([{ fixtureId: "f1", host: "compositor", relay: { sid: "s1", st: "tok" } }]);
   });
 
   // Review round 1, item 4: fallback B's phase is the compositor's NOW. A delayed page (`?delay=`, the composed
   // session's own) presents the SCORE `delayMs` late, but must read the phase off the newest RECEIVED snapshot — a
   // stage that read it off the presented (`data`) one would air Reconnecting a whole delay after the camera dropped.
-  it("delayMs > 0: the web phase is read off the newest RECEIVED snapshot, not the delayed presented one", async () => {
+  it("compositor (dormant path) delayMs > 0: the web phase is read off the newest RECEIVED snapshot, not the delayed presented one", async () => {
     const DELAY = 10_000;
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("connection refused")));
+    live.next = () => snap({ programmePhase: "live" });
     const island = renderIsland<OverlayStageProps>(
       OverlayStage,
-      props({ host: "compositor", delayMs: DELAY, relay: { sid: "s1", st: "tok" }, initial: snap({ programmePhase: "live" }) }),
+      props({ host: "compositor", delayMs: DELAY, relay: { sid: "s1", st: "tok" }, initial: snap({ programmePhase: "live" }) }), expandDesigns,
     );
     await vi.advanceTimersByTimeAsync(DELAY + 500);
     expect(lines, "premise: three refusals put the page on the web channel").toContain("seazn:phase-channel=web");
@@ -279,25 +300,29 @@ describe("the compositor host", () => {
     expect(scenesOf(island.tree()), "premise: live, no scene").toEqual([]);
     live.next = () => snap({ lastSeq: 2, programmePhase: "reconnecting" });
     const before = live.calls.length;
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(live.calls.length - before, "premise: one poll answered").toBe(1);
-    expect(scenesOf(island.tree()), "the phase arrived with the poll, not a delay later").toEqual(["reconnecting"]);
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(live.calls.length - before, "premise: one read answered").toBe(1);
+    expect(scenesOf(island.tree()), "the phase arrived with the read, not a delay later").toEqual(["reconnecting"]);
   });
 
-  it("OBS (no host): no console line, NO loopback request, and the default 15 s poll with no relay access", async () => {
-    renderIsland<OverlayStageProps>(OverlayStage, props());
+  it("OBS (no host): no console line, NO loopback request, and the public read with no relay access, none on a clock", async () => {
+    renderIsland<OverlayStageProps>(OverlayStage, props(), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
-    const atMount = live.calls.length;
-    await vi.advanceTimersByTimeAsync(14_999);
-    expect(live.calls.length, "no steady poll").toBe(atMount);
-    await vi.advanceTimersByTimeAsync(30_000);
+    expect(live.calls.length, "the join's read").toBe(1);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(live.calls.length, "no read on a clock").toBe(1);
+    channel.changed();
+    await vi.advanceTimersByTimeAsync(0);
     expect(lines).toEqual([]);
     expect(loopback).toEqual([]);
-    expect(live.calls.every((c) => c.length === 1), "the public poll carries no relay access").toBe(true);
+    expect(live.calls).toHaveLength(2);
+    expect(live.calls.every((c) => c.length === 1), "the public read carries no relay access").toBe(true);
+    expect(channel.targets).toEqual([{ fixtureId: "f1", host: "browser" }]);
   });
 
   it("a preview (snapshotOnly) ignores the host: no request of any kind, no signal", async () => {
-    renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", snapshotOnly: true }));
+    renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", snapshotOnly: true }), expandDesigns);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(lines).toEqual([]);
     expect(loopback).toEqual([]);
@@ -309,7 +334,7 @@ describe("carrom's toss reaches the warming card (change 11's seam)", () => {
   it("the stage hands `data.carromToss` to the card, and the card says who breaks first", () => {
     const tree = renderIsland<OverlayStageProps>(
       OverlayStage,
-      props({ sportKey: "carrom", snapshotOnly: true, initial: snap({ ...SLATES.warming, carromToss: { firstBreakSide: 1 } }) }),
+      props({ sportKey: "carrom", snapshotOnly: true, initial: snap({ ...SLATES.warming, carromToss: { firstBreakSide: 1 } }) }), expandDesigns,
     ).tree();
     const card = cardOf(tree)!;
     expect(propsOf(card).carromToss).toEqual({ firstBreakSide: 1 });

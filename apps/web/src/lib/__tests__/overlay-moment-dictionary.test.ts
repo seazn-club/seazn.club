@@ -83,6 +83,9 @@ const BORROWED_KEYS: readonly string[] = [
   ),
   "overlay.cricket.strikerMark",
   "overlay.cricket.thisOver",
+  // Per-sport overlay T5: the batter card's and innings card's headlines (`lib/overlay-cricket-cards.ts`).
+  "overlay.cricket.atTheCrease",
+  "overlay.cricket.inningsBreak",
 ];
 
 describe("the engine's enums and the slab's key table agree", () => {

@@ -35,6 +35,8 @@ import {
 } from "jose";
 import type { LichessStatus } from "@/server/external-play/types";
 import { spectatorBoard, type PublicBoardPush } from "@/server/external-play/public-view";
+import { FIXTURE_CHANGED_EVENT, SPONSORS_CHANGED_EVENT } from "@/lib/realtime-events";
+import { publishToE2eBus } from "@/lib/e2e-realtime-bus";
 
 /** How long a broadcast may take before its fetch is aborted. Every caller is
  *  fire-and-forget, but one that awaits the promise (a player-stats refresh
@@ -92,6 +94,10 @@ export const BROADCAST_CHUNK = 100;
  */
 export async function broadcast(messages: readonly RealtimeMessage[], label: string): Promise<void> {
   if (messages.length === 0) return;
+  // The e2e realtime bridge's tap (per-sport overlay T2, N1): FIRST, before `publishTarget()` — CI's e2e server has no
+  // service-role key, so the target is null there, and a tap after it would hear nothing. A no-op unless the bridge is
+  // on (`E2E_REALTIME_BRIDGE=1`, never on Fly).
+  publishToE2eBus(messages);
   const target = publishTarget();
   if (!target) return;
   const { url, key } = target;
@@ -165,7 +171,15 @@ export function divisionTopic(divisionId: string): DivisionTopic {
 /** A score or schedule change on one fixture: private `state_changed`. */
 export function fixtureMessage(fixtureId: string, reason: FixtureUpdateReason): RealtimeMessage {
   const payload = { v: Date.now(), reason, at: new Date().toISOString() };
-  return { topic: `fixture:${fixtureId}`, event: "state_changed", payload, private: true };
+  return { topic: `fixture:${fixtureId}`, event: FIXTURE_CHANGED_EVENT, payload, private: true };
+}
+
+/** A sponsor roster change for one fixture's overlay (R29; per-sport overlay T2 Step 5a): private `sponsors_changed`,
+ *  its own event so the scorer pad and the match centre — which filter on `state_changed` — never re-read for it. Only
+ *  the two overlay transports listen for it. */
+export function sponsorsMessage(fixtureId: string): RealtimeMessage {
+  const payload = { v: Date.now(), at: new Date().toISOString() };
+  return { topic: `fixture:${fixtureId}`, event: SPONSORS_CHANGED_EVENT, payload, private: true };
 }
 
 /** A change on one division: `state_changed` for a score, `schedule_changed`

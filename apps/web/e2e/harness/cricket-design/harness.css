@@ -1,0 +1,41 @@
+/* The harness page's own CSS: the face the real app mounts, and the canvas box the core wraps a design in. The design's
+   own rules (`designs/cricket/cricket.css`) are imported by `main.tsx` (the app inlines them through `app/globals.css`); the core's `.ovl-lockup*` rules are read
+   out of `app/globals.css` by the spec and injected, so they cannot drift from the product's.
+
+   FONT. The overlay route mounts Barlow Condensed 600/700/800 on `--font-barlow` (`lib/fonts.ts`, next/font/google). The
+   repo commits the 600 and 700 faces (`assets/fonts`, served here from the dev server's root), so the harness needs no
+   network. A weight with no face falls back exactly as in the app: 400 -> 600, 800 -> 700. */
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 600;
+  font-style: normal;
+  src: url("/assets/fonts/BarlowCondensed-SemiBold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 700;
+  font-style: normal;
+  src: url("/assets/fonts/BarlowCondensed-Bold.ttf") format("truetype");
+}
+
+:root {
+  --font-barlow: "Barlow Condensed";
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #1b5e20;
+}
+
+/* `.ovl-canvas` (globals.css): the 1920 x 1080 box a design draws in, unscaled. */
+#stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}

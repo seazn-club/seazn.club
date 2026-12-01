@@ -1,4 +1,4 @@
-// R2005 — the compositor host's pure rules (lib/overlay-compositor.ts): the score-stale boundary, the change-only
+// R2005 — the compositor host's pure rules (lib/overlay-compositor.ts): the score-stale line's change-only
 // emitter, the phase channel's reducer and reply validator (A2), the CORS-simple loopback request (A6), and the pin
 // that replaced change 3's clamp (every timestamp the picture schedules against is server-assigned or page-local).
 //
@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import {
   changeOnly,
   isCompositorHost,
-  isScoreStale,
   OVERLAY_ALIVE_EVERY_MS,
   PHASE_CHANNEL_INITIAL,
   PHASE_CHANNEL_START,
@@ -18,7 +17,6 @@ import {
   phaseChannelSignal,
   phaseChannelStep,
   phaseReplyEvent,
-  SCORE_STALE_AFTER_MS,
   scoreStaleSignal,
   settledChannel,
   SIGNAL_ALIVE,
@@ -36,11 +34,12 @@ const FAIL: PhaseChannelEvent = { type: "loopbackFailed" };
 const ok = (phase: (typeof PROGRAMME_PHASES)[number], seq: number): PhaseChannelEvent => ({ type: "loopbackOk", phase, seq });
 
 describe("the thresholds, typed from their authorities", () => {
-  it("score stale after 10 s (compositor spec §6); the beat every 2 s (Owed 18, `cef_alive_every_ms`)", () => {
-    expect(SCORE_STALE_AFTER_MS).toBe(10_000);
+  it("the beat every 2 s (Owed 18, `cef_alive_every_ms`), five of them the compositor's hang threshold", () => {
     expect(OVERLAY_ALIVE_EVERY_MS).toBe(2_000);
-    // The compositor's hang threshold is five beats and equals the stale threshold (C02's config.rs).
-    expect(5 * OVERLAY_ALIVE_EVERY_MS).toBe(SCORE_STALE_AFTER_MS);
+    // `cef_hang_after_ms` is 10 000 (C02's config.rs): five beats of silence after ready is a hang. The score-stale line
+    // no longer shares that length: since per-sport overlay T2 it is the live module's health (`STALE_AFTER_MS`,
+    // `overlay-health.ts`), on every host.
+    expect(5 * OVERLAY_ALIVE_EVERY_MS).toBe(10_000);
   });
 
   it("only the exact `compositor` value turns the host on", () => {
@@ -61,20 +60,9 @@ describe("the thresholds, typed from their authorities", () => {
   });
 });
 
+// Score stale's VALUE is the live module's health since per-sport overlay T2 (its boundary is `overlay-health.ts`'s,
+// tested there and in the title-protocol suite); what stays here is the line's change-only emitter.
 describe("score stale (change 2)", () => {
-  const LAST = 1_700_000_000_000;
-  it("flips at EXACTLY SCORE_STALE_AFTER_MS after the last success, not one millisecond before", () => {
-    expect(isScoreStale(LAST, LAST + 10_000 - 1)).toBe(false);
-    expect(isScoreStale(LAST, LAST + 10_000)).toBe(true);
-    expect(isScoreStale(LAST, LAST + 60_000)).toBe(true);
-  });
-
-  it("clears on the next success: a newer success at the same instant is fresh again", () => {
-    const now = LAST + 12_000;
-    expect(isScoreStale(LAST, now)).toBe(true);
-    expect(isScoreStale(now, now)).toBe(false);
-  });
-
   it("is emitted on change only: 5 identical states ⇒ 1 emit, and each later change emits once", () => {
     const out: boolean[] = [];
     const emit = changeOnly<boolean>((v) => out.push(v));

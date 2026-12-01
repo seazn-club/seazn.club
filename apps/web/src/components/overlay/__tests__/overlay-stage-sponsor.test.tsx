@@ -1,25 +1,29 @@
 // R4 sponsors on stream, S7 — the sponsor card through the REAL OverlayStage under the effect-running harness. The
 // seam this proves: a plan the REAL planner (`planSponsors`) made, carried on the overlay payload, becomes sponsor
 // moments in the stage's ONE `incoming` list, airs through the REAL queue (`useMomentQueue` → `momentQueueReducer`),
-// draws the card in its template's declared slot, and — at `host=compositor` only — logs the proof-of-play lines the
+// draws the card in its design's declared slot, and — at `host=compositor` only — logs the proof-of-play lines the
 // hook emits (spec 2026-10-27 §3.6). No fixture on both ends: the lines are what the hook printed to `console.info`.
 //
 // Where the expected values come from: the slot boxes from the registry entry the stage renders (`sponsorSlots`), the
-// holds from `SPONSOR_STYLE_BY_SIZE` (spec §3.2), the fold from `OVERLAY_MOMENT_FOLD_MS`, the poll from
-// `STREAM_POLL_MS`, the region rule from `cardRegionBeside`, the line forms from spec §3.6.
+// looks from `SPONSOR_STYLE_BY_TIER` (per-sport overlay T4: the card's tier) and the holds from `SPONSOR_HOLD_MS_BY_SIZE`
+// (spec §3.2, the break's size), the fold from `OVERLAY_MOMENT_FOLD_MS`, the region rule from
+// `cardRegionBeside`, the line forms from spec §3.6. Since the per-sport overlay T2 there is no poll on any host: each
+// new payload reaches the page by ONE read that a change message on its channel triggers (`push()` below), where the
+// steps used to advance the poll interval (gone with the poll).
 //
-// One substitution, as in `overlay-stage-compositor.test.tsx`: `fetchOverlayFixture` (the overlay route) and `fetch`
-// (the loopback endpoint) are stubbed — the network hop. S5, the server producer of `sponsorPlan`, is not built yet:
+// Substitutions, as in `overlay-stage-compositor.test.tsx`: `fetchOverlayFixture` (the overlay route) and `fetch`
+// (the loopback endpoint) are stubbed — the network hop — and the channel is `_live-harness.ts`'s manual one. S5, the server producer of `sponsorPlan`, is not built yet:
 // the payload here carries the planner's own output, and the live served-plan seam is owed to S15.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { designMarkupOf, expandDesigns, sceneCardDrawn } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import { STREAM_POLL_MS } from "@/lib/stream-session-view";
 import { sponsorMoments } from "@/lib/overlay-moments";
 import {
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_HOLD_MS_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   planSponsors,
   sponsorMomentId,
   type BreakDecl,
@@ -28,7 +32,14 @@ import {
 } from "@/lib/sponsor-plan";
 import en from "@/dictionaries/en/public.json";
 import { OVERLAY_MOMENT_FOLD_MS } from "../moment-timing";
-import { OVERLAY_TEMPLATES, cardRegionBeside, cardRegionFor, type TemplateId } from "../template-registry";
+import { cardRegionBeside, cardRegionFor } from "../canvas-geometry";
+import { designFor } from "../designs";
+import { GALLERY_CAROUSEL_SPORTS } from "../gallery-matrix";
+import { manualChannel, type ManualChannel } from "./_live-harness";
+
+/** Per-sport overlay T1: the sweeps that ran per TEMPLATE (bar, bug) run per SPORT — the gallery's carousel pair, one
+ *  design each through `designFor` (since T6b's switch: cricket's own design, and badminton's legacy bug). */
+const CAROUSEL_SPORTS: readonly string[] = GALLERY_CAROUSEL_SPORTS;
 
 const live = vi.hoisted(() => ({ calls: [] as unknown[][], snapshot: null as unknown }));
 vi.mock("@/components/public-site/live-score-data", async () => {
@@ -45,21 +56,27 @@ vi.mock("@/components/public-site/live-score-data", async () => {
   };
 });
 
-import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OverlayMatchCard } from "../overlay-slate";
+import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { OVERLAY_SCENES } from "../overlay-scenes";
-import { SponsorCardView, SponsorCarousel } from "../sponsor-card";
+import { SponsorCarousel } from "../sponsor-card";
 import { SPONSOR_STALE_MS } from "@/lib/sponsor-plan";
 
 const NOW = Date.parse("2026-10-31T10:00:00.000Z");
 const dict = en as Record<string, string>;
 let lines: string[] = [];
+let channel: ManualChannel;
+/** A change message on the page's channel — the one read it triggers lands — then `ms` more of page time. */
+async function push(ms = 0): Promise<void> {
+  channel.changed();
+  await vi.advanceTimersByTimeAsync(ms);
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   lines = [];
   live.calls = [];
   live.snapshot = null;
+  channel = manualChannel();
   vi.spyOn(console, "info").mockImplementation((...a: unknown[]) => void lines.push(String(a[0])));
   // The loopback phase endpoint never answers: the programme phase stays unknown, so no scene unless overridden.
   vi.stubGlobal("fetch", (_url: string, init: { signal: AbortSignal }) =>
@@ -105,6 +122,7 @@ function planAt(seq: number, d: BreakDecl, cards: readonly SponsorCard[] = [TITL
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: Date.now() + 500,
     complete: true,
   });
@@ -122,6 +140,7 @@ function cardsOnly(cards: readonly SponsorCard[], assigned: readonly SponsorCard
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: Date.now(),
     complete: true,
   }).plan;
@@ -132,7 +151,8 @@ function cardsOnly(cards: readonly SponsorCard[], assigned: readonly SponsorCard
  *  card an airing still references"). */
 function planWithUnticked(seq: number): SponsorPlan {
   const d: BreakDecl = { kind: "over_end", size: "minor" };
-  const look = SPONSOR_STYLE_BY_SIZE[d.size];
+  // T4: the stored row's look is its sponsor's tier's, its hold the break's size's.
+  const look = { style: SPONSOR_STYLE_BY_TIER[UNTICKED.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
   return planSponsors({
     breaks: [{ seq, at: new Date(Date.now()).toISOString(), ...d }],
     windowSeqs: [seq],
@@ -155,6 +175,7 @@ function planWithUnticked(seq: number): SponsorPlan {
     ],
     operatorLog: [],
     nextPosition: 1,
+    titleCursor: 0,
     now: Date.now() + 500,
     complete: true,
   }).plan;
@@ -180,7 +201,6 @@ function props(over: Partial<OverlayStageProps> = {}): OverlayStageProps {
     initial: snap(),
     realtime: false,
     sportKey: "cricket",
-    style: "bar",
     sides: [
       { id: "home", name: "Kings" },
       { id: "away", name: "Royals" },
@@ -188,31 +208,49 @@ function props(over: Partial<OverlayStageProps> = {}): OverlayStageProps {
     startLabel: null,
     dict,
     decidedTemplates: decidedOutcomeTemplates((k) => k),
+    liveDeps: channel.deps,
     ...over,
   };
 }
 
 const byTestId = (tree: ReactElement[], id: string) => tree.filter((el) => propsOf(el)["data-testid"] === id);
-const cardView = (tree: ReactElement[]) => tree.find((el) => el.type === SponsorCardView);
+/** The break card the DESIGN draws on air, read off its markup (`designMarkupOf`): since the switch (T6b) cricket draws its
+ *  own looks, not the core's `SponsorCardView`, and both carry the card testid with its style, phase and tier. The scene
+ *  carousel is the core's, drawn beside the design, so it is never read here. */
+const cardView = (tree: ReactElement[]) => {
+  const html = designMarkupOf(tree);
+  const tag = /<[a-z]+ [^>]*data-testid="ovl-sponsor-card"[^>]*>/.exec(html)?.[0];
+  if (tag === undefined) return undefined;
+  const attr = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+  return { style: attr("data-style"), phase: attr("data-phase"), tier: attr("data-tier"), html };
+};
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;");
 const carousel = (tree: ReactElement[]) => tree.find((el) => el.type === SponsorCarousel);
 
-const SPORTS = [
-  { sportKey: "cricket", style: "bar" as TemplateId, d: { kind: "over_end", size: "minor" } as BreakDecl }, // engine 1.1.0 cricket.ts:4697
-  { sportKey: "badminton", style: "bug" as TemplateId, d: { kind: "game_end", size: "major" } as BreakDecl }, // S4's SPORTS table
+/** `placedBy`: how the design places the card — the legacy bug writes its declared box onto the slot as custom properties;
+ *  cricket (since T6b's switch) draws its look's own slot class, the minor break's silver card the lower third. */
+const SPORTS: readonly { sportKey: string; d: BreakDecl; placedBy: "vars" | { look: string } }[] = [
+  { sportKey: "cricket", d: { kind: "over_end", size: "minor" }, placedBy: { look: "silver" } }, // engine 1.1.0 cricket.ts:4697
+  { sportKey: "badminton", d: { kind: "game_end", size: "major" }, placedBy: "vars" }, // S4's SPORTS table
 ];
+/** The seam rows' own ticked card (T4: the look follows the tier): cricket's minor airs a SILVER card — the lower third —
+ *  and badminton's major the TITLE card's claim — the banner — so the two rows still prove two slots. */
+const SEAM_SILVER: SponsorCard = { id: "card-seam-silver", sponsorId: "sponsor-seam-silver", name: "Seam Silver Co", logoUrl: null, tier: "silver", onStream: true };
+const SEAM_CARD: Record<string, SponsorCard> = { cricket: SEAM_SILVER, badminton: TITLE };
 
 describe("the seam: planner → payload → stage → queue → card + lines (host=compositor)", () => {
-  for (const { sportKey, style, d } of SPORTS) {
-    const look = SPONSOR_STYLE_BY_SIZE[d.size];
-    it(`${sportKey} ${d.kind}: hold → ONE start; a second poll → no duplicate; out → ONE end, cutShort false; the card in its ${look.style} slot`, async () => {
+  for (const { sportKey, d, placedBy } of SPORTS) {
+    const card = SEAM_CARD[sportKey]!;
+    const look = { style: SPONSOR_STYLE_BY_TIER[card.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
+    it(`${sportKey} ${d.kind}: hold → ONE start; a second read → no duplicate; out → ONE end, cutShort false; the card in its ${look.style} slot`, async () => {
       live.snapshot = snap();
-      const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", sportKey, style }));
+      const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", sportKey }), expandDesigns);
       await vi.advanceTimersByTimeAsync(0);
       expect(sponsorLines(), "nothing before the break").toEqual([]);
 
-      const plan = planAt(7, d);
+      const plan = planAt(7, d, [card]);
       live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: plan });
-      await vi.advanceTimersByTimeAsync(STREAM_POLL_MS); // the poll lands; the card folds in
+      await push(); // the read lands; the card folds in
       expect(sponsorLines(), "folding in: no line yet").toEqual([]);
       const pollAt = Date.now();
       await vi.advanceTimersByTimeAsync(OVERLAY_MOMENT_FOLD_MS);
@@ -222,7 +260,7 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
         prefix: "seazn:sponsor:start",
         body: {
           momentId: sponsorMomentId(7, d.kind),
-          cardId: TITLE.id,
+          cardId: card.id,
           style: look.style,
           source: "rotation",
           breakKind: d.kind,
@@ -230,26 +268,28 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
         },
       });
 
-      // The card on air: the real card view, in the slot the template declares for this look.
+      // The card on air, as the design draws it, in the slot the design places this look in.
       const tree = island.tree();
       const view = cardView(tree);
       expect(view, "the card renders").toBeDefined();
-      expect(propsOf(view!)).toMatchObject({ card: TITLE, style: look.style, phase: "hold" });
-      const [slot] = byTestId(tree, "ovl-sponsor-slot");
-      const box = OVERLAY_TEMPLATES[style].sponsorSlots[look.style];
-      expect(propsOf(slot!)["data-slot"]).toBe(look.style);
-      expect(propsOf(slot!).style).toMatchObject({
-        "--ovl-sponsor-x": `${box.x}px`,
-        "--ovl-sponsor-y": `${box.y}px`,
-        "--ovl-sponsor-w": `${box.width}px`,
-        "--ovl-sponsor-h": `${box.height}px`,
-      });
-      // The moment slot stays empty: a sponsor card is never drawn as a score slab.
-      expect(propsOf(byTestId(tree, "ovl-moment-slot")[0]!).children ?? null).toBeNull();
+      expect(view).toMatchObject({ style: look.style, phase: "hold", tier: card.tier });
+      expect(view!.html, "the card's own name").toContain(`>${escapeHtml(card.name)}<`);
+      const slot = /<div [^>]*data-testid="ovl-sponsor-slot"[^>]*>/.exec(view!.html)?.[0] ?? "";
+      expect(slot, "the slot names its look").toContain(`data-slot="${look.style}"`);
+      if (placedBy === "vars") {
+        const box = designFor(sportKey).sponsorSlots[look.style];
+        expect(slot).toContain(`--ovl-sponsor-x:${box.x}px;--ovl-sponsor-y:${box.y}px;--ovl-sponsor-w:${box.width}px;--ovl-sponsor-h:${box.height}px`);
+      } else {
+        // Cricket's slot is its look's own class; `cricket-sponsor-looks.test.tsx` pins each look's CSS box at the slot
+        // the design declares for it.
+        expect(slot).toContain(`cx-sp-slot--${placedBy.look}`);
+      }
+      // A sponsor card is never drawn as a score moment.
+      expect(view!.html).not.toMatch(/data-testid="(overlay-moment|cricket-moment)"/);
 
-      // A second poll re-sends the same window and plan: no second start.
-      await vi.advanceTimersByTimeAsync(STREAM_POLL_MS);
-      expect(sponsorLines(), "a second poll adds no line").toHaveLength(1);
+      // A second read re-sends the same window and plan: no second start.
+      await push();
+      expect(sponsorLines(), "a second read adds no line").toHaveLength(1);
 
       await vi.advanceTimersByTimeAsync(look.holdMs + 2 * OVERLAY_MOMENT_FOLD_MS + 1_000);
       const all = sponsorLines();
@@ -258,17 +298,18 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
       expect(Object.keys(parse(all[1]!).body)).toEqual(["momentId", "at", "cutShort"]);
       expect(cardView(island.tree()), "gone after its out fold").toBeUndefined();
 
-      // And the plan staying on later polls never airs it again.
-      await vi.advanceTimersByTimeAsync(3 * STREAM_POLL_MS);
+      // And the plan staying on later reads never airs it again.
+      for (let i = 0; i < 3; i++) await push(5_000);
       expect(sponsorLines()).toHaveLength(2);
     });
   }
 
   it("no host (an OBS page): the card airs the same, and NO line is ever logged", async () => {
     live.snapshot = snap();
-    const island = renderIsland<OverlayStageProps>(OverlayStage, props());
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props(), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, SPORTS[0]!.d) });
+    await push();
     let aired = false;
     for (let t = 0; t < 40_000; t += 250) {
       await vi.advanceTimersByTimeAsync(250);
@@ -280,7 +321,7 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
 
   it("a preview (snapshotOnly) ignores the host: the card can air, no line", async () => {
     const p = props({ host: "compositor", snapshotOnly: true });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     island.rerender({ ...p, initial: snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, SPORTS[0]!.d) }) });
     let aired = false;
     for (let t = 0; t < 40_000; t += 250) {
@@ -295,29 +336,31 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
 describe("the queue's rules reach the lines through the stage", () => {
   it("an undo of the break strikes the card on air: ONE end, cutShort true", async () => {
     live.snapshot = snap();
-    renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor" }));
+    renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor" }), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, SPORTS[0]!.d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS + OVERLAY_MOMENT_FOLD_MS);
+    await push(OVERLAY_MOMENT_FOLD_MS);
     expect(sponsorLines(), "premise: on air").toHaveLength(1);
-    // The scorer undoes the over's last ball: the break is gone, so the plan no longer carries the airing.
-    live.snapshot = snap({ lastSeq: 6, recent: [], sponsorPlan: null });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS + 2 * OVERLAY_MOMENT_FOLD_MS);
+    // The scorer undoes the over's last ball: the break is gone, so the plan no longer carries the airing. The undo is a
+    // NEW ledger event (a void), so its read carries a HIGHER lastSeq — `last_seq` never falls, and a read below the
+    // highest applied one is dropped (R40, T2).
+    live.snapshot = snap({ lastSeq: 8, recent: [], sponsorPlan: null });
+    await push(2 * OVERLAY_MOMENT_FOLD_MS);
     const all = sponsorLines();
     expect(all).toHaveLength(2);
     expect(parse(all[1]!).body).toMatchObject({ momentId: sponsorMomentId(7, "over_end"), cutShort: true });
   });
 
-  it("a goal on the next poll cuts the card on air: ONE end, cutShort true — and the goal's slab airs", async () => {
+  it("a goal on the next read cuts the card on air: ONE end, cutShort true — and the goal's slab airs", async () => {
     const d: BreakDecl = { kind: "after_goal", size: "minor" };
     live.snapshot = snap();
-    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", sportKey: "football", style: "bug" }));
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", sportKey: "football" }), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS + OVERLAY_MOMENT_FOLD_MS);
+    await push(OVERLAY_MOMENT_FOLD_MS);
     expect(sponsorLines(), "premise: on air").toHaveLength(1);
     live.snapshot = snap({ lastSeq: 8, recent: [quiet(7), goal(8)], sponsorPlan: planAt(7, d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS);
+    await push();
     await vi.advanceTimersByTimeAsync(OVERLAY_MOMENT_FOLD_MS);
     const all = sponsorLines();
     expect(all).toHaveLength(2);
@@ -331,7 +374,7 @@ describe("the queue's rules reach the lines through the stage", () => {
     const plan = planAt(7, SPORTS[0]!.d);
     const initial = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: plan });
     live.snapshot = initial;
-    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", initial }));
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", initial }), expandDesigns);
     for (let t = 0; t < 30_000; t += 250) {
       await vi.advanceTimersByTimeAsync(250);
       expect(cardView(island.tree()), `t=${t}`).toBeUndefined();
@@ -345,7 +388,7 @@ describe("the queue's rules reach the lines through the stage", () => {
     const DELAY = 10_000;
     const initial = snap({ lastSeq: 7, recent: [], sponsorPlan: planAt(7, SPORTS[0]!.d) });
     live.snapshot = initial;
-    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", delayMs: DELAY, initial }));
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", delayMs: DELAY, initial }), expandDesigns);
     let steps = 0;
     for (let t = 0; t < DELAY - 500; t += 250) {
       await vi.advanceTimersByTimeAsync(250);
@@ -359,7 +402,7 @@ describe("the queue's rules reach the lines through the stage", () => {
 
   it("Final discards a card ARRIVING under it: it never airs (owner ruling 4)", async () => {
     const p = props({ snapshotOnly: true, sceneOverride: "final" });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     island.rerender({ ...p, initial: snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, SPORTS[0]!.d) }) });
     for (let t = 0; t < 30_000; t += 250) {
       await vi.advanceTimersByTimeAsync(250);
@@ -370,21 +413,21 @@ describe("the queue's rules reach the lines through the stage", () => {
 
 describe("the scene carousel's mount", () => {
   const render = (over: Partial<OverlayStageProps>) =>
-    renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, ...over })).tree();
+    renderIsland<OverlayStageProps>(OverlayStage, props({ snapshotOnly: true, ...over }), expandDesigns).tree();
 
   it("on Starting soon and Reconnecting: mounted with the TICKED cards only (never an unticked card plan.cards carries)", () => {
     const plan = planWithUnticked(7);
     expect(plan?.cards.map((c) => c.id), "premise: plan.cards carries the unticked assigned card").toContain(UNTICKED.id);
     let checked = 0;
     for (const scene of ["starting", "reconnecting"] as const) {
-      for (const style of ["bar", "bug"] as const) {
+      for (const sportKey of CAROUSEL_SPORTS) {
         // The frozen break is at the mount's tip, so it never airs here: nothing is on air, the carousel does not yield.
-        const el = carousel(render({ sceneOverride: scene, style, initial: snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: plan }) }));
-        expect(el, `${scene} × ${style}`).toBeDefined();
+        const el = carousel(render({ sceneOverride: scene, sportKey, initial: snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: plan }) }));
+        expect(el, `${scene} × ${sportKey}`).toBeDefined();
         const p = propsOf(el!);
         expect((p.cards as SponsorCard[]).map((c) => c.id)).toEqual([TITLE.id, GOLD.id]);
         expect(p.scene).toBe(scene);
-        expect(p.host, "a preview logs nothing").toBeNull();
+        expect(p.sink, "a preview has no sink: it logs and reports nothing").toBeNull();
         expect(p.yielding).toBe(false);
         checked++;
       }
@@ -405,13 +448,30 @@ describe("the scene carousel's mount", () => {
     expect(carousel(render({ initial: snap({ sponsorPlan: plan }) })), "no scene at all (OBS)").toBeUndefined();
   });
 
-  it("at host=compositor the carousel gets the host (its lines are on)", () => {
+  it("at host=compositor the carousel gets a sink (its lines are on)", () => {
     live.snapshot = snap({ sponsorPlan: cardsOnly([TITLE]) });
     const tree = renderIsland<OverlayStageProps>(
       OverlayStage,
-      props({ host: "compositor", sceneOverride: "starting", initial: snap({ sponsorPlan: cardsOnly([TITLE]) }) }),
+      props({ host: "compositor", sceneOverride: "starting", initial: snap({ sponsorPlan: cardsOnly([TITLE]) }) }), expandDesigns,
     ).tree();
-    expect(propsOf(carousel(tree)!).host).toBe("compositor");
+    expect(propsOf(carousel(tree)!).sink, "the compositor's sink").not.toBeNull();
+  });
+
+  it("a browser source (no host) and the phone's page without its key get no sink; the phone's page with its key gets one", () => {
+    live.snapshot = snap({ sponsorPlan: cardsOnly([TITLE]) });
+    const sinkOf = (over: Partial<OverlayStageProps>, stage: typeof OverlayStage = OverlayStage) =>
+      propsOf(
+        carousel(
+          renderIsland<OverlayStageProps>(
+            stage,
+            props({ sceneOverride: "starting", initial: snap({ sponsorPlan: cardsOnly([TITLE]) }), ...over }),
+            expandDesigns,
+          ).tree(),
+        )!,
+      ).sink;
+    expect(sinkOf({}), "an OBS page reports nothing").toBeNull();
+    expect(sinkOf({ host: "phone" }, PhoneOverlayStage), "the phone's page with no key has no door to report through").toBeNull();
+    expect(sinkOf({ host: "phone", overlayKey: "PHONE-K" }, PhoneOverlayStage), "the phone's page with its key reports").not.toBeNull();
   });
 
   it("yields while a moment is on air (one card at a time)", () => {
@@ -426,20 +486,20 @@ describe("the scene carousel's mount", () => {
 
   it("the match card moves clear of the carousel's banner: the canvas carries cardRegionBeside's region", () => {
     let checked = 0;
-    for (const style of ["bar", "bug"] as const) {
-      const def = OVERLAY_TEMPLATES[style];
+    for (const sportKey of CAROUSEL_SPORTS) {
+      const def = designFor(sportKey);
       const region = cardRegionFor(def.sceneCardSafeArea)!;
       const beside = cardRegionBeside(region, def.sponsorSlots.banner)!;
       const vars = (tree: ReactElement[]) => propsOf(byTestId(tree, "ovl-root")[0]!).style as Record<string, string>;
-      const withCarousel = vars(render({ sceneOverride: "starting", style, initial: snap({ status: "scheduled", summary: null, lastSeq: null, sponsorPlan: cardsOnly([TITLE]) }) }));
-      const without = vars(render({ sceneOverride: "starting", style, initial: snap({ status: "scheduled", summary: null, lastSeq: null }) }));
+      const withCarousel = vars(render({ sceneOverride: "starting", sportKey, initial: snap({ status: "scheduled", summary: null, lastSeq: null, sponsorPlan: cardsOnly([TITLE]) }) }));
+      const without = vars(render({ sceneOverride: "starting", sportKey, initial: snap({ status: "scheduled", summary: null, lastSeq: null }) }));
       // Owner, 2026-11-17: the slate has no brand mark of its own, so the canvas writes no corner for one.
-      expect(Object.keys(withCarousel).filter((k) => k.startsWith("--ovl-brand")), style).toEqual([]);
-      expect(Object.keys(without).filter((k) => k.startsWith("--ovl-brand")), style).toEqual([]);
-      expect(withCarousel["--ovl-card-x"], style).toBe(`${beside.x}px`);
-      expect(withCarousel["--ovl-card-w"], style).toBe(`${beside.width}px`);
-      expect(withCarousel["--ovl-card-h"], style).toBe(`${beside.height}px`);
-      expect(without["--ovl-card-w"], `${style}: no carousel, the whole region`).toBe(`${region.width}px`);
+      expect(Object.keys(withCarousel).filter((k) => k.startsWith("--ovl-brand")), sportKey).toEqual([]);
+      expect(Object.keys(without).filter((k) => k.startsWith("--ovl-brand")), sportKey).toEqual([]);
+      expect(withCarousel["--ovl-card-x"], sportKey).toBe(`${beside.x}px`);
+      expect(withCarousel["--ovl-card-w"], sportKey).toBe(`${beside.width}px`);
+      expect(withCarousel["--ovl-card-h"], sportKey).toBe(`${beside.height}px`);
+      expect(without["--ovl-card-w"], `${sportKey}: no carousel, the whole region`).toBe(`${region.width}px`);
       checked++;
     }
     expect(checked).toBe(2);
@@ -451,9 +511,9 @@ describe("the scene carousel's mount", () => {
 const SILVER: SponsorCard = { id: "card-silver", sponsorId: "sponsor-silver", name: "Silver Co", logoUrl: null, tier: "silver", onStream: true };
 /** A break card's lines (the queue's: `source: "rotation"` on its start) — never the carousel's `scene:` ids. */
 const rotationLines = () => sponsorLines().filter((l) => !String(parse(l).body.momentId).startsWith("scene:"));
-const matchCardUp = (tree: ReactElement[]) => tree.some((el) => el.type === OverlayMatchCard);
-/** A break card drawn by the stage itself — not the carousel's (its card renders inside SponsorCarousel). */
-const breakCardSlot = (tree: ReactElement[]) => byTestId(tree, "ovl-sponsor-slot").filter((el) => propsOf(el)["data-carousel"] === undefined);
+const matchCardUp = sceneCardDrawn;
+/** A break card drawn by the design — never the carousel's (the core draws that beside the design). */
+const breakCardSlot = (tree: ReactElement[]) => (cardView(tree) === undefined ? [] : [cardView(tree)!.html]);
 
 describe("ruling m4 — break cards WAIT while a match card is up; the carousel is the scene's sponsor path", () => {
   const d = SPORTS[0]!.d;
@@ -461,11 +521,11 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
   it("Reconnecting's card is up: the break card waits (nothing drawn, no line); the scene leaves within 20 s → it airs, ONE start", async () => {
     live.snapshot = snap();
     const p = props({ host: "compositor", sceneOverride: "reconnecting" });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     expect(matchCardUp(island.tree()), "premise: Reconnecting draws its card").toBe(true);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS);
+    await push();
     const arrived = Date.now();
     for (let t = 0; t < 10_000; t += 250) {
       await vi.advanceTimersByTimeAsync(250);
@@ -485,10 +545,10 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
   it("…held past SPONSOR_STALE_MS it is dropped: back on the live camera it never airs, and nothing is logged for it", async () => {
     live.snapshot = snap();
     const p = props({ host: "compositor", sceneOverride: "reconnecting" });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS + SPONSOR_STALE_MS + 1_000);
+    await push(SPONSOR_STALE_MS + 1_000);
     island.rerender({ ...p, sceneOverride: "live" });
     for (let t = 0; t < 20_000; t += 250) {
       await vi.advanceTimersByTimeAsync(250);
@@ -500,10 +560,10 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
   it("a card ON AIR when Reconnecting comes up is cut: ONE end, cutShort true, and the card leaves", async () => {
     live.snapshot = snap();
     const p = props({ host: "compositor" });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS + OVERLAY_MOMENT_FOLD_MS);
+    await push(OVERLAY_MOMENT_FOLD_MS);
     expect(rotationLines(), "premise: on air").toHaveLength(1);
     island.rerender({ ...p, sceneOverride: "reconnecting" });
     await vi.advanceTimersByTimeAsync(2 * OVERLAY_MOMENT_FOLD_MS);
@@ -513,28 +573,36 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
     expect(cardView(island.tree())).toBeUndefined();
   });
 
-  it("witness: every template × scene × snapshot — whenever the match card is up, no break card is drawn (and off it, one airs)", async () => {
+  it("witness: every carousel sport × scene × snapshot — whenever the match card is up, no break card is drawn (and off it, one airs)", async () => {
     let underCard = 0;
     let aired = 0;
     let combos = 0;
-    for (const style of ["bar", "bug"] as const) {
+    const perSport = new Map<string, { underCard: number; aired: number }>();
+    for (const sportKey of CAROUSEL_SPORTS) {
+      const mine = { underCard: 0, aired: 0 };
+      perSport.set(sportKey, mine);
       for (const scene of OVERLAY_SCENES) {
         for (const status of ["in_play", "scheduled", "completed"] as const) {
-          // The compositor host polls at STREAM_POLL_MS whatever the status, so every combo receives the break.
+          // Every host reads on a change whatever the status, so every combo receives the break.
           live.snapshot = snap({ status });
           const island = renderIsland<OverlayStageProps>(
             OverlayStage,
-            props({ host: "compositor", sceneOverride: scene.id, style, initial: snap({ status }) }),
+            props({ host: "compositor", sceneOverride: scene.id, sportKey, initial: snap({ status }) }), expandDesigns,
           );
           await vi.advanceTimersByTimeAsync(0);
           live.snapshot = snap({ status, lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, d) });
-          for (let t = 0; t < STREAM_POLL_MS + 12_000; t += 250) {
+          await push();
+          for (let t = 0; t < 12_000; t += 250) {
             await vi.advanceTimersByTimeAsync(250);
             const tree = island.tree();
             if (matchCardUp(tree)) {
               underCard++;
-              expect(breakCardSlot(tree), `${style} × ${scene.id} × ${status} t=${t}`).toEqual([]);
-            } else if (breakCardSlot(tree).length > 0) aired++;
+              mine.underCard++;
+              expect(breakCardSlot(tree), `${sportKey} × ${scene.id} × ${status} t=${t}`).toEqual([]);
+            } else if (breakCardSlot(tree).length > 0) {
+              aired++;
+              mine.aired++;
+            }
           }
           island.unmount();
           combos++;
@@ -542,6 +610,13 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
       }
     }
     console.log(`m4 witness: ${combos} combos, ${underCard} steps under a match card, ${aired} steps with a break card off it`);
+    // Per sport, not just in total: since the switch the two sports draw through two designs, and one design's counts must
+    // never stand in for the other's.
+    for (const [sportKey, n] of perSport) {
+      console.log(`m4 witness ${sportKey}: ${n.underCard} under a match card, ${n.aired} with a break card off it`);
+      expect(n.underCard, `anti-vacuity: ${sportKey}'s match card was up`).toBeGreaterThan(0);
+      expect(n.aired, `anti-vacuity: ${sportKey}'s break card aired off it`).toBeGreaterThan(0);
+    }
     expect(combos).toBe(2 * OVERLAY_SCENES.length * 3);
     expect(underCard, "anti-vacuity: the match card was up").toBeGreaterThan(0);
     expect(aired, "anti-vacuity: off the match card the same break DOES air").toBeGreaterThan(0);
@@ -552,11 +627,11 @@ describe("I1 — the carousel's rotation survives a remount (the stage keeps the
   // The harness renders the stage, not its children: the carousel's own resumption (unmount at 12 s, remount at 15 s ⇒
   // no start before 20 s, then the next card under a new id) is `sponsor-card.test.tsx`'s, run with a memory box. What
   // only the stage can prove is that the box OUTLIVES the mount — the same object on every mount, for the page's life.
-  it("every carousel mount — after leaving the scene, after a poll with no plan — receives the SAME memory object", async () => {
+  it("every carousel mount — after leaving the scene, after a read with no plan — receives the SAME memory object", async () => {
     const plan = cardsOnly([TITLE, GOLD, SILVER]);
     live.snapshot = snap({ sponsorPlan: plan });
     const p = props({ host: "compositor", sceneOverride: "reconnecting", initial: snap({ sponsorPlan: plan }) });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     const first = propsOf(carousel(island.tree())!).memory as { read: () => { next: number } };
     expect(typeof first.read().next, "premise: a memory store").toBe("number");
@@ -565,25 +640,26 @@ describe("I1 — the carousel's rotation survives a remount (the stage keeps the
     island.rerender({ ...p, sceneOverride: "reconnecting" });
     expect(propsOf(carousel(island.tree())!).memory, "re-entering the scene").toBe(first);
     live.snapshot = snap({ sponsorPlan: null });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS);
-    expect(carousel(island.tree()), "premise: a poll with no plan unmounts it").toBeUndefined();
+    await push();
+    expect(carousel(island.tree()), "premise: a read with no plan unmounts it").toBeUndefined();
     live.snapshot = snap({ sponsorPlan: plan });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS);
+    await push();
     expect(propsOf(carousel(island.tree())!).memory, "after a null plan").toBe(first);
   });
 });
 
 describe("m2 — a refused line is dropped at the emit site: the overlay stays up, one warning", () => {
-  it("a break card whose start body is over 512 bytes airs, logs nothing, warns once — and a second poll warns no more", async () => {
+  it("a break card whose start body is over 512 bytes airs, logs nothing, warns once — and a second read warns no more", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const LONG: SponsorCard = { ...TITLE, id: `card-${"x".repeat(600)}` };
     live.snapshot = snap();
-    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor" }));
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor" }), expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: planAt(7, SPORTS[0]!.d, [LONG]) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS + OVERLAY_MOMENT_FOLD_MS);
+    await push(OVERLAY_MOMENT_FOLD_MS);
     expect(cardView(island.tree()), "the card is on air").toBeDefined();
-    await vi.advanceTimersByTimeAsync(2 * STREAM_POLL_MS);
+    await push(5_000);
+    await push(5_000);
     expect(sponsorLines()).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -593,11 +669,11 @@ describe("m5 — Final flushes a card already QUEUED (owner ruling 4), which the
   it("a card queued behind a goal when Final enters never airs — not even back on the live camera inside the stale cut", async () => {
     const d: BreakDecl = { kind: "after_goal", size: "minor" };
     live.snapshot = snap();
-    const p = props({ host: "compositor", sportKey: "football", style: "bug" });
-    const island = renderIsland<OverlayStageProps>(OverlayStage, p);
+    const p = props({ host: "compositor", sportKey: "football" });
+    const island = renderIsland<OverlayStageProps>(OverlayStage, p, expandDesigns);
     await vi.advanceTimersByTimeAsync(0);
     live.snapshot = snap({ lastSeq: 8, recent: [goal(8)], sponsorPlan: planAt(8, d) });
-    await vi.advanceTimersByTimeAsync(STREAM_POLL_MS);
+    await push();
     const arrived = Date.now();
     await vi.advanceTimersByTimeAsync(OVERLAY_MOMENT_FOLD_MS);
     const slab = propsOf(byTestId(island.tree(), "ovl-moment-slot")[0]!).children as ReactElement | null;

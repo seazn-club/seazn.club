@@ -508,20 +508,22 @@
                         "maxLength": 80
                       },
                       "style": {
-                        "description": "lower_third or banner.",
+                        "description": "The card's look, from its sponsor's tier: lower_third, banner or chip.",
                         "type": "string",
                         "enum": [
                           "lower_third",
-                          "banner"
+                          "banner",
+                          "chip"
                         ]
                       },
                       "source": {
-                        "description": "`rotation` for a break's card (the server reads whether the rotation or the operator chose it from its own assignment), `scene` for a scene carousel showing. `operator` is admitted and read like `rotation`.",
+                        "description": "`rotation` for a break's card (the server reads whether the rotation, the operator or a title card chose it from its own assignment), `scene` for a scene carousel showing. `operator` and `title` are admitted and read like `rotation`.",
                         "type": "string",
                         "enum": [
                           "rotation",
                           "scene",
-                          "operator"
+                          "operator",
+                          "title"
                         ]
                       },
                       "breakKind": {

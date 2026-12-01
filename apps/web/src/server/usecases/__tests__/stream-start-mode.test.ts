@@ -168,17 +168,34 @@ describe.skipIf(!HAS_DB)("R2006: startModeFor — the one stored-mode reader the
 });
 
 describe.skipIf(!HAS_DB)("R2006 PE2 at the usecase seam: the stored style and timing reach the composed Machine's overlayUrl", () => {
-  it("a picked template and a 2.5 s override, then the organiser's composed Go live with NO themeId → the session copies both, and the job facts' overlayUrl carries template=bar and delay=2500", async () => {
+  it("a picked template and a 2.5 s override, then the organiser's composed Go live with NO themeId → the session copies both, and the job facts' overlayUrl carries template=bug and delay=2500", async () => {
     deployment(true);
     const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayTemplate: "bar", overlayDelayMs: 2500 });
+    await saveStreamSettings(r.auth, r.fixtureId, { overlayTemplate: "bug", overlayDelayMs: 2500 });
     await r.pair(phoneId("a"));
     const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
     const [s] = await sessionsOf(r.fixtureId);
-    expect(s).toMatchObject({ id: sessionId, mode: "composed", theme_id: "bar", overlay_delay_ms: 2500 });
+    // The copy is witnessed by the row: 'bug', never null (nothing picked stores no theme).
+    expect(s).toMatchObject({ id: sessionId, mode: "composed", theme_id: "bug", overlay_delay_ms: 2500 });
     const facts = await sessionFactsForJob(sessionId, r.runner.created[0]!.jobToken, r.deps);
     const url = new URL(facts.overlayUrl!);
-    expect(url.searchParams.get("template")).toBe("bar");
+    // T1: one storable style — the resolved template cannot differ from the default here; T7 deletes this half. The delay still does.
+    expect(url.searchParams.get("template")).toBe("bug");
+    expect(url.searchParams.getAll("delay")).toEqual(["2500"]);
+  });
+
+  // T1 (per-sport overlay plan, I1): "bar" is gone from the registry, but a row written before T1 can still hold it — the
+  // settings row's choice, and the session's copy of it. A stored "bar" must still START the compositor: on the bug.
+  it("I1: a STORED 'bar' (written before T1) still starts the composed Machine — its overlayUrl resolves to template=bug", async () => {
+    deployment(true);
+    const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
+    await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 2500 });
+    await sql`update fixture_stream_settings set overlay_template = 'bar' where fixture_id = ${r.fixtureId}`;
+    await r.pair(phoneId("a"));
+    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
+    const facts = await sessionFactsForJob(sessionId, r.runner.created[0]!.jobToken, r.deps);
+    const url = new URL(facts.overlayUrl!);
+    expect(url.searchParams.get("template")).toBe("bug");
     expect(url.searchParams.getAll("delay")).toEqual(["2500"]);
   });
 
@@ -242,13 +259,13 @@ describe.skipIf(!HAS_DB)("R2006: the panel reads — the stored preferences (str
   it("streamPrefsOf: one row per listed fixture of THIS org, as stored; a fixture with no row, or another org's, is left out; no ids reads nothing", async () => {
     const a = await captureRig();
     const b = await captureRig();
-    const savedA = await saveStreamSettings(a.auth, a.fixtureId, { streamMode: "passthrough", overlayTemplate: "bar", overlayDelayMs: 0 });
+    const savedA = await saveStreamSettings(a.auth, a.fixtureId, { streamMode: "passthrough", overlayTemplate: "bug", overlayDelayMs: 0 });
     const savedB = await saveStreamSettings(b.auth, b.fixtureId, { streamMode: "composed" });
     const { fixtureId: none } = await startedDivisionWithFixture(a.auth);
     const got = await streamPrefsOf(a.auth.orgId, [a.fixtureId, b.fixtureId, none]);
     // Each read carries its row's revision: the same number the row's last answer carried (PR #989 confirm N1).
     expect(typeof savedA.revision, "PREMISE: the answer carries a revision").toBe("number");
-    expect(got).toEqual({ [a.fixtureId]: { streamMode: "passthrough", overlayTemplate: "bar", overlayDelayMs: 0, revision: savedA.revision } });
+    expect(got).toEqual({ [a.fixtureId]: { streamMode: "passthrough", overlayTemplate: "bug", overlayDelayMs: 0, revision: savedA.revision } });
     expect(await streamPrefsOf(b.auth.orgId, [b.fixtureId])).toEqual({ [b.fixtureId]: { streamMode: "composed", overlayTemplate: null, overlayDelayMs: null, revision: savedB.revision } });
     expect(await streamPrefsOf(a.auth.orgId, [])).toEqual({});
   });
@@ -256,15 +273,16 @@ describe.skipIf(!HAS_DB)("R2006: the panel reads — the stored preferences (str
   it("currentSession: a composed session carries ITS OWN copy of the style and timing (overlay) — unmoved by a later settings change; a camera session carries none", async () => {
     deployment(true);
     const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayTemplate: "bar", overlayDelayMs: 2500 });
+    await saveStreamSettings(r.auth, r.fixtureId, { overlayTemplate: "bug", overlayDelayMs: 2500 });
     await r.pair(phoneId("a"));
     await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
-    expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay).toEqual({ themeId: "bar", delayMs: 2500 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayTemplate: "bug", overlayDelayMs: 0 });
-    expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay, "a running session never moves").toEqual({ themeId: "bar", delayMs: 2500 });
+    expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay).toEqual({ themeId: "bug", delayMs: 2500 });
+    // T1: one storable style — the settings move 'bug' → null (cleared) and 2.5 s → 0, so both halves of a moved session would show.
+    await saveStreamSettings(r.auth, r.fixtureId, { overlayTemplate: null, overlayDelayMs: 0 });
+    expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay, "a running session never moves").toEqual({ themeId: "bug", delayMs: 2500 });
 
     const cam = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(cam.auth, cam.fixtureId, { overlayTemplate: "bar", overlayDelayMs: 2500 });
+    await saveStreamSettings(cam.auth, cam.fixtureId, { overlayTemplate: "bug", overlayDelayMs: 2500 });
     await cam.pair(phoneId("a"));
     await createSession(cam.auth, cam.fixtureId, { mode: "passthrough", targetId: cam.target.id }, cam.deps);
     expect((await currentSession(cam.auth, cam.fixtureId, cam.deps))?.overlay).toBeNull();
@@ -272,13 +290,15 @@ describe.skipIf(!HAS_DB)("R2006: the panel reads — the stored preferences (str
 });
 
 describe.skipIf(!HAS_DB)("PR #989: the settings row's revision — a counter every writer bumps under the row lock (V466) — orders every read and answer", () => {
-  /** The fixture's sport, read from its division (the writer checks the style against it), and two styles it offers. */
-  const stylesOf = async (fixtureId: string): Promise<{ sportKey: string; styleA: string; styleB: string }> => {
+  /** The fixture's sport, read from its division (the writer checks the style against it), and two different style WRITES. Per-sport
+   *  overlay T1 leaves one storable style (the bug — the plan's ruling, typed here), so the two writes are the bug and then null (the
+   *  reset): still two different bodies, so a write that WAITED lands a value of its own. */
+  const stylesOf = async (fixtureId: string): Promise<{ sportKey: string; styleA: string; styleB: string | null }> => {
     const [row] = await sql<{ sport_key: string }[]>`
       select d.sport_key from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}`;
     const ids = templatesForSport(row!.sport_key).map((t) => t.id);
-    expect(ids.length, `PREMISE: ${row!.sport_key} offers two styles`).toBeGreaterThanOrEqual(2);
-    return { sportKey: row!.sport_key, styleA: ids[0]!, styleB: ids[1]! };
+    expect(ids, `T1: ${row!.sport_key} offers one style, the bug`).toEqual(["bug"]);
+    return { sportKey: row!.sport_key, styleA: "bug", styleB: null };
   };
   const revisionOf = async (fixtureId: string): Promise<number | null> => {
     const [row] = await sql<{ revision: number }[]>`select revision::float8 as revision from fixture_stream_settings where fixture_id = ${fixtureId}`;

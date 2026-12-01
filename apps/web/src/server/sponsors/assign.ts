@@ -31,6 +31,7 @@ import { log } from "@/server/logger";
 import {
   planSponsors,
   SponsorPlanInputError,
+  type BreakDecl,
   type BreakOpened,
   type PlanInput,
   type SponsorAssignment,
@@ -141,6 +142,16 @@ async function nextRotationPosition(exec: Tx | typeof sql, orgId: string): Promi
   return Number(row!.next);
 }
 
+/** T4 (R10, m13): the title round robin's cursor — how many title claims the org has made, every fixture, aired or not:
+ *  the count of its `source = 'title'` rows. No new column: an unaired undone claim is deleted like any unaired row, so
+ *  the cursor steps back with it (the redo claims the same title card), and an aired one stays (the next card's turn).
+ *  Read where `nextRotationPosition` is, under the same lock. */
+async function titleClaimCursor(exec: Tx | typeof sql, orgId: string): Promise<number> {
+  const [row] = await exec<{ n: number }[]>`
+    select count(*)::int as n from sponsor_assignments where org_id = ${orgId} and source = 'title'`;
+  return Number(row!.n);
+}
+
 /** Inserts the planner's new assignments, each with its sponsor's name snapshot (S3 ruling). Under the rotation lock no
  *  row can conflict; one that does anyway (a writer that skipped the lock) is refused, never dropped silently — the plan
  *  served would name a card the table does not hold. */
@@ -233,6 +244,8 @@ export interface LoadSponsorPlanArgs {
   foldedThrough: number | null;
   /** The settings in force, when the caller already read them (`sponsorContextOf`); absent ⇒ read here. */
   settings?: StreamSettings | null;
+  /** R58: the sport's declared break kinds and sizes (the planner's freeze of a corrected break). Absent ⇒ none. */
+  breakKinds?: readonly BreakDecl[];
 }
 
 export interface LoadSponsorPlanDeps {
@@ -256,10 +269,11 @@ export type SponsorWrites = "record" | "read-only";
 
 /**
  * The fixture's sponsor plan, writing the assignments it hands out (see the header). Null: no settings row in force,
- * rotation off, no card at all, or a planner refusal (logged). Throws only what the database throws, and
- * `SponsorAssignmentWriteError` (both: the overlay loader serves no plan and logs).
+ * rotation off, or no card at all. UNDEFINED (per-sport overlay T3, R40 rule 4): the planner refused its input (logged)
+ * — a failure, which the overlay loader marks as its plan having fallen back, where `null` is a known "no cards". Throws
+ * only what the database throws, and `SponsorAssignmentWriteError` (both: the overlay loader serves no plan and logs).
  */
-export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan> {
+export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan | undefined> {
   const source = deps.source ?? sponsorsTableCardSource;
   const now = deps.now ?? Date.now();
   const writes = deps.sponsors ?? "record";
@@ -282,29 +296,39 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
     activeSponsorCards(sql, a.orgId, sponsorIdsOf(stored), tiered),
     operatorLogFor(sql, a.fixtureId),
   ]);
-  const input = (assigned: SponsorAssignment[], assignedNow: PlanInput["assignedCards"], nextPosition: number): PlanInput => ({
+  const input = (
+    assigned: SponsorAssignment[],
+    assignedNow: PlanInput["assignedCards"],
+    nextPosition: number,
+    titleCursor: number,
+  ): PlanInput => ({
     breaks: a.breaks,
     windowSeqs: a.windowSeqs,
+    breakKinds: a.breakKinds ?? [],
     settings,
     cards,
     assignedCards: assignedNow,
     assigned,
     operatorLog,
     nextPosition,
+    titleCursor,
     now,
     complete: a.complete,
   });
 
   let result: SponsorPlanResult;
   try {
-    // Read-only. `nextPosition` 0 stands in: a position only names WHO takes a new break, never WHETHER one is taken, and
-    // a plan with new breaks is planned again under the lock with the real one — so this plan is served only when it
-    // assigns nothing, and then no position appears in it.
-    result = planSponsors(input(stored, assignedCards, 0));
+    // Read-only. `nextPosition` and `titleCursor` 0 stand in: each only names WHO takes a new break, never WHETHER one is
+    // taken, and a plan with new breaks is planned again under the lock with the real ones — so this plan is served only
+    // when it assigns nothing, and then neither appears in it.
+    result = planSponsors(input(stored, assignedCards, 0, 0));
     const toDelete = deletable(result.undone, stored);
     if (!writesAssignments) {
       // The preview: the card a writing poll would hand out, from the org's real next position. Nothing is written.
-      if (result.newAssignments.length > 0) result = planSponsors(input(stored, assignedCards, await nextRotationPosition(sql, a.orgId)));
+      if (result.newAssignments.length > 0) {
+        const [position, titleCursor] = await Promise.all([nextRotationPosition(sql, a.orgId), titleClaimCursor(sql, a.orgId)]);
+        result = planSponsors(input(stored, assignedCards, position, titleCursor));
+      }
     } else if (result.newAssignments.length > 0 || toDelete.length > 0) {
       result = await sql.begin(async (tx) => {
         const scope = await sponsorScopeOf(tx, a.fixtureId);
@@ -314,7 +338,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
         await lockSponsorRotation(tx, a.orgId);
         const fresh = await assignmentsFor(tx, a.fixtureId, a.orgId);
         const freshCards = await activeSponsorCards(tx, a.orgId, sponsorIdsOf(fresh), tiered);
-        const r = planSponsors(input(fresh, freshCards, await nextRotationPosition(tx, a.orgId)));
+        const r = planSponsors(input(fresh, freshCards, await nextRotationPosition(tx, a.orgId), await titleClaimCursor(tx, a.orgId)));
         await writeAssignments(tx, a, r.newAssignments);
         // Bounded by the fold's tip again (I1), on the RE-READ rows; whether one aired is the delete's own `not exists`.
         await deleteUndoneUnaired(tx, a, r.undone.filter((u) => a.foldedThrough !== null && u.seq <= a.foldedThrough).map((u) => u.momentId));
@@ -324,7 +348,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
   } catch (err) {
     if (!(err instanceof SponsorPlanInputError)) throw err;
     log.warn({ err: err.message, fixtureId: a.fixtureId, orgId: a.orgId }, "sponsor plan: the planner refused its input; serving no sponsor cards");
-    return null;
+    return undefined;
   }
   if (result.plan === null) return null;
   return withShortCodes(result.plan, a, writes === "read-only" ? null : (deps.draw ?? drawShortCode));
@@ -336,11 +360,16 @@ export interface FixtureSponsorPlanArgs {
   windowSeqs: readonly number[];
   complete: boolean;
   foldedThrough: number | null;
+  /** R58: the sport's declared break kinds and sizes. */
+  breakKinds?: readonly BreakDecl[];
 }
 
 /** The overlay loader's entry: the fixture's context in one statement (`sponsorContextOf`), then its plan. Null: no
- *  such fixture, or rotation off — after that ONE statement. */
-export async function loadFixtureSponsorPlan(a: FixtureSponsorPlanArgs, deps: LoadSponsorPlanDeps = {}): Promise<SponsorPlan> {
+ *  such fixture, or rotation off — after that ONE statement. Undefined: the planner refused (`loadSponsorPlan`). */
+export async function loadFixtureSponsorPlan(
+  a: FixtureSponsorPlanArgs,
+  deps: LoadSponsorPlanDeps = {},
+): Promise<SponsorPlan | undefined> {
   const ctx = await sponsorContextOf(sql, a.fixtureId);
   if (ctx === null) return null;
   return loadSponsorPlan({ ...a, orgId: ctx.orgId, competitionId: ctx.competitionId, settings: ctx.settings }, deps);

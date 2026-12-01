@@ -12,12 +12,15 @@ import { builtinModules } from "@seazn/engine/sports";
 import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/testkit";
 import { incomingKey, stageIncoming, type StageIncomingInput } from "@/lib/overlay-incoming";
 import { CLOSED_OVER_BASELINE_NONE } from "@/lib/overlay-end-of-over";
-import { sponsorMomentId, SPONSOR_STYLE_BY_SIZE, type SponsorPlan } from "@/lib/sponsor-plan";
+import { sponsorMomentId, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type SponsorPlan } from "@/lib/sponsor-plan";
 import { buildOverlayRecent, overlayCricketBundleIds, replayDerived } from "@/server/overlay/recent";
+import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+import { readOf } from "@/components/overlay/__tests__/_reads";
 
 const msg = (key: string) => key;
-const look = SPONSOR_STYLE_BY_SIZE.minor;
 const CARD = { id: "c1", sponsorId: "c1", name: "Quay Fisheries", logoUrl: null, tier: "gold" as const, onStream: true, shortCode: "QUAY" };
+/** T4: the card's tier's look, an over_end's (minor) hold. */
+const look = { style: SPONSOR_STYLE_BY_TIER[CARD.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
 /** A plan airing one break, at ledger seq `seq`. */
 const planAt = (seq: number): SponsorPlan => ({
   cards: [CARD],
@@ -31,7 +34,15 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   scoringStarted: false,
   sponsorPlan: null,
   momentBaseline: 0,
+  sponsorsAtMount: new Set<string>(),
+  inningsBreaksAtMount: new Set<number>(),
   closedOverBaseline: CLOSED_OVER_BASELINE_NONE,
+  cricketLive: null,
+  cricketInningsBreak: null,
+  batterBaseline: null,
+  overCard: LEGACY_BUG_DESIGN.overCard,
+  draws: LEGACY_BUG_DESIGN.draws,
+  read: readOf(),
   msg,
   sideShorts: ["HAR", "RID"],
   sideNames: ["Harbour XI", "Ridge XI"],

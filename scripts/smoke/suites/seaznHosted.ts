@@ -24,8 +24,9 @@ import { BASE, type Session, cookieHeader, newSession, check, signIn, smokeDb, t
  *    same Go live is past the switch: told LIVE is on, a LATER door answers it (never seazn_unavailable — no phone is paired here,
  *    so nothing is admitted or written); told LIVE is off, it is still 422 seazn_unavailable (the flag is the master). Both modes.
  * 3c. THE CLUB DEFAULTS (Phase 4, Task 38, V558) — GET /orgs/{id}/stream-defaults reads nothing set; PUT writes field by field (a
- *    body naming only the timing leaves the style) at a rising revision; an empty body, an unknown template and a delay outside
- *    0–30 s are each 400 and write nothing. Both modes. Left at { bar, 4500 }: step 10's Seazn session copies exactly that.
+ *    body naming only the timing leaves the style) at a rising revision; an empty body, an unknown template (the retired "bar"
+ *    included, per-sport overlay T1) and a delay outside 0–30 s are each 400 and write nothing. Both modes. Left at
+ *    { bug, 4500 }: step 10's Seazn session copies exactly that.
  * 4. NO-STORE — the public video route answers `private, no-store` with `{ live: null, replay: [], session: null }` (Task 33g: no
  *    Seazn session to follow), for this match (no video) and for an id that names no match.
  * 4b. THE INPUT WORD (R64, owner 2026-11-30) — while this match's Seazn session is live, the anonymous read's `session.input` is the
@@ -261,17 +262,17 @@ export async function seaznHostedSuite(): Promise<void> {
       `CLUB DEFAULTS: GET stream-defaults reads nothing set — { overlayTemplate: null, overlayDelayMs: null, revision: null } (got ${none.status} ${JSON.stringify(v1data(none))})`,
       none.status === 200 && JSON.stringify(v1data<Defaults>(none)) === JSON.stringify({ overlayTemplate: null, overlayDelayMs: null, revision: null }),
     );
-    const both = await v1(owner, defaultsPath, "PUT", { overlayTemplate: "bar", overlayDelayMs: 4500 });
+    const both = await v1(owner, defaultsPath, "PUT", { overlayTemplate: "bug", overlayDelayMs: 4500 });
     const timingCleared = await v1(owner, defaultsPath, "PUT", { overlayDelayMs: null });
     const timingBack = await v1(owner, defaultsPath, "PUT", { overlayDelayMs: 4500 });
     const readBack = await v1(owner, defaultsPath);
     const d = (r: { status: number; json: { data?: unknown } }) => v1data<Defaults>(r as never);
     step(
-      `CLUB DEFAULTS: PUT both → 200 at revision 1; PUT only the timing null clears THAT field and leaves the style (revision 2); PUT the timing again, and GET reads { bar, 4500 } at revision 3 (got ${[both, timingCleared, timingBack, readBack].map((r) => JSON.stringify(d(r))).join(" | ")})`,
+      `CLUB DEFAULTS: PUT both → 200 at revision 1; PUT only the timing null clears THAT field and leaves the style (revision 2); PUT the timing again, and GET reads { bug, 4500 } at revision 3 (got ${[both, timingCleared, timingBack, readBack].map((r) => JSON.stringify(d(r))).join(" | ")})`,
       [both, timingCleared, timingBack, readBack].every((r) => r.status === 200) &&
-        d(both)?.overlayTemplate === "bar" && d(both)?.overlayDelayMs === 4500 && d(both)?.revision === 1 &&
-        d(timingCleared)?.overlayTemplate === "bar" && d(timingCleared)?.overlayDelayMs === null && d(timingCleared)?.revision === 2 &&
-        d(readBack)?.overlayTemplate === "bar" && d(readBack)?.overlayDelayMs === 4500 && d(readBack)?.revision === 3,
+        d(both)?.overlayTemplate === "bug" && d(both)?.overlayDelayMs === 4500 && d(both)?.revision === 1 &&
+        d(timingCleared)?.overlayTemplate === "bug" && d(timingCleared)?.overlayDelayMs === null && d(timingCleared)?.revision === 2 &&
+        d(readBack)?.overlayTemplate === "bug" && d(readBack)?.overlayDelayMs === 4500 && d(readBack)?.revision === 3,
     );
     const refusals = [
       ["an empty body", {}],
@@ -286,8 +287,8 @@ export async function seaznHostedSuite(): Promise<void> {
     }
     const afterRefusals = await v1(owner, defaultsPath);
     step(
-      `CLUB DEFAULTS: an empty body, an unknown template and a delay past 30 s or below 0 are each 400, and write nothing — the row still reads { bar, 4500 } at revision 3 (bad: ${refused3c.join(", ") || "none"}; got ${JSON.stringify(d(afterRefusals))})`,
-      refused3c.length === 0 && d(afterRefusals)?.overlayTemplate === "bar" && d(afterRefusals)?.overlayDelayMs === 4500 && d(afterRefusals)?.revision === 3,
+      `CLUB DEFAULTS: an empty body, an unknown template and a delay past 30 s or below 0 are each 400, and write nothing — the row still reads { bug, 4500 } at revision 3 (bad: ${refused3c.join(", ") || "none"}; got ${JSON.stringify(d(afterRefusals))})`,
+      refused3c.length === 0 && d(afterRefusals)?.overlayTemplate === "bug" && d(afterRefusals)?.overlayDelayMs === 4500 && d(afterRefusals)?.revision === 3,
     );
 
     // 4. NO-STORE: the public video route, anonymous (no cookie), for this match and for an id that names none.
@@ -531,9 +532,9 @@ export async function seaznHostedSuite(): Promise<void> {
           made("create_live_input") === 1 && made("create_machine") === 0 &&
           rows.length === 1 && rows[0]?.role === "camera" && rows[0].made && rows[0].signed &&
           srow?.mode === "passthrough" && srow.destination_kind === "seazn" && srow.output_uid == null &&
-          // Task 38: the club's style (step 3c: bar) is what this session copied at its start — the body named none. Its delay is
+          // Task 38: the club's style (step 3c: bug) is what this session copied at its start — the body named none. Its delay is
           // the club's for a composed session only: passthrough has no compositor to delay and keeps 0 (start.ts, R2004 decision 4).
-          srow.theme_id === "bar" && srow.overlay_delay_ms === 0,
+          srow.theme_id === "bug" && srow.overlay_delay_ms === 0,
       );
       // Its Stop, and the next reads of the fake Machine complete it, so nothing of this suite is left running.
       const stopped = sid ? await v1(owner, `/api/v1/fixtures/${fx.fixtureId}/stream-sessions/${sid}/stop`, "POST") : null;

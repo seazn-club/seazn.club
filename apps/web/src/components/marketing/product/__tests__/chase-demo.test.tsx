@@ -48,8 +48,10 @@ describe("ChaseDemo server render", () => {
     expect(html).toContain('data-testid="chase-tile-stream"');
     expect(html).not.toContain('data-testid="chase-tile-matchCentre"');
     expect(html).not.toContain('data-testid="chase-tile-table"');
-    expect(html.match(/data-testid="chase-seg-style-[a-z]+"/g)).toHaveLength(2);
     expect(html.match(/data-testid="chase-seg-state-[a-z]+"/g)).toHaveLength(4);
+    // The stream opens live on its one look, with the score it shows.
+    expect(html).toContain('data-stream-state="live"');
+    expect(html.match(/data-testid="chase-stream-score"/g)).toHaveLength(1);
     expect(render("en", ALL, false)).not.toContain("chase-seg-");
   });
 

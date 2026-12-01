@@ -12,6 +12,10 @@ import {
   isFullEndOfOver,
 } from "../overlay-end-of-over";
 import type { OverlayClosedOver } from "../overlay-cricket";
+import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+
+/** The legacy bug's declared over card (`SportDesign.overCard`): two beats of `END_OF_OVER_HOLD_MS`. */
+const LEGACY_BEAT = LEGACY_BUG_DESIGN.overCard;
 
 const msg = (key: string, vars?: Record<string, string | number>) => {
   if (key === "overlay.toss.bat") return "bat";
@@ -142,14 +146,14 @@ describe("endOfOverMoment", () => {
     ],
     bowler: { name: "Bumrah", overs: "4.0", maidens: 0, runs: 28, wickets: 2 },
     batters: [
-      { name: "Iyer", runs: 40, balls: 24, onStrike: true },
-      { name: "Pant", runs: 12, balls: 8, onStrike: false },
+      { name: "Iyer", runs: 40, balls: 24, onStrike: true, order: 4, fours: 3, sixes: 1, strikeRate: 166.67 },
+      { name: "Pant", runs: 12, balls: 8, onStrike: false, order: 5, fours: 1, sixes: 0, strikeRate: 150 },
     ],
   };
 
   it("is null when over is not newer than the baseline", () => {
-    expect(endOfOverMoment({ closed, since: { inningsIndex: 0, over: 12 }, msg })).toBeNull();
-    expect(endOfOverMoment({ closed, since: { inningsIndex: 0, over: 13 }, msg })).toBeNull();
+    expect(endOfOverMoment({ closed, since: { inningsIndex: 0, over: 12 }, msg, ...LEGACY_BEAT })).toBeNull();
+    expect(endOfOverMoment({ closed, since: { inningsIndex: 0, over: 13 }, msg, ...LEGACY_BEAT })).toBeNull();
   });
 
   it("fires TWICE (doubleBeat) for a newer closed over with full payload — same mechanism as SIX/FOUR/OUT/GOAL", () => {
@@ -157,6 +161,7 @@ describe("endOfOverMoment", () => {
       closed,
       since: { inningsIndex: 0, over: 11 },
       msg,
+      ...LEGACY_BEAT,
     })!;
     expect(first.graphic).toBe("endOfOver");
     expect(first.kind).toBe("endOfOver");
@@ -178,7 +183,7 @@ describe("endOfOverMoment", () => {
   it("compact when glyphs are empty", () => {
     const coarse: OverlayClosedOver = { ...closed, glyphs: [] };
     expect(isFullEndOfOver(coarse)).toBe(false);
-    const [first] = endOfOverMoment({ closed: coarse, since: CLOSED_OVER_BASELINE_NONE, msg })!;
+    const [first] = endOfOverMoment({ closed: coarse, since: CLOSED_OVER_BASELINE_NONE, msg, ...LEGACY_BEAT })!;
     expect(first.endOfOver!.glyphs).toEqual([]);
   });
 
@@ -222,7 +227,7 @@ describe("endOfOverMoment", () => {
     // Mounted while innings 1 was on over 15 — old `over <= sinceOver` would drop this.
     const since = { inningsIndex: 0, over: 15 };
     expect(isClosedOverAfter(chaseFirst, since)).toBe(true);
-    const [first] = endOfOverMoment({ closed: chaseFirst, since, msg })!;
+    const [first] = endOfOverMoment({ closed: chaseFirst, since, msg, ...LEGACY_BEAT })!;
     expect(first.seq).toBe(endOfOverSeq(chaseFirst));
     expect(endOfOverSeq(chaseFirst)).not.toBe(endOfOverSeq({ ...closed, over: 1 }));
   });

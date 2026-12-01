@@ -8,8 +8,9 @@
 // Then each field from its source, the R7 length fit, the 503s, the served counter and C1b both directions through the
 // REAL reissue.
 //
-// "Another sport": the descriptor reads a sport in ONE place — the overlay theme a sport opens on (defaultTemplateFor). The
-// cricket case pins that row; nothing else here varies by sport, so the rest runs on the generic rig.
+// "Another sport": the descriptor reads a sport in ONE place — the overlay theme a sport opens on (defaultTemplateFor). Since the
+// per-sport overlay T1 every sport opens on the bug; the cricket case pins that row; nothing else here varies by sport, so the rest
+// runs on the generic rig.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -324,9 +325,10 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     const mine = phoneId("mine");
     const sid = await r.start(mine);
     await moveTo(sid, "live");
-    await sql`update fixture_stream_sessions set theme_id = 'bar' where id = ${sid}`;
+    // T1: one storable style — the session's own theme cannot differ from the default here; T7 deletes this half.
+    await sql`update fixture_stream_sessions set theme_id = 'bug' where id = ${sid}`;
     const body = await get(r, mine);
-    expect(body).toMatchObject({ state: "live", scoreSource: "phone", scoreUpdates: "realtime", overlayUrl: await phoneUrl(r, "bar") });
+    expect(body).toMatchObject({ state: "live", scoreSource: "phone", scoreUpdates: "realtime", overlayUrl: await phoneUrl(r, "bug") });
     expect(CaptureDescriptor.parse(body)).toEqual(body);
     setEnv("AUTH_SECRET", undefined);
     expect(await get(r, mine), "no signing secret: still the phone, no url").toMatchObject({ state: "live", scoreSource: "phone", overlayUrl: null, scoreUpdates: "realtime" });
@@ -409,32 +411,51 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     }
   });
 
-  it("ANOTHER SPORT: a cricket fixture's overlay opens on cricket's own theme (defaultTemplateFor), not the generic one", async () => {
-    expect(defaultTemplateFor("cricket"), "PREMISE: the two sports open on different themes").not.toBe(defaultTemplateFor("generic"));
+  // T1 (the plan's ruling: every sport opens on the bug), typed here: the cricket fixture's whole phone url, on the bug.
+  it("ANOTHER SPORT (T1): a cricket fixture's overlay opens on the bug, as every sport's does", async () => {
+    expect(defaultTemplateFor("cricket"), "T1: cricket opens on the bug").toBe("bug");
+    expect(defaultTemplateFor("generic"), "T1: so does the generic sport").toBe("bug");
     const r = await captureRig({ sport: "cricket" });
-    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, defaultTemplateFor("cricket")));
+    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, "bug"));
   });
 
   // R2004 change 7 (review m10): the descriptor's overlayUrl resolves the fixture's STORED template choice
-  // (fixture_stream_settings.overlay_template) when no session has a copy of its own. The expected ids are spec §3's
-  // default rule (cricket → bar, every other sport → bug), typed here — never read from the registry.
-  it("R2004 test 11: with no session the overlayUrl follows the STORED choice — cricket + 'bug' → style=bug; no choice → cricket's default, bar; a retired id → the default; a session's own copy still wins", async () => {
+  // (fixture_stream_settings.overlay_template) when no session has a copy of its own. The expected ids are the per-sport
+  // overlay T1 ruling (every sport opens on the bug, the one storable style), typed here — never read from the registry.
+  it("R2004 test 11 (T1): with no session the overlayUrl follows the STORED choice, resolved — cricket with no choice, 'bug', a retired id or cleared → style=bug; a session's own copy still wins", async () => {
     const r = await captureRig({ sport: "cricket" });
     const styleOf = async () => new URL((await get(r, null)).overlayUrl!).searchParams.get("style");
-    expect(await styleOf(), "no stored choice: cricket's default").toBe("bar");
+    expect(await styleOf(), "no stored choice: cricket's default (T1: the bug)").toBe("bug");
     await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_template) values (${r.fixtureId}, ${r.auth.orgId}, 'bug')
               on conflict (fixture_id) do update set overlay_template = excluded.overlay_template`;
+    // T1: one storable style — a stored 'bug' cannot differ from the default here; T7 deletes this half.
     expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, "bug"));
     await sql`update fixture_stream_settings set overlay_template = 'gone' where fixture_id = ${r.fixtureId}`;
-    expect(await styleOf(), "an id no registry holds resolves to the sport's default, never the raw id").toBe("bar");
+    expect(await styleOf(), "an id no registry holds resolves to the sport's default, never the raw id").toBe("bug");
     await sql`update fixture_stream_settings set overlay_template = null where fixture_id = ${r.fixtureId}`;
-    expect(await styleOf(), "cleared: the default again").toBe("bar");
-    // A session's own copy (theme_id) is the running stream's choice and still wins over the stored one.
+    expect(await styleOf(), "cleared: the default again").toBe("bug");
+    // A session's own copy (theme_id) is the running stream's choice and still wins over the stored one (a pre-T1 'bar').
+    // T1: one storable style — the stored 'bar' resolves to the bug too, so this win cannot differ; T7 deletes it.
     await sql`update fixture_stream_settings set overlay_template = 'bar' where fixture_id = ${r.fixtureId}`;
     const mine = phoneId("mine");
     const sid = await r.start(mine);
     await sql`update fixture_stream_sessions set theme_id = 'bug' where id = ${sid}`;
     expect(new URL((await get(r, mine)).overlayUrl!).searchParams.get("style")).toBe("bug");
+  });
+
+  // T1 (per-sport overlay plan, I1): "bar" is gone from the registry, but a row written before T1 can still hold it — the
+  // settings row's choice or a running session's copy. Either still serves the phone its overlay: on the bug.
+  it("I1: a STORED 'bar' — the settings row's or a session's own copy — serves the phone style=bug; cricket with no choice opens on bug", async () => {
+    const r = await captureRig({ sport: "cricket" });
+    const styleOf = async (phone: string | null) => new URL((await get(r, phone)).overlayUrl!).searchParams.get("style");
+    expect(await styleOf(null), "no stored choice").toBe("bug");
+    await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_template) values (${r.fixtureId}, ${r.auth.orgId}, 'bar')
+              on conflict (fixture_id) do update set overlay_template = excluded.overlay_template`;
+    expect(await styleOf(null), "the settings row holds 'bar'").toBe("bug");
+    const mine = phoneId("mine");
+    const sid = await r.start(mine);
+    await sql`update fixture_stream_sessions set theme_id = 'bar' where id = ${sid}`;
+    expect(await styleOf(mine), "the session's copy holds 'bar'").toBe("bug");
   });
 
   // R2004: a composed session holds a programme input beside the camera; the phone's playbackUrl is the CAMERA's (its own

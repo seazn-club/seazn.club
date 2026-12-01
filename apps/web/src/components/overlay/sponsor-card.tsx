@@ -1,29 +1,31 @@
 "use client";
 // R4 sponsors on stream, S7 — the sponsor card's face and the scene carousel (spec 2026-10-27 §3.4, §3.5).
 //
-// THE CARD is one component for both looks. The stage places it in the slot its template declares for the look
-// (`OverlayTemplateDef.sponsorSlots`) and the card fills that slot: a lower third (a minor break, 8 s) reads as one row —
-// logo, then name over the short link; a banner (a major break, 15 s, and every carousel showing) stacks them. House
+// THE CARD is one component for every look. The design places it in the slot it declares for the look
+// (`SportDesign.sponsorSlots`) and the card fills that slot. The look comes from the sponsor's TIER (per-sport overlay
+// T4, R10): a lower third (silver) reads as one row — logo, then name over the short link; a banner (title and gold, and
+// every carousel showing) stacks them; a chip (partner) is the lower third's row, compact. House
 // theme: the scorebug's own board and ink, and its 8 px LED rail on the leading edge. What it prints is data, never copy
 // — the sponsor's name and, when the card carries a short code, `seazn.club/s/<code>` (owner ruling R7) — so it owes the
 // dictionaries nothing.
 //
 // THE CAROUSEL rotates the TICKED cards on the scenes `SPONSOR_CAROUSEL_SCENES` names (`overlay-scenes.ts`): title
 // first, then gold, then the rest in resolve order, `SCENE_CAROUSEL_MS` each, in the banner slot. It yields to any
-// moment on air — one card at a time — and at `host=compositor` logs each showing as a proof-of-play pair with
-// `source: "scene"`. Like the moment queue, every rule is a pure function here (`carouselStep`,
-// `carouselLines`) and the component is a reducer, ONE `setTimeout` to the next deadline, and the console.
+// moment on air — one card at a time — and hands each showing to its sink as a proof-of-play pair with
+// `source: "scene"` (the compositor's console line, or the phone's airing report and card word: sponsor airtime T4b).
+// Like the moment queue, every rule is a pure function here (`carouselStep`, `trackCarousel`) and the component is a
+// reducer, ONE `setTimeout` to the next deadline, and the sink.
 import { useEffect, useReducer, useRef } from "react";
 import {
-  COMPOSITOR_HOST,
-  droppingSponsorLine,
   sponsorLine,
-  type SponsorEndBody,
+  type SponsorAiringAccept,
   type SponsorLineBuilder,
   type SponsorStartBody,
 } from "@/lib/overlay-compositor";
+import type { SponsorAiringSink } from "./sponsor-airing-sink";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 import { SCENE_CAROUSEL_MS, type SponsorCard, type SponsorStyle } from "@/lib/sponsor-plan";
+import type { OverlayMsg } from "@/lib/overlay-model";
 import { sceneMomentId } from "@/lib/sponsor-moment-id";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import type { Phase } from "./moment-queue";
@@ -31,10 +33,12 @@ import type { Phase } from "./moment-queue";
 /** The look every carousel showing uses: a scene is a full-screen layer, so the bigger card (spec §3.2's banner). */
 export const CAROUSEL_STYLE: SponsorStyle = "banner";
 
+/** A logo-less sponsor gets its name's first letter on the LED plate — never a broken-image box on a broadcast. */
+const initialOf = (name: string): string => (Array.from(name.trim())[0] ?? "").toUpperCase();
+
 export function SponsorCardView(p: { card: SponsorCard; style: SponsorStyle; phase: Phase }) {
   const link = sponsorShortLinkText(p.card.shortCode);
-  // A logo-less sponsor gets its name's first letter on the LED plate — never a broken-image box on a broadcast.
-  const initial = (Array.from(p.card.name.trim())[0] ?? "").toUpperCase();
+  const initial = initialOf(p.card.name);
   return (
     <div
       data-testid="ovl-sponsor-card"
@@ -61,6 +65,27 @@ export function SponsorCardView(p: { card: SponsorCard; style: SponsorStyle; pha
           </span>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** Per-sport overlay T4 (R10, spec 2026-11-29 §6.5): the title sponsor's permanent lockup — "PRESENTED BY", the plate,
+ *  the name. It DRAWS only: it is not an airing, logs no proof-of-play line and writes nothing (spec §9 Q1). The design
+ *  places it in its declared `lockupBox` while `frame.titleSponsor` is set. */
+export function TitleLockup(p: { card: SponsorCard; msg: OverlayMsg }) {
+  return (
+    <div data-testid="ovl-title-lockup" data-tier={p.card.tier} className="ovl-lockup">
+      <span className="ovl-lockup-label">{p.msg("overlay.sponsor.presentedBy")}</span>
+      {p.card.logoUrl ? (
+        // As the card's: any https host the organiser uploaded to; decorative, the name beside it says who it is.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="ovl-lockup-logo" src={p.card.logoUrl} alt="" />
+      ) : (
+        <span className="ovl-lockup-mono" aria-hidden="true">
+          {initialOf(p.card.name)}
+        </span>
+      )}
+      <span className="ovl-lockup-name">{p.card.name}</span>
     </div>
   );
 }
@@ -179,23 +204,15 @@ export function carouselDeadline(state: CarouselState): number | null {
   return state.notBefore;
 }
 
-/** The carousel's proof-of-play lines for one committed state — `sponsorQueueLines`' twin. `onAir` is the showing whose
- *  start has been logged and whose end has not. */
-export function carouselLines(
-  onAir: string | null,
-  state: CarouselState,
-  at: string,
-  build: SponsorLineBuilder = sponsorLine,
-): { onAir: string | null; lines: string[] } {
-  const lines: string[] = [];
+/** The carousel's showing tracker for one committed state — `trackSponsorQueue`'s twin. `onAir` is the showing whose
+ *  start has been handed to the sink and whose end has not; returns the id now tracked. */
+export function trackCarousel(onAir: string | null, state: CarouselState, at: string, accept: SponsorAiringAccept): string | null {
   const showing = state.showing;
   let tracked = onAir;
   if (tracked !== null && tracked !== (showing?.momentId ?? null)) {
     // A showing that left without the reducer saying how ran short.
     const cutShort = state.ended?.momentId === tracked ? state.ended.cutShort : true;
-    const end: SponsorEndBody = { momentId: tracked, at, cutShort };
-    const line = build("end", end);
-    if (line !== null) lines.push(line);
+    accept({ kind: "end", body: { momentId: tracked, at, cutShort } });
     tracked = null;
   }
   if (tracked === null && showing !== null) {
@@ -207,14 +224,27 @@ export function carouselLines(
       breakKind: null,
       at,
     };
-    // A start the builder drops is never tracked, so no end can follow it: S8 sees neither half of the pair.
-    const line = build("start", start);
-    if (line !== null) {
-      lines.push(line);
-      tracked = showing.momentId;
-    }
+    // A start the sink drops is never tracked, so no end can follow it: S8 sees neither half of the pair.
+    if (accept({ kind: "start", body: start })) tracked = showing.momentId;
   }
-  return { onAir: tracked, lines };
+  return tracked;
+}
+
+/** The compositor's form of `trackCarousel`: each event as its console line. */
+export function carouselLines(
+  onAir: string | null,
+  state: CarouselState,
+  at: string,
+  build: SponsorLineBuilder = sponsorLine,
+): { onAir: string | null; lines: string[] } {
+  const lines: string[] = [];
+  const next = trackCarousel(onAir, state, at, (e) => {
+    const line = build(e.kind, e.body);
+    if (line === null) return false;
+    lines.push(line);
+    return true;
+  });
+  return { onAir: next, lines };
 }
 
 const reduce = (state: CarouselState, input: CarouselInput) => carouselStep(state, input);
@@ -252,7 +282,9 @@ function useCarousel(
 export function SponsorCarousel(p: {
   cards: readonly SponsorCard[];
   scene: string;
-  host: typeof COMPOSITOR_HOST | null;
+  /** Where each showing's start and end go: the compositor's console, the phone's report, or null (a preview, an OBS page:
+   *  it rotates and says nothing). The stage picks it by host (`core/overlay-core.tsx`). */
+  sink: SponsorAiringSink | null;
   yielding: boolean;
   /** The rotation's memory across mounts, owned by the always-mounted stage (`carouselMemoryStore()`). */
   memory: CarouselMemoryStore;
@@ -261,25 +293,21 @@ export function SponsorCarousel(p: {
   const order = ordered.map((c) => c.id);
   const state = useCarousel(order, order.join(","), p.yielding, p.scene, p.memory);
 
-  // Proof of play at the compositor only. A mutable box the effects own: read and written only inside them. A line
-  // `sponsorLine` refuses is dropped with one warning per mount (`droppingSponsorLine`), never thrown into the tree.
-  const logging = p.host === COMPOSITOR_HOST;
-  const live = useRef<{ onAir: string | null; build: SponsorLineBuilder }>({ onAir: null, build: droppingSponsorLine() });
+  // Proof of play, to the sink. A mutable box the effects own: read and written only inside them.
+  const sink = p.sink;
+  const live = useRef<{ onAir: string | null; sink: SponsorAiringSink | null }>({ onAir: null, sink: null });
   useEffect(() => {
-    if (!logging) return;
     const box = live.current;
-    const step = carouselLines(box.onAir, state, new Date().toISOString(), box.build);
-    box.onAir = step.onAir;
-    for (const line of step.lines) console.info(line);
-  }, [logging, state]);
+    box.sink = sink;
+    if (sink === null) return;
+    box.onAir = trackCarousel(box.onAir, state, new Date().toISOString(), sink.accept);
+  }, [sink, state]);
   // The scene leaves mid-showing (the carousel unmounts): that showing ran short.
   useEffect(() => {
     const box = live.current;
     return () => {
-      if (box.onAir === null) return;
-      const end: SponsorEndBody = { momentId: box.onAir, at: new Date().toISOString(), cutShort: true };
-      const line = box.build("end", end);
-      if (line !== null) console.info(line);
+      if (box.onAir === null || box.sink === null) return;
+      box.sink.accept({ kind: "end", body: { momentId: box.onAir, at: new Date().toISOString(), cutShort: true } });
       box.onAir = null;
     };
   }, []);

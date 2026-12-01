@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { propsOf, textOf, walk } from "@/components/__tests__/_hook-harness";
-import { OverlayBar } from "../overlay-bar";
 import { OverlayBug } from "../overlay-bug";
 import { nameLadder, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
 
@@ -92,7 +91,7 @@ describe("I3 — the bug's clock is its OWN type token, not the brand's", () => 
     const body = ruleBody(".ovl-bug-clock");
     expect(body, "_THEMES.md:360 — clock Barlow 33/700").toContain("font-size: 33px");
     expect(body).toContain("font-weight: 700");
-    expect(body, "LED, the same colour §3's .ovl-clock-cell uses").toContain(
+    expect(body, "§4's clock is LED").toContain(
       "color: var(--sport-led)",
     );
     expect(
@@ -107,28 +106,19 @@ describe("I3 — the bug's clock is its OWN type token, not the brand's", () => 
     // …and the helper is not simply throwing for everything: a rule that exists still reads.
     expect(ruleBody(".ovl-bug-clock")).toContain("font-size");
   });
-
-  it("the bug's clock and the BAR's clock agree that a clock is LED — §3/§4 disagreed before", () => {
-    expect(ruleBody(".ovl-clock-cell")).toContain("color: var(--sport-led)");
-    expect(ruleBody(".ovl-bug-clock")).toContain("color: var(--sport-led)");
-    // …and they are NOT the same size: §3's bar clock is 60/700, §4's is 33/700.
-    expect(ruleBody(".ovl-clock-cell")).toContain("font-size: 60px");
-    expect(ruleBody(".ovl-bug-clock")).not.toContain("font-size: 60px");
-  });
 });
 
-describe("owner ruling 2026-11-17 — the scorebug carries NO brand word: the corner badge is the one mark", () => {
-  // The bar and the bug used to end in `msg("overlay.brand")`. The corner badge (`overlay-brand-badge.tsx`, mounted by
-  // the stage on every template) took the brand, so a second mark inside the scorebug would show it twice.
-  // `brand-badge.test.tsx` proves the badge mounts; this proves the old cells did not come back.
+describe("owner ruling 2026-11-17 — the scorebug carries NO brand word: the core's watermark is the one mark", () => {
+  // The bug used to end in `msg("overlay.brand")`. The corner badge took the brand (2026-11-17), and the core's
+  // watermark replaced the badge (R14, `core/watermark.tsx`, mounted on every design), so a second mark inside the
+  // scorebug would show it twice. `core/__tests__/watermark.test.tsx` proves the mark mounts; this proves the old cell
+  // did not come back. (The bar, its twin, was deleted in per-sport
+  // overlay T1; the bug is the one scorebug.)
   const models: readonly (readonly [string, OverlayModel])[] = [
     ["no clock", BASE_MODEL],
     ["with a clock", { ...BASE_MODEL, header: { context: "overlay.header.live", clock: "12:41" } }],
   ];
-  it.each([
-    ["OverlayBar", OverlayBar],
-    ["OverlayBug", OverlayBug],
-  ] as const)("%s resolves no brand key and mounts no brand cell, with or without a clock", (_name, Component) => {
+  it("OverlayBug resolves no brand key and mounts no brand cell, with or without a clock", () => {
     let checked = 0;
     for (const [label, model] of models) {
       const asked: string[] = [];
@@ -136,7 +126,7 @@ describe("owner ruling 2026-11-17 — the scorebug carries NO brand word: the co
         asked.push(key);
         return key;
       };
-      const tree = walk(Component({ model, tick: [false, false], msg: spyMsg }));
+      const tree = walk(OverlayBug({ model, tick: [false, false], msg: spyMsg }));
       expect(asked, label).not.toContain("overlay.brand");
       expect(tree.some((el) => /\bovl-(bug-)?brand\b/.test(classesOf(el))), label).toBe(false);
       expect(tree.some((el) => textOf(el) === "seazn"), label).toBe(false);
@@ -149,16 +139,5 @@ describe("owner ruling 2026-11-17 — the scorebug carries NO brand word: the co
     const dict = JSON.parse(readFileSync(join(DICT, locale, "public.json"), "utf8")) as Record<string, string>;
     expect(Object.keys(dict).length).toBeGreaterThan(0);
     expect(dict["overlay.brand"]).toBeUndefined();
-  });
-});
-
-describe("owner report 2026-11-17 — the bar's trailing score cell never wraps", () => {
-  // A tennis bar with a 43-character entrant name put "1 :" over "1": the bar's row is a flex row, every cell shrinks
-  // by default, and the LED cell's text broke at its spaces once the names squeezed it. The trailing cells (the LED
-  // count, and the clock that takes the same slot) keep their own width; the NAMES are what give way.
-  it.each([".ovl-cells-led", ".ovl-clock-cell"])("%s holds its width and stays on one line", (selector) => {
-    const body = ruleBody(selector);
-    expect(body).toContain("flex: none");
-    expect(body).toContain("white-space: nowrap");
   });
 });

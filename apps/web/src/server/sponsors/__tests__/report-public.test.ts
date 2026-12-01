@@ -528,7 +528,7 @@ describe.skipIf(!HAS_DB)("S14: frames", () => {
 describe.skipIf(!HAS_DB)("S14: an open airing", () => {
   it("an open airing with its hold counts its elapsed time, at most the hold, and its own card reads null (Still being counted) - compositor and phone alike", async () => {
     const r = await rig();
-    const hold = AIRING_HOLD_MS.lower_third;
+    const hold = AIRING_HOLD_MS.minor;
     const t0 = await dbNow();
     // A phone row needs its broadcast live: a session that went live an hour ago and has not ended.
     const live = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: new Date(t0.getTime() - 3_600 * SEC), endedAt: null });
@@ -579,7 +579,7 @@ describe.skipIf(!HAS_DB)("S14: an open airing", () => {
 describe.skipIf(!HAS_DB)("S14: compositor rows", () => {
   it("closed compositor-only data reads the same numbers as before: each row its whole span (a hold-stamped 15 s row is NOT capped at its hold, R68; an inverted row 0, still a showing), verdict compositor, showingsTotal every row", async () => {
     const r = await rig();
-    const hold = AIRING_HOLD_MS.lower_third;
+    const hold = AIRING_HOLD_MS.minor;
     expect(hold, "premise: the 15 s row outlasts its hold").toBeLessThan(15 * SEC);
     const rows: (SeededAiring & { want: number })[] = [
       { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-02T10:00:00.000Z"), end: at("2026-06-02T10:00:08.000Z"), want: 8 * SEC },
@@ -614,7 +614,7 @@ describe.skipIf(!HAS_DB)("S14: phone rows", () => {
   async function seeded() {
     const r = await rig();
     const session = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: LIVE, endedAt: plus(60 * MIN) });
-    const phone = (start: Date, end: Date) => airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: session, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start, end });
+    const phone = (start: Date, end: Date) => airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: session, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start, end });
     // P1 proven: 8 s on air, a stored picture, 5 s in the video -> min(8 s, 5 s) = 5 s, proven, counted.
     const p1 = await phone(plus(10 * MIN), plus(10 * MIN + 8 * SEC));
     const p1Path = await phoneProof(r.auth.orgId, session, p1.momentId, { inVideoMs: 5 * SEC, onAirMs: 8 * SEC, image: true });
@@ -683,7 +683,7 @@ describe.skipIf(!HAS_DB)("S14: a deleted sponsor", () => {
     await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-02T10:00:00.000Z"), end: at("2026-06-02T10:00:08.000Z") });
     // Mid-period, a phone showing too (T6): 6 s inside its broadcast, so both count before the delete.
     const session = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: at("2026-06-03T10:00:00.000Z"), endedAt: at("2026-06-03T11:00:00.000Z") });
-    await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: session, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: at("2026-06-03T10:10:00.000Z"), end: at("2026-06-03T10:10:06.000Z") });
+    await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: session, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: at("2026-06-03T10:10:00.000Z"), end: at("2026-06-03T10:10:06.000Z") });
     const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });
     expect(numbersOf(must(await sponsorReport(l.token, NOW)))).toEqual({ timesShown: 2, onScreenMs: 14 * SEC });
 
@@ -738,7 +738,7 @@ describe.skipIf(!HAS_DB)("S14: tenancy", () => {
     // T6: and a phone row of the other org, credited THERE (its own broadcast, live), naming this sponsor's id.
     const theirs = await match(other, ["Eve Ray", "Fin Low"]);
     const theirSession = await sessionOn(other.orgId, theirs.fixtureId, { liveAt: at("2026-06-02T09:00:00.000Z"), endedAt: at("2026-06-02T12:00:00.000Z") });
-    await airing(r.auth.orgId, { orgId: other.orgId, sponsorId: r.sponsorId, fixtureId: theirs.fixtureId, sessionId: theirSession, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: at("2026-06-02T10:30:00.000Z"), end: at("2026-06-02T10:30:06.000Z") });
+    await airing(r.auth.orgId, { orgId: other.orgId, sponsorId: r.sponsorId, fixtureId: theirs.fixtureId, sessionId: theirSession, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: at("2026-06-02T10:30:00.000Z"), end: at("2026-06-02T10:30:06.000Z") });
     await click(other.orgId, { sponsorId: r.sponsorId, fixtureId: null, source: "stream", at: at("2026-06-02T10:01:00.000Z") });
     await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: null, start: at("2026-06-03T10:00:00.000Z"), end: at("2026-06-03T10:00:08.000Z") });
     const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });

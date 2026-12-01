@@ -9,6 +9,14 @@ import type { OverlayMsg } from "@/lib/overlay-model";
  *  `doubleBeat` below fires it twice, same mechanism as SIX/FOUR/OUT/GOAL. */
 export const END_OF_OVER_HOLD_MS = 3_000;
 
+/** Per-sport overlay T3 (spec §6.4, R7): the cricket design's over card holds ONE beat of this — the legacy bug keeps
+ *  `END_OF_OVER_HOLD_MS` × two beats. A design declares which (`SportDesign.overCard`); the core passes it here. */
+export const OVER_CARD_HOLD_MS = 5_000;
+/** Per-sport overlay T3 (R9 calls): the innings card's hold. Its producer lands with T5's wire. */
+export const INNINGS_CARD_HOLD_MS = 10_000;
+/** Per-sport overlay T3 (I20 calls): the batter card's hold. Its producer lands with T5's wire. */
+export const BATTER_CARD_HOLD_MS = 6_000;
+
 /**
  * Full split card when fine facts exist: a ball row PLUS at least one named
  * batter or bowler. Glyphs alone (consent-masked names) fall back to compact
@@ -37,6 +45,20 @@ export function closedOverBaselineOf(
 }
 
 /** True when `closed` is strictly after the mount baseline (innings, then over). */
+/**
+ * Per-sport overlay T3 (R40 rule 7, r7-m1): the mount baseline follows a FALL. A known read whose `endOfOver` position
+ * (`endOfOverSeq` of its last closed over) is below the baseline's own seq means an over that closed before the page
+ * mounted was undone; the baseline drops to that position, so the redo of the over airs its card once. `null` — no
+ * evidence (the source fell back, no over closed, the innings break) — and any position at or above it leave the
+ * baseline as it is, the same object.
+ */
+export function lowerClosedOverBaseline(b: ClosedOverBaseline, position: number | null): ClosedOverBaseline {
+  if (position === null) return b;
+  const own = (b.inningsIndex + 1) * 1_000 + b.over;
+  if (position >= own) return b;
+  return { inningsIndex: Math.floor(position / 1_000) - 1, over: position % 1_000 };
+}
+
 export function isClosedOverAfter(
   closed: OverlayClosedOver,
   since: ClosedOverBaseline,
@@ -55,25 +77,27 @@ export function endOfOverSeq(closed: OverlayClosedOver): number {
 }
 
 /**
- * One or two queue items when `closed` is newer than the mount baseline.
- * `seq` encodes innings+over so identity is unique across the break.
+ * The over card's queue item(s) when `closed` is newer than the mount baseline. `seq` encodes innings+over so identity
+ * is unique across the break.
  *
- * `doubleBeat` (SIX/FOUR/OUT/GOAL's own mechanism) fires the card TWICE at
- * `END_OF_OVER_HOLD_MS` each — same fold-out/fold-in the other moments use,
- * so an over card gets the same "plays twice on air" treatment rather than a
- * single flash. The second beat's `kind` carries `.bis`; the render branch in
- * `overlay-stage.tsx` keys off `graphic === "endOfOver"`, which both beats
- * carry unchanged, so both render identically.
+ * Per-sport overlay T3: the design declares the beat (`SportDesign.overCard`) — cricket's own design ONE beat of
+ * `OVER_CARD_HOLD_MS`, the legacy bug two of `END_OF_OVER_HOLD_MS` through `doubleBeat` (SIX/FOUR/OUT/GOAL's own
+ * mechanism: the second beat's kind carries `.bis`, the render keys off `graphic === "endOfOver"`, which both carry).
+ *
+ * R40: the card is POSITION-keyed (`retractBy: "endOfOver"`) — a redo of the over re-derives the same seq — and reads
+ * the cricket source (`source: "cricket"`), so the queue pulls it only on a read whose cricket bundle is known.
  */
 export function endOfOverMoment(args: {
   closed: OverlayClosedOver | null | undefined;
   since: ClosedOverBaseline;
   msg: OverlayMsg;
-}): readonly [OverlayMoment, OverlayMoment] | null {
+  holdMs: number;
+  beats: 1 | 2;
+}): OverlayMoment[] | null {
   const closed = args.closed;
   if (!closed) return null;
   if (!isClosedOverAfter(closed, args.since)) return null;
-  return doubleBeat({
+  const card: OverlayMoment = {
     seq: endOfOverSeq(closed),
     kind: "endOfOver",
     graphic: "endOfOver",
@@ -84,6 +108,9 @@ export function endOfOverMoment(args: {
       score: closed.score,
     }),
     endOfOver: closed,
-    holdMs: END_OF_OVER_HOLD_MS,
-  });
+    holdMs: args.holdMs,
+    retractBy: "endOfOver",
+    source: "cricket",
+  };
+  return args.beats === 2 ? [...doubleBeat(card)] : [card];
 }

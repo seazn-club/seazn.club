@@ -32,6 +32,9 @@ export function tossMoment(args: {
     seq: args.seq ?? 0,
     kind: "toss",
     graphic: "toss",
+    // R40 rule 8: position-keyed at 0 while the toss stands; the cricket bundle is its source.
+    retractBy: "toss",
+    source: "cricket",
     holdMs: OVERLAY_TOSS_HOLD_MS,
     tone: "led",
     headline: args.msg("overlay.toss.wonAndElected", { team, choice }),

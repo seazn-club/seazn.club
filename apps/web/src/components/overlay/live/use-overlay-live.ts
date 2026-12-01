@@ -1,6 +1,8 @@
 "use client";
-// The overlay's sport-free live module for `host=phone` (Stage A web plan, Task 4; owner: "don't use x seconds polling").
-// The per-sport overlay builds on this unchanged: it hands back the data and the health, and knows no sport or layout.
+// The overlay's sport-free live module (Stage A web plan, Task 4; owner: "don't use x seconds polling"), for EVERY host
+// since the per-sport overlay T2 (§6.7): the phone (`host=phone`), the compositor (`sid` + `st`, dormant) and a browser
+// source (OBS, YoloBox). It hands back the data, when it was received, the health and the channel's state, and knows no
+// sport or layout. The hosts differ only in the door they read and mint by (`overlay-live-transport.ts`).
 //
 //   one realtime subscription  -> a `state_changed` message makes ONE read; a heartbeat reply only proves life
 //   one read on every join      -> the first join and each rejoin: a score that moved while the token and socket were
@@ -12,12 +14,32 @@
 //   one 1 s clock               -> the health clock (`nextHealth`'s ticks), a clock and never a read
 //   document.title              -> every non-null title `nextHealth` returns: the Android phone's only channel
 //
-// Every rule lives in `overlay-health.ts`; this hook is the adapter. Its I/O edges are ACCEPTED, not created
+//   a staler read is dropped  -> (R40, per-sport overlay T2, Calls rule 5) the hook keeps the highest `lastSeq` it has
+//                                  applied (null ≡ 0), seeded from the server render (`seedLastSeq`). A read below it is
+//                                  NOT applied: it counts as a successful read for the one-retry rule and sets nothing
+//                                  else — no draw, no proof of life — so a loading page re-reads on the next heartbeat and
+//                                  a stale page on each heartbeat until a read is applied. Only the public door can answer
+//                                  behind (its doc is up to 30 s old); `last_seq` never legitimately falls, so this drops
+//                                  no news. An EQUAL `lastSeq` is applied.
+//
+// Every health rule lives in `overlay-health.ts`; this hook is the adapter. Its I/O edges are ACCEPTED, not created
 // (`OverlayLiveDeps`), so a test hands it a fake channel and a fake read.
+//
+//   the title queue            -> (sponsor airtime T4b) every health word goes through `overlay-title-queue.ts`'s channel,
+//                                  which `host=phone` shares with the stage's sponsor sink (the card words). Any other host
+//                                  gets the channel unqueued: its words are written straight, at Stage A's times.
 import { useEffect, useRef, useState } from "react";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { initialHealth, nextHealth, STALE_AFTER_MS, type HealthEvent, type HealthState } from "./overlay-health";
-import { connectOverlayChannel, readOverlayAsPhone, type ConnectOverlayChannel, type ReadOverlay } from "./overlay-live-transport";
+import { createTitleChannel, type TitleChannel } from "./overlay-title-queue";
+import {
+  connectOverlayChannel,
+  readOverlay,
+  type ConnectOverlayChannel,
+  type OverlayLiveTarget,
+  type ReadOverlay,
+} from "./overlay-live-transport";
+import { e2eBridgeTransport } from "./e2e-bridge-transport";
 
 export type OverlayLiveDeps = {
   read: ReadOverlay;
@@ -27,8 +49,10 @@ export type OverlayLiveDeps = {
 };
 
 const BROWSER_DEPS: OverlayLiveDeps = {
-  read: readOverlayAsPhone,
-  connect: connectOverlayChannel,
+  read: readOverlay,
+  // CI's e2e builds (`NEXT_PUBLIC_E2E_REALTIME_BRIDGE=1`, inlined at build time) carry the channel over the e2e bridge;
+  // only the socket differs — the mint, the token route and the producer are the real ones (P1).
+  connect: process.env.NEXT_PUBLIC_E2E_REALTIME_BRIDGE === "1" ? e2eBridgeTransport : connectOverlayChannel,
   setTitle: (title) => {
     document.title = title;
   },
@@ -39,27 +63,75 @@ const NO_OVERRIDES: Partial<OverlayLiveDeps> = {};
 /** The health clock's period: it advances `nextHealth`, it never reads. */
 const CLOCK_MS = 1_000;
 
+/** The channel as the page's phase rules need it: never joined (`none` — no grant, or not yet), `joined`, or joined once
+ *  and since left (`lost`). Reconnecting is drawn only after a JOINED channel went stale (C4, §10). */
+export type OverlayChannelState = "none" | "joined" | "lost";
+
+export interface OverlayLive {
+  /** The newest APPLIED read, or null before the first. */
+  data: OverlayLiveData | null;
+  /** The wall time (`deps.now()`) the newest applied read landed: the presentation delay's arrival time. */
+  receivedAt: number | null;
+  health: HealthState["phase"];
+  channel: OverlayChannelState;
+  /** The page's ONE title writer (sponsor airtime T4b): every health word goes out through it, and on `host=phone` the
+   *  stage's sponsor sink writes its card words through it too, so the two share one queue. Stable for the hook's life. */
+  titles: TitleChannel;
+}
+
 export function useOverlayLive(
-  // `host` names the door this module serves; "phone" is the only one today and nothing branches on it.
-  opts: { fixtureId: string; overlayKey: string; host: "phone" },
+  opts: OverlayLiveTarget & {
+    /** The server render's `lastSeq` (the page's `initial`): the stale-read watermark starts here (R40, r8-m1). */
+    seedLastSeq: number | null;
+  },
   overrides: Partial<OverlayLiveDeps> = NO_OVERRIDES,
-): { data: OverlayLiveData | null; health: HealthState["phase"] } {
-  const { fixtureId, overlayKey } = opts;
+): OverlayLive {
+  const { fixtureId, host, overlayKey } = opts;
+  // The relay access as two strings, so a caller that re-mints `{ sid, st }` every render never reconnects (I11).
+  const relaySid = opts.relay?.sid;
+  const relaySt = opts.relay?.st;
   // A new object per read, so every applied read is a draw even when two reads carry equal data. `drawable` is false
   // for a read that began before the latest stale: its answer is shown but proves nothing about recovery.
-  const [snap, setSnap] = useState<{ data: OverlayLiveData; drawable: boolean } | null>(null);
+  const [snap, setSnap] = useState<{ data: OverlayLiveData; drawable: boolean; at: number } | null>(null);
   const [health, setHealth] = useState<HealthState["phase"]>("loading");
+  const [channel, setChannel] = useState<OverlayChannelState>("none");
   const feedRef = useRef<((e: HealthEvent) => void) | null>(null);
+  // The highest `lastSeq` applied, per fixture, kept across a reconnect (an effect re-run): seeded once from the server
+  // render. A ref, read and written only inside the effect.
+  const seedRef = useRef(opts.seedLastSeq);
+  const watermarkRef = useRef<{ fixtureId: string; seq: number } | null>(null);
   // Read through a ref, so an inline overrides object never resubscribes the channel.
   const overridesRef = useRef(overrides);
   useEffect(() => {
     overridesRef.current = overrides;
   });
+  // The title channel (sponsor airtime T4b): one per hook, so the stage's sponsor sink and this hook's health words share one
+  // queue. Its edges are the overrides the hook was MOUNTED with (a test's `setTitle` and clock; production passes none and
+  // gets the browser's, for the page's life) — not a ref read in render. Only `host=phone` queues (it alone sends card words);
+  // every other host's health words are written straight.
+  // The queue's clock is MONOTONIC (`performance.now()`, T4b review M3): its 250 ms hold is a duration, and a wall clock
+  // that steps back (a sync, a manual change) made the queue believe a hold had an hour left. A test's `now` still wins.
+  const [titles] = useState(() =>
+    createTitleChannel({
+      write: (title) => (overrides.setTitle ?? BROWSER_DEPS.setTitle)(title),
+      now: () => (overrides.now ?? (() => performance.now()))(),
+      queued: host === "phone",
+    }),
+  );
+  useEffect(() => () => titles.stop(), [titles]);
 
   useEffect(() => {
     const deps = { ...BROWSER_DEPS, ...overridesRef.current };
-    const target = { fixtureId, overlayKey };
+    const target: OverlayLiveTarget = {
+      fixtureId,
+      host,
+      ...(overlayKey ? { overlayKey } : {}),
+      ...(relaySid && relaySt ? { relay: { sid: relaySid, st: relaySt } } : {}),
+    };
+    if (watermarkRef.current?.fixtureId !== fixtureId) watermarkRef.current = { fixtureId, seq: seedRef.current ?? 0 };
+    const watermark = watermarkRef.current;
     let cancelled = false;
+    let joinedOnce = false;
     let reading = false;
     let again = false;
     let hasData = false;
@@ -74,7 +146,7 @@ export function useOverlayLive(
       const out = nextHealth(state, e);
       state = out.state;
       if (was !== "stale" && state.phase === "stale") staleEpoch += 1;
-      if (out.title !== null) deps.setTitle(out.title);
+      if (out.title !== null) titles.health(out.title, state.phase === "stale");
       setHealth(state.phase);
     };
     feedRef.current = feed;
@@ -95,10 +167,13 @@ export function useOverlayLive(
       try {
         const data = await deps.read(target);
         ok = true;
-        if (!cancelled) {
+        // R40: a read behind the highest applied `lastSeq` is dropped — `ok` and nothing else (see the header).
+        const seq = data.lastSeq ?? 0;
+        if (!cancelled && seq >= watermark.seq) {
+          watermark.seq = seq;
           hasData = true;
           retried = false;
-          setSnap({ data, drawable: liftsStale && epochAtStart === staleEpoch });
+          setSnap({ data, drawable: liftsStale && epochAtStart === staleEpoch, at: deps.now() });
         }
       } catch {
         // No timed retry (owner): the next message, a join, or ONE heartbeat-reply retry reads again.
@@ -153,6 +228,8 @@ export function useOverlayLive(
         },
         joined: () => {
           if (cancelled) return;
+          joinedOnce = true;
+          setChannel("joined");
           retried = false;
           // Every join reads: the first closes the gap since the page loaded, a rejoin the gap since it left. A join is
           // NOT proof of life (Task 4b review fix 1): a server can close every channel right after its join. So it
@@ -160,9 +237,12 @@ export function useOverlayLive(
           void read(false);
         },
         left: () => {
+          if (cancelled) return;
+          // A leave before any join (a refused join) is still `none`: Reconnecting needs a channel that was joined.
+          if (joinedOnce) setChannel("lost");
           // Silence counts from the FIRST leave since the last proof of life: a join closed again at once never pushes
           // the stale point back.
-          if (!cancelled && !silenceTimer) armSilence();
+          if (!silenceTimer) armSilence();
         },
       })
       .then(
@@ -190,12 +270,12 @@ export function useOverlayLive(
       clearSilence();
       closer?.();
     };
-  }, [fixtureId, overlayKey]);
+  }, [fixtureId, host, overlayKey, relaySid, relaySt, titles]);
 
   // The draw: committed data is the score on screen, so the health hears of it after the render that painted it.
   useEffect(() => {
     if (snap?.drawable) feedRef.current?.({ kind: "drawn" });
   }, [snap]);
 
-  return { data: snap?.data ?? null, health };
+  return { data: snap?.data ?? null, receivedAt: snap?.at ?? null, health, channel, titles };
 }

@@ -277,7 +277,7 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
   it("open airings: an open airing with its hold counts its elapsed time, at most the hold", async () => {
     const auth = await org();
     const sponsorId = await sponsorRow(auth.orgId, "Open Ltd");
-    const hold = AIRING_HOLD_MS.lower_third;
+    const hold = AIRING_HOLD_MS.minor;
     expect(hold, "premise: 3 s is inside the hold, 20 s past it").toBeGreaterThan(3 * SEC);
     expect(hold).toBeLessThan(20 * SEC);
     const t0 = await dbNow();
@@ -483,7 +483,7 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     const plus = (ms: number) => new Date(LIVE.getTime() + ms);
     const b = await broadcast(auth, LIVE, plus(3_600 * SEC));
     const phone = (start: Date, end: Date) =>
-      airing(auth.orgId, { sponsorId, name: "Phone Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start, end });
+      airing(auth.orgId, { sponsorId, name: "Phone Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start, end });
     const before = byId(await sponsorOverview(auth, auth.orgId, LAST_30, NOW), sponsorId);
     expect(numbersOf(before), "the empty case first").toEqual({ timesShown: 0, onScreenMs: 0, linkClicks: 0 });
     // Not in the video: 8 s on air, 0 in the video -> 0, not counted.
@@ -506,7 +506,7 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     const archived = await sponsorRow(auth.orgId, "Archived Ltd");
     const LIVE = at("2026-06-10T10:00:00.000Z");
     const b = await broadcast(auth, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
-    const notInVideo = await airing(auth.orgId, { sponsorId: archived, name: "Archived Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 68 * SEC) });
+    const notInVideo = await airing(auth.orgId, { sponsorId: archived, name: "Archived Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 68 * SEC) });
     await phoneProof(auth.orgId, b.sessionId, notInVideo, { inVideoMs: 0, onAirMs: 8 * SEC, image: false });
     await sql`update sponsors set archived_at = now() where id = ${archived}`;
     const ids = async () => (await sponsorOverview(auth, auth.orgId, LAST_30, NOW)).map((r) => r.sponsorId);
@@ -524,13 +524,13 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     const onlyUncounted = await sponsorRow(auth.orgId, "Unseen Ltd");
     const oneCounted = await sponsorRow(auth.orgId, "Seen Once Ltd");
     const notInVideo = async (sponsorId: string, name: string, offsetSec: number) => {
-      const m = await airing(auth.orgId, { sponsorId, name, fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + offsetSec * SEC), end: new Date(LIVE.getTime() + (offsetSec + 8) * SEC) });
+      const m = await airing(auth.orgId, { sponsorId, name, fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: new Date(LIVE.getTime() + offsetSec * SEC), end: new Date(LIVE.getTime() + (offsetSec + 8) * SEC) });
       await phoneProof(auth.orgId, b.sessionId, m, { inVideoMs: 0, onAirMs: 8 * SEC, image: true });
     };
     await notInVideo(onlyUncounted, "Unseen Ltd", 60);
     await notInVideo(oneCounted, "Seen Once Ltd", 120);
     // Seen Once's one counted showing: a phone card 6 s inside the broadcast, no proof.
-    await airing(auth.orgId, { sponsorId: oneCounted, name: "Seen Once Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 300 * SEC), end: new Date(LIVE.getTime() + 306 * SEC) });
+    await airing(auth.orgId, { sponsorId: oneCounted, name: "Seen Once Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: new Date(LIVE.getTime() + 300 * SEC), end: new Date(LIVE.getTime() + 306 * SEC) });
     await deleteSponsor(auth, onlyUncounted);
     await deleteSponsor(auth, oneCounted);
     const rows = await sponsorOverview(auth, auth.orgId, LAST_30, NOW);
@@ -544,7 +544,7 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     await airing(a.orgId, { sponsorId: sa, name: "A Sponsor", start: at("2026-06-01T10:00:00.000Z"), end: at("2026-06-01T10:00:08.000Z") });
     const LIVE = at("2026-06-10T10:00:00.000Z");
     const theirs = await broadcast(b, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
-    await airing(b.orgId, { sponsorId: sa, name: "A Sponsor", fixtureId: theirs.fixtureId, sessionId: theirs.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 66 * SEC) });
+    await airing(b.orgId, { sponsorId: sa, name: "A Sponsor", fixtureId: theirs.fixtureId, sessionId: theirs.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 66 * SEC) });
     expect(numbersOf(byId(await sponsorOverview(a, a.orgId, LAST_30, NOW), sa))).toEqual({ timesShown: 1, onScreenMs: 8 * SEC, linkClicks: 0 });
     expect((await sponsorOverview(b, b.orgId, LAST_30, NOW)).filter((r) => r.sponsorId === null).map((r) => r.name), "org B: its own row, named by its snapshot, never A's sponsor").toEqual([]);
   });
@@ -596,7 +596,7 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     // T6: a phone showing too (5 s proven inside its broadcast), so the viewer's read goes through the view's phone arm.
     const LIVE = at("2026-06-10T10:00:00.000Z");
     const b = await broadcast(owner, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
-    const m = await airing(owner.orgId, { sponsorId, name: "Read Only Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 68 * SEC) });
+    const m = await airing(owner.orgId, { sponsorId, name: "Read Only Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.minor, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 68 * SEC) });
     await phoneProof(owner.orgId, b.sessionId, m, { inVideoMs: 5 * SEC, onAirMs: 8 * SEC, image: true });
     const viewer: AuthCtx = { ...owner, role: "viewer" };
     const asViewer = await sponsorOverview(viewer, owner.orgId, LAST_30, NOW);

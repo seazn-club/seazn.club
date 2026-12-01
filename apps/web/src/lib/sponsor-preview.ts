@@ -65,7 +65,9 @@ export function previewForSport(
       assignedCards: [],
       assigned,
       operatorLog: [],
-      nextPosition: assigned.length,
+      // The match's own rows: the rotation's positions so far, and (T4) the title claims so far.
+      nextPosition: assigned.filter((a) => a.position !== null).length,
+      titleCursor: assigned.filter((a) => a.source === "title").length,
       now: Date.parse(at.at),
       complete: true,
     });

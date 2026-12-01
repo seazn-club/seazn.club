@@ -1,8 +1,8 @@
 "use client";
 // The staff overlay gallery's grid (R2007; spec 2026-10-15 §4.8). One `OverlayPreview` per cell — the same render the
 // organiser's picker uses — over a checkerboard, so the overlay's transparency reads as transparency. Every cell
-// carries its coordinates and its template's declared geometry as data attributes: the gallery e2e reads them to check
-// the text floor, the bar lift, the safe area and the slab placement against the rendered page.
+// carries its coordinates and its sport's design's declared geometry as data attributes: the gallery e2e reads them to
+// check the text floor, the safe area and the sponsor slots against the rendered page.
 import Link from "@/components/ui/console-link";
 import { t } from "@/lib/i18n-runtime";
 import { momentsFor, sponsorMoments, type OverlayMoment } from "@/lib/overlay-moments";
@@ -14,7 +14,7 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OverlayPreview } from "@/components/overlay/overlay-preview";
 import { OVERLAY_SCENES } from "@/components/overlay/overlay-scenes";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
-import { OVERLAY_TEMPLATES, type TemplateId } from "@/components/overlay/template-registry";
+import { designFor } from "@/components/overlay/designs";
 import {
   GALLERY_MOMENT_SAMPLES,
   GALLERY_SPONSOR_CARDS,
@@ -46,6 +46,7 @@ export interface OverlayGalleryProps {
 const SPONSOR_SLOT_LABEL: Readonly<Record<SponsorStyle, string>> = {
   lower_third: "admin.overlayGallery.sponsorSlot.lowerThird",
   banner: "admin.overlayGallery.sponsorSlot.banner",
+  chip: "admin.overlayGallery.sponsorSlot.chip",
 };
 
 const FRAME_LABEL: Readonly<Record<GalleryFrame, string>> = {
@@ -183,8 +184,8 @@ export function OverlayGallery(props: OverlayGalleryProps) {
             {props.cells
               .filter((cell) => cell.sportKey === sport)
               .map((cell) => {
-                const def = OVERLAY_TEMPLATES[cell.templateId as TemplateId];
-                if (def === undefined) throw new Error(`overlay gallery: no template ${cell.templateId}`);
+                const def = designFor(cell.sportKey);
+                if (def.id !== cell.designId) throw new Error(`overlay gallery: ${cell.key} names design ${cell.designId}, ${cell.sportKey} draws ${def.id}`);
                 const { snapshot, moment } = cellData(cell, props, msg);
                 const scene = OVERLAY_SCENES.find((s) => s.id === cell.scene);
                 const winner = decidedWinnerIndex(snapshot, props.sides);
@@ -192,14 +193,13 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                   <figure
                     key={cell.key}
                     data-gallery-cell={cell.key}
-                    data-template={cell.templateId}
+                    data-design={cell.designId}
                     data-sport={cell.sportKey}
                     data-scene={cell.scene}
                     data-snapshot={cell.snapshot}
                     data-moment={cell.momentSampleId ?? ""}
                     data-result-status={cell.resultStatus ?? ""}
                     data-result-winner={winner ?? ""}
-                    data-slab-placement={def.slabPlacement}
                     data-safe-area={JSON.stringify(def.sceneCardSafeArea)}
                     data-sponsor-slot={cell.sponsorSlot ?? ""}
                     data-sponsor-card={cell.sponsorCard ?? ""}
@@ -209,8 +209,7 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                     className="m-0 space-y-1.5"
                   >
                     <figcaption className="flex flex-wrap items-baseline gap-x-3 text-sm">
-                      <span className="font-semibold text-white">{t(ui, def.labelKey)}</span>
-                      <span className="text-slate-300">{cellState(cell, ui, moment)}</span>
+                      <span className="font-semibold text-white">{cellState(cell, ui, moment)}</span>
                       {/* "Scene: Live", never a bare "Live" beside the snapshot's own "Live" (review, PR #974): the
                           snapshot's state and the scene are two axes, and the caption must say which is which. */}
                       {scene && (
@@ -229,7 +228,6 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                       }}
                     >
                       <OverlayPreview
-                        template={def.id}
                         sportKey={cell.sportKey}
                         scene={cell.scene}
                         snapshot={snapshot}

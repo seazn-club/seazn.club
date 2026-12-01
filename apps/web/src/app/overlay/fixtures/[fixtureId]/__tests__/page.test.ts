@@ -19,7 +19,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import { OVERLAY_KEY_PARAM, OVERLAY_REALTIME_PURPOSE } from "@/lib/realtime-purpose";
+import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
+import { designFor } from "@/components/overlay/designs";
 
 const publicFixtureSlugs = vi.fn();
 const getPublicFixture = vi.fn();
@@ -37,23 +38,6 @@ const loadOverlayLiveData = vi.fn();
 vi.mock("@/server/overlay/load", () => ({
   loadOverlayLiveData: (...a: unknown[]) => loadOverlayLiveData(...a),
 }));
-
-// R2007 (review m5b) — the registry gains a RETIRED entry, so `?template=gone` can prove an OBS URL carrying a retired
-// id keeps working. `resolveTemplate` is the REAL `resolveTemplateFrom` over that registry; bar and bug are untouched,
-// so every other test in this file reads the shipped entries.
-vi.mock("@/components/overlay/template-registry", async (importOriginal) => {
-  const orig = await importOriginal<typeof import("@/components/overlay/template-registry")>();
-  const OVERLAY_TEMPLATES = {
-    ...orig.OVERLAY_TEMPLATES,
-    gone: { ...orig.OVERLAY_TEMPLATES.bug, id: "gone", retired: { replacedBy: "bug" } },
-  } as typeof orig.OVERLAY_TEMPLATES;
-  return {
-    ...orig,
-    OVERLAY_TEMPLATES,
-    resolveTemplate: (requested: string | null | undefined, sportKey: string) =>
-      orig.resolveTemplateFrom(OVERLAY_TEMPLATES, requested, sportKey, orig.defaultTemplateFor(sportKey)),
-  };
-});
 
 const side = (id: string, name: string, short: string) => ({
   entrantId: id,
@@ -164,9 +148,10 @@ describe("OverlayPage — slateMeta uses stages.name, not division.name", () => 
 });
 
 // RT (lane-close fix, ruled 2026-09-29): the OBS URL the panel copies carries a signed `?key=`. The page hands the stage
-// that key WITH the overlay purpose, as props — the stage declares nothing of its own (overlay-stage-realtime-purpose
-// .test.tsx), so without this the key would stop at the page. Read under the route's own parameter name.
-describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with the overlay purpose (RT)", () => {
+// that key as a prop, so without this the key would stop at the page. Read under the route's own parameter name. Since
+// the per-sport overlay T2 the purpose is no prop: every overlay host mints under the overlay purpose
+// (`mintOverlayToken`), so the page passes the key alone.
+describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> (RT)", () => {
   async function renderWith(query: Record<string, string | string[]>): Promise<ReactElement> {
     publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
     getPublicFixture.mockResolvedValue(baseFixtureData());
@@ -179,16 +164,16 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with t
     })) as unknown as ReactElement;
   }
   const rtProps = (el: ReactElement) => {
-    const p = el.props as { realtimePurpose?: unknown; overlayKey?: unknown; realtime?: unknown };
-    return { realtimePurpose: p.realtimePurpose, overlayKey: p.overlayKey, realtime: p.realtime };
+    const p = el.props as { overlayKey?: unknown; realtime?: unknown };
+    return { overlayKey: p.overlayKey, realtime: p.realtime };
   };
 
-  it("a key in the URL → the stage gets it AND the overlay purpose; `realtime` stays the org's own", async () => {
-    const el = await renderWith({ style: "bug", [OVERLAY_KEY_PARAM]: "KEY_abc-123" });
-    expect(rtProps(el)).toEqual({ realtimePurpose: OVERLAY_REALTIME_PURPOSE, overlayKey: "KEY_abc-123", realtime: false });
+  it("a key in the URL → the stage gets it; `realtime` stays the org's own", async () => {
+    const el = await renderWith({ [OVERLAY_KEY_PARAM]: "KEY_abc-123" });
+    expect(rtProps(el)).toEqual({ overlayKey: "KEY_abc-123", realtime: false });
   });
 
-  it("no key, an empty key or a REPEATED key → neither prop: the stage asks as a spectator would (and polls)", async () => {
+  it("no key, an empty key or a REPEATED key → no key prop: the stage mints keyless", async () => {
     const cases: [string, Record<string, string | string[]>][] = [
       ["absent", {}],
       ["empty", { [OVERLAY_KEY_PARAM]: "" }],
@@ -197,7 +182,6 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with t
     let checked = 0;
     for (const [name, query] of cases) {
       const el = await renderWith(query);
-      expect("realtimePurpose" in (el.props as object), `${name}: no purpose prop`).toBe(false);
       expect("overlayKey" in (el.props as object), `${name}: no key prop`).toBe(false);
       checked++;
     }
@@ -205,12 +189,10 @@ describe("OverlayPage — the OBS URL's signed key reaches <OverlayStage> with t
   });
 });
 
-// R2007 decision 2 (spec 2026-10-15 §4.4): `?template=` is read first, `?style=` is the alias forever, and an unknown
-// `template` resolves to the sport default — never to `style`'s value. The page's element is RENDERED, so the
-// assertion reads the `data-style` the OBS page actually carries, anchored on `="` (an omitted prop serialises as
-// "$undefined", AGENTS.md).
-describe("OverlayPage — ?template= wins, ?style= is the alias (R2007)", () => {
-  async function styleOf(sportKey: string, query: Record<string, string>): Promise<string | undefined> {
+// The OBS page's root names the sport's DESIGN. The element is RENDERED, so the assertion reads what the OBS page actually
+// carries, anchored on `="` (an omitted prop serialises as "$undefined", AGENTS.md).
+describe("OverlayPage — the root names the sport's design", () => {
+  async function rootOf(sportKey: string): Promise<string> {
     publicFixtureSlugs.mockResolvedValue({ orgSlug: "test-org", compSlug: "test-comp", divSlug: "open" });
     const data = baseFixtureData();
     getPublicFixture.mockResolvedValue({ ...data, division: { ...data.division, sport_key: sportKey } });
@@ -219,22 +201,17 @@ describe("OverlayPage — ?template= wins, ?style= is the alias (R2007)", () => 
     const { default: OverlayPage } = await import("../page");
     const el = (await OverlayPage({
       params: Promise.resolve({ fixtureId: "f1" }),
-      searchParams: Promise.resolve(query),
+      searchParams: Promise.resolve({}),
     })) as unknown as ReactElement;
     const html = renderToStaticMarkup(el);
-    return /data-testid="ovl-root" data-style="([^"]*)"/.exec(html)?.[1];
+    const root = /<div data-testid="ovl-root"[^>]*>/.exec(html)?.[0];
+    if (root === undefined) throw new Error(`no ovl-root in:\n${html.slice(0, 400)}`);
+    return root;
   }
 
-  const ROWS: [sport: string, query: Record<string, string>, want: string, why: string][] = [
-    ["football", { template: "bug", style: "bar" }, "bug", "template wins when present"],
-    ["football", { style: "bar" }, "bar", "style is the alias"],
-    ["football", { template: "nope", style: "bar" }, "bug", "an unknown template → the sport default, not style"],
-    ["cricket", {}, "bar", "no params → cricket's default"],
-    ["football", { template: "gone" }, "bug", "a retired id → its replacement (review m5b)"],
-  ];
-  for (const [sport, query, want, why] of ROWS) {
-    it(`${sport} ${JSON.stringify(query)} → data-style="${want}" (${why})`, async () => {
-      expect(await styleOf(sport, query)).toBe(want);
+  for (const sport of ["football", "cricket"]) {
+    it(`${sport}: data-design="${designFor(sport).id}"`, async () => {
+      expect(await rootOf(sport)).toContain(`data-design="${designFor(sport).id}"`);
     });
   }
 });

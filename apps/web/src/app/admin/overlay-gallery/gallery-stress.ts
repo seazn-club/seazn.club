@@ -14,6 +14,9 @@
 //   ?clock=<period>.<seconds>         FOOTBALL's live sample holds this match-time reading, paused (S2-5 ruling 110):
 //                                     `ET_H2.1800` is `120+15:00`, the widest the bug's clock cell must hold. Read
 //                                     under 2 × 45 with 2 × 15 of extra time (`STRESS_MATCH_TIME`)
+//   ?elapsed=<seconds>                EVERY sample's match started that long before the request (R25, per-sport
+//                                     overlay T1 Step 9a): the bug header's match timer reads it, so gallery's fit
+//                                     check can hold an `h:mm:ss` reading beside the longest period label
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -119,3 +122,32 @@ export function stressFootballClock<T extends Record<string, Record<string, Over
   return { ...snapshots, football: { ...football, live } };
 }
 
+
+
+/** A day: a sanity bound on `?elapsed=`, not the timer's own cap (`MATCH_ELAPSED_CAP_MS`, which the timer applies). */
+const ELAPSED_SECONDS_MAX = 86_400;
+
+/** `?elapsed=<seconds>`: whole seconds within the bound, or nothing. */
+export function parseStressElapsed(raw: string | undefined): number | null {
+  const m = /^(\d{1,6})$/.exec(raw?.trim() ?? "");
+  if (m === null) return null;
+  const seconds = Number(m[1]);
+  return seconds <= ELAPSED_SECONDS_MAX ? seconds : null;
+}
+
+/** The snapshots with every sport's every sample started `seconds` before `now`. The timer's own gate
+ *  (`matchElapsedShown`) still decides where it is drawn: in play, and a sport without a clock of its own. */
+export function stressMatchStart<T extends Record<string, Record<string, OverlayLiveData>>>(
+  snapshots: T,
+  seconds: number | null,
+  now: number,
+): T {
+  if (seconds === null) return snapshots;
+  const matchStartedAtMs = now - seconds * 1000;
+  return Object.fromEntries(
+    Object.entries(snapshots).map(([sport, states]) => [
+      sport,
+      Object.fromEntries(Object.entries(states).map(([state, snap]) => [state, { ...snap, matchStartedAtMs }])),
+    ]),
+  ) as T;
+}

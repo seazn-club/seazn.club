@@ -1709,42 +1709,12 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-display { font-family: var(--ps-font-display, var(--font-barlow), "Arial Narrow", system-ui, sans-serif); }
 .ovl-label { font-family: var(--font-geist-sans, system-ui, sans-serif); }
 
-/* Theme A — broadcast bar (_THEMES.md §3) */
-.ovl-bar { position: absolute; left: 72px; right: 72px; bottom: var(--ovl-bar-bottom);
-           border-radius: 6px; overflow: hidden;
-           box-shadow: 0 21px 66px rgba(0, 0, 0, 0.5);
-           /* Above `.ovl-slate` (sibling match card) — not a child of it. */
-           z-index: 3; }
-/* The two band heights are CUSTOM PROPERTIES because §5's slab placement is
-   derived from them (see `.ovl-moment-slot--bar`). Typed as literals in both
-   places they drifted: the slot froze their SUM at 231 while the detail band
-   is conditional, so a bar without one left the slab floating 51 px clear. */
-/* R2007 (D9): the bottom inset is 15 % of the canvas (≥ 150 px, clear of a
-   player's controls) and the band grows to hold 30 px text. The registry's
-   `bar.sceneCardSafeArea` is DERIVED from these three and `.ovl-bar`'s left /
-   right (`overlay-slab-placement.test.tsx` holds the two together). */
-.ovl-canvas { --ovl-bar-main-h: 126px; --ovl-bar-band-h: 60px; --ovl-bar-bottom: 162px; }
-/* R2007 — the corner bug's geometry, as custom properties for the same reason
-   as the bar's: the registry's `bug.sceneCardSafeArea` and the moment slot are
+/* R2007 — the corner bug's geometry, as custom properties: the legacy bug
+   design's `sceneCardSafeArea` (designs/legacy-bug) and the moment slot are
    derived from them. 560 wide (was 480) so the 30 px header and footer keep
    their words; the tallest bug is header + two side rows + footer. */
 .ovl-canvas { --ovl-bug-left: 60px; --ovl-bug-top: 54px; --ovl-bug-w: 560px;
               --ovl-bug-header-h: 60px; --ovl-bug-row-h: 90px; --ovl-bug-footer-h: 56px; }
-.ovl-bar-main { display: flex; align-items: stretch; height: var(--ovl-bar-main-h);
-                background: var(--sport-board); }
-/* MAX-WIDTH 480 (product ruling 2026-09-10, `_THEMES.md` §3). The cell has a
-   225 px floor and the team cells are `flex: 1 1 auto`, so it GREW with its
-   context line — 312 px at "Riverside won by 44 runs", 610 px at a full-name
-   result sentence, taking each team cell down to 509 px. It never wrapped and
-   never overflowed the page, so this is balance, not a defect: a scorebug's
-   job is the score, and its caption must never dominate the frame. 480 clears
-   the reachable worst case (§3's decided context line is the SHORT form) while
-   capping a long one, so nothing reachable moves. */
-.ovl-live-cell { display: flex; flex-direction: column; justify-content: center;
-                 gap: 3px; min-width: 225px; max-width: 480px; padding: 0 33px;
-                 background: var(--sport-board-2); }
-.ovl-live-row { display: flex; align-items: center; gap: 12px;
-                font-size: 30px; font-weight: 600; letter-spacing: 0.02em; }
 /* Review round 1, CRITICAL: `--sport-ink` 1-px hairline, not `--sport-board`
    — `_THEMES.md` §2/§3, "the hairline… not the fill — is what satisfies WCAG
    1.4.11 here". Without it hockey's live dot measures 2.75:1 on `board-2`,
@@ -1759,23 +1729,6 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-live-dot { width: 15px; height: 15px; border-radius: 9999px;
                 border: 1px solid var(--sport-ink);
                 background: #ef4444; box-shadow: 0 0 15px rgba(239, 68, 68, 0.8); }
-/* "Past the cap the line clips" (§3). Without `nowrap` the 480 px cap above
-   turns a long caption into a two-line one inside a fixed 126 px band, which
-   trades one composition defect for another; `overflow: hidden` sits on the
-   line rather than on `.ovl-live-cell` so the live dot's 15 px glow
-   (`box-shadow`, which paints outside its box) is not clipped with it. */
-.ovl-context { font-size: 30px; font-weight: 500; white-space: nowrap; overflow: hidden;
-               color: color-mix(in srgb, var(--sport-ink) 70%, transparent); }
-.ovl-team-cell { position: relative; display: flex; align-items: center; gap: 24px;
-                 flex: 1 1 auto; min-width: 0; padding: 0 42px; }
-/* Cricket live focus: one batting hero spans the two former team columns. */
-.ovl-team-cell--hero { flex: 1 1 0; }
-/* Closed innings + absolute target between the live cell and the hero. */
-.ovl-innings-strip { display: flex; align-items: center; padding: 0 24px;
-                     font-size: 30px; font-weight: 600; letter-spacing: 0.02em;
-                     color: color-mix(in srgb, var(--sport-ink) 70%, transparent);
-                     white-space: nowrap; background: var(--sport-board-2);
-                     border-right: 1px solid color-mix(in srgb, var(--sport-ink) 12%, transparent); }
 .ovl-bug-innings-strip { display: flex; align-items: center; min-height: 48px;
                          padding: 0 18px 0 26px; font-size: 30px; font-weight: 600;
                          letter-spacing: 0.02em;
@@ -1783,56 +1736,6 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
                          background: var(--sport-board-2); white-space: nowrap;
                          overflow: hidden; text-overflow: ellipsis; }
 .ovl-bug-row--hero { min-height: 90px; }
-/* W2-F45 — §1's ladder needs a box that can be MEASURED and cannot spill.
-   `flex: 0 1 auto` + `min-width: 0` lets the name shrink instead of pushing the
-   score into the other cell and the away name over the brand mark (measured at
-   1920×1080: the home score painted 1046→1156 against a cell starting at 1063).
-   `overflow: hidden` is the mechanical floor UNDER the ladder, not a
-   replacement for it: it holds the one frame before `TeamName` has measured,
-   and §1's "never truncate" is about the resting state. Probes are
-   `position: fixed` so they cannot inflate this box's scrollWidth. */
-.ovl-team-name { position: relative; flex: 0 1 auto; min-width: 0; overflow: hidden;
-                 font-size: 45px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; }
-/* `position: fixed`, not `absolute`. Absolute probes inside `overflow: hidden`
-   inflate the name box's scrollWidth in Chromium (580px content in a 67px
-   cell after data-ladder-settled — run 34834966169, overlay-bar-1920), so the
-   visual gate reports a clip of the FULL name even when the rung on air fits.
-   Fixed takes them out of the box's scrollable overflow; getBoundingClientRect
-   still returns the natural width the ladder measures. */
-.ovl-team-name-probe { position: fixed; left: 0; top: 0; visibility: hidden;
-                       pointer-events: none; white-space: nowrap; }
-.ovl-team-score { margin-left: auto; font-size: 78px; font-weight: 700; line-height: 1; }
-.ovl-team-meta { width: 66px; font-size: 33px; font-weight: 500;
-                 color: color-mix(in srgb, var(--sport-ink) 70%, transparent); }
-.ovl-divider { width: 1.5px; background: rgba(255, 255, 255, 0.14); }
-/* `flex: none` + `nowrap` (owner report 2026-11-17): the bar's row shrinks every cell by default, and with a
-   43-character name the trailing cell was squeezed until "1 : 1" broke over two lines. The names give way, not this. */
-.ovl-clock-cell { display: flex; align-items: center; flex: none; padding: 0 33px; white-space: nowrap;
-                  font-size: 60px; font-weight: 700; color: var(--sport-led); }
-/* Fix round 3, F6 — the between-cells LED count (`_THEMES.md` §3's rows for
-   tennis/badminton/tabletennis/volleyball, e.g. "games-won cell LED
-   ('1 : 0')"). Same slot football/hockey/icehockey's `.ovl-clock-cell`
-   occupies (never both at once — `overlay-bar.tsx` renders exactly one). */
-.ovl-cells-led { display: flex; align-items: center; flex: none; padding: 0 33px; white-space: nowrap;
-                 font-size: 60px; font-weight: 700; color: var(--sport-led); }
-/* Fix round 3, F5 — the bar's per-side set/game cells, moved out of the live
-   cell's context line (F4/F5) and into the team cell, the bug's own
-   `.ovl-bug-cells`/`.ovl-bug-cell-current` pattern. `_THEMES.md` §3's default
-   size is tennis's own "51/600, current 700 ink 100%"; volleyball and the
-   badminton/tabletennis pair override it below with their own rows' numbers. */
-.ovl-bar-cells { display: flex; gap: 12px; font-size: 51px; font-weight: 600;
-                 color: color-mix(in srgb, var(--sport-ink) 70%, transparent); }
-.ovl-bar-cell-current { font-weight: 700; color: var(--sport-ink); }
-.ovl-canvas[data-sport-theme="volleyball"] .ovl-bar-cells { font-size: 45px; }
-.ovl-canvas[data-sport-theme="volleyball"] .ovl-bar-cell-current { font-size: 54px; }
-.ovl-detail-band { display: flex; align-items: center; gap: 33px; height: var(--ovl-bar-band-h);
-                   padding: 0 33px; font-size: 30px; font-weight: 500;
-                   background: color-mix(in srgb, var(--sport-board) 90%, transparent);
-                   color: color-mix(in srgb, var(--sport-ink) 92%, transparent); }
-/* `flex: none` because a 1.5px rule that shrinks is a rule that disappears:
-   once the entries below can shrink (see `.ovl-detail-label`), every flexible
-   item in the row is a candidate, and the separator has the least to give. */
-.ovl-detail-sep { flex: none; width: 1.5px; height: 30px; background: rgba(255, 255, 255, 0.2); }
 /* The chase/result sentence leads the row and is the longest single string
    either theme carries ("NOR won by 8 wickets with 12 balls remaining"), so it
    takes §4's ellipsis on the same terms as an entry's label. And §4 gives it
@@ -1855,7 +1758,6 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    an entry reads tighter than the list it sits in). */
 .ovl-detail-entry { display: inline-flex; align-items: center; white-space: nowrap;
                     flex: 0 1 auto; min-width: 0; }
-.ovl-detail-band .ovl-detail-entry { gap: 33px; }
 .ovl-bug-footer .ovl-detail-entry { gap: 9px; }
 /* `_THEMES.md` §4, corrected 2026-09-10: "overflowing text ELLIPSES; it never
    clips and never wraps". The earlier draft of §4 said the TILE should clip a
@@ -1962,7 +1864,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    ALSO drops the field once decided (`overlay-bug.tsx`) — one guard for the
    sentence §4 sends to the footer, one for every other long label. */
 .ovl-bug-context { font-size: 30px; font-weight: 500; min-width: 0;
-                   white-space: nowrap; overflow: hidden;
+                   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                    color: color-mix(in srgb, var(--sport-ink) 65%, transparent); }
 /* Fix round 5, I3 — §4's header, right-hand slot: "brand Barlow 24/600 .08em
    ink 70 % — football family: clock Barlow 33/700 LED instead". The clock had
@@ -1972,8 +1874,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    OWN token rather than a widening of the brand's: the two share the slot, not
    the type. `letter-spacing` is deliberately absent (a clock is not tracked),
    and the LED colour lives here rather than inline so §3's `.ovl-clock-cell`
-   and this one are the same kind of declaration. */
-.ovl-bug-clock { margin-left: auto; font-size: 33px; font-weight: 700;
+   and this one are the same kind of declaration.
+   R25 (per-sport overlay T1 Step 9a): the match timer of a sport with no clock of its own sits in this slot, in this
+   type. Neither ever shrinks or wraps — the period label beside it is what yields (`.ovl-bug-context` ellipses). */
+.ovl-bug-clock { margin-left: auto; flex-shrink: 0; white-space: nowrap; font-size: 33px; font-weight: 700;
                  color: var(--sport-led); }
 .ovl-bug-row { position: relative; display: flex; align-items: center; gap: 18px;
                height: var(--ovl-bug-row-h); padding: 0 24px; }
@@ -2018,7 +1922,6 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 
 /* The side in play (both themes): board-2 ground, an LED bar, an LED score. */
 .ovl-side-led { background: var(--sport-board-2); }
-.ovl-side-led .ovl-team-score,
 .ovl-side-led .ovl-bug-score { color: var(--sport-led); }
 /* Fix round 3, F1/F3 — the third "Decided / void" case (`_THEMES.md` §3/§4):
    a fixture that ended with NO verdict drops both sides to 50% ink, no LED
@@ -2029,7 +1932,6 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
 .ovl-voided { color: color-mix(in srgb, var(--sport-ink) 50%, transparent); }
 .ovl-led { position: absolute; background: var(--sport-led);
            transition: transform 200ms ease-in-out; }
-.ovl-bar .ovl-led { left: 0; right: 0; bottom: 0; height: 8px; }
 .ovl-bug .ovl-led { left: 0; top: 0; bottom: 0; width: 8px; }
 .ovl-serve-dot { width: 10.5px; height: 10.5px; border-radius: 9999px;
                  background: var(--sport-led); }
@@ -2211,13 +2113,17 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    open — opaque, because there is no picture behind it to read through, and textless, because the card and the score
    bug carry every word. It is the canvas's FIRST child and sits at z 0: below the card (`.ovl-slate`, z 1) and below
    the template (z 3), so the score bug is never covered by a scene. */
-.ovl-scene { position: absolute; inset: 0; z-index: 0;
+.ovl-scene { position: absolute; inset: 0; z-index: 0; }
+/* R20 (per-sport overlay T2 Step 8): the backdrop is the host's. The compositor lost its camera: the night plate. */
+.ovl-scene[data-backdrop="solid"] {
              background:
                radial-gradient(ellipse 1500px 760px at 50% -6%,
                  color-mix(in srgb, var(--sport-board-2) 82%, transparent), transparent 72%),
                radial-gradient(ellipse 1100px 420px at 50% 112%,
                  color-mix(in srgb, var(--sport-led) 10%, transparent), transparent 70%),
                var(--sport-board); }
+/* The phone and a browser host keep their video: no fill, the camera shows; any dimming is the design's card. */
+.ovl-scene[data-backdrop="see-through"] { background: none; }
 /* §4.8: the slab sits ABOVE a scene card (a goal while the camera reconnects still reaches viewers), still below the
    template that clips it. Only under a scene: without one the stacking is exactly what OBS has always painted. */
 .ovl-scene ~ .ovl-moment-slot { z-index: 2; }
@@ -2285,37 +2191,6 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   top: calc(var(--ovl-bug-top) + var(--ovl-bug-header-h));
   height: 216px;
 }
-/* §3 — the bar is inset left/right 72, bottom 54, and stands 177 tall (126 main
-   + 51 detail), so its top edge is 231 from the canvas bottom. The slab sits
-   directly above it, underside tucked behind that edge, and emerges from the
-   left.
-
-   OWNER-RULED 2026-09-11, and `_THEMES.md` §5 now carries the arithmetic: the
-   sheet used to say "centred under the bar's detail band", which is not
-   buildable — 54 px of canvas beneath the bar against a 216 px slab. The
-   rounded corners moved to the TOP for the same reason; the bottom two are
-   never seen. */
-.ovl-moment-slot--bar {
-  /* 72, NOT 0 — the slot's near edge has to be FLUSH with the slab, exactly as
-     `--bug`'s is. With the inset on the slab instead, `translateX(-100%)` of a
-     185 px slab put it at x=-113..72 while the window still clipped at 0, so a
-     solid 72x216 block of `--sport-led` sat at the canvas edge through both
-     fold phases. The slab is at `left: 0` within this window. */
-  left: 72px;
-  right: 0;
-  /* The slab's UNDERSIDE meets the bar's TOP edge (_THEMES §5, owner-ruled
-     2026-09-11), so this is the bar's own bottom inset plus its height — and
-     the bar's height depends on whether §3's detail band renders at all. The
-     stage sets `data-band` from `hasDetailBand`, the one authority the bar
-     itself renders from. Derived, never a frozen sum: moving a band height
-     moves the slab with it. */
-  bottom: calc(var(--ovl-bar-bottom) + var(--ovl-bar-main-h));
-  height: 216px;
-}
-
-.ovl-moment-slot--bar[data-band] {
-  bottom: calc(var(--ovl-bar-bottom) + var(--ovl-bar-main-h) + var(--ovl-bar-band-h));
-}
 
 .ovl-slab {
   position: absolute;
@@ -2331,13 +2206,7 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   will-change: transform;
 }
 
-/* §5 — under the bar's detail band, and off the bug's right edge. The bar sits
-   at the bottom of the canvas, so its slab rises from beneath it. */
-/* Both sit at their slot's near edge; the slot does the placing. */
-.ovl-slab--bar {
-  left: 0;
-  border-radius: 6px 6px 0 0;
-}
+/* §5 — off the bug's right edge, at the slot's near edge; the slot does the placing. */
 .ovl-slab--bug {
   left: 0;
   border-radius: 0 12px 12px 0;
@@ -2643,22 +2512,12 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
    `min-width: 0` on EVERY flex ancestor of the name, or `truncate` silently
    widens the row instead (Review Focus 5).
    ─────────────────────────────────────────────────────────────────────────── */
-/* The corner brand badge (owner, 2026-11-17). Its box is the registry's `BRAND_BADGE_BOX`, set inline by
-   `overlay-brand-badge.tsx`; this only lays out what is inside it. It sits over the PICTURE, not over a board, so the
-   words and the logo ride their own plate and the timer its own — the sport's board, SOLID: ink 75 % on board is a
-   proven pair (`overlay-tokens.ts` `ink75-on-board`), and a see-through plate over bright video is not. Type is 30 px, the canvas's readability floor
-   (`overlay-readability-css.test.ts`): "small" on a broadcast still has to be read on a phone. */
-.ovl-badge { position: absolute; display: flex; align-items: center; justify-content: flex-end; gap: 12px;
-             z-index: 4; pointer-events: none; }
-.ovl-badge-plate { display: flex; align-items: center; gap: 12px; height: 100%; padding: 0 16px 0 18px;
-                   border-radius: 8px; background: var(--sport-board); }
-.ovl-badge-by { font-size: 30px; font-weight: 500; white-space: nowrap;
-                color: color-mix(in srgb, var(--sport-ink) 75%, transparent); }
-.ovl-badge-logo { display: block; height: 30px; width: auto; }
-.ovl-badge-timer { display: flex; align-items: center; height: 100%; padding: 0 14px; border-radius: 8px;
-                   background: var(--sport-board);
-                   font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums;
-                   color: color-mix(in srgb, var(--sport-ink) 75%, transparent); }
+/* R14 + R24 (owner 2026-11-29): the core's one Seazn mark (`core/watermark.tsx`), top-right on every design and scene.
+   Its box and its opacity are set inline from the declarations there; this only places it in the stack: above the
+   scene backdrop (0), below every card (the slate is 1 and later in the DOM; the bug 3), never a hit target. The shadow
+   is the match-screens mock's, so the logo reads over bright video without a panel. */
+.ovl-watermark { position: absolute; display: block; z-index: 1; pointer-events: none;
+                 filter: drop-shadow(0 1.5px 4.5px rgba(0, 0, 0, 0.6)); }
 
 .ovl-sponsor-slot {
   position: absolute;
@@ -2797,6 +2656,114 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Per-sport overlay T4 (R10): the chip, the partner tier's look — the lower
+   third's row, compact: a smaller plate and name, the same link line. Its
+   stack (6 + 38.4 + 2 + 36 + 6 = 88.4) fits the shortest declared chip slot
+   (sponsor-card.test.tsx). Every size stays at the 30 px floor or above. */
+.ovl-sponsor-card[data-style="chip"] {
+  gap: 16px;
+  padding: 6px 24px 6px 28px;
+  border-radius: 10px;
+}
+.ovl-sponsor-card[data-style="chip"]::before {
+  width: 6px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-logo,
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-mono {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-logo {
+  padding: 6px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-mono {
+  font-size: 40px;
+}
+.ovl-sponsor-card[data-style="chip"] .ovl-sponsor-name {
+  font-size: 32px;
+}
+
+/* Per-sport overlay T4 (R10): the title sponsor's permanent lockup —
+   "PRESENTED BY", the plate, the name — on the board with the LED rail along
+   its top. Placed by the design from its declared `lockupBox`; it draws only
+   (no line, no write). Above the scene backdrop, below the scorebug, never a
+   hit target. `min-width: 0` down the chain so a long name ellipsises. */
+.ovl-lockup-slot {
+  position: absolute;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.ovl-lockup {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 20px 6px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--sport-board);
+  color: var(--sport-ink);
+  box-shadow: 0 12px 36px color-mix(in srgb, #000 40%, transparent);
+}
+.ovl-lockup::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background: var(--sport-led);
+}
+.ovl-lockup-label {
+  flex: none;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sport-ink) 72%, transparent);
+}
+.ovl-lockup-logo,
+.ovl-lockup-mono {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+}
+.ovl-lockup-logo {
+  padding: 4px;
+  box-sizing: border-box;
+  background: #ffffff;
+  object-fit: contain;
+}
+.ovl-lockup-mono {
+  display: grid;
+  place-items: center;
+  background: var(--sport-led);
+  color: var(--sport-board);
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+}
+.ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 /* The folds, on the slab's clock (`--ovl-slab-fold`): from the slot's leading

@@ -10,7 +10,13 @@ import type { RecentEvent } from "@/lib/overlay-recent-types";
 import type { ProgrammePhaseWire } from "@/lib/relay-phase";
 import type { SponsorPlan } from "@/lib/sponsor-plan";
 import type { OverlayCarromToss, OverlayTennisToss } from "@/lib/overlay-toss";
-import type { OverlayClosedOver, OverlayCricketLive, OverlayCricketToss, OverlayHighlights } from "@/lib/overlay-cricket";
+import type {
+  OverlayClosedOver,
+  OverlayCricketInningsBreak,
+  OverlayCricketLive,
+  OverlayCricketToss,
+  OverlayHighlights,
+} from "@/lib/overlay-cricket";
 import type { MatchTimeCfg } from "@/components/v2/scorepad/v3/skins/football-match-time";
 import { offsetSampleOf, type ServerOffset } from "@/components/v2/scorepad/server-offset";
 import { overlayServerOffset } from "./overlay-server-offset";
@@ -66,8 +72,18 @@ export interface LiveFixtureData {
  *  full-time the field is ABSENT so the stage holds the last displayed value.
  *  `anchorAtWallMs` is the wall time of the LAST active envelope, so a viewer
  *  joining mid-half sees `anchorSeconds + (now − anchorAtWallMs)`. */
+/** Per-sport overlay T3 (R40 rule 4): the overlay loader's four best-effort sources, each of which can fall back on a
+ *  read. `fold` falling back makes the other three unknown too (nothing was folded to derive them from). */
+export type OverlaySource = "fold" | "window" | "cricket" | "plan";
+
 export interface OverlayLiveData extends LiveFixtureData {
   lastSeq: number | null;
+  /** Per-sport overlay T3 (R40 rule 4): the loader sources whose catch fired on THIS read, written by the loader
+   *  (`server/overlay/load.ts`) and by nothing else. ABSENT = nothing fell back. A source named here answered empty
+   *  because it failed, not because it is empty — so the page pulls and forgets nothing on its evidence
+   *  (`lib/overlay-incoming.ts` `stageRead`). Distinct from `recent` absent below, the panel's row seed, which the
+   *  page reads as an unknown window too. */
+  fellBack?: readonly OverlaySource[];
   venueTz: string;
   /** `nominalSeconds` — F16: the phase's declared length, from the cfg the
    *  fixture was folded under (`server/overlay/project.ts`'s
@@ -90,8 +106,9 @@ export interface OverlayLiveData extends LiveFixtureData {
   cricket?: {
     innings: { runs: number; wickets: number; legalBalls: number; ballsLimit: number | null }[];
   };
-  /** The corner badge's match timer (owner, 2026-11-17): the server wall time (ms) of the surviving `core.start`.
-   *  Every sport. ABSENT before the match starts, or when the fold is unavailable — the timer then shows nothing. */
+  /** The overlay's match timer (owner, 2026-11-17; the bug header's since R25): the server wall time (ms) of the
+   *  surviving `core.start`. Every sport. ABSENT before the match starts, or when the fold is unavailable — the timer
+   *  then shows nothing. */
   matchStartedAtMs?: number;
   /** W2 — the last `OVERLAY_RECENT_WINDOW` surviving module events, oldest
    *  first, with the engine's own type strings and a consent-resolved person
@@ -121,6 +138,21 @@ export interface OverlayLiveData extends LiveFixtureData {
   tennisToss?: OverlayTennisToss | null;
   /** End-of-over card — most recently completed over in the active innings. */
   lastClosedOver?: OverlayClosedOver | null;
+  /** Per-sport overlay T5 — the interval between innings: `seq` the ledger seq of the innings break the replay opened (the
+   *  innings card's id, shared with that break's sponsor), `inningsIndex` the closed innings, `target` what the engine
+   *  states for the next innings (null unless it is the chase). Set iff the engine states no live innings, no result and
+   *  a closed last innings; absent otherwise, and for every sport but cricket. */
+  cricketInningsBreak?: OverlayCricketInningsBreak | null;
+  /** Per-sport overlay T5b (R18) — who serves the next rally, for the SET-BASED sports only (badminton, table tennis,
+   *  volleyball): the engine reader's side (`setBasedServeContext`, server-side off the fold), and `name`, the
+   *  consent-resolved name of the person the engine names. `name` is absent when the engine names nobody (every badminton
+   *  and indoor volleyball fixture, F14; singles; an undeclared pair order) or the line-up withholds it. ABSENT when the
+   *  engine does not know (nothing declared yet, the match over, a deciding set's toss) and for every other sport —
+   *  tennis's server rides `summary.detail.serving`. Read it through `serveOf` (`lib/overlay-serve.ts`), never directly. */
+  serve?: { side: "home" | "away"; name?: string } | null;
+  /** Per-sport overlay T5 — the fixture's raw scheduled start (epoch ms), for the countdown. ABSENT when it has none, and
+   *  for a division in setup on BOTH doors (the public view masks it there; the relay door applies the view's rule). */
+  scheduledAtMs?: number;
   /** True once any scoring (ball / over) has been recorded. */
   scoringStarted?: boolean;
   /** Ended match card — top batter / bowler from the cricket scorecard fold. */
@@ -199,12 +231,23 @@ export { OVERLAY_REALTIME_PURPOSE, type RealtimePurpose };
 
 /** The token route's path. A declared `purpose` (the stream overlay's) and its signed `key` (RT) travel as query
  *  parameters whose names and value live in lib/realtime-purpose.ts, the route's own source for them. Neither → the bare
- *  path, exactly as a spectator page has always asked. */
-export function realtimeTokenPath(fixtureId: string, purpose?: RealtimePurpose, key?: string): string {
+ *  path, exactly as a spectator page has always asked. Per-sport overlay T2 (C4): the compositor's relay page access
+ *  (`sid` + `st`) rides as the overlay read carries it, so the route grants the composed session's page realtime as it
+ *  grants the key; `st` is a credential, masked by `scrubScoreUrl` on any path. */
+export function realtimeTokenPath(
+  fixtureId: string,
+  purpose?: RealtimePurpose,
+  key?: string,
+  relay?: { sid: string; st: string },
+): string {
   const path = `/api/v1/public/fixtures/${fixtureId}/realtime-token`;
   const q = new URLSearchParams();
   if (purpose) q.set(REALTIME_PURPOSE_PARAM, purpose);
   if (key) q.set(OVERLAY_KEY_PARAM, key);
+  if (relay) {
+    q.set("sid", relay.sid);
+    q.set("st", relay.st);
+  }
   const qs = q.toString();
   return qs ? `${path}?${qs}` : path;
 }
@@ -213,6 +256,7 @@ export async function fetchPublicRealtimeToken(
   fixtureId: string,
   purpose?: RealtimePurpose,
   key?: string,
+  relay?: { sid: string; st: string },
 ): Promise<PublicRealtimeToken> {
-  return api<PublicRealtimeToken>(realtimeTokenPath(fixtureId, purpose, key));
+  return api<PublicRealtimeToken>(realtimeTokenPath(fixtureId, purpose, key, relay));
 }

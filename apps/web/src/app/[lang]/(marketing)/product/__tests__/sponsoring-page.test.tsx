@@ -81,6 +81,44 @@ describe("/product/sponsoring", () => {
     expect(new Set(Object.values(SPONSOR_TIER_WEIGHTS)).size).toBeGreaterThan(1);
   });
 
+  it("the meta, the lede and the report step each promise a picture per showing, only from the Seazn app, in every locale", async () => {
+    // R81: "each showing is proven by a picture of the score graphics". Never "every second": a showing the app got no picture of is still
+    // credited, and the report calls it "Not proven", so a promise of proof for every second on air is one the product breaks.
+    const PICTURE: Record<string, RegExp> = {
+      en: /each showing\b.*\bpicture of the score graphics/i,
+      es: /cada aparici[oó]n.*imagen del marcador en pantalla/i,
+      fr: /chaque passage.*image du score à l.écran/i,
+      nl: /elke vertoning.*beeld van de scorebalk/i,
+    };
+    const EVERY_SECOND = /every second|cada segundo|chaque seconde|elke seconde/i;
+    // Anti-vacuity: the sweep's pattern fires on the wording this copy replaced.
+    for (const old of [
+      "Seazn tracks who paid and proves every second on air.",
+      "el informe demuestra cada segundo que estuvo en antena",
+      "le rapport prouve chaque seconde passée à l'antenne",
+      "dan bewijst het rapport elke seconde dat het in beeld was",
+    ]) expect(old).toMatch(EVERY_SECOND);
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = DICTS[lang]!;
+      const text = textOf(await renderPage(Page, { lang }));
+      const meta = await generateMetadata({ params: Promise.resolve({ lang }) });
+      expect(meta.description, `${lang} meta`).toBe(d["product.sponsoring.meta.description"]);
+      // The proof is a picture the phone app takes, so the copy that promises it names the app (the product's own name for it).
+      for (const k of ["meta.description", "lede", "road.3.p"]) {
+        const line = d[`product.sponsoring.${k}`]!;
+        expect(line, `${lang} ${k} names the app`).toContain(d["home.app.label"]!);
+        expect(line, `${lang} ${k} promises a picture per showing`).toMatch(PICTURE[lang]!);
+        expect(line, `${lang} ${k} does not promise every second`).not.toMatch(EVERY_SECOND);
+        if (k !== "meta.description") expect(text, `${lang} ${k} renders`).toContain(line);
+        checked++;
+      }
+      // The meta is the Google snippet: it stays inside the length a result shows.
+      expect(d["product.sponsoring.meta.description"]!.length, `${lang} meta length`).toBeLessThanOrEqual(160);
+    }
+    expect(checked).toBe(LOCALES.length * 3);
+  });
+
   it("every picture is a sponsor screen, and an unknown locale is a 404", async () => {
     const html = await renderPage(Page, { lang: "en" });
     const pics = [...html.matchAll(/\/marketing\/product\/([a-z0-9-]+)\.webp/g)].map((m) => m[1]!);

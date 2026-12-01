@@ -31,10 +31,13 @@
 //       one-visitor dedupe (spec §3.7: counts once) needs Redis, which e2e.yml does not run, so it is NOT asserted here:
 //       src/app/s/__tests__/route.test.ts covers it. Rate limits: not driven (Redis).
 import { readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, withDb } from "./helpers";
+import { PUSH_STEP_MS } from "./overlay-kit";
+import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
+import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
 import { seedMemberIdentity, sponsorsUrl } from "./settings-support";
 import { FAKE_CONNECT_MS, POLL_WAIT_MS, POOL_SLOT_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "./helpers/stream-slot-pool";
 import {
@@ -59,7 +62,7 @@ import {
   type StandInOrg,
   type StandInSessionRef,
 } from "./helpers/sponsor-relay-standin";
-import { SCENE_CAROUSEL_MS } from "../src/lib/sponsor-plan";
+import { SCENE_CAROUSEL_MS, type SponsorPlan } from "../src/lib/sponsor-plan";
 import { sponsorClickPath } from "../src/lib/sponsor-clicks";
 import { SPONSOR_SHORT_CODE_ALPHABET, SPONSOR_SHORT_CODE_MAX_LENGTH } from "../src/lib/sponsor-short-code";
 import { CAROUSEL_STYLE, carouselMomentId } from "../src/components/overlay/sponsor-card";
@@ -87,17 +90,19 @@ const TWO_SHOWINGS_MS = 2 * LOOPBACK_HOLD_MS + 2 * SCENE_CAROUSEL_MS;
 const TAP_MS = 2 * ACT_MS;
 /** The longest a test here holds the stream pool — the session test (E4, E5, E3 on the stream), step by step: the
  *  session's create and facts; the solo window; the mid-stream tick (the tab reloaded for the new row, the tap, the
- *  overlay's next poll, then a showing each and one more); the logo's paint (two showings); the untick; the switch off and
- *  the card leaving (a poll and a showing's end); the switch on and the last untick; the end. E1 + E6 holds it less. */
+ *  tick's push to the page, then a showing each and one more); the logo's paint (two showings); the untick; the switch
+ *  off and the card leaving (the switch's push and a showing's end); the switch on and the last untick; the end (the
+ *  stream console's own session poll). E1 + E6 holds it less. Per-sport overlay T2: the page has no poll, so the two
+ *  waits on it are the push's (R29's `sponsors_changed` nudge from the sponsor patch and from `putStreamSettings`). */
 const POOL_HOLD = {
   file: "sponsors-edge-cases.spec.ts",
   holdMs:
     cycleMs(FAKE_CONNECT_MS) +
     TWO_SHOWINGS_MS +
-    (NAV_MS + TAP_MS + POLL_WAIT_MS + TWO_SHOWINGS_MS + SCENE_CAROUSEL_MS) +
+    (NAV_MS + TAP_MS + PUSH_STEP_MS + TWO_SHOWINGS_MS + SCENE_CAROUSEL_MS) +
     2 * SCENE_CAROUSEL_MS +
     TAP_MS +
-    (TAP_MS + POLL_WAIT_MS + SCENE_CAROUSEL_MS) +
+    (TAP_MS + PUSH_STEP_MS + SCENE_CAROUSEL_MS) +
     2 * TAP_MS +
     POLL_WAIT_MS,
 } as const;
@@ -156,6 +161,53 @@ const reportPath = (url: string): string => {
   expect(url, "the report-links route answers a root-relative /r/sponsor/<43-char base64url token> path").toMatch(REPORT_PATH);
   return url;
 };
+/**
+ * The PHONE's overlay page on the session's fixture (R53: the phone is the primary host, and every proof runs on
+ * `host=phone` first). Per-sport overlay T2's R29 phone row. The plan put it in sponsor-stream-matrix J1 as "its
+ * carousel catches up"; but a phone page draws the carousel only in the scenes that carry one (`SPONSOR_CAROUSEL_SCENES`:
+ * starting, reconnecting), and its phase follows the fixture — this stand-in fixture is STARTED (`seedStandInFixture`'s
+ * `core.start`), as J1's is, so a healthy phone page is `live` and draws no carousel at all. What R29 owes the phone is
+ * that the roster write's push reaches it and it reads the new roster, so this row is proven at the phone page's OWN
+ * reads: each answer of its door (`host=phone` + key) is recorded with the plan it carried, and the checks ask for an
+ * answer after the write whose plan names the new roster. No poll exists, so a read after the write is the push's.
+ *
+ * Its URL is the one the capture answer hands a phone that draws the score: `host=phone` and the phone key of the
+ * paired phone's ACTIVE match code (`phoneOverlayKeyFor`: HMAC-SHA256(AUTH_SECRET, `overlay-phone:code:<code id>`), its
+ * first 16 bytes as base64url). Played by hand, as the compositor's job token is (`jobTokenFor`): a COMPOSED session's
+ * answer names the compositor's page, not the phone's. A derivation that drifted from the server's is a refused page
+ * (no `ovl-root`), never a pass.
+ */
+type PhoneRead = { at: number; ids: string[] };
+async function phoneOverlayPage(browser: Browser, fixtureId: string): Promise<{ page: Page; readsSince: (ms: number) => PhoneRead[] }> {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error("AUTH_SECRET must be set for the phone's overlay key (the server and this runner share it)");
+  const [code] = await withDb((sql) => sql<{ id: string }[]>`select id from fixture_stream_codes where fixture_id = ${fixtureId} and ended_at is null`);
+  expect(code, "premise: the session's paired phone holds an active match code").toBeTruthy();
+  const key = createHmac("sha256", secret).update(`overlay-phone:code:${code!.id}`).digest().subarray(0, 16).toString("base64url");
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, storageState: EMPTY_JAR });
+  const page = await context.newPage();
+  const reads: PhoneRead[] = [];
+  const readPath = `/api/v1/public/fixtures/${fixtureId}/overlay`;
+  page.on("response", (res) => {
+    const url = new URL(res.url());
+    if (url.pathname !== readPath || url.searchParams.get("host") !== "phone" || res.status() !== 200) return;
+    void res
+      .json()
+      .then((body: { data?: { sponsorPlan?: SponsorPlan | null } }) => reads.push({ at: Date.now(), ids: planSponsorIds(body.data?.sponsorPlan ?? null) }))
+      .catch(() => {});
+  });
+  const watch = await watchFixtureRealtime(page, fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
+  const res = await page.goto(`/overlay/fixtures/${fixtureId}?host=phone&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key)}`);
+  expect(res?.status(), "the phone door opens the page").toBe(200);
+  await expect(page.getByTestId("ovl-root"), "the phone's page drew").toHaveCount(1, { timeout: NAV_MS });
+  // Without a channel nothing reaches the phone after its first read (no poll since T2): required on a bridge build.
+  if (!(await realtimeJoined(watch, "the phone's overlay page"))) {
+    await context.close();
+    test.skip(true, "no realtime channel on the phone's page (declared above)");
+  }
+  return { page, readsSince: (ms) => reads.filter((r) => r.at >= ms) };
+}
+
 const startItem = (momentId: string, cardId: string, atMs: number, over: Record<string, unknown> = {}) => ({
   kind: "start", momentId, cardId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: new Date(atMs).toISOString(), ...over,
 });
@@ -203,11 +255,19 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
     const relayIds = async () => planSponsorIds(await relayPlan(s));
     await expect.poll(relayIds, { message: "one ticked: one card, on the relay door", timeout: ACT_MS }).toEqual([plain.id]);
 
-    const cef = await compositorPage(browser, s, "waiting");
+    // R53 + R29 (per-sport overlay T2): the PHONE's page on the same fixture, opened first and checked first at each step.
+    const phone = await phoneOverlayPage(browser, fx.fixtureId);
+    const cef = await compositorPage(browser, s, "waiting").catch(async (e: unknown) => {
+      await phone.page.context().close();
+      throw e;
+    });
     try {
       await cef.context.route(`${new URL(LOGO_URL).origin}/**`, (r) => r.fulfill({ status: 200, contentType: "image/png", body: LOGO_PNG }));
       const starts = (after?: number) => cef.sponsorLines(after).filter((l) => l.kind === "start");
-      // E4 — alone, it fills every slot.
+      // E4 — alone: the phone's join read carries the one ticked sponsor, and the compositor's every showing is it.
+      await expect
+        .poll(() => phone.readsSince(0).at(-1)?.ids, { message: "phone: its read carries the one ticked sponsor", timeout: ACT_MS })
+        .toEqual([plain.id]);
       await expect.poll(() => starts().length, { message: "two showings", timeout: TWO_SHOWINGS_MS }).toBeGreaterThanOrEqual(2);
       expect(new Set(starts().map((l) => l.json.cardId)), "every showing is the one ticked sponsor").toEqual(new Set([plain.id]));
       // E5 — no logo: the name, and its initial where the logo would be.
@@ -220,13 +280,22 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
       // cannot be uploaded here: content-upload writes to Supabase storage, a stub in e2e.yml); its tick is the tap.
       logoed.id = await addSponsor(o, { name: logoed.name, url: "https://lantern-optics.example/", logo_path: LOGO_URL });
       await openOnStream(o);
+      const tickedAt = Date.now();
       await tapTick(o, logoed.id, true);
       await expect.poll(relayIds, { message: "the mid-stream tick joins the plan", timeout: ACT_MS }).toEqual([plain.id, logoed.id].sort());
       const joined = cef.mark();
+      // R29's phone row: the tick's push reaches the phone's page, and the read it brings carries both sponsors — then
+      // the compositor's carousel catches up within its own budget.
+      await expect
+        .poll(() => phone.readsSince(tickedAt).at(-1)?.ids, {
+          message: "phone: a read after the tick carries both sponsors — the tick's push reached it (R29: no poll since T2)",
+          timeout: ACT_MS + PUSH_STEP_MS,
+        })
+        .toEqual([plain.id, logoed.id].sort());
       await expect
         .poll(() => new Set(starts(joined).map((l) => String(l.json.cardId))).size, {
-          message: "both sponsors air after the overlay's next poll",
-          timeout: POLL_WAIT_MS + TWO_SHOWINGS_MS + SCENE_CAROUSEL_MS,
+          message: "both sponsors air after the tick's push reaches the page (R29: no poll since T2)",
+          timeout: PUSH_STEP_MS + TWO_SHOWINGS_MS + SCENE_CAROUSEL_MS,
         })
         .toBe(2);
       // E5 — the logo, painted (the image loaded: a natural width), on the logoed sponsor's card.
@@ -240,9 +309,19 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
       await expect.poll(relayIds, { message: "the untick drops its card", timeout: ACT_MS }).toEqual([plain.id]);
       // E3 — the rotation switched OFF (on-stream-tab's `saveSettings({ enabled: !on })`): no plan, though a sponsor is
       // still ticked — and the card leaves the stream.
+      const switchedAt = Date.now();
       await tapSwitch(o, false);
       await expect.poll(() => relayPlan(s), { message: "rotation off: no plan", timeout: ACT_MS }).toBeNull();
-      await expect(cef.page.getByTestId("ovl-sponsor-card"), "the card leaves the stream").toHaveCount(0, { timeout: POLL_WAIT_MS + SCENE_CAROUSEL_MS });
+      // The phone first (its positive pair: its reads carried sponsors above), then the compositor's card, by the same push.
+      await expect
+        .poll(() => phone.readsSince(switchedAt).at(-1)?.ids, {
+          message: "phone: a read after the switch-off carries no plan — the switch's push reached it",
+          timeout: PUSH_STEP_MS + 3_000,
+        })
+        .toEqual([]);
+      await expect(cef.page.getByTestId("ovl-sponsor-card"), "the card leaves the stream by the switch's push (R29: no poll since T2)").toHaveCount(0, {
+        timeout: PUSH_STEP_MS + SCENE_CAROUSEL_MS,
+      });
       // Positive control: on again, the plan is back — the switch alone had emptied it.
       await tapSwitch(o, true);
       await expect.poll(relayIds, { message: "on again: the ticked card is back", timeout: ACT_MS }).toEqual([plain.id]);
@@ -250,6 +329,7 @@ test.describe("with a stream session (holds the stream-slot pool)", () => {
       await tapTick(o, plain.id, false);
       await expect.poll(() => relayPlan(s), { message: "nothing ticked: no plan", timeout: ACT_MS }).toBeNull();
     } finally {
+      await phone.page.context().close();
       await cef.context.close();
     }
   });

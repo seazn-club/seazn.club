@@ -14,6 +14,7 @@
 // cards can never stack. `sceneFor` returns the one card; the stage mounts only that.
 import type { ProgrammePhaseWire } from "@/lib/relay-phase";
 import type { SceneId } from "./overlay-scenes";
+import type { SceneBackdrop } from "./core/phase";
 import type { SlateState } from "./overlay-slate";
 
 /** The card the stage shows: the card layer's two (Upcoming, Result) and the two R2005 adds (Reconnecting, Stream
@@ -74,9 +75,13 @@ export function phaseForScene(scene: SceneId): ProgrammePhaseWire {
   }
 }
 
-/** The opaque night backdrop (spec §4.2, D8: "a branded night backdrop", house theme): the stadium-night plate across
- *  the whole canvas, floodlit from above. Textless — every word on a scene belongs to its card, which sits above. It
- *  renders BEFORE the template in the canvas, so the score bug paints over it. */
-export function OverlaySceneBackdrop({ scene }: { scene: SceneId }) {
-  return <div data-testid="ovl-scene" data-scene={scene} className="ovl-scene" aria-hidden="true" />;
+/** The scene backdrop (spec §4.2, D8: "a branded night backdrop", house theme). `solid` — the compositor, which lost its
+ *  camera — is the stadium-night plate across the whole canvas, floodlit from above; `see-through` — the phone and a
+ *  browser host, which keep their video — paints no fill, so the camera shows (R20; `sceneBackdropFor`). Textless —
+ *  every word on a scene belongs to its card, which sits above. It renders BEFORE the template in the canvas, so the
+ *  score bug paints over it. */
+export function OverlaySceneBackdrop({ scene, backdrop }: { scene: SceneId; backdrop: SceneBackdrop }) {
+  return (
+    <div data-testid="ovl-scene" data-scene={scene} data-backdrop={backdrop} className="ovl-scene" aria-hidden="true" />
+  );
 }

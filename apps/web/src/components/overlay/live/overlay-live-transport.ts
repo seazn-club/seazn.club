@@ -6,21 +6,24 @@
 // test drives `createOverlayChannelConnector` with a fake client and a fake clock through hours of a match. Its rules
 // live in two modules this file only wires: `overlay-channel-state.ts` (the channel's life, pure) and
 // `overlay-token-keeper.ts` (the token and the one mint-retry policy).
-import {
-  fetchOverlayFixture,
-  fetchPublicRealtimeToken,
-  OVERLAY_REALTIME_PURPOSE,
-  type OverlayLiveData,
-  type PublicRealtimeToken,
-} from "@/components/public-site/live-score-data";
+import { fetchOverlayFixture, type OverlayLiveData, type PublicRealtimeToken } from "@/components/public-site/live-score-data";
+import { FIXTURE_CHANGED_EVENT, KEEPALIVE_MS, SPONSORS_CHANGED_EVENT } from "@/lib/realtime-events";
 import { INITIAL_CHANNEL, nextChannel, type ChannelInput, type ChannelState } from "./overlay-channel-state";
 import { tokenKeeper, type TokenKeeper } from "./overlay-token-keeper";
+import { mintOverlayToken } from "./overlay-token-mint";
 
 /** What the channel tells the hook. `changed`: the match moved, read again. `heard`: proof of life only (a heartbeat
  *  reply while the channel is joined). `joined`: a join, which reads; it is NOT proof of life. */
 export type ChannelEvents = { changed: () => void; heard: () => void; joined: () => void; left: () => void };
 
-export type OverlayLiveTarget = { fixtureId: string; overlayKey: string };
+/** Which page the overlay is (per-sport overlay T2, §6.7): the Android phone drawing it into its own video (`host=phone`,
+ *  the primary host since Stage A), the compositor (`host=compositor`, dormant: never started), or a browser source —
+ *  OBS, YoloBox, any other. Every host reads through this module; only the door each reads by differs. */
+export type OverlayHost = "phone" | "compositor" | "browser";
+
+/** What the page holds that opens a door: the phone's key (`host=phone`), the OBS URL's signed `?key=`, or the composed
+ *  session's relay page access (`sid` + `st`). None of them is ever logged. */
+export type OverlayLiveTarget = { fixtureId: string; host: OverlayHost; overlayKey?: string; relay?: { sid: string; st: string } };
 
 /** Opens the channel; resolves to its closer. Rejects when no channel can be had (the page then only shows its one read). */
 export type ConnectOverlayChannel = (target: OverlayLiveTarget, on: ChannelEvents) => Promise<() => void>;
@@ -48,11 +51,20 @@ export type OverlayChannelDeps = {
   now: () => number;
 };
 
-/** The socket's own heartbeat is 25 s, longer than the 20 s stale rule, so one is sent on this period while joined. */
-export const KEEPALIVE_MS = 10_000;
+/** The socket's own heartbeat is 25 s, longer than the 20 s stale rule, so one is sent on this period while joined. Declared
+ *  in `lib/realtime-events.ts` (the e2e bridge's liveness frame uses the same period) and re-exported here, so its
+ *  importers are unchanged. */
+export { KEEPALIVE_MS };
 
-export const readOverlayAsPhone: ReadOverlay = ({ fixtureId, overlayKey }) =>
-  fetchOverlayFixture(fixtureId, undefined, { phoneKey: overlayKey });
+/** The one read, by the host's own door (per-sport overlay T2): the phone by its key (`host=phone`), a page holding the
+ *  relay page access by `sid` + `st` (the compositor; also an OBS source pasted from a composed session's URL, which reads
+ *  a private fixture the same way), every other page by the public door. The OBS `?key=` is NOT a read credential: it
+ *  earns only the realtime token (`overlay-access.ts`). */
+export const readOverlay: ReadOverlay = ({ fixtureId, host, overlayKey, relay }) => {
+  if (host === "phone") return fetchOverlayFixture(fixtureId, undefined, { phoneKey: overlayKey ?? "" });
+  if (relay) return fetchOverlayFixture(fixtureId, relay);
+  return fetchOverlayFixture(fixtureId);
+};
 
 export function createOverlayChannelConnector(deps: OverlayChannelDeps): ConnectOverlayChannel {
   return async (target, on) => {
@@ -121,7 +133,12 @@ function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, ke
     const live = () => !isClosed() && mine === generation;
     channel = sb
       .channel(topic, { config: { private: true } })
-      .on("broadcast", { event: "state_changed" }, () => {
+      .on("broadcast", { event: FIXTURE_CHANGED_EVENT }, () => {
+        if (live()) on.changed();
+      })
+      // R29 (per-sport overlay T2 Step 5a): a sponsor roster change is its own event, heard by the overlay alone, and it
+      // reads once like a score change. Behind the SAME generation fence, so a replaced channel never speaks for this one.
+      .on("broadcast", { event: SPONSORS_CHANGED_EVENT }, () => {
         if (live()) on.changed();
       })
       .subscribe((status: string) => {
@@ -153,7 +170,8 @@ function channelKeeper(sb: OverlayRealtime, topic: string, on: ChannelEvents, ke
 }
 
 const BROWSER_CHANNEL_DEPS: OverlayChannelDeps = {
-  mint: ({ fixtureId, overlayKey }) => fetchPublicRealtimeToken(fixtureId, OVERLAY_REALTIME_PURPOSE, overlayKey),
+  // The ONE mint (I-4): every host's credentials, through the function the e2e bridge calls too.
+  mint: mintOverlayToken,
   // The FIXTURE family's own client, as `use-live-fixture` does: `setAuth` is socket-wide.
   client: async () => (await import("@/lib/supabase-browser")).realtimeClient("fixture"),
   now: () => Date.now(),

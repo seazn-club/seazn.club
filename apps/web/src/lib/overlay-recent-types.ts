@@ -54,6 +54,13 @@ export interface RecentPayload {
   boundary?: 4 | 6;
   /** A `CricketWicket.kind` member. */
   wicketKind?: string;
+  /** Per-sport overlay T6b (the out panel): a dismissal's bowler — the ball's `bowler`, carried ONLY where the engine
+   *  credits him (`wicket.bowlerCredited`, which the engine holds to the Laws' credited modes: bowled, caught, lbw,
+   *  stumped, hit wicket). Consent-resolved, like `person`. Absent on every ball that is not a wicket. */
+  bowler?: RecentPerson;
+  /** Per-sport overlay T6b: the fielder the engine's wicket names (`wicket.fielder` — the catcher, the keeper, the run
+   *  out's thrower). Consent-resolved. */
+  fielder?: RecentPerson;
   /** A `FootballCard.color` member. */
   colour?: string;
   /** A period-sport suspension class key (`PeriodSuspensionStart.class`). */
@@ -110,6 +117,11 @@ export interface RecentEvent {
   /** ABSENT when the replay derived nothing for this event, and absent for
    *  every sport that is not set-based. Never an empty object. */
   derived?: RecentDerived;
+  /** Per-sport overlay T3 (R56): the seq of the ORIGINAL event this one corrects, following `replaces_event_id` to an
+   *  event that replaces nothing (`correctionRootOf`, server/overlay/recent.ts). ABSENT when it equals `seq` — every
+   *  event that is not an atomic Correct's replacement. `momentsFor` keys moments by it, so a corrected event is the
+   *  SAME moment as the one it replaced. */
+  rootSeq?: number;
 }
 
 /** How many surviving module events the overlay carries. Eight is the slab's

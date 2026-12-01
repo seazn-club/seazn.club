@@ -39,8 +39,9 @@ const START_WINDOW_MS = 600_000;
 
 /**
  * Plan D10 (F6, R2-3): one session's NEW starts in ten minutes. The densest legitimate showing is back-to-back cards of the
- * shortest declared hold; 1.5 × that leaves room for a flushed queue and a resync. Derived from AIRING_HOLD_MS, so it moves
- * with the declarations (today ceil(1.5 × 600 000 / 8 000) = 113). Kept here, beside the holds it is derived from, rather
+ * shortest declared hold; 1.5 × that leaves room for a flushed queue and a resync. Derived from AIRING_HOLD_MS — the
+ * carousel's SCENE_CAROUSEL_MS and each break SIZE's `SPONSOR_HOLD_MS_BY_SIZE` hold (per-sport overlay T4: a card's look
+ * no longer names a hold) — so it moves with the declarations (today ceil(1.5 × 600 000 / 8 000) = 113). Kept here, beside the holds it is derived from, rather
  * than in lib/rate-limit.ts, which every route imports and which would otherwise load the airing writer's module graph.
  * Fail-open, as the capture budgets are: a Redis blip must not refuse a broadcast's proof of play.
  */

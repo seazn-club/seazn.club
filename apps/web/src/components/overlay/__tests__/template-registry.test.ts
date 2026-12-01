@@ -1,6 +1,9 @@
-// The template registry (owner answer 18 / Q7; spec 2026-10-15 §4.4 and §4.7, R2007).
+// The template registry (owner answer 18 / Q7; spec 2026-10-15 §4.4 and §4.7, R2007) — since per-sport overlay T1 only
+// its STORED half: the id a stream saves, its picker and its resolver. The bar is retired (T1 deletes it; a stored
+// `bar` resolves to the sport default, the bug), and what a sport LOOKS like is its design (`designs/`), whose boxes
+// the card-region sweep below now reads.
 //
-// THE TRAP THIS FILE IS WRITTEN AROUND. Both shipped templates are `sports: "all"` and neither is retired, so a test
+// THE TRAP THIS FILE IS WRITTEN AROUND. The one shipped template is `sports: "all"` and not retired, so a test
 // written against `OVERLAY_TEMPLATES` alone cannot reach the suitability filter, the retired chain, or its cycle guard —
 // each would survive deletion. The injected registries below are what make those branches reachable; the FUNCTIONS
 // under test are the shipped ones, and only their input tables are local.
@@ -9,40 +12,32 @@
 // and its constants), never read back from a call.
 import { describe, expect, it } from "vitest";
 import { OVERLAY_SPORT_KEYS } from "../overlay-tokens";
+import { CARD_CLEARANCE_PX, CARD_INSET, CARD_MIN_H, CARD_MIN_W, cardRegionFor, type CanvasBox } from "../canvas-geometry";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
 import {
-  CARD_CLEARANCE_PX,
-  CARD_INSET,
-  CARD_MIN_H,
-  CARD_MIN_W,
   OVERLAY_TEMPLATES,
-  cardRegionFor,
   defaultTemplateFor,
   resolveTemplate,
   resolveTemplateFrom,
-  templateParam,
   templatesForSport,
   templatesForSportFrom,
-  type CanvasBox,
   type OverlayTemplateDef,
   type TemplateRegistry,
 } from "../template-registry";
 
 const CANVAS = { width: 1920, height: 1080 } as const;
-// A stand-in component; the registry never renders here.
-const Noop = () => null;
 
 const entry = (id: string, over: Partial<OverlayTemplateDef<string>> = {}): OverlayTemplateDef<string> => ({
   ...(OVERLAY_TEMPLATES.bug as OverlayTemplateDef<string>),
   id,
-  component: Noop,
   ...over,
 });
 
-describe("defaultTemplateFor — spec §3: cricket opens on the bar, every other sport on the bug", () => {
+describe("defaultTemplateFor — per-sport overlay T1: every sport, cricket included, opens on the bug (the bar is retired)", () => {
   it("over every OVERLAY_SPORT_KEYS entry", () => {
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
-      expect(defaultTemplateFor(sport), sport).toBe(sport === "cricket" ? "bar" : "bug");
+      expect(defaultTemplateFor(sport), sport).toBe("bug");
       checked++;
     }
     console.log(`sports checked: ${checked}`);
@@ -53,12 +48,11 @@ describe("defaultTemplateFor — spec §3: cricket opens on the bar, every other
 
 describe("resolveTemplate — the one resolver, never throws", () => {
   const ROWS: [requested: string | undefined, sport: string, want: string, why: string][] = [
-    ["bar", "football", "bar", "a valid id that is NOT the sport's default still resolves to itself"],
-    ["bug", "cricket", "bug", "the other direction: cricket asked for the bug gets the bug"],
-    [undefined, "cricket", "bar", "nothing asked: the sport default (cricket's is the bar)"],
+    ["bug", "cricket", "bug", "cricket asked for the bug gets the bug"],
+    [undefined, "cricket", "bug", "nothing asked: the sport default (cricket's is the bug since T1)"],
     ["", "football", "bug", "an empty id is unknown: the sport default"],
-    ["nope", "football", "bug", "an unknown id: the sport default, never a constant"],
-    ["slate", "cricket", "bar", "decision 4: the retired ?style=slate is not a key, so it is unknown → default"],
+    ["nope", "football", "bug", "an unknown id: the sport default"],
+    ["slate", "cricket", "bug", "decision 4: the retired ?style=slate is not a key, so it is unknown → default"],
     ["toString", "football", "bug", "Object.hasOwn: a prototype member is not a registry key"],
   ];
   for (const [requested, sport, want, why] of ROWS) {
@@ -70,7 +64,9 @@ describe("resolveTemplate — the one resolver, never throws", () => {
 });
 
 describe("resolveTemplateFrom — retired chains and sport restriction, through an injected registry", () => {
-  const BASE = OVERLAY_TEMPLATES as unknown as TemplateRegistry<string>;
+  // A second, injected entry the fallback can name: with the bar gone the shipped registry holds one id, and a
+  // fallback equal to every answer could not tell "resolved" from "fell back".
+  const BASE: TemplateRegistry<string> = { ...(OVERLAY_TEMPLATES as unknown as TemplateRegistry<string>), bar: entry("bar") };
 
   it("a retired entry resolves to its replacement (a stored choice keeps working)", () => {
     const reg: TemplateRegistry<string> = { ...BASE, old: entry("old", { retired: { replacedBy: "bug" } }) };
@@ -154,21 +150,8 @@ describe("every sport's default is pickable", () => {
   });
 });
 
-describe("templateParam — decision 2: `template` wins when present, `style` is the alias", () => {
-  const ROWS: [q: Parameters<typeof templateParam>[0], want: string | undefined][] = [
-    [{ template: "bug", style: "bar" }, "bug"],
-    [{ style: "bar" }, "bar"],
-    [{ template: "", style: "bar" }, "bar"],
-    [{ template: ["bug", "bar"] }, "bug"],
-    [{ style: ["bar", "bug"] }, "bar"],
-    [{}, undefined],
-  ];
-  for (const [q, want] of ROWS) {
-    it(`${JSON.stringify(q)} → ${JSON.stringify(want)}`, () => {
-      expect(templateParam(q)).toBe(want);
-    });
-  }
-});
+// `templateParam` (the page's `?template=`/`?style=` reader) is DELETED in per-sport overlay T1: the page no longer
+// reads either parameter — `app/overlay/fixtures/[fixtureId]/__tests__/page.test.ts` proves they change nothing.
 
 describe("cardRegionFor — step 9b: the largest inset strip beside the box, kept clear of it", () => {
   it("a top-left box → the strip to its RIGHT", () => {
@@ -227,9 +210,10 @@ describe("cardRegionFor — step 9b: the largest inset strip beside the box, kep
     expect(cardRegionFor({ y: yAtMin - 1, height: 1080 - yAtMin + 1, ...fullWidth })).toBeNull();
   });
 
-  it("for every shipped template the region exists and never intersects its box", () => {
+  it("for every design the table hands out, the region exists and never intersects its box", () => {
+    const designs = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
+    for (const def of designs) {
       const box = def.sceneCardSafeArea;
       const region = cardRegionFor(box);
       expect(region, `${def.id}: no card region`).not.toBeNull();
@@ -241,28 +225,23 @@ describe("cardRegionFor — step 9b: the largest inset strip beside the box, kep
       expect(r.height, def.id).toBeGreaterThanOrEqual(CARD_MIN_H);
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
+    console.log(`designs checked: ${checked}`);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    // The registry's own size (review, PR #974): a third template is swept here with no edit; ≥ 2 is the floor the
-    // spec's bar and bug set, so an emptied registry still fails.
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
-    expect(checked).toBeGreaterThanOrEqual(2);
+    expect(checked).toBe(designs.length);
   });
 });
 
 describe("the shipped registry", () => {
-  it("bar and bug, each with a ui label key, a component, and the spec's slab placement", () => {
-    // The spec's two are present; the registry may grow (§4.7), so the set is not pinned — each key names its own def.
-    expect(Object.keys(OVERLAY_TEMPLATES)).toEqual(expect.arrayContaining(["bar", "bug"]));
-    expect(Object.keys(OVERLAY_TEMPLATES).length).toBeGreaterThanOrEqual(2);
-    for (const [id, def] of Object.entries(OVERLAY_TEMPLATES)) expect(def.id, id).toBe(id);
-    // Spec §4.7: the slab attaches to the scorebug it belongs to — typed, so a registry edit that swaps them goes red.
-    expect(OVERLAY_TEMPLATES.bar.slabPlacement).toBe("bar");
-    expect(OVERLAY_TEMPLATES.bug.slabPlacement).toBe("bug");
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
+  it("per-sport overlay T1: the bug alone, with a ui label key", () => {
+    expect(Object.keys(OVERLAY_TEMPLATES)).toEqual(["bug"]);
+    let checked = 0;
+    for (const [id, def] of Object.entries(OVERLAY_TEMPLATES)) {
+      expect(def.id, id).toBe(id);
       expect(def.labelKey, def.id).toMatch(/^stream\.tab\./);
-      expect(typeof def.component, def.id).toBe("function");
       expect(def.retired, def.id).toBeUndefined();
+      expect(def.sports, def.id).toBe("all");
+      checked++;
     }
+    expect(checked).toBe(1);
   });
 });

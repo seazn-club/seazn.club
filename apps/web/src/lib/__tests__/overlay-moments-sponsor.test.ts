@@ -4,7 +4,8 @@
 // Where the expected values come from — never from `sponsorMoments` itself:
 //   - the identity: S4's `sponsorMomentId` (spec §3.2 "Moment id `${seq}:sponsor.${breakKind}`") and the airing's own
 //     `momentId`, read through the queue's own `momentIdOf`;
-//   - the style and hold: `SPONSOR_STYLE_BY_SIZE` (spec §3.2 "minor → lower third, 8 s; major → banner, 15 s");
+//   - the look and hold (per-sport overlay T4, spec 2026-11-29 R10 / §6.5): the look from the CARD's tier
+//     (`SPONSOR_STYLE_BY_TIER`), the hold from the BREAK's size (`SPONSOR_HOLD_MS_BY_SIZE`, minor 8 s, major 15 s);
 //   - the card: the plan's own `cards`.
 // Every plan below is the REAL planner's output (`planSponsors`) over hand-built breaks. S5 (the server producer) is
 // not built yet, and engine 1.1.0 — which declares the real `naturalBreaks.kinds` — is not installable in web yet; the
@@ -13,9 +14,11 @@
 import { describe, expect, it } from "vitest";
 import { INITIAL, momentIdOf, momentQueueReducer as reduce, type MomentQueueState } from "@/components/overlay/moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "@/components/overlay/moment-timing";
+import { LEGACY_BREAK_ORDER, readOf } from "@/components/overlay/__tests__/_reads";
 import { isSponsorMomentId, sponsorMoments, type OverlayMoment } from "../overlay-moments";
 import {
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_HOLD_MS_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   planSponsors,
   sponsorMomentId,
   type BreakDecl,
@@ -39,6 +42,7 @@ const card = (key: string, tier: SponsorCard["tier"]): SponsorCard => ({
 });
 const TITLE = card("title", "title");
 const GOLD = card("gold", "gold");
+const SILVER = card("silver", "silver");
 
 /** Two sports' declared breaks (engine 1.1.0, see the header): a minor and a major each. */
 const SPORTS: Readonly<Record<string, { minor: BreakDecl; major: BreakDecl }>> = {
@@ -60,11 +64,14 @@ function input(breaks: readonly BreakOpened[], over: Partial<PlanInput> = {}): P
     breaks,
     windowSeqs: breaks.map((b) => b.seq),
     settings: { enabled: true, frequency: "busy" },
-    cards: [TITLE, GOLD],
+    // T4: no ticked TITLE card, so the rotation (not a title claim) decides the major too — gold takes the minor
+    // (P7's first turn), silver the major: two tiers, two looks.
+    cards: [GOLD, SILVER],
     assignedCards: [],
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: T0 + 15_000,
     complete: true,
     ...over,
@@ -74,7 +81,9 @@ function input(breaks: readonly BreakOpened[], over: Partial<PlanInput> = {}): P
 const F = OVERLAY_MOMENT_FOLD_MS;
 const T = { foldMs: F, holdMs: OVERLAY_MOMENT_HOLD_MS };
 const enqueue = (s: MomentQueueState, moments: readonly OverlayMoment[], now: number) =>
-  reduce(s, { type: "enqueue", moments, now, ...T });
+  reduce(s, { type: "enqueue", moments, now, ...T, breakOrder: LEGACY_BREAK_ORDER });
+/** Per-sport overlay T3 (R40): every read here is a KNOWN plan (the planner answered, a list or rotation off). */
+const KNOWN = readOf();
 
 describe("sponsorMoments — the empty cases first", () => {
   it("sponsorMoments(null) is [] (rotation off, or no card at all)", () => {
@@ -93,8 +102,9 @@ describe("sponsorMoments — the empty cases first", () => {
 });
 
 describe("sponsorMoments — one moment per airing, for two sports' break kinds", () => {
-  it("each airing → a sponsor moment whose queue id IS the airing's moment id, held by its size's declared hold", () => {
+  it("each airing → a sponsor moment whose queue id IS the airing's moment id, held by its size's declared hold, in its card's tier's look", () => {
     let checked = 0;
+    const looks = new Set<string>();
     for (const sport of Object.keys(SPORTS)) {
       const breaks = breaksOf(sport);
       const { plan } = planSponsors(input(breaks));
@@ -104,7 +114,10 @@ describe("sponsorMoments — one moment per airing, for two sports' break kinds"
       for (const [k, b] of breaks.entries()) {
         const airing = plan!.airings[k]!;
         const m = moments[k]!;
-        const look = SPONSOR_STYLE_BY_SIZE[b.size];
+        const shown = plan!.cards.find((c) => c.id === airing.cardId)!;
+        // T4: the look is the card's tier's, the hold the break's size's.
+        const look = { style: SPONSOR_STYLE_BY_TIER[shown.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[b.size] };
+        looks.add(look.style);
         // Identity: the queue's `${seq}:${kind}` must equal S4's id and the served airing's id — S7's end line and
         // S8's join both carry it.
         expect(m.kind, `${sport} ${b.kind}`).toBe(`sponsor.${b.kind}`);
@@ -116,18 +129,18 @@ describe("sponsorMoments — one moment per airing, for two sports' break kinds"
         expect(m.graphic).toBe("sponsor");
         expect(m.holdMs, `${sport} ${b.kind}: the ${b.size} hold`).toBe(look.holdMs);
         expect(m.sponsor).toEqual({ cardId: airing.cardId, style: look.style, breakKind: b.kind });
-        const shown = plan!.cards.find((c) => c.id === airing.cardId)!;
         expect(m.headline, "the card's own name").toBe(shown.name);
         checked++;
       }
     }
     console.log(`sponsor moments checked: ${checked}`);
     expect(checked, "anti-vacuity: 2 sports × 2 breaks").toBe(4);
+    expect(looks.size, "premise: two tiers aired, two looks — one constant could not pass").toBe(2);
   });
 
   it("the two hold lengths really differ, so a single constant could not pass the sweep above", () => {
-    expect(SPONSOR_STYLE_BY_SIZE.minor.holdMs).not.toBe(SPONSOR_STYLE_BY_SIZE.major.holdMs);
-    expect(SPONSOR_STYLE_BY_SIZE.minor.holdMs).not.toBe(OVERLAY_MOMENT_HOLD_MS);
+    expect(SPONSOR_HOLD_MS_BY_SIZE.minor).not.toBe(SPONSOR_HOLD_MS_BY_SIZE.major);
+    expect(SPONSOR_HOLD_MS_BY_SIZE.minor).not.toBe(OVERLAY_MOMENT_HOLD_MS);
   });
 
   it("an unticked-but-assigned card still airs as itself (plan.cards carries it; S4 untick ruling)", () => {
@@ -137,7 +150,7 @@ describe("sponsorMoments — one moment per airing, for two sports' break kinds"
     const goldAirs = assigned.filter((a) => a.sponsorId === GOLD.sponsorId);
     expect(goldAirs.length, "premise: the rotation handed gold a break").toBeGreaterThan(0);
     // Gold is unticked; its frozen break still airs through `assignedCards`.
-    const { plan } = planSponsors(input(breaks, { cards: [TITLE], assignedCards: [GOLD], assigned, now: T0 + 60_000 }));
+    const { plan } = planSponsors(input(breaks, { cards: [SILVER], assignedCards: [GOLD], assigned, now: T0 + 60_000 }));
     const moments = sponsorMoments(plan);
     const gold = moments.filter((m) => m.sponsor?.cardId === GOLD.id);
     expect(gold.map(momentIdOf)).toEqual(goldAirs.map((a) => a.momentId));
@@ -201,7 +214,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
 
       let s = enqueue(INITIAL, before, 0);
       s = reduce(s, { type: "tick", now: F, ...T }); // the minor's card: in → hold
-      s = reduce(s, { type: "sync", live: after, now: 1_000, ...T });
+      s = reduce(s, { type: "sync", read: KNOWN, live: after, now: 1_000, ...T });
       expect(momentIdOf(s.current!)).toBe(momentIdOf(minor!));
       expect(s.phase, "struck: folding off, not holding a break that never happened").toBe("out");
       expect(s.cutShort, "and it ran short: the report must not claim a full showing").toEqual([momentIdOf(minor!)]);
@@ -213,7 +226,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
       const after = sponsorMoments(afterUndoOf(breaks[0]!).plan);
       expect(after.map(momentIdOf)).toEqual([momentIdOf(minor!)]);
       let s = enqueue(INITIAL, before, 0);
-      s = reduce(s, { type: "sync", live: after, now: 500, ...T });
+      s = reduce(s, { type: "sync", read: KNOWN, live: after, now: 500, ...T });
       expect(s.queue).toEqual([]);
       const aired = new Set<string>();
       for (let now = 1_000; now <= 60_000; now += 250) {
@@ -231,7 +244,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
   // `enqueue` them.
   describe("a card that aired never airs again (fix round 1)", () => {
     const poll = (s: MomentQueueState, moments: readonly OverlayMoment[], now: number) => {
-      const synced = reduce(s, { type: "sync", live: moments, now, ...T });
+      const synced = reduce(s, { type: "sync", read: KNOWN, live: moments, now, ...T });
       return moments.length === 0 ? synced : enqueue(synced, moments, now);
     };
     /** Poll 1 hands the over_end break at seq 8 its card; the card runs its whole showing. */
@@ -290,7 +303,7 @@ describe("sponsorMoments — the sequence through the real queue", () => {
     const { plan } = planSponsors(input(breaksOf("cricket")));
     let s = enqueue(INITIAL, sponsorMoments(plan), 0);
     s = reduce(s, { type: "tick", now: F, ...T }); // in → hold
-    s = reduce(s, { type: "sync", live: sponsorMoments(null), now: 1_000, ...T });
+    s = reduce(s, { type: "sync", read: KNOWN, live: sponsorMoments(null), now: 1_000, ...T });
     expect(s.phase).toBe("out");
     expect(s.queue).toEqual([]);
   });

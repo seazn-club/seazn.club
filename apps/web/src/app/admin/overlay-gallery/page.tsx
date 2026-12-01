@@ -7,7 +7,7 @@ import { overlayStartLabel } from "@/lib/overlay-model";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
-import { OVERLAY_TEMPLATES } from "@/components/overlay/template-registry";
+import { designFor } from "@/components/overlay/designs";
 import { galleryCells } from "@/components/overlay/gallery-matrix";
 import {
   GALLERY_SIDES,
@@ -16,7 +16,15 @@ import {
   gallerySnapshots,
 } from "@/server/overlay/gallery-snapshots";
 import { OverlayGallery, type GalleryFrame } from "./overlay-gallery";
-import { parseGalleryStress, parseStressClock, stressFootballClock, stressSides, stressTemplates } from "./gallery-stress";
+import {
+  parseGalleryStress,
+  parseStressClock,
+  parseStressElapsed,
+  stressFootballClock,
+  stressMatchStart,
+  stressSides,
+  stressTemplates,
+} from "./gallery-stress";
 
 export const dynamic = "force-dynamic";
 
@@ -38,13 +46,13 @@ function galleryData() {
 }
 
 /**
- * The staff overlay gallery (R2007; spec 2026-10-15 §4.8) — every template × sport × scene × state, plus every moment
+ * The staff overlay gallery (R2007; spec 2026-10-15 §4.8) — every sport's design × scene × state, plus every moment
  * sample and every Result-card variant, each drawn through the SAME preview render the organiser's picker uses
  * (`OverlayPreview`). Staff-only — the page asks itself, because a Next layout does not gate its segments — and
  * desktop-only (the `/admin` exemption, owner 2026-09-28).
  *
- * The cells are `galleryCells(OVERLAY_TEMPLATES, …)`, the gallery's ONE cell source: a template added to the registry
- * appears here, and in every e2e sweep over this page, with no edit to this file.
+ * The cells are `galleryCells(designFor, …)`, the gallery's ONE cell source: a design added to the table appears here,
+ * and in every e2e sweep over this page, with no edit to this file.
  */
 export default async function AdminOverlayGalleryPage({
   searchParams,
@@ -58,6 +66,7 @@ export default async function AdminOverlayGalleryPage({
     away?: string | string[];
     code?: string | string[];
     clock?: string | string[];
+    elapsed?: string | string[];
   }>;
 }) {
   await requireStaff();
@@ -80,12 +89,13 @@ export default async function AdminOverlayGalleryPage({
 
   const { now, snapshots: sampled, variants, startIso } = galleryData();
   // S2-5 ruling 110: `?clock=` holds football's live sample at a match-time reading (`gallery-stress.ts`).
-  const snapshots = stressFootballClock(sampled, parseStressClock(one(query.clock)), now);
+  // R25 (T1 Step 9a): `?elapsed=` starts every sample that long ago, so the bug header's match timer has a reading.
+  const snapshots = stressMatchStart(stressFootballClock(sampled, parseStressClock(one(query.clock)), now), parseStressElapsed(one(query.elapsed)), now);
   const variantSnapshots: Record<string, OverlayLiveData> = Object.fromEntries(
     variants.map(({ variant, snapshot }) => [`${variant.status}:${variant.sportKey}`, snapshot]),
   );
   const cells = galleryCells(
-    OVERLAY_TEMPLATES,
+    designFor,
     variants.map((v) => v.variant),
   ).filter((cell) => sport === null || cell.sportKey === sport);
 

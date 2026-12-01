@@ -190,10 +190,11 @@ export async function overflowingIn(
       const root = document.querySelector<HTMLElement>(rootSel);
       if (!root) return { clipped: [absent], scrollable: [], truncatedByDesign: [], screenReaderOnly: [] };
       const suspects: HTMLElement[] = [root, ...Array.from(root.querySelectorAll<HTMLElement>(childSel))];
-      // Hide `visibility: hidden` descendants before measuring. Overlay name
-      // probes (and anything like them) are in-flow for scrollWidth even when
-      // they do not paint — Chromium reports the full-name probe as a clip of
-      // `.ovl-team-name` (run 34834966169). A box whose only overhang is
+      // Hide `visibility: hidden` descendants before measuring. Measurement
+      // probes are in-flow for scrollWidth even when they do not paint —
+      // Chromium reported the overlay bar's full-name probe as a clip of its
+      // name cell (run 34834966169; the bar went in per-sport overlay T1, the
+      // rule stays for any probe like it). A box whose only overhang is
       // hidden measurement chrome is not a visible clip.
       const visibleOverhang = (el: HTMLElement) => {
         const hidden = Array.from(el.querySelectorAll<HTMLElement>("*")).filter(

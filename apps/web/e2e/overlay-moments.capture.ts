@@ -17,11 +17,18 @@
 // collect a sign-off on nothing. So every scene asserts the DOM state it is
 // photographing in the same step, and the final check asserts the files exist,
 // are non-empty, and DIFFER from one another byte-for-byte.
+//
+// Per-sport overlay T1: every sport draws ONE design (the corner bug, for now), and the overlay page reads no
+// `?style=`/`?template=`, so every scene below opens the plain URL. The bar's scenes are shot on the bug, and the bar's
+// own name-ladder scene went with the bar.
+//
+// T6b step 5: cricket is the exception — it draws its OWN design (`designs/cricket/`), so its two scenes below read
+// `cricket-moment` (its stage, one per moment, carrying `data-kind` and `data-moment`) and not the bug's
+// `overlay-moment` slab, and are named `cricket-design-*`. The other sports' scenes are unchanged.
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { apiJson } from "./helpers";
 import {
   seedCricketOverlayFixture,
   seedFootballOverlayFixture,
@@ -29,7 +36,7 @@ import {
   seedOverlayFixture,
   sendEvent,
 } from "./overlay-kit";
-import { OVERLAY_MOMENT_FOLD_MS } from "../src/components/overlay/moment-timing";
+import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/components/overlay/moment-timing";
 
 const DIR = process.env.GALLERY_DIR ?? "";
 test.skip(!DIR, "set GALLERY_DIR to capture");
@@ -59,6 +66,42 @@ async function settled(page: Page): Promise<void> {
   );
 }
 
+/** Cricket's moment settled for a photograph (T6b step 5). Its design's moment is a CSS timeline (`cx-slam*`, `cx-outIn`:
+ *  the word slams in, the out panel slides in, the effect plays), started when the stage mounts and running past the
+ *  slab's 2 s hold — so "the hold class is on" is not "the word is at rest", and waiting on the clock races the fold
+ *  out. Instead the page's own animations are READ and SEEKED: the word's and the out panel's last keyframe before
+ *  their rest (`getKeyframes`, never a typed number), plus a margin, with every animation of the moment paused there —
+ *  one deterministic frame, taken from the hold. Returns the seek time so the scene can assert it was a real one. */
+async function settledCricket(page: Page): Promise<number> {
+  const moment = page.locator('[data-testid="cricket-moment"]');
+  await expect(moment, "the moment is on air, in its hold").toHaveClass(/\bcx-phase-hold\b/, { timeout: 40_000 });
+  const seekedTo = await page.evaluate((margin) => {
+    const stage = document.querySelector('[data-testid="cricket-moment"]');
+    if (stage === null) return -1;
+    const rests: number[] = [];
+    for (const el of stage.querySelectorAll('[data-testid="cricket-moment-word"], .cx-out')) {
+      for (const a of el.getAnimations()) {
+        const t = a.effect?.getComputedTiming().duration;
+        const frames = (a.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
+        // The offset of the keyframe BEFORE the last: from there to the end the element holds still.
+        const before = frames.length >= 2 ? frames[frames.length - 2]!.offset : null;
+        if (typeof t === "number" && before !== null && before !== undefined) rests.push(before * t);
+      }
+    }
+    if (rests.length === 0) return -2;
+    const at = Math.max(...rests) + margin;
+    for (const a of stage.getAnimations({ subtree: true })) {
+      a.pause();
+      a.currentTime = at;
+    }
+    return at;
+  }, 50);
+  expect(seekedTo, "the word's and out panel's animations were read and seeked").toBeGreaterThan(0);
+  // Taken from the hold: its fold in (250 ms) plus its hold (2000 ms) is all the seek may stand for.
+  expect(seekedTo, "the seek stays inside the slab's showing").toBeLessThan(OVERLAY_MOMENT_FOLD_MS + OVERLAY_MOMENT_HOLD_MS);
+  return seekedTo;
+}
+
 async function shoot(page: Page, name: string): Promise<void> {
   mkdirSync(DIR, { recursive: true });
   const path = join(DIR, `${name}.png`);
@@ -66,7 +109,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   shots.push(path);
 }
 
-test("cricket — six and out, on the bar", async ({ page, browser }) => {
+test("cricket — six and out, on cricket's own design", async ({ page, browser }) => {
   test.setTimeout(300_000);
   const rig = await seedCricketOverlayFixture(page);
   const ctx = await browser.newContext({
@@ -74,9 +117,12 @@ test("cricket — six and out, on the bar", async ({ page, browser }) => {
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-  const slab = view.locator('[data-testid="overlay-moment"]');
-  await expect(slab, "nothing replays on mount").toHaveCount(0);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
+  // Cricket draws its own design, not the bug's slab (T6b step 5): the stage is `cricket-moment`.
+  await expect(view.getByTestId("cricket-design"), "cricket's own design is drawn").toHaveCount(1);
+  const moment = view.locator('[data-testid="cricket-moment"]');
+  await expect(moment, "nothing replays on mount").toHaveCount(0);
+  await expect(view.locator('[data-testid="overlay-moment"]'), "and the bug's slab is never drawn for cricket").toHaveCount(0);
 
   const ball = (ballInOver: number, extra: Record<string, unknown>) =>
     sendEvent(page.request, rig.fixtureId, "cricket.ball", {
@@ -89,21 +135,28 @@ test("cricket — six and out, on the bar", async ({ page, browser }) => {
     });
 
   await ball(4, { runs: { bat: 6 }, boundary: 6 });
-  await settled(view);
-  await expect(slab).toHaveAttribute("data-kind", "six");
-  await shoot(view, "cricket-bar-six");
-  await expect(slab).toHaveCount(0, { timeout: 40_000 });
+  const sixAt = await settledCricket(view);
+  await expect(moment).toHaveAttribute("data-kind", "six");
+  await expect(view.getByTestId("cricket-moment-word"), "the SIX's word is on the stage").toHaveText(/\S/);
+  await shoot(view, "cricket-design-six");
+  await expect(moment, "photographed from the hold, not after it").toHaveClass(/\bcx-phase-hold\b/);
+  await expect(moment).toHaveCount(0, { timeout: 40_000 });
 
   await ball(5, {
     runs: { bat: 0 },
     wicket: { kind: "caught", out: rig.offenderIds[1], fielder: rig.offenderIds[2], bowlerCredited: true },
   });
-  await settled(view);
-  await expect(slab).toHaveAttribute("data-tone", "dismissal");
-  // The batter's line and the crease band in ONE frame — the wave's two
-  // surfaces together, which is what a reviewer actually needs to judge.
-  await expect(slab).toContainText("(");
-  await shoot(view, "cricket-bar-out");
+  const outAt = await settledCricket(view);
+  await expect(moment).toHaveAttribute("data-kind", "wicket");
+  // The out panel in ONE frame with the strip: the dismissed batter, his figures "N (M)", how he went and the OUT tag —
+  // the surfaces a reviewer actually needs to judge together.
+  await expect(view.getByTestId("cricket-out-batter")).toHaveText(/\S/);
+  await expect(view.getByTestId("cricket-out-figures")).toHaveText(/^\d+ \(\d+\)$/);
+  await expect(view.getByTestId("cricket-out-how")).toHaveText(/\S/);
+  await expect(view.getByTestId("cricket-out-tag")).toHaveText(/\S/);
+  await shoot(view, "cricket-design-out");
+  await expect(moment, "photographed from the hold, not after it").toHaveClass(/\bcx-phase-hold\b/);
+  console.log(`cricket moments settled at ${sixAt} ms (six) and ${outAt} ms (out)`);
   await ctx.close();
 });
 
@@ -115,7 +168,7 @@ test("hockey — goal and red card, on the bug", async ({ page, browser }) => {
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
 
   await sendEvent(page.request, rig.fixtureId, "hockey.goal", { by: rig.homeEntrantId, kind: "fg" });
@@ -134,7 +187,7 @@ test("hockey — goal and red card, on the bug", async ({ page, browser }) => {
   await ctx.close();
 });
 
-test("football — a penalty goal names its taker AND says penalty, on the bar", async ({
+test("football — a penalty goal names its taker AND says penalty", async ({
   page,
   browser,
 }) => {
@@ -150,7 +203,7 @@ test("football — a penalty goal names its taker AND says penalty, on the bar",
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
 
   await sendEvent(page.request, rig.fixtureId, "football.goal", {
@@ -170,11 +223,11 @@ test("football — a penalty goal names its taker AND says penalty, on the bar",
   const line = view.locator('[data-testid="overlay-moment-line"]');
   await expect(line).toHaveText(/\S.*·\s*Penalty$/);
 
-  await shoot(view, "football-bar-penalty");
+  await shoot(view, "football-bug-penalty");
   await ctx.close();
 });
 
-test("hockey — a penalty stroke names its taker AND says stroke, on the bar", async ({
+test("hockey — a penalty stroke names its taker AND says stroke", async ({
   page,
   browser,
 }) => {
@@ -190,7 +243,7 @@ test("hockey — a penalty stroke names its taker AND says stroke, on the bar", 
     viewport: { width: 1920, height: 1080 },
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   const slab = view.locator('[data-testid="overlay-moment"]');
   const line = view.locator('[data-testid="overlay-moment-line"]');
 
@@ -204,7 +257,7 @@ test("hockey — a penalty stroke names its taker AND says stroke, on the bar", 
   await settled(view);
   await expect(slab).toHaveAttribute("data-kind", "goal");
   await expect(line, "an open-play goal must carry the name ALONE").not.toHaveText(/·/);
-  await shoot(view, "hockey-bar-goal-openplay");
+  await shoot(view, "hockey-bug-goal-openplay");
   await expect(slab).toHaveCount(0, { timeout: 40_000 });
 
   await sendEvent(page.request, rig.fixtureId, "hockey.goal", {
@@ -218,56 +271,12 @@ test("hockey — a penalty stroke names its taker AND says stroke, on the bar", 
   // and is never hard-coded; the suffix is the English dictionary's own words
   // for `overlay.moment.goalKind.stroke`.
   await expect(line).toHaveText(/\S.*·\s*Penalty stroke$/);
-  await shoot(view, "hockey-bar-penalty-stroke");
+  await shoot(view, "hockey-bug-penalty-stroke");
   await ctx.close();
 });
 
-test("§1's ladder — a name the cell cannot hold falls to its three-letter code", async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(300_000);
-  // W2-F45. `_THEMES.md` §1: "a name longer than the cell can hold at 45 px
-  // falls to the entrant's short name, then to the three-letter code; this is
-  // the only size step." W1 rendered `side.name` unconditionally, so at
-  // 1920×1080 the home name ran 376 px past its cell (339→1438 in 297→1062),
-  // the home SCORE painted inside the away cell, and the away name reached
-  // 2000 — across the brand mark at 1708 and off the canvas.
-  //
-  // BOTH SIDES LONG, because that is the only arrangement that reproduces it:
-  // with one long name and one short one the long side simply grows and the
-  // short one shrinks, and nothing spills (measured, `stream-overlay.spec.ts`).
-  // This is therefore the frame to sign off — the one the defect lived in.
-  const rig = await seedFootballOverlayFixture(page);
-  for (const [id, name] of [
-    [rig.homeEntrantId, "Royal Kingsbridge & Wandsworth Wanderers Athletic Club Reserves"],
-    [rig.awayEntrantId, "Northbridge Athletic & Riverside Wanderers Reserve XI"],
-  ] as const) {
-    // Before the first public read: `getPublicFixture` caches for 30 s and the
-    // overlay page takes its entrant names from it.
-    const res = await apiJson(page.request, `/api/v1/entrants/${id}`, "PATCH", {
-      display_name: name,
-    });
-    if (res.status >= 300) throw new Error(`ladder scene: PATCH -> ${res.status}`);
-  }
-  const ctx = await browser.newContext({
-    storageState: { cookies: [], origins: [] },
-    viewport: { width: 1920, height: 1080 },
-  });
-  const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-
-  const home = view.locator('[data-testid="ovl-side-home"] [data-testid="ovl-team-name"]');
-  const away = view.locator('[data-testid="ovl-side-away"] [data-testid="ovl-team-name"]');
-  await expect(home).toBeVisible({ timeout: 30_000 });
-  await expect(home).toHaveText("ROY", { timeout: 15_000 });
-  // Different codes, so the picture cannot be of a bar showing one side twice.
-  // The "a name that fits is left alone" pair is the spec's, not a scene: it
-  // needs a second fixture and would photograph as an ordinary bar.
-  await expect(away).toHaveText("NOR");
-  await shoot(view, "bar-name-ladder");
-  await ctx.close();
-});
+// "§1's ladder" (W2-F45) was a scene here: the bar's `.ovl-team-name` stepping a too-long name down to its code. The
+// bar is gone (per-sport overlay T1); the bug draws the code, and `overlay-gallery.spec.ts` check 4d measures its fit.
 
 test("reduced motion — the slab still appears, it just does not slide", async ({ page, browser }) => {
   test.setTimeout(300_000);
@@ -278,7 +287,7 @@ test("reduced motion — the slab still appears, it just does not slide", async 
     reducedMotion: "reduce",
   });
   const view = await ctx.newPage();
-  await view.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
+  await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
   await sendEvent(page.request, rig.fixtureId, "hockey.goal", { by: rig.homeEntrantId, kind: "fg" });
   await settled(view);
   await shoot(view, "hockey-bug-goal-reduced");
@@ -289,7 +298,8 @@ test.afterAll(() => {
   if (!DIR) return;
   // The gate's own vacuous modes, both closed here: no file, an empty file, or
   // several identical pictures.
-  expect(shots.length, "no scene captured — the harness errored before shooting").toBeGreaterThan(8);
+  // Eight scenes since the bar's name-ladder scene went (per-sport overlay T1): every one of them, or the gate fails.
+  expect(shots.length, "no scene captured — the harness errored before shooting").toBeGreaterThanOrEqual(8);
   const digests = new Map<string, string>();
   for (const path of shots) {
     expect(existsSync(path), `${path} was never written`).toBe(true);

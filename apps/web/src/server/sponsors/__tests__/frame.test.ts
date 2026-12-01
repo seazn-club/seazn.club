@@ -237,7 +237,8 @@ async function composedRig(sport: "cricket" | "generic") {
 async function assignedStart(c: Awaited<ReturnType<typeof composedRig>>, sponsorId: string, brk: BreakOpened): Promise<RelayAiring> {
   const { plan, newAssignments } = planSponsors({
     breaks: [brk], windowSeqs: [brk.seq], settings: { enabled: true, frequency: "busy" }, cards: [cardOf(sponsorId, LONG_NAME)],
-    assignedCards: [], assigned: [], operatorLog: [], nextPosition: 0, now: c.r.now().getTime(), complete: true,
+    // A fresh org: no rotation position and no title claim yet (T4: the title cursor is the org's count of title rows).
+    assignedCards: [], assigned: [], operatorLog: [], nextPosition: 0, titleCursor: 0, now: c.r.now().getTime(), complete: true,
   });
   expect(newAssignments, "premise: the planner assigned the break").toHaveLength(1);
   const a = newAssignments[0]!;

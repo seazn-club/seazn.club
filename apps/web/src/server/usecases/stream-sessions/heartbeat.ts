@@ -15,6 +15,8 @@ import { PROGRAMME_PHASE_EVENT, latestLiveRung, recordEvent, recordSample } from
 import { verifyRelayToken } from "@/server/relay/tokens";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
+import { publishFixtureUpdate } from "@/lib/realtime";
+import { deferred } from "@/lib/deferred";
 import { type Row, lockRow, readRow, storedPhaseOf } from "./session-row";
 import type { SessionDeps } from "./deps";
 import { apply } from "./apply";
@@ -100,11 +102,11 @@ export async function heartbeat(sessionId: string, token: string, body: RelayHea
   // G5 (Task 11 review): `egressBytes` is optional, and an omitted field leaves the stored count alone — only a Machine
   // that REPORTS 0 stores 0 (the A29 rule: absent is not a measured zero). Within ONE attempt the count never goes
   // backwards (Owed 37: the GREATEST is kept — a lower count is an overtaken beat); a new attempt's count is its own.
-  const { row: before, superseded, previousRung } = (await sql.begin(async (tx) => {
+  const { row: before, superseded, previousRung, phaseChanged } = (await sql.begin(async (tx) => {
     const cur = await lockRow(tx, sessionId);
     if (!cur) throw new HttpError(404, "session not found");
     if (isTerminal(cur.state)) throw new HttpError(410, "session has ended", "SESSION_ENDED");
-    if (supersededAttempt(att, cur.runner_attempts)) return { row: cur, superseded: true, previousRung: null };
+    if (supersededAttempt(att, cur.runner_attempts)) return { row: cur, superseded: true, previousRung: null, phaseChanged: false };
     // Read BEFORE this beat is stored or sampled, on the locked row (#983 r2).
     const previousRung = await previousRungOf(tx, cur);
     // R4 S8 (spec §3.6.4): the beat's proof-of-play items, under the session row's lock. AFTER the superseded return (a
@@ -115,7 +117,7 @@ export async function heartbeat(sessionId: string, token: string, body: RelayHea
     const thisAttempt = storedBeatIsThisAttempt(cur);
     if (thisAttempt && closesAttempt(cur.last_heartbeat) && beat.state !== "stopped") {
       log.info({ sid: sessionId, state: beat.state }, "stream session: a beat received after this attempt's final beat is a sample only — the stored final stands");
-      return { row: cur, superseded: false, previousRung };
+      return { row: cur, superseded: false, previousRung, phaseChanged: false };
     }
     const egress = beat.egressBytes ?? null;
     if (cur.mode === "composed") await logProgrammePhase(tx, cur, beat, deps.now());   // R2008: with the stored beat, under its lock
@@ -123,8 +125,14 @@ export async function heartbeat(sessionId: string, token: string, body: RelayHea
                egress_bytes = case when ${thisAttempt}::boolean then greatest(${egress}::bigint, egress_bytes)
                                    else coalesce(${egress}::bigint, egress_bytes) end
               where id = ${sessionId}`;
-    return { row: cur, superseded: false, previousRung };
-  })) as { row: Row; superseded: boolean; previousRung: unknown };
+    // Per-sport overlay T2 (I10, m9): ANY change of the STORED phase — not only the subset the event log keeps — is
+    // something an overlay page must hear, now that no page polls. Decided on the locked row, published after the commit.
+    const phaseChanged = cur.mode === "composed" && storedPhaseOf(cur) !== (beat.programmePhase ?? null);
+    return { row: cur, superseded: false, previousRung, phaseChanged };
+  })) as { row: Row; superseded: boolean; previousRung: unknown; phaseChanged: boolean };
+  // After the commit, so a page that reads on the nudge reads the stored beat (the overlay's programme-phase fallback).
+  // Tail work, as at the R29 call sites (T2 review m2): the beat's reply never waits on the broadcast.
+  if (phaseChanged) deferred(() => publishFixtureUpdate(before.fixture_id, "event"));
   await sampleBeat(sessionId, before.org_id, beat, deps);
   if (superseded) {
     log.info({ sid: sessionId, state: beat.state, att, attempt: before.runner_attempts }, "stream session: a beat from a superseded attempt's Machine is a sample only — the current attempt is untouched; the Machine is told to drain");

@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920×1080
-const BAR_BOTTOM_MIN_PX = 150; // spec §4.5: the bar's bottom clear of YouTube's controls (~14 %)
+// (D9's other half, the bar's 150 px lift clear of YouTube's controls, went with the bar in per-sport overlay T1: the
+// corner bug sits top-left, so it owes no bottom lift.)
 
 const RULES = parseCss(readGlobalsCss());
 const OVL = /\.ovl-/;
@@ -39,20 +40,6 @@ describe("the 30 px text floor (D9)", () => {
   });
 });
 
-describe("the bar lift (D9)", () => {
-  it("--ovl-bar-bottom on .ovl-canvas is px ≥ 150", () => {
-    const values = RULES.filter((r) => r.selector === ".ovl-canvas")
-      .map((r) => declaredValue(r, "--ovl-bar-bottom"))
-      .filter((v): v is string => v !== undefined);
-    expect(values.length, "anti-vacuity: --ovl-bar-bottom is declared on .ovl-canvas").toBeGreaterThan(0);
-    for (const v of values) {
-      const px = /^(\d+(?:\.\d+)?)px$/.exec(v);
-      expect(px, `--ovl-bar-bottom: ${v} is not a px length`).not.toBeNull();
-      expect(Number(px![1])).toBeGreaterThanOrEqual(BAR_BOTTOM_MIN_PX);
-    }
-  });
-});
-
 describe("the card layout consumes the registry (G2)", () => {
   it(".ovl-slate-content is placed by the card variables, never centred on the whole canvas", () => {
     const rules = RULES.filter((r) => r.selector === ".ovl-slate-content");
@@ -69,9 +56,6 @@ describe("the card layout consumes the registry (G2)", () => {
     expect(last("height")).toBe("var(--ovl-card-h)");
     for (const r of rules) {
       expect(declaredValue(r, "inset"), "inset: 0 centres the card on the whole canvas").toBeUndefined();
-      for (const prop of ["padding", "padding-bottom"]) {
-        expect(declaredValue(r, prop) ?? "", `${prop} must not reserve the bar stack`).not.toMatch(/--ovl-bar-/);
-      }
     }
   });
 });

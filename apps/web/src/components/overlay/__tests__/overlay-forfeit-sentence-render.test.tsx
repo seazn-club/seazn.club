@@ -18,14 +18,13 @@ const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../.
 const sentence = (key: string, loser = ""): string =>
   DICT[key]!.replace("{loser}", loser).replace(/'/g, "&#x27;");
 
-const render = (outcome: OverlayLiveData["outcome"], style: "bar" | "bug" = "bar"): string =>
+const render = (outcome: OverlayLiveData["outcome"]): string =>
   renderToStaticMarkup(
     <OverlayStage
       fixtureId="f1"
       initial={{ status: "forfeited", summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
       realtime={false}
       sportKey="football"
-      style={style}
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },
         { id: "away", name: "Northbridge Athletic" },
@@ -39,16 +38,12 @@ const render = (outcome: OverlayLiveData["outcome"], style: "bar" | "bug" = "bar
 describe("the on-air frame of a credited result reads its forfeit sentence (W2b T13 review M-4)", () => {
   it("a walkover: the sentence naming the side that did not show, never '{winner} won'", () => {
     expect(DICT["forfeit.sentence.walkover"], "anti-vacuity: the dictionary holds the sentence").toContain("{loser}");
-    let checked = 0;
-    // The bar's context line names the side by its code; the bug's result band (its header never carries the
-    // sentence) names it in full — the same split the result templates make.
-    for (const [style, loser] of [["bar", "NOR"], ["bug", "Northbridge Athletic"]] as const) {
-      const html = render({ kind: "award", winner: "home", loser: "away", reason: "walkover" } as never, style);
-      expect(html, style).toContain(sentence("forfeit.sentence.walkover", loser));
-      expect(html, style).not.toContain("won");
-      checked++;
-    }
-    expect(checked).toBe(2);
+    // The bug's result band (its header never carries the sentence) names the side in full. (The bar, whose context
+    // line named it by code, was deleted in per-sport overlay T1 — one design pass now.)
+    const html = render({ kind: "award", winner: "home", loser: "away", reason: "walkover" } as never);
+    expect(html).toContain('data-design="default"');
+    expect(html).toContain(sentence("forfeit.sentence.walkover", "Northbridge Athletic"));
+    expect(html).not.toContain("won");
   });
 
   it("a double walkover says so", () => {

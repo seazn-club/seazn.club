@@ -10,7 +10,7 @@
 // The sequence on ONE volleyball match (a timeout is a MINOR break, volleyball "indoor"), each step reading the plan the page gets:
 //   1. the first tick           -> org row, enabled, Normal: the cards are served, the first timeout is NOT every-3rd: no airing
 //   2. dial -> Light            -> still no airing (a minor is never on Light)
-//   3. dial -> Busy             -> the timeout airs, one assignment row, a lower third
+//   3. dial -> Busy             -> the timeout airs, one assignment row, in the card's tier's look (T4; a partner's chip)
 //   4. dial -> Light again      -> the timeout stays assigned: a dial move never un-airs a frozen break
 //   5. a competition row off    -> the plan is null although the org row is on (the competition's row WINS: S5's resolver)
 //   6. the competition row on   -> back, and the competition's dial rules
@@ -40,7 +40,7 @@ vi.mock("next/headers", () => ({
 
 import { sql } from "@/lib/db";
 import { builtinModules } from "@seazn/engine/sports";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorFrequency, type SponsorPlan } from "@/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorFrequency, type SponsorPlan } from "@/lib/sponsor-plan";
 import { appendEvent } from "@/server/engine-db/append-event";
 import { loadOverlayLiveData } from "@/server/overlay/load";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -98,9 +98,11 @@ async function append(s: Seeded, type: string, payload: unknown) {
   s.tip = r.seq;
   return r;
 }
+/** The tier `newSponsor` creates: a break card's look is its tier's (per-sport overlay T4, R10). */
+const NEW_SPONSOR_TIER = "partner" as const;
 /** A real, UNTICKED sponsor (a created sponsor starts off the stream), as the Sponsors tab makes one. */
 async function newSponsor(s: Seeded, name: string): Promise<string> {
-  const row = await createSponsor(s.auth, { name, url: `https://example.com/${encodeURIComponent(name)}`, tier: "partner", status: "active" } as never);
+  const row = await createSponsor(s.auth, { name, url: `https://example.com/${encodeURIComponent(name)}`, tier: NEW_SPONSOR_TIER, status: "active" } as never);
   expect(row.on_stream, "premise: a created sponsor starts off the stream").toBe(false);
   return row.id;
 }
@@ -134,12 +136,13 @@ describe.skipIf(!HAS_DB)("S12 seam: the tab's writes, through the real routes, d
     expect((await dial(s.orgId, { competitionId: null, enabled: true, frequency: "light" })).status).toBe(200);
     expect((await planOf(s))!.airings).toEqual([]);
 
-    // 3. Busy airs every break: the timeout gets the card, as a lower third, and the assignment is written.
+    // 3. Busy airs every break: the timeout gets the card — in its tier's look (T4: `newSponsor` makes a partner, so the
+    // chip) with the minor's hold — and the assignment is written.
     expect((await dial(s.orgId, { competitionId: null, enabled: true, frequency: "busy" })).status).toBe(200);
     const busy = await planOf(s);
     expect(airedBy(busy)).toEqual({ [moment]: a });
-    expect(busy!.airings[0]).toMatchObject({ style: SPONSOR_STYLE_BY_SIZE.minor.style, holdMs: SPONSOR_STYLE_BY_SIZE.minor.holdMs });
-    expect(await assignmentRows(s)).toEqual([{ moment_id: moment, sponsor_id: a, style: SPONSOR_STYLE_BY_SIZE.minor.style }]);
+    expect(busy!.airings[0]).toMatchObject({ style: SPONSOR_STYLE_BY_TIER[NEW_SPONSOR_TIER], holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor });
+    expect(await assignmentRows(s)).toEqual([{ moment_id: moment, sponsor_id: a, style: SPONSOR_STYLE_BY_TIER[NEW_SPONSOR_TIER] }]);
 
     // 4. Back to Light: the break already has its card (frozen), so a dial move does not take it away.
     expect((await dial(s.orgId, { competitionId: null, enabled: true, frequency: "light" })).status).toBe(200);
@@ -187,7 +190,8 @@ describe.skipIf(!HAS_DB)("S12 seam: the tab's writes, through the real routes, d
 
     await tick(s.orgId, a, true);
     expect(airedBy(await planOf(s)), "Normal airs a major").toEqual({ [moment]: a });
-    expect((await planOf(s))!.airings[0]).toMatchObject({ style: SPONSOR_STYLE_BY_SIZE.major.style, holdMs: SPONSOR_STYLE_BY_SIZE.major.holdMs });
+    // T4: the partner's look (no ticked title card, so the rotation's turn), the major's hold.
+    expect((await planOf(s))!.airings[0]).toMatchObject({ style: SPONSOR_STYLE_BY_TIER[NEW_SPONSOR_TIER], holdMs: SPONSOR_HOLD_MS_BY_SIZE.major });
 
     await dial(s.orgId, { competitionId: null, enabled: true, frequency: "light" });
     expect(airedBy(await planOf(s)), "Light airs a major too").toEqual({ [moment]: a });

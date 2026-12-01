@@ -19,7 +19,8 @@ const noSession = () => new CaptureRefusalError(404, "no_session", "no phone ses
  * THEN the key's bucket (429 `rate_limited` with `Retry-After`) — so a dead key is answered 401 forever, never 429; then the
  * write, whose per-session start budget may also answer 429, nothing written. The 200 is the bare `{written, refused,
  * why}`. Every answer is `private, no-store` (`captureRoute`); the key is never logged. The page drops a batch on every
- * 4xx but 429, and retries a 429 and a 5xx. No producer until the overlay plan's T4b (the page's emitter).
+ * 4xx but 429, and retries a 429 and a 5xx. Its producer is the phone's overlay page (`components/overlay/live/overlay-airing-report.ts`,
+ * overlay plan T4b): `airtime-emitter.test.tsx` replays that page's own requests through this route.
  */
 export async function POST(req: Request, { params }: Ctx) {
   return captureRoute(async () => {

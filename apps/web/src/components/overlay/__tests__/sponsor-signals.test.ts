@@ -27,7 +27,7 @@ import {
 } from "@/lib/overlay-compositor";
 import {
   SCENE_CAROUSEL_MS,
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   planSponsors,
   sponsorMomentId,
   type BreakDecl,
@@ -36,6 +36,7 @@ import {
 import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { INITIAL, momentIdOf, momentQueueReducer as reduce, type MomentQueueState } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
+import { LEGACY_BREAK_ORDER, readOf } from "./_reads";
 import {
   CAROUSEL_INITIAL,
   CAROUSEL_MEMORY_INITIAL,
@@ -152,6 +153,7 @@ function sponsorMomentAt(seq: number, d: BreakDecl): OverlayMoment {
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: T0 + 1_000,
     complete: true,
   });
@@ -189,7 +191,7 @@ describe("sponsorQueueLines — when a line fires", () => {
   it("the empty case: an idle queue, and a queue airing only score moments, log nothing", () => {
     expect(track([INITIAL])).toEqual({ lines: [], onAir: null });
     const states: MomentQueueState[] = [];
-    const s = reduce(INITIAL, { type: "enqueue", moments: [goal(3), goal(4)], now: 0, foldMs: F, holdMs: H });
+    const s = reduce(INITIAL, { type: "enqueue", moments: [goal(3), goal(4)], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
     runOut(s, states);
     expect(states.length, "anti-vacuity: the goals aired").toBeGreaterThan(4);
@@ -201,9 +203,10 @@ describe("sponsorQueueLines — when a line fires", () => {
       const m = sponsorMomentAt(12, d);
       const id = momentIdOf(m);
       expect(id, "premise: the queue id is S4's sponsorMomentId").toBe(sponsorMomentId(12, d.kind));
-      const look = SPONSOR_STYLE_BY_SIZE[d.size];
+      // T4: the line's style is the card's tier's look (the title card: a minor's rotation turn, a major's claim).
+      const look = { style: SPONSOR_STYLE_BY_TIER[TITLE.tier] };
       const states: MomentQueueState[] = [];
-      let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H });
+      let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
       states.push(s);
       expect(s.phase, "premise: folding in").toBe("in");
       expect(track(states).lines, "in: no line").toEqual([]);
@@ -217,7 +220,7 @@ describe("sponsorQueueLines — when a line fires", () => {
         body: { momentId: id, cardId: TITLE.id, style: look.style, source: "rotation", breakKind: d.kind, at: AT },
       });
       // The second poll re-sends the window: enqueue of the same moment is no state change.
-      expect(reduce(s, { type: "enqueue", moments: [m], now: 1_000, foldMs: F, holdMs: H })).toBe(s);
+      expect(reduce(s, { type: "enqueue", moments: [m], now: 1_000, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER })).toBe(s);
       runOut(s, states);
       const { lines, onAir } = track(states);
       expect(lines, "one start, one end").toHaveLength(2);
@@ -229,9 +232,9 @@ describe("sponsorQueueLines — when a line fires", () => {
   it("a card cut while folding IN never entered hold: no start line, so no end line", () => {
     const m = sponsorMomentAt(12, OVER_END);
     const states: MomentQueueState[] = [];
-    let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H });
+    let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
-    s = reduce(s, { type: "enqueue", moments: [goal(13)], now: 100, foldMs: F, holdMs: H });
+    s = reduce(s, { type: "enqueue", moments: [goal(13)], now: 100, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
     expect(s.phase, "premise: the score cut the card mid-fold").toBe("out");
     expect(s.cutShort, "premise: recorded cut short").toContain(momentIdOf(m));
@@ -242,11 +245,11 @@ describe("sponsorQueueLines — when a line fires", () => {
   it("a score moment cuts the card on air: one start, then one end with cutShort true (from the queue's cutShort)", () => {
     const m = sponsorMomentAt(12, OVER_END);
     const states: MomentQueueState[] = [];
-    let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H });
+    let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
     s = reduce(s, { type: "tick", now: s.deadline!, foldMs: F, holdMs: H });
     states.push(s);
-    s = reduce(s, { type: "enqueue", moments: [goal(13)], now: F + 1_000, foldMs: F, holdMs: H });
+    s = reduce(s, { type: "enqueue", moments: [goal(13)], now: F + 1_000, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
     runOut(s, states);
     const lines = track(states).lines;
@@ -257,11 +260,11 @@ describe("sponsorQueueLines — when a line fires", () => {
   it("an undo strikes the card on air: one end with cutShort true", () => {
     const m = sponsorMomentAt(12, OVER_END);
     const states: MomentQueueState[] = [];
-    let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H });
+    let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
     s = reduce(s, { type: "tick", now: s.deadline!, foldMs: F, holdMs: H });
     states.push(s);
-    s = reduce(s, { type: "sync", live: [], now: F + 500, foldMs: F, holdMs: H });
+    s = reduce(s, { type: "sync", live: [], read: readOf(), now: F + 500, foldMs: F, holdMs: H });
     states.push(s);
     runOut(s, states);
     const lines = track(states).lines;
@@ -275,7 +278,7 @@ describe("sponsorQueueLines — when a line fires", () => {
       const real = sponsorMomentAt(12, OVER_END);
       const m: OverlayMoment = { ...real, sponsor: { ...real.sponsor!, cardId: "x".repeat(600) } };
       const states: MomentQueueState[] = [];
-      let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H });
+      let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
       states.push(s);
       s = reduce(s, { type: "tick", now: s.deadline!, foldMs: F, holdMs: H });
       states.push(s, s);
@@ -320,7 +323,7 @@ describe("sponsorQueueLines — when a line fires", () => {
     const a = sponsorMomentAt(12, OVER_END);
     const b = sponsorMomentAt(20, OVER_END);
     const states: MomentQueueState[] = [];
-    const s = reduce(INITIAL, { type: "enqueue", moments: [a, b], now: 0, foldMs: F, holdMs: H });
+    const s = reduce(INITIAL, { type: "enqueue", moments: [a, b], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
     states.push(s);
     runOut(s, states);
     const lines = track(states).lines.map((l) => {

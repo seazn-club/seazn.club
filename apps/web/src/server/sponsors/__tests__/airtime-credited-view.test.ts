@@ -129,7 +129,7 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
   });
 
   it("the reader's own RLS applies through the view: org B reads none of org A's rows, while org A reads its own", async () => {
-    const row: AiringRow = { id: "RLS", writer: "compositor", session: ended, start: at(400 * S), end: at(408 * S), holdMs: AIRING_HOLD_MS.lower_third };
+    const row: AiringRow = { id: "RLS", writer: "compositor", session: ended, start: at(400 * S), end: at(408 * S), holdMs: AIRING_HOLD_MS.minor };
     let momentId = "";
     const own = await withTenant(a.orgId, (tx) => read(tx, a.orgId, momentId), {
       privilegedPrelude: async (tx) => { momentId = (await write(tx, a.orgId, a.fixtureIds[0]!, row)).momentId; },
@@ -144,7 +144,7 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
   const written = new Map<string, { momentId: string; framePath: string | null }>();
   /** R1–R11 and R12b on the ENDED session S (live T0 → T0 + 1 h): closed rows at fixed instants, compared exactly. */
   const closedRows = (): (AiringRow & { want: Want })[] => {
-    const L = AIRING_HOLD_MS.lower_third;
+    const L = AIRING_HOLD_MS.minor;
     return [
       { id: "R1", writer: "phone", session: ended, start: at(-5 * S), end: at(3 * S), holdMs: L, want: { credited: 3_000, verdict: "unproven", shown: true } },
       { id: "R2", writer: "phone", session: neverLive, start: at(10 * S), end: at(18 * S), holdMs: L, want: { credited: 0, verdict: "unproven", shown: false } },
@@ -197,8 +197,8 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
   });
 
   it("O1, O2, O4, O5 open rows on the DB's clock, then O3: closeOpenAirings at that same instant changes no credit (count reported)", async () => {
-    const L = AIRING_HOLD_MS.lower_third;
-    const B = AIRING_HOLD_MS.banner;
+    const L = AIRING_HOLD_MS.minor;
+    const B = AIRING_HOLD_MS.major;
     let anchor!: Date;
     const rows: (Omit<AiringRow, "start" | "end"> & { startAgo: number; endAfter: number | null; want: Want })[] = [
       // O1 open, inside its hold: 3 s elapsed.
@@ -259,7 +259,7 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
   });
 
   it("T1: a phone row of org A that names org B's session credits nothing, though the same span on its own session would", async () => {
-    const own: AiringRow = { id: "T1-own", writer: "phone", session: ended, start: at(200 * S), end: at(206 * S), holdMs: AIRING_HOLD_MS.lower_third };
+    const own: AiringRow = { id: "T1-own", writer: "phone", session: ended, start: at(200 * S), end: at(206 * S), holdMs: AIRING_HOLD_MS.minor };
     const cross: AiringRow = { ...own, id: "T1-foreign", session: foreign };
     const ids: string[] = [];
     const got = await withTenant(a.orgId, async (tx) => Promise.all(ids.map((m) => read(tx, a.orgId, m))), {
@@ -275,8 +275,8 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
     const ids: string[] = [];
     await sql.begin(async (tx) => {
       ids.push(
-        (await write(tx, a.orgId, a.fixtureIds[1]!, { id: "D-phone", writer: "phone", session: gone, start: at(300 * S), end: at(306 * S), holdMs: AIRING_HOLD_MS.lower_third })).momentId,
-        (await write(tx, a.orgId, a.fixtureIds[1]!, { id: "D-compositor", writer: "compositor", session: gone, start: at(300 * S), end: at(306 * S), holdMs: AIRING_HOLD_MS.lower_third })).momentId,
+        (await write(tx, a.orgId, a.fixtureIds[1]!, { id: "D-phone", writer: "phone", session: gone, start: at(300 * S), end: at(306 * S), holdMs: AIRING_HOLD_MS.minor })).momentId,
+        (await write(tx, a.orgId, a.fixtureIds[1]!, { id: "D-compositor", writer: "compositor", session: gone, start: at(300 * S), end: at(306 * S), holdMs: AIRING_HOLD_MS.minor })).momentId,
       );
     });
     const credited = () => withTenant(a.orgId, async (tx) => Promise.all(ids.map(async (m) => {
@@ -296,7 +296,7 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
   // under another plan. Each phone row has its OWN session, so no cache can merge them either; the unfenced view makes
   // about six calls a row (36 for 6), and no call at all is no window read.
   it("I1: reading credited_ms and counts_as_shown calls sponsor_live_window at least once and at most once per phone row, each phone row its own session (count reported)", async () => {
-    const L = AIRING_HOLD_MS.lower_third;
+    const L = AIRING_HOLD_MS.minor;
     const own: string[] = [];
     for (let i = 0; i < 6; i++) own.push(await sessionWith(a, a.fixtureIds[0]!, "completed", T0, at(HOUR)));
     const phone: AiringRow[] = own.map((session, i) => (

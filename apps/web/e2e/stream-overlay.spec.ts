@@ -32,18 +32,20 @@ import {
 import {
   OVERLAY_MOMENT_FOLD_MS,
   OVERLAY_MOMENT_HOLD_MS,
+  OVERLAY_TOSS_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
 import { OVERLAY_SCENES } from "../src/components/overlay/overlay-scenes";
+import { defaultTemplateFor, templatesForSport } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
-import { SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
+import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
 import { sponsorShortLinkText } from "../src/lib/sponsor-clicks";
-import { POLL_MS, SETTLED_POLL_MS } from "../src/components/public-site/match-centre/use-live-fixture";
 import { OVERLAY_REALTIME_PURPOSE, realtimeTokenPath } from "../src/components/public-site/live-score-data";
 import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
-import { watchFixtureRealtime } from "./realtime-propagation-kit";
+import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
 import {
   HOCKEY_CARD_TONES,
+  PUSH_STEP_MS,
   STREAM_URL,
   clearStreamingOverride,
   denyOverlay,
@@ -191,16 +193,19 @@ test.beforeAll(async ({ browser }) => {
 });
 
 // ===========================================================================
-// THE HAIRLINE — T1's obligation. Both themes, both elements, all three tones.
+// THE HAIRLINE — T1's obligation. Both elements, all three tones. One pass: since the per-sport overlay plan T1 every
+// sport draws ONE design (`designs/index.ts`), so there is no second theme to repeat it in — the bar pass is gone with
+// the bar, and `style` is now just the label every message below carries.
 // ===========================================================================
 
-for (const style of ["bar", "bug"] as const) {
+{
+  const style = "bug";
   test.describe(`the --sport-ink hairline (${style})`, () => {
     test(`${style}: the live dot carries a 1px solid --sport-ink border`, async ({ browser }) => {
       const page = await anonPage(browser);
       try {
         await page.setViewportSize({ width: 1920, height: 1080 });
-        await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=${style}`);
+        await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
         const dot = page.locator('[data-testid="ovl-live-dot"]');
         // The count is the anti-vacuity guard: `getComputedStyle` of nothing
         // throws, but a spec that only asserted "no offender" would pass on a
@@ -238,13 +243,13 @@ for (const style of ["bar", "bug"] as const) {
       const page = await anonPage(browser);
       try {
         await page.setViewportSize({ width: 1920, height: 1080 });
-        await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=${style}`);
+        await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
         const chips = page.locator('[data-testid="ovl-chip"]');
-        // HOW MANY CHIPS IS PER THEME, and that is a product ruling rather than
-        // an accident (`_THEMES.md` §4, 2026-09-10): §3's bar carries the WHOLE
-        // detail list in its own 51 px band, while §4's bug caps its footer at
-        // the two most recent entries — "a corner bug is not a log". So the bug
-        // draws a SUFFIX of what the bar draws.
+        // HOW MANY CHIPS is a product ruling rather than an accident
+        // (`_THEMES.md` §4, 2026-09-10): §4's bug caps its footer at the two most
+        // recent entries — "a corner bug is not a log" — so it draws a SUFFIX of
+        // the ledger's cards. (The bar's "one chip per card" branch went with the
+        // bar, per-sport overlay T1.)
         //
         // The bug's number is NOT retyped here. `bug-footer-cap.test.tsx` pins
         // the cap; what only a browser can say is that the cap BITES on a real
@@ -252,17 +257,11 @@ for (const style of ["bar", "bug"] as const) {
         // `slice(-2)` would still draw two bordered chips and satisfy every
         // per-chip assertion below.
         const rendered = await chips.count();
-        if (style === "bar") {
-          expect(rendered, "the bar shows one chip per card on the ledger").toBe(
-            HOCKEY_CARD_TONES.length,
-          );
-        } else {
-          expect(rendered, "the bug must still show cards").toBeGreaterThan(0);
-          expect(
-            rendered,
-            `the bug's footer cap must BITE on ${HOCKEY_CARD_TONES.length} cards — it drew ${rendered}`,
-          ).toBeLessThan(HOCKEY_CARD_TONES.length);
-        }
+        expect(rendered, "the bug must still show cards").toBeGreaterThan(0);
+        expect(
+          rendered,
+          `the bug's footer cap must BITE on ${HOCKEY_CARD_TONES.length} cards — it drew ${rendered}`,
+        ).toBeLessThan(HOCKEY_CARD_TONES.length);
         // The TAIL, so the tones assert which cards survived the cap and not
         // merely how many did.
         const expectedTones = HOCKEY_CARD_TONES.slice(-rendered);
@@ -328,40 +327,12 @@ test.describe("the overlay route", () => {
     }
   });
 
-  test("an unusable ?style= falls back to the sport's default instead of throwing", async ({
-    browser,
-  }) => {
-    const page = await anonPage(browser);
-    try {
-      // The positive half first, or "it rendered `bug`" proves nothing: a
-      // route that ignored `?style=` entirely would pass the fallback case.
-      const named = await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-      expect(named?.status()).toBe(200);
-      await expect(page.locator('[data-testid="ovl-root"]')).toHaveAttribute("data-style", "bar");
-
-      for (const bad of ["nonsense", "", "slate ", "BAR"]) {
-        const res = await page.goto(
-          `/overlay/fixtures/${rig.fixtureId}?style=${encodeURIComponent(bad)}`,
-        );
-        expect(res?.status(), `?style=${JSON.stringify(bad)} must not take a club off air`).toBe(
-          200,
-        );
-        // hockey's default is `bug` (`template-registry.ts` `defaultTemplateFor`:
-        // everything but cricket). Read from the registry's behaviour, not
-        // retyped: `bar` above proves the parameter is honoured when valid.
-        await expect(page.locator('[data-testid="ovl-root"]')).toHaveAttribute("data-style", "bug");
-      }
-    } finally {
-      await page.context().close();
-    }
-  });
-
   test("?lang= picks the broadcast's language, not the org's", async ({ browser }) => {
     const page = await anonPage(browser);
     try {
-      await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar&lang=en`);
+      await page.goto(`/overlay/fixtures/${rig.fixtureId}?lang=en`);
       const english = await page.locator('[data-testid="ovl-root"]').innerText();
-      await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar&lang=fr`);
+      await page.goto(`/overlay/fixtures/${rig.fixtureId}?lang=fr`);
       const french = await page.locator('[data-testid="ovl-root"]').innerText();
       // `overlay.header.live` — "Live" in en, "En direct" in fr. Both halves,
       // because a page that rendered neither would satisfy either alone.
@@ -387,7 +358,7 @@ test.describe("the overlay route", () => {
         [320, 568],
       ] as const) {
         await page.setViewportSize({ width: w, height: h });
-        await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+        await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
         await expect(page.locator('[data-testid="ovl-root"]')).toHaveCount(1);
         const scale = await page.evaluate(() => {
           const el = document.querySelector<HTMLElement>('[data-testid="ovl-root"]');
@@ -409,7 +380,7 @@ test.describe("the overlay route", () => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
     try {
-      await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+      await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
       await expect(page.locator('[data-testid="ovl-root"]')).toHaveCount(1);
       await expect(
         page.locator('[data-testid="cookie-consent"]'),
@@ -484,7 +455,7 @@ test.describe("§4's corner bug and its footer", () => {
     const page = await anonPage(browser);
     try {
       await page.setViewportSize({ width: 1920, height: 1080 });
-      await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
+      await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
       await expect(page.locator('[data-testid="ovl-detail"]')).toHaveCount(1);
       const overflow = await page.evaluate(() => {
         const tile = document.querySelector<HTMLElement>(".ovl-bug");
@@ -555,7 +526,7 @@ interface FooterProbe {
 }
 
 async function readBugFooter(page: Page, fixtureId: string, lang: string): Promise<FooterProbe> {
-  await page.goto(`/overlay/fixtures/${fixtureId}?style=bug&lang=${lang}`);
+  await page.goto(`/overlay/fixtures/${fixtureId}?lang=${lang}`);
   await expect(page.locator('[data-testid="ovl-detail"]')).toHaveCount(1);
   return page.evaluate(() => {
     const tile = document.querySelector<HTMLElement>(".ovl-bug");
@@ -670,7 +641,8 @@ test.describe("§4's footer at a non-English locale", () => {
 // ===========================================================================
 
 test.describe("the overlay puts the right score on air", () => {
-  test("the big numbers follow the ledger, in BOTH themes", async ({ browser }) => {
+  // One pass since the per-sport overlay plan T1: the sport's ONE design draws the score (the bar pass went with the bar).
+  test("the big numbers follow the ledger", async ({ browser }) => {
     test.setTimeout(120_000);
     const owner = await browser.newContext();
     const ownerPage = await owner.newPage();
@@ -678,8 +650,8 @@ test.describe("the overlay puts the right score on air", () => {
     try {
       await signInAs(ownerPage, rig.ownerEmail);
 
-      const scoreOn = async (style: "bar" | "bug") => {
-        await page.goto(`/overlay/fixtures/${rig.fixtureId}?style=${style}`);
+      const scoreOn = async () => {
+        await page.goto(`/overlay/fixtures/${rig.fixtureId}`);
         await expect(page.locator('[data-testid="ovl-root"]')).toHaveCount(1);
         return {
           home: await page.locator('[data-testid="ovl-big-home"]').innerText(),
@@ -687,7 +659,7 @@ test.describe("the overlay puts the right score on air", () => {
         };
       };
 
-      expect(await scoreOn("bug"), "a goalless fixture is the baseline, not the answer").toEqual({
+      expect(await scoreOn(), "a goalless fixture is the baseline, not the answer").toEqual({
         home: "0",
         away: "0",
       });
@@ -699,15 +671,13 @@ test.describe("the overlay puts the right score on air", () => {
       // A poll with a reload, not a bare assertion: the public row this route
       // reads is `unstable_cache`-wrapped, so the first load after a write can
       // legitimately still be serving the old snapshot.
-      for (const style of ["bug", "bar"] as const) {
-        await expect
-          .poll(async () => JSON.stringify(await scoreOn(style)), {
-            message: `${style}: the overlay must show 2-1 once the ledger does`,
-            timeout: 60_000,
-            intervals: [2_000],
-          })
-          .toBe(JSON.stringify({ home: "2", away: "1" }));
-      }
+      await expect
+        .poll(async () => JSON.stringify(await scoreOn()), {
+          message: "the overlay must show 2-1 once the ledger does",
+          timeout: 60_000,
+          intervals: [2_000],
+        })
+        .toBe(JSON.stringify({ home: "2", away: "1" }));
     } finally {
       await owner.close();
       await page.context().close();
@@ -730,30 +700,45 @@ test.describe("the overlay puts the right score on air", () => {
 // — in two sports whose deciding writes differ in shape (a badminton rally,
 // a cricket innings summary).
 //
-// BOTH transports died at `decided`, so each is held to its own budget, and
-// each step RECORDS which transport carried it rather than assuming one. On
-// CI's stub Supabase host the overlay stays on the poll. A card-up step is
-// polled from an OPEN fixture (every POLL_MS); a card-down step from a
-// SETTLED one (every SETTLED_POLL_MS, the bounded post-match window) — both
-// budgets derived from the hook's own constants (AGENTS.md #20). Where a
-// private channel really SUBSCRIBES (a server with the ES256 signing key) and
-// stayed subscribed across the whole step, the step must land well under
-// POLL_MS: the channel survived `decided`. A step that neither transport
-// delivers within the slowest path's budget fails, naming the transport.
+// Per-sport overlay T2 (I-3): there is no poll on any host any more. The page
+// reads once when its channel joins and once per pushed change, and the live
+// module never stops listening at `decided` — so EVERY step arrives by push,
+// card up and card down alike (there is no settled tier without a poll), and
+// each is held to the one push budget, PUSH_STEP_MS (= KEEPALIVE_MS: a change
+// slower than one keepalive period is no faster than proof of life). The page
+// must JOIN its channel first: on CI's bridge build a page that never joins
+// FAILS (`requireRealtime`); elsewhere nothing could ever take the card down,
+// so the case is skipped as a declared degradation, never passed. Each step
+// RECORDS the transport that carried it, and it must be the joined one for the
+// WHOLE step (`data-transport` before === after: "realtime", or "bridge" on CI).
 // ===========================================================================
 
-const SLACK_MS = 15_000;
-/** Poll path, from an open fixture (the card goes up). */
-const OPEN_POLL_STEP_MS = POLL_MS + SLACK_MS;
-/** Poll path, from a settled fixture (the card comes down). */
-const SETTLED_POLL_STEP_MS = SETTLED_POLL_MS + SLACK_MS;
-/** Realtime path: a push, not a poll. */
-const REALTIME_STEP_MS = POLL_MS / 2;
+/** The transports a JOINED page reports (`data-transport`): the realtime channel, or CI's e2e bridge in its place. */
+const JOINED_TRANSPORTS = ["realtime", "bridge"] as const;
+type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
+
+/**
+ * The decided-match card each sport's design draws, and how a test knows it is UP. The legacy bug's is the slate
+ * (`ovl-slate`, `data-slate-state="ended"`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
+ * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
+ * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
+ */
+const END_CARD = {
+  bug: {
+    locate: (page: Page) => page.getByTestId("ovl-slate"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-slate-state", "ended", { timeout }),
+  },
+  cricket: {
+    locate: (page: Page) => page.getByTestId("cricket-scene"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
+  },
+} as const;
 
 const UNDO_CASES = [
   {
     // `short`: to 11, best of three — 21 unanswered rallies leave home one rally from the match.
     sportKey: "badminton",
+    endCard: END_CARD.bug,
     variantKey: "short",
     entrantKind: "individual" as const,
     approach: async (request: Page["request"], r: OverlayRig) => {
@@ -765,6 +750,7 @@ const UNDO_CASES = [
   {
     // A T20 whose chase falls short in its full quota: the second innings' summary decides it.
     sportKey: "cricket",
+    endCard: END_CARD.cricket,
     variantKey: "t20",
     entrantKind: "team" as const,
     approach: async (request: Page["request"], r: OverlayRig) => {
@@ -780,7 +766,7 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
     test(`${c.sportKey}: decide → card up → undo → down → re-decide → up → undo → down, never reloaded`, async ({
       browser,
     }) => {
-      test.setTimeout(120_000 + 2 * OPEN_POLL_STEP_MS + 2 * SETTLED_POLL_STEP_MS);
+      test.setTimeout(120_000 + 4 * PUSH_STEP_MS);
       const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const ownerPage = await owner.newPage();
       const page = await anonPage(browser);
@@ -793,55 +779,54 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
         });
         await c.approach(ownerPage.request, r);
 
+        // Armed BEFORE the navigation: the token request fires from a mount effect.
+        const watch = await watchFixtureRealtime(page, r.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
         await page.goto(`/overlay/fixtures/${r.fixtureId}`);
         const root = page.getByTestId("ovl-root");
         await expect(root).toHaveCount(1);
-        const card = page.getByTestId("ovl-slate");
+        const card = c.endCard.locate(page);
         await expect(card, "empty case first: an in-play match carries no end card").toHaveCount(0);
         let reloads = 0;
         page.on("framenavigated", (frame) => {
           if (frame === page.mainFrame()) reloads++;
         });
-        // Give a real channel its chance to subscribe before the first write, so a step is not sent mid-handshake.
-        // `waitForFunction(fn, arg, options)`: options is the THIRD argument (see the private-realtime test). Whether
-        // it subscribed is NOT taken from here — every step reads the transport itself, below.
-        await page
-          .waitForFunction(
-            () => document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") === "realtime",
-            undefined,
-            { timeout: 8_000 },
-          )
-          .catch(() => {});
-        const transport = async (): Promise<"realtime" | "poll"> => {
+        // The channel joins before the first write, so no step is sent mid-handshake. No channel: on a bridge build that
+        // is the failure (`realtimeJoined` fails it); elsewhere the page holds its one read and nothing can take a card
+        // down, so the case cannot run — declared, never passed.
+        test.skip(!(await realtimeJoined(watch, `${c.sportKey} undo`)), "no realtime channel joined (declared above): no step can arrive without a poll");
+        // And the PAGE says so (its `joined` read is the hook's, a step behind the stream's headers). `waitForFunction(fn,
+        // arg, options)`: options is the THIRD argument.
+        await page.waitForFunction(
+          (joinedOnes) => joinedOnes.includes(document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ?? ""),
+          [...JOINED_TRANSPORTS] as string[],
+          { timeout: 15_000 },
+        );
+        const transport = async (): Promise<JoinedTransport> => {
           const t = await root.getAttribute("data-transport");
-          expect(["realtime", "poll"], `data-transport is one of the two transports, got ${t}`).toContain(t);
-          return t as "realtime" | "poll";
+          expect(JOINED_TRANSPORTS, `data-transport is a joined channel (no poll since T2), got ${t}`).toContain(t);
+          return t as JoinedTransport;
         };
         const paths: string[] = [];
 
         const cardIs = async (up: boolean, step: string) => {
-          // The slowest path this step can legitimately take: the poll, at the rate of the tier the page is in.
-          const pollBudget = up ? OPEN_POLL_STEP_MS : SETTLED_POLL_STEP_MS;
           const before = await transport();
           const t0 = Date.now();
           const delivered = up
-            ? expect(card).toHaveAttribute("data-slate-state", "ended", { timeout: pollBudget })
-            : expect(card).toHaveCount(0, { timeout: pollBudget });
+            ? c.endCard.expectUp(card, PUSH_STEP_MS)
+            : expect(card).toHaveCount(0, { timeout: PUSH_STEP_MS });
           await delivered.catch(async (e: unknown) => {
             throw new Error(
-              `${c.sportKey} ${step}: NEITHER transport delivered within ${pollBudget}ms (the poll budget) — the page ` +
-                `was on "${before}" when the write was sent and on "${await transport()}" after; the end card should be ` +
-                `${up ? "UP" : "DOWN"}.\n${String(e)}`,
+              `${c.sportKey} ${step}: the push did not deliver within ${PUSH_STEP_MS}ms (PUSH_STEP_MS; there is no poll ` +
+                `behind it) — the page was on "${before}" when the write was sent and on "${await transport()}" after; ` +
+                `the end card should be ${up ? "UP" : "DOWN"}.\n${String(e)}`,
             );
           });
           const elapsed = Date.now() - t0;
           const after = await transport();
-          // The path that ran: realtime only if the channel was subscribed for the WHOLE step; otherwise the poll did it.
-          const path = before === "realtime" && after === "realtime" ? "realtime" : "poll";
-          const budget = path === "realtime" ? REALTIME_STEP_MS : pollBudget;
-          paths.push(path);
-          test.info().annotations.push({ type: "step", description: `${c.sportKey} ${step}: ${path} ${elapsed}ms (budget ${budget}ms)` });
-          expect(elapsed, `${c.sportKey} ${step}: delivered over ${path} in ${elapsed}ms, over its ${budget}ms budget`).toBeLessThanOrEqual(budget);
+          expect(after, `${c.sportKey} ${step}: the step ran on ONE joined transport, start to end`).toBe(before);
+          paths.push(after);
+          test.info().annotations.push({ type: "step", description: `${c.sportKey} ${step}: ${after} ${elapsed}ms (budget ${PUSH_STEP_MS}ms)` });
+          expect(elapsed, `${c.sportKey} ${step}: delivered over ${after} in ${elapsed}ms, over the ${PUSH_STEP_MS}ms push budget`).toBeLessThanOrEqual(PUSH_STEP_MS);
         };
         const undo = (eventId: string) => sendEvent(ownerPage.request, r.fixtureId, "core.void", { event_id: eventId });
 
@@ -876,26 +861,36 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
 //  - SCENES: each segment moves EVERY thumbnail (data-scene), never persisted.
 //  - THE SEAM: a pick is saved (PUT stream-settings), survives a reload, moves the OBS link (`?template=`, never
 //    `?style=`), and the anonymous overlay page opening that link renders the picked template.
-// The expected default is the overlay page's own (`ovl-root` data-style with no query), never a value typed here.
+// The expected default is the stored half's own (`defaultTemplateFor`, what a stored pick resolves through), never a
+// value typed here: since per-sport overlay T1 the overlay page carries no template (the sport picks the design,
+// `data-design`), so the page can no longer be asked.
 //
 // The panel is opened ONCE, at 1280, and the viewport is then narrowed: the Stream control is a desktop button that
 // becomes a strip icon below 768 (spec 2026-09-30 §2), and clicking that is a different test's problem
 // (stream-relay.spec.ts opens it at every width). React state survives a resize.
+//
+// THE PICK STEPS of both tests are `test.fixme`, owed to T7 (per-sport overlay plan; T1 review I2). T1 left the
+// registry ONE template (`bug`) and the overlay page no longer reads `?template=`/`?style=` nor carries `data-style`,
+// so a pick cannot change anything. `test.fixme()` is called AT the pick step — Playwright aborts the test there — so
+// everything above it (paint, tap, scenes, the panel's default and link; the radiogroups' tab stops) stays live until
+// T7 retires the picker and decides what replaces the rest. Neither test sets a `let` a later test reads; the `finally`
+// resets the stored pick to "nothing stored", which is the state it is already in.
 // ===========================================================================
 
 test.describe("R2006: the OBS tab's score style grid", () => {
-  test("a real thumbnail per template fits its cell at every width; scenes move them all; a pick persists and moves the OBS link", async ({ browser }) => {
+  test("the one look's real thumbnail fits its cell at every width and the scenes move it; the OBS link names the sport's default", async ({ browser }) => {
     test.setTimeout(150_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
     const obs = await anonPage(browser);
     try {
-      // The overlay page's own default for this fixture — the producer the picker must agree with.
+      // The overlay page renders for this fixture (the positive pair), and the default the picker must agree with is the
+      // stored half's: the shared rig is hockey (`seedOverlayFixture`), and nothing is stored for it.
       await obs.goto(`/overlay/fixtures/${rig.fixtureId}`);
       const root = obs.locator('[data-testid="ovl-root"]');
       await expect(root).toHaveCount(1, { timeout: 30_000 });
-      const pageDefault = await root.getAttribute("data-style");
-      expect(pageDefault, "the overlay page resolves a template with no query").toBeTruthy();
+      await expect(root, "the page names the sport's design").toHaveAttribute("data-design", /.+/);
+      const pageDefault = defaultTemplateFor("hockey");
 
       await signInAs(page, rig.ownerEmail);
       await page.setViewportSize({ width: 1280, height: 900 });
@@ -909,39 +904,30 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       // §8's style tabs and big preview are gone (Option C item 4).
       await expect(page.locator('[data-testid="stream-preview"]')).toHaveCount(0);
       await expect(page.locator("[data-stream-style]")).toHaveCount(0);
-      const picker = page.locator('[data-testid="stream-template-picker"]');
+      // R81: one template is no choice, so the panel previews the one look (the scene toggle and its thumbnail) and offers no picker.
+      const picker = page.locator('[data-testid="stream-template-preview"]');
       await expect(picker).toHaveCount(1);
-      const options = picker.locator('[role="radio"][data-template]');
-      const ids = await options.evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-      console.log(`templates offered: ${ids.length} (${ids.join(", ")})`);
-      expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
-      expect(new Set(ids).size, "one option per template").toBe(ids.length);
-      expect(ids, "the overlay page's default is one of them").toContain(pageDefault);
-      const checked = () => picker.locator('[role="radio"][data-template][aria-checked="true"]');
-      await expect(checked()).toHaveCount(1);
-      await expect(checked(), "nothing stored: the panel opens on the overlay page's own default").toHaveAttribute("data-template", pageDefault!);
+      // One thumbnail per template the registry offers for this fixture's sport — read from the registry, never typed.
+      const ids = templatesForSport("hockey").map((t) => t.id);
+      expect(ids.length, "anti-vacuity: the sport has a look to preview").toBeGreaterThanOrEqual(1);
+      expect(ids, "the overlay page's default is among them").toContain(pageDefault);
+      await expect(picker.locator('[data-testid="ovl-preview"]'), "one real thumbnail per template").toHaveCount(ids.length);
       const link = page.locator('[data-testid="stream-link"]');
       const linkUrl = async () => new URL(await link.inputValue());
       await expect.poll(async () => (await linkUrl()).searchParams.get("template"), { timeout: 30_000 }).toBe(pageDefault);
       expect((await linkUrl()).searchParams.has("style"), "the panel writes ?template=, never ?style=").toBe(false);
 
-      // PAINT + TAP at every width.
+      // PAINT at every width. The thumbnail is a preview, not a control: nothing to tap, only a canvas that fills its own cell.
       const measure = () =>
         page.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>('[data-testid="stream-template-picker"] [role="radio"][data-template]')].map((opt) => {
-            const cell = opt.querySelector<HTMLElement>("span[aria-hidden]")!;
-            const canvas = opt.querySelector<HTMLElement>('[data-testid="ovl-preview-canvas"]')!;
+          [...document.querySelectorAll<HTMLElement>('[data-testid="stream-template-preview"] [data-testid="ovl-preview"]')].map((thumb, i) => {
+            const cell = thumb.closest<HTMLElement>("span[aria-hidden]")!;
+            const canvas = thumb.querySelector<HTMLElement>('[data-testid="ovl-preview-canvas"]')!;
             const c = canvas.getBoundingClientRect();
-            // Below md the Stream panel opens BELOW the pad (chrome down, 2026-09-02), so an option can sit past the first
-            // 900px: a tap needs it scrolled into view first, as a thumb does it (elementFromPoint is null off-screen).
-            opt.scrollIntoView({ block: "center" });
-            const box = opt.getBoundingClientRect();
-            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + Math.min(box.height / 2, 40));
-            return {
-              id: opt.getAttribute("data-template"),
-              cellW: cell.clientWidth, cellH: cell.clientHeight, canvasW: c.width, canvasH: c.height,
-              optH: box.height, hitOwn: hit !== null && opt.contains(hit),
-            };
+            // Below md the Stream panel opens BELOW the pad (chrome down, 2026-09-02), so the thumbnail can sit past the first
+            // 900px: measure it scrolled into view, as a thumb scrolls to it.
+            cell.scrollIntoView({ block: "center" });
+            return { index: i, cellW: cell.clientWidth, cellH: cell.clientHeight, canvasW: c.width, canvasH: c.height };
           }),
         );
       let thumbs = 0;
@@ -956,12 +942,10 @@ test.describe("R2006: the OBS tab's score style grid", () => {
           })
           .toBe(true);
         const boxes = await measure();
-        expect(boxes.map((b) => b.id), `${w}: every option still there`).toEqual(ids);
+        expect(boxes.length, `${w}: every thumbnail still there`).toBe(ids.length);
         for (const b of boxes) {
-          expect(Math.abs(b.canvasW - b.cellW), `${w} ${b.id}: a ${b.canvasW}px canvas in a ${b.cellW}px cell`).toBeLessThanOrEqual(1.5);
-          expect(Math.abs(b.canvasH - b.cellH), `${w} ${b.id}: a ${b.canvasH}px canvas in a ${b.cellH}px cell, vertically`).toBeLessThanOrEqual(1.5);
-          expect(b.optH, `${w} ${b.id}: the option is a 44px target`).toBeGreaterThanOrEqual(44);
-          expect(b.hitOwn, `${w} ${b.id}: a tap on the option lands on the option`).toBe(true);
+          expect(Math.abs(b.canvasW - b.cellW), `${w} #${b.index}: a ${b.canvasW}px canvas in a ${b.cellW}px cell`).toBeLessThanOrEqual(1.5);
+          expect(Math.abs(b.canvasH - b.cellH), `${w} #${b.index}: a ${b.canvasH}px canvas in a ${b.cellH}px cell, vertically`).toBeLessThanOrEqual(1.5);
           thumbs++;
         }
         for (const scene of OVERLAY_SCENES) {
@@ -998,11 +982,16 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       expect(scenes).toBe(OVERLAY_SCENES.length);
 
       // THE SEAM: pick the other template; it is saved, moves the link, survives a reload, and OBS renders it.
+      test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
+      expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
+      // With two or more templates the panel renders the picker itself (R81), not the preview.
+      const choice = page.locator('[data-testid="stream-template-picker"]');
+      const checked = () => choice.locator('[role="radio"][data-template][aria-checked="true"]');
       const other = ids.find((id) => id !== pageDefault)!;
       const saved = page.waitForResponse(
         (r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`,
       );
-      await picker.locator(`[role="radio"][data-template="${other}"]`).click();
+      await choice.locator(`[role="radio"][data-template="${other}"]`).click();
       const res = await saved;
       expect(res.status(), "the pick is saved").toBe(200);
       expect(res.request().postDataJSON(), "the body names the template alone").toEqual({ overlayTemplate: other });
@@ -1027,7 +1016,7 @@ test.describe("R2006: the OBS tab's score style grid", () => {
 
   // PR #989 review m6: the WAI-ARIA radio group pattern, in a real browser — focus is what a keyboard user has, and only
   // a browser moves it. Each group is ONE tab stop (the checked radio); the arrows move AND select, wrapping; Tab leaves.
-  test("the keyboard: each radiogroup is one tab stop; the arrows move focus and the selection, wrapping; a keyboard pick is saved", async ({ browser }) => {
+  test("the keyboard: the scene group is one tab stop and its arrows move focus and the scene, wrapping; a keyboard pick is saved", async ({ browser }) => {
     test.setTimeout(90_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
@@ -1037,29 +1026,37 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       await openFixture(page, rig);
       await streamControl(page).click();
       await page.locator('[data-testid="stream-tab-obs"]').click();
-      const picker = page.locator('[data-testid="stream-template-picker"]');
-      const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-      expect(ids.length, "premise: at least two templates").toBeGreaterThanOrEqual(2);
+      // R81: with one template the panel previews it and offers no template group, so the keyboard walk is the scene group's.
+      await expect(page.locator('[data-testid="stream-template-preview"]')).toHaveCount(1);
       const focused = () => page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         return el?.getAttribute("data-template") ?? el?.getAttribute("data-testid") ?? el?.tagName ?? null;
       });
       const tabStops = (group: string) => page.locator(`[data-testid="${group}"] [role="radio"][tabindex="0"]`);
       await expect(tabStops("stream-scene-group"), "the scene group: one tab stop").toHaveCount(1);
-      await expect(tabStops("stream-template-group"), "the template group: one tab stop").toHaveCount(1);
-      const start = (await picker.locator('[role="radio"][data-template][aria-checked="true"]').getAttribute("data-template"))!;
 
-      // Scenes: from the checked scene, ArrowRight moves the scene and focus; Tab goes to the CHECKED template (the
-      // template group's only stop), never to its first option by default.
+      // Scenes: from the checked scene, ArrowRight moves the scene and focus; ArrowLeft wraps back; Tab leaves the group.
       const scenes = OVERLAY_SCENES.map((x) => `stream-scene-${x.id}`);
       await page.getByTestId(scenes[0]!).focus();
       await page.keyboard.press("ArrowRight");
       await expect(page.getByTestId(scenes[1]!)).toHaveAttribute("aria-checked", "true");
       expect(await focused(), "focus follows the scene").toBe(scenes[1]);
+      await expect(tabStops("stream-scene-group"), "still one tab stop — now the new scene").toHaveCount(1);
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByTestId(scenes[0]!)).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByTestId(scenes[scenes.length - 1]!)).toHaveAttribute("aria-checked", "true");
+      expect(await focused(), "ArrowLeft from the first scene wraps to the last").toBe(scenes[scenes.length - 1]);
       await page.keyboard.press("Tab");
-      expect(await focused(), "Tab lands on the checked template").toBe(start);
+      expect(scenes, "Tab leaves the scene group").not.toContain(await focused());
 
       // Templates: ArrowRight picks the next option in order (wrapping), focus follows, and the pick is saved.
+      test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
+      const picker = page.locator('[data-testid="stream-template-picker"]');
+      const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
+      await expect(tabStops("stream-template-group"), "the template group: one tab stop").toHaveCount(1);
+      const start = (await picker.locator('[role="radio"][data-template][aria-checked="true"]').getAttribute("data-template"))!;
+      expect(ids.length, "premise: at least two templates").toBeGreaterThanOrEqual(2);
       const next = ids[(ids.indexOf(start) + 1) % ids.length]!;
       const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`);
       await page.keyboard.press("ArrowRight");
@@ -1269,7 +1266,8 @@ test.describe("the Phone tab on a community org (V426)", () => {
       ).toBe(403);
 
       // OBS opens the copied URL. The watch is armed BEFORE the navigation: the token request fires from a mount effect.
-      const watch = await watchFixtureRealtime(obs, community.fixtureId);
+      // On CI's bridge build the overlay MUST join (per-sport overlay T2): there is no poll to fall back on.
+      const watch = await watchFixtureRealtime(obs, community.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
       await obs.setViewportSize({ width: 1920, height: 1080 });
       await obs.goto(copied);
       const ovl = obs.locator('[data-testid="ovl-root"]');
@@ -1279,29 +1277,34 @@ test.describe("the Phone tab on a community org (V426)", () => {
         .toBeGreaterThan(0);
       expect(watch.tokenStatuses[0], "the overlay's own keyed request is minted a token").toBe(200);
 
-      // The subscription. A stub Supabase host (CI) mints but never dials — the hook's own stub guard — so there the
-      // join cannot happen and the overlay stays on the poll; E2E_REQUIRE_REALTIME=1 says this environment HAS realtime,
-      // and turns that degradation into the failure.
+      // The subscription: a realtime channel, or — on CI's e2e build, whose stub Supabase host has no Realtime — the e2e
+      // bridge in its place (per-sport overlay T2, Step 0b; the real mint and token route, only the socket replaced). The
+      // DOM's word is checked against the join the watch saw from outside. No subscription fails where realtime is
+      // required (the bridge build, or E2E_REQUIRE_REALTIME=1); elsewhere the page holds its one read (no poll since T2).
       const subscribed = await obs
         .waitForFunction(
-          () => document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") === "realtime",
+          () => ["realtime", "bridge"].includes(document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ?? ""),
           undefined,
           { timeout: 15_000 },
         )
         .then(() => true)
         .catch(() => false);
       if (subscribed) {
-        expect(watch.joined(), "the DOM says realtime, and a Phoenix join for THIS fixture's channel confirmed it").toBe(true);
+        const t = await ovl.getAttribute("data-transport");
+        expect(watch.joinedBy(), `the DOM says ${t}, and a join for THIS fixture's channel confirmed it from outside`).toBe(
+          t === "bridge" ? "bridge" : "websocket",
+        );
       } else {
+        expect(watch.joined(), "a join for this fixture was seen from outside, but the page never said it joined").toBe(false);
         expect(
-          process.env.E2E_REQUIRE_REALTIME === "1",
-          "E2E_REQUIRE_REALTIME=1: this environment is supposed to have realtime, and the keyed overlay never subscribed",
+          watch.requireRealtime,
+          "realtime is required in this run (a bridge build, or E2E_REQUIRE_REALTIME=1), and the keyed overlay never subscribed",
         ).toBe(false);
-        await expect(ovl, "no subscription: the stub-host fallback is the poll, anything else is a crash").toHaveAttribute("data-transport", "poll");
-        test.info().annotations.push({ type: "realtime-unavailable", description: "RT: minted 200, but no websocket joined (stub host)" });
+        await expect(ovl, "no subscription: the page holds its one read (no poll since T2), anything else is a crash").toHaveAttribute("data-transport", "none");
+        test.info().annotations.push({ type: "realtime-unavailable", description: "RT: minted 200, but no channel joined (stub host, no bridge)" });
       }
 
-      // The pair: the SAME URL with one character of its key changed. Asked, refused, and on the poll.
+      // The pair: the SAME URL with one character of its key changed. Asked, refused, and on no channel.
       const bad = new URL(copied);
       bad.searchParams.set(OVERLAY_KEY_PARAM, (key![0] === "A" ? "B" : "A") + key!.slice(1));
       const badWatch = await watchFixtureRealtime(tamperedObs, community.fixtureId);
@@ -1311,8 +1314,8 @@ test.describe("the Phone tab on a community org (V426)", () => {
         .poll(() => badWatch.tokenStatuses.length, { message: "the tampered overlay never asked", timeout: 30_000 })
         .toBeGreaterThan(0);
       expect(badWatch.tokenStatuses[0], "a tampered key takes the normal path: refused").toBe(403);
-      await expect(tamperedObs.locator('[data-testid="ovl-root"]')).toHaveAttribute("data-transport", "poll");
-      expect(badWatch.joined(), "no channel join on a refused token").toBe(false);
+      await expect(tamperedObs.locator('[data-testid="ovl-root"]'), "refused: no channel, the page holds its one read").toHaveAttribute("data-transport", "none");
+      expect(badWatch.joined(), "no channel join on a refused token — neither a socket nor a bridge stream").toBe(false);
     } finally {
       await owner.close();
       await obs.context().close();
@@ -1356,7 +1359,7 @@ test.describe("the Phone tab on a community org (V426)", () => {
 // ===========================================================================
 
 test.describe("private realtime push to the overlay", () => {
-  test("subscribes private and paints a goal well under POLL_MS", async ({ browser }) => {
+  test("subscribes private and paints a goal by push within KEEPALIVE_MS", async ({ browser }) => {
     test.setTimeout(120_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
@@ -1380,35 +1383,38 @@ test.describe("private realtime push to the overlay", () => {
       expect(header.alg, "mint must be ES256 after JWKS key import").toBe("ES256");
       expect(header.kid, "mint must carry the imported signing kid").toBeTruthy();
 
-      await anon.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
+      // A KEYLESS page on a Pro org: the org's `realtime` mints it (200 above), so it JOINS — a realtime channel, or on
+      // CI's bridge build (stub.supabase.co has no Realtime) the e2e bridge in its place. Armed before the navigation.
+      const watch = await watchFixtureRealtime(anon, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
+      await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
       const ovl = anon.locator('[data-testid="ovl-root"]');
       await expect(ovl).toHaveCount(1, { timeout: 30_000 });
 
-      // CI builds against stub.supabase.co — no Realtime websocket (run
-      // 34834966169 stayed on poll after a valid ES256 mint). Live Supabase
-      // still must flip to realtime and paint under POLL_MS.
-      // `waitForFunction(fn, arg, options)` — options is the THIRD argument.
-      // Passing `{ timeout }` as arg (as #783 did) leaves the default timeout,
-      // which is this test's 120s budget: on stub.supabase.co transport never
-      // flips to realtime, so CI hung until the whole test timed out
-      // (run 34844721555).
+      // `waitForFunction(fn, arg, options)` — options is the THIRD argument. Passing `{ timeout }` as arg (as #783 did)
+      // leaves the default timeout, which is this test's 120s budget (run 34844721555).
       const subscribed = await anon
         .waitForFunction(
-          () =>
-            document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ===
-            "realtime",
+          () => ["realtime", "bridge"].includes(document.querySelector('[data-testid="ovl-root"]')?.getAttribute("data-transport") ?? ""),
           undefined,
-          { timeout: 8_000 },
+          { timeout: 15_000 },
         )
         .then(() => true)
         .catch(() => false);
       if (!subscribed) {
+        // A Pro keyless page MUST join where realtime is required (the bridge build): there is no poll since T2. A join
+        // seen from outside that the page never reported is a defect, not an absent environment.
+        expect(watch.joined(), "a join for this fixture was seen from outside, but the page never said it joined").toBe(false);
+        await realtimeJoined(watch, "private realtime: a Pro keyless overlay", 0);
         await expect(
           ovl,
-          "private channel did not SUBSCRIBE; poll is the stub-host fallback, anything else is a mint/client crash",
-        ).toHaveAttribute("data-transport", "poll");
+          "no channel: the page holds its one read (no poll since T2), anything else is a mint/client crash",
+        ).toHaveAttribute("data-transport", "none");
         return;
       }
+      const t = await ovl.getAttribute("data-transport");
+      expect(watch.joinedBy(), `the DOM says ${t}, and a join for THIS fixture's channel confirmed it from outside`).toBe(
+        t === "bridge" ? "bridge" : "websocket",
+      );
 
       const home = anon.locator('[data-testid="ovl-big-home"]');
       const before = ((await home.textContent()) ?? "").trim();
@@ -1424,18 +1430,19 @@ test.describe("private realtime push to the overlay", () => {
         .poll(
           async () => ((await home.textContent()) ?? "").trim(),
           {
-            message: `home score must move off "${before}" via realtime, not the ${POLL_MS}ms poll`,
-            timeout: 8_000,
+            message: `home score must move off "${before}" by push within PUSH_STEP_MS (${PUSH_STEP_MS}ms; there is no poll behind it)`,
+            timeout: PUSH_STEP_MS,
             intervals: [200, 400, 800],
           },
         )
         .not.toBe(before);
 
+      // CI's proof that a push paints fast: within one keepalive period, or it is no faster than proof of life.
       const elapsed = Date.now() - t0;
       expect(
         elapsed,
-        `push took ${elapsed}ms — at or above POLL_MS (${POLL_MS}) this is poll, not realtime`,
-      ).toBeLessThan(POLL_MS);
+        `push took ${elapsed}ms — at or above PUSH_STEP_MS (${PUSH_STEP_MS}, KEEPALIVE_MS) it is no faster than proof of life`,
+      ).toBeLessThan(PUSH_STEP_MS);
     } finally {
       await owner.close();
       await anon.context().close();
@@ -1602,7 +1609,7 @@ test.describe("moments (W2)", () => {
     await signInAs(ownerPage, moments.ownerEmail);
     const anon = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${moments.fixtureId}?style=bar`);
+      await anon.goto(`/overlay/fixtures/${moments.fixtureId}`);
       const slab = anon.locator('[data-testid="overlay-moment"]');
 
       // NOTHING ON MOUNT. The window already carries three suspensions from the
@@ -1654,7 +1661,7 @@ test.describe("moments (W2)", () => {
     await signInAs(ownerPage, moments.ownerEmail);
     const anon = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${moments.fixtureId}?style=bar`);
+      await anon.goto(`/overlay/fixtures/${moments.fixtureId}`);
       const slab = anon.locator('[data-testid="overlay-moment"]');
       await sendEvent(ownerPage.request, moments.fixtureId, "hockey.suspension.start", {
         by: moments.awayEntrantId,
@@ -1696,7 +1703,7 @@ test.describe("moments (W2)", () => {
     await signInAs(ownerPage, moments.ownerEmail);
     const anon = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${moments.fixtureId}?style=bar`);
+      await anon.goto(`/overlay/fixtures/${moments.fixtureId}`);
       const slab = anon.locator('[data-testid="overlay-moment"]');
       await sendEvent(ownerPage.request, moments.fixtureId, "hockey.goal", { by: moments.homeEntrantId, kind: "fg" });
       await sendEvent(ownerPage.request, moments.fixtureId, "hockey.suspension.start", {
@@ -1759,7 +1766,7 @@ test.describe("overlay clock holds when paused (*.clock)", () => {
         running: true,
       });
 
-      await anon.goto(`/overlay/fixtures/${clockRig.fixtureId}?style=bug`);
+      await anon.goto(`/overlay/fixtures/${clockRig.fixtureId}`);
       await expect
         .poll(async () => ((await clockCell.count()) > 0 ? (await clockCell.innerText()).trim() : ""), {
           timeout: 60_000,
@@ -1817,7 +1824,18 @@ test.describe("overlay clock holds when paused (*.clock)", () => {
 });
 
 /**
- * W2 TASK 3 — the cricket bar's SECOND BAND, in a browser and in CI.
+ * The cricket design's cards carry their phase as the shell's class (`CardShell`: `cx-phase-in|hold|out`), not `data-phase`
+ * (T6b step 5). `cardPhaseOf` answers the phase of the card a locator names — null when no such card is on air.
+ */
+const IN_HOLD = /\bcx-phase-hold\b/;
+const cardPhaseOf = async (l: Locator): Promise<string | null> =>
+  (await l.count()) === 0 ? null : ((await l.getAttribute("class")) ?? "").match(/\bcx-phase-(\w+)\b/)?.[1] ?? null;
+
+/**
+ * W2 TASK 3 — the cricket bar's SECOND BAND, in a browser and in CI. Since the per-sport overlay plan T1 the bar is
+ * gone; T1 left cricket the corner bug, whose footer carried the crease's STRIKER alone (R2005 change 12,
+ * `overlay-bug.tsx`). T6b step 5 gave cricket its OWN design: the crease is now the strip's batters, plate and bowler
+ * (`designs/cricket/strip.tsx`), so this reads the strip — the striker, his figures, the bowler's analysis.
  *
  * Its own describe and its own rig, for the reason the moments describe states:
  * this file is serial and a test above decides the shared hockey fixture.
@@ -1843,69 +1861,38 @@ test.describe("cricket crease band (W2 Task 3)", () => {
     }
   });
 
-  test("the band names both batters and the bowler, through the consent resolver", async ({
+  test("the strip names the striker, with figures, through the consent resolver", async ({
     browser,
   }) => {
     test.setTimeout(120_000);
     const anon = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${cricket.fixtureId}?style=bar`);
-      const band = anon.locator('[data-testid="ovl-detail"]');
-      await expect(band).toBeVisible({ timeout: 30_000 });
+      await anon.goto(`/overlay/fixtures/${cricket.fixtureId}`);
+      const strip = anon.getByTestId("cricket-strip");
+      await expect(strip).toBeVisible({ timeout: 30_000 });
 
-      // The seed's over is a single, a four, a wide, then a bowled — so by the
-      // time this reads, one batter is out and the incoming one is at the
-      // crease. FIGURES, not just a name: "N (M)" is what the band is FOR, and
-      // a test that only saw a name would pass on a band that lost its
-      // arithmetic. `(` is the cheapest witness of the figures' shape that
-      // cannot be satisfied by a bare name.
-      await expect(band).toContainText("(");
+      // The seed's over is a single, a four, a wide, then a bowled — so by the time this reads, one batter is out and the
+      // incoming one is at the crease, on strike: exactly one batter row carries the strike. FIGURES, not just a name: "N (M)"
+      // is what the row is FOR, and a test that only saw a name would pass on a row that lost its arithmetic.
+      const striker = strip.locator('[data-testid="cricket-batter"][data-on-strike="1"]');
+      await expect(striker, "exactly one batter is on strike").toHaveCount(1);
+      await expect(striker.getByTestId("cricket-runs")).toHaveText(/^\d+$/);
+      await expect(striker.getByTestId("cricket-balls")).toHaveText(/^\(\d+\)$/);
+      // The bowler's analysis: the bar drew it, the bug never did (R2005 change 12), the strip does — wickets-runs (overs).
+      await expect(strip.getByTestId("cricket-figures"), "the bowler's figures").toHaveText(/^\d+-\d+ \(\d+(\.\d+)?\)$/);
 
-      // The bowler's analysis, four numbers joined by hyphens (O-M-R-W). Pinned
-      // as a SHAPE rather than as "0.4-0-12-1", which would freeze this seed's
-      // arithmetic into a test about rendering.
-      await expect(band).toContainText(/\d+(\.\d)?-\d+-\d+-\d+/);
-
-      // A NAME REACHED AIR. Deliberately NOT "the name is masked": this rig's
-      // division sets no youth flag and no display policy, so the consent
-      // resolver's correct answer here IS the full name, and a test asserting
-      // initials would assert a policy this fixture does not have. What the
-      // band owes is that people appear at all — the resolver being the route
-      // is pinned by `recent.test.ts`, which drives it against the real one.
-      await expect(band).toContainText(/Bat \d+ /);
+      // A NAME REACHED AIR. Deliberately NOT "the name is masked": this rig's division sets no youth flag and no display
+      // policy, so the consent resolver's correct answer here IS the full name, and a test asserting a mask would assert a
+      // policy this fixture does not have. The design draws it initial + surname (R22, `designs/cricket/names.ts`): the
+      // seed's "Bat 3 <tag>" reads "B. 3 <tag>". What the strip owes is that people appear at all — the resolver being the
+      // route is pinned by `recent.test.ts`, which drives it against the real one.
+      await expect(striker.getByTestId("cricket-batter-name")).toHaveText(/^B\. \d+ /);
+      await expect(strip.getByTestId("cricket-batters")).toContainText(/B\. \d+ /);
     } finally {
       await anon.context().close();
     }
   });
 
-  // R2007 decision 2 (spec 2026-10-15 §4.4): `?template=` names the template and `?style=` stays its alias for every
-  // OBS URL written before it. Cricket because its default is `bar`, so `?template=bug` is a choice the route has to
-  // HONOUR rather than one it lands on by default — the hockey rig above opens on `bug` either way.
-  test("?template= picks the template; ?style= is the alias; an unknown template never falls through to style", async ({
-    browser,
-  }) => {
-    test.setTimeout(120_000);
-    const anon = await anonPage(browser);
-    const root = anon.locator('[data-testid="ovl-root"]');
-    try {
-      const cases: [string, "bar" | "bug"][] = [
-        ["", "bar"], // the sport default — the positive pair for every row below
-        ["?template=bug", "bug"],
-        ["?style=bar", "bar"],
-        ["?style=bug", "bug"],
-        ["?template=bug&style=bar", "bug"],
-        ["?template=nonsense&style=bug", "bar"],
-      ];
-      for (const [query, want] of cases) {
-        const res = await anon.goto(`/overlay/fixtures/${cricket.fixtureId}${query}`);
-        expect(res?.status(), query || "(no query)").toBe(200);
-        await expect(root, query || "(no query)").toHaveAttribute("data-style", want);
-      }
-      console.log(`template query cases: ${cases.length}`);
-    } finally {
-      await anon.context().close();
-    }
-  });
 });
 
 /**
@@ -1923,7 +1910,7 @@ test.describe("cricket end-of-over card (EOO)", () => {
   const EOO_BEAT_MS = OVERLAY_MOMENT_FOLD_MS * 2 + END_OF_OVER_HOLD_MS;
   const EOO_CYCLE_MS = EOO_BEAT_MS * 2;
 
-  test("completing an over while open raises ovl-end-of-over; remount does not replay it", async ({
+  test("completing an over while open raises the end-of-over card (cricket-over-card); remount does not replay it", async ({
     browser,
   }) => {
     test.setTimeout(EOO_CYCLE_MS * 5 + 180_000);
@@ -1937,15 +1924,14 @@ test.describe("cricket end-of-over card (EOO)", () => {
     const ownerPage = await owner.newPage();
     const { rig, striker, nonStriker, bowler } = await seedCricketOverlayFreshOver(ownerPage);
 
+    // ONE page since the per-sport overlay plan T1: the second (`?style=bug`) page proved the card raised on the bug as
+    // well as the bar, and with one design per sport both pages drew the same thing. T6b step 5: cricket's card is the
+    // design's own (`cricket-over-card`, `designs/cricket/over-card.tsx`), its phase the shell's class `cx-phase-<phase>`.
     const anon = await anonPage(browser);
-    const anonBug = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
-      await anonBug.goto(`/overlay/fixtures/${rig.fixtureId}?style=bug`);
-      await expect(anonBug.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
-      const eoo = anon.locator('[data-testid="ovl-end-of-over"]');
-      const eooBug = anonBug.locator('[data-testid="ovl-end-of-over"]');
+      await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
+      const eoo = anon.getByTestId("cricket-over-card");
 
       const watchUntil = Date.now() + CYCLE_MS * 2;
       while (Date.now() < watchUntil) {
@@ -1964,24 +1950,20 @@ test.describe("cricket end-of-over card (EOO)", () => {
         });
       }
 
-      await expect(eoo).toHaveAttribute("data-phase", "hold", { timeout: 30_000 });
-      await expect(eoo, "fine scoring must paint the full split card, not compact").toHaveAttribute(
-        "data-variant",
-        "full",
-      );
-      // Bug theme shares the same `.ovl-end-of-over*` CSS block and moment
-      // data on purpose (`_THEMES.md` §4, "the bar and the bug are twins") —
-      // prove it actually raises there too, not just on the bar.
-      await expect(eooBug).toHaveAttribute("data-phase", "hold", { timeout: 5_000 });
+      await expect(eoo).toHaveClass(IN_HOLD, { timeout: 30_000 });
+      // The legacy card's `data-variant="full"` (the split card, not compact) is the design's cells now: the engine states
+      // the bowler who finished the over and the score after it, so both cells are BUILT (a figure it did not state is a
+      // cell that is not built, never a dash). The over's own runs are the sent balls' bat runs: all dots, so "0".
+      await expect(eoo.locator('[data-testid="cricket-card-cell"][data-cell="bowler"]'), "fine scoring must paint the bowler's cell").toHaveCount(1);
+      await expect(eoo.locator('[data-testid="cricket-card-cell"][data-cell="score"]'), "and the score's").toHaveCount(1);
+      await expect(eoo.getByTestId("cricket-over-runs-n")).toHaveText("0");
+      await expect(eoo.getByTestId("cricket-over-chip"), "one chip per ball of the over").toHaveCount(6);
       await expect(eoo, "end-of-over must leave the air").toHaveCount(0, {
         timeout: EOO_CYCLE_MS + CYCLE_MS,
       });
-      await expect(eooBug, "bug theme's end-of-over must leave the air too").toHaveCount(0, {
-        timeout: EOO_CYCLE_MS + CYCLE_MS,
-      });
 
-      await anon.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
       const remountUntil = Date.now() + CYCLE_MS * 3;
       while (Date.now() < remountUntil) {
         expect(await eoo.count(), "OBS remount must not replay a closed over").toBe(0);
@@ -1989,7 +1971,6 @@ test.describe("cricket end-of-over card (EOO)", () => {
       }
     } finally {
       await anon.context().close();
-      await anonBug.context().close();
       await owner.close();
     }
   });
@@ -1998,19 +1979,21 @@ test.describe("cricket end-of-over card (EOO)", () => {
 /**
  * R4 sponsors on stream, S15 — the break card on OBS (no `host`: F4, the overlay every OBS user adds), driven by the
  * real ledger and the real served plan. Expectations are DECLARATIONS: the break's size is the engine module's own
- * `naturalBreaks`, its style and hold `SPONSOR_STYLE_BY_SIZE[size]`, the first card the heavier tier by
+ * `naturalBreaks`, its hold `SPONSOR_HOLD_MS_BY_SIZE[size]` and its look the card's tier's (`SPONSOR_STYLE_BY_TIER`,
+ * per-sport overlay T4), the first card the heavier tier by
  * `SPONSOR_TIER_WEIGHTS` (P7), the cooldown `SPONSOR_COOLDOWN_MS`.
  *
- * TIME: OBS polls (`POLL_MS`), and the cooldown is judged on the EVENTS' server time (`sponsor-plan.ts`, the planner
- * compares the breaks' `at`), so `page.clock` cannot move it — the page's clock is not the planner's. The second over is
- * bowled at once, so it lands inside the cooldown by construction (asserted, not assumed); the positive pair (a break
- * past the cooldown gets a card) is the planner's unit tests', where the clock is the test's.
+ * TIME: OBS reads by push since per-sport overlay T2 (one read per pushed change, no poll; each change within
+ * `PUSH_STEP_MS`), and the cooldown is judged on the EVENTS' server time (`sponsor-plan.ts`, the planner compares the
+ * breaks' `at`), so `page.clock` cannot move it — the page's clock is not the planner's. The second over is bowled at
+ * once, so it lands inside the cooldown by construction (asserted, not assumed); the positive pair (a break past the
+ * cooldown gets a card) is the planner's unit tests', where the clock is the test's.
  *
  * "A score cuts the card" runs on the PAGE's clock (`page.clock`, installed before the page loads, paused once it has):
- * the poll interval and every queue timer are fake, so the test steps time and nothing moves between steps. A score
- * sent during the hold reaches the page on the next poll, and with the clock paused the only way the card can leave
- * `hold` is that poll's data. The hold cannot run out on its own. The seam drives the same cut through the real
- * reducer (`server/sponsors/__tests__/seam.test.ts`).
+ * every queue timer is fake, so the test steps time and nothing moves between steps. A score sent during the hold
+ * reaches the page by its push, which brings ONE read and needs no page time at all; with the clock paused the only way
+ * the card can leave `hold` is that read's data. The hold cannot run out on its own. The seam drives the same cut
+ * through the real reducer (`server/sponsors/__tests__/seam.test.ts`).
  */
 test.describe("R4 sponsors: the break card on OBS", () => {
   const CYCLE_MS = OVERLAY_MOMENT_FOLD_MS * 2 + OVERLAY_MOMENT_HOLD_MS;
@@ -2058,12 +2041,14 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     return ids;
   }
 
-  test("cricket, Busy: the over's break airs the heavier tier as a lower third AFTER the end-of-over card; a second over inside the cooldown airs its end-of-over card and no sponsor card", async ({
+  test("cricket, Busy: the over's break airs the heavier tier in its tier's look AFTER the end-of-over card; a second over inside the cooldown airs its end-of-over card and no sponsor card", async ({
     browser,
   }) => {
-    const look = SPONSOR_STYLE_BY_SIZE[sizeOf("cricket", "over_end")];
-    // Two overs, each: a poll to reach the page, the end-of-over card's two beats, and a card's showing.
-    const OVER_MS = POLL_MS + EOO_CYCLE_MS + cardCycle(look.holdMs);
+    // The heavier tier takes the rotation's first turn (P7); T4: the look is its tier's, the hold the over's end's size's.
+    const heavierTier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? "title" : "gold";
+    const look = { style: SPONSOR_STYLE_BY_TIER[heavierTier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("cricket", "over_end")] };
+    // Two overs, each: a push to reach the page, the end-of-over card's two beats, and a card's showing.
+    const OVER_MS = PUSH_STEP_MS + EOO_CYCLE_MS + cardCycle(look.holdMs);
     test.setTimeout(SEED_MS + 2 * OVER_MS + 60_000);
     // Empty storage: see the EOO describe (a bare context inherits the shared Pro session and its requests 401).
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
@@ -2078,14 +2063,15 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       { name: `Ridge Gold ${rig.fixtureId.slice(0, 6)}`, tier: "gold", url: "https://ridge-gold.example/" },
     ]);
     expect(SPONSOR_TIER_WEIGHTS.title, "premise (D9): the tiers are not tied").not.toBe(SPONSOR_TIER_WEIGHTS.gold);
-    const heavier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? "title" : "gold";
+    const heavier = heavierTier;
 
     const anon = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
       const card = anon.getByTestId("ovl-sponsor-card");
-      const eoo = anon.getByTestId("ovl-end-of-over");
+      // Cricket's own over card (T6b step 5), the phase on its shell's class.
+      const eoo = anon.getByTestId("cricket-over-card");
       expect(await card.count(), "no card before the first break").toBe(0);
 
       const over = async (n: number, pair: [string, string], by: string) => {
@@ -2099,13 +2085,13 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
       // --- Over 1: the end-of-over card, then the sponsor's.
       const firstBreakAt = await over(0, [striker, nonStriker], bowler);
-      await expect(eoo, "the end-of-over card goes first (spec §3.4)").toHaveAttribute("data-phase", "hold", { timeout: POLL_MS + 15_000 });
+      await expect(eoo, "the end-of-over card goes first (spec §3.4)").toHaveClass(IN_HOLD, { timeout: PUSH_STEP_MS + 15_000 });
       expect(await card.count(), "never beside it").toBe(0);
       await expect(card, "the break card follows it").toHaveAttribute("data-phase", "hold", {
         timeout: EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
       await expect(eoo, "and the end-of-over card is gone by then").toHaveCount(0);
-      await expect(card, "in the style its break's size declares").toHaveAttribute("data-style", look.style);
+      await expect(card, "in its tier's look (T4)").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
       await expect(card, "the heavier tier airs first (D9 weights)").toHaveAttribute("data-tier", heavier);
       const plan = await servedPlan(anon, rig.fixtureId);
@@ -2119,7 +2105,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       // --- Over 2, at once: the batters changed ends (Law 17.1), another bowler. Inside the cooldown.
       const secondBreakAt = await over(1, [nonStriker, striker], other!.person_id);
       expect(secondBreakAt - firstBreakAt, "premise: the second break is inside the cooldown").toBeLessThan(SPONSOR_COOLDOWN_MS);
-      await expect(eoo, "premise: the page DID see the second over").toHaveAttribute("data-phase", "hold", { timeout: POLL_MS + 15_000 });
+      await expect(eoo, "premise: the page DID see the second over").toHaveClass(IN_HOLD, { timeout: PUSH_STEP_MS + 15_000 });
       // Watch both of its beats and the slot a card would take after them.
       const watchUntil = Date.now() + EOO_CYCLE_MS + cardCycle(look.holdMs);
       let watched = 0;
@@ -2139,22 +2125,27 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     }
   });
 
-  test("cricket, page clock: a six during the card's hold cuts it — the card folds out on the poll that brings the six, with no time passing", async ({
+  test("cricket, page clock: a six during the card's hold cuts it — the card folds out on the read the six's push brings, with no time passing", async ({
     browser,
   }) => {
-    const look = SPONSOR_STYLE_BY_SIZE[sizeOf("cricket", "over_end")];
+    // The one ticked card is the title (T4: its look, the banner); the hold the over's end's size's.
+    const look = { style: SPONSOR_STYLE_BY_TIER.title, holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("cricket", "over_end")] };
     // One step is a FIFTH of the fold, the shortest phase, so every queue timer is re-armed (React's effect, real
     // time) before its own deadline comes up: no phase is skipped and no deadline drifts.
     const STEP_MS = OVERLAY_MOMENT_FOLD_MS / 5;
-    // The card holds from (the poll that brought the over) + the end-of-over card's two beats + its own fold in. The
-    // NEXT poll must land inside that hold, or the score cannot reach the card in time. These are the declared constants.
+    // The card holds from the read that brought the over + the end-of-over card's two beats + its own fold in. The
+    // six's push needs no page time (per-sport overlay T2: one read per pushed change, no poll), so it lands inside that
+    // hold by construction — the premise is asserted below on the card's phase at the moment the six is sent.
     const holdFrom = EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS;
-    expect(POLL_MS, "premise: the next poll lands after the card's hold begins").toBeGreaterThan(holdFrom + 2 * STEP_MS);
-    expect(POLL_MS, "premise: and before the hold runs out").toBeLessThan(holdFrom + look.holdMs - 2 * STEP_MS);
-    // Real time is the seed and the steps' round trips (fake time costs nothing): a bounded number of steps, each one
-    // CDP round trip, plus the waits for two fetches to render.
-    const MAX_STEPS = Math.ceil((2 * POLL_MS) / STEP_MS) + 20;
-    test.setTimeout(SEED_MS + MAX_STEPS * 250 + 60_000);
+    // The rig's toss opener ("… won the toss and elected to bat") is on air when the clock stops: it is the queue's
+    // first moment, and the end-of-over card waits behind it. Its hold is fake time, so it is stepped out like every
+    // other phase (T2 review I1: with no step the end-of-over card never mounted). At most one whole toss card.
+    const tossCycle = cardCycle(OVERLAY_TOSS_HOLD_MS);
+    // Real time is the seed and the steps' round trips (fake time costs nothing): the steps through the toss card, the
+    // end-of-over beats to the card's hold, and through its fold out, each one CDP round trip, plus the waits for the
+    // reads to render.
+    const MAX_STEPS = Math.ceil((tossCycle + holdFrom + OVERLAY_MOMENT_FOLD_MS) / STEP_MS) + 20;
+    test.setTimeout(SEED_MS + MAX_STEPS * 250 + 2 * PUSH_STEP_MS + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     const { rig, striker, nonStriker, bowler } = await seedCricketOverlayFreshOver(ownerPage);
@@ -2165,28 +2156,35 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
     const anon = await anonPage(browser);
     try {
-      // Counts the stage's poll requests in the page, so a step knows at once whether its timers fired a poll.
-      // `window.fetch` is wrapped before any app code runs. The count is read in the page, never off a network event
-      // that could arrive after the step.
-      const pollPath = `/api/v1/public/fixtures/${rig.fixtureId}/overlay`;
+      // Counts the stage's overlay READS in the page — one per join and one per pushed change since T2, never a timed
+      // one. `window.fetch` is wrapped before any app code runs. The count is read in the page, never off a network
+      // event that could arrive late.
+      const readPath = `/api/v1/public/fixtures/${rig.fixtureId}/overlay`;
       await anon.addInitScript((path: string) => {
-        const w = window as unknown as { __ovlPolls: number; fetch: typeof fetch };
-        w.__ovlPolls = 0;
+        const w = window as unknown as { __ovlReads: number; fetch: typeof fetch };
+        w.__ovlReads = 0;
         const real = w.fetch.bind(window);
         w.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-          if (new URL(url, location.href).pathname === path) w.__ovlPolls += 1;
+          if (new URL(url, location.href).pathname === path) w.__ovlReads += 1;
           return real(input, init);
         };
-      }, pollPath);
-      const polls = () => anon.evaluate(() => (window as unknown as { __ovlPolls: number }).__ovlPolls);
+      }, readPath);
+      const reads = () => anon.evaluate(() => (window as unknown as { __ovlReads: number }).__ovlReads);
       const fakeNow = () => anon.evaluate(() => Date.now());
+      // The page must have a channel: without one nothing reaches it after its first read (no poll since T2).
+      const watch = await watchFixtureRealtime(anon, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
       await anon.clock.install();
-      await anon.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
+      test.skip(!(await realtimeJoined(watch, "page clock")), "no realtime channel joined (declared above): the six could never reach the page");
+      // The join's own read lands before anything is counted, so the counts below are the pushes' alone.
+      await expect(anon.getByTestId("ovl-root"), "the page reports its channel joined").toHaveAttribute("data-transport", /^(realtime|bridge)$/, { timeout: 15_000 });
+      await expect.poll(reads, { message: "the join read", timeout: PUSH_STEP_MS }).toBeGreaterThanOrEqual(1);
       await anon.clock.pauseAt((await fakeNow()) + 1_000);
       const card = anon.getByTestId("ovl-sponsor-card");
-      const eoo = anon.getByTestId("ovl-end-of-over");
+      // Cricket's own over card (T6b step 5): its phase is the shell's class, the sponsor card's is `data-phase`.
+      const eoo = anon.getByTestId("cricket-over-card");
       const phaseOf = async (l: Locator) => ((await l.count()) === 0 ? null : l.getAttribute("data-phase"));
       let steps = 0;
       const step = async () => {
@@ -2194,15 +2192,19 @@ test.describe("R4 sponsors: the break card on OBS", () => {
         await anon.clock.runFor(STEP_MS);
       };
 
-      // --- The over, bowled with the page's clock stopped; the next poll brings it.
+      // --- The over, bowled with the page's clock stopped; its pushes bring its reads with no page time (zero steps).
+      const beforeOver = await reads();
       for (let ballInOver = 1; ballInOver <= 6; ballInOver += 1) {
         await sendEvent(ownerPage.request, rig.fixtureId, "cricket.ball", {
           over: 0, ballInOver, striker, nonStriker, bowler, runs: { bat: 0 },
         });
       }
-      const beforeOver = await polls();
-      while ((await polls()) === beforeOver) await step();
-      await expect(eoo, "the poll brings the over: its end-of-over card folds in, the clock still stopped").toHaveAttribute("data-phase", "in", { timeout: 15_000 });
+      await expect.poll(reads, { message: "the over's pushes bring reads, with the clock stopped", timeout: PUSH_STEP_MS }).toBeGreaterThan(beforeOver);
+      expect(steps, "a push needs no page time: no step was taken to read the over").toBe(0);
+      // The READ needed no page time; the end-of-over card's ENTRY does — it queues behind the toss opener, whose hold
+      // is page time (T2 review I1). Stepped until it is in, within the step budget.
+      while ((await cardPhaseOf(eoo)) !== "in") await step();
+      await expect(eoo, "the over's end-of-over card folds in").toHaveClass(/\bcx-phase-in\b/);
       expect(await card.count(), "no card beside the end-of-over card").toBe(0);
 
       // --- Step through the end-of-over card's beats to the sponsor card's hold.
@@ -2211,25 +2213,24 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       await expect(card, "the card on air is the over's (its declared style)").toHaveAttribute("data-style", look.style);
 
       // --- A six off the next over's first ball (Law 17.1: the batters changed ends; Law 17.6: another bowler).
-      // `sendEvent` throws on anything but a 201 with an event id.
+      // Premise, replacing the poll era's "held steps": the card IS holding when the six is sent, and the read count is
+      // taken before it, because the push may land before `sendEvent` even returns. `sendEvent` throws on anything but a
+      // 201 with an event id.
+      expect(await phaseOf(card), "premise: the card is holding when the six is sent").toBe("hold");
+      const beforeSix = await reads();
+      const stepsBeforeSix = steps;
       await sendEvent(ownerPage.request, rig.fixtureId, "cricket.ball", {
         over: 1, ballInOver: 1, striker: nonStriker, nonStriker: striker, bowler: other!.person_id, runs: { bat: 6 }, boundary: 6,
       });
-      const beforeSix = await polls();
-      let held = 0;
-      while ((await polls()) === beforeSix) {
-        expect(await phaseOf(card), "premise: the card is still holding when the next poll fires").toBe("hold");
-        held += 1;
-        await step();
-      }
-      console.log(`score-cut: ${held} held steps before the poll`);
-      expect(held, "anti-vacuity: the card held across steps before the poll").toBeGreaterThan(0);
+      await expect.poll(reads, { message: "the six's push brings a read, with the clock stopped", timeout: PUSH_STEP_MS }).toBeGreaterThan(beforeSix);
+      expect(steps, "a push needs no page time: no step was taken to read the six").toBe(stepsBeforeSix);
       const cutAt = await fakeNow();
-      expect(cutAt - holdSeenAt, "the poll fired inside the card's declared hold").toBeLessThan(look.holdMs - STEP_MS);
+      expect(cutAt - holdSeenAt, "the read landed inside the card's declared hold").toBeLessThan(look.holdMs - STEP_MS);
 
-      // --- With the clock stopped, the poll's data alone folds the card out. No timer can.
-      await expect(card, "the score cuts the card: it folds out on the poll's data").toHaveAttribute("data-phase", "out", { timeout: 15_000 });
+      // --- With the clock stopped, the read's data alone folds the card out. No timer can.
+      await expect(card, "the score cuts the card: it folds out on the read's data").toHaveAttribute("data-phase", "out", { timeout: 15_000 });
       expect(await fakeNow(), "and no page time passed: the fold is the data's doing, not the hold running out").toBe(cutAt);
+      expect(await reads(), "the six's push brought exactly ONE read").toBe(beforeSix + 1);
       // Final review S15 m2: the fold out is STEPPED like every phase above (one jump of a whole fold could pass the
       // fold's deadline before React re-armed its timer), until the card is gone: never before its fold, and within a
       // fold plus two steps (the step the deadline lands in, and one for the render to land). Re-review N3: the loop is
@@ -2245,6 +2246,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       const goneAfter = (await fakeNow()) - cutAt;
       expect(goneAfter, "the card stayed for its whole fold").toBeGreaterThanOrEqual(OVERLAY_MOMENT_FOLD_MS);
       expect(goneAfter, "and was gone one fold later").toBeLessThanOrEqual(OVERLAY_MOMENT_FOLD_MS + 2 * STEP_MS);
+      // No timed read on any host (T2): the page time the fold took fired every queue timer, and none of them read.
+      expect(await reads(), "page time passing brought no read: still the six's one").toBe(beforeSix + 1);
     } finally {
       await anon.context().close();
       await owner.close();
@@ -2252,25 +2255,26 @@ test.describe("R4 sponsors: the break card on OBS", () => {
   });
 
   test("volleyball, Busy: a set's end airs a banner", async ({ browser }) => {
-    const look = SPONSOR_STYLE_BY_SIZE[sizeOf("volleyball", "set_end")];
-    // A poll to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
-    test.setTimeout(SEED_MS + POLL_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
+    // The one ticked card is a gold (no title card, so the rotation's turn; T4: gold's look, the banner); a set end's hold.
+    const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("volleyball", "set_end")] };
+    // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
+    test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const ownerPage = await owner.newPage();
     const rig = await seedUndoOverlayFixture(ownerPage, { sportKey: "volleyball", variantKey: "indoor", entrantKind: "team", prefix: "ovlspvb" });
     const [goldId] = await sponsorsOn(ownerPage, rig.orgId, [{ name: `Net Gold ${rig.fixtureId.slice(0, 6)}`, tier: "gold", url: "https://net-gold.example/" }]);
     const anon = await anonPage(browser);
     try {
-      await anon.goto(`/overlay/fixtures/${rig.fixtureId}?style=bar`);
+      await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
       await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
       const card = anon.getByTestId("ovl-sponsor-card");
       expect(await card.count(), "no card before the set ends").toBe(0);
       // Indoor set 1 is to 25 (setbased/volleyball.ts): one summary closes it, and the closed set opens set_end.
       await sendEvent(ownerPage.request, rig.fixtureId, "volleyball.set.summary", { home: 25, away: 20 });
       await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
-        timeout: POLL_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
+        timeout: PUSH_STEP_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
-      await expect(card, "a major break's style").toHaveAttribute("data-style", look.style);
+      await expect(card, "the gold card's tier look").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
       const plan = await servedPlan(anon, rig.fixtureId);
       expect(plan.airings.map((a) => [a.breakKind, a.cardId, a.style])).toEqual([["set_end", goldId, look.style]]);
@@ -2281,186 +2285,6 @@ test.describe("R4 sponsors: the break card on OBS", () => {
   });
 });
 
-test.describe("§1's name ladder on the bar (W2-F45)", () => {
-  // "Team names never wrap and never truncate on the overlay… a name longer
-  // than the cell can hold at 45 px falls to the entrant's short name, then to
-  // the three-letter code; this is the only size step." (`_THEMES.md` §1.)
-  //
-  // W1 rendered `side.name` unconditionally and the ladder was never built.
-  //
-  // BOTH SIDES ARE LONG, AND THAT IS THE WHOLE FIXTURE. Measured on the
-  // pre-fix build at 1920×1080, one long name and one short one does NOT
-  // reproduce anything: the team cells are `flex: 1 1 auto`, so the long side
-  // simply GROWS (297→1506) and the short side shrinks to its own content
-  // (1506→1708). Nothing spills and every assertion below would pass on the
-  // defect. It is when BOTH bases exceed the bar that the cells shrink and the
-  // unshrinkable names overflow them — pre-fix, measured:
-  //
-  //   home cell  297→1062   home name 339→1438   home score 1462→1501
-  //   away cell 1062→1708   away name 1104→2000  brand      1708→1848
-  //
-  // — the home score painted inside the away cell, and the away name ran 80 px
-  // past the canvas, across the brand mark. That is the defect, and it took a
-  // measurement to find the fixture that shows it.
-  //
-  // ONLY A BROWSER CAN SEE THIS. `apps/web` vitest is `environment: "node"`:
-  // `pickNameRung` is arithmetic and is unit-tested, the probes are asserted in
-  // the markup, and the MEASUREMENT — the thing the ladder actually is — has no
-  // other gate than this one.
-  const HOME_LONG = "Royal Kingsbridge & Wandsworth Wanderers Athletic Club Reserves"; // ROY
-  const AWAY_LONG = "Northbridge Athletic & Riverside Wanderers Reserve XI"; // NOR
-  let crowded: OverlayRig;
-  let roomy: OverlayRig;
-
-  /** Renames both entrants BEFORE anything reads the public row.
-   *  `getPublicFixture` is `unstable_cache`-wrapped at 30 s and the overlay page
-   *  takes its entrant names from it, so a rename after the first read is
-   *  invisible for up to half a minute — which is how the rig's `stream_url`
-   *  write first failed. */
-  async function named(browser: Browser, home: string, away: string): Promise<OverlayRig> {
-    const owner = await browser.newContext();
-    const ownerPage = await owner.newPage();
-    try {
-      const rig = await seedOverlayFixture(ownerPage);
-      for (const [id, name] of [
-        [rig.homeEntrantId, home],
-        [rig.awayEntrantId, away],
-      ] as const) {
-        const res = await apiJson(ownerPage.request, `/api/v1/entrants/${id}`, "PATCH", {
-          display_name: name,
-        });
-        if (res.status >= 300) {
-          throw new Error(`ladder rig: PATCH entrant -> ${res.status} ${JSON.stringify(res.error)}`);
-        }
-      }
-      return rig;
-    } finally {
-      await owner.close();
-    }
-  }
-
-  /** The OBS canvas one-to-one. `anonPage` takes the project's viewport, which
-   *  scales `.ovl-canvas` by `min(vw/1920, vh/1080)` — uniformly, so the ladder
-   *  behaves identically, but every box in a failure message is then in scaled
-   *  px and cannot be read against §3's inset block or against the measurements
-   *  recorded above. Pinned here so the numbers a reader sees are the sheet's. */
-  async function anonAtCanvas(browser: Browser): Promise<Page> {
-    const ctx = await browser.newContext({
-      storageState: { cookies: [], origins: [] },
-      viewport: { width: 1920, height: 1080 },
-    });
-    return ctx.newPage();
-  }
-
-  /** Every non-absolute child of a team cell that paints outside it, described.
-   *  `.ovl-led` is `position: absolute` and is inset deliberately. */
-  async function spill(page: Page, testid: string): Promise<string[]> {
-    return page.evaluate((id) => {
-      const cell = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-      if (!cell) return ["no cell"];
-      const outer = cell.getBoundingClientRect();
-      return [...cell.children]
-        .filter((c) => getComputedStyle(c).position !== "absolute")
-        .map((c) => ({ el: (c as HTMLElement).className, box: c.getBoundingClientRect() }))
-        .filter((c) => c.box.right > outer.right + 1 || c.box.left < outer.left - 1)
-        .map(
-          (c) =>
-            `${c.el} ${Math.round(c.box.left)}→${Math.round(c.box.right)} outside ${Math.round(outer.left)}→${Math.round(outer.right)}`,
-        );
-    }, testid);
-  }
-
-  test.beforeAll(async ({ browser }) => {
-    test.setTimeout(300_000);
-    crowded = await named(browser, HOME_LONG, AWAY_LONG);
-    roomy = await named(browser, "Rye", "Deal Town");
-  });
-
-  test("two names the bar cannot hold BOTH fall to their codes, and nothing leaves its cell", async ({
-    browser,
-  }) => {
-    test.setTimeout(120_000);
-    const anon = await anonAtCanvas(browser);
-    try {
-      await anon.goto(`/overlay/fixtures/${crowded.fixtureId}?style=bar`);
-      const home = anon.locator('[data-testid="ovl-side-home"] [data-testid="ovl-team-name"]');
-      const away = anon.locator('[data-testid="ovl-side-away"] [data-testid="ovl-team-name"]');
-      await expect(home).toBeVisible({ timeout: 30_000 });
-
-      // THE DEFECT ITSELF, FIRST. Run against the pre-fix build this prints,
-      // verbatim, for the home row:
-      //   ovl-team-name  339→1438 outside 297→1062
-      //   ovl-team-score 1462→1501 outside 297→1062
-      // — the name 376 px past its cell and the score painted inside the AWAY
-      // cell. The away row is the same story one worse (name 1104→2000, across
-      // the brand at 1708 and off the 1920 canvas); it is not reached because
-      // the home row fails first.
-      for (const row of ["ovl-side-home", "ovl-side-away"]) {
-        expect(await spill(anon, row), `${row}: content painted outside its cell`).toEqual([]);
-      }
-      // THE VACUITY GUARD, ON BOTH SIDES. If either name fitted, the step
-      // below would pass on a bar with no ladder at all — which is exactly what
-      // an earlier draft of this test did. Read from the page: the full name's
-      // own probe against the room its cell gives it.
-      //
-      // AFTER the spill check, deliberately. On a build with no ladder the name
-      // box cannot shrink, so `available` degenerates to the full width and this
-      // guard fires too — with a message blaming the FIXTURE for a defect in the
-      // CODE. Ordered this way the reader gets the boxes first (AGENTS.md 20:
-      // two error lines, one event, and the misleading one must not come first).
-      for (const row of ["ovl-side-home", "ovl-side-away"]) {
-        const m = await anon.evaluate((id) => {
-          const box = document.querySelector<HTMLElement>(`[data-testid="${id}"] .ovl-team-name`);
-          const probe = box?.querySelector<HTMLElement>(".ovl-team-name-probe");
-          if (!box || !probe) return null;
-          const next = box.nextElementSibling as HTMLElement | null;
-          const gap = parseFloat(getComputedStyle(box.parentElement!).columnGap) || 0;
-          const slack =
-            next === null
-              ? 0
-              : next.getBoundingClientRect().left - box.getBoundingClientRect().right - gap;
-          return {
-            full: probe.getBoundingClientRect().width,
-            available: box.getBoundingClientRect().width + Math.max(0, slack),
-          };
-        }, row);
-        expect(m, `${row}: the probes are not in the DOM — the ladder is not mounted`).not.toBeNull();
-        expect(
-          m!.full,
-          `${row}: the full name fits in ${Math.round(m!.available)}px — this fixture cannot witness the step down`,
-        ).toBeGreaterThan(m!.available);
-      }
-
-      // The step itself, on both sides and to DIFFERENT codes — one row cannot
-      // witness a per-side ladder.
-      await expect(home).toHaveText("ROY", { timeout: 15_000 });
-      await expect(away).toHaveText("NOR");
-
-    } finally {
-      await anon.context().close();
-    }
-  });
-
-  test("names that FIT are left exactly as they are — the bar does not code everything", async ({
-    browser,
-  }) => {
-    // The positive pair, and it is not optional: every assertion in the test
-    // above is satisfied by a bar that renders three letters unconditionally.
-    // "Rye" is also its own three letters in a different case, so this pins
-    // that a name which fits is not upper-cased on the way through.
-    test.setTimeout(120_000);
-    const anon = await anonAtCanvas(browser);
-    try {
-      await anon.goto(`/overlay/fixtures/${roomy.fixtureId}?style=bar`);
-      const home = anon.locator('[data-testid="ovl-side-home"] [data-testid="ovl-team-name"]');
-      const away = anon.locator('[data-testid="ovl-side-away"] [data-testid="ovl-team-name"]');
-      await expect(home).toHaveText("Rye", { timeout: 30_000 });
-      await expect(away).toHaveText("Deal Town");
-      for (const row of ["ovl-side-home", "ovl-side-away"]) {
-        expect(await spill(anon, row), `${row}: content painted outside its cell`).toEqual([]);
-      }
-    } finally {
-      await anon.context().close();
-    }
-  });
-});
+// "§1's name ladder on the bar (W2-F45)" lived here: two tests on `.ovl-team-name` and its probes, the bar's full-name
+// cell. The bar is gone (per-sport overlay T1) and with it the only surface that drew a full team name; the bug draws
+// the entrant's code, whose fit (`.ovl-bug-code`, `codeFitScale`) `overlay-gallery.spec.ts` measures in every cell.

@@ -26,8 +26,9 @@ import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { SIGNAL_SPONSOR_START, sponsorLine } from "@/lib/overlay-compositor";
-import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type BreakOpened } from "@/lib/sponsor-plan";
+import { SCENE_CAROUSEL_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type BreakOpened } from "@/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "@/lib/sponsor-tiers";
+import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
 import { CAROUSEL_INITIAL, CAROUSEL_STYLE, carouselLines, carouselStep } from "@/components/overlay/sponsor-card";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
@@ -71,6 +72,10 @@ const OVER_END = "over_end";
 /** A stream code's alphabet (Crockford base32, lower case), as the key test writes codes. */
 const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
 const DECLARED_KINDS = [...new Set(builtinModules.flatMap((m) => (m.naturalBreaks?.kinds ?? []).map((k) => k.kind)))];
+/** A style no sponsor look has: the refused item's style. (Was "chip" until per-sport overlay T4 made the chip a look —
+ *  rebase onto the airtime PR #1339.) Checked against the looks the wire admits before each use. */
+const UNKNOWN_STYLE = "ticker";
+const unknownStylePremise = () => expect(SPONSOR_STYLES as readonly string[], "premise: no look is called this").not.toContain(UNKNOWN_STYLE);
 
 // ---------------------------------------------------------------------------------------------------------------
 // The wire, as the page sends it: the page's own line builder, then the JSON object the report queue posts.
@@ -348,6 +353,31 @@ describe.skipIf(!HAS_DB)("ids (D16, F6): every item's moment id is one the proof
     expect(await recordPhoneAirings(s, coherent, at)).toEqual({ written: 3, refused: 0, why: [], startsWritten: 3 });
     expect((await rowsOf(s.sessionId)).map((r) => r.moment_id).sort()).toEqual([breakId, sponsorMomentId(42, other!), sceneId].sort());
   });
+
+  // Rebase onto the airtime PR #1339 (overlay plan T4b note, airtime whole-branch review I1): since per-sport overlay T4 a
+  // MAJOR break with a ticked title card is a `source = 'title'` assignment (V567), so a title start is a word the wire
+  // carries. The id rule still holds for it: a title start on a carousel id is not coherent.
+  it("a title card's start (source \"title\") at a major break is written, the row taking its assignment's source and the major hold; the same source on a carousel id is invalid_item", async () => {
+    const p = await phoneRig();
+    const s = await liveSession(p);
+    const sponsorId = await p.sponsor("Kestrel Title");
+    const at = new Date();
+    const major = builtinModules.flatMap((m) => m.naturalBreaks?.kinds ?? []).find((k) => k.size === "major");
+    expect(major, "premise: a shipped sport declares a major break").toBeDefined();
+    const momentId = sponsorMomentId(7, major!.kind);
+    await sql`
+      insert into sponsor_assignments (fixture_id, moment_id, org_id, seq, sponsor_id, sponsor_name, position, source, break_kind, style, hold_ms)
+      values (${p.fixtureId}, ${momentId}, ${p.orgId}, 7, ${sponsorId}, 'Kestrel Title', null, 'title', ${major!.kind},
+              ${SPONSOR_STYLE_BY_TIER.title}, ${SPONSOR_HOLD_MS_BY_SIZE.major})`;
+    const title = { ...startOf({ momentId, cardId: sponsorId, breakKind: major!.kind, style: SPONSOR_STYLE_BY_TIER.title, at }), source: "title" };
+    expect(await recordPhoneAirings(s, [title], at)).toEqual({ written: 1, refused: 0, why: [], startsWritten: 1 });
+    const rows = await sql<{ moment_id: string; source: string; hold_ms: number | null }[]>`
+      select moment_id, source, hold_ms from sponsor_airings where session_id = ${s.sessionId}`;
+    expect(rows).toEqual([{ moment_id: momentId, source: "title", hold_ms: SPONSOR_HOLD_MS_BY_SIZE.major }]);
+    const onCarousel = { ...startOf({ momentId: `scene:${SCENE}:7`, cardId: sponsorId, source: "scene", at }), source: "title" };
+    expect(await recordPhoneAirings(s, [onCarousel], at)).toEqual({ written: 0, refused: 1, why: ["invalid_item"], startsWritten: 0 });
+    expect(await rowsOf(s.sessionId), "the incoherent one wrote nothing").toHaveLength(1);
+  });
 });
 
 describe.skipIf(!HAS_DB)("the start budget (D10, F6, R2-3): spent once per start WRITTEN, per session, inside the write", () => {
@@ -404,8 +434,9 @@ describe.skipIf(!HAS_DB)("the start budget (D10, F6, R2-3): spent once per start
       ["a re-sent start", sceneStart(sponsorId, 1, now)],
       ["a clock_skew start", sceneStart(sponsorId, 2, new Date(now.getTime() + AIRING_CLOCK_SKEW_MS + SEC))],
       ["an end", endOf({ momentId: `scene:${SCENE}:1`, at: new Date(now.getTime() + SEC) })],
-      ["a refused item (invalid_item)", { ...sceneStart(sponsorId, 3, now), style: "chip" }],
+      ["a refused item (invalid_item)", { ...sceneStart(sponsorId, 3, now), style: UNKNOWN_STYLE }],
     ];
+    unknownStylePremise();
     let checked = 0;
     for (const [label, item] of cases) {
       const before = w.startSpends(s.sessionId);
@@ -500,7 +531,7 @@ describe.skipIf(!HAS_DB)("sequences: the page's report, through the adapter and 
     const t0 = new Date(now.getTime() - MIN);
     const momentId = sponsorMomentId(9, OVER_END);
     await recordPhoneAirings(s, [breakStart(sponsorId, 9, t0), endOf({ momentId, at: new Date(t0.getTime() + 3 * SEC), cutShort: true })], now);
-    expect(await rowsOf(s.sessionId)).toEqual([expect.objectContaining({ cut_short: true, ended_at: new Date(t0.getTime() + 3 * SEC), hold_ms: SPONSOR_STYLE_BY_SIZE.minor.holdMs })]);
+    expect(await rowsOf(s.sessionId)).toEqual([expect.objectContaining({ cut_short: true, ended_at: new Date(t0.getTime() + 3 * SEC), hold_ms: SPONSOR_HOLD_MS_BY_SIZE.minor })]);
     expect(await creditOf(p.orgId, s.sessionId, momentId)).toEqual({ credited_ms: 3 * SEC, counts_as_shown: true });
   });
 
@@ -649,8 +680,9 @@ describe.skipIf(!HAS_DB)("sequences: the page's report, through the adapter and 
     const batch = [
       endOf({ momentId: sponsorMomentId(20, OVER_END), at: now }),
       sceneStart(sponsorId, 1, now),
-      { ...sceneStart(sponsorId, 2, now), style: "chip" },
+      { ...sceneStart(sponsorId, 2, now), style: UNKNOWN_STYLE },
     ];
+    unknownStylePremise();
     expect(await recordPhoneAirings(s, batch, now)).toEqual({ written: 1, refused: 2, why: ["invalid_item", "no_start"], startsWritten: 1 });
     expect((await rowsOf(s.sessionId)).map((r) => r.moment_id)).toEqual([`scene:${SCENE}:1`]);
   });
@@ -676,7 +708,7 @@ describe.skipIf(!HAS_DB)("aired stays \"any row\" (C1): rotation never reads cre
   const persistAssignment = (orgId: string, fixtureId: string, seq: number, sponsorId: string) => sql`
     insert into sponsor_assignments (fixture_id, moment_id, org_id, seq, sponsor_id, sponsor_name, position, source, break_kind, style, hold_ms)
     values (${fixtureId}, ${sponsorMomentId(seq, OVER_END)}, ${orgId}, ${seq}, ${sponsorId}, 'Acme', ${seq}, 'rotation', ${OVER_END},
-            ${SPONSOR_STYLE_BY_SIZE.minor.style}, ${SPONSOR_STYLE_BY_SIZE.minor.holdMs})`;
+            ${SPONSOR_STYLE_BY_TIER.silver}, ${SPONSOR_HOLD_MS_BY_SIZE.minor})`;
 
   it("assignmentsFor.aired is true for a phone row OPEN, one credited 0 and one credited > 0 (3, counted); an assignment with no row is not aired", async () => {
     const p = await phoneRig();

@@ -14,8 +14,8 @@
 //       (the door that never writes) carries no gold sponsor; org-wide gold and anything scoped to B is refused. A full cycle (four
 //       breaks), the successor deal, an ended complimentary deal, archive and a returning sponsor that airs again.
 //   J3  Pro: title (complimentary), gold (paid by hand, queued silver successor), silver (ONLINE, paid by a signed Stripe webhook while
-//       live: the joiner airs), partner (unpaid, expires, is written off). Four breaks across the changes, their positions strictly
-//       consecutive from 0.
+//       live: the joiner airs), partner (unpaid, expires, is written off). Four breaks across the changes - each a set end, a MAJOR,
+//       so each is the ticked title card's claim (per-sport overlay T4, R10: source title, no position; the rotation shares none).
 //   J4  Pro, the club's PLAN changes while the stream is live: downgraded to Free, every card the plan serves is a partner and the stored
 //       tier rows are untouched; back on Pro the tiers return. A hand-ticked sponsor is archived and returns.
 //
@@ -65,7 +65,7 @@ import {
   setOrgPlanBySql,
   withDb,
 } from "../helpers";
-import { sendEvent } from "../overlay-kit";
+import { PUSH_STEP_MS, sendEvent } from "../overlay-kit";
 import { sponsorsUrl } from "../settings-support";
 import { postSignedEvent, stripeEvent, stripeUid } from "../_stripe-events";
 import { dealStatus, newDeal, newSponsor } from "../helpers/sponsor-deals";
@@ -88,8 +88,7 @@ import {
   type StandInSessionRef,
 } from "../helpers/sponsor-relay-standin";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../../src/components/overlay/moment-timing";
-import { POLL_MS } from "../../src/components/public-site/match-centre/use-live-fixture";
-import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, type SponsorPlan, type SponsorPlanAiring } from "../../src/lib/sponsor-plan";
+import { SCENE_CAROUSEL_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type SponsorPlan, type SponsorPlanAiring } from "../../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS, type SponsorTier } from "../../src/lib/sponsor-tiers";
 
 // --- the clocks (AGENTS.md #20): every wait is derived from the constant that sets its pace -----------------------------------
@@ -98,9 +97,10 @@ const NAV_MS = 20_000;
 const ACT_MS = 5_000;
 /** What an org, its fixtures and its deals cost before the pool is asked for (stream-overlay.spec.ts's own allowance). */
 const SEED_MS = 180_000;
-/** From the plan serving a change until the page has caught up: one poll of its own (POLL_WAIT_MS is the compositor page's
- *  STREAM_POLL_MS plus slack), then the showing in flight ends and the next is drawn from the new list. */
-const CATCH_UP_MS = POLL_WAIT_MS + SCENE_CAROUSEL_MS;
+/** From the plan serving a change until the page has caught up: the roster write's push (R29: every sponsor roster write
+ *  nudges the org's open overlays on `sponsors_changed`, and the page reads once; per-sport overlay T2 removed the page's
+ *  poll), then the showing in flight ends and the next is drawn from the new list. */
+const CATCH_UP_MS = PUSH_STEP_MS + SCENE_CAROUSEL_MS;
 /** Showings after the catch-up that count as evidence of who is on the carousel when the roster is one card (two: one would pass by luck). */
 const EVIDENCE_SHOWINGS = 2;
 /** A window of the page's carousel in which `showings` cards start: after a change in the roster it first catches up (CATCH_UP_MS) -
@@ -135,10 +135,10 @@ const POOL_HOLD = { file: "sponsor-stream-matrix.spec.ts", holdMs: cycleMs(FAKE_
 /** What a journey does after the pool is let go: the Overview read (three reloads) and the reads around it. */
 const AFTER_MS = 3 * NAV_MS + 5 * ACT_MS;
 const JOURNEY_TIMEOUT_MS = SEED_MS + POOL_SLOT_WAIT_MS + POOL_HOLD.holdMs + AFTER_MS;
-/** OBS's break card: a poll to reach the page (15 s, not the compositor's 5), the set's own moments ahead of it, the card's fold in.
- *  stream-overlay.spec.ts's "the break card on OBS" budget, from the same constants. */
+/** OBS's break card: the set's push to reach the page (per-sport overlay T2: no poll on any host), the set's own moments ahead
+ *  of it, the card's fold in. stream-overlay.spec.ts's "the break card on OBS" budget, from the same constants. */
 const OBS_MOMENT_CYCLE_MS = OVERLAY_MOMENT_FOLD_MS * 2 + OVERLAY_MOMENT_HOLD_MS;
-const OBS_CARD_MS = POLL_MS + 4 * OBS_MOMENT_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000;
+const OBS_CARD_MS = PUSH_STEP_MS + 4 * OBS_MOMENT_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000;
 /** What a chunk of airings stays under the contract's bound by (the bound is read off the vendored contract, not typed here). */
 const AIRINGS_HEADROOM = 4;
 /** Items one heartbeat may carry: the contract's own bound (`$defs/heartbeat` airings `maxItems`), less the headroom. */
@@ -442,18 +442,20 @@ async function expectAiredOnPage(rig: Rig, ids: readonly string[], message: stri
 
 interface BreakPick {
   momentId: string;
-  position: number;
+  /** The rotation's position; null for a title card's claim (T4), which takes none. */
+  position: number | null;
   sponsorId: string;
 }
 
 /** One set ends (a major natural break): the plan that carries its card is read until it names it, the position the database wrote
  *  for it is read back, and the sponsor it went to is checked to be one of the ticked cards the plan served at that moment. WHICH of
  *  them is not asserted per break (equal weights tie in the planner's own order, which nothing declares): the share is asserted over
- *  a full cycle (expectFullCycle), and the positions over a journey. */
-async function openBreak(rig: Rig, winner: "home" | "away", message: string): Promise<BreakPick> {
+ *  a full cycle (expectFullCycle), and the positions over a journey. `by`: who the break goes to - the rotation (at a position), or,
+ *  with a title card ticked, that card's claim (per-sport overlay T4, R10: a major break is the title card's; no position). */
+async function openBreak(rig: Rig, winner: "home" | "away", message: string, by: "rotation" | "title" = "rotation"): Promise<BreakPick> {
   const known = new Set((await relayPlan(rig.s))?.airings.map((a) => a.momentId) ?? []);
   await sendEvent(rig.org.page.request, rig.fx.fixtureId, "volleyball.set.summary", winner === "home" ? { home: 25, away: 20 } : { home: 20, away: 25 });
-  const got: { airing?: SponsorPlanAiring; cards?: string[] } = {};
+  const got: { airing?: SponsorPlanAiring; cards?: string[]; tier?: SponsorTier } = {};
   await expect
     .poll(
       async () => {
@@ -463,6 +465,7 @@ async function openBreak(rig: Rig, winner: "home" | "away", message: string): Pr
         got.airing = airing;
         learnCards(rig, plan);
         got.cards = plan.cards.filter((c) => c.onStream).map((c) => c.id);
+        got.tier = plan.cards.find((c) => c.id === airing.cardId)?.tier;
         return airing.breakKind;
       },
       { message: `${message}: the plan carries the set's break card`, timeout: POLL_WAIT_MS },
@@ -470,15 +473,21 @@ async function openBreak(rig: Rig, winner: "home" | "away", message: string): Pr
     .toBe(declaredMajorBreak(STREAM_SPORT));
   const airing = got.airing!;
   const cards = got.cards!;
-  expect(airing, `${message}: a major break airs a banner for its declared hold`).toMatchObject(SPONSOR_STYLE_BY_SIZE.major);
+  expect(got.tier, `${message}: the plan carries the aired card`).toBeDefined();
+  // T4 (R10): the look is the card's tier's (the plan serves it, flattened or not), the hold the major break's.
+  expect(airing, `${message}: a major break airs its card's tier look for the major's hold`).toMatchObject({
+    style: SPONSOR_STYLE_BY_TIER[got.tier!],
+    holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
+  });
   const [row] = await withDb((sql) => sql<{ position: number | null; source: string }[]>`
     select position, source from sponsor_assignments where fixture_id = ${rig.fx.fixtureId} and moment_id = ${airing.momentId}`);
   expect(row, `${message}: the break's assignment was written`).toBeDefined();
-  expect(row!.source, `${message}: by the rotation`).toBe("rotation");
-  expect(row!.position, `${message}: at a position`).not.toBeNull();
+  expect(row!.source, `${message}: by the ${by}`).toBe(by);
+  if (by === "rotation") expect(row!.position, `${message}: at a position`).not.toBeNull();
+  else expect(row!.position, `${message}: a title claim takes no position`).toBeNull();
   expect(cards, `${message}: the card dealt is one of the ${cards.length} ticked cards`).toContain(airing.cardId);
   const [sponsorId] = await sponsorsOfCards(rig, [airing.cardId]);
-  return { momentId: airing.momentId, position: row!.position!, sponsorId: sponsorId! };
+  return { momentId: airing.momentId, position: row!.position, sponsorId: sponsorId! };
 }
 
 /** The positions the database wrote run consecutively from 0 (assign.ts: max + 1, none = 0) - only for an org whose first break this is,
@@ -549,7 +558,7 @@ test("O1 OBS, no compositor: the break card shows on the page and NOTHING is rec
   const viewer = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const anon = await viewer.newPage();
-    await anon.goto(`/overlay/fixtures/${fx.fixtureId}?style=bar`);
+    await anon.goto(`/overlay/fixtures/${fx.fixtureId}`);
     await expect(anon.getByTestId("ovl-side-home"), "the overlay page drew the match").toBeVisible({ timeout: NAV_MS });
     expect(await anon.getByTestId("ovl-sponsor-card").count(), "no card before a set ends").toBe(0);
     await sendEvent(api, fx.fixtureId, "volleyball.set.summary", { home: 25, away: 20 });
@@ -559,7 +568,7 @@ test("O1 OBS, no compositor: the break card shows on the page and NOTHING is rec
   } finally {
     await viewer.close();
   }
-  // Not vacuous: the break WAS assigned (the OBS page's own poll wrote it), and still nothing was recorded as aired.
+  // Not vacuous: the break WAS assigned (the OBS page's own read wrote it), and still nothing was recorded as aired.
   const [assigned] = await withDb((sql) => sql<{ n: number }[]>`select count(*)::int as n from sponsor_assignments where org_id = ${org.orgId}`);
   expect(assigned?.n, "the break was handed a card").toBe(1);
   const [recorded] = await withDb((sql) => sql<{ n: number }[]>`select count(*)::int as n from sponsor_airings where org_id = ${org.orgId}`);
@@ -570,6 +579,9 @@ test("O1 OBS, no compositor: the break card shows on the page and NOTHING is rec
 // =====================================================================================================================
 // J1 — Free (community)
 // =====================================================================================================================
+// Per-sport overlay T2 (R53/R29): no `host=phone` row here. J1's fixture is started, so a phone page is `live` and draws
+// no carousel (SPONSOR_CAROUSEL_SCENES: starting, reconnecting); the phone's half of R29 — the roster push reaching it
+// and the read it brings — is sponsors-edge-cases.spec.ts E4/E3's phone row, proven at the phone door's own answers.
 test("J1 Free: partner-only deals reach the composed stream and air, a queued deal takes over mid-stream, a deal ends and a sponsor is archived, the archived sponsor returns and airs again", async ({ browser }) => {
   test.setTimeout(JOURNEY_TIMEOUT_MS);
   const org = await seedOrg(browser, "ssm-free");
@@ -792,10 +804,11 @@ test("J3 Pro: every tier and payment type on one stream - a paid-online deal goe
     await flush(rig, "Pro: after Sable's payment");
     await expectCarousel(rig, joined, [t, g, s, q], "Pro: after Sable joined - Sable airs, and so does every other sponsor on the roster");
 
-    // Two breaks over the four cards on the plan (3+2+1+1, the first seven-turn cycle): a PARTIAL window, its positions read back.
+    // Two breaks with the four cards on the plan. Per-sport overlay T4 (R10): a set end is a MAJOR break and the title card is
+    // ticked, so each is the title card's claim (source title, no position) - the rotation shares none of them.
     const picks: BreakPick[] = [];
-    picks.push(await openBreak(rig, "home", "Pro: the first break"));
-    picks.push(await openBreak(rig, "away", "Pro: the second break"));
+    picks.push(await openBreak(rig, "home", "Pro: the first break", "title"));
+    picks.push(await openBreak(rig, "away", "Pro: the second break", "title"));
     await flush(rig, "Pro: after the first window");
 
     // Change 2: Gale's gold deal ends; the queued silver deal takes over - the same sponsor, a lighter tier.
@@ -824,10 +837,11 @@ test("J3 Pro: every tier and payment type on one stream - a paid-online deal goe
     await flush(rig, "Pro: after Quarry expired");
     await expectCarousel(rig, left, [t, g, s], "Pro: after Quarry expired - Gale (now silver) and Sable air, Quarry does not");
 
-    // Two more breaks, dealt over the three cards now on the plan (3+1+1): the positions carry on across all three changes.
-    picks.push(await openBreak(rig, "home", "Pro: the third break, after Sable joined, Gale handed over and Quarry left"));
-    picks.push(await openBreak(rig, "away", "Pro: the fourth break"));
-    expectPositionsFromZero(picks, "Pro: the four breaks across the changes");
+    // Two more breaks, with the three cards now on the plan: the title card is still ticked, so they are its claims too.
+    picks.push(await openBreak(rig, "home", "Pro: the third break, after Sable joined, Gale handed over and Quarry left", "title"));
+    picks.push(await openBreak(rig, "away", "Pro: the fourth break", "title"));
+    expect(picks.length, "Pro: anti-vacuity - the four breaks were read").toBe(4);
+    expect(picks.map((p) => p.sponsorId), "Pro: across all three changes, every major is the title sponsor's").toEqual(picks.map(() => t));
     await flush(rig, "Pro: after the second window");
     await finish(rig, all, "Pro");
     await endAndReadOverview(rig, all, "Pro");

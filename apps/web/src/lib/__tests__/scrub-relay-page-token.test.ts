@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureResult } from "posthog-js";
 import type { Event } from "@sentry/nextjs";
 import { mintRelayToken } from "@/server/relay/tokens";
-import { overlayPollPath } from "@/components/public-site/live-score-data";
+import { OVERLAY_REALTIME_PURPOSE, overlayPollPath, realtimeTokenPath } from "@/components/public-site/live-score-data";
 import { posthogBeforeSend, scrubScoreUrl, scrubSentryEvent } from "../scrub-score-url";
 
 const FIXTURE = "0b6f2c1e-7a53-4c55-9d0e-2f1a3b4c5d6e";
@@ -120,5 +120,17 @@ describe("the relay page token never reaches telemetry (R2005 review item 1)", (
     }
     expect(checked).toBe(scrubbed.length + untouched.length);
     expect(checked).toBeGreaterThan(10);
+  });
+});
+
+// Per-sport overlay T2 (C4, F10): the compositor's realtime token request now carries `sid` + `st` too (`realtimeTokenPath`,
+// the one mint's URL). A pin, not a fix: `scrubScoreUrl` already masks `st=` on any path.
+describe("the overlay token URL loses st=, keeps sid", () => {
+  it("the token request built by its real producer", () => {
+    const url = `https://seazn.club${realtimeTokenPath(FIXTURE, OVERLAY_REALTIME_PURPOSE, undefined, { sid: SID, st: ST })}`;
+    expect(url, "premise: the token URL carries the token").toContain(ST);
+    const out = scrubScoreUrl(url);
+    expectNoToken(out);
+    expect(out).toBe(`https://seazn.club/api/v1/public/fixtures/${FIXTURE}/realtime-token?purpose=overlay&sid=${SID}&st=[st]`);
   });
 });

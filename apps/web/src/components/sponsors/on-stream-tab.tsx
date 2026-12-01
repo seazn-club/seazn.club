@@ -28,7 +28,7 @@ import { slimSwitch } from "@/components/sponsors/slim-switch";
 import { apiV1 } from "@/lib/client-v1";
 import { sportLabel } from "@/lib/scoring-vocab";
 import type { MessageKey } from "@/lib/messages";
-import { SPONSOR_FREQUENCIES, SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorCard, type SponsorFrequency } from "@/lib/sponsor-plan";
+import { SPONSOR_FREQUENCIES, SPONSOR_HOLD_MS_BY_SIZE, sponsorMomentId, type SponsorCard, type SponsorFrequency } from "@/lib/sponsor-plan";
 import { previewForSport, type SportPreviewSource } from "@/lib/sponsor-preview";
 import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { onStreamHref, sponsorsHref } from "@/lib/sponsors-hub";
@@ -166,8 +166,8 @@ export function OnStreamTab(props: OnStreamTabProps) {
     );
   }
 
-  const minorSeconds = SPONSOR_STYLE_BY_SIZE.minor.holdMs / 1000;
-  const majorSeconds = SPONSOR_STYLE_BY_SIZE.major.holdMs / 1000;
+  const minorSeconds = SPONSOR_HOLD_MS_BY_SIZE.minor / 1000;
+  const majorSeconds = SPONSOR_HOLD_MS_BY_SIZE.major / 1000;
 
   return (
     <div className="grid min-w-0 gap-6" data-testid="on-stream-tab">

@@ -1,18 +1,9 @@
-// The moment slot's PLACEMENT against §3's bar (stream overlay W2, final
-// review finding 1).
+// The moment slot's PLACEMENT and the canvas's card variables, per design (per-sport overlay T1 — was per template).
 //
-// §5 pins the slab's underside to the bar's TOP edge (owner-ruled 2026-09-11,
-// "above the bar, tucked behind"). §3 says "an empty detail band is not
-// rendered", so that top edge is at 126 px OR 177 px above the bar's own
-// bottom inset — and the stylesheet had frozen their SUM at 231. A football
-// fixture scoring before its first card, and a cricket fixture before its
-// first ball, aired the slab floating 51 px clear of the bar with its
-// deliberately-square bottom corners exposed.
-//
-// The fix is one authority (`hasDetailBand`) read by both the bar's own render
-// and the slot's placement attribute. THIS FILE ASSERTS THEY AGREE IN THE SAME
-// RENDER, which is the only property that actually holds the geometry: either
-// reader can be right alone and still disagree with the other.
+// The bar's half of this file (stream overlay W2, final review finding 1: the slot following the bar's detail band
+// through `hasDetailBand`, and `data-band`) left with the bar: the bug has no band, and the slot no longer carries the
+// attribute. What remains holds for every design the table hands out: the slot class is the placement the design draws,
+// it holds the slab, and the stage writes the design's declared box and its card region onto the canvas.
 //
 // `environment: "node"`, no jsdom — `renderToStaticMarkup` is this directory's
 // precedent for a real, non-mocked render (see overlay-stage-delay.test.tsx).
@@ -22,11 +13,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { hasDetailBand, overlayModel } from "@/lib/overlay-model";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
-import { OVERLAY_TEMPLATES, cardRegionFor, type TemplateId } from "../template-registry";
+import { cardRegionFor } from "../canvas-geometry";
+import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
+import type { SportDesign } from "../designs/types";
+
+/** Every sport the design table declares: each is rendered through its own design. */
+const SPORTS = Object.keys(DESIGN_BY_SPORT);
 import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,7 +35,7 @@ const SIDES: OverlayStageProps["sides"] = [
   { id: "away", name: "Northbridge Athletic" },
 ];
 
-/** A live football fixture. `discipline` present ⇒ §3's detail band renders. */
+/** A live football fixture. */
 function live(discipline: { side: string; classKey: string }[]): OverlayLiveData {
   return {
     status: "in_play",
@@ -61,94 +57,56 @@ const props = (data: OverlayLiveData): OverlayStageProps => ({
   initial: data,
   realtime: false,
   sportKey: "football",
-  style: "bar",
   sides: SIDES,
   startLabel: null,
   dict: DICT,
   decidedTemplates: decidedOutcomeTemplates((k) => k),
 });
 
-/** Anchored on `="` — React serialises an omitted prop as `"$undefined"`, so a
- *  bare `data-band` probe would pass in BOTH states (AGENTS.md). */
-const slotHasBand = (html: string): boolean => /data-testid="ovl-moment-slot"[^>]*data-band="/.test(html);
-const barHasBand = (html: string): boolean => html.includes('data-testid="ovl-detail"');
-
-describe("the moment slot follows the bar's real height", () => {
-  it("no card yet: the bar renders NO detail band, and the slot is not flagged", () => {
-    const html = renderToStaticMarkup(<OverlayStage {...props(live([]))} />);
-    expect(barHasBand(html), "premise — a clean football fixture has no band").toBe(false);
-    expect(slotHasBand(html)).toBe(false);
-  });
-
-  it("a card: the bar renders the band, and the slot IS flagged", () => {
-    const html = renderToStaticMarkup(
-      <OverlayStage {...props(live([{ side: "home", classKey: "yellow" }]))} />,
-    );
-    expect(barHasBand(html), "premise — a card puts a chip in the band").toBe(true);
-    expect(slotHasBand(html)).toBe(true);
-  });
-
-  it("THE INVARIANT: band rendered ⇔ slot flagged, in the SAME render", () => {
-    // The pair is the point. Either assertion alone is satisfied by a constant;
-    // only the biconditional catches the two readers drifting apart, which is
-    // exactly how the defect shipped.
-    for (const discipline of [[], [{ side: "away", classKey: "red" }]]) {
-      const html = renderToStaticMarkup(<OverlayStage {...props(live(discipline))} />);
-      expect(slotHasBand(html), `discipline: ${JSON.stringify(discipline)}`).toBe(barHasBand(html));
-    }
-  });
-});
-
-describe("hasDetailBand is the predicate the bar actually used", () => {
-  const model = (over: Partial<ReturnType<typeof overlayModel>>) =>
-    ({ detail: [], ...over }) as ReturnType<typeof overlayModel>;
-
-  it("an empty chase string renders NO band — truthiness, not `!== undefined`", () => {
-    // The predicate this replaced was `model.chase ||`, so "" meant no band.
-    // `!== undefined` would have quietly started rendering an empty one.
-    expect(hasDetailBand(model({ chase: "" }))).toBe(false);
-    expect(hasDetailBand(model({ chase: "needs 12" }))).toBe(true);
-  });
-
-  it("a result alone is enough, and so is one detail line", () => {
-    expect(hasDetailBand(model({ result: "Home won by 12 runs" }))).toBe(true);
-    expect(hasDetailBand(model({ detail: [{ text: "x" }] as never }))).toBe(true);
-    expect(hasDetailBand(model({}))).toBe(false);
-  });
-});
-
-// R2007 (spec 2026-10-15 §4.7) — the slab attaches where the TEMPLATE says, read off its registry entry. The two shipped
-// values are typed from the spec's placement (bar → bar, bug → bug), so a registry edit that swaps them goes red too.
-const SPEC_PLACEMENT: Record<TemplateId, "bar" | "bug"> = { bar: "bar", bug: "bug" };
+// R2007 (spec 2026-10-15 §4.7) — the slab attaches where the scorebug is. The legacy bug's placement is typed from that
+// spec (bug → bug), so a design that draws its slab on another placement goes red here. Per-sport overlay T6b (the
+// switch): cricket's moment is no slab in a slot — it is the design's own event stage above the strip (mock v4 `.event`),
+// `cricket-moment` inside the cricket design's root, carrying the moment's id.
+type Placement = { slot: string } | { stage: "cricket-moment" };
+const SPEC_PLACEMENT = new Map<SportDesign, Placement>([
+  [LEGACY_BUG_DESIGN, { slot: "bug" }],
+  [CRICKET_DESIGN, { stage: "cricket-moment" }],
+]);
 const PINNED: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Milton Keynes Rovers", tone: "led", seq: 9 };
 
 const slotClassOf = (html: string): string | undefined =>
   /data-testid="ovl-moment-slot" class="([^"]*)"/.exec(html)?.[1];
 
-describe("the slot's placement is the template's own `slabPlacement`", () => {
-  it("for every registry entry, the slot class is ovl-moment-slot--<def.slabPlacement>, and it holds the slab", () => {
+describe("the slot's placement is the design's own", () => {
+  it("for every sport, the moment airs where its design places it: the bug's slot (ovl-moment-slot--<placement>, holding the slab) or the design's own stage", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
-      expect(def.slabPlacement, def.id).toBe(SPEC_PLACEMENT[def.id]);
+    for (const sportKey of SPORTS) {
+      const design = designFor(sportKey);
+      const placement = SPEC_PLACEMENT.get(design);
+      expect(placement, `${sportKey}: a design with no typed placement — add it to SPEC_PLACEMENT`).toBeDefined();
       const html = renderToStaticMarkup(
-        <OverlayStage {...props(live([]))} style={def.id} snapshotOnly pinnedMoment={PINNED} />,
+        <OverlayStage {...props(live([]))} sportKey={sportKey} snapshotOnly pinnedMoment={PINNED} />,
       );
-      expect(slotClassOf(html)?.split(" "), def.id).toContain(`ovl-moment-slot--${def.slabPlacement}`);
-      expect(html, `${def.id}: the pinned slab renders in the slot`).toMatch(
-        /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
-      );
+      if (placement === undefined) continue;
+      if ("slot" in placement) {
+        expect(slotClassOf(html)?.split(" "), sportKey).toContain(`ovl-moment-slot--${placement.slot}`);
+        expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
+          /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
+        );
+      } else {
+        expect(html, `${sportKey}: the pinned moment airs on the design's own stage, inside its root`).toMatch(
+          new RegExp(`data-testid="cricket-design"[^>]*>.*data-testid="${placement.stage}"[^>]*data-moment="${PINNED.seq}:${PINNED.kind}"`, "s"),
+        );
+      }
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
+    console.log(`sports checked: ${checked}`);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    // The registry's own size (review, PR #974): a third template is swept here with no edit; ≥ 2 is the floor the
-    // spec's bar and bug set, so an emptied registry still fails.
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
-    expect(checked).toBeGreaterThanOrEqual(2);
+    expect(checked).toBe(SPORTS.length);
   });
 
   it("no pinned moment and nothing new on the ledger: the slot is empty", () => {
-    const html = renderToStaticMarkup(<OverlayStage {...props(live([]))} style="bug" snapshotOnly />);
+    const html = renderToStaticMarkup(<OverlayStage {...props(live([]))} snapshotOnly />);
     expect(html).not.toContain('data-testid="overlay-moment"');
   });
 });
@@ -156,14 +114,15 @@ describe("the slot's placement is the template's own `slabPlacement`", () => {
 // R2007 step 4.2b (coordinator decision G2) — the stage hands the card layout its box and its region as inline custom
 // properties on `.ovl-canvas`. The expected values are the def's own declared box and `cardRegionFor` of it (whose rule is
 // pinned with typed numbers in template-registry.test.ts).
-describe("the stage writes --ovl-safe-* and --ovl-card-* from the registry entry", () => {
+describe("the stage writes --ovl-safe-* and --ovl-card-* from the sport's design", () => {
   const canvasStyleOf = (html: string): string =>
     /data-testid="ovl-root"[^>]*style="([^"]*)"/.exec(html)?.[1] ?? "";
 
-  it("for every registry entry", () => {
+  it("for every sport", () => {
     let checked = 0;
-    for (const def of Object.values(OVERLAY_TEMPLATES)) {
-      const style = canvasStyleOf(renderToStaticMarkup(<OverlayStage {...props(live([]))} style={def.id} />));
+    for (const sportKey of SPORTS) {
+      const def = designFor(sportKey);
+      const style = canvasStyleOf(renderToStaticMarkup(<OverlayStage {...props(live([]))} sportKey={sportKey} />));
       const box = def.sceneCardSafeArea;
       const region = cardRegionFor(box)!;
       const want: Record<string, number> = {
@@ -176,21 +135,19 @@ describe("the stage writes --ovl-safe-* and --ovl-card-* from the registry entry
         "--ovl-card-w": region.width,
         "--ovl-card-h": region.height,
       };
-      for (const [prop, px] of Object.entries(want)) expect(style, `${def.id} ${prop}`).toContain(`${prop}:${px}px`);
+      for (const [prop, px] of Object.entries(want)) expect(style, `${sportKey} ${prop}`).toContain(`${prop}:${px}px`);
       checked++;
     }
-    console.log(`templates checked: ${checked}`);
-    // The registry's own size (review, PR #974): a third template is swept here with no edit; ≥ 2 is the floor the
-    // spec's bar and bug set, so an emptied registry still fails.
-    expect(checked).toBe(Object.keys(OVERLAY_TEMPLATES).length);
-    expect(checked).toBeGreaterThanOrEqual(2);
+    console.log(`sports checked: ${checked}`);
+    expect(checked).toBe(SPORTS.length);
+    expect(checked).toBeGreaterThan(0);
   });
 });
 
-// R2007 steps 7 and 9 (review m1) — each `sceneCardSafeArea` is DECLARED from its template's CSS layout rule, never
-// copied from a measurement. This holds the declaration to the stylesheet it was derived from: move a bar band or the
-// bug's width and the box must move with it. The expected numbers are the CSS custom properties, never a render.
-describe("each template's declared box is the box its CSS lays out", () => {
+// R2007 steps 7 and 9 (review m1) — the legacy bug's `sceneCardSafeArea` is DECLARED from the bug's CSS layout rule,
+// never copied from a measurement. This holds the declaration to the stylesheet it was derived from: move the bug's
+// width and the box must move with it. The expected numbers are the CSS custom properties, never a render.
+describe("the legacy bug's declared box is the box its CSS lays out", () => {
   const RULES = parseCss(readGlobalsCss());
   const px = (selector: string, prop: string): number => {
     let found: string | undefined;
@@ -200,20 +157,6 @@ describe("each template's declared box is the box its CSS lays out", () => {
     return Number(m[1]);
   };
 
-  it("the bar: x = .ovl-bar left, width = canvas − left − right, y = 1080 − bottom − main − band", () => {
-    const bottom = px(".ovl-canvas", "--ovl-bar-bottom");
-    const main = px(".ovl-canvas", "--ovl-bar-main-h");
-    const band = px(".ovl-canvas", "--ovl-bar-band-h");
-    const left = px(".ovl-bar", "left");
-    const right = px(".ovl-bar", "right");
-    expect(OVERLAY_TEMPLATES.bar.sceneCardSafeArea).toEqual({
-      x: left,
-      y: 1080 - bottom - main - band,
-      width: 1920 - left - right,
-      height: main + band,
-    });
-  });
-
   it("the bug: its left, top and width; height = header + two rows + footer (the most any sport shows)", () => {
     const left = px(".ovl-canvas", "--ovl-bug-left");
     const top = px(".ovl-canvas", "--ovl-bug-top");
@@ -221,7 +164,7 @@ describe("each template's declared box is the box its CSS lays out", () => {
     const header = px(".ovl-canvas", "--ovl-bug-header-h");
     const row = px(".ovl-canvas", "--ovl-bug-row-h");
     const footer = px(".ovl-canvas", "--ovl-bug-footer-h");
-    expect(OVERLAY_TEMPLATES.bug.sceneCardSafeArea).toEqual({ x: left, y: top, width, height: header + 2 * row + footer });
+    expect(LEGACY_BUG_DESIGN.sceneCardSafeArea).toEqual({ x: left, y: top, width, height: header + 2 * row + footer });
   });
 
   it("…and the bug's rules READ those properties, so the box and the paint cannot drift apart", () => {
@@ -236,8 +179,5 @@ describe("each template's declared box is the box its CSS lays out", () => {
     expect(decl(".ovl-bug-header", "height")).toBe("var(--ovl-bug-header-h)");
     expect(decl(".ovl-bug-row", "height")).toBe("var(--ovl-bug-row-h)");
     expect(decl(".ovl-bug-footer", "height")).toBe("var(--ovl-bug-footer-h)");
-    expect(decl(".ovl-bar", "bottom")).toBe("var(--ovl-bar-bottom)");
-    expect(decl(".ovl-bar-main", "height")).toBe("var(--ovl-bar-main-h)");
-    expect(decl(".ovl-detail-band", "height")).toBe("var(--ovl-bar-band-h)");
   });
 });

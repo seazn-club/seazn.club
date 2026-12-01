@@ -13,7 +13,7 @@ import type { Phase } from "./moment-queue";
 export function OverlayMomentSlab(props: {
   moment: OverlayMoment;
   phase: Phase;
-  placement: "bar" | "bug";
+  placement: "bug";
 }): React.ReactElement {
   const { moment, phase, placement } = props;
   return (
