@@ -1609,6 +1609,39 @@ async function rp15(host: Host) {
   pair.o.island.unmount();
 }
 
+/** RP16 — T3 review m3: a Correct, then an UNDO of its replacement. The OUT holds; corrected while on air it holds on (RP13);
+ *  the replacement undone → the OUT is pulled and never holds again; the delivery re-recorded → its own OUT holds once.
+ *  Pair: that OUT corrected and its replacement left alone → it runs its full hold, no pull. */
+async function rp16(host: Host) {
+  const { r, o } = await cricketPage(host, false);
+  const lbw = (b: BallWrote) => ({ ...b.payload, wicket: { kind: "lbw", out: b.coords.striker, bowlerCredited: true } });
+  const out = await bowl(o, 1, { out: "bowled" });
+  const [out1] = slabIdsAt("cricket", lastData(), out.seq);
+  await o.until("the OUT holds", () => isOnAir(o, out1!, "hold"));
+  const fix = await correct(r, out.event_id, "cricket.ball", lbw(out));
+  await o.settled();
+  expect(o.last, "corrected on air: the same id holds on").toEqual({ id: out1, phase: "hold" });
+  expect(lastData().recent!.find((e) => e.seq === fix.seq)?.rootSeq, "premise: the window names the root").toBe(out.seq);
+  await undo(r, fix.event_id);
+  await o.settled();
+  expect(o.last, "the replacement undone: the OUT is pulled").toEqual({ id: out1, phase: "out" });
+  expect(recentSeqs(lastData()), "premise: the undone replacement has left the window").not.toContain(fix.seq);
+  await o.idle();
+  expect(holdsOf(o, (e) => e.id === out1), "the pulled OUT never holds again").toHaveLength(1);
+  expectCutShort(o, out1!, OVERLAY_MOMENT_HOLD_MS, "the replacement undone");
+
+  // The delivery re-recorded: its own OUT. The pair: corrected while on air and left alone → its full hold.
+  const redo = await bowl(o, 1, { out: "bowled" });
+  const redoIds = slabIdsAt("cricket", lastData(), redo.seq);
+  await o.until("the re-recorded OUT holds", () => isOnAir(o, redoIds[0]!, "hold"));
+  await correct(r, redo.event_id, "cricket.ball", lbw(redo));
+  await o.settled();
+  await o.idle();
+  expect(heldIds(o), "the first OUT once, then the re-recorded OUT's beats once").toEqual([out1, ...redoIds]);
+  expectFullHold(o, redoIds[0]!, OVERLAY_MOMENT_HOLD_MS, "pair: the replacement left alone");
+  o.island.unmount();
+}
+
 // =====================================================================================================================
 // The sweep: the window fallback and the mount on a fallback, per sport (P17 (a) is `p17a`, above)
 // =====================================================================================================================
@@ -1725,6 +1758,7 @@ const ROWS: { name: string; run: (host: Host) => Promise<void> }[] = [
   { name: "RP13 a wicket corrected through the atomic Correct: the OUT keeps its id, hold and place, the text is the replacement's (pair: undo + re-record → pulled, new OUT once)", run: rp13 },
   { name: "RP14 the over's closing ball corrected: neither the card nor the sponsor holds again, one assignment row (pair: undo + re-bowl → the card once more, then the sponsor)", run: rp14 },
   { name: "RP15 mounted between a wide and its Correct to a legal ball (T3 review I1, R60): the over card, then its sponsor, once each, one row (pair: a Correct opening nothing → nothing)", run: rp15 },
+  { name: "RP16 a Correct, then an Undo of its replacement (T3 review m3): the OUT is pulled and never holds again; the re-recorded OUT once (pair: its replacement left alone → full hold)", run: rp16 },
 ];
 
 describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R40, R56)", () => {
@@ -1760,10 +1794,10 @@ describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R4
     }
   }
 
-  it("every row ran on both hosts: checked === 2 × (15 + 3 × the swept sports), counted", () => {
+  it("every row ran on both hosts: checked === 2 × (16 + 3 × the swept sports), counted", () => {
     const expected = HOSTS.length * (ROWS.length + 3 * SWEEP.length);
     expect(SWEEP.length, "the swept sports, read from the registry").toBeGreaterThan(0);
-    expect(ROWS.length, "the named rows").toBe(15);
+    expect(ROWS.length, "the named rows").toBe(16);
     expect(ran.length, "rows that ran to their end").toBe(expected);
     expect(new Set(ran).size, "each exactly once").toBe(expected);
     expect(sweepStats, "each sweep row ran for every sport on both hosts").toEqual({
