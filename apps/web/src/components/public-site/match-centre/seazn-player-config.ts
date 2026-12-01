@@ -13,13 +13,70 @@
 //     two cannot disagree. After the first fragment ABR takes over as before, so a slow link still steps DOWN from the start rung (the
 //     cost is that one fragment). The cap needs the manifest to signal a video codec (CF's does: CODECS on each rung); without one it
 //     is not computed until the first fragment, and `hls.autoLevelCapping` is -1: the start is left to hls.js.
-// What this does NOT do: raise ABR's climb. Whether a fullscreen viewer then sits on 1080p still depends on ABR's bandwidth estimate
-// against the 1080p rung's advertised BANDWIDTH (the stg peak was ~10.9 Mbps, with `abrBandWidthUpFactor` 0.7): a link under ~15 Mbps
-// stays below it. The ABR factors are left as hls.js ships them until the peak is re-measured after compositor C1.
+// 2026-12-01 (evidence: a recording whose top rung is 1280x720 looked soft in our player and sharp at 720p): the one rule above is right
+// for a phone and wrong for a desktop. `capLevelToPlayerSize` rounds box x devicePixelRatio UP to a rung, and the frame is `aspect-video
+// w-full`, so a desktop card is a box of a few hundred CSS px: on a 360/480/720/1080 ladder (16:9) the real rule gives 800 px at dpr 1 the
+// 480p rung and 600 px at dpr 1 the 360p rung, and a 720p recording is watched below 720p. So a box narrower than DESKTOP_BOX_MIN_WIDTH_PX
+// keeps the rule (a 360 px phone must not pull 1080p), and a box of that width or more is NOT capped to the box at all: it is capped at the
+// highest rung of 720 lines or under (`desktopCapLevel`), set as `hls.autoLevelCapping` once the manifest has parsed, and the first load
+// starts on it (the same `startLevelFromCap`, now reading that cap). ABR may still step DOWN from it on a slow link, and nothing raises the
+// cap, fullscreen included: the owner wants no 1080p cost yet (2026-12-01). The box is measured ONCE, when the instance is built.
+// The ABR factors, previously "left as hls.js ships them until the peak is re-measured after compositor C1", are raised on both paths:
+// until its estimator has samples, hls.js picks the next rung from `firstAutoLevel`, computed from the default estimate (abr-controller.ts
+// `nextAutoLevel`), and it climbs only when estimate x `abrBandWidthUpFactor` covers the next rung. With the 500 kbps start and 0.7 a good
+// link spent its first fragments low and climbed slowly. A small box's cap still bounds both.
 // Safari and iOS play the master playlist themselves (seazn-playback.ts `native`): none of this applies there; the platform picks.
 
-/** Config merged into the `new Hls({...})` options. Source: hls.js 1.7.4 `capLevelToPlayerSize` (default false). */
-export const SEAZN_HLS_PLAYER_CONFIG = { capLevelToPlayerSize: true } as const;
+/** The narrowest box (CSS px, `video.clientWidth` when the instance is built) that is treated as a desktop's. Owner, 2026-12-01: a box
+ *  narrower than this keeps `capLevelToPlayerSize`, so a 360 px phone never pulls 1080p. */
+export const DESKTOP_BOX_MIN_WIDTH_PX = 640;
+
+/** The tallest rung, in lines, a desktop box may be capped at (owner, 2026-12-01: no 1080p cost yet). */
+export const DESKTOP_MAX_RUNG_HEIGHT = 720;
+
+/** hls.js 1.7.4 `abrEwmaDefaultEstimate` (bits/s; default 5e5 = 500 kbps, config.ts): the bandwidth estimate ABR holds until it has
+ *  measured one. 2.5 Mbps (owner's number, 2026-12-01); hls.js's own `abrEwmaDefaultEstimateMax` default is 5e6, which this stays under. */
+export const SEAZN_ABR_EWMA_DEFAULT_ESTIMATE = 2_500_000;
+
+/** hls.js 1.7.4 `abrBandWidthUpFactor` (default 0.7, config.ts): ABR climbs to the next rung when estimate x this covers its bandwidth.
+ *  0.9 climbs sooner; hls.js's own `abrBandWidthFactor` (0.95, left as shipped) still applies when stepping down. */
+export const SEAZN_ABR_BANDWIDTH_UP_FACTOR = 0.9;
+
+const SEAZN_HLS_ABR_CONFIG = {
+  abrEwmaDefaultEstimate: SEAZN_ABR_EWMA_DEFAULT_ESTIMATE,
+  abrBandWidthUpFactor: SEAZN_ABR_BANDWIDTH_UP_FACTOR,
+} as const;
+
+/** Config merged into the `new Hls({...})` options for a box narrower than DESKTOP_BOX_MIN_WIDTH_PX. Source: hls.js 1.7.4
+ *  `capLevelToPlayerSize` (default false), plus the ABR numbers above. */
+export const SEAZN_HLS_PLAYER_CONFIG = { capLevelToPlayerSize: true, ...SEAZN_HLS_ABR_CONFIG } as const;
+
+/** Config for a box of DESKTOP_BOX_MIN_WIDTH_PX or more: NOT capped to the box (the cap is `desktopCapLevel`'s, set by the controller). */
+export const SEAZN_HLS_DESKTOP_PLAYER_CONFIG = { capLevelToPlayerSize: false, ...SEAZN_HLS_ABR_CONFIG } as const;
+
+/** A desktop's box: measured (a finite width) and at least DESKTOP_BOX_MIN_WIDTH_PX. A box that is not laid out (0), not a number, or
+ *  missing is NOT a desktop's: it keeps the cap-to-box rule, which is the behaviour before 2026-12-01. */
+export function isDesktopBox(clientWidth: number): boolean {
+  return Number.isFinite(clientWidth) && clientWidth >= DESKTOP_BOX_MIN_WIDTH_PX;
+}
+
+/**
+ * The rung a desktop box is capped at, as an index into `levels` (hls.js's own order: ascending bandwidth): the tallest rung of
+ * DESKTOP_MAX_RUNG_HEIGHT lines or under; with none that low, the lowest rung. Of rungs of equal height the LATER wins (hls.js orders
+ * by bandwidth, and its own cap rule takes the greatest bandwidth of a tie). A rung with no usable height (hls.js reads a missing
+ * RESOLUTION as 0) is skipped; -1 when there are no rungs, or none has a height: leave the choice to hls.js.
+ */
+export function desktopCapLevel(levels: readonly { height: number }[]): number {
+  let under = -1;
+  let lowest = -1;
+  levels.forEach((level, i) => {
+    const h = level.height;
+    if (!Number.isFinite(h) || h <= 0) return;
+    if (h <= DESKTOP_MAX_RUNG_HEIGHT && (under < 0 || h >= levels[under]!.height)) under = i;
+    if (lowest < 0 || h < levels[lowest]!.height) lowest = i;
+  });
+  return under >= 0 ? under : lowest;
+}
 
 /**
  * The rung to start on from hls.js's own cap (`hls.autoLevelCapping`: -1 when no cap has been computed) for a manifest of `levelCount`
