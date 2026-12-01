@@ -10,10 +10,18 @@ import "server-only";
 // Both writers run under the division's advisory lock, then the stage-seats lock, then the fixture's own append lock - the
 // house order (fed-seats.ts) - so a scorer's first event either commits before and is seen, or waits and is refused by name
 // (`FINAL_JOINT_WINNERS_DECLARED`, append-event.ts: `decided` is not in `LOCKED_FIXTURE_STATUSES`, so the append door asks). Organiser-only: the routes take the `write` door of the fixture (a `manage` key).
+//
+// W6 app PR B, Task 8 (X-CH-10 <- RB6-C5; rulings 267, 305(b)): a double elimination's deciding match takes the ruling too - its grand final (GF1)
+// while the reset is not owed, or the reset once it is owed. Which of them is offered is the shared predicate's one clause (`lib/joint-winners.ts`,
+// read from the stored row alone: a reset is seated if and only if it is owed). The ruling is a NON-LEDGER settle - no score event is written - so
+// neither writer runs the resolver or the release plan, and each makes the reset row what GF1's new stored state says it is by calling `settleReset`
+// (the one writer of that row) in its own transaction, after its own write: declared on GF1 the reset is the stored void, undone it is "if needed"
+// again; declared on an owed reset the row stays as it is (a settled reset is never rewritten), undone it is owed and open again.
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { jointWinnersOffered } from "@/lib/joint-winners";
+import { settleReset } from "@/server/engine-db/competition/reset-row";
 import { assertStageNotSeeded, departedOf, lockDivisionConfigShared, lockStageSeats, reopenCompletedStage } from "@/server/engine-db/fed-seats";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { knockoutRefusal } from "./knockout-refusal";
@@ -31,13 +39,11 @@ interface FinalRow {
   stage_id: string;
   division_id: string;
   competition_id: string;
-  stage_kind: string;
   stage_status: string;
   status: string;
   outcome: unknown;
   is_final: boolean;
   third_place: boolean;
-  conditional: boolean;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
   joint_winners_at: Date | null;
@@ -45,8 +51,8 @@ interface FinalRow {
 
 async function readFinal(tx: Tx, fixtureId: string): Promise<FinalRow> {
   const [f] = await tx<FinalRow[]>`
-    select f.id, f.stage_id, f.division_id, d.competition_id, s.kind as stage_kind, s.status as stage_status,
-           f.status, f.outcome, f.is_final, f.third_place, f.conditional, f.home_entrant_id, f.away_entrant_id, f.joint_winners_at
+    select f.id, f.stage_id, f.division_id, d.competition_id, s.status as stage_status,
+           f.status, f.outcome, f.is_final, f.third_place, f.home_entrant_id, f.away_entrant_id, f.joint_winners_at
       from fixtures f join stages s on s.id = f.stage_id join divisions d on d.id = f.division_id
      where f.id = ${fixtureId}`;
   if (!f) throw new HttpError(404, "fixture not found");
@@ -79,13 +85,13 @@ export interface DeclareJointWinnersResult {
 }
 
 export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Promise<DeclareJointWinnersResult> {
-  const { f } = await withTenant(auth.orgId, async (tx) => {
+  const { f, resetId } = await withTenant(auth.orgId, async (tx) => {
     const f = await lockedFinal(tx, fixtureId);
     if (f.joint_winners_at !== null) throw knockoutRefusal("JOINT_WINNERS_FINAL_DECIDED");
     // Is it a final that can take one at all? Asked BEFORE the result, so a decided semi-final answers "not a final", not
-    // "this final already has a result". (A double-elimination grand final is refused by the shared predicate below, which
-    // owns that rule alone - C32, parked.)
-    if (!f.is_final || f.third_place || f.conditional || f.home_entrant_id === null || f.away_entrant_id === null) {
+    // "this final already has a result". A double-elimination reset nobody owes (the stored void, or "if needed") holds no finalist,
+    // so it answers here too - the shared predicate below owns the rest of the rule (X-CH-10).
+    if (!f.is_final || f.third_place || f.home_entrant_id === null || f.away_entrant_id === null) {
       throw knockoutRefusal("JOINT_WINNERS_NOT_A_FINAL");
     }
     // A result already stands: never hidden by this declaration.
@@ -94,8 +100,6 @@ export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Pro
       !jointWinnersOffered({
         is_final: f.is_final,
         third_place: f.third_place,
-        conditional: f.conditional,
-        stage_kind: f.stage_kind,
         status: f.status,
         home_entrant_id: f.home_entrant_id,
         away_entrant_id: f.away_entrant_id,
@@ -111,7 +115,10 @@ export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Pro
        where id = ${f.id} and status = ${f.status} and joint_winners_at is null returning id`;
     if (!row) throw new Error(`declareJointWinners: fixture ${f.id} moved under its lock`);
     await appendLedgerRow(tx, f.division_id, LEDGER_DECLARED, { fixture_id: f.id, prior: { status: f.status, outcome: f.outcome } }, auth.userId);
-    return { f };
+    // X-CH-10: a ruling on GF1 settles it, so the reset it earned no longer exists - written void, its slot given back (a stage with no
+    // reset row costs one small read). A ruling on the reset itself leaves the row as it is. Same transaction, after the write.
+    const reset = await settleReset(tx, f.stage_id);
+    return { f, resetId: reset.changed ? reset.resetFixtureId : null };
   });
   // Complete the stage it settles. The organiser's Complete (progression included) is the one writer; a bracket still owed a
   // result elsewhere (a third-place match) is its named refusal - the declaration stands, the stage waits.
@@ -125,12 +132,12 @@ export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Pro
       log.error({ err, fixtureId: f.id, stageId: f.stage_id }, "declareJointWinners: the stage completion failed after the declaration committed");
     }
   }
-  await publish(auth, f);
+  await publish(auth, f, resetId);
   return { fixture_id: f.id, stage_completed: stageCompleted };
 }
 
 export async function undoJointWinners(auth: AuthCtx, fixtureId: string): Promise<{ fixture_id: string; status: string }> {
-  const { f, status } = await withTenant(auth.orgId, async (tx) => {
+  const { f, status, resetId } = await withTenant(auth.orgId, async (tx) => {
     const f = await lockedFinal(tx, fixtureId);
     if (f.joint_winners_at === null) throw knockoutRefusal("JOINT_WINNERS_NOT_DECLARED");
     // A finalist who left AFTER the declaration (the joint title stands over a withdrawal): restoring the open final would seat
@@ -153,14 +160,18 @@ export async function undoJointWinners(auth: AuthCtx, fixtureId: string): Promis
        where id = ${f.id} and joint_winners_at is not null`;
     if (f.stage_status === "complete") await reopenCompletedStage(tx, f.stage_id, f.division_id);
     await appendLedgerRow(tx, f.division_id, LEDGER_UNDONE, { fixture_id: f.id }, auth.userId);
-    return { f, status: prior.status };
+    // X-CH-10: GF1 is open again, so its reset is "if needed" again (a ruling on the reset returns it owed: `settleReset` finds it seated and leaves it).
+    // After the restore above, in the same transaction; an undo never gives a slot back (the reset it revives holds none).
+    const reset = await settleReset(tx, f.stage_id);
+    return { f, status: prior.status, resetId: reset.changed ? reset.resetFixtureId : null };
   });
-  await publish(auth, f);
+  await publish(auth, f, resetId);
   return { fixture_id: f.id, status };
 }
 
-/** After the commit: the public cache reads the final, the stage and the division again. Best-effort past the commit. */
-async function publish(auth: AuthCtx, f: FinalRow): Promise<void> {
-  await invalidatePublicCache(auth.orgId, f.id, false, undefined, [f.id]).catch(() => undefined);
-  afterScheduleWrite(f.division_id, f.competition_id, "schedule", [f.id]);
+/** After the commit: the public cache reads the final (and the reset the ruling moved), the stage and the division again. Best-effort past the commit. */
+async function publish(auth: AuthCtx, f: FinalRow, resetId: string | null): Promise<void> {
+  const changed = resetId === null || resetId === f.id ? [f.id] : [f.id, resetId];
+  await invalidatePublicCache(auth.orgId, f.id, false, undefined, changed).catch(() => undefined);
+  afterScheduleWrite(f.division_id, f.competition_id, "schedule", changed);
 }

@@ -43222,7 +43222,7 @@
     },
     "/api/v1/fixtures/{id}/joint-winners": {
       "post": {
-        "summary": "W4 T12 (X-CH-4, X-CH-6; Q4) — declare JOINT WINNERS on an unplayed final: both finalists rank 1st, nobody 2nd, and the bracket reads 'Joint winners'. No body. Offered on a deciding final (not a third-place match, not a double-elimination bracket) with both finalists seated and no result: scheduled, in play, abandoned awaiting its settle, or held level (`needs_decision`, a cricket final held under CK-KO-1 included); the settle stays available beside it. The final is stored decided with no outcome (`joint_winners_at`), the state it held is kept for the Undo, and the stage completes with it when every other line is settled (`stage_completed`). Organiser-only (a `manage` key). 422 JOINT_WINNERS_NOT_A_FINAL (a semi-final, a third-place match, a final with a seat still to be decided, a double-elimination bracket); 409 JOINT_WINNERS_FINAL_DECIDED (it already has a result or a declaration)",
+        "summary": "W4 T12 (X-CH-4, X-CH-6; Q4) — declare JOINT WINNERS on an unplayed final: both finalists rank 1st, nobody 2nd, and the bracket reads 'Joint winners'. No body. Offered on a deciding final (not a third-place match) with both finalists seated and no result: scheduled, in play, abandoned awaiting its settle, or held level (`needs_decision`, a cricket final held under CK-KO-1 included); the settle stays available beside it. In a double elimination the deciding match is the grand final while its reset is not owed, or the reset once it is owed (W6 X-CH-10): ruling on the grand final writes its reset void, ruling on the owed reset settles it, and either completes the stage when every other line is settled. The final is stored decided with no outcome (`joint_winners_at`), the state it held is kept for the Undo, and the stage completes with it when every other line is settled (`stage_completed`). Organiser-only (a `manage` key). 422 JOINT_WINNERS_NOT_A_FINAL (a semi-final, a third-place match, a final with a seat still to be decided, a double-elimination reset nobody is seated on because it is not owed yet or not owed at all); 409 JOINT_WINNERS_FINAL_DECIDED (it already has a result or a declaration)",
         "tags": [
           "fixtures"
         ],
@@ -43520,7 +43520,7 @@
         ]
       },
       "delete": {
-        "summary": "W4 T12 (X-CH-4) — undo 'Declare joint winners': the final returns to the status and outcome it held, the stage it completed re-opens (its placement snapshot is removed) and the title is vacated again. 409 JOINT_WINNERS_NOT_DECLARED when there is none; 409 VACANT_TITLE_ALREADY_SEEDED when that stage's completion already filled another stage's draw. Organiser-only (a `manage` key)",
+        "summary": "W4 T12 (X-CH-4) — undo 'Declare joint winners': the final returns to the status and outcome it held, the stage it completed re-opens (its placement snapshot is removed) and the title is vacated again; in a double elimination the reset returns to 'if needed' (undone on the grand final) or owed and open (undone on the reset). 409 JOINT_WINNERS_NOT_DECLARED when there is none; 409 VACANT_TITLE_ALREADY_SEEDED when that stage's completion already filled another stage's draw. Organiser-only (a `manage` key)",
         "tags": [
           "fixtures"
         ],

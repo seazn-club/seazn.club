@@ -2,9 +2,9 @@
 // AS STORED (`resetRowFormOrNull`, written by `settleReset`), never GF1's home seat (RB6-D6). Two public surfaces are read for every shape: the hub
 // (`loadCompetitionHub`'s knockout view) and the live page's own input (`getPublicDivision` -> `divisionTitle`, which is what the live page, its OG card and
 // the hub's Table tab crown from). The stages are brought to each shape through the product's own doors (Withdraw, the bare status flip, Reinstate, a take-back,
-// the scorer's writes), never by writing the outcome - except where NO door exists yet, and then the rig says so: joint winners on a double elimination (Task 8
-// opens that door; the row a joint ruling stores is `status = decided, outcome = null, joint_winners_at = now()`) and the swap of GF1's two seats (nothing in the
+// the scorer's writes), never by writing the outcome - except where NO door exists, and then the rig says so: the swap of GF1's two seats (nothing in the
 // product seats the WB champion away, and no API or door can: it is reachable only by a hand edit of the row, done here by SQL; the rule must not care).
+// Joint winners on a double elimination was rigged by SQL until W6 Task 8 opened the door (X-CH-10): it now goes through `declareJointWinners`, GF1 or the owed reset.
 //
 // EXPECTED VALUES. Whether the reset is owed is the rulebook's `resetOwedRB6` (packages/reference), and the title each shape wears is the rulebook's `DoubleElimTitle`
 // projected onto the public wire shape; who the finalists are is read off the stored outcomes of the two lanes' last lines BEFORE the step under test.
@@ -22,9 +22,9 @@ vi.mock("next/cache", () => ({
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
 import { forEachSportAsync } from "@seazn/engine/testkit";
-import { sql, withTenant } from "@/lib/db";
+import { sql } from "@/lib/db";
 import { resetRowFormOrNull, RESET_EXT_KEY } from "@/lib/reset-row";
-import { settleReset } from "@/server/engine-db/competition/reset-row";
+import { declareJointWinners } from "@/server/usecases/joint-winners";
 import { declaredVariant, legacyAbandon, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { CreateStage } from "@/server/api-v1/schemas";
@@ -287,15 +287,14 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
     const checked: Gf1State[] = [];
     const forms: string[] = [];
 
-    // 1. joint winners on GF1: rigged (no door until Task 8) - the row a joint ruling stores - then the writer settles the reset
+    // 1. joint winners on GF1, through the door (Task 8): the ruling's own transaction settles the reset void
     {
       const { s, wb, lb } = await rig({ reset: true, lbWonGf1: false });
       const gf = byKey(await rowsOf(s.stageId), "gf");
-      await sql`update fixtures set status = 'decided', outcome = null, joint_winners_at = now() where id = ${gf.id}`;
-      await withTenant(s.auth.orgId, (tx) => settleReset(tx, s.stageId));
+      await declareJointWinners(s.auth, gf.id);
       expect(formOfRow(await resetOf(s.stageId)), "joint: the stored reset is the form the rulebook calls for").toBe(oracleForm("joint"));
       forms.push(oracleForm("joint"));
-      reads += await expectTitle(await publicSlugs(s), wire({ kind: "joint", winners: [wb, lb] }), "joint winners on GF1 [rigged: Task 8 opens the door]", gf.id);
+      reads += await expectTitle(await publicSlugs(s), wire({ kind: "joint", winners: [wb, lb] }), "joint winners on GF1 (the door)", gf.id);
       checked.push("joint");
     }
     // 2. a vacant GF1, written by the real withdrawal door (Task 5b)
@@ -464,14 +463,13 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
       expect(formOfRow(await resetOf(s.stageId)), "2: the stored reset is the form the rulebook calls for").toBe(oracleForm("wb_won"));
       await read(s, wire({ kind: "champion", champion: wb, runnerUp: lb }), "2: the WB champion (away) won GF1");
     }
-    // 3. differential: joint winners on GF1 (rigged - no door until Task 8), then the writer settles the reset
+    // 3. differential: joint winners on GF1, through the door (Task 8): the ruling's own transaction settles the reset void
     {
       const { s, wb, lb } = await leagueFedRig({});
       const gf = byKey(await rowsOf(s.stageId), "gf");
-      await sql`update fixtures set status = 'decided', outcome = null, joint_winners_at = now() where id = ${gf.id}`;
-      await withTenant(s.auth.orgId, (tx) => settleReset(tx, s.stageId));
+      await declareJointWinners(s.auth, gf.id);
       expect(formOfRow(await resetOf(s.stageId)), "3: the stored reset is the form the rulebook calls for").toBe(oracleForm("joint"));
-      await read(s, wire({ kind: "joint", winners: [wb, lb] }), "3: joint winners on GF1 [rigged: Task 8 opens the door]");
+      await read(s, wire({ kind: "joint", winners: [wb, lb] }), "3: joint winners on GF1 (the door)");
     }
     // 4. regression guard: a vacant GF1 flags nobody (the title is a vacancy), by the real withdrawal door
     {

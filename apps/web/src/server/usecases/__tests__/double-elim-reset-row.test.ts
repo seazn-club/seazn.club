@@ -11,8 +11,9 @@
 // through the sport-blind door (`core.forfeit`, one loss in a double elimination), and a HELD level result in GF1 (cricket's abandon, football's
 // level full time) is its own named case.
 //
-// MARKED, owed to later tasks: joint winners offered on the reset (Task 8's predicate), the setting flip's void (Task 9), the public champion
-// (Task 6). The shapes table writes the joint GF1 state with the rig, and says so; the vacant one goes through its real door since Task 5b.
+// MARKED, owed to later tasks: the setting flip's void (Task 9). Task 6 added the public champion as the sixth reader; Task 8 (X-CH-10) added the joint-winners
+// column (which match of the deciding pair is OFFERED the ruling, `expectJointOffered`) and opened the joint door, so the shapes table's joint row now goes through
+// `declareJointWinners` like the vacant row goes through its Withdraw door (Task 5b): no row of the table is written by the rig.
 //
 // TO RUN (scoped):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
@@ -32,6 +33,7 @@ import { forEachSportAsync } from "@seazn/engine/testkit";
 import { sql, withTenant } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { RESET_EXT_KEY, resetRowForm, type ResetRowForm } from "@/lib/reset-row";
+import { jointWinnersOffered, type JointWinnersFixture } from "@/lib/joint-winners";
 import { bracketStageIsDecided } from "@/server/engine-db/competition";
 import { settleReset } from "@/server/engine-db/competition/reset-row";
 import { divisionTitle, type DivisionTitle } from "@/server/public-site/champion";
@@ -52,6 +54,7 @@ import {
   type ResetSetting,
 } from "../../../../../../packages/reference/src/index.ts";
 import { maybeAutoAdvance, scoreEvent } from "../scoring";
+import { declareJointWinners } from "../joint-winners";
 import { completeStage, loadBracketFixtures, rebuildStageFixtures, undecidedBracketFixtures } from "../stages";
 import { resolveBracketSeats } from "../stages/bracket-seats";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -257,6 +260,20 @@ async function expectState(s: Scene, setting: ResetSetting, state: Gf1State, lab
   return 4;
 }
 
+/** W6 app PR B, Task 8 (X-CH-10 <- RB6-C5): the joint-winners column of a state - which of the deciding pair (`is_final` rows: GF1 and its reset) the shared predicate OFFERS
+ *  the ruling on, read off the stored rows. The expected answer is the rulebook's: the deciding match is GF1 while it is unsettled, the reset once the rulebook says it
+ *  is owed (`resetOwedRB6`), and nothing once the title is settled - never the product's own predicate. Returns 1 (one reader asserted). */
+async function expectJointOffered(s: Scene, setting: ResetSetting, state: Gf1State, label: string): Promise<number> {
+  const finals = await sql<(JointWinnersFixture & { ext_key: string | null })[]>`
+    select f.ext_key, f.is_final, f.third_place, f.status, f.home_entrant_id, f.away_entrant_id, f.joint_winners_at::text as joint_winners_at
+      from fixtures f where f.stage_id = ${s.stageId} and f.is_final`;
+  expect(finals.length, `${label}: the deciding pair read (GF1${setting === "reset_if_needed" ? " and its reset" : ""})`).toBe(setting === "reset_if_needed" ? 2 : 1);
+  const offered = finals.filter(jointWinnersOffered).map((f) => f.ext_key);
+  const want = state === "unsettled" ? ["gf"] : expectedFor(setting, state).owed ? [RESET_EXT_KEY] : [];
+  expect(offered, `${label}: the ruling is offered on`).toEqual(want);
+  return 1;
+}
+
 /** W6 app PR B, Task 6 (X-CH-9): the SIXTH reader of a state - the public champion, read the way the live page, its OG card and the hub's Table tab read it
  *  (`divisionTitle` over `getPublicDivision`). Its expected title is the rulebook's (RB6-C2, C4, C5, G11) for the state, never the product's: withheld while GF1 is
  *  unsettled or the reset it earned is owed (`expectedFor(...).owed`, from `resetOwedRB6`); otherwise the title the state wears - the WB champion, the LB
@@ -313,6 +330,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     const spy = vi.spyOn(await import("@/server/engine-db/competition/reset-row"), "settleReset");
     let steps = 0;
     let readersChecked = 0;
+    let offeredChecked = 0;
     try {
       // 1. GF1 decided for the WB champion -> the reset is void, unseated, its slot released and reported once.
       await decideGf1(s, "wb");
@@ -321,6 +339,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       expect(slotOf(r), "step 1: the slot it held is released").toEqual(NO_SLOT);
       expect(r.events, "step 1: no event on a void row").toBe(0);
       readersChecked += await expectState(s, "reset_if_needed", "wb_won", "step 1");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "wb_won", "step 1");
       const afterStep1 = (await Promise.all(spy.mock.results.map((x) => x.value))) as Awaited<ReturnType<typeof settle>>[];
       expect(afterStep1.filter((x) => x.releasedSlot !== null).map((x) => x.releasedSlot), "step 1: the released slot is reported exactly once").toEqual([{ fixtureId: given.id }]);
       steps++;
@@ -332,6 +351,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       expect([r.homeLabel, r.awayLabel], "step 2: the open seats read as generated").toEqual([generated.homeLabel, generated.awayLabel]);
       expect(slotOf(r), "step 2: revived with no slot").toEqual(NO_SLOT);
       readersChecked += await expectState(s, "reset_if_needed", "unsettled", "step 2");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "unsettled", "step 2");
       steps++;
 
       // 3. GF1 decided for the LB champion -> the reset is owed: both finalists, seated at GF1's own edges; one line open; Complete does nothing.
@@ -343,6 +363,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       expect(seatOf(resetRow, gfNow.winner_to_slot), "step 3: GF1's winner (the LB champion) sits at GF1's winner edge").toBe(ch.lb);
       expect(seatOf(resetRow, gfNow.loser_to_slot), "step 3: GF1's loser (the WB champion) sits at GF1's loser edge").toBe(ch.wb);
       readersChecked += await expectState(s, "reset_if_needed", "lb_won", "step 3");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "lb_won", "step 3");
       const events = await sql<{ n: number }[]>`select count(*)::int as n from division_events where division_id = ${s.divisionId}`;
       expect((await completeStage(s.auth, s.stageId)).completed, "step 3: an owed, unplayed reset keeps the stage open").toBe(false);
       expect((await sql<{ n: number }[]>`select count(*)::int as n from division_events where division_id = ${s.divisionId}`)[0]!.n, "step 3: Complete wrote nothing").toBe(events[0]!.n);
@@ -354,6 +375,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       expect([r.status, r.outcome, r.home, r.away], "step 4: 'if needed' again").toEqual(["scheduled", null, null, null]);
       expect([r.homeLabel, r.awayLabel], "step 4: the open seats read as generated").toEqual([generated.homeLabel, generated.awayLabel]);
       readersChecked += await expectState(s, "reset_if_needed", "unsettled", "step 4");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "unsettled", "step 4");
       steps++;
 
       // 5. Step 1 again (the reset given a slot first, so there is one to release), then a same-winner score fix: nothing changes.
@@ -383,6 +405,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       expect(writes.length, "step 5: settleReset ran after GF1's decision and again after the correction").toBeGreaterThanOrEqual(2);
       expect(writes.filter((x) => x.releasedSlot !== null).length, "step 5: the slot is reported released exactly once across the writes").toBe(1);
       readersChecked += await expectState(s, "reset_if_needed", "wb_won", "step 5");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "wb_won", "step 5");
       steps++;
 
       // 6. A GF1 walkover over an out finalist (the WB champion withdrawn), then reversed (the walkover voided, the entrant reinstated):
@@ -392,6 +415,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       r = await resetNow(s.stageId);
       expect([r.status, r.home, r.away], "step 6: a walkover over an out finalist owes no reset").toEqual(["abandoned", null, null]);
       readersChecked += await expectState(s, "reset_if_needed", "walkover_over_out_finalist", "step 6 (walked over)");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "walkover_over_out_finalist", "step 6 (walked over)");
       const walkover = (await activeEvents(gf.id)).at(-1)!;
       expect(walkover.type, "premise: the walkover is a core.forfeit").toBe("core.forfeit");
       await post(s.auth, gf.id, "core.void", { event_id: walkover.id });
@@ -399,12 +423,14 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       r = await resetNow(s.stageId);
       expect([r.status, r.outcome, r.home, r.away], "step 6: reversed, the reset is 'if needed' again").toEqual(["scheduled", null, null, null]);
       readersChecked += await expectState(s, "reset_if_needed", "unsettled", "step 6 (reversed)");
+      offeredChecked += await expectJointOffered(s, "reset_if_needed", "unsettled", "step 6 (reversed)");
       steps++;
     } finally {
       spy.mockRestore();
     }
     expect(steps, "steps checked").toBe(6);
     expect(readersChecked, "readers asserted: 4 per state, 7 states (the six steps, step 6 twice)").toBe(28);
+    expect(offeredChecked, "the joint-winners column read after every one of those 7 states (X-CH-10): GF1 while unsettled (steps 2, 4, 6 reversed), the reset once owed (step 3), nothing else").toBe(7);
   }, 600_000);
 
   dbIt("X-DE-11 a re-freeze that un-decides GF1 revives the void reset (the refreeze call site): the staff re-snapshot onto best of five", async () => {
@@ -433,9 +459,6 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases, "cases asserted").toBe(2);
   }, 600_000);
 
-  // The offered column of the sequence (design §4.2: "whether joint winners is offered on it") reads Task 8's predicate, which still refuses a reset.
-  it.todo("X-DE-11 the sequence's joint-winners column: offered on the owed reset (step 3) and on nothing else - Task 8 changes lib/joint-winners.ts");
-
   dbIt("X-DE-11 an 'if needed' reset keeps its slot; an owed one keeps it too (RB6-G8); only a not-owed one releases it", async () => {
     const owed = await scene(4);
     await playToGf1(owed);
@@ -453,22 +476,24 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── one table of GF1 shapes ─────────────────────────────────────────────────────────────────────────────────────────
 
-  /** How each GF1 state is reached. `real` states go through the product's own doors, so the reset must already be settled when they return; the one
-   *  that has no door yet is WRITTEN BY THE RIG and marked: joint winners on a double elimination (Task 8 opens that door). The vacant title's door
-   *  is Task 5b's: both finalists out (a Withdraw, then a Withdraw). */
-  const SHAPES: { state: Gf1State; n: number; real: boolean; mark?: string; drive: (s: Scene) => Promise<void> }[] = [
+  /** How each GF1 state is reached. `real` states go through the product's own doors, so the reset must already be settled when they return; a state with
+   *  no door would be WRITTEN BY THE RIG and marked (none is left: Task 8 opened the joint door). The vacant title's door is Task 5b's: both finalists out (a
+   *  Withdraw, then a Withdraw). `completes` marks the door that also completes the stage itself (the joint ruling does, after its commit): the auto-advance
+   *  ask below then finds a finished stage and records no advance - the stage is complete without it. */
+  const SHAPES: { state: Gf1State; n: number; real: boolean; completes?: boolean; mark?: string; drive: (s: Scene) => Promise<void> }[] = [
     { state: "unsettled", n: 4, real: true, drive: async (s) => void (await playToGf1(s)) },
     { state: "wb_won", n: 4, real: true, drive: async (s) => (await playToGf1(s), decideGf1(s, "wb")) },
     { state: "lb_won", n: 4, real: true, drive: async (s) => (await playToGf1(s), decideGf1(s, "lb")) },
     {
       state: "joint",
       n: 4,
-      real: false,
-      mark: "written by the rig: needs Task 8 (joint winners on a double-elimination final)",
+      real: true,
+      completes: true,
       drive: async (s) => {
         await playToGf1(s);
         const gf = byKey(await rowsOf(s.stageId), "gf");
-        await sql`update fixtures set status = 'decided', outcome = null, joint_winners_at = now() where id = ${gf.id}`;
+        const done = await declareJointWinners(s.auth, gf.id);
+        expect(done.stage_completed, "the joint door: the declaration completed the stage").toBe(true);
       },
     },
     {
@@ -516,6 +541,8 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     let rows = 0;
     let readersChecked = 0;
     let advanced = 0;
+    let completedByDoor = 0;
+    let offeredChecked = 0;
     let titlesCrowned = 0;
     for (const setting of RESET_SETTINGS) {
       for (const shape of SHAPES) {
@@ -541,11 +568,18 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
         // the sixth reader (Task 6, X-CH-9): the public champion, from the stored reset
         readersChecked += await expectPublicTitle(s, setting, shape.state, label);
         titlesCrowned += (await expectedTitleFor(s, setting, shape.state)) === null ? 0 : 1;
-        // auto-advance, the fifth reader: with auto-progress on, one ask advances the stage iff the rulebook says it is complete.
+        // the joint-winners column (Task 8): which match of the deciding pair is offered the ruling in this state
+        offeredChecked += await expectJointOffered(s, setting, shape.state, label);
+        // auto-advance, the fifth reader: with auto-progress on, one ask advances the stage iff the rulebook says it is complete - unless the door that
+        // reached the state completed the stage itself (the joint ruling): then the stage is already complete before the ask and the ask records nothing.
+        if (shape.completes === true) {
+          expect(await stageStatus(s.stageId), `${label}: the door completed the stage before any ask`).toBe("complete");
+          completedByDoor++;
+        }
         await sql`update divisions set auto_progress = true where id = ${s.divisionId}`;
         await maybeAutoAdvance(s.auth, s.stageId, s.divisionId);
         expect(await stageStatus(s.stageId) === "complete", `${label}: auto-advance`).toBe(want.complete);
-        expect(await advances(s.divisionId), `${label}: the ledger records the advance iff it happened`).toBe(want.complete ? 1 : 0);
+        expect(await advances(s.divisionId), `${label}: the ledger records the advance iff it happened`).toBe(want.complete && shape.completes !== true ? 1 : 0);
         readersChecked++;
         if (want.complete) advanced++;
         rows++;
@@ -568,6 +602,8 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(readersChecked, "readers asserted: 6 x 14 state rows + 5 x 2 void-line rows").toBe(14 * 6 + 2 * 5);
     // the rulebook withholds the public title in exactly three of the 14 state rows: GF1 unsettled (both settings) and the reset the LB champion earned (reset on)
     expect(titlesCrowned, "titles crowned: 14 state rows less the 3 the rulebook withholds (anti-vacuity: some crown, some withhold)").toBe(14 - 3);
+    expect(completedByDoor, "the joint rows (reset on and off) were completed by the door itself").toBe(2);
+    expect(offeredChecked, "the joint-winners column read on every state row: 7 states x 2 settings").toBe(14);
     expect(advanced, "anti-vacuity: some rows advanced and some did not").toBeGreaterThan(0);
     expect(advanced, "anti-vacuity: and some did not").toBeLessThan(14);
   }, 1_800_000);

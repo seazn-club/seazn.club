@@ -63,6 +63,12 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * through the real Withdraw door: both finalists out -> the page says the title is vacant; the winners' champion out -> the page crowns the losers' champion (the AWAY seat, the
  * walkover's winner). The expected champion is the losers' champion found by identity before the withdrawal, never read off the page.
  *
+ * T8 of app PR B (X-CH-10 <- RB6-C5; owner rulings 267, 305(b)): joint winners on a double elimination's deciding match, over the real route. Two fours with the reset
+ * on: (a) GF1 unplayed and seated takes the ruling - the reset it would have earned is the stored void line (abandoned, no outcome, no seat), the stage completes, the
+ * public places are the reference's (`placesRB6`, a joint title: both finalists 1st, nobody 2nd), and the Undo brings back GF1 open and the reset "if needed"; (b) the
+ * losers' champion wins GF1, the reset is owed, and the ruling on the RESET settles it - GF1 keeps its result, the stage completes, both finalists are 1st, and the Undo
+ * owes the reset again. The finalists are read off the stored lanes' last lines, never from seat order.
+ *
  * Badminton only, on purpose: a bracket's dead seats, reconcile and late entry read no sport field (the generator and the reference are keyed on
  * the field size), and the one sport-dependent write, the scorer's result, is the same `core.start` + game summaries for every line here. The
  * second-sport halves live where a database runs both: `double-elim-start-reconcile.test.ts` ("repeats the placement in a second sport") and
@@ -72,8 +78,8 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1.
-  const EXPECTED_CHECKS = 19;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1. App B T8: 1.
+  const EXPECTED_CHECKS = 20;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -873,6 +879,76 @@ export async function w6DoubleElimASuite(): Promise<void> {
       "w6 X-CH-9: the live division page says the title is vacant when both finalists withdraw before the grand final, and crowns the losers' champion when the winners' champion withdraws" +
         (ok ? "" : ` — start ${both.started.status}/${one.started.status}, withdraws ${bothOut.map((x) => x.status).join(",")}/${oneOut.status}, gf ${gfBoth?.status}, reset ${resetBoth?.status}, vacant page ${vacantPage.status} (vacant ${vacantPage.body.includes(VACANT)}, champion ${vacantPage.body.includes(CHAMPION)}), walkover page ${walkoverPage.status} (banner names the LB champion ${bannerOf(walkoverPage.body).includes(lbName)}, the WB champion ${bannerOf(walkoverPage.body).includes(wbName)})`),
       ok,
+    );
+  }
+
+  // Check 20 (app B T8; X-CH-10, RB6-C5): joint winners on the grand final, then on an earned reset, declared and undone through POST/DELETE /fixtures/{id}/joint-winners.
+  // The expected places are the reference's for a joint title over the exits read from the stored losers'-lane lines (nobody 2nd), the expected reset forms are the
+  // rulebook's (void and unseated behind a ruled GF1; seated and open when owed), never what the app answered.
+  {
+    type Row = { entrantId: string; rank: number | null };
+    const places = async (r: Awaited<ReturnType<typeof toGrandFinal>>, winners: [string, string]) => {
+      const rows = await r.lines();
+      const outcomeOf = (f: Fx) => f.outcome as { loser?: string } | null | undefined;
+      const exits = rows
+        .filter((f) => /^lb-r\d+-i\d+$/.test(f.ext_key ?? "") && f.status === "decided")
+        .map((f) => ({ entrantId: outcomeOf(f)?.loser ?? "", lbRound: Number(/^lb-r(\d+)-/.exec(f.ext_key ?? "")?.[1]) + 1 }));
+      const want = placesRB6({ title: { kind: "joint", winners }, exits });
+      const pub = v1data<{ standings?: { stage_id: string; rows: Row[] }[] } | undefined>(
+        await v1(newSession(), `/api/v1/public/orgs/${r.org?.slug}/competitions/${r.comp?.slug}/divisions/${r.div?.slug}/standings`),
+      );
+      const table = pub?.standings?.find((x) => x.stage_id === r.stageId)?.rows ?? [];
+      return table.length === want.size && table.length > 0 && table.every((t) => t.rank === want.get(t.entrantId)) && table.filter((t) => t.rank === 1).length === 2 && !table.some((t) => t.rank === 2);
+    };
+    const stageStatus = async (stageId: string, divisionId: string | undefined) =>
+      (v1data<{ id: string; status: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${divisionId}/stages`)) ?? []).find((x) => x.id === stageId)?.status;
+    const seatsOf = (f: Fx | undefined) => [f?.home_entrant_id, f?.away_entrant_id].filter((x): x is string => typeof x === "string").sort();
+
+    // (a) the grand final, unplayed and seated
+    const a = await toGrandFinal("Joint on GF1");
+    const gfA = a.gf;
+    const declaredA = gfA === undefined ? undefined : await v1(owner, `/api/v1/fixtures/${gfA.id}/joint-winners`, "POST");
+    const afterA = await a.lines();
+    const gfAfterA = afterA.find((f) => f.ext_key === "gf");
+    const resetAfterA = afterA.find((f) => f.ext_key === "gf-reset");
+    const completeA = await stageStatus(a.stageId, a.div?.id);
+    const placesA = await places(a, [a.wbChampion, a.lbChampion]);
+    const undoneA = gfA === undefined ? undefined : await v1(owner, `/api/v1/fixtures/${gfA.id}/joint-winners`, "DELETE");
+    const reopenedA = await a.lines();
+    const gfReopened = reopenedA.find((f) => f.ext_key === "gf");
+    const resetReopened = reopenedA.find((f) => f.ext_key === "gf-reset");
+    const stageAfterUndoA = await stageStatus(a.stageId, a.div?.id);
+
+    // (b) the owed reset
+    const b = await resetRun("Joint on reset", true);
+    const resetB = b.reset;
+    const seatedB = seatsOf(resetB);
+    const declaredB = resetB === undefined ? undefined : await v1(owner, `/api/v1/fixtures/${resetB.id}/joint-winners`, "POST");
+    const afterB = await b.lines();
+    const gfB = afterB.find((f) => f.ext_key === "gf");
+    const resetRuled = afterB.find((f) => f.ext_key === "gf-reset");
+    const completeB = await stageStatus(b.stageId, b.div?.id);
+    const placesB = await places(b, [b.wbChampion, b.lbChampion]);
+    const undoneB = resetB === undefined ? undefined : await v1(owner, `/api/v1/fixtures/${resetB.id}/joint-winners`, "DELETE");
+    const resetOwedAgain = (await b.lines()).find((f) => f.ext_key === "gf-reset");
+    const stageAfterUndoB = await stageStatus(b.stageId, b.div?.id);
+
+    const okA =
+      a.started.status === 200 && gfA !== undefined && declaredA?.status === 200 && gfAfterA?.status === "decided" && gfAfterA.outcome == null &&
+      resetAfterA?.status === "abandoned" && resetAfterA.outcome == null && seatsOf(resetAfterA).length === 0 && completeA === "complete" && placesA &&
+      undoneA?.status === 200 && gfReopened?.status === "scheduled" && resetReopened?.status === "scheduled" && seatsOf(resetReopened).length === 0 && stageAfterUndoA === "active";
+    const okB =
+      b.started.status === 200 && b.gfScored && resetB?.status === "scheduled" && JSON.stringify(seatedB) === JSON.stringify([b.lbChampion, b.wbChampion].sort()) &&
+      declaredB?.status === 200 && resetRuled?.status === "decided" && resetRuled.outcome == null && gfB?.status === "decided" &&
+      (gfB.outcome as { winner?: string } | null | undefined)?.winner === b.lbChampion && completeB === "complete" && placesB &&
+      undoneB?.status === 200 && resetOwedAgain?.status === "scheduled" && JSON.stringify(seatsOf(resetOwedAgain)) === JSON.stringify([b.lbChampion, b.wbChampion].sort()) && stageAfterUndoB === "active";
+    w6Check(
+      "w6 X-CH-10 RB6-C5: joint winners on the grand final (the reset is the stored void, both finalists 1st, the Undo brings back 'if needed') and on an earned reset (GF1 keeps its win, both 1st, the Undo owes the reset again)" +
+        (okA && okB
+          ? ""
+          : ` — GF1: declare ${declaredA?.status}, gf ${gfAfterA?.status}, reset ${resetAfterA?.status}/${seatsOf(resetAfterA).length} seats, stage ${completeA}, places ${placesA}, undo ${undoneA?.status}, gf ${gfReopened?.status}, reset ${resetReopened?.status}/${seatsOf(resetReopened).length}, stage ${stageAfterUndoA}` +
+            `; reset: owed ${resetB?.status}/${seatedB.length}, declare ${declaredB?.status}, reset ${resetRuled?.status}, gf ${gfB?.status}, stage ${completeB}, places ${placesB}, undo ${undoneB?.status}, reset ${resetOwedAgain?.status}/${seatsOf(resetOwedAgain).length}, stage ${stageAfterUndoB}`),
+      okA && okB,
     );
   }
 

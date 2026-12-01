@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
 import { apiJson, divisionPath, expectNoHorizontalScroll, fixturePath } from "./helpers";
 import { openMatchActions } from "./helpers/match-actions";
@@ -510,5 +510,130 @@ test.describe("X-DE-12 an earned reset cannot be voided", () => {
     expect(walkover.status, JSON.stringify(walkover.error)).toBeLessThan(300);
     const done = await complete(request, de.stageId);
     expect([done.status, done.data?.completed], JSON.stringify(done.error)).toEqual([200, true]);
+  });
+});
+
+// W6 double elimination, app PR B, Task 8 (X-CH-10 <- RB6-C5; owner rulings 267, 305(b)). Rain stops the deciding match: the organiser rules JOINT WINNERS on a double
+// elimination's grand final (GF1) while the reset is not owed - and on the reset itself once the losers' champion has earned it. Driven through the console (the Match
+// actions panel, the confirm sheet, the Undo) and read back from the API, the standings and the live page. Not run locally (AGENTS.md: e2e is CI's job); its covering
+// specs are e2e/w4-knockout-app-b.spec.ts, e2e/walkthrough/w4-final-stages.spec.ts and e2e/mobile/match-surfaces.spec.ts.
+//
+// EXPECTED VALUES. Every place is the REFERENCE's (`placesRB6`, a joint title) over the exits read from the stored losers'-lane lines, never the product's table; the two
+// finalists are read off the lanes' last lines; the confirm sentence is the dictionary's own with the two finalists' stored names (home first); what the reset holds
+// after each step is the rulebook's: void and unseated while GF1 stands unsettled-or-ruled, seated and open while owed.
+test.describe("X-CH-10 rain stops the grand final: joint winners", () => {
+  const read = async (request: Parameters<typeof newCompetition>[0], id: string) => {
+    const res = await apiJson<{ status: string; outcome: unknown; joint_winners_at: string | null; home_entrant_id: string | null; away_entrant_id: string | null }>(request, `/api/v1/fixtures/${id}`);
+    expect(res.status, JSON.stringify(res.error)).toBe(200);
+    return res.data!;
+  };
+
+  /** The rulebook's places for a stage whose title is the joint pair: every other entrant's place from where they went out in the losers' lane. */
+  function jointPlaces(lines: readonly Fx[], winners: [string, string]): Map<string, number> {
+    const exits = lines
+      .filter((l) => l.status === "decided" && /^lb-r\d+-i\d+$/.test(l.ext_key ?? ""))
+      .map((l) => ({ entrantId: (l.outcome as { loser: string }).loser, lbRound: Number(/^lb-r(\d+)-/.exec(l.ext_key!)![1]) + 1 }));
+    return new Map(placesRB6({ title: { kind: "joint", winners }, exits }));
+  }
+
+  async function expectJointOnEverySurface(page: Page, request: Parameters<typeof newCompetition>[0], de: Awaited<ReturnType<typeof toGrandFinal>>["de"], winners: [string, string], label: string) {
+    const want = jointPlaces(await de.rows(), winners);
+    expect([want.get(winners[0]), want.get(winners[1])], `${label}: oracle - both finalists rank 1st`).toEqual([1, 1]);
+    expect([...want.values()].filter((p) => p === 2).length, `${label}: oracle - nobody ranks 2nd`).toBe(0);
+    const table = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(table.status, JSON.stringify(table.error)).toBe(200);
+    expect(table.data!.rows.length, `${label}: the standings list every entrant`).toBe(want.size);
+    for (const row of table.data!.rows) expect(row.rank, `${label}: ${row.entrantId}'s place is the rulebook's`).toBe(want.get(row.entrantId));
+    const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(await divisionPath(request, de.divisionId))!;
+    await expect
+      .poll(
+        async () => {
+          await page.goto(`/live/${orgSlug}/${compSlug}/${divSlug}`);
+          return page.getByTestId("division-title-joint").count();
+        },
+        { timeout: 30_000, message: `${label}: the live page's joint banner` },
+      )
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion"), `${label}: no single champion beside it`).toHaveCount(0);
+  }
+
+  test("on the grand final while the reset is not owed: it is offered, declared from the console, the reset is the stored void, places and the live page read joint, and the Undo brings back 'if needed'", async ({ page, request }) => {
+    test.setTimeout(budget(7, 240));
+    const { de, wb, lb, gf } = await toGrandFinal(request, "JointGf");
+    const resetBefore = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([resetBefore.status, resetBefore.home_entrant_id, resetBefore.away_entrant_id], "premise: the reset is 'if needed' - scheduled and unseated").toEqual(["scheduled", null, null]);
+
+    await page.goto(await fixturePath(request, gf.id));
+    await dismissCookieBanner(page);
+    await openMatchActions(page);
+    await expect(page.getByTestId("joint-winners-open"), "the grand final is offered the ruling").toBeVisible({ timeout: 20_000 });
+    await expectNoHorizontalScroll(page);
+    await page.getByTestId("joint-winners-open").click();
+    const names = new Map((await de.entrants()).map((e) => [e.id, e.display_name]));
+    await expect(page.getByTestId("joint-winners-confirm-text")).toHaveText(say("jointWinners.confirm", { a: names.get(gf.home_entrant_id!)!, b: names.get(gf.away_entrant_id!)! }));
+    expect((await read(request, gf.id)).status, "opening the sheet writes nothing").toBe("scheduled");
+    await page.getByTestId("joint-winners-confirm").click();
+    await expect(page.getByTestId("joint-winners-declared")).toBeVisible({ timeout: 20_000 });
+
+    const ruled = await read(request, gf.id);
+    expect([ruled.status, ruled.outcome], "GF1 is stored decided with no result").toEqual(["decided", null]);
+    expect(ruled.joint_winners_at, "the wire carries the ruling").toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "the reset a joint GF1 earns is the stored void line").toEqual(["abandoned", null, null, null]);
+    await expect.poll(() => de.stageStatus(), { message: "the ruling completed the stage" }).toBe("complete");
+    await expectJointOnEverySurface(page, request, de, [wb, lb], "declared on GF1");
+
+    // the Undo, from a console loaded in the declared state: GF1 is open again, the reset is 'if needed' again, the stage runs again, the offer is back
+    await page.goto(await fixturePath(request, gf.id));
+    await page.getByTestId("joint-winners-undo").click();
+    await expect(page.getByTestId("joint-winners-declared")).toHaveCount(0, { timeout: 20_000 });
+    await openMatchActions(page);
+    await expect(page.getByTestId("joint-winners-open")).toBeVisible();
+    const open = await read(request, gf.id);
+    expect([open.status, open.joint_winners_at], "GF1 is open again").toEqual(["scheduled", null]);
+    const revived = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([revived.status, revived.home_entrant_id, revived.away_entrant_id], "the reset is 'if needed' again - scheduled, unseated").toEqual(["scheduled", null, null]);
+    expect(await de.stageStatus(), "the stage runs again").toBe("active");
+  });
+
+  test("on an earned reset: GF1 (decided) is not offered it, the reset is; declared from the console it settles the stage, GF1 keeps its result, and the Undo owes the reset again", async ({ page, request }) => {
+    test.setTimeout(budget(8, 260));
+    const { de, wb, lb, gf } = await toGrandFinal(request, "JointReset");
+    await homeWins(request, gf.id, gf.home_entrant_id === lb);
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, [reset.home_entrant_id, reset.away_entrant_id].sort()], "premise: the reset is owed and seated").toEqual(["scheduled", [lb, wb].sort()]);
+
+    // the reset is the deciding match now: it carries the offer (positive pair first), the decided GF1 beside it does not
+    await page.goto(await fixturePath(request, reset.id));
+    await dismissCookieBanner(page);
+    await openMatchActions(page);
+    await expect(page.getByTestId("joint-winners-open"), "the owed reset is offered the ruling").toBeVisible({ timeout: 20_000 });
+    await page.goto(await fixturePath(request, gf.id));
+    await openMatchActions(page);
+    await expect(page.getByTestId("joint-winners-open"), "a decided GF1 is no longer offered it").toHaveCount(0);
+
+    await page.goto(await fixturePath(request, reset.id));
+    await openMatchActions(page);
+    await page.getByTestId("joint-winners-open").click();
+    const names = new Map((await de.entrants()).map((e) => [e.id, e.display_name]));
+    await expect(page.getByTestId("joint-winners-confirm-text")).toHaveText(say("jointWinners.confirm", { a: names.get(reset.home_entrant_id!)!, b: names.get(reset.away_entrant_id!)! }));
+    await page.getByTestId("joint-winners-confirm").click();
+    await expect(page.getByTestId("joint-winners-declared")).toBeVisible({ timeout: 20_000 });
+
+    const ruled = await read(request, reset.id);
+    expect([ruled.status, ruled.outcome], "the reset is stored decided with no result").toEqual(["decided", null]);
+    expect(ruled.joint_winners_at, "the wire carries the ruling").toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    const gfNow = await read(request, gf.id);
+    expect([gfNow.status, (gfNow.outcome as { winner?: string }).winner, gfNow.joint_winners_at], "GF1 keeps the losers' champion's win").toEqual(["decided", lb, null]);
+    await expect.poll(() => de.stageStatus(), { message: "the ruling on the reset completed the stage" }).toBe("complete");
+    await expectJointOnEverySurface(page, request, de, [wb, lb], "declared on the reset");
+
+    // the Undo: the reset is owed and open again, seated with both finalists; the stage runs again
+    await page.goto(await fixturePath(request, reset.id));
+    await page.getByTestId("joint-winners-undo").click();
+    await expect(page.getByTestId("joint-winners-declared")).toHaveCount(0, { timeout: 20_000 });
+    const owedAgain = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([owedAgain.status, [owedAgain.home_entrant_id, owedAgain.away_entrant_id].sort()], "the reset is owed and seated again").toEqual(["scheduled", [lb, wb].sort()]);
+    expect(await de.stageStatus(), "the stage runs again").toBe("active");
   });
 });

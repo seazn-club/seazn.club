@@ -92,6 +92,38 @@ describe.skipIf(!HAS_DB)("B5b T13: the Fixture wire carries joint_winners_at (re
     for (const [name, row] of Object.entries(after)) expect(row.joint_winners_at, `after the Undo (${name})`).toBeNull();
   });
 
+  it("W6 T8 (X-CH-10): on a double elimination the wire carries the ruling on the row it was declared on - GF1 (the void reset beside it reads null) or the owed reset (GF1 reads null)", async () => {
+    const s = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    const notFinal = (r: { ext_key: string | null }) => r.ext_key !== "gf" && r.ext_key !== "gf-reset";
+    for (let guard = 0; guard < 40; guard++) {
+      const next = (await rowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id && r.away_entrant_id && notFinal(r));
+      if (next === undefined) break;
+      await playBadminton(s.auth, next.id, true);
+    }
+    const idOf = async (key: string) => (await rowsOf(s.stageId)).find((r) => r.ext_key === key)!.id;
+    const [gfId, resetId] = [await idOf("gf"), await idOf("gf-reset")];
+    const wire = async (id: string) => (await getFixture(s.auth, id)).joint_winners_at;
+    const listed = async () => new Map((await listDivisionFixtures(s.auth, s.divisionId)).map((f) => [f.id, f.joint_winners_at]));
+    // on GF1: GF1 carries the instant, the reset beside it (now the stored void) and every other fixture carry null
+    await declareJointWinners(s.auth, gfId);
+    expect(await wire(gfId), "GF1 ruled").toMatch(ISO);
+    expect(await wire(resetId), "the void reset beside it").toBeNull();
+    const onGf = await listed();
+    expect([...onGf.entries()].filter(([, at]) => at !== null && at !== undefined).map(([id]) => id), "the list: only GF1").toEqual([gfId]);
+    await undoJointWinners(s.auth, gfId);
+    expect([await wire(gfId), await wire(resetId)], "undone: both null").toEqual([null, null]);
+    // on the owed reset: the reset carries the instant, GF1 (won by the losers' champion) carries null
+    const gf = (await rowsOf(s.stageId)).find((r) => r.id === gfId)!;
+    const lbChampion = (await rowsOf(s.stageId)).filter((r) => r.ext_key?.startsWith("lb-")).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0]!.outcome!.winner;
+    await playBadminton(s.auth, gfId, gf.home_entrant_id === lbChampion);
+    await declareJointWinners(s.auth, resetId);
+    expect(await wire(resetId), "the owed reset ruled").toMatch(ISO);
+    expect(await wire(gfId), "GF1 beside it").toBeNull();
+    expect([...(await listed()).entries()].filter(([, at]) => at !== null && at !== undefined).map(([id]) => id), "the list: only the reset").toEqual([resetId]);
+    await undoJointWinners(s.auth, resetId);
+    expect([await wire(gfId), await wire(resetId)], "undone: both null").toEqual([null, null]);
+  }, 600_000);
+
   it("another fixture of the same bracket (a semi-final) carries null while the final is ruled joint", async () => {
     const r = await finalSeated();
     await declareJointWinners(r.auth, r.finalId);

@@ -38,7 +38,6 @@ interface Over {
   events?: EventIn[];
   is_final?: boolean;
   third_place?: boolean;
-  conditional?: boolean;
   joint_winners_at?: string | null;
   stageKind?: string | null;
   canOrganise?: boolean;
@@ -58,7 +57,6 @@ function html(over: Over = {}): string {
         id: "f1", status, scheduled_at: null, venue_name: null, court_name: null, round_no: 3,
         is_final: over.is_final ?? true,
         third_place: over.third_place ?? false,
-        conditional: over.conditional ?? false,
         joint_winners_at: over.joint_winners_at ?? null,
       }}
       sport={sport}
@@ -131,11 +129,11 @@ describe("B5b T13: the Declare joint winners offer (X-CH-6)", () => {
     expect(checked, "anti-vacuity: four refusals checked").toBe(4);
   });
 
-  it("also not offered: a finalized final, a double-elimination grand final, a conditional reset, both finalists withdrawn, a scorer", () => {
+  it("also not offered: a finalized final, a double-elimination reset nobody is seated on, both finalists withdrawn, a scorer", () => {
     const refused: { name: string; over: Over }[] = [
       { name: "finalized", over: { status: "finalized", outcome: { kind: "win", winner: "e-home", loser: "e-away" } } },
-      { name: "double-elimination", over: { stageKind: "double_elim" } },
-      { name: "conditional reset", over: { conditional: true } },
+      // W6 Task 8 (X-CH-10): the reset is "if needed" or the stored void - unseated - so there is no finalist to rule on (its seats ARE the "owed" test)
+      { name: "double-elimination reset, unseated", over: { stageKind: "double_elim", home: null, away: null } },
       { name: "both finalists withdrawn", over: { home: side("e-home", "Riverside FC", true), away: side("e-away", "Summit Athletic", true) } },
       { name: "an official scorer (canOrganise false)", over: { canOrganise: false } },
     ];
@@ -144,9 +142,28 @@ describe("B5b T13: the Declare joint winners offer (X-CH-6)", () => {
       expect(html(r.over), r.name).not.toContain(OFFER);
       checked++;
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(4);
     // The positive pair for the withdrawn case: ONE finalist out is still ruled (the server only refuses two).
     expect(html({ home: side("e-home", "Riverside FC", true) })).toContain(OFFER);
+  });
+});
+
+describe("W6 T8 (X-CH-10): a double elimination's deciding match is offered the ruling", () => {
+  it("a seated grand final and an owed (seated) reset, each unplayed, in play and held, offer it exactly once; the same match unseated offers nothing", () => {
+    // The console cannot tell GF1 from the reset and does not need to: the offer reads the stored seats, and a reset is seated if and only if it is owed.
+    const states: { name: string; over: Over }[] = [
+      { name: "scheduled", over: { status: "scheduled" } },
+      { name: "in_play", over: { status: "in_play" } },
+      { name: "needs_decision (held level)", over: { status: "needs_decision", outcome: { kind: "draw" } } },
+    ];
+    let offered = 0;
+    for (const st of states) {
+      const out = html({ ...st.over, stageKind: "double_elim" });
+      expect(count(out, OFFER), `double elimination, ${st.name}, seated: offered once`).toBe(1);
+      expect(html({ ...st.over, stageKind: "double_elim", home: null, away: null }), `double elimination, ${st.name}, unseated: nothing`).not.toContain(OFFER);
+      offered++;
+    }
+    expect(offered, "anti-vacuity: three states, both directions").toBe(3);
   });
 });
 

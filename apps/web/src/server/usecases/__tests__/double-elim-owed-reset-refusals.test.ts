@@ -16,7 +16,9 @@
 // Sports: badminton carries the bracket cases (the reset reads no sport field); the abandon refusal itself runs over the WHOLE registry through the
 // sport-blind door (`core.forfeit` walkovers, `core.abandon`).
 //
-// MARKED, owed to a later task: joint winners offered on the reset as a way out (Task 8's predicate) - an `it.todo` below.
+// Joint winners as the way out (Task 8, X-CH-10 <- RB6-C5): declared on the owed reset it settles it - it is no ledger write, so it never meets the funnel guard; the
+// declared-exception scan in `server/__tests__/ledger-single-writer-scan.test.ts` names it. The full door (the sequence, both finalists, the places, the public
+// title, the undo) is `joint-winners-double-elim.test.ts`; here is the one fact this file owes: the way out works and the guard stands aside once the reset is settled.
 //
 // TO RUN (scoped):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
@@ -43,6 +45,7 @@ import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/
 import { playBadminton, post, rowsOf, tip, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { resetOwedRB6, stageCompleteRB6 } from "../../../../../../packages/reference/src/index.ts";
 import { scoreEvent } from "../scoring";
+import { declareJointWinners, undoJointWinners } from "../joint-winners";
 import { completeStage } from "../stages";
 import { createApiKey } from "../api-keys";
 import { writeEntrantPatch } from "../entrants";
@@ -371,7 +374,30 @@ describe("W6 X-DE-12 the allowed ways out of an owed reset still work", () => {
     expect([after.status, after.outcome], "the reset is the vacant match").toEqual(["forfeited", { kind: "double_walkover" }]);
   }, 600_000);
 
-  it.todo("X-DE-12 joint winners declared on the owed reset settle it - needs Task 8 (the joint-winners predicate offers the reset)");
+  dbIt("X-DE-12 joint winners declared on the owed reset settle it: no ledger write, the stage completes, the guard stands aside; the Undo owes it again (the door the guard names)", async () => {
+    const { s, ch, reset } = await owedScene();
+    const eventsBefore = (await sql<{ n: number }[]>`select count(*)::int as n from score_events e join fixtures f on f.id = e.fixture_id where f.stage_id = ${s.stageId}`)[0]!.n;
+    // the guard answers first, on the owed reset: the premise that joint winners is the way OUT
+    expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), "premise: the owed reset refuses an abandon").toEqual(refused(OWED));
+
+    const done = await declareJointWinners(s.auth, reset.id);
+    const after = await resetNow(s.stageId);
+    expect([after.status, after.outcome, formOf(after)], "the reset is settled by the ruling: decided, no result, the played form").toEqual(["decided", null, "played"]);
+    expect([after.home, after.away].sort(), "its two finalists stay seated").toEqual([ch.wb, ch.lb].sort());
+    expect(done.stage_completed, "the rulebook (RB6-C5): a settled reset completes the stage").toBe(stageCompleteRB6("reset_if_needed", "lb_won", "settled"));
+    expect((await sql<{ n: number }[]>`select count(*)::int as n from score_events e join fixtures f on f.id = e.fixture_id where f.stage_id = ${s.stageId}`)[0]!.n, "no score event was written: not a ledger write").toBe(eventsBefore);
+    // GF1 is untouched: the LB champion's win stands, it is no longer the deciding match
+    const gf = byKey(await rowsOf(s.stageId), "gf");
+    expect([gf.status, gf.outcome?.winner], "GF1 keeps its result").toEqual(["decided", ch.lb]);
+    // a settled reset is no longer owed: this guard does not answer for it (the engine's own answer stands)
+    expect(await answerOf(() => post(s.auth, after.id, "core.abandon", ABANDON)), "a settled reset is not this guard's").not.toEqual(refused(OWED));
+
+    // the way back: the Undo returns the reset to owed and open, and the guard answers for it again
+    await undoJointWinners(s.auth, reset.id);
+    const owedAgain = await resetNow(s.stageId);
+    expect([formOf(owedAgain), [owedAgain.home, owedAgain.away].sort()], "undone: owed again, both finalists seated").toEqual(["owed", [ch.wb, ch.lb].sort()]);
+    expect(await answerOf(() => post(s.auth, owedAgain.id, "core.abandon", ABANDON)), "the guard answers for it again").toEqual(refused(OWED));
+  }, 600_000);
 });
 
 describe("W6 X-DE-12 the guard answers for the owed reset only", () => {
