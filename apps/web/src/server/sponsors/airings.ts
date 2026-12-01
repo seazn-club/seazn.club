@@ -2,7 +2,9 @@ import "server-only";
 // server/sponsors/airings.ts — R4 sponsors on stream, S8: proof of play (spec 2026-10-27 §3.6.4). The compositor's
 // heartbeat carries the overlay page's `seazn:sponsor:start|end` lines as `airings` (RelayAiring, api-v1/schemas/streaming.ts);
 // `heartbeat` (usecases/stream-sessions/heartbeat.ts) hands them here inside the beat's own transaction, under the session row's
-// lock, and the session's end closes whatever is still open (`closeOpenAirings`, from the one transition writer).
+// lock, and the session's end closes whatever is still open (`closeOpenAirings`, from the one transition writer). Sponsor
+// airtime (web plan T4): the phone's overlay page reports the same items on its own route, and `phone-airings.ts` (an
+// adapter) hands them here too, `writer: 'phone'` — one writer of airing semantics, two callers.
 //
 // PRIVILEGED path: app_user cannot write sponsor_airings (V492 grants it SELECT only); this runs on the relay's `sql`
 // client like the rest of heartbeat handling. The database checks no cross-org reference (V492 has no composite FKs),
@@ -40,10 +42,10 @@ import "server-only";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE } from "@/lib/sponsor-plan";
+import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, type SponsorStyle } from "@/lib/sponsor-plan";
 import { putStorageObject, removeStorageObjects } from "@/lib/supabase-storage";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
-import { RelayAiring } from "@/server/api-v1/schemas";
+import { RelayAiring, type OverlayAiringsRecorded } from "@/server/api-v1/schemas";
 import { TERMINAL_STATES, isTerminal, supersededAttempt, type SessionState } from "@/server/relay/domain/session";
 import { verifyRelayToken } from "@/server/relay/tokens";
 import { log } from "@/server/logger";
@@ -63,14 +65,29 @@ export type AiringRefusal =
   | "foreign_sponsor"   // a break's assignment names a sponsor that is not the assignment's org's (a corrupt row: an error)
   | "another_card"      // a second start for a recorded moment, naming another sponsor: the first row stands
   | "no_start"          // an end with no recorded start
-  | "end_before_start"; // an end earlier than its start
+  | "end_before_start"  // an end earlier than its start
+  | "invalid_item";     // the overlay page's route only (phone-airings.ts): the item failed its parse or names no sponsor moment
+
+/** Who wrote an airing (V566 `sponsor_airings.writer`): the compositor's heartbeat, or the phone's overlay page through
+ *  its airing route. Credit reads it (the view trims a phone row to the session's live window; a compositor row whole). */
+export type AiringWriter = "compositor" | "phone";
 
 export interface AiringsRecorded {
   written: number;
   refused: number;
-  /** One entry per refused item, in item order. */
+  /** One entry per refused item, in item order. On the overlay page's route the adapter's `invalid_item` refusals come
+   *  first, then the writer's, each in item order (plan D9). */
   why: AiringRefusal[];
+  /** Starts that opened a NEW row: a rule-4 repeat, a clock_skew start and a refused start are not counted. What the
+   *  page route's per-session start budget spends (plan R2-3). Additive: the heartbeat ignores it, and the route's 200
+   *  body never carries it. */
+  startsWritten: number;
 }
+
+// tsc holds the writer's refusal words and the route's 200 body's `why` words equal, both ways.
+type MutuallyAssignable<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type AssertTrue<T extends true> = T;
+export type AiringRefusalMatchesTheRoute = AssertTrue<MutuallyAssignable<AiringRefusal, OverlayAiringsRecorded["why"][number]>>;
 
 /** Who the airing is for: the session row's own ids, read under its lock. `fixtureId` is null once the fixture was deleted
  *  mid-session (V410 `on delete set null`): a break card then has no assignment to read, so it takes the CARD's sponsor
@@ -96,7 +113,7 @@ export function sponsorIdOfCard(cardId: string): string | null {
 type Outcome = "written" | "resent" | AiringRefusal;
 
 /** The airing's sponsor and shape for a start, or why there is none. */
-type StartFacts = { sponsorId: string | null; sponsorName: string; source: string; breakKind: string | null; style: string };
+type StartFacts = { sponsorId: string | null; sponsorName: string; source: string; breakKind: string | null; style: SponsorStyle };
 
 /** The card's sponsor, a row of this org (rules 2 and 3's fallback). */
 async function cardSponsor(tx: Tx, s: AiringSession, cardId: string): Promise<{ id: string; name: string } | AiringRefusal> {
@@ -112,7 +129,8 @@ async function startFacts(tx: Tx, s: AiringSession, item: Extract<RelayAiring, {
     if (typeof sp === "string") return sp;
     return { sponsorId: sp.id, sponsorName: sp.name, source: "scene", breakKind: null, style: item.style };
   }
-  const [a] = s.fixtureId === null ? [] : await tx<{ sponsor_id: string | null; sponsor_name: string; source: string; break_kind: string; style: string; sponsor_of_org: string | null }[]>`
+  // `style` is V492's checked column (sponsor_assignments_style_check: lower_third or banner).
+  const [a] = s.fixtureId === null ? [] : await tx<{ sponsor_id: string | null; sponsor_name: string; source: string; break_kind: string; style: SponsorStyle; sponsor_of_org: string | null }[]>`
     select a.sponsor_id, a.sponsor_name, a.source, a.break_kind, a.style, sp.id as sponsor_of_org
       from sponsor_assignments a
       left join sponsors sp on sp.id = a.sponsor_id and sp.org_id = a.org_id
@@ -130,13 +148,18 @@ async function startFacts(tx: Tx, s: AiringSession, item: Extract<RelayAiring, {
 const NUL = String.fromCharCode(0);
 const hasNul = (item: RelayAiring): boolean => Object.values(item).some((v) => typeof v === "string" && v.includes(NUL));
 
-async function recordStart(tx: Tx, s: AiringSession, item: Extract<RelayAiring, { kind: "start" }>, at: Date): Promise<Outcome> {
+async function recordStart(
+  tx: Tx, s: AiringSession, item: Extract<RelayAiring, { kind: "start" }>, at: Date, writer: AiringWriter,
+): Promise<Outcome> {
   const facts = await startFacts(tx, s, item);
   if (typeof facts === "string") return facts;
+  // The row's hold is its OWN slot's (the facts': a break card's assignment style, not the item's), stamped once so an
+  // open row's credit and its close read the hold it was shown under, whatever the declarations say later (V566).
   const inserted = await tx`
-    insert into sponsor_airings (org_id, sponsor_id, sponsor_name, fixture_id, session_id, moment_id, source, break_kind, style, started_at, skipped)
+    insert into sponsor_airings (org_id, sponsor_id, sponsor_name, fixture_id, session_id, moment_id, source, break_kind, style, started_at, skipped,
+                                 writer, hold_ms)
     values (${s.orgId}, ${facts.sponsorId}, ${facts.sponsorName}, ${s.fixtureId}, ${s.sessionId}, ${item.momentId}, ${facts.source},
-            ${facts.breakKind}, ${facts.style}, ${at}, false)
+            ${facts.breakKind}, ${facts.style}, ${at}, false, ${writer}, ${airingHoldMs(facts)})
     on conflict (session_id, moment_id) do nothing
     returning id`;
   if (inserted.length === 1) return "written";
@@ -162,17 +185,21 @@ async function recordEnd(tx: Tx, s: AiringSession, item: Extract<RelayAiring, { 
 /**
  * Records one beat's proof-of-play items (spec §3.6.4). Runs on the caller's transaction (the beat's, under the session
  * row's lock, inside a savepoint the caller owns): a database error is thrown, never swallowed here. An empty list reads
- * nothing. Returns what it wrote and what it refused, and why.
+ * nothing. Returns what it wrote and what it refused, and why. `opts.writer` names who reported the items (the heartbeat:
+ * `compositor`, the default; the overlay page's route: `phone`), written explicitly on every new row.
  */
-export async function recordAirings(tx: Tx, s: AiringSession, items: readonly RelayAiring[], now: Date): Promise<AiringsRecorded> {
-  const out: AiringsRecorded = { written: 0, refused: 0, why: [] };
+export async function recordAirings(
+  tx: Tx, s: AiringSession, items: readonly RelayAiring[], now: Date, opts: { writer?: AiringWriter } = {},
+): Promise<AiringsRecorded> {
+  const writer: AiringWriter = opts.writer ?? "compositor";
+  const out: AiringsRecorded = { written: 0, refused: 0, why: [], startsWritten: 0 };
   if (items.length === 0) return out;
   // "Cannot happen" as a guard: the session's fixture is the session's org's (the DB does not check it, V492 note).
   if (s.fixtureId !== null) {
     const [f] = await tx<{ org_id: string }[]>`select org_id from fixtures where id = ${s.fixtureId}`;
     if (f !== undefined && f.org_id !== s.orgId) {
       log.error({ sid: s.sessionId, orgId: s.orgId, fixtureId: s.fixtureId, items: items.length }, "sponsor airings: the session's fixture belongs to another org — every item refused");
-      return { written: 0, refused: items.length, why: items.map(() => "foreign_fixture") };
+      return { written: 0, refused: items.length, why: items.map(() => "foreign_fixture"), startsWritten: 0 };
     }
   }
   for (const item of items) {
@@ -180,9 +207,12 @@ export async function recordAirings(tx: Tx, s: AiringSession, items: readonly Re
     let outcome: Outcome;
     if (hasNul(item)) outcome = "nul_byte";
     else if (!(Math.abs(atMs - now.getTime()) <= AIRING_CLOCK_SKEW_MS)) outcome = "clock_skew";
-    else if (item.kind === "start") outcome = await recordStart(tx, s, item, new Date(atMs));
+    else if (item.kind === "start") outcome = await recordStart(tx, s, item, new Date(atMs), writer);
     else outcome = await recordEnd(tx, s, item, new Date(atMs));
-    if (outcome === "written") out.written++;
+    if (outcome === "written") {
+      out.written++;
+      if (item.kind === "start") out.startsWritten++;
+    }
     else if (outcome !== "resent") {
       out.refused++;
       out.why.push(outcome);
@@ -218,24 +248,31 @@ function holdOfStyle(style: "lower_third" | "banner"): number {
   if (found.length !== 1) throw new Error(`sponsor airings: style ${style} is declared by ${found.length} break sizes — want exactly 1`);
   return found[0]!.holdMs;
 }
-export const AIRING_HOLD_MS = {
+export const AIRING_HOLD_MS: { readonly scene: number } & Readonly<Record<SponsorStyle, number>> = {
   scene: SCENE_CAROUSEL_MS,
   lower_third: holdOfStyle("lower_third"),
   banner: holdOfStyle("banner"),
-} as const;
+};
+
+/** A new row's `hold_ms` (V566): the hold of the slot it fills, from the row's own facts — a scene showing's
+ *  SCENE_CAROUSEL_MS, else its style's hold. Keyed by SponsorStyle, so a style added to the wire without a hold fails tsc. */
+export function airingHoldMs(start: { source: string; style: SponsorStyle }): number {
+  return start.source === "scene" ? AIRING_HOLD_MS.scene : AIRING_HOLD_MS[start.style];
+}
 
 /**
  * Spec §3.6.4: "An airing with no `end` by session end closes at the last beat and is flagged `ended_estimated`" — and,
  * coordinator addendum (SC1 review): TRUTHFULLY. A start with no end is a crashed page or compositor (a retired page
  * sends its own `end`, cutShort), so the card left the screen no later than its hold ran out: the end is the EARLIER of
  * `sessionEndAt` (the last beat received) and the start plus its slot's hold (AIRING_HOLD_MS), never before the start
- * itself, and the row is marked cut_short (it did not end as the page meant it to). Called once, from the transition that
- * ends the session. Returns how many it closed.
+ * itself, and the row is marked cut_short (it did not end as the page meant it to). The hold is the ROW's own `hold_ms`
+ * (stamped at its start, V566); a row written before V566 has none and takes its slot's hold from the declarations, as
+ * before. Called once, from the transition that ends the session. Returns how many it closed.
  */
 export async function closeOpenAirings(tx: Tx, sessionId: string, sessionEndAt: Date): Promise<number> {
   const closed = await tx`
     update sponsor_airings
-       set ended_at = greatest(started_at, least(${sessionEndAt}::timestamptz, started_at + make_interval(secs => (
+       set ended_at = greatest(started_at, least(${sessionEndAt}::timestamptz, started_at + make_interval(secs => coalesce(hold_ms,
              case when source = 'scene' then ${AIRING_HOLD_MS.scene}::int
                   when style = 'lower_third' then ${AIRING_HOLD_MS.lower_third}::int
                   when style = 'banner' then ${AIRING_HOLD_MS.banner}::int end) / 1000.0))),
