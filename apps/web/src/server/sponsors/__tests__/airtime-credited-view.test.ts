@@ -289,12 +289,17 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
 
   // T3 review I1: the window is a security-definer call, and a lateral the planner may pull up is re-evaluated at every
   // reference to it (the span's null test and both bounds, the credit twice, counts_as_shown) — about six calls a row. The
-  // view fences it, so a read costs exactly one call per PHONE row and none for a compositor row. Counted by Postgres itself
-  // (track_functions, which only the privileged role may set, then the read as app_user in the same transaction).
-  it("I1: reading credited_ms and counts_as_shown calls sponsor_live_window exactly once per phone row, never for a compositor row (count reported)", async () => {
+  // view fences it, so a read costs at most one call per PHONE row. Counted by Postgres itself (track_functions, which only
+  // the privileged role may set, then the read as app_user in the same transaction). The bound is a RANGE, 1 ≤ calls ≤ N
+  // (T3 review round 2, m5): Postgres may cache the window per session (Memoize), so an exact N would fail a correct view
+  // under another plan. Each phone row has its OWN session, so no cache can merge them either; the unfenced view makes
+  // about six calls a row (36 for 6), and no call at all is no window read.
+  it("I1: reading credited_ms and counts_as_shown calls sponsor_live_window at least once and at most once per phone row, each phone row its own session (count reported)", async () => {
     const L = AIRING_HOLD_MS.lower_third;
-    const phone: AiringRow[] = Array.from({ length: 6 }, (_, i) => (
-      { id: `C-phone-${i}`, writer: "phone", session: ended, start: at((500 + 10 * i) * S), end: at((506 + 10 * i) * S), holdMs: L }));
+    const own: string[] = [];
+    for (let i = 0; i < 6; i++) own.push(await sessionWith(a, a.fixtureIds[0]!, "completed", T0, at(HOUR)));
+    const phone: AiringRow[] = own.map((session, i) => (
+      { id: `C-phone-${i}`, writer: "phone", session, start: at((500 + 10 * i) * S), end: at((506 + 10 * i) * S), holdMs: L }));
     const compositor: AiringRow[] = Array.from({ length: 3 }, (_, i) => (
       { id: `C-compositor-${i}`, writer: "compositor", session: ended, start: at((600 + 10 * i) * S), end: at((606 + 10 * i) * S), holdMs: L }));
     const { rows, calls } = await sql.begin(async (tx) => {
@@ -314,6 +319,8 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
     // The read itself is right: every span is 6 s inside S's window (phone) or whole (compositor).
     expect(rows.map((r) => [r.credited_ms, r.counts_as_shown]), "rows read").toEqual(Array.from({ length: 9 }, () => [6_000, true]));
     expect(phone.length, "phone rows read").toBe(6);
-    expect(calls, "window calls: one per phone row, none per compositor row").toBe(phone.length);
+    expect(new Set(phone.map((r) => r.session)).size, "premise: each phone row its own session").toBe(phone.length);
+    expect(calls, "window calls: at least one (a window was read)").toBeGreaterThanOrEqual(1);
+    expect(calls, "window calls: at most one per phone row").toBeLessThanOrEqual(phone.length);
   });
 });
