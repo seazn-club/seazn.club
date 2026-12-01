@@ -18,8 +18,10 @@ import { momentIdOf, type Phase } from "../../../moment-queue";
 import { fellBackSnapshot } from "../../../__tests__/_reads";
 import { sponsorOnAir } from "../../__tests__/_frame";
 import type { OnAirItem, OverlayFrame } from "../../types";
+
+type OnAirMoment = Extract<OnAirItem, { moment: unknown }>["moment"];
 import { CRICKET_DESIGN } from "../cricket-design";
-import { arrival, batterMoment, batterOn, breakLedger, chaseOver, firstOver, inningsOn, onAir, overMoment, overOn, tossCard } from "./_card-frames";
+import { arrival, batterMoment, batterOn, breakLedger, chaseOver, firstOver, inningsOn, onAir, overMoment, overOn, tossCard, tossOn } from "./_card-frames";
 import {
   CricketLedger,
   NAMES,
@@ -261,6 +263,14 @@ describe("the over card (spec §6.3, mock v4 frame 6 as v5 §5 lays it out: 2 x 
     expect(cellIds(draw(frame)), "premise: the same innings keeps them").toContain("toWin");
     const moved = { ...frame.faces.cricket!, cricketLive: { ...crease, inningsIndex: crease.inningsIndex + 1 } };
     expect(cellIds(draw({ ...frame, faces: { ...frame.faces, cricket: moved } }))).toEqual(["bowler", "score"]);
+    // The same guard on the break: a break of another innings does not name this over's side.
+    const oneOver = new CricketLedger({ ballsPerInnings: 6, minOversForResult: 1 });
+    for (const bat of [1, 0, 2, 0, 4, 1]) oneOver.ball({ bat });
+    const closedFrame = overOn(oneOver);
+    const brk = closedFrame.faces.cricket!.cricketInningsBreak!;
+    expect(part(cellOf(draw(closedFrame), "score"), "team"), "premise: the break of the over's own innings names its side").not.toBeNull();
+    const other = { ...closedFrame.faces.cricket!, cricketInningsBreak: { ...brk, inningsIndex: brk.inningsIndex + 1 } };
+    expect(part(cellOf(draw({ ...closedFrame, faces: { ...closedFrame.faces, cricket: other } }), "score"), "team")).toBeNull();
   });
 
   it("a second over carries ITS numbers, not the first's (second call; keyed by the moment)", () => {
@@ -663,6 +673,14 @@ describe("the toss card (Toss B: a card from the strip — plan Step 2, mock mat
     expect(byTestId(bare, "cricket-toss-coin")).toEqual([]);
   });
 
+  it("R40: a read on which the cricket source fell back keeps the coin (the face's toss; `live.cricketToss` is gone on that read)", () => {
+    const good = tossOn(new CricketLedger(T4));
+    const stale: OverlayFrame = { ...good, live: fellBackSnapshot(good.live, ["cricket"]), faces: { plan: null, cricket: good.live } };
+    expect(stale.live.cricketToss ?? null, "premise: the stale read states no toss").toBeNull();
+    expect(textOf(oneByTestId(draw(good), "cricket-toss-coin")), "premise: the good read draws the winner's coin").toBe(SIDES[0].name[0]!.toUpperCase());
+    expect(textOf(oneByTestId(draw(stale), "cricket-toss-coin"))).toBe(SIDES[0].name[0]!.toUpperCase());
+  });
+
   it("a long headline (the 43-character team) wraps inside the card — it is not a FIT line, and nothing is dropped from the DOM", () => {
     const l = new CricketLedger(T4);
     const base = cricketFrame(l, { sides: STRESS_SIDES });
@@ -728,6 +746,28 @@ describe("every card, every phase: one card layer at a time, and never the over 
     console.log(`[T6b s1 never-both] frames checked: ${checked}, with their card drawn: ${withCard}`);
     expect(checked, "kinds x phases, read from the design's own draws").toBe(CRICKET_DESIGN.draws.length * PHASES.length);
     expect(withCard, "anti-vacuity: the four cards").toBe(4 * PHASES.length);
+  });
+
+  it("a card draws only for ITS on-air kind: the same moment under any other kind draws none of that card (counted)", () => {
+    const frames = {
+      "cricket-over-card": overOn(firstOver()),
+      "cricket-batter-card": batterOn(arrival().l),
+      "cricket-innings-card": inningsOn(breakLedger()),
+      "cricket-toss-card": tossOn(new CricketLedger(T4)),
+    } as const;
+    const ownKind = { "cricket-over-card": "over-card", "cricket-batter-card": "batter-card", "cricket-innings-card": "innings-card", "cricket-toss-card": "toss" } as const;
+    const kinds = ["moment", "toss", "batter-card", "over-card", "innings-card"] as const;
+    let checked = 0;
+    for (const [card, frame] of Object.entries(frames)) {
+      const moment = (frame.onAir as { moment: OnAirMoment }).moment;
+      for (const kind of kinds) {
+        const html = draw({ ...frame, onAir: { kind, moment } });
+        const own = kind === ownKind[card as keyof typeof ownKind];
+        expect(byTestId(html, card).length, `${card} under ${kind}`).toBe(own ? 1 : 0);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: four cards × five kinds").toBe(20);
   });
 
   it("the card follows its phase: the same DOM with the phase class (the CSS folds it), never removed content", () => {
