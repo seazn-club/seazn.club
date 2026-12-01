@@ -22,7 +22,10 @@ export type DoubleElimRefusalCode =
   | "RESET_OWED_NEEDS_A_RESULT"
   // App PR B Task 7 (X-DE-12, RB6-G9): once the reset has started, a correction (or a take-back) that would change the winner of GF1 is refused. A
   // same-winner score fix is not. The refusal `hasStarted` already gave as NEXT_MATCH_STARTED, said in the reset's own words.
-  | "GRAND_FINAL_WINNER_LOCKED";
+  | "GRAND_FINAL_WINNER_LOCKED"
+  // App PR B Task 8, minor round (X-CH-10): the same lock when the reset was settled by a JOINT ruling. The reset holds no event, so "Void the reset first" is a shut door
+  // (a void of it is refused); the way back is the ruling's own Undo. A row of its own, so every screen and the pad say the right remedy from the code alone.
+  | "GRAND_FINAL_WINNER_LOCKED_JOINT";
 
 export interface DoubleElimRefusalRow {
   status: 422;
@@ -51,6 +54,11 @@ export const DOUBLE_ELIM_REFUSALS: Record<DoubleElimRefusalCode, DoubleElimRefus
     status: 422,
     en: "The grand final reset has started, so the winner of the first grand final can't change. Void the reset first.",
     key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED",
+  },
+  GRAND_FINAL_WINNER_LOCKED_JOINT: {
+    status: 422,
+    en: "Joint winners were declared on the grand final reset, so the winner of the first grand final can't change. Use Undo joint winners first.",
+    key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT",
   },
 };
 

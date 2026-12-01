@@ -76,6 +76,9 @@ interface Node {
   kind: StageKind;
   /** The generator's id of the line: `gf-reset` is a double elimination's grand-final reset (`RESET_EXT_KEY`) - a started one locks GF1's winner. */
   ext_key: string | null;
+  /** W6 app B Task 8 (X-CH-10): the line was settled by a JOINT ruling (`joint_winners_at`): decided with no event and no result. A ruled reset locks GF1's winner like a played one,
+   *  and its way back is the ruling's own Undo - not a void, which a line with no event cannot take. */
+  joint_ruled: boolean;
   round_no: number;
   seq_in_round: number;
   home_entrant_id: string | null;
@@ -281,7 +284,7 @@ async function readNode(tx: Tx, id: string): Promise<Node | undefined> {
   // (match-day-call → engine-db → append-event → here), and a static edge back up reorders the cycle's evaluation.
   const { fixtureCalledSql } = await import("@/server/usecases/fixture-started-sql");
   const [n] = await tx<(Omit<Node, "kind"> & { kind: string })[]>`
-    select f.id, f.stage_id, s.kind, f.ext_key, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
+    select f.id, f.stage_id, s.kind, f.ext_key, (f.joint_winners_at is not null) as joint_ruled, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
            f.winner_to_fixture, f.winner_to_slot, f.loser_to_fixture, f.loser_to_slot,
            s.progression ->> 'timing' as timing, f.status, f.outcome,
            f.home_slot_label ->> 'key' as home_key, f.away_slot_label ->> 'key' as away_key,
@@ -445,10 +448,16 @@ async function holdsStageSeats(tx: Tx, stageId: string): Promise<boolean> {
 
 /** The refusal for a take-back that would un-seat a match which has started (`hasStarted`): NEXT_MATCH_STARTED, naming the match to void first - and, when
  *  that match is a double elimination's grand-final reset (App PR B Task 7, X-DE-12, RB6-G9), GRAND_FINAL_WINNER_LOCKED in the reset's own words: GF1's
- *  winner cannot change once the reset has started. Both carry the match to void first (`next_match`), so a client that reads it reads either. */
+ *  winner cannot change once the reset has started. Both carry the match to void first (`next_match`), so a client that reads it reads either.
+ *  A reset settled by a JOINT ruling has no event to void (a void of it is refused): it answers GRAND_FINAL_WINNER_LOCKED_JOINT, whose way back is the ruling's Undo
+ *  (`next_match` still names the reset - where the Undo is). */
 async function startedRefusal(tx: Tx, started: Node): Promise<HttpError> {
   const ref = await boardRef(tx, started);
-  if (started.ext_key === RESET_EXT_KEY) return doubleElimRefusal("GRAND_FINAL_WINNER_LOCKED", { next_match: ref });
+  if (started.ext_key === RESET_EXT_KEY) {
+    // Each code is thrown by name (the refusal-copy producer scan reads the literal), the joint case first.
+    if (started.joint_ruled) return doubleElimRefusal("GRAND_FINAL_WINNER_LOCKED_JOINT", { next_match: ref });
+    return doubleElimRefusal("GRAND_FINAL_WINNER_LOCKED", { next_match: ref });
+  }
   return new HttpError(409, nextMatchStartedMessage(nextMatchLabel(ref, msg)), NEXT_MATCH_STARTED_CODE, { next_match: ref });
 }
 

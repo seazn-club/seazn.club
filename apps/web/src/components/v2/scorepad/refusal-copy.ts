@@ -82,6 +82,8 @@ export const REFUSAL_KEY: Readonly<Record<string, MessageKey>> = {
   // the first grand final's winner cannot change. Pad copy of their own, so they lead with "Not recorded" like every sibling.
   RESET_OWED_NEEDS_A_RESULT: "scorepad.refusal.resetOwedNeedsAResult",
   GRAND_FINAL_WINNER_LOCKED: "scorepad.refusal.grandFinalWinnerLocked",
+  // App PR B Task 8, minor round: the same lock when the reset was settled by a joint ruling - its way back is "Undo joint winners", not a void.
+  GRAND_FINAL_WINNER_LOCKED_JOINT: "scorepad.refusal.grandFinalWinnerLockedJoint",
 };
 
 /** The one sentence that is true of every refusal, known code or not. */

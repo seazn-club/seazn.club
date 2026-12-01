@@ -44,7 +44,7 @@ describe("OpenAPI - the history steps document the double-elimination snapshot r
 
 // W6 app PR B Task 7 (X-DE-12): the events route DOCUMENTS the two refusals of an owed grand-final reset, by the names and the status the table throws.
 describe("OpenAPI - the events route documents the owed-reset refusals", () => {
-  const CODES: readonly DoubleElimRefusalCode[] = ["RESET_OWED_NEEDS_A_RESULT", "GRAND_FINAL_WINNER_LOCKED"];
+  const CODES: readonly DoubleElimRefusalCode[] = ["RESET_OWED_NEEDS_A_RESULT", "GRAND_FINAL_WINNER_LOCKED", "GRAND_FINAL_WINNER_LOCKED_JOINT"];
 
   it("the route declares each code's status and names it in the summary, in both documents", () => {
     const route = ROUTES.find((r) => r.path === "/fixtures/{id}/events" && r.method === "post");

@@ -585,6 +585,7 @@ test.describe("X-CH-10 rain stops the grand final: joint winners", () => {
 
     // the Undo, from a console loaded in the declared state: GF1 is open again, the reset is 'if needed' again, the stage runs again, the offer is back
     await page.goto(await fixturePath(request, gf.id));
+    await expect(page.getByTestId("joint-winners-declared"), "the console loaded in the declared state").toBeVisible({ timeout: 20_000 });
     await page.getByTestId("joint-winners-undo").click();
     await expect(page.getByTestId("joint-winners-declared")).toHaveCount(0, { timeout: 20_000 });
     await openMatchActions(page);
@@ -609,6 +610,8 @@ test.describe("X-CH-10 rain stops the grand final: joint winners", () => {
     await openMatchActions(page);
     await expect(page.getByTestId("joint-winners-open"), "the owed reset is offered the ruling").toBeVisible({ timeout: 20_000 });
     await page.goto(await fixturePath(request, gf.id));
+    // a positive anchor first: `openMatchActions` swallows its own wait, so a count of 0 on a page that never rendered would pass for the wrong reason
+    await expect(page.locator('[data-role="console-scoring"]'), "the decided GF1's console rendered").toBeAttached({ timeout: 20_000 });
     await openMatchActions(page);
     await expect(page.getByTestId("joint-winners-open"), "a decided GF1 is no longer offered it").toHaveCount(0);
 
@@ -630,6 +633,7 @@ test.describe("X-CH-10 rain stops the grand final: joint winners", () => {
 
     // the Undo: the reset is owed and open again, seated with both finalists; the stage runs again
     await page.goto(await fixturePath(request, reset.id));
+    await expect(page.getByTestId("joint-winners-declared"), "the console loaded in the declared state").toBeVisible({ timeout: 20_000 });
     await page.getByTestId("joint-winners-undo").click();
     await expect(page.getByTestId("joint-winners-declared")).toHaveCount(0, { timeout: 20_000 });
     const owedAgain = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;

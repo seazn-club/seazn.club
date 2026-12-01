@@ -20,10 +20,10 @@ import { forEachSportAsync } from "@seazn/engine/testkit";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { jointWinnersOffered } from "@/lib/joint-winners";
-import { RESET_EXT_KEY, resetRowForm, type ResetRowForm } from "@/lib/reset-row";
+import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 import { divisionTitle, type DivisionTitle } from "@/server/public-site/champion";
 import { getPublicDivision } from "@/server/public-site/data";
-import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, heldFootball, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import {
   GF1_STATES,
@@ -307,6 +307,42 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     // ...and the reset can still be PLAYED: the ruling was a choice, not a lock
     await playBadminton(s.auth, reset.id, back.home === ch.lb);
     expect((await completeStage(s.auth, s.stageId)).completed || (await stageStatus(s.stageId)) === "complete", "a played reset completes the stage").toBe(true);
+  }, 600_000);
+
+  dbIt("X-CH-10 a LEGACY abandoned owed reset (an older build's abandon, both finalists still seated) takes the ruling: declared it completes with the rulebook's places, undone it is abandoned and seated again, a second declare is clean", async () => {
+    // The funnel refuses this abandon now (RESET_OWED_NEEDS_A_RESULT), but rows an older build wrote still exist. `abandoned` is an open status of the predicate, so the ruling is
+    // its way out too - and the Undo restores exactly what the ledger row kept.
+    const s = await scene(4);
+    await playToGf1(s);
+    await decideGf1(s, "lb");
+    const ch = await champions(s.stageId);
+    const reset = await resetOf(s.stageId);
+    await post(s.auth, reset.id, "core.start");
+    await legacyAbandon(reset.id);
+    const legacy = await resetOf(s.stageId);
+    expect([legacy.status, legacy.outcome, [legacy.home, legacy.away].sort()], "premise: abandoned, no result, both finalists still seated").toEqual(["abandoned", null, [ch.wb, ch.lb].sort()]);
+    const unreadable = (r: Stored) => resetRowFormOrNull({ status: r.status, outcome: r.outcome, home_entrant_id: r.home, away_entrant_id: r.away });
+    expect(unreadable(legacy), "premise: an abandoned reset holding both finalists is none of the four stored forms (the readers answer 'unreadable'; the ruling must not need a form)").toBeNull();
+    expect(await offeredOnRow(legacy.id), "the predicate offers it").toBe(true);
+    const title = jointOf(ch.wb, ch.lb);
+    const wantComplete = stageCompleteRB6("reset_if_needed", "lb_won", "settled");
+    let checked = 0;
+    for (const round of [1, 2]) {
+      const done = await declareJointWinners(s.auth, legacy.id);
+      expect(done.stage_completed, `declare ${round}: the rulebook completes the stage`).toBe(wantComplete);
+      const ruled = await resetOf(s.stageId);
+      expect([ruled.status, ruled.outcome, ruled.jointAt !== null, [ruled.home, ruled.away].sort()], `declare ${round}: decided, no result, ruled, finalists seated`).toEqual(["decided", null, true, [ch.wb, ch.lb].sort()]);
+      expect(await stageStatus(s.stageId), `declare ${round}: the stage is complete`).toBe("complete");
+      await expectPlaces(s, { kind: "joint", winners: [ch.wb, ch.lb] }, `declare ${round} on a legacy abandoned reset`);
+      expect(await publicTitle(s), `declare ${round}: the public title is the joint pair`).toEqual(title);
+      await undoJointWinners(s.auth, legacy.id);
+      const back = await resetOf(s.stageId);
+      expect([back.status, back.outcome, back.jointAt, [back.home, back.away].sort(), unreadable(back)], `undo ${round}: abandoned and seated again, exactly the legacy row`).toEqual(["abandoned", null, null, [ch.wb, ch.lb].sort(), null]);
+      expect(await stageStatus(s.stageId), `undo ${round}: the stage runs again`).toBe("active");
+      expect(await offeredOnRow(back.id), `undo ${round}: offered again`).toBe(true);
+      checked++;
+    }
+    expect(checked, "declare/undo rounds asserted (the second declare is the clean re-do)").toBe(2);
   }, 600_000);
 
   dbIt("X-CH-10 an unseated reset is not offered and is refused: 'if needed' and not owed, each by JOINT_WINNERS_NOT_A_FINAL, nothing written", async () => {

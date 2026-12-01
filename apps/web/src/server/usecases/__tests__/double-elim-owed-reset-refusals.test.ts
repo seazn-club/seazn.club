@@ -45,6 +45,12 @@ import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/
 import { playBadminton, post, rowsOf, tip, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { resetOwedRB6, stageCompleteRB6 } from "../../../../../../packages/reference/src/index.ts";
 import { scoreEvent } from "../scoring";
+import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
+import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
+import { REFUSAL_KEY, refusalText } from "@/components/v2/scorepad/refusal-copy";
 import { declareJointWinners, undoJointWinners } from "../joint-winners";
 import { completeStage } from "../stages";
 import { createApiKey } from "../api-keys";
@@ -581,6 +587,66 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
       asked++;
     }
     expect(asked, "attempts asserted").toBe(2);
+  }, 900_000);
+
+  dbIt("X-DE-12 a JOINT-ruled reset locks GF1's winner too, and the refusal names the way back - Undo joint winners, in all four locales; voiding the reset is no way back; following the remedy lets the correction through", async () => {
+    // differential: today the refusal says "the reset has started ... Void the reset first", and a void of a ruled reset is refused (it holds no event to void) - the sentence
+    // sent the organiser to a door that is shut. The way back is the ruling's own Undo.
+    const LOCALES: Record<string, Record<string, string>> = { en, es, fr, nl };
+    const JOINT_LOCKED = "GRAND_FINAL_WINNER_LOCKED_JOINT";
+    const s = await scene(4);
+    await playToGf1(s);
+    const gf1 = await playGf1ThreeGames(s, "lb");
+    const reset = await resetNow(s.stageId);
+    expect(formOf(reset), "premise: the reset is owed").toBe("owed");
+    await declareJointWinners(s.auth, reset.id);
+    const ruled = await resetNow(s.stageId);
+    expect([ruled.status, ruled.outcome], "premise: the reset is joint-ruled (decided, no result)").toEqual(["decided", null]);
+    const before = await stageSnapshot(s.stageId);
+
+    const errorOf = async (run: () => Promise<unknown>) => {
+      try {
+        await run();
+      } catch (err) {
+        return err as { status?: number; code?: string; message: string; extra?: { next_match?: { fixture_id?: string } } };
+      }
+      throw new Error("rig: the write was accepted");
+    };
+    let texts = 0;
+    // the wire error itself (code, status, the reset as next_match): the Correct and the Take back, straight through their doors
+    const viaCorrect = await errorOf(async () => scoreEvent(s.auth, gf1.gfId, { expected_seq: await tip(gf1.gfId), type: "badminton.game.summary", payload: gf1.flipped, replaces_event_id: gf1.thirdGameId } as never));
+    const viaTakeBack = await errorOf(() => undoLast(s.auth, gf1.gfId));
+    for (const [what, err] of [["a Correct that flips the winner", viaCorrect], ["a Take back of the deciding game", viaTakeBack]] as const) {
+      expect([err.status, err.code], `${what}: refused by the joint case's own name`).toEqual([REFUSED_STATUS, JOINT_LOCKED]);
+      expect(err.extra?.next_match?.fixture_id, `${what}: the reset is named as next_match`).toBe(reset.id);
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const bound = ((key: string) => dict[key] ?? `MISSING:${key}`) as never;
+        const undoLabel = dict["jointWinners.undo"]!;
+        const text = doubleElimRefusalText(err.code as never, err.extra ?? {}, bound);
+        expect(text, `${what}: ${locale} says the family's sentence`).toBe(dict[`doubleElim.refusal.${JOINT_LOCKED}`]);
+        expect(text, `${what}: ${locale} names the locale's own "${undoLabel}" button`).toContain(undoLabel);
+        const pad = refusalText({ code: JOINT_LOCKED, message: "the server's English" }, bound);
+        expect(REFUSAL_KEY[JOINT_LOCKED], "the pad routes it through REFUSAL_KEY").toBe("scorepad.refusal.grandFinalWinnerLockedJoint");
+        expect(pad, `${what}: the ${locale} pad says its own sentence`).toBe(dict["scorepad.refusal.grandFinalWinnerLockedJoint"]);
+        expect(pad, `${what}: the ${locale} pad names the button too`).toContain(undoLabel);
+        const lead = dict["scorepad.refusal.nextMatchStarted"]!.split(/[—:]/)[0]!.trim();
+        expect(pad!.startsWith(lead), `${what}: the ${locale} pad leads with "${lead}"`).toBe(true);
+        texts++;
+      }
+      expect(en[`doubleElim.refusal.${JOINT_LOCKED}` as keyof typeof en], `${what}: the English does not send the organiser to void the reset`).not.toMatch(/void the reset/i);
+    }
+    expect(texts, "(refusal, locale) pairs asserted").toBe(2 * 4);
+    expect(await stageSnapshot(s.stageId), "both refusals wrote nothing").toEqual(before);
+
+    // the sentence it replaces sent the organiser to a shut door: a void of the ruled reset is refused and writes nothing
+    expect(await answerOf(() => post(s.auth, reset.id, "core.void", {})), "voiding the ruled reset is no way back").not.toBe("accepted");
+    expect(await stageSnapshot(s.stageId), "and writes nothing").toEqual(before);
+
+    // the way back: Undo joint winners, then the same Correct goes through and the reset follows the rulebook (the WB champion won: not owed)
+    await undoJointWinners(s.auth, reset.id);
+    expect(formOf(await resetNow(s.stageId)), "undone: the reset is owed again and unplayed").toBe("owed");
+    expect(await correct(s, gf1, gf1.flipped), "after the Undo the winner can change").toBe("accepted");
+    expect(formOf(await resetNow(s.stageId)), "and the reset follows: not owed").toBe("not_owed");
   }, 900_000);
 
   dbIt("X-DE-12 before the reset starts, a GF1 correction is allowed in both directions and the reset follows the rulebook", async () => {

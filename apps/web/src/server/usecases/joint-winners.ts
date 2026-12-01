@@ -171,7 +171,8 @@ export async function undoJointWinners(auth: AuthCtx, fixtureId: string): Promis
 
 /** After the commit: the public cache reads the final (and the reset the ruling moved), the stage and the division again. Best-effort past the commit. */
 async function publish(auth: AuthCtx, f: FinalRow, resetId: string | null): Promise<void> {
-  const changed = resetId === null || resetId === f.id ? [f.id] : [f.id, resetId];
+  // A Set, so the ruling's own row is never named twice (a settle that moved the very row ruled on would list it once).
+  const changed = [...new Set(resetId === null ? [f.id] : [f.id, resetId])];
   await invalidatePublicCache(auth.orgId, f.id, false, undefined, changed).catch(() => undefined);
   afterScheduleWrite(f.division_id, f.competition_id, "schedule", changed);
 }

@@ -35,6 +35,8 @@ const CODES = [
   // App PR B Task 7 (X-DE-12, RB6-G7, G9; ruling 298): an abandon of an owed reset; a GF1 winner change once the reset has started.
   "RESET_OWED_NEEDS_A_RESULT",
   "GRAND_FINAL_WINNER_LOCKED",
+  // App PR B Task 8, minor round (X-CH-10): the same lock when the reset was settled by joint winners; the way back is the ruling's Undo, not a void.
+  "GRAND_FINAL_WINNER_LOCKED_JOINT",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -59,7 +61,7 @@ describe("W6 the double elimination refusal table", () => {
     });
   });
 
-  it("W6 the two reset refusals are 422 (a re-send changes nothing), say what to do instead, and name the reset in the rulebook's words", () => {
+  it("W6 the three reset refusals are 422 (a re-send changes nothing), say what to do instead, and name the reset in the rulebook's words", () => {
     expect(DOUBLE_ELIM_REFUSALS.RESET_OWED_NEEDS_A_RESULT).toEqual({
       status: 422,
       en: "The grand final reset was earned, so it has to be decided. Record its result or a walkover instead of abandoning or voiding it.",
@@ -70,6 +72,13 @@ describe("W6 the double elimination refusal table", () => {
       en: "The grand final reset has started, so the winner of the first grand final can't change. Void the reset first.",
       key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED",
     });
+    // the joint case says a different way back: the ruling's Undo (its own button's name), never "void the reset" (a ruled reset holds no event)
+    expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED_JOINT).toEqual({
+      status: 422,
+      en: "Joint winners were declared on the grand final reset, so the winner of the first grand final can't change. Use Undo joint winners first.",
+      key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT",
+    });
+    expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED_JOINT.en).not.toMatch(/void/i);
   });
 
   it("W6 every code has its key in all four dictionaries, translated, and en says what the server says", () => {
@@ -94,6 +103,7 @@ describe("W6 the double elimination refusal table", () => {
     expect(isDoubleElimRefusalCode("DE_SNAPSHOT_HAS_NO_LANE")).toBe(true);
     expect(isDoubleElimRefusalCode("RESET_OWED_NEEDS_A_RESULT")).toBe(true);
     expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED")).toBe(true);
+    expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED_JOINT")).toBe(true);
     for (const notCode of ["STAGE_NOT_READY", "constructor", "toString", "__proto__", "", undefined, null, 7]) {
       expect(isDoubleElimRefusalCode(notCode), String(notCode)).toBe(false);
     }
@@ -119,7 +129,7 @@ describe("W6 the double elimination refusal said on the screen", () => {
   });
 });
 
-describe("W6 X-DE-12 the two reset refusals are said by BOTH scoring surfaces, in the reader's language", () => {
+describe("W6 X-DE-12 the three reset refusals are said by BOTH scoring surfaces, in the reader's language", () => {
   // The console's Abandon and Take back read `scoringErrorText` (the family's own sentence, `doubleElim.refusal.*`); the pad's rejection line reads `refusalText`
   // (a `scorepad.refusal.*` sentence in the pad's bundle, through `REFUSAL_KEY`, which leads with the locale's "not recorded" like every sibling - fix round 1, M1).
   // Neither may fall through to the server's English or to a generic fallback for a code of this family - the dictionaries are the expected values (data), the
@@ -127,6 +137,7 @@ describe("W6 X-DE-12 the two reset refusals are said by BOTH scoring surfaces, i
   const PAD_KEY = {
     RESET_OWED_NEEDS_A_RESULT: "scorepad.refusal.resetOwedNeedsAResult",
     GRAND_FINAL_WINNER_LOCKED: "scorepad.refusal.grandFinalWinnerLocked",
+    GRAND_FINAL_WINNER_LOCKED_JOINT: "scorepad.refusal.grandFinalWinnerLockedJoint",
   } as const;
 
   it("W6 the console says the family's sentence for each reset refusal in each locale (counted)", () => {
@@ -140,7 +151,7 @@ describe("W6 X-DE-12 the two reset refusals are said by BOTH scoring surfaces, i
         checked++;
       }
     }
-    expect(checked, "(code, locale) pairs checked").toBe(2 * 4);
+    expect(checked, "(code, locale) pairs checked").toBe(3 * 4);
   });
 
   it("W6 the pad says its own sentence for each reset refusal in each locale, and it leads with that locale's 'not recorded' like the sibling refusals (counted)", () => {
@@ -160,7 +171,7 @@ describe("W6 X-DE-12 the two reset refusals are said by BOTH scoring surfaces, i
         checked++;
       }
     }
-    expect(checked, "(code, locale) pairs checked").toBe(2 * 4);
+    expect(checked, "(code, locale) pairs checked").toBe(3 * 4);
   });
 });
 
