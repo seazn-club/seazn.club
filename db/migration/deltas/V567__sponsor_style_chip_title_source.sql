@@ -34,3 +34,11 @@ alter table sponsor_airings add constraint sponsor_airings_style_check
 alter table sponsor_airings drop constraint if exists sponsor_airings_source_check;
 alter table sponsor_airings add constraint sponsor_airings_source_check
   check (source in ('rotation', 'scene', 'operator', 'title'));
+
+-- The title round robin's cursor (`server/sponsors/assign.ts` `titleClaimCursor`) counts the org's `source = 'title'`
+-- rows on every writing poll that opens a break, under the org's rotation lock. The table's only org index
+-- (`sponsor_assignments_org_position_key`, V492) is partial on `position is not null`, which a title row never has, so the
+-- count would scan the table. A partial index on the cursor's own predicate keeps it to the org's title rows (T4 review
+-- m2: 50 ms → 1 ms at 188k rows, 62k of them title). NOT CONCURRENTLY (V491, V413: it hangs inside Flyway's
+-- schema-history transaction and leaves an INVALID index); the build holds a write lock for one scan of a small table.
+create index sponsor_assignments_org_title_idx on sponsor_assignments (org_id) where source = 'title';

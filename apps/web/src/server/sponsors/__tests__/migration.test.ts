@@ -373,6 +373,14 @@ describe.skipIf(!HAS_DB)("V492 sponsors on stream — the constraints are real",
     await expect(assignment(w, { fixture: f, source: "title", position: null, style: "banner" })).resolves.toBeTruthy();
   });
 
+  it("the title cursor's count has its own partial index on the org, under the cursor's predicate (T4 review m2; read back from pg_indexes)", async () => {
+    const rows = await sql<{ indexname: string; indexdef: string }[]>`
+      select indexname, indexdef from pg_indexes
+       where schemaname = current_schema() and tablename = 'sponsor_assignments' and indexdef like '%source = ''title''%'`;
+    expect(rows.map((r) => r.indexname), "one index serves the title cursor").toEqual(["sponsor_assignments_org_title_idx"]);
+    expect(rows[0]!.indexdef).toMatch(/\(org_id\) WHERE \(source = 'title'::text\)$/);
+  });
+
   it("an assignment carries its sponsor's name, snapshotted at assign time: a row without one is refused, a row with one reads it back", async () => {
     const w = await world();
     const f = w.fixtureIds[0]!;
