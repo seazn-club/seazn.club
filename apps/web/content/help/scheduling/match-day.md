@@ -17,7 +17,7 @@ Owners and admins run the day. A Viewer in your organisation opens the same page
 
 ## Read the court list
 
-The header counts what is on: for example **6 courts**, **1 playing**, **3 free**. Each court row reads **Playing** with its match, **Called** while a match waits for its players, **Free**, or **Closed** with the hours it is shut. **In use: Other Cup** means a match from another competition is on the court, and you can't use it until that match ends.
+The header counts what is on: for example **6 courts**, **1 playing**, **3 free**. Each court row reads **Playing** with its match, **Called** while a match waits for its players, **Free**, or **Closed** with the hours it is shut. **In use: Other Cup** means another competition is using the court, and you can't use it from here until the court is free. That happens once no unfinished match from another competition is left on it. Select the court and owners and admins also see how many there are, for example **1 unfinished match on this court · since 14 Jul**. **Show** lists them with the two sides of each, and **Open** takes you to one. See [what is holding a match or a court](#what-is-holding-a-match-or-a-court).
 
 Free courts with nothing queued fold into a line such as **2 free courts**. Select a court to see its scoreboard and **Up next here**.
 
@@ -35,10 +35,29 @@ A call moves the match you called, and nothing else. It takes the court you chos
 
 Select **Undo call** to put the match back on its old court at its old time. Once the match has started, or you have moved it on the board since the call, Undo no longer works.
 
-A match whose player is already on another court is greyed out with the reason, for example **Birch Lane is on Court 1**. A court with a match playing or called takes no call.
+A match whose player is still in another match is greyed out and has no **Call to** button. A court with a match playing or called takes no call.
 
 > **Example**
 > Court 2 is free and reads **3 matches could start here now**. Four more are greyed out because a player is on Court 1. You call the cup semi-final Garnet v Fenwick, planned for 20:34 on Court 1. The sheet shows Birch Lane v Cedar Hill, planned 19:29, now **~19:49**, and **1 match starts later than planned.** You confirm at 19:19. Court 2 shows **Called at 19:19** and the semi-final's own time becomes 19:19. Every other match keeps its planned time. **Undo call** puts the semi-final back on Court 1 at 20:34.
+
+## What is holding a match or a court
+
+A player or a court is held by a match that is not finished: one in play, or one called to a court and still waiting to start. That match can be in any competition in your organisation, and it can be days or months old, because nothing ends it for you.
+
+On a greyed match, owners and admins see how many matches are holding it, for example **In 2 unfinished matches · oldest 14 Jul**. The line ends with a date, **since 14 Jul** for one match and **oldest 14 Jul** for several. It reads **active today** instead when every one of them has had activity today.
+
+1. Select **Show**. The matches are listed with the one that has been quiet longest first. Each row names the competition, the division and the match number, the court or **No court**, and the player. When the player is in that match for a side with a different name, the row says both, for example **Birch Lane, playing for Westside**.
+2. Read the last line of a row, such as **Last scored 18:05**, **Called 18:05** or **Started 14 Jul**. It gives the time if that was today and the date if not.
+3. Select **Open** on a row to go to that match.
+
+A Viewer sees only the reason, for example **Birch Lane is on Court 1** or **Birch Lane is in another match**.
+
+> **Example**
+> A team match from July was started and never given a result, and Birch Lane played in it. Every later match of Birch Lane's is greyed out and reads **In 1 unfinished match · since 14 Jul**. You select **Show**, then **Open**, and on the match's page you open **Match actions**, select **Abandon…** and give a reason. Back on Match Day you select the court again, and the match has its **Call to** button.
+
+To free the player or the court, every match in the list has to be finished or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
+
+A match in an archived division or an archived competition holds no player and no court, and it cannot be called. So [archiving](/help/divisions/archive) a division or a competition also frees whatever its unfinished matches were holding.
 
 ## Closed courts and warnings
 
@@ -72,5 +91,7 @@ A held board or a board with a report also appears in the **Needs you** list beh
 ## Common questions
 
 **Why can't I call a match?** Either the page says **View only** because your role is Viewer, or your organisation is over its plan's limit on active competitions. Then matches still score, but you can't call or undo calls here, or connect a new stream. Archive a competition or see [plans](/help/billing/plans).
+
+**Why is a match greyed out when nobody is playing?** A match was probably started or called earlier and never finished, perhaps in another competition. Select **Show** to find it, then **Open** to finish or abandon it. See [what is holding a match or a court](#what-is-holding-a-match-or-a-court).
 
 **Where is the Needs you list?** It is behind a button in the Match Day header, such as **3 need you**. The competition page keeps one line that links to it.

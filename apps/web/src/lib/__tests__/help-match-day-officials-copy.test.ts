@@ -42,6 +42,11 @@ const TEMPLATES = DICT_VALUES.filter((v) => v.includes("{") && v.replace(/\{[A-Z
   (v) => new RegExp("^" + v.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[A-Za-z0-9_]+\}/g, ".+") + "$"),
 );
 const DICT_SET = new Set(DICT_VALUES);
+const UI_EN = JSON.parse(readFileSync(path.join(dictDir, "ui.json"), "utf8")) as Record<string, string>;
+/** A line holding a match or a court, which the screen joins from two dictionary strings. Built from those strings with
+ *  the page's example values, so a change to either one fails the sweep until the page is brought in line. */
+const blockerLine = (countKey: string, n: number, tailKey: string, date: string) =>
+  `${UI_EN[countKey]!.replace("{count}", String(n))} · ${UI_EN[tailKey]!.replace("{date}", date)}`;
 /**
  * Bold phrases that are NOT a whole dictionary string, each for a stated reason. The list is closed: a new bold phrase
  * that is neither a dictionary string nor listed here fails the sweep, which is what catches a misquote.
@@ -51,7 +56,12 @@ const NOT_A_SCREEN_STRING = new Set([
   "Example",
   // Bold lead-ins and questions that are the page's own words, not screen text.
   "Blackout dates.", "Booked elsewhere.", "On the board.", "On the match page.",
-  "Why can't I call a match?", "Where is the Needs you list?", "AI Officials",
+  "Why can't I call a match?", "Why is a match greyed out when nobody is playing?", "Where is the Needs you list?",
+  "AI Officials",
+  // The blockers' summary lines: a court's, and a greyed match's with one match and with several.
+  blockerLine("matchDay.blockers.court.count.one", 1, "matchDay.blockers.since", "14 Jul"),
+  blockerLine("matchDay.blockers.count.other", 2, "matchDay.blockers.oldest", "14 Jul"),
+  blockerLine("matchDay.blockers.count.one", 1, "matchDay.blockers.since", "14 Jul"),
   // A Match Day code's list row, which the sheet composes from the scope's words or the courts' names, the day and the
   // powers' words; and the venue and court names the example gives them.
   "Always:", "Hall A", "Court 2", "Court 3", "Hall A · Today · Approves pairings and brackets", "Court 2, Court 3 · Today",

@@ -250,6 +250,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // player, the Final, the breadcrumb back) and the stage card (the rules strip, the card's actions, round bars and rows in time order,
   // a round left open across a refresh, the bracket inline, Swiss from Pair next to Complete, Show finished, entrant kinds).
   "match-day-organiser.spec.ts",
+  // Match Day blockers (spec 2026-12-01) — what is holding a greyed match or a court another competition has in use: Show, a
+  // real poll with the list open, Open, Abandon, Back; a match only called; long names at 1280, 768 and 320.
+  "match-day-blockers.spec.ts",
   "stage-card-organiser.spec.ts",
   // Match Day C9 — the division builder in four steps, tapped from the
   // competition page to the new division's Fixtures tab: Edit from Review,
