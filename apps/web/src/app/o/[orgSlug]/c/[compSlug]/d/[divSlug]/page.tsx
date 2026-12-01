@@ -28,7 +28,7 @@ import { divisionQualification, qualificationFixtures } from "@/server/public-si
 import { formatLockedStageIds } from "@/server/usecases/stage-rules";
 import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
-import { listCrossPoolDraws, listKnockoutWaiting, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
+import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
@@ -510,6 +510,10 @@ export default async function DivisionPage({
   // B4 M-7: the knockout stages that have started by the server's rule - the card's Third place control is read-only there.
   const startedKnockoutStageIds =
     tab === "fixtures" && editable && stages.some((s) => s.kind === "knockout") ? await listStartedKnockoutStageIds(auth, id) : [];
+  // W6 app B T10 (X-DE-9): the double eliminations whose first grand final has a result by the server's own rule - the card's Grand final control is
+  // read-only there. Read for an organiser only (a viewer is handed no control), this tab only, where a double elimination exists.
+  const resetLockedStageIds =
+    tab === "fixtures" && editable && stages.some((s) => s.kind === "double_elim") ? await listResetLockedStageIds(auth, id) : [];
   // W2d final review I1: the points each PINNED table stage pays - its pin's, which a division points save after generate
   // never reaches (`rule-locks.ts` lets that save through). The stage points card says these, never `division.config`.
   // Read for the stages the card is mounted on (`stageTakesPoints`), for an organiser and a viewer alike (both see it).
@@ -1254,6 +1258,7 @@ export default async function DivisionPage({
               crossPoolDraws={crossPoolDraws}
               thirdPlaceDropped={thirdPlaceDropped}
               startedKnockoutStageIds={startedKnockoutStageIds}
+              resetLockedStageIds={resetLockedStageIds}
               knockoutCutDrift={knockoutCutDrift}
               tableCutDrift={tableCutDrift}
               // Match Day PB1 x W3 T17: a COMPLETED stage's card starts as one line, and the cut-drift warning lives on a completed

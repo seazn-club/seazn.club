@@ -29,6 +29,8 @@ import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches
 import { rulesWriteErrorText } from "@/lib/config-issue-copy";
 import { PLAYED_REFUSAL_CODE } from "@/lib/played-fixture-statuses";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
+import { resetSlotOf } from "@/lib/grand-final";
+import { whenLabel } from "@/lib/division-status-line";
 import { isSwissRefusalCode, swissRefusalKey } from "@/lib/swiss-refusals";
 import { isUndoRefusalCode, undoRefusalText } from "@/lib/undo-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
@@ -177,6 +179,7 @@ import type { KnockoutWaitingEntrant } from "@/server/usecases/knockout-desk";
 import type { TableLatePools } from "@/server/usecases/table-desk";
 import type { SwissRoundsRefusal } from "@/components/v2/desk/swiss-rounds-dialog";
 import type { SwissRoundControl } from "@/lib/swiss-rounds-edit";
+import { StageGrandFinal } from "@/components/v2/stage-grand-final";
 import { StageThirdPlace } from "@/components/v2/stage-third-place";
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
 // W6 T14d fix round 1 (I1): the generate-answer notice lives in a lib module (the inline Update draw reads it too); re-exported so nothing else moves.
@@ -561,6 +564,9 @@ interface Props {
   thirdPlaceDropped?: readonly string[];
   /** B4 M-7: the knockout stages that have started by the server's rule (`stageHasStarted`); the Third place control is read-only there. */
   startedKnockoutStageIds?: readonly string[];
+  /** W6 app B T10 (X-DE-9): the double eliminations whose FIRST grand final has a result by the server's own rule (`grandFinalHasResult`, the one
+   *  predicate `PATCH /stages/{id} { bracketReset }` refuses on); the Grand final control is read-only there. */
+  resetLockedStageIds?: readonly string[];
 }
 
 // PROMPT-66: stage kinds that accept an ad-hoc match (standings fold every
@@ -713,7 +719,7 @@ function scrollIntoViewIfHidden(el: HTMLElement) {
   el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
 }
 
-export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [] }: Props) {
+export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [] }: Props) {
   const msg = useMsg();
   // Owner-approved redesign, "Option A" (Task 10 follow-up) — the stage
   // card body's fixtures-progress summary, below. `useMsgPlural`, the
@@ -2409,6 +2415,19 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     started={startedKnockoutStageIds.includes(stage.id) || stageFixtures.some((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled")}
                     field={activeEntrantIds?.length ?? 0}
                     dropped={thirdPlaceDropped.includes(stage.id)}
+                    canEdit={canEdit}
+                  />
+                )}
+
+                {/* W6 app B T10 (X-DE-9; R24 picks 1 and 2): a double elimination's Grand final - "Reset if needed | Single match" - beside its other
+                    settings, in Third place's own place. Editable until the first grand final has a result (the server's read, `resetLockedStageIds`),
+                    then read-only; the slot a flip to Single match releases is named from this stage's own reset row, read before the flip removes it. */}
+                {stage.kind === "double_elim" && (
+                  <StageGrandFinal
+                    stageId={stage.id}
+                    config={stage.config}
+                    locked={resetLockedStageIds.includes(stage.id)}
+                    resetSlot={resetSlotOf(stageFixtures, (iso) => whenLabel(iso, locale, tz))}
                     canEdit={canEdit}
                   />
                 )}

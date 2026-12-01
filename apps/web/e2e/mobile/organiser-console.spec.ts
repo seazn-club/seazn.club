@@ -26,6 +26,7 @@ import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
 import { projectViewport, projectTag, auditRoute } from "./_shared";
 import { fundOnlinePayment, seedOnlineRound } from "../match-room-kit";
+import { deDivision, newCompetition, playOut, say } from "../support/w6-double-elim-kit";
 import { ONLINE_SIZES, packagePrice } from "../../src/lib/online-chess-package";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
@@ -1602,5 +1603,77 @@ test("Online Chess credits: the pay line, the receipt and the paid chip hold at 
   await inside(chip, "the paid chip");
   await inside(page.getByTestId("online-paid-chip-change"), "the chip's Change size");
   await expect(line, "paid: the amber line is gone").toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+});
+
+// W6 app PR B, Task 10 (X-DE-9; R24 picks 1 and 2, option A): the double elimination stage card's Grand final control at this width - "Reset if needed | Single match" and
+// its one helper line. One DOM at every width (no phone twin): the same fieldset, two radios and one note at 320 and at 834. The two segments sit side by side down to 320 at the
+// tap floor, each the top element at its own centre (the hit test: `boundingBox()` measures paint, a banner or the sticky header can sit over it); the helper line, the released
+// notice and the locked sentence wrap inside the viewport; no horizontal scroll before, during and after. Not serial: this test reads no state another test writes.
+test("X-DE-9 the Grand final control on the stage card: two segments at the tap floor, one DOM, the lock sentence in view, at this width", async ({ page, request }) => {
+  const vp = projectViewport();
+  expect(vp, "a width project declares its viewport").not.toBeNull();
+  const width = vp!.width;
+  // From the taps (open, Single match, Reset if needed, reload locked) and the lines played out, never a flat number.
+  const TAPS = 4;
+  test.setTimeout(120_000 + TAPS * 20_000 + 40 * 2_500);
+  const comp = await newCompetition(request, `W6 B control ${width}`, "public");
+  const de = await deDivision(request, comp.id, `Control${width}`, 4, { start: true, stageConfig: { bracketReset: true } });
+
+  await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  const control = page.getByTestId("stage-grand-final-choice");
+  await expect(control, "the stage card mounts the control").toBeAttached({ timeout: 30_000 });
+  await control.scrollIntoViewIfNeeded();
+  // one DOM: exactly one control, two radios in it, one helper line - the control set at 320 is the control set at 1280
+  await expect(page.getByTestId("stage-grand-final-choice"), "one control, never a phone twin").toHaveCount(1);
+  await expect(control.locator('input[type="radio"]'), "two segments").toHaveCount(2);
+  await expect(control.getByTestId("stage-grand-final-choice-note"), "one helper line").toHaveCount(1);
+  await expect(control).toHaveAttribute("data-grand-final", "reset");
+  await expect(control.getByTestId("stage-grand-final-choice-note")).toHaveText(say("grandFinal.resetHint"));
+
+  const inside = async (loc: Locator, what: string): Promise<void> => {
+    const box = await loc.boundingBox();
+    expect(box, `${what}: has a box`).toBeTruthy();
+    expect(box!.x, `${what} at ${width}: starts inside the viewport`).toBeGreaterThanOrEqual(-0.5);
+    expect(box!.x + box!.width, `${what} at ${width}: ends inside the viewport`).toBeLessThanOrEqual(width + 0.5);
+  };
+  const segments = [control.locator('[data-grand-final-option="reset"]'), control.locator('[data-grand-final-option="single"]')];
+  const boxes: { x: number; y: number; width: number; height: number }[] = [];
+  for (const seg of segments) {
+    await inside(seg, "a segment");
+    const box = (await seg.boundingBox())!;
+    expect(box.height, `a segment at ${width}: at the tap floor`).toBeGreaterThanOrEqual(HIT_TARGET_FLOOR_PX);
+    boxes.push(box);
+    const top = await seg.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (hit === el || el.contains(hit));
+    });
+    expect(top, `a segment at ${width} is the top element at its centre`).toBe(true);
+  }
+  expect(Math.abs(boxes[0]!.y - boxes[1]!.y), `the two segments share a row at ${width} (side by side, not stacked)`).toBeLessThan(2);
+  await inside(control.getByTestId("stage-grand-final-choice-note"), "the helper line");
+  await expectNoHorizontalScroll(page);
+
+  await segments[1]!.click();
+  await expect(control).toHaveAttribute("data-grand-final", "single", { timeout: 20_000 });
+  await expect(control.getByTestId("stage-grand-final-choice-note")).toHaveText(say("grandFinal.singleHint"));
+  await inside(control.getByTestId("stage-grand-final-choice-note"), "the Single match helper line");
+  await expectNoHorizontalScroll(page);
+  await segments[0]!.click();
+  await expect(control).toHaveAttribute("data-grand-final", "reset", { timeout: 20_000 });
+
+  // locked: play every line, GF1 included, then read the page again
+  expect(await playOut(request, de.rows), "premise: lines were played").toBeGreaterThan(0);
+  await page.reload({ waitUntil: "load" });
+  const locked = page.getByTestId("stage-grand-final-choice");
+  await expect(locked).toHaveAttribute("data-read-only", "", { timeout: 30_000 });
+  await locked.scrollIntoViewIfNeeded();
+  const note = locked.getByTestId("stage-grand-final-choice-note");
+  await expect(note).toHaveText(say("grandFinal.locked"));
+  await inside(note, "the locked sentence");
+  await expect(locked.locator('input[type="radio"]:disabled'), "both segments inert").toHaveCount(2);
+  await expect(locked.locator('[data-grand-final-option]'), "both segments still on screen: never hidden").toHaveCount(2);
   await expectNoHorizontalScroll(page);
 });

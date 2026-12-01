@@ -50,6 +50,7 @@ import { createEntrants } from "../entrants";
 import { applyResetSetting, completeStage, createStages, generateStageFixtures, patchDoubleElimStage, rebuildStageFixtures, replaceStages } from "../stages";
 import { instantiateTemplate } from "../templates";
 import { createCheckpoint, divisionHistory, redoDivision, restoreCheckpoint, undoDivision } from "../history";
+import { listResetLockedStageIds } from "../knockout-desk";
 import { moveFixture, startDivision } from "../schedule";
 import { declareJointWinners, undoJointWinners } from "../joint-winners";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -642,6 +643,39 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
     });
   }
 
+  // Task 10 (X-DE-9): the stage card's Grand final control is read-only on exactly the stages the PATCH refuses. The page asks `listResetLockedStageIds`, which
+  // reads the SAME predicate (`grandFinalHasResult`), so the control and the refusal cannot disagree; a client-side guess from the lines on screen would miss a
+  // vacant title or a joint ruling. Every shape the PATCH refuses must be listed, and every shape it allows must not be.
+  dbIt(`the page's lock read agrees with the PATCH: listed once GF1 is settled in all ${SHAPES.length} shapes, not before (the empty case and a begun GF1)`, async () => {
+    const begun = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    expect(await listResetLockedStageIds(begun.auth, begun.divisionId), "nothing played yet").toEqual([]);
+    await playToGf1(begun);
+    expect(await listResetLockedStageIds(begun.auth, begun.divisionId), "every line before GF1 is played; GF1 is not").toEqual([]);
+    expect((await flip(begun, false)).changed, "premise: the PATCH still allows the flip here").toBe(true);
+    let listed = 0;
+    for (const shape of SHAPES) {
+      const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+      await shape.setup(s);
+      expect(await listResetLockedStageIds(s.auth, s.divisionId), shape.name).toEqual([s.stageId]);
+      await expect(flip(s, false), `${shape.name}: the PATCH refuses the same stage`).rejects.toMatchObject({ code: "RESET_SETTING_LOCKED" });
+      listed++;
+    }
+    expect(listed, "shapes checked").toBe(SHAPES.length);
+  });
+
+  dbIt("the lock read is per stage and per kind: another division's stage, and a stage of another kind, are never listed", async () => {
+    const locked = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    await playToGf1(locked);
+    await decideGf1(locked, "wb");
+    const other = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    expect(await listResetLockedStageIds(locked.auth, locked.divisionId), "this division's own").toEqual([locked.stageId]);
+    expect(await listResetLockedStageIds(other.auth, other.divisionId), "the other division has none settled").toEqual([]);
+    const s = await scene(4);
+    const [ko] = await createStages(s.auth, s.divisionId, CreateStages.parse([{ seq: 1, kind: "knockout", name: "K", config: {} }]));
+    await generateStageFixtures(s.auth, ko!.id);
+    expect(await listResetLockedStageIds(s.auth, s.divisionId), "a knockout is no double elimination").toEqual([]);
+  });
+
   dbIt("the refusal is the table's row: 422, its English and its dictionary key", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: {} });
     await playToGf1(s);
@@ -674,9 +708,11 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
       await playToGf1(s);
       await decideGf1(s, who);
       await expect(flip(s, false), "while GF1's result stands").rejects.toMatchObject({ status: 422, code: "RESET_SETTING_LOCKED" });
+      expect(await listResetLockedStageIds(s.auth, s.divisionId), "the page's read says locked while it stands").toEqual([s.stageId]);
       const gf = byKey(await rowsOf(s.stageId), "gf");
       expect(await voidAll(s.auth, gf.id), "anti-vacuity: GF1 held live events to take back").toBeGreaterThan(0);
       expect(byKey(await rowsOf(s.stageId), "gf").status, "premise: GF1 is no longer decided").not.toBe("decided");
+      expect(await listResetLockedStageIds(s.auth, s.divisionId), "and the lock lifts in the page's read the moment the result is gone").toEqual([]);
       const off = await flip(s, false);
       expect(off.changed, "the flip is allowed once the result is gone").toBe(true);
       await expectSetting(s.stageId, false, "after the lift");

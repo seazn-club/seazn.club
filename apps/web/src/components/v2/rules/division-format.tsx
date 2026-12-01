@@ -172,7 +172,7 @@ export function DivisionFormatDialog({
   };
   const swissRounds = knobs.swissRoundsPicked ?? swissRoundsDefault(plan.entrants);
   const shown = formatKnobsShown(template);
-  const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace };
+  const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset };
   const drafts = formatStagesFor(template, values, counted ? entrants : 0);
   const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry });
   const venue = venueNoun(sportKey);

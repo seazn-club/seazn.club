@@ -170,7 +170,7 @@ describe("swissRoundsOf over the stages the builder REALLY sends (the producer s
     let withSwiss = 0;
     let without = 0;
     for (const t of STAGE_TEMPLATES) {
-      const stages = formatStagesFor(t.key, { qualified: 4, swissRounds: 7, poolCount: 2, legs: 1, standingsCarry: "none", thirdPlace: "shared" });
+      const stages = formatStagesFor(t.key, { qualified: 4, swissRounds: 7, poolCount: 2, legs: 1, standingsCarry: "none", thirdPlace: "shared", bracketReset: true });
       const swissStages = stages.filter((s) => s.kind === "swiss").length;
       expect(swissRoundsOf(stages), t.key).toBe(swissStages * 7);
       if (swissStages > 0) withSwiss += 1;

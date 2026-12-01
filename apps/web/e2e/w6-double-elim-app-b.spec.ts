@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
-import { apiJson, divisionPath, expectNoHorizontalScroll, fixturePath } from "./helpers";
+import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, fixturePath, pickBuilderSport, showAllFormats } from "./helpers";
 import { openMatchActions } from "./helpers/match-actions";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { deDivision, homeWins, newCompetition, playable, playOut, say, type Fx } from "./support/w6-double-elim-kit";
@@ -639,5 +639,138 @@ test.describe("X-CH-10 rain stops the grand final: joint winners", () => {
     const owedAgain = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([owedAgain.status, [owedAgain.home_entrant_id, owedAgain.away_entrant_id].sort()], "the reset is owed and seated again").toEqual(["scheduled", [lb, wb].sort()]);
     expect(await de.stageStatus(), "the stage runs again").toBe("active");
+  });
+});
+
+// W6 double elimination, app PR B, Task 10 (X-DE-9 <- RB6-G1, G3; R24 picks 1 and 2, option A; owner rulings 293, 305(a)). The Grand final control - "Reset if needed |
+// Single match" - in the division builder's format picker and in the double elimination's stage settings. A new double elimination opens at "Reset if needed" in
+// both; the builder SENDS the organiser's choice (the seam: what the stage holds is what the control showed); a flip on the stage card adds or removes the unplayed
+// reset and says the slot it released; once the first grand final has a result the control is read-only and the server refuses the flip by name.
+//
+// EXPECTED VALUES. Every sentence is the dictionary's (`say`); what the stage holds is read back from the API (`config.bracketReset`, the reset row's presence); the
+// grand final's result is played through the real event route. The builder's half runs at desktop width; the phone widths are e2e/mobile/organiser-console.spec.ts.
+test.describe("X-DE-9 the reset control opens at reset if needed and locks once the grand final is played", () => {
+  type Req = Parameters<typeof newCompetition>[0];
+  const storedReset = async (request: Req, divisionId: string, stageId: string) => {
+    const all = await apiJson<{ id: string; config: { bracketReset?: boolean } }[]>(request, `/api/v1/divisions/${divisionId}/stages`);
+    expect(all.status, JSON.stringify(all.error)).toBe(200);
+    return all.data!.find((x) => x.id === stageId)!.config.bracketReset;
+  };
+  const historyLength = async (request: Req, divisionId: string) => {
+    const h = await apiJson<{ events: unknown[] }>(request, `/api/v1/divisions/${divisionId}/history`);
+    expect(h.status, JSON.stringify(h.error)).toBe(200);
+    return h.data!.events.length;
+  };
+  const opened = async (page: Page, request: Req, divisionId: string) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${await divisionPath(request, divisionId)}?tab=fixtures`);
+    await dismissCookieBanner(page);
+    const control = page.getByTestId("stage-grand-final-choice");
+    await expect(control, "the stage card mounts the Grand final control for a double elimination").toBeAttached({ timeout: STEP_MS });
+    await control.scrollIntoViewIfNeeded();
+    return control;
+  };
+
+  test("the builder: a new double elimination opens at Reset if needed, Single match is what the stage holds after Create, and the control is not on a knockout", async ({ page, request }) => {
+    test.setTimeout(budget(4, 40));
+    const org = await activeOrg(page);
+    const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W6 B builder ${TAG}`, visibility: "public" });
+    expect(comp.status, JSON.stringify(comp.error)).toBeLessThan(300);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/d/new`);
+    await dismissCookieBanner(page);
+    const name = page.getByTestId("division-builder-name");
+    await expect(name).toBeVisible({ timeout: STEP_MS });
+    await name.fill(`Builder GF ${TAG}`);
+    await pickBuilderSport(page, "badminton");
+    await page.getByTestId("division-builder-step-format").click();
+    await expect(page.getByTestId("division-builder")).toHaveAttribute("data-step", "format");
+    await showAllFormats(page);
+
+    // the negative pair first: a knockout offers Third place and no Grand final
+    await page.locator('label[data-template="knockout"]').click();
+    await expect(page.getByTestId("third-place-choice"), "premise: a knockout shows Third place").toBeAttached();
+    await expect(page.getByTestId("grand-final-choice"), "a knockout has no grand-final reset").toHaveCount(0);
+
+    await page.locator('label[data-template="double_elim"]').click();
+    const control = page.getByTestId("grand-final-choice");
+    await expect(control, "a double elimination shows the Grand final control").toBeAttached();
+    await control.scrollIntoViewIfNeeded();
+    await expect(control, "opens at Reset if needed").toHaveAttribute("data-grand-final", "reset");
+    await expect(control.getByTestId("grand-final-choice-note")).toHaveText(say("grandFinal.resetHint"));
+    await control.locator('[data-grand-final-option="single"]').click();
+    await expect(control).toHaveAttribute("data-grand-final", "single");
+    await expect(control.getByTestId("grand-final-choice-note"), "the helper line follows the pick").toHaveText(say("grandFinal.singleHint"));
+    await expectNoHorizontalScroll(page);
+
+    await page.getByRole("button", { name: "Review", exact: true }).click();
+    await page.getByRole("button", { name: /create division/i }).click();
+    await page.waitForURL(/\/o\/[^/]+\/c\/[^/]+\/d\/(?!new(?:$|[/?]))[^/?]+/, { timeout: 20_000 });
+    const divSlug = page.url().match(/\/d\/([^/?]+)/)![1]!;
+    const divs = await apiJson<{ id: string; slug: string }[]>(request, `/api/v1/competitions/${comp.data!.id}/divisions`);
+    const divisionId = divs.data!.find((d) => d.slug === divSlug)!.id;
+    // The seam: what the builder SENT is what the stage holds - an explicit false, not the template's own true.
+    const stages = await apiJson<{ id: string; kind: string; config: { bracketReset?: boolean } }[]>(request, `/api/v1/divisions/${divisionId}/stages`);
+    const de = stages.data!.find((x) => x.kind === "double_elim")!;
+    expect(de.config.bracketReset, "the builder wrote the organiser's Single match onto the stage").toBe(false);
+  });
+
+  test("the stage card: a new stage opens at Reset if needed; a flip to Single match removes the reset, names the slot it held, writes no history, and flipping back puts the row back", async ({ page, request }) => {
+    test.setTimeout(budget(2, 60));
+    const comp = await newCompetition(request, "W6 B control flip", "public");
+    // created through the real door with NO setting: a new double elimination is stored with the reset on (Task 9), and the card must say so
+    const de = await deDivision(request, comp.id, "Flip", 4, { start: true, stageConfig: {} });
+    expect(await storedReset(request, de.divisionId, de.stageId), "premise: the create door wrote the default").toBe(true);
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset");
+    expect(reset, "premise: the drawn bracket holds the reset row").toBeDefined();
+    // the reset holds a slot ("if needed" may, RB6-G8): the flip must say it is free again
+    const placed = await apiJson(request, `/api/v1/fixtures/${reset!.id}`, "PATCH", { scheduled_at: "2030-06-01T10:00:00.000Z" });
+    expect(placed.status, JSON.stringify(placed.error)).toBeLessThan(300);
+
+    const control = await opened(page, request, de.divisionId);
+    await expect(control, "opens at Reset if needed").toHaveAttribute("data-grand-final", "reset");
+    await expect(control.getByTestId("stage-grand-final-choice-note")).toHaveText(say("grandFinal.resetHint"));
+    await expect(control, "editable before play").not.toHaveAttribute("data-read-only", "");
+    const eventsBefore = await historyLength(request, de.divisionId);
+
+    await control.locator('[data-grand-final-option="single"]').click();
+    await expect(control).toHaveAttribute("data-grand-final", "single", { timeout: STEP_MS });
+    const notice = page.getByTestId("stage-grand-final-notice");
+    await expect(notice, "the released slot is said once").toBeVisible({ timeout: STEP_MS });
+    const prefix = say("grandFinal.released", { slot: "\u0000" }).split("\u0000")[0]!;
+    await expect(notice).toContainText(prefix);
+    await expect(notice, "it names the time the reset held").toContainText(/\d{2}:\d{2}/);
+    await expect(notice, "and says it is placed again if the reset is turned back on").toContainText(say("grandFinal.releasedNoSlot").split(". ").at(-1)!);
+    expect(await storedReset(request, de.divisionId, de.stageId)).toBe(false);
+    expect((await de.rows()).find((l) => l.ext_key === "gf-reset"), "the unplayed reset row is gone").toBeUndefined();
+    expect(await historyLength(request, de.divisionId), "a flip writes no ledger row: Recent edits is as it was").toBe(eventsBefore);
+
+    await control.locator('[data-grand-final-option="reset"]').click();
+    await expect(control).toHaveAttribute("data-grand-final", "reset", { timeout: STEP_MS });
+    expect(await storedReset(request, de.divisionId, de.stageId)).toBe(true);
+    const back = (await de.rows()).find((l) => l.ext_key === "gf-reset");
+    expect([back?.status, back?.home_entrant_id, back?.away_entrant_id, back?.scheduled_at], "flipping back is the undo: an unseated, unplaced 'if needed' row").toEqual(["scheduled", null, null, null]);
+    expect(await historyLength(request, de.divisionId)).toBe(eventsBefore);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("once the first grand final is played the control is read-only with the owner's sentence, and the server refuses the flip by name", async ({ page, request }) => {
+    test.setTimeout(budget(2, 120));
+    const { de, wb, gf } = await toGrandFinal(request, "LockedCtl");
+    const control0 = await opened(page, request, de.divisionId);
+    await expect(control0, "premise: open while GF1 is unplayed").not.toHaveAttribute("data-read-only", "");
+    await expect(control0).toHaveAttribute("data-grand-final", "reset");
+
+    await homeWins(request, gf.id, gf.home_entrant_id === wb); // the winners' champion wins: no reset is needed, GF1 has its result
+    await page.reload();
+    const control = page.getByTestId("stage-grand-final-choice");
+    await expect(control).toHaveAttribute("data-read-only", "", { timeout: STEP_MS });
+    await expect(control.getByTestId("stage-grand-final-choice-note")).toHaveText(say("grandFinal.locked"));
+    await expect(control.locator('input[type="radio"]:disabled'), "both segments inert").toHaveCount(2);
+    await expect(control, "never hidden: what was chosen is still shown").toHaveAttribute("data-grand-final", "reset");
+    const flip = await apiJson<unknown>(request, `/api/v1/stages/${de.stageId}`, "PATCH", { bracketReset: false });
+    expect([flip.status, flip.error && (flip.error as { code?: string }).code], "the server refuses the flip by name").toEqual([422, "RESET_SETTING_LOCKED"]);
+    expect(await storedReset(request, de.divisionId, de.stageId), "nothing was written").toBe(true);
+    await expectNoHorizontalScroll(page);
   });
 });

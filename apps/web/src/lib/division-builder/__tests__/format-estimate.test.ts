@@ -146,7 +146,7 @@ describe("X-BD-2 group_only in the format picker's model", () => {
   });
 
   it("shows the Pools and Legs knobs and none of the knockout ones", () => {
-    expect(formatKnobsShown(TEMPLATE)).toEqual({ secondStage: false, pools: true, rounds: false, legs: true, carry: false, thirdPlace: false });
+    expect(formatKnobsShown(TEMPLATE)).toEqual({ secondStage: false, pools: true, rounds: false, legs: true, carry: false, thirdPlace: false, grandFinal: false });
   });
 
   it("X-BD-1 the pools knob is judged against the field exactly as groups_ko's is, and the Top N is never judged (n 2..16 x pools 2..8 x a Top N from 2 to far over the field)", () => {
@@ -173,7 +173,7 @@ describe("X-BD-2 group_only in the format picker's model", () => {
   });
 
   it("the picker sends one group stage with the clamped knobs and no third-place flag (formatStagesFor)", () => {
-    const stages = formatStagesFor(TEMPLATE, { qualified: 4, swissRounds: 3, poolCount: 0, legs: 2, standingsCarry: "none", thirdPlace: "shared" }, 12);
+    const stages = formatStagesFor(TEMPLATE, { qualified: 4, swissRounds: 3, poolCount: 0, legs: 2, standingsCarry: "none", thirdPlace: "shared", bracketReset: true }, 12);
     expect(stages).toEqual([{ kind: "group", name: "Group stage", config: { legs: 2, pools: { count: 2 } }, progression: null }]);
   });
 

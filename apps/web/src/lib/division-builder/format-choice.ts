@@ -19,6 +19,7 @@ import {
   type StandingsCarry,
 } from "@/lib/format-templates";
 import type { MessageKey } from "@/lib/messages";
+import { bracketResetOf } from "@/lib/grand-final";
 import { thirdPlaceFlagOf, thirdPlaceModeOf, thirdPlaceOffered, type ThirdPlaceMode } from "@/lib/third-place";
 import { estimateMinutes, estimateStages, type FormatEstimate } from "./format-estimate";
 import { collapsedPicks, formatPickerOrder, keepSizeGatedInView, openingKnobs, rankTemplates, SUGGESTED_COUNT, type PlanInput, type RankedTemplate } from "./model";
@@ -32,6 +33,10 @@ export interface FormatKnobValues {
   standingsCarry: StandingsCarry;
   /** B4 T10 (X-TP-2): Third place, Shared or Play-off match - one choice for every knockout stage the format builds. */
   thirdPlace: ThirdPlaceMode;
+  /** W6 app B T10 (X-DE-9): the Grand final, "Reset if needed" (true) or "Single match" (false) - one choice for every double-elimination stage the
+   *  format builds. Sent explicitly, always: `replaceStages` keeps a STORED setting only when the key is absent, so a draft that carried the template's
+   *  own `true` would overwrite an organiser's Single match on a re-Apply. */
+  bracketReset: boolean;
 }
 
 /** Which knobs a format shows. The picker renders exactly these, and `formatBoundIssue` / `formatStagesFor` read the same
@@ -48,6 +53,8 @@ export interface FormatKnobsShown {
   /** B4 T10 (X-TP-2): the Third place control - every template with a knockout stage. Below four entrants it is on screen but
    *  its Play-off segment is disabled (owner pick 1A, superseding the plan's "hidden"): `thirdPlaceOffer` says which. */
   thirdPlace: boolean;
+  /** W6 app B T10 (X-DE-9; R24 picks 1 and 2): the Grand final control - every template with a double-elimination stage. */
+  grandFinal: boolean;
 }
 
 export function formatKnobsShown(template: string): FormatKnobsShown {
@@ -57,13 +64,15 @@ export function formatKnobsShown(template: string): FormatKnobsShown {
     rounds: template === "swiss" || template === "swiss_playoff" || template === "swiss_knockout",
     legs: template === "league" || template === "league_ko" || template === "groups_ko" || template === "group_only" || template === "group_stepladder",
     carry: templateHasProgression(template),
-    thirdPlace: hasKnockoutStage(template),
+    thirdPlace: hasStageOfKind(template, "knockout"),
+    grandFinal: hasStageOfKind(template, "double_elim"),
   };
 }
 
-/** Whether a template draws a knockout stage (the kind a third-place match belongs to), read off its own drafts. */
-function hasKnockoutStage(template: string): boolean {
-  return buildTemplateStages(template, { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 }).some((d) => d.kind === "knockout");
+/** Whether a template draws a stage of `kind` (the knockout a third-place match belongs to; the double elimination a grand-final reset belongs to),
+ *  read off its own drafts. */
+function hasStageOfKind(template: string, kind: StageDraft["kind"]): boolean {
+  return buildTemplateStages(template, { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 }).some((d) => d.kind === kind);
 }
 
 /** The field one knockout draft is drawn over, or null when it is not known up front. A root stage plays the whole plan; a fed one
@@ -179,7 +188,13 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
   // B4 T10 (X-TP-2): the choice rides on EVERY knockout stage, written explicitly (Shared is `false`, never an absent key). A
   // play-off the plan cannot play (`thirdPlaceOffer`: X-TP-1) is sent as Shared, never as a stage the server would refuse.
   const mode = entrants !== undefined && !thirdPlaceOffer(template, knobs, entrants).offered ? "shared" : knobs.thirdPlace;
-  return drafts.map((d) => (d.kind === "knockout" ? { ...d, config: { ...d.config, thirdPlace: thirdPlaceFlagOf(mode) } } : d));
+  // W6 app B T10 (X-DE-9): the same for the Grand final, on every double-elimination stage - the organiser's CURRENT choice, written explicitly, never
+  // the template's own default (Task 9's carry: a draft with the template's `true` over a stored Single match would re-seed the reset).
+  return drafts.map((d) => {
+    if (d.kind === "knockout") return { ...d, config: { ...d.config, thirdPlace: thirdPlaceFlagOf(mode) } };
+    if (d.kind === "double_elim") return { ...d, config: { ...d.config, bracketReset: knobs.bracketReset } };
+    return d;
+  });
 }
 
 /** What the picker shows for a plan: the cards in order, which are folded, each card's counts, and the picked format's. */
@@ -321,11 +336,13 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
   legs: number;
   standingsCarry: StandingsCarry;
   thirdPlace: ThirdPlaceMode;
+  bracketReset: boolean;
 } {
   const configOf = (kinds: readonly string[]) => stages.find((st) => kinds.includes(st.kind))?.config ?? null;
   const rounds = (configOf(["swiss"]) as { rounds?: unknown } | null)?.rounds;
   const legs = (configOf(["league", "group"]) as { legs?: unknown } | null)?.legs;
   const pools = (configOf(["group"]) as { pools?: { count?: unknown } } | null)?.pools?.count;
+  const doubleElim = stages.find((st) => st.kind === "double_elim");
   return {
     template: stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null }))),
     qualified: currentQualifiedFromStages(stages),
@@ -335,5 +352,8 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
     standingsCarry: currentStandingsCarryFromStages(stages),
     // One choice for the format: Play-off when any knockout stage stores it.
     thirdPlace: stages.some((st) => st.kind === "knockout" && thirdPlaceModeOf(st.config) === "playoff") ? "playoff" : "shared",
+    // X-DE-9: the stored setting as it is (a double elimination stored with no key is a Single match - never defaulted on read). A division with no
+    // double elimination yet opens at the default a NEW one is created with, so switching its format to one starts at "Reset if needed".
+    bracketReset: doubleElim === undefined ? true : bracketResetOf(doubleElim.config),
   };
 }
