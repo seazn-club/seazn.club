@@ -1,15 +1,18 @@
 // Per-sport overlay T6a — the cricket moments (spec §6.3, mock v4 option A frames 2–4; the spike's animations as CSS):
-// FOUR (the ball races to the rope), SIX (it arcs over and bursts), WICKET (stumps and bails fly, the out batter's line
-// slides in), each a banner rising from the strip. Driven by the existing cricket rule (`lib/overlay-moments.ts`
+// FOUR (the ball races to the rope), SIX (it arcs over and bursts), WICKET (stumps and bails fly, the out panel's two
+// lines slide in — T6b: the batter and his figures, then the dismissal in words and the OUT tag), each a banner rising from the strip. Driven by the existing cricket rule (`lib/overlay-moments.ts`
 // `ball`): the design reads the moment the queue put on air and draws it; it decides nothing about what airs.
 //
 // Transforms and opacity only (`cricket.css`). The FIRST beat carries the effect; the `.bis` beat (`doubleBeat`)
 // re-enters on the banner alone. The banner is keyed by the moment's id, so the next moment mounts afresh and its effect
 // plays from the start.
 import type { CSSProperties, ReactNode } from "react";
+import type { OverlayMoment } from "@/lib/overlay-moments";
+import type { OverlayMsg } from "@/lib/overlay-model";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
+import { initialSurname } from "./names";
 
 /** The banner's word per cricket moment kind — the dictionary's (spec §6.9: FOUR, SIX, WICKET). */
 const WORD_KEY = {
@@ -75,6 +78,63 @@ function WicketFx(): ReactNode {
 
 const FX: Record<Known, () => ReactNode> = { four: FourFx, six: SixFx, wicket: WicketFx };
 
+/** The dismissal in words, per the ENGINE's `CricketWicket.kind` (T6b; `cricket-strip.test.tsx` holds this table to the
+ *  engine's own enum). A kind the engine grows and this table does not name draws no words — the OUT tag still airs. */
+export const HOW_KEY: Readonly<Record<string, string>> = {
+  bowled: "overlay.cricket.how.bowled",
+  caught: "overlay.cricket.how.caught",
+  lbw: "overlay.cricket.how.lbw",
+  runout: "overlay.cricket.how.runout",
+  stumped: "overlay.cricket.how.stumped",
+  hitwicket: "overlay.cricket.how.hitwicket",
+  retired: "overlay.cricket.how.retired",
+  obstructed: "overlay.cricket.how.obstructed",
+  timedout: "overlay.cricket.how.timedout",
+  hitballtwice: "overlay.cricket.how.hitballtwice",
+};
+
+/** Line 2 of the out panel (T6b, the mock's "BOWLED · J. COLE"): the dismissal, then the bowler where the wire carries
+ *  one — which it does only where the ENGINE credits him (`wicket.bowlerCredited`), so a run out reads "RUN OUT". The
+ *  fielder rides beside a credited bowler only ("CAUGHT M. ROSS · B. J. COLE"). Nothing here decides who is credited. */
+export function dismissalLine(out: NonNullable<OverlayMoment["out"]>, msg: OverlayMsg): string {
+  if (!Object.hasOwn(HOW_KEY, out.how)) return "";
+  const how = msg(HOW_KEY[out.how]!);
+  if (out.bowler === undefined) return how;
+  const bowler = initialSurname(out.bowler);
+  if (out.fielder === undefined) return msg("overlay.cricket.dismissal.withBowler", { how, bowler });
+  return msg("overlay.cricket.dismissal.withFielder", { how, fielder: initialSurname(out.fielder), bowler });
+}
+
+/** The out panel (mock v4 frame 4): line 1 the batter (R22) and his figures, line 2 the dismissal and the OUT tag. */
+function OutPanel({ out, tag, msg }: { out: NonNullable<OverlayMoment["out"]>; tag: string; msg: OverlayMsg }): ReactNode {
+  const batter = initialSurname(out.batter ?? "");
+  const how = dismissalLine(out, msg);
+  return (
+    <div data-testid="cricket-out" className="cx-out">
+      <p className="cx-out-l1">
+        {batter !== "" ? (
+          <Fit className="cx-out-line" testId="cricket-out-batter">
+            {batter}
+          </Fit>
+        ) : null}
+        {out.runs !== undefined && out.balls !== undefined ? (
+          <span data-testid="cricket-out-figures" className="cx-out-fig">{`${out.runs} (${out.balls})`}</span>
+        ) : null}
+      </p>
+      <p className="cx-out-l2">
+        {how !== "" ? (
+          <Fit className="cx-out-how" testId="cricket-out-how">
+            {how}
+          </Fit>
+        ) : null}
+        <span data-testid="cricket-out-tag" className="cx-out-tag">
+          {tag}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 export function CricketMoment({ frame }: { frame: OverlayFrame }): ReactNode {
   const { onAir, phase, msg } = frame;
   if (onAir?.kind !== "moment") return null;
@@ -103,18 +163,7 @@ export function CricketMoment({ frame }: { frame: OverlayFrame }): ReactNode {
       <div data-testid="cricket-moment-word" className="cx-ev-word">
         {word}
       </div>
-      {known === "wicket" && m.line !== undefined ? (
-        <div data-testid="cricket-out" className="cx-out">
-          <p>
-            <Fit className="cx-out-line" testId="cricket-out-line">
-              {m.line}
-            </Fit>
-            <span data-testid="cricket-out-tag" className="cx-out-tag">
-              {m.headline}
-            </span>
-          </p>
-        </div>
-      ) : null}
+      {known === "wicket" && m.out !== undefined ? <OutPanel out={m.out} tag={m.headline} msg={msg} /> : null}
     </div>
   );
 }

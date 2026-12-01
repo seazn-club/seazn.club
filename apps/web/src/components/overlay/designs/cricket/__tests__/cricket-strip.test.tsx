@@ -25,6 +25,8 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame } from "../../types";
 import { ON_AIR_SAMPLES, sponsorOnAir } from "../../__tests__/_frame";
 import { CRICKET_DESIGN } from "../cricket-design";
+import { HOW_KEY } from "../moments";
+import { CricketWicket } from "@seazn/engine/sports/cricket";
 import { FIT_FLOOR, fitScale } from "../fit";
 import {
   CricketLedger,
@@ -287,15 +289,52 @@ describe("the strip — the bowler and this over's chips", () => {
     expect(chips.filter((c) => attrOf(c, "data-kind") === "wide").length).toBe(thisOver.filter((g) => g.kind === "wide").length);
   });
 
-  it("0 chips: the over just ended — no chip, and no bowler named until the next ball", () => {
+  // T6b (T6a carry, orchestrator decision 2026-12-01): between overs the panel keeps the LAST bowler's figures until the
+  // next ball names one — never a blank panel while the over card airs beside it.
+  it("0 chips: the over just ended — no chip, and the last bowler's name and figures stay until the next ball", () => {
     const l = new CricketLedger(T4);
     l.dots(6);
-    const live = l.scorecard().live!;
-    expect(live.thisOver, "premise: the engine's next over is empty").toEqual([]);
+    const sc = l.scorecard();
+    expect(sc.live!.thisOver, "premise: the engine's next over is empty").toEqual([]);
+    expect(sc.live!.bowler ?? null, "premise: the engine names no bowler between overs").toBeNull();
+    const bowling = sc.innings.at(-1)!.bowling;
+    expect(bowling.length, "premise: one bowler has bowled").toBe(1);
+    const line = bowling[0]!;
     const html = draw(cricketFrame(l));
-    expect(byTestId(html, "cricket-chip")).toEqual([]);
-    expect(byTestId(html, "cricket-bowler-name")).toEqual([]);
-    expect(byTestId(html, "cricket-bowler").length, "the panel stays, empty").toBe(1);
+    // The completed over's chips stay too (review T6a gap hunt): the over's last ball never vanishes before it is seen.
+    const over = sc.innings.at(-1)!.overs.at(-1)!;
+    expect(over.balls.length, "premise: the engine logged the over's six balls").toBe(6);
+    expect(byTestId(html, "cricket-chip").map(textOf)).toEqual(over.balls.map(ballGlyphText));
+    expect(textOf(oneByTestId(html, "cricket-bowler-name"))).toBe(ruled(NAMES[line.person]!));
+    expect(textOf(oneByTestId(html, "cricket-figures"))).toBe(`${line.wickets}-${line.runs} (${line.overs})`);
+    // The next ball names the next over's bowler — a different person (Law 17.8): his figures and his one chip replace
+    // the last over's.
+    l.ball({ bat: 1 });
+    const next = l.scorecard();
+    const nowId = next.live!.bowler!;
+    const now = next.innings.at(-1)!.bowling.find((b) => b.person === nowId)!;
+    expect(now.person, "premise: a new bowler").not.toBe(line.person);
+    const after = draw(cricketFrame(l));
+    expect(textOf(oneByTestId(after, "cricket-bowler-name"))).toBe(ruled(NAMES[now.person]!));
+    expect(byTestId(after, "cricket-chip").map(textOf)).toEqual(next.live!.thisOver.map(ballGlyphText));
+  });
+
+  it("the empty case: before the first ball no bowler is named, and an innings break never carries the last innings' bowler", () => {
+    const fresh = new CricketLedger(T4);
+    expect(byTestId(draw(cricketFrame(fresh)), "cricket-bowler-name")).toEqual([]);
+    // The guard's other side: an empty over of a NEW innings (the crease's index past the closed over's) keeps no bowler.
+    // The engine reaches it between innings; the frame is the real one with the innings index moved past the closed over.
+    const l = new CricketLedger(T4);
+    l.dots(6);
+    const frame = cricketFrame(l);
+    const crease = frame.faces.cricket!.cricketLive!;
+    const closed = frame.faces.cricket!.lastClosedOver!;
+    expect(closed.inningsIndex, "premise: the over closed in this innings").toBe(crease.inningsIndex);
+    expect(byTestId(draw(frame), "cricket-bowler-name").length, "premise: same innings keeps him").toBe(1);
+    const next = { ...frame.faces.cricket!, cricketLive: { ...crease, inningsIndex: crease.inningsIndex + 1 } };
+    const moved = draw({ ...frame, faces: { ...frame.faces, cricket: next } });
+    expect(byTestId(moved, "cricket-bowler-name")).toEqual([]);
+    expect(byTestId(moved, "cricket-chip")).toEqual([]);
   });
 
   it("the bowler: name, then wickets-runs (overs) as the engine states them", () => {
@@ -418,23 +457,71 @@ describe("moments — FOUR, SIX, WICKET", () => {
     expect(checked, "anti-vacuity").toBe(6 + others.length);
   });
 
-  it("the WICKET carries the out batter's line and the OUT tag, as the rule wrote them; FOUR and SIX carry none", () => {
-    const { frame, moments } = momentLedger();
-    const [first, bis] = moments.wicket;
-    expect(first!.line, "premise: the rule names the batter").toBeTruthy();
+  // T6b (T6a carry): the out panel is the mock's two lines — the batter (R22) and his figures, then the dismissal in words
+  // with the bowler the ENGINE credits, and the OUT tag. Every expected value is the engine's scorecard of the same ledger.
+  it("the WICKET's out panel: line 1 the batter (initial + surname) and runs (balls); line 2 the dismissal and its credited bowler, and OUT", () => {
+    const { l, frame, moments } = momentLedger();
+    const sc = l.scorecard();
+    const outLine = sc.innings.at(-1)!.batting.find((b) => b.dismissal?.kind === "bowled")!;
+    expect(outLine.dismissal!.kind, "premise: the ledger's wicket is bowled").toBe("bowled");
     let checked = 0;
-    for (const moment of [first!, bis!]) {
+    for (const moment of moments.wicket) {
       const out = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-out");
-      expect(textOf(oneByTestId(out, "cricket-out-line"))).toBe(moment.line);
+      expect(textOf(oneByTestId(out, "cricket-out-batter"))).toBe(ruled(NAMES[outLine.person]!));
+      expect(textOf(oneByTestId(out, "cricket-out-figures"))).toBe(`${outLine.runs} (${outLine.balls})`);
+      expect(textOf(oneByTestId(out, "cricket-out-how"))).toBe(
+        en("overlay.cricket.dismissal.withBowler", {
+          how: EN["overlay.cricket.how.bowled"]!,
+          bowler: ruled(NAMES[outLine.dismissal!.bowler!]!),
+        }),
+      );
       expect(textOf(oneByTestId(out, "cricket-out-tag"))).toBe(EN["overlay.moment.out"]);
       checked++;
     }
-    // A FOUR or SIX that carries a line (the rule writes the batter's name when the ledger names one) still draws none.
-    for (const moment of [...moments.four, ...moments.six].map((m) => ({ ...m, line: "PROBE-LINE" }))) {
+    // A FOUR or SIX that carries an `out` (a corrupt moment) still draws no panel: only a wicket has one.
+    for (const moment of [...moments.four, ...moments.six].map((m) => ({ ...m, out: moments.wicket[0]!.out }))) {
       expect(byTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-out"), moment.kind).toEqual([]);
       checked++;
     }
     expect(checked).toBe(6);
+  });
+
+  it("line 2 by what the wire carries: caught names the fielder then the bowler; a run out names neither; a coarse wicket keeps the tag", () => {
+    const { frame, moments } = momentLedger();
+    const base = moments.wicket[0]!;
+    const how = (out: NonNullable<typeof base.out>) => {
+      const html = draw({ ...frame, onAir: { kind: "moment", moment: { ...base, out } } });
+      const hows = byTestId(html, "cricket-out-how");
+      return { how: hows.length === 0 ? null : textOf(hows[0]!), tag: textOf(oneByTestId(html, "cricket-out-tag")), html };
+    };
+    const caught = how({ how: "caught", batter: "Ravi Okafor", bowler: "Jonah Cole", fielder: "Max Ross" });
+    expect(caught.how).toBe(
+      en("overlay.cricket.dismissal.withFielder", { how: EN["overlay.cricket.how.caught"]!, fielder: "M. Ross", bowler: "J. Cole" }),
+    );
+    // The engine credits no bowler on a run out, so the wire carries none: the fielder it names does not ride alone.
+    expect(how({ how: "runout", batter: "Ravi Okafor", fielder: "Max Ross" }).how).toBe(EN["overlay.cricket.how.runout"]);
+    // A kind the engine grows that this table does not name: no words, the OUT tag still airs.
+    const future = how({ how: "future_mode", batter: "Ravi Okafor", bowler: "Jonah Cole" });
+    expect(future.how).toBeNull();
+    expect(future.tag).toBe(EN["overlay.moment.out"]);
+    // No figures on the wire (a coarse innings): line 1 is the name alone.
+    expect(byTestId(caught.html, "cricket-out-figures")).toEqual([]);
+  });
+
+  it("every dismissal kind the ENGINE declares has its words, in every locale (counted)", () => {
+    const kinds = CricketWicket.shape.kind.options;
+    expect(kinds.length, "anti-vacuity: the engine's kinds").toBeGreaterThan(5);
+    expect(Object.keys(HOW_KEY).sort(), "the table is the engine's enum, no more, no less").toEqual([...kinds].sort());
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const dict = dictOf(locale);
+      for (const kind of kinds) {
+        expect(dict[HOW_KEY[kind]!], `${locale} ${kind}`).toBeTruthy();
+        checked++;
+      }
+    }
+    console.log(`[T6b] dismissal words checked: ${checked}`);
+    expect(checked).toBe(4 * kinds.length);
   });
 
   it("the beat and the phase reach the banner (the first beat carries the effect; the .bis beat re-enters without it)", () => {

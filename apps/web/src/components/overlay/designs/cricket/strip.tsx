@@ -125,7 +125,14 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
   const side = hero === undefined ? null : model.sides[hero];
   const innings = hero === undefined ? undefined : frame.live.cricket?.innings.at(-1);
   const overs = side === null ? null : oversOf(side.sub);
-  const bowler = crease?.bowler;
+  // T6b (T6a carry): between overs the engine names no bowler and the over is empty; the panel then keeps the over just
+  // bowled's LAST bowler and his figures (the loader's `lastClosedOver`, same innings only) until the next ball names one.
+  // The over's chips stay with him (review T6a gap hunt): the over's last ball is never gone before it is seen.
+  const closed = frame.faces.cricket?.lastClosedOver ?? null;
+  const betweenOvers =
+    crease !== null && crease.thisOver.length === 0 && closed !== null && closed.inningsIndex === crease.inningsIndex;
+  const bowler = crease?.bowler ?? (betweenOvers ? (closed.bowlers?.at(-1) ?? closed.bowler) : undefined);
+  const chips = betweenOvers ? closed.glyphs : (crease?.thisOver ?? []);
   const bowlerName = initialSurname(bowler?.name ?? "");
   return (
     <div data-testid="cricket-strip" className="cx-strip">
@@ -170,7 +177,7 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
             ) : null}
           </div>
           <div data-testid="cricket-chips" className="cx-dots">
-            {(crease?.thisOver ?? []).map((g, i) => (
+            {chips.map((g, i) => (
               <span key={i} data-testid="cricket-chip" data-kind={g.kind} className={`cx-chip cx-chip--${chipTone(g)}`}>
                 {ballGlyphText(g)}
               </span>

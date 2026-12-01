@@ -511,21 +511,41 @@
   border-left: 12px solid #ef4444;
   animation: cx-outIn 7s both;
 }
+/* T6b: the mock's two lines — the batter and his figures (35 × 1.5), then the dismissal and the OUT tag (22 × 1.5). */
 .cx-out p {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 18px;
   margin: 0;
+  min-width: 0;
+}
+.cx-out-l1 {
+  font-size: 52.5px;
   line-height: 67.5px;
+}
+.cx-out-l2 {
+  font-size: 33px;
+  line-height: 48px;
+  color: #b7aede;
 }
 .cx-out-line {
   flex: 1;
   font-size: calc(52.5px * var(--cx-fit, 1));
   text-transform: uppercase;
 }
+.cx-out-fig {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.cx-out-how {
+  flex: 1;
+  font-size: calc(33px * var(--cx-fit, 1));
+  text-transform: uppercase;
+}
 .cx-out-tag {
   flex: none;
+  margin-left: auto;
   font-size: 33px;
   color: #b7aede;
 }
