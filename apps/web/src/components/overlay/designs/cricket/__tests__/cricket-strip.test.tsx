@@ -1,0 +1,670 @@
+// Per-sport overlay T6a: the cricket design's strip, its FOUR / SIX / WICKET moments and the title lockup (spec §6.3,
+// mock v4 option A).
+//
+// Every frame is a REAL ledger through the loader's own steps (`_cricket-frame.ts`), and every expected number is the
+// ENGINE's: the scorecard of the same ledger (`ledger.scorecard()`), never the design's output (TEST-STRATEGY rule 2).
+// Words come from the dictionary; colours from the plan's Batch 3 table; boxes from T6b's pinned placements. Single
+// sport: this is cricket's own design (R22, the strip and the cricket moments are cricket's alone).
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ballGlyphText } from "@/lib/overlay-cricket";
+import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
+import type { BallGlyph } from "@seazn/engine/sports/cricket";
+import { CARD_CLEARANCE_PX, cardRegionBeside, cardRegionFor, type CanvasBox } from "../../../canvas-geometry";
+import { TitleLockup } from "../../../sponsor-card";
+import { GALLERY_SPONSOR_CARDS } from "../../../gallery-matrix";
+import { WATERMARK_BOX } from "../../../core/watermark";
+import { OverlayStage, type OverlayStageProps } from "../../../overlay-stage";
+import { fellBackSnapshot } from "../../../__tests__/_reads";
+import { parseCss, declaredValue, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
+import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
+import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame } from "../../types";
+import { ON_AIR_SAMPLES, sponsorOnAir } from "../../__tests__/_frame";
+import { CRICKET_DESIGN } from "../cricket-design";
+import { FIT_FLOOR, fitScale } from "../fit";
+import {
+  CricketLedger,
+  NAMES,
+  SIDES,
+  STRESS_NAMES,
+  STRESS_SIDES,
+  T4,
+  cricketFrame,
+  dictOf,
+  momentsAt,
+  msgOf,
+} from "./_cricket-frame";
+import { attrOf, byTestId, classesOf, oneByTestId, textOf } from "./_markup";
+
+// The real core resolves a sport's design through `designFor`. Cricket is not in the table until T6b's switch
+// (Sequencing 8), so this file alone routes cricket to CRICKET_DESIGN — the seam proof that the design draws inside the
+// REAL stage (its watermark, its canvas), not only when called by hand.
+vi.mock("@/components/overlay/designs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/overlay/designs")>();
+  const { CRICKET_DESIGN: cricket } = await import("../cricket-design");
+  return { ...real, designFor: (key: string) => (key === "cricket" ? cricket : real.designFor(key as never)) };
+});
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CSS: CssRule[] = parseCss(readFileSync(join(HERE, "../cricket.css"), "utf8"));
+const EN = dictOf("en");
+const en = msgOf("en");
+
+const draw = (frame: OverlayFrame): string => renderToStaticMarkup(createElement(CRICKET_DESIGN.Component, { frame }));
+/** R22's form, from the ruling's own definition (the first token's first letter, a full stop, every other token). */
+const ruled = (name: string): string => {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  return `${first![0]}. ${rest.join(" ")}`;
+};
+/** The spec's run-rate form: two decimals ("RRR 9.27", "CRR 7.40"). */
+const rate = (n: number): string => n.toFixed(2);
+const rulesFor = (selector: string): CssRule[] => CSS.filter((r) => r.selector === selector);
+const cssValue = (selector: string, prop: string): string | undefined => {
+  let found: string | undefined;
+  for (const r of rulesFor(selector)) found = declaredValue(r, prop) ?? found;
+  return found;
+};
+
+/** A first innings in progress: a single, a wide, a FOUR, a dot — the striker H-2 on 4 (2), H-1 on 1 (1). */
+function firstInnings(): { l: CricketLedger; four: number } {
+  const l = new CricketLedger(T4);
+  l.ball({ bat: 1 });
+  l.ball({ wide: true });
+  const four = l.ball({ bat: 4, boundary: 4 });
+  l.ball();
+  return { l, four };
+}
+/** The same match into the chase: the first innings closed, two balls of the second. */
+function chase(): CricketLedger {
+  const { l } = firstInnings();
+  l.closeInnings();
+  l.ball({ bat: 2 });
+  l.ball({ bat: 1 });
+  return l;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-12-01T10:00:00.000Z"));
+});
+afterEach(() => vi.useRealTimers());
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("the strip — batters", () => {
+  it("striker first with the pointer, runs (balls)", () => {
+    const { l } = firstInnings();
+    const sc = l.scorecard();
+    const live = sc.live!;
+    const lines = sc.innings.at(-1)!.batting;
+    const rows = byTestId(draw(cricketFrame(l)), "cricket-batter");
+    expect(rows.length, "one row per batter at the crease").toBe(2);
+    let checked = 0;
+    for (const [row, person, onStrike] of [
+      [rows[0]!, live.striker!, true],
+      [rows[1]!, live.nonStriker!, false],
+    ] as const) {
+      const line = lines.find((b) => b.person === person)!;
+      expect(attrOf(row, "data-on-strike"), person).toBe(onStrike ? "1" : "0");
+      const pointer = byTestId(row, "cricket-pointer");
+      expect(pointer.length, `${person}: one pointer slot`).toBe(1);
+      expect(classesOf(pointer[0]!), person).toContain(onStrike ? "cx-mk--on" : "cx-mk--off");
+      expect(textOf(oneByTestId(row, "cricket-batter-name")), person).toBe(ruled(NAMES[person]!));
+      expect(textOf(oneByTestId(row, "cricket-runs")), person).toBe(String(line.runs));
+      expect(textOf(oneByTestId(row, "cricket-balls")), person).toBe(`(${line.balls})`);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a batter the line-up never named keeps their figures, with no name drawn", () => {
+    const { l } = firstInnings();
+    const striker = l.scorecard().live!.striker!;
+    const rest = Object.fromEntries(Object.entries(NAMES).filter(([id]) => id !== striker));
+    const rows = byTestId(draw(cricketFrame(l, { names: rest })), "cricket-batter");
+    expect(rows.length, "the nameless batter still rides the wire").toBe(2);
+    const line = l.scorecard().innings.at(-1)!.batting.find((b) => b.person === striker)!;
+    expect(byTestId(rows[0]!, "cricket-batter-name")).toEqual([]);
+    expect(textOf(oneByTestId(rows[0]!, "cricket-runs"))).toBe(String(line.runs));
+    expect(textOf(oneByTestId(rows[0]!, "cricket-balls"))).toBe(`(${line.balls})`);
+  });
+
+  it("before the first ball (the empty case): no batter rows, no bowler name, no chips, no plate numbers", () => {
+    const l = new CricketLedger(T4);
+    expect(l.scorecard().live, "premise: the engine states no live innings yet").toBeNull();
+    const html = draw(cricketFrame(l));
+    expect(byTestId(html, "cricket-strip").length, "the strip is still drawn").toBe(1);
+    for (const id of ["cricket-batter", "cricket-bowler-name", "cricket-chip", "cricket-team", "cricket-score", "cricket-overs", "cricket-note"]) {
+      expect(byTestId(html, id), id).toEqual([]);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("the strip — the plate", () => {
+  it("plate: team, score, overs pill, CRR x batting first", () => {
+    const { l } = firstInnings();
+    const sc = l.scorecard();
+    const frame = cricketFrame(l);
+    const inn = sc.innings.at(-1)!;
+    const plate = oneByTestId(draw(frame), "cricket-plate");
+    const hero = frame.model.focus!.hero;
+    expect(SIDES[hero]!.id, "premise: the side batting first is the hero").toBe(inn.side);
+    expect(textOf(oneByTestId(plate, "cricket-team"))).toBe(frame.model.sides[hero].short);
+    expect(textOf(oneByTestId(plate, "cricket-score")), "spec §6.3's `146-4`").toBe(`${inn.total.runs}-${inn.total.wickets}`);
+    expect(textOf(oneByTestId(plate, "cricket-overs"))).toBe(`${inn.total.overs} ${EN["overlay.cricket.ov"]}`);
+    expect(sc.live!.crr, "premise: the engine states a run rate").not.toBeNull();
+    expect(textOf(oneByTestId(plate, "cricket-note"))).toBe(`${EN["overlay.cricket.crr"]} ${rate(sc.live!.crr!)}`);
+  });
+
+  it("plate: NEED n FROM b · RRR x chasing", () => {
+    const l = chase();
+    const sc = l.scorecard();
+    const live = sc.live!;
+    const frame = cricketFrame(l);
+    const inn = sc.innings.at(-1)!;
+    expect(live.needRuns, "premise: a chase").not.toBeNull();
+    expect(live.ballsLeft).not.toBeNull();
+    expect(live.rrr).not.toBeNull();
+    const plate = oneByTestId(draw(frame), "cricket-plate");
+    expect(textOf(oneByTestId(plate, "cricket-team"))).toBe(frame.model.sides[frame.model.focus!.hero].short);
+    expect(SIDES[frame.model.focus!.hero]!.id, "the chasing side is the hero").toBe(inn.side);
+    expect(textOf(oneByTestId(plate, "cricket-score"))).toBe(`${inn.total.runs}-${inn.total.wickets}`);
+    expect(textOf(oneByTestId(plate, "cricket-overs"))).toBe(`${inn.total.overs} ${EN["overlay.cricket.ov"]}`);
+    const need = en("overlay.cricket.needFrom", { runs: live.needRuns!, balls: live.ballsLeft! });
+    expect(textOf(oneByTestId(plate, "cricket-note"))).toBe(`${need} · ${EN["overlay.cricket.rrr"]} ${rate(live.rrr!)}`);
+    expect(textOf(plate), "never the first innings' CRR line in a chase").not.toContain(EN["overlay.cricket.crr"]);
+  });
+
+  it("a revised chase target says how it was set (owner ruling 2026-09-10): DLS, Revised, or nothing", () => {
+    const l = chase();
+    const base = cricketFrame(l);
+    const detail = (base.live.summary as { detail: Record<string, unknown> }).detail;
+    const cases: readonly [unknown, string | null][] = [
+      ["dls", EN["overlay.chase.dls"]!],
+      ["manual", EN["overlay.chase.revised"]!],
+      [null, null],
+    ];
+    let checked = 0;
+    for (const [source, word] of cases) {
+      const summary = { ...(base.live.summary as object), detail: { ...detail, targetSource: source } };
+      const frame = { ...base, live: { ...base.live, summary: summary as never } };
+      const note = textOf(oneByTestId(draw(frame), "cricket-note"));
+      if (word === null) {
+        expect(note, "no marker").not.toContain(EN["overlay.chase.dls"]);
+        expect(note).not.toContain(EN["overlay.chase.revised"]);
+      } else {
+        expect(note.endsWith(` · ${word}`), `${String(source)}: ${note}`).toBe(true);
+      }
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+
+  it("the team chip draws OverlaySide.short verbatim — a 3-letter code and an 8-character name (R51 is G2b's)", () => {
+    const { l } = firstInnings();
+    const base = cricketFrame(l);
+    const hero = base.model.focus!.hero;
+    let checked = 0;
+    for (const short of ["HAW", "STROLLER"]) {
+      const sides = base.model.sides.map((s, i) => (i === hero ? { ...s, short } : s)) as typeof base.model.sides;
+      const frame = { ...base, model: { ...base.model, sides } };
+      expect(textOf(oneByTestId(draw(frame), "cricket-team")), short).toBe(short);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("the strip — the bowler and this over's chips", () => {
+  /** Every BallGlyph kind the engine declares (`scorecard-types.d.ts`), the runs kind at a dot, a run, a FOUR and a SIX,
+   *  with the look spec §6.3 gives each: dot neutral, 4 lime, 6 orange, W red, wd/nb (every extra) an outlined chip. */
+  const EVERY: readonly [BallGlyph, string][] = [
+    [{ kind: "runs", runs: 0 }, "dot"],
+    [{ kind: "runs", runs: 1 }, "run"],
+    [{ kind: "runs", runs: 4 }, "four"],
+    [{ kind: "runs", runs: 6 }, "six"],
+    [{ kind: "wide", runs: 1 }, "extra"],
+    [{ kind: "noball", runs: 2 }, "extra"],
+    [{ kind: "bye", runs: 1 }, "extra"],
+    [{ kind: "legbye", runs: 2 }, "extra"],
+    [{ kind: "penalty", runs: 5 }, "extra"],
+    [{ kind: "wicket", dismissal: "bowled" }, "wicket"],
+  ];
+
+  it("one chip per glyph incl. extras, colour per kind (every BallGlyph kind, counted)", () => {
+    const kinds = new Set(EVERY.map(([g]) => g.kind));
+    expect([...kinds].sort(), "premise: every kind the engine declares").toEqual(["bye", "legbye", "noball", "penalty", "runs", "wicket", "wide"]);
+    const { l } = firstInnings();
+    const base = cricketFrame(l);
+    const crease = { ...base.live.cricketLive!, thisOver: EVERY.map(([g]) => g) };
+    const live = { ...base.live, cricketLive: crease };
+    const chips = byTestId(draw({ ...base, live, faces: { ...base.faces, cricket: live } }), "cricket-chip");
+    expect(chips.length, "one chip per glyph").toBe(EVERY.length);
+    let checked = 0;
+    EVERY.forEach(([glyph, tone], i) => {
+      expect(textOf(chips[i]!), `${glyph.kind}: the notation's one authority`).toBe(ballGlyphText(glyph));
+      expect(classesOf(chips[i]!), `${glyph.kind}`).toContain(`cx-chip--${tone}`);
+      expect(attrOf(chips[i]!, "data-kind"), `${glyph.kind}`).toBe(glyph.kind);
+      checked++;
+    });
+    console.log(`[T6a] chips checked: ${checked}`);
+    expect(checked, "anti-vacuity").toBe(EVERY.length);
+  });
+
+  it("each chip look paints the Batch 3 colour (FOUR lime, SIX orange, W red, extras outlined)", () => {
+    const COLOURS: readonly [string, string, string][] = [
+      [".cx-chip--four", "background", "#9ae600"],
+      [".cx-chip--six", "background", "#fb923c"],
+      [".cx-chip--wicket", "background", "#ef4444"],
+      [".cx-chip--extra", "background", "transparent"],
+      [".cx-chip--extra", "border-color", "#b7aede"],
+    ];
+    let checked = 0;
+    for (const [selector, prop, colour] of COLOURS) {
+      expect(cssValue(selector, prop), `${selector} ${prop}`).toBe(colour);
+      checked++;
+    }
+    expect(checked).toBe(COLOURS.length);
+    // Each look is distinct from the others: a map that paints two kinds alike draws no difference on air.
+    const looks = ["dot", "run", "four", "six", "wicket", "extra"].map((t) => `${cssValue(`.cx-chip--${t}`, "background")}|${cssValue(`.cx-chip--${t}`, "border-color") ?? ""}`);
+    expect(new Set(looks).size, looks.join(" ")).toBe(6);
+  });
+
+  it("11 chips: an over of six wides and five legal balls draws every delivery", () => {
+    const l = new CricketLedger(T4);
+    l.dots(6);
+    for (let i = 0; i < 6; i++) l.ball({ wide: true });
+    l.dots(5);
+    const thisOver = l.scorecard().live!.thisOver;
+    expect(thisOver.length, "premise: the engine's over holds eleven").toBe(11);
+    const chips = byTestId(draw(cricketFrame(l)), "cricket-chip");
+    expect(chips.length).toBe(11);
+    expect(chips.filter((c) => attrOf(c, "data-kind") === "wide").length).toBe(thisOver.filter((g) => g.kind === "wide").length);
+  });
+
+  it("0 chips: the over just ended — no chip, and no bowler named until the next ball", () => {
+    const l = new CricketLedger(T4);
+    l.dots(6);
+    const live = l.scorecard().live!;
+    expect(live.thisOver, "premise: the engine's next over is empty").toEqual([]);
+    const html = draw(cricketFrame(l));
+    expect(byTestId(html, "cricket-chip")).toEqual([]);
+    expect(byTestId(html, "cricket-bowler-name")).toEqual([]);
+    expect(byTestId(html, "cricket-bowler").length, "the panel stays, empty").toBe(1);
+  });
+
+  it("the bowler: name, then wickets-runs (overs) as the engine states them", () => {
+    const { l } = firstInnings();
+    const sc = l.scorecard();
+    const bowler = sc.live!.bowler!;
+    const line = sc.innings.at(-1)!.bowling.find((b) => b.person === bowler)!;
+    const panel = oneByTestId(draw(cricketFrame(l)), "cricket-bowler");
+    expect(textOf(oneByTestId(panel, "cricket-bowler-name"))).toBe(ruled(NAMES[bowler]!));
+    expect(textOf(oneByTestId(panel, "cricket-figures"))).toBe(`${line.wickets}-${line.runs} (${line.overs})`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("R22 — names", () => {
+  it("striker, non-striker and bowler read initial + surname (the long-name stress data)", () => {
+    const { l } = firstInnings();
+    const sc = l.scorecard();
+    const html = draw(cricketFrame(l, { names: STRESS_NAMES, sides: STRESS_SIDES }));
+    const expected: Record<string, string> = {
+      "Alexandra Kowalczyk-Fitzgerald": "A. Kowalczyk-Fitzgerald",
+      "Muhammad Abdurrahman Siddiqui": "M. Abdurrahman Siddiqui",
+      "Christopher Montgomery-Whitfield": "C. Montgomery-Whitfield",
+    };
+    const drawn = [...byTestId(html, "cricket-batter-name"), ...byTestId(html, "cricket-bowler-name")].map(textOf);
+    const people = [sc.live!.striker!, sc.live!.nonStriker!, sc.live!.bowler!];
+    expect(drawn).toEqual(people.map((p) => expected[STRESS_NAMES[p]!]));
+    expect(drawn.length, "anti-vacuity").toBe(3);
+    for (const p of people) expect(html, "never the full name").not.toContain(STRESS_NAMES[p]!);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("FIT — every name in a fixed box", () => {
+  it("fitScale: no overflow keeps the size; overflow shrinks to fit; never below the 75 % floor", () => {
+    expect(FIT_FLOOR).toBe(0.75);
+    expect(fitScale(300, 300)).toBe(1);
+    expect(fitScale(300, 200), "room to spare never grows the type").toBe(1);
+    expect(fitScale(300, 360)).toBeCloseTo(300 / 360, 10);
+    expect(fitScale(300, 900), "then one line with an ellipsis").toBe(FIT_FLOOR);
+    expect(fitScale(0, 0), "an unlaid box (no width yet) keeps the size").toBe(1);
+  });
+
+  it("every stress string in a fixed box is drawn through FIT (counted)", () => {
+    const { l } = firstInnings();
+    const sc = l.scorecard();
+    const card = { ...GALLERY_SPONSOR_CARDS[0]!, name: "KESTREL TYRES & AUTO SERVICES LTD" };
+    const html = draw(cricketFrame(l, { names: STRESS_NAMES, sides: STRESS_SIDES, over: { titleSponsor: card } }));
+    const fits = [...html.matchAll(/class="[^"]*\bcx-fit\b[^"]*"/g)].length;
+    const want = [ruled(STRESS_NAMES[sc.live!.striker!]!), ruled(STRESS_NAMES[sc.live!.nonStriker!]!), ruled(STRESS_NAMES[sc.live!.bowler!]!)];
+    let checked = 0;
+    // The lockup is T4's component, drawn whole: FIT measures its name (`target`) and scales it through the inherited
+    // `--cx-fit`; the name keeps the lockup's own ellipsis.
+    const lockup = oneByTestId(html, "ovl-lockup-slot");
+    const fit = lockup.slice(lockup.indexOf(">") + 1);
+    expect(classesOf(fit), "the lockup sits in a FIT box").toContain("cx-fit");
+    expect(attrOf(fit, "data-fit-target")).toBe(".ovl-lockup-name");
+    expect(fit).toContain(`class="ovl-lockup-name">${card.name.replace(/&/g, "&amp;")}<`);
+    checked++;
+    for (const text of want) {
+      const at = html.indexOf(text.replace(/&/g, "&amp;"));
+      expect(at, `${text} is drawn`).toBeGreaterThan(0);
+      const open = html.slice(html.lastIndexOf("<", at), at);
+      expect(open, `${text}: inside a FIT box`).toMatch(/\bcx-fit\b/);
+      checked++;
+    }
+    console.log(`[T6a] FIT boxes: ${fits}, stress strings checked: ${checked}`);
+    expect(checked, "anti-vacuity").toBe(want.length + 1);
+  });
+
+  it("FIT holds no timer, fetch or log", () => {
+    const src = readFileSync(join(HERE, "../fit.tsx"), "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+    for (const banned of ["setTimeout", "setInterval", "requestAnimationFrame", "fetch(", "console."]) {
+      expect(src.includes(banned), banned).toBe(false);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("moments — FOUR, SIX, WICKET", () => {
+  /** A ledger with a FOUR, a SIX and a wicket, and the REAL rules' moments for each (both beats). */
+  function momentLedger() {
+    const { l, four } = firstInnings();
+    const six = l.ball({ bat: 6, boundary: 6 });
+    const wicket = l.ball({ out: true });
+    const frame = cricketFrame(l);
+    return { l, frame, moments: { four: momentsAt(frame, four), six: momentsAt(frame, six), wicket: momentsAt(frame, wicket) } };
+  }
+  const WORD_KEY = { four: "overlay.moment.four", six: "overlay.moment.six", wicket: "overlay.moment.wicket" } as const;
+
+  it('FOUR/SIX/WICKET banner only for onAir.kind "moment" of that kind', () => {
+    const { frame, moments } = momentLedger();
+    let checked = 0;
+    for (const [kind, both] of Object.entries(moments) as [keyof typeof WORD_KEY, ReturnType<typeof momentsAt>][]) {
+      expect(both.length, `premise: the ${kind} rule raises two beats`).toBe(2);
+      for (const moment of both) {
+        const html = draw({ ...frame, onAir: { kind: "moment", moment } });
+        const banner = oneByTestId(html, "cricket-moment");
+        expect(attrOf(banner, "data-kind"), moment.kind).toBe(kind);
+        expect(textOf(oneByTestId(banner, "cricket-moment-word")), moment.kind).toBe(EN[WORD_KEY[kind]]);
+        for (const other of Object.keys(WORD_KEY).filter((k) => k !== kind)) {
+          expect(classesOf(banner), `${moment.kind} is not ${other}`).not.toContain(`cx-event--${other}`);
+        }
+        checked++;
+      }
+    }
+    // Every other item on air draws no banner: the break cards and the sponsor are T6b's, the toss is a card.
+    const others: OnAirItem[] = [
+      ...Object.values(ON_AIR_SAMPLES).filter((s): s is OnAirItem => s !== undefined && s.kind !== "moment"),
+      { kind: "batter-card", moment: { ...moments.four[0]!, kind: "batterCard", graphic: "batterCard", batterOrder: 3 } },
+      { kind: "innings-card", moment: { ...moments.four[0]!, kind: "inningsCard", graphic: "inningsCard" } },
+      sponsorOnAir("banner"),
+    ];
+    for (const onAir of others) {
+      expect(byTestId(draw({ ...frame, onAir }), "cricket-moment"), onAir.kind).toEqual([]);
+      checked++;
+    }
+    expect(byTestId(draw(frame), "cricket-moment"), "nothing on air").toEqual([]);
+    console.log(`[T6a] moment rows checked: ${checked}`);
+    expect(checked, "anti-vacuity").toBe(6 + others.length);
+  });
+
+  it("the WICKET carries the out batter's line and the OUT tag, as the rule wrote them; FOUR and SIX carry none", () => {
+    const { frame, moments } = momentLedger();
+    const [first, bis] = moments.wicket;
+    expect(first!.line, "premise: the rule names the batter").toBeTruthy();
+    let checked = 0;
+    for (const moment of [first!, bis!]) {
+      const out = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-out");
+      expect(textOf(oneByTestId(out, "cricket-out-line"))).toBe(moment.line);
+      expect(textOf(oneByTestId(out, "cricket-out-tag"))).toBe(EN["overlay.moment.out"]);
+      checked++;
+    }
+    for (const moment of [...moments.four, ...moments.six]) {
+      expect(byTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-out"), moment.kind).toEqual([]);
+      checked++;
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("the beat and the phase reach the banner (the first beat carries the effect; the .bis beat re-enters without it)", () => {
+    const { frame, moments } = momentLedger();
+    let checked = 0;
+    for (const phase of ["in", "hold", "out"] as const) {
+      moments.six.forEach((moment, i) => {
+        const banner = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment }, phase }), "cricket-moment");
+        expect(classesOf(banner), `${moment.kind} ${phase}`).toContain(`cx-phase-${phase}`);
+        expect(attrOf(banner, "data-beat"), moment.kind).toBe(String(i + 1));
+        checked++;
+      });
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("an unknown cricket moment kind still airs, on its own headline (never a dropped moment)", () => {
+    const { frame, moments } = momentLedger();
+    const moment = { ...moments.four[0]!, kind: "fifty", headline: "PROBE-HEADLINE" };
+    const banner = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-moment");
+    expect(attrOf(banner, "data-kind")).toBe("other");
+    expect(textOf(oneByTestId(banner, "cricket-moment-word"))).toBe("PROBE-HEADLINE");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("R14 / R25 — no SEAZN LIVE, no timer", () => {
+  it("no SEAZN LIVE, no timer; the core watermark is the only Seazn mark (counted 1)", () => {
+    const { l } = firstInnings();
+    // The design alone: no mark, no badge, no clock — even with an elapsed clock in the frame.
+    const alone = draw(cricketFrame(l, { over: { matchElapsed: "12:41" as never } }));
+    expect(alone).not.toMatch(/seazn/i);
+    expect(textOf(alone)).not.toMatch(/\bLIVE\b/);
+    expect(alone).not.toContain("12:41");
+    expect(alone).not.toContain("ovl-watermark");
+    // Through the REAL stage: the core's one watermark, and the cricket strip beside it.
+    const frame = cricketFrame(l);
+    const props: OverlayStageProps = {
+      fixtureId: "f-t6a",
+      initial: frame.live,
+      realtime: false,
+      sportKey: "cricket",
+      sides: SIDES,
+      startLabel: null,
+      dict: EN,
+      decidedTemplates: decidedOutcomeTemplates(en),
+    };
+    const page = renderToStaticMarkup(<OverlayStage {...props} />);
+    expect(byTestId(page, "cricket-strip").length, "the stage drew the cricket design").toBe(1);
+    expect(byTestId(page, "ovl-watermark").length).toBe(1);
+    // A mark is something drawn: an image or a word. (React hoists the watermark's own image as a preload hint.)
+    const marks = [...page.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).filter((img) => /seazn/i.test(img));
+    expect(marks.length, "one Seazn mark").toBe(1);
+    expect(marks[0], "and it is the core's watermark").toContain('data-testid="ovl-watermark"');
+    expect(textOf(page), "no Seazn word drawn").not.toMatch(/seazn/i);
+    expect(textOf(page)).not.toMatch(/\bLIVE\b/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("the title lockup (R10, §6.5: always on)", () => {
+  const card = GALLERY_SPONSOR_CARDS.find((c) => c.tier === "title") ?? GALLERY_SPONSOR_CARDS[0]!;
+
+  it("title lockup iff frame.titleSponsor — and it stays up under a match card and beside a break card", () => {
+    const { l, four } = firstInnings();
+    const base = cricketFrame(l);
+    expect(byTestId(draw(base), "ovl-lockup-slot"), "no title sponsor").toEqual([]);
+    const lockup = renderToStaticMarkup(<TitleLockup card={card} msg={en} />);
+    const box = CRICKET_DESIGN.lockupBox;
+    const frames: [string, OverlayFrame][] = [
+      ["steady", { ...base, titleSponsor: card }],
+      ["under a match card", { ...base, titleSponsor: card, scene: { scene: "reconnecting", card: "reconnecting" } }],
+      ["beside a sponsor break card", { ...base, titleSponsor: card, onAir: sponsorOnAir("banner") }],
+      ["beside a moment", { ...base, titleSponsor: card, onAir: { kind: "moment", moment: momentsAt(base, four)[0]! } }],
+    ];
+    let checked = 0;
+    for (const [why, frame] of frames) {
+      const slot = oneByTestId(draw(frame), "ovl-lockup-slot");
+      expect(slot, why).toContain(lockup);
+      expect(attrOf(slot, "style"), why).toBe(`right:${1920 - box.x - box.width}px;bottom:${1080 - box.y - box.height}px;max-width:${box.width}px`);
+      checked++;
+    }
+    expect(checked).toBe(frames.length);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("reduced motion", () => {
+  it("reduced motion: same DOM, frozen class (both flag values)", () => {
+    const { l, four } = firstInnings();
+    const base = cricketFrame(l);
+    const onAir: OnAirItem = { kind: "moment", moment: momentsAt(base, four)[0]! };
+    const moving = draw({ ...base, onAir, reducedMotion: false });
+    const frozen = draw({ ...base, onAir, reducedMotion: true });
+    expect(classesOf(oneByTestId(moving, "cricket-design"))).not.toContain("cx-frozen");
+    expect(classesOf(oneByTestId(frozen, "cricket-design"))).toContain("cx-frozen");
+    expect(frozen.replace(" cx-frozen", ""), "the same content, frozen — never removed").toBe(moving);
+    // The freeze is CSS's: every animation stops on the frozen root.
+    expect(cssValue(".cx-frozen *", "animation"), "the frozen rule").toBe("none !important");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("sequences", () => {
+  it("a moment while another airs: the queue's next item replaces the banner, never stacks on it", () => {
+    const { l, four } = firstInnings();
+    const six = l.ball({ bat: 6, boundary: 6 });
+    const frame = cricketFrame(l);
+    const [f4] = momentsAt(frame, four);
+    const [f6] = momentsAt(frame, six);
+    const a = draw({ ...frame, onAir: { kind: "moment", moment: f4! }, phase: "out" });
+    const b = draw({ ...frame, onAir: { kind: "moment", moment: f6! }, phase: "in" });
+    expect(byTestId(a, "cricket-moment").map((x) => attrOf(x, "data-kind"))).toEqual(["four"]);
+    expect(byTestId(b, "cricket-moment").map((x) => attrOf(x, "data-kind"))).toEqual(["six"]);
+    // The moment's id keys the banner, so React remounts it and the next effect plays from its start.
+    expect(attrOf(oneByTestId(a, "cricket-moment"), "data-moment")).not.toBe(attrOf(oneByTestId(b, "cricket-moment"), "data-moment"));
+  });
+
+  it("an undo mid-moment: the FOUR keeps airing as the rule wrote it, while the strip shows the undone crease", () => {
+    const { l, four } = firstInnings();
+    const before = cricketFrame(l);
+    const [moment] = momentsAt(before, four);
+    l.undo(four);
+    const sc = l.scorecard();
+    const after = cricketFrame(l, { over: { onAir: { kind: "moment", moment: moment! } } });
+    const html = draw(after);
+    expect(attrOf(oneByTestId(html, "cricket-moment"), "data-kind")).toBe("four");
+    const striker = sc.innings.at(-1)!.batting.find((b) => b.person === sc.live!.striker)!;
+    expect(textOf(oneByTestId(byTestId(html, "cricket-batter")[0]!, "cricket-runs")), "the engine's crease after the undo").toBe(String(striker.runs));
+    expect(textOf(oneByTestId(html, "cricket-score"))).toBe(`${sc.innings.at(-1)!.total.runs}-${sc.innings.at(-1)!.total.wickets}`);
+  });
+
+  it("stale → fresh: a read on which the cricket source fell back keeps the last good crease; the next good read moves it", () => {
+    const { l } = firstInnings();
+    const good = cricketFrame(l);
+    const goodRows = byTestId(draw(good), "cricket-batter").map(textOf);
+    l.ball({ bat: 2 });
+    const next = cricketFrame(l);
+    const stale: OverlayFrame = { ...next, live: fellBackSnapshot(next.live, ["cricket"]), faces: { plan: null, cricket: good.live } };
+    expect(stale.live.cricketLive, "premise: the stale read carries no crease").toBeNull();
+    expect(byTestId(draw(stale), "cricket-batter").map(textOf), "the last good face").toEqual(goodRows);
+    const freshRows = byTestId(draw(next), "cricket-batter").map(textOf);
+    expect(freshRows, "the fresh read moved the crease").not.toEqual(goodRows);
+    const sc = l.scorecard();
+    const runs = sc.innings.at(-1)!.batting.find((b) => b.person === sc.live!.nonStriker)!.runs;
+    expect(textOf(oneByTestId(byTestId(draw(next), "cricket-batter")[1]!, "cricket-runs"))).toBe(String(runs));
+  });
+
+  it("a second innings after a first: the plate moves to the chasing side and the CRR line gives way to the chase", () => {
+    const { l } = firstInnings();
+    const first = oneByTestId(draw(cricketFrame(l)), "cricket-plate");
+    const l2 = chase();
+    const second = oneByTestId(draw(cricketFrame(l2)), "cricket-plate");
+    expect(textOf(oneByTestId(first, "cricket-team"))).not.toBe(textOf(oneByTestId(second, "cricket-team")));
+    expect(textOf(oneByTestId(first, "cricket-note")).startsWith(EN["overlay.cricket.crr"]!)).toBe(true);
+    expect(textOf(oneByTestId(second, "cricket-note")).startsWith(EN["overlay.cricket.crr"]!)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+describe("CRICKET_DESIGN's declarations", () => {
+  const right = (b: CanvasBox) => b.x + b.width;
+  const bottom = (b: CanvasBox) => b.y + b.height;
+  const apart = (a: CanvasBox, b: CanvasBox, gap = 0) =>
+    right(a) + gap <= b.x || right(b) + gap <= a.x || bottom(a) + gap <= b.y || bottom(b) + gap <= a.y;
+
+  it("declares cricket alone, draws all six kinds, the plan's break order and ONE over-card beat of OVER_CARD_HOLD_MS", () => {
+    expect(CRICKET_DESIGN.id).toBe("default");
+    expect(CRICKET_DESIGN.sports).toEqual(["cricket"]);
+    expect([...CRICKET_DESIGN.draws].sort()).toEqual(["batter-card", "innings-card", "moment", "over-card", "sponsor", "toss"]);
+    expect(CRICKET_DESIGN.breakOrder).toEqual(["over-card", "innings-card", "sponsor"]);
+    expect([...CRICKET_DESIGN.breakOrder].sort(), "a permutation of BREAK_ITEM_KINDS").toEqual([...BREAK_ITEM_KINDS].sort());
+    expect(CRICKET_DESIGN.overCard).toEqual({ holdMs: OVER_CARD_HOLD_MS, beats: 1 });
+  });
+
+  it("the boxes are T6b's pinned placements: gold banner, silver lower third and partner chip 48 in / 192 up; the lockup right 48 / bottom 144", () => {
+    const s = CRICKET_DESIGN.sponsorSlots;
+    const PINNED: readonly [string, CanvasBox, number, number | null][] = [
+      ["banner", s.banner, 1008, null],
+      ["lower_third", s.lower_third, 648, 101],
+      ["chip", s.chip, 516, 77],
+    ];
+    let checked = 0;
+    for (const [name, box, width, height] of PINNED) {
+      expect(box.x, name).toBe(48);
+      expect(1080 - bottom(box), name).toBe(192);
+      expect(box.width, name).toBe(width);
+      if (height !== null) expect(box.height, name).toBe(height);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    const lockup = CRICKET_DESIGN.lockupBox;
+    expect(1920 - right(lockup)).toBe(48);
+    expect(1080 - bottom(lockup)).toBe(144);
+    // The strip is the scene cards' keep-clear box: full width, flush on the floor, 144 tall (spec §6.3).
+    expect(CRICKET_DESIGN.sceneCardSafeArea).toEqual({ x: 0, y: 1080 - 144, width: 1920, height: 144 });
+    expect(cssValue(".cx-strip", "height"), "the CSS draws the declared strip").toBe("144px");
+  });
+
+  it("the boxes keep the core's invariants (as sponsor-slots.test.ts sweeps every registered design; counted)", () => {
+    const d = CRICKET_DESIGN;
+    let checked = 0;
+    const bad: string[] = [];
+    for (const [style, slot] of Object.entries(d.sponsorSlots)) {
+      if (!apart(slot, d.sceneCardSafeArea, CARD_CLEARANCE_PX)) bad.push(`${style} meets the strip`);
+      if (slot.x < 0 || slot.y < 0 || right(slot) > 1920 || bottom(slot) > 1080) bad.push(`${style} leaves the canvas`);
+      if (1080 - bottom(slot) < 150) bad.push(`${style} under the floor lift`);
+      if (!apart(slot, WATERMARK_BOX, CARD_CLEARANCE_PX)) bad.push(`${style} meets the watermark`);
+      checked++;
+    }
+    const area = (b: CanvasBox) => b.width * b.height;
+    expect(area(d.sponsorSlots.banner)).toBeGreaterThan(area(d.sponsorSlots.lower_third));
+    expect(area(d.sponsorSlots.chip)).toBeLessThan(area(d.sponsorSlots.lower_third));
+    const region = cardRegionFor(d.sceneCardSafeArea);
+    expect(region, "the strip leaves a card region").not.toBeNull();
+    expect(cardRegionBeside(region!, d.sponsorSlots.banner), "the carousel leaves the card a region").not.toBeNull();
+    if (!apart(d.lockupBox, WATERMARK_BOX, CARD_CLEARANCE_PX)) bad.push("the lockup meets the watermark");
+    expect(checked, "anti-vacuity").toBe(3);
+    expect(bad).toEqual([]);
+  });
+
+  it("the top Component is hookless: called as a plain function, outside React, for every state here", () => {
+    const { l, four } = firstInnings();
+    const base = cricketFrame(l);
+    const states: OverlayFrame[] = [
+      base,
+      { ...base, onAir: { kind: "moment", moment: momentsAt(base, four)[0]! } },
+      { ...base, titleSponsor: GALLERY_SPONSOR_CARDS[0]! },
+      { ...base, reducedMotion: true },
+    ];
+    for (const frame of states) expect(() => CRICKET_DESIGN.Component({ frame })).not.toThrow();
+    expect(states.length).toBe(4);
+  });
+});

@@ -1,0 +1,563 @@
+/* Per-sport overlay T6a — the cricket design, "Broadcast strip" (spec §6.3; mock v4 option A,
+   `~/seazn-artifacts/2026-11-29_cricket-overlay-mockups_ovc29a11/v4.html`).
+
+   Canvas px (1920 × 1080). The mock draws at 1280 × 720: the strip and the lockup are v3 at `scale: .8`, so their mock
+   px × 1.2 here; the moment stage is unscaled, so its mock px × 1.5. Colours are Batch 3's table (plan): lime #9ae600,
+   SIX #fb923c, W #ef4444, extras outlined #b7aede.
+
+   Animation is transforms and opacity only. The moment keyframes keep the mock's percentages of its 7 s loop (each
+   plays ONCE, `forwards`, and the queue's beat ends long before 7 s), so the effect lands exactly as signed off. */
+
+.cx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+}
+.cx *,
+.cx *::before,
+.cx *::after {
+  box-sizing: border-box;
+}
+
+/* FIT (Batch 3): one line; `fit.tsx` scales the font through `--cx-fit` down to 75 %, then the ellipsis cuts. */
+.cx-fit {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---- the strip ---------------------------------------------------------------------------------------------------- */
+.cx-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 144px;
+  z-index: 3;
+  background: linear-gradient(rgba(34, 20, 82, 0.97), rgba(21, 11, 54, 0.98));
+  border-top: 4.8px solid #9ae600;
+  filter: drop-shadow(0 -4.8px 16.8px rgba(0, 0, 0, 0.3));
+}
+.cx-inner {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0 48px 36px;
+}
+.cx-bat,
+.cx-bowl {
+  flex: 1;
+  min-width: 0;
+  height: 110.4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4.8px;
+}
+.cx-bat {
+  padding-right: 26.4px;
+  border-right: 1.2px solid #3a2a6e;
+}
+.cx-bowl {
+  padding-left: 28.8px;
+  border-left: 1.2px solid #3a2a6e;
+}
+.cx-brow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 48px;
+}
+.cx-bowl .cx-brow {
+  height: 43.2px;
+}
+.cx-brow > .cx-fit,
+.cx-who {
+  flex: 1;
+  min-width: 0;
+}
+.cx-who {
+  display: flex;
+  align-items: center;
+}
+.cx-nm {
+  font-size: calc(37.2px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #cfc7ea;
+}
+.cx-brow--on .cx-nm,
+.cx-bowl .cx-nm {
+  font-weight: 700;
+  color: #f5f0e8;
+}
+.cx-mk {
+  flex: none;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 12px;
+  border-style: solid;
+  border-width: 9.6px 0 9.6px 14.4px;
+  border-color: transparent transparent transparent #9ae600;
+}
+.cx-mk--off {
+  border-color: transparent;
+}
+.cx-sc {
+  flex: none;
+  white-space: nowrap;
+  font-size: 40.8px;
+}
+.cx-sc b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-sc em {
+  font-style: normal;
+  font-size: 26.4px;
+  font-weight: 600;
+  color: #b7aede;
+}
+
+/* The raised plate: 547.2 wide, its top 38.4 above the strip (mock v4), slanted 31.2 at each shoulder. */
+.cx-plate {
+  flex: none;
+  width: 547.2px;
+  height: 146.4px;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 6px solid #9ae600;
+  clip-path: polygon(0 100%, 31.2px 0, calc(100% - 31.2px) 0, 100% 100%);
+}
+.cx-total {
+  flex: none;
+  height: 98.4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 19.2px;
+}
+.cx-team,
+.cx-score,
+.cx-overs {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cx-team {
+  padding: 4.8px 14.4px;
+  font-size: 43.2px;
+  line-height: 48px;
+  letter-spacing: 3.6px;
+  background: #9ae600;
+  color: #150b36;
+}
+.cx-score {
+  font-size: 84px;
+  line-height: 91.2px;
+}
+.cx-overs {
+  padding: 6px 14.4px;
+  font-size: 38.4px;
+  line-height: 40.8px;
+  background: #fb923c;
+  color: #150b36;
+}
+.cx-overs small {
+  font-size: 0.6em;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+.cx-note {
+  height: 42px;
+  padding: 0 24px;
+  line-height: 42px;
+  text-align: center;
+  background: #150b36;
+}
+.cx-note-text {
+  font-size: calc(30px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: 1.8px;
+  color: #d8d1ef;
+}
+.cx-note b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-sep {
+  font-style: normal;
+  margin: 0 4.8px;
+  color: #fb923c;
+}
+
+/* This over: one chip per delivery, extras included (an over can draw more than six). */
+.cx-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 43.2px;
+  overflow: hidden;
+}
+.cx-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 43.2px;
+  height: 43.2px;
+  border-radius: 50%;
+  font-size: 26.4px;
+  font-weight: 700;
+  color: #f5f0e8;
+}
+.cx-chip--run {
+  background: #3a2a6e;
+}
+.cx-chip--dot {
+  background: #2b1d57;
+  color: #cfc7ea;
+  font-size: 33px;
+}
+.cx-chip--four {
+  background: #9ae600;
+  color: #150b36;
+}
+.cx-chip--six {
+  background: #fb923c;
+  color: #150b36;
+}
+.cx-chip--wicket {
+  background: #ef4444;
+  color: #ffffff;
+}
+.cx-chip--extra {
+  width: auto;
+  min-width: 43.2px;
+  padding: 0 8.4px;
+  border-radius: 21.6px;
+  font-size: 21.6px;
+  background: transparent;
+  border: 2.4px solid;
+  border-color: #b7aede;
+}
+
+/* ---- the title lockup (R10): right 48, bottom 144, on the strip's right end (mock v4 `.pres`) ---------------------- */
+.cx-lockup-slot {
+  z-index: 4;
+  height: 40.8px;
+}
+.cx-lockup .ovl-lockup {
+  height: 40.8px;
+  gap: 12px;
+  padding: 0 16.8px;
+  border-radius: 0;
+  border-top: 3.6px solid #9ae600;
+  background: #150b36;
+  color: #f5f0e8;
+  box-shadow: none;
+}
+.cx-lockup .ovl-lockup::before {
+  display: none;
+}
+.cx-lockup .ovl-lockup-label {
+  font-size: calc(21.6px * var(--cx-fit, 1));
+  letter-spacing: 2.4px;
+  color: #b7aede;
+}
+.cx-lockup .ovl-lockup-logo,
+.cx-lockup .ovl-lockup-mono {
+  width: 26.4px;
+  height: 26.4px;
+  border-radius: 3.6px;
+}
+.cx-lockup .ovl-lockup-mono {
+  font-size: 18px;
+  background: #9ae600;
+  color: #150b36;
+}
+.cx-lockup .ovl-lockup-name {
+  font-size: calc(26.4px * var(--cx-fit, 1));
+  letter-spacing: 2.4px;
+  color: #f5f0e8;
+}
+
+/* ---- the moments: a stage above the strip, 630 tall (mock v4 `.event`, × 1.5) ------------------------------------ */
+.cx-event {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 144px;
+  height: 630px;
+  overflow: hidden;
+  z-index: 1;
+  opacity: 1;
+}
+.cx-phase-out {
+  opacity: 0;
+  transition: opacity var(--cx-fold, 250ms) ease-in;
+}
+.cx-ev-band,
+.cx-ev-word {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 498px;
+}
+.cx-ev-band {
+  height: 132px;
+  transform-origin: left;
+  background: #2c1a68;
+  animation: cx-wipe0 7s both;
+}
+.cx-ev-word {
+  height: 90px;
+  line-height: 90px;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 93px;
+  font-weight: 800;
+  letter-spacing: 16.5px;
+  color: #f5f0e8;
+}
+.cx-event--four .cx-ev-band {
+  background: #9ae600;
+}
+.cx-event--four .cx-ev-word {
+  color: #150b36;
+  animation: cx-run45 7s both;
+}
+.cx-event--six .cx-ev-band {
+  background: #fb923c;
+}
+.cx-event--six .cx-ev-word {
+  color: #150b36;
+  animation: cx-slam125 7s both;
+}
+.cx-event--wicket .cx-ev-band {
+  background: #ef4444;
+  animation-name: cx-wipe45;
+}
+.cx-event--wicket .cx-ev-word {
+  color: #ffffff;
+  animation: cx-slam65 7s both;
+}
+/* The `.bis` beat re-enters on the banner alone: the word is up at once, the out line already in. */
+.cx-event[data-beat="2"] .cx-ev-word,
+.cx-event[data-beat="2"] .cx-out {
+  animation: none;
+}
+
+.cx-fx div {
+  position: absolute;
+}
+.cx-ball {
+  width: 66px;
+  height: 66px;
+  border-radius: 33px;
+  background: #c62828;
+  border: 4.5px solid #ffffff;
+  animation: cx-spin 0.4s linear infinite;
+}
+.cx-ball::after {
+  content: "";
+  position: absolute;
+  left: 25.5px;
+  top: -1.5px;
+  width: 6px;
+  height: 60px;
+  background: #f5f0e8;
+}
+/* FOUR: the ball races to the rope, which kicks. */
+.cx-racer {
+  left: 0;
+  top: 375px;
+  width: 66px;
+  height: 66px;
+  animation: cx-race 7s both;
+}
+.cx-racer .cx-ball,
+.cx-flight .cx-ball,
+.cx-bowled .cx-ball {
+  left: 0;
+  top: 0;
+}
+.cx-trail {
+  right: 33px;
+  top: 18px;
+  width: 510px;
+  height: 30px;
+  border-radius: 15px;
+  background: linear-gradient(90deg, rgba(154, 230, 0, 0), #9ae600);
+}
+.cx-rope {
+  left: 1800px;
+  top: 348px;
+  width: 21px;
+  height: 114px;
+  border-radius: 10.5px;
+  background: #f5f0e8;
+  animation: cx-ropeHit 7s both;
+}
+/* SIX: the ball arcs over and bursts. */
+.cx-flight {
+  left: 0;
+  top: 0;
+  animation: cx-across 7s both;
+}
+.cx-rise {
+  left: 0;
+  top: 0;
+  animation: cx-arc 7s both;
+}
+.cx-burst {
+  left: 1593px;
+  top: 162px;
+}
+.cx-spark {
+  left: 0;
+  top: -7.5px;
+  width: 81px;
+  height: 15px;
+  border-radius: 7.5px;
+  background: #fb923c;
+  transform-origin: left center;
+  opacity: 0;
+  animation: cx-spark 7s both;
+}
+.cx-spark--alt {
+  width: 51px;
+  background: #9ae600;
+}
+.cx-ring {
+  left: -90px;
+  top: -90px;
+  width: 180px;
+  height: 180px;
+  border-radius: 90px;
+  border: 12px solid #f5f0e8;
+  opacity: 0;
+  animation: cx-ring 7s both;
+}
+/* WICKET: the ball hits the stumps, the bails fly, the out batter's line slides in. */
+.cx-wk {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+.cx-stump {
+  top: 225px;
+  width: 27px;
+  height: 240px;
+  border-radius: 9px 9px 0 0;
+  background: #f5d48a;
+  border: 3px solid #150b36;
+  transform-origin: 50% 100%;
+}
+.cx-stump--1 {
+  left: 255px;
+  animation: cx-tiltBack 7s both;
+}
+.cx-stump--2 {
+  left: 321px;
+  animation: cx-knocked 7s both;
+}
+.cx-stump--3 {
+  left: 387px;
+  animation: cx-tiltOn 7s both;
+}
+.cx-bail {
+  top: 208.5px;
+  width: 69px;
+  height: 16.5px;
+  border-radius: 7.5px;
+  background: #f5d48a;
+  border: 3px solid #150b36;
+}
+.cx-bail--1 {
+  left: 264px;
+  animation: cx-bailLeft 7s both;
+}
+.cx-bail--2 {
+  left: 336px;
+  animation: cx-bailRight 7s both;
+}
+.cx-bowled {
+  left: 0;
+  top: 307.5px;
+  width: 66px;
+  height: 66px;
+  animation: cx-into 7s both;
+}
+.cx-out {
+  position: absolute;
+  top: 225px;
+  right: 135px;
+  width: 624px;
+  padding: 15px 30px;
+  font-weight: 700;
+  background: rgba(21, 11, 54, 0.96);
+  border-left: 12px solid #ef4444;
+  animation: cx-outIn 7s both;
+}
+.cx-out p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  margin: 0;
+  line-height: 67.5px;
+}
+.cx-out-line {
+  flex: 1;
+  font-size: calc(52.5px * var(--cx-fit, 1));
+  text-transform: uppercase;
+}
+.cx-out-tag {
+  flex: none;
+  font-size: 33px;
+  color: #b7aede;
+}
+
+/* Reduced motion (`frame.reducedMotion`): the same DOM, every animation stopped at rest — the banner, the word and the
+   out line stand in their hold state; the travelling ball, which has no hold state, is not drawn mid-flight. */
+.cx-frozen * {
+  animation: none !important;
+  transition: none !important;
+}
+.cx-frozen .cx-racer,
+.cx-frozen .cx-flight,
+.cx-frozen .cx-bowled {
+  opacity: 0;
+}
+
+@keyframes cx-spin { to { transform: rotate(360deg); } }
+@keyframes cx-wipe0 { 0% { transform: scaleX(0); animation-timing-function: ease-out; } 5% { transform: scaleX(1); } 100% { transform: scaleX(1); } }
+@keyframes cx-wipe45 { 0% { transform: scaleX(0); } 6.429% { transform: scaleX(0); animation-timing-function: ease-out; } 11.429% { transform: scaleX(1); } 100% { transform: scaleX(1); } }
+@keyframes cx-run45 { 0% { transform: translateX(-100%); } 6.429% { transform: translateX(-100%); animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); } 13.571% { transform: none; } 100% { transform: none; } }
+@keyframes cx-slam125 { 0% { transform: scale(3.2); opacity: 0; } 17.857% { transform: scale(3.2); opacity: 0; animation-timing-function: cubic-bezier(0.2, 1.6, 0.4, 1); } 25.714% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes cx-slam65 { 0% { transform: scale(3.2); opacity: 0; } 9.286% { transform: scale(3.2); opacity: 0; animation-timing-function: cubic-bezier(0.2, 1.6, 0.4, 1); } 17.143% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes cx-race { 0% { transform: translateX(-90px); opacity: 1; animation-timing-function: cubic-bezier(0.35, 0.1, 0.7, 1); } 14.286% { transform: translateX(1734px); opacity: 1; } 14.571% { transform: translateX(1734px); opacity: 0; } 100% { transform: translateX(1734px); opacity: 0; } }
+@keyframes cx-ropeHit { 0% { transform: none; } 13.571% { transform: none; animation-timing-function: ease-out; } 18.571% { transform: rotate(32deg) scaleY(1.2); } 23.571% { transform: rotate(-12deg); } 27.857% { transform: none; } 100% { transform: none; } }
+@keyframes cx-across { 0% { transform: translateX(90px); opacity: 1; animation-timing-function: linear; } 17.857% { transform: translateX(1560px); opacity: 1; } 18% { transform: translateX(1560px); opacity: 0; } 100% { transform: translateX(1560px); opacity: 0; } }
+@keyframes cx-arc { 0% { transform: translateY(450px); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); } 10.714% { transform: translateY(6px); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); } 17.857% { transform: translateY(129px); } 100% { transform: translateY(129px); } }
+@keyframes cx-spark { 0% { opacity: 0; transform: rotate(var(--turn)) translateX(30px); } 17.714% { opacity: 0; transform: rotate(var(--turn)) translateX(30px); } 17.857% { opacity: 1; transform: rotate(var(--turn)) translateX(30px); animation-timing-function: ease-out; } 29.286% { opacity: 0; transform: rotate(var(--turn)) translateX(195px) scaleX(0.3); } 100% { opacity: 0; } }
+@keyframes cx-ring { 0% { opacity: 0; transform: scale(0.2); } 17.714% { opacity: 0; transform: scale(0.2); } 17.857% { opacity: 1; transform: scale(0.2); animation-timing-function: ease-out; } 27.857% { opacity: 0; transform: scale(1.9); } 100% { opacity: 0; } }
+@keyframes cx-into { 0% { transform: translate(-90px, -135px); opacity: 1; animation-timing-function: linear; } 6.429% { transform: translate(264px, 0); opacity: 1; } 10.714% { transform: translate(264px, 0); opacity: 1; } 10.857% { opacity: 0; transform: translate(264px, 0); } 100% { opacity: 0; transform: translate(264px, 0); } }
+@keyframes cx-tiltBack { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 13.571% { transform: rotate(-17deg); } 100% { transform: rotate(-17deg); } }
+@keyframes cx-tiltOn { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 13.571% { transform: rotate(24deg); } 100% { transform: rotate(24deg); } }
+@keyframes cx-knocked { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1); } 17.857% { transform: translate(225px, -135px) rotate(205deg); } 100% { transform: translate(225px, -135px) rotate(205deg); } }
+@keyframes cx-bailLeft { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 12.857% { transform: translate(-90px, -195px) rotate(-250deg); animation-timing-function: ease-out; } 19.286% { transform: translate(-165px, 60px) rotate(-520deg); } 100% { transform: translate(-165px, 60px) rotate(-520deg); } }
+@keyframes cx-bailRight { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 12.857% { transform: translate(165px, -210px) rotate(300deg); animation-timing-function: ease-out; } 19.286% { transform: translate(345px, 30px) rotate(640deg); } 100% { transform: translate(345px, 30px) rotate(640deg); } }
+@keyframes cx-outIn { 0% { transform: translateX(1050px); } 14.286% { transform: translateX(1050px); animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); } 21.429% { transform: none; } 100% { transform: none; } }

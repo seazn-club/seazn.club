@@ -1,0 +1,82 @@
+// Per-sport overlay T6a — CRICKET_DESIGN, "Broadcast strip" (spec §6.3; mock v4 option A): the strip, the FOUR / SIX /
+// WICKET moments and the always-on title lockup. T6b adds the over, batter and innings cards, the scenes and the sponsor
+// looks to this module, then switches cricket to it in `designs/index.ts` (Sequencing 8) — until then nothing hands it
+// out, and every sport keeps the legacy bug (R65).
+//
+// R14 / R25: the core draws the one Seazn mark (its watermark); this design draws no "SEAZN LIVE", no badge and no match
+// timer, so `frame.matchElapsed` is not read here.
+//
+// The top component is HOOKLESS (T1 review m1): it is a pure function of the frame, and `Fit` is the one child that holds
+// state. `prefers-reduced-motion` reaches it as `frame.reducedMotion` and freezes every animation through one class —
+// the same DOM, never removed content.
+import type { ReactNode } from "react";
+import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
+import type { CanvasBox } from "../../canvas-geometry";
+import { TitleLockup } from "../../sponsor-card";
+import type { OverlayFrame, SportDesign } from "../types";
+import { Fit } from "./fit";
+import { CricketMoment } from "./moments";
+import { CricketStrip } from "./strip";
+import "./cricket.css";
+
+const CANVAS_W = 1920;
+const CANVAS_H = 1080;
+/** Spec §6.3: full width, flush on the floor, 144 px — the box every scene and match card keeps clear. The plate rises
+ *  above it in the centre only (mock v4: 38.4 px), under no sponsor slot's clearance (T6b's placements end 192 up). */
+const STRIP_H = 144;
+const STRIP: CanvasBox = { x: 0, y: CANVAS_H - STRIP_H, width: CANVAS_W, height: STRIP_H };
+
+/** T6b's pinned placements (plan, Batch 3): every break card left 48, bottom 192 — the gold banner 1008 wide (mock v4 `#s`:
+ *  141.6 tall), the silver lower third 648 × 101, the partner chip 516 × 77. */
+const SLOT_LEFT = 48;
+const SLOT_BOTTOM = CANVAS_H - 192;
+const slot = (width: number, height: number): CanvasBox => ({ x: SLOT_LEFT, y: SLOT_BOTTOM - height, width, height });
+const SPONSOR_SLOTS: SportDesign["sponsorSlots"] = {
+  banner: slot(1008, 142),
+  lower_third: slot(648, 101),
+  chip: slot(516, 77),
+};
+
+/** The title sponsor's lockup: right 48, bottom 144 — sitting on the strip at its right end (mock v4 `.pres`, 40.8 tall).
+ *  Content-sized up to this width, so a short name keeps a short plate. */
+const LOCKUP_W = 560;
+const LOCKUP_H = 41;
+const LOCKUP_BOX: CanvasBox = { x: CANVAS_W - 48 - LOCKUP_W, y: CANVAS_H - STRIP_H - LOCKUP_H, width: LOCKUP_W, height: LOCKUP_H };
+
+function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
+  return (
+    <div data-testid="cricket-design" className={`cx${frame.reducedMotion ? " cx-frozen" : ""}`}>
+      <CricketMoment frame={frame} />
+      <CricketStrip frame={frame} />
+      {/* R10 + §6.5: the title lockup is ALWAYS on — under a match card, beside a break card, through a moment. Draws only:
+          not an airing, no proof-of-play line (spec §9 Q1). */}
+      {frame.titleSponsor !== null ? (
+        <div
+          data-testid="ovl-lockup-slot"
+          className="ovl-lockup-slot cx-lockup-slot"
+          style={{
+            right: CANVAS_W - LOCKUP_BOX.x - LOCKUP_BOX.width,
+            bottom: CANVAS_H - LOCKUP_BOX.y - LOCKUP_BOX.height,
+            maxWidth: LOCKUP_BOX.width,
+          }}
+        >
+          <Fit className="cx-lockup" target=".ovl-lockup-name">
+            <TitleLockup card={frame.titleSponsor} msg={frame.msg} />
+          </Fit>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export const CRICKET_DESIGN: SportDesign = {
+  id: "default",
+  sports: ["cricket"],
+  Component: CricketDesign,
+  draws: ["moment", "toss", "batter-card", "over-card", "innings-card", "sponsor"],
+  breakOrder: ["over-card", "innings-card", "sponsor"],
+  overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
+  sceneCardSafeArea: STRIP,
+  sponsorSlots: SPONSOR_SLOTS,
+  lockupBox: LOCKUP_BOX,
+};
