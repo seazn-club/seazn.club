@@ -217,23 +217,37 @@ describe("blocker lists reach organisers only - both reads", () => {
     expect("courts" in matchDayForReader(bare, false)).toBe(false);
   });
 
-  it("isCandidateList: a list whose blocked rows carry their blockers - a server older than the page sends none, and its answer is not one this page can draw", () => {
+  it("isCandidateList: a blocked row with no `blockers` is an answer from a server older than the page - it is a list, and reads as an empty one; a `blockers` that is no list is still refused", () => {
     expect(isCandidateList([])).toBe(true);
     expect(isCandidateList(CANDIDATES)).toBe(true);
     expect(isCandidateList(candidatesForReader(CANDIDATES, false)), "a reader's empty list is a list").toBe(true);
+    // A rolling deploy: the page is new, the server is not, and its blocked row has `kind`, `person_name`, `court_name` and no list.
     const old = { kind: "player_busy", person_name: "Ann Archer", court_name: null };
-    const bad: [string, unknown][] = [
-      ["blocked without blockers", [{ blocked: old }]],
-      ["blockers that is no list", [{ blocked: { ...old, blockers: 2 } }]],
-      ["one bad row among good ones", [...CANDIDATES, { blocked: old }]],
+    const accepted: [string, unknown][] = [
+      ["blocked without blockers (an older server)", [{ blocked: old }]],
+      ["a blocked row without blockers among good ones", [...CANDIDATES, { blocked: old }]],
+      ["a blocked row with an empty list", [{ blocked: { ...old, blockers: [] } }]],
+    ];
+    const refused: [string, unknown][] = [
+      ["blockers that is a number", [{ blocked: { ...old, blockers: 2 } }]],
+      ["blockers that is null", [{ blocked: { ...old, blockers: null } }]],
+      ["blockers that is an object", [{ blocked: { ...old, blockers: {} } }]],
+      ["blockers that is a string", [{ blocked: { ...old, blockers: "m-1" } }]],
+      ["one malformed row among good ones", [...CANDIDATES, { blocked: { ...old, blockers: 2 } }]],
       ["a row with no blocked at all", [{ source: "no_court" }]],
+      ["blocked that is no object", [{ blocked: "busy" }]],
       ["a row that is no object", [null]],
     ];
     let checked = 0;
-    for (const [what, value] of bad) {
+    for (const [what, value] of accepted) {
+      expect(isCandidateList(value), what).toBe(true);
+      checked++;
+    }
+    for (const [what, value] of refused) {
       expect(isCandidateList(value), what).toBe(false);
       checked++;
     }
-    expect(checked).toBe(5);
+    expect(checked, "anti-vacuity: every case ran").toBe(accepted.length + refused.length);
+    expect(checked).toBe(11);
   });
 });

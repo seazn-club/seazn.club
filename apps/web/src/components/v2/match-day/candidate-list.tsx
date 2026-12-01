@@ -224,8 +224,9 @@ export function CandidateRows({
             </h3>
             <ul className="divide-y divide-purple-50">
               {inGroup.map((c) => {
-                // The fallback only keeps a row with no list from throwing. The product never hands one here: `isCandidateList`
-                // (lib/match-day/view.ts) refuses an answer holding such a row before it becomes a list.
+                // A server older than the page (a rolling deploy) sends a blocked row with no list, and `isCandidateList`
+                // (lib/match-day/view.ts) lets that answer through: the row reads as one with an empty list, so it keeps
+                // today's reason and has no list to open.
                 const blockers = c.blocked?.blockers ?? [];
                 return (
                   <li

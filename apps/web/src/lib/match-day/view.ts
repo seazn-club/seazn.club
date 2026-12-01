@@ -605,16 +605,21 @@ export function freezeSeenAfterPoll(seenAt: number | null, frozen: boolean | nul
   return frozen === false && startedAt > seenAt ? null : seenAt;
 }
 
-/** The same guard for a candidates answer: a list whose every blocked row carries its `blockers`. A server older than the page
- *  (a rolling deploy) sends none, and that whole answer is refused here, so the free court treats the read as failed: it
- *  keeps the list it already has, or says it could not load. None of that answer's rows are drawn. */
+/** The same guard for a candidates answer: a list whose every row has a `blocked` (null or an object), and whose `blockers`, where
+ *  a blocked row has them, is a list. A server older than the page (a rolling deploy) sends a blocked row with no `blockers`: that
+ *  answer is a good one, and the row reads as one with an empty list (the free court shows today's reason and no list, as it does
+ *  for a reader without an editor's role). A `blockers` that is present and is no list is a different answer from the one this
+ *  page knows, and it is refused: the free court treats the read as failed, keeps the list it already has or says it could not load. */
 export function isCandidateList(v: unknown): v is MatchDayCandidate[] {
   return (
     Array.isArray(v) &&
     v.every((c: unknown) => {
       if (typeof c !== "object" || c === null) return false;
       const { blocked } = c as Partial<MatchDayCandidate>;
-      return blocked === null || Array.isArray(blocked?.blockers);
+      if (blocked === null) return true;
+      if (typeof blocked !== "object") return false;
+      const { blockers } = blocked as Partial<NonNullable<MatchDayCandidate["blocked"]>>;
+      return blockers === undefined || Array.isArray(blockers);
     })
   );
 }

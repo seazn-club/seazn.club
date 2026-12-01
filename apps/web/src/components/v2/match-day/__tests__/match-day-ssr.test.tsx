@@ -2970,9 +2970,12 @@ describe("blockers: one summary line that Show expands", () => {
     expect(html).not.toContain('data-testid="md-blockers"');
   });
 
-  it("handed a blocked row with no `blockers` array (isCandidateList refuses such an answer before the product gets here), the rows do not throw: today's reason, no button", () => {
+  it("a blocked row with no `blockers` array (a server older than the page): `isCandidateList` takes the answer, and the rows do not throw: today's reason, no button", () => {
     const old = { kind: "player_busy", person_name: "Zara Khan", court_name: "Court 3" } as unknown as MatchDayCandidate["blocked"];
-    const html = rowsFor([cand({ blocked: old }, { id: "busy-1" })]);
+    const answer = [cand({ blocked: old }, { id: "busy-1" })];
+    // The page's own guard first: refusing this answer is what made a free court say "could not load" during a rolling deploy.
+    expect(isCandidateList(answer)).toBe(true);
+    const html = rowsFor(answer);
     expect(html).toContain(`>${REASON}<`);
     expect(buttonsOf(html)).toHaveLength(0);
   });
