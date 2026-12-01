@@ -155,6 +155,23 @@ export interface SponsorReportShowing {
   watchUrl: string | null;
 }
 
+/** One sponsor's showings for the organiser's Showings panel (sponsor airtime, web plan T7; owner pick R69 A):
+ *  `server/sponsors/report.ts` `sponsorShowings` builds it, over the period on screen, by the report's own read. */
+export interface SponsorShowings {
+  /** A live sponsor's name; a deleted one's as its airings kept it. */
+  name: string;
+  /** A DELETED sponsor (R16), read by the name its airings kept. Owner ruling R66: its showings carry their label and time
+   *  only - no frame is signed (every `frameUrl` is null) and the panel draws no picture box. */
+  deleted: boolean;
+  /** The period's counted showings and their credited time: the Overview row's two figures. */
+  timesShown: number;
+  onScreenMs: number;
+  /** Every showing in the period, counted or not (the list's "latest N of M"). */
+  showingsTotal: number;
+  /** The newest REPORT_SHOWINGS_MAX showings, newest first: the report's cards. */
+  showings: SponsorReportShowing[];
+}
+
 /** The public report a link opens (S14; spec §5.2); `server/sponsors/report.ts` `sponsorReport` builds it. */
 export interface SponsorReport {
   sponsor: { name: string; logoUrl: string | null };
@@ -202,6 +219,34 @@ export function overviewHref(orgSlug: string, p: SponsorPeriod): string {
   const value = periodParam(p);
   const base = sponsorsHref(orgSlug);
   return value === null ? base : `${base}?${OVERVIEW_PERIOD_PARAM}=${encodeURIComponent(value)}`;
+}
+
+/** The `?showings=` the Overview's Showings link writes (web plan T7; owner pick R69 A): the row's key, `overviewRowKey`. */
+export const OVERVIEW_SHOWINGS_PARAM = "showings";
+
+/** A DELETED sponsor's row key leads with this, then the name its airings kept (R16: no id is left to name it by). A live
+ *  sponsor's key is its id, a uuid, which never starts with it. */
+export const DELETED_SPONSOR_KEY_PREFIX = "gone-";
+
+/** An Overview row's key - its React key, its testid suffix and its Showings panel's `?showings=`: a live sponsor by its id, a
+ *  deleted one by the name its airings kept. */
+export function overviewRowKey(r: Pick<SponsorOverviewRow, "sponsorId" | "name">): string {
+  return r.sponsorId !== null ? r.sponsorId : `${DELETED_SPONSOR_KEY_PREFIX}${r.name}`;
+}
+
+/** One sponsor's Showings panel, inside the Overview tab, for a period: `?tab=overview`, the period as `overviewHref` writes it
+ *  (none for This year), and the row's key. Changing the period inside the panel goes through here again, so it keeps the
+ *  sponsor; Back is `overviewHref` with the same period. */
+export function showingsHref(orgSlug: string, p: SponsorPeriod, key: string): string {
+  const value = periodParam(p);
+  const period = value === null ? "" : `&${OVERVIEW_PERIOD_PARAM}=${encodeURIComponent(value)}`;
+  return `${sponsorsHref(orgSlug, "overview")}${period}&${OVERVIEW_SHOWINGS_PARAM}=${encodeURIComponent(key)}`;
+}
+
+/** The key a raw `?showings=` names, or null for no panel: absent, empty or repeated. The key is handed on as it stands - the
+ *  server decides what it names (`sponsorShowings`: this org's sponsor, or nothing). */
+export function resolveShowingsParam(raw: string | string[] | undefined): string | null {
+  return typeof raw === "string" && raw !== "" ? raw : null;
 }
 
 /** Spec §5.2: the public report lives at `/r/sponsor/[token]` (S14 builds the page). Root-relative; the console shows it

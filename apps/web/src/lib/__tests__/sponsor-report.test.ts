@@ -20,9 +20,12 @@ import {
   isIsoDay,
   linkWindow,
   overviewHref,
+  overviewRowKey,
   periodWindow,
   reportLinkPath,
+  resolveShowingsParam,
   resolveSponsorPeriod,
+  showingsHref,
   windowDates,
   type SponsorPeriod,
 } from "../sponsor-report";
@@ -125,6 +128,50 @@ describe("overviewHref - the picker's URL round-trips through resolveSponsorPeri
       checked++;
     }
     expect(checked).toBe(3);
+  });
+});
+
+// Sponsor airtime, web plan T7 (owner pick R69 A): the organiser's Showings panel lives IN the Overview tab, at
+// `?tab=overview&showings=<the row's key>`, for the period on screen. The key is the Overview row's own: a live sponsor's id, a
+// deleted one's `gone-<the name its airings kept>` (R16: no id is left to name it by).
+describe("showingsHref / overviewRowKey / resolveShowingsParam - the panel's URL", () => {
+  const COMP = "11111111-1111-4111-8111-111111111111";
+  const PERIODS: SponsorPeriod[] = [THIS_YEAR, LAST_30, { kind: "competition", competitionId: COMP }];
+
+  it("a row's key: a live sponsor by its id, a deleted one by the name its airings kept", () => {
+    expect(overviewRowKey({ sponsorId: "4c1e0000-0000-4000-8000-000000000001", name: "Harbourside" })).toBe("4c1e0000-0000-4000-8000-000000000001");
+    expect(overviewRowKey({ sponsorId: null, name: "Ashgrove Dental" })).toBe("gone-Ashgrove Dental");
+  });
+
+  it("names the Overview tab and the sponsor, and the period only when it is not This year (the hub's landing period)", () => {
+    expect(showingsHref("riverside", THIS_YEAR, "s1")).toBe("/o/riverside/sponsors?tab=overview&showings=s1");
+    expect(showingsHref("riverside", LAST_30, "s1")).toBe("/o/riverside/sponsors?tab=overview&period=last_30_days&showings=s1");
+    expect(showingsHref("riverside", { kind: "competition", competitionId: "abc" }, "s1")).toBe("/o/riverside/sponsors?tab=overview&period=abc&showings=s1");
+  });
+
+  it("every period AND every key survive the round trip through the page's own readers (counted)", () => {
+    // A deleted sponsor's name is whatever the club typed: spaces, an ampersand, a hash, a plus, a slash, a percent.
+    const keys = ["4c1e0000-0000-4000-8000-000000000001", overviewRowKey({ sponsorId: null, name: "Ashgrove Dental & Sons #2 + 50%/off" })];
+    let checked = 0;
+    for (const p of PERIODS) {
+      for (const key of keys) {
+        const params = new URL(showingsHref("x", p, key), "http://h").searchParams;
+        expect(params.get("tab"), JSON.stringify(p)).toBe("overview");
+        expect(resolveSponsorPeriod(params.get("period") ?? undefined, [{ id: COMP }]), JSON.stringify(p)).toEqual(p);
+        expect(resolveShowingsParam(params.get("showings") ?? undefined), key).toBe(key);
+        checked++;
+      }
+    }
+    expect(checked).toBe(PERIODS.length * keys.length);
+  });
+
+  it("?showings= opens the panel only as ONE non-empty value; absent, empty and repeated are the Overview (counted)", () => {
+    const none: (string | string[] | undefined)[] = [undefined, "", ["s1", "s2"], []];
+    for (const raw of none) expect(resolveShowingsParam(raw), JSON.stringify(raw)).toBeNull();
+    expect(none.length).toBe(4);
+    // The positive pair: a single value is the key, as it stands (the server decides what it names).
+    expect(resolveShowingsParam("s1")).toBe("s1");
+    expect(resolveShowingsParam("gone-Ashgrove Dental")).toBe("gone-Ashgrove Dental");
   });
 });
 

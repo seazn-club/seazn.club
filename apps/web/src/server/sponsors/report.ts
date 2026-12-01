@@ -33,6 +33,9 @@ import "server-only";
 // token is returned from `createReportLink` and is in no row, no log line and no other answer. Create, revoke and the list are
 // EDITOR-ONLY (R19: owner / admin); the Overview is read by every member.
 //
+// THE SHOWINGS (web plan T7): the sponsor's report and the organiser's Showings panel in the hub list the same cards through ONE
+// read (`readShowings` in the tenant transaction, `presentShowings` after it), so the two pages cannot disagree about a showing.
+//
 // TENANCY: every call checks the caller's org is the path's (the routes' door checks membership of the PATH org, so this is the
 // line that stops one org's credential naming another), then reads under `withTenant` (RLS) and filters org_id as well. The
 // database checks no cross-org reference (V492 has no composite foreign keys), so the sponsor and competition a link names are
@@ -43,12 +46,13 @@ import { HttpError } from "@/lib/errors";
 import { mayHoldBearerCredential } from "@/lib/types";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { SIGNED_READ_MAX_TTL_SEC, signedReadUrls } from "@/lib/supabase-storage";
-import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
+import { assertUuid, isUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { ENDS_BEFORE_STARTS } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { hashReportToken, mintReportToken } from "./report-token";
 import {
+  DELETED_SPONSOR_KEY_PREFIX,
   REPORT_SHOWINGS_MAX,
   airingVerdictOf,
   isIsoDay,
@@ -64,9 +68,10 @@ import {
   type SponsorPeriod,
   type SponsorReport,
   type SponsorReportShowing,
+  type SponsorShowings,
 } from "@/lib/sponsor-report";
 
-export type { ReportLinkDefaults, ReportLinkSummary, SponsorOverviewRow, SponsorPeriod, SponsorReport, SponsorReportShowing };
+export type { ReportLinkDefaults, ReportLinkSummary, SponsorOverviewRow, SponsorPeriod, SponsorReport, SponsorReportShowing, SponsorShowings };
 
 // The token's minting and hashing live in ./report-token (no database: the scrub suites mint real tokens from it).
 export { hashReportToken };
@@ -283,6 +288,111 @@ interface ShowingRow {
   player_name_display: string | null;
 }
 
+/** Which airings a showings read covers (the sponsor's report and the organiser's Showings panel, web plan T7): one sponsor's -
+ *  a live one by id, or a DELETED one by the name its airings kept (R16: its rows have no sponsor id) - in a half-open UTC
+ *  window on the row's start and/or one competition SNAPSHOT (never a join through fixtures, which loses a row whose fixture a
+ *  format change deleted). */
+interface ShowingsScope {
+  sponsor: { id: string } | { deletedName: string };
+  window: { from: Date; to: Date } | null;
+  competitionId: string | null;
+}
+
+/** THE scope predicate, once, for every table a showings read touches: the window on `time`, the competition on `competition`. */
+function inShowingsScope(tx: Tx, s: Pick<ShowingsScope, "window" | "competitionId">, time: postgres.Fragment, competition: postgres.Fragment) {
+  const when = s.window === null ? tx`true` : tx`${time} >= ${s.window.from} and ${time} < ${s.window.to}`;
+  return s.competitionId === null ? when : tx`${when} and ${competition} = ${s.competitionId}`;
+}
+
+interface ShowingsRead {
+  shown: number;
+  onMs: number;
+  total: number;
+  rows: ShowingRow[];
+  entrants: { id: string; kind: string; display_name: string }[];
+}
+
+/**
+ * The showings read the sponsor's report and the organiser's panel share (web plan T7: one read, two pages), inside the
+ * caller's `withTenant` transaction. Two statements on the credited view, both over the scope: the totals (`counts_as_shown`,
+ * `credited_ms`, and every row for the total) and the newest REPORT_SHOWINGS_MAX showings, each with its `verdict` and its frame
+ * path - the view's own left join on (session_id, moment_id), kind-free (a compositor still or a phone proof's picture alike).
+ * Then the listed matches' entrants, for `presentShowings` to name.
+ */
+async function readShowings(tx: Tx, orgId: string, scope: ShowingsScope): Promise<ShowingsRead> {
+  const whose = () =>
+    "id" in scope.sponsor
+      ? tx`a.sponsor_id = ${scope.sponsor.id}`
+      : tx`a.sponsor_id is null and a.sponsor_name = ${scope.sponsor.deletedName}`;
+  const [totals] = await tx<{ shown: number; on_ms: number; total: number }[]>`
+    select count(*) filter (where a.counts_as_shown)::int as shown,
+           coalesce(sum(a.credited_ms), 0)::float8 as on_ms,
+           count(*)::int as total
+      from sponsor_airings_credited a
+     where a.org_id = ${orgId} and ${whose()} and ${inShowingsScope(tx, scope, tx`a.started_at`, tx`a.competition_id`)}`;
+  const rows = await tx<ShowingRow[]>`
+    select a.id, a.started_at, a.ended_at, a.credited_ms, a.verdict,
+           a.source, a.break_kind, a.frame_path, a.fixture_id,
+           f.home_entrant_id, f.away_entrant_id, f.division_id, d.youth, d.player_name_display
+      from sponsor_airings_credited a
+      left join fixtures f on f.id = a.fixture_id
+      left join divisions d on d.id = f.division_id
+     where a.org_id = ${orgId} and ${whose()} and ${inShowingsScope(tx, scope, tx`a.started_at`, tx`a.competition_id`)}
+     order by a.started_at desc, a.id desc
+     limit ${REPORT_SHOWINGS_MAX}`;
+  const entrantIds = [...new Set(rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((id): id is string => id !== null))];
+  const entrants = entrantIds.length === 0 ? [] : await tx<{ id: string; kind: string; display_name: string }[]>`
+    select e.id, e.kind, e.display_name from entrants e where e.id in ${tx(entrantIds)}`;
+  return { shown: totals!.shown, onMs: totals!.on_ms, total: totals!.total, rows, entrants };
+}
+
+/**
+ * A showings read as the cards draw it, AFTER the tenant transaction (the masking reads consents on the pool: withTenant's
+ * nesting rule). Each side's PUBLIC name, by its division's own policy (the house authority every public surface and the stream
+ * itself use). Frames: `sign` hands each out only as a signed url (TTL REPORT_FRAME_TTL_SEC), in ONE provider call (final review
+ * S14 m5) - a frame that cannot be signed is the placeholder, logged once per read; `withhold` signs nothing and every frame is
+ * null (owner ruling R66: a deleted sponsor's showings carry label and time only). A showing's own time is null while it is open
+ * (plan D12: the card says it is still being counted), while its elapsed credit is in the total.
+ */
+async function presentShowings(orgId: string, read: ShowingsRead, frames: "sign" | "withhold"): Promise<SponsorReportShowing[]> {
+  const names = new Map<string, string>();
+  const divisions = new Map<string, { youth: boolean; player_name_display: string | null; ids: Set<string> }>();
+  for (const r of read.rows) {
+    if (r.division_id === null) continue;
+    const div = divisions.get(r.division_id) ?? { youth: r.youth ?? false, player_name_display: r.player_name_display, ids: new Set<string>() };
+    for (const id of [r.home_entrant_id, r.away_entrant_id]) if (id !== null) div.ids.add(id);
+    divisions.set(r.division_id, div);
+  }
+  for (const div of divisions.values()) {
+    const masked = await maskPublicEntrantNames(read.entrants.filter((e) => div.ids.has(e.id)), div);
+    for (const e of masked) names.set(e.id, e.display_name);
+  }
+  const side = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
+
+  const frameUrls: (string | null)[] = read.rows.map(() => null);
+  if (frames === "sign") {
+    const framed = read.rows.flatMap((r, i) => (r.frame_path === null ? [] : [{ i, path: r.frame_path }]));
+    const signed = await signedReadUrls(orgId, framed.map((f) => f.path), REPORT_FRAME_TTL_SEC).catch(() => framed.map(() => null));
+    framed.forEach((f, k) => (frameUrls[f.i] = signed[k] ?? null));
+    const unsigned = signed.filter((u) => u === null).length;
+    // Never the path, the token or the provider's message (which can name the object): the org and a count.
+    if (unsigned > 0) log.warn({ orgId, unsigned }, "sponsor report: frames could not be signed; shown as placeholders");
+  }
+
+  return read.rows.map((r, i) => ({
+    airingId: r.id,
+    startedAt: r.started_at.toISOString(),
+    onScreenMs: r.ended_at === null ? null : Math.round(r.credited_ms),
+    verdict: airingVerdictOf(r.verdict),
+    match: r.fixture_id === null ? null : { home: side(r.home_entrant_id), away: side(r.away_entrant_id) },
+    breakKind: r.break_kind,
+    source: r.source,
+    frameUrl: frameUrls[i] ?? null,
+    viewers: null,
+    watchUrl: null,
+  }));
+}
+
 /**
  * S14 (spec §5.2): the public report a link's raw token opens, read at `now`; null for a token that opens nothing. Null is the
  * page's ONE opaque 404, and it is the same answer, at the same cost, for every way a token can fail: no shape check, no decode,
@@ -296,11 +406,8 @@ interface ShowingRow {
  * The figures are S13's rules (see the top of this file) over the link's own scope: its inclusive dates as the half-open UTC
  * window `[from_date, to_date + 1 day)` (`linkWindow`), AND, when the link names a competition, S13's competition filter (the
  * row's competition snapshot is it - kept after the row's fixture goes; a row that never had a fixture has none). "Visits from the stream" are the `stream` clicks only, never S13's
- * all-sources link clicks. Both statements read the credited view: the totals (`counts_as_shown`, `credited_ms`, and every
- * row for `showingsTotal`) and the showings, each with its `verdict` and its frame - the view's own left join on
- * (session_id, moment_id), kind-free (a compositor still or a phone proof's picture alike), handed out only as a signed url
- * (TTL REPORT_FRAME_TTL_SEC); a frame that cannot be signed is the placeholder, logged once per read. A showing's own time is
- * null while it is open (plan D12: the card says it is still being counted), while its elapsed credit is in the total.
+ * all-sources link clicks. The totals and the showings are the shared read (`readShowings`, `presentShowings`), the frames
+ * signed.
  */
 export async function sponsorReport(token: string, now: Date): Promise<SponsorReport | null> {
   if (Number.isNaN(now.getTime())) throw new RangeError("sponsorReport: `now` is not a valid date");
@@ -317,63 +424,15 @@ export async function sponsorReport(token: string, now: Date): Promise<SponsorRe
   if (!link) return null;
 
   const orgId = link.org_id;
-  const w = linkWindow(link.from_date, link.to_date);
+  const scope: ShowingsScope = { sponsor: { id: link.sponsor_id }, window: linkWindow(link.from_date, link.to_date), competitionId: link.competition_id };
   const read = await withTenant(orgId, async (tx) => {
-    // THE scope, once, for both tables: the link's window on the row's time, and its competition (when set) on the row's
-    // competition SNAPSHOT (never a join through fixtures, which loses a row whose fixture a format change deleted).
-    const inScope = (time: postgres.Fragment, competition: postgres.Fragment) =>
-      link.competition_id === null
-        ? tx`${time} >= ${w.from} and ${time} < ${w.to}`
-        : tx`${time} >= ${w.from} and ${time} < ${w.to} and ${competition} = ${link.competition_id}`;
-    const [totals] = await tx<{ shown: number; on_ms: number; total: number; visits: number }[]>`
-      select count(*) filter (where a.counts_as_shown)::int as shown,
-             coalesce(sum(a.credited_ms), 0)::float8 as on_ms,
-             count(*)::int as total,
-             (select count(*)::int from sponsor_clicks c
-               where c.org_id = ${orgId} and c.sponsor_id = ${link.sponsor_id} and c.source = 'stream'
-                 and ${inScope(tx`c.at`, tx`c.competition_id`)}) as visits
-        from sponsor_airings_credited a
-       where a.org_id = ${orgId} and a.sponsor_id = ${link.sponsor_id} and ${inScope(tx`a.started_at`, tx`a.competition_id`)}`;
-    const showings = await tx<ShowingRow[]>`
-      select a.id, a.started_at, a.ended_at, a.credited_ms, a.verdict,
-             a.source, a.break_kind, a.frame_path, a.fixture_id,
-             f.home_entrant_id, f.away_entrant_id, f.division_id, d.youth, d.player_name_display
-        from sponsor_airings_credited a
-        left join fixtures f on f.id = a.fixture_id
-        left join divisions d on d.id = f.division_id
-       where a.org_id = ${orgId} and a.sponsor_id = ${link.sponsor_id} and ${inScope(tx`a.started_at`, tx`a.competition_id`)}
-       order by a.started_at desc, a.id desc
-       limit ${REPORT_SHOWINGS_MAX}`;
-    const entrantIds = [...new Set(showings.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((id): id is string => id !== null))];
-    const entrants = entrantIds.length === 0 ? [] : await tx<{ id: string; kind: string; display_name: string }[]>`
-      select e.id, e.kind, e.display_name from entrants e where e.id in ${tx(entrantIds)}`;
-    return { totals: totals!, showings, entrants };
+    const showings = await readShowings(tx, orgId, scope);
+    const [clicks] = await tx<{ visits: number }[]>`
+      select count(*)::int as visits from sponsor_clicks c
+       where c.org_id = ${orgId} and c.sponsor_id = ${link.sponsor_id} and c.source = 'stream'
+         and ${inShowingsScope(tx, scope, tx`c.at`, tx`c.competition_id`)}`;
+    return { ...showings, visits: clicks!.visits };
   });
-
-  // Public names, by each division's own policy (the house authority every public surface and the stream itself use). After
-  // the tenant transaction, never inside it: the masking reads consents on the pool (withTenant's nesting rule).
-  const names = new Map<string, string>();
-  const divisions = new Map<string, { youth: boolean; player_name_display: string | null; ids: Set<string> }>();
-  for (const r of read.showings) {
-    if (r.division_id === null) continue;
-    const div = divisions.get(r.division_id) ?? { youth: r.youth ?? false, player_name_display: r.player_name_display, ids: new Set<string>() };
-    for (const id of [r.home_entrant_id, r.away_entrant_id]) if (id !== null) div.ids.add(id);
-    divisions.set(r.division_id, div);
-  }
-  for (const div of divisions.values()) {
-    const masked = await maskPublicEntrantNames(read.entrants.filter((e) => div.ids.has(e.id)), div);
-    for (const e of masked) names.set(e.id, e.display_name);
-  }
-  const side = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
-
-  // ONE provider call for every framed showing (final review S14 m5); a failed call is every frame's placeholder.
-  const framed = read.showings.flatMap((r, i) => (r.frame_path === null ? [] : [{ i, path: r.frame_path }]));
-  const signed = await signedReadUrls(orgId, framed.map((f) => f.path), REPORT_FRAME_TTL_SEC).catch(() => framed.map(() => null));
-  const frameUrls: (string | null)[] = read.showings.map(() => null);
-  framed.forEach((f, k) => (frameUrls[f.i] = signed[k] ?? null));
-  const unsigned = signed.filter((u) => u === null).length;
-  // Never the path, the token or the provider's message (which can name the object): the org and a count.
-  if (unsigned > 0) log.warn({ orgId, unsigned }, "sponsor report: frames could not be signed; shown as placeholders");
 
   return {
     sponsor: { name: link.sponsor_name, logoUrl: link.logo_path },
@@ -381,22 +440,72 @@ export async function sponsorReport(token: string, now: Date): Promise<SponsorRe
     period: { from: link.from_date, to: link.to_date },
     competition: link.competition_name,
     asOf: now.toISOString(),
-    timesShown: read.totals.shown,
-    onScreenMs: Math.round(read.totals.on_ms),
-    showingsTotal: read.totals.total,
+    timesShown: read.shown,
+    onScreenMs: Math.round(read.onMs),
+    showingsTotal: read.total,
     viewerImpressions: null,
-    streamVisits: read.totals.visits,
-    showings: read.showings.map((r, i) => ({
-      airingId: r.id,
-      startedAt: r.started_at.toISOString(),
-      onScreenMs: r.ended_at === null ? null : Math.round(r.credited_ms),
-      verdict: airingVerdictOf(r.verdict),
-      match: r.fixture_id === null ? null : { home: side(r.home_entrant_id), away: side(r.away_entrant_id) },
-      breakKind: r.break_kind,
-      source: r.source,
-      frameUrl: frameUrls[i] ?? null,
-      viewers: null,
-      watchUrl: null,
-    })),
+    streamVisits: read.visits,
+    showings: await presentShowings(orgId, read, "sign"),
+  };
+}
+
+/** The sponsor an Overview row's key names (`overviewRowKey`): a live one by its id, a deleted one by the name its airings
+ *  kept; null for a key that is neither (no statement is spent on it). A deleted name - even an empty one - is answered by the
+ *  head check in `sponsorShowings` (some airing of the org still carries it), the one guard for every name. */
+function showingsSponsorOf(key: string): ShowingsScope["sponsor"] | null {
+  if (key.startsWith(DELETED_SPONSOR_KEY_PREFIX)) return { deletedName: key.slice(DELETED_SPONSOR_KEY_PREFIX.length) };
+  return isUuid(key) ? { id: key } : null;
+}
+
+/**
+ * Web plan T7 (owner pick R69 A): one sponsor's showings for the organiser's Showings panel in the hub's Overview tab, over the
+ * period on screen (S13's period rules: `periodWindow` from `now`, or one competition's snapshot), by the report's own read - so
+ * the panel lists the same cards, verdicts and credit the sponsor's report shows, and its two figures are the Overview row's.
+ *
+ * `sponsorKey` is the Overview row's key (`overviewRowKey`): a live sponsor's id, or a DELETED one's `gone-<name its airings
+ * kept>` (R16). Null when the key names nothing of THIS org's - another org's sponsor or deleted name, a made-up id, a
+ * malformed key - one answer for each, so the panel cannot tell a foreign sponsor from no sponsor. A live sponsor that never
+ * aired reads zeros (it is this org's); a deleted name reads only while some airing of the org still carries it.
+ *
+ * Every member may read it (R19, as the Overview). OWNER RULING R66 (privacy pick (b)): a DELETED sponsor's showings carry
+ * label and time only - no frame of it is signed, so "deleting the sponsor ... its stills are no longer shown to anyone"
+ * stays true; a live sponsor's frames are signed as the report signs them.
+ */
+export async function sponsorShowings(
+  auth: AuthCtx,
+  orgId: string,
+  sponsorKey: string,
+  p: SponsorPeriod,
+  now: Date,
+): Promise<SponsorShowings | null> {
+  assertOrg(auth, orgId);
+  const window = periodWindow(p, now);
+  const competitionId = p.kind === "competition" ? p.competitionId : null;
+  const sponsor = showingsSponsorOf(sponsorKey);
+  if (sponsor === null) return null;
+  const read = await withTenant(orgId, async (tx) => {
+    if (competitionId !== null) await assertCompetition(tx, orgId, competitionId);
+    let name: string;
+    if ("id" in sponsor) {
+      const [row] = await tx<{ name: string }[]>`select name from sponsors where id = ${sponsor.id} and org_id = ${orgId}`;
+      if (!row) return null;
+      name = row.name;
+    } else {
+      const [row] = await tx`
+        select 1 from sponsor_airings where org_id = ${orgId} and sponsor_id is null and sponsor_name = ${sponsor.deletedName} limit 1`;
+      if (!row) return null;
+      name = sponsor.deletedName;
+    }
+    return { name, showings: await readShowings(tx, orgId, { sponsor, window, competitionId }) };
+  });
+  if (read === null) return null;
+  const deleted = !("id" in sponsor);
+  return {
+    name: read.name,
+    deleted,
+    timesShown: read.showings.shown,
+    onScreenMs: Math.round(read.showings.onMs),
+    showingsTotal: read.showings.total,
+    showings: await presentShowings(orgId, read.showings, deleted ? "withhold" : "sign"),
   };
 }

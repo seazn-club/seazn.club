@@ -1,0 +1,158 @@
+// Sponsor airtime, web plan T7 - the organiser's Showings panel (components/sponsors/showings-panel.tsx), pure: the read handed
+// in, markup out (renderToStaticMarkup; apps/web vitest has no DOM). The DATABASE-backed read is report-showings.test.ts's, the
+// island's layout (Back, picker, panel) is overview-tab.test.tsx's and the page's seam is page.test.tsx's. This file pins what
+// the panel decides on its own:
+//   - it reuses the report's showing card (owner pick R69 A): the same cards, verdict lines and "latest N of M" line;
+//   - its words are the ORGANISER's (the T7 mock's build notes): its own empty line and its own picture alt text, never the
+//     sponsor report's "your card";
+//   - R66 (privacy pick (b)): a deleted sponsor's showings are label and time only - no picture and no picture box, even if a
+//     url were handed in - and one line says why, so the organiser does not read it as a fault;
+//   - a key that names nothing is its own quiet state, never the list.
+// Copy is the dictionary's (`t(ui, key)`), never retyped; every locale is drawn.
+//
+// Killers (T7):
+//   P1 a deleted sponsor's card draws its picture box   -> "R66: a deleted sponsor ... no picture box"
+//   P2 the organiser's empty line is the report's        -> "empty: the organiser's own line"
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { getDictionary, t } from "@/lib/i18n";
+import { LOCALES, type Locale } from "@/lib/i18n-constants";
+import { fmtOnScreen, type SponsorReportShowing, type SponsorShowings } from "@/lib/sponsor-report";
+import { matchLabel } from "../report-view";
+import { SponsorShowingsPanel } from "../showings-panel";
+
+const en = await getDictionary("en", "ui");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+const count = (html: string, needle: string) => html.split(needle).length - 1;
+const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The text an element with this testid holds, whatever attributes follow the testid. */
+const cell = (testid: string, text: string) => new RegExp(`data-testid="${testid}"[^>]*>${reEsc(text)}<`);
+
+const LONG_NAME = "Harbourside Building Supplies and Timber Co";
+const showing = (over: Partial<SponsorReportShowing> = {}): SponsorReportShowing => ({
+  airingId: crypto.randomUUID(),
+  startedAt: "2026-07-02T10:05:00.000Z",
+  onScreenMs: 5_000,
+  match: { home: "Riverside", away: "Kingsway" },
+  breakKind: "over_end",
+  source: "rotation",
+  verdict: "proven",
+  frameUrl: "https://storage.test/signed/1?sig=abc",
+  viewers: null,
+  watchUrl: null,
+  ...over,
+});
+/** A live sponsor's read: a proven phone showing with its picture, a compositor still, and a not-in-video one (no picture). */
+const LIVE: SponsorShowings = {
+  name: LONG_NAME,
+  deleted: false,
+  timesShown: 2,
+  onScreenMs: 13_000,
+  showingsTotal: 3,
+  showings: [
+    showing(),
+    showing({ verdict: "compositor", onScreenMs: 8_000, frameUrl: "https://storage.test/signed/2?sig=def" }),
+    showing({ verdict: "not_in_video", onScreenMs: 0, frameUrl: null }),
+  ],
+};
+const draw = (data: SponsorShowings | null, ui = en, locale: Locale = "en") => renderToStaticMarkup(<SponsorShowingsPanel data={data} ui={ui} locale={locale} />);
+
+describe("a live sponsor: the report's cards, in the organiser's words", () => {
+  it("heads with the sponsor's name (truncating, the full name kept) and the two figures; then every showing as the report's card (counted)", () => {
+    const html = draw(LIVE);
+    expect(html).toContain('data-testid="sponsor-showings"');
+    expect(html).toMatch(new RegExp(`<h3[^>]*class="[^"]*\\btruncate\\b[^"]*"[^>]*title="${esc(LONG_NAME)}"[^>]*>${esc(LONG_NAME)}</h3>`));
+    expect(html).toMatch(cell("sponsor-showings-times", String(LIVE.timesShown)));
+    expect(html).toMatch(cell("sponsor-showings-onscreen", esc(fmtOnScreen("en", LIVE.onScreenMs))));
+    expect(count(html, 'data-testid="report-showing"'), "one card per showing").toBe(LIVE.showings.length);
+    // The verdict lines are the report's own: the two phone showings say theirs, the compositor still says none (D12).
+    expect(count(html, 'data-testid="report-verdict"')).toBe(2);
+    expect(html).toContain(esc(t(en, "sponsorReport.showing.verdict.proven")));
+    expect(html).toContain(esc(t(en, "sponsorReport.showing.verdict.notInVideo")));
+    // Pictures where the read signed one; the report's placeholder where it did not.
+    expect(count(html, "<img ")).toBe(2);
+    expect(count(html, 'data-testid="report-frame-missing"')).toBe(1);
+    expect(html, "no deleted-sponsor note for a live sponsor").not.toContain('data-testid="sponsor-showings-withheld"');
+    expect(html).not.toContain(esc(t(en, "sponsors.overview.deleted")));
+  });
+
+  it("the picture's alt text is the organiser's - it names the sponsor and the match - never the report's 'your card'", () => {
+    const html = draw(LIVE);
+    const want = t(en, "sponsors.showings.frameAlt", { sponsor: LONG_NAME, match: matchLabel(en, LIVE.showings[0]!.match) });
+    expect(want, "premise: the organiser's line names the sponsor").toContain(LONG_NAME);
+    expect(html).toContain(`alt="${esc(want)}"`);
+    const report = t(en, "sponsorReport.frame.alt", { match: matchLabel(en, LIVE.showings[0]!.match) });
+    expect(html).not.toContain(esc(report));
+    expect(html).not.toMatch(/your card/i);
+  });
+
+  it("says it is the latest N of M when the period holds more showings than it lists, and only then", () => {
+    const more = draw({ ...LIVE, showingsTotal: 60 });
+    expect(more).toContain(esc(t(en, "sponsorReport.showings.latest", { shown: "3", total: "60" })));
+    expect(draw(LIVE)).not.toContain(esc(t(en, "sponsorReport.showings.latest", { shown: "3", total: "3" })));
+  });
+});
+
+describe("R66: a deleted sponsor - label and time only", () => {
+  const GONE: SponsorShowings = { ...LIVE, name: "Ashgrove Dental", deleted: true };
+
+  it("no picture and no picture box on any card - even if a url were handed in - while every card keeps its time, verdict and date; one line says why (counted)", () => {
+    const html = draw(GONE);
+    expect(count(html, 'data-testid="report-showing"'), "anti-vacuity: the cards are drawn").toBe(3);
+    expect(count(html, "<img "), "no picture").toBe(0);
+    expect(count(html, 'data-testid="report-frame-missing"'), "no picture box").toBe(0);
+    expect(count(html, 'data-testid="report-verdict"'), "the verdicts stay").toBe(2);
+    expect(count(html, "<time "), "the dates stay").toBe(3);
+    expect(html).toContain(esc(t(en, "sponsorReport.showing.onScreen", { duration: fmtOnScreen("en", 5_000) })));
+    expect(html).toContain(`data-testid="sponsor-showings-withheld"`);
+    expect(html).toContain(esc(t(en, "sponsors.showings.deletedNote")));
+    expect(html).toContain(esc(t(en, "sponsors.overview.deleted")));
+    // The positive pair: the same showings for a live sponsor carry their pictures.
+    expect(count(draw(LIVE), "<img ")).toBe(2);
+  });
+});
+
+describe("empty and not found", () => {
+  it("empty: the organiser's own line (never the report's, which speaks to the sponsor), zero figures, no list", () => {
+    const html = draw({ ...LIVE, timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] });
+    expect(html).toContain(esc(t(en, "sponsors.showings.empty")));
+    expect(html).not.toContain(esc(t(en, "sponsorReport.showings.empty")));
+    expect(html).not.toContain("<ul");
+    expect(html).toMatch(cell("sponsor-showings-times", "0"));
+    expect(html).toMatch(cell("sponsor-showings-onscreen", esc(fmtOnScreen("en", 0))));
+  });
+
+  it("a key that names nothing: one quiet line, no sponsor, no list", () => {
+    const html = draw(null);
+    expect(html).toContain('data-testid="sponsor-showings-not-found"');
+    expect(html).toContain(esc(t(en, "sponsors.showings.notFound")));
+    expect(html).not.toContain('data-testid="sponsor-showings"');
+    expect(html).not.toContain("<ul");
+  });
+});
+
+describe("every locale", () => {
+  it("draws every state in its own words - no key left raw, no English in another locale's organiser lines (4 locales x 4 states, counted)", async () => {
+    const states: [string, SponsorShowings | null][] = [
+      ["live", LIVE],
+      ["deleted", { ...LIVE, deleted: true }],
+      ["empty", { ...LIVE, timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] }],
+      ["not found", null],
+    ];
+    const OWN = ["sponsors.showings.empty", "sponsors.showings.deletedNote", "sponsors.showings.notFound", "sponsors.showings.frameAlt"] as const;
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const ui = await getDictionary(locale, "ui");
+      for (const key of OWN) {
+        expect(ui[key], `${locale}: ${key}`).toBeTruthy();
+        if (locale !== "en") expect(ui[key], `${locale}: ${key} is translated`).not.toBe(en[key]);
+      }
+      for (const [name, data] of states) {
+        const html = draw(data, ui, locale);
+        expect(html, `${locale} ${name}: no raw key`).not.toMatch(/sponsors\.showings\.|sponsorReport\./);
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * states.length);
+  });
+});

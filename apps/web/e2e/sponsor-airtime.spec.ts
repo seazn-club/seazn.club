@@ -20,6 +20,8 @@
 //      `not driven`, and C's phone frame row is seeded by SQL with a path and 5 s in the video so the "Proven…" LABEL is
 //      asserted — never the picture (sponsors-journey.spec.ts's `frameStored` pattern).
 // Expected figures are T3's rule table worked by hand: timesShown 2 (A and C), on screen 6 + 5 = 11 s, three cards listed.
+// Web plan T7: then the signed-in ORGANISER opens the same showings in the hub (the Overview row's Showings link), sees the
+// same verdict labels, picks another period inside the panel (it stays open) and goes Back (the period kept).
 // Copy is read from the dictionary the page renders from, never retyped.
 //
 // ONE SPORT, on purpose: the two airing shapes a phone can carry (a carousel scene id; a declared break's id) are swept per
@@ -203,6 +205,12 @@ test("a phone's three showings and their proofs reach the sponsor's report: prov
     });
     expect(link.status, JSON.stringify(link.error)).toBe(201);
     const token = link.data!.url.split("/").at(-1)!;
+    // Each card's verdict, newest first (C, B, A): the report's and, below, the organiser's panel's.
+    const want = [
+      ["proven", "sponsorReport.showing.verdict.proven"],
+      ["not_in_video", "sponsorReport.showing.verdict.notInVideo"],
+      ["unproven", "sponsorReport.showing.verdict.unproven"],
+    ] as const;
     const ctx = await browser.newContext({ storageState: EMPTY_JAR, viewport: { width: 1280, height: 900 } });
     try {
       const anon = await ctx.newPage();
@@ -217,11 +225,6 @@ test("a phone's three showings and their proofs reach the sponsor's report: prov
       await expect(showings).toHaveCount(3);
 
       // Each card's verdict line, newest first (C, B, A), in the dictionary's words.
-      const want = [
-        ["proven", "sponsorReport.showing.verdict.proven"],
-        ["not_in_video", "sponsorReport.showing.verdict.notInVideo"],
-        ["unproven", "sponsorReport.showing.verdict.unproven"],
-      ] as const;
       let checked = 0;
       for (const [i, [verdict, msg]] of want.entries()) {
         const line = showings.nth(i).getByTestId("report-verdict");
@@ -239,6 +242,47 @@ test("a phone's three showings and their proofs reach the sponsor's report: prov
     } finally {
       await ctx.close();
     }
+
+    // WEB PLAN T7 (owner pick R69 A): THE ORGANISER sees the same showings in the hub - the Overview row's Showings link opens
+    // the panel inside the Overview tab, for the period on screen. The same cards and verdict LABELS as the sponsor's report
+    // (D19: labels only - CI's stub storage holds no picture, so the picture is never asserted here).
+    const hub = `/o/airtime-${rig.tag}/sponsors`;
+    await page.goto(`${hub}?tab=overview&period=last_30_days`);
+    const open = page.getByTestId("sponsor-overview-showings").and(page.locator(`[data-row="${sponsorId}"]`));
+    await expect(open).toHaveText(ui("sponsors.overview.showings"));
+    await open.click();
+    await page.waitForURL((u) => u.searchParams.get("showings") === sponsorId);
+    expect(new URL(page.url()).searchParams.get("period"), "the link kept the period on screen").toBe("last_30_days");
+    const panel = page.getByTestId("sponsor-showings");
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId("sponsor-overview-list"), "the panel stands in for the list").toHaveCount(0);
+    await expect(page.getByTestId("sponsor-showings-onscreen")).toHaveText(fmtOnScreen("en", 11 * SEC));
+    const cardsOf = () => panel.getByTestId("report-showing");
+    const sameLabels = async (where: string) => {
+      await expect(cardsOf(), where).toHaveCount(3);
+      let n = 0;
+      for (const [i, [verdict, msg]] of want.entries()) {
+        const line = cardsOf().nth(i).getByTestId("report-verdict");
+        await expect(line, `${where}: card ${i + 1}`).toHaveAttribute("data-verdict", verdict);
+        await expect(line, `${where}: card ${i + 1}`).toHaveText(ui(msg));
+        n++;
+      }
+      expect(n, where).toBe(3);
+    };
+    await sameLabels("the panel");
+    await expectNoHorizontalScroll(page);
+
+    // A period picked INSIDE the panel keeps the sponsor.
+    await page.getByTestId("sponsor-overview-period").selectOption("this_year");
+    await page.waitForURL((u) => u.searchParams.get("period") === null && u.searchParams.get("showings") === sponsorId);
+    await sameLabels("the panel, This year");
+
+    // Back returns to the Overview with the period kept (This year: the bare tab), the list in place of the panel.
+    await page.getByTestId("sponsor-showings-back").click();
+    await page.waitForURL((u) => u.pathname === hub && u.searchParams.get("showings") === null);
+    await expect(page.getByTestId("sponsor-overview-period")).toHaveValue("this_year");
+    await expect(page.getByTestId("sponsor-overview-list")).toBeVisible();
+    await expect(page.getByTestId("sponsor-showings")).toHaveCount(0);
   } finally {
     await phone.dispose();
     if (sid !== null) {

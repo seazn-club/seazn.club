@@ -13,7 +13,14 @@
 // on its whole chain, and the four number columns are fixed widths that wrap their own text.
 //
 // R19: every member reads it; only an editor (`canEdit`) gets Share report, and the routes refuse anyone else anyway.
-import { useState } from "react";
+//
+// Sponsor airtime, web plan T7 (owner pick R69 A): EVERY row - a deleted sponsor's and a never-aired one's too - carries a
+// Showings link, a viewer's as much as an editor's, to `showingsHref` for the period on screen. With `showings` set the tab is
+// that sponsor's panel instead of the list: Back (to the Overview, the period kept), the period picker (a pick keeps the
+// sponsor), then the panel the page drew (components/sponsors/showings-panel.tsx). One column of actions per row: Showings,
+// then Share report - stacked from `md`, side by side from `xl`, sharing the card's width on a phone.
+import { useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
@@ -23,9 +30,11 @@ import {
   fmtIsoDay,
   fmtOnScreen,
   overviewHref,
+  overviewRowKey,
   periodParam,
   periodWindow,
   resolveSponsorPeriod,
+  showingsHref,
   windowDates,
   type ReportLinkDefaults,
   type ReportLinkSummary,
@@ -48,17 +57,18 @@ export interface OverviewTabProps {
   links: ReportLinkSummary[];
   /** What a new link opens at for this period (editors only; null for anyone else). */
   shareDefaults: ReportLinkDefaults | null;
+  /** The Showings panel open (`?showings=`, web plan T7): the row key it names and the panel the page drew for it. The list,
+   *  its notes and its empty state give way to it; absent or null, the Overview list. */
+  showings?: { key: string; panel: ReactNode } | null;
 }
 
 const DASH = "—";
 /** The picker's value for "This year" (its URL carries no `?period=`). */
 const THIS_YEAR_VALUE = "this_year";
 
-/** A row's React key and testid suffix: a live sponsor by id; a deleted one by the name its airings kept. */
-const rowKey = (r: SponsorOverviewRow) => (r.sponsorId !== null ? r.sponsorId : `gone-${r.name}`);
-
 export function OverviewTab(props: OverviewTabProps) {
   const { orgId, orgSlug, period, nowIso, competitions, rows, canEdit, links, shareDefaults } = props;
+  const showings = props.showings ?? null;
   const msg = useMsg();
   const locale = useLocaleOrDefault();
   const router = useRouter();
@@ -69,7 +79,8 @@ export function OverviewTab(props: OverviewTabProps) {
   const dates = span === null ? null : windowDates(span);
   const competitionName = period.kind === "competition" ? (competitions.find((c) => c.id === period.competitionId)?.name ?? null) : null;
   const sharable = canEdit && shareDefaults !== null;
-  const cols = sharable ? "md:grid-cols-[minmax(0,1fr)_24rem_7.5rem]" : "md:grid-cols-[minmax(0,1fr)_24rem]";
+  // The actions column: Showings alone for a viewer; Showings over Share report for an editor, side by side from `xl`.
+  const cols = sharable ? "md:grid-cols-[minmax(0,1fr)_24rem_8rem] xl:grid-cols-[minmax(0,1fr)_24rem_15rem]" : "md:grid-cols-[minmax(0,1fr)_24rem_8rem]";
   const hasDeleted = rows.some((r) => r.sponsorId === null);
 
   /** A value the server does not have: the dash on screen, and words for a screen reader (which would read "em dash"). */
@@ -112,6 +123,16 @@ export function OverviewTab(props: OverviewTabProps) {
 
   return (
     <div className="grid min-w-0 gap-5" data-testid="sponsor-overview">
+      {showings !== null && (
+        <Link
+          href={overviewHref(orgSlug, period)}
+          data-testid="sponsor-showings-back"
+          className="-my-2 inline-flex min-h-11 items-center gap-1 justify-self-start text-sm font-medium text-purple-700 hover:underline"
+        >
+          <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
+          {msg("sponsors.showings.back")}
+        </Link>
+      )}
       <div className="grid min-w-0 gap-1.5 sm:max-w-xs">
         <label htmlFor="sponsor-overview-period" className="text-sm font-medium text-slate-700">
           {msg("sponsors.overview.periodLabel")}
@@ -121,7 +142,10 @@ export function OverviewTab(props: OverviewTabProps) {
           data-testid="sponsor-overview-period"
           className="select w-full min-w-0"
           value={periodParam(period) ?? THIS_YEAR_VALUE}
-          onChange={(e) => router.push(overviewHref(orgSlug, resolveSponsorPeriod(e.target.value, competitions)))}
+          onChange={(e) => {
+            const picked = resolveSponsorPeriod(e.target.value, competitions);
+            router.push(showings !== null ? showingsHref(orgSlug, picked, showings.key) : overviewHref(orgSlug, picked));
+          }}
         >
           <option value={THIS_YEAR_VALUE}>{msg("sponsors.overview.period.this_year")}</option>
           <option value="last_30_days">{msg("sponsors.overview.period.last_30_days")}</option>
@@ -142,7 +166,9 @@ export function OverviewTab(props: OverviewTabProps) {
         </p>
       </div>
 
-      {rows.length === 0 ? (
+      {showings !== null ? (
+        <div className="min-w-0">{showings.panel}</div>
+      ) : rows.length === 0 ? (
         <div className="grid min-w-0 justify-items-start gap-3 rounded-xl border border-dashed border-purple-200 p-4 sm:p-5" data-testid="sponsor-overview-empty">
           <p className="max-w-prose text-sm text-slate-600">{msg("sponsors.overview.empty")}</p>
           {canEdit && (
@@ -161,11 +187,11 @@ export function OverviewTab(props: OverviewTabProps) {
               <span>{msg("sponsors.overview.col.viewerImpressions")}</span>
               <span>{msg("sponsors.overview.col.linkClicks")}</span>
             </span>
-            {sharable && <span />}
+            <span />
           </div>
           <ul aria-label={msg("sponsors.overview.listLabel")} className="grid min-w-0 gap-3 md:gap-0" data-testid="sponsor-overview-list">
             {rows.map((r) => {
-              const key = rowKey(r);
+              const key = overviewRowKey(r);
               const panelId = `sponsor-share-${key}`;
               const open = r.sponsorId !== null && sharing === r.sponsorId;
               return (
@@ -212,23 +238,35 @@ export function OverviewTab(props: OverviewTabProps) {
                       )}
                       {stat(key, "clicks", msg("sponsors.overview.col.linkClicks"), count(r.linkClicks))}
                     </dl>
-                    {sharable && (
-                      <div className="min-w-0 md:text-right">
-                        {r.sponsorId !== null && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost w-full px-2.5 py-1.5 text-xs md:w-auto"
-                            data-testid="sponsor-overview-share"
-                            data-row={key}
-                            aria-expanded={open}
-                            aria-controls={panelId}
-                            onClick={() => setSharing(open ? null : r.sponsorId)}
-                          >
-                            {msg("sponsors.overview.share")}
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    <div
+                      className="flex min-w-0 flex-wrap gap-2 md:flex-col md:items-stretch xl:flex-row xl:justify-end"
+                      data-testid="sponsor-overview-actions"
+                      data-row={key}
+                    >
+                      <Link
+                        href={showingsHref(orgSlug, period, key)}
+                        className="btn btn-ghost min-h-11 flex-auto px-2.5 py-1.5 text-xs md:min-h-0 md:flex-none"
+                        data-testid="sponsor-overview-showings"
+                        data-row={key}
+                        aria-label={msg("sponsors.overview.showingsFor", { sponsor: r.name })}
+                      >
+                        {msg("sponsors.overview.showings")}
+                        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+                      </Link>
+                      {sharable && r.sponsorId !== null && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost min-h-11 flex-auto px-2.5 py-1.5 text-xs md:min-h-0 md:flex-none"
+                          data-testid="sponsor-overview-share"
+                          data-row={key}
+                          aria-expanded={open}
+                          aria-controls={panelId}
+                          onClick={() => setSharing(open ? null : r.sponsorId)}
+                        >
+                          {msg("sponsors.overview.share")}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {open && shareDefaults !== null && (
                     <ShareReport
@@ -248,7 +286,7 @@ export function OverviewTab(props: OverviewTabProps) {
         </div>
       )}
 
-      {rows.length > 0 && (
+      {showings === null && rows.length > 0 && (
         <dl aria-label={msg("sponsors.overview.notesLabel")} className="grid min-w-0 gap-1.5 border-t border-slate-100 pt-4 text-xs text-slate-500" data-testid="sponsor-overview-notes">
           <div>
             <dt className="inline font-medium text-slate-600">{msg("sponsors.overview.col.linkClicks")}</dt>{" "}
