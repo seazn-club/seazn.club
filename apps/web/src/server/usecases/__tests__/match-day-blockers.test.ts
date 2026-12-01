@@ -37,7 +37,7 @@ import { patchCompetition } from "../competitions";
 import { archiveDivision, restoreDivision } from "../divisions";
 import { byOldestActivity, candidateBlockers, courtBlockers, heldPeople } from "../match-day-blockers";
 import { callFixtureToCourt, previewCall, undoCall, whoIsBusy, type Hold } from "../match-day-call";
-import { getMatchDay, matchDayCandidates } from "../match-day";
+import { findCourtForDivision, getMatchDay, matchDayCandidates } from "../match-day";
 import { callForCode, candidatesForCode, previewCallForCode } from "../match-day-code-call";
 import { mintMatchDayCode, type MatchDayCodeRow } from "../match-day-codes";
 import {
@@ -328,6 +328,41 @@ describe.skipIf(!HAS_DB).each(MODES)("calling a match on its own board — %s", 
     expect(await outcome(() => callForCode(code, match, day.courts.c1, at(0)))).toEqual(want);
     expect(await callRows(match)).toHaveLength(mode === "unarchived" ? 1 : 0);
     if (mode === "unarchived") await undoCall(day.auth, match);
+  });
+});
+
+// "Find a court" (Needs you's link on an unscheduled division, and the division run sheet's): it offers a court for a ready match
+// with no court yet. An archived competition's own board still lists those matches, but none of them can be called (R5), so the
+// link would lead to a court whose list is empty: it is offered for none. (An archived DIVISION's matches are already off its
+// board, so that mode is the other half of the same answer, and the unarchived mode is the positive pair.)
+describe.skipIf(!HAS_DB).each(MODES)("Find a court on its own board — %s", (mode) => {
+  const offered = mode === "unarchived";
+  let own: Awaited<ReturnType<typeof seedOwnDay>>;
+  beforeAll(async () => {
+    own = await seedOwnDay();
+    await archive(own.day, own.day.comp, mode);
+    await expectArchiveState(mode, own.day.comp.divisionId);
+  });
+
+  it("the division run sheet's link: a free court the ready matches may be called onto, or none once archived", async () => {
+    const found = await findCourtForDivision(own.day.auth, own.day.comp.id, own.day.comp.divisionId, at(0));
+    if (!offered) {
+      expect(found).toBeNull();
+      return;
+    }
+    expect(found, "premise: the seed has ready matches with no court and free courts").not.toBeNull();
+    expect(Object.values(own.day.courts)).toContain(found!.court_id);
+  });
+
+  it("Needs you: the unscheduled row carries the link on a live board, and no row does once archived", async () => {
+    const view = await getMatchDay(own.day.auth, own.day.comp.id, at(0));
+    const rows = view.needs_you.filter((it) => it.kind === "unscheduled");
+    if (!offered) {
+      expect(rows.filter((it) => it.alt !== undefined)).toEqual([]);
+      return;
+    }
+    expect(rows, "premise: the unarchived board has the row").toHaveLength(1);
+    expect(Object.values(own.day.courts)).toContain(rows[0]!.alt?.court_id);
   });
 });
 

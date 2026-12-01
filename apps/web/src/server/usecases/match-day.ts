@@ -738,15 +738,21 @@ export async function readBoard(
  * (`board.noCourt`, Match Day's own rule: unstarted, both sides seated, an active stage, planned no later than today), the FIRST
  * free court on the board's list that one of those matches may be called onto — the scheduler's own candidate set,
  * `callableCourtsByFixture`, the set its call would be judged by — or null when no such court is free. A division with no such
- * match is absent: a TBD-only knockout has nothing a court could take, and the link would promise a list it is not on. Shared by
+ * match is absent: a TBD-only knockout has nothing a court could take, and the link would promise a list it is not on; so is a
+ * division of an archived competition, whose matches cannot be called (`unarchivedMatches`). Shared by
  * Match Day's Needs you and the division run sheet's link (`findCourtForDivision`).
  */
 async function findCourtsOf(tx: Tx, board: Pick<Board, "courts" | "noCourt">): Promise<Map<string, MatchDayFindCourt>> {
   const out = new Map<string, MatchDayFindCourt>();
   if (board.noCourt.length === 0) return out;
-  const allowed = await callableCourtsByFixture(tx, board.noCourt);
+  // An archived competition's own board still lists its ready matches, and none of them can be called (`assertCallable`, the same
+  // question, one statement): the link would lead to a court whose list is empty. Nothing left is a division with no link. (A
+  // division archived inside a live competition is off the board already.)
+  const unarchived = await unarchivedMatches(tx, board.noCourt.map((r) => r.id));
+  const callable = board.noCourt.filter((r) => unarchived.has(r.id));
+  const allowed = await callableCourtsByFixture(tx, callable);
   const usable = new Map<string, { courts: Set<string>; noun: MatchDayFindCourt["noun"] }>();
-  for (const r of board.noCourt) {
+  for (const r of callable) {
     let entry = usable.get(r.division_id);
     if (entry === undefined) {
       entry = { courts: new Set(), noun: venueNoun(r.sport_key) };
