@@ -76,6 +76,17 @@ describe("a live sponsor: the report's cards, in the organiser's words", () => {
     expect(html).not.toContain(esc(t(en, "sponsors.overview.deleted")));
   });
 
+  it("the name's block asks for room before it shrinks, so on a phone the figures wrap under it (never a one-letter name)", () => {
+    // Found in the 390 px screenshot: a `flex-1 min-w-0` block shrinks to nothing beside the figures and the row never wraps.
+    // vitest has no layout, so this pins the rule the browser shot proved (2026-12-01_airtime-t7-hub_*, panel-*-320/390).
+    const html = draw(LIVE);
+    const block = /<div class="([^"]*)"><span aria-hidden="true"[^>]*>HB<\/span>/.exec(html)?.[1];
+    expect(block, "premise: the tile's block is found").toBeDefined();
+    expect(block!.split(/\s+/)).toContain("flex-[1_1_15rem]");
+    expect(block!.split(/\s+/)).not.toContain("flex-1");
+    expect(html, "the header row wraps").toMatch(/class="flex min-w-0 flex-wrap[^"]*"><div class="[^"]*flex-\[1_1_15rem\]/);
+  });
+
   it("the picture's alt text is the organiser's - it names the sponsor and the match - never the report's 'your card'", () => {
     const html = draw(LIVE);
     const want = t(en, "sponsors.showings.frameAltScore", { sponsor: LONG_NAME, match: matchLabel(en, LIVE.showings[0]!.match) });

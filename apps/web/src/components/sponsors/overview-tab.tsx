@@ -80,7 +80,7 @@ export function OverviewTab(props: OverviewTabProps) {
   const competitionName = period.kind === "competition" ? (competitions.find((c) => c.id === period.competitionId)?.name ?? null) : null;
   const sharable = canEdit && shareDefaults !== null;
   // The actions column: Showings alone for a viewer; Showings over Share report for an editor, side by side from `xl`.
-  const cols = sharable ? "md:grid-cols-[minmax(0,1fr)_24rem_8rem] xl:grid-cols-[minmax(0,1fr)_24rem_15rem]" : "md:grid-cols-[minmax(0,1fr)_24rem_8rem]";
+  const cols = sharable ? "md:grid-cols-[minmax(0,1fr)_24rem_8rem] xl:grid-cols-[minmax(0,1fr)_24rem_12.5rem]" : "md:grid-cols-[minmax(0,1fr)_24rem_8rem]";
   const hasDeleted = rows.some((r) => r.sponsorId === null);
 
   /** A value the server does not have: the dash on screen, and words for a screen reader (which would read "em dash"). */

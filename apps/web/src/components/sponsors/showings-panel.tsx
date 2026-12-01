@@ -12,7 +12,9 @@
 // read it as a fault. A key that names nothing of the org's is one quiet line, never the list.
 //
 // Layout (house console theme; the T7 mock is layout only): the sponsor's tile and name (truncating, the full name in a title,
-// `min-w-0` on its chain) beside its two figures - the Overview row's own - wrapping under it on a phone; then the cards.
+// `min-w-0` on its chain) beside its two figures - the Overview row's own. The name's block asks for 15rem before it shrinks
+// (`flex-[1_1_15rem]`), so on a phone the figures WRAP under it instead of squeezing the name to one letter (a `flex-1` block
+// with `min-w-0` shrinks to nothing and never wraps); then the cards.
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { fmtNumber } from "@/lib/format";
@@ -34,7 +36,7 @@ export function SponsorShowingsPanel({ data, ui, locale }: { data: SponsorShowin
   return (
     <section data-testid="sponsor-showings" aria-labelledby={headingId} className="grid min-w-0 gap-4">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 flex-[1_1_15rem] items-center gap-3">
           <span
             aria-hidden="true"
             className="grid size-10 shrink-0 place-items-center rounded-lg border border-purple-100 bg-purple-50 text-sm font-bold text-purple-700"
