@@ -32,7 +32,7 @@ import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { OVERLAY_REALTIME_PURPOSE, realtimeTokenPath } from "@/components/public-site/live-score-data";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
 import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
-import { insertStreamCode } from "@/server/relay/secret-columns";
+import { insertStreamCode, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { rigUser } from "@/server/relay/__tests__/_session-rig";
 import {
   endRelaySessions,
@@ -114,7 +114,9 @@ describe.skipIf(!HAS_DB)("realtime-token: every overlay host's door (per-sport o
     await entitle(rig.orgId, { overlay: false, realtime: false });
     expect(await ask(rig.fixtureId, key), "the org without streaming.overlay").toBe(403);
     await entitle(rig.orgId, { overlay: true, realtime: false });
-    await sql`update fixture_stream_codes set ended_at = now(), end_cause = 'expired', tok_enc = null where id = ${codeId}`;
+    // The relay's own end-and-wipe (V430: an ended row holds no envelope) — never SQL typed here: the sealed column is named
+    // only inside server/relay/** (enc-boundary.test.ts, r3).
+    await sql.begin((tx) => wipeStreamCodeTok(tx, codeId, "expired", null));
     expect(await ask(rig.fixtureId, key), "a code that ended earns nothing").toBe(403);
     doors += 1;
   });

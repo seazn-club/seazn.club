@@ -12,6 +12,8 @@
 //   components/v2/scorepad/module-client.ts   the pad's in-browser fold, a documented residual (see the report)
 //   components/public-site/match-room/room-snapshot.ts   main's chess game-over card (#986): the board game only, which
 //                                is offered no award by construction (no `awardScoreKeys`) - pinned below, not assumed
+//   server/overlay/recent.ts     the overlay's innings-break fold (per-sport overlay T5): cricket only, which is offered no
+//                                award by construction either (no `awardScoreKeys`) - pinned below, not assumed
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -90,8 +92,14 @@ const LEDGER: Record<string, { folds: number; offering: number; why: string }> =
     offering: 0,
     why: "the chess match room's game-over card folds the board game only, and the one offer gives the board game no award (pinned below)",
   },
+  "server/overlay/recent.ts": {
+    folds: 1,
+    offering: 0,
+    why: "the overlay's innings-break fold is behind a cricket-only return, and the one offer gives cricket no award (pinned below)",
+  },
 };
 const ROOM_SNAPSHOT = "components/public-site/match-room/room-snapshot.ts";
+const OVERLAY_RECENT = "server/overlay/recent.ts";
 
 describe("every production fold of a fixture's ledger is on the ledger, and the ones that must offer the award do", () => {
   it("the source scan: exactly the ledger's files fold, with the ledger's counts", () => {
@@ -127,6 +135,31 @@ describe("every production fold of a fixture's ledger is on the ledger, and the 
       offered++;
     }
     expect(offered, "anti-vacuity: awards offered to the board game").toBe(AWARDS.length);
+  });
+
+  it("the overlay's innings-break fold offers nothing because there is nothing to offer: it folds cricket alone, and the offer is undefined for it", () => {
+    // Per-sport overlay T5: `overlayCricketBundleIds` folds the ledger once, at an innings break, for the chase target and the
+    // innings count. A forfeited cricket match would draw wrong on the overlay only if cricket READ the award, and it does not
+    // (the stage rule's award reaches football, the period kernel and generic: the engine's `awardScoreKeys`). Not offering is
+    // right only while BOTH hold - the fold sits behind the cricket-only return, and the engine's offer never awards cricket a
+    // score. Either premise breaking reds here instead of silently drawing a forfeit from the division's number.
+    const text = readFileSync(join(SRC, OVERLAY_RECENT), "utf8");
+    const calls = foldCalls(text);
+    expect(calls.length, "the overlay folds once").toBe(1);
+    const guard = text.indexOf('if (inputs.sportKey !== "cricket") return empty;');
+    expect(guard, "the cricket-only return exists").toBeGreaterThan(-1);
+    expect(text.indexOf(calls[0]!), "the fold comes after the cricket-only return").toBeGreaterThan(guard);
+    const cricket = builtinModules.find((x) => x.key === "cricket") as AnySportModule | undefined;
+    expect(cricket, "premise: the registry has cricket").toBeDefined();
+    expect(pointsRuleAwardReachesTable(cricket!), "premise: an award never reaches a cricket table").toBe(false);
+    const AWARDS: [number, number][] = [[1, 0], [0, 0], [7, 1]];
+    let offered = 0;
+    for (const awardScore of AWARDS) {
+      const rule = { forfeit: { winnerPoints: 1, loserPoints: 0, awardScore } };
+      expect(forfeitAwardOffer(rule, cricket!), JSON.stringify(awardScore)).toBeUndefined();
+      offered++;
+    }
+    expect(offered, "anti-vacuity: awards offered to cricket").toBe(AWARDS.length);
   });
 });
 

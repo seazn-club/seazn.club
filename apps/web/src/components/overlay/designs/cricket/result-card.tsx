@@ -10,14 +10,17 @@
 // the headline, never a claim the fixture has not made.
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
+import { OVERLAY_VOID_STATUSES } from "@/lib/overlay-model";
 import { RESULT_RUNG_NAMES, resultLadderTexts } from "../../result-ladder";
 import { useResultRung } from "../../use-result-rung";
 import { Fit } from "./fit";
 import { drawnName } from "./names";
 import { SceneCtx, SceneKicker, ScenePlate, ScoreBoxes, metaOf } from "./scene-parts";
 
-/** The statuses that end a match with no result at all (a verdict-less abandon or cancel), against a held one. */
-const NO_RESULT_STATUSES: ReadonlySet<string> = new Set(["abandoned", "cancelled"]);
+/** The statuses that end a match with no result at all (a verdict-less abandon or cancel), against a held one. Derived from
+ *  the overlay's one void list (`OVERLAY_VOID_STATUSES`, which `overlay-model.test.ts` holds equal to the console's) rather
+ *  than typed again here: a forfeit is the third void status, and it is NOT a no-result — it carries a verdict, the award. */
+const isNoResultStatus = (status: string): boolean => OVERLAY_VOID_STATUSES.has(status) && status !== "forfeited";
 
 function Highlights({ frame }: { frame: OverlayFrame }): ReactNode {
   const hl = frame.faces.cricket?.highlights ?? null;
@@ -56,7 +59,7 @@ export function ResultCard({ frame }: { frame: OverlayFrame }): ReactNode {
 
   const word = model.header.context;
   const noResultLine = msg("matchCentre.result.no_result");
-  const noResult = live.outcome?.kind === "no_result" || NO_RESULT_STATUSES.has(live.status);
+  const noResult = live.outcome?.kind === "no_result" || isNoResultStatus(live.status);
   const headline = ladder !== null ? ladder[Math.min(rung, 2)]! : noResult ? noResultLine : word !== "" ? word : msg("overlay.slate.endedHeadline");
   const kicker = ladder === null && noResult && word !== "" ? word : null;
 

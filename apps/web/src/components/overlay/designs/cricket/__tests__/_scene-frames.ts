@@ -129,9 +129,11 @@ export function resultFrame(opts: SceneOpts & { phase?: ProgrammePhaseWire | nul
   return frame;
 }
 
-/** An ended fixture with no verdict: `status` abandoned / cancelled / needs_decision, `outcome` as given (default none). */
+/** An ended fixture with no verdict: `status` abandoned / cancelled / needs_decision, `outcome` as given (default none).
+ *  `forfeited` is the third void status the model reads; it carries a verdict in real data, so only a test of what the card
+ *  does NOT call a no-result passes it without one. */
 export function voidFrame(
-  status: "abandoned" | "cancelled" | "needs_decision",
+  status: "abandoned" | "cancelled" | "needs_decision" | "forfeited",
   outcome: unknown = null,
   opts: SceneOpts = {},
 ): OverlayFrame {

@@ -495,6 +495,25 @@ describe("Result (Option A): the ladder's headline, both totals, the highlights"
     }
     expect(checked).toBe(3);
   });
+
+  it("a forfeit is not a no-result: the card never says 'no result' for the third void status, only for the two that have none", () => {
+    // `OVERLAY_VOID_STATUSES` is cancelled / abandoned / forfeited; the card derives its no-result set from it MINUS the forfeit
+    // (which holds an award, a verdict). A set typed as the whole list would draw the no-result line over a forfeit's own word.
+    const line = EN["matchCentre.result.no_result"]!;
+    const cases: [string, "abandoned" | "cancelled" | "forfeited", boolean][] = [
+      ["abandoned", "abandoned", true],
+      ["cancelled", "cancelled", true],
+      ["forfeited", "forfeited", false],
+    ];
+    let checked = 0;
+    for (const [name, status, isNoResult] of cases) {
+      const headline = textOf(oneByTestId(plateOf(draw(voidFrame(status))), "cricket-scene-headline"));
+      if (isNoResult) expect(headline, `${name}: the no-result line`).toBe(line);
+      else expect(headline, `${name}: not the no-result line`).not.toBe(line);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every void status drawn").toBe(cases.length);
+  });
 });
 
 // =====================================================================================================================
