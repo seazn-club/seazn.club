@@ -19,8 +19,12 @@ import type { SportDesign } from "../designs/types";
 
 const H = vi.hoisted(() => ({
   probeBox: { x: 1380, y: 54, width: 480, height: 600 },
-  // Every design declares its two sponsor slots (spec 2026-10-27 §3.5) — here clear of the probe's box, left side.
-  probeSlots: { lower_third: { x: 60, y: 810, width: 1000, height: 120 }, banner: { x: 96, y: 228, width: 560, height: 480 } },
+  // Every design declares a sponsor slot per look (spec 2026-10-27 §3.5; T4's `chip`) — here clear of the probe's box, left side.
+  probeSlots: {
+    lower_third: { x: 60, y: 810, width: 1000, height: 120 },
+    banner: { x: 96, y: 228, width: 560, height: 480 },
+    chip: { x: 60, y: 834, width: 560, height: 96 },
+  },
   /** The one sport the probe is registered for. */
   sport: "badminton",
 }));
