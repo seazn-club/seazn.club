@@ -3,7 +3,7 @@ import { withTenant } from "@/lib/db";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "../level-seat";
 import { isLegacyForfeitWin, isOneLossForfeit } from "../fed-seats";
 import { completionEngineStatus } from "../recorded-abandon";
-import { EngineError, type MatchOutcome } from "@seazn/engine/core";
+import { EngineError, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import {
   SETTLED_FIXTURE_STATUSES,
   completeBracketStage,
@@ -83,7 +83,7 @@ export function bracketWinnerLoser(
   home: string | null,
   away: string | null,
   /** Required: a caller that omits it would read a double elimination's one-loss forfeit as a knockout's walkover. */
-  stageKind: string,
+  stageKind: StageKind,
 ): { winner?: string; loser?: string; walkedOver?: "loser" | "both" } {
   if (!outcome) return {};
   const o = outcome as MatchOutcome;
@@ -125,7 +125,7 @@ export function bracketWinnerLoser(
 // thirdPlace fixture is never the decider, full stop.
 function toBracketFixture(
   f: FixtureRow,
-  stageKind: string,
+  stageKind: StageKind,
   seatsOf: (fixtureId: string) => readonly [string | null, string | null] | null,
   /** The stage's winners'-side round count (`laneDepthOf`): the engine's round is 0-based per lane (C5/C9). */
   laneDepth: number,

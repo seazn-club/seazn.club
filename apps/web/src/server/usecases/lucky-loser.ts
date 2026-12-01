@@ -57,6 +57,8 @@ export async function luckyLoserPool(tx: Tx, sourceStageId: string, qualifiers: 
   const out = new Map<string, Omit<LuckyCandidate, "seed">>();
   const thirdPlaceWinners: string[] = [];
   for (const line of lines) {
+    // Only `winner` and `loser` are read, and the stage kind changes neither (it moves `walkedOver` alone), so a source of any bracket
+    // kind is read the same under "knockout" (see knockout-cut-drift.ts's header).
     const { winner, loser } = bracketWinnerLoser(line.outcome, line.home_entrant_id, line.away_entrant_id, "knockout");
     if (line.third_place) {
       if (winner !== undefined) thirdPlaceWinners.push(winner);

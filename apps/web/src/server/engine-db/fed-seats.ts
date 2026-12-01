@@ -1,5 +1,5 @@
 import "server-only";
-import { advancesNobody, type AwardReason, type MatchOutcome } from "@seazn/engine/core";
+import { advancesNobody, type AwardReason, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { msg } from "@/lib/messages";
@@ -13,6 +13,7 @@ import {
 import { boardRoundCodes, type RoundCodeFixture } from "@/components/v2/board/round-codes";
 import { clearAwardedMatchState, writeAwardedMatchState } from "./awarded-state";
 import { knockoutRefusal } from "@/server/usecases/knockout-refusal";
+import { parseStageKind } from "./competition/kinds";
 
 // OWNER RULING 2026-09-23 — a write that takes back a knockout decision takes
 // back the names that decision advanced.
@@ -70,7 +71,7 @@ interface Node {
   id: string;
   stage_id: string;
   /** The stage's kind: a forfeit loser's loser edge is read by it (`isOneLossForfeit`, X-DE-13). */
-  kind: string;
+  kind: StageKind;
   round_no: number;
   seq_in_round: number;
   home_entrant_id: string | null;
@@ -137,7 +138,7 @@ const DE_REASON_IS_ONE_LOSS: Record<AwardReason, boolean> = {
  *
  *  A reason is read from the AWARD itself, never from the loser's current status: an entrant who forfeited once and withdrew later
  *  dropped once. An award with no loser to send (a bye, or a pre-W2b award naming only its winner) is no one-loss forfeit. */
-export function isOneLossForfeit(outcome: unknown, stageKind: string): boolean {
+export function isOneLossForfeit(outcome: unknown, stageKind: StageKind): boolean {
   if (stageKind !== "double_elim") return false;
   const o = outcome as { kind?: string; method?: string; loser?: unknown; reason?: unknown } | null | undefined;
   if (isLegacyForfeitWin(o)) return true;
@@ -153,7 +154,7 @@ export function isOneLossForfeit(outcome: unknown, stageKind: string): boolean {
  *  forfeit win - EXCEPT a forfeit that is ONE loss in a double elimination (`isOneLossForfeit`), whose loser drops. `advancingSides`
  *  sends nobody down a killed edge, and the cascade reads it as a dead feeder (usecases/stages/bracket-seats.ts
  *  `loserFeederIsDead`, which reads this). */
-export function killsLoserEdge(outcome: unknown, stageKind: string): boolean {
+export function killsLoserEdge(outcome: unknown, stageKind: StageKind): boolean {
   const o = outcome as { kind?: string; method?: string } | null | undefined;
   return (o?.kind === "award" || isLegacyForfeitWin(o)) && !isOneLossForfeit(outcome, stageKind);
 }
@@ -165,7 +166,7 @@ interface TakenBack {
   loser: string | undefined;
   loserKilled: boolean;
 }
-function takenBack(outcome: unknown, stageKind: string): TakenBack {
+function takenBack(outcome: unknown, stageKind: StageKind): TakenBack {
   return { ...advancingSides(outcome, stageKind), loserKilled: killsLoserEdge(outcome, stageKind) };
 }
 
@@ -180,7 +181,7 @@ function takenBack(outcome: unknown, stageKind: string): TakenBack {
  *  - `double_walkover` — nobody (`advancesNobody`, X-DW-2): both sides are out.
  *  `onDecided` (usecases/scoring.ts) fills from exactly this, so the un-fill can never disagree with the fill about
  *  who advanced. No outcome, nobody. `stageKind` is required so a new caller cannot read as a knockout by omission. */
-export function advancingSides(outcome: unknown, stageKind: string): { winner: string | undefined; loser: string | undefined } {
+export function advancingSides(outcome: unknown, stageKind: StageKind): { winner: string | undefined; loser: string | undefined } {
   if (outcome === null || outcome === undefined) return { winner: undefined, loser: undefined };
   const o = outcome as MatchOutcome;
   switch (o.kind) {
@@ -273,7 +274,7 @@ async function readNode(tx: Tx, id: string): Promise<Node | undefined> {
   // Imported lazily, as `departedOf` imports entrants: the predicate sits in usecases, ABOVE this file
   // (match-day-call → engine-db → append-event → here), and a static edge back up reorders the cycle's evaluation.
   const { fixtureCalledSql } = await import("@/server/usecases/fixture-started-sql");
-  const [n] = await tx<Node[]>`
+  const [n] = await tx<(Omit<Node, "kind"> & { kind: string })[]>`
     select f.id, f.stage_id, s.kind, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
            f.winner_to_fixture, f.winner_to_slot, f.loser_to_fixture, f.loser_to_slot,
            s.progression ->> 'timing' as timing, f.status, f.outcome,
@@ -285,7 +286,8 @@ async function readNode(tx: Tx, id: string): Promise<Node | undefined> {
            ${fixtureCalledSql(tx, "f")} as called
     from fixtures f join stages s on s.id = f.stage_id
     where f.id = ${id}`;
-  return n;
+  // The stage kind is read as a raw string; the readers below take the engine's StageKind, so a value the engine does not know fails loudly here.
+  return n === undefined ? undefined : { ...n, kind: parseStageKind(n.kind, n.stage_id) };
 }
 
 interface Edge {
@@ -475,7 +477,9 @@ async function planRelease(
       // reset and what IT killed revived) — or, when that next match was recorded, refused NEXT_MATCH_STARTED.
       //
       // Loop-F tidy 2: the same when the taken-back decision ITSELF left this LOSER edge dead — an award or a legacy
-      // forfeit win (X-DE-1, `killsLoserEdge`), or a departed loser (X-WD-5) — whoever lost. What sits on the seat was
+      // forfeit win whose loser is out of the stage (X-DE-1, `killsLoserEdge`: every forfeit in a knockout, and a double
+      // elimination's withdrawal or disqualification; a double elimination's walkover or retirement is ONE loss, X-DE-13, and
+      // dropped its loser instead), or a departed loser (X-WD-5) — whoever lost. What sits on the seat was
       // settled on that death: a cascade walkover over the stamped seat, or a cascade VOID when the line's other feed
       // was dead too (a void stamps nothing, so this seat may carry no stamp). Left alone, the replayed line's loser is
       // seated into that settled row — the abandoned void, or the bye award with both seats filled.
@@ -607,11 +611,12 @@ export async function releaseFedSeats(
   if (advancesNobody(before as MatchOutcome) && !advancesNobody(after as MatchOutcome | null)) return reviveDeadSeats(tx, fixtureId);
   // The stage's kind decides who a forfeit sends down the loser edge (X-DE-13): one small read, paid only by a write that takes a stored
   // decision back (a fixture with no stored decision returned above).
-  const [stage] = await tx<{ kind: string }[]>`
-    select s.kind from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId}`;
+  const [stage] = await tx<{ id: string; kind: string }[]>`
+    select s.id, s.kind from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId}`;
   if (!stage) return [];
-  const was = takenBack(before, stage.kind);
-  const now = takenBack(after, stage.kind);
+  const stageKind = parseStageKind(stage.kind, stage.id);
+  const was = takenBack(before, stageKind);
+  const now = takenBack(after, stageKind);
   // Loop-F tidy 2: the loser edge MOVED when the decision that left it dead (an award, a legacy forfeit win) is taken
   // back — `advancingSides` reads "nobody" down it both before and after, but the cascade settled its target on that
   // death, and the release must give that back (`planRelease`).

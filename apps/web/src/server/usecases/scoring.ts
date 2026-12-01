@@ -19,7 +19,7 @@ import { epochFloorOverrideOrOff, judgeEngineEpoch } from "./engine-epoch-overri
 import { appendEvent, replayOutcomeFor, resolveModule, rulesVersionNow } from "@/server/engine-db";
 import type { CascadeWriter } from "@/server/engine-db/append-event";
 import { recomputeStandings, type SnapshotCause } from "@/server/engine-db";
-import { PLACEMENT_REFRESH_KINDS, refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
+import { PLACEMENT_REFRESH_KINDS, parseStageKind, refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
 import { advancingSides, lockStageSeats } from "@/server/engine-db/fed-seats";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "@/server/engine-db/level-seat";
@@ -1186,7 +1186,7 @@ export async function onDecided(
     });
     // One reading of who advances, shared with the un-fill (fed-seats.ts), so
     // the two can never disagree about which name a decision put where.
-    const { winner, loser } = advancingSides(fixture.outcome, fixture.kind);
+    const { winner, loser } = advancingSides(fixture.outcome, parseStageKind(fixture.kind, fixture.stage_id));
     // Loop-F I-1: a DEPARTED winner (a void re-opened her line after she left, and she won it again) is never seated;
     // her seat is stamped dead as her withdrawal stamped it, and the cascade below walks her opponent over it.
     const winnerDeparted =
@@ -1258,7 +1258,7 @@ export async function onDecided(
         where id = ${fixture.stage_id}`;
     }
     // Ladder (Jul3/08 §6): the challenger taking the game takes the position — a walkover too. `advancingSides`
-    // sends no loser on for an `award` (a forfeit loser is out of a BRACKET, X-DE-1), but a ladder moves nobody to a
+    // sends no loser on for an `award` in a ladder (X-DE-1; only a double elimination's one-loss forfeit drops, X-DE-13), but a ladder moves nobody to a
     // seat: it swaps the two positions the award names. W2b X-WD-2: a holder who withdraws from a pending challenge
     // is walked over, and without this she kept the top of the ladder — a withdrawn champion. A bye names no loser.
     const ladderLoser =

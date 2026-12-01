@@ -6,7 +6,7 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { EngineError } from "@seazn/engine/core";
 import { carryDeltas, placementTable, progressionSize, type BracketFixture, type PoolTable, type ProgressionSpec, type SourceShape, type SourceTables, type StandingsRow } from "@seazn/engine/competition";
-import { parseExtKey, bracketWinnerLoser } from "@/server/engine-db/competition";
+import { parseExtKey, parseStageKind, bracketWinnerLoser } from "@/server/engine-db/competition";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "@/server/engine-db/level-seat";
 import { engineFixtureStatus as toBracketFixtureStatus } from "@/lib/fixture-engine-status";
 import { takeCutIssue } from "@/lib/field-cut-gate";
@@ -167,7 +167,7 @@ export async function loadBracketFixtures(tx: Tx, stageId: string): Promise<Brac
     const { bracket, thirdPlace } = parseExtKey(f.ext_key);
     // X-DE-13: the SAME mapping `toBracketFixture` makes (engine-db/competition/bracket-stage.ts), by the stage's own kind, so a double
     // elimination's one-loss forfeit reads as no walkover from either producer.
-    const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id, f.stage_kind);
+    const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id, parseStageKind(f.stage_kind, stageId));
     // W4 T12 (X-CH-4; review I-5): a final ruled joint reads as the engine's `jointWinners` row - the same mapping
     // `toBracketFixture` (engine-db/competition.ts) makes. The engine asks a joint row to be a final, which only it can be.
     const joint = f.joint_winners_at !== null;

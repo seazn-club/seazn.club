@@ -4,7 +4,7 @@
 // (`homeFrom` / `awayFrom`), so who meets whom is the engine's wiring, never a typed pairing. Places are the engine's
 // `bracketRanks`, the reading every bracket placement in the app goes through (engine-db/competition/bracket-stage.ts).
 // Round names are the product's own (`roundRole` -> `roundRoleLabel`, the one place a role becomes text).
-import { EngineError, FORFEIT_REASONS } from "@seazn/engine/core";
+import { EngineError, FORFEIT_REASONS, type StageKind } from "@seazn/engine/core";
 import { bracketRanks, roundRole, type BracketFixture, type BracketStage, type FinalPlace } from "@seazn/engine/competition";
 import type { BracketFixtureGen, GeneratedBracket } from "@seazn/engine/scheduling";
 import { builtinModules } from "@seazn/engine/sports";
@@ -277,8 +277,8 @@ export function offeredSweep(templateKey: string): { visited: number; offered: s
 /** The two readings of a forfeit the claim asks: who a stored decision sends onward, and whether it leaves its loser edge dead. Both are
  *  read by the STAGE's kind (X-DE-13), so the claim states the rule of the format its post is about. */
 export interface ForfeitRule {
-  advancingSides(outcome: unknown, stageKind: string): { winner: string | undefined; loser: string | undefined };
-  killsLoserEdge(outcome: unknown, stageKind: string): boolean;
+  advancingSides(outcome: unknown, stageKind: StageKind): { winner: string | undefined; loser: string | undefined };
+  killsLoserEdge(outcome: unknown, stageKind: StageKind): boolean;
 }
 const APP_FORFEIT_RULE: ForfeitRule = { advancingSides, killsLoserEdge };
 

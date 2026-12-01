@@ -5,8 +5,9 @@ import "server-only";
 // Cycle (entrants.ts imports this file): read only inside function bodies, never at module evaluation.
 import { DEPARTED_STATUSES } from "../entrants";
 import { feedsNextMatch } from "@/lib/bracket-next-match";
-import { advancesNobody, type MatchOutcome } from "@seazn/engine/core";
+import { advancesNobody, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import { killsLoserEdge, lockDivisionConfigShared, lockStageSeats } from "@/server/engine-db/fed-seats";
+import { parseStageKind } from "@/server/engine-db/competition/kinds";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { deadSeatLeaverSql } from "@/server/engine-db/system-bye-sql";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
@@ -203,12 +204,18 @@ function feederIsDead(f: {
  *      predicates must not drift, and a future change to what "settled and
  *      produced nobody" means then flows through both by construction.
  *
- *  (b) THE MATCH SETTLED AND PRODUCED A WINNER BUT NO LOSER — precisely an
- *      `award`, i.e. a walkover. `onDecided` takes `loser` only from
- *      `kind: "win"` (scoring.ts), while `winner` comes from `"win"` OR
- *      `"award"`. So a bye line is ALIVE as a winner feeder and DEAD as a
- *      loser feeder: the one row on which the two predicates deliberately
- *      disagree.
+ *  (b) THE MATCH SETTLED AND PRODUCED A WINNER BUT NO LOSER TO SEND — an
+ *      `award` (or a legacy forfeit win) whose loser is OUT of the stage.
+ *      `advancingSides` (fed-seats.ts, the fill `onDecided` makes) sends a
+ *      loser down the loser edge from a `win`, and from a forfeit only where
+ *      the forfeit is ONE loss in this kind of stage (`isOneLossForfeit`,
+ *      X-DE-13: a double elimination's walkover, retirement and legacy
+ *      forfeit win DROP their loser, so that edge is NOT dead). Every other
+ *      forfeit - every reason in a knockout, a double elimination's
+ *      withdrawal and disqualification - sends no loser (`killsLoserEdge`
+ *      is the one reading, by `stageKind`), and a bye never names one. So a
+ *      bye line is ALIVE as a winner feeder and DEAD as a loser feeder: the
+ *      row on which the two predicates deliberately disagree.
  *
  *  `draw`, `tie` and `no_result` produce no loser either, and are deliberately
  *  NOT dead here. Under the 2026-09-21 ruling a match that was played and
@@ -227,13 +234,13 @@ function loserFeederIsDead(
     has_active_abandon: boolean;
     loser_withdrawn: boolean;
   },
-  stageKind: string,
+  stageKind: StageKind,
 ): boolean {
   if (feederIsDead(f)) return true;
   // W2b X-WD-5: a withdrawn entrant is never seated on a loser edge — a settle on a LEGACY held line (plan PF-8a)
   // names her as its loser; `onDecided` does not seat her, and her seat is dead here so the opponent walks over it.
   if (f.loser_withdrawn) return true;
-  // W2b X-DE-1: a forfeit loser is out of the tournament — an `award` names no loser to send on, and neither does a
+  // W2b X-DE-1: a forfeit loser is out of the tournament, with ONE exception - an `award` sends no loser on, and neither does a
   // legacy chess forfeit win — fed-seats.ts `killsLoserEdge`, the one reading the un-fill releases the edge from too
   // (loop-F tidy 2), beside `advancingSides`, which fills from it. X-DE-13: in a DOUBLE ELIMINATION a walkover or a retirement is one
   // loss, so its loser DROPPED down this edge and the seat is not dead (the stage kind is the reading's, `isOneLossForfeit`).
@@ -256,7 +263,7 @@ interface FeederEdge {
   via: "winner" | "loser";
 }
 
-function seatFeederIsDead(e: FeederEdge | undefined, stageKind: string): boolean {
+function seatFeederIsDead(e: FeederEdge | undefined, stageKind: StageKind): boolean {
   if (!e) return false;
   return e.via === "winner" ? feederIsDead(e.row) : loserFeederIsDead(e.row, stageKind);
 }
@@ -267,7 +274,7 @@ function seatFeederIsDead(e: FeederEdge | undefined, stageKind: string): boolean
  *  A line whose two seats are both dead this way had every side withdraw, which is a double walkover (X-WD-4), not a
  *  void. Any other dead feeder — a void, a cancelled line, a forfeit loser (but a third-place line's: ruling A, below), and a RECORDED double walkover (its
  *  `core.forfeit{by:"both"}` behind it: nobody withdrew, the plan's Review Focus 1 voids that line) — keeps the void. */
-function seatDeparted(bye: boolean, e: FeederEdge | undefined, stageKind: string, thirdPlace = false): boolean {
+function seatDeparted(bye: boolean, e: FeederEdge | undefined, stageKind: StageKind, thirdPlace = false): boolean {
   if (bye || (e !== undefined && e.via === "winner" && e.row.departed_walkover)) return true;
   // B4 M-1 (X-TP-7): a third-place line's seat is fed by a semi-final's LOSER. When that loser withdrew (the semi was a walkover
   // for her opponent), the seat is dead through departure too - the line is a double walkover, not a void.
@@ -473,7 +480,7 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
   // is made in the kind of stage it is about. One small read per call; a stage that is not there has no rows to settle.
   const [stage] = await tx<{ kind: string }[]>`select kind from stages where id = ${stageId}`;
   if (stage === undefined) return [];
-  const stageKind = stage.kind;
+  const stageKind = parseStageKind(stage.kind, stageId);
   const touched = new Set<string>();
   for (let pass = 0; pass < MAX_CASCADE_PASSES; pass++) {
     const rows = await tx<SeatRow[]>`

@@ -151,7 +151,28 @@ describe("X-DE-13 the stage-kind split: a forfeit's reason decides the loser edg
     // a knockout never reads the reason: today's reading for every reason, whatever it says
     expect(advancingSides(bogus, "knockout")).toEqual({ winner: "h", loser: undefined });
   });
-  it("the kind is required: a caller that omits it does not compile (and so cannot read as a knockout by omission)", () => {
+  it("a pre-W2b award (no loser, no reason) keeps today's reading in EVERY kind, double elimination included: no loser to send, the loser edge dead", () => {
+    // Nothing recorded who lost, so nothing can drop (a stored row from before W2b, review of fix round 1): the three readers agree, and none of them
+    // reads a reason that is not there (an undeclared reason THROWS in `isOneLossForfeit`, so reaching the reason table would fail this test).
+    const old = { kind: "award", winner: "h" };
+    let checked = 0;
+    for (const kind of BRACKET_STAGE_KINDS) {
+      expect(advancingSides(old, kind), kind).toEqual({ winner: "h", loser: undefined });
+      expect(killsLoserEdge(old, kind), kind).toBe(true);
+      expect(bracketWinnerLoser(old, "h", "a", kind), kind).toEqual({ winner: "h", loser: "a", walkedOver: "loser" });
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every bracket kind was read").toBe(BRACKET_STAGE_KINDS.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+  it("the kind is required and is the engine's StageKind: a caller that omits it, or names a kind the engine does not have, does not compile", () => {
+    // @ts-expect-error a kind the engine does not declare (a typo fails closed, never reads as some other kind)
+    const typo = () => advancingSides({ kind: "award", winner: "h", loser: "a", reason: "walkover" }, "double-elim");
+    // @ts-expect-error a kind the engine does not declare
+    const typoKills = () => killsLoserEdge({ kind: "award", winner: "h", loser: "a", reason: "walkover" }, "doubleelim");
+    // @ts-expect-error a kind the engine does not declare
+    const typoRow = () => bracketWinnerLoser({ kind: "award", winner: "h", loser: "a", reason: "walkover" }, "h", "a", "DOUBLE_ELIM");
+    expect([typeof typo, typeof typoKills, typeof typoRow]).toEqual(["function", "function", "function"]);
     // @ts-expect-error stageKind is required
     const adv = () => advancingSides({ kind: "award", winner: "h", loser: "a", reason: "walkover" });
     // @ts-expect-error stageKind is required

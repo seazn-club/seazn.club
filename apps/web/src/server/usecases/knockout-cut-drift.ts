@@ -37,9 +37,13 @@ export type { KnockoutCutDrift };
 
 type Tx = postgres.TransactionSql;
 
-// X-DE-13: `bracketWinnerLoser` reads a forfeit by the stage's kind, and this module reads a KNOCKOUT source only (the desk warning is
-// knockout-only; a double elimination's cut gets no drift warning - a follow-up named in W6 app B Task 3), so every call below passes
-// "knockout" and a forfeit loser here is out, as it always was.
+// X-DE-13: `bracketWinnerLoser` reads a forfeit by the stage's kind, and every call below passes "knockout". The DESK WARNING
+// (`getKnockoutCutDrift`) is knockout-only (a double elimination's cut gets no drift warning - a follow-up named in W6 app B Task 3),
+// but `provenBy` / `slateStands` are NOT: `seed-stale.ts` `correctBracketDependent` asks them about any bracket source, a double
+// elimination included. The literal is value-neutral there: this module reads only the row's `winner` and `loser`, and the kind
+// changes one field of `bracketWinnerLoser`'s answer, `walkedOver` (a forfeit loser's `loser` is named whether it dropped or is out;
+// double-walkover-seating.test.ts "every bracket kind x every forfeit reason" pins winner and loser in every cell), so a double
+// elimination source is proven by the same winners and losers it would be under its own kind.
 
 /** A `timing: "setup"` stage drawing from a knockout: what these reads need of it. */
 export interface BracketDependent {
