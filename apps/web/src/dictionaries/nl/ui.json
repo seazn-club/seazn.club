@@ -8534,7 +8534,7 @@
   "matchDay.free.loading": "Wedstrijden zoeken die hier kunnen beginnen…",
   "matchDay.free.failed": "De wedstrijden voor deze baan konden niet worden geladen.",
   "matchDay.free.retry": "Opnieuw proberen",
-  "matchDay.inUse.body": "Een andere competitie heeft een wedstrijd op deze baan. Hij is hier pas te gebruiken als die wedstrijd voorbij is.",
+  "matchDay.inUse.body": "Een andere competitie gebruikt deze baan. Hij is hier pas te gebruiken als de baan vrij is.",
   "matchDay.queue.title": "Hierna hier",
   "matchDay.queue.empty": "Er staat hier vandaag niets meer gepland.",
   "matchDay.queue.estimate": "~{time}",

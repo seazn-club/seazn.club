@@ -8534,7 +8534,7 @@
   "matchDay.free.loading": "Recherche des matchs qui pourraient commencer ici…",
   "matchDay.free.failed": "Impossible de charger les matchs de ce terrain.",
   "matchDay.free.retry": "Réessayer",
-  "matchDay.inUse.body": "Une autre compétition a un match sur ce terrain. Il ne peut pas être utilisé d'ici avant la fin de ce match.",
+  "matchDay.inUse.body": "Une autre compétition utilise ce terrain. Il ne peut pas être utilisé d'ici tant qu'il n'est pas libre.",
   "matchDay.queue.title": "Ensuite ici",
   "matchDay.queue.empty": "Rien d'autre n'est prévu ici aujourd'hui.",
   "matchDay.queue.estimate": "~{time}",

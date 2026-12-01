@@ -8534,7 +8534,7 @@
   "matchDay.free.loading": "Finding matches that could start here…",
   "matchDay.free.failed": "Couldn't load the matches for this court.",
   "matchDay.free.retry": "Try again",
-  "matchDay.inUse.body": "Another competition has a match on this court. It can't be used from here until that match ends.",
+  "matchDay.inUse.body": "Another competition is using this court. It can't be used from here until the court is free.",
   "matchDay.queue.title": "Up next here",
   "matchDay.queue.empty": "Nothing else is planned here today.",
   "matchDay.queue.estimate": "~{time}",

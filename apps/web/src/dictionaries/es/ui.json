@@ -8534,7 +8534,7 @@
   "matchDay.free.loading": "Buscando partidos que podrían empezar aquí…",
   "matchDay.free.failed": "No se pudieron cargar los partidos de esta pista.",
   "matchDay.free.retry": "Reintentar",
-  "matchDay.inUse.body": "Otra competición tiene un partido en esta pista. No se puede usar desde aquí hasta que ese partido termine.",
+  "matchDay.inUse.body": "Otra competición está usando esta pista. No se puede usar desde aquí hasta que la pista quede libre.",
   "matchDay.queue.title": "Lo siguiente aquí",
   "matchDay.queue.empty": "No hay nada más previsto aquí hoy.",
   "matchDay.queue.estimate": "~{time}",
