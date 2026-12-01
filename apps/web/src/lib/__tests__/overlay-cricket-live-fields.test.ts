@@ -102,7 +102,17 @@ describe("the live block's new fields, as the engine states them", () => {
     const sc = l.scorecard();
     expect(sc.band, "premise: the ledger is band 2").toBe(2);
     expect(sc.innings[0]!.batting.map((x) => [x.fours, x.sixes]), "premise: band 2's line states no boundaries").toEqual([[null, null]]);
-    expect(sc.live?.striker ?? null, "premise: the open innings names no striker").toBeNull();
+    // T5 review m3: the summary CLOSES innings 1 (a band-2 innings is closed by its summary), so the engine states no live
+    // innings at all — said under its real name, not as "no striker in an open innings".
+    expect(sc.innings[0]!.closed, "premise: the summary closed innings 1").toBe(true);
+    expect(sc.live, "premise: the engine states no live innings").toBeNull();
+    // And the assumption that a band-2 line can never sit under a live crease is the ENGINE's refusal, reached: a player
+    // line for an open ball-by-ball innings is refused, so no band-2 null can reach a batter at the crease.
+    const open = new CricketLedger({ ballsPerInnings: 12, minOversForResult: 1 });
+    open.ball();
+    expect(open.scorecard().live, "premise: innings 1 is open").not.toBeNull();
+    open.push("cricket.player.line", { innings: 1, person: "H-1", batting: { runs: 0, balls: 1 } });
+    expect(() => open.state(), "the engine refuses a line for an open innings").toThrow(/is not a closed innings/);
     const live = liveFromScorecard(sc, idAsName);
     expect(live?.batters ?? [], "no batter at the crease, so none carries a boundary count").toEqual([]);
   });
