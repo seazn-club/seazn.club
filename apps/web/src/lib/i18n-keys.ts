@@ -5268,6 +5268,7 @@ export type DictionaryKey =
   | "overlay.slate.warmingHeadlineVs"
   | "overlay.slate.warmingLineTossPending"
   | "overlay.sponsor.presentedBy"
+  | "overlay.sponsor.titleSponsor"
   | "overlay.status.abandoned"
   | "overlay.status.cancelled"
   | "overlay.status.forfeited"
