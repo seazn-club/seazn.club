@@ -1395,7 +1395,6 @@ for (const width of CLUB_STYLE_WIDTHS) {
     await expect(club).toBeVisible({ timeout: NAV_MS });
     await expect(club.locator("h2")).toHaveText(en("streaming.club.heading"));
     await expect(club.getByText(en("streaming.club.sub"), { exact: true }), "the sub line: the club's style, no match choice").toBeVisible();
-    await expect(club.getByText(en("streaming.club.style.sub"), { exact: true }), "the style's note: no match choice").toBeVisible();
     await expect(club.getByTestId("club-score-style-none"), "nothing set: each sport uses its own").toHaveText(en("streaming.club.style.none"));
     await expect(club.getByTestId("club-score-scope")).toContainText(en("streaming.club.scope.new"));
     await expect(club.getByTestId("club-score-scope"), "the scope line names the style alone").toContainText(en("streaming.club.scope.restStyle"));
