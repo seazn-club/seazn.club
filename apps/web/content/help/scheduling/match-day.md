@@ -55,9 +55,9 @@ A Viewer sees only the reason, for example **Birch Lane is on Court 1** or **Bir
 > **Example**
 > A team match from July was started and never given a result, and Birch Lane played in it. Every later match of Birch Lane's is greyed out and reads **In 1 unfinished match · since 14 Jul**. You select **Show**, then **Open**, and on the match's page you open **Match actions**, select **Abandon…** and give a reason. Back on Match Day you select the court again, and the match has its **Call to** button.
 
-To free the player or the court, every match in the list has to be finished or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
+To free the player or the court, every match in the list has to be finished, settled or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
 
-A match in an archived division or an archived competition holds no player and no court, and it cannot be called. So [archiving](/help/divisions/archive) a division or a competition also frees whatever its unfinished matches were holding.
+A match in an archived division or an archived competition holds no player and no court, and it cannot be called. So [archiving](/help/divisions/archive) a division or a competition also frees whatever its unfinished matches were holding. Restoring it brings those holds back, so a match left in play holds its players and court again.
 
 ## Closed courts and warnings
 

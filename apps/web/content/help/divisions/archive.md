@@ -11,9 +11,13 @@ You can archive a division to hide it, or delete one that never started. Both li
 
 **Archive division** hides the division from your console and the public site. Nothing is destroyed. A confirm box asks you to choose **Archive division** again. You do not type anything.
 
+On [Match Day](/help/scheduling/match-day#what-is-holding-a-match-or-a-court), archiving a division, or the competition it belongs to, frees the players and courts its unfinished matches were holding, and its matches can no longer be called.
+
 Archive is refused while registration is open for the division. The message says to close registration first, then archive it.
 
 To bring a division back, open the competition's **Settings** tab and choose the **Archived** tab, which shows a count in brackets. The list shows each archived division with **Restore** and **Purge…**, and says restore brings everything back exactly as it was. Restoring checks your plan's division limit again, so it can be refused when the competition is full.
+
+Restoring a division, or moving its competition's **Status** off **archived**, brings its matches back on Match Day: a match left in play holds its players and court again, and its matches can be called again.
 
 ![The Archived divisions list in a competition's settings, with Restore and Purge buttons on each row](/help/divisions/archived-divisions.webp "Archived divisions, each with Restore and Purge")
 
