@@ -276,12 +276,21 @@ describe("the marketing strip keeps the cricket design's look (cricket.css is th
     const strip = gradient(declared(cricket, ".cx-strip", "background"));
     same(strip[0]!, token("--cx-strip-a"), "strip top");
     same(strip[1]!, token("--cx-strip-b"), "strip bottom");
+    // the Stream-ended scene's score boxes and its one line: the design's own lavender, box ink and rule, the line in capitals
+    same(declared(cricket, ".cx-sn-fig", "color"), declared(product, ".mkp-cx-fig", "color"), "scene figure");
+    same(declared(cricket, ".cx-sn-fig span", "color"), declared(product, ".mkp-cx-fig span", "color"), "scene figure's overs");
+    same(declared(cricket, ".cx-sn-line", "color"), declared(product, ".mkp-cx-boxes ~ .mkp-cx-line", "color"), "scene line");
+    same(declared(cricket, ".cx-sn-line", "text-transform"), declared(product, ".mkp-cx-boxes ~ .mkp-cx-line", "text-transform"), "scene line in capitals");
+    same(declared(cricket, ".cx-sn-box", "background"), declared(product, ".mkp-cx-box", "background"), "scene box ink");
+    same(declared(cricket, ".cx-sn-box", "border-top").split(/\s+/).at(-1)!, declared(product, ".mkp-cx-box", "border-top").split(/\s+/).at(-1)!, "scene box rule");
+    same(declared(cricket, ".cx-sn-box[data-led=\"true\"]", "border-top-color"), token("--cx-lime"), "the leading box's rule is the lime");
+    same(declared(cricket, ".cx-sn--reconnecting .cx-sn-line", "color"), token("--cx-cream"), "the Reconnecting line is cream");
     // the two scene tiles' colours are the design's fallback pair (scene-parts.tsx), not a pair typed twice
     const sceneParts = fs.readFileSync(path.join(src, "components/overlay/designs/cricket/scene-parts.tsx"), "utf8");
     const pair = /FALLBACK_TILE\s*=\s*\[\s*"(#[0-9a-f]{6})",\s*"(#[0-9a-f]{6})"\s*\]/i.exec(sceneParts)!;
     expect([...TILE]).toEqual([pair[1], pair[2]]);
     checked += 2;
-    expect(checked).toBeGreaterThanOrEqual(17);
+    expect(checked).toBeGreaterThanOrEqual(25);
   });
 
   it("the geometry is the design's canvas px, scaled: the strip, the plate, the rows, the chips, the banner", () => {
