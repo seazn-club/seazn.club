@@ -30,6 +30,7 @@ import { CaptureOverlayTitle, OVERLAY_TITLE_HOLD_MS, OVERLAY_TITLE_PREFIX } from
 import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
 import { sceneOfMomentId } from "../src/lib/sponsor-moment-id";
 import { SCENE_CAROUSEL_MS } from "../src/lib/sponsor-plan";
+import { ALIVE_EVERY_MS } from "../src/components/overlay/live/overlay-health";
 import { SPONSOR_CAROUSEL_SCENES } from "../src/components/overlay/overlay-scenes";
 
 const EMPTY_JAR = { cookies: [], origins: [] };
@@ -42,6 +43,16 @@ const SHOWING_BUDGET_MS = LOAD_MS + SCENE_CAROUSEL_MS + 30_000;
 type TitleAt = { t: number; title: string };
 /** A timer may fire a hair before the page's own clock reads the hold out; nothing near the 15-56 ms of the defect. */
 const HOLD_SLACK_MS = 10;
+/** The steady-state floor: card words the title must have held and moved on from (the first showing's `card-on` and its end). */
+const MIN_HELD_WORDS = 2;
+/** A word's hold is only readable once a later word replaced it, and the page writes one at least every `ALIVE_EVERY_MS`. */
+const END_WORD_MS = 15_000 + ALIVE_EVERY_MS;
+/** The words of the contract a later word replaced, from `from` on: the ones whose hold can be measured. */
+const heldWordsFrom = (seen: readonly TitleAt[], from: number): number => {
+  let n = 0;
+  for (let i = from; i + 1 < seen.length; i++) if (CaptureOverlayTitle.safeParse(seen[i]!.title).success) n++;
+  return n;
+};
 
 type Airing = { moment_id: string; writer: string; source: string; break_kind: string | null; sponsor_id: string | null; ended_at: Date | null; cut_short: boolean };
 
@@ -153,13 +164,17 @@ test("the phone's overlay page, served, writes card-on and card-off into its tit
     const on = `${OVERLAY_TITLE_PREFIX}card-on:${first.moment_id}`;
     const off = `${OVERLAY_TITLE_PREFIX}card-off:${first.moment_id}`;
     const ends = (ws: readonly string[], from: number): number => ws.findIndex((t, i) => i > from && (t === off || (t.startsWith(`${OVERLAY_TITLE_PREFIX}card-on:`) && t !== on)));
+    // The wait is for EXACTLY what the assertions below read: the end after the card-on, AND `MIN_HELD_WORDS` words a later word
+    // has replaced (the end word itself counts only once a successor exists, so waiting for the end alone raced the floor: the
+    // end was the last title and `held` read 1, 2026-12-01, flaky on the first attempt of the head's specs run).
     const endedOnPhone = async (): Promise<boolean> => {
-      const ws = await titles();
+      const seen = await timeline();
+      const ws = seen.map((x) => x.title);
       const at = ws.indexOf(on);
-      return at >= 0 && ends(ws, at) > at;
+      return at >= 0 && ends(ws, at) > at && heldWordsFrom(seen, at) >= MIN_HELD_WORDS;
     };
     try {
-      await expect.poll(endedOnPhone, { message: "the closed showing's end reached the title (its card-off, or the next card-on)", timeout: 15_000 }).toBe(true);
+      await expect.poll(endedOnPhone, { message: "the closed showing's end reached the title (its card-off, or the next card-on) and a later word replaced it", timeout: END_WORD_MS }).toBe(true);
     } catch (err) {
       // The title the page held and when, so a red names the broken half (a card word never written, or written and overwritten).
       throw new Error(`${(err as Error).message}\n  wanted: ${on}, then ${off} or a later card-on\n  timeline: ${JSON.stringify(await timeline())}\n  first row: ${JSON.stringify(first)}`);
@@ -190,7 +205,7 @@ test("the phone's overlay page, served, writes card-on and card-off into its tit
       expect(seen[i + 1]!.t - seen[i]!.t, `${seen[i]!.title} held`).toBeGreaterThanOrEqual(OVERLAY_TITLE_HOLD_MS - HOLD_SLACK_MS);
       held++;
     }
-    expect(held, "anti-vacuity: held words checked").toBeGreaterThanOrEqual(2);
+    expect(held, "anti-vacuity: held words checked").toBeGreaterThanOrEqual(MIN_HELD_WORDS);
 
     // THE REQUESTS: answered 200 with the page's key as Bearer, and nothing refused.
     expect(airingPosts.length, "anti-vacuity: the page POSTed").toBeGreaterThanOrEqual(2);
