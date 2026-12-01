@@ -36,6 +36,8 @@ const F = vi.hoisted(() => ({
   window: false,
   /** `loadFixtureSponsorPlan` rejects once. */
   plan: false,
+  /** `deriveCricketScorecard` throws once (load-fell-back's L6: the cricket bundle's catch). */
+  scorecard: false,
   /** Every fault that was REACHED, in order. */
   fired: [] as string[],
   /** The namespace of every fold the loader asked the cache for. */
@@ -92,6 +94,22 @@ vi.mock("@/server/sponsors/assign", async (importOriginal) => {
   };
 });
 
+// The cricket scorecard, passed through untouched except for one throw (the loader's cricket-bundle catch: L6).
+vi.mock("@seazn/engine/sports/cricket", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@seazn/engine/sports/cricket")>();
+  return {
+    ...actual,
+    deriveCricketScorecard: (...args: Parameters<typeof actual.deriveCricketScorecard>) => {
+      if (F.scorecard) {
+        F.scorecard = false;
+        F.fired.push("scorecard");
+        throw new Error("the scorecard failed");
+      }
+      return actual.deriveCricketScorecard(...args);
+    },
+  };
+});
+
 import type { ReactElement } from "react";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -119,7 +137,8 @@ import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { broadcast, publishFixtureUpdate, sponsorsMessage } from "@/lib/realtime";
 import { momentsFor, MOMENT_RULES, sponsorMoments } from "@/lib/overlay-moments";
-import { endOfOverSeq } from "@/lib/overlay-end-of-over";
+import { BATTER_CARD_HOLD_MS, INNINGS_CARD_HOLD_MS, endOfOverSeq } from "@/lib/overlay-end-of-over";
+import { batterCardPosition } from "@/lib/overlay-cricket-cards";
 import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
@@ -133,11 +152,12 @@ import { insertStreamCode } from "@/server/relay/secret-columns";
 import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OverlayMomentSlab } from "../overlay-moment";
-import { SponsorCardView } from "../sponsor-card";
 import { designFor } from "../designs";
+import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import { expandDesigns, frameOf } from "./_design-tree";
+import { byTestId, textOf } from "../designs/cricket/__tests__/_markup";
+import { cricketMarkup, domKey, domOf, frameFor, type CardKind, type CricketDom } from "./_r40-cricket-dom";
 import { realPathHarness, type RealPath } from "./_live-harness";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -181,9 +201,13 @@ const OVER_END_SIZE = (() => {
 const SPONSOR_HOLD_MS = SPONSOR_HOLD_MS_BY_SIZE[OVER_END_SIZE];
 const SPONSOR_MS = beatMs(SPONSOR_HOLD_MS);
 
-/** The longest thing the queue can have to say after one write that closes an over with a wicket: the slab's two beats, the
- *  card and the sponsor behind it. A row that waits for quiet waits this long at most. */
-const RUN_MS = 2 * SLAB_BEAT_MS + OVER_CARD_MS + SPONSOR_MS;
+/** The batter card and the innings card, each one beat of the hold its producer declares (`overlay-end-of-over.ts`). */
+const BATTER_CARD_MS = beatMs(BATTER_CARD_HOLD_MS);
+const INNINGS_CARD_MS = beatMs(INNINGS_CARD_HOLD_MS);
+/** The longest thing the queue can have to say after one write: the slab's two beats, the batter's card, the over's card, the
+ *  innings card and the sponsor behind them (a wicket that closes an over and an innings). A row that waits for quiet waits
+ *  this long at most. */
+const RUN_MS = 2 * SLAB_BEAT_MS + BATTER_CARD_MS + OVER_CARD_MS + INNINGS_CARD_MS + SPONSOR_MS;
 /** How long a row watches for something that must NOT happen: a full run, and one more slab beat besides. */
 const QUIET_MS = RUN_MS + SLAB_BEAT_MS;
 /** The sampler's step while something is on air (a phase lasts at least a fold, so no phase is missed) and while idle. */
@@ -243,6 +267,7 @@ beforeEach(() => {
   F.fold = null;
   F.window = false;
   F.plan = false;
+  F.scorecard = false;
   F.fired = [];
   F.keys = [];
   restoreSecret = ensureRelaySecret();
@@ -360,7 +385,11 @@ interface Rig {
 /** A T20 side: eleven, so up to ten wickets can fall in a row's ledger. */
 const CRICKET_PERSONS = cricket.configSchema.parse(cricket.variants.t20).playersPerSide;
 
-async function seedRig(sportKey: string, variantKey: string, opts: { persons?: number; sponsors?: boolean } = {}): Promise<Rig> {
+async function seedRig(
+  sportKey: string,
+  variantKey: string,
+  opts: { persons?: number; sponsors?: boolean; config?: Record<string, unknown>; sponsorTier?: string } = {},
+): Promise<Rig> {
   const mod = builtinModules.find((m) => m.key === sportKey);
   if (!mod) throw new Error(`no builtin module ${sportKey}`);
   const persons = opts.persons ?? 0;
@@ -376,12 +405,14 @@ async function seedRig(sportKey: string, variantKey: string, opts: { persons?: n
     name: "Open",
     sport_key: sportKey,
     variant_key: variantKey,
-    config: (mod.variants as Record<string, unknown>)[variantKey] as Record<string, unknown>,
+    config: { ...((mod.variants as Record<string, unknown>)[variantKey] as Record<string, unknown>), ...(opts.config ?? {}) },
   } as never);
   const kind = effectiveEntrantModel(mod.entrantModel).defaultKind;
   const members = (label: string) =>
     Array.from({ length: persons }, (_, i) => ({
-      new_person: { full_name: `${label}${i + 1} ${suffix}`, dob: null, gender: null },
+      // A distinct SURNAME per person: the cricket design draws "initial. surname" (R22), so two persons sharing a surname
+      // would draw alike and no card could tell one batter from the next.
+      new_person: { full_name: `${label}${i + 1} Bat${i + 1}x${suffix}`, dob: null, gender: null },
       squad_number: null,
       default_position_key: null,
       is_captain: false,
@@ -410,7 +441,7 @@ async function seedRig(sportKey: string, variantKey: string, opts: { persons?: n
   if (opts.sponsors === true) {
     const [row] = await sql<{ id: string }[]>`
       insert into sponsors (org_id, name, url, tier, on_stream)
-      values (${auth.orgId}, ${"Quay Sponsor " + suffix}, ${"https://example.com/" + suffix}, 'partner', true) returning id`;
+      values (${auth.orgId}, ${"Quay Sponsor " + suffix}, ${"https://example.com/" + suffix}, ${opts.sponsorTier ?? "partner"}, true) returning id`;
     sponsorId = row!.id;
     await sql`insert into sponsor_stream_settings (org_id, enabled, frequency) values (${auth.orgId}, true, 'busy')`;
   }
@@ -517,10 +548,18 @@ interface Overlay {
   until(what: string, pred: () => boolean, budgetMs?: number): Promise<void>;
   /** Walk the clock until nothing is on air. */
   idle(what?: string): Promise<void>;
-  /** The slab on air (its moment), or null. */
-  slab(): OverlayMoment | null;
-  /** The sponsor card element on air, or null. */
-  sponsorCard(): { id: string } | null;
+  /** The DOM log (cricket pages): every distinct state of the cricket design's DOM since the mount, in order, each stamped
+   *  with the page clock. Sampled on EVERY `record()`, so a card that is drawn for one frame is in it. Empty for a sport
+   *  whose page does not draw `CRICKET_DESIGN`. */
+  domLog: { at: number; dom: CricketDom }[];
+  /** How many times the DOM was sampled (anti-vacuity: a log of changes says nothing about how long it was watched). */
+  samples: number;
+  /** The design's DOM now (cricket pages). */
+  dom(): CricketDom;
+  /** The dismissal the out panel on air reads, as drawn ("BOWLED · J. Cole"), or null when no out panel is drawn. */
+  outHow(): string | null;
+  /** The sponsor card DRAWN now (the design's own `ovl-sponsor-card`), named by the plan's card whose name it shows, or null. */
+  sponsorCard(): { id: string; look: string } | null;
 }
 
 async function mountOverlay(r: Rig, host: Host, opts: { foldFault?: boolean } = {}): Promise<Overlay> {
@@ -573,8 +612,16 @@ async function mountOverlay(r: Rig, host: Host, opts: { foldFault?: boolean } = 
     island,
     log: [],
     last: null,
+    domLog: [],
+    samples: 0,
     tree: () => island.tree(),
     record() {
+      if (r.sportKey === "cricket") {
+        const d = domOf(cricketMarkup(o.tree()));
+        o.samples++;
+        const prev = o.domLog.at(-1);
+        if (prev === undefined || domKey(prev.dom) !== domKey(d)) o.domLog.push({ at: Date.now(), dom: d });
+      }
       const s = sampleOf(o.tree());
       if ((s?.id ?? "") === (o.last?.id ?? "") && (s?.phase ?? "") === (o.last?.phase ?? "")) return;
       o.log.push({ id: s?.id ?? "", phase: s?.phase ?? "idle", at: Date.now() });
@@ -611,13 +658,28 @@ async function mountOverlay(r: Rig, host: Host, opts: { foldFault?: boolean } = 
     async idle(what = "idle") {
       await o.until(what, () => o.last === null, RUN_MS + SLAB_BEAT_MS);
     },
-    slab() {
-      const el = o.tree().find((e) => e.type === OverlayMomentSlab);
-      return el === undefined ? null : ((el.props as { moment: OverlayMoment }).moment);
+    dom() {
+      return domOf(cricketMarkup(o.tree()));
+    },
+    outHow() {
+      const html = cricketMarkup(o.tree());
+      const how = byTestId(html, "cricket-out-how");
+      if (how.length > 1) throw new Error(`the design drew ${how.length} out panels at once`);
+      return how.length === 0 ? null : textOf(how[0]!);
     },
     sponsorCard() {
-      const el = o.tree().find((e) => e.type === SponsorCardView);
-      return el === undefined ? null : ((el.props as { card: { id: string } }).card);
+      // What the DESIGN draws, read off its markup: the legacy `SponsorCardView` element is not what cricket draws any more.
+      const html = cricketMarkup(o.tree());
+      const cards = byTestId(html, "ovl-sponsor-card");
+      if (cards.length === 0) return null;
+      if (cards.length > 1) throw new Error(`the design drew ${cards.length} sponsor cards at once`);
+      const name = textOf(byTestId(cards[0]!, "cricket-sponsor-name")[0] ?? "");
+      const look = /data-look="([^"]*)"/.exec(cards[0]!)?.[1] ?? "?";
+      // The card's identity is the plan's (the last good plan the page draws from): the card whose name the DOM shows.
+      const plan = frameFor(o.tree()).faces.plan;
+      const known = (plan?.cards ?? []).filter((c) => c.name === name);
+      if (known.length !== 1) throw new Error(`the drawn sponsor "${name}" names ${known.length} cards of the plan`);
+      return { id: known[0]!.id, look };
     },
   };
   await settle(); // the join and its read
@@ -674,7 +736,15 @@ function lastClosed(data: OverlayLiveData): { over: number; inningsIndex: number
   if (!c) throw new Error(`rig: the answer carries no closed over (read ${answers.length}, lastSeq ${data.lastSeq}, fellBack ${JSON.stringify(data.fellBack)}, reads ${reads}, mints ${mints.length})`);
   return { over: c.over, inningsIndex: c.inningsIndex, seq: endOfOverSeq(c) };
 }
-const cardIds = (seq: number): [string, string] => [`${seq}:endOfOver`, `${seq}:endOfOver.bis`];
+/** The over card's beat ids: one per beat the design DECLARES (`overCard.beats`; the legacy bug's two, cricket's one). */
+const cardIds = (seq: number): string[] => [`${seq}:endOfOver`, `${seq}:endOfOver.bis`].slice(0, OVER_CARD.beats);
+/** The batter card the route's own crease raises: the live innings' block plus the newest arrival's batting order, as the
+ *  answer states them. Cricket's design draws it (`draws`), so every wicket past the openers brings one after its slab. */
+function batterCardId(d: OverlayLiveData): string {
+  const position = batterCardPosition(d.cricketLive);
+  if (position === null) throw new Error(`rig: the answer at ${d.lastSeq} states no live innings, so no batter card`);
+  return `${position}:batterCard`;
+}
 const sponsorId = (seq: number): string => `${seq}:sponsor.over_end`;
 const recentSeqs = (d: OverlayLiveData): number[] => (d.recent ?? []).map((e) => e.seq);
 
@@ -685,7 +755,12 @@ const recentSeqs = (d: OverlayLiveData): number[] => (d.recent ?? []).map((e) =>
 // ---------------------------------------------------------------------------------------------------------------------
 interface CricketStateLite {
   orders: { home: string[]; away: string[] };
-  innings: { legalBalls: number; fine: { striker: string; nonStriker: string; currentBowler: string | null } }[];
+  innings: {
+    battingSide: "home" | "away";
+    closed: boolean;
+    legalBalls: number;
+    fine: { striker: string | null; nonStriker: string | null; currentBowler: string | null; batterBalls?: Record<string, number>; retiredNotOut?: string[] } | null;
+  }[];
 }
 interface Coords {
   over: number;
@@ -693,29 +768,46 @@ interface Coords {
   striker: string;
   nonStriker: string;
   bowler: string;
+  /** The batting side's members who have not batted yet, in batting order: the first is who the fold walks in by default. */
+  unused: string[];
 }
 async function coords(r: Rig): Promise<Coords> {
   const [row] = await pumped(sql<{ state: CricketStateLite }[]>`select state from match_states where fixture_id = ${r.fixtureId}`);
   const st = row!.state;
-  const inn = st.innings.at(-1);
-  const legal = inn?.legalBalls ?? 0;
+  // The open innings; once the last one has closed this ball opens the next, batted by the other side (one innings a side).
+  const last = st.innings.at(-1);
+  const fresh = last === undefined || last.closed;
+  const batting = last === undefined ? "home" : fresh ? (last.battingSide === "home" ? "away" : "home") : last.battingSide;
+  const bat = st.orders[batting];
+  const field = st.orders[batting === "home" ? "away" : "home"];
+  const open = fresh ? null : last;
+  const legal = open?.legalBalls ?? 0;
   const over = Math.floor(legal / BALLS_PER_OVER);
+  const striker = open?.fine?.striker ?? bat[0]!;
+  const nonStriker = open?.fine?.nonStriker ?? bat[1]!;
+  const batted = new Set<string | null>([...Object.keys(open?.fine?.batterBalls ?? {}), striker, nonStriker, ...(open?.fine?.retiredNotOut ?? [])]);
   return {
     over,
     ballInOver: (legal % BALLS_PER_OVER) + 1,
-    striker: inn?.fine.striker ?? st.orders.home[0]!,
-    nonStriker: inn?.fine.nonStriker ?? st.orders.home[1]!,
+    striker,
+    nonStriker,
     // A bowler never bowls two overs running: rotate through the fielding side by over.
-    bowler: inn?.fine.currentBowler ?? st.orders.away[over % st.orders.away.length]!,
+    bowler: open?.fine?.currentBowler ?? field[over % field.length]!,
+    unused: bat.filter((p) => !batted.has(p)),
   };
 }
-type Ball = "dot" | "four" | "wide" | { out: "bowled" | "lbw" | "caught" };
+type Wicket = { out: "bowled" | "lbw" | "caught"; /** `alt`: the SECOND unused batter walks in, not the fold's default. */ incoming?: "alt" };
+type Ball = "dot" | "single" | "four" | "six" | "wide" | Wicket;
 function ballPayload(c: Coords, b: Ball): Record<string, unknown> {
   const base = { over: c.over, ballInOver: c.ballInOver, striker: c.striker, nonStriker: c.nonStriker, bowler: c.bowler };
   if (b === "dot") return { ...base, runs: { bat: 0 } };
+  if (b === "single") return { ...base, runs: { bat: 1 } };
   if (b === "four") return { ...base, runs: { bat: 4 }, boundary: 4 };
+  if (b === "six") return { ...base, runs: { bat: 6 }, boundary: 6 };
   if (b === "wide") return { ...base, runs: { bat: 0, extras: { kind: "wide", runs: 1 } } };
-  return { ...base, runs: { bat: 0 }, wicket: { kind: b.out, out: c.striker, bowlerCredited: true } };
+  const incoming = b.incoming === "alt" ? c.unused[1] : undefined;
+  if (b.incoming === "alt" && incoming === undefined) throw new Error("rig: no second unused batter to walk in");
+  return { ...base, runs: { bat: 0 }, wicket: { kind: b.out, out: c.striker, bowlerCredited: true, ...(incoming === undefined ? {} : { incoming }) } };
 }
 interface BallWrote extends Wrote {
   payload: Record<string, unknown>;
@@ -757,6 +849,9 @@ interface Play {
   filler(): Promise<Wrote>;
   /** The write that raises the next moment; repeatable after its own undo. */
   next(): Promise<Wrote>;
+  /** The ids, beyond its slabs, that the `next` write raises on this sport's design, read off the route's answer to it:
+   *  cricket's wicket brings the next batter in (a card the design draws). Absent where the write raises nothing else. */
+  riders?(d: OverlayLiveData): string[];
 }
 interface Kit {
   sportKey: string;
@@ -871,6 +966,7 @@ function cricketKit(): Kit {
       first: () => ball(r, "four"),
       filler: () => ball(r, "wide"),
       next: () => ball(r, { out: "bowled" }),
+      riders: (d) => [batterCardId(d)],
     }),
   };
 }
@@ -904,8 +1000,8 @@ const sweepStats = { p17a: 0, windowFallback: 0, mountFallback: 0 };
 // =====================================================================================================================
 
 /** A cricket rig with the page mounted before the first ball (core.start written first), the sponsors on or off. */
-async function cricketPage(host: Host, sponsors: boolean) {
-  const r = await seedRig("cricket", "t20", { persons: CRICKET_PERSONS, sponsors });
+async function cricketPage(host: Host, sponsors: boolean, opts: { config?: Record<string, unknown>; sponsorTier?: string } = {}) {
+  const r = await seedRig("cricket", "t20", { persons: CRICKET_PERSONS, sponsors, ...opts });
   await score(r, "core.start");
   const o = await mountOverlay(r, host);
   return { r, o };
@@ -922,7 +1018,7 @@ async function rp1(host: Host) {
   expect(card1.inningsIndex).toBe(0);
   await o.idle();
   expect(heldIds(o), "no undo: the card (both beats), then the sponsor").toEqual([...cardIds(card1.seq), sponsorId(c1.seq)]);
-  expectFullHold(o, cardIds(card1.seq)[0], OVER_CARD.holdMs, "no undo");
+  expectFullHold(o, cardIds(card1.seq)[0]!, OVER_CARD.holdMs, "no undo");
   expectFullHold(o, sponsorId(c1.seq), SPONSOR_HOLD_MS, "no undo");
   await o.watch(SPONSOR_COOLDOWN_MS); // the planner's cooldown on a minor break's card (spec §3.2)
 
@@ -936,7 +1032,9 @@ async function rp1(host: Host) {
     lastData().sponsorPlan?.airings.map((a) => a.momentId),
     "premise: the break's sponsor is in the plan, queued behind the card (so its never holding is not vacuous)",
   ).toContain(sponsorId(c2.seq));
-  const [card2, card2bis] = cardIds(closed2.seq);
+  const card2 = cardIds(closed2.seq)[0]!;
+  /** A second beat the declared design (one beat) never stages: the id the legacy bug's second beat carries. */
+  const card2bis = `${closed2.seq}:endOfOver.bis`;
   await o.until("over 2's card holds", () => isOnAir(o, card2, "hold"));
   await undo(r, c2.event_id);
   await o.settled();
@@ -978,9 +1076,13 @@ async function rp2(host: Host) {
   const closed = lastClosed(lastData());
   expect(closed.over, "premise: the redo closes over 2 again").toBe(2);
   await o.idle();
-  expect(heldIds(o, before), "the redo: its OUT once (two beats), then over 2's card once").toEqual([
+  // Cricket now DRAWS the batter card (`draws`): the wicket raised one for the batter who walked in — queued with the OUT the
+  // first time and dropped with it (never held), raised again by the redo. The queue ranks score moments and the batter card
+  // first (rank 0), the over card after them as a break item (`queueRank`), so the card follows the OUT and precedes the over's.
+  expect(heldIds(o, before), `the redo: its OUT once (two beats), the new batter's card once, then over 2's card once — ${JSON.stringify(heldIds(o, before))}`).toEqual([
     out1,
     ...slabIdsAt("cricket", lastData(), redo.seq),
+    batterCardId(lastData()),
     ...cardIds(closed.seq),
   ]);
   expect(redo.seq, "a redo is a new seq").not.toBe(out.seq);
@@ -1140,6 +1242,9 @@ async function rp6(host: Host) {
   const { r, o } = await cricketPage(host, false);
   const out = await bowl(o, 1, { out: "bowled" });
   const [out1, out2] = slabIdsAt("cricket", lastData(), out.seq);
+  // The wicket raised the arriving batter's card too (rank 0, after the slab's beats): it is queued behind the OUT while the
+  // fold falls back, a source this read cannot see, so it is kept and airs after the OUT.
+  const batter1 = batterCardId(lastData());
   await o.until("the OUT holds", () => isOnAir(o, out1!, "hold"));
   F.fold = FOLD_NS[host];
   const four = await ball(r, "four");
@@ -1150,17 +1255,23 @@ async function rp6(host: Host) {
   expect(faulted.recent, "and carries no window").toEqual([]);
   expect(F.keys.every((k) => k === FOLD_NS[host]), `${host}: every fold read this page's namespace`).toBe(true);
   expect(o.last, "the OUT is still on air after the fallback read").toEqual({ id: out1, phase: "hold" });
-  await o.watch(2 * SLAB_BEAT_MS);
-  expect(heldIds(o), "the OUT kept both its beats through the fallback").toEqual([out1, out2]);
+  await o.idle("the fallback read's queue ran out");
+  expect(heldIds(o), "the OUT kept both its beats through the fallback, and the card queued behind it aired").toEqual([out1, out2, batter1]);
   expectFullHold(o, out1!, OVERLAY_MOMENT_HOLD_MS, "the fallback");
   expectFullHold(o, out2!, OVERLAY_MOMENT_HOLD_MS, "the fallback");
+  expectFullHold(o, batter1, BATTER_CARD_HOLD_MS, "the fallback: the batter card kept across it");
 
   // The next write's read recovers: the FOUR the fallback missed holds once (two beats), the OUT does not hold twice.
   await ball(r, "dot");
   await o.settled();
   expect(lastData().fellBack, "the recovered answer names no fallback").toBeUndefined();
   await o.idle();
-  expect(heldIds(o), "the recovery: the missed FOUR once; no id twice").toEqual([out1, out2, ...slabIdsAt("cricket", lastData(), four.seq)]);
+  expect(heldIds(o), "the recovery: the missed FOUR once; no id twice (the batter card was not re-raised)").toEqual([
+    out1,
+    out2,
+    batter1,
+    ...slabIdsAt("cricket", lastData(), four.seq),
+  ]);
   expect(new Set(heldIds(o)).size, "no id holds twice").toBe(heldIds(o).length);
 
   // Pair: a second OUT, undone on a KNOWN read → pulled.
@@ -1191,6 +1302,7 @@ async function rp7(host: Host) {
   await o.settled();
   const [out1, out2] = slabIdsAt("cricket", lastData(), out.seq);
   const [four1, four2] = slabIdsAt("cricket", lastData(), four.seq);
+  const batter1 = batterCardId(lastData()); // the OUT's arriving batter: a rank-0 card, queued with the slabs
   await o.until("the OUT holds", () => isOnAir(o, out1!, "hold"));
   F.window = true;
   const dot = await ball(r, "dot");
@@ -1210,7 +1322,14 @@ async function rp7(host: Host) {
   await o.settled();
   expect(lastData().fellBack).toBeUndefined();
   await o.idle();
-  expect(heldIds(o, before), "the recovery: the OUT and the FOUR, each once per beat, nothing twice").toEqual([out1, out2, four1, four2]);
+  // The OUT's own read queued its batter's card (rank 0) before the FOUR's read arrived: slab, card, then the FOUR.
+  expect(heldIds(o, before), `the recovery: the OUT, its batter's card, the FOUR, each once per beat, nothing twice — ${JSON.stringify(heldIds(o, before))}`).toEqual([
+    out1,
+    out2,
+    batter1,
+    four1,
+    four2,
+  ]);
   expectFullHold(o, out1!, OVERLAY_MOMENT_HOLD_MS, "the window fallback");
 
   // Pair (RP2's shape): the undo on a known read pulls.
@@ -1281,7 +1400,12 @@ async function rp9(host: Host) {
   expect(o.last, "the stale read changed nothing: the FOUR is still on air in its hold").toEqual({ id: four1, phase: "hold" });
   expect(o.log.length, "no new entry in the log at all").toBe(mark);
   await o.idle();
-  expect(heldIds(o), "the OUT's two beats, then the FOUR's two").toEqual([...slabIdsAt("cricket", dataOf(beforeFour), out.seq), four1, four2]);
+  expect(heldIds(o), "the OUT's two beats and its arriving batter's card, then the FOUR's two").toEqual([
+    ...slabIdsAt("cricket", dataOf(beforeFour), out.seq),
+    batterCardId(dataOf(beforeFour)),
+    four1,
+    four2,
+  ]);
   expectFullHold(o, four1!, OVERLAY_MOMENT_HOLD_MS, "the stale read");
   // A stale answer once the FOUR has finished, then the next FRESH read: the FOUR never holds again.
   serveStale = beforeFour;
@@ -1484,23 +1608,25 @@ async function rp13(host: Host) {
   const { r, o } = await cricketPage(host, false);
   const out = await bowl(o, 1, { out: "bowled" });
   const [out1, out2] = slabIdsAt("cricket", lastData(), out.seq);
+  const batter1 = batterCardId(lastData()); // the arriving batter's card, queued behind the OUT: a correction keeps its id too
   await o.until("the OUT holds", () => isOnAir(o, out1!, "hold"));
   const holdStart = o.log.at(-1)!.at;
-  const lineBefore = o.slab()?.line;
+  // What the design DRAWS of the dismissal: the out panel's second line (the dictionary's words, then the bowler).
+  const lineBefore = o.outHow();
   // The dismissal the replacement records: a different mode than the original's, so the slab's text can tell them apart.
   const replacement = { ...out.payload, wicket: { kind: "lbw", out: out.coords.striker, bowlerCredited: true } };
   const fix = await correct(r, out.event_id, "cricket.ball", replacement);
   expect(fix.void_event, "the Correct was ONE request: it answers the void too").toBeTruthy();
   await o.settled();
-  const dismissal = (kind: string) => DICT[`overlay.moment.wicket.${kind}`]!;
+  const dismissal = (kind: string) => DICT[`overlay.cricket.how.${kind}`]!;
   expect(dismissal("lbw"), "premise: the dictionary words differ").not.toBe(dismissal("bowled"));
   const rootRow = lastData().recent!.find((e) => e.seq === fix.seq);
   expect(rootRow?.rootSeq, "the window names the corrected event's ROOT").toBe(out.seq);
-  expect(lineBefore?.endsWith(dismissal("bowled")), "premise: the slab read the original's dismissal").toBe(true);
+  expect(lineBefore?.startsWith(dismissal("bowled")), `premise: the out panel read the original's dismissal ("${lineBefore}")`).toBe(true);
   // Every frame until the natural out: the same id, and the text is the replacement's.
   let frames = 0;
   while (o.last !== null && o.last.id === out1 && o.last.phase !== "out") {
-    expect(o.slab()?.line?.endsWith(` · ${dismissal("lbw")}`), `the slab says the replacement's dismissal (${o.last.phase})`).toBe(true);
+    expect(o.outHow()?.startsWith(dismissal("lbw")), `the out panel says the replacement's dismissal (${o.last.phase}): "${o.outHow()}"`).toBe(true);
     frames++;
     await vi.advanceTimersByTimeAsync(AIR_STEP_MS);
     await settle();
@@ -1511,7 +1637,7 @@ async function rp13(host: Host) {
   expect(holdsOf(o, (e) => e.id === out1)[0]!.at, "and its hold was not restarted by the correction").toBe(holdStart);
   expectFullHold(o, out1!, OVERLAY_MOMENT_HOLD_MS, "the correction");
   await o.idle();
-  expect(heldIds(o), "the correction made no new moment: the OUT's two beats, once").toEqual([out1, out2]);
+  expect(heldIds(o), "the correction made no new moment: the OUT's two beats, once, and its batter's card once").toEqual([out1, out2, batter1]);
 
   // After the OUT finished: a second Correct of the replacement brings no new hold.
   const mark = o.log.length;
@@ -1519,7 +1645,7 @@ async function rp13(host: Host) {
   await o.settled();
   await o.watch(QUIET_MS);
   expect(o.log.length, "a later Correct brings nothing new on air").toBe(mark);
-  expect(heldIds(o)).toEqual([out1, out2]);
+  expect(heldIds(o)).toEqual([out1, out2, batter1]);
 
   // Pair: undone and re-recorded (a void and a new event, no link) → pulled, and the new OUT holds once.
   const out3 = await bowl(o, 1, { out: "bowled" });
@@ -1530,7 +1656,11 @@ async function rp13(host: Host) {
   expect(o.last, "pair: pulled").toEqual({ id: o31, phase: "out" });
   const redo = await bowl(o, 1, { out: "bowled" });
   await o.idle();
-  expect(heldIds(o).slice(2), "pair: pulled, then the new OUT once").toEqual([o31, ...slabIdsAt("cricket", lastData(), redo.seq)]);
+  expect(heldIds(o).slice(3), "pair: pulled, then the new OUT once, then the batter it brings in once").toEqual([
+    o31,
+    ...slabIdsAt("cricket", lastData(), redo.seq),
+    batterCardId(lastData()),
+  ]);
   expect(lastData().recent!.find((e) => e.seq === redo.seq)?.rootSeq, "pair: no link, no root").toBeUndefined();
   o.island.unmount();
 }
@@ -1641,7 +1771,11 @@ async function rp16(host: Host) {
   await correct(r, redo.event_id, "cricket.ball", lbw(redo));
   await o.settled();
   await o.idle();
-  expect(heldIds(o), "the first OUT once, then the re-recorded OUT's beats once").toEqual([out1, ...redoIds]);
+  expect(heldIds(o), "the first OUT once, then the re-recorded OUT's beats once, then the batter it brings in once").toEqual([
+    out1,
+    ...redoIds,
+    batterCardId(lastData()),
+  ]);
   expectFullHold(o, redoIds[0]!, OVERLAY_MOMENT_HOLD_MS, "pair: the replacement left alone");
   o.island.unmount();
 }
@@ -1859,7 +1993,10 @@ async function mountFallback(host: Host, sportKey: string) {
     expect(n, `${tag}: premise: the next write raises`).toBeGreaterThan(0);
     await o.idle();
     const ids = heldIds(o);
-    expect(ids, `${tag}: the next moment holds once per beat`).toEqual(slabIdsAt(sportKey, lastData(), w.seq));
+    expect(ids, `${tag}: the next moment holds once per beat (and what its write brings with it: ${JSON.stringify(ids)})`).toEqual([
+      ...slabIdsAt(sportKey, lastData(), w.seq),
+      ...(play.riders?.(lastData()) ?? []),
+    ]);
     o.island.unmount();
     return ids;
   };
