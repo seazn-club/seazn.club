@@ -53,6 +53,9 @@ import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 //                           it, on every look (`SPONSOR_STYLES`: since per-sport overlay T4 any tier airs in any
 //                           sport, so every design declares a slot per look); and the scene
 //                           carousel's card sits in the banner slot, clear of the scene's match card
+//  10. cards and lockup     per-sport overlay T8: every card cell draws exactly its own card (the cricket design's over, batter
+//                           and innings cards and the toss, each raised by the stage's own producer over its own state) and
+//                           no other; every lockup cell draws the title sponsor's lockup inside the design's `lockupBox`
 // The cells are `galleryCells(designFor, …)` — the gallery's one cell source — so a design or scene added to its table
 // is swept here with no edit. Every check prints its count, and zero checked fails it. The per-check
 // verdicts are `expect.soft`, so one run reports EVERY check that fails rather than stopping at the first.
