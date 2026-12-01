@@ -10,10 +10,28 @@
 // Here `after` is a queue that never runs (what a request has done by the time its response goes) and `revalidateTag` a
 // recorder, so a bust left to `after()` reads as never fired. Real Postgres; the org is a COMMUNITY org, the smoke's case
 // (Partner-only, org-wide: the free tier's whole surface).
+//
+// THE OVERLAY NUDGE (R29, `ecd12f3bb7`) IS ONE TAIL TASK PER ROSTER WRITE, ON PURPOSE: it tells the org's open overlays to
+// re-read their sponsors, and "the author does not wait on it" — it is NOT a cache bust, and the author never reads it back.
+// So the rule this file holds is unchanged: no BUST is left to `after()`. What changed is how it says so. A count of tail tasks
+// cannot tell a bust from a nudge, so the nudge is a RECORDER here (`nudge`, its own suite is `sponsors/__tests__/overlay-nudge.test.ts`)
+// and the tails are RUN, once each: a nudge fires no tag, a bust left in `after()` would, so "running every tail fires no
+// tag" is the old "nothing but the nudge was left" with the cause named, and a tail that is a bust reds it.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const h = vi.hoisted(() => ({ tails: [] as unknown[], tags: [] as { tag: string; profile: unknown }[] }));
+const h = vi.hoisted(() => ({
+  tails: [] as unknown[],
+  tags: [] as { tag: string; profile: unknown }[],
+  /** The overlay nudge's calls, by org (R29). The recorder resolves like the real one: a count of fixtures nudged. */
+  nudged: [] as string[],
+}));
+vi.mock("@/server/sponsors/overlay-nudge", () => ({
+  nudgeSponsorOverlays: async (orgId: string) => {
+    h.nudged.push(orgId);
+    return 0;
+  },
+}));
 vi.mock("next/server", async (orig) => ({
   ...(await orig<typeof import("next/server")>()),
   after: (task: unknown) => {
@@ -57,15 +75,24 @@ import { approveDeal, createDeal, endDealNow, markDealPaid, refundDeal, sendDeal
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
+/** Run every task the request left to `after()` (in order, once), as the response going out would. Returns how many ran. */
+async function runTails(): Promise<number> {
+  const tails = h.tails.splice(0) as (() => Promise<void>)[];
+  for (const t of tails) await t();
+  return tails.length;
+}
+const clear = () => {
+  h.tails.length = 0;
+  h.tags.length = 0;
+  h.nudged.length = 0;
+};
+
 describe.skipIf(!HAS_DB)("an organiser's sponsor write expires the public pages before it resolves", () => {
   let auth: AuthCtx;
   let slug = "";
   let refundOrgId = "";
 
-  beforeEach(() => {
-    h.tails.length = 0;
-    h.tags.length = 0;
-  });
+  beforeEach(clear);
 
   it("create, edit, reorder, archive, unarchive, delete - each has fired the org tag ({ expire: 0 }) by the time it resolves, a free org's partner row (6 writes)", async () => {
     slug = `spx-${randomUUID().slice(0, 8)}`;
@@ -123,8 +150,7 @@ describe.skipIf(!HAS_DB)("an organiser's sponsor write expires the public pages 
       { package_id: pkg.id, competition_id: null, payment_method: "online", go_live: "on_payment", sponsor_email: "r@ref.test", ends_on: null },
       "https://app.test",
     );
-    h.tags.length = 0;
-    h.tails.length = 0;
+    clear();
     await handleSponsorPaymentSucceeded({
       id: `pi_${suffix}`,
       metadata: { kind: "sponsor", order_id: deal.id, package_id: pkg.id, org_id: orgId },
@@ -133,13 +159,16 @@ describe.skipIf(!HAS_DB)("an organiser's sponsor write expires the public pages 
       select s.id, s.status from sponsors s join sponsor_orders d on d.sponsor_id = s.id where d.id = ${deal.id}`;
     expect(live?.id, "the deal's EXISTING sponsor, not a new row").toBe(sponsorId);
     expect(live?.status, "premise: the paid placement is live before the refund").toBe("active");
-    // The webhook's bust is tail work (F1): nothing fired in the request, one task left to after(), and running it fires the tag.
+    // The webhook's bust is tail work (F1): nothing fired in the request, and running what it left to after() fires the tag. It
+    // leaves TWO tasks: the bust, and the overlay nudge (R29), which nobody reads back either and which has not run yet.
     expect(h.tags.filter((t) => t.tag === orgTag(proSlug)), "the webhook fires no tag in the request").toEqual([]);
-    expect(h.tails, "the webhook leaves its bust to after()").toHaveLength(1);
-    await (h.tails[0] as () => Promise<void>)();
+    expect(h.tails, "the webhook leaves its bust and the overlay nudge to after()").toHaveLength(2);
+    expect(h.nudged, "the nudge is tail work: it has not run in the request").toEqual([]);
+    expect(await runTails(), "both tasks ran").toBe(2);
     expect(h.tags.map((t) => t.tag), "the deferred bust expires the org's tag").toContain(orgTag(proSlug));
+    expect(h.nudged, "and the nudge told THIS org's overlays").toEqual([orgId]);
 
-    h.tags.length = 0;
+    clear();
     const refunded = await refundDeal(pro, deal.id);
     expect(refunded.payment_status, "premise: the deal's money is refunded").toBe("refunded");
     expect(stripeMock.refundCreate, "premise: a charge moved this money, so Stripe refunded it").toHaveBeenCalledTimes(1);
@@ -163,10 +192,7 @@ describe.skipIf(!HAS_DB)("a console deal action expires the public pages before 
   let dealOrgId = "";
   let sendOrgId = "";
 
-  beforeEach(() => {
-    h.tails.length = 0;
-    h.tags.length = 0;
-  });
+  beforeEach(clear);
 
   it("create, mark paid, approve, end and offline refund - each has fired the org tag by the time it resolves, and left nothing to after() (5 actions)", async () => {
     const s = `spd-${randomUUID().slice(0, 8)}`;
@@ -188,18 +214,21 @@ describe.skipIf(!HAS_DB)("a console deal action expires the public pages before 
       ["offline refund", async () => {
         paidId = (await createDeal(auth, sponsorId, { ...offline, go_live: "immediate" }, "https://app.test")).deal.id;
         await markDealPaid(auth, paidId);
-        h.tags.length = 0;
-        h.tails.length = 0;
+        clear();
         return refundDeal(auth, paidId);
       }],
     ];
     let checked = 0;
     for (const [what, act] of actions) {
-      h.tags.length = 0;
-      h.tails.length = 0;
+      clear();
       await act();
       expect(h.tags, `${what}: the org's public tag expired before the action resolved`).toContainEqual(want);
-      expect(h.tails, `${what}: no sponsor bust left to after()`).toEqual([]);
+      // Left to after(): the overlay nudge (R29) and nothing else. Running it fires no tag (a bust left here would), and it told this org.
+      const tagsInRequest = h.tags.length;
+      expect(h.tails, `${what}: one tail task, the overlay nudge`).toHaveLength(1);
+      expect(await runTails()).toBe(1);
+      expect(h.tags.length, `${what}: running what was left to after() fires no tag — no sponsor bust left there`).toBe(tagsInRequest);
+      expect(h.nudged, `${what}: the tail was the nudge, for this org`).toEqual([orgId]);
       checked++;
     }
     expect(checked, "anti-vacuity: every console deal action was checked").toBe(5);
@@ -225,15 +254,18 @@ describe.skipIf(!HAS_DB)("a console deal action expires the public pages before 
       { package_id: pkgId, competition_id: null, payment_method: "online", go_live: "on_payment", sponsor_email: "i@inv.test", ends_on: null },
       "https://app.test",
     );
-    h.tags.length = 0;
-    h.tails.length = 0;
+    clear();
     const sent = await sendDealInvoice(auth, deal.id, "https://app.test");
     expect((await sql<{ checkout_url: string | null }[]>`select checkout_url from sponsor_orders where id = ${deal.id}`)[0]!.checkout_url, "premise: the resend reused the session").toBe("https://stripe.test/send");
     expect(sent.invoice_url, "the answer is the emailed invoice page").toMatch(/^https:\/\/app\.test\/r\/sponsor\/invoice\//);
     expect(h.tags).toContainEqual({ tag: orgTag(s), profile: { expire: 0 } });
-    // The invoice's first attempt is the one task a send leaves to after() (the request makes it once it has answered); a bust
-    // left there too would make two.
-    expect(h.tails, "only the invoice's first attempt is left to after(), no sponsor bust").toHaveLength(1);
+    // A send leaves two tasks to after(): the invoice's first attempt (the request makes it once it has answered) and the overlay
+    // nudge (R29). A sponsor bust left there too would make three, and would fire a tag when run.
+    const tagsInRequest = h.tags.length;
+    expect(h.tails, "the invoice's first attempt and the overlay nudge are left to after(), no sponsor bust").toHaveLength(2);
+    expect(await runTails()).toBe(2);
+    expect(h.tags.length, "running them fires no tag").toBe(tagsInRequest);
+    expect(h.nudged, "the nudge told this org").toEqual([orgId]);
   });
 
   afterAll(async () => {
