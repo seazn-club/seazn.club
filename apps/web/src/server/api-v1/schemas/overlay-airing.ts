@@ -4,8 +4,9 @@
 // script takes only `capture-*` files). Its own module (plan m11), so the overlay plan's edit of streaming.ts's
 // `RelayAiring.style` cannot conflict with it. The overlay plan's T4b (the page's emitter) imports these names as they are.
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
-// `node --experimental-strip-types`): it imports zod and nothing else.
+// `node --experimental-strip-types`): it imports zod and the moment-id grammar's one authority (pure, import-free).
 import { z } from "zod";
+import { sceneMomentId } from "../../../lib/sponsor-moment-id.ts";
 
 /** §7.1: at most 16 items per request (the page batches to it). */
 export const OVERLAY_AIRING_BATCH_MAX = 16;
@@ -25,8 +26,8 @@ export const OverlayAiringBatch = z.strictObject({
   // is answered per item, never `invalid_item` for the shape (an untyped item alone would publish `[null]`).
   examples: [{
     items: [
-      { kind: "start", momentId: "scene:starting:1", cardId: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b", style: "banner", source: "scene", breakKind: null, at: "2026-08-01T09:00:00Z" },
-      { kind: "end", momentId: "scene:starting:1", at: "2026-08-01T09:00:08Z", cutShort: false },
+      { kind: "start", momentId: sceneMomentId("starting", 1), cardId: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b", style: "banner", source: "scene", breakKind: null, at: "2026-08-01T09:00:00Z" },
+      { kind: "end", momentId: sceneMomentId("starting", 1), at: "2026-08-01T09:00:08Z", cutShort: false },
     ],
   }],
 });

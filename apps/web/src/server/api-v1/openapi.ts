@@ -30,6 +30,7 @@ import {
 // The stream-link validator's own host list (zod only, client-safe, already reached through api-v1/schemas/): a published example
 // link is built from it, so it is a link `isStreamUrl` accepts by construction.
 import { STREAM_HOSTS } from "../../lib/stream-url.ts";
+import { sponsorMomentId } from "../../lib/sponsor-moment-id.ts";
 // The bot-check header and refusal code (Cloudflare Turnstile) on the public writes. Zero imports in that file, so the generator stays clean.
 import { TURNSTILE_ERROR_CODE, TURNSTILE_HEADER } from "../../lib/turnstile.ts";
 // Seazn-hosted Task 25b — the client-report beacon's body, a union over the registered kinds. kinds.ts and every kind are zod only
@@ -117,7 +118,7 @@ const pageOf = (item: ZodType) =>
  */
 const SPONSOR_PROOF_REQUEST = S.CaptureSponsorProofShape.meta({
   examples: [{
-    sid: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b", momentId: "43:sponsor.over_end", capturedAt: "2026-08-01T09:00:10Z",
+    sid: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b", momentId: sponsorMomentId(43, "over_end"), capturedAt: "2026-08-01T09:00:10Z",
     inVideoAtCapture: true, onAirMs: 8000, inVideoMs: 6000, image: null,
   }],
 });
