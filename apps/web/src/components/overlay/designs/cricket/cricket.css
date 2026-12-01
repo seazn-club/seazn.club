@@ -141,13 +141,17 @@
   border-top: 6px solid #9ae600;
   clip-path: polygon(0 100%, 31.2px 0, calc(100% - 31.2px) 0, 100% 100%);
 }
+/* The total row is a FIT box (T6a review I6): an 8-letter R51 code with a long score outgrew the plate and its slanted
+   clip cut the chip ("TROLLER"). Its side padding is the clip's shoulder, so nothing sits under the slant at any height,
+   and every part scales with `--cx-fit`. */
 .cx-total {
   flex: none;
   height: 98.4px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 19.2px;
+  gap: calc(19.2px * var(--cx-fit, 1));
+  padding: 0 31.2px;
 }
 .cx-team,
 .cx-score,
@@ -156,20 +160,23 @@
   white-space: nowrap;
 }
 .cx-team {
-  padding: 4.8px 14.4px;
-  font-size: 43.2px;
+  flex: none;
+  padding: 4.8px calc(14.4em / 43.2);
+  font-size: calc(43.2px * var(--cx-fit, 1));
   line-height: 48px;
-  letter-spacing: 3.6px;
+  letter-spacing: calc(3.6em / 43.2);
   background: #9ae600;
   color: #150b36;
 }
 .cx-score {
-  font-size: 84px;
+  flex: none;
+  font-size: calc(84px * var(--cx-fit, 1));
   line-height: 91.2px;
 }
 .cx-overs {
-  padding: 6px 14.4px;
-  font-size: 38.4px;
+  flex: none;
+  padding: 6px calc(14.4em / 38.4);
+  font-size: calc(38.4px * var(--cx-fit, 1));
   line-height: 40.8px;
   background: #fb923c;
   color: #150b36;
@@ -177,7 +184,7 @@
 .cx-overs small {
   font-size: 0.6em;
   font-weight: 700;
-  letter-spacing: 1.2px;
+  letter-spacing: calc(1.2em / 23.04);
 }
 .cx-note {
   height: 42px;

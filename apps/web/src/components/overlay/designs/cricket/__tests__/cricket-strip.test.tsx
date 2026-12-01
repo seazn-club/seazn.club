@@ -545,9 +545,25 @@ describe("FIT — every name in a fixed box", () => {
       const cls = m[1]!.trim();
       fitted.set(target === undefined ? `.${cls}` : `.${cls} ${target}`, cls);
     }
+    // T6a review I6: the plate's total row is a CONTAINER fit — the box is the row, and each part it holds (the team chip,
+    // the score, the overs pill) scales its own font and spacing with the inherited `--cx-fit`.
+    const containers = new Map<string, string[]>();
+    const plate = oneByTestId(draw(base), "cricket-plate");
+    const row = /<span class="cx-fit cx-total"[^>]*>/.exec(plate);
+    expect(row, "the plate's total row is a FIT box").not.toBeNull();
+    const parts = ["cricket-team", "cricket-score", "cricket-overs"].map((id) => classesOf(oneByTestId(plate, id)));
+    containers.set(".cx-total", parts.map((c) => `.${c.find((x) => x.startsWith("cx-"))!}`));
+    fitted.delete(".cx-total");
     expect([...fitted.keys()].sort()).toEqual(
       [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line"].sort(),
     );
+    for (const [box, children] of containers) {
+      expect(children, `${box}: its parts`).toEqual([".cx-team", ".cx-score", ".cx-overs"]);
+      for (const child of children) fitted.set(child, child);
+      const gap = cssValue(box, "gap");
+      expect(gap, `${box}: the gap scales`).toMatch(/var\(--cx-fit, 1\)/);
+    }
+    expect(cssValue(".cx-overs small", "letter-spacing"), "the OV suffix's spacing scales").not.toMatch(/\dpx/);
     let checked = 0;
     for (const selector of fitted.keys()) {
       const size = cssValue(selector, "font-size");
@@ -565,6 +581,7 @@ describe("FIT — every name in a fixed box", () => {
     checked++;
     console.log(`[T6b t1] fitted selectors checked: ${checked}`);
     expect(checked).toBe(fitted.size + 1);
+    expect(fitted.size, "five text fits and the plate's three parts").toBe(8);
   });
 
   it("every stress string in a fixed box is drawn through FIT (counted)", () => {

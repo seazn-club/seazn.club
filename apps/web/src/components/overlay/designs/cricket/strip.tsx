@@ -177,7 +177,8 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
           ))}
         </div>
         <div data-testid="cricket-plate" className="cx-plate">
-          <div className="cx-total">
+          {/* T6a review I6: the row fits the plate's top edge (the slanted clip), all three parts scaling together. */}
+          <Fit className="cx-total">
             {side !== null ? (
               <span data-testid="cricket-team" className="cx-team">
                 {side.short}
@@ -194,7 +195,7 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
                 <small>{msg("overlay.cricket.ov")}</small>
               </span>
             ) : null}
-          </div>
+          </Fit>
           {crease !== null && side !== null ? (
             <Note crease={crease} frame={frame} />
           ) : brk !== null ? (
