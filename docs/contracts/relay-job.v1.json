@@ -508,11 +508,12 @@
                         "maxLength": 80
                       },
                       "style": {
-                        "description": "lower_third or banner.",
+                        "description": "The card's look, from its sponsor's tier: lower_third, banner or chip.",
                         "type": "string",
                         "enum": [
                           "lower_third",
-                          "banner"
+                          "banner",
+                          "chip"
                         ]
                       },
                       "source": {

@@ -145,7 +145,9 @@ export interface SponsorReportShowing {
   match: { home: string | null; away: string | null } | null;
   /** The break it filled (a `naturalBreaks` kind), null for a scene carousel showing. */
   breakKind: string | null;
-  source: "rotation" | "scene" | "operator";
+  /** Who gave the showing its card: the rotation, a scene carousel, the operator's Play next, or (T4) a title card's claim
+   *  on a major break. */
+  source: "rotation" | "scene" | "operator" | "title";
   /** A SIGNED url for the programme frame (private bucket, TTL at most an hour), never the bare storage path; null when there
    *  is no frame, or it could not be signed - the page draws a neutral placeholder. */
   frameUrl: string | null;

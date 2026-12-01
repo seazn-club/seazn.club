@@ -20,6 +20,9 @@ import { LADDER_RUNGS } from "../../relay/domain/ladder.ts";
 // D6 (fixture-page stream, 2026-09-30) — the platforms a NEW destination may name. RELATIVE with `.ts`, never `@/`,
 // for the same reason as the imports above; lib/stream-destinations.ts is deliberately import-free.
 import { STREAM_PLATFORMS } from "../../../lib/stream-destinations.ts";
+// Per-sport overlay T4: the looks a sponsor card airs in. RELATIVE with `.ts`, same reason; lib/sponsor-styles.ts is
+// deliberately import-free.
+import { SPONSOR_STYLES } from "../../../lib/sponsor-styles.ts";
 // YouTube Connect (T8): the privacy vocabulary is lib/youtube.ts's own list (constants only; loads bare under strip-types).
 import { YOUTUBE_PRIVACIES, YOUTUBE_STATUS_VIEWS } from "../../../lib/youtube.ts";
 // R2007 PR B — the compositor's programme phases, the overlay page's phase channels and the loopback phase endpoint's
@@ -601,7 +604,7 @@ export type YoutubeChannelSafety = z.infer<typeof YoutubeChannelSafety>;
  *  takes rotation vs operator from `sponsor_assignments`). `at` is UTC `Z`, as the page's `toISOString()` writes it. */
 export const RelayAiring = z.discriminatedUnion("kind", [
   z.object({
-    kind: z.literal("start"), momentId: z.string().max(80), cardId: z.string().max(80), style: z.enum(["lower_third", "banner"]),
+    kind: z.literal("start"), momentId: z.string().max(80), cardId: z.string().max(80), style: z.enum(SPONSOR_STYLES),
     source: z.enum(["rotation", "scene", "operator"]), breakKind: z.string().max(40).nullable(), at: z.string().datetime(),
   }).strict(),
   z.object({ kind: z.literal("end"), momentId: z.string().max(80), at: z.string().datetime(), cutShort: z.boolean() }).strict(),

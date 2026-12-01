@@ -35,7 +35,7 @@ import * as S from "../schemas";
 import { RELAY_EXIT_REFUSED, RELAY_EXIT_RESTART } from "@/server/relay/config";
 import { AIRING_CLOCK_SKEW_MS } from "@/server/sponsors/airings";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, SPONSOR_LINE_MAX_BYTES, sponsorLine } from "@/lib/overlay-compositor";
-import { SPONSOR_STYLE_BY_SIZE } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
 import {
   PHASE_CHANNELS, PROGRAMME_PHASES, RELAY_PHASE_LONG_POLL_MAX_MS, RELAY_PHASE_PATH, RELAY_PHASE_PORT, parseRelayPhaseReply,
   type RelayPhaseReply as LibPhaseReply,
@@ -55,7 +55,7 @@ const parses = (twin: Twin, value: unknown): boolean => twin.safeParse(value).su
 
 /** `shasum -a 256 docs/contracts/relay-job.v1.json`. A contract change is a DELIBERATE bump: it moves this constant in
  *  the same commit, and the compositor re-vendors the file (C07's pin moves with it). */
-const SHA256 = "102e738c3004591bb679fc3b690d77f93ca160a2ce56f55472af9c7a998b87d9";
+const SHA256 = "26be12cd958037083f1a1c7142581d7718d090e56958240cb9387abbd555c180";
 
 // ---------------------------------------------------------------------------------------------------------------
 // The rulebook, typed from the compositor's declarations — never read off the twin.
@@ -860,8 +860,10 @@ describe("R4 S8: the beat's proof-of-play airings", () => {
       branches++;
     }
     expect(branches).toBe(2);
-    // The styles the item admits are the planner's (S4: minor → lower third, major → banner), no more.
-    const styles = [...new Set(Object.values(SPONSOR_STYLE_BY_SIZE).map((v) => v.style))].sort();
+    // The styles the item admits are the planner's, no more (per-sport overlay T4, R10: the look comes from the tier —
+    // title and gold → banner, silver → lower third, partner → chip).
+    const styles = [...new Set(Object.values(SPONSOR_STYLE_BY_TIER))].sort();
+    expect(styles, "the planner hands out the chip").toContain("chip");
     expect([...S.RelayAiring.options[0].shape.style.options].sort()).toEqual(styles);
   });
 

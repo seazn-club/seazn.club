@@ -142,6 +142,16 @@ async function nextRotationPosition(exec: Tx | typeof sql, orgId: string): Promi
   return Number(row!.next);
 }
 
+/** T4 (R10, m13): the title round robin's cursor — how many title claims the org has made, every fixture, aired or not:
+ *  the count of its `source = 'title'` rows. No new column: an unaired undone claim is deleted like any unaired row, so
+ *  the cursor steps back with it (the redo claims the same title card), and an aired one stays (the next card's turn).
+ *  Read where `nextRotationPosition` is, under the same lock. */
+async function titleClaimCursor(exec: Tx | typeof sql, orgId: string): Promise<number> {
+  const [row] = await exec<{ n: number }[]>`
+    select count(*)::int as n from sponsor_assignments where org_id = ${orgId} and source = 'title'`;
+  return Number(row!.n);
+}
+
 /** Inserts the planner's new assignments, each with its sponsor's name snapshot (S3 ruling). Under the rotation lock no
  *  row can conflict; one that does anyway (a writer that skipped the lock) is refused, never dropped silently — the plan
  *  served would name a card the table does not hold. */
@@ -286,7 +296,12 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
     activeSponsorCards(sql, a.orgId, sponsorIdsOf(stored), tiered),
     operatorLogFor(sql, a.fixtureId),
   ]);
-  const input = (assigned: SponsorAssignment[], assignedNow: PlanInput["assignedCards"], nextPosition: number): PlanInput => ({
+  const input = (
+    assigned: SponsorAssignment[],
+    assignedNow: PlanInput["assignedCards"],
+    nextPosition: number,
+    titleCursor: number,
+  ): PlanInput => ({
     breaks: a.breaks,
     windowSeqs: a.windowSeqs,
     breakKinds: a.breakKinds ?? [],
@@ -296,20 +311,24 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
     assigned,
     operatorLog,
     nextPosition,
+    titleCursor,
     now,
     complete: a.complete,
   });
 
   let result: SponsorPlanResult;
   try {
-    // Read-only. `nextPosition` 0 stands in: a position only names WHO takes a new break, never WHETHER one is taken, and
-    // a plan with new breaks is planned again under the lock with the real one — so this plan is served only when it
-    // assigns nothing, and then no position appears in it.
-    result = planSponsors(input(stored, assignedCards, 0));
+    // Read-only. `nextPosition` and `titleCursor` 0 stand in: each only names WHO takes a new break, never WHETHER one is
+    // taken, and a plan with new breaks is planned again under the lock with the real ones — so this plan is served only
+    // when it assigns nothing, and then neither appears in it.
+    result = planSponsors(input(stored, assignedCards, 0, 0));
     const toDelete = deletable(result.undone, stored);
     if (!writesAssignments) {
       // The preview: the card a writing poll would hand out, from the org's real next position. Nothing is written.
-      if (result.newAssignments.length > 0) result = planSponsors(input(stored, assignedCards, await nextRotationPosition(sql, a.orgId)));
+      if (result.newAssignments.length > 0) {
+        const [position, titleCursor] = await Promise.all([nextRotationPosition(sql, a.orgId), titleClaimCursor(sql, a.orgId)]);
+        result = planSponsors(input(stored, assignedCards, position, titleCursor));
+      }
     } else if (result.newAssignments.length > 0 || toDelete.length > 0) {
       result = await sql.begin(async (tx) => {
         const scope = await sponsorScopeOf(tx, a.fixtureId);
@@ -319,7 +338,7 @@ export async function loadSponsorPlan(a: LoadSponsorPlanArgs, deps: LoadSponsorP
         await lockSponsorRotation(tx, a.orgId);
         const fresh = await assignmentsFor(tx, a.fixtureId, a.orgId);
         const freshCards = await activeSponsorCards(tx, a.orgId, sponsorIdsOf(fresh), tiered);
-        const r = planSponsors(input(fresh, freshCards, await nextRotationPosition(tx, a.orgId)));
+        const r = planSponsors(input(fresh, freshCards, await nextRotationPosition(tx, a.orgId), await titleClaimCursor(tx, a.orgId)));
         await writeAssignments(tx, a, r.newAssignments);
         // Bounded by the fold's tip again (I1), on the RE-READ rows; whether one aired is the delete's own `not exists`.
         await deleteUndoneUnaired(tx, a, r.undone.filter((u) => a.foldedThrough !== null && u.seq <= a.foldedThrough).map((u) => u.momentId));

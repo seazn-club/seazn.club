@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { RelayHeartbeat, RelayHeartbeatReply, RelayJobSession, RelayPhaseEndpoint, RelayPhaseReply } from "../apps/web/src/server/api-v1/schemas/index.ts";
+import { SPONSOR_STYLES } from "../apps/web/src/lib/sponsor-styles.ts";
 
 type Json = Record<string, unknown>;
 
@@ -102,7 +103,7 @@ const HEARTBEAT: Shape = {
     "airings.kind": "`start` (a `seazn:sponsor:start` line: the card went on air) or `end` (a `seazn:sponsor:end` line: it left the screen).",
     "airings.momentId": "The showing's id, as the page logged it: `<seq>:sponsor.<breakKind>` for a break's card, `scene:<sceneId>:<10-second bucket>` for a scene carousel showing. An end names its start's id.",
     "airings.cardId": "The card on air. The server takes a break card's sponsor from its own assignment for the moment, and a scene card's sponsor from this id.",
-    "airings.style": "lower_third or banner.",
+    "airings.style": `The card's look, from its sponsor's tier: ${SPONSOR_STYLES.slice(0, -1).join(", ")} or ${SPONSOR_STYLES.at(-1)}.`,
     "airings.source": "`rotation` for a break's card (the server reads whether the rotation or the operator chose it from its own assignment), `scene` for a scene carousel showing. `operator` is admitted and read like `rotation`.",
     "airings.breakKind": "The natural break the card filled, as the sport declares it (for example over_end). null for a scene carousel showing.",
     "airings.at": "When the page logged the line, in UTC, as JavaScript's `Date.toISOString()` writes it (ending `Z`, never an offset). Pass it through unchanged.",

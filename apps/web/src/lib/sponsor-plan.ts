@@ -13,16 +13,22 @@
 //      before a frozen card (a minor made eligible by a mid-match dial change must not crowd a card already given).
 //   5. A NEW assignment only for a break inside the `recent` window and no older than SPONSOR_STALE_MS (R2), so a first
 //      poll mid-match does not hand every past break a card.
-//   6. Who: a pending Play next choice (operator, no position), else the P7 cycle at the org's next position (D14, F9).
-//      Both draw on TICKED cards only. A frozen break still airs after its sponsor is unticked (spec §3.2: an untick
-//      applies only to breaks not yet assigned), through `assignedCards`.
+//   6. Who (per-sport overlay T4, R21): a pending Play next choice (operator, no position), else — at a MAJOR break only —
+//      a ticked TITLE card (source "title", no position: title cards take turns in their own round robin, whose cursor
+//      is the org's count of title rows, `titleCursor`; m13), else the P7 cycle at the org's next position (D14, F9).
+//      All three draw on TICKED cards only. A frozen break still airs after its sponsor is unticked (spec §3.2: an
+//      untick applies only to breaks not yet assigned), through `assignedCards`.
+//   7. The look (T4, R10 / §6.5): from the card's tier alone (`SPONSOR_STYLE_BY_TIER`), every sport and every design;
+//      the hold from the break's size (`SPONSOR_HOLD_MS_BY_SIZE`).
 import { SPONSOR_FREQUENCIES, type SponsorFrequency } from "@/lib/sponsor-frequencies";
+import { SPONSOR_STYLES, type SponsorStyle } from "@/lib/sponsor-styles";
 import { SPONSOR_TIER_WEIGHTS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { sponsorMomentId } from "@/lib/sponsor-moment-id";
 
 // The dial's positions live in a dependency-free file (the OpenAPI generator imports them); re-exported, never redeclared.
 export { SPONSOR_FREQUENCIES, type SponsorFrequency };
-export type SponsorStyle = "lower_third" | "banner";
+// The looks, likewise (the relay contract's generator imports them).
+export { SPONSOR_STYLES, type SponsorStyle };
 
 /** Structurally the engine's `NaturalBreakDecl` (spec §3.1). Declared here, not imported, so the planner does not
  *  depend on an engine release; `size` is all the planner reads of a declaration. */
@@ -36,11 +42,16 @@ export interface BreakDecl {
 export const SPONSOR_COOLDOWN_MS = 90_000;
 /** Spec §3.2: Normal airs "every 3rd minor". */
 export const NORMAL_MINOR_EVERY = 3;
-/** Spec §3.2: minor → lower third, 8 s; major → banner, 15 s. */
-export const SPONSOR_STYLE_BY_SIZE = {
-  minor: { style: "lower_third", holdMs: 8_000 },
-  major: { style: "banner", holdMs: 15_000 },
-} as const satisfies Record<BreakSize, { style: SponsorStyle; holdMs: number }>;
+/** Per-sport overlay T4 (spec 2026-11-29 R10 / §6.5): a card's look comes from its tier alone — title and gold →
+ *  banner, silver → lower third, partner → chip — for every sport and every design. */
+export const SPONSOR_STYLE_BY_TIER: Readonly<Record<SponsorTier, SponsorStyle>> = Object.freeze({
+  title: "banner",
+  gold: "banner",
+  silver: "lower_third",
+  partner: "chip",
+});
+/** Spec 2026-11-29 §6.5 (unchanged from 2026-10-27 §3.2): holds stay by break size — minor 8 s, major 15 s. */
+export const SPONSOR_HOLD_MS_BY_SIZE: Readonly<Record<BreakSize, number>> = Object.freeze({ minor: 8_000, major: 15_000 });
 /** Spec §3.4: a sponsor moment waiting longer than this has missed its break. R2 uses it as the freshness cut. */
 export const SPONSOR_STALE_MS = 20_000;
 /** Spec §3.4: each card on a scene carousel shows for 10 s. */
@@ -81,6 +92,10 @@ export interface BreakOpened extends BreakDecl {
   corrected?: true;
 }
 
+/** Who gave a break its card: the P7 rotation, the operator's Play next, or (T4, R10) a title card's claim on a major
+ *  break. */
+export type SponsorSource = "rotation" | "operator" | "title";
+
 /** One `sponsor_assignments` row (V492). `sponsorId` is null once the sponsor is deleted; `sponsorName` is the
  *  snapshot taken at assign time, so the report and the airing keep the name. Rotation ⇔ a position (DB check). */
 export interface SponsorAssignment {
@@ -89,7 +104,7 @@ export interface SponsorAssignment {
   sponsorId: string | null;
   sponsorName: string;
   position: number | null;
-  source: "rotation" | "operator";
+  source: SponsorSource;
   breakKind: string;
   style: SponsorStyle;
   holdMs: number;
@@ -119,6 +134,9 @@ export interface PlanInput {
   operatorLog: readonly OperatorLogEntry[];
   /** The org's next free rotation position: max(position) + 1, gaps allowed (F9). */
   nextPosition: number;
+  /** T4 (m13): the title round robin's cursor — the count of the org's `source = 'title'` assignment rows, every fixture,
+   *  read under the same lock as `nextPosition`. The next title claim takes `titles[titleCursor % titles.length]`. */
+  titleCursor: number;
   /** The poll's clock, epoch ms (R2's freshness cut). */
   now: number;
   /** False when the replay that produced `breaks` stopped part-way (`DerivedReplay.complete`): a break missing from it
@@ -244,6 +262,9 @@ function checkInput(i: PlanInput): void {
   if (!Number.isInteger(i.nextPosition) || i.nextPosition < 0) {
     throw new SponsorPlanInputError(`nextPosition: ${i.nextPosition} is not a rotation position`);
   }
+  if (!Number.isInteger(i.titleCursor) || i.titleCursor < 0) {
+    throw new SponsorPlanInputError(`titleCursor: ${i.titleCursor} is not a title round robin cursor`);
+  }
   const moments = new Set<string>();
   let lastSeq = Number.NEGATIVE_INFINITY;
   for (const b of i.breaks) {
@@ -336,6 +357,8 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
   const tickedOfSponsor = new Map(i.cards.map((c) => [c.sponsorId, c]));
   const cardById = new Map(i.cards.map((c) => [c.id, c]));
   const cycle = weightedCycle(i.cards);
+  // T4 (R10, m13): the ticked title cards, in `cards` order — the round robin a major break's title claim draws on.
+  const titles = i.cards.filter((c) => c.tier === "title");
   // What an airing can show: a ticked card first, else the assigned sponsor's current card.
   const shownOfSponsor = new Map([...i.assignedCards, ...i.cards].map((c) => [c.sponsorId, c]));
 
@@ -356,6 +379,7 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
   const newAssignments: SponsorAssignment[] = [];
   let lastCardMs: number | null = null;
   let position = i.nextPosition;
+  let titleCursor = i.titleCursor;
 
   for (const b of i.breaks) {
     const momentId = sponsorMomentId(b.seq, b.kind);
@@ -372,8 +396,7 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
     if (b.size === "minor" && frozenCardMs.some((t) => t >= atMs && t - atMs < SPONSOR_COOLDOWN_MS)) continue;
     if (!inWindow.has(b.seq) || i.now - atMs > SPONSOR_STALE_MS) continue;
 
-    const look = SPONSOR_STYLE_BY_SIZE[b.size];
-    const base = { momentId, seq: b.seq, breakKind: b.kind, style: look.style, holdMs: look.holdMs };
+    const base = { momentId, seq: b.seq, breakKind: b.kind, holdMs: SPONSOR_HOLD_MS_BY_SIZE[b.size] };
     const choice = playNextChoiceAt(i.operatorLog, b.at);
     const choiceMs = choice === null ? null : timeOf(choice.setAt, "next_sponsor_id");
     const chosen =
@@ -383,18 +406,26 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
       usedChoices.add(choiceMs);
       a = {
         ...base,
+        style: SPONSOR_STYLE_BY_TIER[chosen.tier],
         sponsorId: chosen.sponsorId,
         sponsorName: chosen.name,
         position: null,
         source: "operator",
         operatorChoiceAt: choice.setAt,
       };
+    } else if (b.size === "major" && titles.length > 0) {
+      // T4 (R10, R21): a major break with a ticked title card goes to the title round robin — after a live choice, before
+      // the rotation. A choice whose sponsor is no longer ticked falls through to here and stays pending. No position:
+      // the minors' cycle never moves for it (I7).
+      const c = titles[titleCursor % titles.length]!;
+      titleCursor++;
+      a = { ...base, style: SPONSOR_STYLE_BY_TIER[c.tier], sponsorId: c.sponsorId, sponsorName: c.name, position: null, source: "title", operatorChoiceAt: null };
     } else {
       // A choice whose sponsor is no longer ticked falls through to the rotation and stays pending. With no ticked
       // card there is no rotation: the break gets nothing and gives the cooldown nothing to run from.
       if (cycle.length === 0) continue;
       const c = cardById.get(cycle[position % cycle.length]!)!;
-      a = { ...base, sponsorId: c.sponsorId, sponsorName: c.name, position, source: "rotation", operatorChoiceAt: null };
+      a = { ...base, style: SPONSOR_STYLE_BY_TIER[c.tier], sponsorId: c.sponsorId, sponsorName: c.name, position, source: "rotation", operatorChoiceAt: null };
       position++;
     }
     held.set(momentId, a);
@@ -424,4 +455,11 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
   }
 
   return { plan: { cards, airings }, newAssignments, undone };
+}
+
+/** T4 (R10): the title sponsor whose "presented by" lockup the overlay shows — the first TICKED title card in
+ *  `plan.cards` order, or null (rotation off, no title card, or only an unticked one an airing still names). The lockup
+ *  is not an airing and writes nothing (spec §9 Q1). */
+export function titleSponsorOf(plan: SponsorPlan): SponsorCard | null {
+  return plan?.cards.find((c) => c.tier === "title" && c.onStream === true) ?? null;
 }

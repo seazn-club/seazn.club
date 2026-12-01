@@ -51,7 +51,7 @@ import { RelayAiring, RelayHeartbeat } from "@/server/api-v1/schemas";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorLine, sponsorQueueLines } from "@/lib/overlay-compositor";
 import { sponsorMoments } from "@/lib/overlay-moments";
 import {
-  SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, planSponsors, sponsorMomentId,
+  SCENE_CAROUSEL_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, planSponsors, sponsorMomentId,
   type BreakOpened, type OperatorLogEntry, type SponsorAssignment, type SponsorCard,
 } from "@/lib/sponsor-plan";
 import { CAROUSEL_INITIAL, CAROUSEL_STYLE, carouselLines, carouselStep } from "@/components/overlay/sponsor-card";
@@ -62,7 +62,8 @@ import { POST as beatRoute } from "@/app/api/internal/relay/sessions/[sid]/heart
 import { captureRig, type CaptureRig } from "@/server/usecases/__tests__/_capture-rig";
 import { createSession, currentSession, heartbeat, stopSession } from "@/server/usecases/stream-sessions";
 import { deleteSponsor } from "@/server/usecases/sponsors";
-import { AIRING_CLOCK_SKEW_MS, AIRING_HOLD_MS, closeOpenAirings, recordAirings, sponsorIdOfCard } from "../airings";
+import { AIRING_CLOCK_SKEW_MS, breakSizeByKind, closeOpenAirings, recordAirings, sponsorIdOfCard } from "../airings";
+import { builtinModules } from "@seazn/engine/sports";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -116,6 +117,8 @@ async function sponsorRow(orgId: string, name: string): Promise<string> {
 /** The MVP card source (spec §3.3) reads `sponsors`: one card per sponsor, its id the sponsor's (`sponsorIdOfCard`). */
 const cardOf = (sponsorId: string, name: string): SponsorCard =>
   ({ id: sponsorId, sponsorId, name, logoUrl: null, tier: "partner", onStream: true });
+/** Per-sport overlay T4: a card's look is its tier's (`cardOf`'s cards are partners: the chip). */
+const CARD_LOOK = SPONSOR_STYLE_BY_TIER.partner;
 
 /** The planner's assignments for these breaks, persisted the way S5 will (`insert … on conflict do nothing`), and the plan
  *  it served. Busy: every break gets a card, so the expected set is the breaks themselves (spec §3.2's dial). */
@@ -127,7 +130,8 @@ async function assignBreaks(o: {
   const assigned = o.assigned ?? [];
   const { plan, newAssignments } = planSponsors({
     breaks: o.breaks, windowSeqs: o.breaks.map((b) => b.seq), settings: { enabled: true, frequency: "busy" }, cards: o.cards,
-    assignedCards: [], assigned, operatorLog: o.operatorLog ?? [], nextPosition: assigned.length, now: o.now, complete: true,
+    assignedCards: [], assigned, operatorLog: o.operatorLog ?? [], nextPosition: assigned.filter((a) => a.position !== null).length,
+    titleCursor: assigned.filter((a) => a.source === "title").length, now: o.now, complete: true,
   });
   expect(newAssignments.length, "premise: the planner assigned every new break").toBe(o.breaks.length - assigned.length);
   for (const a of newAssignments) await persistAssignment(o.orgId, o.fixtureId, a);
@@ -198,7 +202,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     expect(res.status).toBe(200);
     const want = { org_id: c.r.auth.orgId, sponsor_id: sponsorId, sponsor_name: LONG_NAME, fixture_id: c.r.fixtureId, session_id: c.S,
       moment_id: sponsorMomentId(brk.seq, OVER_END.kind), source: assignments[0]!.source, break_kind: OVER_END.kind,
-      style: SPONSOR_STYLE_BY_SIZE.minor.style, started_at: startedAt, ended_at: null, cut_short: false, skipped: false, ended_estimated: false };
+      style: CARD_LOOK, started_at: startedAt, ended_at: null, cut_short: false, skipped: false, ended_estimated: false };
     expect(await airingsOf(c.S)).toEqual([want]);
     expect(want.source, "the planner's rotation card").toBe("rotation");
     // A score moment cuts it 3 s in: the page's end line, then the next beat.
@@ -367,9 +371,9 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     expect(s, "premise: the final beat ended the session").toMatchObject({ state: "completed", heartbeat_at: lastBeat });
     const rows = await airingsOf(c.S);
     const byMoment = new Map(rows.map((r) => [r.moment_id, r]));
-    const capped = new Date(t0.getTime() + SPONSOR_STYLE_BY_SIZE.major.holdMs);
+    const capped = new Date(t0.getTime() + SPONSOR_HOLD_MS_BY_SIZE.major);
     expect(capped.getTime(), "premise: the hold runs out well before the session ends (the cap is witnessed)").toBeLessThan(lastBeat.getTime() - 10 * SEC);
-    expect(byMoment.get(sponsorMomentId(brkA.seq, INNINGS_BREAK.kind)), "the open one").toMatchObject({ ended_at: capped, ended_estimated: true, cut_short: true, style: SPONSOR_STYLE_BY_SIZE.major.style });
+    expect(byMoment.get(sponsorMomentId(brkA.seq, INNINGS_BREAK.kind)), "the open one").toMatchObject({ ended_at: capped, ended_estimated: true, cut_short: true, style: CARD_LOOK });
     expect(byMoment.get(idB), "the closed one").toMatchObject({ ended_at: new Date(t0.getTime() + 8 * SEC), ended_estimated: false, cut_short: false });
     expect(rows).toHaveLength(2);
     // The session is over: a late start is refused with the session, and no row appears.
@@ -398,8 +402,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     expect(await airingsOf(c.S)).toEqual([expect.objectContaining({ ended_at: lastBeat, ended_estimated: true, cut_short: true })]);
   });
 
-  it("closeOpenAirings: only this session's OPEN rows; each ends at the EARLIER of the session end and its start + its slot's hold (scene carousel, lower third, banner — the S6/S7 declarations), never before its own start; cut_short; returns how many it closed (0 for none)", async () => {
-    expect(AIRING_HOLD_MS, "the declarations the page holds by").toEqual({ scene: SCENE_CAROUSEL_MS, lower_third: SPONSOR_STYLE_BY_SIZE.minor.holdMs, banner: SPONSOR_STYLE_BY_SIZE.major.holdMs });
+  it("closeOpenAirings: only this session's OPEN rows; each ends at the EARLIER of the session end and its start + its hold (a scene showing's; a break card's by its break's size — T4), never before its own start; cut_short; returns how many it closed (0 for none)", async () => {
     const p = await plainSession();
     const other = await plainSession();
     const sponsorId = await sponsorRow(p.orgId, "Acme");
@@ -409,11 +412,10 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     const scene = (s: typeof p.s, cardId: string, n: number, at: Date) =>
       record(s, [startItem({ momentId: `scene:starting:${n}`, cardId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at })], end);
     const breakCard = async (seq: number, size: "minor" | "major", at: Date) => {
-      const look = SPONSOR_STYLE_BY_SIZE[size];
       const kind = size === "minor" ? OVER_END.kind : INNINGS_BREAK.kind;
       const momentId = sponsorMomentId(seq, kind);
-      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: kind, style: look.style, holdMs: look.holdMs, operatorChoiceAt: null });
-      expect(await record(p.s, [startItem({ momentId, cardId: sponsorId, style: look.style, breakKind: kind, at })], end)).toMatchObject({ written: 1 });
+      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: kind, style: CARD_LOOK, holdMs: SPONSOR_HOLD_MS_BY_SIZE[size], operatorChoiceAt: null });
+      expect(await record(p.s, [startItem({ momentId, cardId: sponsorId, style: CARD_LOOK, breakKind: kind, at })], end)).toMatchObject({ written: 1 });
       return momentId;
     };
     const FAR = 5 * MIN;
@@ -423,9 +425,9 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     await scene(p.s, sponsorId, 1, ago(FAR));
     cases.push(["scene:starting:1", ago(FAR), new Date(ago(FAR).getTime() + SCENE_CAROUSEL_MS)]);
     const minor = await breakCard(10, "minor", ago(FAR));
-    cases.push([minor, ago(FAR), new Date(ago(FAR).getTime() + SPONSOR_STYLE_BY_SIZE.minor.holdMs)]);
+    cases.push([minor, ago(FAR), new Date(ago(FAR).getTime() + SPONSOR_HOLD_MS_BY_SIZE.minor)]);
     const major = await breakCard(11, "major", ago(FAR));
-    cases.push([major, ago(FAR), new Date(ago(FAR).getTime() + SPONSOR_STYLE_BY_SIZE.major.holdMs)]);
+    cases.push([major, ago(FAR), new Date(ago(FAR).getTime() + SPONSOR_HOLD_MS_BY_SIZE.major)]);
     const late = await breakCard(12, "major", ago(2 * SEC));
     cases.push([late, ago(2 * SEC), end]);
     await scene(p.s, sponsorId, 2, new Date(end.getTime() + 20 * SEC));
@@ -617,7 +619,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     await c.beat({ state: "playing", airings: items });
     expect(await airingsOf(c.S)).toEqual([expect.objectContaining({
       moment_id: sponsorMomentId(20, OVER_END.kind), sponsor_id: sponsorId, sponsor_name: LONG_NAME, source: "rotation",
-      break_kind: OVER_END.kind, style: SPONSOR_STYLE_BY_SIZE.minor.style, started_at: at,
+      break_kind: OVER_END.kind, style: CARD_LOOK, started_at: at,
     })]);
     // The refusals, by name (the same items through the writer: the first is a re-send now).
     const p = { sessionId: c.S, orgId: c.r.auth.orgId, fixtureId: c.r.fixtureId };
@@ -747,5 +749,96 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     expect(after!.state, "the session still ended").toBe("completed");
     expect(vi.mocked(closeOpenAirings).mock.calls.length - closes, "the close was attempted once").toBe(1);
     expect(await airingsOf(c.S), "the failed close left the airing open (it was not silently done)").toEqual([expect.objectContaining({ ended_at: null, ended_estimated: false })]);
+  });
+});
+
+// Per-sport overlay T4 (spec 2026-11-29 §6.5, I8, m10): the look comes from the TIER now, so a style no longer names a
+// hold — a banner airs at a minor break (gold), a lower third at a major (silver). The estimate for an airing with no end
+// reads the airing's own break kind, sized by the ENGINE's declaration (`naturalBreaks`), never its style. Expected holds
+// are the spec's (§6.5: minor 8 s, major 15 s); each kind's size is the engine's own.
+const SPEC_HOLD_MS = { minor: 8_000, major: 15_000 } as const;
+/** Each kind's size, read straight off the engine's declarations (never off the writer under test). */
+const engineSizeOf = (kind: string): "minor" | "major" => {
+  const sizes = new Set(builtinModules.flatMap((m) => (m.naturalBreaks?.kinds ?? []).filter((k) => k.kind === kind).map((k) => k.size)));
+  if (sizes.size !== 1) throw new Error(`PREMISE: ${kind} has ${sizes.size} declared sizes`);
+  return [...sizes][0]!;
+};
+
+describe("T4 — the engine's break kinds", () => {
+  it("every naturalBreaks kind has one size across sports (kinds counted > 0; m10)", () => {
+    const sizes = new Map<string, Set<string>>();
+    for (const m of builtinModules) for (const k of m.naturalBreaks?.kinds ?? []) sizes.set(k.kind, (sizes.get(k.kind) ?? new Set()).add(k.size));
+    expect(sizes.size, "anti-vacuity: kinds declared").toBeGreaterThan(0);
+    expect([...sizes].filter(([, s]) => s.size !== 1).map(([k]) => k)).toEqual([]);
+    // The writer's own table holds the same sizes, and refuses a kind declared with two (the guard, reached).
+    const table = breakSizeByKind(builtinModules);
+    expect(table.size).toBe(sizes.size);
+    for (const [kind, s] of sizes) expect(table.get(kind), kind).toBe([...s][0]);
+    const twoSizes = [
+      { naturalBreaks: { kinds: [{ kind: "made_up_break", size: "minor" as const }] } },
+      { naturalBreaks: { kinds: [{ kind: "made_up_break", size: "major" as const }] } },
+    ];
+    expect(() => breakSizeByKind(twoSizes)).toThrow(/made_up_break/);
+    expect(breakSizeByKind([]).size, "the empty registry: an empty table").toBe(0);
+  });
+});
+
+describe.skipIf(!HAS_DB)("T4 — an open airing's estimate follows its break's size, not its look", () => {
+  it("closeOpenAirings: an open banner at a MINOR break closes at start + 8 000; a lower third at a MAJOR at start + 15 000; a chip at a minor at start + 8 000; an undeclared kind at the minor hold (counted)", async () => {
+    const p = await plainSession();
+    const sponsorId = await sponsorRow(p.orgId, "Acme");
+    const end = new Date();
+    const FAR = 5 * MIN;
+    const at = new Date(end.getTime() - FAR);
+    const rows: [label: string, kind: string, style: string, want: number][] = [
+      ["gold banner at an over end", OVER_END.kind, "banner", SPEC_HOLD_MS[engineSizeOf(OVER_END.kind)]],
+      ["silver lower third at an innings break", INNINGS_BREAK.kind, "lower_third", SPEC_HOLD_MS[engineSizeOf(INNINGS_BREAK.kind)]],
+      ["partner chip at an over end", OVER_END.kind, "chip", SPEC_HOLD_MS[engineSizeOf(OVER_END.kind)]],
+      ["an undeclared kind → the minor hold", "made_up_break", "banner", SPEC_HOLD_MS.minor],
+    ];
+    // The differential rows: under a style-keyed estimate, the first two would close at the OTHER size's hold.
+    expect(rows[0]![3]).toBe(SPEC_HOLD_MS.minor);
+    expect(rows[1]![3]).toBe(SPEC_HOLD_MS.major);
+    let seq = 20;
+    for (const [, kind, style] of rows) {
+      const momentId = sponsorMomentId(seq, kind);
+      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: kind, style: style as SponsorAssignment["style"], holdMs: 1, operatorChoiceAt: null });
+      expect(await record(p.s, [startItem({ momentId, cardId: sponsorId, style, breakKind: kind, at })], end), `${kind}/${style}`).toMatchObject({ written: 1 });
+      seq++;
+    }
+    expect(await sql.begin((tx: Tx) => closeOpenAirings(tx, p.sessionId, end))).toBe(rows.length);
+    const got = await airingsOf(p.sessionId);
+    let checked = 0;
+    for (const [i, [label, kind, style, want]] of rows.entries()) {
+      expect(got.find((r) => r.moment_id === sponsorMomentId(20 + i, kind)), label).toMatchObject({ style, break_kind: kind, ended_at: new Date(at.getTime() + want), ended_estimated: true, cut_short: true });
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("I8: an airing whose assignment was undone (the void race: gone before its start landed) closes at its hold, never at session end — through the REAL final beat", async () => {
+    const c = await composedRig("cricket");
+    const partner = await c.sponsor("Partner Co");
+    const gold = await c.sponsor("Gold Co");
+    const t0 = c.r.now();
+    // Two break cards on air whose assignments are gone (undone and deleted before the start landed): rule 3's fallback
+    // writes the row from the item — its own break kind and style.
+    const chip = startItem({ momentId: sponsorMomentId(50, OVER_END.kind), cardId: partner, style: "chip", breakKind: OVER_END.kind, at: t0 });
+    const banner = startItem({ momentId: sponsorMomentId(51, INNINGS_BREAK.kind), cardId: gold, style: "banner", breakKind: INNINGS_BREAK.kind, at: t0 });
+    expect(await c.beat({ state: "playing", airings: [chip, banner] })).toBeTruthy();
+    expect((await airingsOf(c.S)).map((r) => [r.moment_id, r.source]), "premise: both written by the fallback").toEqual([
+      [sponsorMomentId(50, OVER_END.kind), "rotation"],
+      [sponsorMomentId(51, INNINGS_BREAK.kind), "rotation"],
+    ]);
+    // No end ever comes; beats run on for 60 s, then the final beat ends the session.
+    for (let i = 0; i < 12; i++) { c.r.tick(5 * SEC); await c.beat({ state: "playing" }); }
+    const lastBeat = c.r.now();
+    await c.beat({ state: "stopped", exitReason: "ended" });
+    const got = new Map((await airingsOf(c.S)).map((r) => [r.moment_id, r]));
+    const chipEnd = new Date(t0.getTime() + SPEC_HOLD_MS[engineSizeOf(OVER_END.kind)]);
+    const bannerEnd = new Date(t0.getTime() + SPEC_HOLD_MS[engineSizeOf(INNINGS_BREAK.kind)]);
+    expect(bannerEnd.getTime(), "premise: both holds run out before the session ends").toBeLessThan(lastBeat.getTime());
+    expect(got.get(sponsorMomentId(50, OVER_END.kind)), "the chip").toMatchObject({ ended_at: chipEnd, ended_estimated: true, cut_short: true });
+    expect(got.get(sponsorMomentId(51, INNINGS_BREAK.kind)), "the banner").toMatchObject({ ended_at: bannerEnd, ended_estimated: true, cut_short: true });
   });
 });
