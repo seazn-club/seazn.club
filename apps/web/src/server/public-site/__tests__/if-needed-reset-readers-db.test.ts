@@ -32,6 +32,7 @@ import { getDictionary, t } from "@/lib/i18n";
 import { CompetitionHubDoc, type CompetitionHubDocT } from "../competition-hub-schema";
 import { loadCompetitionHub } from "../competition-hub";
 import { getPublicDivision, getPublicFixture } from "../data";
+import { publicFixture } from "@/server/usecases/public";
 import { buildDivisionSlides, buildPublicDivisionSlides } from "@/server/slideshow-data";
 import { Slideshow } from "@/components/v2/slideshow";
 import { slideshowLabels } from "@/server/slideshow-labels";
@@ -202,5 +203,37 @@ describe.runIf(HAS_DB)("W6 T11 fix round 1 (I1) - every public surface labels an
     expect(headerOf(back).ifNeeded).toBe(true);
     expect([...back.publicItems, ...back.boardItems].filter((x) => x.ifNeeded === true).length, "both lists mark it again").toBe(2);
     expect(back.drawRow?.ifNeeded).toBe(true);
+  }, 240_000);
+});
+
+// Fix round 2 (I1): the match page's 15 s POLL (`publicFixture`, `usecases/public.ts`) builds its own `match_centre` from its own select, and `use-live-fixture` replaces the first paint with it,
+// so a poll whose header lacks the marker turns "If needed" back into "Scheduled" + the two slot labels after 15 s. Driven through the real loader on Postgres, never a typed header.
+describe.runIf(HAS_DB)("W6 T11 fix round 2 (I1) - the match page's live poll keeps 'If needed'", () => {
+  type Poll = { match_centre: { header: { ifNeeded?: true; status: string } } } & Record<string, unknown>;
+  const poll = async (id: string) => (await publicFixture(id)) as Poll;
+
+  it("an if-needed reset's poll carries header.ifNeeded; GF1 and an owed reset do not; the poll's body does not grow an ext_key; and it follows the reset back to if needed", async () => {
+    const r = await rig();
+    const [gf1] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${r.stageId} and ext_key = 'gf'`;
+    expect(gf1, "premise: the generated bracket holds GF1 (a normal grand-final fixture)").toBeDefined();
+
+    const ifNeeded = await poll(r.resetId);
+    expect(ifNeeded.match_centre.header.status, "premise: the reset is scheduled").toBe("scheduled");
+    expect(ifNeeded.match_centre.header.ifNeeded, "the poll marks the reset").toBe(true);
+    expect(Object.keys(ifNeeded), "the poll's documented body is unchanged: no ext_key on it").not.toContain("ext_key");
+
+    // The differential: the same loader over a normal grand-final fixture (scheduled, unseated, ext_key 'gf') carries no marker.
+    const gf = await poll(gf1!.id);
+    expect(gf.match_centre.header.status, "premise: GF1 is scheduled and unseated, the same shape as the reset").toBe("scheduled");
+    expect(gf.match_centre.header.ifNeeded, "GF1 is not the reset").toBeUndefined();
+
+    await FORMS.owed(r.resetId, r);
+    expect((await poll(r.resetId)).match_centre.header.ifNeeded, "owed: an ordinary scheduled match").toBeUndefined();
+    await FORMS.ifNeeded(r.resetId);
+    expect((await poll(r.resetId)).match_centre.header.ifNeeded, "back to if needed: the marker returns").toBe(true);
+
+    // The poll and the first paint agree (what the hook swaps in is what the page was served).
+    const page = await getPublicFixture(r.orgSlug, r.comp.slug, r.division.slug, r.resetId);
+    expect(page!.matchCentre.header.ifNeeded).toBe((await poll(r.resetId)).match_centre.header.ifNeeded);
   }, 240_000);
 });

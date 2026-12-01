@@ -783,6 +783,9 @@ test.describe("X-DE-9 the reset control opens at reset if needed and locks once 
 // EXPECTED VALUES. The words are the dictionary's own (`say`), the forms are the rulebook's (the stored void line: abandoned, no outcome, nobody seated), read back from the
 // rows the product stored. The sequence matters: ONE division is read as "If needed" and then, after GF1, as "Not needed" - a page that drew one marker for both fails one.
 //
+// Sport-free by construction (M6): the reset's three forms are told by stored columns (ext_key, status, outcome, the two seats), which no sport's rule reads and no surface here reads a sport
+// field to choose, so one sport (the kit's badminton division) is the whole input space; the builders that DO take a sport sweep the registry in server/public-site/__tests__/if-needed-header.test.ts.
+//
 // NOT RUN LOCALLY BY DEFAULT (AGENTS.md: e2e is CI's job); the covering specs are e2e/run-sheet.spec.ts, e2e/hub-knockout.spec.ts, e2e/mobile/organiser-console.spec.ts and
 // e2e/mobile/public-pages.spec.ts. The 320/768/1280 screen batch is the PR's, not this task's.
 test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\"", () => {

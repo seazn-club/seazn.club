@@ -214,8 +214,8 @@ describe("X-DE-11 a reset row no form can read renders as its plain status", () 
   });
 });
 
-// M3 (fix round 1): `data-reset-form` is the hook a browser test reads the unneeded reset's row by (e2e/w6-double-elim-app-b.spec.ts, "X-DE-11 the unneeded reset"); it was written
-// and read by nothing. Pinned here so the attribute cannot be deleted from the row without the e2e's locator going dark unseen.
+// M3 (fix rounds 1 and 2): `data-reset-form` is a stable locator hook on the unneeded reset's row. No spec reads it today (the e2e finds that row by `run-sheet-void` + `data-fixture-no`),
+// so the attribute is pinned HERE: the unit test is its only reader, and it cannot be deleted or moved to another form without this test reddening.
 describe("X-DE-11 fix round 1 (M3) the unneeded reset's row carries its form", () => {
   it("data-reset-form=\"not_owed\" is on the unneeded reset's row alone - not on the other forms, nor on a draw-dead void line", () => {
     expect(row(NOT_OWED_ROW()), "the unneeded reset").toContain('data-reset-form="not_owed"');
