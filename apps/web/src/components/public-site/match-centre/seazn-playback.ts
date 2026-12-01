@@ -19,9 +19,9 @@
 //   - No MEDIA is fetched until the viewer presses play: a page that is only visited streams no video (Cloudflare bills what it
 //     delivers). hls.js is built with `autoStartLoad: false` and started by the first `play`, but it DOES ask for the manifest at
 //     `loadSource` (a small text file; it also lets a refused address show its note early); a native element has `preload="none"`.
-//   - The player is told its own size (seazn-player-config.ts): a box narrower than 640 CSS px (a phone) has its rung capped to the box by
+//   - The player is told its own size (seazn-player-config.ts): a box narrower than 480 CSS px (a portrait phone) has its rung capped to the box by
 //     hls.js, and the first load starts ON the cap (the rung hls.js itself would allow for the box the viewer has at the first play), not
-//     on the lowest rung. A box of 640 or more (a desktop) is measured once, when the instance is built, and is NOT capped to the box:
+//     on the lowest rung. A box of 480 or more (a desktop, a tablet) is measured once, when the instance is built, and is NOT capped to the box:
 //     its cap is the highest rung of 720 lines or under, set when the manifest has parsed, and the first load starts on that.
 //   - A failure the player cannot recover from (a fatal hls.js error, a browser hls.js cannot run in, a bundle that will not load,
 //     an element error) is `onFatal`: the player says so and the island reads the route again for a fresh address. It comes with

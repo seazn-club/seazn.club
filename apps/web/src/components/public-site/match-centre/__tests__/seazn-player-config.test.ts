@@ -104,11 +104,11 @@ describe("desktopCapLevel: the highest rung at or under 720 lines", () => {
   });
 });
 
-describe("isDesktopBox: the 640 css px rule", () => {
-  it("a box narrower than 640 is a phone's, 640 and up is a desktop's; an unmeasured box (0, NaN, undefined) is NOT a desktop's", () => {
+describe("isDesktopBox: the 480 css px rule", () => {
+  it("a box narrower than 480 is a phone's (portrait phones are 430 css px or less), 480 and up is a desktop's; an unmeasured box (0, NaN, undefined) is NOT a desktop's", () => {
     const table: [number, boolean][] = [
-      [0, false], [320, false], [360, false], [430, false], [600, false], [639, false], [639.9, false],
-      [640, true], [641, true], [768, true], [900, true], [1280, true],
+      [0, false], [320, false], [360, false], [375, false], [390, false], [430, false], [479, false], [479.9, false],
+      [480, true], [481, true], [600, true], [640, true], [768, true], [900, true], [1280, true],
       [Number.NaN, false], [Number.POSITIVE_INFINITY, false], [-1, false],
     ];
     let checked = 0;
@@ -118,7 +118,7 @@ describe("isDesktopBox: the 640 css px rule", () => {
     }
     expect(checked).toBe(table.length);
     expect(isDesktopBox(undefined as unknown as number), "a stand-in element with no clientWidth").toBe(false);
-    expect(DESKTOP_BOX_MIN_WIDTH_PX, "the owner's number (2026-12-01)").toBe(640);
+    expect(DESKTOP_BOX_MIN_WIDTH_PX, "the owner's number (2026-12-01)").toBe(480);
   });
 });
 

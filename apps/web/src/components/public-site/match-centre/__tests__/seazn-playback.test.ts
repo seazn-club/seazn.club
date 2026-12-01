@@ -526,7 +526,7 @@ describe("createPlayback: the rung the player starts on (hls.js)", () => {
   });
 });
 
-// 2026-12-01: a box of 640 CSS px or more is a desktop's. It is NOT capped to the box; it is capped at the highest rung of 720 lines or
+// 2026-12-01: a box of 480 CSS px or more is a desktop's. It is NOT capped to the box; it is capped at the highest rung of 720 lines or
 // under (seazn-player-config.ts `desktopCapLevel`), set as `hls.autoLevelCapping` once the manifest has parsed, and the first load starts
 // on it. The ladders below are built here, so every expectation is read off the heights, never off the code under test.
 describe("createPlayback: the rung a desktop-sized box starts on and is capped at (hls.js)", () => {
@@ -639,13 +639,14 @@ describe("createPlayback: the rung a desktop-sized box starts on and is capped a
     expect(hls.capRule(FOUR, 360, 203), "premise: the phone rule at dpr 1 is below the desktop's 720 rung").toBeLessThan(FOUR.findIndex((r) => r.height === 720));
   });
 
-  it("640 css px is the line: narrower keeps the box cap, 640 and up takes the desktop rule; a box not laid out (0) is not a desktop's", async () => {
+  it("480 css px is the line: narrower (every portrait phone, 430 and under) keeps the box cap, 480 and up (a 600 px card, a tablet) takes the desktop rule; a box not laid out (0) is not a desktop's", async () => {
     const box = { width: 288, height: 200, dpr: 1 };
     const want720 = FOUR.findIndex((r) => r.height === 720);
     const phone = hls.capRule(FOUR, box.width * box.dpr, box.height * box.dpr);
     expect(phone, "premise: the two rules disagree for this box").not.toBe(want720);
+    const widths = [[0, false], [320, false], [360, false], [375, false], [390, false], [430, false], [479, false], [480, true], [481, true], [600, true], [639, true], [640, true], [768, true], [900, true], [1280, true]] as const;
     let checked = 0;
-    for (const [width, desktop] of [[0, false], [320, false], [360, false], [430, false], [639, false], [640, true], [641, true], [768, true], [900, true], [1280, true]] as const) {
+    for (const [width, desktop] of widths) {
       hls.instances.length = 0;
       const { playback, h } = await begin(width, FOUR, { box });
       expect(h.config.capLevelToPlayerSize, `${width}px: capped to the box`).toBe(!desktop);
@@ -654,7 +655,9 @@ describe("createPlayback: the rung a desktop-sized box starts on and is capped a
       checked++;
       playback.dispose();
     }
-    expect(checked, "widths checked").toBe(10);
+    expect(checked, "widths checked").toBe(widths.length);
+    expect(widths.filter(([, d]) => d).length, "both sides of the line are exercised").toBeGreaterThan(0);
+    expect(widths.filter(([, d]) => !d).length, "both sides of the line are exercised").toBeGreaterThan(0);
   });
 
   it("the instance is built with the raised ABR numbers on a box of either size, under hls.js's own config names", async () => {

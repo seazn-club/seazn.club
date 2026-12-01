@@ -17,7 +17,7 @@
 // for a phone and wrong for a desktop. `capLevelToPlayerSize` rounds box x devicePixelRatio UP to a rung, and the frame is `aspect-video
 // w-full`, so a desktop card is a box of a few hundred CSS px: on a 360/480/720/1080 ladder (16:9) the real rule gives 800 px at dpr 1 the
 // 480p rung and 600 px at dpr 1 the 360p rung, and a 720p recording is watched below 720p. So a box narrower than DESKTOP_BOX_MIN_WIDTH_PX
-// keeps the rule (a 360 px phone must not pull 1080p), and a box of that width or more is NOT capped to the box at all: it is capped at the
+// keeps the rule (480; a portrait phone is 430 CSS px or less, and a 360 px one must not pull 1080p), and a box of that width or more is NOT capped to the box at all: it is capped at the
 // highest rung of 720 lines or under (`desktopCapLevel`), set as `hls.autoLevelCapping` once the manifest has parsed, and the first load
 // starts on it (the same `startLevelFromCap`, now reading that cap). ABR may still step DOWN from it on a slow link, and nothing raises the
 // cap, fullscreen included: the owner wants no 1080p cost yet (2026-12-01). The box is measured ONCE, when the instance is built.
@@ -27,9 +27,10 @@
 // link spent its first fragments low and climbed slowly. A small box's cap still bounds both.
 // Safari and iOS play the master playlist themselves (seazn-playback.ts `native`): none of this applies there; the platform picks.
 
-/** The narrowest box (CSS px, `video.clientWidth` when the instance is built) that is treated as a desktop's. Owner, 2026-12-01: a box
- *  narrower than this keeps `capLevelToPlayerSize`, so a 360 px phone never pulls 1080p. */
-export const DESKTOP_BOX_MIN_WIDTH_PX = 640;
+/** The narrowest box (CSS px, `video.clientWidth` when the instance is built) that is treated as a desktop's. Owner, 2026-12-01: 480, so
+ *  every portrait phone (430 CSS px and under) keeps `capLevelToPlayerSize` and a 360 px phone never pulls 1080p, while a 600 px card
+ *  and a tablet take the 720 rule. (First written as 640; a 600 px box, the one the soft capture came from, would have stayed capped.) */
+export const DESKTOP_BOX_MIN_WIDTH_PX = 480;
 
 /** The tallest rung, in lines, a desktop box may be capped at (owner, 2026-12-01: no 1080p cost yet). */
 export const DESKTOP_MAX_RUNG_HEIGHT = 720;
