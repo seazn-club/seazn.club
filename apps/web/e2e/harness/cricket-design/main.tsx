@@ -11,6 +11,8 @@ import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-des
 import type { OverlayFrame } from "@/components/overlay/designs/types";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { t } from "@/lib/i18n-runtime";
+// The design's sheet: the app inlines it through `app/globals.css`; the harness has no globals, so it imports it here.
+import "@/components/overlay/designs/cricket/cricket.css";
 import "./harness.css";
 
 export type FrameJson = Omit<OverlayFrame, "msg">;

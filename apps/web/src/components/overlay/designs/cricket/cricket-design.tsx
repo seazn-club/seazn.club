@@ -1,11 +1,14 @@
 // Per-sport overlay T6a — CRICKET_DESIGN, "Broadcast strip" (spec §6.3; mock v4 option A): the strip, the FOUR / SIX /
 // WICKET moments and the always-on title lockup. T6b slice 1 adds the over, batter, innings and toss cards and the match
 // tag; slice 2 the four scene cards (Starting soon, Result, Stream ended, Reconnecting); slice 3 the sponsor looks (one per
-// tier: the title banner, the gold banner, the lower third, the chip); then cricket is switched to this design in
-// `designs/index.ts` (Sequencing 8) — until then nothing hands it out, and every sport keeps the legacy bug (R65).
+// tier: the title banner, the gold banner, the lower third, the chip); and the switch maps cricket to this design in
+// `designs/index.ts` (Sequencing 8, the first switch off the TEMPORARY legacy bug, R65).
 //
 // R14 / R25: the core draws the one Seazn mark (its watermark); this design draws no "SEAZN LIVE", no badge and no match
 // timer, so `frame.matchElapsed` is not read here.
+//
+// The stylesheet (`cricket.css`) reaches the page through `app/globals.css`'s `@import`, never from this module: the
+// designs table is imported by Node loaders that cannot parse CSS (`import-boundary.test.ts`).
 //
 // The top component is HOOKLESS (T1 review m1): it is a pure function of the frame, and `Fit` is the one child that holds
 // state. `prefers-reduced-motion` reaches it as `frame.reducedMotion` and freezes every animation through one class —
@@ -25,7 +28,6 @@ import { CricketScene } from "./scenes";
 import { CricketSponsor } from "./sponsor-looks";
 import { CricketStrip } from "./strip";
 import { CricketTossCard } from "./toss-card";
-import "./cricket.css";
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;

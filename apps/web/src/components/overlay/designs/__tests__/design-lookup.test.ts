@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { forEachSport } from "@seazn/engine/testkit";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../index";
+import { CRICKET_DESIGN } from "../cricket/cricket-design";
 
 describe("designFor — the one lookup", () => {
   it("every engine sport resolves to a design, counted", () => {
@@ -25,6 +26,15 @@ describe("designFor — the one lookup", () => {
       checked++;
     }
     expect(checked).toBe(11);
+  });
+
+  // Per-sport overlay T6b Step 5 (Sequencing 8): the first switch off the TEMPORARY legacy bug (R65). Cricket draws its own
+  // design, read by identity, so a row that pointed back at the bug (or at a copy) reds here.
+  it("cricket is the cricket design, its own row — never the legacy bug", () => {
+    expect(designFor("cricket")).toBe(CRICKET_DESIGN);
+    expect(DESIGN_BY_SPORT.cricket).toBe(CRICKET_DESIGN);
+    expect(designFor("cricket")).not.toBe(LEGACY_BUG_DESIGN);
+    expect(CRICKET_DESIGN.sports).toEqual(["cricket"]);
   });
 
   it("a prototype member is not a sport: designFor('toString') is the fallback, never Object.prototype's function", () => {

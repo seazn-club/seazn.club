@@ -1,5 +1,5 @@
 /* The harness page's own CSS: the face the real app mounts, and the canvas box the core wraps a design in. The design's
-   own rules (`designs/cricket/cricket.css`) are imported by the design itself; the core's `.ovl-lockup*` rules are read
+   own rules (`designs/cricket/cricket.css`) are imported by `main.tsx` (the app inlines them through `app/globals.css`); the core's `.ovl-lockup*` rules are read
    out of `app/globals.css` by the spec and injected, so they cannot drift from the product's.
 
    FONT. The overlay route mounts Barlow Condensed 600/700/800 on `--font-barlow` (`lib/fonts.ts`, next/font/google). The

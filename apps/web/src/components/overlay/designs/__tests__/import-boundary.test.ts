@@ -130,3 +130,32 @@ describe("R50 — designs import nothing the frame does not carry", () => {
     expect(breaches).toEqual([]);
   });
 });
+
+// Per-sport overlay T6b Step 5 (the switch): a design's stylesheet reaches every page that draws it through the app's ONE
+// global sheet, `app/globals.css` — an `@import` of the design's own file, which Tailwind inlines at build — and never
+// through a module import in the design. The designs table is imported by Node loaders that cannot parse CSS (every
+// Playwright spec that reads a design's declarations, `overlay-gallery.spec.ts` first), so a stylesheet imported by a
+// design module stops those specs from loading at all. Read off the folder, so a design added with its own sheet reds
+// here until the sheet is wired.
+describe("every design stylesheet is on the page through app/globals.css", () => {
+  const GLOBALS = join(DESIGNS_DIR, "../../../app/globals.css");
+  const imports = (css: string): string[] => [...css.matchAll(/^@import\s+["']([^"']+)["']\s*;/gm)].map((m) => m[1]!);
+
+  it("PREMISE: the reader sees an @import line and only an @import line", () => {
+    expect(imports(`@import "tailwindcss";\n@import "../x/y.css";\n.a { b: c; }\n/* @import "z.css"; */`)).toEqual([
+      "tailwindcss",
+      "../x/y.css",
+    ]);
+  });
+
+  it("each .css file under designs/ is @imported by globals.css, resolving to that file (counted, 0 ⇒ fail)", () => {
+    const sheets = (readdirSync(DESIGNS_DIR, { recursive: true }) as string[])
+      .filter((f) => f.endsWith(".css") && !f.split(/[\\/]/).includes("__tests__"))
+      .map((f) => join(DESIGNS_DIR, f));
+    const imported = new Set(imports(readFileSync(GLOBALS, "utf8")).map((s) => join(dirname(GLOBALS), s)));
+    const missing = sheets.filter((s) => !imported.has(s));
+    console.log(`design stylesheets: ${sheets.length}, imported by globals.css: ${sheets.length - missing.length}`);
+    expect(sheets.length, "anti-vacuity: the cricket design has a sheet").toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+  });
+});
