@@ -717,10 +717,28 @@ test.describe("the overlay puts the right score on air", () => {
 const JOINED_TRANSPORTS = ["realtime", "bridge"] as const;
 type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
+/**
+ * The decided-match card each sport's design draws, and how a test knows it is UP. The legacy bug's is the slate
+ * (`ovl-slate`, `data-slate-state="ended"`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
+ * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
+ * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
+ */
+const END_CARD = {
+  bug: {
+    locate: (page: Page) => page.getByTestId("ovl-slate"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-slate-state", "ended", { timeout }),
+  },
+  cricket: {
+    locate: (page: Page) => page.getByTestId("cricket-scene"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
+  },
+} as const;
+
 const UNDO_CASES = [
   {
     // `short`: to 11, best of three — 21 unanswered rallies leave home one rally from the match.
     sportKey: "badminton",
+    endCard: END_CARD.bug,
     variantKey: "short",
     entrantKind: "individual" as const,
     approach: async (request: Page["request"], r: OverlayRig) => {
@@ -732,6 +750,7 @@ const UNDO_CASES = [
   {
     // A T20 whose chase falls short in its full quota: the second innings' summary decides it.
     sportKey: "cricket",
+    endCard: END_CARD.cricket,
     variantKey: "t20",
     entrantKind: "team" as const,
     approach: async (request: Page["request"], r: OverlayRig) => {
@@ -765,7 +784,7 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
         await page.goto(`/overlay/fixtures/${r.fixtureId}`);
         const root = page.getByTestId("ovl-root");
         await expect(root).toHaveCount(1);
-        const card = page.getByTestId("ovl-slate");
+        const card = c.endCard.locate(page);
         await expect(card, "empty case first: an in-play match carries no end card").toHaveCount(0);
         let reloads = 0;
         page.on("framenavigated", (frame) => {
@@ -793,7 +812,7 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
           const before = await transport();
           const t0 = Date.now();
           const delivered = up
-            ? expect(card).toHaveAttribute("data-slate-state", "ended", { timeout: PUSH_STEP_MS })
+            ? c.endCard.expectUp(card, PUSH_STEP_MS)
             : expect(card).toHaveCount(0, { timeout: PUSH_STEP_MS });
           await delivered.catch(async (e: unknown) => {
             throw new Error(
@@ -1807,9 +1826,18 @@ test.describe("overlay clock holds when paused (*.clock)", () => {
 });
 
 /**
+ * The cricket design's cards carry their phase as the shell's class (`CardShell`: `cx-phase-in|hold|out`), not `data-phase`
+ * (T6b step 5). `cardPhaseOf` answers the phase of the card a locator names — null when no such card is on air.
+ */
+const IN_HOLD = /\bcx-phase-hold\b/;
+const cardPhaseOf = async (l: Locator): Promise<string | null> =>
+  (await l.count()) === 0 ? null : ((await l.getAttribute("class")) ?? "").match(/\bcx-phase-(\w+)\b/)?.[1] ?? null;
+
+/**
  * W2 TASK 3 — the cricket bar's SECOND BAND, in a browser and in CI. Since the per-sport overlay plan T1 the bar is
- * gone and cricket draws the corner bug, whose footer carries the crease's STRIKER alone (R2005 change 12,
- * `overlay-bug.tsx`): the non-striker and the bowler's analysis were the bar band's and left with it.
+ * gone; T1 left cricket the corner bug, whose footer carried the crease's STRIKER alone (R2005 change 12,
+ * `overlay-bug.tsx`). T6b step 5 gave cricket its OWN design: the crease is now the strip's batters, plate and bowler
+ * (`designs/cricket/strip.tsx`), so this reads the strip — the striker, his figures, the bowler's analysis.
  *
  * Its own describe and its own rig, for the reason the moments describe states:
  * this file is serial and a test above decides the shared hockey fixture.
@@ -1835,35 +1863,33 @@ test.describe("cricket crease band (W2 Task 3)", () => {
     }
   });
 
-  test("the bug's footer names the striker, with figures, through the consent resolver", async ({
+  test("the strip names the striker, with figures, through the consent resolver", async ({
     browser,
   }) => {
     test.setTimeout(120_000);
     const anon = await anonPage(browser);
     try {
       await anon.goto(`/overlay/fixtures/${cricket.fixtureId}`);
-      const band = anon.locator('[data-testid="ovl-detail"]');
-      await expect(band).toBeVisible({ timeout: 30_000 });
+      const strip = anon.getByTestId("cricket-strip");
+      await expect(strip).toBeVisible({ timeout: 30_000 });
 
-      // The seed's over is a single, a four, a wide, then a bowled — so by the
-      // time this reads, one batter is out and the incoming one is at the
-      // crease, on strike. FIGURES, not just a name: "N (M)" is what the line is
-      // FOR, and a test that only saw a name would pass on a line that lost its
-      // arithmetic. `(` is the cheapest witness of the figures' shape that
-      // cannot be satisfied by a bare name.
-      //
-      // (The bowler's O-M-R-W analysis was asserted here while the bar drew
-      // it; the bug never does — R2005 change 12 — so that check left with
-      // the bar, per-sport overlay T1.)
-      await expect(band).toContainText("(");
+      // The seed's over is a single, a four, a wide, then a bowled — so by the time this reads, one batter is out and the
+      // incoming one is at the crease, on strike: exactly one batter row carries the strike. FIGURES, not just a name: "N (M)"
+      // is what the row is FOR, and a test that only saw a name would pass on a row that lost its arithmetic.
+      const striker = strip.locator('[data-testid="cricket-batter"][data-on-strike="1"]');
+      await expect(striker, "exactly one batter is on strike").toHaveCount(1);
+      await expect(striker.getByTestId("cricket-runs")).toHaveText(/^\d+$/);
+      await expect(striker.getByTestId("cricket-balls")).toHaveText(/^\(\d+\)$/);
+      // The bowler's analysis: the bar drew it, the bug never did (R2005 change 12), the strip does — wickets-runs (overs).
+      await expect(strip.getByTestId("cricket-figures"), "the bowler's figures").toHaveText(/^\d+-\d+ \(\d+(\.\d+)?\)$/);
 
-      // A NAME REACHED AIR. Deliberately NOT "the name is masked": this rig's
-      // division sets no youth flag and no display policy, so the consent
-      // resolver's correct answer here IS the full name, and a test asserting
-      // initials would assert a policy this fixture does not have. What the
-      // band owes is that people appear at all — the resolver being the route
-      // is pinned by `recent.test.ts`, which drives it against the real one.
-      await expect(band).toContainText(/Bat \d+ /);
+      // A NAME REACHED AIR. Deliberately NOT "the name is masked": this rig's division sets no youth flag and no display
+      // policy, so the consent resolver's correct answer here IS the full name, and a test asserting a mask would assert a
+      // policy this fixture does not have. The design draws it initial + surname (R22, `designs/cricket/names.ts`): the
+      // seed's "Bat 3 <tag>" reads "B. 3 <tag>". What the strip owes is that people appear at all — the resolver being the
+      // route is pinned by `recent.test.ts`, which drives it against the real one.
+      await expect(striker.getByTestId("cricket-batter-name")).toHaveText(/^B\. \d+ /);
+      await expect(strip.getByTestId("cricket-batters")).toContainText(/B\. \d+ /);
     } finally {
       await anon.context().close();
     }
@@ -1886,7 +1912,7 @@ test.describe("cricket end-of-over card (EOO)", () => {
   const EOO_BEAT_MS = OVERLAY_MOMENT_FOLD_MS * 2 + END_OF_OVER_HOLD_MS;
   const EOO_CYCLE_MS = EOO_BEAT_MS * 2;
 
-  test("completing an over while open raises ovl-end-of-over; remount does not replay it", async ({
+  test("completing an over while open raises the end-of-over card (cricket-over-card); remount does not replay it", async ({
     browser,
   }) => {
     test.setTimeout(EOO_CYCLE_MS * 5 + 180_000);
@@ -1901,12 +1927,13 @@ test.describe("cricket end-of-over card (EOO)", () => {
     const { rig, striker, nonStriker, bowler } = await seedCricketOverlayFreshOver(ownerPage);
 
     // ONE page since the per-sport overlay plan T1: the second (`?style=bug`) page proved the card raised on the bug as
-    // well as the bar, and with one design per sport both pages drew the same thing.
+    // well as the bar, and with one design per sport both pages drew the same thing. T6b step 5: cricket's card is the
+    // design's own (`cricket-over-card`, `designs/cricket/over-card.tsx`), its phase the shell's class `cx-phase-<phase>`.
     const anon = await anonPage(browser);
     try {
       await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
-      const eoo = anon.locator('[data-testid="ovl-end-of-over"]');
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
+      const eoo = anon.getByTestId("cricket-over-card");
 
       const watchUntil = Date.now() + CYCLE_MS * 2;
       while (Date.now() < watchUntil) {
@@ -1925,17 +1952,20 @@ test.describe("cricket end-of-over card (EOO)", () => {
         });
       }
 
-      await expect(eoo).toHaveAttribute("data-phase", "hold", { timeout: 30_000 });
-      await expect(eoo, "fine scoring must paint the full split card, not compact").toHaveAttribute(
-        "data-variant",
-        "full",
-      );
+      await expect(eoo).toHaveClass(IN_HOLD, { timeout: 30_000 });
+      // The legacy card's `data-variant="full"` (the split card, not compact) is the design's cells now: the engine states
+      // the bowler who finished the over and the score after it, so both cells are BUILT (a figure it did not state is a
+      // cell that is not built, never a dash). The over's own runs are the sent balls' bat runs: all dots, so "0".
+      await expect(eoo.locator('[data-testid="cricket-card-cell"][data-cell="bowler"]'), "fine scoring must paint the bowler's cell").toHaveCount(1);
+      await expect(eoo.locator('[data-testid="cricket-card-cell"][data-cell="score"]'), "and the score's").toHaveCount(1);
+      await expect(eoo.getByTestId("cricket-over-runs-n")).toHaveText("0");
+      await expect(eoo.getByTestId("cricket-over-chip"), "one chip per ball of the over").toHaveCount(6);
       await expect(eoo, "end-of-over must leave the air").toHaveCount(0, {
         timeout: EOO_CYCLE_MS + CYCLE_MS,
       });
 
       await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
       const remountUntil = Date.now() + CYCLE_MS * 3;
       while (Date.now() < remountUntil) {
         expect(await eoo.count(), "OBS remount must not replay a closed over").toBe(0);
@@ -2040,9 +2070,10 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     const anon = await anonPage(browser);
     try {
       await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
       const card = anon.getByTestId("ovl-sponsor-card");
-      const eoo = anon.getByTestId("ovl-end-of-over");
+      // Cricket's own over card (T6b step 5), the phase on its shell's class.
+      const eoo = anon.getByTestId("cricket-over-card");
       expect(await card.count(), "no card before the first break").toBe(0);
 
       const over = async (n: number, pair: [string, string], by: string) => {
@@ -2056,7 +2087,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
       // --- Over 1: the end-of-over card, then the sponsor's.
       const firstBreakAt = await over(0, [striker, nonStriker], bowler);
-      await expect(eoo, "the end-of-over card goes first (spec §3.4)").toHaveAttribute("data-phase", "hold", { timeout: PUSH_STEP_MS + 15_000 });
+      await expect(eoo, "the end-of-over card goes first (spec §3.4)").toHaveClass(IN_HOLD, { timeout: PUSH_STEP_MS + 15_000 });
       expect(await card.count(), "never beside it").toBe(0);
       await expect(card, "the break card follows it").toHaveAttribute("data-phase", "hold", {
         timeout: EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
@@ -2076,7 +2107,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       // --- Over 2, at once: the batters changed ends (Law 17.1), another bowler. Inside the cooldown.
       const secondBreakAt = await over(1, [nonStriker, striker], other!.person_id);
       expect(secondBreakAt - firstBreakAt, "premise: the second break is inside the cooldown").toBeLessThan(SPONSOR_COOLDOWN_MS);
-      await expect(eoo, "premise: the page DID see the second over").toHaveAttribute("data-phase", "hold", { timeout: PUSH_STEP_MS + 15_000 });
+      await expect(eoo, "premise: the page DID see the second over").toHaveClass(IN_HOLD, { timeout: PUSH_STEP_MS + 15_000 });
       // Watch both of its beats and the slot a card would take after them.
       const watchUntil = Date.now() + EOO_CYCLE_MS + cardCycle(look.holdMs);
       let watched = 0;
@@ -2147,14 +2178,15 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       const watch = await watchFixtureRealtime(anon, rig.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
       await anon.clock.install();
       await anon.goto(`/overlay/fixtures/${rig.fixtureId}`);
-      await expect(anon.locator('[data-testid="ovl-side-home"]')).toBeVisible({ timeout: 30_000 });
+      await expect(anon.getByTestId("cricket-strip")).toBeVisible({ timeout: 30_000 });
       test.skip(!(await realtimeJoined(watch, "page clock")), "no realtime channel joined (declared above): the six could never reach the page");
       // The join's own read lands before anything is counted, so the counts below are the pushes' alone.
       await expect(anon.getByTestId("ovl-root"), "the page reports its channel joined").toHaveAttribute("data-transport", /^(realtime|bridge)$/, { timeout: 15_000 });
       await expect.poll(reads, { message: "the join read", timeout: PUSH_STEP_MS }).toBeGreaterThanOrEqual(1);
       await anon.clock.pauseAt((await fakeNow()) + 1_000);
       const card = anon.getByTestId("ovl-sponsor-card");
-      const eoo = anon.getByTestId("ovl-end-of-over");
+      // Cricket's own over card (T6b step 5): its phase is the shell's class, the sponsor card's is `data-phase`.
+      const eoo = anon.getByTestId("cricket-over-card");
       const phaseOf = async (l: Locator) => ((await l.count()) === 0 ? null : l.getAttribute("data-phase"));
       let steps = 0;
       const step = async () => {
@@ -2173,8 +2205,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       expect(steps, "a push needs no page time: no step was taken to read the over").toBe(0);
       // The READ needed no page time; the end-of-over card's ENTRY does — it queues behind the toss opener, whose hold
       // is page time (T2 review I1). Stepped until it is in, within the step budget.
-      while ((await phaseOf(eoo)) !== "in") await step();
-      await expect(eoo, "the over's end-of-over card folds in").toHaveAttribute("data-phase", "in");
+      while ((await cardPhaseOf(eoo)) !== "in") await step();
+      await expect(eoo, "the over's end-of-over card folds in").toHaveClass(/\bcx-phase-in\b/);
       expect(await card.count(), "no card beside the end-of-over card").toBe(0);
 
       // --- Step through the end-of-over card's beats to the sponsor card's hold.
