@@ -58,9 +58,32 @@ export function availableHeadlineWidth(card: HTMLElement): number {
   return Number.isFinite(max) ? Math.min(content, max) : content;
 }
 
-/** A probe's natural width in the card's layout px: its painted width divided by the scale the card is painted at (a
- *  preview's transform scales both alike). Browser only. */
+/** The uniform scale a computed `transform` carries: 1 for `none`, `hypot(a, b)` of a `matrix(a, b, ...)` or
+ *  `matrix3d(a, b, ...)`. A string it cannot read is no scale at all (1) — never 0 or NaN, which would blow every width up. */
+export function transformScale(computed: string): number {
+  const m = /^matrix(?:3d)?\(([^)]*)\)$/.exec(computed.trim());
+  if (m === null) return 1;
+  const [a, b] = m[1]!.split(",").map((v) => Number.parseFloat(v));
+  const scale = Math.hypot(a ?? Number.NaN, b ?? Number.NaN);
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+/**
+ * A probe's natural width in layout px, from the four numbers a browser gives. The probes sit OUTSIDE the card, so what scales
+ * them is only what scales the card from above — a preview's transform — never the card's OWN transform (the cricket plate
+ * enters at `scale(0.96)` and is still at it when the hook first measures; a transform moves no box, so no ResizeObserver asks
+ * again). So the scale is the card's painted width over its layout width, with its own scale divided back out.
+ */
+export function layoutWidthOf(probePainted: number, cardPainted: number, cardLayout: number, cardOwnScale: number): number {
+  return probePainted / (cardPainted / cardLayout / cardOwnScale);
+}
+
+/** A probe's natural width in the card's layout px (see `layoutWidthOf`). Browser only. */
 export function probeLayoutWidth(probe: HTMLElement, card: HTMLElement): number {
-  const scale = card.getBoundingClientRect().width / card.offsetWidth;
-  return probe.getBoundingClientRect().width / scale;
+  return layoutWidthOf(
+    probe.getBoundingClientRect().width,
+    card.getBoundingClientRect().width,
+    card.offsetWidth,
+    transformScale(getComputedStyle(card).transform),
+  );
 }
