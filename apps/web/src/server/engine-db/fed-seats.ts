@@ -12,6 +12,8 @@ import {
 } from "@/lib/next-match-started";
 import { boardRoundCodes, type RoundCodeFixture } from "@/components/v2/board/round-codes";
 import { clearAwardedMatchState, writeAwardedMatchState } from "./awarded-state";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
+import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
 import { knockoutRefusal } from "@/server/usecases/knockout-refusal";
 import { parseStageKind } from "./competition/kinds";
 
@@ -72,6 +74,8 @@ interface Node {
   stage_id: string;
   /** The stage's kind: a forfeit loser's loser edge is read by it (`isOneLossForfeit`, X-DE-13). */
   kind: StageKind;
+  /** The generator's id of the line: `gf-reset` is a double elimination's grand-final reset (`RESET_EXT_KEY`) - a started one locks GF1's winner. */
+  ext_key: string | null;
   round_no: number;
   seq_in_round: number;
   home_entrant_id: string | null;
@@ -277,7 +281,7 @@ async function readNode(tx: Tx, id: string): Promise<Node | undefined> {
   // (match-day-call → engine-db → append-event → here), and a static edge back up reorders the cycle's evaluation.
   const { fixtureCalledSql } = await import("@/server/usecases/fixture-started-sql");
   const [n] = await tx<(Omit<Node, "kind"> & { kind: string })[]>`
-    select f.id, f.stage_id, s.kind, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
+    select f.id, f.stage_id, s.kind, f.ext_key, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
            f.winner_to_fixture, f.winner_to_slot, f.loser_to_fixture, f.loser_to_slot,
            s.progression ->> 'timing' as timing, f.status, f.outcome,
            f.home_slot_label ->> 'key' as home_key, f.away_slot_label ->> 'key' as away_key,
@@ -439,6 +443,15 @@ async function holdsStageSeats(tx: Tx, stageId: string): Promise<boolean> {
   return held;
 }
 
+/** The refusal for a take-back that would un-seat a match which has started (`hasStarted`): NEXT_MATCH_STARTED, naming the match to void first - and, when
+ *  that match is a double elimination's grand-final reset (App PR B Task 7, X-DE-12, RB6-G9), GRAND_FINAL_WINNER_LOCKED in the reset's own words: GF1's
+ *  winner cannot change once the reset has started. Both carry the match to void first (`next_match`), so a client that reads it reads either. */
+async function startedRefusal(tx: Tx, started: Node): Promise<HttpError> {
+  const ref = await boardRef(tx, started);
+  if (started.ext_key === RESET_EXT_KEY) return doubleElimRefusal("GRAND_FINAL_WINNER_LOCKED", { next_match: ref });
+  return new HttpError(409, nextMatchStartedMessage(nextMatchLabel(ref, msg)), NEXT_MATCH_STARTED_CODE, { next_match: ref });
+}
+
 /** Plan the seats `src` must give back when its winner and/or loser `moved`,
  *  appending to `plan`; throws the refusal the moment one seat cannot be.
  *  Every node is read here UNDER its lock — `locked` holds the ids already
@@ -499,8 +512,7 @@ async function planRelease(
         plan.push({ ...lifted, reset: true });
         await planRevive(tx, t, revives, plan, locked);
       } else if (hasStarted(t)) {
-        const ref = await boardRef(tx, t);
-        throw new HttpError(409, nextMatchStartedMessage(nextMatchLabel(ref, msg)), NEXT_MATCH_STARTED_CODE, { next_match: ref });
+        throw await startedRefusal(tx, t);
       } else if (stamped) {
         plan.push({ ...lifted, reset: false });
       }
@@ -513,10 +525,7 @@ async function planRelease(
     // Final-only (n-2): a departure double walkover that FEEDS a next match stamped dead seats downstream, which this reset
     // would leave stamped; that line keeps its refusal. A vacant final feeds nothing, so there is nothing to give back.
     const reset = isCascadeWalkover(t) || (isDepartureDoubleWalkover(t) && t.winner_to_fixture === null && t.loser_to_fixture === null);
-    if (!reset && hasStarted(t)) {
-      const ref = await boardRef(tx, t);
-      throw new HttpError(409, nextMatchStartedMessage(nextMatchLabel(ref, msg)), NEXT_MATCH_STARTED_CODE, { next_match: ref });
-    }
+    if (!reset && hasStarted(t)) throw await startedRefusal(tx, t);
     plan.push({ target: t.id, slot: edge.slot, occupant, label: drawnLabel(src, edge.side), reset });
     if (reset) {
       // The walkover goes back to undecided, so whatever IT advanced moves too. (Its dead side stays dead, so it is

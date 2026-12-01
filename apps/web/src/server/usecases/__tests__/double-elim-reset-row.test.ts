@@ -39,7 +39,7 @@ import { getPublicDivision } from "@/server/public-site/data";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { bracketAwaitsCompletion, openStageState, unsettledCount, type OpenStageFixtureRow, type StageFinalsRow } from "@/server/engine-db/stage-finals";
-import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, heldFootball, playBadminton, post, rowsOf, seatOf, tip, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import {
   GF1_STATES,
@@ -1179,7 +1179,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     }
   }, 600_000);
 
-  dbIt("X-DE-11 a begun reset is left alone whatever GF1 now says, and so is one the organiser abandoned on the record (the form reported is the stored one)", async () => {
+  dbIt("X-DE-11 a begun reset is left alone whatever GF1 now says, and so is one an older build left abandoned on the record (rigged by SQL since Task 7; the form reported is the stored one)", async () => {
     let cases = 0;
     for (const how of ["begun", "abandoned"] as const) {
       const s = await scene(4);
@@ -1189,7 +1189,8 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       const reset = await resetNow(s.stageId);
       expect(formOf(reset), `${how}: premise - owed and seated`).toBe("owed");
       await post(s.auth, reset.id, "core.start");
-      if (how === "abandoned") await post(s.auth, reset.id, "core.abandon", { reason: "rain" });
+      // the rig: the funnel refuses an organiser's abandon of an owed reset since Task 7 (X-DE-12), so the row an older build left is written by SQL
+      if (how === "abandoned") await legacyAbandon(reset.id);
       const stored = await resetNow(s.stageId);
       expect(stored.status, `${how}: premise`).toBe(how === "begun" ? "in_play" : "abandoned");
       expect([stored.home, stored.away].filter((x) => x !== null).length, `${how}: premise - both finalists still seated`).toBe(2);

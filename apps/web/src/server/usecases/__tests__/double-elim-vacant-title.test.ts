@@ -26,7 +26,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 import { bracketStageIsDecided } from "@/server/engine-db/competition";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
-import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { rulebookPlaces } from "@/server/engine-db/__tests__/helpers/de-places";
 import { fixtureRow, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { gf1AfterForfeitRB6, resetOwedRB6, stageCompleteRB6, type Gf1State } from "../../../../../../packages/reference/src/index.ts";
@@ -477,13 +477,14 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect([byKey(rows, "gf").status, byKey(rows, "gf").outcome], "GF1 is not written beside it").toEqual(["scheduled", null]);
   }, 600_000);
 
-  dbIt("X-CH-9 an owed reset the organiser abandoned on the record (abandoned, no outcome, both seats held: no stored form) never 500s a withdrawal - one finalist's flip and the other's Withdraw complete, and the line is named for the organiser", async () => {
+  dbIt("X-CH-9 an owed reset an older build left abandoned on the record (rigged by SQL: the funnel refuses the abandon since Task 7; abandoned, no outcome, both seats held: no stored form) never 500s a withdrawal - one finalist's flip and the other's Withdraw complete, and the line is named for the organiser", async () => {
     // differential (fix round 1, I1): `isDecidingMatch` read the reset's form through the THROWING `resetRowForm` before the line was judged, so this
     // sequence was a `ResetRowShapeError` 500 and the entrant stayed registered; on fd4bcd6 the same sequence completes.
     const { s, ch } = await startOf(SHAPES[2]!);
     const reset = await resetNow(s.stageId);
     await post(s.auth, reset.id, "core.start");
-    await post(s.auth, reset.id, "core.abandon", { reason: "rain" });
+    // the rig: the funnel refuses an organiser's abandon of an owed reset since Task 7 (X-DE-12), so the row an older build left is written by SQL
+    await legacyAbandon(reset.id);
     const stored = await resetNow(s.stageId);
     expect([stored.status, stored.outcome], "premise: abandoned on the record, no outcome").toEqual(["abandoned", null]);
     expect([stored.home, stored.away].sort(), "premise: both finalists still seated").toEqual([ch.wb, ch.lb].sort());

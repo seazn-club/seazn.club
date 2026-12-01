@@ -20,6 +20,8 @@ import { KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
 import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { SWISS_REFUSALS } from "@/lib/swiss-refusals";
 import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
+import { refusalText } from "@/components/v2/scorepad/refusal-copy";
+import { scoringErrorText } from "@/lib/scoring-vocab";
 import { undoRefusal } from "@/server/usecases/history/barriers";
 
 const LOCALES = { en, es, fr, nl } as unknown as Record<string, Record<string, string>>;
@@ -30,6 +32,9 @@ const CODES = [
   "DE_TOO_FEW_ENTRANTS",
   // App PR B Task 0 Step 6c: an Undo (or a save-point restore) whose snapshot holds a double-elimination line with no ext_key, so no lane.
   "DE_SNAPSHOT_HAS_NO_LANE",
+  // App PR B Task 7 (X-DE-12, RB6-G7, G9; ruling 298): an abandon of an owed reset; a GF1 winner change once the reset has started.
+  "RESET_OWED_NEEDS_A_RESULT",
+  "GRAND_FINAL_WINNER_LOCKED",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -54,6 +59,19 @@ describe("W6 the double elimination refusal table", () => {
     });
   });
 
+  it("W6 the two reset refusals are 422 (a re-send changes nothing), say what to do instead, and name the reset in the rulebook's words", () => {
+    expect(DOUBLE_ELIM_REFUSALS.RESET_OWED_NEEDS_A_RESULT).toEqual({
+      status: 422,
+      en: "The grand final reset was earned, so it has to be decided. Record its result or a walkover instead of abandoning or voiding it.",
+      key: "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT",
+    });
+    expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED).toEqual({
+      status: 422,
+      en: "The grand final reset has started, so the winner of the first grand final can't change. Void the reset first.",
+      key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED",
+    });
+  });
+
   it("W6 every code has its key in all four dictionaries, translated, and en says what the server says", () => {
     let checked = 0;
     for (const code of CODES) {
@@ -74,6 +92,8 @@ describe("W6 the double elimination refusal table", () => {
   it("W6 a code is this family's by own key only, and no code is shared with a sibling family (the call sites chain the families)", () => {
     expect(isDoubleElimRefusalCode("DE_TOO_FEW_ENTRANTS")).toBe(true);
     expect(isDoubleElimRefusalCode("DE_SNAPSHOT_HAS_NO_LANE")).toBe(true);
+    expect(isDoubleElimRefusalCode("RESET_OWED_NEEDS_A_RESULT")).toBe(true);
+    expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED")).toBe(true);
     for (const notCode of ["STAGE_NOT_READY", "constructor", "toString", "__proto__", "", undefined, null, 7]) {
       expect(isDoubleElimRefusalCode(notCode), String(notCode)).toBe(false);
     }
@@ -96,6 +116,25 @@ describe("W6 the double elimination refusal said on the screen", () => {
       checked++;
     }
     expect(checked, "locales checked").toBe(4);
+  });
+});
+
+describe("W6 X-DE-12 the two reset refusals are said by BOTH scoring surfaces, in the reader's language", () => {
+  // The console's Abandon and Take back read `scoringErrorText`; the pad's rejection line reads `refusalText`. Neither may fall through to the server's English
+  // or to a generic fallback for a code of this family - the dictionaries are the expected values (data), the routing is what is under test.
+  it("W6 the console and the pad say the dictionary's sentence for each reset refusal in each locale (counted)", () => {
+    let checked = 0;
+    for (const code of ["RESET_OWED_NEEDS_A_RESULT", "GRAND_FINAL_WINNER_LOCKED"] as const) {
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const bound = ((key: string) => dict[key] ?? `MISSING:${key}`) as never;
+        const want = dict[`doubleElim.refusal.${code}`];
+        expect(want, `${code}: ${locale} has the sentence`).toBeTruthy();
+        expect(scoringErrorText(code, "the server's English", bound, "score.failed" as never, {}), `${code}: the console in ${locale}`).toBe(want);
+        expect(refusalText({ code, message: "the server's English" }, bound), `${code}: the pad in ${locale}`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked, "(code, locale) pairs checked").toBe(2 * 4);
   });
 });
 

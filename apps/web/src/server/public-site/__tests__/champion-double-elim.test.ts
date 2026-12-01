@@ -25,7 +25,7 @@ import { forEachSportAsync } from "@seazn/engine/testkit";
 import { sql, withTenant } from "@/lib/db";
 import { resetRowFormOrNull, RESET_EXT_KEY } from "@/lib/reset-row";
 import { settleReset } from "@/server/engine-db/competition/reset-row";
-import { declaredVariant, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { declaredVariant, legacyAbandon, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { CreateStage } from "@/server/api-v1/schemas";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -398,7 +398,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
 
   // ─── a reset the organiser abandoned: unreadable, so withheld, and no throw ───────────────────────────────────────────
 
-  dbIt("X-DE-11 an owed reset abandoned mid-play still withholds the title on both surfaces, in either seat order, and a row the reader cannot read does not throw (2 cases)", async () => {
+  dbIt("X-DE-11 an owed reset left abandoned mid-play by an older build (rigged by SQL since Task 7) still withholds the title on both surfaces, in either seat order, and a row the reader cannot read does not throw (2 cases)", async () => {
     // differential: a reader that took `abandoned` for "not owed" (the status alone) would crown GF1's winner here, over a reset the LB champion earned; and the
     // old seat-order reading CROWNED the LB champion when it sat at HOME (the swapped case), the reset it earned abandoned or not.
     let reads = 0;
@@ -408,7 +408,8 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
       const owed = await resetOf(s.stageId);
       expect([formOfRow(owed), owed.home_entrant_id !== null && owed.away_entrant_id !== null], `${label}: premise - owed, both finalists seated`).toEqual(["owed", true]);
       await post(s.auth, owed.id, "core.start");
-      await post(s.auth, owed.id, "core.abandon", { reason: "rain" });
+      // the rig: the funnel refuses an organiser's abandon of an owed reset since Task 7 (X-DE-12), so the row an older build left is written by SQL
+      await legacyAbandon(owed.id);
       const stored = await resetOf(s.stageId);
       expect([stored.status, stored.outcome, stored.home_entrant_id !== null && stored.away_entrant_id !== null], `${label}: premise - the organiser's recorded abandon: abandoned, no outcome, both seats held`).toEqual(["abandoned", null, true]);
       expect(formOfRow(stored), `${label}: premise - the stored row is none of the four forms`).toBeNull();

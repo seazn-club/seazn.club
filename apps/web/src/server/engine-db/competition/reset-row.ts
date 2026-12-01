@@ -17,6 +17,7 @@ import "server-only";
 import { EngineError } from "@seazn/engine/core";
 import { SETTLED_FIXTURE_STATUSES, resetOwed } from "@seazn/engine/competition";
 import { RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm, type ResetRowShape } from "@/lib/reset-row";
+import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
 import { hasActiveAbandonSql } from "../recorded-abandon";
 import { drawnLabel } from "../fed-seats";
 import { bracketFixturesOf, type BracketFixtureRow } from "./bracket-stage";
@@ -47,6 +48,22 @@ export async function readResetForm(tx: Tx, stageId: string): Promise<ResetRowRe
     select status, outcome, home_entrant_id, away_entrant_id from fixtures where stage_id = ${stageId} and ext_key = ${RESET_EXT_KEY}`;
   if (row === undefined) return "no_row";
   return resetRowFormOrNull(row) ?? "unreadable";
+}
+
+/**
+ * App PR B Task 7 (X-DE-12, RB6-G7, owner ruling 298): an owed reset cannot be settled without a result. Called by the append funnel before it records
+ * a `core.abandon` on ANY fixture (every door - the console and pad Abandon, the API's events and import routes, the organiser's No result, the
+ * withdrawal cascade's expunge - writes through that one funnel), so no door re-derives "owed": the answer is this stage's STORED reset row, read
+ * through `readResetForm` (Task 5), and never GF1's winner or a seat.
+ *
+ * Throws RESET_OWED_NEEDS_A_RESULT only when the fixture IS the stage's reset row (its `ext_key`, never `fixtures.conditional`) and that row's stored
+ * form is `owed`. A reset that is "if needed", not owed or played, an unreadable shape (a row an older build left abandoned), and every other fixture
+ * pass - the engine's own answer stands. Reads only: it never writes, so a refusal leaves the row, the ledger and the stage as they were.
+ */
+export async function assertResetNotOwed(tx: Tx, fixtureId: string): Promise<void> {
+  const [row] = await tx<{ stage_id: string; ext_key: string | null }[]>`select stage_id, ext_key from fixtures where id = ${fixtureId}`;
+  if (row === undefined || row.ext_key !== RESET_EXT_KEY) return;
+  if ((await readResetForm(tx, row.stage_id)) === "owed") throw doubleElimRefusal("RESET_OWED_NEEDS_A_RESULT");
 }
 
 /** The statuses of a reset row `settleReset` may write: scheduled ("if needed", or owed and not begun) and abandoned (the stored void). A begun,

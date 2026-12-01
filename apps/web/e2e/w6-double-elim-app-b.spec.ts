@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import ExcelJS from "exceljs";
-import { apiJson, divisionPath, expectNoHorizontalScroll } from "./helpers";
+import { apiJson, divisionPath, expectNoHorizontalScroll, fixturePath } from "./helpers";
+import { openMatchActions } from "./helpers/match-actions";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { deDivision, homeWins, newCompetition, playable, playOut, type Fx } from "./support/w6-double-elim-kit";
+import { deDivision, homeWins, newCompetition, playable, playOut, say, type Fx } from "./support/w6-double-elim-kit";
 import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
 
 // W6 double elimination, app PR B, Task 3 (ST-G33; X-FR-7, X-FR-9; rulebook-W6-double-elim.md section 10, RB6-R3). A finished double elimination
@@ -187,31 +188,32 @@ test.describe("X-DE-13 a no-show drops to the losers' bracket", () => {
 //
 // NOT RUN LOCALLY (AGENTS.md: e2e is CI's job); its covering specs are e2e/knockout.spec.ts, e2e/bracket-finish.spec.ts, e2e/competition-desk.spec.ts,
 // e2e/run-sheet.spec.ts, e2e/w4-knockout-app-b.spec.ts and e2e/walkthrough/w4-final-stages.spec.ts.
-test.describe("X-DE-11 the reset is played only when the losers' champion wins the first final", () => {
-  async function toGrandFinal(request: Parameters<typeof newCompetition>[0], label: string) {
-    const comp = await newCompetition(request, `W6 B reset ${label}`, "public");
-    const de = await deDivision(request, comp.id, label, 4, { start: true, stageConfig: { bracketReset: true } });
-    const isFinalOrReset = (l: Fx) => l.ext_key === "gf" || l.ext_key === "gf-reset";
-    for (let pass = 0; pass < 20; pass++) {
-      const next = (await de.rows()).find((l) => playable(l) && !isFinalOrReset(l));
-      if (next === undefined) break;
-      await homeWins(request, next.id);
-    }
-    const rows = await de.rows();
-    const winnerOf = (l: Fx | undefined) => (l?.outcome as { winner?: string } | null | undefined)?.winner;
-    const laneFinal = (prefix: string) =>
-      rows.filter((l) => l.ext_key?.startsWith(prefix)).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0];
-    const wb = winnerOf(laneFinal("wb-"));
-    const lb = winnerOf(laneFinal("lb-"));
-    expect([typeof wb, typeof lb], "premise: both lanes' last lines are decided").toEqual(["string", "string"]);
-    expect(wb, "premise: two different finalists").not.toBe(lb);
-    const gf = rows.find((l) => l.ext_key === "gf")!;
-    expect(playable(gf), "premise: the grand final is seated and waiting").toBe(true);
-    return { de, wb: wb!, lb: lb!, gf };
+/** Drive a 4-draw (reset on) to its grand final: every line before GF1 played, the two finalists read off the lanes (shared by the X-DE-11 and X-DE-12 describes). */
+async function toGrandFinal(request: Parameters<typeof newCompetition>[0], label: string) {
+  const comp = await newCompetition(request, `W6 B reset ${label}`, "public");
+  const de = await deDivision(request, comp.id, label, 4, { start: true, stageConfig: { bracketReset: true } });
+  const isFinalOrReset = (l: Fx) => l.ext_key === "gf" || l.ext_key === "gf-reset";
+  for (let pass = 0; pass < 20; pass++) {
+    const next = (await de.rows()).find((l) => playable(l) && !isFinalOrReset(l));
+    if (next === undefined) break;
+    await homeWins(request, next.id);
   }
-  const complete = (request: Parameters<typeof newCompetition>[0], stageId: string) =>
-    apiJson<{ completed: boolean }>(request, `/api/v1/stages/${stageId}/complete`, "POST");
+  const rows = await de.rows();
+  const winnerOf = (l: Fx | undefined) => (l?.outcome as { winner?: string } | null | undefined)?.winner;
+  const laneFinal = (prefix: string) =>
+    rows.filter((l) => l.ext_key?.startsWith(prefix)).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0];
+  const wb = winnerOf(laneFinal("wb-"));
+  const lb = winnerOf(laneFinal("lb-"));
+  expect([typeof wb, typeof lb], "premise: both lanes' last lines are decided").toEqual(["string", "string"]);
+  expect(wb, "premise: two different finalists").not.toBe(lb);
+  const gf = rows.find((l) => l.ext_key === "gf")!;
+  expect(playable(gf), "premise: the grand final is seated and waiting").toBe(true);
+  return { de, wb: wb!, lb: lb!, gf };
+}
+const complete = (request: Parameters<typeof newCompetition>[0], stageId: string) =>
+  apiJson<{ completed: boolean }>(request, `/api/v1/stages/${stageId}/complete`, "POST");
 
+test.describe("X-DE-11 the reset is played only when the losers' champion wins the first final", () => {
   test("earned: the losers' champion wins GF1 - the reset is seated and held open, played, and its winner is the champion", async ({ request }) => {
     test.setTimeout(budget(0, 160));
     const { de, wb, lb, gf } = await toGrandFinal(request, "Earned");
@@ -460,5 +462,53 @@ test.describe("X-CH-9 the public page crowns off the stored reset, not off GF1's
       }, { timeout: 30_000, message: "the vacant banner on the live page" })
       .toBe(1);
     await expect(page.getByTestId("division-title-champion")).toHaveCount(0);
+  });
+});
+
+test.describe("X-DE-12 an earned reset cannot be voided", () => {
+  test("the console's Abandon on the owed reset is refused with the named reason on the screen; nothing is written, and a walkover still settles it", async ({ page, request }) => {
+    test.setTimeout(budget(2, 140));
+    const { de, wb, lb, gf } = await toGrandFinal(request, "Voided");
+    await homeWins(request, gf.id, gf.home_entrant_id === lb);
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, [reset.home_entrant_id, reset.away_entrant_id].sort()], "premise: the reset is owed and seated").toEqual(["scheduled", [lb, wb].sort()]);
+
+    // The console offers Abandon once the match has started: Start it through the event route, then ask the console to abandon it.
+    const tip = async () => (await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${reset.id}/state`)).data!.last_seq;
+    const started = await apiJson(request, `/api/v1/fixtures/${reset.id}/events`, "POST", { expected_seq: await tip(), type: "core.start", payload: {} });
+    expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
+    const before = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect(before.status, "premise: the reset is in play").toBe("in_play");
+
+    await page.goto(await fixturePath(request, reset.id));
+    await dismissCookieBanner(page);
+    await openMatchActions(page);
+    await page.getByRole("button", { name: say("score.abandon"), exact: true }).click({ timeout: 20_000 });
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await dialog.locator('input[name="reason"]').fill("rain");
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+
+    // The desk says WHY, in the reader's words (the dictionary's sentence, never the server's code or a generic failure).
+    await expect(page.getByText(say("doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT"), { exact: true })).toBeVisible({ timeout: 15_000 });
+    const after = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([after.status, after.outcome, after.home_entrant_id, after.away_entrant_id], "nothing was written: the reset is still in play, seated").toEqual([
+      "in_play",
+      null,
+      before.home_entrant_id,
+      before.away_entrant_id,
+    ]);
+    const waiting = await complete(request, de.stageId);
+    expect([waiting.status, waiting.data?.completed], "Complete still waits for the owed reset").toEqual([200, false]);
+
+    // The organiser's way out: a walkover decides the reset, and the stage completes.
+    const walkover = await apiJson(request, `/api/v1/fixtures/${reset.id}/events`, "POST", {
+      expected_seq: await tip(),
+      type: "core.forfeit",
+      payload: { by: wb, reason: "walkover" },
+    });
+    expect(walkover.status, JSON.stringify(walkover.error)).toBeLessThan(300);
+    const done = await complete(request, de.stageId);
+    expect([done.status, done.data?.completed], JSON.stringify(done.error)).toEqual([200, true]);
   });
 });

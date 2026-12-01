@@ -36,6 +36,7 @@ import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import type { RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
+import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 
 /**
  * Wire code -> the pad's words. Every entry is a PERMANENT refusal the pad can
@@ -99,6 +100,9 @@ export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: 
   if (rejection.code === NEXT_MATCH_STARTED_CODE && rejection.nextMatch) {
     return m("scorepad.refusal.nextMatchStartedRef", { ref: nextMatchLabel(rejection.nextMatch, m) });
   }
+  // App PR B Task 7 (X-DE-12): the double-elimination family says its own sentence - an abandon of an owed reset, a GF1 change once the reset started.
+  const doubleElim = doubleElimRefusalText(rejection.code, {}, m);
+  if (doubleElim !== null) return doubleElim;
   const own = REFUSAL_KEY[rejection.code];
   return m(own ?? REFUSAL_FALLBACK);
 }

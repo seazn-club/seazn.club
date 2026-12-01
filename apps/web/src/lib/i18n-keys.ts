@@ -2464,6 +2464,8 @@ export type DictionaryKey =
   | "documents.xlsx"
   | "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE"
   | "doubleElim.refusal.DE_TOO_FEW_ENTRANTS"
+  | "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED"
+  | "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT"
   | "editor.apply"
   | "editor.bold"
   | "editor.bulletList"

@@ -2980,6 +2980,8 @@
   "knockout.refusal.PAGE_PLAYOFF_NEEDS_TABLE_SOURCE": "Play-offs (IPL-stijl) hebben een stand nodig om uit te plaatsen. Voeg eerst een competitie, groepen of een Zwitserse fase toe.",
   "doubleElim.refusal.DE_TOO_FEW_ENTRANTS": "Een dubbele eliminatie heeft minstens 2 deelnemers nodig.",
   "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE": "Deze stap kan niet ongedaan worden gemaakt: de opgeslagen kopie van dit schema bevat wedstrijden zonder plek. Gebruik Wedstrijden herbouwen om het schema opnieuw op te bouwen.",
+  "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT": "De grote finale (beslisser) is verdiend, dus er moet een uitslag komen. Leg de uitslag of een walk-over vast in plaats van de wedstrijd te staken of te vernietigen.",
+  "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED": "De grote finale (beslisser) is al begonnen, dus de winnaar van de eerste grote finale kan niet meer veranderen. Vernietig eerst de beslisser.",
   "roundrobin.refusal.RR_GENERATE_AFTER_START": "Het spel is begonnen, dus Genereren verandert de wedstrijden niet meer. Spelers die wachten staan bij deze fase: gebruik Toevoegen aan de stand.",
   "roundrobin.refusal.RR_LATE_ENTRY_STAGE_COMPLETE": "Deze stand is afgelopen. Late spelers kunnen er niet meer bij.",
   "roundrobin.refusal.RR_LATE_ENTRY_NOTHING_TO_ADD": "Deze speler heeft al een wedstrijd tegen iedereen in de groep.",

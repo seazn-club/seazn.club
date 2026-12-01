@@ -1,7 +1,8 @@
 // W6 double elimination, app PR A, Task 11 (RB6-E1, RB6-E2). Every refusal the double-elimination work raises, in ONE client-safe table: the wire
 // code, its HTTP status, the server's English sentence and the `doubleElim.refusal.<CODE>` key a screen renders in the reader's language. The
 // server builds its error from this row (`server/usecases/double-elim-refusal.ts`), so the code, the status and the English cannot drift apart
-// between the throw site and the screen — the shape of `lib/knockout-refusals.ts`. App PR B adds its reset refusals to this table.
+// between the throw site and the screen — the shape of `lib/knockout-refusals.ts`. App PR B adds its reset refusals to this table (Task 7: the
+// two a reset can raise).
 //
 // Status: 422 when the request can never succeed as sent (re-sending it changes nothing); the organiser's way out is to add entrants.
 //
@@ -15,7 +16,13 @@ export type DoubleElimRefusalCode =
   // App PR B Task 0 Step 6c: an Undo, Redo or save-point restore that would put back a double-elimination line with no `ext_key` (a snapshot
   // written before 2026-09-23 carried none, or a live row of the stage holds the key since). The lane of a bracket row is read from its key, so
   // a laneless row would make completion refuse `lane_missing`: the step is refused whole, by name, and nothing is written.
-  | "DE_SNAPSHOT_HAS_NO_LANE";
+  | "DE_SNAPSHOT_HAS_NO_LANE"
+  // App PR B Task 7 (X-DE-12, RB6-G7, owner ruling 298): an abandon (or a No result, or a void) of a grand-final reset the losers-lane finalist EARNED
+  // is refused, whoever sends it. The organiser's ways out are a result, a walkover, joint winners or the vacant title.
+  | "RESET_OWED_NEEDS_A_RESULT"
+  // App PR B Task 7 (X-DE-12, RB6-G9): once the reset has started, a correction (or a take-back) that would change the winner of GF1 is refused. A
+  // same-winner score fix is not. The refusal `hasStarted` already gave as NEXT_MATCH_STARTED, said in the reset's own words.
+  | "GRAND_FINAL_WINNER_LOCKED";
 
 export interface DoubleElimRefusalRow {
   status: 422;
@@ -34,6 +41,16 @@ export const DOUBLE_ELIM_REFUSALS: Record<DoubleElimRefusalCode, DoubleElimRefus
     status: 422,
     en: "This step can't be undone: the saved copy of this bracket has lines with no place in it. Use Rebuild fixtures to draw the bracket again.",
     key: "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE",
+  },
+  RESET_OWED_NEEDS_A_RESULT: {
+    status: 422,
+    en: "The grand final reset was earned, so it has to be decided. Record its result or a walkover instead of abandoning or voiding it.",
+    key: "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT",
+  },
+  GRAND_FINAL_WINNER_LOCKED: {
+    status: 422,
+    en: "The grand final reset has started, so the winner of the first grand final can't change. Void the reset first.",
+    key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED",
   },
 };
 
