@@ -215,11 +215,13 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
             ) : null}
           </div>
           <div data-testid="cricket-chips" className="cx-dots">
-            {chips.map((g, i) => (
-              <span key={i} data-testid="cricket-chip" data-kind={g.kind} className={`cx-chip cx-chip--${chipTone(g)}`}>
-                {ballGlyphText(g)}
-              </span>
-            ))}
+            <span className="cx-dots-run">
+              {chips.map((g, i) => (
+                <span key={i} data-testid="cricket-chip" data-kind={g.kind} className={`cx-chip cx-chip--${chipTone(g)}`}>
+                  {ballGlyphText(g)}
+                </span>
+              ))}
+            </span>
           </div>
         </div>
       </div>

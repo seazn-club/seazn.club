@@ -395,6 +395,24 @@ test("I5 — the last (newest) chip lies whole inside the bowler panel and every
   report("I5", `checked ${checked} overs`);
   expect(checked, "anti-vacuity").toBe(cases.length);
   expect(bad).toEqual([]);
+
+  // The mock's alignment, kept by the fix: an over that fits starts at the row's LEFT edge, oldest first, and an over that
+  // overflows still reads oldest to newest left to right (only its oldest balls leave on the left).
+  for (const [label, frame, fits] of [
+    ["a wide and three legal balls (fits)", overOf({}, 1, 0, 3), true],
+    ["8 wides + 5 legal (overflows)", overOf({}, 8, 0, 5), false],
+  ] as const) {
+    await draw(page, frame, "en", { fresh: true });
+    const row = await page.evaluate(() => ({
+      rowLeft: document.querySelector('[data-testid="cricket-chips"]')!.getBoundingClientRect().left,
+      lefts: [...document.querySelectorAll('[data-testid="cricket-chip"]')].map((c) => c.getBoundingClientRect().left),
+    }));
+    report("I5", `${label}: row left ${row.rowLeft.toFixed(1)}, chip lefts ${row.lefts.map((x) => x.toFixed(1)).join(" ")}`);
+    expect(row.lefts.length, `${label}: anti-vacuity`).toBeGreaterThan(1);
+    expect(row.lefts, `${label}: oldest to newest, left to right`).toEqual([...row.lefts].sort((a, b) => a - b));
+    if (fits) expect(Math.abs(row.lefts[0]! - row.rowLeft), `${label}: starts at the row's left edge`).toBeLessThanOrEqual(OVERFLOW_PX);
+    else expect(row.lefts[0]!, `${label}: the oldest leave on the left`).toBeLessThan(row.rowLeft);
+  }
 });
 
 // =====================================================================================================================

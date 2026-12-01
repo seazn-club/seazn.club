@@ -203,13 +203,25 @@
 }
 
 /* This over: one chip per delivery, extras included (an over can draw more than six). */
+/* The newest ball is never the one cut (T6a review I5): an over with many extras outgrows the panel (8 wides + 5 legal
+   is 13 chips). The row is an RTL line holding one LTR run, aligned left: a run that fits sits left as the mock draws it;
+   one that does not is start-aligned (CSS Text: too-long inline content aligns to the line's START edge, here the
+   right), so it overflows on the left and the OLDEST balls are the ones clipped. */
 .cx-dots {
-  display: flex;
+  direction: rtl;
+  text-align: left;
+  white-space: nowrap;
+  min-width: 0;
+  height: 43.2px;
+  line-height: 43.2px;
+  overflow: hidden;
+}
+.cx-dots-run {
+  direction: ltr;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  min-height: 43.2px;
-  overflow: hidden;
+  vertical-align: top;
 }
 .cx-chip {
   flex: none;
