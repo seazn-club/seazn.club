@@ -9,8 +9,8 @@ import type { MatchDayRound } from "./types";
  *                 that is playing, or called, on another court. For a side with no roster (a name-only team or player)
  *                 the side itself counts, and `person_name` is the entrant's name;
  *  - COURT_BUSY   `{ court_name, competition_name }`: the target court has a match playing or called, from any competition;
- *  - NOT_CALLABLE `{ status }`: the match is not unstarted (`status` is its fixture status), or a side is still to be decided
- *                 (`status` is `"tbd_entrant"`);
+ *  - NOT_CALLABLE `{ status }`: the match is not unstarted (`status` is its fixture status), its division or competition is
+ *                 archived (`status` is `"archived"`), or a side is still to be decided (`status` is `"tbd_entrant"`);
  *  - NOT_CALLED   no details: Undo call on a match that is not called, or whose call no longer holds (the board has moved
  *                 it since);
  *  - NOT_CANDIDATE_COURT `{ court_name }`: the target court is not one the match's division may play on — the scheduler's
@@ -26,6 +26,9 @@ export type CallRefusalCode = (typeof CALL_REFUSAL)[keyof typeof CALL_REFUSAL];
 
 /** NOT_CALLABLE's `status` for a match with a side still to be decided (a knockout TBD slot). */
 export const TBD_ENTRANT = "tbd_entrant";
+
+/** NOT_CALLABLE's `status` for a match whose division or competition is archived. */
+export const ARCHIVED_MATCH = "archived";
 
 /** A warning in the knock-on preview: the call is allowed, the organiser confirms (spec §7.2). */
 export type CallWarning =

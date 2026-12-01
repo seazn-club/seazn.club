@@ -9,7 +9,8 @@ import "server-only";
 // delta gate, so a later board edit of the bumped match is not refused for it (match-day-call.test.ts, Review Focus 5).
 //
 // What a call DOES refuse (§7.2 hard stops), each a 409 named in lib/match-day/call.ts:
-//  - the match is not unstarted, or a side is still to be decided (NOT_CALLABLE);
+//  - the match is not unstarted, its division or competition is archived (controller ruling R5: Undo is not refused), or a
+//    side is still to be decided (NOT_CALLABLE);
 //  - the target court has a match playing, or a live call, from ANY competition: courts are org-level (COURT_BUSY);
 //  - the target court is not one the match's division may play on: the scheduler's own candidate set for the match
 //    (`callableCourtsByFixture`, below: court-candidates.ts's resolver, per match) (NOT_CANDIDATE_COURT; B4 fix round 1, R1);
@@ -17,7 +18,7 @@ import "server-only";
 //    and resolved through the scheduler's own `peopleByEntrant` + `peopleOf` (PLAYER_BUSY). And, for a side with no roster
 //    (a name-only team or player: members are optional), the ENTRANT itself in such a match (PLAYER_BUSY, the entrant's name).
 // A match of an archived division or competition keeps nobody off a court: both busy stops leave it out (`notArchivedSql`,
-// match-day-blockers.ts).
+// below).
 //
 // "A live call" is a `fixture_calls` row whose fixture is still unstarted AND still exactly where the call put it: on the court
 // it was called to, at the time it was called (`liveCallSql`). The status, not the row, says whether a call still holds: a called
@@ -44,6 +45,7 @@ import { estimateQueue } from "@/lib/match-day/estimate";
 import { closureWarning, type UsableWindow } from "@/lib/match-day/closure";
 import { resolveVenueTz } from "@/lib/tz";
 import {
+  ARCHIVED_MATCH,
   CALL_REFUSAL,
   TBD_ENTRANT,
   type CallPreview,
@@ -56,7 +58,6 @@ import { dayKeyInTz, usableWindows, ymdAddDays, zonedTimeToUtc } from "@seazn/en
 import { candidateCourtsByFixture, requiredCourtTagsByFixture, resolveCourtCalendars } from "./court-candidates";
 import { liveCourt, venueBack } from "./court-restore-sql";
 import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
-import { notArchivedSql } from "./match-day-blockers";
 import { readRounds, roundOf } from "./match-day-rounds";
 import {
   afterScheduleWrite,
@@ -126,6 +127,36 @@ export function liveCallSql(tx: Tx | postgres.Sql) {
   const fc = tx(LIVE_CALL_ALIASES.call);
   const g = tx(LIVE_CALL_ALIASES.fixture);
   return tx`(${g}.status = ${MOVABLE_STATUS} and ${g}.court_id = ${fc}.court_id and ${g}.scheduled_at = ${fc}.called_at)`;
+}
+
+/**
+ * True when the division `divisionIdColumn` names is not archived (`divisions.archived_at`) and neither is its competition
+ * (`competitions.status = 'archived'`). A match of an archived division or competition holds no player and no court (spec
+ * 2026-12-01-match-day-blockers-design.md, "Who counts as a blocker"): archiving is how an organiser sets aside matches
+ * nobody will finish.
+ *
+ * The ONE spelling of that rule. Every read of "who is held" adds it to BOTH its arms (in play, called): the player-busy
+ * judge's held matches and a call's court-busy check (below), and the board's court holders (match-day.ts `readBoard`). So
+ * does the court camera's choice of match (court-stream-codes.ts `courtFactsOf`, ruling R6), and what may be called at all
+ * (`unarchivedMatches`, ruling R5). The subquery's aliases are its own, so a caller's `d` or `c` is never shadowed.
+ */
+export function notArchivedSql(tx: Tx | postgres.Sql, divisionIdColumn: postgres.Fragment) {
+  return tx`exists (
+    select 1 from divisions held_d join competitions held_c on held_c.id = held_d.competition_id
+     where held_d.id = ${divisionIdColumn} and held_d.archived_at is null and held_c.status <> 'archived')`;
+}
+
+/**
+ * Of the matches `ids`, those whose division and competition are not archived: the ONE question a call and its preview
+ * (`assertCallable`, so the desk's and a Match Day code's) and the candidate lists (match-day.ts `candidatesIn`) ask before a
+ * match is taken or offered (controller ruling R5). An archived match holds nothing, so a call of one would put it on a court
+ * that reads free, with no Undo, and let calls stack on it. Undo call does NOT ask: a call made before the archive can still be
+ * taken back.
+ */
+export async function unarchivedMatches(tx: Tx, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  const rows = await tx<{ id: string }[]>`
+    select f.id from fixtures f where f.id in ${tx(ids)} and ${notArchivedSql(tx, tx`f.division_id`)}`;
+  return new Set(rows.map((r) => r.id));
 }
 
 /** The fixture, with its competition. `lock` takes the locks a call or an Undo writes under, in the board's own order: the
@@ -354,6 +385,11 @@ export async function callableCourtsByFixture(
 /** §7.2's hard stops, in the order a person reads them: the match itself, the court, then its players. */
 async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames: ReadonlyMap<string, string>): Promise<void> {
   assertUnstarted(f);
+  if (!(await unarchivedMatches(tx, [f.id])).has(f.id)) {
+    refuse(CALL_REFUSAL.NOT_CALLABLE, "this match's division or competition is archived, so it cannot be called", {
+      status: ARCHIVED_MATCH,
+    });
+  }
   if (f.home_entrant_id === null || f.away_entrant_id === null) {
     refuse(CALL_REFUSAL.NOT_CALLABLE, "a side of this match is still to be decided", { status: TBD_ENTRANT });
   }
@@ -671,8 +707,8 @@ export async function previewCallAs(
     };
     const tz = settings.orgTz;
     const start = now.getTime();
-    // Every division's day (any competition's match on the court is part of the queue), archived ones too: a court's occupancy
-    // is org-wide.
+    // Every division's day, archived ones too: any competition's PLANNED match on the court is part of the queue, and this read
+    // does not leave archived ones out. What HOLDS the court is the other question, asked above (`assertCallable`), which does.
     const days = await divisionDays(tx, tz, now, tx`true`);
     const calledEnd = start + settings.config.matchMinutes * MS_PER_MIN;
 

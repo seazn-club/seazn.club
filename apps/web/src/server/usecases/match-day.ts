@@ -15,8 +15,9 @@ import "server-only";
 //    reads its queue through the same `divisionDays`. The view's `date` label alone is the organisation's day.
 //  - An archived division is gone from the competition, as on the desk (`listDivisions` lists live divisions only): it adds
 //    no court, no queue row, no candidate and no count. What holds a court stays org-wide, except an archived division's or
-//    competition's: such a match, in play or called, holds no court and no player (`notArchivedSql`, match-day-blockers.ts;
-//    spec 2026-12-01-match-day-blockers-design.md).
+//    competition's: such a match, in play or called, holds no court and no player (`notArchivedSql`, match-day-call.ts;
+//    spec 2026-12-01-match-day-blockers-design.md). Nor is it ever a candidate: an archived competition's own board offers
+//    none of its matches (`unarchivedMatches`, the question a call refuses by; controller ruling R5).
 //  - Candidates for a free court (§7) are ranked by `rankCandidates`; a player busy elsewhere is judged by A1's `whoIsBusy`,
 //    the same judge a call refuses PLAYER_BUSY by.
 import type postgres from "postgres";
@@ -57,11 +58,12 @@ import {
   divisionDays,
   IN_PLAY,
   liveCallSql,
+  notArchivedSql,
   targetCourt,
   todayIn,
+  unarchivedMatches,
   whoIsBusy,
 } from "./match-day-call";
-import { notArchivedSql } from "./match-day-blockers";
 import { courtNamesById, loadSettings, MOVABLE_STATUS } from "./schedule";
 import { fixtureFormatLines } from "./fixtures";
 import { readRounds, roundOf } from "./match-day-rounds";
@@ -354,7 +356,8 @@ export interface FixtureRow {
   finished_at: Date | null;
 }
 
-/** What holds a court now, from any competition: a match playing (rank 0) or a call that holds (rank 1). */
+/** What holds a court now, from any competition: a match playing (rank 0) or a call that holds (rank 1). A match of an
+ *  archived division or competition is never one (`notArchivedSql`). */
 interface HolderRow {
   id: string;
   court_id: string;
@@ -1133,10 +1136,13 @@ export async function candidatesIn(
   }
   const keep = opts.keep;
   const seen = keep === undefined ? picked : picked.filter((p) => keep(p.row, board));
-  const allowed = await callableCourtsByFixture(tx, seen.map((p) => p.row));
+  // An archived match is never offered: the call and its preview refuse it (`assertCallable`, the same question; ruling R5).
+  const unarchived = await unarchivedMatches(tx, seen.map((p) => p.row.id));
+  const offerable = seen.filter((p) => unarchived.has(p.row.id));
+  const allowed = await callableCourtsByFixture(tx, offerable.map((p) => p.row));
   // A candidate for this court is one its division may play on, or one already planned on it (task F7: the call's own
   // exemption, `assertCallable` — this court's queue never hides a match the call would take).
-  const usable = seen.filter((p) => p.row.court_id === courtId || allowed.get(p.row.id)?.has(courtId) === true);
+  const usable = offerable.filter((p) => p.row.court_id === courtId || allowed.get(p.row.id)?.has(courtId) === true);
   const busy = await whoIsBusy(tx, usable.map((p) => p.row));
   // Their round codes, as the board names them (E2 item 7), in the reader's language.
   const rounds = await readRounds(tx, usable.map((p) => p.row), dict);

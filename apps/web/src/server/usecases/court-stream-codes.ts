@@ -13,7 +13,7 @@ import { kickoffsOf } from "@/server/engine-db/kickoff";
 import { courtFocus, type CourtFocus, type CourtMatchFacts } from "@/server/relay/domain/court-stream";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { fitText, LABEL_MAX } from "./capture-phone";
-import { IN_PLAY, liveCallSql } from "./match-day-call";
+import { IN_PLAY, liveCallSql, notArchivedSql } from "./match-day-call";
 import type { ResolvedCode } from "./stream-codes";
 
 /** A court link as a resolved court code carries it (V525's court_stream_links, the court's name joined). */
@@ -61,9 +61,11 @@ type FactRow = {
 /**
  * The facts of every match the court's phone may be asked about (spec §5.3), in Match Day's queue order (`queueOrder`):
  * the link's org's matches on the link's court that are planned inside the link's day, in play (whenever planned) or called
- * there by a call that still holds (`liveCallSql`) — match-day.ts's admission rule — and, on whatever court it now is, any
- * match under an open session of this link (controller ruling R8: the camera belongs to the court). `streamed` is the match's Stream switch, read as false while the match has its own ACTIVE code
- * (Task 4's guard, again here: a court never streams a match that has a phone of its own). `ready` is Match Day's rule:
+ * there by a call that still holds (`liveCallSql`) — match-day.ts's admission rule, none of them in an archived division or
+ * competition (`notArchivedSql`; Match Day blockers, controller ruling R6) — and, on whatever court it now is, archived or
+ * not, any match under an open session of this link (controller ruling R8: the camera belongs to the court). `streamed` is the
+ * match's Stream switch, read as false while the match has its own ACTIVE code (Task 4's guard, again here: a court never
+ * streams a match that has a phone of its own). `ready` is Match Day's rule:
  * both entrants known (match-day.ts `qualifies`, its entrant half). `kickoffAt` is read for the in-play ones only.
  */
 export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef): Promise<CourtMatchFacts[]> {
@@ -95,8 +97,12 @@ export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef): P
          and ((f.court_id = ${link.courtId}
                and ((f.scheduled_at >= ${link.opensAt} and f.scheduled_at < ${link.expiresAt})
                     or f.status = ${IN_PLAY}
-                    or lc.called_at is not null))
+                    or lc.called_at is not null)
+               -- R6: an archived match holds no court in Match Day, so it is not the camera's either: left in play or called,
+               -- it would keep the phone off the match the organiser may now call there.
+               and ${notArchivedSql(exec, exec`f.division_id`)})
               -- R8: the camera is the court's. A match moved off the court mid-video stays until its session ends.
+              -- It is the one way an archived match stays too: a video running on it is not cut off.
               or os.id is not null)
     ) x
     order by x.ready desc, x.called_at is null, x.called_at, x.scheduled_at nulls last, x.round_no nulls last,
