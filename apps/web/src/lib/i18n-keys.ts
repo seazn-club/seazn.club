@@ -9949,6 +9949,7 @@ export type DictionaryKey =
   | "sponsors.logoWhere"
   | "sponsors.lostBadge"
   | "sponsors.onStream.break.after_goal"
+  | "sponsors.onStream.break.board_end"
   | "sponsors.onStream.break.changeover"
   | "sponsors.onStream.break.game_end"
   | "sponsors.onStream.break.half_time"

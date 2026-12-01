@@ -18,8 +18,8 @@ import {
 /** What the server reads for one sport the scope plays (`loadOnStreamScope`), and all the tab needs to draw its strip. */
 export interface SportPreviewSource {
   sportKey: string;
-  /** The sport's declared break kinds with their sizes (`naturalBreaks.kinds`); null when it declares none (generic, chess,
-   *  carrom): sponsors then appear on scene screens only. */
+  /** The sport's declared break kinds with their sizes (`naturalBreaks.kinds`); null when it declares none (generic, chess):
+   *  sponsors then appear on scene screens only. */
   kinds: readonly BreakDecl[] | null;
   /** The breaks of the org's most recent finished fixture of this sport, ascending seq; null when there is no such fixture,
    *  its replay did not run to the end, or it opened no break. Always null when `kinds` is. */

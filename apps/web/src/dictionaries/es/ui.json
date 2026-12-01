@@ -838,6 +838,7 @@
   "sponsors.onStream.break.set_end": "Fin de un set",
   "sponsors.onStream.break.timeout": "Tiempo muerto",
   "sponsors.onStream.break.game_end": "Fin de un juego",
+  "sponsors.onStream.break.board_end": "Fin de un tablero",
   "sponsors.onStream.break.interval": "Intervalo",
   "sponsors.onStream.break.changeover": "Cambio de lado",
   "sponsors.onStream.break.quarter_end": "Fin de un cuarto",

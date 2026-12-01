@@ -838,6 +838,7 @@
   "sponsors.onStream.break.set_end": "Einde van een set",
   "sponsors.onStream.break.timeout": "Time-out",
   "sponsors.onStream.break.game_end": "Einde van een game",
+  "sponsors.onStream.break.board_end": "Einde van een bord",
   "sponsors.onStream.break.interval": "Pauze",
   "sponsors.onStream.break.changeover": "Zijdewissel",
   "sponsors.onStream.break.quarter_end": "Einde van een kwart",

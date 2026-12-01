@@ -35,7 +35,7 @@ describe("S8 m8 — the declared kinds and S5's moment ids fit the heartbeat's b
       checked++;
     }
     expect(checked, `${checked} declared kinds checked`).toBeGreaterThan(0);
-    expect(new Set(DECLARED.map((d) => d.sport)).size, "the 8 declaring sports (spec §3.1)").toBe(8);
+    expect(new Set(DECLARED.map((d) => d.sport)).size, "the 9 declaring sports (spec §3.1's 8, and carrom from engine 11.2.0)").toBe(9);
     // The probe can fail: an oversized kind and an oversized moment id are each refused by the same twin.
     const wide = "k".repeat(200);
     expect(RelayAiring.safeParse(startItem(sponsorMomentId(1, "over_end"), wide)).success).toBe(false);
@@ -100,7 +100,7 @@ describe("S4's owed sweep — each dial × each declaring sport", () => {
       const normalMinors = eligibleBreaks(breaks, "normal").filter((b) => b.size === "minor").map((b) => b.seq);
       expect(normalMinors, `${m.key}: every 3rd minor`).toEqual(minorSeqs.filter((_, i) => (i + 1) % SPEC_NORMAL_EVERY === 0));
     }
-    expect(checked, `${checked} sport × dial cases`).toBe(8 * DIALS.length);
+    expect(checked, `${checked} sport × dial cases`).toBe(9 * DIALS.length);
   });
 });
 

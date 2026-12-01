@@ -15,6 +15,7 @@ export const BREAK_MSG: Readonly<Record<string, MessageKey>> = {
   set_end: "sponsors.onStream.break.set_end",
   timeout: "sponsors.onStream.break.timeout",
   game_end: "sponsors.onStream.break.game_end",
+  board_end: "sponsors.onStream.break.board_end",
   interval: "sponsors.onStream.break.interval",
   changeover: "sponsors.onStream.break.changeover",
   quarter_end: "sponsors.onStream.break.quarter_end",

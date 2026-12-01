@@ -164,8 +164,9 @@ describe("replayDerived — the fixture's natural breaks", () => {
 
 /**
  * The ORACLE, independent of the engine's declarations and of `breakSizeOf`: spec 2026-10-27 §3.1's kind list, as
- * amended by S5 against engine 1.1.0 (football, hockey and ice hockey gained `shootout_break`, a major — PO ruling S1/S2).
- * Typed from the SPEC, so a module that re-sizes or renames a kind disagrees with it instead of moving it.
+ * amended by S5 against engine 1.1.0 (football, hockey and ice hockey gained `shootout_break`, a major — PO ruling S1/S2),
+ * and by engine 11.2.0 (engine #68: carrom's board is a minor break, its game a major one — ICF Laws of Carrom 49, 56a, 56
+ * and 57). Typed from the SPEC, so a module that re-sizes or renames a kind disagrees with it instead of moving it.
  */
 const SPEC_3_1: Record<string, Record<string, "minor" | "major">> = {
   cricket: { over_end: "minor", innings_break: "major" },
@@ -176,10 +177,11 @@ const SPEC_3_1: Record<string, Record<string, "minor" | "major">> = {
   badminton: { interval: "minor", game_end: "major" },
   tabletennis: { timeout: "minor", game_end: "major" },
   volleyball: { timeout: "minor", set_end: "major" },
+  carrom: { board_end: "minor", game_end: "major" },
 };
 
 describe("replayDerived — natural-break sweep over every builtin module", () => {
-  it("the modules declare exactly spec §3.1's kinds at its sizes, and the three it names declare none", () => {
+  it("the modules declare exactly spec §3.1's kinds at its sizes, and the two it names declare none", () => {
     let pairs = 0;
     for (const mod of builtinModules) {
       const spec = SPEC_3_1[mod.key];
@@ -190,11 +192,11 @@ describe("replayDerived — natural-break sweep over every builtin module", () =
       expect(Object.fromEntries((mod.naturalBreaks?.kinds ?? []).map((k) => [k.kind, k.size])), mod.key).toEqual(spec);
       pairs += Object.keys(spec).length;
     }
-    expect(pairs, `${pairs} sport/kind pairs`).toBe(21);
-    expect(builtinModules.filter((m) => SPEC_3_1[m.key] === undefined).map((m) => m.key).sort()).toEqual(["boardgame", "carrom", "generic"]);
+    expect(pairs, `${pairs} sport/kind pairs`).toBe(23);
+    expect(builtinModules.filter((m) => SPEC_3_1[m.key] === undefined).map((m) => m.key).sort()).toEqual(["boardgame", "generic"]);
   });
 
-  it("every break is a spec kind at the SPEC's size, ascending, one moment id each, and every seed replays whole; 8 modules declare breaks", () => {
+  it("every break is a spec kind at the SPEC's size, ascending, one moment id each, and every seed replays whole; 9 modules declare breaks", () => {
     let seedsReplayed = 0;
     let modulesWithBreaks = 0;
     let modulesWithout = 0;
@@ -231,11 +233,49 @@ describe("replayDerived — natural-break sweep over every builtin module", () =
       }
     }
     expect(seedsReplayed, "every module × 6 seeds").toBe(builtinModules.length * 6);
-    expect(modulesWithBreaks).toBe(8);
-    expect(modulesWithout).toBe(builtinModules.length - 8);
+    expect(modulesWithBreaks).toBe(9);
+    expect(modulesWithout).toBe(builtinModules.length - 9);
     expect(breaksChecked, `${breaksChecked} breaks checked over ${modulesWithBreaks} modules, ${reached.size} kinds reached`).toBeGreaterThan(0);
     // Every declaring module reached at least one break: a sweep that never saw a sport's break checked nothing for it.
     const sportsReached = new Set([...reached].map((k) => k.split(":")[0]));
     expect([...sportsReached].sort()).toEqual(builtinModules.filter((m) => m.naturalBreaks !== undefined).map((m) => m.key).sort());
+  });
+
+  // Carrom's two kinds (engine 11.2.0) reached through the REAL ledger: the pad skin's own builder (`core.start`, then one
+  // `carrom.board.summary` per board: the pad's "Board" action) folded by the real module. Every size comes from the sport's
+  // declaration (`declaredSize`), never typed; the seq of each break is the ICF law's (49/56a: a banked board opens the next
+  // break; 56/57: the board that closes a game is the game's end, P1 making it the major).
+  it("carrom: replayDerived's breaks equal the module's opensAt on the same ledger, every kind reached (counted)", () => {
+    const mod = moduleFor("carrom");
+    const natural = mod.naturalBreaks;
+    if (natural === undefined) throw new Error("carrom declares no natural breaks");
+    const cfg = cfgOf("carrom");
+    const lineups = defaultLineupPair(mod.positions);
+    // Three boards of nine coins left close game 1 under the shipping cfg (the pad skin test's own premise); a fourth is the
+    // first of game 2.
+    const board = ["carrom.board.summary", { winner: "H", opponentCoinsLeft: 9 }] as const;
+    const events = ledger("carrom", cfg, [["core.start", {}], board, board, board, board]);
+    // The module asked board by board, on prefixes of the same ledger folded by the engine itself (not by `replayDerived`).
+    const wanted = events.flatMap((e, i) => {
+      const before = foldMatch(mod as never, cfg as never, lineups, events.slice(0, i));
+      const after = foldMatch(mod as never, cfg as never, lineups, events.slice(0, i + 1));
+      return natural.opensAt(e as never, before as never, after as never).map((kind) => ({ seq: e.seq, at: e.recordedAt, kind, size: declaredSize("carrom", kind) }));
+    });
+    const got = replay("carrom", cfg, events);
+    expect(got.complete, "the replay ran to the end").toBe(true);
+    expect(got.breaksComplete, "every opensAt answered").toBe(true);
+    expect(got.breaks).toEqual(wanted);
+    // The law's own sequence: no break at the start, a board_end after each banked board, the game's end on the board that
+    // closes game 1 (one break, the major), and game 2's first board a board_end again.
+    expect(got.breaks.map((b) => [b.seq, b.kind])).toEqual([
+      [2, "board_end"],
+      [3, "board_end"],
+      [4, "game_end"],
+      [5, "board_end"],
+    ]);
+    // Every kind the sport declares was reached (counted): a ledger that never opened one proves nothing for it.
+    const declared = natural.kinds.map((k) => k.kind).sort();
+    expect(declared.length, "carrom declares its kinds").toBeGreaterThan(0);
+    expect([...new Set(got.breaks.map((b) => b.kind))].sort(), `${got.breaks.length} breaks over ${events.length} events`).toEqual(declared);
   });
 });
