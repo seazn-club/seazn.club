@@ -78,12 +78,22 @@ describe("a live sponsor: the report's cards, in the organiser's words", () => {
 
   it("the picture's alt text is the organiser's - it names the sponsor and the match - never the report's 'your card'", () => {
     const html = draw(LIVE);
-    const want = t(en, "sponsors.showings.frameAlt", { sponsor: LONG_NAME, match: matchLabel(en, LIVE.showings[0]!.match) });
+    const want = t(en, "sponsors.showings.frameAltScore", { sponsor: LONG_NAME, match: matchLabel(en, LIVE.showings[0]!.match) });
     expect(want, "premise: the organiser's line names the sponsor").toContain(LONG_NAME);
     expect(html).toContain(`alt="${esc(want)}"`);
     const report = t(en, "sponsorReport.frame.alt", { match: matchLabel(en, LIVE.showings[0]!.match) });
     expect(html).not.toContain(esc(report));
     expect(html).not.toMatch(/your card/i);
+  });
+
+  it("T6 review I1: a phone proof's picture is named the score graphics, a compositor still the broadcast - in the organiser's words", () => {
+    const html = draw(LIVE);
+    const want = (kind: "frameAlt" | "frameAltScore", i: number) =>
+      t(en, `sponsors.showings.${kind}`, { sponsor: LONG_NAME, match: matchLabel(en, LIVE.showings[i]!.match) });
+    expect(want("frameAltScore", 0), "premise: the two words differ").not.toBe(want("frameAlt", 1));
+    expect(html, "the proven phone picture").toContain(`alt="${esc(want("frameAltScore", 0))}"`);
+    expect(html, "the compositor still").toContain(`alt="${esc(want("frameAlt", 1))}"`);
+    expect(count(html, "alt="), "both pictures named").toBe(2);
   });
 
   it("says it is the latest N of M when the period holds more showings than it lists, and only then", () => {
@@ -139,7 +149,7 @@ describe("every locale", () => {
       ["empty", { ...LIVE, timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] }],
       ["not found", null],
     ];
-    const OWN = ["sponsors.showings.empty", "sponsors.showings.deletedNote", "sponsors.showings.notFound", "sponsors.showings.frameAlt"] as const;
+    const OWN = ["sponsors.showings.empty", "sponsors.showings.deletedNote", "sponsors.showings.notFound", "sponsors.showings.frameAlt", "sponsors.showings.frameAltScore"] as const;
     let checked = 0;
     for (const locale of LOCALES) {
       const ui = await getDictionary(locale, "ui");

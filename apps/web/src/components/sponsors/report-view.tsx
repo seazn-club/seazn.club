@@ -77,11 +77,30 @@ export type ShownVerdict = Exclude<AiringVerdict, "compositor">;
 export const OPEN_SHOWING_SAYS_VERDICT = true;
 
 /** The verdict a showing's card says, or null for none - the ONE place it is decided. A compositor showing says none (its
- *  frame is its proof); an open one follows OPEN_SHOWING_SAYS_VERDICT; every other phone showing says the view's word. */
-export function shownVerdict(s: Pick<SponsorReportShowing, "verdict" | "onScreenMs">): ShownVerdict | null {
+ *  frame is its proof); an open one follows `openSaysVerdict` (OPEN_SHOWING_SAYS_VERDICT unless a test asks for the other
+ *  state, so both answers to the open owner question are pinned); every other phone showing says the view's word. */
+export function shownVerdict(
+  s: Pick<SponsorReportShowing, "verdict" | "onScreenMs">,
+  openSaysVerdict: boolean = OPEN_SHOWING_SAYS_VERDICT,
+): ShownVerdict | null {
   if (s.verdict === "compositor") return null;
-  if (s.onScreenMs === null && !OPEN_SHOWING_SAYS_VERDICT) return null;
+  if (s.onScreenMs === null && !openSaysVerdict) return null;
   return s.verdict;
+}
+
+/** What a showing's picture is, by its writer (T6 review I1): a compositor still is a frame of the BROADCAST; a phone proof's
+ *  picture is the phone's SCORE GRAPHICS alone, never a camera pixel (contract capture-sponsor-proof.v1, `image`). A verdict
+ *  other than the compositor's is a phone showing's. The alt text says which. */
+export type FrameKind = "broadcast" | "score";
+export function frameKindOf(s: Pick<SponsorReportShowing, "verdict">): FrameKind {
+  return s.verdict === "compositor" ? "broadcast" : "score";
+}
+
+/** The placeholder's words when a showing has no picture to draw (T6 review m3). A PROVEN showing had a picture by
+ *  definition (the view proves it by a stored one), so a missing url means it could not be shown right now - never "no
+ *  picture", which would contradict "Proven by a picture" beside it. Any other showing simply has none. */
+export function missingFrameMsg(s: Pick<SponsorReportShowing, "verdict">): "sponsorReport.frame.unavailable" | "sponsorReport.frame.missing" {
+  return s.verdict === "proven" ? "sponsorReport.frame.unavailable" : "sponsorReport.frame.missing";
 }
 
 /** Each verdict's words, icon and tone. Proven reads as the house's done-green; not in the video as its caution-amber (it is
@@ -109,11 +128,14 @@ export function sponsorInitials(name: string): string {
   return words.slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join("");
 }
 
+/** A picture's alt text from its match label and what it is (`frameKindOf`), in the reader's own words. */
+export type FrameAlt = (match: string, kind: FrameKind) => string;
+
 /** Whether a list draws its showings' pictures: `shown` (a picture, or the placeholder box when there is none) or `withheld`
  *  (no picture and no box: owner ruling R66, a deleted sponsor's showings in the hub carry label and time only). */
 export type ShowingPictures = "shown" | "withheld";
 
-function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowing; ui: Dict; locale: Locale; pictures: ShowingPictures; frameAlt: (match: string) => string }) {
+function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowing; ui: Dict; locale: Locale; pictures: ShowingPictures; frameAlt: FrameAlt }) {
   const match = matchLabel(ui, s.match);
   const lines = matchLines(ui, s.match);
   const verdict = shownVerdict(s);
@@ -124,7 +146,7 @@ function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowin
           // eslint-disable-next-line @next/next/no-img-element -- a short-lived SIGNED url to a private bucket: next/image would re-fetch it through the optimiser, which has no rule for it
           <img
             src={s.frameUrl}
-            alt={frameAlt(match)}
+            alt={frameAlt(match, frameKindOf(s))}
             loading="eager"
             referrerPolicy="no-referrer"
             className="block aspect-video w-full bg-court object-cover"
@@ -134,7 +156,7 @@ function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowin
             data-testid="report-frame-missing"
             className="grid aspect-video w-full place-items-center bg-accent-soft bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(124_58_237/0.06)_10px_20px)] px-4 text-center text-xs text-ink-muted"
           >
-            {t(ui, "sponsorReport.frame.missing")}
+            {t(ui, missingFrameMsg(s))}
           </div>
         )}
         <figcaption className="min-w-0 px-3 pt-2.5 pb-3">
@@ -187,8 +209,9 @@ export function SponsorShowingsList({
   showings: SponsorReportShowing[];
   showingsTotal: number;
   emptyText: string;
-  /** A picture's alt text, from the showing's match label: the reader's own words (the sponsor's "your card"; the organiser's). */
-  frameAlt: (match: string) => string;
+  /** A picture's alt text, from the showing's match label and the picture's kind: the reader's own words (the sponsor's "your
+   *  card"; the organiser's). */
+  frameAlt: FrameAlt;
   pictures: ShowingPictures;
   ui: Dict;
   locale: Locale;
@@ -293,7 +316,7 @@ export function SponsorReportView({ report, ui, locale }: { report: SponsorRepor
             showings={report.showings}
             showingsTotal={report.showingsTotal}
             emptyText={t(ui, "sponsorReport.showings.empty")}
-            frameAlt={(match) => t(ui, "sponsorReport.frame.alt", { match })}
+            frameAlt={(match, kind) => t(ui, kind === "broadcast" ? "sponsorReport.frame.alt" : "sponsorReport.frame.altScore", { match })}
             pictures="shown"
             ui={ui}
             locale={locale}

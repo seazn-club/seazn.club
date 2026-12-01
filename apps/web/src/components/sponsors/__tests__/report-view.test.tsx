@@ -308,3 +308,66 @@ describe("the verdict line (T6, D12, R69)", () => {
     expect(checked).toBe(12);
   });
 });
+
+// T6 review add-ons (after web plan T7). Each pins a decision the T6 card made in one state only, or in words that were not
+// true for every writer.
+//   I1 a picture's words follow its WRITER: a compositor still is a frame of the broadcast; a phone proof's picture is its
+//      score graphics alone (contract capture-sponsor-proof.v1, `image`) - the alt text and the footnote say so.
+//   m1 both answers to the open owner question (`OPEN_SHOWING_SAYS_VERDICT`), through `shownVerdict`'s second argument.
+//   m3 a PROVEN showing with no url had a picture (the view proves it by a stored one): its placeholder says it cannot be
+//      shown right now, never "no picture" under "Proven by a picture".
+// Killers: A1 every alt the broadcast's; A2 the placeholder always "no picture"; A3 the open rule ignores its argument.
+describe("T6 review add-ons: the picture's words follow its writer; both open-showing answers; an unshowable proof", () => {
+  const PHONE: AiringVerdict[] = ["proven", "unproven", "not_in_video"];
+
+  it("I1: each writer's picture is named for what it is - a compositor's the broadcast, every phone verdict's the score graphics (4 writers' verdicts, counted)", () => {
+    const url = "https://storage.test/signed/x?sig=1";
+    const match = matchLabel(en, showing().match);
+    const want = (v: AiringVerdict) => t(en, v === "compositor" ? "sponsorReport.frame.alt" : "sponsorReport.frame.altScore", { match });
+    expect(want("proven"), "premise: the two words differ").not.toBe(want("compositor"));
+    let checked = 0;
+    for (const verdict of ["compositor", ...PHONE] as AiringVerdict[]) {
+      const html = draw(report({ showings: [showing({ verdict, frameUrl: url })] }));
+      expect(html, verdict).toContain(`alt="${esc(want(verdict))}"`);
+      expect(reportView.frameKindOf({ verdict }), verdict).toBe(verdict === "compositor" ? "broadcast" : "score");
+      checked++;
+    }
+    expect(checked).toBe(4);
+    // The footnote names both kinds of picture, so neither card's picture is misdescribed under it.
+    const html = draw(report());
+    expect(html).toContain(esc(t(en, "sponsorReport.footnote")));
+    expect(t(en, "sponsorReport.footnote")).toMatch(/broadcast/);
+    expect(t(en, "sponsorReport.footnote")).toMatch(/score graphics/);
+  });
+
+  it("m1: both answers to the open question - an open phone showing says its verdict only when the flag says so; a closed one always; a compositor never (3 phone verdicts x 2 flags, counted)", () => {
+    let checked = 0;
+    for (const flag of [true, false]) {
+      for (const verdict of PHONE) {
+        expect(shownVerdict({ verdict, onScreenMs: null }, flag), `open ${verdict}, flag ${flag}`).toBe(flag ? verdict : null);
+        expect(shownVerdict({ verdict, onScreenMs: 8_000 }, flag), `closed ${verdict}, flag ${flag}`).toBe(verdict);
+        checked++;
+      }
+      expect(shownVerdict({ verdict: "compositor", onScreenMs: null }, flag)).toBeNull();
+      expect(shownVerdict({ verdict: "compositor", onScreenMs: 8_000 }, flag)).toBeNull();
+    }
+    expect(checked).toBe(6);
+    // The default is the built answer, the one place it is set.
+    expect(shownVerdict({ verdict: "unproven", onScreenMs: null })).toBe(shownVerdict({ verdict: "unproven", onScreenMs: null }, reportView.OPEN_SHOWING_SAYS_VERDICT));
+  });
+
+  it("m3: a proven showing whose picture cannot be shown says so; every other showing with no picture says it has none (4 verdicts, counted)", () => {
+    const unavailable = t(en, "sponsorReport.frame.unavailable");
+    const missing = t(en, "sponsorReport.frame.missing");
+    expect(unavailable, "premise: the two lines differ").not.toBe(missing);
+    let checked = 0;
+    for (const verdict of ["compositor", ...PHONE] as AiringVerdict[]) {
+      const html = draw(report({ showings: [showing({ verdict, frameUrl: null })] }));
+      expect(html, verdict).toContain('data-testid="report-frame-missing"');
+      expect(html, verdict).toContain(esc(verdict === "proven" ? unavailable : missing));
+      expect(html, verdict).not.toContain(esc(verdict === "proven" ? missing : unavailable));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});

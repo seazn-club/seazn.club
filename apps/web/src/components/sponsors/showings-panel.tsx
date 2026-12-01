@@ -72,7 +72,9 @@ export function SponsorShowingsPanel({ data, ui, locale }: { data: SponsorShowin
           showings={data.showings}
           showingsTotal={data.showingsTotal}
           emptyText={t(ui, "sponsors.showings.empty")}
-          frameAlt={(match) => t(ui, "sponsors.showings.frameAlt", { sponsor: data.name, match })}
+          frameAlt={(match, kind) =>
+            t(ui, kind === "broadcast" ? "sponsors.showings.frameAlt" : "sponsors.showings.frameAltScore", { sponsor: data.name, match })
+          }
           pictures={data.deleted ? "withheld" : "shown"}
           ui={ui}
           locale={locale}
