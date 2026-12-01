@@ -608,6 +608,41 @@ describe("the wicket line degrades without trailing punctuation", () => {
     expect(m.line).not.toContain("·");
   });
 
+  // Per-sport overlay T6b (the out panel, T6a carry): the wicket moment carries its facts as the wire gave them, on BOTH
+  // beats, so the cricket design draws two lines without re-deriving a thing. Each field from a different wire field.
+  it("the wicket carries `out`: the batter, his figures, the engine's kind, the credited bowler and the fielder (both beats)", () => {
+    const ev: RecentEvent = {
+      seq: 9,
+      type: "cricket.ball",
+      at: "",
+      payload: {
+        wicketKind: "caught",
+        person: { name: "Ravi Okafor", masked: false },
+        bowler: { name: "Jonah Cole", masked: false },
+        fielder: { name: "Max Ross", masked: false },
+      },
+      derived: { batter: { runs: 58, balls: 38 } },
+    };
+    const beats = of("cricket", [ev]);
+    expect(beats).toHaveLength(2);
+    for (const m of beats) {
+      expect(m.out, m.kind).toEqual({ how: "caught", batter: "Ravi Okafor", runs: 58, balls: 38, bowler: "Jonah Cole", fielder: "Max Ross" });
+    }
+  });
+
+  it("`out` carries only what the wire has: a run out names no bowler; a coarse innings has no figures", () => {
+    const ev: RecentEvent = {
+      seq: 9,
+      type: "cricket.ball",
+      at: "",
+      payload: { wicketKind: "runout", person: { name: "Ravi Okafor", masked: false } },
+    };
+    expect(of("cricket", [ev])[0]!.out).toEqual({ how: "runout", batter: "Ravi Okafor" });
+    // A FOUR is no dismissal: no `out` at all.
+    const four: RecentEvent = { seq: 10, type: "cricket.ball", at: "", payload: { boundary: 4, runs: 4 } };
+    expect(of("cricket", [four])[0]!.out).toBeUndefined();
+  });
+
   it("a KNOWN kind still renders the full line, separator and all", () => {
     const ev: RecentEvent = {
       seq: 9,

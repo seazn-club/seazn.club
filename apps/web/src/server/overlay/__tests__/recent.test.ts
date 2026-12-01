@@ -212,6 +212,62 @@ describe("the payload projection", () => {
     expect(out.at(-1)!.payload.person).toEqual({ name: "H. One", masked: true });
   });
 
+  // Per-sport overlay T6b (the out panel's second line, T6a carry): the dismissal's bowler and fielder ride the wire
+  // from the ENGINE's own fields — the ball's `bowler` only where `wicket.bowlerCredited` says the Laws credit him, and
+  // `wicket.fielder` as recorded — consent-resolved like the batter. Every id below is a DIFFERENT person, so a projector
+  // reading the striker, the non-striker or the wrong field names the wrong one (or nobody).
+  describe("the dismissal's bowler and fielder (T6b)", () => {
+    const people: Record<string, RecentPerson> = {
+      "H-p1": { name: "Ravi Okafor", masked: false },
+      "H-p2": { name: "Tom Ashdown", masked: false },
+      "A-p1": { name: "Jonah Cole", masked: false },
+      "A-p2": { name: "Max Ross", masked: false },
+    };
+    const named = (id: unknown) => (typeof id === "string" ? people[id] : undefined);
+    const wicketBall = (wicket: Record<string, unknown>) =>
+      buildOverlayRecent({
+        active: active("cricket", [
+          ["cricket.toss", { wonBy: "H", elected: "bat" }],
+          ["core.start", {}],
+          ball(0, 1, "H-p1", "A-p1", 0, { wicket: { out: "H-p1", ...wicket } }),
+        ]),
+        sides: SIDES,
+        personOf: named,
+      }).at(-1)!.payload;
+
+    it("bowled: the credited bowler, no fielder", () => {
+      const p = wicketBall({ kind: "bowled", bowlerCredited: true });
+      expect(p.bowler).toEqual(people["A-p1"]);
+      expect(p.fielder).toBeUndefined();
+      expect(p.person, "the dismissed batter is still the batter").toEqual(people["H-p1"]);
+    });
+
+    it("caught: the fielder the wicket names AND the credited bowler, each the right person", () => {
+      const p = wicketBall({ kind: "caught", fielder: "A-p2", bowlerCredited: true });
+      expect(p.fielder).toEqual(people["A-p2"]);
+      expect(p.bowler).toEqual(people["A-p1"]);
+    });
+
+    it("run out: the fielder, and NO bowler — the engine credits none, though the ball names one", () => {
+      const p = wicketBall({ kind: "runout", fielder: "A-p2", bowlerCredited: false });
+      expect(p.fielder).toEqual(people["A-p2"]);
+      expect(p.bowler).toBeUndefined();
+    });
+
+    it("a ball without a wicket carries neither (the bowler bowls every ball; only a dismissal names him)", () => {
+      const out = buildOverlayRecent({
+        active: active("cricket", [
+          ["cricket.toss", { wonBy: "H", elected: "bat" }],
+          ["core.start", {}],
+          ball(0, 1, "H-p1", "A-p1", 4, { boundary: 4 }),
+        ]),
+        sides: SIDES,
+        personOf: named,
+      });
+      expect(out.at(-1)!.payload).toEqual({ runs: 4, boundary: 4 });
+    });
+  });
+
   it("tennis: the point credits a side, names its scorer and carries the shot type", () => {
     const out = build("tennis", [
       ["core.start", {}],
@@ -261,11 +317,21 @@ describe("personIdsIn", () => {
         wicket: { kind: "runout", out: "H-p1", fielder: "A-p1", bowlerCredited: false },
       }),
     ]);
-    // The ball records a striker (H-p2), a non-striker, a bowler and a fielder;
-    // only the DISMISSED batter (H-p1) is ever spoken, so only that id may be
-    // looked up. Three of the four ids on this payload are wrong answers, and
-    // each of them is a different person from the right one.
-    expect(personIdsIn(recentWindow(stream), SIDES)).toEqual(["H-p1"]);
+    // The ball records a striker (H-p2), a non-striker, a bowler and a fielder. Since per-sport overlay T6b the out
+    // panel speaks the DISMISSED batter (H-p1) and the fielder the wicket names (A-p1) — and the bowler only where the
+    // engine credits one, which a run out never is. So the striker, the non-striker and this ball's bowler are wrong
+    // answers here, each a different person from the right ones.
+    expect(personIdsIn(recentWindow(stream), SIDES).sort()).toEqual(["A-p1", "H-p1"]);
+  });
+
+  it("a bowler the engine CREDITS is asked for; the same ball without a wicket asks for nobody (T6b)", () => {
+    const stream = active("cricket", [
+      ["cricket.toss", { wonBy: "H", elected: "bat" }],
+      ["core.start", {}],
+      ball(0, 1, "H-p1", "A-p2", 1),
+      ball(0, 2, "H-p2", "A-p2", 0, { wicket: { kind: "bowled", out: "H-p2", bowlerCredited: true } }),
+    ]);
+    expect(personIdsIn(recentWindow(stream), SIDES).sort()).toEqual(["A-p2", "H-p2"]);
   });
 
   it("collects across the window and dedupes", () => {

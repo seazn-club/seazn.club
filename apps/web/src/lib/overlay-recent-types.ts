@@ -54,6 +54,13 @@ export interface RecentPayload {
   boundary?: 4 | 6;
   /** A `CricketWicket.kind` member. */
   wicketKind?: string;
+  /** Per-sport overlay T6b (the out panel): a dismissal's bowler — the ball's `bowler`, carried ONLY where the engine
+   *  credits him (`wicket.bowlerCredited`, which the engine holds to the Laws' credited modes: bowled, caught, lbw,
+   *  stumped, hit wicket). Consent-resolved, like `person`. Absent on every ball that is not a wicket. */
+  bowler?: RecentPerson;
+  /** Per-sport overlay T6b: the fielder the engine's wicket names (`wicket.fielder` — the catcher, the keeper, the run
+   *  out's thrower). Consent-resolved. */
+  fielder?: RecentPerson;
   /** A `FootballCard.color` member. */
   colour?: string;
   /** A period-sport suspension class key (`PeriodSuspensionStart.class`). */

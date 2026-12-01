@@ -83,15 +83,20 @@ const strip = (o: RecentPayload): RecentPayload =>
  *  entrant, so there is no side to name — the batting side is a property of the
  *  innings, not of the delivery, and guessing one here would be a second
  *  authority for it. The person named is the DISMISSED batter: the only one of
- *  the three the moment line is about. */
+ *  the three the moment line is about. Since per-sport overlay T6b a wicket also
+ *  names its bowler (where credited) and its fielder, for the out panel. */
 const ball: Project = (p, ctx) => {
   const bat = (p.runs as { bat?: unknown } | undefined)?.bat;
-  const wicket = p.wicket as { kind?: unknown; out?: unknown } | undefined;
+  const wicket = p.wicket as { kind?: unknown; out?: unknown; fielder?: unknown; bowlerCredited?: unknown } | undefined;
   return strip({
     runs: typeof bat === "number" ? bat : undefined,
     boundary: p.boundary === 4 || p.boundary === 6 ? p.boundary : undefined,
     wicketKind: typeof wicket?.kind === "string" ? wicket.kind : undefined,
     person: wicket === undefined ? undefined : ctx.personOf(wicket.out),
+    // Per-sport overlay T6b (the out panel's second line): the bowler ONLY where the engine credits him — its own
+    // `bowlerCredited`, never a re-typed list of modes — and the fielder the wicket names.
+    bowler: wicket?.bowlerCredited === true ? ctx.personOf(p.bowler) : undefined,
+    fielder: wicket === undefined ? undefined : ctx.personOf(wicket.fielder),
   });
 };
 

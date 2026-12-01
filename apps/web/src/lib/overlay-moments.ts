@@ -64,6 +64,11 @@ export interface OverlayMoment extends W1OverlayMoment {
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */
   endOfOver?: import("@/lib/overlay-cricket").OverlayClosedOver;
+  /** Per-sport overlay T6b (the out panel, T6a carry): a wicket's facts exactly as the wire carries them — the dismissed
+   *  batter's consent-resolved name and figures (the replay's), the ENGINE's dismissal kind, and the bowler (only where
+   *  the engine credits one) and fielder the wicket names. The cricket design draws its two lines from these and
+   *  re-derives nothing; `line` stays the legacy slab's sentence. Absent on every moment that is not a dismissal. */
+  out?: { how: string; batter?: string; runs?: number; balls?: number; bowler?: string; fielder?: string };
   /** Per-sport overlay T5 (r4-m3): the payload for `graphic: "batterCard"` — the arriving batter's batting ORDER; the
    *  design draws that batter's line off the stage's cricket face (`cricketLive.batters`, by `order`). Never a person id. */
   batterOrder?: number;
@@ -215,10 +220,18 @@ const ball: MomentRuleFn = (ev, { msg }) => {
         : who !== undefined && figures !== undefined
           ? `${who} ${figures.runs} (${figures.balls})`
           : (kind ?? who);
+    const out: NonNullable<OverlayMoment["out"]> = {
+      how: p.wicketKind,
+      ...(who === undefined ? {} : { batter: who }),
+      ...(figures === undefined ? {} : { runs: figures.runs, balls: figures.balls }),
+      ...(p.bowler === undefined ? {} : { bowler: p.bowler.name }),
+      ...(p.fielder === undefined ? {} : { fielder: p.fielder.name }),
+    };
     return doubleBeat({
       kind: "wicket",
       headline: msg("overlay.moment.out"),
       ...(line === undefined ? {} : { line }),
+      out,
       tone: "dismissal",
       seq: ev.seq,
     });
