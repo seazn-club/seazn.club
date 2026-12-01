@@ -833,7 +833,7 @@ async function checkCard(
   locale: string,
   testId: string,
   at: { width?: number; left: number; bottom?: number; top?: number },
-  tally: { states: number; texts: number; fits: number; bad: string[] },
+  tally: { states: number; texts: number; fits: number; shrunk: number; bad: string[] },
 ): Promise<CardProbe> {
   await draw(page, { ...frame, reducedMotion: true }, locale, { fresh: true });
   const p = await probeCard(page, testId);
@@ -894,10 +894,12 @@ test("T6b-1 over card — 1920: left 48 / bottom 192 / 1008 wide, every text >= 
     }
   }
   // Every person long-named: the bowler's name and the partnership's two names press their FIT boxes.
-  const everyone = Object.fromEntries(Object.keys(F.NAMES).map((id) => [id, "Christopher Montgomery-Featherstonehaugh"]));
+  const everyone = Object.fromEntries(Object.keys(F.NAMES).map((id) => [id, "Maximilian Montgomery-Featherstonehaugh-Smythe"]));
   for (const locale of LOCALES) {
     const frame = quiet(() => C.overOn(C.chaseOver(), { ...stressOf(locale), names: everyone }));
-    await checkCard(page, "T6b-1", `everyone long-named · ${locale}`, tagged(frame), locale, "cricket-over-card", at, t);
+    const p = await checkCard(page, "T6b-1", `everyone long-named · ${locale}`, tagged(frame), locale, "cricket-over-card", at, t);
+    expect(p.scaling.some((x) => x.id === "cricket-cell-value"), `${locale}: premise — the bowler's name presses a cell value's FIT box`).toBe(true);
+    expect(p.scaling.some((x) => x.id === "cricket-cell-sub"), `${locale}: premise — the partnership's names press a sub-line's FIT box`).toBe(true);
   }
   // An over of many deliveries: six wides, then six legal balls — 12 chips, which wrap rather than push the card wider.
   const many = new F.CricketLedger(F.T4);
