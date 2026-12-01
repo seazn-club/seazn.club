@@ -650,3 +650,52 @@ describe("useOverlayLive on every host (per-sport overlay T2)", () => {
     });
   }
 });
+
+// Review M1 (PR 1): `queued: host === "phone"` was pinned by nothing — `queued: true` kept all 56 tests green and sent the
+// OBS and compositor health words through the 250 ms hold. The split is driven through the hook's OWN title channel (the
+// one it hands the stage), with the default clock, on every host: the phone holds its second word and writes a card word;
+// every other host writes straight and ignores card words.
+describe("the title channel is queued on the phone and on no other host (queued: host === \"phone\")", () => {
+  type TP = { t: HostTarget; deps: Partial<OverlayLiveDeps>; onTitles: (c: TitleChannel) => void };
+  function HostTitles({ t, deps, onTitles }: TP) {
+    const live = useOverlayLive({ fixtureId: "f1", ...t, seedLastSeq: null }, deps);
+    useEffect(() => {
+      onTitles(live.titles);
+    }, [live.titles, onTitles]);
+    return <i />;
+  }
+  /** Mounts the hook on `host` and hands back its title channel and the words its writer saw. */
+  async function mountTitles(host: HostTarget["host"]) {
+    const f = fakes();
+    const out: { titles?: TitleChannel } = {};
+    renderIsland<TP>(HostTitles, { t: HOSTS[host], deps: f.deps, onTitles: (c) => (out.titles = c) });
+    await settle();
+    return { titles: out.titles!, written: f.titles };
+  }
+
+  for (const host of ["browser", "compositor"] as const) {
+    it(`${host}: two health words are both written at once, and a card word is never written`, async () => {
+      const { titles, written } = await mountTitles(host);
+      titles.health("seazn-overlay:ready", false);
+      titles.health("seazn-overlay:alive:1", false);
+      titles.cardOn("scene:starting:1");
+      expect(written, "no timer was advanced: the second word did not wait out a hold").toEqual(["seazn-overlay:ready", "seazn-overlay:alive:1"]);
+      await vi.advanceTimersByTimeAsync(10 * OVERLAY_TITLE_HOLD_MS);
+      expect(written, "and no card word is written later either").toEqual(["seazn-overlay:ready", "seazn-overlay:alive:1"]);
+    });
+  }
+
+  it("phone (the positive pair): the second word waits out the hold, and the card word follows it", async () => {
+    const { titles, written } = await mountTitles("phone");
+    titles.health("seazn-overlay:ready", false);
+    titles.health("seazn-overlay:alive:1", false);
+    titles.cardOn("scene:starting:1");
+    expect(written, "the first word is written at once, the second waits behind its hold").toEqual(["seazn-overlay:ready"]);
+    await vi.advanceTimersByTimeAsync(OVERLAY_TITLE_HOLD_MS - 1);
+    expect(written, "still inside the hold").toEqual(["seazn-overlay:ready"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(written, "the hold is out: the next word").toEqual(["seazn-overlay:ready", "seazn-overlay:alive:1"]);
+    await vi.advanceTimersByTimeAsync(OVERLAY_TITLE_HOLD_MS);
+    expect(written, "then the card word").toEqual(["seazn-overlay:ready", "seazn-overlay:alive:1", "seazn-overlay:card-on:scene:starting:1"]);
+  });
+});
