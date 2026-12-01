@@ -2983,6 +2983,8 @@
   "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT": "La grande finale (revanche) a été méritée, elle doit donc être décidée. Enregistrez son résultat ou un forfait au lieu de l'abandonner ou de l'annuler.",
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED": "La grande finale (revanche) a déjà commencé : le vainqueur de la première grande finale ne peut plus changer. Annulez d'abord la revanche.",
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT": "Des vainqueurs ex aequo ont été déclarés sur la revanche de la grande finale : le vainqueur de la première grande finale ne peut plus changer. Utilisez d'abord « Annuler les vainqueurs ex aequo ».",
+  "doubleElim.refusal.RESET_SETTING_LOCKED": "La première grande finale a déjà un résultat : le réglage de la revanche de la grande finale ne peut plus changer.",
+  "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Seule une double élimination a une revanche de la grande finale à activer ou à désactiver.",
   "roundrobin.refusal.RR_GENERATE_AFTER_START": "Le jeu a commencé : Générer ne modifiera pas les matchs. Les joueurs en attente sont listés sur cette phase : utilisez Ajouter au classement.",
   "roundrobin.refusal.RR_LATE_ENTRY_STAGE_COMPLETE": "Ce classement est terminé. Les joueurs en retard ne peuvent plus le rejoindre.",
   "roundrobin.refusal.RR_LATE_ENTRY_NOTHING_TO_ADD": "Ce joueur a déjà un match contre chaque joueur de la poule.",

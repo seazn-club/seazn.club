@@ -37,6 +37,9 @@ const CODES = [
   "GRAND_FINAL_WINNER_LOCKED",
   // App PR B Task 8, minor round (X-CH-10): the same lock when the reset was settled by joint winners; the way back is the ruling's Undo, not a void.
   "GRAND_FINAL_WINNER_LOCKED_JOINT",
+  // App PR B Task 9 (X-DE-9, RB6-G3; ruling 305(a)): the reset setting is locked once GF1 has a result; the setting is a double elimination's only.
+  "RESET_SETTING_LOCKED",
+  "STAGE_NOT_DOUBLE_ELIM",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -104,6 +107,8 @@ describe("W6 the double elimination refusal table", () => {
     expect(isDoubleElimRefusalCode("RESET_OWED_NEEDS_A_RESULT")).toBe(true);
     expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED")).toBe(true);
     expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED_JOINT")).toBe(true);
+    expect(isDoubleElimRefusalCode("RESET_SETTING_LOCKED")).toBe(true);
+    expect(isDoubleElimRefusalCode("STAGE_NOT_DOUBLE_ELIM")).toBe(true);
     for (const notCode of ["STAGE_NOT_READY", "constructor", "toString", "__proto__", "", undefined, null, 7]) {
       expect(isDoubleElimRefusalCode(notCode), String(notCode)).toBe(false);
     }

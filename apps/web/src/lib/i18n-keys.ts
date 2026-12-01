@@ -2467,6 +2467,8 @@ export type DictionaryKey =
   | "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED"
   | "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT"
   | "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT"
+  | "doubleElim.refusal.RESET_SETTING_LOCKED"
+  | "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM"
   | "editor.apply"
   | "editor.bold"
   | "editor.bulletList"

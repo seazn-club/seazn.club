@@ -265,7 +265,10 @@ export const STAGE_TEMPLATES: {
   {
     key: "double_elim",
     build: () => [
-      { kind: "double_elim", name: "Double elimination", config: {}, progression: null },
+      // W6 app PR B Task 9 (X-DE-9, ruling 293): a new double elimination opens at "Reset if needed" - the grand-final reset is on by default.
+      // Written here (and by the server's create door for a body that omits it), never inferred when a stage is read: a stage stored without the
+      // key stays a single match.
+      { kind: "double_elim", name: "Double elimination", config: { bracketReset: true }, progression: null },
     ],
   },
   {

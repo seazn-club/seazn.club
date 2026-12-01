@@ -104,7 +104,9 @@ function bracketRounds(n: number): number[] {
 }
 
 /** A double-elimination bracket over `n` in the engine's round order: the winners' bracket (as `bracketRounds`), the
- *  losers' bracket, the final (drawn once: no reset). Losers' round one pairs round one's losers, so it plays only what
+ *  losers' bracket, the grand final, and the grand-final RESET a new double elimination is drawn with (W6 app PR B Task 9,
+ *  X-DE-9, ruling 293: `bracketReset: true` is the template's config, so the draw holds the line - "if needed", one match in
+ *  a round of its own). Losers' round one pairs round one's losers, so it plays only what
  *  B/4 boards cannot absorb as walkovers (max(0, r1 − B/4)); round two meets each of round two's losers against a
  *  round-one survivor (min(r1, B/4)); then two rounds of each B/8 … 1. */
 function doubleElimRounds(n: number): number[] {
@@ -116,7 +118,7 @@ function doubleElimRounds(n: number): number[] {
     losers.push(Math.max(0, r1 - size / 4), Math.min(r1, size / 4));
     for (let m = size / 8; m >= 1; m /= 2) losers.push(m, m);
   }
-  return [...winners, ...losers, 1];
+  return [...winners, ...losers, 1, 1];
 }
 
 /** Matches PLAYED in each round of `f`'s graph at `n`, in the order the rounds are played — a bracket's byes, its
@@ -176,9 +178,9 @@ function roundRobinSlots(n: number, pools: number, legs: number, courts: number)
   return Math.max(legs * Math.max(...sizes.map(roundsOf)), Math.ceil(matches / courts));
 }
 
-/** The matches a double elimination over `n` stands `l` steps from its final (the grand final is step 0), for the
- *  critical-path bound `bracketSlots` takes: the engine's graph stands them 1, 1, 2, 2 … — each winners' round's count,
- *  twice, the two farthest steps holding round one's `r1` — except in one family of fields, which the engine's crossed
+/** The matches a double elimination over `n` stands `l` steps from its end (the reset is step 0 and the grand final step 1: the reset follows
+ *  the grand final and nothing follows it), for the critical-path bound `bracketSlots` takes: the engine's graph stands them 1, 1, 1, 2, 2 … -
+ *  the reset, then each winners' round's count, twice, the two farthest steps holding round one's `r1` - except in one family of fields, which the engine's crossed
  *  drops (RB6-X2, engine 11) make.
  *
  *  While round one plays fewer boards than a losers' round-one line has places (`r1 < B/4`) it plays at most one in each
@@ -193,7 +195,7 @@ function doubleElimStepsOut(n: number): number[] {
   const size = 2 ** Math.ceil(Math.log2(n));
   const winners = bracketRounds(n);
   const r1 = winners[0]!;
-  const out = fromTheFinal(winners).flatMap((m) => [m, m]);
+  const out = [1, ...fromTheFinal(winners).flatMap((m) => [m, m])];
   if (r1 % 2 === 1 && r1 < size / 4) {
     out[out.length - 2] = r1 + 1;
     out[out.length - 1] = r1 - 1;

@@ -2,7 +2,7 @@
 // code, its HTTP status, the server's English sentence and the `doubleElim.refusal.<CODE>` key a screen renders in the reader's language. The
 // server builds its error from this row (`server/usecases/double-elim-refusal.ts`), so the code, the status and the English cannot drift apart
 // between the throw site and the screen — the shape of `lib/knockout-refusals.ts`. App PR B adds its reset refusals to this table (Task 7: the
-// two a reset can raise).
+// two a reset can raise; Task 9: the two the reset setting can raise).
 //
 // Status: 422 when the request can never succeed as sent (re-sending it changes nothing); the organiser's way out is to add entrants.
 //
@@ -25,7 +25,12 @@ export type DoubleElimRefusalCode =
   | "GRAND_FINAL_WINNER_LOCKED"
   // App PR B Task 8, minor round (X-CH-10): the same lock when the reset was settled by a JOINT ruling. The reset holds no event, so "Void the reset first" is a shut door
   // (a void of it is refused); the way back is the ruling's own Undo. A row of its own, so every screen and the pad say the right remedy from the code alone.
-  | "GRAND_FINAL_WINNER_LOCKED_JOINT";
+  | "GRAND_FINAL_WINNER_LOCKED_JOINT"
+  // App PR B Task 9 (X-DE-9, RB6-G3, owner ruling 305(a)): the reset setting (`PATCH /stages/{id}` `{ bracketReset }`) cannot change once the FIRST grand final has a
+  // result - any settled state of it (played, a walkover, joint winners, the vacant title, the stage complete). 422: re-sending changes nothing.
+  | "RESET_SETTING_LOCKED"
+  // App PR B Task 9: the same PATCH on a stage that is not a double elimination (a knockout, a league, a Swiss...) has no reset to switch.
+  | "STAGE_NOT_DOUBLE_ELIM";
 
 export interface DoubleElimRefusalRow {
   status: 422;
@@ -59,6 +64,16 @@ export const DOUBLE_ELIM_REFUSALS: Record<DoubleElimRefusalCode, DoubleElimRefus
     status: 422,
     en: "Joint winners were declared on the grand final reset, so the winner of the first grand final can't change. Use Undo joint winners first.",
     key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT",
+  },
+  RESET_SETTING_LOCKED: {
+    status: 422,
+    en: "The first grand final already has a result, so the grand final reset setting can't change any more.",
+    key: "doubleElim.refusal.RESET_SETTING_LOCKED",
+  },
+  STAGE_NOT_DOUBLE_ELIM: {
+    status: 422,
+    en: "Only a double elimination has a grand final reset to turn on or off.",
+    key: "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM",
   },
 };
 

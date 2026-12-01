@@ -18,6 +18,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
+import { generateDoubleElim } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -262,7 +263,10 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     const out = await generateStageFixtures(r.auth, r.stageId);
     expect(reconcileOf(out)?.kind, "the frame grew").toBe("regenerated");
     const after = await sql<{ ext_key: string; scheduled_at: Date | null }[]>`select ext_key, scheduled_at from fixtures where stage_id = ${r.stageId}`;
-    expect(after.length, "anti-vacuity: the 5-player draw has its 14 lines").toBe(14);
+    // W6 app B Task 9: the stage is created with the reset ON, so the draw is the engine's 14 lines plus the reset (15), the count taken from the generator.
+    const engineLines = generateDoubleElim({ entrants: ["a", "b", "c", "d", "e"], bracketReset: true }).fixtures.length;
+    expect(engineLines, "premise: 14 lines and the reset").toBe(15);
+    expect(after.length, "anti-vacuity: the 5-player draw has the engine's lines").toBe(engineLines);
     expect(after.find((x) => x.ext_key === "gf")!.scheduled_at?.toISOString(), "the grand final keeps its time (a fixed role)").toBe(at.toISOString());
     expect(after.filter((x) => x.ext_key !== "gf" && x.scheduled_at !== null).length, "no other line took it").toBe(0);
   }, 240_000);

@@ -533,7 +533,9 @@ describe("W6 T4: sequences", () => {
 
   dbIt("X-DE-13 a two-entrant field: a forfeit of the WB final's loser still leaves a grand final to play", async () => {
     // Design §4.2's named case: with n = 2 there is no losers' bracket, the WB final's loser edge goes straight to GF1.
-    const s = await deScene(2);
+    // W6 app B Task 9: a new double elimination stores the reset ON, and the forfeiter (the losers' side) winning GF1 would then OWE the reset, so the stage
+    // would not complete here. This case is the single-match setting ("whoever wins GF1 is champion"); the reset-on sequence is double-elim-reset-row.test.ts.
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 2, stageConfig: { bracketReset: false } });
     const wbf = byKey(await rowsOf(s.stageId), "wb-r0-i0");
     expect(wbf.loser_to_fixture, "rig: the WB final's loser edge is wired").not.toBeNull();
     const absent = wbf.away_entrant_id!;

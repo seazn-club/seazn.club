@@ -2983,6 +2983,8 @@
   "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT": "The grand final reset was earned, so it has to be decided. Record its result or a walkover instead of abandoning or voiding it.",
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED": "The grand final reset has started, so the winner of the first grand final can't change. Void the reset first.",
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT": "Joint winners were declared on the grand final reset, so the winner of the first grand final can't change. Use Undo joint winners first.",
+  "doubleElim.refusal.RESET_SETTING_LOCKED": "The first grand final already has a result, so the grand final reset setting can't change any more.",
+  "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Only a double elimination has a grand final reset to turn on or off.",
   "roundrobin.refusal.RR_GENERATE_AFTER_START": "Play has started, so Generate won't change the fixtures. Players waiting to join are listed on this stage: use Add to the table.",
   "roundrobin.refusal.RR_LATE_ENTRY_STAGE_COMPLETE": "This table has finished. Late players can't join it.",
   "roundrobin.refusal.RR_LATE_ENTRY_NOTHING_TO_ADD": "This player already has a fixture against everyone in the pool.",

@@ -78,8 +78,8 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1. App B T8: 1.
-  const EXPECTED_CHECKS = 20;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1. App B T8: 1. App B T9: 2.
+  const EXPECTED_CHECKS = 22;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -155,7 +155,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
     ...extra,
   });
 
-  /** A badminton double elimination of `n` seeded entrants on its own division. `generate` / `start` default true / false. */
+  /** A badminton double elimination of `n` seeded entrants on its own division. `generate` / `start` default true / false. App B Task 9: a new stage stores the reset ON,
+   *  and every check below that uses this helper was written for the single match, so the default here is `bracketReset: false` unless a case sends its own config. */
   async function de(
     label: string,
     n: number,
@@ -173,7 +174,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
         : undefined;
     if (o.autoProgress) await v1(owner, `/api/v1/divisions/${divId}`, "PATCH", { auto_progress: true });
     const stageId = v1data<{ id: string } | undefined>(
-      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "double_elim", name: label, config: o.stageConfig ?? {} }),
+      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "double_elim", name: label, config: o.stageConfig ?? { bracketReset: false } }),
     )?.id;
     if (o.settings) await v1(owner, `/api/v1/divisions/${divId}/schedule-settings`, "PUT", { tz: "UTC", config: settingsOf() });
     const generated = o.generate === false ? undefined : await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
@@ -628,7 +629,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
       Array.from({ length: 8 }, (_, i) => ({ kind: "individual", display_name: `Places 8 P${i + 1} ${tag}`, seed: i + 1 })),
     );
     const stageId = v1data<{ id: string } | undefined>(
-      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: "Places 8", config: {} }),
+      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: "Places 8", config: { bracketReset: false } }),
     )?.id;
     const generated = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
     const started = await v1(owner, `/api/v1/divisions/${div?.id}/start`, "POST");
@@ -687,7 +688,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
       Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `No-show 4 P${i + 1} ${tag}`, seed: i + 1 })),
     );
     const stageId = v1data<{ id: string } | undefined>(
-      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: "No-show 4", config: {} }),
+      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: "No-show 4", config: { bracketReset: false } }),
     )?.id;
     await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
     const started = await v1(owner, `/api/v1/divisions/${div?.id}/start`, "POST");
@@ -949,6 +950,49 @@ export async function w6DoubleElimASuite(): Promise<void> {
           : ` — GF1: declare ${declaredA?.status}, gf ${gfAfterA?.status}, reset ${resetAfterA?.status}/${seatsOf(resetAfterA).length} seats, stage ${completeA}, places ${placesA}, undo ${undoneA?.status}, gf ${gfReopened?.status}, reset ${resetReopened?.status}/${seatsOf(resetReopened).length}, stage ${stageAfterUndoA}` +
             `; reset: owed ${resetB?.status}/${seatedB.length}, declare ${declaredB?.status}, reset ${resetRuled?.status}, gf ${gfB?.status}, stage ${completeB}, places ${placesB}, undo ${undoneB?.status}, reset ${resetOwedAgain?.status}/${seatsOf(resetOwedAgain).length}, stage ${stageAfterUndoB}`),
       okA && okB,
+    );
+  }
+
+  // ─── App B T9 (X-DE-9 <- RB6-G1, G2, G3; owner rulings 293, 305(a), 306(a)): the grand-final reset is a STAGE SETTING ──────────────────────────────────────────
+  // (1) A double elimination created over the API with NO bracketReset is stored ON ("Reset if needed") and Generate draws the reset - the default is written on create.
+  // (2) The setting flips over `PATCH /stages/{id}`: OFF removes the unplayed reset row, ON puts it back, the same value writes nothing, and a stage with the first grand
+  //     final decided refuses the flip by name (RESET_SETTING_LOCKED) and leaves the rows as they were.
+  {
+    const d = await de("Reset setting", 4, { stageConfig: {} }); // NO bracketReset key sent: the default is the thing under test
+    const resetRowsOf = async () => (await d.fixtures()).filter((f) => f.ext_key === "gf-reset");
+    const stageBody = async () => v1data<{ id: string; config: Record<string, unknown> }[] | undefined>(await v1(owner, `/api/v1/divisions/${d.divId}/stages`))?.find((s) => s.id === d.stageId);
+    const drawn = await resetRowsOf();
+    const storedOn = (await stageBody())?.config.bracketReset === true;
+    w6Check(
+      "w6 X-DE-9 RB6-G1: a double elimination created with no bracketReset is stored ON and Generate draws the reset (an 'if needed' line, scheduled, nobody seated)",
+      d.generated?.status === 200 && storedOn && drawn.length === 1 && drawn[0]?.status === "scheduled" && drawn[0]?.home_entrant_id === null && drawn[0]?.away_entrant_id === null,
+    );
+    const off = await v1(owner, `/api/v1/stages/${d.stageId}`, "PATCH", { bracketReset: false });
+    const afterOff = await resetRowsOf();
+    const offData = v1data<{ changed?: boolean; reset_fixture_id?: string | null } | undefined>(off);
+    const on = await v1(owner, `/api/v1/stages/${d.stageId}`, "PATCH", { bracketReset: true });
+    const afterOn = await resetRowsOf();
+    const onData = v1data<{ changed?: boolean; reset_fixture_id?: string | null } | undefined>(on);
+    const same = await v1(owner, `/api/v1/stages/${d.stageId}`, "PATCH", { bracketReset: true });
+    const sameData = v1data<{ changed?: boolean } | undefined>(same);
+    // the first grand final decided: the division starts, every other line is won by the home side, then GF1
+    const started = await v1(owner, `/api/v1/divisions/${d.divId}/start`, "POST");
+    for (let pass = 0; pass < 40; pass++) {
+      const next = (await d.fixtures()).find((f) => playable(f) && f.ext_key !== "gf" && f.ext_key !== "gf-reset");
+      if (next === undefined) break;
+      await homeWins(next.id);
+    }
+    const gf = (await d.fixtures()).find((f) => f.ext_key === "gf");
+    const gfPlayed = gf !== undefined && playable(gf) && (await homeWins(gf.id));
+    const lockedBefore = await resetRowsOf();
+    const locked = await v1(owner, `/api/v1/stages/${d.stageId}`, "PATCH", { bracketReset: false });
+    const lockedBody = locked.json as { error?: { code?: string } };
+    const lockedAfter = await resetRowsOf();
+    w6Check(
+      "w6 X-DE-9 RB6-G3: the setting flips over PATCH /stages/{id} - OFF removes the unplayed reset, ON puts it back, the same value writes nothing, and once GF1 is decided the flip is RESET_SETTING_LOCKED with the rows untouched",
+      off.status === 200 && offData?.changed === true && afterOff.length === 0 && on.status === 200 && onData?.changed === true && afterOn.length === 1 && onData?.reset_fixture_id === afterOn[0]?.id &&
+        same.status === 200 && sameData?.changed === false && started.status === 200 && gfPlayed && locked.status === 422 && lockedBody.error?.code === "RESET_SETTING_LOCKED" &&
+        lockedBefore.length === lockedAfter.length && lockedAfter.length === 1,
     );
   }
 

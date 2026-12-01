@@ -99,7 +99,8 @@ export async function deDivision(
     seq: 1,
     kind: "double_elim",
     name: label,
-    config: o.stageConfig ?? {},
+    // W6 app B Task 9: a new double elimination stores the reset ON; this kit's walkthroughs were written for the single match, so it says so unless a case asks.
+    config: o.stageConfig ?? { bracketReset: false },
   });
   expect(stage.status, JSON.stringify(stage.error)).toBe(201);
   const stageId = stage.data!.id;

@@ -4,10 +4,10 @@
 // oracle is the rulebook, stated here, never the estimator's own arithmetic.
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { generateAmericano } from "@seazn/engine/scheduling";
+import { generateAmericano, generateDoubleElim } from "@seazn/engine/scheduling";
 import { previewDivisionFixtures, type PreviewStageInput } from "@/server/usecases/stages";
 import { STAGE_TEMPLATES, buildTemplateStages, type TemplateKnobs } from "@/lib/format-templates";
-import { estimateMinutes, estimatePlateField, estimateTemplate } from "../format-estimate";
+import { estimateMinutes, estimatePlateField, estimateStages, estimateTemplate } from "../format-estimate";
 import { foldFirstLosses } from "./first-loss-fold";
 import { formatBoundIssue, formatBoundText, formatChoiceFromStages, formatKnobsShown, formatStagesFor } from "../format-choice";
 import { msg } from "@/lib/messages";
@@ -273,10 +273,38 @@ describe("estimateTemplate against the rulebook (score-dependent formats, and wh
     expect(checked).toBe(3 * 14 * 3);
   });
 
-  it("double elimination: every entrant but the champion goes out on its second loss, so 2n - 2 matches before any reset", () => {
+  it("double elimination: every entrant but the champion goes out on its second loss, so 2n - 2 matches before any reset - and the template's stage, which is created with the reset ON, holds one more (X-DE-9)", () => {
+    let checked = 0;
     for (const n of [5, 6, 7, 9, 12, 13]) {
-      expect(estimateTemplate("double_elim", n, { qualified: 4, poolCount: 2, legs: 1, swissRounds: 3 }).matches, `n=${n}`).toBe(2 * n - 2);
+      const knobs = { qualified: 4, poolCount: 2, legs: 1, swissRounds: 3 };
+      const stage = buildTemplateStages("double_elim", knobs)[0]!;
+      expect(stage.config.bracketReset, "premise: the template stage carries the reset").toBe(true);
+      expect(estimateTemplate("double_elim", n, knobs).matches, `n=${n}`).toBe(2 * n - 2 + 1);
+      // the same stage with the setting off is the rulebook's 2n - 2
+      expect(estimateStages([{ ...stage, config: { bracketReset: false } }], n).matches, `n=${n} single match`).toBe(2 * n - 2);
+      checked++;
     }
+    expect(checked, "field sizes checked").toBe(6);
+  });
+
+  it("X-DE-9 the builder's fixture estimate follows the setting: one match and one round more with the reset on, read from the engine's own draw (generateDoubleElim)", () => {
+    let checked = 0;
+    for (const n of [4, 8, 16]) {
+      const entrants = Array.from({ length: n }, (_, i) => `e${i + 1}`);
+      const drawn = (bracketReset: boolean) => generateDoubleElim({ entrants, bracketReset }).fixtures;
+      const draft = (config: Record<string, unknown>) => [{ kind: "double_elim" as const, name: "DE", config, progression: null }];
+      const on = estimateStages(draft({ bracketReset: true }), n);
+      const off = estimateStages(draft({ bracketReset: false }), n);
+      const stored = estimateStages(draft({}), n);
+      expect(on.matches, `n=${n} on = the engine's fixture count`).toBe(drawn(true).length);
+      expect(off.matches, `n=${n} off = the engine's fixture count`).toBe(drawn(false).length);
+      expect(on.matches! - off.matches!, `n=${n}: the reset is one match`).toBe(drawn(true).length - drawn(false).length);
+      expect(on.rounds! - off.rounds!, `n=${n}: the reset is a round of its own`).toBe(1);
+      expect(stored.matches, `n=${n}: a stage with no key is a single match (the default is on create, never on read)`).toBe(off.matches);
+      expect(on.matches! - off.matches!, `n=${n}: a differential exists`).toBeGreaterThan(0);
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 
   it("a plate takes every first loss: a 5-player draw has three byes, so round one has one loser and the two bye holders who meet in round two give one more", () => {

@@ -985,7 +985,9 @@ describe.runIf(HAS_DB)("W4 T14 a correction inside a completed knockout source (
 // proposal, the score-only and the refused winner-changing correction) is server/__tests__/double-elim-place-surfaces.test.ts.
 describe.skipIf(!HAS_DB)("X-FR-6 a corrected double elimination rewrites its stored places once it is decided again", () => {
   it("the grand final taken back leaves the old places standing and the refresh answers false; decided the other way, 1st and 2nd swap; a second refresh writes nothing", async () => {
-    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8 });
+    // W6 app B Task 9: single match on purpose - a new stage stores the reset ON, and then "decided the other way" (the losers' side wins GF1) OWES the reset
+    // instead of swapping the places; that sequence is double-elim-place-surfaces.test.ts.
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8, stageConfig: { bracketReset: false } });
     for (let guard = 0; guard < 40; guard++) {
       const next = (await rigRowsOf(s.stageId)).find((x) => x.status === "scheduled" && x.home_entrant_id !== null && x.away_entrant_id !== null);
       if (next === undefined) break;

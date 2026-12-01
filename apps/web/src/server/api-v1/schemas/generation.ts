@@ -7,6 +7,7 @@ import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../lib/swiss-refusa
 import { OPEN_ROUND_REFUSALS, OPEN_ROUND_SKIP_REASONS } from "../../../lib/open-round.ts";
 import { Uuid } from "./common.ts";
 import { Fixture } from "./scoring.ts";
+import { Stage } from "./stages.ts";
 import { OnlinePackagePayInput } from "./online-package.ts";
 
 // ---------------------------------------------------------------------------
@@ -133,9 +134,16 @@ export type PatchSwissStage = z.infer<typeof PatchSwissStage>;
 export const PatchKnockoutStage = z.object({ thirdPlace: z.enum(["shared", "playoff"]) }).strict();
 export type PatchKnockoutStage = z.infer<typeof PatchKnockoutStage>;
 
-/** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }` or a knockout stage's `{ thirdPlace }`. The
- *  usecase of whichever arm matches refuses a stage of the other kind by name (STAGE_NOT_SWISS / STAGE_NOT_KNOCKOUT). */
-export const PatchStage = z.union([PatchSwissStage, PatchKnockoutStage]);
+/** PATCH /stages/{id} (W6 app PR B Task 9; X-DE-9, owner rulings 293, 305(a), 306(a)) - a double elimination's grand-final reset: `true` ("Reset if
+ *  needed": a second grand final is played when the losers' champion wins the first) or `false` ("Single match"). Exactly this one key (strict); a
+ *  boolean, never a string. Editable until the first grand final has a result. */
+export const PatchDoubleElimStage = z.object({ bracketReset: z.boolean() }).strict();
+export type PatchDoubleElimStage = z.infer<typeof PatchDoubleElimStage>;
+
+/** The one body of `PATCH /stages/{id}`: a Swiss stage's `{ rounds?, chess? }`, a knockout stage's `{ thirdPlace }` or a double elimination's
+ *  `{ bracketReset }`. The usecase of whichever arm matches refuses a stage of another kind by name (STAGE_NOT_SWISS / STAGE_NOT_KNOCKOUT /
+ *  STAGE_NOT_DOUBLE_ELIM). */
+export const PatchStage = z.union([PatchSwissStage, PatchKnockoutStage, PatchDoubleElimStage]);
 export type PatchStage = z.infer<typeof PatchStage>;
 
 export const PatchKnockoutStageResult = z.object({
@@ -145,6 +153,17 @@ export const PatchKnockoutStageResult = z.object({
   regenerated: z.boolean(),
 });
 export type PatchKnockoutStageResult = z.infer<typeof PatchKnockoutStageResult>;
+
+/** The answer of `PATCH /stages/{id}` `{ bracketReset }`: the stage as stored, whether anything was written, the reset row a flip ON inserted (null when it
+ *  removed one, or when the stage held no lines yet), and the slot a flip OFF released (the removed reset's time or court; reported once). */
+export const PatchDoubleElimStageResult = z.object({
+  stage: Stage,
+  /** False: the stored value already equalled the request and nothing was written. */
+  changed: z.boolean(),
+  reset_fixture_id: Uuid.nullable(),
+  released_slot: z.object({ fixture_id: Uuid }).nullable(),
+});
+export type PatchDoubleElimStageResult = z.infer<typeof PatchDoubleElimStageResult>;
 
 export const PatchSwissStageResult = z.object({
   rounds: z.number().int(),

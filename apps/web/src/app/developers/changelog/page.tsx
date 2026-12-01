@@ -6,6 +6,17 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-01",
+    title: "A new double elimination is created with its grand-final reset on; PATCH /stages/{id} changes it until the first grand final has a result",
+    lines: [
+      "Changed: a double_elim stage created with no bracketReset (POST /divisions/{id}/stages, PUT /divisions/{id}/stages, or a template applied) is now stored with bracketReset: true, \"Reset if needed\": a second grand final is drawn, and is played when the losers' bracket champion wins the first. Send bracketReset: false for \"Single match\" (whoever wins the grand final is champion). Stages created before this have no value and stay a single match: the default is written when a stage is created, never applied when it is read. No other kind of stage gains the key.",
+      "New: PATCH /stages/{id} with { bracketReset: boolean } changes it on a double elimination. Before Generate only the config changes. After it, turning the reset OFF removes the unplayed reset line, clears the grand final's two feeds into it and releases the time or court it held (answered once, in released_slot: { fixture_id }); turning it ON adds the line back, unscheduled and with nobody seated, wired to the grand final as Generate wires it (reset_fixture_id). The answer is { stage, changed, reset_fixture_id, released_slot }; the same value again writes nothing (changed: false).",
+      "Refused, nothing written: 422 RESET_SETTING_LOCKED once the first grand final has a result, whatever value is sent (played, a walkover, joint winners, a vacant title, or the stage complete); 422 STAGE_NOT_DOUBLE_ELIM for any other kind of stage; 422 SCHEDULE_LOCKED when the division's timetable is frozen and the change would add or remove a line. A body with a second key, an unknown key or a non-boolean is 400.",
+      "The change writes no history row and is not an Undo step: changing it back is the undo. Undo, Redo and restoring a save point keep a double elimination's lines in line with its setting afterwards.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-11-21",
     title: "Points adjustments on league, group and Swiss tables; a finished table keeps its qualification markers",
     lines: [

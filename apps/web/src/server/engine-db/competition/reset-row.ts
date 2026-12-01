@@ -16,7 +16,7 @@ import "server-only";
 // reads `fixtures.conditional` - the key `gf-reset` is the durable fact - and never GF1's home seat.
 import { EngineError } from "@seazn/engine/core";
 import { SETTLED_FIXTURE_STATUSES, resetOwed } from "@seazn/engine/competition";
-import { RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm, type ResetRowShape } from "@/lib/reset-row";
+import { GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm, type ResetRowShape } from "@/lib/reset-row";
 import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
 import { hasActiveAbandonSql } from "../recorded-abandon";
 import { drawnLabel } from "../fed-seats";
@@ -76,6 +76,37 @@ interface ResetStageRow extends BracketFixtureRow {
   holds_slot: boolean;
 }
 
+/** Every row of the stage, as the engine's bracket read needs it (the completion read's columns, the reset's own and whether a row holds a slot).
+ *  The ONE select of `settleReset` and `grandFinalHasResult`, so the two read GF1's state the same way. */
+async function loadResetStageRows(tx: Tx, stageId: string): Promise<ResetStageRow[]> {
+  return tx<ResetStageRow[]>`
+    select f.id, f.status, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id, f.outcome, f.ext_key, f.joint_winners_at,
+           f.winner_to_fixture, f.winner_to_slot, f.loser_to_fixture, f.loser_to_slot,
+           (f.scheduled_at is not null or f.court_id is not null or f.venue_id is not null or f.schedule_locked) as holds_slot,
+           ${hasActiveAbandonSql(tx)} as has_active_abandon,
+           ${hasActiveAbandonSql(tx, "f", { expunge: true })} as expunged,
+           ${hasActiveAbandonSql(tx, "f", { noResult: true })} as no_result
+      from fixtures f where f.stage_id = ${stageId}
+     order by f.round_no, f.seq_in_round`;
+}
+
+/**
+ * App PR B Task 9 (X-DE-9, RB6-G3; owner ruling 305(a)): whether the stage's FIRST grand final (GF1, `ext_key` `gf`) has a result - ANY settled state of it,
+ * read through the engine's own `SETTLED_FIXTURE_STATUSES` over the bracket the stored rows rebuild, exactly as `settleReset` reads "GF1 settled": played,
+ * a walkover, joint winners, the vacant title (a double walkover), an abandon on the record. `false` for a stage with no GF1 row (not drawn yet). The reset
+ * setting is locked the moment this is true. Reads only.
+ */
+export async function grandFinalHasResult(tx: Tx, stageId: string): Promise<boolean> {
+  const rows = await loadResetStageRows(tx, stageId);
+  const grandFinalRow = rows.find((r) => r.ext_key === GRAND_FINAL_EXT_KEY);
+  if (grandFinalRow === undefined) return false;
+  const grandFinal = bracketFixturesOf(rows, "double_elim").find((b) => b.id === grandFinalRow.id);
+  if (grandFinal === undefined) {
+    throw new EngineError("CONFIG_INVALID", `stage ${stageId}: the grand final ${grandFinalRow.id} is not in the bracket its rows rebuild`, { stageId, reason: "grand_final_missing", fixtureId: grandFinalRow.id });
+  }
+  return SETTLED_FIXTURE_STATUSES.has(grandFinal.status);
+}
+
 /** Make the stage's reset row what the grand final's stored state says it is. Inside the caller's transaction, which already holds the
  *  division's locks (an append, a refreeze, the resolver pass, Complete). A stage with no reset row costs one small read. */
 export async function settleReset(tx: Tx, stageId: string): Promise<SettleResetResult> {
@@ -85,15 +116,7 @@ export async function settleReset(tx: Tx, stageId: string): Promise<SettleResetR
       from stages s where s.id = ${stageId}`;
   if (stage === undefined || stage.kind !== "double_elim" || !stage.has_reset) return NONE;
 
-  const rows = await tx<ResetStageRow[]>`
-    select f.id, f.status, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id, f.outcome, f.ext_key, f.joint_winners_at,
-           f.winner_to_fixture, f.winner_to_slot, f.loser_to_fixture, f.loser_to_slot,
-           (f.scheduled_at is not null or f.court_id is not null or f.venue_id is not null or f.schedule_locked) as holds_slot,
-           ${hasActiveAbandonSql(tx)} as has_active_abandon,
-           ${hasActiveAbandonSql(tx, "f", { expunge: true })} as expunged,
-           ${hasActiveAbandonSql(tx, "f", { noResult: true })} as no_result
-      from fixtures f where f.stage_id = ${stageId}
-     order by f.round_no, f.seq_in_round`;
+  const rows = await loadResetStageRows(tx, stageId);
   const reset = rows.find((r) => r.ext_key === RESET_EXT_KEY);
   if (reset === undefined) return NONE;
 

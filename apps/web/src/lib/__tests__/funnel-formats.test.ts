@@ -101,8 +101,11 @@ function playDraw(draw: readonly PreviewDrawFixture[]): Played & { played: Reado
     if (home !== null && away !== null) {
       perRound.set(f.roundNo, perRound.get(f.roundNo)! + 1);
       played.add(at(f.roundNo, f.seqInRound));
-      games.set(home, (games.get(home) ?? 0) + 1);
-      games.set(away, (games.get(away) ?? 0) + 1);
+      // The grand-final reset is in the draw (a match, a round) but "if needed": nobody is SURE to play it, so it adds to no entrant's games.
+      if (f.role?.kind !== "grand_final_reset") {
+        games.set(home, (games.get(home) ?? 0) + 1);
+        games.set(away, (games.get(away) ?? 0) + 1);
+      }
       result.set(at(f.roundNo, f.seqInRound), { winner: Math.min(home, away), loser: Math.max(home, away) });
     } else {
       result.set(at(f.roundNo, f.seqInRound), { winner: home ?? away, loser: null });
@@ -404,7 +407,10 @@ function listRoundRobin(
  *  played boards runs (the final is 0). Read off the engine's raw fixtures: a bye's `award` is not a board, and a board
  *  with an empty seat (the loser of a walkover) passes its other side through, so a chain runs through it unbroken. */
 function doubleElimBoardDepths(n: number): number[] {
-  const { fixtures } = generateDoubleElim({ entrants: Array.from({ length: n }, (_, i) => `e${i + 1}`) });
+  // The funnel creates the double elimination from the template, whose stage carries the reset (X-DE-9): the graph is the engine's with that option, read
+  // from the template's own config rather than typed here, so the reset's board (step 0, the final 1) is in the bound.
+  const bracketReset = buildTemplateStages(PINNED_TEMPLATE.double_elim, funnelFormatKnobs("double_elim", n))[0]!.config.bracketReset === true;
+  const { fixtures } = generateDoubleElim({ entrants: Array.from({ length: n }, (_, i) => `e${i + 1}`), bracketReset });
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const result = new Map<string, { winner: string | null; loser: string | null; played: boolean }>();
   const solve = (id: string): { winner: string | null; loser: string | null; played: boolean } => {
@@ -801,9 +807,11 @@ describe("the funnel's format layer", () => {
     expect([ten.matches, ten.estHours, ten.fits]).toEqual([45, 6, true]);
     expect(card(rank(10, 4, 5), "league").fits).toBe(false);
     // Double elimination of 4 on 2 courts: the two semi-finals; the winners' final beside the losers' first match; the
-    // losers' final; the final — 6 matches in 4 slots, 2 hours.
+    // losers' final; the final; and the final's reset, which a new double elimination is drawn with (X-DE-9, "Reset if
+    // needed") — 7 matches in 5 slots, 2.5 hours: a 2-hour day does not fit it, a 3-hour day does.
     const de = card(rank(4, 2, 2), "double_elim");
-    expect([de.matches, de.estHours, de.fits]).toEqual([6, 2, true]);
+    expect([de.matches, de.estHours, de.fits]).toEqual([7, 2.5, false]);
+    expect(card(rank(4, 2, 3), "double_elim").fits).toBe(true);
     expect(card(rank(4, 2, 1), "double_elim").fits).toBe(false);
     // A knockout of 16 on 3 courts: 15 matches; a quarter-final can start once its two first-round matches are in, so 6
     // slots (3 hours), not round by round's ⌈8/3⌉ + ⌈4/3⌉ + 1 + 1 = 7.

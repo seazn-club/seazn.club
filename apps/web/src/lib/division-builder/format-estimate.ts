@@ -82,10 +82,13 @@ function stageEstimate(d: StageDraft, k: number): StageEstimate {
     case "knockout":
       return { ...base, matches: Math.max(0, k - 1), rounds: log2ceil(k), minGames: k < 2 ? 0 : 1 };
     case "double_elim": {
-      // Winners' bracket r rounds, losers' bracket 2(r - 1), the grand final 1. A bracket reset is conditional, so it
-      // is not counted.
+      // Winners' bracket r rounds, losers' bracket 2(r - 1), the grand final 1. W6 app PR B Task 9 (X-DE-9, ruling 293): a stage with the reset ON
+      // (`bracketReset: true`, the default a new double elimination is created with) is DRAWN with the reset line - one more match, in a round of its own
+      // after the grand final - so the estimate counts it as the draw does. It is "if needed", so it adds nothing to the fewest games an entrant is sure
+      // to play (`minGames`). A stage stored with no key is a single match (the default is on create, never on read) and counts none.
       const r = log2ceil(k);
-      return { ...base, matches: k < 2 ? 0 : 2 * k - 2, rounds: k < 2 ? 0 : 3 * r - 1, minGames: k < 2 ? 0 : 2 };
+      const reset = cfg.bracketReset === true ? 1 : 0;
+      return { ...base, matches: k < 2 ? 0 : 2 * k - 2 + reset, rounds: k < 2 ? 0 : 3 * r - 1 + reset, minGames: k < 2 ? 0 : 2 };
     }
     case "page_playoff":
       // The Page playoff is a fixed four: qualifier 1, eliminator, qualifier 2, final.

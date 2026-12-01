@@ -232,8 +232,10 @@ function mb009Sweep(): Promise<Mb009Result> {
 }
 
 describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
+  // W6 app B Task 9: a stage created with no setting is stored with the reset ON; these three pins are the rulebook's line sets WITHOUT the reset (RB6-E3, E4:
+  // "one winners' match and a grand final"), so the rig says "single match". The reset-on shapes are double-elim-reset-setting.test.ts's differential.
   it("X-DE-16 W6 n=2: one winners' match, no losers' match, a grand final of the same pair", async () => {
-    const r = await rig(2);
+    const r = await rig(2, { config: { bracketReset: false } });
     const keys = await extKeys(r.stageId);
     // RB6-E3 (rulebook §5, "Small fields"): two entrants play one winners' match and a grand final. Both lines are real.
     expect(keys, "RB6-E3: the stored line set at n=2").toEqual(["gf", "wb-r0-i0"]);
@@ -250,7 +252,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
   });
 
   it("X-DE-16 W6 n=3: seed 1 holds the bye; six lines, four of them matches", async () => {
-    const r = await rig(3);
+    const r = await rig(3, { config: { bracketReset: false } });
     const keys = await extKeys(r.stageId);
     // RB6-E4 and the engine's bracket shape: k = 2 winners' rounds, two losers' rounds, so the losers' final `lb-r1-i0` exists.
     const SIX = ["gf", "lb-r0-i0", "lb-r1-i0", "wb-r0-i0", "wb-r0-i1", "wb-r1-i0"];
@@ -298,7 +300,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     // Flipped by W6 app A Task 4 (it pinned today's defect: only `wb-r0-i0` was a bye line). RB6-E4 / RB6-B1: `lb-r0-i0` (LB 1.1) has one dead
     // seat, so it is a bye line to the one predicate (it carries the draw mark, the bye key with params.from "draw"); the reference
     // (`doubleElimDeadLines(3)`) names it as the one dead line. The expected set is the drawn bye plus the reference's lines.
-    const r = await rig(3);
+    const r = await rig(3, { config: { bracketReset: false } });
     const rows = await rowsOf(r.stageId);
     expect(rows.length, "anti-vacuity: six lines read").toBe(6);
     const ref = doubleElimDeadLines(3).map((d) => `lb-r${d.round - 1}-i${d.game - 1}`);

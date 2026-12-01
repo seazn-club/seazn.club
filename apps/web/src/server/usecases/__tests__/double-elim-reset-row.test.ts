@@ -55,7 +55,7 @@ import {
 } from "../../../../../../packages/reference/src/index.ts";
 import { maybeAutoAdvance, scoreEvent } from "../scoring";
 import { declareJointWinners } from "../joint-winners";
-import { completeStage, loadBracketFixtures, rebuildStageFixtures, undecidedBracketFixtures } from "../stages";
+import { completeStage, loadBracketFixtures, patchDoubleElimStage, rebuildStageFixtures, undecidedBracketFixtures } from "../stages";
 import { resolveBracketSeats } from "../stages/bracket-seats";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { createEntrants, patchEntrant } from "../entrants";
@@ -995,6 +995,16 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
         expect(await stageStatus(s.stageId), "Complete's repair: the stage completed").toBe("complete");
         return asks;
       },
+      // App PR B Task 9 (X-DE-9): the setting flip. ON -> OFF removes the unplayed reset row (nothing left for the settle to write); OFF -> ON inserts it
+      // (the settle finds it "if needed" and writes nothing). Either way the flip is no result: it makes NO auto-advance ask, and the two directions agree.
+      "setting flip": async (reset) => {
+        const s = await scene(4, reset);
+        await sql`update divisions set auto_progress = true where id = ${s.divisionId}`;
+        const asks = await asksOf(() => patchDoubleElimStage(s.auth, s.stageId, { bracketReset: !reset }), s.stageId);
+        expect((await rowsOf(s.stageId)).filter((r) => r.ext_key === RESET_EXT_KEY).length, "the flip really changed the reset row set").toBe(reset ? 0 : 1);
+        expect(asks, "a flip asks nothing of auto-advance").toBe(0);
+        return asks;
+      },
     };
     let routesChecked = 0;
     for (const [name, run] of Object.entries(routes)) {
@@ -1003,10 +1013,8 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       expect(withSettle, `${name}: asks with the reset ON equal asks with it OFF`).toBe(without);
       routesChecked++;
     }
-    expect(routesChecked, "routes asserted").toBe(3);
+    expect(routesChecked, "routes asserted").toBe(4);
   }, 900_000);
-
-  it.todo("X-DE-11 settleReset adds no auto-advance trigger: the setting-flip route - Task 9 writes the flip");
 
   // ─── another sport ───────────────────────────────────────────────────────────────────────────────────────────────────
 

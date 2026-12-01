@@ -616,7 +616,9 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     // line's slot. Expected = each new line holds the slot of the old line with the SAME ROLE (RB6-P2), a line a draw leaves dead or a
     // bye holds none (RB6-P3, X-SD-5), and the counts follow from that.
     // differential: today position
-    const rig = await laidOutDoubleElim(4);
+    // W6 app B Task 9: a new stage stores the reset ON; this case's counts (14 lines, kept 6, freed 0, unscheduled 2) are the single match's, so it says so.
+    // The reset-on carry is the "8→9 with the reset on" case below.
+    const rig = await laidOutDoubleElim(4, { bracketReset: false });
     await createEntrants(rig.auth, rig.divisionId, [{ kind: "individual", display_name: "E5", seed: 5, members: [] }]);
 
     const out = await rebuildStageFixtures(rig.auth, rig.stageId);
@@ -783,7 +785,7 @@ describe.skipIf(!HAS_DB)("X-RB-1 knockout Rebuild carries by bracket role (W4 T4
     const m = builtinModules.find((x) => x.entrantModel?.defaultKind === "team");
     expect(m, "premise: the engine declares a team sport").toBeDefined();
     const variant = Object.keys(m!.variants)[0]!;
-    const rig = await laidOutDoubleElim(4, {}, { sport_key: m!.key, variant_key: variant, config: m!.variants[variant] as Record<string, unknown> }, "team");
+    const rig = await laidOutDoubleElim(4, { bracketReset: false }, { sport_key: m!.key, variant_key: variant, config: m!.variants[variant] as Record<string, unknown> }, "team");
     await createEntrants(rig.auth, rig.divisionId, [{ kind: "team", display_name: "T5", seed: 5, members: [] }] as never);
 
     const out = await rebuildStageFixtures(rig.auth, rig.stageId);

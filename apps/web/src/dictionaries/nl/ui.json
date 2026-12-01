@@ -2983,6 +2983,8 @@
   "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT": "De grote finale (beslisser) is verdiend, dus er moet een uitslag komen. Leg de uitslag of een walk-over vast in plaats van de wedstrijd te staken of te vernietigen.",
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED": "De grote finale (beslisser) is al begonnen, dus de winnaar van de eerste grote finale kan niet meer veranderen. Vernietig eerst de beslisser.",
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT": "Er zijn gedeelde winnaars aangewezen bij de beslisser van de grote finale, dus de winnaar van de eerste grote finale kan niet meer veranderen. Gebruik eerst “Gedeelde winnaars ongedaan maken”.",
+  "doubleElim.refusal.RESET_SETTING_LOCKED": "De eerste grote finale heeft al een uitslag, dus de instelling voor de beslisser van de grote finale kan niet meer veranderen.",
+  "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Alleen een dubbele eliminatie heeft een beslisser van de grote finale die je aan of uit kunt zetten.",
   "roundrobin.refusal.RR_GENERATE_AFTER_START": "Het spel is begonnen, dus Genereren verandert de wedstrijden niet meer. Spelers die wachten staan bij deze fase: gebruik Toevoegen aan de stand.",
   "roundrobin.refusal.RR_LATE_ENTRY_STAGE_COMPLETE": "Deze stand is afgelopen. Late spelers kunnen er niet meer bij.",
   "roundrobin.refusal.RR_LATE_ENTRY_NOTHING_TO_ADD": "Deze speler heeft al een wedstrijd tegen iedereen in de groep.",

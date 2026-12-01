@@ -19,6 +19,8 @@ import { isStoredVoidLine } from "./bye-line";
 /** The reset row's `ext_key` (`generateDoubleElim`: `gf` is GF1, `gf-reset` the rematch). The durable fact the row is told by:
  *  a row written before the `conditional` column held `conditional = false`, so the KEY is what identifies it. */
 export const RESET_EXT_KEY = "gf-reset";
+/** The ext_key of the FIRST grand final (GF1) - the line the reset is fed by (the engine's `generateDoubleElim` id for it). */
+export const GRAND_FINAL_EXT_KEY = "gf";
 
 export type ResetRowForm = "if_needed" | "owed" | "not_owed" | "played";
 

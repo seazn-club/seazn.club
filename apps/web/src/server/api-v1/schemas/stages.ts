@@ -260,7 +260,9 @@ export const StageConfig = z
     thirdPlace: z.boolean().optional(),
     byes: z.array(z.string()).optional(),
     slotOrder: z.array(z.number().int().nullable()).optional(),
-    bracketReset: z.boolean().optional(),
+    // W6 app PR B Task 9 (X-DE-9, ruling 293): a double elimination's grand-final reset. A NEW stage created with no `bracketReset` is stored
+    // `true` ("Reset if needed"); `false` is "Single match". Stages stored before that default carry no key and stay a single match.
+    bracketReset: z.boolean().optional().meta({ description: "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result." }),
     // W4 T7 (RB4-D9, X-SD-10): country separation is not offered — Seazn holds no country for a player or a team — so the
     // one key a client would reach for refuses by NAME (`http.ts` answers 400 COUNTRY_SEPARATION_NOT_OFFERED). Any value
     // fails: the key accepts nothing. Club separation (RB4-D7/D8) is deferred (ruling 272) and has no key at all.

@@ -207,7 +207,7 @@ async function deScene(opts: { n: number; reset?: boolean; cut?: { from: number;
   const [de] = await createStages(
     auth,
     division.id,
-    CreateStage.parse({ seq: 1, kind: "double_elim", name: "Double", config: opts.reset === true ? { bracketReset: true } : {}, progression: null }),
+    CreateStage.parse({ seq: 1, kind: "double_elim", name: "Double", config: { bracketReset: opts.reset === true }, progression: null }),
   );
   let destId: string | null = null;
   if (opts.cut !== undefined) {
