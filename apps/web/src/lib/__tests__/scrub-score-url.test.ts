@@ -4,7 +4,7 @@
 // and transaction events, breadcrumbs, the replay's own URL list and its
 // recording) would otherwise carry a working scoring credential off the court.
 // One helper scrubs it; these tests pin it on the shapes each SDK really sends.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureResult } from "posthog-js";
 import type { Event } from "@sentry/nextjs";
 import {
@@ -15,6 +15,7 @@ import {
   scrubSentryEvent,
 } from "../scrub-score-url";
 import { requestHeaderSpanAttributes, transaction } from "./_sdk-span-data";
+import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
 
 /** The real shape: `dl_` + 32 random bytes as base64url (device-links.ts). */
 const TOKEN = "dl_Q2hvb3NlIGEgcmVhbGx5IGxvbmcgcmFuZG9tIHRva2Vu_Ab-9";
@@ -348,7 +349,8 @@ describe("scrubScoreUrl — a bare Match Day code (md_, MD-1 I3)", () => {
     const out = scrubSentryEvent(event);
     expect(out).not.toBeNull();
     expectNoMd(out);
-    expect(out!.request?.headers?.authorization).toBe("Bearer md_[token]");
+    // T4 review I1: every route's Bearer loses its whole credential, not only the part a token pattern recognises.
+    expect(out!.request?.headers?.authorization).toBe("Bearer [tok]");
   });
 });
 
@@ -405,7 +407,7 @@ describe("scrubSentryEvent — the capture phone routes (A18)", () => {
     expect(JSON.stringify(event)).toBe(before);
   });
 
-  it("the positive pair: a non-capture route keeps its URL, its headers and its body exactly", () => {
+  it("the positive pair: a non-capture route keeps its URL, its other headers and its body exactly — only its Bearer goes, as on every route (T4 review I1)", () => {
     const other: Event = {
       event_id: "o1",
       transaction: "POST /api/v1/fixtures/f1/stream-sessions",
@@ -416,7 +418,103 @@ describe("scrubSentryEvent — the capture phone routes (A18)", () => {
         data: JSON.stringify({ targetId: "t1" }),
       },
     };
-    expect(scrubSentryEvent(other)).toEqual(other);
+    expect(scrubSentryEvent(other)).toEqual({ ...other, request: { ...other.request, headers: { authorization: "Bearer [tok]", "content-type": "application/json" } } });
+  });
+});
+
+// T4 review I1 (sponsor airtime): the overlay page's airing route (`POST /api/v1/public/fixtures/{id}/overlay/airings`) takes
+// the PHONE's overlay key as its Bearer and lives outside /api/v1/capture/, so its 503 path (captureRoute's catch:
+// `Sentry.captureException`, the event carrying the request's headers) sent the key to Sentry in clear — no rule above
+// knew it (a bare 22-character base64url, no `dl_`/`md_` prefix). Now EVERY event's Authorization header loses its
+// credential: a Bearer becomes `Bearer [tok]`, any other scheme `[redacted]`, and the SDK's span attribute for the header
+// is redacted too; the capture routes keep their own rule on top (their body goes as well). The key is the REAL producer's.
+describe("scrubSentryEvent — every Authorization header (T4 review I1: the phone overlay key on the airing route)", () => {
+  const FIXTURE = "0b6f2c1e-7a53-4c55-9d0e-2f1a3b4c5d6e";
+  const CODE_ID = "9e8d7c6b-5a49-4838-8271-605f4e3d2c1b";
+  beforeEach(() => vi.stubEnv("AUTH_SECRET", "t4-review-i1-scrub-secret"));
+  afterEach(() => vi.unstubAllEnvs());
+  /** The phone's overlay key, by the key module's own constructor (capture-phone.ts hands the phone exactly this). */
+  const phoneKey = (): string => {
+    const k = phoneOverlayKeyFor({ kind: "code", streamCodeId: CODE_ID });
+    expect(k, "premise: the producer mints a key").toMatch(/^[A-Za-z0-9_-]{22}$/);
+    return k!;
+  };
+  const occurrences = (text: string, needle: string): number => text.split(needle).length - 1;
+  /** What captureRoute's catch sends on the airing route's 503: the request (URL, headers, the page's body) and the
+   *  transaction (Next's route pattern). Either alone names the route; `form` says which the event carries. */
+  const airingEvent = (key: string, form: "url" | "transaction", headerName: string): Event => ({
+    event_id: "a1",
+    ...(form === "transaction" ? { transaction: "POST /api/v1/public/fixtures/[id]/overlay/airings" } : {}),
+    exception: { values: [{ type: "Error", value: "deadlock detected" }] },
+    request: {
+      method: "POST",
+      ...(form === "url" ? { url: `https://seazn.club/api/v1/public/fixtures/${FIXTURE}/overlay/airings` } : {}),
+      headers: { [headerName]: `Bearer ${key}`, "content-type": "application/json" },
+      data: JSON.stringify({ items: [{ kind: "end", momentId: "scene:sponsors:1", at: "2026-12-01T10:00:00.000Z", cutShort: false }] }),
+    },
+  });
+
+  it("the airing route's 503 event, named by its URL and by its transaction alone, either header case: `Bearer [tok]`, the key NOWHERE in the serialised event (4, counted)", () => {
+    const key = phoneKey();
+    let checked = 0;
+    for (const form of ["url", "transaction"] as const) {
+      for (const headerName of ["authorization", "Authorization"]) {
+        const event = airingEvent(key, form, headerName);
+        expect(occurrences(JSON.stringify(event), key), "premise: the event carries the key once").toBe(1);
+        const out = scrubSentryEvent(event);
+        expect(out.request?.headers?.[headerName], `${form} ${headerName}`).toBe("Bearer [tok]");
+        expect(occurrences(JSON.stringify(out), key), `${form} ${headerName}: the key anywhere in the event`).toBe(0);
+        expect(out.request?.headers?.["content-type"], "every other header is kept").toBe("application/json");
+        expect(out.request?.data, "not a capture route: its body (the page's items, no credential) is kept").toBe(event.request!.data);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the SDK's own span attribute for the header (httpHeadersToSpanAttributes, sendDefaultPii off and on) is redacted in the trace data and the span; the key appears nowhere (2, counted)", () => {
+    const key = phoneKey();
+    let checked = 0;
+    for (const sendDefaultPii of [false, true]) {
+      const incoming = { authorization: `Bearer ${key}`, "user-agent": "ua/1" };
+      const attrs = requestHeaderSpanAttributes(incoming, sendDefaultPii);
+      const authKeys = Object.keys(attrs).filter((k) => k.endsWith(".authorization"));
+      expect(authKeys, `premise (${sendDefaultPii}): the SDK names the header among its attributes`).toHaveLength(1);
+      const [authKey] = authKeys as [string];
+      const event = transaction({
+        name: "POST /api/v1/public/fixtures/[id]/overlay/airings",
+        traceData: { ...attrs },
+        spans: [{ description: "POST /api/v1/public/fixtures/f1/overlay/airings", data: { ...attrs } }],
+        request: { method: "POST", url: `https://seazn.club/api/v1/public/fixtures/${FIXTURE}/overlay/airings`, headers: incoming },
+      }) as Event;
+      const out = scrubSentryEvent(event);
+      expect(occurrences(JSON.stringify(out), key), `sendDefaultPii ${sendDefaultPii}`).toBe(0);
+      // The scrub's own layer: "[redacted]", whatever the SDK's deny list did first.
+      expect(out.contexts?.trace?.data?.[authKey]).toBe("[redacted]");
+      expect(out.spans?.[0]?.data?.[authKey]).toBe("[redacted]");
+      const ua = Object.keys(attrs).find((k) => k.endsWith("user_agent"))!;
+      expect(out.spans?.[0]?.data?.[ua], "every other attribute as the SDK wrote it").toBe(attrs[ua]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("every other route that takes an Authorization header too: an API key and a session-less Bearer become `Bearer [tok]`, any other scheme `[redacted]` (3, counted); an event with no Authorization keeps its headers exactly", () => {
+    let checked = 0;
+    for (const [route, value, want] of [
+      ["/api/v1/competitions/c1/fixtures", "Bearer sc_live_0123456789abcdefghij", "Bearer [tok]"],
+      ["/api/v1/fixtures/f1/state", `bearer ${phoneKey()}`, "Bearer [tok]"],
+      ["/api/internal/cron/sweep", "Basic dXNlcjpwYXNz", "[redacted]"],
+    ] as const) {
+      const event: Event = { event_id: "r1", request: { method: "GET", url: `https://seazn.club${route}`, headers: { Authorization: value, accept: "application/json" } } };
+      const out = scrubSentryEvent(event);
+      expect(out.request?.headers, route).toEqual({ Authorization: want, accept: "application/json" });
+      expect(JSON.stringify(out), route).not.toContain(value.split(" ")[1]!);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    const plain: Event = { event_id: "p1", request: { method: "GET", url: "https://seazn.club/api/v1/fixtures/f1/state", headers: { accept: "application/json" } } };
+    expect(scrubSentryEvent(plain)).toEqual(plain);
   });
 });
 

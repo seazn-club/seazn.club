@@ -14,8 +14,14 @@ import { seedOrg, startedDivisionWithFixture } from "@/server/usecases/__tests__
 import { insertCourtStreamCode, insertStreamCode, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { rigTarget } from "@/server/relay/__tests__/_session-rig";
 import { withdrawCourtStream } from "@/server/usecases/court-streams";
-import { overlayKeyFor } from "../overlay-key";
-import { phoneKeyReadsFixture, phoneOverlayKeyFor } from "../phone-overlay-key";
+// The constant-time compare, observed (sponsor airtime T4): `phoneKeyScopeFor` must compare EVERY scope, never stop at the
+// first hit, so the time taken never says which one matched. Passed through untouched.
+vi.mock("../overlay-key", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../overlay-key")>();
+  return { ...actual, sameMac: vi.fn(actual.sameMac) };
+});
+import { overlayKeyFor, sameMac } from "../overlay-key";
+import { phoneKeyReadsFixture, phoneKeyScopeFor, phoneOverlayKeyFor } from "../phone-overlay-key";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SECRET = "unit-phone-overlay-key-secret-0123456789";
@@ -203,5 +209,41 @@ describe.skipIf(!HAS_DB)("phoneKeyReadsFixture — only an active code's key rea
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, codeKey(randomUUID()))).toBe(false);
     vi.stubEnv("AUTH_SECRET", "");
     expect(await phoneKeyReadsFixture(sql, r.fixtureId, key)).toBe(false);
+  });
+});
+
+describe.skipIf(!HAS_DB)("phoneKeyScopeFor — which active code's key this is (sponsor airtime T4, spec §6.1.4)", () => {
+  it("answers the matching scope: a match key its code scope, a court key its court scope; a wrong, ended or empty key null", async () => {
+    const r = await rig();
+    const { id } = await streamCode(r, r.fixtureId);
+    const { codeId: court } = await courtCode(r, r.courtId);
+    await putOnCourt(r.fixtureId, r.courtId);
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, codeKey(id))).toEqual({ kind: "code", streamCodeId: id });
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, courtKey(court))).toEqual({ kind: "court", courtCodeId: court });
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, codeKey(randomUUID())), "a key of no code").toBeNull();
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, codeKey(court)), "the court code's id under the code scope").toBeNull();
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, ""), "empty").toBeNull();
+    await sql.begin((tx) => wipeStreamCodeTok(tx, id, "reissued", r.userId));
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, codeKey(id)), "an ended code's key").toBeNull();
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, courtKey(court)), "the court key still reads").toEqual({ kind: "court", courtCodeId: court });
+    // The boolean door and the scope agree, both ways (one compare path).
+    expect(await phoneKeyReadsFixture(sql, r.fixtureId, codeKey(id))).toBe(false);
+    expect(await phoneKeyReadsFixture(sql, r.fixtureId, courtKey(court))).toBe(true);
+  });
+
+  it("compares EVERY scope on a FIRST-scope hit (no early return), and still answers that first scope", async () => {
+    const r = await rig();
+    const { id } = await streamCode(r, r.fixtureId);
+    const courts = [await courtCode(r, r.courtId, { day: "2026-11-15" })];
+    await putOnCourt(r.fixtureId, r.courtId);
+    // One court holds one link per day: two more courts' worth of scopes would need two more courts, so a second link
+    // on the same court on another day is the second court scope.
+    courts.push(await courtCode(r, r.courtId, { day: "2026-11-16" }));
+    const compares = vi.mocked(sameMac);
+    compares.mockClear();
+    // The fixture's own code is read first (`activeScopesOf` unions it ahead of the court codes).
+    expect(await phoneKeyScopeFor(sql, r.fixtureId, codeKey(id))).toEqual({ kind: "code", streamCodeId: id });
+    expect(compares.mock.results[0]?.value, "premise: the FIRST compare is the hit, so an early return would stop at 1").toBe(true);
+    expect(compares.mock.calls.length, "every scope compared: the code and both court codes").toBe(1 + courts.length);
   });
 });

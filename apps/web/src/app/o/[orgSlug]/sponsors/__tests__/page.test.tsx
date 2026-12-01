@@ -48,6 +48,7 @@ const h = vi.hoisted(() => ({
   sponsorOverview: vi.fn(),
   listReportLinks: vi.fn(),
   reportLinkDefaults: vi.fn(),
+  sponsorShowings: vi.fn(),
 }));
 
 vi.mock("@/server/page-auth", () => ({ requireOrgPage: h.requireOrgPage }));
@@ -66,6 +67,7 @@ vi.mock("@/server/sponsors/report", () => ({
   sponsorOverview: h.sponsorOverview,
   listReportLinks: h.listReportLinks,
   reportLinkDefaults: h.reportLinkDefaults,
+  sponsorShowings: h.sponsorShowings,
 }));
 
 // The existing active-tab scroller (Settings and Directory use it): a marker, so the test can see WHAT it wraps. The real one is a
@@ -185,9 +187,11 @@ vi.mock("@/components/sponsors/overview-tab", () => ({
     canEdit: boolean;
     links: { id: string }[];
     shareDefaults: { from: string; to: string; competitionId: string | null } | null;
+    showings?: { key: string; panel: React.ReactNode } | null;
   }) => (
     <div
       data-testid="overview-island"
+      data-showings={p.showings ? p.showings.key : "none"}
       data-org={p.orgId}
       data-slug={p.orgSlug}
       data-period={p.period.kind === "competition" ? `competition:${p.period.competitionId}` : p.period.kind}
@@ -197,6 +201,20 @@ vi.mock("@/components/sponsors/overview-tab", () => ({
       data-can-edit={String(p.canEdit)}
       data-links={p.links.map((l) => l.id).join(",")}
       data-defaults={p.shareDefaults === null ? "none" : `${p.shareDefaults.from}..${p.shareDefaults.to}/${p.shareDefaults.competitionId ?? "-"}`}
+    >
+      {p.showings?.panel}
+    </div>
+  ),
+}));
+// T7: the Showings panel (a server component the page draws and hands the island): a marker carrying the read it was given.
+vi.mock("@/components/sponsors/showings-panel", () => ({
+  SponsorShowingsPanel: (p: { data: { name: string; deleted: boolean; showingsTotal: number } | null; locale: string }) => (
+    <div
+      data-testid="showings-panel"
+      data-name={p.data === null ? "none" : p.data.name}
+      data-deleted={p.data === null ? "none" : String(p.data.deleted)}
+      data-total={p.data === null ? "none" : String(p.data.showingsTotal)}
+      data-locale={p.locale}
     />
   ),
 }));
@@ -245,7 +263,7 @@ async function render(
   tab?: string,
   scope?: string | string[],
   period?: string | string[],
-  pick: { sponsor?: string | string[]; deal?: string | string[]; edit?: string | string[] } = {},
+  pick: { sponsor?: string | string[]; deal?: string | string[]; edit?: string | string[]; showings?: string | string[] } = {},
 ): Promise<string> {
   const element = await SponsorsHubPage({
     params: Promise.resolve({ orgSlug: ORG.slug }),
@@ -256,6 +274,7 @@ async function render(
       ...(pick.sponsor === undefined ? {} : { sponsor: pick.sponsor }),
       ...(pick.deal === undefined ? {} : { deal: pick.deal }),
       ...(pick.edit === undefined ? {} : { edit: pick.edit }),
+      ...(pick.showings === undefined ? {} : { showings: pick.showings }),
     }),
   });
   const { prelude } = await prerender(element);
@@ -331,6 +350,7 @@ beforeEach(() => {
   h.sponsorOverview.mockResolvedValue([{ sponsorId: "s1" }, { sponsorId: null }]);
   h.listReportLinks.mockResolvedValue([{ id: "l1" }, { id: "l2" }]);
   h.reportLinkDefaults.mockResolvedValue({ from: "2026-01-01", to: "2026-12-31", competitionId: null });
+  h.sponsorShowings.mockResolvedValue({ name: "Harbour", deleted: false, pictures: "shown", timesShown: 2, onScreenMs: 13_000, showingsTotal: 3, showings: [] });
   asMember("owner", true);
 });
 
@@ -1637,5 +1657,68 @@ describe("the Overview tab (S13)", () => {
     expect(panel, "overview panel").toBeDefined();
     expect(panel).toMatch(/<h2[^>]*>[^<]+<\/h2>/);
     expect(panel).toContain('data-testid="overview-island"');
+  });
+});
+
+// Sponsor airtime, web plan T7 (owner pick R69 A): `?tab=overview&showings=<row key>` opens the organiser's Showings panel IN
+// the Overview tab, for the period the URL names. The page reads ONE thing for it (`sponsorShowings`, at the one `now`), draws
+// the panel and hands it to the island; the Overview's own reads (rows, links, share defaults) are not made - the panel shows
+// none of them. Killer: T7-P1 the page ignores ?showings= -> "an editor's ?showings= ...".
+describe("the Overview tab - the Showings panel (T7, R69 A)", () => {
+  const auth = { orgId: ORG.id, via: "session", userId: "u1", role: "owner", keyId: null };
+
+  it("an editor's ?showings= reads that sponsor for the period on screen and draws the panel inside the Overview - and makes none of the list's reads", async () => {
+    const html = await render("overview", undefined, "last_30_days", { showings: "s1" });
+    expect(panels(html)).toEqual(["overview"]);
+    expect(attr(html, "overview-island", "data-showings")).toBe("s1");
+    expect(attr(html, "overview-island", "data-period")).toBe("last_30_days");
+    expect(h.sponsorShowings).toHaveBeenCalledTimes(1);
+    expect(h.sponsorShowings).toHaveBeenCalledWith(auth, ORG.id, "s1", { kind: "last_30_days" }, expect.any(Date));
+    expect(attr(html, "overview-island", "data-now"), "the picker captions the instant the panel was read at")
+      .toBe((h.sponsorShowings.mock.calls[0]![4] as Date).toISOString());
+    // The panel, drawn by the page with the read and the reader's locale, sits inside the island.
+    expect(html).toMatch(/data-testid="overview-island"[^>]*>\s*<div data-testid="showings-panel" data-name="Harbour" data-deleted="false" data-total="3" data-locale="en"/);
+    expect(h.sponsorOverview).not.toHaveBeenCalled();
+    expect(h.listReportLinks).not.toHaveBeenCalled();
+    expect(h.reportLinkDefaults).not.toHaveBeenCalled();
+  });
+
+  it("the landing URL works too (no ?tab=), and a deleted sponsor's key is handed over as it stands", async () => {
+    const html = await render(undefined, undefined, undefined, { showings: "gone-Ashgrove Dental" });
+    expect(attr(html, "overview-island", "data-showings")).toBe("gone-Ashgrove Dental");
+    expect(h.sponsorShowings).toHaveBeenCalledWith(auth, ORG.id, "gone-Ashgrove Dental", { kind: "this_year" }, expect.any(Date));
+  });
+
+  it("R19: a viewer opens the panel too (read-only, never refused)", async () => {
+    asMember("viewer", false);
+    const html = await render("overview", undefined, undefined, { showings: "s1" });
+    expect(attr(html, "overview-island", "data-showings")).toBe("s1");
+    expect(attr(html, "overview-island", "data-can-edit")).toBe("false");
+    expect(h.sponsorShowings).toHaveBeenCalledWith({ ...auth, role: "viewer" }, ORG.id, "s1", { kind: "this_year" }, expect.any(Date));
+  });
+
+  it("a key that names nothing (the read answers null) still opens the panel, in its not-found state - never the list, never a crash", async () => {
+    h.sponsorShowings.mockResolvedValueOnce(null);
+    const html = await render("overview", undefined, undefined, { showings: "not-mine" });
+    expect(attr(html, "overview-island", "data-showings")).toBe("not-mine");
+    expect(html).toContain('data-testid="showings-panel" data-name="none"');
+  });
+
+  it("no panel for an empty or repeated ?showings=, or on another tab: the Overview list (or that tab), and sponsorShowings is never asked (counted)", async () => {
+    const cases: [string | undefined, string | string[]][] = [
+      ["overview", ""],
+      ["overview", ["s1", "s2"]],
+      ["sponsors", "s1"],
+      ["packages", "s1"],
+    ];
+    let checked = 0;
+    for (const [tab, raw] of cases) {
+      h.sponsorShowings.mockClear();
+      const html = await render(tab, undefined, undefined, { showings: raw });
+      expect(h.sponsorShowings, JSON.stringify([tab, raw])).not.toHaveBeenCalled();
+      if (tab === "overview") expect(attr(html, "overview-island", "data-showings"), JSON.stringify(raw)).toBe("none");
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
   });
 });

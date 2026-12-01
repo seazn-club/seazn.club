@@ -15,7 +15,9 @@
 //     each showing's frame a SIGNED url, never the path, or a
 //     neutral placeholder;
 //   - every string from the dictionary (here: the fr dictionary, so a hard-coded English string cannot pass);
-//   - long names truncate: `min-w-0` on every box from the showing card down to the name.
+//   - long names truncate: `min-w-0` on every box from the showing card down to the name;
+//   - sponsor airtime (plan T6, D12, R69): each PHONE showing's verdict is a line in the reader's words; a compositor showing
+//     carries none (count 4, "verdicts").
 //
 // Killers: P1 (rate limit removed) -> "a throttled visit"; P2 (lookup before the limit) -> its statement count;
 //          P3 (frame path rendered instead of the signed url) -> "frames"; P4 (robots dropped) -> "metadata".
@@ -63,7 +65,7 @@ import { fmtNumber } from "@/lib/format";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { divisionRig } from "@/server/usecases/__tests__/_rig";
 import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
-import { airingFramePath } from "@/server/sponsors/airings";
+import { AIRING_HOLD_MS, airingFramePath } from "@/server/sponsors/airings";
 import { createReportLink, revokeReportLink } from "@/server/sponsors/report";
 import SponsorReportPage, { generateMetadata } from "../page";
 import { matchLines } from "@/components/sponsors/report-view";
@@ -295,6 +297,68 @@ describe.skipIf(!HAS_DB)("the seam: S13's real link, the real page, the real rev
       }
     }
     expect(checked).toBe(24);
+  });
+});
+
+// T6 (D12, R69): the real page over the real view - a phone showing says its verdict in the reader's words, a compositor
+// showing says none. The keys are the plan's (T6 "Copy"), typed here; the rows are worked by T3's rule table.
+describe.skipIf(!HAS_DB)("verdicts", () => {
+  it("each phone verdict's copy renders once, on its own card, and none renders for a compositor showing (count 4)", async () => {
+    const { auth } = await seedOrg("pro");
+    const rig = await divisionRig(auth, { entrants: 2 });
+    const [sponsor] = await sql<{ id: string }[]>`insert into sponsors (org_id, name, tier) values (${auth.orgId}, 'Verdict Co', 'gold') returning id`;
+    const targetId = await rigTarget(auth.orgId);
+    const createdBy = await rigUser();
+    const LIVE = new Date("2026-06-02T10:00:00.000Z");
+    const [session] = await sql<{ id: string }[]>`
+      insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, created_by, sport_key, competition_id, division_id,
+                                           entitlement_via_override, live_at, ended_at)
+      select f.id, ${auth.orgId}, 'passthrough', 'completed', ${targetId}, ${createdBy}, d.sport_key, d.competition_id, f.division_id, true,
+             ${LIVE}, ${new Date(LIVE.getTime() + 3_600_000)}
+        from fixtures f join divisions d on d.id = f.division_id where f.id = ${rig.fixtureIds[0]!}
+      returning id`;
+    const air = async (momentId: string, minute: number, writer: "phone" | "compositor") => {
+      const start = new Date(LIVE.getTime() + minute * 60_000);
+      await sql`
+        insert into sponsor_airings (org_id, sponsor_id, sponsor_name, fixture_id, session_id, moment_id, source, break_kind, style,
+                                     started_at, ended_at, writer, hold_ms)
+        values (${auth.orgId}, ${sponsor!.id}, 'Verdict Co', ${rig.fixtureIds[0]!}, ${session!.id}, ${momentId}, 'rotation', 'over_end',
+                'lower_third', ${start}, ${new Date(start.getTime() + 8_000)}, ${writer}, ${AIRING_HOLD_MS.lower_third})`;
+    };
+    const proof = async (momentId: string, inVideoMs: number, image: boolean) => sql`
+      insert into sponsor_airing_frames (session_id, moment_id, org_id, path, kind, captured_at, in_video_at_capture, on_air_ms, in_video_ms)
+      values (${session!.id}, ${momentId}, ${auth.orgId}, ${image ? airingFramePath(auth.orgId, session!.id, momentId) : null}, 'phone', now(),
+              ${inVideoMs > 0}, 8000, ${inVideoMs})`;
+    // proven (a picture, 5 s in the video), unproven (no proof), not in the video (a proof of 0 s), and a compositor showing.
+    await air("1:sponsor.over_end", 5, "phone");
+    await proof("1:sponsor.over_end", 5_000, true);
+    await air("2:sponsor.over_end", 10, "phone");
+    await air("3:sponsor.over_end", 15, "phone");
+    await proof("3:sponsor.over_end", 0, false);
+    await air("4:sponsor.over_end", 20, "compositor");
+    const link = await createReportLink(auth, auth.orgId, { sponsorId: sponsor!.id, competitionId: null, from: "2026-06-01", to: "2026-06-30" });
+    const html = await render(link.url.split("/").at(-1)!);
+
+    const cards = html.split('data-testid="report-showing"').slice(1);
+    expect(cards, "four showings, each its own card").toHaveLength(4);
+    const KEYS = {
+      proven: "sponsorReport.showing.verdict.proven",
+      unproven: "sponsorReport.showing.verdict.unproven",
+      not_in_video: "sponsorReport.showing.verdict.notInVideo",
+    } as const;
+    const said = (card: string) => Object.entries(KEYS).filter(([, key]) => card.includes(esc(t(fr, key)))).map(([v]) => v);
+    // Newest first: the compositor showing (minute 20), then not in the video (15), unproven (10), proven (5).
+    let checked = 0;
+    for (const [i, want] of [[0, []], [1, ["not_in_video"]], [2, ["unproven"]], [3, ["proven"]]] as const) {
+      expect(said(cards[i]!), `card ${i}`).toEqual(want);
+      checked++;
+    }
+    expect(checked).toBe(4);
+    expect((html.match(/data-testid="report-verdict"/g) ?? []).length, "three verdict lines, none for the compositor").toBe(3);
+    // The figures the verdicts explain: counted are proven (5 s), unproven (8 s) and the compositor's 8 s; not in the video
+    // is listed, never counted.
+    expect(html).toContain(fmtOnScreen("fr", 21_000));
+    expect(html).toContain(esc(plural(fr, "sponsorReport.stat.onScreen", 3, "fr", { count: fmtNumber("fr", 3) })));
   });
 });
 

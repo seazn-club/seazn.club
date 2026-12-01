@@ -19,8 +19,12 @@ import {
   CaptureMatchdayApprovalReview, CaptureMatchdayApprovalRequest, CaptureMatchdayApprovalOk,
   CaptureMatchdayCandidates, CaptureMatchdayCallRequest, CaptureMatchdayCallPreview, CaptureMatchdayCallOk, CaptureMatchdayUndoOk,
   CaptureMatchdayCallRefusal, CaptureMatchdayRealtime,
+  CaptureSponsorProof, CaptureSponsorProofOk, CaptureSponsorProofRefusal, CaptureSponsorProofStatuses, CaptureSponsorProofRetryable,
+  CAPTURE_SPONSOR_PROOF_BODY_MAX_BYTES, CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES, CAPTURE_SPONSOR_PROOF_MAX_WIDTH,
+  CAPTURE_SPONSOR_PROOF_MAX_HEIGHT, CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS,
 } from "../apps/web/src/server/api-v1/capture-schemas.ts";
 import { CaptureQrV2 } from "../apps/web/src/lib/capture-qr.ts";
+import { CaptureOverlayMomentId, CaptureOverlayTiming, CaptureOverlayTitle, OVERLAY_TITLE_HOLD_MS } from "../apps/web/src/lib/overlay-title.ts";
 
 type Json = Record<string, unknown>;
 
@@ -127,6 +131,45 @@ const STAGE_PROSE: Record<string, string> = {
   "stage.pool": "The key of the match's pool, one capital letter (A, B, …), present only for a pooled group match. Never the pool's display name (W28).",
   "stage.label": "What the phone shows for the stage, verbatim, 1 to 40 characters, in the org's locale (W28, added 2026-10-07; reshaped 2026-10-08): the division's name, then the pool's word and key for a pooled match, then the round, joined with \" · \" (\"Open · Round 2\", \"Open · QF\", \"Open · Final\", \"Girls U14 · Group A · Round 2\", \"Open · Grupo A · Ronda 1\"). The round is \"Round {n}\" where the board codes no round (n is the number in its R{n} code); the final, the third-place match and the grand final use their long names (\"Final\", \"Third place\", \"Grand final\"); every other round uses its code. Over 40 characters the pool is dropped first, then the division; a round still over 40 omits the label. Omitted, never cut; show nothing then.",
 };
+
+/** Sponsor airtime (spec 2026-11-30 §6.3, §7.3; web plan T1, R61): the overlay page's whole title channel. Each rule once. */
+const AIRTIME_SPEC = "sponsor airtime proof spec 2026-11-30";
+const TITLE_PROSE = [
+  `The overlay page's title channel (${AIRTIME_SPEC} §6.3, §7.3; Stage A): the page the phone draws into its own video writes one word at a time into document.title, and the phone reads it. Every title the page writes is one branch of this anyOf: the branch's title is the word and its maxLength the cap (there is no root cap key). The word set is exactly ready, alive, stale, fresh, card-on and card-off. A title is at most 128 characters; a title that matches no branch is no signal.`,
+  `Stage A's four health words, unchanged (the page's overlay-health.ts is still their only writer): seazn-overlay:ready when the first score is drawn; seazn-overlay:alive:<n> with n from 1, one more every timing.aliveEveryMs while the page is healthy; seazn-overlay:stale when nothing is heard for timing.staleAfterMs (or the page's realtime adapter reports the silence); seazn-overlay:fresh at the next draw after stale. The count n is any digit run matching [1-9][0-9]* whatever its length, never 0 and never with a leading zero; its value is never read.`,
+  `The two card words: seazn-overlay:card-on:<momentId> when a sponsor card goes on air, seazn-overlay:card-off:<momentId> when it comes off. Nothing else enters the title: no card name, no sponsor, no URL. momentId is $defs.momentId, [A-Za-z0-9:._-], 1 to 80 characters (the heartbeat's own bound on a moment id): a break card's <seq>:sponsor.<breakKind> or a carousel showing's scene:<sceneId>:<bucket>.`,
+  `The title queue: the title is one value, so the page queues its writes. Health words go first and keep their own order: a pending health word is always written before any pending card word. At most one card word is pending: a newer card word replaces an unsent one. The queue is drained on a timer that holds each written word for timing.titleHoldMs (${OVERLAY_TITLE_HOLD_MS} ms) before the next replaces it, never on requestAnimationFrame and never on the 1 s health tick. A health word never waits behind a pending card word, and at most one titleHoldMs behind a card word already written.`,
+  `Card words are not health: a card word resets nothing on the phone (no silence timer, no health state) and makes no stale page fresh; only a health word proves the page alive. While the page's own health is stale it writes no card word (its airing report is unaffected). On fresh, the page writes a card-off for each card that was on before stale and ended while stale, then the card-on of the card then on air, if any, and nothing else: the phone resynchronises by state, not by replay. These resync words go through the same queue as every card word, behind the fresh health word: one queue keeps the order and the drain rule, so a resync card-off still unsent when the resync card-on is queued is replaced by it, which costs nothing (a card-on closes any card still open on the phone).`,
+  `A repeat card-on for the same (session, momentId) is the same airing: on the server no second row and started_at unchanged; on the phone no second capture and no restarted times. The resync on fresh relies on it. A card-on closes any card still open on the phone, so a lost card-off costs nothing. A card that ended while the page was stale: on the server (its crediting rule; the phone has no hold_ms), its credit ends at its explicit end (the page's report end), else at started_at + hold_ms; on the phone, it ends at its card-off on fresh, else at the next card-on or the phone's own cap.`,
+  `A phone that predates the card words reads one as no signal, so its health is untouched by them. ${PINNED_BY}`,
+].join(" ");
+
+/** Sponsor airtime (spec 2026-11-30 §6.2, §6.4, §7.2; web plan T2, D8, D11, D15, P14): the phone's proof. Each refusal word's
+ *  cause, once: the refusal's description lists them as `<status> <word> (<cause>)`, the status read off the twin, and each
+ *  word's `$defs.statuses` property carries its cause. */
+const PROOF_CAUSES: Record<keyof typeof CaptureSponsorProofStatuses.shape, string> = {
+  code_ended: "a missing, malformed or wrong Bearer, an unknown code, or a code that no longer serves a proof: as for a record, an active or finishing code serves one, an ended one while the broadcast it opened before the end is still open, and for 24 h after; one sentence, no oracle",
+  not_a_stream_code: "a malformed code",
+  invalid_moment: "momentId fits this schema but is no moment the server mints: neither a break card's <seq>:sponsor.<breakKind> for a break kind the engine declares nor a carousel showing's scene:<sceneId>:<bucket>",
+  invalid_item: "the body breaks a rule this schema cannot state: inVideoMs greater than onAirMs",
+  no_session: "sid is not a broadcast paired through this code (another code's sid answers the same, so nothing is learned), or it is a composed session (scoreSource \"server\": the compositor proves its own showings, and the phone makes no proof)",
+  too_late: "the broadcast ended more than 30 minutes ago (the phone drops a held proof at the same mark)",
+  too_large: `the body is over ${CAPTURE_SPONSOR_PROOF_BODY_MAX_BYTES} bytes, or the image decodes to more than ${CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES} bytes (64 KiB); the server stops reading at the cap, before it parses anything, so an over-cap body is 413 whatever it holds`,
+  not_jpeg: "the image is not one the server reads as a JPEG: one that starts with the JPEG start-of-image marker FF D8 and carries a frame header (SOF) with its height and width. A frame header is any T.81 SOFn marker, FF C0-C3, C5-C7, C9-CB or CD-CF, so baseline SOF0 and progressive SOF2 alike; FF C4 (DHT), C8 and CC are not frame headers. An image that ends before its frame header's width is read is not_jpeg too",
+  invalid: `the body is not JSON or fails this schema (an extra key, a value off its bound, a malformed field), capturedAt is more than 10 minutes ahead of the server's clock (behind is accepted), or the JPEG's frame header says it is wider than ${CAPTURE_SPONSOR_PROOF_MAX_WIDTH} or taller than ${CAPTURE_SPONSOR_PROOF_MAX_HEIGHT} (${CAPTURE_SPONSOR_PROOF_MAX_WIDTH} × ${CAPTURE_SPONSOR_PROOF_MAX_HEIGHT}), or 0 wide or 0 tall`,
+  rate_limited: "more than 240 proofs an hour for this code, a bucket of its own; with Retry-After",
+  unavailable: "a fault on the server (its database or its picture store); retry",
+};
+const PROOF_WORDS = Object.keys(PROOF_CAUSES) as (keyof typeof PROOF_CAUSES)[];
+const PROOF_ANSWERS = PROOF_WORDS.map((w) => `${CaptureSponsorProofStatuses.shape[w].value} ${w} (${PROOF_CAUSES[w]})`).join("; ");
+const PROOF_PROSE = [
+  `The phone's proof that a sponsor card was in its video (${AIRTIME_SPEC} §6.2, §6.4, §7.2): POST /api/v1/capture/codes/{code}/sponsor-proofs with Authorization: Bearer <tok> (the pairing's tok, only ever in that header: never in the body, a URL or a log line), Content-Type: application/json, and ONE proof per request: the body is this schema, strict (any other key is refused).`,
+  `The phone posts one proof for each sponsor card the overlay page announced (capture-overlay-title.v1's card-on and card-off) while it held the broadcast sid and drew the score into its own video (scoreSource "phone").`,
+  `Answers ($defs.ok): 201 stored, the proof is stored (its times, and its picture when image is not null); 200 resent, a proof for this (sid, momentId) is already stored: the first proof stands, this one is stored nowhere, and the phone treats it as done, so a re-send after a lost answer is harmless and a second phone cannot replace the first.`,
+  `Refusals ($defs.refusal, the capture envelope {code, message}) carry a word from $defs.statuses, which gives each word its HTTP status; $defs.retryable lists the words worth retrying. A proof whose inVideoMs is greater than its onAirMs breaks a rule JSON Schema cannot state (it cannot compare two fields): this file admits it, and the server refuses it 400 invalid_item.`,
+  `The retry rule: every 4xx except 429 is final (drop the proof, never retry it); 429 carries Retry-After (wait at least that long); a 5xx, or no answer, may be retried.`,
+  `Every answer is sent Cache-Control: private, no-store. The image is the score layer alone, the overlay page's own picture over a flat ground: never a camera pixel, the screen, the status bar, a notification, another app or this app's UI. The server never logs the tok or the image. ${PINNED_BY}`,
+].join(" ");
 
 const contracts: Contract[] = [
   {
@@ -512,6 +555,72 @@ const contracts: Contract[] = [
           message: "A plain English developer string; the phone never shows it.",
           opens_at: "MD_NOT_OPEN only: when the code's day starts, as a UTC instant.",
         },
+      },
+    },
+  },
+  {
+    file: "capture-overlay-title.v1.json",
+    title: "Seazn overlay title channel, v1: the overlay page's document.title, as the phone reads it",
+    root: {
+      twin: CaptureOverlayTitle,
+      description: TITLE_PROSE,
+    },
+    defs: {
+      momentId: {
+        twin: CaptureOverlayMomentId,
+        description: "A card word's moment id (§6.3, §7.3): [A-Za-z0-9:._-], 1 to 80 characters, the heartbeat's own bound. The server mints two shapes, a break card's <seq>:sponsor.<breakKind> and a carousel showing's scene:<sceneId>:<bucket>; the phone keys a card on the id as a whole and reads nothing inside it. A card word whose id has any other character, or none, is no signal.",
+      },
+      timing: {
+        twin: CaptureOverlayTiming,
+        description: "The channel's three durations, in milliseconds. Each is a constant of this version: a change is a contract bump.",
+        props: {
+          titleHoldMs: "How long each written word holds before the queue writes the next (web plan D1): about fifteen 60 Hz frames, far above one frame and far below a card's shortest hold (8 s). A health word waits at most this long behind a card word already written.",
+          staleAfterMs: "Stage A: nothing heard by the page for this long and it writes stale (overlay-health.ts STALE_AFTER_MS, unchanged).",
+          aliveEveryMs: "Stage A: while healthy, the page writes the next alive count this often (overlay-health.ts ALIVE_EVERY_MS, unchanged).",
+        },
+      },
+    },
+  },
+  {
+    file: "capture-sponsor-proof.v1.json",
+    title: "Seazn capture sponsor proof, v1: POST /api/v1/capture/codes/{code}/sponsor-proofs",
+    root: {
+      twin: CaptureSponsorProof,
+      description: PROOF_PROSE,
+      props: {
+        sid: "The broadcast session the phone held when the card was on air (the beat's sid). It must be a broadcast paired through this code (404 no_session otherwise).",
+        momentId: "The card's moment, exactly as the title word carried it: capture-overlay-title.v1's $defs.momentId, [A-Za-z0-9:._-], 1 to 80 characters. An id outside that charset or bound fails this schema (422 invalid); one inside it that is no moment the server mints is 400 invalid_moment.",
+        capturedAt: "The phone's wall clock at the captured frame (or at the moment it tried to capture one): an RFC 3339 date-time with seconds, any offset (the beat's `at`); the server normalises it to UTC. Forensic only: it never enters the credit. More than 10 minutes AHEAD of the server's clock is 422 invalid; behind is accepted, since a proof may be held offline and sent up to 30 minutes after its broadcast ends.",
+        inVideoAtCapture: "Whether the captured frame's score layer went into a streaming encoder output (the viewers' picture) at the moment of capture.",
+        onAirMs: `How long the card was on air on the phone: card-on to card-off (or to the phone's own cap) on its monotonic clock, whole milliseconds, 0 to ${CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS}.`,
+        inVideoMs: `Of onAirMs, how long the score layer was in the streaming encoder's output, whole milliseconds, 0 to ${CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS}, and never more than onAirMs. A proof whose inVideoMs is greater than its onAirMs breaks a rule this schema cannot state (JSON Schema cannot compare two fields), so the file admits it and the server refuses it 400 invalid_item, final. 0 means the card was never in the video: the airing credits nothing, picture or not.`,
+        image: `The score layer alone as a JPEG (the overlay page's own picture over a flat ground: never a camera pixel, the screen, the status bar, another app or this app's UI), in standard base64 (RFC 4648 §4: A-Z, a-z, 0-9, + and /, padded with =, no line breaks): at most ${CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES} bytes decoded (413 too_large), starting with FF D8 and carrying a frame header, baseline SOF0 or progressive SOF2 alike (415 not_jpeg), at most ${CAPTURE_SPONSOR_PROOF_MAX_WIDTH} × ${CAPTURE_SPONSOR_PROOF_MAX_HEIGHT} and not 0 either way by that header (422 invalid). An image that passes this schema is checked in that order and the first check to fail answers: 413, then 415, then 422. The server reads the markers only as far as the first frame header and never decodes the picture. An empty string is refused by this schema (422 invalid), never read as a zero-byte picture. null when the capture failed: the proof still carries its times, so "not in video" is never lost to a failed capture.`,
+      },
+    },
+    defs: {
+      ok: {
+        twin: CaptureSponsorProofOk,
+        description: "The proof's answer, the bare shape (never an {ok, data} envelope): 201 {\"result\":\"stored\"} or 200 {\"result\":\"resent\"}. A 2xx with any other body is not an answer of this route: retry it as no answer.",
+        props: {
+          result: "stored (201): this proof was stored. resent (200): a proof for this (sid, momentId) was already stored and stands; this one was stored nowhere. Either way the phone is done with it.",
+        },
+      },
+      refusal: {
+        twin: CaptureSponsorProofRefusal,
+        description: `Every refusal, the capture envelope {code, message}: ${PROOF_ANSWERS}. A word the phone does not know is read by its status alone. The proof's own words, as the record has its own: the shared capture refusal words are not this route's.`,
+        props: {
+          code: "The machine word the phone keys on: one of $defs.statuses' words, a closed list.",
+          message: "A plain English developer string; the phone never shows it. It never quotes the image or the tok.",
+        },
+      },
+      statuses: {
+        twin: CaptureSponsorProofStatuses,
+        description: "Each refusal word's HTTP status, as a schema of constants: read $defs.statuses.properties.<word>.const. Exactly these eleven words; the server answers each with this status and no other.",
+        props: PROOF_CAUSES,
+      },
+      retryable: {
+        twin: CaptureSponsorProofRetryable,
+        description: "The refusal words worth retrying, exactly two: rate_limited (429, after its Retry-After) and unavailable (503). Read $defs.retryable.prefixItems[*].const. 429 is the only retryable 4xx: every other 4xx is final, and the phone drops the proof. A 5xx with no word (a proxy's), or no answer at all, is retried too.",
       },
     },
   },

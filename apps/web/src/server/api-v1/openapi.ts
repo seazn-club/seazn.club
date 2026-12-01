@@ -30,6 +30,7 @@ import {
 // The stream-link validator's own host list (zod only, client-safe, already reached through api-v1/schemas/): a published example
 // link is built from it, so it is a link `isStreamUrl` accepts by construction.
 import { STREAM_HOSTS } from "../../lib/stream-url.ts";
+import { sponsorMomentId } from "../../lib/sponsor-moment-id.ts";
 // The bot-check header and refusal code (Cloudflare Turnstile) on the public writes. Zero imports in that file, so the generator stays clean.
 import { TURNSTILE_ERROR_CODE, TURNSTILE_HEADER } from "../../lib/turnstile.ts";
 // Seazn-hosted Task 25b — the client-report beacon's body, a union over the registered kinds. kinds.ts and every kind are zod only
@@ -53,6 +54,9 @@ interface RouteSpec {
   requestOptional?: boolean; // body may be omitted (route treats absent as {}) → requestBody.required: false
   response?: ZodType; // the `data` member of the envelope
   status?: number; // success status (default 200)
+  /** Further 2xx answers of the same route, each with its own `response` (a route that answers 201 on the first call and 200 on a
+   *  re-send declares the second here). Same wrapping as the main success: the bare shape on a `bare` route, else the envelope. */
+  alsoOk?: { status: number; response: ZodType }[];
   query?: Record<string, { schema: object; description?: string }>;
   /** Request headers the route reads beyond the auth headers (documented as `in: "header"` parameters). */
   headers?: Record<string, { schema: object; description?: string; required?: boolean }>;
@@ -65,6 +69,9 @@ interface RouteSpec {
   /** A bare route's own refusal twin (capture-record.v1, Q2: the record's `too_large` stays out of the shared
    *  CaptureRefusalCode). Default: S.CaptureRefusal. */
   refusal?: ZodType;
+  /** A bare route whose Bearer is not the stream code's tok: the overlay page's airing route takes the phone's overlay
+   *  key (sponsor airtime T4). Default: captureTok. */
+  bareBearer?: "phoneOverlayKey";
   /** The request body's media type(s). Default application/json; the record upload is NDJSON, and its `request` is ONE
    *  line (the contract's root); the client-report beacon takes the same body as JSON or as `navigator.sendBeacon`'s text/plain. */
   requestContentType?: string | readonly string[];
@@ -106,6 +113,26 @@ const TURNSTILE_HEADERS: NonNullable<RouteSpec["headers"]> = {
 
 const pageOf = (item: ZodType) =>
   z.object({ items: z.array(item), nextCursor: z.string().nullable() });
+
+/**
+ * T5 review m3: the proof route's published request, with a real example — a break card's id the route can join (the
+ * contract fixtures' `43:sponsor.over_end`) and no picture (an unproven proof) — so a client that copies it is answered
+ * `stored`, never `invalid_moment` for the generator's word. `.meta` returns a copy: the contract's own shape is untouched.
+ */
+const SPONSOR_PROOF_REQUEST = S.CaptureSponsorProofShape.meta({
+  examples: [{
+    sid: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b", momentId: sponsorMomentId(43, "over_end"), capturedAt: "2026-08-01T09:00:10Z",
+    inVideoAtCapture: true, onAirMs: 8000, inVideoMs: 6000, image: null,
+  }],
+});
+
+/**
+ * T9 whole-branch review m3: the proof route answers TWO successes (§7.2) — 201 `stored` for the first proof of a card, 200 `resent`
+ * for a re-send (the first stands). The contract's own `ok` holds both words in one enum, so the document narrows it per status:
+ * each status admits its own word and refuses the other's. (`S.CaptureSponsorProofOk` stays the contract twin, untouched.)
+ */
+const SPONSOR_PROOF_STORED = z.strictObject({ result: z.literal("stored") });
+const SPONSOR_PROOF_RESENT = z.strictObject({ result: z.literal("resent") });
 
 export const ROUTES: RouteSpec[] = [
   // Competitions
@@ -249,6 +276,7 @@ export const ROUTES: RouteSpec[] = [
   { path: "/capture/codes/{code}/beats", method: "post", summary: "The phone's beat (Bearer: the stream code's tok), every pollSeconds. A strict body: a claim (new/resume) decides who holds slot 0 (a live slot is `taken` unless its phone is dead — no beat, no video and a fresh read not connected for 60 s); the current phone's beat is stored on the server's clock; `ended` from the session's phone is the operator's Stop (it ends the pairing), and `stopped` closes that sid unless another current phone holds it. Answers by state: waiting, go-live (sid, startedBy), live (sid), over (sid, endReason), replaced, taken — each with the waiting fields and pollSeconds. Served private, no-store. 401 code_ended, 404 not_a_stream_code, 426 app_outdated (a court code's claim from a build older than the court minimum), 422 invalid (a malformed body, a slot other than 0, a body naming another code), 429 rate_limited, 503 unavailable. Never 410", tag: "capture", bare: true, request: S.CaptureBeat, response: S.CaptureBeatAnswer, errors: [422, 426, 429, 503] },
   { path: "/capture/codes/{code}/start", method: "post", summary: "The phone's own start (Bearer: the stream code's tok), body {phone}: the CURRENT phone starts its match on the organiser's pre-picked destination, cause operator, through the one start path. 200 {sid}. 409 already_live {sid, startedBy} (a session is running — a retry after a lost 200 meets this with the same sid), 409 replaced (not the current phone), 409 no_destination (no pre-pick, archived, held by another match, not allowed, its key unreadable, or its YouTube channel needs reconnecting, has live streaming disabled or is blocked from streaming), 402 no_credit, 403 not_entitled (the plan lacks phone streaming or its overlay tier, or the competition is billing-frozen — over the organisation's active-competition limit, which starts no new stream; the word is the contract's, so the phone cannot tell the two apart), 503 unavailable (storage exhausted, the ingest unavailable, the relay disabled, or YouTube not answering, its quota used up, or the channel's ten live streams in use; or this phone's own session still ending — its relay draining after its stop — with Retry-After, 1–20 s). 401 code_ended (an ended code starts nothing), 404 not_a_stream_code, 422 invalid, 429 rate_limited with Retry-After. Served private, no-store. Not idempotent. Never 410", tag: "capture", bare: true, request: S.CaptureStartBody, response: S.CaptureStartOk, errors: [402, 403, 409, 422, 429, 503] },
   { path: "/capture/codes/{code}/records", method: "post", summary: "The operator's Send record (Bearer: the stream code's tok; spec 2026-10-12, capture-record.v1). The body is NDJSON (application/x-ndjson, `Content-Encoding: gzip` or none), ONE line per the request schema: at most 1000 non-empty lines and 1 MB decompressed. Any phone holding a currently valid tok of the code may send (R4): an active or finishing code, an ended one while the fixture's session opened before the end is still open, and for 24 h after. Lines of another code are dropped before storage (A1 by session, A2 by pairing window), and so is every bad line — a key off capture's allow-list, a value off its class, a line that is not a JSON object or not UTF-8, a key named twice, a secret-shaped value — never the body refused (owner ruling, 2026-10-12); a kept line is stored as the server re-serialises it; a dropped line is never stored, logged or echoed. 201 {ref, kept, dropped} — a record whose every line was dropped is still 201 with kept 0. 401 code_ended, 404 not_a_stream_code, 413 too_large, 422 invalid (a body that cannot be read as lines — an unsupported Content-Encoding, a gzip that will not decode — or one with no non-empty line), 429 rate_limited with Retry-After (10 records an hour per code, a bucket of its own), 503 unavailable. Served private, no-store. Not idempotent. Never 410, never replaced", tag: "capture", bare: true, request: S.CaptureRecordLine, requestContentType: "application/x-ndjson", response: S.CaptureRecordOk, status: 201, refusal: S.CaptureRecordRefusal, errors: [413, 422, 429, 503] },
+  { path: "/capture/codes/{code}/sponsor-proofs", method: "post", summary: `The phone's proof that a sponsor card was in its video (Bearer: the stream code's tok, never an API key; sponsor airtime spec 2026-11-30 §6.2, capture-sponsor-proof.v1). ONE proof per request, the body strict JSON of at most ${S.CAPTURE_SPONSOR_PROOF_BODY_MAX_BYTES} bytes, read under that cap before it is parsed. Served by the record rule: an active or finishing code, an ended one while the broadcast it opened before the end is still open, and for 24 h after. 201 {result: stored}: stored, its times and, when image is not null, its picture. 200 {result: resent}: a proof for this (sid, momentId) is already stored and stands — the first proof stands, this one is stored nowhere. Refusals, in the order they are checked: 401 code_ended; 404 not_a_stream_code (a malformed code); 413 too_large (the body); 422 invalid (not JSON, or not the schema); 400 invalid_item (inVideoMs greater than onAirMs); 422 invalid (capturedAt more than 10 minutes ahead of the server's clock, or before 1970; behind is accepted); 404 no_session (the sid is no broadcast paired through this code — another code's answers the same — or one whose phone does not draw the score graphics: a composed one's compositor proves its own showings); 410 too_late (the broadcast ended more than 30 minutes ago); 400 invalid_moment (the moment id names no sponsor airing: a break kind the engine declares or a carousel scene); 413 too_large (the picture decodes to more than ${S.CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES} bytes); 415 not_jpeg (no JPEG start-of-image, no frame header, or a frame header too short to hold its size); 422 invalid (the frame header says wider than ${S.CAPTURE_SPONSOR_PROOF_MAX_WIDTH} or taller than ${S.CAPTURE_SPONSOR_PROOF_MAX_HEIGHT}, or 0); 429 rate_limited with Retry-After (240 proofs an hour per code, a bucket of its own); 503 unavailable (the picture store failed: nothing is kept, so the retry stores). Every 4xx but 429 is final; a 429 and a 5xx may be retried. Served private, no-store. The tok and the picture are never logged`, tag: "capture", bare: true, request: SPONSOR_PROOF_REQUEST, response: SPONSOR_PROOF_STORED, status: 201, alsoOk: [{ status: 200, response: SPONSOR_PROOF_RESENT }], refusal: S.CaptureSponsorProofRefusal, errors: [400, 410, 413, 415, 422, 429, 503] },
   { path: "/capture/codes/{code}/scoring-link", method: "post", summary: "The match's Remote scoring link (Bearer: the stream code's tok), body {phone}, for the slot's CURRENT phone, with or without a session (capture QR v2 §6.3.5, W27). Returns the match's live scoring link, or creates one — it never removes or replaces an existing link, so a repeat call returns the same url. 200 {url} (https, /score/, the link's secret: a credential, never logged). 409 replaced (not the current phone), 409 match_finished (the match is finalized or cancelled; nothing written), 503 unavailable (scoring links not configured on this server). 401 code_ended (an ended code serves nothing here), 404 not_a_stream_code, 422 invalid, 429 rate_limited with Retry-After (the code's budget, then the console's per-IP mint budget). Served private, no-store. Never 410", tag: "capture", bare: true, request: S.CaptureStartBody, response: S.CaptureScoringLinkOk, errors: [409, 422, 429, 503] },
   { path: "/fixtures/{id}/stream-phone", method: "get", summary: "The organiser panel's phone read model (editor session only): the fixture's stream code (active, finishing or ended, with its end cause), its paired phone — present, silent and not responding judged on the server's clock, its model, app version, mode, state, readiness and latest beat (battery, bitrate, delivery, thermal, data used), with elapsedMs since that beat on the server's clock, the amber health reason (null when none), and how long it has been continuously not ready (shown only once a beat at least 20 seconds after it began still reports it, and never for a silent phone; a silent phone's readings are not judged) — the destination pre-pick (null when archived), the last time another phone took the slot, and the fixture's automatic-streaming state (null with no settings row; a refusal is shown only while an automatic start could still fire, and a start the billing freeze refused reads competition_frozen while the competition is frozen). A session with no phone (opened before stream codes) shows no phone. Carries no secret. Served private, no-store", tag: "fixtures", response: S.StreamPhone, errors: [403, 404] },
   { path: "/fixtures/{id}/video", method: "get", summary: "The organiser's Seazn-hosted video of a fixture (the signed-in member's session only; Match Day's stream preview): the same body as the public route — `live`, while the fixture's latest stream session is on air to Seazn, and `replay`, its finished recordings in recording order — each a signed playback URL (the token is a path segment) with the time its token expires, read for this organisation's own fixture whatever its competition's visibility. Any member of the fixture's organisation reads it, a viewer included. Never key-reachable: a signed address is a bearer credential. A signed-in user who is not a member of the fixture's organisation, an unknown id and a malformed one all answer the same 404. Served `Cache-Control: private, no-store`, varying on Cookie and Authorization. `session` is the fixture's latest stream session when it is a Seazn one — its `state` and whether it ever went live (`wentLive`), so an open page can follow a Stop or a cancel — else null. A fixture with no Seazn video answers `{ live: null, replay: [], session: null }`", tag: "fixtures", response: S.PublicFixtureVideo, errors: [403, 404] },
@@ -369,6 +397,7 @@ export const ROUTES: RouteSpec[] = [
   { path: "/public/fixtures/{id}/video", method: "get", summary: "A fixture's Seazn-hosted video for the match page's player: `live`, while the fixture's latest stream session is on air to Seazn, and `replay`, its finished recordings in recording order, each numbered by its place among them all (one past the recording host's own delete, or one that cannot be signed right now, is left out and leaves a gap); each a signed playback URL (the token is a path segment) with the time its token expires. Answered `Cache-Control: private, no-store`. A fixture with no Seazn video, or one the public cannot see, answers `{ live: null, replay: [], session: null }`; `session` is the fixture's latest stream session when it is a Seazn one (its `state` and whether it ever went live, `wentLive`), so an open page can follow a Stop or a cancel", tag: "public", public: true, response: S.PublicFixtureVideo },
   { path: "/public/client-reports", method: "post", summary: "A browser's report of a failure it saw (Task 25b), sent by `navigator.sendBeacon` (text/plain) or a keepalive fetch, for the server's log and its Sentry. The body is exactly one registered kind, told apart by its `kind` (the schema lists the kinds and their fields), closed and made of codes: a string shaped like an address, a query or a credential's name is a 400. At most 2 KiB (413). Every accepted body answers 204 with nothing said of what became of it: a report past its per-IP limits (one per IP, one per IP and subject), or about a subject its kind does not apply to, is dropped, and one past its kind's Sentry budget is logged to the server only", tag: "public", public: true, request: ClientReport, requestContentType: ["application/json", "text/plain"], status: 204, errors: [413] },
   { path: "/public/fixtures/{id}/board", method: "get", summary: "An online chess board's view-only state, polled by the public fixture page: whether the fixture's round is open, and the board's public snapshot (status; the position the move ledger stands at, the last move, whose turn, the ply, the clocks as of the last move and whether they run, whether the game is over, and which entrant plays White), or null before the board has one. Never a Lichess id, link or draw offer. 404 for a fixture the public cannot see. Spends the 300-a-minute poll bucket", tag: "public", public: true },
+  { path: "/public/fixtures/{id}/overlay/airings", method: "post", summary: `The phone's overlay page reports the sponsor cards it showed (Bearer: the phone's overlay key, never an API key and never a query parameter; sponsor airtime, overlay-airing.v1). The envelope is strict, {items: [1 to ${S.OVERLAY_AIRING_BATCH_MAX}]}, the body at most ${S.OVERLAY_AIRING_BODY_MAX_BYTES} bytes; each item is the compositor beat's sponsor start or end, parsed alone, and an item that fails its parse, names no sponsor moment (a declared break kind or a carousel scene), or is a start whose source or breakKind disagrees with its moment id (source scene exactly for a carousel id; a break card's breakKind the one its id names) is refused invalid_item while the rest are written. The session is the fixture's phone session paired through the key's code, active or ended within 10 minutes; a composed session takes none. 200 the bare {written, refused, why}: why holds one word per refused item, the route's invalid_item refusals first, then the writer's, each in item order; a re-sent item is neither written nor refused. 401 unauthorized (no Bearer, a key that reads no active code of the fixture), 404 no_session, 413 too_large, 422 invalid (the envelope only), 429 rate_limited with Retry-After — 1 200 requests an hour per key, spent only after the key and session are accepted (a dead key is 401, never 429), and a per-session budget of new starts in 10 minutes, spent once per start written inside the write (past it, nothing of the batch is written) — 503 unavailable. The page drops a batch on every 4xx but 429, and retries a 429 and a 5xx. Served private, no-store`, tag: "public", bare: true, bareBearer: "phoneOverlayKey", request: S.OverlayAiringBatch, response: S.OverlayAiringsRecorded, refusal: S.OverlayAiringRefusal, errors: [413, 422, 429, 503] },
   { path: "/public/fixtures/{id}/overlay", method: "get", summary: "Stream overlay payload: the public live summary, the folded-state clock (football family) and innings numbers (cricket), the last eight surviving ledger events with consent-resolved person names, and the sponsor plan (`sponsorPlan`; null, and the stream shows no sponsor cards, when no sponsor is ticked for the stream, the rotation is off for the fixture's competition, the planner refused its input, or the plan could not be read). Planning the sponsor plan hands each new natural break its sponsor and mints the cards' short codes; `?preview=1` answers the same payload read-only, writing neither", tag: "public", public: true, query: { preview: { schema: { type: "string", enum: ["1"] } } } },
   { path: "/public/discovery", method: "get", summary: "Discovery directory (doc 15 §4): opted-in public competitions, listed once published (a draft never is), cursor-paginated", tag: "public", public: true, query: { sport: { schema: { type: "string" } }, country: { schema: { type: "string" } }, status: { schema: { type: "string", enum: ["live", "upcoming"] } }, q: { schema: { type: "string" } }, cursor: { schema: { type: "string" } }, limit: { schema: { type: "integer", minimum: 1, maximum: 48 } } } },
   // Registration & entry fees (doc 16 §1.1, PROMPT-20a)
@@ -1065,6 +1094,13 @@ function operation(route: RouteSpec): Record<string, unknown> {
       content: { "application/json": { schema: route.bare && route.response ? toSchema(route.response) : envelope(route.response) } },
     },
   };
+  for (const ok of route.alsoOk ?? []) {
+    const schema = route.bare ? toSchema(ok.response) : envelope(ok.response);
+    responses[String(ok.status)] = {
+      description: "Success",
+      content: { "application/json": { schema, example: route.bare ? exampleOf(toSchema(ok.response)) : { ok: true, data: exampleOf(toSchema(ok.response)), requestId: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b" } } },
+    };
+  }
   if (!route.bare) responses["400"] = { description: "Validation error", content: { "application/json": { schema: ERROR_ENVELOPE } } };
   if (!route.public) {
     responses["401"] = { description: "Not authenticated", content: { "application/json": { schema: errorBody } } };
@@ -1121,7 +1157,7 @@ function operation(route: RouteSpec): Record<string, unknown> {
         }
       : {}),
     responses,
-    security: route.public ? [] : route.bare ? [{ captureTok: [] }] : [{ sessionCookie: [] }, { apiKey: [] }],
+    security: route.public ? [] : route.bare ? [{ [route.bareBearer ?? "captureTok"]: [] }] : [{ sessionCookie: [] }, { apiKey: [] }],
   };
 }
 
@@ -1187,6 +1223,14 @@ export function buildOpenApiDocument(
             description:
               "Capture QR v2 (§6.3): the phone's Bearer is the stream code's `tok` from the QR — accepted ONLY by " +
               "the `capture` routes of ITS code. Unknown, wrong, ended or missing → 401 code_ended (one body).",
+          },
+          phoneOverlayKey: {
+            type: "http",
+            scheme: "bearer",
+            description:
+              "Sponsor airtime: the phone's overlay key, derived from the stream code (or court code) the phone was paired " +
+              "by and dead with it — accepted ONLY by the overlay page's airing route for that code's fixtures. Unknown, " +
+              "wrong, ended or missing → 401 unauthorized.",
           },
         }),
         deviceLink: {

@@ -14,7 +14,7 @@ export default function TermsPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Terms of Service</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 17 November 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 1 December 2026</p>
         <div className="space-y-6 text-sm text-slate-700">
 
           <section>
@@ -100,7 +100,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">13. Changes</h2>
-            <p>We will notify you of material changes by email at least 14 days before they take effect. Continued use after that date constitutes acceptance.</p>
+            <p>We will tell you by email or in the app before significant changes take effect. Continued use after that date constitutes acceptance.</p>
           </section>
 
           <section>

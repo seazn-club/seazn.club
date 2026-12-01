@@ -8,8 +8,15 @@
 //   - the window is S13's rule over the link's inclusive dates: `[from_date 00:00 UTC, to_date + 1 day 00:00 UTC)`;
 //   - a link with a competition counts only airings and clicks whose FIXTURE is in it (S13's competition filter); without one,
 //     the whole org;
-//   - on screen = Σ (ended_at − started_at) over CLOSED airings; an OPEN airing is a showing (times shown) whose own time on screen
-//     is unknown (null) and adds nothing to the total;
+//   - every figure reads the ONE credited view (`sponsor_airings_credited`, V566; sponsor airtime plan T6, rule table T3):
+//     times shown = the period's COUNTED showings (`counts_as_shown`: every compositor row; a phone row only when it credits
+//     time), on screen = Σ `credited_ms` (a compositor row its whole span, never below 0; a phone row its span inside its
+//     broadcast's live window, at most its proof's time in the video, 0 when not in the video), and the list holds EVERY
+//     showing in scope, counted or not (`showingsTotal` counts them);
+//   - an OPEN airing ends at least(now(), start + hold_ms) - the DATABASE's now() (D13) - so it counts its elapsed time, at
+//     most its hold, while its own card reads null ("Still being counted"); an open airing with NO hold credits 0 (P5: a
+//     compositor one still counts in times shown, a phone one does not);
+//   - each showing carries the view's verdict: compositor, proven, unproven, not_in_video;
 //   - "visits from the stream" = the sponsor's `sponsor_clicks` with `source = 'stream'` only - never the all-sources number;
 //   - each showing's frame is `sponsor_airings LEFT JOIN sponsor_airing_frames on (session_id, moment_id)`, read through
 //     `signedReadUrls(orgId, paths, ttl <= 3600)` - ONE provider call per report; the storage path itself is never in the answer;
@@ -30,13 +37,18 @@
 //   a scoped link after the row's fixture is deleted .. "item 4"
 //   stream-only visits ................................ "streamVisits"
 //   a showing with a frame vs without; a failed sign ... "frames"
-//   an open airing .................................... "an open airing"
+//   an open airing, with its hold and with none ........ "an open airing"
+//   closed compositor-only rows, read as before ........ "compositor rows"
+//   phone rows: not in the video, trimmed to nothing,
+//     a proof's picture signed; counted vs listed ....... "phone rows"
 //   a deleted sponsor ................................. "a deleted sponsor"
 //   empty period; a second call ....................... "empty"
+//   a sponsor deleted mid-period (its phone rows too) .. "a deleted sponsor"
 //   the list bound ..................................... "the list"
-//   another org's row naming this sponsor .............. "tenancy"
+//   another org's row naming this sponsor (phone too) .. "tenancy"
 //   public names, an empty seat, a deleted fixture ..... "names"
 // SINGLE SPORT (generic), on purpose: the report reads no sport - an airing carries its break kind as text, passed through.
+// The phone path across two sports, through the real adapter and proof route, is report-phone-seam.test.ts's.
 //
 // Killers (one at a time, each restored from a cp backup; see task-S14-report.md):
 //   R1 revoked check   drop `and l.revoked_at is null`                   -> "the opaque null: a revoked token"
@@ -92,7 +104,7 @@ import { resolvePersonDisplayName } from "@/lib/name-display";
 import { REPORT_SHOWINGS_MAX, type SponsorReport } from "@/lib/sponsor-report";
 import { SIGNED_READ_MAX_TTL_SEC } from "@/lib/supabase-storage";
 import { log } from "@/server/logger";
-import { airingFramePath } from "../airings";
+import { AIRING_HOLD_MS, airingFramePath } from "../airings";
 import { createReportLink, hashReportToken, revokeReportLink, sponsorReport } from "../report";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -156,14 +168,16 @@ async function rig(): Promise<Rig> {
   };
 }
 
-/** A stream session on `fixtureId` (streamRig's insert: the snapshot columns read from the fixture's own rows). */
-async function sessionOn(orgId: string, fixtureId: string): Promise<string> {
+/** A stream session on `fixtureId` (streamRig's insert: the snapshot columns read from the fixture's own rows). `w` is its
+ *  live window (V566's `sponsor_live_window`: [live_at, ended_at)); none means it never went live. */
+async function sessionOn(orgId: string, fixtureId: string, w: { liveAt: Date; endedAt: Date | null } | null = null): Promise<string> {
   const targetId = await rigTarget(orgId);
   const createdBy = await rigUser();
   const [s] = await sql<{ id: string }[]>`
     insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, created_by,
-                                         sport_key, competition_id, division_id, entitlement_via_override)
-    select f.id, ${orgId}, 'passthrough', 'completed', ${targetId}, ${createdBy}, d.sport_key, d.competition_id, f.division_id, true
+                                         sport_key, competition_id, division_id, entitlement_via_override, live_at, ended_at)
+    select f.id, ${orgId}, 'passthrough', ${w !== null && w.endedAt === null ? "live" : "completed"}, ${targetId}, ${createdBy},
+           d.sport_key, d.competition_id, f.division_id, true, ${w?.liveAt ?? null}, ${w?.endedAt ?? null}
       from fixtures f join divisions d on d.id = f.division_id
      where f.id = ${fixtureId}
     returning id`;
@@ -180,19 +194,32 @@ interface SeededAiring {
   sessionId?: string | null;
   momentId?: string;
   orgId?: string;
+  /** V566: who wrote it (default the column's own, compositor) and the hold it was shown under (null: written before V566). */
+  writer?: "compositor" | "phone";
+  holdMs?: number | null;
 }
 async function airing(orgId: string, a: SeededAiring): Promise<{ id: string; momentId: string }> {
   const source = a.source ?? "rotation";
   const momentId = a.momentId ?? (source === "scene" ? `scene:starting:${randomUUID().replace(/\D/g, "").slice(0, 6) || "1"}` : `${Math.floor(Math.random() * 1e6)}:sponsor.over_end`);
   const [row] = await sql<{ id: string }[]>`
     insert into sponsor_airings (org_id, sponsor_id, sponsor_name, fixture_id, session_id, moment_id, source, break_kind, style,
-                                 started_at, ended_at)
+                                 started_at, ended_at, writer, hold_ms)
     values (${a.orgId ?? orgId}, ${a.sponsorId}, ${LONG_NAME}, ${a.fixtureId}, ${a.sessionId ?? null}, ${momentId}, ${source},
             ${a.breakKind === undefined ? (source === "scene" ? null : "over_end") : a.breakKind},
-            ${source === "scene" ? "banner" : "lower_third"}, ${a.start}, ${a.end})
+            ${source === "scene" ? "banner" : "lower_third"}, ${a.start}, ${a.end}, ${a.writer ?? "compositor"}, ${a.holdMs ?? null})
     returning id`;
   return { id: row!.id, momentId };
 }
+/** A phone's proof for an airing (V566's phone frame: its times, and a stored picture's path when `image`). */
+async function phoneProof(orgId: string, sessionId: string, momentId: string, p: { inVideoMs: number; onAirMs: number; image: boolean }): Promise<string | null> {
+  const path = p.image ? airingFramePath(orgId, sessionId, momentId) : null;
+  await sql`
+    insert into sponsor_airing_frames (session_id, moment_id, org_id, path, kind, captured_at, in_video_at_capture, on_air_ms, in_video_ms)
+    values (${sessionId}, ${momentId}, ${orgId}, ${path}, 'phone', now(), ${p.inVideoMs > 0}, ${p.onAirMs}, ${p.inVideoMs})`;
+  return path;
+}
+/** The database's own clock (D13: the view's open rows are measured to it, never to a JS Date). */
+const dbNow = async () => (await sql<{ t: Date }[]>`select now() as t`)[0]!.t;
 async function frame(orgId: string, sessionId: string, momentId: string): Promise<string> {
   const path = airingFramePath(orgId, sessionId, momentId);
   await sql`insert into sponsor_airing_frames (session_id, moment_id, org_id, path) values (${sessionId}, ${momentId}, ${orgId}, ${path})`;
@@ -230,6 +257,9 @@ const must = (r: SponsorReport | null): SponsorReport => {
   return r!;
 };
 const numbersOf = (r: SponsorReport) => ({ timesShown: r.timesShown, onScreenMs: r.onScreenMs });
+/** A link whose inclusive dates hold `t`'s UTC day (the day before to the day after). */
+const DAY = 86_400_000;
+const daysAround = (t: Date) => ({ from: new Date(t.getTime() - DAY).toISOString().slice(0, 10), to: new Date(t.getTime() + DAY).toISOString().slice(0, 10) });
 
 describe.skipIf(!HAS_DB)("S14: the opaque null - an unknown, a revoked and a malformed token answer the same, at the same cost", () => {
   it("each answers null with exactly ONE statement (the lookup), while a live token answers its report", async () => {
@@ -492,21 +522,158 @@ describe.skipIf(!HAS_DB)("S14: frames", () => {
   });
 });
 
+// T6 (plan Step 1, m8): the view's open rows are measured to the DATABASE's now() (D13), so every open row here is dated from
+// `select now()` and the link's dates hold that day; a row dated at a fixed instant would credit its whole hold or nothing
+// depending on when the suite runs. The hold is the declaration (`AIRING_HOLD_MS`), never a typed 8 000.
 describe.skipIf(!HAS_DB)("S14: an open airing", () => {
-  it("is a showing (times shown) whose own time on screen is unknown (null), and adds nothing to the total", async () => {
+  it("an open airing with its hold counts its elapsed time, at most the hold, and its own card reads null (Still being counted) - compositor and phone alike", async () => {
     const r = await rig();
+    const hold = AIRING_HOLD_MS.lower_third;
+    const t0 = await dbNow();
+    // A phone row needs its broadcast live: a session that went live an hour ago and has not ended.
+    const live = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: new Date(t0.getTime() - 3_600 * SEC), endedAt: null });
+    const inside = await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: new Date(t0.getTime() - 3 * SEC), end: null, holdMs: hold });
+    const past = await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: new Date(t0.getTime() - 20 * SEC), end: null, holdMs: hold });
+    const phone = await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: live, writer: "phone", start: new Date(t0.getTime() - 20 * SEC), end: null, holdMs: hold });
+    const closed = await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: new Date(t0.getTime() - 60 * SEC), end: new Date(t0.getTime() - 52 * SEC) });
+    expect(hold, "premise: the declared hold is longer than the 3 s row's elapsed time, shorter than the 20 s rows'").toBeGreaterThan(3 * SEC);
+    expect(hold).toBeLessThan(20 * SEC);
+    const l = await link(r, daysAround(t0));
+    const got = must(await sponsorReport(l.token, t0));
+    const t1 = await dbNow();
+    // The rule's sum: the closed row's 8 s, the two past-hold rows' holds, and the inside row's elapsed time at the read
+    // (3 s, plus however long the database clock moved between the seed and the read - at most t1 − t0).
+    const fixed = 8 * SEC + hold + hold;
+    expect(got.onScreenMs, "at least the elapsed 3 s").toBeGreaterThanOrEqual(fixed + 3 * SEC);
+    expect(got.onScreenMs, "and never more than the clock moved").toBeLessThanOrEqual(fixed + 3 * SEC + (t1.getTime() - t0.getTime()) + 1);
+    expect([got.timesShown, got.showingsTotal], "all four count, all four are listed").toEqual([4, 4]);
+    const card = (id: string) => got.showings.find((x) => x.airingId === id)!;
+    for (const id of [inside.id, past.id, phone.id]) expect(card(id).onScreenMs, "open: its card reads null").toBeNull();
+    expect(card(closed.id).onScreenMs).toBe(8 * SEC);
+    expect(card(phone.id).verdict, "no proof yet: unproven, while its elapsed time counts").toBe("unproven");
+    expect(card(past.id).verdict).toBe("compositor");
+  });
+
+  it("an open airing with NO hold (written before V566) adds nothing to On screen: a compositor one still counts in Times shown, a phone one does not (P5's guard)", async () => {
+    const r = await rig();
+    const t0 = await dbNow();
+    const live = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: new Date(t0.getTime() - 3_600 * SEC), endedAt: null });
     const seeded: SeededAiring[] = [
-      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-02T10:00:00.000Z"), end: at("2026-06-02T10:00:08.000Z") },
-      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-02T10:05:00.000Z"), end: null },
+      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: new Date(t0.getTime() - 60 * SEC), end: new Date(t0.getTime() - 52 * SEC) },
+      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: new Date(t0.getTime() - 20 * SEC), end: null, holdMs: null },
+      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: live, writer: "phone", start: new Date(t0.getTime() - 20 * SEC), end: null, holdMs: null },
     ];
     const ids: string[] = [];
     for (const a of seeded) ids.push((await airing(r.auth.orgId, a)).id);
+    const l = await link(r, daysAround(t0));
+    const got = must(await sponsorReport(l.token, t0));
+    expect(numbersOf(got), "the closed 8 s and the compositor open row counted; the open rows add nothing").toEqual({ timesShown: 2, onScreenMs: 8 * SEC });
+    expect(got.showingsTotal, "all three are listed").toBe(3);
+    expect(got.showings.find((x) => x.airingId === ids[1])!.onScreenMs, "open: unknown, never measured to now").toBeNull();
+    expect(got.showings.find((x) => x.airingId === ids[0])!.onScreenMs).toBe(8 * SEC);
+  });
+});
+
+// T6: closed compositor rows read the numbers they always read - the view's compositor arm is the old rule - and a hold the
+// writer stamped (T4) never caps a closed row (owner ruling R68: no cap).
+describe.skipIf(!HAS_DB)("S14: compositor rows", () => {
+  it("closed compositor-only data reads the same numbers as before: each row its whole span (a hold-stamped 15 s row is NOT capped at its hold, R68; an inverted row 0, still a showing), verdict compositor, showingsTotal every row", async () => {
+    const r = await rig();
+    const hold = AIRING_HOLD_MS.lower_third;
+    expect(hold, "premise: the 15 s row outlasts its hold").toBeLessThan(15 * SEC);
+    const rows: (SeededAiring & { want: number })[] = [
+      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-02T10:00:00.000Z"), end: at("2026-06-02T10:00:08.000Z"), want: 8 * SEC },
+      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-03T10:00:00.000Z"), end: at("2026-06-03T10:00:15.000Z"), holdMs: hold, want: 15 * SEC },
+      { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-04T10:00:30.000Z"), end: at("2026-06-04T10:00:29.000Z"), want: 0 },
+    ];
+    const ids = new Map<string, number>();
+    for (const a of rows) ids.set((await airing(r.auth.orgId, a)).id, a.want);
     const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });
     const got = must(await sponsorReport(l.token, NOW));
-    expect(numbersOf(got)).toEqual(expectedFor(seeded, () => true));
-    expect(numbersOf(got), "premise: two shown, eight seconds").toEqual({ timesShown: 2, onScreenMs: 8 * SEC });
-    expect(got.showings.find((s) => s.airingId === ids[1])!.onScreenMs, "open: unknown, never measured to now").toBeNull();
-    expect(got.showings.find((s) => s.airingId === ids[0])!.onScreenMs).toBe(8 * SEC);
+    expect(numbersOf(got)).toEqual(expectedFor(rows, () => true));
+    expect(numbersOf(got), "premise: 8 + 15 + 0 s across three showings").toEqual({ timesShown: 3, onScreenMs: 23 * SEC });
+    expect(got.showingsTotal).toBe(3);
+    let checked = 0;
+    for (const s of got.showings) {
+      expect([s.verdict, s.onScreenMs], s.airingId).toEqual(["compositor", ids.get(s.airingId)]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+});
+
+// T6 with T3's rule table: a phone row credits only its span inside its broadcast's live window, at most its proof's time in
+// the video, and nothing when not in the video; it counts as a showing only when it credits time. Every expected value is
+// that rule worked by hand over the seeded instants (the comment on each row), never read back.
+describe.skipIf(!HAS_DB)("S14: phone rows", () => {
+  /** The broadcast: live 10:00 to 11:00 UTC on 2 June 2026. */
+  const LIVE = at("2026-06-02T10:00:00.000Z");
+  const plus = (ms: number) => new Date(LIVE.getTime() + ms);
+  const MIN = 60 * SEC;
+
+  async function seeded() {
+    const r = await rig();
+    const session = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: LIVE, endedAt: plus(60 * MIN) });
+    const phone = (start: Date, end: Date) => airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: session, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start, end });
+    // P1 proven: 8 s on air, a stored picture, 5 s in the video -> min(8 s, 5 s) = 5 s, proven, counted.
+    const p1 = await phone(plus(10 * MIN), plus(10 * MIN + 8 * SEC));
+    const p1Path = await phoneProof(r.auth.orgId, session, p1.momentId, { inVideoMs: 5 * SEC, onAirMs: 8 * SEC, image: true });
+    // P2 not in the video: 8 s on air, a picture, 0 in the video -> 0, not_in_video, NOT counted (listed).
+    const p2 = await phone(plus(20 * MIN), plus(20 * MIN + 8 * SEC));
+    await phoneProof(r.auth.orgId, session, p2.momentId, { inVideoMs: 0, onAirMs: 8 * SEC, image: true });
+    // P3 before the broadcast went live: 09:59:40 to 09:59:48 -> nothing inside the window, 0, unproven, NOT counted.
+    const p3 = await phone(plus(-20 * SEC), plus(-12 * SEC));
+    // P4 no proof: 6 s inside the window -> 6 s, unproven, counted.
+    const p4 = await phone(plus(30 * MIN), plus(30 * MIN + 6 * SEC));
+    // C1 a compositor showing in the same period: 8 s, compositor, counted.
+    const c1 = await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: plus(40 * MIN), end: plus(40 * MIN + 8 * SEC) });
+    const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });
+    return { r, session, l, p1, p1Path: p1Path!, p2, p3, p4, c1 };
+  }
+
+  it("a not-in-video showing is listed, labelled, and counts neither time nor a showing; a phone row trimmed to nothing is uncounted; showingsTotal counts every row in scope, timesShown only the counted", async () => {
+    const x = await seeded();
+    const got = must(await sponsorReport(x.l.token, NOW));
+    const want: [string, string, number][] = [
+      [x.p1.id, "proven", 5 * SEC],
+      [x.p2.id, "not_in_video", 0],
+      [x.p3.id, "unproven", 0],
+      [x.p4.id, "unproven", 6 * SEC],
+      [x.c1.id, "compositor", 8 * SEC],
+    ];
+    expect(numbersOf(got), "counted: P1, P4, C1; time 5 + 6 + 8 s").toEqual({ timesShown: 3, onScreenMs: 19 * SEC });
+    expect(got.showingsTotal, "listed: all five").toBe(5);
+    let checked = 0;
+    for (const [id, verdict, ms] of want) {
+      const s = got.showings.find((y) => y.airingId === id);
+      expect(s, `${verdict} is listed`).toBeDefined();
+      expect([s!.verdict, s!.onScreenMs], id).toEqual([verdict, ms]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(got.showings).toHaveLength(5);
+  });
+
+  it("the token report shows a phone proof's picture as a signed url, never its path (storage faked at the signing boundary, D19)", async () => {
+    const x = await seeded();
+    const got = must(await sponsorReport(x.l.token, NOW));
+    const proven = got.showings.find((y) => y.airingId === x.p1.id)!;
+    expect(signs.calls.map((c) => c.path), "the proven proof's picture is among the signed").toContain(x.p1Path);
+    expect(signs.calls.every((c) => c.orgId === x.r.auth.orgId && c.ttl <= SIGNED_READ_MAX_TTL_SEC)).toBe(true);
+    expect(proven.frameUrl).toMatch(/^https:\/\/storage\.test\/signed\/\d+\?sig=/);
+    expect(got.showings.find((y) => y.airingId === x.p4.id)!.frameUrl, "no proof: the placeholder").toBeNull();
+    expect(JSON.stringify(got), "the path is nowhere in the answer").not.toContain(x.p1Path);
+  });
+
+  it("a second call reads the same (each signed url fresh, the same showings framed), and a link over a day with none of them reads zeros and no showing", async () => {
+    const x = await seeded();
+    // A signed url carries a fresh signature per read, so the comparison is of everything else and of which cards are framed.
+    const stable = (r: SponsorReport) => ({ ...r, showings: r.showings.map((s) => ({ ...s, frameUrl: s.frameUrl !== null })) });
+    const once = must(await sponsorReport(x.l.token, NOW));
+    expect(stable(must(await sponsorReport(x.l.token, NOW)))).toEqual(stable(once));
+    const before = await link(x.r, { from: "2026-06-01", to: "2026-06-01" });
+    const empty = must(await sponsorReport(before.token, NOW));
+    expect({ ...numbersOf(empty), showingsTotal: empty.showingsTotal, showings: empty.showings }).toEqual({ timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] });
   });
 });
 
@@ -514,14 +681,17 @@ describe.skipIf(!HAS_DB)("S14: a deleted sponsor", () => {
   it("its links cascade with it, so its report is the opaque null - and its airings survive, unread by any link", async () => {
     const r = await rig();
     await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, start: at("2026-06-02T10:00:00.000Z"), end: at("2026-06-02T10:00:08.000Z") });
+    // Mid-period, a phone showing too (T6): 6 s inside its broadcast, so both count before the delete.
+    const session = await sessionOn(r.auth.orgId, r.a.fixtureId, { liveAt: at("2026-06-03T10:00:00.000Z"), endedAt: at("2026-06-03T11:00:00.000Z") });
+    await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: r.a.fixtureId, sessionId: session, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: at("2026-06-03T10:10:00.000Z"), end: at("2026-06-03T10:10:06.000Z") });
     const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });
-    expect(must(await sponsorReport(l.token, NOW)).timesShown).toBe(1);
+    expect(numbersOf(must(await sponsorReport(l.token, NOW)))).toEqual({ timesShown: 2, onScreenMs: 14 * SEC });
 
     await deleteSponsor(r.auth, r.sponsorId);
     const [left] = await sql<{ n: number }[]>`select count(*)::int as n from sponsor_report_links where id = ${l.id}`;
     expect(left!.n, "premise: V492's cascade took the link").toBe(0);
     const [kept] = await sql<{ n: number }[]>`select count(*)::int as n from sponsor_airings where org_id = ${r.auth.orgId} and sponsor_id is null`;
-    expect(kept!.n, "the airing kept its row, sponsor set null (R16)").toBe(1);
+    expect(kept!.n, "both airings kept their rows, sponsor set null (R16)").toBe(2);
     expect(await sponsorReport(l.token, NOW)).toBeNull();
   });
 });
@@ -531,8 +701,8 @@ describe.skipIf(!HAS_DB)("S14: empty", () => {
     const r = await rig();
     const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });
     const got = must(await sponsorReport(l.token, NOW));
-    expect({ ...numbersOf(got), streamVisits: got.streamVisits, viewerImpressions: got.viewerImpressions, showings: got.showings }).toEqual({
-      timesShown: 0, onScreenMs: 0, streamVisits: 0, viewerImpressions: null, showings: [],
+    expect({ ...numbersOf(got), showingsTotal: got.showingsTotal, streamVisits: got.streamVisits, viewerImpressions: got.viewerImpressions, showings: got.showings }).toEqual({
+      timesShown: 0, onScreenMs: 0, showingsTotal: 0, streamVisits: 0, viewerImpressions: null, showings: [],
     });
     expect(await sponsorReport(l.token, NOW)).toEqual(got);
   });
@@ -553,6 +723,7 @@ describe.skipIf(!HAS_DB)("S14: the list", () => {
     const got = must(await sponsorReport(l.token, NOW));
     expect(numbersOf(got)).toEqual(expectedFor(seeded, () => true));
     expect(got.timesShown).toBe(total);
+    expect(got.showingsTotal, "every row in scope, not only the listed").toBe(total);
     expect(got.showings).toHaveLength(REPORT_SHOWINGS_MAX);
     const want = seeded.map((a) => a.start.toISOString()).sort().reverse().slice(0, REPORT_SHOWINGS_MAX);
     expect(got.showings.map((s) => s.startedAt)).toEqual(want);
@@ -564,11 +735,15 @@ describe.skipIf(!HAS_DB)("S14: tenancy", () => {
     const r = await rig();
     const { auth: other } = await seedOrg("pro");
     await airing(r.auth.orgId, { orgId: other.orgId, sponsorId: r.sponsorId, fixtureId: null, start: at("2026-06-02T10:00:00.000Z"), end: at("2026-06-02T10:00:30.000Z") });
+    // T6: and a phone row of the other org, credited THERE (its own broadcast, live), naming this sponsor's id.
+    const theirs = await match(other, ["Eve Ray", "Fin Low"]);
+    const theirSession = await sessionOn(other.orgId, theirs.fixtureId, { liveAt: at("2026-06-02T09:00:00.000Z"), endedAt: at("2026-06-02T12:00:00.000Z") });
+    await airing(r.auth.orgId, { orgId: other.orgId, sponsorId: r.sponsorId, fixtureId: theirs.fixtureId, sessionId: theirSession, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: at("2026-06-02T10:30:00.000Z"), end: at("2026-06-02T10:30:06.000Z") });
     await click(other.orgId, { sponsorId: r.sponsorId, fixtureId: null, source: "stream", at: at("2026-06-02T10:01:00.000Z") });
     await airing(r.auth.orgId, { sponsorId: r.sponsorId, fixtureId: null, start: at("2026-06-03T10:00:00.000Z"), end: at("2026-06-03T10:00:08.000Z") });
     const l = await link(r, { from: "2026-06-01", to: "2026-06-30" });
     const got = must(await sponsorReport(l.token, NOW));
-    expect({ ...numbersOf(got), streamVisits: got.streamVisits }).toEqual({ timesShown: 1, onScreenMs: 8 * SEC, streamVisits: 0 });
+    expect({ ...numbersOf(got), streamVisits: got.streamVisits, showingsTotal: got.showingsTotal }).toEqual({ timesShown: 1, onScreenMs: 8 * SEC, streamVisits: 0, showingsTotal: 1 });
   });
 
   it("a link row naming ANOTHER org's sponsor or competition opens nothing (the lookup's own org checks), its own-org twin does", async () => {

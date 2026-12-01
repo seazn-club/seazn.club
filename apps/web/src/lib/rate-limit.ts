@@ -191,6 +191,15 @@ export const CAPTURE_START_LIMIT: RateLimitConfig = { max: 6, windowSeconds: 60 
  *  route spends this INSTEAD of CAPTURE_CODE_LIMIT, so a Send never pushes a live phone's beats into 429. Fails open as
  *  the other capture budgets do. */
 export const CAPTURE_RECORD_LIMIT: RateLimitConfig = { max: 10, windowSeconds: 3600 };
+/** Sponsor airtime (capture spec 2026-11-30 §6.1, web plan D10): the overlay page's airing reports, per phone key — 1 200
+ *  requests an hour (a page batches its cards; this bounds a stuck retry loop). Spent only AFTER the key and session are
+ *  accepted, so a dead key's page is answered 401 forever, never 429. Fail-open, as the capture budgets are. The
+ *  per-session START budget beside it is `OVERLAY_AIRING_START_LIMIT` (server/sponsors/phone-airings.ts). */
+export const OVERLAY_AIRING_LIMIT: RateLimitConfig = { max: 1200, windowSeconds: 3600 };
+/** Sponsor airtime (capture spec 2026-11-30 §6.2.1; web plan T5): the phone's sponsor proofs, 240 an hour per code, in a
+ *  bucket of its OWN — the proof route spends this INSTEAD of CAPTURE_CODE_LIMIT, as the records route does, so a burst of
+ *  proofs after a reconnect never pushes a live phone's beats into 429. Fails open as the other capture budgets do. */
+export const CAPTURE_SPONSOR_PROOF_LIMIT: RateLimitConfig = { max: 240, windowSeconds: 3600 };
 
 /**
  * The tracked sponsor redirect's MISSES (`/s/[key]` 404s), per client IP (R4 S10 fix round 1, I3). A stream short code

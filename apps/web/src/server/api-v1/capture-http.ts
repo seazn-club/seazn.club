@@ -10,16 +10,19 @@ import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import { HttpError, handler } from "@/lib/http";
 import { log } from "@/server/logger";
-import { CAPTURE_CODE_LIMIT, CAPTURE_FAIL_LIMIT, CAPTURE_RECORD_LIMIT, CAPTURE_START_LIMIT, rateLimit } from "@/lib/rate-limit";
+import { CAPTURE_CODE_LIMIT, CAPTURE_FAIL_LIMIT, CAPTURE_RECORD_LIMIT, CAPTURE_SPONSOR_PROOF_LIMIT, CAPTURE_START_LIMIT, rateLimit } from "@/lib/rate-limit";
 import { normaliseCode } from "@/server/relay/domain/stream-code";
-import type { CaptureRecordRefusalCode, CaptureRefusalCode } from "./capture-schemas";
+import type { CaptureRecordRefusalCode, CaptureRefusalCode, CaptureSponsorProofRefusalCode } from "./capture-schemas";
+import type { OverlayAiringRefusalCode } from "./schemas";
 import { clientIp, limiterSubject } from "@/lib/client-ip";
 
 export class CaptureRefusalError extends Error {
   constructor(
     readonly status: number,
-    /** The shared capture words, or the record route's own twin (Q2: `too_large` stays out of the shared list). */
-    readonly code: CaptureRefusalCode | CaptureRecordRefusalCode,
+    /** The shared capture words, the record route's own twin (Q2: `too_large` stays out of the shared list), the overlay
+     *  page's airing route's (`overlay-airing.v1`, sponsor airtime T4), or the sponsor proof route's
+     *  (`capture-sponsor-proof.v1`, sponsor airtime T5). */
+    readonly code: CaptureRefusalCode | CaptureRecordRefusalCode | OverlayAiringRefusalCode | CaptureSponsorProofRefusalCode,
     message: string,
     /** Only `already_live` carries extras on the wire (`{sid, startedBy}`, contract R5). */
     readonly extras?: Record<string, unknown>,
@@ -84,11 +87,15 @@ export async function captureRoute(fn: () => Promise<Response>): Promise<Respons
 
 /** A17: the capture Bearer. A missing header and a malformed one ("Bearer" with no token, another scheme, extra parts)
  *  all throw `codeEnded()` — the same body as a wrong tok or an ended code, so the wire never tells them apart. NOT
- *  relay/bearer.ts's `bearerOf`, which answers `HttpError(401, …, "RELAY_TOKEN_INVALID")`. */
+ *  relay/bearer.ts's `bearerOf`, which answers `HttpError(401, …, "RELAY_TOKEN_INVALID")`.
+ *
+ *  `refusal` is what a missing or malformed Bearer throws: the capture routes keep the default; the overlay page's airing
+ *  route (`overlay-airing.v1`, sponsor airtime T4) passes its own `unauthorized`. One reader either way, and the route-tree
+ *  sweep (turnstile-gate.test.ts) recognises a handler that calls it as sitting behind a Bearer door. */
 const BEARER = /^Bearer ([^\s]+)$/;
-export function captureBearer(req: Request): string {
+export function captureBearer(req: Request, refusal: () => CaptureRefusalError = codeEnded): string {
   const m = BEARER.exec(req.headers.get("authorization") ?? "");
-  if (!m) throw codeEnded();
+  if (!m) throw refusal();
   return m[1]!;
 }
 
@@ -96,9 +103,10 @@ export function captureBearer(req: Request): string {
  * The rate-limit identity of the caller's CREDENTIAL (B6 re-review R-1): the first 16 hex characters of sha256 of the
  * Bearer token — "" (one shared bucket, every caller in it fails) when there is no well-formed Bearer. It only names a
  * Redis counter: it is never logged, never put on the wire, and the limiter's 429 carries a fixed message. It is not
- * a check of the tok — that stays the use-case's one constant-time compare.
+ * a check of the tok — that stays the use-case's one constant-time compare. Exported for the overlay page's airing route
+ * (sponsor airtime T4), whose per-key bucket it names the same way.
  */
-function credentialKeyOf(req: Request): string {
+export function credentialKeyOf(req: Request): string {
   return createHash("sha256").update(BEARER.exec(req.headers.get("authorization") ?? "")?.[1] ?? "").digest("hex").slice(0, 16);
 }
 
@@ -119,7 +127,8 @@ export function limiterSubjectOf(req: Request): string {
 /**
  * A phone route with its rate limits (§10.4, amended §17.4), inside `captureRoute`, in this order:
  *  1. the code's own budget is spent — ONE budget across the phone routes — and a start spends its own on top; the
- *     records route (spec 2026-10-12 §8) spends its own hourly `capture-record:` bucket INSTEAD of the code's. Only a
+ *     records route (spec 2026-10-12 §8) spends its own hourly `capture-record:` bucket INSTEAD of the code's, and the
+ *     sponsor proof route (sponsor airtime §6.2.1) its own hourly `capture-sponsor-proof:` bucket the same way. Only a
  *     well-formed code has a budget (a malformed one is the use-case's 404, read from nothing). Both are keyed on the
  *     code AND the caller's credential (`credentialKeyOf`, B6 re-review R-1): a code has one tok, so for every real
  *     caller this is exactly §10.4's "per code", while a wrong tok spends only its own throwaway bucket — a flood that
@@ -134,7 +143,7 @@ export function limiterSubjectOf(req: Request): string {
  * Every 429 is the bare `{code: rate_limited, message}` with `Retry-After` = the window's true remaining seconds.
  */
 export async function capturePhoneRoute(
-  req: Request, rawCode: string, route: "get" | "beats" | "start" | "scoring-link" | "records", fn: () => Promise<Response>,
+  req: Request, rawCode: string, route: "get" | "beats" | "start" | "scoring-link" | "records" | "sponsor-proofs", fn: () => Promise<Response>,
 ): Promise<Response> {
   return captureRoute(async () => {
     const code = normaliseCode(rawCode);
@@ -143,6 +152,7 @@ export async function capturePhoneRoute(
       // Spec 2026-10-12 §8: a record spends its OWN hourly bucket INSTEAD of the code's, so a Send never pushes a live
       // phone's beats into 429; every other route keeps the shared budget exactly as before.
       if (route === "records") await rateLimit(`capture-record:${code}:${who}`, CAPTURE_RECORD_LIMIT);
+      else if (route === "sponsor-proofs") await rateLimit(`capture-sponsor-proof:${code}:${who}`, CAPTURE_SPONSOR_PROOF_LIMIT);
       else await rateLimit(`capture-code:${code}:${who}`, CAPTURE_CODE_LIMIT);
       if (route === "start") await rateLimit(`capture-start:${code}:${who}`, CAPTURE_START_LIMIT);
     }

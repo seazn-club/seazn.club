@@ -95,6 +95,11 @@
         "scheme": "bearer",
         "description": "Capture QR v2 (§6.3): the phone's Bearer is the stream code's `tok` from the QR — accepted ONLY by the `capture` routes of ITS code. Unknown, wrong, ended or missing → 401 code_ended (one body)."
       },
+      "phoneOverlayKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Sponsor airtime: the phone's overlay key, derived from the stream code (or court code) the phone was paired by and dead with it — accepted ONLY by the overlay page's airing route for that code's fixtures. Unknown, wrong, ended or missing → 401 unauthorized."
+      },
       "deviceLink": {
         "type": "http",
         "scheme": "bearer",
@@ -70700,6 +70705,486 @@
         ]
       }
     },
+    "/api/v1/capture/codes/{code}/sponsor-proofs": {
+      "post": {
+        "summary": "The phone's proof that a sponsor card was in its video (Bearer: the stream code's tok, never an API key; sponsor airtime spec 2026-11-30 §6.2, capture-sponsor-proof.v1). ONE proof per request, the body strict JSON of at most 90112 bytes, read under that cap before it is parsed. Served by the record rule: an active or finishing code, an ended one while the broadcast it opened before the end is still open, and for 24 h after. 201 {result: stored}: stored, its times and, when image is not null, its picture. 200 {result: resent}: a proof for this (sid, momentId) is already stored and stands — the first proof stands, this one is stored nowhere. Refusals, in the order they are checked: 401 code_ended; 404 not_a_stream_code (a malformed code); 413 too_large (the body); 422 invalid (not JSON, or not the schema); 400 invalid_item (inVideoMs greater than onAirMs); 422 invalid (capturedAt more than 10 minutes ahead of the server's clock, or before 1970; behind is accepted); 404 no_session (the sid is no broadcast paired through this code — another code's answers the same — or one whose phone does not draw the score graphics: a composed one's compositor proves its own showings); 410 too_late (the broadcast ended more than 30 minutes ago); 400 invalid_moment (the moment id names no sponsor airing: a break kind the engine declares or a carousel scene); 413 too_large (the picture decodes to more than 65536 bytes); 415 not_jpeg (no JPEG start-of-image, no frame header, or a frame header too short to hold its size); 422 invalid (the frame header says wider than 640 or taller than 360, or 0); 429 rate_limited with Retry-After (240 proofs an hour per code, a bucket of its own); 503 unavailable (the picture store failed: nothing is kept, so the retry stores). Every 4xx but 429 is final; a 429 and a 5xx may be retried. Served private, no-store. The tok and the picture are never logged",
+        "tags": [
+          "capture"
+        ],
+        "x-required-scope": "none",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-hjkmnp-tv-z]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "momentId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9:._-]{1,80}$"
+                  },
+                  "capturedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "inVideoAtCapture": {
+                    "type": "boolean"
+                  },
+                  "onAirMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 60000
+                  },
+                  "inVideoMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 60000
+                  },
+                  "image": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+                        "contentEncoding": "base64",
+                        "contentMediaType": "image/jpeg"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "sid",
+                  "momentId",
+                  "capturedAt",
+                  "inVideoAtCapture",
+                  "onAirMs",
+                  "inVideoMs",
+                  "image"
+                ],
+                "additionalProperties": false,
+                "examples": [
+                  {
+                    "sid": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "momentId": "43:sponsor.over_end",
+                    "capturedAt": "2026-08-01T09:00:10Z",
+                    "inVideoAtCapture": true,
+                    "onAirMs": 8000,
+                    "inVideoMs": 6000,
+                    "image": null
+                  }
+                ]
+              },
+              "example": {
+                "sid": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                "momentId": "43:sponsor.over_end",
+                "capturedAt": "2026-08-01T09:00:10Z",
+                "inVideoAtCapture": true,
+                "onAirMs": 8000,
+                "inVideoMs": 6000,
+                "image": null
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "const": "resent"
+                    }
+                  },
+                  "required": [
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "result": "resent"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "const": "stored"
+                    }
+                  },
+                  "required": [
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "result": "stored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "code_ended",
+                        "not_a_stream_code",
+                        "invalid_moment",
+                        "invalid_item",
+                        "no_session",
+                        "too_late",
+                        "too_large",
+                        "not_jpeg",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "captureTok": []
+          }
+        ]
+      }
+    },
     "/api/v1/capture/codes/{code}/scoring-link": {
       "post": {
         "summary": "The match's Remote scoring link (Bearer: the stream code's tok), body {phone}, for the slot's CURRENT phone, with or without a session (capture QR v2 §6.3.5, W27). Returns the match's live scoring link, or creates one — it never removes or replaces an existing link, so a repeat call returns the same url. 200 {url} (https, /score/, the link's secret: a credential, never logged). 409 replaced (not the current phone), 409 match_finished (the match is finalized or cancelled; nothing written), 503 unavailable (scoring links not configured on this server). 401 code_ended (an ended code serves nothing here), 404 not_a_stream_code, 422 invalid, 429 rate_limited with Retry-After (the code's budget, then the console's per-IP mint budget). Served private, no-store. Never 410",
@@ -115012,6 +115497,334 @@
           }
         },
         "security": []
+      }
+    },
+    "/api/v1/public/fixtures/{id}/overlay/airings": {
+      "post": {
+        "summary": "The phone's overlay page reports the sponsor cards it showed (Bearer: the phone's overlay key, never an API key and never a query parameter; sponsor airtime, overlay-airing.v1). The envelope is strict, {items: [1 to 16]}, the body at most 16384 bytes; each item is the compositor beat's sponsor start or end, parsed alone, and an item that fails its parse, names no sponsor moment (a declared break kind or a carousel scene), or is a start whose source or breakKind disagrees with its moment id (source scene exactly for a carousel id; a break card's breakKind the one its id names) is refused invalid_item while the rest are written. The session is the fixture's phone session paired through the key's code, active or ended within 10 minutes; a composed session takes none. 200 the bare {written, refused, why}: why holds one word per refused item, the route's invalid_item refusals first, then the writer's, each in item order; a re-sent item is neither written nor refused. 401 unauthorized (no Bearer, a key that reads no active code of the fixture), 404 no_session, 413 too_large, 422 invalid (the envelope only), 429 rate_limited with Retry-After — 1 200 requests an hour per key, spent only after the key and session are accepted (a dead key is 401, never 429), and a per-session budget of new starts in 10 minutes, spent once per start written inside the write (past it, nothing of the batch is written) — 503 unavailable. The page drops a batch on every 4xx but 429, and retries a 429 and a 5xx. Served private, no-store",
+        "tags": [
+          "public"
+        ],
+        "x-required-scope": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {}
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false,
+                "examples": [
+                  {
+                    "items": [
+                      {
+                        "kind": "start",
+                        "momentId": "scene:starting:1",
+                        "cardId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "style": "banner",
+                        "source": "scene",
+                        "breakKind": null,
+                        "at": "2026-08-01T09:00:00Z"
+                      },
+                      {
+                        "kind": "end",
+                        "momentId": "scene:starting:1",
+                        "at": "2026-08-01T09:00:08Z",
+                        "cutShort": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "items": [
+                  {
+                    "kind": "start",
+                    "momentId": "scene:starting:1",
+                    "cardId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "style": "banner",
+                    "source": "scene",
+                    "breakKind": null,
+                    "at": "2026-08-01T09:00:00Z"
+                  },
+                  {
+                    "kind": "end",
+                    "momentId": "scene:starting:1",
+                    "at": "2026-08-01T09:00:08Z",
+                    "cutShort": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "written": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "refused": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "why": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "nul_byte",
+                          "clock_skew",
+                          "foreign_fixture",
+                          "card_not_sponsor",
+                          "sponsor_gone",
+                          "foreign_sponsor",
+                          "another_card",
+                          "no_start",
+                          "end_before_start",
+                          "invalid_item"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "written",
+                    "refused",
+                    "why"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "written": 0,
+                  "refused": 0,
+                  "why": [
+                    "nul_byte"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "phoneOverlayKey": []
+          }
+        ]
       }
     },
     "/api/v1/public/fixtures/{id}/overlay": {

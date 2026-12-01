@@ -3,8 +3,16 @@
 // this file seeds (the seeded start/end instants, summed here in JS), never a figure read back from `sponsorOverview`.
 //
 // THE RULEBOOK (controller addenda 2026-11-01; spec §5.1):
-//   - Times shown  = count of airings in the period, scene airings included, OPEN ones (ended_at null) included.
-//   - On screen    = Σ (ended_at − started_at) over CLOSED airings; an open airing adds nothing. S14 reads the same rule.
+//   - Every number reads the ONE credited view (`sponsor_airings_credited`, V566; sponsor airtime plan T6, rule table T3):
+//   - Times shown  = the period's COUNTED showings (`counts_as_shown`): every compositor airing, scene airings and OPEN ones
+//                    included, and a phone airing only when it credits time (in its broadcast, and in the video).
+//   - On screen    = Σ `credited_ms`: a compositor airing its whole span (never below 0); a phone airing its span inside its
+//                    broadcast's live window, at most its proof's time in the video, 0 when not in the video. An OPEN airing
+//                    counts its elapsed time to the DATABASE's now(), at most its hold; with no hold it adds nothing (P5).
+//                    S14 reads the same rule.
+//   - Listing (D18): an ARCHIVED sponsor is listed only while it has a COUNTED showing or a click in the period, and a
+//                    DELETED sponsor's row exists only for counted showings - a period whose only showing was not in the
+//                    video lists neither (an uncounted row credits 0, so no sum moves).
 //   - Link clicks  = count(*) of `sponsor_clicks` in the period, every source (stream, match, site, unknown). Never
 //                    `sponsors.click_count`.
 //   - Viewer impressions / peak viewers = null in PR A (Y1 fills them).
@@ -18,7 +26,10 @@
 //   seeded period sums ................................ "sums"
 //   both period bounds, both tables ................... "the bounds"
 //   relative to `now` ................................. "now, not the clock"
-//   an open airing ..................................... "open airings"
+//   an open airing, with its hold and with none ........ "open airings"
+//   phone rows: not in the video, trimmed to nothing ... "phone rows"
+//   an archived / a deleted sponsor with only uncounted
+//     showings, then a counted one (D18) ............... "D18"
 //   an end before its start (no writer makes one) ...... "an inverted row"
 //   a deleted sponsor .................................. "Review Focus 4"
 //   one competition ................................... "competition"
@@ -34,7 +45,8 @@
 //   K1  lower bound   `${col} >= ${from}` -> `${col} > ${from}`            -> "the bounds: a row exactly at `from` counts"
 //   K2  upper bound   `${col} < ${to}`    -> `${col} <= ${to}`             -> "the bounds: a row exactly at `to` does not"
 //   K3  no lower bound  drop `${col} >= ${from} and`                       -> "sums" (the day-before click and airing)
-//   K4  open airing   `a.ended_at` -> `coalesce(a.ended_at, ${now})`       -> "open airings"
+//   K4  (retired by T6: the open-row rule is the view's now, pinned in airtime-credited-view.test.ts O1-O4; "open airings"
+//       below reads it through the Overview)
 //   K5  clamp         drop `greatest(…, 0)`                                 -> "an inverted row"
 //   K6  org check     drop `if (auth.orgId !== orgId)`                     -> "tenancy: another org's auth"
 //   K15 time period also filtered to a fixture (`and ${fixture} is not null`) -> "fix round 1 (m5)..."
@@ -51,9 +63,9 @@ import { CAROUSEL_INITIAL, carouselLines, carouselStep } from "@/components/over
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { divisionRig } from "@/server/usecases/__tests__/_rig";
-import { streamRig } from "@/server/relay/__tests__/_session-rig";
+import { rigTarget, rigUser, streamRig } from "@/server/relay/__tests__/_session-rig";
 import { deleteSponsor } from "@/server/usecases/sponsors";
-import { recordAirings } from "../airings";
+import { AIRING_HOLD_MS, recordAirings } from "../airings";
 import { recordClick, resolveSponsorLink } from "../clicks";
 import { mintShortCode } from "../short-codes";
 import { sponsorOverview, type SponsorOverviewRow, type SponsorPeriod } from "../report";
@@ -93,15 +105,45 @@ async function sponsorRow(orgId: string, name: string, o: { tier?: string; order
     values (${orgId}, ${name}, ${o.tier ?? "partner"}, ${o.order ?? 0}, ${o.competitionId ?? null}) returning id`;
   return row!.id;
 }
-interface SeededAiring { sponsorId: string | null; name: string; fixtureId?: string | null; start: Date; end: Date | null; source?: "rotation" | "scene" | "operator" }
-async function airing(orgId: string, a: SeededAiring): Promise<void> {
+interface SeededAiring {
+  sponsorId: string | null; name: string; fixtureId?: string | null; start: Date; end: Date | null; source?: "rotation" | "scene" | "operator";
+  /** V566: a phone airing names its session (the live window it is trimmed to); `holdMs` null = written before V566. */
+  writer?: "compositor" | "phone"; sessionId?: string | null; holdMs?: number | null;
+}
+async function airing(orgId: string, a: SeededAiring): Promise<string> {
   const source = a.source ?? "rotation";
+  const momentId = `m-${randomUUID()}`;
   await sql`
     insert into sponsor_airings (org_id, sponsor_id, sponsor_name, fixture_id, session_id, moment_id, source, break_kind, style,
-                                 started_at, ended_at)
-    values (${orgId}, ${a.sponsorId}, ${a.name}, ${a.fixtureId ?? null}, ${null}, ${`m-${randomUUID()}`}, ${source},
-            ${source === "scene" ? null : "over_end"}, ${source === "scene" ? "banner" : "lower_third"}, ${a.start}, ${a.end})`;
+                                 started_at, ended_at, writer, hold_ms)
+    values (${orgId}, ${a.sponsorId}, ${a.name}, ${a.fixtureId ?? null}, ${a.sessionId ?? null}, ${momentId}, ${source},
+            ${source === "scene" ? null : "over_end"}, ${source === "scene" ? "banner" : "lower_third"}, ${a.start}, ${a.end},
+            ${a.writer ?? "compositor"}, ${a.holdMs ?? null})`;
+  return momentId;
 }
+/** A phone's proof for an airing (V566's phone frame; `image` stores a picture's path). */
+async function phoneProof(orgId: string, sessionId: string, momentId: string, p: { inVideoMs: number; onAirMs: number; image: boolean }): Promise<void> {
+  await sql`
+    insert into sponsor_airing_frames (session_id, moment_id, org_id, path, kind, captured_at, in_video_at_capture, on_air_ms, in_video_ms)
+    values (${sessionId}, ${momentId}, ${orgId}, ${p.image ? `${orgId}/${sessionId}/${randomUUID()}.jpg` : null}, 'phone', now(),
+            ${p.inVideoMs > 0}, ${p.onAirMs}, ${p.inVideoMs})`;
+}
+/** A broadcast of one of the org's fixtures, live over `[liveAt, endedAt)` (V566's live window). */
+async function broadcast(auth: AuthCtx, liveAt: Date, endedAt: Date | null): Promise<{ sessionId: string; fixtureId: string }> {
+  const { fixtureId } = await competitionWithFixture(auth);
+  const targetId = await rigTarget(auth.orgId);
+  const createdBy = await rigUser();
+  const [s] = await sql<{ id: string }[]>`
+    insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, created_by, sport_key, competition_id, division_id,
+                                         entitlement_via_override, live_at, ended_at)
+    select f.id, ${auth.orgId}, 'passthrough', ${endedAt === null ? "live" : "completed"}, ${targetId}, ${createdBy}, d.sport_key,
+           d.competition_id, f.division_id, true, ${liveAt}, ${endedAt}
+      from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}
+    returning id`;
+  return { sessionId: s!.id, fixtureId };
+}
+/** The database's own clock (D13: the view measures open rows to it). */
+const dbNow = async () => (await sql<{ t: Date }[]>`select now() as t`)[0]!.t;
 interface SeededClick { sponsorId: string; fixtureId?: string | null; source?: "stream" | "match" | "site" | "unknown"; at: Date }
 async function click(orgId: string, c: SeededClick): Promise<void> {
   await sql`
@@ -230,14 +272,35 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     expect(await read("2026-06-14T23:59:59.999Z"), "the day before: not yet in it").toEqual({ timesShown: 0, onScreenMs: 0, linkClicks: 0 });
   });
 
-  it("open airings: an airing with no end counts in Times shown and adds NOTHING to On screen (S14's rule too)", async () => {
+  // T6 (m8, D13): an open row is measured to the DATABASE's now(), so it is dated from `select now()` and read for the period
+  // around it; the hold is the declaration, never a typed 8 000.
+  it("open airings: an open airing with its hold counts its elapsed time, at most the hold", async () => {
     const auth = await org();
     const sponsorId = await sponsorRow(auth.orgId, "Open Ltd");
-    const closed: SeededAiring = { sponsorId, name: "Open Ltd", start: at("2026-06-10T10:00:00.000Z"), end: at("2026-06-10T10:00:15.000Z") };
-    const open: SeededAiring = { sponsorId, name: "Open Ltd", start: at("2026-06-10T11:00:00.000Z"), end: null };
+    const hold = AIRING_HOLD_MS.lower_third;
+    expect(hold, "premise: 3 s is inside the hold, 20 s past it").toBeGreaterThan(3 * SEC);
+    expect(hold).toBeLessThan(20 * SEC);
+    const t0 = await dbNow();
+    await airing(auth.orgId, { sponsorId, name: "Open Ltd", start: new Date(t0.getTime() - 60 * SEC), end: new Date(t0.getTime() - 45 * SEC) });
+    await airing(auth.orgId, { sponsorId, name: "Open Ltd", start: new Date(t0.getTime() - 20 * SEC), end: null, holdMs: hold });
+    await airing(auth.orgId, { sponsorId, name: "Open Ltd", start: new Date(t0.getTime() - 3 * SEC), end: null, holdMs: hold });
+    const row = byId(await sponsorOverview(auth, auth.orgId, LAST_30, t0), sponsorId);
+    const t1 = await dbNow();
+    expect(row.timesShown, "all three are showings").toBe(3);
+    // The closed 15 s, the past-hold row's whole hold, and the 3 s row's elapsed time (plus the clock's move, at most t1 − t0).
+    expect(row.onScreenMs).toBeGreaterThanOrEqual(15 * SEC + hold + 3 * SEC);
+    expect(row.onScreenMs).toBeLessThanOrEqual(15 * SEC + hold + 3 * SEC + (t1.getTime() - t0.getTime()) + 1);
+  });
+
+  it("open airings: an open airing with NO hold (written before V566) counts in Times shown and adds NOTHING to On screen (P5's guard; S14's rule too)", async () => {
+    const auth = await org();
+    const sponsorId = await sponsorRow(auth.orgId, "Open Ltd");
+    const t0 = await dbNow();
+    const closed: SeededAiring = { sponsorId, name: "Open Ltd", start: new Date(t0.getTime() - 60 * SEC), end: new Date(t0.getTime() - 45 * SEC) };
+    const open: SeededAiring = { sponsorId, name: "Open Ltd", start: new Date(t0.getTime() - 20 * SEC), end: null, holdMs: null };
     await airing(auth.orgId, closed);
     await airing(auth.orgId, open);
-    const row = byId(await sponsorOverview(auth, auth.orgId, LAST_30, NOW), sponsorId);
+    const row = byId(await sponsorOverview(auth, auth.orgId, LAST_30, t0), sponsorId);
     expect(row.timesShown, "both are showings").toBe(2);
     expect(row.onScreenMs, "only the closed one's 15 s").toBe(15_000);
   });
@@ -411,6 +474,81 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     expect(numbersOf(byId(await sponsorOverview(auth, auth.orgId, { kind: "competition", competitionId: b.competitionId }, NOW), wide))).toEqual({ timesShown: 1, onScreenMs: 15_000, linkClicks: 1 });
   });
 
+  // T6 with T3's rule table, worked by hand over the seeded instants (each row's comment). A broadcast live 10:00-11:00 UTC
+  // on 10 June 2026, inside Last 30 days for NOW.
+  it("phone rows: a not-in-video showing counts neither time nor a showing; a phone row trimmed to nothing is uncounted; a proven and an unproven one count their credit", async () => {
+    const auth = await org();
+    const sponsorId = await sponsorRow(auth.orgId, "Phone Ltd");
+    const LIVE = at("2026-06-10T10:00:00.000Z");
+    const plus = (ms: number) => new Date(LIVE.getTime() + ms);
+    const b = await broadcast(auth, LIVE, plus(3_600 * SEC));
+    const phone = (start: Date, end: Date) =>
+      airing(auth.orgId, { sponsorId, name: "Phone Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start, end });
+    const before = byId(await sponsorOverview(auth, auth.orgId, LAST_30, NOW), sponsorId);
+    expect(numbersOf(before), "the empty case first").toEqual({ timesShown: 0, onScreenMs: 0, linkClicks: 0 });
+    // Not in the video: 8 s on air, 0 in the video -> 0, not counted.
+    await phoneProof(auth.orgId, b.sessionId, await phone(plus(600 * SEC), plus(608 * SEC)), { inVideoMs: 0, onAirMs: 8 * SEC, image: true });
+    // Before the broadcast went live: 09:59:40-09:59:48 -> nothing inside the window, not counted.
+    await phone(plus(-20 * SEC), plus(-12 * SEC));
+    const uncounted = byId(await sponsorOverview(auth, auth.orgId, LAST_30, NOW), sponsorId);
+    expect(numbersOf(uncounted), "two phone showings, neither counted, nothing credited").toEqual({ timesShown: 0, onScreenMs: 0, linkClicks: 0 });
+    // Proven: 8 s on air, 5 s in the video -> 5 s. No proof: 6 s inside the window -> 6 s. Both count.
+    await phoneProof(auth.orgId, b.sessionId, await phone(plus(1_200 * SEC), plus(1_208 * SEC)), { inVideoMs: 5 * SEC, onAirMs: 8 * SEC, image: true });
+    await phone(plus(1_800 * SEC), plus(1_806 * SEC));
+    expect(numbersOf(byId(await sponsorOverview(auth, auth.orgId, LAST_30, NOW), sponsorId))).toEqual({ timesShown: 2, onScreenMs: 11 * SEC, linkClicks: 0 });
+  });
+
+  // D18 (plan review gap): an archived sponsor is listed while it has a COUNTED showing (or a click) in the period, and a
+  // deleted sponsor's row exists for counted showings only. A period whose only showing was not in the video is clutter.
+  it("D18: an archived sponsor whose only in-period showing is not in the video is not listed; with one counted showing it is", async () => {
+    const auth = await org();
+    const live = await sponsorRow(auth.orgId, "Live Ltd");
+    const archived = await sponsorRow(auth.orgId, "Archived Ltd");
+    const LIVE = at("2026-06-10T10:00:00.000Z");
+    const b = await broadcast(auth, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
+    const notInVideo = await airing(auth.orgId, { sponsorId: archived, name: "Archived Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 68 * SEC) });
+    await phoneProof(auth.orgId, b.sessionId, notInVideo, { inVideoMs: 0, onAirMs: 8 * SEC, image: false });
+    await sql`update sponsors set archived_at = now() where id = ${archived}`;
+    const ids = async () => (await sponsorOverview(auth, auth.orgId, LAST_30, NOW)).map((r) => r.sponsorId);
+    expect(await ids(), "only the live sponsor: the archived one's showing never counted").toEqual([live]);
+    await airing(auth.orgId, { sponsorId: archived, name: "Archived Ltd", start: at("2026-06-11T10:00:00.000Z"), end: at("2026-06-11T10:00:08.000Z") });
+    const rows = await sponsorOverview(auth, auth.orgId, LAST_30, NOW);
+    expect(rows.map((r) => r.sponsorId)).toEqual([live, archived]);
+    expect(byId(rows, archived)).toMatchObject({ archived: true, timesShown: 1, onScreenMs: 8 * SEC });
+  });
+
+  it("D18: a sponsor DELETED mid-period whose only showing was not in the video leaves no row; one deleted with a counted showing keeps its row, counting only that", async () => {
+    const auth = await org();
+    const LIVE = at("2026-06-10T10:00:00.000Z");
+    const b = await broadcast(auth, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
+    const onlyUncounted = await sponsorRow(auth.orgId, "Unseen Ltd");
+    const oneCounted = await sponsorRow(auth.orgId, "Seen Once Ltd");
+    const notInVideo = async (sponsorId: string, name: string, offsetSec: number) => {
+      const m = await airing(auth.orgId, { sponsorId, name, fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + offsetSec * SEC), end: new Date(LIVE.getTime() + (offsetSec + 8) * SEC) });
+      await phoneProof(auth.orgId, b.sessionId, m, { inVideoMs: 0, onAirMs: 8 * SEC, image: true });
+    };
+    await notInVideo(onlyUncounted, "Unseen Ltd", 60);
+    await notInVideo(oneCounted, "Seen Once Ltd", 120);
+    // Seen Once's one counted showing: a phone card 6 s inside the broadcast, no proof.
+    await airing(auth.orgId, { sponsorId: oneCounted, name: "Seen Once Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 300 * SEC), end: new Date(LIVE.getTime() + 306 * SEC) });
+    await deleteSponsor(auth, onlyUncounted);
+    await deleteSponsor(auth, oneCounted);
+    const rows = await sponsorOverview(auth, auth.orgId, LAST_30, NOW);
+    expect(rows.map((r) => [r.sponsorId, r.name, r.timesShown, r.onScreenMs, r.linkClicks])).toEqual([[null, "Seen Once Ltd", 1, 6 * SEC, null]]);
+  });
+
+  it("tenancy, phone rows: another org's phone row credited in ITS broadcast, naming this org's sponsor id, never reaches this org's Overview", async () => {
+    const a = await org();
+    const b = await org();
+    const sa = await sponsorRow(a.orgId, "A Sponsor");
+    await airing(a.orgId, { sponsorId: sa, name: "A Sponsor", start: at("2026-06-01T10:00:00.000Z"), end: at("2026-06-01T10:00:08.000Z") });
+    const LIVE = at("2026-06-10T10:00:00.000Z");
+    const theirs = await broadcast(b, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
+    await airing(b.orgId, { sponsorId: sa, name: "A Sponsor", fixtureId: theirs.fixtureId, sessionId: theirs.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 66 * SEC) });
+    expect(numbersOf(byId(await sponsorOverview(a, a.orgId, LAST_30, NOW), sa))).toEqual({ timesShown: 1, onScreenMs: 8 * SEC, linkClicks: 0 });
+    expect((await sponsorOverview(b, b.orgId, LAST_30, NOW)).filter((r) => r.sponsorId === null).map((r) => r.name), "org B: its own row, named by its snapshot, never A's sponsor").toEqual([]);
+  });
+
   it("empty: no sponsor => []; sponsors with no airings => every row reads zeros (viewers null); a second call reads the same", async () => {
     const auth = await org();
     expect(await sponsorOverview(auth, auth.orgId, THIS_YEAR, NOW), "no sponsor at all").toEqual([]);
@@ -455,10 +593,16 @@ describe.skipIf(!HAS_DB)("S13: the Overview's numbers", () => {
     const owner = await org();
     const sponsorId = await sponsorRow(owner.orgId, "Read Only Ltd");
     await airing(owner.orgId, { sponsorId, name: "Read Only Ltd", start: at("2026-06-01T10:00:00.000Z"), end: at("2026-06-01T10:00:08.000Z") });
+    // T6: a phone showing too (5 s proven inside its broadcast), so the viewer's read goes through the view's phone arm.
+    const LIVE = at("2026-06-10T10:00:00.000Z");
+    const b = await broadcast(owner, LIVE, new Date(LIVE.getTime() + 3_600 * SEC));
+    const m = await airing(owner.orgId, { sponsorId, name: "Read Only Ltd", fixtureId: b.fixtureId, sessionId: b.sessionId, writer: "phone", holdMs: AIRING_HOLD_MS.lower_third, start: new Date(LIVE.getTime() + 60 * SEC), end: new Date(LIVE.getTime() + 68 * SEC) });
+    await phoneProof(owner.orgId, b.sessionId, m, { inVideoMs: 5 * SEC, onAirMs: 8 * SEC, image: true });
     const viewer: AuthCtx = { ...owner, role: "viewer" };
     const asViewer = await sponsorOverview(viewer, owner.orgId, LAST_30, NOW);
     expect(asViewer).toEqual(await sponsorOverview(owner, owner.orgId, LAST_30, NOW));
     expect(asViewer.length).toBe(1);
+    expect(numbersOf(asViewer[0]!), "8 s compositor + 5 s proven phone").toEqual({ timesShown: 2, onScreenMs: 13 * SEC, linkClicks: 0 });
   });
 
   it("the seam: a REAL S10 stream click (minted code -> resolveSponsorLink -> recordClick) and a REAL S8 airing (the carousel's own lines -> RelayAiring -> recordAirings, start then end) are what the Overview reads", async () => {

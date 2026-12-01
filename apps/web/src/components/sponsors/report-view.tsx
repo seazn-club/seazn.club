@@ -9,11 +9,22 @@
 //
 // Long names (Review Focus 5): a showing's match is two lines (home; the join and away - final review S14 m2), each truncating
 // with `min-w-0` on every box down to it, the full label kept in `title`; the sponsor's own name WRAPS (`break-words`) - a report never cuts off the name of the company it is for.
-import type { CSSProperties } from "react";
+//
+// Sponsor airtime (web plan T6, D12; owner pick R69): a PHONE showing says what proves it - a text line UNDER its on-screen
+// time, an icon and the words, wrapping (never truncated, never a chip on the picture); a compositor showing says nothing,
+// its frame is its proof. The verdict is the credited view's word, read through `shownVerdict` only.
+//
+// The showings list is ONE component (`SponsorShowingsList`, web plan T7): this report draws it, and so does the organiser's
+// Showings panel in the hub (components/sponsors/showings-panel.tsx; owner pick R69 A), each in its own words (the empty line,
+// the picture's alt text) - and the panel withholds a deleted sponsor's pictures (owner ruling R66: no picture, no box), and
+// every picture from a reader who cannot manage sponsors (owner ruling R71: a neutral box saying who sees pictures). The
+// SERVER decides both (`sponsorShowings` signs nothing then); the list draws its word (`ShowingPictures`).
+import type { CSSProperties, ReactNode } from "react";
+import { CircleCheck, CircleMinus, EyeOff, type LucideIcon } from "lucide-react";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
 import { fmtNumber } from "@/lib/format";
-import { fmtOnScreen, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
+import { fmtOnScreen, type AiringVerdict, type ShowingPictures, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
 // The public day as the invoice prints it: English day-month-year ("2 Jun 2026"), never bare `en`'s US order (final re-review N3).
 import { invoiceDay } from "@/lib/sponsor-invoice";
 import { PrintButton } from "@/components/print-button";
@@ -58,33 +69,92 @@ export function matchLines(ui: Dict, match: SponsorReportShowing["match"]): [str
   return [match.home ?? tbd, t(ui, "sponsorReport.match.sides", { home: "", away: match.away ?? tbd }).trimStart()];
 }
 
-/** Two initials for a sponsor with no logo (the hub's tile rule): the first letters of the first two words. */
-function initials(name: string): string {
+/** A verdict a card says out loud: every one but the compositor's (plan D12). */
+export type ShownVerdict = Exclude<AiringVerdict, "compositor">;
+
+/** The verdict a showing's card says, or null for none - the ONE place it is decided, for the sponsor's report and the hub's
+ *  Showings panel alike. A compositor showing says none (its frame is its proof). An OPEN (on-air) showing says none either:
+ *  it reads only "Still being counted" until it closes, then its verdict (owner ruling R73, 2026-12-02) - the view's word
+ *  for an open row is only provisional. Every other phone showing says the view's word. */
+export function shownVerdict(s: Pick<SponsorReportShowing, "verdict" | "onScreenMs">): ShownVerdict | null {
+  if (s.verdict === "compositor") return null;
+  if (s.onScreenMs === null) return null;
+  return s.verdict;
+}
+
+/** What a showing's picture is, by its writer (T6 review I1): a compositor still is a frame of the BROADCAST; a phone proof's
+ *  picture is the phone's SCORE GRAPHICS alone, never a camera pixel (contract capture-sponsor-proof.v1, `image`). A verdict
+ *  other than the compositor's is a phone showing's. The alt text says which. */
+export type FrameKind = "broadcast" | "score";
+export function frameKindOf(s: Pick<SponsorReportShowing, "verdict">): FrameKind {
+  return s.verdict === "compositor" ? "broadcast" : "score";
+}
+
+/** The placeholder's words when a showing has no picture to draw (T6 review m3). A PROVEN showing had a picture by
+ *  definition (the view proves it by a stored one), so a missing url means it could not be shown right now - never "no
+ *  picture", which would contradict "Proven by a picture" beside it. Any other showing simply has none. */
+export function missingFrameMsg(s: Pick<SponsorReportShowing, "verdict">): "sponsorReport.frame.unavailable" | "sponsorReport.frame.missing" {
+  return s.verdict === "proven" ? "sponsorReport.frame.unavailable" : "sponsorReport.frame.missing";
+}
+
+/** Each verdict's words, icon and tone. Proven reads as the house's done-green; not in the video as its caution-amber (it is
+ *  listed but not counted); unproven stays quiet in the muted ink - no picture is a gap, not a fault. */
+const VERDICT_LINE: Record<ShownVerdict, { msg: string; Icon: LucideIcon; tone: string }> = {
+  proven: { msg: "sponsorReport.showing.verdict.proven", Icon: CircleCheck, tone: "text-emerald-700" },
+  unproven: { msg: "sponsorReport.showing.verdict.unproven", Icon: CircleMinus, tone: "text-ink-muted" },
+  not_in_video: { msg: "sponsorReport.showing.verdict.notInVideo", Icon: EyeOff, tone: "text-amber-800" },
+};
+
+function VerdictLine({ verdict, ui }: { verdict: ShownVerdict; ui: Dict }) {
+  const { msg, Icon, tone } = VERDICT_LINE[verdict];
+  return (
+    <p data-testid="report-verdict" data-verdict={verdict} className={`mt-1.5 flex min-w-0 items-start gap-1.5 text-xs leading-snug font-medium ${tone}`}>
+      <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" strokeWidth={2.25} />
+      <span className="min-w-0">{t(ui, msg)}</span>
+    </p>
+  );
+}
+
+/** Two initials for a sponsor with no logo (the hub's tile rule): the first letters of the first two words. The organiser's
+ *  Showings panel heads with the same tile. */
+export function sponsorInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return words.slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join("");
 }
 
-function Showing({ s, ui, locale }: { s: SponsorReportShowing; ui: Dict; locale: Locale }) {
+/** A picture's alt text from its match label and what it is (`frameKindOf`), in the reader's own words. */
+export type FrameAlt = (match: string, kind: FrameKind) => string;
+
+/** The box a card draws in place of its picture, its own pattern for both states: the report's placeholder (a picture that
+ *  cannot be shown, or none) and R71's neutral box for a reader who cannot manage sponsors. */
+const FRAME_BOX =
+  "grid aspect-video w-full place-items-center bg-accent-soft bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(124_58_237/0.06)_10px_20px)] px-4 text-center text-xs text-ink-muted";
+
+function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowing; ui: Dict; locale: Locale; pictures: ShowingPictures; frameAlt: FrameAlt }) {
   const match = matchLabel(ui, s.match);
   const lines = matchLines(ui, s.match);
+  const verdict = shownVerdict(s);
   return (
     <li data-testid="report-showing" className="min-w-0 break-inside-avoid">
       <figure className="min-w-0 overflow-hidden rounded-xl border border-accent-line bg-surface print:rounded-md">
-        {s.frameUrl !== null ? (
+        {pictures === "withheld" ? null : pictures === "managers" ? (
+          // R71: the reader cannot manage sponsors, so nothing was signed for them. Neutral words: who sees pictures, never
+          // whether this showing has one. A url handed in anyway is not drawn.
+          <div data-testid="report-frame-managers" className={FRAME_BOX}>
+            {t(ui, "sponsors.showings.managersOnly")}
+          </div>
+        ) : s.frameUrl !== null ? (
           // eslint-disable-next-line @next/next/no-img-element -- a short-lived SIGNED url to a private bucket: next/image would re-fetch it through the optimiser, which has no rule for it
           <img
             src={s.frameUrl}
-            alt={t(ui, "sponsorReport.frame.alt", { match })}
+            alt={frameAlt(match, frameKindOf(s))}
             loading="eager"
             referrerPolicy="no-referrer"
             className="block aspect-video w-full bg-court object-cover"
           />
         ) : (
-          <div
-            data-testid="report-frame-missing"
-            className="grid aspect-video w-full place-items-center bg-accent-soft bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(124_58_237/0.06)_10px_20px)] px-4 text-center text-xs text-ink-muted"
-          >
-            {t(ui, "sponsorReport.frame.missing")}
+          <div data-testid="report-frame-missing" className={FRAME_BOX}>
+            {t(ui, missingFrameMsg(s))}
           </div>
         )}
         <figcaption className="min-w-0 px-3 pt-2.5 pb-3">
@@ -107,7 +177,8 @@ function Showing({ s, ui, locale }: { s: SponsorReportShowing; ui: Dict; locale:
                 : t(ui, "sponsorReport.showing.onScreen", { duration: fmtOnScreen(locale, s.onScreenMs) })}
             </span>
           </p>
-          <p className="mt-0.5 text-xs text-ink-muted">
+          {verdict !== null ? <VerdictLine verdict={verdict} ui={ui} /> : null}
+          <p className={`${verdict !== null ? "mt-1" : "mt-0.5"} text-xs text-ink-muted`}>
             <time dateTime={s.startedAt}>{invoiceDay(locale, s.startedAt.slice(0, 10))}</time>
           </p>
         </figcaption>
@@ -116,11 +187,61 @@ function Showing({ s, ui, locale }: { s: SponsorReportShowing; ui: Dict; locale:
   );
 }
 
+/**
+ * The showings list, newest first: a heading row (the caller's heading - its level and words are the page's - and, when the
+ * period holds more showings than the list, "the latest N of M"), then the cards in one column on a phone, two from `sm`,
+ * three from `lg`; or, with no showing, the caller's empty line. `showingsTotal` counts every showing in scope, counted or
+ * not. Shared by the sponsor's report and the organiser's Showings panel (web plan T7).
+ */
+export function SponsorShowingsList({
+  heading,
+  showings,
+  showingsTotal,
+  emptyText,
+  frameAlt,
+  pictures,
+  ui,
+  locale,
+}: {
+  heading: ReactNode;
+  showings: SponsorReportShowing[];
+  showingsTotal: number;
+  emptyText: string;
+  /** A picture's alt text, from the showing's match label and the picture's kind: the reader's own words (the sponsor's "your
+   *  card"; the organiser's). */
+  frameAlt: FrameAlt;
+  pictures: ShowingPictures;
+  ui: Dict;
+  locale: Locale;
+}) {
+  const latest = showingsTotal > showings.length;
+  return (
+    <>
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        {heading}
+        {latest ? (
+          <p className="text-xs text-ink-muted">
+            {t(ui, "sponsorReport.showings.latest", { shown: fmtNumber(locale, showings.length), total: fmtNumber(locale, showingsTotal) })}
+          </p>
+        ) : null}
+      </div>
+      {showings.length === 0 ? (
+        <p className="mt-3 max-w-prose text-sm text-ink-muted">{emptyText}</p>
+      ) : (
+        <ul className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3 print:gap-3">
+          {showings.map((s) => (
+            <Showing key={s.airingId} s={s} ui={ui} locale={locale} pictures={pictures} frameAlt={frameAlt} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 export function SponsorReportView({ report, ui, locale }: { report: SponsorReport; ui: Dict; locale: Locale }) {
   const { sponsor } = report;
   const scope = report.competition ?? t(ui, "sponsorReport.scope.all");
   const period = t(ui, "sponsorReport.period", { from: invoiceDay(locale, report.period.from), to: invoiceDay(locale, report.period.to) });
-  const latest = report.timesShown > report.showings.length;
   return (
     <main
       data-testid="sponsor-report"
@@ -135,7 +256,7 @@ export function SponsorReportView({ report, ui, locale }: { report: SponsorRepor
               <img src={sponsor.logoUrl} alt="" referrerPolicy="no-referrer" className="max-h-full max-w-full object-contain p-1.5" />
             ) : (
               <span aria-hidden="true" className="font-display text-xl font-bold text-accent-strong sm:text-2xl">
-                {initials(sponsor.name)}
+                {sponsorInitials(sponsor.name)}
               </span>
             )}
           </div>
@@ -183,25 +304,21 @@ export function SponsorReportView({ report, ui, locale }: { report: SponsorRepor
         </section>
 
         <section aria-labelledby="report-showings" className="px-4 py-5 sm:px-8 sm:py-7">
-          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 id="report-showings" className="font-display text-xl font-semibold text-ink sm:text-2xl">
-              {t(ui, "sponsorReport.showings.title")}
-            </h2>
-            {latest ? (
-              <p className="text-xs text-ink-muted">
-                {t(ui, "sponsorReport.showings.latest", { shown: fmtNumber(locale, report.showings.length), total: fmtNumber(locale, report.timesShown) })}
-              </p>
-            ) : null}
-          </div>
-          {report.showings.length === 0 ? (
-            <p className="mt-3 max-w-prose text-sm text-ink-muted">{t(ui, "sponsorReport.showings.empty")}</p>
-          ) : (
-            <ul className="mt-4 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3 print:gap-3">
-              {report.showings.map((s) => (
-                <Showing key={s.airingId} s={s} ui={ui} locale={locale} />
-              ))}
-            </ul>
-          )}
+          {/* The list holds counted and uncounted showings alike, so "the latest N of M" counts every showing in scope. */}
+          <SponsorShowingsList
+            heading={
+              <h2 id="report-showings" className="font-display text-xl font-semibold text-ink sm:text-2xl">
+                {t(ui, "sponsorReport.showings.title")}
+              </h2>
+            }
+            showings={report.showings}
+            showingsTotal={report.showingsTotal}
+            emptyText={t(ui, "sponsorReport.showings.empty")}
+            frameAlt={(match, kind) => t(ui, kind === "broadcast" ? "sponsorReport.frame.alt" : "sponsorReport.frame.altScore", { match })}
+            pictures="shown"
+            ui={ui}
+            locale={locale}
+          />
         </section>
 
         <footer className="flex min-w-0 flex-col gap-3 border-t border-accent-line px-4 py-4 text-xs text-ink-muted sm:flex-row sm:items-end sm:justify-between sm:px-8">

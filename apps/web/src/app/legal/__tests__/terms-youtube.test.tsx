@@ -82,7 +82,7 @@ describe("terms — regression: every section that existed before F3 still rende
     ["Limitation of liability", "is limited to the amount you paid us in the 12 months preceding the claim"],
     ["Termination", "You may close your account at any time from Settings → Account."],
     ["Governing law", "These Terms are governed by the laws of England and Wales."],
-    ["Changes", "at least 14 days before they take effect"],
+    ["Changes", "before significant changes take effect"],
     ["Contact", "legal@seazn.club"],
   ];
 

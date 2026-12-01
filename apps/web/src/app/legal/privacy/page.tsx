@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Privacy Policy</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 17 November 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 1 December 2026</p>
         <div className="prose prose-slate max-w-none space-y-6 text-sm text-slate-700">
 
           <section>
@@ -33,7 +33,8 @@ export default function PrivacyPage() {
               <li><strong>Usage data:</strong> product analytics events (e.g. "first tournament created", page views) collected via PostHog, only with your consent. Withdraw anytime by clearing cookies or rejecting the cookie banner.</li>
               <li><strong>Communication preferences:</strong> email suppression list (bounces / complaints).</li>
               <li><strong>Consent records:</strong> when you create an account or submit a competition registration we record the time and policy version of your acceptance, so we can demonstrate it later.</li>
-              <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor only through a private report link that the organisation creates and can revoke; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links, so its stills are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are deleted when the organisation&apos;s account is deleted, and a still whose showing was never recorded is deleted within two days after the stream ends.</li>
+              <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay added by our servers and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at privacy@seazn.club (section 15). A still whose showing was never recorded is deleted within two days after the stream ends.</li>
+              <li><strong>Sponsor proof pictures from the Seazn Club phone app:</strong> when a match is streamed from the phone app and a sponsor&apos;s card appears on air, the app makes one small picture of the score graphics alone: the score, the sponsor&apos;s card, and the team and player names as the stream shows them. Nothing from the camera is in it, so no one at the match and no place can be seen, and nothing else from the phone is in it: not its screen, notifications, other apps or the app&apos;s own controls. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at privacy@seazn.club (section 15). A picture whose showing was never recorded is deleted within two days after the stream ends.</li>
               <li><strong>Sponsor short links:</strong> when someone follows a sponsor&apos;s short link (seazn.club/s/&hellip;), we count the click. To count repeat taps from the same visitor once, we keep a one-way SHA-256 hash of the visitor&apos;s IP address for 30 seconds; for a link that does not exist, we keep the hash for one minute, to limit guessing. The IP address itself is never stored.</li>
             </ul>
           </section>
@@ -98,6 +99,7 @@ export default function PrivacyPage() {
               <li><strong>Status reports:</strong> while the app is paired with a match or a court it tells us how the phone is doing, so the organiser can see whether the stream is healthy: the phone&apos;s model, the app&apos;s version, a random identifier the app makes for that pairing, the battery level and whether it is charging, and the state and quality of the connection and of the stream. These reports are deleted after 24 hours.</li>
               <li><strong>Technical record:</strong> if something goes wrong, the operator can tap Send record to Seazn. The record is a list of technical events from that session (timings, connection and encoder figures, error words). It holds no picture and no sound, and the app removes anything that looks like a code or a secret before it is sent. It is sent only on that tap, is used only to diagnose the problem, and is deleted after 30 days.</li>
               <li><strong>Scoring:</strong> when the operator scores a match in the app, the points they enter are saved to that match exactly as they are from the website.</li>
+              <li><strong>Sponsor proof pictures:</strong> while a match is streamed from the app and one of the organisation&apos;s sponsor cards is on air, the app sends one small picture of the score graphics alone, with nothing from the camera, as proof that the card was shown. Section 2 says what the picture holds, who sees it and how long it is kept.</li>
               <li><strong>Kept on the phone:</strong> the stream code or scoring link and the app&apos;s settings, in the phone&apos;s secure storage. Forget in the app, or uninstalling it, removes them.</li>
               <li><strong>What the app does not collect:</strong> it has no account, and it does not read the phone&apos;s location, contacts, photos or files, or its advertising identifier. It shows no advertising and holds no third-party analytics or advertising software.</li>
             </ul>
@@ -132,7 +134,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">14. Changes</h2>
-            <p>We will notify you by email of material changes to this policy at least 14 days in advance.</p>
+            <p>We will tell you by email or in the app before significant changes take effect.</p>
           </section>
 
           <section>

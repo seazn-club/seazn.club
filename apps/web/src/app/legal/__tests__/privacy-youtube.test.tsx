@@ -451,7 +451,8 @@ describe("privacy — regression: every section that existed before T19 still re
     ["Your rights (GDPR)", "Settings → Account → Export my data"],
     ["Cookies", "No advertising cookies."],
     ["Security", "Staff access is logged and audited."],
-    ["Changes", "at least 14 days in advance"],
+    // Owner ruling R72 (2026-12-02) reworded this section's promise; its anchor is the new sentence (privacy-changes-notice).
+    ["Changes", "before significant changes take effect"],
     ["Contact", "Privacy questions:"],
   ];
   const headingOf = (s: string) => text(s.match(/<h2[^>]*>(.*?)<\/h2>/)?.[1] ?? "").replace(/^\d+\.\s*/, "");

@@ -11,14 +11,18 @@
 import { describe, expect, it } from "vitest";
 import {
   LAST_DAYS,
+  airingVerdictOf,
   fmtIsoDay,
   fmtOnScreen,
   isIsoDay,
   linkWindow,
   overviewHref,
+  overviewRowKey,
   periodWindow,
   reportLinkPath,
+  resolveShowingsParam,
   resolveSponsorPeriod,
+  showingsHref,
   windowDates,
   type SponsorPeriod,
 } from "../sponsor-report";
@@ -124,6 +128,50 @@ describe("overviewHref - the picker's URL round-trips through resolveSponsorPeri
   });
 });
 
+// Sponsor airtime, web plan T7 (owner pick R69 A): the organiser's Showings panel lives IN the Overview tab, at
+// `?tab=overview&showings=<the row's key>`, for the period on screen. The key is the Overview row's own: a live sponsor's id, a
+// deleted one's `gone-<the name its airings kept>` (R16: no id is left to name it by).
+describe("showingsHref / overviewRowKey / resolveShowingsParam - the panel's URL", () => {
+  const COMP = "11111111-1111-4111-8111-111111111111";
+  const PERIODS: SponsorPeriod[] = [THIS_YEAR, LAST_30, { kind: "competition", competitionId: COMP }];
+
+  it("a row's key: a live sponsor by its id, a deleted one by the name its airings kept", () => {
+    expect(overviewRowKey({ sponsorId: "4c1e0000-0000-4000-8000-000000000001", name: "Harbourside" })).toBe("4c1e0000-0000-4000-8000-000000000001");
+    expect(overviewRowKey({ sponsorId: null, name: "Ashgrove Dental" })).toBe("gone-Ashgrove Dental");
+  });
+
+  it("names the Overview tab and the sponsor, and the period only when it is not This year (the hub's landing period)", () => {
+    expect(showingsHref("riverside", THIS_YEAR, "s1")).toBe("/o/riverside/sponsors?tab=overview&showings=s1");
+    expect(showingsHref("riverside", LAST_30, "s1")).toBe("/o/riverside/sponsors?tab=overview&period=last_30_days&showings=s1");
+    expect(showingsHref("riverside", { kind: "competition", competitionId: "abc" }, "s1")).toBe("/o/riverside/sponsors?tab=overview&period=abc&showings=s1");
+  });
+
+  it("every period AND every key survive the round trip through the page's own readers (counted)", () => {
+    // A deleted sponsor's name is whatever the club typed: spaces, an ampersand, a hash, a plus, a slash, a percent.
+    const keys = ["4c1e0000-0000-4000-8000-000000000001", overviewRowKey({ sponsorId: null, name: "Ashgrove Dental & Sons #2 + 50%/off" })];
+    let checked = 0;
+    for (const p of PERIODS) {
+      for (const key of keys) {
+        const params = new URL(showingsHref("x", p, key), "http://h").searchParams;
+        expect(params.get("tab"), JSON.stringify(p)).toBe("overview");
+        expect(resolveSponsorPeriod(params.get("period") ?? undefined, [{ id: COMP }]), JSON.stringify(p)).toEqual(p);
+        expect(resolveShowingsParam(params.get("showings") ?? undefined), key).toBe(key);
+        checked++;
+      }
+    }
+    expect(checked).toBe(PERIODS.length * keys.length);
+  });
+
+  it("?showings= opens the panel only as ONE non-empty value; absent, empty and repeated are the Overview (counted)", () => {
+    const none: (string | string[] | undefined)[] = [undefined, "", ["s1", "s2"], []];
+    for (const raw of none) expect(resolveShowingsParam(raw), JSON.stringify(raw)).toBeNull();
+    expect(none.length).toBe(4);
+    // The positive pair: a single value is the key, as it stands (the server decides what it names).
+    expect(resolveShowingsParam("s1")).toBe("s1");
+    expect(resolveShowingsParam("gone-Ashgrove Dental")).toBe("gone-Ashgrove Dental");
+  });
+});
+
 describe("isIsoDay - a real calendar date in YYYY-MM-DD, nothing else", () => {
   it("accepts real dates (a leap day included) and refuses everything else (counted)", () => {
     const good = ["2026-01-01", "2026-12-31", "2028-02-29"];
@@ -216,5 +264,21 @@ describe("linkWindow - a report link's inclusive dates as the half-open UTC wind
     const bad: [string, string][] = [["2026-02-30", "2026-03-01"], ["2026-06-01T00:00", "2026-06-02"], ["", "2026-06-02"], ["2026-06-02", "2026-06-01"]];
     for (const [from, to] of bad) expect(() => linkWindow(from, to), `${from}..${to}`).toThrow(RangeError);
     expect(bad.length).toBe(4);
+  });
+});
+
+// Sponsor airtime, web plan T6: a showing's verdict is the credited view's own word, never computed in TypeScript. The report
+// reads it through `airingVerdictOf`, whose list must be EXACTLY the view's words - pinned against the LIVE view by its name
+// (server/sponsors/__tests__/airtime-credited-view.test.ts, T6 review m2: never one migration file, so a later redefinition is
+// read) - and which refuses any other word by name, so a later migration's new verdict reaches no card as a wrong label.
+describe("airingVerdictOf - the credited view's verdict words, and nothing else", () => {
+  it("any other word is refused by name - a new verdict, an empty one, a near miss (counted)", () => {
+    let checked = 0;
+    for (const w of ["made_up", "", "Proven", "not in video", "toString"]) {
+      expect(() => airingVerdictOf(w), JSON.stringify(w)).toThrow(RangeError);
+      expect(() => airingVerdictOf(w), JSON.stringify(w)).toThrow(JSON.stringify(w));
+      checked++;
+    }
+    expect(checked).toBe(5);
   });
 });

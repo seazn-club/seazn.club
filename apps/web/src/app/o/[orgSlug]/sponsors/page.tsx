@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 //   Packages            <PackageList>      (the price list; Task 18 replaced the "Packages and orders" console - orders are deals now)
 //   On stream          <OnStreamTab>       (S12: the rotation's switch and dial, the tick list, a preview per sport; editors only)
 //   Overview            <OverviewTab>      (S13: per-sponsor times shown, on screen, viewers, link clicks for a period; Share
-//                                           report links for editors)
+//                                           report links for editors; `?showings=` one sponsor's Showings panel, web plan T7)
 //
 // Role: the existing Settings guard, reused (R19). Settings never refused a non-editor - it rendered a READ-ONLY view
 // (`OrgSponsors canEdit={false}`, no packages) - so the hub does not either: every member reaches Overview and
@@ -21,11 +21,12 @@ import { featureScopes, hasFeatureOnAnyPass } from "@/lib/entitlements";
 import { listSponsorPackages, listSponsorRows } from "@/server/usecases/sponsors";
 import { dealCreatorName, finishedPackageCompetitions, isDealCompetitionFinished, listDeals } from "@/server/usecases/sponsor-deals";
 import { loadOnStreamScope } from "@/server/sponsors/on-stream";
-import { listReportLinks, reportLinkDefaults, sponsorOverview } from "@/server/sponsors/report";
+import { listReportLinks, reportLinkDefaults, sponsorOverview, sponsorShowings } from "@/server/sponsors/report";
 import { BackLink } from "@/components/back-link";
 import { OrgSponsors } from "@/components/org-sponsors";
 import { OnStreamTab } from "@/components/sponsors/on-stream-tab";
 import { OverviewTab } from "@/components/sponsors/overview-tab";
+import { SponsorShowingsPanel } from "@/components/sponsors/showings-panel";
 import { PackageList } from "@/components/sponsors/package-list";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -38,7 +39,7 @@ import {
   resolveSponsorsTab,
   sponsorsTabsFor,
 } from "@/lib/sponsors-hub";
-import { resolveSponsorPeriod } from "@/lib/sponsor-report";
+import { resolveShowingsParam, resolveSponsorPeriod } from "@/lib/sponsor-report";
 import { HubPanel, SponsorsHubTabs } from "./_components/hub-chrome";
 
 /** The org's competitions, newest first: the composer's and the package form's scope PICKER (not a scope - there is no
@@ -74,6 +75,7 @@ export default async function SponsorsHubPage({
     sponsor?: string | string[];
     deal?: string | string[];
     edit?: string | string[];
+    showings?: string | string[];
   }>;
 }) {
   const { orgSlug } = await params;
@@ -83,7 +85,7 @@ export default async function SponsorsHubPage({
   const locale = await resolveLocale();
   const dict = await getDictionary(locale, "ui");
 
-  const { tab: rawTab, scope: rawScope, period: rawPeriod, sponsor: rawSponsor, deal: rawDeal, edit: rawEdit } = sp;
+  const { tab: rawTab, scope: rawScope, period: rawPeriod, sponsor: rawSponsor, deal: rawDeal, edit: rawEdit, showings: rawShowings } = sp;
   const tab = resolveSponsorsTab(rawTab, canEdit);
 
   // ORG-LEVEL, so `hasFeatureOnAnyPass` and not `hasFeature` - the Settings tab's own reasoning, unchanged: the
@@ -243,26 +245,51 @@ export default async function SponsorsHubPage({
     const competitions = await orgCompetitions(active.id);
     const period = resolveSponsorPeriod(rawPeriod, competitions);
     const now = new Date();
-    const [rows, links, shareDefaults] = await Promise.all([
-      sponsorOverview(page.auth, active.id, period, now),
-      canEdit ? listReportLinks(page.auth, active.id) : Promise.resolve([]),
-      canEdit ? reportLinkDefaults(page.auth, active.id, period, now) : Promise.resolve(null),
-    ]);
-    body = (
-      <HubPanel tab="overview" icon={LayoutGrid} dict={dict}>
-        <OverviewTab
-          orgId={active.id}
-          orgSlug={orgSlug}
-          period={period}
-          nowIso={now.toISOString()}
-          competitions={competitions}
-          rows={rows}
-          canEdit={canEdit}
-          links={links}
-          shareDefaults={shareDefaults}
-        />
-      </HubPanel>
-    );
+    // `?showings=<row key>` (web plan T7, owner pick R69 A): that sponsor's Showings panel, in this tab, for this period. The ONE
+    // read it needs is `sponsorShowings` (null for a key naming nothing of this org's: the panel's not-found line); the list's
+    // reads are not made - the panel shows none of them. Every member opens it (R19), as every member reads the Overview; the
+    // pictures are the loader's to give, from this page's own auth, and it gives them only to a sponsor manager (R71).
+    const showingsKey = resolveShowingsParam(rawShowings);
+    if (showingsKey !== null) {
+      const showings = await sponsorShowings(page.auth, active.id, showingsKey, period, now);
+      body = (
+        <HubPanel tab="overview" icon={LayoutGrid} dict={dict}>
+          <OverviewTab
+            orgId={active.id}
+            orgSlug={orgSlug}
+            period={period}
+            nowIso={now.toISOString()}
+            competitions={competitions}
+            rows={[]}
+            canEdit={canEdit}
+            links={[]}
+            shareDefaults={null}
+            showings={{ key: showingsKey, panel: <SponsorShowingsPanel data={showings} ui={dict} locale={locale} /> }}
+          />
+        </HubPanel>
+      );
+    } else {
+      const [rows, links, shareDefaults] = await Promise.all([
+        sponsorOverview(page.auth, active.id, period, now),
+        canEdit ? listReportLinks(page.auth, active.id) : Promise.resolve([]),
+        canEdit ? reportLinkDefaults(page.auth, active.id, period, now) : Promise.resolve(null),
+      ]);
+      body = (
+        <HubPanel tab="overview" icon={LayoutGrid} dict={dict}>
+          <OverviewTab
+            orgId={active.id}
+            orgSlug={orgSlug}
+            period={period}
+            nowIso={now.toISOString()}
+            competitions={competitions}
+            rows={rows}
+            canEdit={canEdit}
+            links={links}
+            shareDefaults={shareDefaults}
+          />
+        </HubPanel>
+      );
+    }
   }
 
   // The back link is the Streaming page's, verbatim (owner, 2026-11-11: "back button in sponsor page like in streaming page"): quiet

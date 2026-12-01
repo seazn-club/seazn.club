@@ -1719,3 +1719,25 @@ test("sponsor archive: the blocked page, the archived page and the list with the
   }
   expect(checked, "anti-vacuity: painted boxes were counted across both locales").toBeGreaterThan(20);
 });
+
+// Sponsor airtime, T7 review m3: the hub's Overview row carries Showings (every member) and Share report (an editor), and at the
+// 768 and 834 tablets - touch widths - they had dropped to about 30 px beside a squeezed name. Between md and lg they now take
+// their own line under the figures and keep the 44 px floor; below md they always had it. Hit-tested at both edges
+// (`assertTapFloor`: elementFromPoint, never a box size), at every width project this file runs in. The owner's view of the
+// sweep sponsor (a realistic 43-character name), so both controls are drawn. Counted.
+test("sponsors Overview: a row's Showings and Share report are 44 px and tappable at this width (T7 review m3)", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const sweep = await seedSponsorsSweep(request);
+  await page.goto(sponsorsHref(orgSlug, "overview"));
+  const row = page.getByTestId(`sponsor-overview-row-${sweep.sponsorId}`);
+  await expect(row, "the sweep sponsor's row is on the Overview").toBeVisible({ timeout: 30_000 });
+  let checked = 0;
+  for (const id of ["sponsor-overview-showings", "sponsor-overview-share"]) {
+    const control = row.getByTestId(id);
+    await expect(control, `${projectTag()}: ${id} drawn once on the row`).toHaveCount(1);
+    await assertTapFloor(control, `${projectTag()} ${id}`);
+    checked++;
+  }
+  expect(checked, "anti-vacuity: both controls were hit-tested").toBe(2);
+  await expectNoHorizontalScroll(page);
+});

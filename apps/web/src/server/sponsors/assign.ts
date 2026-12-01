@@ -247,8 +247,10 @@ export interface LoadSponsorPlanDeps {
 /**
  * What a sponsor plan may write. "record": the rotation's assignments and short codes — every overlay read: OBS, the
  * compositor and the phone (Stage A). An assignment is the rotation's bookkeeping, not airtime: airtime is
- * `sponsor_airings`, written only from the compositor's heartbeat (airings.ts), so the phone advancing the rotation
- * records none (owner decision 5; final fix wave I2). "read-only": nothing — the console's preview (`?preview=1`).
+ * `sponsor_airings`, written by the compositor's heartbeat and by the phone page's airing report (phone-airings.ts),
+ * through the one writer (airings.ts); the overlay read path itself still writes none (final fix wave I2). "Aired" means
+ * any airing row, of either writer, open or closed (`assignmentsFor`, `deleteUndoneUnaired`); credited time is
+ * `sponsor_airings_credited`'s alone (sponsor airtime spec §6.5). "read-only": nothing — the console's preview (`?preview=1`).
  */
 export type SponsorWrites = "record" | "read-only";
 

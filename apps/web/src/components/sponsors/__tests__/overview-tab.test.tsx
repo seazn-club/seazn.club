@@ -24,6 +24,18 @@
 //   U6  legend dropped    null viewers draw nothing instead of the legend      -> "viewers with no number", "a row reads its own numbers"
 //   U7  legend unwrapped  the Coming soon dd keeps `shrink-0`                  -> "the phone line" (nl, fix round 1 I-new)
 //   U8  legend floorless  the Coming soon dd takes `min-w-0`                   -> "the phone line" (es, ci-fix review I1)
+//
+// Sponsor airtime, web plan T7 (owner pick R69 A): a Showings link on EVERY row (a deleted sponsor's and a never-aired one's
+// too; a viewer's only control), and the in-hub panel it opens at `?tab=overview&showings=<row key>` - the page draws the panel,
+// this island lays out Back, the period picker and then the panel, in that order, at every width. The transitions:
+//   the link, per row and per period ........................ "Showings: every row"
+//   the panel open: Back, picker, panel; no list ............. "Showings: the panel"
+//   a period picked INSIDE the panel keeps the sponsor ........ "Showings: the panel"
+//   Back returns to the Overview with the period kept ........ "Showings: the panel"
+// Killers (T7):
+//   U9  the link drops the period    showingsHref(orgSlug, THIS_YEAR, key)   -> "Showings: every row"
+//   U10 the picker drops the sponsor  onChange pushes overviewHref always     -> "a period picked inside the panel"
+//   U11 Back drops the period         Back's href = overviewHref(THIS_YEAR)   -> "Back returns ... with the period kept"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { dirname, join } from "node:path";
@@ -35,7 +47,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 import { OverviewTab, type OverviewTabProps } from "../overview-tab";
 import { ShareReport } from "../share-report";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
-import { fmtIsoDay, fmtOnScreen, overviewHref, type SponsorOverviewRow, type SponsorPeriod } from "@/lib/sponsor-report";
+import { fmtIsoDay, fmtOnScreen, overviewHref, showingsHref, type SponsorOverviewRow, type SponsorPeriod } from "@/lib/sponsor-report";
 import { sponsorsHref } from "@/lib/sponsors-hub";
 import { t } from "@/lib/i18n-runtime";
 import { LOCALES, type Dict, type Locale } from "@/lib/i18n-constants";
@@ -270,6 +282,21 @@ describe("the rows", () => {
     expect(msg("sponsors.overview.clicksFootnote")).toBe("Automated previews and repeat taps within 30 s are excluded.");
     expect(notes).not.toMatch(/visitor|people|unique/i);
   });
+
+  // Sponsor airtime, web plan T9 Step 1: the Overview reads the credited view (T6), which counts a card still on screen for
+  // the time it has played so far (D12, D13; driven through the real reader in report-overview.test.ts "open airings: an open
+  // airing with its hold counts its elapsed time"). So the footnote says that time is already in On screen.
+  // T8 review add-on (G2): the view credits BOTH writers' rows alike (compositor and phone, V566), so the footnote names no
+  // writer: it counts the showings Seazn records. "Composes" was true only while nothing produced phone airings (P8), and
+  // the phone producer (overlay T4b) would have left it false with nothing to red. Which streams record today is the help's
+  // line (sponsors-hub.md, Overview), owned by T4b.
+  it("the notes say what is counted for both writers, and that a card still on screen counts as shown, its time so far included", () => {
+    const notes = mount().text("sponsor-overview-notes");
+    expect(notes).toContain(msg("sponsors.overview.airingsFootnote"));
+    expect(msg("sponsors.overview.airingsFootnote")).toBe(
+      "Counted from each showing Seazn records on a stream. A card still on screen counts as shown, and its time on screen so far is included.",
+    );
+  });
 });
 
 describe("empty", () => {
@@ -347,6 +374,128 @@ describe("Share report", () => {
     m.island.rerender(base({ period, shareDefaults: defaults, links: [{ id: "l9", sponsorId: "s1", competitionId: defaults.competitionId, competitionName: "Autumn Cup", from: defaults.from, to: defaults.to, createdAt: NOW }] }));
     expect(m.shares()).toHaveLength(1);
     expect((propsOf(m.shares()[0]!).links as { id: string }[]).map((l) => l.id)).toEqual(["l9"]);
+  });
+});
+
+describe("Showings (T7, R69 A): a link on every row, and the panel it opens inside the Overview", () => {
+  const PERIODS: SponsorPeriod[] = [{ kind: "this_year" }, { kind: "last_30_days" }, { kind: "competition", competitionId: COMPETITIONS[1]!.id }];
+  const link = (m: ReturnType<typeof mount>, key: string) => m.byTestId("sponsor-overview-showings").find((e) => propsOf(e)["data-row"] === key);
+
+  it("every row - a deleted sponsor's too - carries a Showings link to its own panel, for the period on screen (rows x periods, counted)", () => {
+    let checked = 0;
+    for (const period of PERIODS) {
+      const m = mount({ period });
+      expect(m.byTestId("sponsor-overview-showings"), JSON.stringify(period)).toHaveLength(ROWS.length);
+      for (const r of ROWS) {
+        const el = link(m, rowKey(r));
+        expect(el, `${r.name}: its link`).toBeDefined();
+        expect(propsOf(el!).href, `${r.name} / ${period.kind}`).toBe(showingsHref("riverside", period, rowKey(r)));
+        expect(flat(textOf(el!))).toBe(msg("sponsors.overview.showings"));
+        // Its spoken name says WHOSE showings: one "Showings" per row is ambiguous to a screen reader.
+        expect(propsOf(el!)["aria-label"]).toBe(msg("sponsors.overview.showingsFor", { sponsor: r.name }));
+        checked++;
+      }
+    }
+    expect(checked).toBe(PERIODS.length * ROWS.length);
+    // A sponsor that never aired has its link too (the panel says nothing aired).
+    expect(link(mount({ rows: [row({ sponsorId: "s9", name: "Quiet Ltd" })] }), "s9")).toBeDefined();
+  });
+
+  it("a viewer is offered Showings on every row, and nothing else; an editor has Showings and Share report side by side in one cell", () => {
+    const viewer = mount({ canEdit: false, links: [], shareDefaults: null });
+    expect(viewer.byTestId("sponsor-overview-showings")).toHaveLength(ROWS.length);
+    expect(viewer.has("sponsor-overview-share")).toBe(false);
+    const editor = mount();
+    for (const r of ROWS.filter((x) => x.sponsorId !== null)) {
+      const cell = editor.byTestId("sponsor-overview-actions").find((e) => propsOf(e)["data-row"] === rowKey(r));
+      expect(cell, r.name).toBeDefined();
+      // `walk` visits the cell itself first: its children are what it offers.
+      const inCell = walk(cell).slice(1).map((e) => propsOf(e)["data-testid"]).filter(Boolean);
+      expect(inCell, `${r.name}: Showings, then Share report`).toEqual(["sponsor-overview-showings", "sponsor-overview-share"]);
+    }
+  });
+
+  // T7 review m3: 768 and 834 are touch widths (the e2e width matrix's tablets), and there the actions column squeezed the name
+  // and dropped both buttons to about 30 px. Between `md` and `lg` the actions now take their own line under the figures,
+  // spanning the row, and keep the 44 px floor; from `lg` (a desktop pointer) they take the actions column as before. vitest
+  // cannot see CSS (AGENTS class 2), so this pins the class contract; the hit-test is e2e/mobile/setup-fixture.spec.ts's
+  // "sponsors Overview" test at all seven widths. Both roles, every row (counted).
+  it("m3: between md and lg the actions take a full line under the figures and keep the 44 px floor; from lg the actions column (both roles, counted)", () => {
+    const tokens = (e: ReactElement) => String(propsOf(e).className ?? "").split(/\s+/).filter(Boolean);
+    const at = (cls: string[], re: RegExp) => cls.filter((c) => re.test(c));
+    let checked = 0;
+    for (const canEdit of [true, false]) {
+      const m = mount(canEdit ? {} : { canEdit: false, links: [], shareDefaults: null });
+      for (const r of ROWS) {
+        const cell = m.byTestId("sponsor-overview-actions").find((e) => propsOf(e)["data-row"] === rowKey(r))!;
+        expect(cell, r.name).toBeDefined();
+        const cls = tokens(cell);
+        expect(at(cls, /col-span-/), `${r.name}: a full line from md, one column from lg`).toEqual(["md:col-span-2", "lg:col-span-1"]);
+        // The row's grid: two tracks (name, figures) from md, the actions column added from lg.
+        const holders = m.island.tree().filter((e) => e !== cell && walk(e).includes(cell) && tokens(e).some((c) => /^(md|lg):grid-cols-/.test(c)));
+        expect(holders.length, `${r.name}: one row grid holds the cell`).toBe(1);
+        const grid = tokens(holders[0]!);
+        expect(at(grid, /^md:grid-cols-/), `${r.name}: name and figures from md`).toEqual(["md:grid-cols-[minmax(0,1fr)_24rem]"]);
+        expect(at(grid, /^lg:grid-cols-/), `${r.name}: the actions column from lg`).toEqual(["lg:grid-cols-[minmax(0,1fr)_24rem_8rem]"]);
+        const buttons = walk(cell).slice(1).filter((e) => ["sponsor-overview-showings", "sponsor-overview-share"].includes(String(propsOf(e)["data-testid"])));
+        expect(buttons.length, r.name).toBe(canEdit && r.sponsorId !== null ? 2 : 1);
+        for (const b of buttons) {
+          const bc = tokens(b);
+          expect(bc, `${r.name}: the 44 px floor`).toContain("min-h-11");
+          expect(at(bc, /min-h-0$/), `${r.name}: the floor lifts at lg only`).toEqual(["lg:min-h-0"]);
+          checked++;
+        }
+      }
+    }
+    // Editor: 2 + 2 + 1 (a deleted sponsor has nothing to share); viewer: 1 per row.
+    expect(checked).toBe(5 + ROWS.length);
+  });
+
+  const PANEL = <div data-testid="the-panel" />;
+  const open = (over: Partial<OverviewTabProps> = {}) => mount({ showings: { key: "s1", panel: PANEL }, ...over });
+
+  it("the panel open: Back, the period picker, then the panel - and no list, no notes, no empty state, no Share report", () => {
+    const m = open();
+    const order = m.island.tree().map((e) => propsOf(e)["data-testid"]).filter((id): id is string => ["sponsor-showings-back", "sponsor-overview-period", "the-panel"].includes(String(id)));
+    expect(order).toEqual(["sponsor-showings-back", "sponsor-overview-period", "the-panel"]);
+    expect(flat(textOf(m.find("sponsor-showings-back")))).toBe(msg("sponsors.showings.back"));
+    for (const gone of ["sponsor-overview-list", "sponsor-overview-notes", "sponsor-overview-empty", "sponsor-overview-share", "sponsor-overview-showings"]) {
+      expect(m.has(gone), gone).toBe(false);
+    }
+    // The positive pair: closed, the list is back and Back is not.
+    const closed = mount();
+    expect(closed.has("sponsor-overview-list")).toBe(true);
+    expect(closed.has("sponsor-showings-back")).toBe(false);
+    // An org with no sponsor rows still shows the panel it was asked for (the page read it on its own), not the empty state.
+    expect(open({ rows: [] }).has("the-panel")).toBe(true);
+    expect(open({ rows: [] }).has("sponsor-overview-empty")).toBe(false);
+  });
+
+  it("Back returns to the Overview with the period kept, for every period (counted)", () => {
+    let checked = 0;
+    for (const period of PERIODS) {
+      expect(propsOf(open({ period }).find("sponsor-showings-back")).href, period.kind).toBe(overviewHref("riverside", period));
+      checked++;
+    }
+    expect(checked).toBe(PERIODS.length);
+  });
+
+  it("a period picked inside the panel keeps the sponsor - every option, counted; the picker opens at the period on screen", () => {
+    const m = open({ period: { kind: "last_30_days" } });
+    expect(propsOf(m.find("sponsor-overview-period")).value).toBe("last_30_days");
+    const onChange = propsOf(m.find("sponsor-overview-period")).onChange as (e: { target: { value: string } }) => void;
+    const picks: [string, SponsorPeriod][] = [
+      ["this_year", { kind: "this_year" }],
+      [COMPETITIONS[0]!.id, { kind: "competition", competitionId: COMPETITIONS[0]!.id }],
+      ["last_30_days", { kind: "last_30_days" }],
+    ];
+    for (const [value] of picks) onChange({ target: { value } });
+    expect(nav.push.mock.calls.map((c) => c[0])).toEqual(picks.map(([, p]) => showingsHref("riverside", p, "s1")));
+    expect(nav.push).toHaveBeenCalledTimes(picks.length);
+    // A deleted sponsor's key rides the picker unchanged (encoded once, by showingsHref).
+    const gone = open({ showings: { key: "gone-Gone Bakery", panel: PANEL } });
+    (propsOf(gone.find("sponsor-overview-period")).onChange as (e: { target: { value: string } }) => void)({ target: { value: "last_30_days" } });
+    expect(nav.push).toHaveBeenLastCalledWith(showingsHref("riverside", { kind: "last_30_days" }, "gone-Gone Bakery"));
   });
 });
 

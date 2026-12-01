@@ -16,7 +16,8 @@
 // Capture QR v2 §10.2 (A18): the phone routes `/api/v1/capture/codes/{code}…` carry half their credential in the path
 // (the code) and the other half as `Authorization: Bearer <tok>`; the beat's body names the code again. Every string's
 // `/capture/codes/<code>` becomes `/capture/codes/[code]` (plain or encoded), and a capture route's Sentry event also
-// loses its Bearer (`Bearer [tok]`) and its request body. Every other event keeps its headers and body.
+// loses its request body. EVERY Sentry event loses its Authorization credential (`Bearer [tok]`; sponsor airtime T4 review
+// I1: the overlay page's airing route sent the phone's overlay key in clear); every other header and body is kept.
 //
 // R2005 (review round 1, item 1): the compositor's relay PAGE token rides its URL the same way — the composed session's
 // `overlayUrl` (`/overlay/fixtures/{id}?sid=…&st=…&host=compositor…`) and the relay page's live-data poll, sent every
@@ -482,17 +483,35 @@ function isCaptureEvent(event: Event): boolean {
   return eventNames(event, CAPTURE_ROUTE);
 }
 
-/** A capture route's request loses its body and its Bearer (A18). A copy: the input is never mutated. */
-function dropCaptureSecrets<E extends Event>(event: E): E {
+/** A capture route's request loses its body (A18); its Bearer goes as every route's does (`dropAuthorization`). A copy: the
+ *  input is never mutated. */
+function dropCaptureBody<E extends Event>(event: E): E {
   if (!event.request) return event;
   const request = { ...event.request };
   delete request.data;
-  if (request.headers) {
-    request.headers = Object.fromEntries(
-      Object.entries(request.headers).map(([k, v]) => [k, k.toLowerCase() === "authorization" ? "Bearer [tok]" : v]),
-    );
-  }
   return { ...event, request };
+}
+
+/** What a redacted Bearer reads as: its scheme kept, its credential gone (A18's form, every route's since T4 review I1). */
+const BEARER_REDACTED = "Bearer [tok]";
+
+/**
+ * Sponsor airtime T4 review I1: EVERY event's Authorization header loses its credential — a capture tok, the phone's overlay
+ * key (the overlay page's airing route, under `/api/v1/public/`), an API key, a Match Day code: whatever the route takes. No
+ * pattern above can know every credential's shape (the phone key is a bare 22-character base64url, no prefix), and captureRoute's
+ * catch reports with the request's headers attached, so the header itself is never sent: a Bearer as `Bearer [tok]`, any
+ * other scheme as "[redacted]". The SDK's span attribute for the header goes too (`isSecretHeaderAttribute`). A copy: the
+ * input is never mutated, and an event with no Authorization header is returned as it came.
+ */
+function dropAuthorization<E extends Event>(event: E): E {
+  const headers = event.request?.headers;
+  if (!headers) return event;
+  let copy: Record<string, string> | undefined;
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() !== "authorization") continue;
+    (copy ??= { ...headers })[k] = /^bearer(?:\s|$)/i.test(String(v)) ? BEARER_REDACTED : STAMP_REDACTED;
+  }
+  return copy ? { ...event, request: { ...event.request, headers: copy } } : event;
 }
 
 /** A one-time-token route's event: its request URL or its transaction names the route (`/magic-link`, `GET /verify-email`). */
@@ -672,15 +691,32 @@ const stampKey = (k: string): string => k.toLowerCase().replace(/_/g, "-");
 export const SIGNATURE_HEADERS = ["stripe-signature", "svix-signature", "rtk-signature", "x-bunnystream-signature", "cf-webhook-auth"] as const;
 const SIGNATURE_ATTRIBUTES = SIGNATURE_HEADERS.map((h) => stampKey(`http.request.header.${h}`));
 
-/** A request header that never reaches Sentry in clear: the origin stamp (any name starting with its prefix) or a signature. */
+/**
+ * Sponsor airtime T5 review G1: the headers that carry a CREDENTIAL in clear, and that the SDK sends with `sendDefaultPii` off
+ * (@sentry/core 10.62 copies the cookie header, its parsed cookies and every other request header onto each event): the
+ * session cookie and the OAuth state and PKCE verifier (`cookie`; `set-cookie` is the header they are set with), the cron
+ * secret (`x-cron-secret`: api/cron/*, the revalidate and funnel routes, sent by lib/peer-revalidate.ts) and the revshare API
+ * key (`x-api-key`, sent by lib/revshare.ts). scrub-sentry-secret-headers.test.ts drives each through the real SDK.
+ */
+export const CREDENTIAL_HEADERS = ["cookie", "set-cookie", "x-cron-secret", "x-api-key"] as const;
+const CREDENTIAL_ATTRIBUTES = CREDENTIAL_HEADERS.map((h) => stampKey(`http.request.header.${h}`));
+
+/** A request header that never reaches Sentry in clear: the origin stamp (any name starting with its prefix), a signature or
+ *  a credential header. */
 const isSecretHeader = (k: string): boolean => {
   const key = stampKey(k);
-  return key.startsWith(stampKey(ORIGIN_STAMP_PREFIX)) || (SIGNATURE_HEADERS as readonly string[]).includes(key);
+  return key.startsWith(stampKey(ORIGIN_STAMP_PREFIX)) || (SIGNATURE_HEADERS as readonly string[]).includes(key)
+    || (CREDENTIAL_HEADERS as readonly string[]).includes(key);
 };
-/** The same header as the SDK writes it into span (and breadcrumb) data: `http.request.header.<name, - → _>`. */
+/** The Authorization header as the SDK writes it into span data (its own deny list masks it — "auth" — and this does not
+ *  depend on that: T4 review I1). */
+const AUTHORIZATION_ATTRIBUTE = stampKey("http.request.header.authorization");
+/** The same header as the SDK writes it into span (and breadcrumb) data: `http.request.header.<name, - → _>`, and a cookie
+ *  header one attribute per cookie (`http.request.header.cookie.<cookie name>`). */
 const isSecretHeaderAttribute = (k: string): boolean => {
   const key = stampKey(k);
-  return key.startsWith(stampKey(ORIGIN_STAMP_ATTRIBUTE_PREFIX)) || SIGNATURE_ATTRIBUTES.includes(key);
+  return key.startsWith(stampKey(ORIGIN_STAMP_ATTRIBUTE_PREFIX)) || SIGNATURE_ATTRIBUTES.includes(key) || key === AUTHORIZATION_ATTRIBUTE
+    || CREDENTIAL_ATTRIBUTES.some((a) => key === a || key.startsWith(`${a}.`));
 };
 
 /** `record` with every key `secret` names redacted - a copy - or `undefined` when none. */
@@ -693,15 +729,18 @@ function redactKeys<T extends Record<string, unknown>>(record: T, secret: (k: st
 }
 
 /**
- * Any event loses the origin stamp's and every webhook signature's VALUE wherever the SDK puts it: `request.headers`, and its
+ * Any event loses the origin stamp's, every webhook signature's and every credential header's VALUE wherever the SDK puts it:
+ * `request.headers`, the parsed `request.cookies` (each cookie's name stays, its value goes: G1), and its
  * `http.request.header.*` attribute in the trace context's data, in every span's data and in every breadcrumb's data (the SDK's
- * deny list masks the stamp's right name and no signature; this does not depend on it). The key stays, as "[redacted]". A copy:
- * the input is never mutated.
+ * deny list masks some of these and not others; this does not depend on it). The key stays, as "[redacted]". A copy: the input
+ * is never mutated.
  */
 function dropSecretHeaders<E extends Event>(event: E): E {
   let next: E = event;
   const headers = event.request?.headers ? redactKeys(event.request.headers, isSecretHeader) : undefined;
   if (headers) next = { ...next, request: { ...next.request, headers } };
+  const cookies = next.request?.cookies ? redactKeys(next.request.cookies, () => true) : undefined;
+  if (cookies) next = { ...next, request: { ...next.request, cookies } };
   const trace = next.contexts?.trace;
   const traceData = trace && isData(trace.data) ? redactKeys(trace.data, isSecretHeaderAttribute) : undefined;
   if (trace && traceData) next = { ...next, contexts: { ...next.contexts, trace: { ...trace, data: traceData } } };
@@ -723,7 +762,8 @@ function dropSecretHeaders<E extends Event>(event: E): E {
 /**
  * Sentry `beforeSend` / `beforeSendTransaction`: scrubs the request URL and
  * headers (the Bearer secret), the transaction name, breadcrumbs, tags, stack
- * frames and span data. A capture route's event also loses its Bearer and its
+ * frames and span data. Every event's Authorization header loses its credential
+ * (`Bearer [tok]`; T4 review I1), and a capture route's event also loses its
  * request body (A18); a one-time-token route's event also loses the token in
  * its bare `request.query_string`; the event of a route that takes a credential
  * in its body (`BODY_CREDENTIAL_ROUTES`: a token or a join code) or in its path
@@ -733,10 +773,10 @@ export function scrubSentryEvent<E extends Event>(event: E): E {
   const oneTime = isOneTimeTokenEvent(event);
   const body = holdsCredentialBody(event);
   const scrubbed = scrubScoreTokens(event);
-  const safe = isCaptureEvent(event) ? dropCaptureSecrets(scrubbed) : scrubbed;
+  const safe = isCaptureEvent(event) ? dropCaptureBody(scrubbed) : scrubbed;
   const queryScrubbed = oneTime ? dropOneTimeToken(safe) : safe;
   const withSpans = scrubSpans(scrubJoinCodeKeys(queryScrubbed), oneTime, body);
-  return dropSecretHeaders(body ? dropRequestBody(withSpans) : withSpans);
+  return dropSecretHeaders(dropAuthorization(body ? dropRequestBody(withSpans) : withSpans));
 }
 
 /**

@@ -363,7 +363,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** 404 (not 500) on a malformed uuid path segment. */
 export function assertUuid(id: string, kind: string): void {
-  if (!UUID_RE.test(id)) throw new HttpError(404, `${kind} not found`);
+  if (!isUuid(id)) throw new HttpError(404, `${kind} not found`);
+}
+
+/** Whether `id` is shaped like a uuid: `assertUuid`'s test, for a reader whose answer to a malformed id is "nothing", not a 404. */
+export function isUuid(id: string): boolean {
+  return UUID_RE.test(id);
 }
 
 /** Look up the owning org of a resource (superuser read; 404 when absent). */

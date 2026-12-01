@@ -279,7 +279,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     const p = await plainSession();
     const spent = await sql.begin(async (tx: Tx) => {
       const before = statementCount();
-      expect(await recordAirings(tx, p.s, [], new Date())).toEqual({ written: 0, refused: 0, why: [] });
+      expect(await recordAirings(tx, p.s, [], new Date())).toEqual({ written: 0, refused: 0, why: [], startsWritten: 0 });
       return statementCount() - before;
     });
     expect(spent, "an empty list reads nothing").toBe(0);
@@ -289,16 +289,16 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     const p = await plainSession();
     const sponsorId = await sponsorRow(p.orgId, "Acme");
     const t0 = new Date();
-    expect(await record(p.s, [endItem({ momentId: sponsorMomentId(9, OVER_END.kind), at: t0 })], t0)).toEqual({ written: 0, refused: 1, why: ["no_start"] });
+    expect(await record(p.s, [endItem({ momentId: sponsorMomentId(9, OVER_END.kind), at: t0 })], t0)).toEqual({ written: 0, refused: 1, why: ["no_start"], startsWritten: 0 });
     expect(await airingsOf(p.sessionId), "no row from an end alone").toEqual([]);
     const moment = sponsorMomentId(10, OVER_END.kind);
     await persistAssignment(p.orgId, p.fixtureId, { momentId: moment, seq: 10, sponsorId, sponsorName: "Acme", position: 0, source: "rotation", breakKind: OVER_END.kind, style: "lower_third", holdMs: 8000, operatorChoiceAt: null });
     expect(await record(p.s, [startItem({ momentId: moment, cardId: sponsorId, at: t0 })], t0)).toMatchObject({ written: 1 });
     const early = endItem({ momentId: moment, at: new Date(t0.getTime() - SEC) });
-    expect(await record(p.s, [early], t0)).toEqual({ written: 0, refused: 1, why: ["end_before_start"] });
+    expect(await record(p.s, [early], t0)).toEqual({ written: 0, refused: 1, why: ["end_before_start"], startsWritten: 0 });
     expect(await airingsOf(p.sessionId)).toEqual([expect.objectContaining({ moment_id: moment, ended_at: null })]);
     // The positive pair: the same end at the start's instant closes it (a zero-length showing is a showing).
-    expect(await record(p.s, [endItem({ momentId: moment, at: t0 })], t0)).toEqual({ written: 1, refused: 0, why: [] });
+    expect(await record(p.s, [endItem({ momentId: moment, at: t0 })], t0)).toEqual({ written: 1, refused: 0, why: [], startsWritten: 0 });
   });
 
   it(`the clock: an item ${AIRING_CLOCK_SKEW_MS / MIN} min + 1 s off the server's time is refused and counted; ${AIRING_CLOCK_SKEW_MS / MIN} min − 1 s and exactly ${AIRING_CLOCK_SKEW_MS / MIN} min are written — behind and ahead, starts and ends (counted)`, async () => {
@@ -318,15 +318,16 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
       await persistAssignment(p.orgId, p.fixtureId, { momentId: moment, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: OVER_END.kind, style: "lower_third", holdMs: 8000, operatorChoiceAt: null });
       return moment;
     };
-    const verdict = (written: boolean) => (written ? { written: 1, refused: 0, why: [] } : { written: 0, refused: 1, why: ["clock_skew"] });
+    // A written START opens a new row (`startsWritten`, the airing route's start budget); an end or a refusal opens none.
+    const verdict = (written: boolean, start: boolean) => (written ? { written: 1, refused: 0, why: [], startsWritten: start ? 1 : 0 } : { written: 0, refused: 1, why: ["clock_skew"], startsWritten: 0 });
     for (const [label, offsetMs, written] of cases) {
       // A start at the offset.
       const s1 = await assigned();
-      expect(await record(p.s, [startItem({ momentId: s1, cardId: sponsorId, at: new Date(now.getTime() + offsetMs) })], now), `start ${label}`).toEqual(verdict(written));
+      expect(await record(p.s, [startItem({ momentId: s1, cardId: sponsorId, at: new Date(now.getTime() + offsetMs) })], now), `start ${label}`).toEqual(verdict(written, true));
       // An end at the offset, its start at the earliest in-bound instant (so the end is never before its start).
       const e1 = await assigned();
-      expect(await record(p.s, [startItem({ momentId: e1, cardId: sponsorId, at: new Date(now.getTime() - AIRING_CLOCK_SKEW_MS) })], now)).toEqual(verdict(true));
-      expect(await record(p.s, [endItem({ momentId: e1, at: new Date(now.getTime() + offsetMs) })], now), `end ${label}`).toEqual(verdict(written));
+      expect(await record(p.s, [startItem({ momentId: e1, cardId: sponsorId, at: new Date(now.getTime() - AIRING_CLOCK_SKEW_MS) })], now)).toEqual(verdict(true, true));
+      expect(await record(p.s, [endItem({ momentId: e1, at: new Date(now.getTime() + offsetMs) })], now), `end ${label}`).toEqual(verdict(written, false));
       checked++;
     }
     console.log(`clock cases checked: ${checked} (x2: a start and an end each)`);
@@ -443,6 +444,77 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     expect(await sql.begin((tx: Tx) => closeOpenAirings(tx, p.sessionId, end)), "a second close finds none").toBe(0);
   });
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Sponsor airtime (web plan T4; capture spec §6.1.5): every start stamps the hold of the slot it filled and who wrote it.
+  // Expected holds are read from the DECLARATIONS the page holds by (SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE), never from
+  // AIRING_HOLD_MS, the table under test.
+  // ---------------------------------------------------------------------------------------------------------------
+  const stampsOf = (sessionId: string) => sql<{ moment_id: string; writer: string; hold_ms: number | null; started_at: Date; ended_at: Date | null }[]>`
+    select moment_id, writer, hold_ms, started_at, ended_at from sponsor_airings where session_id = ${sessionId} order by moment_id`;
+
+  it("T4: a start stamps hold_ms from the declarations — scene → SCENE_CAROUSEL_MS, lower third and banner → their SPONSOR_STYLE_BY_SIZE holds (3, counted); the break's hold follows the ASSIGNMENT's style, the row's own", async () => {
+    const p = await plainSession();
+    const sponsorId = await sponsorRow(p.orgId, "Acme");
+    const t0 = new Date();
+    const want = new Map<string, number>();
+    const sceneId = `scene:${SPONSOR_CAROUSEL_SCENES[0]!}:${Math.floor(t0.getTime() / SCENE_CAROUSEL_MS)}`;
+    want.set(sceneId, SCENE_CAROUSEL_MS);
+    const items: RelayAiring[] = [startItem({ momentId: sceneId, cardId: sponsorId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: t0 })];
+    for (const [seq, size, kind] of [[40, "minor", OVER_END.kind], [41, "major", INNINGS_BREAK.kind]] as const) {
+      const look = SPONSOR_STYLE_BY_SIZE[size];
+      const momentId = sponsorMomentId(seq, kind);
+      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: kind, style: look.style, holdMs: look.holdMs, operatorChoiceAt: null });
+      // The page's item names the OTHER style on purpose: the row's style is the assignment's, and so is its hold.
+      const otherStyle = look.style === "lower_third" ? "banner" : "lower_third";
+      items.push(startItem({ momentId, cardId: sponsorId, style: otherStyle, breakKind: kind, at: t0 }));
+      want.set(momentId, look.holdMs);
+    }
+    expect(await record(p.s, items, t0)).toEqual({ written: 3, refused: 0, why: [], startsWritten: 3 });
+    let checked = 0;
+    for (const row of await stampsOf(p.sessionId)) {
+      expect(row.hold_ms, row.moment_id).toBe(want.get(row.moment_id));
+      checked++;
+    }
+    expect(checked, "rows checked").toBe(3);
+    expect(new Set(want.values()).size, "premise: three different holds, so a swapped stamp is witnessed").toBe(3);
+  });
+
+  it("T4: the heartbeat writes writer `compositor` (R53: the compositor stays a working host); recordAirings with opts writer `phone` writes `phone`, and with no opts `compositor`", async () => {
+    const c = await composedRig("generic");
+    const sponsorId = await c.sponsor("Riverside Physio");
+    const t0 = c.r.now();
+    const viaBeat = `scene:${SPONSOR_CAROUSEL_SCENES[0]!}:1`;
+    await c.beat({ state: "playing", airings: [startItem({ momentId: viaBeat, cardId: sponsorId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: t0 })] });
+    const s = { sessionId: c.S, orgId: c.r.auth.orgId, fixtureId: c.r.fixtureId };
+    const viaPhone = `scene:${SPONSOR_CAROUSEL_SCENES[0]!}:2`;
+    const viaDefault = `scene:${SPONSOR_CAROUSEL_SCENES[0]!}:3`;
+    const scene = (momentId: string) => startItem({ momentId, cardId: sponsorId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: t0 });
+    expect(await sql.begin((tx: Tx) => recordAirings(tx, s, [scene(viaPhone)], t0, { writer: "phone" }))).toMatchObject({ written: 1, startsWritten: 1 });
+    expect(await record(s, [scene(viaDefault)], t0)).toMatchObject({ written: 1, startsWritten: 1 });
+    expect((await stampsOf(c.S)).map((r) => [r.moment_id, r.writer])).toEqual([[viaBeat, "compositor"], [viaPhone, "phone"], [viaDefault, "compositor"]]);
+  });
+
+  it("T4: closeOpenAirings closes at the ROW's hold — a lower-third row stamped 5 000 by hand closes at start + 5 000, not the declaration's; an UNSTAMPED open row (written before V566) still closes on today's estimate", async () => {
+    const p = await plainSession();
+    const sponsorId = await sponsorRow(p.orgId, "Acme");
+    const look = SPONSOR_STYLE_BY_SIZE.minor;
+    const ROW_HOLD = 5_000;
+    expect(ROW_HOLD, "premise: the row's hold differs from the declaration's, so the test can tell them apart").not.toBe(look.holdMs);
+    const end = new Date();
+    const startedAt = new Date(end.getTime() - 5 * MIN);
+    const [stamped, unstamped] = [sponsorMomentId(50, OVER_END.kind), sponsorMomentId(51, OVER_END.kind)];
+    for (const [seq, momentId] of [[50, stamped], [51, unstamped]] as const) {
+      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: OVER_END.kind, style: look.style, holdMs: look.holdMs, operatorChoiceAt: null });
+      expect(await record(p.s, [startItem({ momentId, cardId: sponsorId, style: look.style, at: startedAt })], end)).toMatchObject({ written: 1 });
+    }
+    await sql`update sponsor_airings set hold_ms = ${ROW_HOLD} where session_id = ${p.sessionId} and moment_id = ${stamped}`;
+    await sql`update sponsor_airings set hold_ms = null where session_id = ${p.sessionId} and moment_id = ${unstamped}`;
+    expect(await sql.begin((tx: Tx) => closeOpenAirings(tx, p.sessionId, end))).toBe(2);
+    const got = new Map((await stampsOf(p.sessionId)).map((r) => [r.moment_id, r.ended_at]));
+    expect(got.get(stamped), "the row's own hold").toEqual(new Date(startedAt.getTime() + ROW_HOLD));
+    expect(got.get(unstamped), "no stamp: the declaration's estimate, as before this design").toEqual(new Date(startedAt.getTime() + look.holdMs));
+  });
+
   it("Review Focus 4: a sponsor deleted before its start line lands still writes the row — sponsor_id null, sponsor_name from the assignment's snapshot", async () => {
     const c = await composedRig("cricket");
     const sponsorId = await c.sponsor(LONG_NAME);
@@ -458,7 +530,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     // start is refused `sponsor_gone` (a deleted sponsor, not a broken card contract: no error is reported).
     const reports = vi.mocked(captureError).mock.calls.length;
     const scene = startItem({ momentId: "scene:starting:1", cardId: sponsorId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: c.r.now() });
-    expect(await record({ sessionId: c.S, orgId: c.r.auth.orgId, fixtureId: c.r.fixtureId }, [scene], c.r.now())).toEqual({ written: 0, refused: 1, why: ["sponsor_gone"] });
+    expect(await record({ sessionId: c.S, orgId: c.r.auth.orgId, fixtureId: c.r.fixtureId }, [scene], c.r.now())).toEqual({ written: 0, refused: 1, why: ["sponsor_gone"], startsWritten: 0 });
     expect(vi.mocked(captureError).mock.calls.length).toBe(reports);
     expect(await airingsOf(c.S)).toHaveLength(1);
   });
@@ -484,34 +556,34 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     const sceneOf = (cardId: string, n: number) => startItem({ momentId: `scene:starting:${n}`, cardId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: t0 });
     const captured = () => vi.mocked(captureError).mock.calls.filter(([, ctx]) => ctx?.route === "relay.sponsor_airings.card_not_sponsor");
     const before = captured().length;
-    expect(await record(p.s, [sceneOf(foreignSponsor, 1)], t0), "another org's sponsor").toEqual({ written: 0, refused: 1, why: ["sponsor_gone"] });
+    expect(await record(p.s, [sceneOf(foreignSponsor, 1)], t0), "another org's sponsor").toEqual({ written: 0, refused: 1, why: ["sponsor_gone"], startsWritten: 0 });
     expect(captured().length, "a gone sponsor is no contract breach").toBe(before);
-    expect(await record(p.s, [sceneOf("gallery-card-gold", 2), sceneOf("gallery-card-silver", 8)], t0), "not a sponsor id at all").toEqual({ written: 0, refused: 2, why: ["card_not_sponsor", "card_not_sponsor"] });
+    expect(await record(p.s, [sceneOf("gallery-card-gold", 2), sceneOf("gallery-card-silver", 8)], t0), "not a sponsor id at all").toEqual({ written: 0, refused: 2, why: ["card_not_sponsor", "card_not_sponsor"], startsWritten: 0 });
     expect(captured().map(([, ctx]) => ctx), "reported ONCE per beat, as an error, with the org and the count").toEqual([
       ...captured().slice(0, before).map(([, ctx]) => ctx), { orgId: p.orgId, route: "relay.sponsor_airings.card_not_sponsor", extra: { sessionId: p.sessionId, items: 2 } },
     ]);
     // A row the DB lets in (no composite FK): this fixture's moment, owned by another org.
     const moment = sponsorMomentId(3, OVER_END.kind);
     await persistAssignment(other.orgId, p.fixtureId, { momentId: moment, seq: 3, sponsorId: foreignSponsor, sponsorName: "Not Yours Ltd", position: 0, source: "rotation", breakKind: OVER_END.kind, style: "lower_third", holdMs: 8000, operatorChoiceAt: null });
-    expect(await record(p.s, [startItem({ momentId: moment, cardId: foreignSponsor, at: t0 })], t0), "another org's assignment ⇒ the card ⇒ another org's").toEqual({ written: 0, refused: 1, why: ["sponsor_gone"] });
-    expect(await record(p.s, [startItem({ momentId: sponsorMomentId(4, OVER_END.kind), cardId: foreignSponsor, at: t0 })], t0), "no assignment, another org's card").toEqual({ written: 0, refused: 1, why: ["sponsor_gone"] });
+    expect(await record(p.s, [startItem({ momentId: moment, cardId: foreignSponsor, at: t0 })], t0), "another org's assignment ⇒ the card ⇒ another org's").toEqual({ written: 0, refused: 1, why: ["sponsor_gone"], startsWritten: 0 });
+    expect(await record(p.s, [startItem({ momentId: sponsorMomentId(4, OVER_END.kind), cardId: foreignSponsor, at: t0 })], t0), "no assignment, another org's card").toEqual({ written: 0, refused: 1, why: ["sponsor_gone"], startsWritten: 0 });
     // This org's assignment row, its COPIED sponsor another org's (the DB checks no composite reference).
     const copied = sponsorMomentId(5, OVER_END.kind);
     await persistAssignment(p.orgId, p.fixtureId, { momentId: copied, seq: 5, sponsorId: foreignSponsor, sponsorName: "Not Yours Ltd", position: 1, source: "rotation", breakKind: OVER_END.kind, style: "lower_third", holdMs: 8000, operatorChoiceAt: null });
     const foreignCaptured = () => vi.mocked(captureError).mock.calls.filter(([, ctx]) => ctx?.route === "relay.sponsor_airings.foreign_sponsor");
     const foreignBefore = foreignCaptured().length;
     expect(foreignBefore, "premise: no foreign_sponsor report before the corrupt row is read").toBe(0);
-    expect(await record(p.s, [startItem({ momentId: copied, cardId: foreignSponsor, at: t0 })], t0), "this org's assignment, another org's sponsor").toEqual({ written: 0, refused: 1, why: ["foreign_sponsor"] });
+    expect(await record(p.s, [startItem({ momentId: copied, cardId: foreignSponsor, at: t0 })], t0), "this org's assignment, another org's sponsor").toEqual({ written: 0, refused: 1, why: ["foreign_sponsor"], startsWritten: 0 });
     // Final review S8 m4: a COPIED sponsor of another org is a tenancy breach in a row the DB let in - an error, reported
     // once per beat with the org and the count, never a warning among the refusals.
     expect(foreignCaptured().map(([, ctx]) => ctx)).toEqual([{ orgId: p.orgId, route: "relay.sponsor_airings.foreign_sponsor", extra: { sessionId: p.sessionId, items: 1 } }]);
     expect(await airingsOf(p.sessionId)).toEqual([]);
     // The positive pair on the same session: its own sponsor as a scene card is written.
     const own = await sponsorRow(p.orgId, "Yours Ltd");
-    expect(await record(p.s, [sceneOf(own, 5)], t0)).toEqual({ written: 1, refused: 0, why: [] });
+    expect(await record(p.s, [sceneOf(own, 5)], t0)).toEqual({ written: 1, refused: 0, why: [], startsWritten: 1 });
     // A caller naming another org's fixture for this org: nothing is written at all, every item counted.
     const crossed = { ...p.s, fixtureId: other.fixtureId };
-    expect(await record(crossed, [sceneOf(own, 6), sceneOf(own, 7)], t0)).toEqual({ written: 0, refused: 2, why: ["foreign_fixture", "foreign_fixture"] });
+    expect(await record(crossed, [sceneOf(own, 6), sceneOf(own, 7)], t0)).toEqual({ written: 0, refused: 2, why: ["foreign_fixture", "foreign_fixture"], startsWritten: 0 });
     expect((await airingsOf(p.sessionId)).map((r) => r.moment_id)).toEqual(["scene:starting:5"]);
     expect(sponsorIdOfCard(own)).toBe(own);
     expect(sponsorIdOfCard("gallery-card-gold")).toBeNull();
@@ -549,7 +621,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     })]);
     // The refusals, by name (the same items through the writer: the first is a re-send now).
     const p = { sessionId: c.S, orgId: c.r.auth.orgId, fixtureId: c.r.fixtureId };
-    expect(await record(p, items, at)).toEqual({ written: 0, refused: 2, why: ["sponsor_gone", "sponsor_gone"] });
+    expect(await record(p, items, at)).toEqual({ written: 0, refused: 2, why: ["sponsor_gone", "sponsor_gone"], startsWritten: 0 });
   });
 
   it("NUL bytes: a U+0000 in momentId, cardId or breakKind is refused by name PER ITEM — the beat's other items still land (one bad item never rolls back the batch the 200 then clears)", async () => {
@@ -575,7 +647,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     await c.beat({ state: "playing", airings: [scene(1), ...bad, scene(2)] });
     expect((await airingsOf(c.S)).map((r) => r.moment_id), "the good items, both sides of the bad ones").toEqual(["scene:starting:1", "scene:starting:2"]);
     const p = { sessionId: c.S, orgId: c.r.auth.orgId, fixtureId: c.r.fixtureId };
-    expect(await record(p, bad, at)).toEqual({ written: 0, refused: 4, why: ["nul_byte", "nul_byte", "nul_byte", "nul_byte"] });
+    expect(await record(p, bad, at)).toEqual({ written: 0, refused: 4, why: ["nul_byte", "nul_byte", "nul_byte", "nul_byte"], startsWritten: 0 });
   });
 
   it("the beat's own guards: a SUPERSEDED Machine's airings are not recorded (a sample only); a beat received after this attempt's final still records its airings (they predate the final)", async () => {
@@ -660,7 +732,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     const scene = (n: number) => startItem({ momentId: `scene:starting:${n}`, cardId: sponsorId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: c.r.now() });
     // A real SQL failure on the beat's own transaction: without a savepoint the beat's next statement would be refused
     // ("current transaction is aborted") and the Machine's beat would 500 until the session went stale.
-    vi.mocked(recordAirings).mockImplementationOnce(async (tx) => { await tx`select 1 / 0`; return { written: 0, refused: 0, why: [] }; });
+    vi.mocked(recordAirings).mockImplementationOnce(async (tx) => { await tx`select 1 / 0`; return { written: 0, refused: 0, why: [], startsWritten: 0 }; });
     expect(await c.beat({ state: "playing", programmePhase: "live", airings: [scene(1)] })).toMatchObject({ desiredState: "live" });
     const [s] = await sql<{ last_heartbeat: Record<string, unknown> }[]>`select last_heartbeat from fixture_stream_sessions where id = ${c.S}`;
     expect(s!.last_heartbeat, "the beat was stored").toEqual({ state: "playing", programmePhase: "live" });
