@@ -224,6 +224,33 @@ describe("empty and not found", () => {
   });
 });
 
+// Owner instruction (2026-12-02): "sponsor managers" is no role of its own - the sponsor write routes' editor roles are owner and
+// admin - so the box a reader who cannot manage sponsors sees names them, in each locale's own words for the two roles (the words
+// the locale's own `sponsors.error.forbidden` line uses for "an owner or admin"). Typed here from the instruction, never read back.
+describe("R71: the neutral box names who sees pictures - the owners and admins (4 locales, counted)", () => {
+  const OWED: Record<string, { whole: string; roles: [string, string] }> = {
+    en: { whole: "Pictures are visible to sponsor managers (owners and admins)", roles: ["owners", "admins"] },
+    nl: { whole: "Beelden zijn zichtbaar voor wie de sponsors beheert (eigenaren en beheerders)", roles: ["eigenaren", "beheerders"] },
+    fr: { whole: "Les images sont visibles par les personnes qui gèrent les sponsors (propriétaires et administrateurs)", roles: ["propriétaires", "administrateurs"] },
+    es: { whole: "Las imágenes las ven quienes gestionan los patrocinadores (propietarios y administradores)", roles: ["propietarios", "administradores"] },
+  };
+
+  it("every locale's box line reads as the instruction words it and names both roles; the viewer's card draws it", async () => {
+    expect(Object.keys(OWED).sort(), "premise: the table covers exactly the shipped locales").toEqual([...LOCALES].sort());
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const ui = await getDictionary(locale, "ui");
+      const line = t(ui, "sponsors.showings.managersOnly");
+      expect(line, `${locale}: the line`).toBe(OWED[locale]!.whole);
+      for (const role of OWED[locale]!.roles) expect(line, `${locale}: names "${role}"`).toContain(role);
+      expect(draw({ ...LIVE, pictures: "managers" }, ui, locale), `${locale}: the viewer's card draws it`).toContain(esc(line));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every locale was checked").toBe(LOCALES.length);
+    expect(checked).toBe(4);
+  });
+});
+
 describe("every locale", () => {
   it("draws every state in its own words - no key left raw, no English in another locale's organiser lines (4 locales x 5 states, counted)", async () => {
     const states: [string, SponsorShowings | null][] = [

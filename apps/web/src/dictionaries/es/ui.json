@@ -871,7 +871,7 @@
   "sponsors.showings.back": "Volver al resumen",
   "sponsors.showings.empty": "No se emitió nada de este patrocinador en este periodo. Elige otro periodo para ver sus otras apariciones.",
   "sponsors.showings.deletedNote": "Este patrocinador se eliminó, por eso sus apariciones se muestran sin sus imágenes.",
-  "sponsors.showings.managersOnly": "Las imágenes las ven quienes gestionan los patrocinadores",
+  "sponsors.showings.managersOnly": "Las imágenes las ven quienes gestionan los patrocinadores (propietarios y administradores)",
   "sponsors.showings.notFound": "Este enlace no abre ninguno de los patrocinadores de tu organización. Vuelve al resumen y abre Apariciones desde la fila de un patrocinador.",
   "sponsors.showings.frameAlt": "La retransmisión cuando apareció la tarjeta de {sponsor}: {match}",
   "sponsors.showings.frameAltScore": "El marcador en pantalla cuando apareció la tarjeta de {sponsor}: {match}",

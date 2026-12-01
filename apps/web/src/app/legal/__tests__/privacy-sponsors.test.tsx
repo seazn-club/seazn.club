@@ -102,8 +102,9 @@ function entry(label: string): string {
 }
 
 /** Seen by whom, the same for both writers (R66): the sponsor through its link, and in the hub only the organisation's members
- *  who manage its sponsors (R71; the owner's own words, R70). */
-const SEEN_BY = "shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation's members who manage its sponsors, in its Sponsors hub";
+ *  who manage its sponsors (R71; the owner's own words, R70), defined inline as its owners and admins - there is no separate
+ *  sponsor-manager role, the sponsor write routes' editor roles are owner and admin (owner instruction, 2026-12-02). */
+const SEEN_BY = "shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation's members who manage its sponsors (its owners and admins), in its Sponsors hub";
 
 describe("privacy - the sponsor features (final review 2, m10)", () => {
   it("proof-of-play stills (the compositor's): captured when OUR servers add the overlay, can show players, private, seen by the sponsor through its link and by the organisation's members who manage its sponsors in the hub, by no one once the sponsor is deleted, with when they are deleted", () => {

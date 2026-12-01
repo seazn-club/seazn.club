@@ -871,7 +871,7 @@
   "sponsors.showings.back": "Retour à l’aperçu",
   "sponsors.showings.empty": "Rien n’a été diffusé pour ce sponsor sur cette période. Choisissez une autre période pour voir ses autres passages.",
   "sponsors.showings.deletedNote": "Ce sponsor a été supprimé : ses passages sont donc listés sans leurs images.",
-  "sponsors.showings.managersOnly": "Les images sont visibles par les personnes qui gèrent les sponsors",
+  "sponsors.showings.managersOnly": "Les images sont visibles par les personnes qui gèrent les sponsors (propriétaires et administrateurs)",
   "sponsors.showings.notFound": "Ce lien n’ouvre aucun sponsor de votre organisation. Revenez à l’aperçu et ouvrez Passages depuis la ligne d’un sponsor.",
   "sponsors.showings.frameAlt": "La diffusion au passage de la carte de {sponsor} : {match}",
   "sponsors.showings.frameAltScore": "Le score à l’écran au passage de la carte de {sponsor} : {match}",

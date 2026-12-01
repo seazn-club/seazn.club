@@ -871,7 +871,7 @@
   "sponsors.showings.back": "Back to Overview",
   "sponsors.showings.empty": "Nothing aired for this sponsor in this period. Pick another period to see its other showings.",
   "sponsors.showings.deletedNote": "This sponsor was deleted, so its showings are listed without their pictures.",
-  "sponsors.showings.managersOnly": "Pictures are visible to sponsor managers",
+  "sponsors.showings.managersOnly": "Pictures are visible to sponsor managers (owners and admins)",
   "sponsors.showings.notFound": "This link does not open one of your organisation's sponsors. Go back to the Overview and open Showings from a sponsor's row.",
   "sponsors.showings.frameAlt": "The broadcast as the {sponsor} card played: {match}",
   "sponsors.showings.frameAltScore": "The score graphics as the {sponsor} card played: {match}",
