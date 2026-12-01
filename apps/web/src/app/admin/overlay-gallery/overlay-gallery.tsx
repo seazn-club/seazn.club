@@ -241,7 +241,7 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                     data-sponsor-card={cell.sponsorCard ?? ""}
                     data-sponsor-face={sponsorFaceOf(cell)}
                     data-sponsor-carousel={cell.carousel ? "1" : ""}
-                    data-card={GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId)?.kind ?? ""}
+                    data-gallery-card={GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId)?.kind ?? ""}
                     data-lockup={cell.lockup ? "1" : ""}
                     data-sponsor-slots={JSON.stringify(def.sponsorSlots)}
                     className="m-0 space-y-1.5"
