@@ -862,7 +862,7 @@
   "sponsors.overview.notesLabel": "Over deze cijfers",
   "sponsors.overview.clicksFootnote": "Automatische voorbeelden en herhaalde tikken binnen 30 s tellen niet mee.",
   "sponsors.overview.airingsTerm": "Keer getoond en in beeld",
-  "sponsors.overview.airingsFootnote": "Geteld op streams die Seazn samenstelt. Een kaart die nog in beeld is telt als getoond, en de tijd die hij tot nu toe in beeld was telt al mee.",
+  "sponsors.overview.airingsFootnote": "Geteld uit elke vertoning die Seazn op een stream vastlegt. Een kaart die nog in beeld is telt als getoond, en de tijd die hij tot nu toe in beeld was telt al mee.",
   "sponsors.overview.viewersFootnote": "Nog niet gemeten. Ze volgen binnenkort.",
   "sponsors.overview.deletedFootnote": "Een verwijderde sponsor houdt zijn vertoningen. Zijn linkklikken zijn mee verwijderd, daarom staat er een streepje.",
   "sponsors.overview.notAvailable": "niet beschikbaar",

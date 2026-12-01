@@ -286,11 +286,15 @@ describe("the rows", () => {
   // Sponsor airtime, web plan T9 Step 1: the Overview reads the credited view (T6), which counts a card still on screen for
   // the time it has played so far (D12, D13; driven through the real reader in report-overview.test.ts "open airings: an open
   // airing with its hold counts its elapsed time"). So the footnote says that time is already in On screen.
-  it("the notes say a card still on screen counts as shown, with its time on screen so far included", () => {
+  // T8 review add-on (G2): the view credits BOTH writers' rows alike (compositor and phone, V566), so the footnote names no
+  // writer: it counts the showings Seazn records. "Composes" was true only while nothing produced phone airings (P8), and
+  // the phone producer (overlay T4b) would have left it false with nothing to red. Which streams record today is the help's
+  // line (sponsors-hub.md, Overview), owned by T4b.
+  it("the notes say what is counted for both writers, and that a card still on screen counts as shown, its time so far included", () => {
     const notes = mount().text("sponsor-overview-notes");
     expect(notes).toContain(msg("sponsors.overview.airingsFootnote"));
     expect(msg("sponsors.overview.airingsFootnote")).toBe(
-      "Counted on streams Seazn composes. A card still on screen counts as shown, and its time on screen so far is included.",
+      "Counted from each showing Seazn records on a stream. A card still on screen counts as shown, and its time on screen so far is included.",
     );
   });
 });
