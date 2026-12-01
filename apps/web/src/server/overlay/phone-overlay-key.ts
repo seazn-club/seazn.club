@@ -31,11 +31,11 @@ export function phoneOverlayKeyFor(scope: PhoneKeyScope): string | null {
   return s === null ? null : mac(s, scope);
 }
 
-/** Pure: does `key` derive from any of these scopes? Every scope is compared (no early return), so the time taken does
- *  not say which one matched. */
-function derivesFromAny(secretKey: string, scopes: readonly PhoneKeyScope[], key: string): boolean {
-  let hit = false;
-  for (const scope of scopes) if (sameMac(mac(secretKey, scope), key)) hit = true;
+/** Pure: the FIRST of these scopes `key` derives from, or null. Every scope is compared (no early return), so the time
+ *  taken does not say which one matched. */
+function scopeDerivingKey(secretKey: string, scopes: readonly PhoneKeyScope[], key: string): PhoneKeyScope | null {
+  let hit: PhoneKeyScope | null = null;
+  for (const scope of scopes) if (sameMac(mac(secretKey, scope), key) && hit === null) hit = scope;
   return hit;
 }
 
@@ -71,7 +71,18 @@ async function activeScopesOf(db: Tx | typeof Sql, fixtureId: string, now: Date)
 export async function phoneKeyReadsFixture(
   db: Tx | typeof Sql, fixtureId: string, key: string, now: Date = new Date(),
 ): Promise<boolean> {
+  return (await phoneKeyScopeFor(db, fixtureId, key, now)) !== null;
+}
+
+/**
+ * WHICH active code's key this is, for this fixture: the scope `phoneKeyReadsFixture` accepts, or null when it reads
+ * nothing (the same rules, the same `db` requirement). The overlay page's airing route reads it to find the session the
+ * key's phone streams (spec §6.1.4: the session paired through THIS code). Every scope is compared, as the boolean door's.
+ */
+export async function phoneKeyScopeFor(
+  db: Tx | typeof Sql, fixtureId: string, key: string, now: Date = new Date(),
+): Promise<PhoneKeyScope | null> {
   const s = overlaySecret();
-  if (s === null || typeof key !== "string" || key.length === 0) return false;
-  return derivesFromAny(s, await activeScopesOf(db, fixtureId, now), key);
+  if (s === null || typeof key !== "string" || key.length === 0) return null;
+  return scopeDerivingKey(s, await activeScopesOf(db, fixtureId, now), key);
 }

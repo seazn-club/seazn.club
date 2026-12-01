@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   BASE, CONNECT_TEST_ACCOUNT, type Session, newSession, call, check, signIn, tag, setConnect, pageRedirect, html, v1, v1data, smokeDb,
   ledger, timedFixture,
@@ -14,6 +14,50 @@ function relayJobToken(sid: string, secret: string): string {
   const now = Math.floor(Date.now() / 1000);
   const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sid, scope: "relay-job", aud: "seazn-relay", iat: now, exp: now + 600 })}`;
   return `${signed}.${createHmac("sha256", secret).update(signed).digest("base64url")}`;
+}
+
+/** The phone's overlay key, as `phoneOverlayKeyFor` derives it (apps/web/src/server/overlay/phone-overlay-key.ts): HMAC-SHA256
+ *  over AUTH_SECRET of `overlay-phone:code:{codeId}`, its first 16 bytes as base64url. Hand-rolled like the job token above. */
+function phoneOverlayKey(codeId: string, secret: string): string {
+  return createHmac("sha256", secret).update(`overlay-phone:code:${codeId}`).digest().subarray(0, 16).toString("base64url");
+}
+
+/**
+ * Sponsor airtime T4 — the overlay page's airing route on a real server, each able to fail: a bad key → 401, and the
+ * positive pair, the fixture's own code's key, gets past the key to 404 no_session (no phone session is paired through
+ * that code). The code is written straight to its table, as the session above is: smoke has no phone to pair. It is
+ * ended afterwards, so nothing later finds an active code smoke left behind.
+ */
+async function overlayAiringRows(proOrgId: string, fixtureId: string, secret: string): Promise<void> {
+  const db = smokeDb();
+  let codeId: string | null = null;
+  try {
+    const [owner] = await db<{ user_id: string }[]>`select user_id from org_members where org_id = ${proOrgId} order by created_at limit 1`;
+    const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
+    const code = Array.from(randomBytes(12), (b) => alphabet[b % 32]).join("");
+    const [row] = await db<{ id: string }[]>`
+      insert into fixture_stream_codes (org_id, fixture_id, code, tok_hash, tok_enc, issued_by)
+      values (${proOrgId}, ${fixtureId}, ${code}, ${createHash("sha256").update(randomBytes(16)).digest("hex")}, ${Buffer.from("smoke")}, ${owner.user_id})
+      returning id`;
+    codeId = row.id;
+    const post = (key: string) =>
+      fetch(`${BASE}/api/v1/public/fixtures/${fixtureId}/overlay/airings`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ items: [{ kind: "end", momentId: "1:sponsor.set_end", at: new Date().toISOString(), cutShort: false }] }),
+      });
+    const bad = await post(phoneOverlayKey(codeId, `${secret}-not-it`));
+    const own = await post(phoneOverlayKey(codeId, secret));
+    const ownBody = (await own.json().catch(() => null)) as { code?: string } | null;
+    check(
+      `overlay airings: a bad key → 401; the code's own key with no phone session → 404 no_session (got ${bad.status}, ${own.status} ${ownBody?.code ?? ""})`,
+      secret !== "" && bad.status === 401 && own.status === 404 && ownBody?.code === "no_session" &&
+        bad.headers.get("cache-control") === "private, no-store",
+    );
+  } finally {
+    if (codeId) await db`update fixture_stream_codes set ended_at = now(), end_cause = 'expired', tok_enc = null where id = ${codeId}`;
+    await db.end();
+  }
 }
 
 type SmokePlan = {
@@ -110,6 +154,7 @@ async function sponsorStreamRows(admin: Session, proOrgId: string, competitionId
     if (sid) await db`update fixture_stream_sessions set state = 'completed', desired_state = 'ending', runner_state = 'destroyed' where id = ${sid}`;
     await db.end();
   }
+  await overlayAiringRows(proOrgId, vb.fixtureId, secret);
 
   // S10: the board's tagged link, the stream code, and HEAD (a link preview, I3: never a click). The HEAD goes FIRST. Two
   // fences then prove it wrote nothing: once the tagged click's row has landed, the total is before + 1; once the code's

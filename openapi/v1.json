@@ -95,6 +95,11 @@
         "scheme": "bearer",
         "description": "Capture QR v2 (§6.3): the phone's Bearer is the stream code's `tok` from the QR — accepted ONLY by the `capture` routes of ITS code. Unknown, wrong, ended or missing → 401 code_ended (one body)."
       },
+      "phoneOverlayKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Sponsor airtime: the phone's overlay key, derived from the stream code (or court code) the phone was paired by and dead with it — accepted ONLY by the overlay page's airing route for that code's fixtures. Unknown, wrong, ended or missing → 401 unauthorized."
+      },
       "deviceLink": {
         "type": "http",
         "scheme": "bearer",
@@ -115012,6 +115017,299 @@
           }
         },
         "security": []
+      }
+    },
+    "/api/v1/public/fixtures/{id}/overlay/airings": {
+      "post": {
+        "summary": "The phone's overlay page reports the sponsor cards it showed (Bearer: the phone's overlay key, never an API key and never a query parameter; sponsor airtime, overlay-airing.v1). The envelope is strict, {items: [1 to 16]}, the body at most 16384 bytes; each item is the compositor beat's sponsor start or end, parsed alone, and an item that fails its parse or names no sponsor moment (a declared break kind or a carousel scene) is refused invalid_item while the rest are written. The session is the fixture's phone session paired through the key's code, active or ended within 10 minutes; a composed session takes none. 200 the bare {written, refused, why}: why holds one word per refused item, the route's invalid_item refusals first, then the writer's, each in item order; a re-sent item is neither written nor refused. 401 unauthorized (no Bearer, a key that reads no active code of the fixture), 404 no_session, 413 too_large, 422 invalid (the envelope only), 429 rate_limited with Retry-After — 1 200 requests an hour per key, spent only after the key and session are accepted (a dead key is 401, never 429), and a per-session budget of new starts in 10 minutes, spent once per start written inside the write (past it, nothing of the batch is written) — 503 unavailable. The page drops a batch on every 4xx but 429, and retries a 429 and a 5xx. Served private, no-store",
+        "tags": [
+          "public"
+        ],
+        "x-required-scope": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {}
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "items": [
+                  null
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "written": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "refused": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "why": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "nul_byte",
+                          "clock_skew",
+                          "foreign_fixture",
+                          "card_not_sponsor",
+                          "sponsor_gone",
+                          "foreign_sponsor",
+                          "another_card",
+                          "no_start",
+                          "end_before_start",
+                          "invalid_item"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "written",
+                    "refused",
+                    "why"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "written": 0,
+                  "refused": 0,
+                  "why": [
+                    "nul_byte"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized",
+                        "no_session",
+                        "too_large",
+                        "invalid",
+                        "rate_limited",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "phoneOverlayKey": []
+          }
+        ]
       }
     },
     "/api/v1/public/fixtures/{id}/overlay": {

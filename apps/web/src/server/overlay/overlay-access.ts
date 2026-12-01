@@ -8,8 +8,10 @@
 //  - PHONE: `host=phone` + `key`, the Android app drawing the page into its own video (phone-overlay-key.ts). Reads private
 //    fixtures, only while the code it was derived from is active. The key is a credential: nothing here logs or returns it.
 //
-// Every door writes the sponsor rotation the same way (assignments and short codes). None of them records airtime: that is
-// `sponsor_airings`, written only from the compositor's heartbeat, so the phone's page records no airing (owner decision 5).
+// Every door writes the sponsor rotation the same way (assignments and short codes). No door records airtime: the phone's
+// page reports its airings on a separate route with the same key (`POST …/overlay/airings`, phone-airings.ts), and that
+// route, not these read doors, writes them; the compositor's come from its heartbeat. Stage A's decision 5 ("the phone's
+// page records no airing") is superseded by the sponsor airtime design's decision 1.
 import "server-only";
 import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";

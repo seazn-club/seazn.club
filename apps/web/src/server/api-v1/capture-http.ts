@@ -13,13 +13,15 @@ import { log } from "@/server/logger";
 import { CAPTURE_CODE_LIMIT, CAPTURE_FAIL_LIMIT, CAPTURE_RECORD_LIMIT, CAPTURE_START_LIMIT, rateLimit } from "@/lib/rate-limit";
 import { normaliseCode } from "@/server/relay/domain/stream-code";
 import type { CaptureRecordRefusalCode, CaptureRefusalCode } from "./capture-schemas";
+import type { OverlayAiringRefusalCode } from "./schemas";
 import { clientIp, limiterSubject } from "@/lib/client-ip";
 
 export class CaptureRefusalError extends Error {
   constructor(
     readonly status: number,
-    /** The shared capture words, or the record route's own twin (Q2: `too_large` stays out of the shared list). */
-    readonly code: CaptureRefusalCode | CaptureRecordRefusalCode,
+    /** The shared capture words, the record route's own twin (Q2: `too_large` stays out of the shared list), or the
+     *  overlay page's airing route's (`overlay-airing.v1`, sponsor airtime T4). */
+    readonly code: CaptureRefusalCode | CaptureRecordRefusalCode | OverlayAiringRefusalCode,
     message: string,
     /** Only `already_live` carries extras on the wire (`{sid, startedBy}`, contract R5). */
     readonly extras?: Record<string, unknown>,
@@ -96,9 +98,10 @@ export function captureBearer(req: Request): string {
  * The rate-limit identity of the caller's CREDENTIAL (B6 re-review R-1): the first 16 hex characters of sha256 of the
  * Bearer token — "" (one shared bucket, every caller in it fails) when there is no well-formed Bearer. It only names a
  * Redis counter: it is never logged, never put on the wire, and the limiter's 429 carries a fixed message. It is not
- * a check of the tok — that stays the use-case's one constant-time compare.
+ * a check of the tok — that stays the use-case's one constant-time compare. Exported for the overlay page's airing route
+ * (sponsor airtime T4), whose per-key bucket it names the same way.
  */
-function credentialKeyOf(req: Request): string {
+export function credentialKeyOf(req: Request): string {
   return createHash("sha256").update(BEARER.exec(req.headers.get("authorization") ?? "")?.[1] ?? "").digest("hex").slice(0, 16);
 }
 
