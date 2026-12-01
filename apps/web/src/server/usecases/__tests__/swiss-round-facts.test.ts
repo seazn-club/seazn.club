@@ -129,7 +129,8 @@ describe("buildSwissHistory: the engine's per-round facts (X-SW-32)", () => {
 
   it("a pre-W2b chess win by forfeit with nothing played is a forfeit win; with play recorded it is a played board", () => {
     // The stored shape is a `win` with method "forfeit", not an award (`forfeitShaped`), and the ledger decides as above.
-    const rows = [row("r1b1", 1, 1, "a", "b", { kind: "win", winner: "a", loser: "b", method: "forfeit" }, "decided")];
+    const LEGACY_CHESS_FORFEIT_WIN = { kind: "win", winner: "a", loser: "b", method: "forfeit" }; // legacy replay row: pre-W2b chess, still stored
+    const rows = [row("r1b1", 1, 1, "a", "b", LEGACY_CHESS_FORFEIT_WIN, "decided")];
     const pointsBefore = cut({ 1: { a: 0, b: 0 } });
     const unplayed = buildSwissHistory(rows, field("a", "b"), new Map([["r1b1", false]]), { target: 2, pointsBefore });
     expect(unplayed.rounds![0]!.boards, "the winner is home").toEqual([{ home: "a", away: "b", homeScore: 0, awayScore: 0, forfeit: "home" }]);

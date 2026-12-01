@@ -194,10 +194,14 @@ export interface SwissRoundFactsAsk {
   pointsBefore: SwissPointsBefore;
 }
 
+/** The engine's `SwissRoundBoard.forfeit` marker, spelled out: the closed set the board type allows. Assigning it into a board is
+ *  checked by tsc, so a value the engine stops allowing is a compile error here. */
+type SwissForfeitFact = "home" | "away" | "none";
+
 /** The side of a board that WON it without anybody playing (a forfeit before play, a walkover), as the engine's fact names it:
  *  "none" for a double walkover. A winner who holds neither seat is refused by name: the standings fold refuses it too
  *  (`unplayedSidesOf`), so this is a premise made a guard. */
-function forfeitFactOf(f: SwissExistingFixture, o: { kind?: string; winner?: string }): NonNullable<SwissRoundBoard["forfeit"]> {
+function forfeitFactOf(f: SwissExistingFixture, o: { kind?: string; winner?: string }): SwissForfeitFact {
   if (o.kind === "double_walkover") return "none";
   if (o.winner === f.home_entrant_id) return "home";
   if (o.winner === f.away_entrant_id) return "away";
