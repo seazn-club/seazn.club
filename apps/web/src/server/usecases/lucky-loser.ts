@@ -57,7 +57,7 @@ export async function luckyLoserPool(tx: Tx, sourceStageId: string, qualifiers: 
   const out = new Map<string, Omit<LuckyCandidate, "seed">>();
   const thirdPlaceWinners: string[] = [];
   for (const line of lines) {
-    const { winner, loser } = bracketWinnerLoser(line.outcome, line.home_entrant_id, line.away_entrant_id);
+    const { winner, loser } = bracketWinnerLoser(line.outcome, line.home_entrant_id, line.away_entrant_id, "knockout");
     if (line.third_place) {
       if (winner !== undefined) thirdPlaceWinners.push(winner);
       continue;

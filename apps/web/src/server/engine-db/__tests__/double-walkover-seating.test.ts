@@ -14,9 +14,11 @@ import { completeStageIfReady } from "@/server/engine-db/competition";
 import { onDecided } from "@/server/usecases/scoring";
 import { completeStage, getStandings, loadBracketFixtures } from "@/server/usecases/stages";
 import { bracketWinnerLoser } from "../competition";
-import { advancingSides } from "../fed-seats";
+import { advancingSides, killsLoserEdge } from "../fed-seats";
 import { assertAdvancingSeat, SEATING_STATUSES } from "../level-seat";
 import { declaredVariant, insertLegacyEvents, seedBracket } from "./helpers/seed-bracket";
+import { rulebookPlaces } from "./helpers/de-places";
+import { BRACKET_STAGE_KINDS, FORFEIT_REASONS, loserDropsRB6, type LoserReason } from "../../../../../../packages/reference/src/index.ts";
 import { fixtureRow, labelOf, playBadminton, post, rowsOf, seatOf, siblingOf, tip, type FixtureRow } from "./helpers/w2b-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -76,30 +78,87 @@ describe("advancingSides / bracketWinnerLoser: one reading per engine outcome ki
     award: { adv: ["h", undefined], bracket: { winner: "h", loser: "a", walkedOver: "loser" } },
     double_walkover: { adv: [undefined, undefined], bracket: { walkedOver: "both" } },
   };
+  // The stage kind is REQUIRED (X-DE-13: a double elimination reads a forfeit's reason, every other kind reads it as it always did); this
+  // table is the knockout's, the other kinds' reading of the same outcomes is the "stage-kind split" describe below.
   it("empty case first: no outcome sends nobody", () => {
-    expect(advancingSides(null)).toEqual({ winner: undefined, loser: undefined });
-    expect(bracketWinnerLoser(null, "h", "a")).toEqual({});
+    expect(advancingSides(null, "knockout")).toEqual({ winner: undefined, loser: undefined });
+    expect(bracketWinnerLoser(null, "h", "a", "knockout")).toEqual({});
   });
   it("every OUTCOME_KINDS member is classified, and an undeclared kind is a corrupt row, never nobody", () => {
     let checked = 0;
     for (const kind of OUTCOME_KINDS) {
-      const a = advancingSides(SAMPLE[kind]);
-      expect([[a.winner, a.loser], bracketWinnerLoser(SAMPLE[kind], "h", "a")], kind).toEqual([WANT[kind].adv, WANT[kind].bracket]);
+      const a = advancingSides(SAMPLE[kind], "knockout");
+      expect([[a.winner, a.loser], bracketWinnerLoser(SAMPLE[kind], "h", "a", "knockout")], kind).toEqual([WANT[kind].adv, WANT[kind].bracket]);
       checked++;
     }
     expect(checked).toBe(OUTCOME_KINDS.length);
-    expect(() => advancingSides({ kind: "bogus" })).toThrow(/not an engine OUTCOME_KINDS member/);
-    expect(() => bracketWinnerLoser({ kind: "bogus" }, "h", "a")).toThrow(/not an engine OUTCOME_KINDS member/);
+    expect(() => advancingSides({ kind: "bogus" }, "knockout")).toThrow(/not an engine OUTCOME_KINDS member/);
+    expect(() => bracketWinnerLoser({ kind: "bogus" }, "h", "a", "knockout")).toThrow(/not an engine OUTCOME_KINDS member/);
   });
   it("the award's other shapes: a bye has no loser; a pre-W2b award names only its winner (loser = the other seat); a legacy forfeit win is a forfeit", () => {
-    expect(advancingSides({ kind: "award", winner: "h", loser: null, reason: "bye" })).toEqual({ winner: "h", loser: undefined });
-    expect(bracketWinnerLoser({ kind: "award", winner: "h", loser: null, reason: "bye" }, "h", null)).toEqual({ winner: "h" });
-    expect(bracketWinnerLoser({ kind: "award", winner: "h" }, "h", null)).toEqual({ winner: "h" });
-    expect(bracketWinnerLoser({ kind: "award", winner: "h" }, "h", "a")).toEqual({ winner: "h", loser: "a", walkedOver: "loser" });
-    expect(advancingSides({ kind: "win", winner: "h", loser: "a", method: "forfeit" })).toEqual({ winner: "h", loser: undefined }); // legacy
-    expect(bracketWinnerLoser({ kind: "win", winner: "h", loser: "a", method: "forfeit" }, "h", "a")).toEqual({ winner: "h", loser: "a", walkedOver: "loser" }); // legacy
+    expect(advancingSides({ kind: "award", winner: "h", loser: null, reason: "bye" }, "knockout")).toEqual({ winner: "h", loser: undefined });
+    expect(bracketWinnerLoser({ kind: "award", winner: "h", loser: null, reason: "bye" }, "h", null, "knockout")).toEqual({ winner: "h" });
+    expect(bracketWinnerLoser({ kind: "award", winner: "h" }, "h", null, "knockout")).toEqual({ winner: "h" });
+    expect(bracketWinnerLoser({ kind: "award", winner: "h" }, "h", "a", "knockout")).toEqual({ winner: "h", loser: "a", walkedOver: "loser" });
+    expect(advancingSides({ kind: "win", winner: "h", loser: "a", method: "forfeit" }, "knockout")).toEqual({ winner: "h", loser: undefined }); // legacy
+    expect(bracketWinnerLoser({ kind: "win", winner: "h", loser: "a", method: "forfeit" }, "h", "a", "knockout")).toEqual({ winner: "h", loser: "a", walkedOver: "loser" }); // legacy
     // The negative pair: a played method keeps its loser.
-    expect(advancingSides({ kind: "win", winner: "h", loser: "a", method: "checkmate" })).toEqual({ winner: "h", loser: "a" });
+    expect(advancingSides({ kind: "win", winner: "h", loser: "a", method: "checkmate" }, "knockout")).toEqual({ winner: "h", loser: "a" });
+  });
+});
+
+describe("X-DE-13 the stage-kind split: a forfeit's reason decides the loser edge in a double elimination only", () => {
+  // EXPECTED from the reference oracle `loserDropsRB6` (the rulebook's own table, packages/reference), never from the code under test: in a
+  // double elimination's winners' bracket a walkover, a retirement and the legacy forfeit win DROP (one loss; design call 8 for the legacy
+  // win) and withdrew / disqualified are OUT; every other bracket kind's one lane keeps today's reading, every forfeit reason out.
+  const outcomeOf = (reason: LoserReason): unknown =>
+    reason === "legacy_forfeit_win"
+      ? { kind: "win", winner: "h", loser: "a", method: "forfeit" }
+      : { kind: "award", winner: "h", loser: "a", reason };
+  const REASONS: LoserReason[] = [...FORFEIT_REASONS, "legacy_forfeit_win"];
+  it("every bracket kind x every forfeit reason answers as the oracle does (advancingSides, killsLoserEdge and bracketWinnerLoser agree)", () => {
+    let checked = 0;
+    for (const kind of BRACKET_STAGE_KINDS) {
+      for (const reason of REASONS) {
+        const drops = loserDropsRB6(kind, "WB", reason) === "drops";
+        const o = outcomeOf(reason);
+        const label = `${kind} / ${reason}`;
+        expect(advancingSides(o, kind), label).toEqual({ winner: "h", loser: drops ? "a" : undefined });
+        expect(killsLoserEdge(o, kind), label).toBe(!drops);
+        // The ranks' row names a walked-over loser exactly when the reason takes them out of the loser edge (the same reading as the seats).
+        expect(bracketWinnerLoser(o, "h", "a", kind), label).toEqual(drops ? { winner: "h", loser: "a" } : { winner: "h", loser: "a", walkedOver: "loser" });
+        checked++;
+      }
+    }
+    // five bracket kinds x five reasons (the four closed reasons and the legacy forfeit win); the double elimination's four cells that
+    // differ from the knockout's are the whole point, so they are counted on their own.
+    expect(checked).toBe(BRACKET_STAGE_KINDS.length * REASONS.length);
+    expect(checked).toBe(25);
+    const differ = REASONS.filter((r) => loserDropsRB6("double_elim", "WB", r) !== loserDropsRB6("knockout", "WB", r));
+    expect(differ.sort(), "the reasons that read differently in a double elimination").toEqual(["legacy_forfeit_win", "retired", "walkover"]);
+  });
+  it("a bye names no loser in any kind, and a double elimination's undeclared award reason is a corrupt row, never nobody", () => {
+    const bye = { kind: "award", winner: "h", loser: null, reason: "bye" };
+    for (const kind of BRACKET_STAGE_KINDS) {
+      expect(advancingSides(bye, kind), kind).toEqual({ winner: "h", loser: undefined });
+      expect(killsLoserEdge(bye, kind), kind).toBe(true);
+      expect(bracketWinnerLoser(bye, "h", null, kind), kind).toEqual({ winner: "h" });
+    }
+    const bogus = { kind: "award", winner: "h", loser: "a", reason: "bogus" };
+    expect(() => advancingSides(bogus, "double_elim")).toThrow(/not an engine AWARD_REASONS member/);
+    expect(() => killsLoserEdge(bogus, "double_elim")).toThrow(/not an engine AWARD_REASONS member/);
+    expect(() => bracketWinnerLoser(bogus, "h", "a", "double_elim")).toThrow(/not an engine AWARD_REASONS member/);
+    // a knockout never reads the reason: today's reading for every reason, whatever it says
+    expect(advancingSides(bogus, "knockout")).toEqual({ winner: "h", loser: undefined });
+  });
+  it("the kind is required: a caller that omits it does not compile (and so cannot read as a knockout by omission)", () => {
+    // @ts-expect-error stageKind is required
+    const adv = () => advancingSides({ kind: "award", winner: "h", loser: "a", reason: "walkover" });
+    // @ts-expect-error stageKind is required
+    const kills = () => killsLoserEdge({ kind: "award", winner: "h", loser: "a", reason: "walkover" });
+    // @ts-expect-error stageKind is required
+    const bwl = () => bracketWinnerLoser({ kind: "award", winner: "h", loser: "a", reason: "walkover" }, "h", "a");
+    expect([typeof adv, typeof kills, typeof bwl]).toEqual(["function", "function", "function"]);
   });
 });
 
@@ -186,9 +245,10 @@ describe.skipIf(!HAS_DB)("X-DW-2: a double walkover seats nobody; the cascade wa
     });
   });
 
-  it("X-DE-1: a winners'-bracket walkover loser is never seated in the losers' bracket; its opponent advances by walkover; ranks put it out in that round", async () => {
+  it("X-DE-13: a winners'-bracket walkover loser drops to the losers' bracket; its opponent advances by walkover; ranks put it out at its second loss", async () => {
     // Two outcome shapes a forfeit takes: the W2b `award` (badminton through core.forfeit) and the LEGACY chess
-    // `win{method:"forfeit"}` a pre-W2b stream still folds to (carry-in) — compared as one table.
+    // `win{method:"forfeit"}` a pre-W2b stream still folds to (carry-in; design call 8) - compared as one table. Ruling 294 overturned
+    // X-DE-1 for the double elimination: a forfeit is ONE loss. (A `withdrew` / `disqualified` award keeps the old reading, X-DE-1.)
     const observed: unknown[] = [];
     const expected: unknown[] = [];
     for (const sport of ["badminton", "boardgame"] as const) {
@@ -209,13 +269,15 @@ describe.skipIf(!HAS_DB)("X-DW-2: a double walkover seats nobody; the cascade wa
         await post(s.auth, wb1.id, "core.note", { text: "arbiter's report" });
       }
       const wb1After = await fixtureRow(wb1.id);
-      // Play wb2 and everything after it; wherever the forfeit loser IS seated it wins, so a wrong seat shows.
+      // The forfeit loser is SEATED in the losers' bracket straight away (read from the stored loser edge), beside a waiting rival.
+      const seatedAtDrop = seatOf(await fixtureRow(wb1.loser_to_fixture!), wb1.loser_to_slot);
+      // Play wb2 and everything after it; wherever the forfeit loser IS seated it LOSES - its second loss.
       for (let guard = 0; ; guard++) {
         if (guard > 12) throw new Error(`${sport}: play-out did not converge`);
         const lines = (await rowsOf(s.stageId)).filter((r) => r.status === "scheduled" && r.home_entrant_id && r.away_entrant_id);
         if (lines.length === 0) break;
         for (const r of lines) {
-          const homeWins = r.away_entrant_id !== loser;
+          const homeWins = r.home_entrant_id !== loser;
           await post(s.auth, r.id, "core.start");
           if (sport === "boardgame") {
             await post(s.auth, r.id, "boardgame.result", { winner: homeWins ? r.home_entrant_id : r.away_entrant_id, method: "checkmate" });
@@ -228,9 +290,14 @@ describe.skipIf(!HAS_DB)("X-DW-2: a double walkover seats nobody; the cascade wa
       const w2 = await fixtureRow(wb2.id);
       const seatedInLosers = (await rowsOf(s.stageId)).filter((r) => r.ext_key?.startsWith("lb-") && (r.home_entrant_id === loser || r.away_entrant_id === loser)).length;
       const { completed, ranks } = await ranksOf(s.auth, s.stageId);
-      observed.push({ sport, wb1: wb1After.status, seatedInLosers, lb: [lb.status, lb.outcome?.winner], completed, rankOfOut: ranks.indexOf(loser) + 1 });
-      // Out in winners' round 1, the earliest anybody goes out of a four-entrant double elimination: ranked last.
-      expected.push({ sport, wb1: sport === "badminton" ? "forfeited" : "decided", seatedInLosers: 0, lb: ["forfeited", w2.outcome?.loser], completed: true, rankOfOut: 4 });
+      const all = await rowsOf(s.stageId);
+      const want = rulebookPlaces(all, [...new Set(all.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((x): x is string => x !== null))]);
+      observed.push({ sport, wb1: wb1After.status, seatedAtDrop, lbLoser: lb.outcome?.loser, seatedInLosers, completed, rankOfOut: ranks.indexOf(loser) + 1 });
+      // Seated in LB 1.1 only (out at its second loss, there), the opponent through WB 2.1 by walkover, ranked 4th of four (the oracle's
+      // LB round-1 loser). `w2` is the sibling line, played.
+      expected.push({ sport, wb1: sport === "badminton" ? "forfeited" : "decided", seatedAtDrop: loser, lbLoser: loser, seatedInLosers: 1, completed: true, rankOfOut: want.places.get(loser) });
+      expect(w2.status, `${sport}: the sibling line was played`).toBe("decided");
+      expect(want.places.get(loser), `${sport}: the oracle puts the second loss in LB round 1 last of four`).toBe(4);
     }
     expect(observed.length, "shapes checked").toBe(2);
     expect(observed).toEqual(expected);

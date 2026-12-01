@@ -11,6 +11,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { forEachSport } from "@seazn/engine/testkit";
 import { HttpError } from "@/lib/errors";
+import { bracketWinnerLoser } from "@/server/engine-db/competition";
 import { advancingSides, killsLoserEdge } from "@/server/engine-db/fed-seats";
 import { templatesForSport } from "@/lib/format-templates";
 import { generate } from "@/server/usecases/stages/generators";
@@ -55,8 +56,9 @@ export function appDraw(
 
 /** Who wins a match the bracket seats: the example's own fixed pick. `null` leaves the line unplayed (a void reset). */
 export type Pick = (home: string, away: string, fixture: BracketFixtureGen, played: readonly BracketFixture[]) => string | null | Forfeit;
-/** The named side did not play: the other goes through by walkover (`walkedOver: "loser"`, as the app's
- *  `bracketWinnerLoser` books a forfeit). */
+/** The named side did not play: the other goes through by walkover. The app's `bracketWinnerLoser` books it (X-DE-13): a double
+ *  elimination's walkover is ONE loss, so its loser is seated on the loser edge and the row carries no `walkedOver`; every other
+ *  stage reads the forfeit loser as out (`walkedOver: "loser"`). */
 export interface Forfeit {
   forfeitedBy: string;
 }
@@ -78,9 +80,9 @@ export interface PlayedLine {
 }
 
 /** The stored outcome a played row stands for, in the shape the app's seat fill reads (`MatchOutcome`): a decided line is a
- *  `win`, a forfeit is an `award` naming its loser, a bye an `award` naming none, and anything else decided nothing. */
+ *  `win`, a bye an `award` naming none, and anything else decided nothing. A forfeit's outcome is kept as recorded
+ *  (`playBracket`'s `recorded`), because a double elimination's walkover row carries no `walkedOver` to read it back from. */
 function recordedOutcome(row: BracketFixture): unknown {
-  if (row.walkedOver === "loser") return { kind: "award", winner: row.winner, loser: row.loser, reason: "walkover" };
   if (row.status === "walkover") return { kind: "award", winner: row.winner, loser: null, reason: "bye" };
   if (row.status === "decided") return { kind: "win", winner: row.winner, loser: row.loser };
   return undefined;
@@ -90,6 +92,8 @@ function recordedOutcome(row: BracketFixture): unknown {
  *  winner and no loser); a conditional line (a grand final reset) is played only when `pick` names a winner, else voided. */
 export function playBracket(stageKind: BracketStage["kind"], bracket: GeneratedBracket, pick: Pick): PlayedLine[] {
   const byId = new Map<string, BracketFixture>();
+  /** The outcome each organiser forfeit stored, as the app's usecase writes it (the walkover award naming its loser). */
+  const recorded = new Map<string, unknown>();
   const out: PlayedLine[] = [];
   const order = [...bracket.fixtures].sort((a, b) => a.round - b.round);
   const fed = (ref: BracketFixtureGen["homeFrom"], into: string): string | undefined => {
@@ -97,12 +101,13 @@ export function playBracket(stageKind: BracketStage["kind"], bracket: GeneratedB
     const src = byId.get(ref.fixtureId);
     if (src === undefined) throw new Error(`bracket-play: ${ref.fixtureId} is read before it is played`);
     if (ref.side === "winner") return src.winner;
-    // A loser edge sends whoever the APP sends down it: `advancingSides`, the reading `onDecided` fills seats from. A forfeit's
-    // loser is out of the tournament and goes nowhere (X-DE-1), so an example that forfeited a line feeding a loser edge would
-    // seat a player the product never seats: refused by name, not repaired (the walkover over the dead seat is the cascade's, not this helper's).
-    const sent = advancingSides(recordedOutcome(src)).loser;
+    // A loser edge sends whoever the APP sends down it: `advancingSides`, the reading `onDecided` fills seats from. In a double
+    // elimination a walkover is one loss and its loser drops like any loser (X-DE-13); in every other stage a forfeit's loser is out
+    // of the tournament and goes nowhere (X-DE-1), so an example that forfeited a line feeding a loser edge would seat a player the
+    // product never seats: refused by name, not repaired (the walkover over the dead seat is the cascade's, not this helper's).
+    const sent = advancingSides(recorded.get(src.id) ?? recordedOutcome(src), stageKind).loser;
     if (sent === undefined && src.loser !== undefined) {
-      throw new Error(`bracket-play: ${into} would seat ${src.loser} on the loser edge of ${ref.fixtureId}, but ${src.loser} forfeited it and is out: the app sends nobody down a forfeit's loser edge (advancingSides, X-DE-1)`);
+      throw new Error(`bracket-play: ${into} would seat ${src.loser} on the loser edge of ${ref.fixtureId}, but ${src.loser} forfeited it and is out: the app sends nobody down a forfeit's loser edge in a ${stageKind} (advancingSides, X-DE-1)`);
     }
     return sent;
   };
@@ -128,7 +133,11 @@ export function playBracket(stageKind: BracketStage["kind"], bracket: GeneratedB
       if (picked !== null && typeof picked === "object") {
         if (picked.forfeitedBy !== home && picked.forfeitedBy !== away) throw new Error(`bracket-play: ${picked.forfeitedBy} is not seated in ${gen.id}`);
         const winner = picked.forfeitedBy === home ? away : home;
-        const row: BracketFixture = { ...base, status: "walkover", home, away, winner, loser: picked.forfeitedBy, walkedOver: "loser" };
+        const outcome = { kind: "award", winner, loser: picked.forfeitedBy, reason: "walkover" };
+        recorded.set(gen.id, outcome);
+        // The row's `walkedOver` is the APP's own mapping (`bracketWinnerLoser`, the one both stored-row producers call), by the stage's kind.
+        const { walkedOver } = bracketWinnerLoser(outcome, home, away, stageKind);
+        const row: BracketFixture = { ...base, status: "walkover", home, away, winner, loser: picked.forfeitedBy, ...(walkedOver === undefined ? {} : { walkedOver }) };
         byId.set(gen.id, row);
         out.push({ gen, row, roundName: "" });
         continue;
@@ -265,33 +274,51 @@ export function offeredSweep(templateKey: string): { visited: number; offered: s
   return { visited, offered, refused };
 }
 
-/** The two readings of a forfeit the claim asks: who a stored decision sends onward, and whether it leaves its loser edge dead. */
+/** The two readings of a forfeit the claim asks: who a stored decision sends onward, and whether it leaves its loser edge dead. Both are
+ *  read by the STAGE's kind (X-DE-13), so the claim states the rule of the format its post is about. */
 export interface ForfeitRule {
-  advancingSides(outcome: unknown): { winner: string | undefined; loser: string | undefined };
-  killsLoserEdge(outcome: unknown): boolean;
+  advancingSides(outcome: unknown, stageKind: string): { winner: string | undefined; loser: string | undefined };
+  killsLoserEdge(outcome: unknown, stageKind: string): boolean;
 }
 const APP_FORFEIT_RULE: ForfeitRule = { advancingSides, killsLoserEdge };
 
+/** What the double elimination post says (X-DE-13, owner rulings 294, 301, 302): a walkover or a retirement is ONE loss, so the loser drops
+ *  to the losers' bracket like any loser; a withdrawal or a disqualification takes the player out of the whole stage at once. This is the
+ *  post's sentence, NOT the app's rule: the claim checks the app's rule against it, and `blog-examples-b4.test.ts` checks the sentence
+ *  against the rulebook's own table, so neither can drift alone. */
+export const DE_ONE_LOSS_REASONS: readonly string[] = ["walkover", "retired"];
+
 /**
- * A post that says a forfeit, withdrawal or retirement loser is "out at once, never drops" (double elimination, a third-place
- * match, a Page playoff's Qualifier 2) states the APP's rule: `advancingSides` (fed-seats.ts, what the seat fill reads, X-DE-1)
- * sends the winner of an award and nobody down the loser edge, and `killsLoserEdge` reads that edge as dead. The claim runs it
- * over every reason the ENGINE declares (`FORFEIT_REASONS`), so a new reason is swept without an edit here. `rule` is the seam the
- * teeth test mutates; production passes nothing. A result with no table has nothing to be about, so it fails.
+ * A post that says what a forfeit, withdrawal or retirement does to its loser's loser edge states the APP's rule: `advancingSides`
+ * (fed-seats.ts, what the seat fill reads) and `killsLoserEdge` (the dead-feeder reading), over every reason the ENGINE declares
+ * (`FORFEIT_REASONS`), so a new reason is swept without an edit here. The stage kind is required: a knockout, a third-place match
+ * and a Page playoff's Qualifier 2 send nobody down a forfeit's loser edge (X-DE-1), while a double elimination's walkover and retirement
+ * drop (X-DE-13). `rule` is the seam the teeth test mutates; production passes nothing. A result with no table has nothing to be
+ * about, so it fails.
  */
-export function forfeitOutClaim(rule: ForfeitRule = APP_FORFEIT_RULE): Claim {
+export function forfeitOutClaim(stageKind: "knockout" | "page_playoff" | "double_elim", rule: ForfeitRule = APP_FORFEIT_RULE): Claim {
+  const de = stageKind === "double_elim";
   return {
-    says: "a player who forfeits, withdraws, retires or is disqualified is out at once: nobody is sent down their loser edge, so they never drop to a losers' bracket or a third-place match",
-    source: "advancingSides (WEB/server/engine-db/fed-seats.ts:146-165, the seat fill's reading) and killsLoserEdge (:121-124, X-DE-1) over FORFEIT_REASONS (ENG/core/types.js:63)",
+    says: de
+      ? "a player who loses a match by walkover or retirement has lost once, so they drop to the losers' bracket like any loser; a player who withdraws or is disqualified is out at once and is never sent there"
+      : "a player who forfeits, withdraws, retires or is disqualified is out at once: nobody is sent down their loser edge, so they never drop to a losers' bracket or a third-place match",
+    source: `advancingSides (WEB/server/engine-db/fed-seats.ts, the seat fill's reading) and killsLoserEdge (X-DE-1, X-DE-13) in a ${stageKind}, over FORFEIT_REASONS (ENG/core/types.js)`,
     check: (r) => {
       if ((r.table?.rows.length ?? 0) === 0) return "no table: the example has nothing to be about";
+      if (de && !DE_ONE_LOSS_REASONS.every((x) => (FORFEIT_REASONS as readonly string[]).includes(x))) return "the post names a reason the engine does not declare";
       let checked = 0;
       for (const reason of FORFEIT_REASONS) {
         const award = { kind: "award", winner: "W", loser: "L", reason };
-        const sides = rule.advancingSides(award);
+        const drops = de && DE_ONE_LOSS_REASONS.includes(reason);
+        const sides = rule.advancingSides(award, stageKind);
         if (sides.winner !== "W") return `${reason}: the winner is not sent on (${String(sides.winner)})`;
-        if (sides.loser !== undefined) return `${reason}: the loser is sent down the loser edge (${sides.loser})`;
-        if (!rule.killsLoserEdge(award)) return `${reason}: the loser edge is not read as dead`;
+        if (drops) {
+          if (sides.loser !== "L") return `${reason}: the loser does not drop (${String(sides.loser)})`;
+          if (rule.killsLoserEdge(award, stageKind)) return `${reason}: the loser edge is read as dead, but the loser dropped`;
+        } else {
+          if (sides.loser !== undefined) return `${reason}: the loser is sent down the loser edge (${sides.loser})`;
+          if (!rule.killsLoserEdge(award, stageKind)) return `${reason}: the loser edge is not read as dead`;
+        }
         checked++;
       }
       return (checked > 0 && checked === FORFEIT_REASONS.length) || `checked ${checked} of ${FORFEIT_REASONS.length} reasons`;

@@ -98,7 +98,7 @@ const byMatch = (r: ExampleResult, s: string, name: string) => series(r, s).find
 const loserOf = (row: (string | number)[]) => String(row[C.players]).split(" v ").find((x) => x !== row[C.winner])!;
 
 const claims: Claim[] = [
-  forfeitOutClaim(),
+  forfeitOutClaim("page_playoff"),
   {
     says: "Page playoff: Qualifier 1 is the 1 seed against the 2 seed, and the Eliminator the 3 seed against the 4 seed",
     source: "Page playoff system (top four: 1 v 2, 3 v 4); ENG/scheduling/bracket.js:419-434",

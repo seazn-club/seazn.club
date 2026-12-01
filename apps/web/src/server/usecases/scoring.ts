@@ -1186,7 +1186,7 @@ export async function onDecided(
     });
     // One reading of who advances, shared with the un-fill (fed-seats.ts), so
     // the two can never disagree about which name a decision put where.
-    const { winner, loser } = advancingSides(fixture.outcome);
+    const { winner, loser } = advancingSides(fixture.outcome, fixture.kind);
     // Loop-F I-1: a DEPARTED winner (a void re-opened her line after she left, and she won it again) is never seated;
     // her seat is stamped dead as her withdrawal stamped it, and the cascade below walks her opponent over it.
     const winnerDeparted =

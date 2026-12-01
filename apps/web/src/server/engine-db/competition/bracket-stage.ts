@@ -1,7 +1,7 @@
 import "server-only";
 import { withTenant } from "@/lib/db";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "../level-seat";
-import { isLegacyForfeitWin } from "../fed-seats";
+import { isLegacyForfeitWin, isOneLossForfeit } from "../fed-seats";
 import { completionEngineStatus } from "../recorded-abandon";
 import { EngineError, type MatchOutcome } from "@seazn/engine/core";
 import {
@@ -57,7 +57,7 @@ export function parseExtKey(extKey: string | null): { bracket?: "WB" | "LB" | "G
 // `bracketRanks` reads to pin an entrant's elimination to this fixture the way
 // seating already does (`BracketFixture.walkedOver`, engine stage.ts):
 //  - `win` names both directly; a LEGACY forfeit win (pre-W2b chess,
-//    `isLegacyForfeitWin`) is a forfeit — walked over, "loser";
+//    `isLegacyForfeitWin`) is a forfeit — walked over, "loser" — unless it is ONE LOSS in this kind of stage (below);
 //  - `award` names its loser since W2b (`loser`, null for a bye). A row stored
 //    before W2b names only the winner, and the loser is whichever side isn't
 //    them (testkit/simulation.ts's own derivation). A loser means a forfeit —
@@ -69,6 +69,11 @@ export function parseExtKey(extKey: string | null): { bracket?: "WB" | "LB" | "G
 //    field entrant). Named as the loser of a walked-over FINAL, she would
 //    otherwise rank runner-up;
 //  - `double_walkover` names nobody — walked over, "both" (X-DW-2);
+//  - X-DE-13 (owner rulings 294, 301, 302): in a DOUBLE ELIMINATION a forfeit that is ONE LOSS — a walkover or a retirement award, a
+//    legacy forfeit win — names its loser and NO `walkedOver`: the loser dropped to the losers' bracket like any loser, so the ranks must
+//    not read them out at this line. Only an award whose reason takes the entrant out of the stage (`withdrew`, `disqualified`) is
+//    walked over, "loser". Read from the AWARD's own reason (`isOneLossForfeit`, the reading `advancingSides` seats by), never from
+//    the loser's current status: an entrant who forfeited once and withdrew later still dropped once. Every other kind: as above;
 //  - draw/tie/no_result: a bracket fixture holding one is needs_decision (W2a
 //    X-BR-2) and seats nobody, so neither side; a level outcome under a SEATING
 //    status is the bug shape, asserted by the callers that know the stage kind
@@ -77,15 +82,20 @@ export function bracketWinnerLoser(
   outcome: unknown,
   home: string | null,
   away: string | null,
+  /** Required: a caller that omits it would read a double elimination's one-loss forfeit as a knockout's walkover. */
+  stageKind: string,
 ): { winner?: string; loser?: string; walkedOver?: "loser" | "both" } {
   if (!outcome) return {};
   const o = outcome as MatchOutcome;
   switch (o.kind) {
     case "win":
-      return isLegacyForfeitWin(o) ? { winner: o.winner, loser: o.loser, walkedOver: "loser" } : { winner: o.winner, loser: o.loser };
+      return isLegacyForfeitWin(o) && !isOneLossForfeit(o, stageKind)
+        ? { winner: o.winner, loser: o.loser, walkedOver: "loser" }
+        : { winner: o.winner, loser: o.loser };
     case "award": {
       const loser = o.loser !== undefined ? o.loser : o.winner === home ? away : home;
-      return loser === null || (loser !== home && loser !== away) ? { winner: o.winner } : { winner: o.winner, loser, walkedOver: "loser" };
+      if (loser === null || (loser !== home && loser !== away)) return { winner: o.winner };
+      return isOneLossForfeit(o, stageKind) ? { winner: o.winner, loser } : { winner: o.winner, loser, walkedOver: "loser" };
     }
     case "double_walkover":
       return { walkedOver: "both" };
@@ -124,7 +134,7 @@ function toBracketFixture(
   // W2b D20: a double walkover seated nobody in the seats it feeds.
   assertAdvancingSeat({ fixtureId: f.id, stageKind, status: f.status, outcome: f.outcome, seatedEntrant: fedSeatOccupant(f, seatsOf) });
   const { bracket, thirdPlace } = parseExtKey(f.ext_key);
-  const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id);
+  const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id, stageKind);
   // W4 T12 (X-CH-4): joint winners are a column, not an outcome kind (the engine's kinds are closed): the final reads decided,
   // naming no winner and no loser, and the engine's `jointWinners` flag crowns both seats. The shape is guarded in the
   // engine (`jointWinnersOf`: a final, both seats, decided, no winner/loser/walkover) and in V499's check.

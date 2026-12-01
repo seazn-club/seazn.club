@@ -1,7 +1,7 @@
 ---
 title: How does double elimination work, and what is a grand final reset?
 seoTitle: Double elimination and the grand final reset, explained
-description: In double elimination you are out after a second defeat, or at once if you forfeit, withdraw or retire. A reset keeps that true in the grand final too.
+description: In double elimination you are out after a second defeat, or at once if you withdraw or are disqualified. A reset keeps that true in the grand final too.
 date: 2026-11-23
 author: Seazn
 topic: knockout
@@ -11,7 +11,7 @@ related: third-place-match, page-playoff-and-stepladder, what-is-a-plate, withdr
 examples: double-elimination-explained
 ---
 
-In a single knockout, one bad match ends your event. Double elimination gives every player a second life: you are out only after your second defeat, unless you forfeit, withdraw or retire, which puts you out at once. A first defeat moves you from the winners bracket to the losers bracket, and the two bracket champions meet in the grand final. A grand final reset keeps the promise in the final too, so the player who has never lost must also be beaten twice.
+In a single knockout, one bad match ends your event. Double elimination gives every player a second life: you are out only after your second defeat, unless you withdraw or are disqualified, which puts you out at once. A first defeat moves you from the winners bracket to the losers bracket, and the two bracket champions meet in the grand final. A grand final reset keeps the promise in the final too, so the player who has never lost must also be beaten twice.
 
 In Seazn today, a new double elimination is set up without the reset, so the grand final is one match. The example below plays the bracket with the reset on, to show what the reset does, and the post says where it differs.
 
@@ -21,7 +21,7 @@ In Seazn today, a new double elimination is set up without the reset, so the gra
 
 Everyone starts in the winners bracket, which works like an ordinary knockout. A player who loses a match there is not out. They drop into the losers bracket and keep playing. A player who loses in the losers bracket has now lost twice, and is out.
 
-One case does not drop: a player who loses by forfeit, withdrawal or retirement is out at once, whichever bracket they are in. They are not sent to the losers bracket, and their opponent goes through.
+A match lost by walkover or by retirement is one defeat like any other. The player who did not show up, or who retired, drops into the losers bracket and plays on, and their opponent goes through. Only a withdrawal or a disqualification puts a player out at once, whichever bracket they are in, and nobody is sent to the losers bracket for it.
 
 The losers bracket takes in the players dropping out of each winners round as they arrive, and its survivors play each other in between. Its champion has lost once. The winners bracket champion has not lost at all. They meet in the grand final.
 
@@ -38,7 +38,7 @@ Without the reset, the same results end the event at the first grand final, afte
 
 ## Where to find it in Seazn
 
-Pick **Double elimination** as the division's format. The bracket shows the winners bracket, the losers bracket and the grand final. A player's second defeat puts them out, and so does a forfeit, a withdrawal or a retirement, at the first defeat. If the reset is on and the winners bracket champion wins the first grand final, the reset is not needed and is left unplayed.
+Pick **Double elimination** as the division's format. The bracket shows the winners bracket, the losers bracket and the grand final. A player's second defeat puts them out, and so does a withdrawal or a disqualification, at once. If the reset is on and the winners bracket champion wins the first grand final, the reset is not needed and is left unplayed.
 
 As said at the top, a new double elimination is set up without the reset, so a defeat in the grand final is final. The reset is not yet a setting you can switch on in the division builder, so the reset path in the example is how the bracket behaves when the reset is on, not what a new division does today.
 

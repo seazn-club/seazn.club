@@ -37,6 +37,10 @@ export type { KnockoutCutDrift };
 
 type Tx = postgres.TransactionSql;
 
+// X-DE-13: `bracketWinnerLoser` reads a forfeit by the stage's kind, and this module reads a KNOCKOUT source only (the desk warning is
+// knockout-only; a double elimination's cut gets no drift warning - a follow-up named in W6 app B Task 3), so every call below passes
+// "knockout" and a forfeit loser here is out, as it always was.
+
 /** A `timing: "setup"` stage drawing from a knockout: what these reads need of it. */
 export interface BracketDependent {
   id: string;
@@ -99,11 +103,11 @@ export function provenBy(
   const main = lines.filter((l) => !l.third_place);
   for (const t of take) {
     if (t.kind === "roundLosers") {
-      for (const l of main.filter((x) => x.round_no === t.round)) add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id).loser);
+      for (const l of main.filter((x) => x.round_no === t.round)) add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id, "knockout").loser);
     } else if (t.kind === "rankRange" && t.from === 1 && typeof t.to === "number") {
       if (t.to === 1) {
         for (const l of main.filter((x) => x.is_final)) {
-          add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id).winner);
+          add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id, "knockout").winner);
           cutLines.push(l);
         }
         continue;
@@ -146,7 +150,7 @@ async function provenCut(tx: Tx, dependent: BracketDependent, sourceStageId: str
   const gone = (id: string | null) => id !== null && departed.has(id);
   if (!cutLines.some((l) => gone(l.home_entrant_id) || gone(l.away_entrant_id))) return proven;
   for (const l of lines) {
-    const { loser } = bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id);
+    const { loser } = bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id, "knockout");
     if (loser !== null && loser !== undefined) proven.add(loser);
   }
   return proven;

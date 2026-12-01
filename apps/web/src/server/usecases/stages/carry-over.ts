@@ -165,7 +165,9 @@ export async function loadBracketFixtures(tx: Tx, stageId: string): Promise<Brac
       seatedEntrant: fedSeatOccupant(f, (id) => seats.get(id) ?? null),
     });
     const { bracket, thirdPlace } = parseExtKey(f.ext_key);
-    const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id);
+    // X-DE-13: the SAME mapping `toBracketFixture` makes (engine-db/competition/bracket-stage.ts), by the stage's own kind, so a double
+    // elimination's one-loss forfeit reads as no walkover from either producer.
+    const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id, f.stage_kind);
     // W4 T12 (X-CH-4; review I-5): a final ruled joint reads as the engine's `jointWinners` row - the same mapping
     // `toBracketFixture` (engine-db/competition.ts) makes. The engine asks a joint row to be a final, which only it can be.
     const joint = f.joint_winners_at !== null;

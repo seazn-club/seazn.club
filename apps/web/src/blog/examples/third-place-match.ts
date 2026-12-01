@@ -129,7 +129,7 @@ export function tooFewCopyProblem(said: string, min: number): string | true {
 }
 
 const claims: Claim[] = [
-  forfeitOutClaim(),
+  forfeitOutClaim("knockout"),
   {
     says: "with third place shared, both beaten semi-finalists are placed 3rd, a place the engine declares may be shared",
     source: "BRACKET_SHARED_RANKS (ENG/competition/stage.js:40); bracketRanks third-place block (stage.js:808-822)",

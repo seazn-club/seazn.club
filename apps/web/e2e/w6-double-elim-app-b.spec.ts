@@ -120,3 +120,58 @@ test.describe("X-FR-7 the finished bracket shows shared places", () => {
     await expectNoHorizontalScroll(page);
   });
 });
+
+// W6 double elimination, app PR B, Task 4 (X-DE-13, X-DE-14, X-DE-1 as amended; RB6-F1..F4, F10; owner rulings 294, 301, 302; FX-G24). A forfeit is ONE
+// loss in a double elimination: the organiser's walkover on WB 1.1 seats the absent side in LB 1.1 (it used to stamp that seat dead, so the absent side
+// was out at their first match), the opponent advances, and the absent side plays on. Driven over the real HTTP API of a signed-in organiser; the places
+// are the REFERENCE's (`placesRB6`) over the exits the stored lines show, never the product's own table.
+//
+// DIFFERENTIAL. On the old product LB 1.1 held a dead seat after the walkover and settled by an award, so the absent side held no seat in the losers'
+// bracket and the table placed them where they left WB round 1; the two assertions below that name the seat and the place go red there.
+test.describe("X-DE-13 a no-show drops to the losers' bracket", () => {
+  test("a walkover on WB 1.1 seats the absent side in LB 1.1, the opponent advances, and the finished four's places are the rulebook's", async ({ request }) => {
+    test.setTimeout(budget(0, 120));
+    const comp = await newCompetition(request, "W6 B no-show", "public");
+    const de = await deDivision(request, comp.id, "NoShow4", 4, { start: true });
+    const before = await de.rows();
+    const wb11 = before.find((l) => l.ext_key === "wb-r0-i0")!;
+    expect(wb11, "premise: the draw has WB 1.1").toBeDefined();
+    const absent = wb11.away_entrant_id!;
+    const present = wb11.home_entrant_id!;
+    expect([absent, present].every((id) => typeof id === "string"), "premise: WB 1.1 is seated on both sides").toBe(true);
+
+    // The organiser's walkover, through the real events door: before play, reason `walkover`.
+    const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${wb11.id}/state`);
+    const walked = await apiJson(request, `/api/v1/fixtures/${wb11.id}/events`, "POST", {
+      expected_seq: state.data!.last_seq,
+      type: "core.forfeit",
+      payload: { by: absent, reason: "walkover" },
+    });
+    expect(walked.status, JSON.stringify(walked.error)).toBeLessThan(300);
+
+    const mid = await de.rows();
+    const lb11 = mid.find((l) => l.ext_key === "lb-r0-i0")!;
+    expect([lb11.home_entrant_id, lb11.away_entrant_id], "the absent side holds a seat in LB 1.1: one loss, not out").toContain(absent);
+    const wb21 = mid.find((l) => l.ext_key === "wb-r1-i0")!;
+    expect([wb21.home_entrant_id, wb21.away_entrant_id], "the opponent advanced to WB 2.1 by walkover").toContain(present);
+    expect([wb21.home_entrant_id, wb21.away_entrant_id], "and the absent side is not there").not.toContain(absent);
+
+    expect(await playOut(request, de.rows), "premise: the rest of the bracket was played").toBeGreaterThan(3);
+    const done = await apiJson(request, `/api/v1/stages/${de.stageId}/complete`, "POST");
+    expect(done.status, JSON.stringify(done.error)).toBe(200);
+
+    const want = rulebookPlaces(await de.rows());
+    expect(want.size, "the rulebook placed all four").toBe(4);
+    expect(want.get(absent), "the absent side is placed (never dropped from the table)").toBeDefined();
+
+    const own = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(own.status, JSON.stringify(own.error)).toBe(200);
+    expect(own.data!.rows.length, "one row per entrant").toBe(4);
+    let checked = 0;
+    for (const r of own.data!.rows) {
+      expect(r.rank, `${r.entrantId} keeps the rulebook's place`).toBe(want.get(r.entrantId));
+      checked++;
+    }
+    expect(checked, "every entrant was compared").toBe(4);
+  });
+});

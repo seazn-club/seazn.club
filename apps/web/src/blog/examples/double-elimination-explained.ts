@@ -10,7 +10,7 @@
 //
 // WHAT CHECKS IT: the claims check the result against double elimination itself (out after two defeats; a winners'
 // bracket loser drops to the losers' bracket; the grand final is the two bracket champions; a reset is played only after
-// the winners' bracket champion's first defeat), the app's forfeit rule (a forfeit loser does NOT drop), the figure's wiring,
+// the winners' bracket champion's first defeat), the app's forfeit rule (a walkover or retirement is one loss and drops; a withdrawal or disqualification is out at once, X-DE-13), the figure's wiring,
 // and the registry's size. None reads `build()`.
 import { builtinModules } from "@seazn/engine/sports";
 import { msg } from "@/lib/messages";
@@ -107,7 +107,7 @@ const loser = (row: (string | number)[]) => sides(row).find((p) => p !== nameOf(
 const rowsIn = (r: ExampleResult, lane: string) => r.table?.rows.filter((row) => row[C.lane] === lane) ?? [];
 
 const claims: Claim[] = [
-  forfeitOutClaim(),
+  forfeitOutClaim("double_elim"),
   {
     says: "every player except the champion leaves with exactly two defeats, and the champion has at most one",
     source: "double elimination: a player is out after a second defeat (ENG/scheduling/bracket.js:323-330)",

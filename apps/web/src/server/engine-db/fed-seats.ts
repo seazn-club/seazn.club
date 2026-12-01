@@ -1,5 +1,5 @@
 import "server-only";
-import { advancesNobody, type MatchOutcome } from "@seazn/engine/core";
+import { advancesNobody, type AwardReason, type MatchOutcome } from "@seazn/engine/core";
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { msg } from "@/lib/messages";
@@ -69,6 +69,8 @@ import { knockoutRefusal } from "@/server/usecases/knockout-refusal";
 interface Node {
   id: string;
   stage_id: string;
+  /** The stage's kind: a forfeit loser's loser edge is read by it (`isOneLossForfeit`, X-DE-13). */
+  kind: string;
   round_no: number;
   seq_in_round: number;
   home_entrant_id: string | null;
@@ -114,13 +116,46 @@ export function isLegacyForfeitWin(o: { kind?: string; method?: string } | null 
   return o?.kind === "win" && (o.method === "forfeit" || o.method === "walkover");
 }
 
-/** W2b X-DE-1: a decision that KILLS its loser edge — it names a loser, but that loser forfeited and is out of the
- *  tournament: an `award` (a walkover, retirement, disqualification or withdrawal; a bye names no loser at all), or a
- *  legacy forfeit win. `advancingSides` sends nobody down that edge, and the cascade reads the edge as a dead feeder
- *  (usecases/stages/bracket-seats.ts `loserFeederIsDead`, which reads this). */
-export function killsLoserEdge(outcome: unknown): boolean {
+/** X-DE-13 (owner rulings 294, 301, 302; design §4.4, calls 8 and 9; RB6-F1..F4, F10, F11): which of an award's reasons costs its
+ *  loser ONE loss in a double elimination, so the loser DROPS down the loser edge like any loser, and which takes them out of the
+ *  stage. Exhaustive over the engine's own `AwardReason` (a reason added there fails this table's typecheck until it is classified):
+ *  a walkover and a retirement are one loss; a disqualification and a withdrawal are out at once, wherever the entrant stands (RB6-F4);
+ *  a bye names no loser at all. (In the losers' bracket the loser edge does not exist - a loser there is out at the second loss.) */
+const DE_REASON_IS_ONE_LOSS: Record<AwardReason, boolean> = {
+  walkover: true,
+  retired: true,
+  disqualified: false,
+  withdrew: false,
+  bye: false,
+};
+
+/** Is this decision a forfeit that costs its loser ONE loss in `stageKind`: the loser is seated on the loser edge like any loser?
+ *  A double elimination only (ruling 294 names it alone): its walkover and retirement awards, and a LEGACY forfeit win (a pre-W2b
+ *  forfeit folds to a win, with no reason; it drops in the winners' bracket like a walkover, design call 8). Every other kind reads
+ *  every forfeit as it always did: out. The one reading `advancingSides` (the fill), `killsLoserEdge` (the dead feeder, the un-fill)
+ *  and `bracketWinnerLoser` (the ranks' row) all make, so the seats and the ranks cannot disagree.
+ *
+ *  A reason is read from the AWARD itself, never from the loser's current status: an entrant who forfeited once and withdrew later
+ *  dropped once. An award with no loser to send (a bye, or a pre-W2b award naming only its winner) is no one-loss forfeit. */
+export function isOneLossForfeit(outcome: unknown, stageKind: string): boolean {
+  if (stageKind !== "double_elim") return false;
+  const o = outcome as { kind?: string; method?: string; loser?: unknown; reason?: unknown } | null | undefined;
+  if (isLegacyForfeitWin(o)) return true;
+  if (o?.kind !== "award" || typeof o.loser !== "string") return false;
+  const oneLoss = DE_REASON_IS_ONE_LOSS[o.reason as AwardReason];
+  // Assumptions are guards: an award naming a loser carries a reason the engine declares; anything else is a corrupt row, never "out".
+  if (oneLoss === undefined) throw new Error(`isOneLossForfeit: award reason ${JSON.stringify(o.reason)} is not an engine AWARD_REASONS member`);
+  return oneLoss;
+}
+
+/** W2b X-DE-1, as amended by X-DE-13: a decision that KILLS its loser edge - it names a loser, but that loser forfeited and is out of
+ *  the tournament: an `award` (a walkover, retirement, disqualification or withdrawal; a bye names no loser at all), or a legacy
+ *  forfeit win - EXCEPT a forfeit that is ONE loss in a double elimination (`isOneLossForfeit`), whose loser drops. `advancingSides`
+ *  sends nobody down a killed edge, and the cascade reads it as a dead feeder (usecases/stages/bracket-seats.ts
+ *  `loserFeederIsDead`, which reads this). */
+export function killsLoserEdge(outcome: unknown, stageKind: string): boolean {
   const o = outcome as { kind?: string; method?: string } | null | undefined;
-  return o?.kind === "award" || isLegacyForfeitWin(o);
+  return (o?.kind === "award" || isLegacyForfeitWin(o)) && !isOneLossForfeit(outcome, stageKind);
 }
 
 /** What a stored decision being TAKEN BACK had done down its two edges: who it sent (`advancingSides`), and whether
@@ -130,27 +165,29 @@ interface TakenBack {
   loser: string | undefined;
   loserKilled: boolean;
 }
-function takenBack(outcome: unknown): TakenBack {
-  return { ...advancingSides(outcome), loserKilled: killsLoserEdge(outcome) };
+function takenBack(outcome: unknown, stageKind: string): TakenBack {
+  return { ...advancingSides(outcome, stageKind), loserKilled: killsLoserEdge(outcome, stageKind) };
 }
 
 /** Who a decision sends onward, per outcome kind (exhaustive over the engine's `OUTCOME_KINDS`; a kind added there
  *  fails this switch's typecheck until it is classified here):
- *  - `win` — the winner, and the loser on a loser edge, unless the loser FORFEITED (a legacy forfeit win);
- *  - `award` — the winner only: a walkover, retirement, disqualification or withdrawal loser is out of the
- *    tournament and never drops to a losers'-bracket or third-place seat (X-DE-1), and a bye has no loser;
+ *  - `win` — the winner, and the loser on a loser edge, unless the loser FORFEITED (a legacy forfeit win) and the forfeit is not
+ *    one loss in this kind of stage (`isOneLossForfeit`);
+ *  - `award` — the winner, and the loser only for a forfeit that is ONE loss in a double elimination (a walkover or a retirement:
+ *    the loser drops, X-DE-13). Every other reason is out of the tournament and never drops to a losers'-bracket or third-place
+ *    seat (X-DE-1: a knockout reads every reason so, a double elimination's withdrawal and disqualification too), and a bye has no loser;
  *  - `draw`, `tie`, `no_result` — nobody (held, X-BR-2; a level result never seats, X-BR-1);
  *  - `double_walkover` — nobody (`advancesNobody`, X-DW-2): both sides are out.
  *  `onDecided` (usecases/scoring.ts) fills from exactly this, so the un-fill can never disagree with the fill about
- *  who advanced. No outcome, nobody. */
-export function advancingSides(outcome: unknown): { winner: string | undefined; loser: string | undefined } {
+ *  who advanced. No outcome, nobody. `stageKind` is required so a new caller cannot read as a knockout by omission. */
+export function advancingSides(outcome: unknown, stageKind: string): { winner: string | undefined; loser: string | undefined } {
   if (outcome === null || outcome === undefined) return { winner: undefined, loser: undefined };
   const o = outcome as MatchOutcome;
   switch (o.kind) {
     case "win":
-      return { winner: o.winner, loser: isLegacyForfeitWin(o) ? undefined : o.loser };
+      return { winner: o.winner, loser: isLegacyForfeitWin(o) && !isOneLossForfeit(o, stageKind) ? undefined : o.loser };
     case "award":
-      return { winner: o.winner, loser: undefined };
+      return { winner: o.winner, loser: isOneLossForfeit(o, stageKind) ? (o.loser ?? undefined) : undefined };
     case "draw":
     case "tie":
     case "no_result":
@@ -237,7 +274,7 @@ async function readNode(tx: Tx, id: string): Promise<Node | undefined> {
   // (match-day-call → engine-db → append-event → here), and a static edge back up reorders the cycle's evaluation.
   const { fixtureCalledSql } = await import("@/server/usecases/fixture-started-sql");
   const [n] = await tx<Node[]>`
-    select f.id, f.stage_id, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
+    select f.id, f.stage_id, s.kind, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
            f.winner_to_fixture, f.winner_to_slot, f.loser_to_fixture, f.loser_to_slot,
            s.progression ->> 'timing' as timing, f.status, f.outcome,
            f.home_slot_label ->> 'key' as home_key, f.away_slot_label ->> 'key' as away_key,
@@ -282,7 +319,7 @@ async function reachable(tx: Tx, src: Node, moved: Record<Side, boolean>, out: M
     if (!t || t.stage_id !== src.stage_id || out.has(t.id)) continue;
     out.set(t.id, t);
     if (isCascadeWalkover(t)) {
-      const was = advancingSides(t.outcome);
+      const was = advancingSides(t.outcome, t.kind);
       await reachable(tx, t, { winner: was.winner !== undefined, loser: was.loser !== undefined }, out);
     } else if ((seatIsStamped(t, edge.slot) || edge.side === "loser") && (isCascadeVoid(t) || isDepartureDoubleWalkover(t))) {
       // I-1: a dead line a departed entrant's stamp helped kill revives what IT killed (`planRevive`) — and so does
@@ -450,7 +487,7 @@ async function planRelease(
       const lifted = { target: t.id, slot: edge.slot, occupant: null, stamped, label: drawnLabel(src, edge.side) };
       if (isCascadeWalkover(t)) {
         plan.push({ ...lifted, reset: true });
-        const gave = takenBack(t.outcome);
+        const gave = takenBack(t.outcome, t.kind);
         await planRelease(tx, t, { winner: gave.winner !== undefined, loser: gave.loser !== undefined }, plan, locked, revives, gave);
       } else if (isCascadeVoid(t) || isDepartureDoubleWalkover(t)) {
         plan.push({ ...lifted, reset: true });
@@ -478,7 +515,7 @@ async function planRelease(
     if (reset) {
       // The walkover goes back to undecided, so whatever IT advanced moves too. (Its dead side stays dead, so it is
       // awarded again and its loser edge stays dead — that edge has nothing to give back.)
-      const gave = takenBack(t.outcome);
+      const gave = takenBack(t.outcome, t.kind);
       await planRelease(tx, t, { winner: gave.winner !== undefined, loser: gave.loser !== undefined }, plan, locked, revives, gave);
     }
   }
@@ -532,7 +569,7 @@ async function planRevive(tx: Tx, src: Node, revives: Revive[], plan: Step[], lo
     }
     if (label === BYE_KEY && isCascadeWalkover(t)) {
       revives.push({ target: t.id, slot: edge.slot, label: drawnLabel(src, edge.side), kind: "walkover" });
-      await planRelease(tx, t, { winner: true, loser: false }, plan, locked, revives, takenBack(t.outcome));
+      await planRelease(tx, t, { winner: true, loser: false }, plan, locked, revives, takenBack(t.outcome, t.kind));
     }
   }
 }
@@ -547,7 +584,7 @@ export const bracketOrder = (a: { round_no: number; id: string }, b: { round_no:
  * Give back the seats `fixtureId`'s stored decision (`before`) had filled and
  * its new fold (`after`) no longer fills, or refuse.
  *
- * A no-op — not one query — unless there WAS a stored decision and who it
+ * A no-op — not one query — unless there WAS a stored decision (then one small read of the stage's kind) and who it
  * advances changed, so the hot append path pays nothing for an ordinary event.
  * One more case since W2b (Review Focus 1): a stored double walkover the new
  * fold no longer holds revives the seats it killed (`reviveDeadSeats`).
@@ -568,8 +605,13 @@ export async function releaseFedSeats(
   if (before === null || before === undefined) return [];
   // Review Focus 1: a double walkover taken back (voided) revives the seats it killed.
   if (advancesNobody(before as MatchOutcome) && !advancesNobody(after as MatchOutcome | null)) return reviveDeadSeats(tx, fixtureId);
-  const was = takenBack(before);
-  const now = takenBack(after);
+  // The stage's kind decides who a forfeit sends down the loser edge (X-DE-13): one small read, paid only by a write that takes a stored
+  // decision back (a fixture with no stored decision returned above).
+  const [stage] = await tx<{ kind: string }[]>`
+    select s.kind from fixtures f join stages s on s.id = f.stage_id where f.id = ${fixtureId}`;
+  if (!stage) return [];
+  const was = takenBack(before, stage.kind);
+  const now = takenBack(after, stage.kind);
   // Loop-F tidy 2: the loser edge MOVED when the decision that left it dead (an award, a legacy forfeit win) is taken
   // back — `advancingSides` reads "nobody" down it both before and after, but the cascade settled its target on that
   // death, and the release must give that back (`planRelease`).

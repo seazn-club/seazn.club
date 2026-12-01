@@ -60,8 +60,8 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1.
-  const EXPECTED_CHECKS = 15;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1.
+  const EXPECTED_CHECKS = 16;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -644,6 +644,71 @@ export async function w6DoubleElimASuite(): Promise<void> {
     w6Check(
       "w6 RB6-R3 X-FR-7: a finished 8-draw's public standings hold the rulebook's places, two entrants at 5th and two at 7th, none nulled" +
         (ok ? "" : ` — played ${played}, complete ${completed.status}, rows ${table.length}, ranks ${JSON.stringify(ranks)}`),
+      ok,
+    );
+  }
+
+  // ─── Check 16 (app B T4; X-DE-13, X-DE-1; RB6-F1..F4, F10): a no-show on WB 1.1 drops, a withdrawal does not ───────────────────────────────────────
+  // A four, started. The organiser walks WB 1.1 over against its away side (reason `walkover`, the one loss): that entrant holds a seat in LB 1.1 and
+  // is NOT out. The four is then played out and completed: the public standings' places are the reference's (`placesRB6`) over the exits the stored
+  // losers' lines show, and the no-show plays on, so its place is the rulebook's for the round it left in, never "out at WB round 1". (The withdrawal
+  // half, which never drops, is `double-elim-forfeit.test.ts`'s, where the entrant's status can be set without a second competition.)
+  {
+    const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[];
+    const org = orgs.find((o) => o.id === orgId);
+    const comp = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W6 Double Elim B no-show ${tag}`, visibility: "public" }),
+    );
+    const div = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${comp?.id}/divisions`, "POST", { name: "No-show 4", sport_key: "badminton", variant_key: "bwf", config: {} }),
+    );
+    await v1(
+      owner,
+      `/api/v1/divisions/${div?.id}/entrants`,
+      "POST",
+      Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `No-show 4 P${i + 1} ${tag}`, seed: i + 1 })),
+    );
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: "No-show 4", config: {} }),
+    )?.id;
+    await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
+    const started = await v1(owner, `/api/v1/divisions/${div?.id}/start`, "POST");
+    const lines = async () => (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${div?.id}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const before = await lines();
+    const wb11 = before.find((f) => f.ext_key === "wb-r0-i0");
+    const absent = wb11?.away_entrant_id ?? "";
+    const walked = await appendScoreEvent(owner, wb11?.id ?? "", "core.forfeit", { by: absent, reason: "walkover" });
+    const mid = await lines();
+    const lb11 = mid.find((f) => f.ext_key === "lb-r0-i0");
+    const seated = lb11?.home_entrant_id === absent || lb11?.away_entrant_id === absent;
+    let played = 0;
+    for (let pass = 0; pass < 40; pass++) {
+      const next = (await lines()).find(playable);
+      if (next === undefined) break;
+      if (await homeWins(next.id)) played++;
+    }
+    const completed = await v1(owner, `/api/v1/stages/${stageId}/complete`, "POST");
+    const rows = await lines();
+    const outcomeOf = (f: Fx) => f.outcome as { winner?: string; loser?: string } | null | undefined;
+    const grand = rows.find((f) => f.ext_key === "gf" && f.outcome != null);
+    const exits = rows
+      .filter((f) => /^lb-r\d+-i\d+$/.test(f.ext_key ?? "") && typeof outcomeOf(f)?.loser === "string")
+      .map((f) => ({ entrantId: outcomeOf(f)?.loser ?? "", lbRound: Number(/^lb-r(\d+)-/.exec(f.ext_key ?? "")?.[1]) + 1 }));
+    const want =
+      grand && outcomeOf(grand)?.winner && outcomeOf(grand)?.loser
+        ? placesRB6({ title: { kind: "champion", champion: outcomeOf(grand)!.winner!, runnerUp: outcomeOf(grand)!.loser! }, exits })
+        : undefined;
+    const pub = v1data<{ standings?: { stage_id: string; rows: { entrantId: string; rank: number | null }[] }[] } | undefined>(
+      await v1(newSession(), `/api/v1/public/orgs/${org?.slug}/competitions/${comp?.slug}/divisions/${div?.slug}/standings`),
+    );
+    const table = pub?.standings?.find((s) => s.stage_id === stageId)?.rows ?? [];
+    const ok =
+      started.status === 200 && wb11 !== undefined && absent !== "" && walked.status < 300 && lb11 !== undefined && seated &&
+      completed.status === 200 && want !== undefined && played > 0 && table.length === 4 && table.every((r) => r.rank === want.get(r.entrantId)) &&
+      want.get(absent) !== undefined;
+    w6Check(
+      "w6 X-DE-13: a walkover on WB 1.1 seats the absent side in LB 1.1 (one loss), it plays on, and the finished four's public places are the rulebook's" +
+        (ok ? "" : ` — start ${started.status}, walkover ${walked.status}, seated ${seated}, played ${played}, complete ${completed.status}, rows ${table.length}, absent place ${want?.get(absent)}`),
       ok,
     );
   }
