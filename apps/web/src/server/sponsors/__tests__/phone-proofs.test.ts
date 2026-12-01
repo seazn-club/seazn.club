@@ -20,6 +20,7 @@
 //   a composed session: the phone refused, the compositor's frame still lands (root req 1) ..... "composed"
 //   the frame core: the compositor never touches a phone row (D17), still replaces its own, its upsert never takes a
 //     phone row, each kind's byte cap ........................................................ "the frame core"
+//   retention (T8): never recorded ⇒ gone past the grace (pictured, blank, sent at the latest), recorded ⇒ kept .. "privacy (T8)"
 // Single sport on purpose (generic): the route reads no sport, only the id; the moment sweep below runs every break kind
 // every shipped sport declares, plus every carousel scene.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,7 +96,7 @@ import { mintRelayToken } from "@/server/relay/tokens";
 import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { captureRig, phoneId } from "@/server/usecases/__tests__/_capture-rig";
 import { POST as PROOF } from "@/app/api/v1/capture/codes/[code]/sponsor-proofs/route";
-import { FRAME_STORAGE_ROUTE, airingFramePath, purgeOrphanFrames, recordAirings, storeAiringFrame, writeAiringFrame } from "../airings";
+import { FRAME_STORAGE_ROUTE, ORPHAN_FRAME_GRACE_MS, airingFramePath, purgeOrphanFrames, recordAirings, storeAiringFrame, writeAiringFrame } from "../airings";
 import { PROOF_LATE_MS, postSponsorProof } from "../phone-proofs";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -774,5 +775,61 @@ describe.skipIf(!HAS_DB)("the frame core: writeAiringFrame (D17, §6.2.3, the ca
     checked++;
     expect(checked).toBe(4);
     expect(uploads()).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Privacy (web plan T8, owner R66): the privacy page says a phone picture whose showing was never recorded is deleted
+// within the stills' bound after the stream ends, and that one whose showing was recorded stays with the organisation's
+// records. That is the compositor's sweep (`purgeOrphanFrames`, which reads no kind) applied to phone rows: driven here
+// through the REAL proof route, with a proof sent as late as the route takes one (PROOF_LATE_MS after the end). The
+// page's words and durations are pinned in app/legal/__tests__/privacy-sponsors.test.tsx.
+// ---------------------------------------------------------------------------------------------------------------
+describe.skipIf(!HAS_DB)("privacy (T8): a phone picture is kept and deleted as the privacy page says", () => {
+  it("a picture whose showing was never recorded (pictured, no picture, or sent PROOF_LATE_MS after the end) goes once the stream is over past ORPHAN_FRAME_GRACE_MS, row and object; at exactly the grace all stay; a recorded showing's picture stays; a second pass removes nothing more", async () => {
+    expect(PROOF_LATE_MS, "premise: a proof can land no later than the grace, so the grace is the bound").toBeLessThanOrEqual(ORPHAN_FRAME_GRACE_MS);
+    counter();
+    const p = await proofRig();
+    const aired = carouselMomentId(SPONSOR_CAROUSEL_SCENES[0]!, Date.now());
+    const unaired = breakId(90);
+    const blank = breakId(91);
+    const late = breakId(92);
+    await airing(p, aired, "phone");
+    await answer(await post(p.code, proof(p.sid, { momentId: aired, image: b64(pics.a) }), p.tok), "stored");
+    await answer(await post(p.code, proof(p.sid, { momentId: unaired, image: b64(pics.b) }), p.tok), "stored");
+    await answer(await post(p.code, proof(p.sid, { momentId: blank, image: null, inVideoMs: 0 }), p.tok), "stored");
+    const endedAt = new Date(Date.now() - MIN);
+    await sql`update fixture_stream_sessions set state = 'completed', ended_at = ${endedAt} where id = ${p.sid}`;
+    // The latest a proof is taken: exactly PROOF_LATE_MS after the end.
+    const lateAt = new Date(endedAt.getTime() + PROOF_LATE_MS);
+    expect(await postSponsorProof(p.code, p.tok, proofRequest(p.code, proof(p.sid, { momentId: late, capturedAt: endedAt.toISOString(), image: b64(pics.a) }), p.tok), lateAt))
+      .toEqual({ status: 201, body: { result: "stored" } });
+    const pathOf = (m: string) => airingFramePath(p.orgId, p.sid, m);
+    const rows = async () => (await sql<{ moment_id: string; path: string | null }[]>`
+      select moment_id, path from sponsor_airing_frames where session_id = ${p.sid} order by moment_id`).map((r) => [r.moment_id, r.path]);
+    expect(await rows(), "premise: four phone rows, three with a picture").toEqual(
+      [[aired, pathOf(aired)], [unaired, pathOf(unaired)], [blank, null], [late, pathOf(late)]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)));
+    for (const m of [aired, unaired, late]) expect(objectAt(pathOf(m)), `premise: ${m}'s object is stored`).toBeDefined();
+
+    const atGrace = new Date(endedAt.getTime() + ORPHAN_FRAME_GRACE_MS);
+    expect(await purgeOrphanFrames(atGrace, { orgIds: [p.orgId] }), "exactly the grace: nothing goes").toEqual({ orphans: 0, purged: 0, failed: 0 });
+    expect(await rows()).toHaveLength(4);
+
+    const past = new Date(atGrace.getTime() + 1);
+    expect(await purgeOrphanFrames(past, { orgIds: [p.orgId] })).toEqual({ orphans: 3, purged: 2, failed: 0 });
+    expect(await rows(), "the recorded showing's picture stays").toEqual([[aired, pathOf(aired)]]);
+    expect(objectAt(pathOf(aired)), "and its object").toBeDefined();
+    let gone = 0;
+    for (const m of [unaired, late]) {
+      expect(objectAt(pathOf(m)), `${m}'s object`).toBeUndefined();
+      expect(await tombstoned(pathOf(m)), `${m}'s tombstone was drained`).toBe(0);
+      gone++;
+    }
+    expect(gone).toBe(2);
+    const removed = store.calls.filter((c) => c.op === "remove").flatMap((c) => c.paths).sort();
+    expect(removed, "storage was asked to remove exactly the two pictured orphans").toEqual([pathOf(unaired), pathOf(late)].sort());
+
+    expect(await purgeOrphanFrames(past, { orgIds: [p.orgId] }), "a second pass").toEqual({ orphans: 0, purged: 0, failed: 0 });
+    expect(objectAt(pathOf(aired))).toBeDefined();
   });
 });
