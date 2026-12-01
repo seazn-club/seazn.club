@@ -8,7 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 //     members in the hub (below), each as a signed url (REPORT_FRAME_TTL_SEC). Deleting the sponsor cascades its LINKS (V492)
 //     but sets the airing's sponsor null and leaves the airing and its frame: the hub withholds it (R66), so nothing shows it
 //     again, and it is not deleted then. It goes with the organisation (V492:
-//     org cascade, the tombstone drain removes the object), and a frame no airing row names is purged by the first daily
+//     org cascade, the tombstone drain removes the object) - but no product path deletes an organisation (staff soft-delete
+//     cascades nothing; account deletion removes memberships), so the page says "kept until the organisation is deleted"
+//     and how to ask sooner (T8 review I1), and a frame no airing row names is purged by the first daily
 //     relay sweep that finds its session ended more than ORPHAN_FRAME_GRACE_MS ago (purgeOrphanFrames, step 7d): so
 //     WITHIN the grace plus one sweep period (fix batch 3, B2 - the page used to say "one day after", the grace alone).
 //   - Short links (S10): `/s/` keeps sha256(ip) in a window - CLICK_DEDUPE_WINDOW_SECONDS to count a repeat tap once, and
@@ -51,7 +53,21 @@ const SWEEP_PERIOD_SECONDS: number = (() => {
 })();
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/&hellip;|&#8230;/g, "…").replace(/\s+/g, " ");
-const page = text(renderToStaticMarkup(<PrivacyPage />));
+const html = renderToStaticMarkup(<PrivacyPage />);
+const page = text(html);
+
+/** The page's own Contact section: its number and the address it gives, read from the page, so the retention sentence's
+ *  pointer cannot name a section or an address the page does not have. Missing, it is a red that names it. */
+const CONTACT: { section: string; address: string } = (() => {
+  const heading = [...html.matchAll(/<h2[^>]*>(\d+)\. Contact<\/h2>/g)];
+  if (heading.length !== 1) throw new Error(`the privacy page has ${heading.length} "N. Contact" headings: want exactly 1`);
+  const address = /mailto:([^"]+)"/.exec(html.slice(heading[0]!.index))?.[1];
+  if (address === undefined) throw new Error("the privacy page's Contact section gives no mailto address");
+  return { section: heading[0]![1]!, address };
+})();
+/** T8 review I1: no product path deletes an organisation (staff soft-delete only; account deletion removes memberships), so
+ *  the pictures are kept until the organisation IS deleted, and the sentence says how to ask sooner, both entries alike. */
+const KEPT_UNTIL = `They are kept until the organisation is deleted; to have them removed sooner, contact us at ${CONTACT.address} (section ${CONTACT.section}).`;
 
 /** How the page speaks a duration, in seconds. A constant moved to a value not listed here is a red that names it. */
 const SPOKEN: Record<number, string> = { 60: "one minute", 3600: "an hour", 86_400: "one day", 172_800: "two days" };
@@ -97,9 +113,9 @@ describe("privacy - the sponsor features (final review 2, m10)", () => {
       SEEN_BY,
       `each view uses a web address that expires within ${spoken(REPORT_FRAME_TTL_SEC)}`,
       "Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation's records of its showings.",
-      "They are deleted when the organisation's account is deleted",
+      KEPT_UNTIL,
       // The upper bound: the grace, then up to one sweep period until the sweep that finds it past the grace.
-      `a still whose showing was never recorded is deleted within ${spoken(ORPHAN_FRAME_GRACE_MS / 1000 + SWEEP_PERIOD_SECONDS)} after the stream ends`,
+      `A still whose showing was never recorded is deleted within ${spoken(ORPHAN_FRAME_GRACE_MS / 1000 + SWEEP_PERIOD_SECONDS)} after the stream ends`,
     ];
     expect(owed.filter((s) => !stills.includes(s))).toEqual([]);
     expect(owed).toHaveLength(8);
@@ -120,8 +136,8 @@ describe("privacy - the sponsor features (final review 2, m10)", () => {
       SEEN_BY,
       `each view uses a web address that expires within ${spoken(REPORT_FRAME_TTL_SEC)}`,
       "Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation's records of its showings.",
-      "They are deleted when the organisation's account is deleted",
-      `a picture whose showing was never recorded is deleted within ${spoken(lastSweepSeconds)} after the stream ends`,
+      KEPT_UNTIL,
+      `A picture whose showing was never recorded is deleted within ${spoken(lastSweepSeconds)} after the stream ends`,
     ];
     expect(owed.filter((s) => !pictures.includes(s))).toEqual([]);
     expect(owed).toHaveLength(9);

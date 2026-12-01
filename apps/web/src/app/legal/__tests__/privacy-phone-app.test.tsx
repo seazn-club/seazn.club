@@ -48,6 +48,25 @@ describe("privacy policy: the phone app (Google Play User Data policy)", () => {
     expect(section).toContain(`deleted after ${RECORD_DAYS} days`);
   });
 
+  // T8 review I2: the app now sends a sponsor proof picture (capture spec 2026-11-30 §9), and section 8 is what a Play
+  // reviewer reads. It names the picture and points to the section-2 entry that says what it holds, who sees it and for how
+  // long, by that section's own number.
+  it("names the sponsor proof picture the app sends, the score graphics alone, and points to its entry in section 2", () => {
+    const html = renderToStaticMarkup(<PrivacyPage />);
+    const sections = html.split("<section>");
+    const holder = sections.filter((s) => s.includes("Sponsor proof pictures from the Seazn Club phone app:"));
+    expect(holder, "exactly one section holds the phone proof entry").toHaveLength(1);
+    const n = /<h2[^>]*>(\d+)\. /.exec(holder[0]!)?.[1];
+    expect(n, "that section is numbered").toMatch(/^\d+$/);
+    const owed = [
+      "Sponsor proof pictures:",
+      "the app sends one small picture of the score graphics alone, with nothing from the camera",
+      `Section ${n} says what the picture holds, who sees it and how long it is kept.`,
+    ];
+    expect(owed.filter((w) => !section.includes(w))).toEqual([]);
+    expect(owed).toHaveLength(3);
+  });
+
   it("says what the app does not collect, and how to reach us", () => {
     for (const w of ["no account", "location", "contacts", "advertising", "privacy@seazn.club"]) expect(section, w).toContain(w);
   });
