@@ -329,11 +329,15 @@ async function callAndUndo(page: Page, seed: Seed): Promise<void> {
   const candidates = focus.getByTestId("md-candidate");
   // Ranked: Court 2's own next match first, with its call button.
   await expect(candidates.first()).toHaveAttribute("data-fixture-id", seed.calDee);
-  // The blocked one is greyed, says why, and has nothing to press.
+  // The blocked one is greyed, says how many matches block it, and has no Call: its one button is Show, which lists the
+  // blocking match with the court it is on and the player held there.
   const blocked = focus.locator(`[data-testid="md-candidate"][data-fixture-id="${seed.anaCal}"]`);
   await expect(blocked).toHaveAttribute("data-blocked", "true");
-  await expect(blocked).toContainText(`${seed.names.ana} is on ${seed.court1}`);
-  await expect(blocked.getByRole("button")).toHaveCount(0);
+  await expect(blocked).toContainText(UI_EN["matchDay.blockers.count.one"]!.replace("{count}", "1"));
+  await expect(blocked.getByRole("button")).toHaveText([UI_EN["matchDay.blockers.show"]!]);
+  await blocked.getByRole("button").click();
+  await expect(blocked.getByTestId("md-blocker")).toHaveCount(1);
+  await expect(blocked.getByTestId("md-blocker")).toContainText(`${seed.court1} · ${seed.names.ana}`);
 
   // Only one match can start here now: the blocked ones are listed, not counted (review I2).
   await expect(page.getByTestId("md-free-panel")).toContainText("1 match could start here now");

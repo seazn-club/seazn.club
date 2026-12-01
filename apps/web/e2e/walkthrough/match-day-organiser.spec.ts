@@ -560,8 +560,11 @@ test.describe("Match Day - the organiser's day, walked", () => {
     for (const id of blockedIds) {
       const li = focus.locator(`[data-testid="md-candidate"][data-fixture-id="${id}"]`);
       await expect(li).toHaveAttribute("data-blocked", "true");
-      await expect(li.getByRole("button"), "a blocked match has nothing to press").toHaveCount(0);
-      await expect(li).toContainText(new RegExp(`(${[names.ana, names.ben].map((person) => esc(fill("matchDay.candidate.blocked", { person, court: b2.name }))).join("|")})`));
+      await expect(li.getByRole("button"), "a blocked match cannot be called: its one button is Show").toHaveText([uiEn["matchDay.blockers.show"]!]);
+      await expect(li).toContainText(fill("matchDay.blockers.count.one", { count: 1 }));
+      await li.getByRole("button").click();
+      await expect(li.getByTestId("md-blocker"), "the one match holding the player").toHaveCount(1);
+      await expect(li.getByTestId("md-blocker"), "where, and who").toContainText(new RegExp(`${esc(b2.name)} · (${[names.ana, names.ben].map(esc).join("|")})`));
       reasons++;
     }
     expect(reasons, "anti-vacuity: a reason read for every blocked match").toBe(blockedIds.length);

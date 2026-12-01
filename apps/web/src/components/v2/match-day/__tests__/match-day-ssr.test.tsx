@@ -23,7 +23,7 @@ import { plural, t } from "@/lib/i18n-runtime";
 import { routes } from "@/lib/routes";
 import { VENUE_NOUNS, venueNoun } from "@/lib/venue";
 import { CALL_REFUSAL, TBD_ENTRANT, type CallPreview } from "@/lib/match-day/call";
-import type { MatchDayCandidate, MatchDayCourt, MatchDayFixture, MatchDaySummary, MatchDayView, VenueNoun } from "@/lib/match-day/types";
+import type { MatchDayBlocker, MatchDayCandidate, MatchDayCourt, MatchDayFixture, MatchDaySummary, MatchDayView, VenueNoun } from "@/lib/match-day/types";
 import {
   callableCount,
   candidateWhere,
@@ -57,6 +57,7 @@ import {
 import { CourtList, NoCourtList } from "@/components/v2/match-day/court-list";
 import { CourtFocus, NoCourtFocus, type MatchDayCtx } from "@/components/v2/match-day/court-focus";
 import { CandidateRows, FreeCourtBody } from "@/components/v2/match-day/candidate-list";
+import { BlockerList } from "@/components/v2/match-day/blocker-list";
 import { CallSheetBody } from "@/components/v2/match-day/call-sheet";
 import { MatchRoundChip } from "@/components/v2/match-day/round-chip";
 import { NO_FROZEN_NAMES, type FrozenNames } from "@/lib/match-day/frozen-names";
@@ -2887,5 +2888,304 @@ describe("E2-4 — the free court's empty line is two different truths", () => {
     for (const [locale, d] of Object.entries(DICTS)) {
       expect(t(d, "matchDay.free.nothingWaiting"), locale).not.toBe(plural(d, "matchDay.free.allBlocked", 2, locale as "en"));
     }
+  });
+});
+
+// Match Day blockers (spec 2026-12-01-match-day-blockers-design.md, layout B): a blocked candidate, and a court another
+// competition has in use, say one summary line, and Show lists every blocking match with its Open link. The server sends the
+// list to editors only; with an empty one (a viewer, an API key, or the holder ending between two reads) the panel is
+// today's, with no button. The open state is driven through the real component (_hook-harness), never a pre-opened prop.
+describe("blockers: one summary line that Show expands", () => {
+  /** The view's server `now`: 14:00 in London (GMT in December). */
+  const CLOCKED: MatchDayCtx = { ...ctx, viewNow: "2026-12-01T14:00:00Z" };
+  const SHOW = t(dict, "matchDay.blockers.show");
+  const HIDE = t(dict, "matchDay.blockers.hide");
+
+  const blockerOf = (o: Partial<MatchDayBlocker> = {}): MatchDayBlocker => ({
+    fixture_id: "b-1",
+    competition_name: "Tes011",
+    division_name: "teasrsd",
+    fixture_no: 1,
+    court_name: "Pitch 1",
+    path: "/o/acme/c/tes011/d/teasrsd/f/1",
+    held: "playing",
+    activity: { kind: "scored", at: "2026-07-19T10:00:00Z" },
+    home: "Harbour",
+    away: "Avenue",
+    people: [{ person_name: "Ravi Iyer", entrant_name: "Harbour" }],
+    ...o,
+  });
+  const TWO = () => [
+    blockerOf(),
+    blockerOf({ fixture_id: "b-2", fixture_no: 2, path: "/o/acme/c/tes011/d/teasrsd/f/2", activity: { kind: "scored", at: "2026-11-03T10:00:00Z" } }),
+  ];
+  const busyWith = (blockers: MatchDayBlocker[]) => ({ kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers });
+  const REASON = t(dict, "matchDay.candidate.blocked", { person: "Zara Khan", court: "Court 3" });
+  const free5 = () => court({ court_name: "Court 5", state: "free", current: null });
+  const rowsFor = (candidates: MatchDayCandidate[], c: MatchDayCtx = CLOCKED) =>
+    renderToStaticMarkup(<CandidateRows ctx={c} court={free5()} candidates={candidates} onCall={() => {}} />);
+  const buttonsOf = (html: string) => html.match(/<button[\s\S]*?<\/button>/g) ?? [];
+
+  /** The list as mounted: its markup now, and a press of its one button. */
+  function mounted(blockers: MatchDayBlocker[], c: MatchDayCtx = CLOCKED, scope?: "candidate" | "court") {
+    const island = renderIsland(BlockerList, { ctx: c, blockers, scope });
+    const markup = () => renderToStaticMarkup(island.tree()[0]!);
+    const press = () => {
+      const buttons = island.tree().filter((el) => el.type === "button");
+      expect(buttons).toHaveLength(1);
+      (propsOf(buttons[0]!).onClick as () => void)();
+    };
+    const poll = (next: MatchDayBlocker[]) => island.rerender({ ctx: c, blockers: next, scope });
+    return { markup, press, poll };
+  }
+  /** The rows of a list, opened. */
+  const openedRows = (blockers: MatchDayBlocker[], c: MatchDayCtx = CLOCKED, scope?: "candidate" | "court") => {
+    const list = mounted(blockers, c, scope);
+    list.press();
+    return rowsOf(list.markup(), "md-blocker");
+  };
+  /** What a row SAYS: its text nodes, no attribute among them. */
+  const words = (row: string) => row.slice(row.indexOf(">") + 1).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
+
+  it("a candidate with blockers: the summary and one closed Show button, no rows yet, and not today's reason", () => {
+    const html = rowsFor([cand({ blocked: busyWith(TWO()) }, { id: "busy-1" })]);
+    expect(html).toContain('data-blocked="true"');
+    expect(html).toContain('data-testid="md-blockers"');
+    expect(html).toContain(">In 2 unfinished matches · oldest 19 Jul<");
+    const buttons = buttonsOf(html);
+    expect(buttons, "Show is the row's only button: nothing to call").toHaveLength(1);
+    expect(buttons[0]).toContain('aria-expanded="false"');
+    expect(buttons[0]!.endsWith(`>${SHOW}</button>`)).toBe(true);
+    expect(buttons[0]).toMatch(/class="[^"]*\bmin-h-11\b/);
+    expect(buttons[0], "closed: it names no list that is not there").not.toContain("aria-controls");
+    expect(html).not.toContain('data-testid="md-blocker"');
+    expect(html).not.toContain(REASON);
+  });
+
+  it("its pair: the same blocked candidate with an EMPTY list keeps today's reason, with no button", () => {
+    const html = rowsFor([cand({ blocked: busyWith([]) }, { id: "busy-1" })]);
+    expect(html).toContain('data-blocked="true"');
+    expect(html).toContain(`>${REASON}<`);
+    expect(buttonsOf(html)).toHaveLength(0);
+    expect(html).not.toContain('data-testid="md-blockers"');
+  });
+
+  it("an older server (a rolling deploy) sends a blocked row with no `blockers` at all: today's reason, no crash", () => {
+    const old = { kind: "player_busy", person_name: "Zara Khan", court_name: "Court 3" } as unknown as MatchDayCandidate["blocked"];
+    const html = rowsFor([cand({ blocked: old }, { id: "busy-1" })]);
+    expect(html).toContain(`>${REASON}<`);
+    expect(buttonsOf(html)).toHaveLength(0);
+  });
+
+  it("the list sits outside the greyed block, in a row keyed by its match (so a poll keeps it open)", () => {
+    const tree = walk(CandidateRows({ ctx: CLOCKED, court: free5(), candidates: [cand({ blocked: busyWith(TWO()) }, { id: "busy-1" })], onCall: () => {} }));
+    const li = tree.filter((el) => propsOf(el)["data-testid"] === "md-candidate");
+    expect(li).toHaveLength(1);
+    expect(li[0]!.key).toBe("busy-1");
+    const greyed = walk(li[0]!).filter((el) => /\bopacity-60\b/.test(String(propsOf(el).className ?? "")));
+    expect(greyed, "premise: a blocked row still greys its match").toHaveLength(1);
+    expect(walk(greyed[0]!).filter((el) => el.type === BlockerList)).toHaveLength(0);
+    expect(walk(li[0]!).filter((el) => el.type === BlockerList)).toHaveLength(1);
+  });
+
+  it("Show opens every row and names the list it controls; Hide closes it again", () => {
+    const list = mounted(TWO());
+    expect(list.markup()).not.toContain('data-testid="md-blocker"');
+    list.press();
+    const open = list.markup();
+    expect(rowsOf(open, "md-blocker")).toHaveLength(2);
+    const toggle = buttonsOf(open)[0]!;
+    expect(toggle).toContain('aria-expanded="true"');
+    expect(toggle.endsWith(`>${HIDE}</button>`)).toBe(true);
+    const controlled = /aria-controls="([^"]+)"/.exec(toggle)?.[1];
+    expect(controlled).toBeDefined();
+    expect(open).toContain(`<ul id="${controlled}"`);
+    // The button is described by the summary line, so several "Show" buttons on one list read apart.
+    const described = /aria-describedby="([^"]+)"/.exec(toggle)?.[1];
+    expect(open).toMatch(new RegExp(`<p id="${described}"[^>]*>In 2 unfinished matches`));
+    list.press();
+    expect(list.markup()).not.toContain('data-testid="md-blocker"');
+    expect(buttonsOf(list.markup())[0]).toContain('aria-expanded="false"');
+  });
+
+  it("stays open through a poll, and follows it: a finished blocker's row goes", () => {
+    const list = mounted(TWO());
+    list.press();
+    list.poll([TWO()[1]!]);
+    const html = list.markup();
+    expect(buttonsOf(html)[0]).toContain('aria-expanded="true"');
+    expect(rowsOf(html, "md-blocker")).toHaveLength(1);
+    expect(html).toContain('data-fixture-id="b-2"');
+    expect(html).not.toContain('data-fixture-id="b-1"');
+    expect(html).toContain(">In 1 unfinished match · since 3 Nov<");
+  });
+
+  it("a candidate's row: which match, its court, who is held there, when it last moved — not its sides", () => {
+    const rows = openedRows([blockerOf({ people: [{ person_name: "Ravi Iyer", entrant_name: "Harbour" }] })]);
+    expect(rows).toHaveLength(1);
+    const ref = t(dict, "matchDay.blockers.ref", { competition: "Tes011", division: "teasrsd", no: 1 });
+    expect(ref).toBe("Tes011 · teasrsd #1");
+    const said = words(rows[0]!).join("");
+    const playing = t(dict, "matchDay.blockers.playingFor", { person: "Ravi Iyer", entrant: "Harbour" });
+    expect(playing).toBe("Ravi Iyer, playing for Harbour");
+    expect(said).toContain(`${ref} · Pitch 1 · ${playing}`);
+    expect(said).toContain("Last scored 19 Jul");
+    expect(said).not.toContain("Harbour v Avenue");
+  });
+
+  it("a person who is their own side is named once, with no 'playing for'", () => {
+    const rows = openedRows([blockerOf({ people: [{ person_name: "ashokchesslinked", entrant_name: "ashokchesslinked" }] })]);
+    const said = words(rows[0]!).join("");
+    expect(said.split("ashokchesslinked")).toHaveLength(2);
+    expect(said).not.toContain("playing for");
+    expect(said).toContain("Pitch 1 · ashokchesslinked");
+  });
+
+  it("every one of this match's held people is named in the one row", () => {
+    const rows = openedRows([
+      blockerOf({
+        people: [
+          { person_name: "Anya Das", entrant_name: "Anya Das" },
+          { person_name: "Rhea Gill", entrant_name: "B" },
+        ],
+      }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(words(rows[0]!).join("")).toContain("Pitch 1 · Anya Das · Rhea Gill, playing for B");
+  });
+
+  it("a blocking match with no court says so", () => {
+    const rows = openedRows([blockerOf({ court_name: null })]);
+    expect(words(rows[0]!).join("")).toContain(`teasrsd #1 · ${t(dict, "matchDay.blockers.noCourt")} · `);
+  });
+
+  it("each row's date is its own; one with no activity shows none", () => {
+    const rows = openedRows([
+      blockerOf({ activity: { kind: "called", at: "2026-12-01T13:02:00Z" }, held: "called" }),
+      blockerOf({ fixture_id: "b-2", activity: { kind: "started", at: "2025-11-03T10:00:00Z" } }),
+      blockerOf({ fixture_id: "b-3", activity: null }),
+    ]);
+    expect(rows).toHaveLength(3);
+    const dated = /Last scored|Called |Started /;
+    expect(words(rows[0]!)).toContain("Called 13:02");
+    expect(words(rows[1]!)).toContain("Started 3 Nov 2025");
+    expect(words(rows[2]!).join(""), "the row is there").toContain("teasrsd #1");
+    expect(words(rows[2]!).join("")).not.toMatch(dated);
+    expect(rows.join("")).not.toContain("Invalid Date");
+  });
+
+  it("Open goes to the blocking match's console, in the same tab, under a name that says which match", () => {
+    const rows = openedRows(TWO());
+    let checked = 0;
+    for (const [i, b] of TWO().entries()) {
+      const links = rows[i]!.match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? [];
+      expect(links, b.fixture_id).toHaveLength(1);
+      expect(links[0]).toContain(`href="${b.path}"`);
+      expect(links[0]).toContain(
+        `aria-label="${t(dict, "matchDay.blockers.openLabel", { match: t(dict, "matchDay.blockers.ref", { competition: b.competition_name, division: b.division_name, no: b.fixture_no }) })}"`,
+      );
+      expect(links[0]).toMatch(/class="[^"]*\bmin-h-11\b/);
+      expect(links[0]!.endsWith(`>${t(dict, "matchDay.blockers.open")}</a>`)).toBe(true);
+      expect(links[0]).not.toContain('target="');
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("dates use the view's server now, in the organisation's zone and the page's language", () => {
+    const today = [blockerOf({ activity: { kind: "scored", at: "2026-12-01T13:02:00Z" } })];
+    const london = mounted(today);
+    expect(london.markup()).toContain(">In 1 unfinished match · active today<");
+    expect(openedRows(today).join("")).toContain(">Last scored 13:02<");
+    // The same instant, nine hours east.
+    expect(openedRows(today, { ...CLOCKED, tz: "Asia/Tokyo" }).join("")).toContain(">Last scored 22:02<");
+    // A later server now: that activity is no longer today's.
+    expect(mounted(today, { ...CLOCKED, viewNow: "2026-12-02T14:00:00Z" }).markup()).toContain(">In 1 unfinished match · since 1 Dec<");
+    // A mount with no server now claims no "today".
+    expect(mounted(today, ctx).markup()).toContain(">In 1 unfinished match · since 1 Dec 2026<");
+    const spanish = mounted(TWO(), { ...CLOCKED, locale: "es", dict: es as Dict });
+    expect(spanish.markup()).toContain(esc(`${plural(es as Dict, "matchDay.blockers.count", 2, "es")} · `));
+    expect(spanish.markup()).toContain(`>${(es as Record<string, string>)["matchDay.blockers.show"]}</button>`);
+  });
+
+  it("every locale draws both kinds of row with no raw key, unfilled brace or 'Invalid Date'", () => {
+    let checked = 0;
+    for (const [locale, d] of Object.entries(DICTS)) {
+      const c: MatchDayCtx = { ...CLOCKED, locale: locale as MatchDayCtx["locale"], dict: d };
+      for (const scope of ["candidate", "court"] as const) {
+        const list = mounted([blockerOf({ court_name: null }), blockerOf({ fixture_id: "b-2", away: null, activity: null })], c, scope);
+        list.press();
+        const html = list.markup();
+        expect(rowsOf(html, "md-blocker"), `${locale} ${scope}`).toHaveLength(2);
+        expect(html, `${locale} ${scope}`).not.toMatch(/matchDay\.|\{|\}|Invalid Date/);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+
+  const inUse = (o: Partial<MatchDayCourt> = {}) => court({ state: "in_use_elsewhere", current: null, in_use_by: "Winter Open", ...o });
+  const panel = (c: MatchDayCourt) =>
+    renderToStaticMarkup(
+      <CourtFocus ctx={CLOCKED} court={c} backLabel="All courts" onBack={() => {}} onChanged={() => {}} onRefused={() => {}} refreshKey="k" divisions={null} />,
+    );
+  const pressable = (html: string) => buttonsOf(html).filter((b) => !b.includes('data-testid="md-back"'));
+
+  it("a court in use elsewhere keeps its words and gains the court's count and Show", () => {
+    const html = panel(inUse({ in_use_blockers: TWO() }));
+    expect(html).toContain(`>${t(dict, "matchDay.state.inUse", { competition: "Winter Open" })}<`);
+    expect(html).toContain(`>${esc(t(dict, "matchDay.inUse.body"))}<`);
+    expect(html).toContain(">2 unfinished matches on this court · oldest 19 Jul<");
+    const buttons = pressable(html);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toContain('aria-expanded="false"');
+    expect(buttons[0]!.endsWith(`>${SHOW}</button>`)).toBe(true);
+  });
+
+  it("with an empty list (a viewer), or none at all (an older server), the court's panel is today's: nothing to press", () => {
+    let checked = 0;
+    for (const blockers of [[], undefined] as (MatchDayBlocker[] | undefined)[]) {
+      const html = panel(inUse({ in_use_blockers: blockers as MatchDayBlocker[] }));
+      expect(html).toContain(`>${t(dict, "matchDay.state.inUse", { competition: "Winter Open" })}<`);
+      expect(html).toContain(`>${esc(t(dict, "matchDay.inUse.body"))}<`);
+      expect(html).not.toContain('data-testid="md-blockers"');
+      expect(pressable(html)).toHaveLength(0);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the court's list is keyed by its court: another in-use court opens closed, not as the last one was left", () => {
+    const keys = ["c-3", "c-4"].map((court_id) => {
+      const island = renderIsland(CourtFocus, {
+        ctx: CLOCKED,
+        court: inUse({ court_id, in_use_blockers: TWO() }),
+        backLabel: "All courts",
+        onBack: () => {},
+        onChanged: () => {},
+        onRefused: () => {},
+        refreshKey: "k",
+        divisions: null,
+      });
+      const lists = island.tree().filter((el) => el.type === BlockerList);
+      expect(lists, court_id).toHaveLength(1);
+      expect(propsOf(lists[0]!).scope).toBe("court");
+      return lists[0]!.key;
+    });
+    expect(keys).toEqual(["c-3", "c-4"]);
+  });
+
+  it("a court's rows name the two sides, with no court and no people", () => {
+    // People are given on purpose: the court's rows leave them out whatever arrives.
+    const rows = openedRows([blockerOf(), blockerOf({ fixture_id: "b-2", fixture_no: 2, away: null, court_name: null })], CLOCKED, "court");
+    expect(rows).toHaveLength(2);
+    const first = words(rows[0]!).join("");
+    expect(first).toContain(`Tes011 · teasrsd #1 · ${t(dict, "matchDay.match", { home: "Harbour", away: "Avenue" })}`);
+    expect(first).toContain("Last scored 19 Jul");
+    expect(words(rows[1]!).join("")).toContain(t(dict, "matchDay.match", { home: "Harbour", away: t(dict, "matchDay.tbd") }));
+    const all = rows.map((r) => words(r).join("")).join("");
+    expect(all).not.toContain("Pitch 1");
+    expect(all).not.toContain("Ravi Iyer");
+    expect(all).not.toContain(t(dict, "matchDay.blockers.noCourt"));
   });
 });

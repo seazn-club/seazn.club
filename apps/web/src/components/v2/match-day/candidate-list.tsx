@@ -1,8 +1,9 @@
 "use client";
 // Match Day's free court (spec 2026-10-31 §6.2, §7, task A3): "Court 5 is free", since when, how many matches could start
 // here now, and the candidates themselves — fetched from GET …/match-day/candidates?court_id= whenever the court is focused
-// and on every poll of the page. A candidate whose player is on court elsewhere is greyed with the reason and has no call
-// button (§7.2's hard stop); every other one has "Call to Court N", which opens the call sheet's knock-on preview. Only the
+// and on every poll of the page. A candidate whose player is on court elsewhere is greyed and has no call button (§7.2's
+// hard stop): an editor sees how many matches block it, with Show to list and open each (blocker-list.tsx, spec 2026-12-01);
+// a reader sent no list sees the reason. Every other one has "Call to Court N", which opens the call sheet's knock-on preview. Only the
 // top-ranked callable one carries the primary button; the rest are secondary (review V2: one primary action per list).
 // A view-only reader (task B4, `ctx.readOnly`) sees the same list with no call buttons: what could start here, not a door to it.
 // So does every reader of a billing-frozen competition (`ctx.frozen`, task F1): the server refuses its calls with a 402.
@@ -22,6 +23,7 @@ import {
   primaryCandidateId,
 } from "@/lib/match-day/view";
 import type { MatchDayCtx } from "./court-focus";
+import { BlockerList } from "./blocker-list";
 import { CallSheet } from "./call-sheet";
 import { MatchRoundChip } from "./round-chip";
 import { CourtStreamSwitch } from "./court-stream-switch";
@@ -221,40 +223,50 @@ export function CandidateRows({
               {t(dict, `matchDay.candidate.group.${group}`)}
             </h3>
             <ul className="divide-y divide-purple-50">
-              {inGroup.map((c) => (
-                <li
-                  key={c.fixture.id}
-                  data-testid="md-candidate"
-                  data-fixture-id={c.fixture.id}
-                  data-blocked={c.blocked !== null ? "true" : undefined}
-                  className={`grid min-w-0 gap-x-3 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center ${
-                    c.blocked !== null ? "bg-slate-50/60" : ""
-                  }`}
-                >
-                  <div className={`min-w-0 ${c.blocked !== null ? "opacity-60" : ""}`}>
-                    <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
-                      <MatchRoundChip round={c.fixture.round} /> {matchLabel(dict, c.fixture)}{" "}
-                      <span className="font-normal text-slate-500">· {c.fixture.division_name}</span>
-                    </p>
-                    <p className="text-xs text-slate-600">{candidateWhere(dict, c, (iso) => fmtPublicTime(ctx.locale, ctx.tz, iso))}</p>
-                  </div>
-                  {c.blocked !== null ? (
-                    <p className="text-xs font-medium text-slate-700 md:text-right">{blockedReason(dict, c.blocked)}</p>
-                  ) : ctx.readOnly || ctx.frozen ? null : (
-                    <button
-                      type="button"
-                      data-md-primary={c.fixture.id === primary ? "true" : undefined}
-                      onClick={() => onCall(c)}
-                      className={`btn min-h-11 text-sm ${
-                        c.fixture.id === primary ? "btn-primary w-full md:w-auto" : "btn-ghost justify-self-start md:justify-self-auto"
-                      }`}
-                    >
-                      {t(dict, "matchDay.candidate.call", { court: court.court_name })}
-                    </button>
-                  )}
-                  <CandidateSwitch ctx={ctx} court={court} candidate={c} onChanged={onChanged} onRefused={onRefused} />
-                </li>
-              ))}
+              {inGroup.map((c) => {
+                // Read with a fallback: a server older than the page (a rolling deploy) sends no list.
+                const blockers = c.blocked?.blockers ?? [];
+                return (
+                  <li
+                    key={c.fixture.id}
+                    data-testid="md-candidate"
+                    data-fixture-id={c.fixture.id}
+                    data-blocked={c.blocked !== null ? "true" : undefined}
+                    className={`grid min-w-0 gap-x-3 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center ${
+                      c.blocked !== null ? "bg-slate-50/60" : ""
+                    }`}
+                  >
+                    <div className={`min-w-0 ${c.blocked !== null ? "opacity-60" : ""}`}>
+                      <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
+                        <MatchRoundChip round={c.fixture.round} /> {matchLabel(dict, c.fixture)}{" "}
+                        <span className="font-normal text-slate-500">· {c.fixture.division_name}</span>
+                      </p>
+                      <p className="text-xs text-slate-600">{candidateWhere(dict, c, (iso) => fmtPublicTime(ctx.locale, ctx.tz, iso))}</p>
+                    </div>
+                    {c.blocked !== null ? (
+                      // With a list to show, its summary line says it (below); with none, the reason names one of them.
+                      blockers.length === 0 && <p className="text-xs font-medium text-slate-700 md:text-right">{blockedReason(dict, c.blocked)}</p>
+                    ) : ctx.readOnly || ctx.frozen ? null : (
+                      <button
+                        type="button"
+                        data-md-primary={c.fixture.id === primary ? "true" : undefined}
+                        onClick={() => onCall(c)}
+                        className={`btn min-h-11 text-sm ${
+                          c.fixture.id === primary ? "btn-primary w-full md:w-auto" : "btn-ghost justify-self-start md:justify-self-auto"
+                        }`}
+                      >
+                        {t(dict, "matchDay.candidate.call", { court: court.court_name })}
+                      </button>
+                    )}
+                    {blockers.length > 0 && (
+                      <div className="min-w-0 md:col-span-2">
+                        <BlockerList ctx={ctx} blockers={blockers} />
+                      </div>
+                    )}
+                    <CandidateSwitch ctx={ctx} court={court} candidate={c} onChanged={onChanged} onRefused={onRefused} />
+                  </li>
+                );
+              })}
             </ul>
           </div>
         );
