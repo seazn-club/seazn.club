@@ -70807,6 +70807,29 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "const": "resent"
+                    }
+                  },
+                  "required": [
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "result": "resent"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
@@ -70816,10 +70839,7 @@
                   "properties": {
                     "result": {
                       "type": "string",
-                      "enum": [
-                        "stored",
-                        "resent"
-                      ]
+                      "const": "stored"
                     }
                   },
                   "required": [

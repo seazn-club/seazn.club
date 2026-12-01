@@ -88,7 +88,7 @@ import { sponsorMomentId } from "@/lib/sponsor-plan";
 import { CAROUSEL_STYLE, carouselMomentId } from "@/components/overlay/sponsor-card";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { CaptureSponsorProofOk, CaptureSponsorProofRefusal } from "@/server/api-v1/capture-schemas";
-import { ROUTES, requestExampleOf } from "@/server/api-v1/openapi";
+import { ROUTES, buildOpenApiDocument, requestExampleOf } from "@/server/api-v1/openapi";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { wipeStreamCodeTok } from "@/server/relay/secret-columns";
@@ -247,12 +247,25 @@ function counter() {
   return { spent, exhaust: (prefix: string) => exhausted.push(prefix) };
 }
 
+// The published OpenAPI document, read as a client generator reads it (T9 whole-branch review m3: the 200 `resent` was never a
+// declared response). Every real answer below is held to the response the document declares for ITS status.
+const PROOF_PATH = "/api/v1/capture/codes/{code}/sponsor-proofs";
+const declaredResponses = (): Record<string, { content?: { "application/json"?: { schema?: object } } }> =>
+  (buildOpenApiDocument() as { paths: Record<string, { post: { responses: Record<string, { content?: { "application/json"?: { schema?: object } } }> } }> })
+    .paths[PROOF_PATH]!.post.responses;
+const declaredAdmits = (status: number, body: unknown): boolean => {
+  const declared = declaredResponses()[String(status)]?.content?.["application/json"]?.schema;
+  expect(declared, `the document declares a ${status} JSON response`).toBeDefined();
+  return new Ajv2020({ strict: true, allErrors: true }).compile(declared!)(body) as boolean;
+};
+
 let answersChecked = 0;
 /** Every answer: no-store, the status the FILE gives its word (or 201/200 for the ok), and its body admitted by BOTH the
- *  published file and the twin. Returns the body. */
+ *  published file and the twin, and by the response the OpenAPI document declares for that status. Returns the body. */
 async function answer(res: Response, expected: string): Promise<Record<string, unknown>> {
   expect(res.headers.get("cache-control"), expected).toBe("private, no-store");
   const body = (await res.json()) as Record<string, unknown>;
+  expect(declaredAdmits(res.status, body), `the OpenAPI document's ${res.status} admits ${JSON.stringify(body)}`).toBe(true);
   if (expected === "stored" || expected === "resent") {
     expect(res.status, JSON.stringify(body)).toBe(expected === "stored" ? 201 : 200);
     expect(fileAdmits("ok", body), JSON.stringify(body)).toBe(true);

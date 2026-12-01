@@ -21,6 +21,7 @@ import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { carouselMomentId } from "@/components/overlay/sponsor-card";
 import { sponsorMomentId } from "@/lib/sponsor-moment-id";
 import { isFrameMomentId } from "@/server/sponsors/airings";
+import { buildOpenApiDocument } from "../openapi";
 import {
   CAPTURE_SPONSOR_PROOF_BODY_MAX_BYTES, CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES, CAPTURE_SPONSOR_PROOF_MAX_HEIGHT,
   CAPTURE_SPONSOR_PROOF_MAX_WIDTH, CAPTURE_SPONSOR_PROOF_ON_AIR_MAX_MS, CaptureSponsorProof, CaptureSponsorProofOk,
@@ -64,6 +65,8 @@ const SPEC_IMAGE_B64_CHARS = 87_384;
 const SPEC_MOMENT_ID_PATTERN = "^[A-Za-z0-9:._-]{1,80}$";
 /** §7.2's answers. */
 const SPEC_OK_RESULTS = ["stored", "resent"];
+/** §7.2: each success with its status. 201 for the first proof of a card, 200 for a re-send (the first stands). */
+const SPEC_OK_STATUS: Record<string, number> = { stored: 201, resent: 200 };
 
 const DECLARED_KINDS = [...new Set(builtinModules.flatMap((m) => (m.naturalBreaks?.kinds ?? []).map((k) => k.kind)))];
 
@@ -381,5 +384,72 @@ describe("capture-sponsor-proof.v1: the proof, held to the spec", () => {
     }
     expect(checked).toBeGreaterThan(0);
     expect(checked).toBe(DECLARED_KINDS.length + SPONSOR_CAROUSEL_SCENES.length);
+  });
+});
+
+// T9 whole-branch review m3: the route's 200 `resent` was in the summary text and the 201 enum, but not in `responses`. The document
+// is what a client generator reads, so every status the route answers has to be a declared response, with its own body.
+describe("capture-sponsor-proof.v1: the published OpenAPI operation declares every answer the route gives", () => {
+  const PATH = "/api/v1/capture/codes/{code}/sponsor-proofs";
+  type Response = { content?: { "application/json"?: { schema?: Json; example?: unknown } } };
+  const responses = (): Record<string, Response> => {
+    const doc = buildOpenApiDocument() as { paths: Record<string, Record<string, { responses: Record<string, Response> }>> };
+    const post = doc.paths[PATH]?.post;
+    expect(post, `premise: ${PATH} is in the document`).toBeDefined();
+    return post!.responses;
+  };
+  const schemaOf = (status: number): Json => {
+    const r = responses()[String(status)];
+    expect(r, `${status} is a declared response`).toBeDefined();
+    const schema = r!.content?.["application/json"]?.schema;
+    expect(schema, `${status} declares a JSON body`).toBeDefined();
+    return schema!;
+  };
+  const admits = (status: number, body: unknown): boolean => {
+    const ajv = new Ajv2020({ strict: true, allErrors: true });
+    return ajv.compile(schemaOf(status))(body) as boolean;
+  };
+
+  it("declares exactly the statuses the spec names: 201 and 200 for the successes, and each refusal word's status; none more, none fewer", () => {
+    const expected = [...new Set([...Object.values(SPEC_OK_STATUS), ...Object.values(SPEC_SPONSOR_PROOF_REFUSALS)])].sort((a, b) => a - b);
+    expect(expected, "premise: the spec's statuses (2 successes, 9 distinct refusal statuses)").toHaveLength(11);
+    expect(Object.keys(responses()).map(Number).sort((a, b) => a - b)).toEqual(expected);
+  });
+
+  it("201 admits {result: stored} and refuses resent; 200 admits {result: resent} and refuses stored (the narrowing, both directions; 4 checks, counted)", () => {
+    let checked = 0;
+    for (const [word, status] of Object.entries(SPEC_OK_STATUS)) {
+      const other = SPEC_OK_RESULTS.find((w) => w !== word)!;
+      expect(admits(status, { result: word }), `${status} admits ${word}`).toBe(true);
+      expect(admits(status, { result: other }), `${status} refuses ${other}`).toBe(false);
+      checked += 2;
+    }
+    expect(admits(200, {}), "the empty answer").toBe(false);
+    expect(admits(200, { result: "resent", extra: 1 }), "strict: no extra key").toBe(false);
+    expect(checked).toBe(4);
+    // The contract's own `ok` is untouched: still the one schema holding both words.
+    expect([...CaptureSponsorProofOk.shape.result.options].sort()).toEqual([...SPEC_OK_RESULTS].sort());
+  });
+
+  it("each success's published example is its own word, and the schema admits it", () => {
+    let checked = 0;
+    for (const [word, status] of Object.entries(SPEC_OK_STATUS)) {
+      const example = responses()[String(status)]!.content!["application/json"]!.example;
+      expect(example, `${status}'s example`).toEqual({ result: word });
+      expect(admits(status, example), `${status} admits its example`).toBe(true);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("every refusal word is admitted under its own status and by no other word's body (11 words, counted; the body is the bare refusal, no envelope)", () => {
+    let checked = 0;
+    for (const [word, status] of Object.entries(SPEC_SPONSOR_PROOF_REFUSALS)) {
+      expect(admits(status, { code: word, message: "x" }), `${status} admits ${word}`).toBe(true);
+      expect(admits(status, { code: "not_a_word", message: "x" }), `${status} refuses a word outside the table`).toBe(false);
+      expect(admits(status, { ok: false, error: { code: word, message: "x" } }), `${status}: the bare body, not the envelope`).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(11);
   });
 });
