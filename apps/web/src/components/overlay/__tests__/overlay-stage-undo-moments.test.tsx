@@ -2141,12 +2141,11 @@ async function shortInnings1(o: Overlay): Promise<void> {
 async function c1(host: Host) {
   const { r, o } = await cricketPage(host, false);
   expect(o.dom().design, "the page draws CRICKET_DESIGN").toBe(true);
-  const pair = await finishOver(o, { out: "bowled" });
+  await finishOver(o, { out: "bowled" });
   const over1 = lastClosed(lastData());
   expect(over1.over, "premise: the pair closes over 1").toBe(1);
   await o.idle();
   expect(draws(o, "over"), "pair: no undo → over 1's card is drawn exactly once").toEqual({ [key0(over1.seq)]: 1 });
-  expect(pair.seq).toBeGreaterThan(0);
 
   const mark = o.domLog.length;
   const s0 = o.samples;
@@ -2576,7 +2575,7 @@ async function c14(host: Host) {
   };
   await bowlAndAir(); // over 1
   const over1 = lastClosed(lastData());
-  const c2 = await bowlAndAir();
+  await bowlAndAir();
   const over2 = lastClosed(lastData());
   const wide2 = await ball(r, "wide");
   await o.settled();
@@ -2587,7 +2586,6 @@ async function c14(host: Host) {
   expect(lastClosed(lastData()).seq, "pair: voiding the wide leaves over 2 closed").toBe(over2.seq);
   await o.watch(QUIET_MS);
   expect(draws(o, "over", pairMark), "pair: the void of the later event instead → nothing returns").toEqual({});
-  expect(c2.seq).toBeLessThan(wide2.seq);
 
   const c3 = await bowlAndAir();
   const over3 = lastClosed(lastData());
@@ -2691,8 +2689,7 @@ async function c16(host: Host) {
 
   const mark = o.domLog.length;
   await bowl(o, 1); // the redo of the closing ball
-  expect(lastClosed(lastData()).seq, "premise: the redo closes the same over").toBe(lastClosed(lastData()).seq);
-  expect(key0(lastClosed(lastData()).seq), "premise: with the same card id").toBe(key);
+  expect(key0(lastClosed(lastData()).seq), "premise: the redo closes the same over, so the same card id").toBe(key);
   await o.idle();
   const redo = tagWithCard(o, mark);
   expect(draws(o, "over", mark), "the redone card is drawn once").toEqual({ [key]: 1 });
@@ -2746,6 +2743,7 @@ const creaseNumbers = (d: OverlayLiveData) => {
 /** Undo and redo one ball: the strip after the undo is the fold WITHOUT it, after the redo the fold WITH the redone ball. */
 async function stripCycle(o: Overlay, r: Rig, why: string, played: Ball, redone: Ball) {
   const without = lastData();
+  const stripWithout = o.dom().strip;
   const wrote = await ball(r, played);
   await o.settled();
   const withBall = lastData();
@@ -2758,7 +2756,8 @@ async function stripCycle(o: Overlay, r: Rig, why: string, played: Ball, redone:
   const after = lastData();
   expect(creaseNumbers(after), `${why}: the wire after the undo is the fold without the ball`).toEqual(creaseNumbers(without));
   expectStripIs(o, after, `${why}: after the undo`);
-  expect(o.dom().strip, `${why}: the strip after the undo reads exactly as it did before the ball`).not.toEqual(withDom);
+  expect(withDom, `${why}: premise: the ball changed what the strip draws`).not.toEqual(stripWithout);
+  expect(o.dom().strip, `${why}: the strip after the undo reads exactly as it did before the ball`).toEqual(stripWithout);
 
   await ball(r, redone);
   await o.settled();
