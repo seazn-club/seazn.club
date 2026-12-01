@@ -1,4 +1,4 @@
-// Seazn-hosted video, Phase 4 Task 38: what the Streaming page's "Score on stream" previews are drawn from (server/stream-club-score.ts).
+// Seazn-hosted video, Phase 4 Task 38: what the Streaming page's Overlay preview card is drawn from (server/stream-club-score.ts).
 // The club's OWN sports (its divisions' sports the overlay can render), each as the overlay draws a match of that sport in play; a club with
 // none gets one generic preview; a preview that cannot be built must never take the page down (a scheduled card in its place, reported).
 // Real DB (the divisions), real gallery snapshots (the engine folds), only the failure is injected.
@@ -49,8 +49,14 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     expect(p.sports.map((s) => s.key)).toEqual([CLUB_PREVIEW_FALLBACK_SPORT]);
     expect(p.fallback).toBe(true);
     expect(Object.keys(p.snapshots)).toEqual([CLUB_PREVIEW_FALLBACK_SPORT]);
-    expect(p.snapshots[CLUB_PREVIEW_FALLBACK_SPORT]!.status, "the overlay's own in-play sample, not a stand-in").toBe("in_play");
-    expect(p.snapshots[CLUB_PREVIEW_FALLBACK_SPORT]!.summary, "folded through the real engine: a summary exists").not.toBeNull();
+    const states = p.snapshots[CLUB_PREVIEW_FALLBACK_SPORT]!;
+    // T7: the card's six chips draw on three states of the match, not one.
+    expect(Object.keys(states).sort(), "before, during and after the match").toEqual(["ended", "live", "warming"]);
+    expect(states.live.status, "the overlay's own in-play sample, not a stand-in").toBe("in_play");
+    expect(states.live.summary, "folded through the real engine: a summary exists").not.toBeNull();
+    expect(states.warming.status, "before the match").toBe("scheduled");
+    expect(states.ended.status, "after it: decided by play").toBe("decided");
+    expect(states.ended.outcome, "…with its outcome").not.toBeNull();
   });
 
   it("the club's own sports, by name, each with its own snapshot; a second division of a sport already present adds nothing; another org's sports never appear", async () => {
@@ -66,7 +72,10 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     const names = p.sports.map((s) => s.name);
     expect(names, "in name order").toEqual([...names].sort((a, b) => a.localeCompare(b)));
     expect(Object.keys(p.snapshots).sort()).toEqual(["football", "generic"]);
-    for (const s of p.sports) expect(p.snapshots[s.key]!.status, s.key).toBe("in_play");
+    for (const s of p.sports) {
+      expect(p.snapshots[s.key]!.live.status, s.key).toBe("in_play");
+      expect(p.snapshots[s.key]!.ended.status, s.key).toBe("decided");
+    }
     const others = await clubScorePreview(other.auth.orgId);
     expect(others.sports.map((s) => s.key), "the other org holds generic alone").toEqual(["generic"]);
     expect(others.fallback, "its own sport, not the fallback").toBe(false);
@@ -102,14 +111,16 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     await withDivision(auth, "generic");
     hook.failFor = "football";
     const p = await clubScorePreview(auth.orgId);
-    expect(p.snapshots.football!.status).toBe("scheduled");
-    expect(p.snapshots.football!.summary).toBeNull();
-    expect(p.snapshots.generic!.status, "the sibling is untouched").toBe("in_play");
+    for (const kind of ["warming", "live", "ended"] as const) {
+      expect(p.snapshots.football![kind].status, `football ${kind}: the scheduled card in every state`).toBe("scheduled");
+      expect(p.snapshots.football![kind].summary).toBeNull();
+    }
+    expect(p.snapshots.generic!.live.status, "the sibling is untouched").toBe("in_play");
     expect(hook.reported).toHaveLength(1);
     expect(hook.reported[0]![1]).toMatchObject({ orgId: auth.orgId, route: "streaming.club_score_preview", extra: { sport: "football" } });
     hook.failFor = null;
     hook.reported.length = 0;
-    expect((await clubScorePreview(auth.orgId)).snapshots.football!.status, "the positive pair: healthy again").toBe("in_play");
+    expect((await clubScorePreview(auth.orgId)).snapshots.football!.live.status, "the positive pair: healthy again").toBe("in_play");
     expect(hook.reported).toHaveLength(0);
   });
 });

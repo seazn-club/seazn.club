@@ -5,7 +5,7 @@ import { orgStreamDefaultsOf, saveOrgStreamDefaults } from "@/server/usecases/or
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Seazn-hosted video, Task 38 (V558): the club's default Score style and Score timing, `{ overlayTemplate, overlayDelayMs, revision }`.
+/** Seazn-hosted video, Task 38 (V558): the club's default Score timing, `{ overlayDelayMs, revision }` (the style went with the template choice, T7).
  *  The Streaming page's gate (the stream-targets and seazn-hosted routes beside this one): org read for GET (a viewer sees the
  *  defaults), org write for PUT (ruling R19: owner / admin; an admin whose seat is paused is read-only, 402), and never key-reachable
  *  (key-scopes.ts NEVER_KEY_ROUTES). A new stream copies them at its start; a running one never moves (usecases/org-stream-defaults.ts). */

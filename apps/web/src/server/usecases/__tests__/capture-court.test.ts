@@ -207,7 +207,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
       expect(url.searchParams.get("host")).toBe("phone");
       expect(url.searchParams.get("key")).toBe(courtKey);
       expect(url.searchParams.get("key"), "never the OBS key").not.toBe(overlayKeyFor(A));
-      expect(d.overlayUrl).toBe(`http://app.test/overlay/fixtures/${A}?style=${url.searchParams.get("style")}&host=phone&key=${encodeURIComponent(courtKey)}`);
+      expect(d.overlayUrl, "exactly host + key: the sport has one design, so nothing names a style").toBe(`http://app.test/overlay/fixtures/${A}?host=phone&key=${encodeURIComponent(courtKey)}`);
       expect(await beat(phone)).toMatchObject({ state: "waiting", overlayUrl: d.overlayUrl, scoreSource: "phone" });
     } finally {
       vi.unstubAllEnvs();
@@ -281,7 +281,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     const resolved = await resolveAnyStreamCode(qr.code, qr.tok, "get", null, clock());
     if (resolved.kind !== "court") throw new Error("premise: a court code");
     const view = await courtFocusOf(resolved.link);
-    const common = (starting: string | null) => courtCommon(resolved, qr.code, view, { open: null, themeId: null, mode: null }, deps, clock(), starting);
+    const common = (starting: string | null) => courtCommon(resolved, qr.code, view, { open: null, mode: null }, deps, clock(), starting);
     expect((await common(null)).autoRefusal, "premise").toBe("unavailable");
     expect((await common(B)).autoRefusal).toBeNull();
   });
@@ -654,7 +654,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
       const resolved = await resolveAnyStreamCode(qr.code, qr.tok, "get", null, clock());
       if (resolved.kind !== "court") throw new Error("premise: a court code");
       const common = async (c: typeof resolved, t: Date) =>
-        (await courtCommon(c, qr.code, await courtFocusOf(c.link), { open: null, themeId: null, mode: null }, deps, t)).pollSeconds;
+        (await courtCommon(c, qr.code, await courtFocusOf(c.link), { open: null, mode: null }, deps, t)).pollSeconds;
       // Positive control: the same link, live, is capped.
       expect(await common(resolved, clock())).toBe(POLL_NEAR_SECONDS);
       expect(await common({ ...resolved, link: { ...resolved.link, withdrawnAt: clock() } }, clock())).toBe(POLL_FAR_SECONDS);

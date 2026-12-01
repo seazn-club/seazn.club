@@ -3,7 +3,6 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { RelayJobSession } from "@/server/api-v1/schemas";
-import { resolveTemplate } from "@/components/overlay/template-registry";
 import { RELAY_HEARTBEAT_INTERVAL_MS, relayOutputProfile } from "@/server/relay/config";
 import { isTerminal, type Session } from "@/server/relay/domain/session";
 import { readCameraPlayback, readFirstInput } from "@/server/relay/secret-columns";
@@ -32,7 +31,7 @@ export async function sessionFactsForJob(sessionId: string, token: string, deps:
   const s = await jobSession(sessionId, token, deps);
   const row = (await readRow(sessionId))!;
   const pageToken = await mintRelayToken({ sid: sessionId, scope: "relay-page", expiresAt: relayTokenExpiry(s) });
-  const base = { sessionId, fixtureId: s.fixtureId, mode: s.mode, themeId: row.theme_id, overlayDelayMs: row.overlay_delay_ms, maxDurationMinutes: s.maxDurationMinutes, pageToken };
+  const base = { sessionId, fixtureId: s.fixtureId, mode: s.mode, themeId: null, overlayDelayMs: row.overlay_delay_ms, maxDurationMinutes: s.maxDurationMinutes, pageToken };
   if (s.mode !== "composed") {
     // Passthrough has no Machine; its shape is today's, for contract completeness. T11: an API-backed session's is its
     // broadcast's pooled key — the same destination its Cloudflare output carries.
@@ -51,11 +50,10 @@ export async function sessionFactsForJob(sessionId: string, token: string, deps:
   const fixtureId = s.fixtureId;
   // R2004 (spec §5.3): the Machine READS the camera (Input A) over SRT playback and PUBLISHES to the programme (Input B)
   // over RTMPS. The destination is a Cloudflare output on B, so its key is never read here and never reaches the Machine.
-  const { programme, playback, sportKey } = (await sql.begin(async (tx) => ({
+  const { programme, playback } = (await sql.begin(async (tx) => ({
     programme: await readFirstInput(tx, sessionId, "programme"),
     playback: await readCameraPlayback(tx, sessionId),
-    sportKey: (await tx<{ sport_key: string }[]>`select sport_key from fixture_stream_sessions where id = ${sessionId}`)[0]!.sport_key,
-  }))) as { programme: Awaited<ReturnType<typeof readFirstInput>>; playback: Awaited<ReturnType<typeof readCameraPlayback>>; sportKey: string };
+  }))) as { programme: Awaited<ReturnType<typeof readFirstInput>>; playback: Awaited<ReturnType<typeof readCameraPlayback>> };
   // Seazn Task 36b: a composed session's Machine is asked for WHILE its inputs are made, so it can boot and read before the
   // credentials are stored (they are written in one transaction, both or neither). That is not a fault: while the session is
   // still `provisioning`, a missing credential is answered 503 `inputs_not_ready` with a Retry-After, never partial facts and
@@ -72,11 +70,11 @@ export async function sessionFactsForJob(sessionId: string, token: string, deps:
   // refused by name — never a session served with a guessed or empty credential.
   if (!programme?.rtmps) throw new Error(`stream session ${sessionId}: a composed session has no programme input credential to publish to`);
   if (!playback) throw new Error(`stream session ${sessionId}: a composed session has no camera playback credential to read`);
-  // R2004 decision 5 / 7: the overlay page the compositor renders. `sid` because verifyRelayToken needs the expected sid;
-  // `template` RESOLVED from the session's copy, so the URL always names a live, non-retired template.
+  // R2004 decision 5 / 7: the overlay page the compositor renders. `sid` because verifyRelayToken needs the expected sid.
+  // No `template=` (per-sport overlay T7, R26): the page draws the sport's own design and reads no style param.
   const overlay = new URL(`/overlay/fixtures/${encodeURIComponent(fixtureId)}`, deps.appUrl);
   overlay.search = new URLSearchParams({
-    sid: sessionId, st: pageToken, host: "compositor", delay: String(row.overlay_delay_ms), template: resolveTemplate(row.theme_id, sportKey).id,
+    sid: sessionId, st: pageToken, host: "compositor", delay: String(row.overlay_delay_ms),
   }).toString();
   return RelayJobSession.parse({
     ...base,

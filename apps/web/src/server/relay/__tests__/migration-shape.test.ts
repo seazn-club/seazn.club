@@ -127,13 +127,13 @@ describe.skipIf(!HAS_DB)("__stream_sessions.sql — the constraints are real", (
     for (const good of [0, 30000, null]) {
       const r = await rig();
       await sql`insert into org_stream_defaults (org_id, overlay_delay_ms) values (${r.orgId}, ${good})`;
-      const [row] = await sql<{ d: number | null; t: string | null; rev: string }[]>`
-        select overlay_delay_ms as d, overlay_template as t, revision::text as rev from org_stream_defaults where org_id = ${r.orgId}`;
-      expect(row, String(good)).toEqual({ d: good, t: null, rev: "1" });
+      const [row] = await sql<{ d: number | null; rev: string }[]>`
+        select overlay_delay_ms as d, revision::text as rev from org_stream_defaults where org_id = ${r.orgId}`;
+      expect(row, String(good)).toEqual({ d: good, rev: "1" });
       checked++;
     }
     const r = await rig();
-    await sql`insert into org_stream_defaults (org_id, overlay_template) values (${r.orgId}, 'bar')`;
+    await sql`insert into org_stream_defaults (org_id, overlay_delay_ms) values (${r.orgId}, 1000)`;
     await expect(sql`insert into org_stream_defaults (org_id) values (${r.orgId})`).rejects.toMatchObject({ code: "23505" });
     await sql`delete from organizations where id = ${r.orgId}`;
     expect((await sql`select 1 from org_stream_defaults where org_id = ${r.orgId}`).length, "the row cascades with its org").toBe(0);

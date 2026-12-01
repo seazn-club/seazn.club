@@ -11,7 +11,7 @@ export { ACTIVE_STATES, TERMINAL_STATES };
 // ---------------------------------------------------------------------------
 export interface Row {
   id: string; fixture_id: string; org_id: string; mode: "passthrough" | "composed"; state: Session["state"];
-  desired_state: "live" | "ending"; fail_reason: Session["failReason"]; end_reason: Session["endReason"]; theme_id: string | null; overlay_delay_ms: number;
+  desired_state: "live" | "ending"; fail_reason: Session["failReason"]; end_reason: Session["endReason"]; overlay_delay_ms: number;
   target_id: string; machine_id: string | null; last_heartbeat: Record<string, unknown> | null; heartbeat_at: string | null; beat_window_at: string | null;
   started_at: string | null; ended_at: string | null; ending_at: string | null; max_duration_minutes: number; runner_retries: number;
   runner_attempts: number;
@@ -33,7 +33,7 @@ export interface Row {
  *  evaluates this module (through the daily sweep's cron route) to collect route config in a process with no
  *  DATABASE_URL — PR #902's build died there, and every unit shard without a database failed to collect the suites
  *  importing it. That cron route's own test loads this module with no database to hold that. */
-export const cols = () => sql`id, fixture_id, org_id, mode, state, desired_state, fail_reason, end_reason, theme_id, overlay_delay_ms,
+export const cols = () => sql`id, fixture_id, org_id, mode, state, desired_state, fail_reason, end_reason, overlay_delay_ms,
   target_id, machine_id, last_heartbeat, heartbeat_at, beat_window_at, started_at, ended_at, ending_at, max_duration_minutes,
   runner_retries, runner_attempts, runner_state, runner_name, runner_stop_requested_at,
   runner_exit_code, runner_oom_killed, runner_requested_stop, created_by, created_at, output_uid, start_cause, warming_at,
