@@ -110,4 +110,22 @@ describe("jpegSize: a JPEG's size from its frame header (D14, T.81)", () => {
     }
     expect(checked).toBe(7);
   });
+
+  // T5 review m5: T.81 B.2.2 puts a frame header's length at Lf = 8 + 3 × Nf, so a header saying less than 8 cannot hold its
+  // own precision, height, width and component count. The reader took the size from the bytes AFTER such a header.
+  it("a frame header whose length (Lf) is under 8 cannot hold its own size: null, however size-shaped the bytes after it; Lf 8 and a real header are read (4, counted)", () => {
+    const header = (lf: number) => Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, lf >> 8, lf & 0xff, 8, 0x01, 0x68, 0x02, 0x80, 1, 1, 0x11, 0, 0xff, 0xd9]);
+    const rows: [number, { width: number; height: number } | null][] = [
+      [2, null],
+      [7, null],
+      [8, { height: 360, width: 640 }],
+      [8 + 3 * 1, { height: 360, width: 640 }],
+    ];
+    let checked = 0;
+    for (const [lf, want] of rows) {
+      expect(jpegSize(header(lf)), `Lf ${lf}`).toEqual(want);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
 });

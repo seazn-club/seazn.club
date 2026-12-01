@@ -87,6 +87,7 @@ import { sponsorMomentId } from "@/lib/sponsor-plan";
 import { CAROUSEL_STYLE, carouselMomentId } from "@/components/overlay/sponsor-card";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { CaptureSponsorProofOk, CaptureSponsorProofRefusal } from "@/server/api-v1/capture-schemas";
+import { ROUTES, requestExampleOf } from "@/server/api-v1/openapi";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { wipeStreamCodeTok } from "@/server/relay/secret-columns";
@@ -593,6 +594,55 @@ describe.skipIf(!HAS_DB)("bounds", () => {
       checked++;
     }
     expect(checked).toBe(6);
+  });
+});
+
+// T5 review m2, m3, m5: three answers the route gave wrongly before the review.
+describe.skipIf(!HAS_DB)("T5 review: a time the database cannot store, the published example, a frame header too short for its size", () => {
+  // m2: the contract's capturedAt pattern admits year 0000 (and a +23:59 offset that normalises to it), which Postgres cannot
+  // store, so the write threw and the route answered a RETRYABLE 503 the phone re-sent for 30 minutes, each one a Sentry event.
+  // No device clock reads a time before the Unix epoch: such a capturedAt is malformed, 422 invalid (the contract's "a malformed
+  // field"), and refused before anything is written.
+  it("capturedAt before the Unix epoch (year 0, a +23:59 offset normalising to year 0, 1969's last second) is 422 invalid, never a retryable 503, nothing reported; the epoch itself is stored (4, counted)", async () => {
+    counter();
+    const p = await proofRig();
+    const rows: [string, string][] = [
+      ["0000-01-01T00:00:00Z", "invalid"],
+      ["0001-01-01T00:00:00+23:59", "invalid"],
+      ["1969-12-31T23:59:59Z", "invalid"],
+      ["1970-01-01T00:00:00Z", "stored"],
+    ];
+    let checked = 0;
+    for (const [capturedAt, word] of rows) {
+      await answer(await post(p.code, proof(p.sid, { momentId: breakId(80 + checked), capturedAt }), p.tok), word)
+        .catch((e: unknown) => { throw new Error(`${capturedAt}: ${String(e)}`); });
+      checked++;
+    }
+    expect(checked).toBe(4);
+    expect((await framesOf(p.sid)).length, "only the epoch's").toBe(1);
+    expect(vi.mocked(Sentry.captureException), "no refusal here is an error report").not.toHaveBeenCalled();
+  });
+
+  // m3: the published request example named the generator's moment id ("example", which names no airing: 400 invalid_moment)
+  // and a cut JPEG. The example a client copies must be ACCEPTED: only what no static example can know (the session) replaced.
+  it("the published OpenAPI request example, posted as it stands with the rig's own session, is stored (201)", async () => {
+    counter();
+    const route = ROUTES.find((r) => r.method === "post" && r.path === "/capture/codes/{code}/sponsor-proofs");
+    expect(route, "premise: the proof route is published").toBeDefined();
+    const example = requestExampleOf(route!) as Record<string, unknown>;
+    const p = await proofRig();
+    await answer(await post(p.code, { ...example, sid: p.sid }, p.tok), "stored");
+    expect(await framesOf(p.sid, String(example.momentId)), "the example's own moment").toHaveLength(1);
+  });
+
+  // m5: a frame header's length (Lf) is 8 + 3 × Nf (ITU-T T.81 B.2.2), so one under 8 cannot hold its own height and width; the
+  // reader took them from the bytes after it. Such a picture is no JPEG this reads: 415 not_jpeg, and nothing stored.
+  it("a picture whose frame header is too short to hold its size (Lf 2, size-shaped bytes after it) is 415 not_jpeg, and nothing is stored", async () => {
+    counter();
+    const p = await proofRig();
+    const hostile = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x02, 8, 0x01, 0x68, 0x02, 0x80, 1, 1, 0x11, 0, 0xff, 0xd9]);
+    await answer(await post(p.code, proof(p.sid, { momentId: breakId(90), image: b64(hostile) }), p.tok), "not_jpeg");
+    expect(await framesOf(p.sid)).toHaveLength(0);
   });
 });
 

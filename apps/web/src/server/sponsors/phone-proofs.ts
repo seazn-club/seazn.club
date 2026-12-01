@@ -12,9 +12,12 @@ import "server-only";
 //   422 invalid            not JSON, or not the schema
 //   400 invalid_item       inVideoMs over onAirMs (the body is the item; JSON Schema cannot compare two fields)
 //   422 invalid            capturedAt more than AIRING_CLOCK_SKEW_MS AHEAD of the server (D8: behind is accepted — a
-//                          proof is held offline and sent late; capturedAt is forensic, never in the credit)
-//   404 no_session         sid is no session paired through THIS code (another code's answers the same), or a composed
-//                          one (D4: the compositor proves its own showings; logged `reason: composed`)
+//                          proof is held offline and sent late; capturedAt is forensic, never in the credit), or before
+//                          the Unix epoch (T5 review m2: the pattern admits year 0000, which no device clock reads and the
+//                          database cannot store — it was a retryable 503)
+//   404 no_session         sid is no session paired through THIS code (another code's answers the same), or one whose
+//                          phone does not draw the overlay (D4: a composed one's showings are the compositor's to prove,
+//                          logged `reason: composed`; any other score source too, as the airing route: T5 review m4)
 //   410 too_late           the session ended more than PROOF_LATE_MS ago (or is terminal with no end on record)
 //   400 invalid_moment     the id names no airing (`isFrameMomentId`)
 //   413 too_large          the picture decodes past CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES
@@ -88,6 +91,7 @@ export async function postSponsorProof(rawCode: string, tok: string, req: Reques
   if (capturedAt.getTime() - now.getTime() > AIRING_CLOCK_SKEW_MS) {
     throw refuse(422, "invalid", `capturedAt is more than ${AIRING_CLOCK_SKEW_MS / 60_000} minutes ahead of the server's clock`);
   }
+  if (!(capturedAt.getTime() >= 0)) throw refuse(422, "invalid", "capturedAt is before 1970: no device clock reads it");
 
   // §6.2.2: the session must be one a pairing of THIS code joined (capture-record.ts's join): another code's sid is the
   // same 404, so nothing is learned. The frame row takes the SESSION's org, as the compositor's does.
@@ -97,8 +101,12 @@ export async function postSponsorProof(rawCode: string, tok: string, req: Reques
      where p.code_id = ${code.codeId} and s.id = ${p.sid}`;
   const noSession = () => refuse(404, "no_session", "no broadcast of this code has that sid");
   if (s === undefined) throw noSession();
-  if (scoreSourceOf(s.mode) === "server") {
-    log.info({ codeId: code.codeId, sid: s.id, reason: "composed" }, "sponsor proof: a composed session's showings are the compositor's to prove — refused no_session");
+  const scoreSource = scoreSourceOf(s.mode);
+  if (scoreSource !== "phone") {
+    log.info(
+      { codeId: code.codeId, sid: s.id, reason: scoreSource === "server" ? "composed" : "not_phone", scoreSource },
+      "sponsor proof: only a session whose phone draws the overlay is the phone's to prove — refused no_session",
+    );
     throw noSession();
   }
   if (isTerminal(s.state)) {

@@ -7,13 +7,17 @@
 const isFrameHeader = (marker: number): boolean =>
   marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 
+/** T.81 B.2.2: a frame header's length, Lf = 8 + 3 × Nf — at least 8 before its component specifications. */
+const FRAME_HEADER_MIN_LENGTH = 8;
+
 /** T.81 B.1.1.3: markers that stand alone, with no length after them — TEM and RST0–RST7. */
 const standsAlone = (marker: number): boolean => marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7);
 
 /**
  * The width and height the picture's first frame header states, or null when it is no picture this reads as a JPEG:
  * no start-of-image (FF D8) first, a marker that is not one, the end of the image (FF D9) or a scan (FF DA) before any
- * frame header, a segment whose length runs past the bytes, or bytes that end before the frame header's width is whole.
+ * frame header, a segment whose length runs past the bytes, a frame header whose length is too short to hold its size
+ * (Lf under 8), or bytes that end before the frame header's width is whole.
  * Markers are walked by their lengths only as far as the first frame header; nothing after it is read. A header saying
  * 0 wide or 0 tall is reported as it says — whether that is acceptable is the caller's rule, not this reader's.
  */
@@ -33,6 +37,8 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
     const length = (bytes[i]! << 8) | bytes[i + 1]!;
     if (length < 2) return null;
     if (isFrameHeader(marker)) {
+      // T.81 B.2.2: Lf = 8 + 3 × Nf. One under 8 cannot hold its own size, and the bytes after it are not its size (T5 review m5).
+      if (length < FRAME_HEADER_MIN_LENGTH) return null;
       // Lh Ll, then P (precision), Y (height, 2), X (width, 2): the width's last byte is at i + 6.
       if (i + 6 >= bytes.length) return null;
       return { height: (bytes[i + 3]! << 8) | bytes[i + 4]!, width: (bytes[i + 5]! << 8) | bytes[i + 6]! };

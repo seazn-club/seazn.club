@@ -70707,7 +70707,7 @@
     },
     "/api/v1/capture/codes/{code}/sponsor-proofs": {
       "post": {
-        "summary": "The phone's proof that a sponsor card was in its video (Bearer: the stream code's tok, never an API key; sponsor airtime spec 2026-11-30 §6.2, capture-sponsor-proof.v1). ONE proof per request, the body strict JSON of at most 90112 bytes, read under that cap before it is parsed. Served by the record rule: an active or finishing code, an ended one while the broadcast it opened before the end is still open, and for 24 h after. 201 {result: stored}: stored, its times and, when image is not null, its picture. 200 {result: resent}: a proof for this (sid, momentId) is already stored and stands — the first proof stands, this one is stored nowhere. Refusals, in the order they are checked: 401 code_ended; 404 not_a_stream_code (a malformed code); 413 too_large (the body); 422 invalid (not JSON, or not the schema); 400 invalid_item (inVideoMs greater than onAirMs); 422 invalid (capturedAt more than 10 minutes ahead of the server's clock; behind is accepted); 404 no_session (the sid is no broadcast paired through this code — another code's answers the same — or a composed one, whose compositor proves its own showings); 410 too_late (the broadcast ended more than 30 minutes ago); 400 invalid_moment (the moment id names no sponsor airing: a break kind the engine declares or a carousel scene); 413 too_large (the picture decodes to more than 65536 bytes); 415 not_jpeg (no JPEG start-of-image, or no frame header); 422 invalid (the frame header says wider than 640 or taller than 360, or 0); 429 rate_limited with Retry-After (240 proofs an hour per code, a bucket of its own); 503 unavailable (the picture store failed: nothing is kept, so the retry stores). Every 4xx but 429 is final; a 429 and a 5xx may be retried. Served private, no-store. The tok and the picture are never logged",
+        "summary": "The phone's proof that a sponsor card was in its video (Bearer: the stream code's tok, never an API key; sponsor airtime spec 2026-11-30 §6.2, capture-sponsor-proof.v1). ONE proof per request, the body strict JSON of at most 90112 bytes, read under that cap before it is parsed. Served by the record rule: an active or finishing code, an ended one while the broadcast it opened before the end is still open, and for 24 h after. 201 {result: stored}: stored, its times and, when image is not null, its picture. 200 {result: resent}: a proof for this (sid, momentId) is already stored and stands — the first proof stands, this one is stored nowhere. Refusals, in the order they are checked: 401 code_ended; 404 not_a_stream_code (a malformed code); 413 too_large (the body); 422 invalid (not JSON, or not the schema); 400 invalid_item (inVideoMs greater than onAirMs); 422 invalid (capturedAt more than 10 minutes ahead of the server's clock, or before 1970; behind is accepted); 404 no_session (the sid is no broadcast paired through this code — another code's answers the same — or one whose phone does not draw the score graphics: a composed one's compositor proves its own showings); 410 too_late (the broadcast ended more than 30 minutes ago); 400 invalid_moment (the moment id names no sponsor airing: a break kind the engine declares or a carousel scene); 413 too_large (the picture decodes to more than 65536 bytes); 415 not_jpeg (no JPEG start-of-image, no frame header, or a frame header too short to hold its size); 422 invalid (the frame header says wider than 640 or taller than 360, or 0); 429 rate_limited with Retry-After (240 proofs an hour per code, a bucket of its own); 503 unavailable (the picture store failed: nothing is kept, so the retry stores). Every 4xx but 429 is final; a 429 and a 5xx may be retried. Served private, no-store. The tok and the picture are never logged",
         "tags": [
           "capture"
         ],
@@ -70781,16 +70781,27 @@
                   "inVideoMs",
                   "image"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "examples": [
+                  {
+                    "sid": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "momentId": "43:sponsor.over_end",
+                    "capturedAt": "2026-08-01T09:00:10Z",
+                    "inVideoAtCapture": true,
+                    "onAirMs": 8000,
+                    "inVideoMs": 6000,
+                    "image": null
+                  }
+                ]
               },
               "example": {
                 "sid": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
-                "momentId": "example",
-                "capturedAt": "2026-08-01T09:00:00Z",
+                "momentId": "43:sponsor.over_end",
+                "capturedAt": "2026-08-01T09:00:10Z",
                 "inVideoAtCapture": true,
-                "onAirMs": 0,
-                "inVideoMs": 0,
-                "image": "/9j/4AAQ"
+                "onAirMs": 8000,
+                "inVideoMs": 6000,
+                "image": null
               }
             }
           }
