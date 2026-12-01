@@ -50,6 +50,7 @@ function Page(p: P) {
     sponsorPlan: p.data.sponsorPlan ?? null,
     momentBaseline: 0,
     sponsorsAtMount: new Set<string>(),
+    inningsBreaksAtMount: new Set<number>(),
     closedOverBaseline: CLOSED_OVER_BASELINE_NONE,
     cricketLive: p.data.cricketLive,
     cricketInningsBreak: p.data.cricketInningsBreak,

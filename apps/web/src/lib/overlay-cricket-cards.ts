@@ -121,14 +121,25 @@ export function batterCardMoment(a: {
  * ledger seq (`cricketInningsBreak.seq`, shared with that break's sponsor), which a void never returns and a redo never
  * reuses — so it carries no `retractBy` and is never forgotten; read off the cricket source, so an undo of the closing
  * ball pulls it on a read whose cricket is known.
+ *
+ * T5 review m1 (the T3 I1 shape, `sponsorAfterMount`'s rule): a break an atomic Correct OPENED (R60) is root-keyed at the
+ * original ball's seq, which a page mounted between that ball and its Correct holds at or below its tip. Such a break is
+ * new iff the replacement's own seq (`openedSeq`) is past the tip and the mount did not show that break seq (`atMount`,
+ * the mount snapshot's break seqs) — so a same-size Correct of a break the mount showed never airs twice (R56). `atMount`
+ * null (the mount's cricket fell back) proves nothing: the opener is not consulted.
  */
 export function inningsCardMoment(a: {
   brk: OverlayLiveData["cricketInningsBreak"];
   baselineSeq: number;
+  atMount: ReadonlySet<number> | null;
   msg: OverlayMsg;
 }): OverlayMoment | null {
   const brk = a.brk;
-  if (!brk || brk.seq <= a.baselineSeq) return null;
+  if (!brk) return null;
+  if (brk.seq <= a.baselineSeq) {
+    const opened = brk.openedSeq;
+    if (opened === undefined || opened <= a.baselineSeq || a.atMount === null || a.atMount.has(brk.seq)) return null;
+  }
   return {
     seq: brk.seq,
     kind: "inningsCard",

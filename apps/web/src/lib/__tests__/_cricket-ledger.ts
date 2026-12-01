@@ -25,6 +25,9 @@ interface Entry {
   payload: unknown;
   /** The seq this entry voids (`core.void`'s target travels in the envelope, never the payload). */
   voids?: number;
+  /** An atomic Correct's replacement: the seq it replaces (the envelope's `replaces`, as `server/engine-db/fold.ts` maps
+   *  `replaces_event_id`). */
+  replaces?: number;
 }
 
 export interface BallOpts {
@@ -33,6 +36,8 @@ export interface BallOpts {
   /** The striker is bowled; `incoming` walks in (default: the next unused member of the batting side, by order). */
   out?: boolean;
   incoming?: string;
+  /** A wide: one penalty run, not a legal ball (Law 22.6). */
+  wide?: boolean;
 }
 
 export class CricketLedger {
@@ -61,6 +66,15 @@ export class CricketLedger {
     return this.entries.length;
   }
 
+  /** An atomic Correct of the delivery at `seq` (`scoreEvent` with `replaces_event_id`): its void, then the replacement —
+   *  a delivery read off the fold once the original is void — carrying `replaces`. Answers the replacement's seq. */
+  correct(seq: number, opts: BallOpts = {}): number {
+    this.push("core.void", {}, seq);
+    const d = deliveryFor(this.state(), this.lineups, opts);
+    this.entries.push({ type: d.type, payload: d.payload, replaces: seq });
+    return this.entries.length;
+  }
+
   /** The pad's Undo: a `core.void` naming `seq`. */
   undo(seq: number): number {
     return this.push("core.void", {}, seq);
@@ -74,7 +88,10 @@ export class CricketLedger {
   envelopes(upTo = this.entries.length): EventEnvelope[] {
     return this.entries
       .slice(0, upTo)
-      .map((e, i) => makeEnvelope(i + 1, { type: e.type, payload: e.payload } as never, e.voids === undefined ? undefined : `e-${e.voids}`));
+      .map((e, i) => {
+        const env = makeEnvelope(i + 1, { type: e.type, payload: e.payload } as never, e.voids === undefined ? undefined : `e-${e.voids}`);
+        return e.replaces === undefined ? env : { ...env, replaces: `e-${e.replaces}` };
+      });
   }
 
   /** The void-resolved stream the overlay folds (`FoldedFixture.active`). */
@@ -160,7 +177,7 @@ export function deliveryFor(state: CricketState, lineups: LineupPair, opts: Ball
       striker,
       nonStriker,
       bowler,
-      runs: { bat: opts.bat ?? 0 },
+      runs: { bat: opts.bat ?? 0, ...(opts.wide ? { extras: { kind: "wide", runs: 1 } } : {}) },
       ...(opts.boundary ? { boundary: opts.boundary } : {}),
       ...(opts.out
         ? { wicket: { kind: "bowled", out: striker, bowlerCredited: true, ...(incoming === undefined ? {} : { incoming }) } }

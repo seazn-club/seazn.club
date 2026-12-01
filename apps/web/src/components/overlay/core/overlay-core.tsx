@@ -299,6 +299,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     // Per-sport overlay T5: the innings and batter cards' inputs (staged only where the design draws them).
     cricketLive: data.cricketLive,
     cricketInningsBreak: data.cricketInningsBreak,
+    inningsBreaksAtMount: baselines.inningsBreaksAtMount,
     batterBaseline: baselines.batter,
     overCard: design.overCard,
     draws: design.draws,

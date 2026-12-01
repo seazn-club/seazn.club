@@ -86,6 +86,10 @@ export interface OverlayCricketLive extends OverlayCricketCrease {
  *  (null unless the next innings is the chase). */
 export interface OverlayCricketInningsBreak {
   seq: number;
+  /** T5 review m1: present when an atomic Correct opened the break (R60) — the replacement's OWN seq, as
+   *  `BreakOpened.openedSeq`; `seq` stays the root's. The innings card reads it to air for a page mounted between the
+   *  original ball and its Correct. */
+  openedSeq?: number;
   inningsIndex: number;
   target: number | null;
 }

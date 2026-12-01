@@ -167,6 +167,9 @@ export type StageBaselines = {
   closedOver: ClosedOverBaseline | null;
   batter: BatterCardBaseline | null;
   sponsorsAtMount: ReadonlySet<string> | null;
+  /** T5 review m1: the innings break seqs the MOUNT snapshot showed (none, or its one `cricketInningsBreak`), for the
+   *  innings card's Correct test (`inningsCardMoment`). Null when the mount's cricket fell back. Taken once and never moved. */
+  inningsBreaksAtMount: ReadonlySet<number> | null;
 };
 
 /**
@@ -183,6 +186,12 @@ export function nextBaselines(prev: StageBaselines | null, d: OverlayLiveData, r
   const moment = prev === null ? (d.lastSeq ?? 0) : prev.moment;
   const sponsorsAtMount =
     prev !== null ? prev.sponsorsAtMount : read.known.plan ? new Set((d.sponsorPlan?.airings ?? []).map((a) => a.momentId)) : null;
+  const inningsBreaksAtMount =
+    prev !== null
+      ? prev.inningsBreaksAtMount
+      : read.known.cricket
+        ? new Set(d.cricketInningsBreak ? [d.cricketInningsBreak.seq] : [])
+        : null;
   let closedOver = prev?.closedOver ?? null;
   let batter = prev?.batter ?? null;
   if (read.known.cricket) {
@@ -191,7 +200,7 @@ export function nextBaselines(prev: StageBaselines | null, d: OverlayLiveData, r
     batter = batter === null ? batterCardBaselineOf(d.cricketLive) : lowerBatterCardBaseline(batter, read.positions.batterCard);
   }
   if (prev !== null && prev.moment === moment && prev.closedOver === closedOver && prev.batter === batter) return prev;
-  return { moment, closedOver, batter, sponsorsAtMount };
+  return { moment, closedOver, batter, sponsorsAtMount, inningsBreaksAtMount };
 }
 
 /**
@@ -257,6 +266,8 @@ export interface StageIncomingInput {
   cricketLive: OverlayLiveData["cricketLive"];
   /** T5: the innings break (`OverlayLiveData.cricketInningsBreak`) — the innings card's input. */
   cricketInningsBreak: OverlayLiveData["cricketInningsBreak"];
+  /** T5 review m1: `StageBaselines.inningsBreaksAtMount` — the break seqs the mount showed, or null (its cricket fell back). */
+  inningsBreaksAtMount: ReadonlySet<number> | null;
   /** T5: `StageBaselines.batter`. Null (no cricket-known snapshot yet) stages no batter card. */
   batterBaseline: BatterCardBaseline | null;
   /** The design's over-card beat (`SportDesign.overCard`). */
@@ -284,7 +295,12 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
       ? null
       : endOfOverMoment({ closed: i.lastClosedOver, since: i.closedOverBaseline, msg: i.msg, ...i.overCard });
   // T5: the innings card after the mount's tip (ledger-keyed, like every moment), the batter card past the mount's crease.
-  const innings = inningsCardMoment({ brk: i.cricketInningsBreak, baselineSeq: i.momentBaseline, msg: i.msg });
+  const innings = inningsCardMoment({
+    brk: i.cricketInningsBreak,
+    baselineSeq: i.momentBaseline,
+    atMount: i.inningsBreaksAtMount,
+    msg: i.msg,
+  });
   const batter =
     i.batterBaseline === null ? null : batterCardMoment({ live: i.cricketLive, baseline: i.batterBaseline, msg: i.msg });
   const toss = i.showMatchCard

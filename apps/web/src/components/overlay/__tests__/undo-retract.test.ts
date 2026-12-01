@@ -222,6 +222,7 @@ class Page {
       sponsorPlan: d.sponsorPlan ?? null,
       momentBaseline: this.baselines.moment,
       sponsorsAtMount: this.baselines.sponsorsAtMount,
+      inningsBreaksAtMount: this.baselines.inningsBreaksAtMount,
       closedOverBaseline: this.baselines.closedOver,
       cricketLive: d.cricketLive,
       cricketInningsBreak: d.cricketInningsBreak,

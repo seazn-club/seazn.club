@@ -289,6 +289,7 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     sponsorPlan: data.sponsorPlan ?? null,
     momentBaseline: mount.moment,
     sponsorsAtMount: mount.sponsorsAtMount,
+    inningsBreaksAtMount: mount.inningsBreaksAtMount,
     closedOverBaseline: mount.closedOver,
     cricketLive: data.cricketLive,
     cricketInningsBreak: data.cricketInningsBreak,

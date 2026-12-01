@@ -104,7 +104,7 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       ["momentsFor", four, "window"],
       ["endOfOverMoment", (PRODUCER.endOfOver as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["tossMoment", (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
-      ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, msg }), "cricket"],
+      ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg }), "cricket"],
       ["batterCardMoment", (PRODUCER.batterCard as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["sponsorMoments", card, "plan"],
     ];

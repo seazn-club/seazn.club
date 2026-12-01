@@ -29,8 +29,8 @@ vi.mock("@seazn/engine/sports/cricket", async (importOriginal) => {
 
 import { cricket, type CricketScorecard } from "@seazn/engine/sports/cricket";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
-import { snapshot } from "@/components/overlay/__tests__/_reads";
-import { nameCricketBundle, overlayCricketBundleIds, replayDerived } from "@/server/overlay/recent";
+import { fellBackSnapshot, snapshot } from "@/components/overlay/__tests__/_reads";
+import { correctionRootOf, nameCricketBundle, overlayCricketBundleIds, replayDerived } from "@/server/overlay/recent";
 import {
   BATTER_CARD_BASELINE_NONE,
   batterCardMoment,
@@ -71,7 +71,9 @@ const T2 = { ballsPerInnings: 12, minOversForResult: 1 };
 function dataOf(l: CricketLedger, upTo = l.tip): OverlayLiveData {
   const inputs = { sportKey: "cricket", module: cricket as never, cfg: l.cfg, lineups: l.lineups };
   const active = l.active(upTo);
-  const replay = replayDerived({ ...inputs, active });
+  // The loader's correction roots (`cachedFold`: `correctionRootOf` over the bounded ledger), so a Correct's break is
+  // root-keyed with its `openedSeq`, as on the wire.
+  const replay = replayDerived({ ...inputs, active, rootOf: correctionRootOf(l.envelopes(upTo)) });
   const ids = overlayCricketBundleIds(inputs, active, replay.breaksComplete ? replay.breaks : null);
   const b = nameCricketBundle(ids, named);
   return snapshot({
@@ -238,6 +240,7 @@ describe("batterCardMoment (P3, I20, N7)", () => {
       sponsorPlan: null,
       momentBaseline: d.lastSeq!,
       sponsorsAtMount: new Set(),
+      inningsBreaksAtMount: new Set(),
       closedOverBaseline: { inningsIndex: -1, over: 0 },
       cricketLive: d.cricketLive ?? null,
       cricketInningsBreak: d.cricketInningsBreak ?? null,
@@ -293,7 +296,7 @@ describe("inningsCardMoment (I6)", () => {
     const d = dataOf(l);
     const brk = d.cricketInningsBreak!;
     expect(brk, "premise: the break is on the wire").toBeDefined();
-    const m = inningsCardMoment({ brk, baselineSeq, msg })!;
+    const m = inningsCardMoment({ brk, baselineSeq, atMount: new Set(), msg })!;
     expect(m).toMatchObject({
       seq: brk.seq,
       kind: "inningsCard",
@@ -305,7 +308,7 @@ describe("inningsCardMoment (I6)", () => {
     });
     expect(EN["overlay.cricket.inningsBreak"], "premise: the key is in the dictionary").toEqual(expect.any(String));
     expect(m.retractBy, "LEDGER-keyed: never forgotten").toBeUndefined();
-    expect(idOf(inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq, msg })), "re-sent").toBe(idOf(m));
+    expect(idOf(inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq, atMount: new Set(), msg })), "re-sent").toBe(idOf(m));
   });
 
   it("mounted during the break → none; and none with no break on the wire (the empty case)", () => {
@@ -313,9 +316,9 @@ describe("inningsCardMoment (I6)", () => {
     l.closeInnings();
     const d = dataOf(l);
     expect(d.cricketInningsBreak, "premise").toBeTruthy();
-    expect(inningsCardMoment({ brk: d.cricketInningsBreak, baselineSeq: d.lastSeq!, msg })).toBeNull();
-    expect(inningsCardMoment({ brk: null, baselineSeq: 0, msg })).toBeNull();
-    expect(inningsCardMoment({ brk: undefined, baselineSeq: 0, msg })).toBeNull();
+    expect(inningsCardMoment({ brk: d.cricketInningsBreak, baselineSeq: d.lastSeq!, atMount: new Set(), msg })).toBeNull();
+    expect(inningsCardMoment({ brk: null, baselineSeq: 0, atMount: new Set(), msg })).toBeNull();
+    expect(inningsCardMoment({ brk: undefined, baselineSeq: 0, atMount: new Set(), msg })).toBeNull();
   });
 
   it("staged by the stage's own composition at the break, after the mount's tip — and only by a design that draws it", () => {
@@ -324,7 +327,7 @@ describe("inningsCardMoment (I6)", () => {
     const mountTip = l.tip;
     l.closeInnings();
     const d = dataOf(l);
-    const m = inningsCardMoment({ brk: d.cricketInningsBreak, baselineSeq: mountTip, msg })!;
+    const m = inningsCardMoment({ brk: d.cricketInningsBreak, baselineSeq: mountTip, atMount: new Set(), msg })!;
     expect(m, "premise: the producer raises it").not.toBeNull();
     const input: StageIncomingInput = {
       sportKey: "cricket",
@@ -335,6 +338,7 @@ describe("inningsCardMoment (I6)", () => {
       sponsorPlan: null,
       momentBaseline: mountTip,
       sponsorsAtMount: new Set(),
+      inningsBreaksAtMount: new Set(),
       closedOverBaseline: null,
       cricketLive: d.cricketLive ?? null,
       cricketInningsBreak: d.cricketInningsBreak ?? null,
@@ -354,15 +358,60 @@ describe("inningsCardMoment (I6)", () => {
     expect(stageIncoming({ ...input, draws: ["moment", "over-card"] })).toEqual([]);
   });
 
+  // T5 review m1 (the T3 I1 shape, for the card): an R60 break is root-keyed at the ORIGINAL ball's seq, so a page that
+  // mounted between that ball and its Correct holds a tip at or above the break's seq. The card airs iff the replacement's
+  // own seq (`openedSeq`) is past the mount's tip AND the mount did not already show that break (R56: never twice).
+  it("m1: a Correct that OPENS the break, on a page mounted between the ball and its Correct → the card airs once", () => {
+    const l = new CricketLedger(T2);
+    l.dots(l.cfg.ballsPerOver * 2 - 1);
+    const wide = l.ball({ wide: true });
+    const mount = dataOf(l);
+    expect(mount.cricketLive, "premise: the wide left the innings open").toBeTruthy();
+    const s = new StagePath(mount);
+    const replacement = l.correct(wide);
+    const d = dataOf(l);
+    const brk = d.cricketInningsBreak;
+    expect(brk?.seq, "premise: the break is root-keyed at the wide's seq").toBe(wide);
+    expect(brk!.seq, "premise: at or below the mount's tip").toBeLessThanOrEqual(mount.lastSeq!);
+    expect(brk?.openedSeq, "the wire carries the replacement's own seq").toBe(replacement);
+    s.present(d);
+    const id = `${wide}:inningsCard`;
+    expect(s.holds(id), "aired once").toBe(1);
+    s.present(d);
+    expect(s.holds(id), "a re-sent read: still once").toBe(1);
+  });
+
+  it("m1 pairs: a mount that SHOWED the break never re-airs it after a same-size Correct (R56); a mount whose cricket fell back proves nothing", () => {
+    const l = new CricketLedger(T2);
+    l.dots(l.cfg.ballsPerOver * 2 - 1);
+    const closing = l.ball();
+    const mount = dataOf(l);
+    expect(mount.cricketInningsBreak?.seq, "premise: the mount shows the break").toBe(closing);
+    const shown = new StagePath(mount);
+    const blind = new StagePath(fellBackSnapshot(mount, ["cricket"]));
+    const replacement = l.correct(closing, { bat: 1 });
+    const d = dataOf(l);
+    expect(d.cricketInningsBreak?.seq, "premise: still root-keyed at the closing ball").toBe(closing);
+    expect(d.cricketInningsBreak?.openedSeq, "premise: corrected past the mount's tip").toBe(replacement);
+    expect(replacement).toBeGreaterThan(mount.lastSeq!);
+    shown.present(d);
+    blind.present(d);
+    const id = `${closing}:inningsCard`;
+    expect(shown.holds(id), "the mount showed it: never again").toBe(0);
+    expect(blind.holds(id), "the mount's cricket fell back: not proven new, not aired").toBe(0);
+    // The producer's own pair: a replacement at or below the tip is not new either.
+    expect(inningsCardMoment({ brk: { ...d.cricketInningsBreak!, openedSeq: mount.lastSeq! }, baselineSeq: mount.lastSeq!, atMount: new Set(), msg })).toBeNull();
+  });
+
   it("R40: the closing ball undone → null; re-bowled → a moment at the NEW break seq", () => {
     const l = new CricketLedger(T2);
     const closing = l.closeInnings();
-    const first = inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq: 0, msg });
+    const first = inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg });
     expect(first?.seq, "premise").toBe(closing);
     l.undo(closing);
-    expect(inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq: 0, msg })).toBeNull();
+    expect(inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg })).toBeNull();
     const again = l.ball();
-    const redo = inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq: 0, msg });
+    const redo = inningsCardMoment({ brk: dataOf(l).cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg });
     expect(redo?.seq).toBe(again);
     expect(idOf(redo)).not.toBe(idOf(first));
   });
@@ -612,6 +661,7 @@ class StagePath {
       closedOverBaseline: this.baselines.closedOver,
       cricketLive: d.cricketLive,
       cricketInningsBreak: d.cricketInningsBreak,
+      inningsBreaksAtMount: this.baselines.inningsBreaksAtMount,
       batterBaseline: this.baselines.batter,
       overCard: { holdMs: END_OF_OVER_HOLD_MS, beats: 1 },
       draws: ["moment", "over-card", "batter-card", "innings-card", "toss", "sponsor"],
@@ -724,7 +774,7 @@ describe("T5 review I2 — undo back past an innings' first ball, then re-record
     const s = new StagePath(dataOf(l));
     const closing = l.closeInnings();
     const brk = dataOf(l);
-    const inningsId = idOf(inningsCardMoment({ brk: brk.cricketInningsBreak, baselineSeq: 0, msg }));
+    const inningsId = idOf(inningsCardMoment({ brk: brk.cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg }));
     expect(inningsId, "premise: the break is named").not.toBeNull();
     s.present(brk);
     expect(s.holds(inningsId!), "premise: the innings card aired").toBe(1);

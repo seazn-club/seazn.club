@@ -771,7 +771,13 @@ function inningsBreakOf(
   if (brk === undefined) return null;
   const state = stateOf();
   const chaseIsNext = state.superOver === null && state.innings.length === state.cfg.inningsPerSide * 2 - 1;
-  return { seq: brk.seq, inningsIndex, target: chaseIsNext && !dlsTargetPending(state) ? chaseTarget(state) : null };
+  return {
+    seq: brk.seq,
+    // T5 review m1: a Correct that opened the break carries the replacement's own seq, for the card's mount test.
+    ...(brk.openedSeq === undefined ? {} : { openedSeq: brk.openedSeq }),
+    inningsIndex,
+    target: chaseIsNext && !dlsTargetPending(state) ? chaseTarget(state) : null,
+  };
 }
 
 /**
