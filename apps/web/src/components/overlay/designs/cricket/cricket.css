@@ -1444,6 +1444,50 @@
   font-size: 30px;
 }
 
+/* ---- the core's scene carousel in this design's banner slot (T6b switch; spec R4 S7) ----------------------------------
+   On Starting soon and Reconnecting the CORE draws its carousel card (`SponsorCardView`, style `banner`) in the banner slot
+   this design declares — 1008 x 142, the gold banner's box. The core's banner style is a column panel (a 176 px plate over
+   two lines over the link: ~270 px) sized for a tall slot, so here it clipped to its plate. In this design the carousel card
+   takes the gold banner's arrangement instead — one row: the plate, then the name over the link — the core card's own
+   elements, its own sizes (the name 48 px, the link 30 px), the rail on its leading edge: 10 + 112 + 10 = 132 tall, and a
+   800 px name column (the 43-character gallery name, 760 px, whole). The slot is the core's, placed after this design's
+   root, so the sibling selector reaches it and nothing else. */
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+
 /* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
    its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
    the out line in) — with no motion on the way (T6a review I7: `animation: none` froze it at REST, stumps upright). The
