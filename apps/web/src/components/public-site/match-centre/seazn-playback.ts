@@ -19,8 +19,10 @@
 //   - No MEDIA is fetched until the viewer presses play: a page that is only visited streams no video (Cloudflare bills what it
 //     delivers). hls.js is built with `autoStartLoad: false` and started by the first `play`, but it DOES ask for the manifest at
 //     `loadSource` (a small text file; it also lets a refused address show its note early); a native element has `preload="none"`.
-//   - The player is told its own size (seazn-player-config.ts): the rung is capped to the box by hls.js, and the first load starts ON the
-//     cap (the rung hls.js itself would allow for the box the viewer has at the first play), not on the lowest rung.
+//   - The player is told its own size (seazn-player-config.ts): a box narrower than 640 CSS px (a phone) has its rung capped to the box by
+//     hls.js, and the first load starts ON the cap (the rung hls.js itself would allow for the box the viewer has at the first play), not
+//     on the lowest rung. A box of 640 or more (a desktop) is measured once, when the instance is built, and is NOT capped to the box:
+//     its cap is the highest rung of 720 lines or under, set when the manifest has parsed, and the first load starts on that.
 //   - A failure the player cannot recover from (a fatal hls.js error, a browser hls.js cannot run in, a bundle that will not load,
 //     an element error) is `onFatal`: the player says so and the island reads the route again for a fresh address. It comes with
 //     WHY, as codes only (`PlaybackFailure`: hls.js's error type and details, the HTTP status it got, the element's MediaError code),
@@ -29,7 +31,13 @@
 import type Hls from "hls.js";
 import { isClientReportCode } from "@/lib/client-reports";
 import type { PlayerFailureReason } from "@/lib/seazn-video-report-codes";
-import { SEAZN_HLS_PLAYER_CONFIG, startLevelFromCap } from "./seazn-player-config";
+import {
+  SEAZN_HLS_DESKTOP_PLAYER_CONFIG,
+  SEAZN_HLS_PLAYER_CONFIG,
+  desktopCapLevel,
+  isDesktopBox,
+  startLevelFromCap,
+} from "./seazn-player-config";
 import { parseSignedAddress, withToken, type SignedAddress } from "./seazn-signed-address";
 
 export const HLS_MIME = "application/vnd.apple.mpegurl";
@@ -93,8 +101,9 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
   /** `startLoad` has been called: media is being fetched. */
   let loadBegun = false;
 
-  /** The first media fetch: the viewer has pressed play AND the rungs are known. It starts on the cap hls.js holds NOW (the box as it is
-   *  at the first play, not as it was at parse), then fetches; from here a later load starts by itself. */
+  /** The first media fetch: the viewer has pressed play AND the rungs are known. It starts on the cap hls.js holds NOW (a small box: the
+   *  box as it is at the first play, not as it was at parse; a desktop box: the 720 cap set at parse), then fetches; from here a later
+   *  load starts by itself. */
   function beginLoad(h: Hls): void {
     if (loadBegun) return;
     loadBegun = true;
@@ -121,10 +130,12 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
           onFatal(failure("unsupported"));
           return null;
         }
+        // The box is measured once, here: a desktop's is not capped to the box (its cap is set when the manifest parses), a phone's is.
+        const desktop = isDesktopBox(video.clientWidth);
         const h = new HlsCtor({
           enableWorker: false,
-          // The rung is capped to the box (seazn-player-config.ts).
-          ...SEAZN_HLS_PLAYER_CONFIG,
+          // The rung is capped to a small box, or at 720 lines on a desktop's (seazn-player-config.ts).
+          ...(desktop ? SEAZN_HLS_DESKTOP_PLAYER_CONFIG : SEAZN_HLS_PLAYER_CONFIG),
           // Never self-starting: the first fetch is `beginLoad`'s, once the viewer has pressed play and the rungs are known.
           autoStartLoad: false,
           // The request is opened here (hls.js skips its own `open` once the element is open), under the token held NOW.
@@ -133,6 +144,11 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
         h.attachMedia(video);
         h.on(HlsCtor.Events.MANIFEST_PARSED, () => {
           parsed = true;
+          if (desktop) {
+            // hls.js caps nothing for this box, so the cap is ours: the highest rung of 720 lines or under (-1: no rung to name, left alone).
+            const cap = desktopCapLevel(h.levels);
+            if (cap >= 0) h.autoLevelCapping = cap;
+          }
           if (started) beginLoad(h);
         });
         h.on(HlsCtor.Events.ERROR, (_event, data) => {

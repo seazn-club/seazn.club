@@ -20,10 +20,20 @@ interface Rung {
 }
 type XhrSetup = (xhr: { open: (method: string, url: string, async: boolean) => void }, url: string) => void;
 interface FakeHlsInstance {
-  config: { enableWorker?: boolean; autoStartLoad?: boolean; capLevelToPlayerSize?: boolean; startPosition: number; xhrSetup?: XhrSetup };
+  config: {
+    enableWorker?: boolean;
+    autoStartLoad?: boolean;
+    capLevelToPlayerSize?: boolean;
+    abrEwmaDefaultEstimate?: number;
+    abrBandWidthUpFactor?: number;
+    startPosition: number;
+    xhrSetup?: XhrSetup;
+  };
   startLevel: number;
   levels: Rung[];
   autoLevelCapping: number;
+  /** hls.js's own cap-level-controller moving the cap with the box: recorded nowhere (only the CONTROLLER's writes are in `calls`). */
+  boxCap: (n: number) => void;
   calls: string[];
   loadedAt: { src: string; autoStartLoad: boolean | undefined }[];
   handlers: Map<string, (event: string, data: unknown) => void>;
@@ -51,8 +61,18 @@ vi.mock("hls.js", async () => {
     loadedSrc: string | null = null;
     // hls.js: -1 until set (config.startLevel unset); a set is recorded in `calls` so its order against `startLoad` is visible.
     levels: Rung[] = [];
-    // hls.js: -1 until its cap-level-controller computes a cap from the box.
-    autoLevelCapping = -1;
+    // hls.js: -1 until its cap-level-controller computes a cap from the box (`boxCap`) or the controller sets one (the setter, recorded).
+    private _cap = -1;
+    get autoLevelCapping() {
+      return this._cap;
+    }
+    set autoLevelCapping(n: number) {
+      this.calls.push(`autoLevelCapping:${n}`);
+      this._cap = n;
+    }
+    boxCap(n: number) {
+      this._cap = n;
+    }
     private _startLevel = -1;
     get startLevel() {
       return this._startLevel;
@@ -61,7 +81,7 @@ vi.mock("hls.js", async () => {
       this.calls.push(`startLevel:${n}`);
       this._startLevel = n;
     }
-    constructor(config: { enableWorker?: boolean; autoStartLoad?: boolean; capLevelToPlayerSize?: boolean; xhrSetup?: XhrSetup }) {
+    constructor(config: Omit<FakeHlsInstance["config"], "startPosition">) {
       this.config = { startPosition: -1, ...config };
       hls.instances.push(this);
     }
@@ -113,6 +133,8 @@ class FakeVideo {
   duration = Number.NaN;
   /** The element's rendered height in CSS px (0 = not laid out). */
   clientHeight = 0;
+  /** The element's rendered width in CSS px (0 = not laid out): what the controller reads, once, when it builds hls.js. */
+  clientWidth = 0;
   paused = true;
   ended = false;
   src = "";
@@ -145,9 +167,11 @@ function parseManifest(h: FakeHlsInstance, levels: Rung[] = LEVELS, box?: { widt
   if (box) resizeBox(h, box);
   h.handlers.get("hlsManifestParsed")!("hlsManifestParsed", { levels });
 }
-/** The box changes size: hls.js re-computes its cap by its own rule (the real `getMaxLevelByMediaSize`). */
+/** The box changes size: hls.js re-computes its cap by its own rule (the real `getMaxLevelByMediaSize`) - but only when it was built to
+ *  cap to the box (`capLevelToPlayerSize`; hls.js's cap-level-controller does nothing otherwise, however big the box gets: fullscreen). */
 function resizeBox(h: FakeHlsInstance, box: { width: number; height: number; dpr: number }): void {
-  h.autoLevelCapping = hls.capRule(h.levels, box.width * box.dpr, box.height * box.dpr);
+  if (!h.config.capLevelToPlayerSize) return;
+  h.boxCap(hls.capRule(h.levels, box.width * box.dpr, box.height * box.dpr));
 }
 /** A Cloudflare live ladder, 16:9, ascending bandwidth. */
 const LEVELS: Rung[] = [240, 360, 480, 720, 1080].map((height, i) => ({ height, width: Math.round((height * 16) / 9 / 2) * 2, bitrate: (i + 1) * 500_000 }));
@@ -498,6 +522,178 @@ describe("createPlayback: the rung the player starts on (hls.js)", () => {
     expect(checked).toBe(3);
     expect(h.calls.filter((c) => c.startsWith("loadSource:")), "the one load").toEqual([`loadSource:${A}`]);
     expect(hls.instances, "one instance").toHaveLength(1);
+    playback.dispose();
+  });
+});
+
+// 2026-12-01: a box of 640 CSS px or more is a desktop's. It is NOT capped to the box; it is capped at the highest rung of 720 lines or
+// under (seazn-player-config.ts `desktopCapLevel`), set as `hls.autoLevelCapping` once the manifest has parsed, and the first load starts
+// on it. The ladders below are built here, so every expectation is read off the heights, never off the code under test.
+describe("createPlayback: the rung a desktop-sized box starts on and is capped at (hls.js)", () => {
+  /** A 16:9 ladder of the given heights, in hls.js's order (ascending bandwidth). */
+  const ladder = (heights: number[]): Rung[] => heights.map((height, i) => ({ height, width: Math.round((height * 16) / 9 / 2) * 2, bitrate: (i + 1) * 700_000 }));
+  const FOUR = ladder([360, 480, 720, 1080]);
+  const capWrites = (h: FakeHlsInstance) => h.calls.filter((c) => c.startsWith("autoLevelCapping:"));
+  /** An element `width` CSS px wide, a source, the bundle loaded, the manifest parsed, and (by default) the first play pressed. */
+  async function begin(width: number, levels: Rung[], opts: { play?: boolean; box?: { width: number; height: number; dpr: number } } = {}) {
+    const made = make();
+    made.video.clientWidth = width;
+    made.playback.setSource(A);
+    await flush();
+    const h = hls.instances[0]!;
+    parseManifest(h, levels, opts.box);
+    if (opts.play ?? true) made.video.fire("play");
+    return { ...made, h };
+  }
+
+  it("EMPTY CASE FIRST: a desktop box whose manifest has no rungs writes no cap and no start level, and the fetch still starts", async () => {
+    const { playback, h } = await begin(900, []);
+    expect(capWrites(h), "no rung to cap at").toEqual([]);
+    expect(h.calls.filter((c) => c.startsWith("startLevel:")), "no rung to start on").toEqual([]);
+    expect(h.autoLevelCapping).toBe(-1);
+    expect(h.calls.filter((c) => c.startsWith("startLoad")), "the choice is left to hls.js, and the fetch starts").toHaveLength(1);
+    playback.dispose();
+  });
+
+  it("a 900 px box on a 360/480/720/1080 manifest: NOT capped to the box, capped at the 720 rung once the manifest parses, and the first load starts on it", async () => {
+    const want = FOUR.findIndex((r) => r.height === 720);
+    expect(want, "premise: the ladder has a 720 rung, and it is not the top one").toBeGreaterThan(-1);
+    expect(want).toBeLessThan(FOUR.length - 1);
+    const { playback, h } = await begin(900, FOUR, { play: false, box: { width: 900, height: 506, dpr: 1 } });
+    expect(h.config.capLevelToPlayerSize, "not capped to the box").toBe(false);
+    expect(h.autoLevelCapping, "capped at the 720 rung as soon as the manifest has parsed, before any play").toBe(want);
+    expect(FOUR[h.autoLevelCapping]!.height).toBe(720);
+    expect(h.calls.some((c) => c.startsWith("startLevel:") || c.startsWith("startLoad")), "premise: nothing chosen or fetched before the first play").toBe(false);
+    currentVideo.fire("play");
+    expect(h.startLevel, "the first load starts on the cap").toBe(want);
+    expect(FOUR[h.startLevel]!.height).toBe(720);
+    expect(h.calls, "built and loaded, then the cap, then the start rung, then the fetch").toEqual([
+      "attachMedia:video",
+      `loadSource:${A}`,
+      `autoLevelCapping:${want}`,
+      `startLevel:${want}`,
+      "startLoad:",
+    ]);
+    expect(h.loadedAt, "still the one load").toHaveLength(1);
+    playback.dispose();
+  });
+
+  it("every ladder shape starts and caps on the rung the rule names: the tallest at or under 720, else the lowest", async () => {
+    const cases: { heights: number[]; height: number }[] = [
+      { heights: [360, 480, 720, 1080], height: 720 },
+      { heights: [240, 360, 480, 720, 1080], height: 720 },
+      { heights: [360, 480, 1080], height: 480 },
+      { heights: [240, 360, 480], height: 480 },
+      { heights: [1080], height: 1080 },
+      { heights: [1080, 1440], height: 1080 },
+    ];
+    let checked = 0;
+    const started = new Set<number>();
+    for (const c of cases) {
+      hls.instances.length = 0;
+      const levels = ladder(c.heights);
+      const { playback, h } = await begin(900, levels);
+      expect(levels[h.startLevel]?.height, `started on the ${c.height}p rung of ${c.heights.join("/")}`).toBe(c.height);
+      expect(h.autoLevelCapping, `capped on the rung it started on (${c.heights.join("/")})`).toBe(h.startLevel);
+      started.add(c.height);
+      checked++;
+      playback.dispose();
+    }
+    expect(checked, "ladders checked").toBe(cases.length);
+    expect(started.size, "the start moves with the ladder").toBeGreaterThan(2);
+  });
+
+  it("NEVER above 720 on a desktop: the box growing (fullscreen) moves nothing, the cap and the start stay on the 720 rung", async () => {
+    const want = FOUR.findIndex((r) => r.height === 720);
+    const { playback, h } = await begin(900, FOUR);
+    expect(h.startLevel).toBe(want);
+    // Fullscreen on a dense screen: the box a capLevelToPlayerSize instance would follow to the 1080 rung.
+    const dense = { width: 1920, height: 1080, dpr: 2 };
+    expect(hls.capRule(FOUR, dense.width * dense.dpr, dense.height * dense.dpr), "premise: the box rule alone WOULD reach 1080").toBe(FOUR.length - 1);
+    resizeBox(h, dense);
+    expect(h.autoLevelCapping, "the cap did not follow the box").toBe(want);
+    expect(FOUR[h.autoLevelCapping]!.height).toBeLessThanOrEqual(720);
+    expect(capWrites(h), "and the controller wrote the cap once").toEqual([`autoLevelCapping:${want}`]);
+    playback.dispose();
+  });
+
+  it("a 360 px phone keeps the cap-to-box rule: capLevelToPlayerSize on, the start is hls.js's own cap for the box, and the controller writes no cap of its own", async () => {
+    let checked = 0;
+    const seen = new Set<number>();
+    for (const dpr of [1, 2, 3]) {
+      hls.instances.length = 0;
+      const box = { width: 360, height: 203, dpr };
+      const { playback, h } = await begin(360, FOUR, { box });
+      const expected = hls.capRule(FOUR, box.width * box.dpr, box.height * box.dpr);
+      expect(h.config.capLevelToPlayerSize, `dpr ${dpr}`).toBe(true);
+      expect(h.startLevel, `a 360 px box at dpr ${dpr}`).toBe(expected);
+      expect(capWrites(h), "the cap is hls.js's own, not the desktop rule's").toEqual([]);
+      expect(FOUR[h.startLevel]!.height, "a phone never pulls 1080p into its box").toBeLessThan(1080);
+      seen.add(h.startLevel);
+      checked++;
+      playback.dispose();
+    }
+    expect(checked, "pixel ratios checked").toBe(3);
+    expect(seen.size, "the start follows the box").toBeGreaterThan(1);
+    // The differential: at dpr 1 the box rule picks a rung the desktop rule would not.
+    expect(hls.capRule(FOUR, 360, 203), "premise: the phone rule at dpr 1 is below the desktop's 720 rung").toBeLessThan(FOUR.findIndex((r) => r.height === 720));
+  });
+
+  it("640 css px is the line: narrower keeps the box cap, 640 and up takes the desktop rule; a box not laid out (0) is not a desktop's", async () => {
+    const box = { width: 288, height: 200, dpr: 1 };
+    const want720 = FOUR.findIndex((r) => r.height === 720);
+    const phone = hls.capRule(FOUR, box.width * box.dpr, box.height * box.dpr);
+    expect(phone, "premise: the two rules disagree for this box").not.toBe(want720);
+    let checked = 0;
+    for (const [width, desktop] of [[0, false], [320, false], [360, false], [430, false], [639, false], [640, true], [641, true], [768, true], [900, true], [1280, true]] as const) {
+      hls.instances.length = 0;
+      const { playback, h } = await begin(width, FOUR, { box });
+      expect(h.config.capLevelToPlayerSize, `${width}px: capped to the box`).toBe(!desktop);
+      expect(h.startLevel, `${width}px: start rung`).toBe(desktop ? want720 : phone);
+      expect(capWrites(h).length, `${width}px: the controller's own cap writes`).toBe(desktop ? 1 : 0);
+      checked++;
+      playback.dispose();
+    }
+    expect(checked, "widths checked").toBe(10);
+  });
+
+  it("the instance is built with the raised ABR numbers on a box of either size, under hls.js's own config names", async () => {
+    let checked = 0;
+    for (const width of [360, 900]) {
+      hls.instances.length = 0;
+      const { playback, h } = await begin(width, FOUR, { play: false });
+      expect(h.config.abrEwmaDefaultEstimate, `${width}px: bits/s`).toBe(2_500_000);
+      expect(h.config.abrBandWidthUpFactor, `${width}px`).toBe(0.9);
+      checked++;
+      playback.dispose();
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the box is measured ONCE, when the instance is built: a box that shrinks afterwards neither rebuilds it nor moves its cap", async () => {
+    const want = FOUR.findIndex((r) => r.height === 720);
+    const made = make();
+    made.video.clientWidth = 900;
+    made.playback.setSource(A);
+    await flush();
+    const h = hls.instances[0]!;
+    made.video.clientWidth = 300;
+    parseManifest(h, FOUR);
+    made.video.fire("play");
+    expect(hls.instances, "one instance").toHaveLength(1);
+    expect(h.config.capLevelToPlayerSize).toBe(false);
+    expect(h.startLevel).toBe(want);
+    made.playback.dispose();
+  });
+
+  it("a browser that plays HLS itself is untouched at a desktop width: video.src, no hls.js, no cap", async () => {
+    const { playback, video } = make({ native: true });
+    video.clientWidth = 900;
+    playback.setSource(A);
+    await flush();
+    expect(video.src).toBe(A);
+    expect(hls.instances, "hls.js was not used").toHaveLength(0);
+    expect(hls.isSupportedCalls).toBe(0);
     playback.dispose();
   });
 });
