@@ -133,6 +133,25 @@ describe("W6 T5b: the public title of a vacant double elimination (X-CH-9)", () 
     }
   }, 900_000);
 
+  // The passing sibling of the `.fails` pin above (fix round 1, M1): the pin passes while ANY throw or null comes out of `getPublicDivision`, so this one
+  // asserts what the live page's input holds TODAY - the division reads, it carries the vacant GF1 and the stage, and `divisionTitle` is null. The
+  // `.fails` pin can then fail for exactly one reason. Task 6 flips both: it deletes this test and the `.fails` marker together.
+  dbIt("X-CH-9 [Task 6] today: the live page's input reads the vacant GF1 and the stage, and its title is null (the gap the pin above names)", async () => {
+    let reads = 0;
+    for (const door of ["withdraws", "flip_then_withdraw"] as const satisfies readonly Door[]) {
+      const label = `reset on / ${door}`;
+      const { deciding, slugs } = await vacate(SHAPES[0], door, label);
+      const data = await getPublicDivision(slugs.org, slugs.comp, slugs.div);
+      expect(data, `${label}: the public division reads (not null)`).not.toBeNull();
+      expect(data!.stages.some((s) => s.kind === "double_elim"), `${label}: it carries the double elimination`).toBe(true);
+      const gf = data!.fixtures.find((f) => f.id === deciding.id);
+      expect([gf?.status, gf?.outcome], `${label}: it carries the vacant GF1`).toEqual(["forfeited", { kind: "double_walkover" }]);
+      expect(divisionTitle(data!.stages, data!.fixtures, data!.standings, data!.pools), `${label}: today the live page's title is withheld`).toBeNull();
+      reads++;
+    }
+    expect(reads, "doors read").toBe(2);
+  }, 900_000);
+
   dbIt("X-CH-9 the positive pair: one finalist out only is NOT vacant - the finalist still in is the champion on both surfaces", async () => {
     const { s, wb, lb } = await rig({ reset: true, lbWonGf1: false });
     await withdrawEntrantCascade(s.auth, wb, {});

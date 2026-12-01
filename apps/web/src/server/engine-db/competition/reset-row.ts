@@ -16,7 +16,7 @@ import "server-only";
 // reads `fixtures.conditional` - the key `gf-reset` is the durable fact - and never GF1's home seat.
 import { EngineError } from "@seazn/engine/core";
 import { SETTLED_FIXTURE_STATUSES, resetOwed } from "@seazn/engine/competition";
-import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm, type ResetRowShape } from "@/lib/reset-row";
+import { RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm, type ResetRowShape } from "@/lib/reset-row";
 import { hasActiveAbandonSql } from "../recorded-abandon";
 import { drawnLabel } from "../fed-seats";
 import { bracketFixturesOf, type BracketFixtureRow } from "./bracket-stage";
@@ -35,13 +35,18 @@ export interface SettleResetResult {
 
 const NONE: SettleResetResult = { resetFixtureId: null, form: null, changed: false, releasedSlot: null };
 
-/** The form a stage's STORED reset row is in, or null when the stage has no reset row (the setting off, a knockout). Read-only; a shape outside the
- *  four forms throws `ResetRowShapeError` by name (`resetRowForm`). For a caller that must ask "is the reset owed" before it writes - never a
- *  derivation from GF1, and never a second answer beside `settleReset`'s. */
-export async function readResetForm(tx: Tx, stageId: string): Promise<ResetRowForm | null> {
+/** What a stage's STORED reset row reads as: one of the four forms, `"no_row"` (the setting off, a knockout), or `"unreadable"` (a shape outside
+ *  the four, e.g. an owed reset the organiser abandoned on the record: abandoned, no outcome, both seats held). */
+export type ResetRowRead = ResetRowForm | "no_row" | "unreadable";
+
+/** Read-only: the form a stage's STORED reset row is in, for a caller that must ask "is the reset owed" before it writes - never a derivation from
+ *  GF1, and never a second answer beside `settleReset`'s. It never throws on a stored shape (`resetRowFormOrNull`): a caller that is not the reset's
+ *  writer must not 500 on a state the organiser's own actions can leave, it names the odd shape and leaves the line to the organiser. */
+export async function readResetForm(tx: Tx, stageId: string): Promise<ResetRowRead> {
   const [row] = await tx<ResetRowShape[]>`
     select status, outcome, home_entrant_id, away_entrant_id from fixtures where stage_id = ${stageId} and ext_key = ${RESET_EXT_KEY}`;
-  return row === undefined ? null : resetRowForm(row);
+  if (row === undefined) return "no_row";
+  return resetRowFormOrNull(row) ?? "unreadable";
 }
 
 /** The statuses of a reset row `settleReset` may write: scheduled ("if needed", or owed and not begun) and abandoned (the stored void). A begun,

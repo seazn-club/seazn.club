@@ -23,7 +23,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { forEachSportAsync } from "@seazn/engine/testkit";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { RESET_EXT_KEY, resetRowForm, type ResetRowForm } from "@/lib/reset-row";
+import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 import { bracketStageIsDecided } from "@/server/engine-db/competition";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
@@ -277,7 +277,8 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     }, 1_800_000);
   }
 
-  it("X-CH-9 shapes asserted = 3 (the whole file ran: reset on, reset off, an owed reset)", () => {
+  // `dbIt`, never a plain `it`: with no DATABASE_URL (the unit shards) the three shape tests above skip, so their count can never reach 3.
+  dbIt("X-CH-9 shapes asserted = 3 (the whole file ran: reset on, reset off, an owed reset)", () => {
     expect([...shapesAsserted].sort()).toEqual(["owed_reset", "reset_off", "reset_on"]);
   });
 
@@ -475,6 +476,59 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect([byKey(rows, RESET_EXT_KEY).status, byKey(rows, RESET_EXT_KEY).outcome], "the reset is the vacant match").toEqual(["forfeited", { kind: "double_walkover" }]);
     expect([byKey(rows, "gf").status, byKey(rows, "gf").outcome], "GF1 is not written beside it").toEqual(["scheduled", null]);
   }, 600_000);
+
+  dbIt("X-CH-9 an owed reset the organiser abandoned on the record (abandoned, no outcome, both seats held: no stored form) never 500s a withdrawal - one finalist's flip and the other's Withdraw complete, and the line is named for the organiser", async () => {
+    // differential (fix round 1, I1): `isDecidingMatch` read the reset's form through the THROWING `resetRowForm` before the line was judged, so this
+    // sequence was a `ResetRowShapeError` 500 and the entrant stayed registered; on fd4bcd6 the same sequence completes.
+    const { s, ch } = await startOf(SHAPES[2]!);
+    const reset = await resetNow(s.stageId);
+    await post(s.auth, reset.id, "core.start");
+    await post(s.auth, reset.id, "core.abandon", { reason: "rain" });
+    const stored = await resetNow(s.stageId);
+    expect([stored.status, stored.outcome], "premise: abandoned on the record, no outcome").toEqual(["abandoned", null]);
+    expect([stored.home, stored.away].sort(), "premise: both finalists still seated").toEqual([ch.wb, ch.lb].sort());
+    expect(resetRowFormOrNull({ status: stored.status, outcome: stored.outcome, home_entrant_id: stored.home, away_entrant_id: stored.away }), "premise: the stored shape is none of the four forms").toBeNull();
+    const before = await snapshotOf(s.stageId);
+    await writeEntrantPatch(s.auth, ch.wb, { status: "withdrawn" });
+    const out = await withdrawEntrantCascade(s.auth, ch.lb, {});
+    expect((await sql<{ status: string }[]>`select status from entrants where id = ${ch.lb}`)[0]!.status, "the withdrawal went through").toBe("withdrawn");
+    expect(await snapshotOf(s.stageId), "nothing was written to the bracket: the played GF1 and the abandoned reset are the organiser's").toEqual(before);
+    expect(out.walkovers, "no walkover written").toBe(0);
+    expect(out.left_to_organiser.length, "a line is named for the organiser").toBeGreaterThan(0);
+    expect(out.left_to_organiser, "and it is the reset the organiser abandoned (the line this entrant's withdrawal left unjudged)").toEqual([reset.id]);
+  }, 600_000);
+
+  dbIt("X-CH-9 a BEGUN reset (a Start, nothing played) with both finalists out is left to the organiser, nothing written; their walkover on it then completes the stage with the rulebook's places", async () => {
+    // The same branch as GF1's `left_to_organiser` (a Start the no-event write refuses; a final has no next match, so the console's double walkover is
+    // refused too - D19), on the reset row: a live ledger is theirs to settle. Their settle here is the one a final accepts: a walkover to one finalist.
+    // The bare status flip is the door that reaches it: a Withdraw of either finalist over a begun line writes the walkover to the other (X-CH-2).
+    let cases = 0;
+    for (const first of ["wb", "lb"] as const) {
+      const label = `begun reset / ${first} flipped first`;
+      const { s, ch } = await startOf(SHAPES[2]!);
+      const [flipped, leaver, winner] = first === "wb" ? [ch.wb, ch.lb, ch.lb] : [ch.lb, ch.wb, ch.wb];
+      const reset = await resetNow(s.stageId);
+      await post(s.auth, reset.id, "core.start");
+      const begun = await resetNow(s.stageId);
+      expect([begun.status, begun.outcome, [begun.home, begun.away].sort()], `${label}: premise - begun, both finalists seated`).toEqual(["in_play", null, [ch.wb, ch.lb].sort()]);
+      const before = await snapshotOf(s.stageId);
+      await writeEntrantPatch(s.auth, flipped, { status: "withdrawn" });
+      const gone = await withdrawEntrantCascade(s.auth, leaver, {});
+      expect(gone.left_to_organiser, `${label}: the begun reset is named for the organiser`).toEqual([reset.id]);
+      expect(gone.walkovers, `${label}: no walkover written over a live ledger`).toBe(0);
+      expect(await snapshotOf(s.stageId), `${label}: nothing was written to the bracket`).toEqual(before);
+      expect((await completeStage(s.auth, s.stageId)).completed, `${label}: the stage waits for the organiser`).toBe(false);
+      // the organiser's own settle: the flipped finalist walks, so the other takes the reset
+      await post(s.auth, reset.id, "core.forfeit", { by: flipped, reason: "walkover" });
+      expect((await completeStage(s.auth, s.stageId)).completed, `${label}: Complete finishes the stage`).toBe(true);
+      const oracle = rulebookPlaces(await rowsOf(s.stageId), await entrantIdsOf(s.divisionId));
+      expect(oracle.title, `${label}: oracle - the finalist who did not walk is champion`).toEqual({ kind: "champion", champion: winner, runnerUp: flipped });
+      expect([oracle.places.get(winner), oracle.places.get(flipped)], `${label}: oracle places`).toEqual([1, 2]);
+      expect([...(await ranksOf(s.auth, s.stageId)).entries()].sort(), `${label}: the stored places are the oracle's`).toEqual([...oracle.places.entries()].sort());
+      cases++;
+    }
+    expect(cases, "orders asserted").toBe(2);
+  }, 900_000);
 
   dbIt("X-CH-9 n = 2 (no losers' bracket): the WB final's two entrants are the finalists, and both out leaves the title vacant", async () => {
     const s = await scene(2);
