@@ -24,6 +24,7 @@
 //   another org's auth; a foreign / unknown key ......... "tenancy"
 //   a viewer (R19) ..................................... "R19"
 //   a sponsor deleted mid-period (R16, R66) ............ "a sponsor deleted mid-period"
+//   an archived sponsor, then unarchived (D15) ......... "an archived sponsor's panel opens like a live one's" (T7 review m1)
 //   a sponsor that never aired ......................... "empty"
 //   a second call ...................................... "reads the seeded sponsor's showings"
 // ANOTHER SPORT: generic and cricket, each with its own fixture and broadcast, in one org, in the one shape each airs a
@@ -35,6 +36,7 @@
 //   K2 a deleted sponsor's frames signed (R66)          -> "a sponsor deleted mid-period ... no picture"
 //   K3 the deleted sponsor read without `sponsor_id is null` -> "a sponsor deleted mid-period ... a live sponsor's rows
 //                                                          under the same name are not its"
+//   K9 the live head check also requires `archived_at is null` (T7 review M9) -> "an archived sponsor's panel ..."
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 
@@ -58,7 +60,7 @@ import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { startedCricketDivisionWithFixture, startedDivisionWithFixture } from "@/server/usecases/__tests__/_rig";
-import { deleteSponsor } from "@/server/usecases/sponsors";
+import { archiveSponsor, deleteSponsor, unarchiveSponsor } from "@/server/usecases/sponsors";
 import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { overviewRowKey, type SponsorPeriod, type SponsorReportShowing, type SponsorShowings } from "@/lib/sponsor-report";
 import { sceneMomentId, sponsorMomentId } from "@/lib/sponsor-moment-id";
@@ -401,6 +403,50 @@ describe.skipIf(!HAS_DB)("T7: a sponsor deleted mid-period (R16) - its showings 
     // The namesake is its own sponsor: its row reads under its id, never under the deleted name.
     expect(after.showings.some((s) => s.startedAt === "2026-07-04T10:00:00.000Z"), "the namesake's showing is not the deleted sponsor's").toBe(false);
     expect(must(await sponsorShowings(r.auth, r.auth.orgId, namesake, THIS_YEAR, NOW)).showings.map((s) => s.startedAt)).toEqual(["2026-07-04T10:00:00.000Z"]);
+  });
+});
+
+// T7 review m1: an ARCHIVED sponsor is not a deleted one. The archive spec's D15 keeps its report links opening ("a record,
+// like an invoice") and lists it on the Overview while it has numbers in the period (with its Archived chip and so its
+// Showings link); R66 withholds pictures for a DELETED sponsor only, and the privacy page names only deletion. So its panel is
+// a live sponsor's panel: the same showings and figures, its frames signed, `deleted` false - and equal to its report link,
+// which still opens. Killer: K9 (the review's M9) the live head check also requires `archived_at is null` -> this test.
+describe.skipIf(!HAS_DB)("T7 review m1: an archived sponsor's panel opens like a live one's (archive spec D15; R66 is deletion only)", () => {
+  it("after Archive the panel reads the same showings and figures with its frames signed, equal to its still-open report link; after Unarchive the same again (counted)", async () => {
+    const r = await rig();
+    const made = await createReportLink(r.auth, r.auth.orgId, { sponsorId: r.sponsorId, competitionId: null, from: "2026-01-01", to: "2026-12-31" });
+    const token = made.url.split("/").at(-1)!;
+    const live = must(await sponsorShowings(r.auth, r.auth.orgId, r.sponsorId, THIS_YEAR, NOW));
+    expect(live.showings.filter((s) => s.frameUrl !== null).length, "premise: a live sponsor's showings are signed").toBe(4);
+
+    await archiveSponsor(r.auth, r.sponsorId);
+    const [s] = await sql<{ archived: boolean }[]>`select archived_at is not null as archived from sponsors where id = ${r.sponsorId}`;
+    expect(s!.archived, "premise: the sponsor is archived").toBe(true);
+    // The Overview still lists it (it has counted showings in the period), archived, under its id - so its Showings link opens
+    // `showings=<its id>`.
+    const row = (await sponsorOverview(r.auth, r.auth.orgId, THIS_YEAR, NOW)).find((x) => x.sponsorId === r.sponsorId);
+    expect(row, "the Overview lists the archived sponsor").toBeDefined();
+    expect(row!.archived).toBe(true);
+    expect(overviewRowKey(row!)).toBe(r.sponsorId);
+
+    let checked = 0;
+    for (const [state, act] of [["archived", async () => {}], ["unarchived", () => unarchiveSponsor(r.auth, r.sponsorId)]] as const) {
+      await act();
+      signs.calls = [];
+      const read = must(await sponsorShowings(r.auth, r.auth.orgId, overviewRowKey(row!), THIS_YEAR, NOW));
+      expect(read.name, state).toBe(SPONSOR);
+      expect(read.deleted, `${state}: an archived sponsor is not a deleted one`).toBe(false);
+      expect(read.showings.map(shape), state).toEqual(live.showings.map(shape));
+      expect([read.timesShown, read.onScreenMs, read.showingsTotal], state).toEqual([live.timesShown, live.onScreenMs, live.showingsTotal]);
+      expect(read.showings.filter((x) => x.frameUrl !== null).length, `${state}: its pictures are signed`).toBe(4);
+      expect(signs.calls.length, `${state}: four frames signed`).toBe(4);
+      // Its report link still opens (D15), and the panel shows what the sponsor sees.
+      const report = await sponsorReport(token, NOW);
+      expect(report, `${state}: the report link still opens`).not.toBeNull();
+      expect(read.showings.map(shape), state).toEqual(report!.showings.map(shape));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: archived and unarchived both read").toBe(2);
   });
 });
 
