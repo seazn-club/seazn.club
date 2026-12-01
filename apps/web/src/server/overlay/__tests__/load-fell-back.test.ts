@@ -4,6 +4,7 @@
 //
 // What each row proves (the row names are the plan's; the mutant table in the T3 plan names its killers by them):
 //   L1 the fold threw            L2 the window build threw      L3 the derived replay stopped   L4 the natural breaks stopped
+//   L4b (T5 review m2) the breaks stopped at innings 2's close, innings 1's break already listed
 //   L5 the cricket cfg did not parse   L6 the cricket scorecard threw   L7 the plan threw   L8 the planner refused
 //
 // Every row asserts (a) the answer's EXACT `fellBack` set, sorted — so a missing mark, an extra mark, and a duplicate
@@ -304,7 +305,7 @@ const planIds = (a: OverlayLiveData) => (a.sponsorPlan?.airings ?? []).map((x) =
 
 /** How many rows ran, by name — the block's anti-vacuity count. */
 const ran: string[] = [];
-const ROWS = ["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8"] as const;
+const ROWS = ["L1", "L2", "L3", "L4", "L4b", "L5", "L6", "L7", "L8"] as const;
 
 let warn: ReturnType<typeof vi.spyOn>;
 let error: ReturnType<typeof vi.spyOn>;
@@ -422,6 +423,32 @@ describe.skipIf(!HAS_DB)("per-sport overlay T3 (R40 rule 4): every loader mark s
     ran.push("L4");
   });
 
+  // T5 review m2 (MW9): the loader names an innings break only off a COMPLETE break list. A list cut short still holds
+  // the EARLIER innings' break, so without the guard the read would name that stale seq and the stage would swallow the
+  // real card as seen. Two innings a side (the `test` variant), each closed by a declaration: the fault is at the second.
+  it("L4b the natural breaks stopped AT innings 2's close, with innings 1's break already in the list → exactly [plan] and NO innings break named; pair: the second break, at its seq", async () => {
+    const r = await seed("cricket", "test");
+    await append(r, "cricket.toss", { wonBy: r.homeEntrant, elected: "bat" });
+    await append(r, "core.start", {});
+    await append(r, "cricket.ball", ball(r, 0, 1));
+    const first = (await append(r, "cricket.innings.declare", {})).seq;
+    // Innings 2: the away pair bats, the home pair bowls.
+    await append(r, "cricket.ball", { over: 0, ballInOver: 1, striker: r.away[0], nonStriker: r.away[1], bowler: r.home[0], runs: { bat: 0 } });
+    const second = (await append(r, "cricket.innings.declare", {})).seq;
+    const pair = await loadOverlayLiveData(r.fixtureId);
+    expectWhole(pair, "pair");
+    expect(pair.cricketInningsBreak?.seq, "pair: innings 2's break, at its declaration's seq").toBe(second);
+    expect(pair.cricketInningsBreak?.inningsIndex, "pair: innings 2 is index 1").toBe(1);
+    expect(first, "premise: an earlier innings break the cut list still holds").toBeLessThan(second);
+    // The cache stub folds on every read (it passes through), so the faulted read follows the pair at the same position.
+    F.module = { sportKey: "cricket", kind: "opensAt", seq: second };
+    const faulted = await loadOverlayLiveData(r.fixtureId);
+    expect(F.fired, "opensAt was reached at innings 2's close").toEqual(["L4"]);
+    expect(marks(faulted), "only the break list is incomplete").toEqual(["plan"]);
+    expect("cricketInningsBreak" in faulted, "no innings break named off a cut list — never innings 1's stale seq").toBe(false);
+    ran.push("L4b");
+  });
+
   it("L5 the cricket cfg did not parse: a stored cfg the cricket configSchema refuses and the fold still folds → exactly [cricket], and the cricket fields are emptied", async () => {
     const r = await cricketRig();
     const pair = await loadOverlayLiveData(r.fixtureId);
@@ -510,8 +537,8 @@ describe.skipIf(!HAS_DB)("per-sport overlay T3 (R40 rule 4): every loader mark s
     ran.push("L8");
   });
 
-  it("the block ran every named row: 8 of 8, once each (zero checked is a failure)", () => {
+  it("the block ran every named row: 9 of 9, once each (zero checked is a failure)", () => {
     expect(ran).toEqual([...ROWS]);
-    expect(ran.length).toBe(8);
+    expect(ran.length).toBe(9);
   });
 });
