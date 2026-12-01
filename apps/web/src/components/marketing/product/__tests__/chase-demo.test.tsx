@@ -33,8 +33,10 @@ describe("ChaseDemo server render", () => {
       const at = html.indexOf(`data-testid="chase-tile-${tile}"`);
       expect(at, tile).toBeGreaterThan(-1);
     }
-    // pad, match page and stream each print the score; pad, match page and stream each print the overs
-    expect(html.split(`>${score}<`).length - 1).toBe(3);
+    // the pad and the match page print the score as the scorer writes it (27/2); the stream's strip draws it as the broadcast
+    // design does (27-2), so the same chase state reads on all three
+    expect(html.split(`>${score}<`).length - 1).toBe(2);
+    expect(html.split(`data-testid="chase-stream-score">${o.runs}-${o.wkts}<`).length - 1).toBe(1);
     expect(html.split(`>${oversText(o.balls, BALLS_PER_OVER)}<`).length - 1).toBeGreaterThanOrEqual(3);
     expect(html).toContain(String(CHASE.target - o.runs));
     expect(html).toContain(String(ballsLeft(o, BALLS_PER_OVER)));
@@ -49,9 +51,12 @@ describe("ChaseDemo server render", () => {
     expect(html).not.toContain('data-testid="chase-tile-matchCentre"');
     expect(html).not.toContain('data-testid="chase-tile-table"');
     expect(html.match(/data-testid="chase-seg-state-[a-z]+"/g)).toHaveLength(4);
-    // The stream opens live on its one look, with the score it shows.
+    // The stream opens live on the cricket design's strip, with the score it shows.
     expect(html).toContain('data-stream-state="live"');
     expect(html.match(/data-testid="chase-stream-score"/g)).toHaveLength(1);
+    expect(html.match(/data-testid="chase-batter"/g)).toHaveLength(2);
+    expect(html).toContain('data-testid="chase-plate"');
+    expect(html).toContain('data-testid="chase-bowler"');
     expect(render("en", ALL, false)).not.toContain("chase-seg-");
   });
 
@@ -100,18 +105,18 @@ describe("ChaseDemo ships no engine to the browser", () => {
     expect([...seen].some((f) => f.endsWith("cricket-chase.ts"))).toBe(true);
   });
 
-  it("the stream tile's moments are worded by the real overlay's dictionary, and none shows before a tap", () => {
+  it("the stream tile's banner words are the real overlay dictionary's, and none shows before a tap", () => {
     let checked = 0;
     for (const lang of LOCALES) {
       const l = chaseDemoLabels(DICTS[lang]!, PUBLIC[lang]!);
       const pub = PUBLIC[lang] as unknown as Record<string, string>;
-      for (const [label, key] of [["moment.six", "overlay.moment.six"], ["moment.four", "overlay.moment.four"], ["moment.out", "overlay.moment.out"], ["moment.endOfOver", "overlay.endOfOver.title"], ["moment.runsScore", "overlay.endOfOver.runsScore"]] as const) {
+      for (const [label, key] of [["moment.six", "overlay.moment.six"], ["moment.four", "overlay.moment.four"], ["moment.out", "overlay.moment.out"], ["moment.wicket", "overlay.moment.wicket"]] as const) {
         expect(pub[key], `${lang} ${key}`).toBeTruthy();
         expect(l[label], `${lang} ${label}`).toBe(pub[key]);
         checked++;
       }
       expect(render(lang, ALL, false)).not.toContain('data-testid="chase-moment"');
     }
-    expect(checked).toBe(LOCALES.length * 5);
+    expect(checked).toBe(LOCALES.length * 4);
   });
 });

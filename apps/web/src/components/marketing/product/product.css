@@ -180,13 +180,138 @@
 .mkp-ov-a .mkp-tg{color:#a79dd0;white-space:nowrap}.mkp-ov-a .mkp-nm{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:1.5em;margin-left:auto;white-space:nowrap}
 .mkp-ov-a .mkp-sc{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:2.4em;color:var(--mk-lime);line-height:1}.mkp-ov-a .mkp-ovs{color:#a79dd0}
 .mkp-ov-b{padding:.5em 1em;background:#2a2148;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* the moment slab: a boundary, a wicket, the end of an over, announced above the score bar */
-.mkp-mom{position:absolute;left:4%;top:16%;max-width:92%;display:flex;align-items:center;gap:1em;background:#1e1147;color:#fff;border-left:.4em solid var(--mk-lime);border-radius:4px;padding:.6em 1em .7em;box-shadow:0 10px 24px rgb(0 0 0/.35);font-size:clamp(8px,1.55cqw,15px)}
-.mkp-mom b{font-family:var(--mk-font-display, var(--font-geist-sans));font-size:3.6em;line-height:.95;color:var(--mk-lime);letter-spacing:.02em}
-.mkp-mom span{display:block;white-space:nowrap}.mkp-mom span u{display:block;text-decoration:none;font-weight:700;font-size:1.15em}
-.mkp-mom.mkp-mom-out{border-left-color:#f87171}.mkp-mom.mkp-mom-out b{color:#f87171}
-.mkp-ov.mkp-soon .mkp-ov-a .mkp-sc,.mkp-ov.mkp-soon .mkp-ovs,.mkp-ov.mkp-soon .mkp-ov-b{display:none}
-.mkp-vid.mkp-recon{filter:saturate(.3) brightness(.8)}
+/* ---- the stream tile: the cricket broadcast design (components/overlay/designs/cricket/cricket.css), drawn for the page ----
+   A marketing-local copy, not an import: that sheet is the overlay routes' alone (core/design-sheets.ts), and its components read
+   an OverlayFrame. The numbers are the design's canvas px (1920 x 1080) and `--u` is one canvas px at this frame's width, so every
+   length scales together; the colours are the design's, and chase-stream.test.tsx holds them equal to cricket.css.
+   `--u` floors at .25px: below that the one-row strip is unreadable on a phone. Under 600px the plate sits on top of the strip
+   instead of between the two panels, so the batters and the bowler keep half the width each. Motion is transforms and opacity. */
+.mkp-cx{--u:max(calc(100cqw / 1920),.25px);--cx-lime:#9ae600;--cx-six:#fb923c;--cx-wicket:#ef4444;--cx-ink:#150b36;--cx-cream:#f5f0e8;--cx-lav:#cfc7ea;--cx-mute:#b7aede;--cx-rule:#3a2a6e;--cx-chip:#3a2a6e;--cx-dot:#2b1d57;--cx-plate-a:#2c1a68;--cx-plate-b:#1d1145;--cx-strip-a:rgba(34,20,82,.97);--cx-strip-b:rgba(21,11,54,.98);--cx-card:rgba(21,11,54,.97);--cx-stack:calc(144*var(--u));--cx-floor:calc(206.4*var(--u));
+  position:absolute;inset:0;pointer-events:none;font-family:var(--font-barlow),"Arial Narrow",system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--cx-cream)}
+.mkp-cx i{font-style:normal}
+.mkp-cx-badge{position:absolute;top:8px;left:8px;z-index:4;display:flex;align-items:center;gap:6px;font-size:11px;background:rgb(0 0 0/.55);color:#fff;padding:3px 8px;border-radius:5px}
+.mkp-cx-dot{width:7px;height:7px;border-radius:50%;background:#b9b0d8}.mkp-cx-dot--live{background:var(--mk-live)}
+/* the strip */
+.mkp-cx-strip{position:absolute;left:0;right:0;bottom:0;height:calc(144*var(--u));z-index:3;background:linear-gradient(var(--cx-strip-a),var(--cx-strip-b));border-top:calc(4.8*var(--u)) solid var(--cx-lime);box-shadow:0 calc(-4.8*var(--u)) calc(16.8*var(--u)) rgb(0 0 0/.3)}
+.mkp-cx-inner{display:flex;align-items:flex-end;height:100%;padding:0 calc(48*var(--u)) calc(36*var(--u))}
+.mkp-cx-bat,.mkp-cx-bowl{flex:1;min-width:0;height:calc(110.4*var(--u));display:flex;flex-direction:column;justify-content:center;gap:calc(4.8*var(--u))}
+.mkp-cx-bat{padding-right:calc(26.4*var(--u));border-right:calc(1.2*var(--u)) solid var(--cx-rule)}
+.mkp-cx-bowl{padding-left:calc(28.8*var(--u));border-left:calc(1.2*var(--u)) solid var(--cx-rule)}
+.mkp-cx-row{display:flex;justify-content:space-between;align-items:center;gap:calc(12*var(--u));min-width:0;height:calc(48*var(--u))}
+.mkp-cx-bowl .mkp-cx-row{height:calc(43.2*var(--u))}
+.mkp-cx-who{flex:1;min-width:0;display:flex;align-items:center}
+.mkp-cx-row>.mkp-cx-nm{flex:1}
+.mkp-cx-nm{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:calc(37.2*var(--u));font-weight:600;letter-spacing:.016em;text-transform:uppercase;color:var(--cx-lav)}
+.mkp-cx-row--on .mkp-cx-nm{font-weight:700;color:var(--cx-cream)}
+.mkp-cx-mk{flex:none;display:inline-block;width:0;height:0;margin-right:calc(12*var(--u));border-style:solid;border-width:calc(9.6*var(--u)) 0 calc(9.6*var(--u)) calc(14.4*var(--u));border-color:transparent}
+.mkp-cx-mk--on{border-left-color:var(--cx-lime)}
+.mkp-cx-sc{flex:none;white-space:nowrap;font-size:calc(40.8*var(--u))}
+.mkp-cx-sc b{font-weight:700;color:var(--cx-lime)}
+.mkp-cx-sc em{font-style:normal;font-size:calc(26.4*var(--u));font-weight:600;color:var(--cx-mute)}
+/* the raised plate: the team code, the score, the overs, and the chase note under them */
+.mkp-cx-plate{flex:none;width:calc(547.2*var(--u));height:calc(146.4*var(--u));display:flex;flex-direction:column;background:linear-gradient(var(--cx-plate-a),var(--cx-plate-b));border-top:calc(6*var(--u)) solid var(--cx-lime);clip-path:polygon(0 100%,calc(31.2*var(--u)) 0,calc(100% - 31.2*var(--u)) 0,100% 100%)}
+.mkp-cx-total{flex:none;height:calc(98.4*var(--u));display:flex;align-items:center;justify-content:center;gap:calc(19.2*var(--u));padding:0 calc(31.2*var(--u))}
+.mkp-cx-tm,.mkp-cx-score,.mkp-cx-overs{flex:none;font-weight:700;white-space:nowrap}
+.mkp-cx-tm{padding:calc(4.8*var(--u)) calc(14.4*var(--u));font-size:calc(43.2*var(--u));line-height:calc(48*var(--u));letter-spacing:.083em;background:var(--cx-lime);color:var(--cx-ink)}
+.mkp-cx-score{font-size:calc(84*var(--u));line-height:calc(91.2*var(--u))}
+.mkp-cx-overs{padding:calc(6*var(--u)) calc(14.4*var(--u));font-size:calc(38.4*var(--u));line-height:calc(40.8*var(--u));background:var(--cx-six);color:var(--cx-ink)}
+.mkp-cx-overs small{font-size:.6em;font-weight:700;letter-spacing:.052em}
+.mkp-cx-note{flex:1;min-height:0;padding:0 calc(24*var(--u));display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;text-transform:uppercase;background:var(--cx-ink);font-size:calc(30*var(--u));font-weight:600;letter-spacing:.06em;color:#d8d1ef}
+.mkp-cx-note b{font-weight:700;color:var(--cx-lime)}
+.mkp-cx-sep{margin:0 .16em;color:var(--cx-six)}
+/* this over: one chip per ball, newest kept (an RTL line holding one LTR run, so a long over cuts the OLDEST balls) */
+.mkp-cx-dots{direction:rtl;text-align:left;white-space:nowrap;min-width:0;height:calc(43.2*var(--u));overflow:hidden}
+.mkp-cx-dots-run{direction:ltr;display:inline-flex;align-items:center;gap:calc(6*var(--u));vertical-align:top}
+.mkp-cx-chip{flex:none;display:inline-flex;align-items:center;justify-content:center;width:calc(43.2*var(--u));height:calc(43.2*var(--u));border-radius:50%;font-size:calc(26.4*var(--u));font-weight:700;line-height:1;color:var(--cx-cream)}
+.mkp-cx-chip--run{background:var(--cx-chip)}
+.mkp-cx-chip--dot{background:var(--cx-dot);color:var(--cx-lav);font-size:calc(33*var(--u))}
+.mkp-cx-chip--four{background:var(--cx-lime);color:var(--cx-ink)}
+.mkp-cx-chip--six{background:var(--cx-six);color:var(--cx-ink)}
+.mkp-cx-chip--wicket{background:var(--cx-wicket);color:#fff}
+.mkp-cx-chip--extra{width:auto;min-width:calc(43.2*var(--u));padding:0 calc(8.4*var(--u));border-radius:calc(21.6*var(--u));font-size:calc(21.6*var(--u));background:transparent;border:calc(2.4*var(--u)) solid var(--cx-mute)}
+/* the moment: a band above the strip, FOUR lime, SIX orange, WICKET red, and for a wicket the out panel */
+.mkp-cx-event{position:absolute;left:0;right:0;bottom:var(--cx-stack);height:calc(132*var(--u));z-index:1}
+.mkp-cx-band{position:absolute;inset:0;transform-origin:left;background:var(--cx-plate-a);animation:mkp-cx-wipe .35s ease-out both}
+.mkp-cx-word{position:absolute;left:0;right:0;top:0;height:calc(90*var(--u));line-height:calc(90*var(--u));text-align:center;white-space:nowrap;font-size:calc(93*var(--u));font-weight:800;letter-spacing:.177em;color:var(--cx-cream);animation:mkp-cx-slam .35s ease-out both}
+.mkp-cx-event--four .mkp-cx-band{background:var(--cx-lime)}.mkp-cx-event--four .mkp-cx-word{color:var(--cx-ink)}
+.mkp-cx-event--six .mkp-cx-band{background:var(--cx-six)}.mkp-cx-event--six .mkp-cx-word{color:var(--cx-ink)}
+.mkp-cx-event--out .mkp-cx-band{background:var(--cx-wicket)}.mkp-cx-event--out .mkp-cx-word{color:#fff}
+.mkp-cx-out{position:absolute;z-index:1;right:calc(135*var(--u));bottom:calc(var(--cx-stack) + 156*var(--u));width:calc(624*var(--u));padding:calc(15*var(--u)) calc(30*var(--u));font-weight:700;background:rgb(21 11 54/.96);border-left:calc(12*var(--u)) solid var(--cx-wicket);animation:mkp-cx-wipe .35s ease-out both}
+.mkp-cx-out p{display:flex;justify-content:space-between;align-items:baseline;gap:calc(18*var(--u));margin:0;min-width:0}
+.mkp-cx-out-l1{font-size:calc(52.5*var(--u));line-height:calc(67.5*var(--u))}
+.mkp-cx-out-nm{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-transform:uppercase}
+.mkp-cx-out-l2{font-size:calc(33*var(--u));line-height:calc(48*var(--u));color:var(--cx-mute)}
+.mkp-cx-out-how{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-transform:uppercase}
+.mkp-cx-out-tag{flex:none;margin-left:auto}
+/* the end-of-over card */
+.mkp-cx-card{position:absolute;z-index:2;left:calc(48*var(--u));bottom:calc(var(--cx-stack) + 48*var(--u));width:calc(1008*var(--u));background:var(--cx-card);border-top:calc(7.2*var(--u)) solid var(--cx-lime);box-shadow:0 calc(9.6*var(--u)) calc(16.8*var(--u)) rgb(0 0 0/.35);animation:mkp-cx-in .4s cubic-bezier(.2,.8,.3,1) both;transform-origin:0 100%}
+.mkp-cx-card--up{bottom:calc(var(--cx-stack) + 156*var(--u))}
+.mkp-cx-ch{display:flex;justify-content:space-between;align-items:center;gap:calc(24*var(--u));padding:calc(9.6*var(--u)) calc(28.8*var(--u));background:linear-gradient(var(--cx-plate-a),#241650)}
+.mkp-cx-hd{flex:1;min-width:0}
+.mkp-cx-kick{display:block;margin-bottom:calc(4.8*var(--u));font-size:calc(30*var(--u));font-weight:700;letter-spacing:.16em;color:var(--cx-six)}
+.mkp-cx-card-h{margin:0;font-size:calc(57.6*var(--u));line-height:1.05;font-weight:700;letter-spacing:.0625em}
+.mkp-cx-runsb{flex:none;white-space:nowrap}
+.mkp-cx-runsb b{font-size:calc(60*var(--u));font-weight:700;color:var(--cx-six)}
+.mkp-cx-runsb span{margin-left:calc(9.6*var(--u));font-size:calc(31.2*var(--u));font-weight:700;letter-spacing:.077em;color:var(--cx-mute)}
+.mkp-cx-ochips{display:flex;flex-wrap:wrap;align-items:center;gap:calc(10.8*var(--u));padding:calc(12*var(--u)) calc(24*var(--u))}
+.mkp-cx-ochips .mkp-cx-chip{width:calc(57.6*var(--u));height:calc(57.6*var(--u));font-size:calc(33.6*var(--u))}
+.mkp-cx-ochips .mkp-cx-chip--dot{font-size:calc(50.4*var(--u))}
+.mkp-cx-ochips .mkp-cx-chip--extra{width:auto;min-width:calc(57.6*var(--u));padding:0 calc(14.4*var(--u));border-radius:calc(28.8*var(--u));font-size:calc(31.2*var(--u))}
+/* the scene cards: alone on a plate, centred in the room above the strip */
+.mkp-cx-scene{position:absolute;z-index:2;left:0;right:0;top:calc(72*var(--u));bottom:var(--cx-floor);display:flex;align-items:center;justify-content:center}
+.mkp-cx-sn{display:flex;flex-direction:column;align-items:center;gap:calc(24*var(--u));width:calc(1536*var(--u));max-width:92%;padding:calc(33.6*var(--u)) calc(48*var(--u)) calc(38.4*var(--u));background:var(--cx-card);border-top:calc(7.2*var(--u)) solid var(--cx-lime);box-shadow:0 calc(9.6*var(--u)) calc(16.8*var(--u)) rgb(0 0 0/.35);text-align:center;animation:mkp-cx-in .4s cubic-bezier(.2,.8,.3,1) both}
+.mkp-cx-teams{display:flex;align-items:flex-start;justify-content:center;gap:calc(48*var(--u));width:100%}
+.mkp-cx-team{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:calc(14.4*var(--u))}
+.mkp-cx-vs{flex:none;font-size:calc(48*var(--u));font-weight:700;text-transform:uppercase;color:var(--cx-six)}
+.mkp-cx-teams .mkp-cx-vs{align-self:flex-start;padding-top:calc(24*var(--u))}
+.mkp-cx-tile{flex:none;min-width:calc(288*var(--u));max-width:100%;display:flex;align-items:center;justify-content:center;padding:0 calc(33.6*var(--u));min-height:calc(105.6*var(--u));font-size:calc(84*var(--u));font-weight:700;line-height:1;letter-spacing:.057em;text-transform:uppercase;color:var(--cx-cream)}
+.mkp-cx-tname{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:calc(43.2*var(--u));line-height:1.15;font-weight:700;letter-spacing:.055em;text-transform:uppercase;color:var(--cx-cream)}
+.mkp-cx-count{display:flex;flex-direction:column;align-items:center;gap:calc(4.8*var(--u))}
+.mkp-cx-startsin,.mkp-cx-kicker{display:block;font-size:calc(40.8*var(--u));font-weight:700;letter-spacing:.206em;text-transform:uppercase;color:var(--cx-six)}
+.mkp-cx-digits{display:flex;align-items:center;gap:calc(14*var(--u));font-size:calc(125*var(--u));line-height:1;font-weight:700;letter-spacing:.08em}
+.mkp-cx-digits i{color:var(--cx-lime)}
+.mkp-cx-units{display:flex;justify-content:center;gap:calc(70*var(--u));font-size:calc(30*var(--u));font-weight:600;letter-spacing:.2em;color:var(--cx-mute)}
+.mkp-cx-lamp{width:calc(60*var(--u));height:calc(60*var(--u));border-radius:50%;background:#7aae12;box-shadow:0 0 0 calc(10*var(--u)) rgb(154 230 0/.22)}
+.mkp-cx-pair{width:100%;display:flex;flex-direction:column;align-items:center;gap:calc(4.8*var(--u))}
+.mkp-cx-tname--big{font-size:calc(76.8*var(--u));letter-spacing:.047em}
+.mkp-cx-line{margin:0;font-size:calc(48*var(--u));font-weight:600;color:var(--cx-cream)}
+.mkp-cx-boxes{display:flex;justify-content:center;gap:calc(48*var(--u));width:100%}
+.mkp-cx-box{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:calc(24*var(--u))}
+.mkp-cx-box .mkp-cx-tile{min-width:0;min-height:calc(96*var(--u));font-size:calc(60*var(--u));padding:0 calc(24*var(--u))}
+.mkp-cx-fig{white-space:nowrap;font-size:calc(72*var(--u));font-weight:700}
+.mkp-cx-fig span{font-size:calc(40*var(--u));font-weight:600;color:var(--cx-mute)}
+.mkp-cx-box[data-led=true] .mkp-cx-fig b{color:var(--cx-lime)}
+@keyframes mkp-cx-wipe{from{transform:scaleX(0)}}
+@keyframes mkp-cx-slam{from{transform:scale(1.25);opacity:0}}
+@keyframes mkp-cx-in{from{transform:scale(.94);opacity:0}}
+@media (prefers-reduced-motion:reduce){.mkp-cx-band,.mkp-cx-word,.mkp-cx-out,.mkp-cx-card,.mkp-cx-sn{animation:none}}
+/* a narrow frame (a phone): the plate rides on top of the strip, the initials go, and the scene cards keep only what fits */
+@container (max-width:599.98px){
+  .mkp-cx{--cx-stack:calc(115.2*var(--u) + 146.4*var(--u));--cx-floor:calc(var(--cx-stack) + 24*var(--u))}
+  .mkp-vid .mkp-yt,.mkp-cx-badge{top:6px;font-size:9.5px;padding:2px 6px}.mkp-cx-badge{left:6px}.mkp-vid .mkp-yt{right:6px}
+  .mkp-cx-strip{height:calc(115.2*var(--u))}
+  .mkp-cx-inner{padding-bottom:0}
+  .mkp-cx-plate{position:absolute;left:50%;bottom:100%;transform:translateX(-50%)}
+  .mkp-cx-bat{padding-right:calc(14*var(--u))}
+  .mkp-cx-bowl{padding-left:calc(14*var(--u))}
+  .mkp-cx-in,.mkp-cx-units,.mkp-cx-tname,.mkp-cx-teams .mkp-cx-vs{display:none}
+  .mkp-cx-out{bottom:calc(var(--cx-stack) + 138*var(--u));padding:calc(8*var(--u)) calc(24*var(--u))}
+  .mkp-cx-out-l1{line-height:calc(56*var(--u))}.mkp-cx-out-l2{line-height:calc(40*var(--u))}
+  .mkp-cx-card--up{display:none}
+  .mkp-cx-scene{top:calc(104*var(--u))}
+  .mkp-cx-sn{gap:calc(12*var(--u));padding:calc(12*var(--u)) calc(30*var(--u)) calc(14*var(--u))}
+  .mkp-cx-teams{align-items:center;gap:calc(30*var(--u))}
+  .mkp-cx-tile{min-width:calc(200*var(--u));min-height:calc(76*var(--u));font-size:calc(60*var(--u))}
+  .mkp-cx-box .mkp-cx-tile{min-height:calc(70*var(--u));font-size:calc(50*var(--u));padding:0 calc(18*var(--u))}
+  .mkp-cx-fig{font-size:calc(56*var(--u))}.mkp-cx-fig span{font-size:calc(34*var(--u))}
+  .mkp-cx-count{flex-direction:row;gap:calc(30*var(--u))}
+  .mkp-cx-startsin,.mkp-cx-kicker{font-size:calc(34*var(--u))}
+  .mkp-cx-digits{font-size:calc(90*var(--u))}
+  .mkp-cx-lamp,.mkp-cx-pair .mkp-cx-vs{display:none}
+  .mkp-cx-pair{gap:calc(2*var(--u))}
+  .mkp-cx-tname--big{display:block;font-size:calc(44*var(--u))}
+  .mkp-cx-line{font-size:calc(36*var(--u))}
+}
 .mkp-segs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .mkp-segs span{font-size:12px;color:#b9b0d8;align-self:center;margin-right:2px}
 .mkp-seg{font-size:13px;padding:7px 12px;border-radius:8px;border:1px solid #3b2a6e;color:#d9d2f3;min-height:36px}
