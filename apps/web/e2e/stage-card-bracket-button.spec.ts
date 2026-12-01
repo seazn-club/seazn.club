@@ -225,7 +225,7 @@ test.describe("Bracket button: page placement (a stepladder)", () => {
   test("a double elimination links to its two-lane tree the same way", async ({ page, request }) => {
     test.setTimeout(budget(1, 6));
     await page.setViewportSize({ width: 1280, height: 600 });
-    const { divisionId, stageIds } = await seed(request, "de", 4, [{ kind: "double_elim", name: "Double elim" }]);
+    const { divisionId, stageIds } = await seed(request, "de", 4, [{ kind: "double_elim", name: "Double elim", config: { bracketReset: false } }]); // W6 app B Task 9: single match, stated (the reset is the default now)
     const stageId = stageIds[0]!;
     await generate(request, stageId);
     await openFixtures(page, request, divisionId);

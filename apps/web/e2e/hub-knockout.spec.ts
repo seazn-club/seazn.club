@@ -290,7 +290,8 @@ async function bracketDivision(
   const names = Array.from({ length: size }, (_, i) => `${name} ${String(i + 1).padStart(2, "0")}`);
   const added = await addEntrantsViaApi(request, division.id, names);
   expect(added.ids).toHaveLength(size);
-  const { fixtureIds } = await createStageAndGenerate(request, division.id, { kind, name: "Cup" });
+  // W6 app B Task 9: a new double elimination is stored with the grand-final reset ON; this spec was written for the single match and says so. The hub rounds and rails below are the single match's (a reset would add a round).
+  const { fixtureIds } = await createStageAndGenerate(request, division.id, { kind, name: "Cup", ...(kind === "double_elim" ? { config: { bracketReset: false } } : {}) });
   expect(fixtureIds.length).toBeGreaterThan(0);
   const started = await apiJson(request, `/api/v1/divisions/${division.id}/start`, "POST");
   expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);

@@ -13,7 +13,7 @@ examples: double-elimination-explained
 
 In a single knockout, one bad match ends your event. Double elimination gives every player a second life: you are out only after your second defeat, unless you withdraw or are disqualified, which puts you out at once. A first defeat moves you from the winners bracket to the losers bracket, and the two bracket champions meet in the grand final. A grand final reset keeps the promise in the final too, so the player who has never lost must also be beaten twice.
 
-In Seazn today, a new double elimination is set up without the reset, so the grand final is one match. The example below plays the bracket with the reset on, to show what the reset does, and the post says where it differs.
+In Seazn, a new double elimination is set up with the reset on, under the name **Reset if needed**: a second grand final is drawn, and it is played only when the losers bracket champion wins the first. The other choice is **Single match**, where the grand final is one match and whoever wins it is the champion. The example below plays the bracket with the reset on, which is what a new double elimination does, and the post says where **Single match** would differ.
 
 {{example:double-elimination-explained}}
 
@@ -34,12 +34,12 @@ The grand final is not an even contest of records. The winners bracket champion 
 
 In the example, {{fact:double-elimination-explained.wbChampion}} wins the winners bracket, then loses the grand final to {{fact:double-elimination-explained.champion}}. With the reset, they play again, {{fact:double-elimination-explained.champion}} wins again, and {{fact:double-elimination-explained.wbChampion}} finishes {{fact:double-elimination-explained.wbChampionPlace}} after {{fact:double-elimination-explained.wbChampionDefeats}} defeats, like every other player but the champion. The event takes {{fact:double-elimination-explained.matchesWithReset}} matches.
 
-Without the reset, the same results end the event at the first grand final, after {{fact:double-elimination-explained.matchesNoReset}} matches. {{fact:double-elimination-explained.noResetRunnerUp}} finishes second after only {{fact:double-elimination-explained.noResetRunnerUpDefeats}} defeat. Some events accept that to keep the final to one match. Others want the reset, so that winning every match until the final is worth something.
+With **Single match**, the same results end the event at the first grand final, after {{fact:double-elimination-explained.matchesNoReset}} matches. {{fact:double-elimination-explained.noResetRunnerUp}} finishes second after only {{fact:double-elimination-explained.noResetRunnerUpDefeats}} defeat. Some events accept that to keep the final to one match. Others want the reset, so that winning every match until the final is worth something.
 
 ## Where to find it in Seazn
 
-Pick **Double elimination** as the division's format. The bracket shows the winners bracket, the losers bracket and the grand final. A player's second defeat puts them out, and so does a withdrawal or a disqualification, at once. If the reset is on and the winners bracket champion wins the first grand final, the reset is not needed and is left unplayed.
+Pick **Double elimination** as the division's format. The bracket shows the winners bracket, the losers bracket and the grand final. A player's second defeat puts them out, and so does a withdrawal or a disqualification, at once. With **Reset if needed**, a winners bracket champion who wins the first grand final has no reset to play: it is not needed and is left unplayed.
 
-As said at the top, a new double elimination is set up without the reset, so a defeat in the grand final is final. The reset is not yet a setting you can switch on in the division builder, so the reset path in the example is how the bracket behaves when the reset is on, not what a new division does today.
+As said at the top, a new double elimination is set up with **Reset if needed**, so a defeat in the first grand final is not final for the winners bracket champion: the reset path in the example is what a new division does. **Single match** takes the second grand final away. The choice can be changed until the first grand final has a result, and it is fixed from then on.
 
 The draw is made from the entrants and their seeds alone and is never told the sport, and double elimination is offered in all {{fact:double-elimination-explained.sportCount}} sports.

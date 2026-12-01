@@ -888,7 +888,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
   // rulebook's (void and unseated behind a ruled GF1; seated and open when owed), never what the app answered.
   {
     type Row = { entrantId: string; rank: number | null };
-    const places = async (r: Awaited<ReturnType<typeof toGrandFinal>>, winners: [string, string]) => {
+    const places = async (r: Pick<Awaited<ReturnType<typeof toGrandFinal>>, "org" | "comp" | "div" | "stageId" | "lines">, winners: [string, string]) => {
       const rows = await r.lines();
       const outcomeOf = (f: Fx) => f.outcome as { loser?: string } | null | undefined;
       const exits = rows
@@ -901,7 +901,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
       const table = pub?.standings?.find((x) => x.stage_id === r.stageId)?.rows ?? [];
       return table.length === want.size && table.length > 0 && table.every((t) => t.rank === want.get(t.entrantId)) && table.filter((t) => t.rank === 1).length === 2 && !table.some((t) => t.rank === 2);
     };
-    const stageStatus = async (stageId: string, divisionId: string | undefined) =>
+    const stageStatus = async (stageId: string | undefined, divisionId: string | undefined) =>
       (v1data<{ id: string; status: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${divisionId}/stages`)) ?? []).find((x) => x.id === stageId)?.status;
     const seatsOf = (f: Fx | undefined) => [f?.home_entrant_id, f?.away_entrant_id].filter((x): x is string => typeof x === "string").sort();
 

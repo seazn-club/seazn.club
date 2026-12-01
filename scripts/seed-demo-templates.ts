@@ -100,7 +100,10 @@ export const TEMPLATES: Record<string, (q: number) => StageSpec[]> = {
     {
       kind: "double_elim",
       name: "Double elimination",
-      config: {},
+      // W6 app B Task 9 (ruling 293): the shipped builder template carries the grand-final reset ("Reset if needed"), and a stage created with NO
+      // `bracketReset` is stored `true` by the server anyway. Stated here so the demo's "Darts Double Elim" says what it means rather than relying on
+      // the default; scripts/__tests__/seed-demo-templates.test.ts holds it to the shipped template's own config.
+      config: { bracketReset: true },
       progression: null,
     },
   ],

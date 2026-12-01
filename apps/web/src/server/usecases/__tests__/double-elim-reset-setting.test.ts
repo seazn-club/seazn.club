@@ -51,7 +51,7 @@ import { applyResetSetting, completeStage, createStages, generateStageFixtures, 
 import { instantiateTemplate } from "../templates";
 import { createCheckpoint, divisionHistory, redoDivision, restoreCheckpoint, undoDivision } from "../history";
 import { moveFixture, startDivision } from "../schedule";
-import { declareJointWinners } from "../joint-winners";
+import { declareJointWinners, undoJointWinners } from "../joint-winners";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { PATCH as stagePatch } from "@/app/api/v1/stages/[id]/route";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
@@ -220,6 +220,33 @@ describe("X-DE-9 default on create, never on read", () => {
     expect(fixtures.length, "premise: the stage was drawn").toBeGreaterThan(0);
     expect((await resetRows(row!.id)).length).toBe(0);
     expect(await configOf(row!.id), "and Generate wrote no key into it").toEqual(expect.not.objectContaining({ bracketReset: expect.anything() }));
+  });
+
+  // Review M2: a PUT that names no setting keeps the stored one (the carry), the body's own value replaces it, a stage stored with no key takes the create default.
+  dbIt("replaceStages over a stored setting: a PUT with no key keeps `false` and `true`; the body's own value wins; a stage stored with no key takes the default; another kind gains none", async () => {
+    const cases: { name: string; stored: boolean | undefined; sent: Record<string, unknown>; expected: boolean }[] = [
+      { name: "stored false, body names none", stored: false, sent: {}, expected: false },
+      { name: "stored true, body names none", stored: true, sent: {}, expected: true },
+      { name: "stored false, body says true", stored: false, sent: { bracketReset: true }, expected: true },
+      { name: "stored true, body says false", stored: true, sent: { bracketReset: false }, expected: false },
+      { name: "stored with no key (a stage from before the setting), body names none", stored: undefined, sent: {}, expected: true },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      const s = await scene(4);
+      const [made] = await createStages(s.auth, s.divisionId, CreateStages.parse([DE_DRAFT({ bracketReset: c.stored ?? true })]));
+      if (c.stored === undefined) await sql`update stages set config = config - 'bracketReset' where id = ${made!.id}`;
+      expect((await configOf(made!.id)).bracketReset, `${c.name}: premise, the stored value`).toBe(c.stored);
+      const [kept] = await replaceStages(s.auth, s.divisionId, CreateStages.parse([DE_DRAFT(c.sent)]), {});
+      expect((await configOf(kept!.id)).bracketReset, c.name).toBe(c.expected);
+      checked++;
+    }
+    expect(checked, "cases checked").toBe(cases.length);
+    // and the carry is the slot's own: a knockout put over a stored double elimination takes no reset key, and nothing else carries it
+    const t = await scene(4);
+    await createStages(t.auth, t.divisionId, CreateStages.parse([DE_DRAFT({ bracketReset: false })]));
+    const [ko] = await replaceStages(t.auth, t.divisionId, CreateStages.parse([{ seq: 1, kind: "knockout", name: "K", config: {} }]), {});
+    expect(await configOf(ko!.id), "a knockout over a double elimination slot gains no reset key").not.toHaveProperty("bracketReset");
   });
 
   dbIt("an explicit `false` on create is kept, at the doors that take a body", async () => {
@@ -626,6 +653,56 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
       (e: unknown) => e as { status?: number; code?: string; message?: string },
     );
     expect([err.status, err.code, err.message]).toEqual([422, "RESET_SETTING_LOCKED", DOUBLE_ELIM_REFUSALS.RESET_SETTING_LOCKED.en]);
+  });
+
+  // The lock follows the RESULT, not the history of the stage (review M3): a result taken back or a ruling undone lifts it. Each case is a pair - refused
+  // while the result stands, allowed the moment it is gone - so a lock that never lifts, and one that never held, each fail it.
+  /** Every live event of a fixture, newest first (the pad's own take-back order), as `core.void` posts. */
+  const voidAll = async (auth: AuthCtx, fixtureId: string): Promise<number> => {
+    const live = await sql<{ id: string }[]>`
+      select e.id from score_events e
+       where e.fixture_id = ${fixtureId} and e.type <> 'core.void'
+         and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id)
+       order by e.seq desc`;
+    for (const e of live) await post(auth, fixtureId, "core.void", { event_id: e.id });
+    return live.length;
+  };
+
+  for (const who of ["wb", "lb"] as const) {
+    dbIt(`the lock lifts when GF1's result is voided (${who === "wb" ? "no reset was needed" : "the reset had been earned and seated"})`, async () => {
+      const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+      await playToGf1(s);
+      await decideGf1(s, who);
+      await expect(flip(s, false), "while GF1's result stands").rejects.toMatchObject({ status: 422, code: "RESET_SETTING_LOCKED" });
+      const gf = byKey(await rowsOf(s.stageId), "gf");
+      expect(await voidAll(s.auth, gf.id), "anti-vacuity: GF1 held live events to take back").toBeGreaterThan(0);
+      expect(byKey(await rowsOf(s.stageId), "gf").status, "premise: GF1 is no longer decided").not.toBe("decided");
+      const off = await flip(s, false);
+      expect(off.changed, "the flip is allowed once the result is gone").toBe(true);
+      await expectSetting(s.stageId, false, "after the lift");
+      expect((await flip(s, true)).changed, "and back").toBe(true);
+      await expectSetting(s.stageId, true, "and on again");
+    });
+  }
+
+  dbIt("the lock lifts when a joint ruling on GF1 is undone; an undone ruling on the RESET does not lift it while GF1 holds its result", async () => {
+    const a = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    await playToGf1(a);
+    const gf = byKey(await rowsOf(a.stageId), "gf");
+    await declareJointWinners(a.auth, gf.id);
+    await expect(flip(a, false), "(a) while the joint ruling stands").rejects.toMatchObject({ status: 422, code: "RESET_SETTING_LOCKED" });
+    await undoJointWinners(a.auth, gf.id);
+    expect((await flip(a, false)).changed, "(a) allowed once the ruling is undone").toBe(true);
+    await expectSetting(a.stageId, false, "(a) after the lift");
+
+    // the negative pair: the losers' champion won GF1, the reset is owed and ruled joint, then the ruling is undone - GF1 still has its result
+    const b = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    await playToGf1(b);
+    await decideGf1(b, "lb");
+    const reset = byKey(await rowsOf(b.stageId), RESET_EXT_KEY);
+    await declareJointWinners(b.auth, reset.id);
+    await undoJointWinners(b.auth, reset.id);
+    await expect(flip(b, false), "(b) GF1 still holds its result").rejects.toMatchObject({ status: 422, code: "RESET_SETTING_LOCKED" });
   });
 
   dbIt("a stage of another kind is refused by name and nothing is written", async () => {

@@ -547,7 +547,13 @@ async function seedKnockoutDivision(request: Parameters<typeof apiJson>[0], kind
   });
   expect(div.status, `division: ${JSON.stringify(div.error)}`).toBeLessThan(300);
   await addEntrantsViaApi(request, div.data!.id, Array.from({ length: entrants }, (_, i) => `K${i + 1} ${TAG}`));
-  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", { seq: 1, kind, name: kind === "knockout" ? "Knockout" : "Double elim" });
+  // W6 app B Task 9: a new double elimination is stored with the reset ON; this spec's tree and links were written for the single match, so it says so.
+  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", {
+    seq: 1,
+    kind,
+    name: kind === "knockout" ? "Knockout" : "Double elim",
+    ...(kind === "double_elim" ? { config: { bracketReset: false } } : {}),
+  });
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   const gen = await apiJson<{ created: number }>(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");
   expect(gen.status, `generate: ${JSON.stringify(gen.error)}`).toBeLessThan(300);

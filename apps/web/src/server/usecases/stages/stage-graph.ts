@@ -167,6 +167,9 @@ export interface StageCarry {
   /** W3 T12 (T8 review m6): a Swiss slot's chess colours switch (`PATCH /stages/{id}`, BG-SW-1) — the organiser's
    *  choice, so a re-Apply of the template (which names no `chess`) keeps it instead of re-seeding the boardgame default. */
   chess?: boolean;
+  /** W6 app B Task 9 (review M2): a double-elimination slot's grand-final reset setting - the organiser's choice, so a PUT that names none keeps it
+   *  (a "Single match" stage re-sent with no key stays a single match, instead of taking the create default). The body's own value replaces it. */
+  bracketReset?: boolean;
 }
 
 /** W2c Task 12 — the config each stage of a batch is inserted with: its rules validated on the stage PUT's terms and
@@ -190,7 +193,7 @@ function stageConfigsAtCreate(
     const sent = (s.config ?? {}) as Record<string, unknown>;
     // Each own table value the body does not send is the slot's carry (a body's own replaces it whole; null drops it).
     const config: Record<string, unknown> = { ...sent };
-    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess"] as const) {
+    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset"] as const) {
       if (carry?.[key] !== undefined && sent[key] === undefined) config[key] = carry[key];
     }
     // UI5 fix round 1 (ruling Q2): the old desk switch's off is not carried onto a chess Swiss. The door below refuses
@@ -690,12 +693,16 @@ async function runReplaceStages(
         // W3 T12 (T8 review m6): a Swiss slot's chess switch, the organiser's (the default is re-seeded only for a slot
         // that stores none — `withSwissChessDefault`).
         const chess = r.config?.chess;
+        // W6 app B Task 9 (review M2): and a double elimination's reset setting. Only a stored boolean rides (a stage stored before the setting has no key
+        // and takes the create default when it is recreated, as a new stage does).
+        const bracketReset = r.config?.bracketReset;
         keep.set(`${r.seq}:${r.kind}`, {
           rules: cleared ? {} : (rules as Record<string, unknown>),
           ...(points !== undefined && points !== null ? { points } : {}),
           ...(tiebreakers !== undefined && tiebreakers !== null ? { tiebreakers } : {}),
           ...(crossGroupTiebreakers !== undefined && crossGroupTiebreakers !== null ? { crossGroupTiebreakers } : {}),
           ...(typeof chess === "boolean" ? { chess } : {}),
+          ...(r.kind === "double_elim" && typeof bracketReset === "boolean" ? { bracketReset } : {}),
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;
