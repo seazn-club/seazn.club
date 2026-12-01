@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 //   - Proof-of-play stills (S9): one still of the composed stream a moment after a sponsor card airs; it can show players.
 //     Kept in the private `sponsor-frames` bucket with the showing's record (sponsor_airing_frames, keyed by the session),
 //     shown through the sponsor report link (S13/S14: created and revoked by the org) and, since airtime T7, to the org's
-//     members in the hub (below), each as a signed url (REPORT_FRAME_TTL_SEC). Deleting the sponsor cascades its LINKS (V492)
+//     members who manage its sponsors in the hub (below; R71), each as a signed url (REPORT_FRAME_TTL_SEC). Deleting the sponsor cascades its LINKS (V492)
 //     but sets the airing's sponsor null and leaves the airing and its frame: the hub withholds it (R66), so nothing shows it
 //     again, and it is not deleted then. It goes with the organisation (V492:
 //     org cascade, the tombstone drain removes the object) - but no product path deletes an organisation (staff soft-delete
@@ -20,9 +20,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 //   - The writers: the compositor's still of the composed stream (above; it alone runs when OUR servers add the overlay,
 //     `scoreSourceOf` "server") and the phone's proof picture (capture spec 2026-11-30 §9: a 320 x 180 copy of the overlay
 //     texture alone - the score page's graphics, names as the stream shows them, never a camera pixel). Its own entry.
-//   - Who sees them: the sponsor, through the report link (`sponsorReport`, signed for REPORT_FRAME_TTL_SEC), and every
-//     member of the organisation in the Sponsors hub's Showings panel (`sponsorShowings`, T7, R19: every member reaches
-//     Overview), signed for the same TTL. A DELETED sponsor's links cascade (V492) and its showings are withheld in the hub
+//   - Who sees them: the sponsor, through the report link (`sponsorReport`, signed for REPORT_FRAME_TTL_SEC), and the
+//     organisation's members who MANAGE its sponsors in the Sponsors hub's Showings panel (`sponsorShowings`, T7), signed for
+//     the same TTL. Owner ruling R71 (2026-12-02): every member reaches the panel (R19), but a frame is signed only for a
+//     member who can manage sponsors (the sponsor write routes' editor roles); a viewer is handed none
+//     (server/sponsors/__tests__/report-showings.test.ts "R71"). R70 approved the T9 drafts with this one amendment. A DELETED sponsor's links cascade (V492) and its showings are withheld in the hub
 //     (R66, `presentShowings(..., "withhold")`), so "no longer shown to anyone" holds for both writers.
 //   - Retention: the same rows, triggers and sweep for both kinds (`purgeOrphanFrames` reads no kind). A phone proof may
 //     land up to PROOF_LATE_MS after the stream ends, so its bound is the later of that and the grace, plus a sweep period
@@ -99,11 +101,12 @@ function entry(label: string): string {
   return ends.length === 0 ? "" : page.slice(at, Math.min(...ends));
 }
 
-/** Seen by whom, the same for both writers (R66): the sponsor through its link, the organisation's members in the hub. */
-const SEEN_BY = "shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation's members in its Sponsors hub";
+/** Seen by whom, the same for both writers (R66): the sponsor through its link, and in the hub only the organisation's members
+ *  who manage its sponsors (R71; the owner's own words, R70). */
+const SEEN_BY = "shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation's members who manage its sponsors, in its Sponsors hub";
 
 describe("privacy - the sponsor features (final review 2, m10)", () => {
-  it("proof-of-play stills (the compositor's): captured when OUR servers add the overlay, can show players, private, seen by the sponsor through its link and by the organisation's members in the hub, by no one once the sponsor is deleted, with when they are deleted", () => {
+  it("proof-of-play stills (the compositor's): captured when OUR servers add the overlay, can show players, private, seen by the sponsor through its link and by the organisation's members who manage its sponsors in the hub, by no one once the sponsor is deleted, with when they are deleted", () => {
     const stills = entry(STILLS);
     expect(stills.length, "anti-vacuity: the entry was found").toBeGreaterThan(200);
     const owed = [
@@ -121,7 +124,7 @@ describe("privacy - the sponsor features (final review 2, m10)", () => {
     expect(owed).toHaveLength(8);
   });
 
-  it("phone proof pictures: the score graphics alone, nothing from the camera or the phone, private, seen by the sponsor and the organisation's members, by no one once the sponsor is deleted, with when they are deleted", () => {
+  it("phone proof pictures: the score graphics alone, nothing from the camera or the phone, private, seen by the sponsor and the organisation's members who manage its sponsors, by no one once the sponsor is deleted, with when they are deleted", () => {
     const pictures = entry(PHONE);
     expect(pictures.length, "anti-vacuity: the entry was found").toBeGreaterThan(200);
     // A proof may land up to PROOF_LATE_MS after the stream ends and is an orphan from then; it is purged by the first
