@@ -83,6 +83,8 @@ const stateOf = (l: Ledger) => foldMatch(l.m, l.cfg, l.lineups, l.events) as Set
 function expectReader(l: Ledger, why: string): Side | null {
   const wire = wireOf(l);
   const ctx = engineOf(l);
+  // Unknown ships NO serve, not a serve with no side: `?.` below would read both as null.
+  if (ctx.side === null) expect(wire, `${l.m.key} ${why}: no serve object when the reader names no side`).toBeNull();
   expect(wire?.side ?? null, `${l.m.key} ${why}: side`).toBe(ctx.side);
   expect(wire?.personId ?? null, `${l.m.key} ${why}: person`).toBe(ctx.serverPersonId);
   return wire?.side ?? null;
