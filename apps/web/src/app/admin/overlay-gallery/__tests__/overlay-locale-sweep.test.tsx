@@ -179,7 +179,7 @@ describe("R62 — no English dictionary word on a non-English overlay", () => {
 // renders `CRICKET_DESIGN.Component` itself, over frames a REAL ledger produced through the loader's own steps, in the
 // locale's own words (the page's `msg`; the moment rule run in that locale). Same tokenizer, same forbidden runs, the
 // fixture's made-up names lifted (as the gallery's are), count reported, 0 checked = fail.
-describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards and scenes)", () => {
+describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards, scenes and sponsor looks)", () => {
   const en = dictOf("en");
   const others = LOCALES.filter((l) => l !== "en");
 
@@ -288,6 +288,22 @@ describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards and 
     for (const [name, frame] of Object.entries(scenes)) out.set(`scene: ${name}`, draw(frame));
     for (const [name, state] of [["due", cm.countdownOf(-1)], ["counting", cm.countdownOf(65_500)], ["far", cm.countdownOf(400 * 3600_000)]] as const) {
       out.set(`scene: countdown ${name}`, renderToStaticMarkup(<cd.CountdownFace state={state} msg={msg} />));
+    }
+
+    // T6b slice 3 — the sponsor looks, each the airing the REAL planner makes (through the moments' mapper and the core's
+    // `onAirOf`), in `locale`'s words: every tier at the minor break, the title banner (its TITLE SPONSOR kicker) at the major
+    // one, with and without a logo, in every phase. The sponsor's name and short link are data (the gallery's declared cards).
+    const sp = await import("@/components/overlay/designs/cricket/__tests__/_sponsor-frames");
+    const { SPONSOR_TIERS } = await import("@/lib/sponsor-tiers");
+    const minor = sp.cricketBreakOf("minor");
+    const major = sp.cricketBreakOf("major");
+    const looks = [
+      ...SPONSOR_TIERS.map((tier) => [`${tier}, minor break`, sp.sponsorOn(sp.sponsorLedger(), sp.fullCard(tier), { msg, breakKind: minor })] as const),
+      ["title, major break", sp.sponsorOn(sp.sponsorLedger(), sp.fullCard("title"), { msg, breakKind: major })] as const,
+      ["title, major break, no logo", sp.sponsorOn(sp.sponsorLedger(), sp.plainCard("title", { name: sp.fullCard("title").name }), { msg, breakKind: major })] as const,
+    ];
+    for (const [name, frame] of looks) {
+      for (const phase of ["in", "hold", "out"] as const) out.set(`sponsor: ${name} ${phase}`, draw({ ...frame, phase }));
     }
     return out;
   }

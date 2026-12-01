@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseCss, declaredValue, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { momentIdOf, type Phase } from "../../../moment-queue";
 import { fellBackSnapshot } from "../../../__tests__/_reads";
-import { sponsorOnAir } from "../../__tests__/_frame";
+import { fullCard, sponsorOn } from "./_sponsor-frames";
 import type { OnAirItem, OverlayFrame } from "../../types";
 
 type OnAirMoment = Extract<OnAirItem, { moment: unknown }>["moment"];
@@ -703,9 +703,10 @@ describe("the toss card (Toss B: a card from the strip — plan Step 2, mock mat
 describe("every card, every phase: one card layer at a time, and never the over card beside a sponsor", () => {
   const LAYERS = ["cricket-moment", "cricket-over-card", "cricket-batter-card", "cricket-innings-card", "cricket-toss-card"];
   const PHASES: readonly Phase[] = ["in", "hold", "out"];
+  const OVER_AND_SPONSOR = /data-testid="cricket-over-card"[\s\S]*data-testid="[^"]*sponsor|data-testid="[^"]*sponsor[^"]*"[\s\S]*data-testid="cricket-over-card"/;
 
   /** A frame per declared on-air kind, built where its data exists (the over card needs a closed over; the innings card, a
-   *  break; the toss, a recorded toss before the first ball). The sponsor draws nothing yet: its looks are a later slice. */
+   *  break; the toss, a recorded toss before the first ball; the sponsor, the planner's own airing over the same over). */
   function frameFor(kind: OnAirItem["kind"]): OverlayFrame {
     switch (kind) {
       case "over-card":
@@ -731,30 +732,45 @@ describe("every card, every phase: one card layer at a time, and never the over 
         return { ...base, onAir: { kind: "moment", moment: raised[0]! } };
       }
       case "sponsor":
-        return { ...cricketFrame(firstOver()), onAir: sponsorOnAir("banner") };
+        return sponsorOn(firstOver(), fullCard("gold"));
     }
   }
 
   it("draws at most one layer for every kind the design declares × every phase (counted), the declared card exactly once", () => {
     let checked = 0;
     let withCard = 0;
+    let withSponsor = 0;
     for (const kind of CRICKET_DESIGN.draws) {
       for (const phase of PHASES) {
         const html = draw({ ...frameFor(kind), phase });
         const present = LAYERS.filter((id) => byTestId(html, id).length > 0);
         const counted = LAYERS.reduce((n, id) => n + byTestId(html, id).length, 0);
         expect(counted, `${kind} × ${phase}: layers drawn [${present.join(", ")}]`).toBeLessThanOrEqual(1);
-        expect(html, `${kind} × ${phase}: the over card and a sponsor never both`).not.toMatch(/data-testid="cricket-over-card"[\s\S]*data-testid="[^"]*sponsor|data-testid="[^"]*sponsor[^"]*"[\s\S]*data-testid="cricket-over-card"/);
+        expect(html, `${kind} × ${phase}: the over card and a sponsor never both`).not.toMatch(OVER_AND_SPONSOR);
         if (kind !== "sponsor" && kind !== "moment") {
           expect(counted, `${kind} × ${phase}: its own card is drawn`).toBe(1);
           withCard++;
         }
+        // The positive pair of "never both": the sponsor frame DOES draw the sponsor (a real planner airing, through the core's
+        // mapper), so the over card's absence beside it is a fact about two drawn things, not about nothing drawn.
+        if (kind === "sponsor") {
+          expect(byTestId(html, "ovl-sponsor-card").length, `${kind} × ${phase}: the sponsor is drawn`).toBe(1);
+          expect(byTestId(html, "cricket-over-card"), `${kind} × ${phase}: and the over card is not`).toEqual([]);
+          withSponsor++;
+        }
         checked++;
       }
     }
-    console.log(`[T6b s1 never-both] frames checked: ${checked}, with their card drawn: ${withCard}`);
+    console.log(`[T6b s1 never-both] frames checked: ${checked}, with their card drawn: ${withCard}, with a sponsor drawn: ${withSponsor}`);
     expect(checked, "kinds x phases, read from the design's own draws").toBe(CRICKET_DESIGN.draws.length * PHASES.length);
     expect(withCard, "anti-vacuity: the four cards").toBe(4 * PHASES.length);
+    expect(withSponsor, "anti-vacuity: the sponsor, once per phase").toBe(PHASES.length);
+  });
+
+  it("the never-both detector sees what it is for: a markup with the over card AND a sponsor matches it, either order", () => {
+    expect('<div data-testid="cricket-over-card"></div><div data-testid="ovl-sponsor-slot"></div>').toMatch(OVER_AND_SPONSOR);
+    expect('<div data-testid="ovl-sponsor-slot"></div><div data-testid="cricket-over-card"></div>').toMatch(OVER_AND_SPONSOR);
+    expect('<div data-testid="ovl-sponsor-slot"></div>').not.toMatch(OVER_AND_SPONSOR);
   });
 
   it("a card draws only for ITS on-air kind: the same moment under any other kind draws none of that card (counted)", () => {

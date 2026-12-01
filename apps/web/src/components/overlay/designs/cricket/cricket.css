@@ -1229,6 +1229,216 @@
   animation: cx-lamp 3.6s ease-in-out infinite;
 }
 
+/* ---- the sponsor looks (T6b slice 3; spec §6.5, R10, R23; mock v4 §3 and v5 §5): each tier its own look, all at the cards' corner
+   (left 48 / bottom 192) except the title banner. Mock px × 1.2 (the sponsors are v4 at `scale: .8` × 1.5). D9: every text is
+   30 px or more (a FIT name's base too) — the mock's smaller link lines (19-26 px) and its 20 px kicker are drawn at 30.
+   The mock's per-look tier labels ("GOLD · BANNER", "SILVER") name the look for the reader of the mock and are not drawn.
+   The core's `.ovl-sponsor-logo`, `.ovl-sponsor-mono` and `.ovl-sponsor-link` rules (globals.css, one class deep) still reach
+   the elements that keep those class names for the e2e hooks, so every rule that restyles them is two classes deep. The name
+   carries no `ovl-sponsor-name`: its look is the FIT class alone. ---- */
+.cx-sp-slot {
+  position: absolute;
+  z-index: 2;
+}
+/* R23: the gold banner is sized by its content and capped at the declared banner slot's width (1008). */
+.cx-sp-slot--gold {
+  left: 48px;
+  bottom: 192px;
+  width: max-content;
+  max-width: 1008px;
+}
+/* The lower third and the chip keep fixed boxes (the declared slots' size). */
+.cx-sp-slot--silver {
+  left: 48px;
+  bottom: 192px;
+  width: 648px;
+  height: 101px;
+}
+.cx-sp-slot--partner {
+  left: 48px;
+  bottom: 192px;
+  width: 516px;
+  height: 77px;
+}
+/* The title banner: the approved mock's full-width bar, its cap the canvas; not a declared slot. */
+.cx-sp-slot--title {
+  left: 0;
+  bottom: 185px;
+  width: 100%;
+  max-width: 1920px;
+  height: 180px;
+}
+/* The entry rides the body (fill `backwards` only, so the shell's fold-out is never held up). */
+.cx-sp {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  background: rgba(21, 11, 54, 0.95);
+  color: #f5f0e8;
+  filter: drop-shadow(0 9.6px 16.8px rgba(0, 0, 0, 0.35));
+  transform-origin: 0 100%;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.cx-sp-slot--gold .cx-sp {
+  gap: 26.4px;
+  padding: 16.8px 28.8px;
+  border-top: 7.2px solid #e6b422;
+}
+.cx-sp-slot--silver .cx-sp {
+  gap: 19.2px;
+  padding: 0 24px 0 16.8px;
+  border-left: 9.6px solid #c0c6d4;
+}
+.cx-sp-slot--partner .cx-sp {
+  gap: 14.4px;
+  padding: 0 19.2px 0 12px;
+  border-left: 7.2px solid #b7aede;
+}
+.cx-sp-slot--title .cx-sp {
+  gap: 33.6px;
+  padding: 0 48px;
+  border-top: 7.2px solid #9ae600;
+}
+/* The plate: the sponsor's logo on white (its artwork is drawn for a light ground), or the first letter on the lime. */
+.cx .cx-sp-logo {
+  flex: none;
+  box-sizing: border-box;
+  background: #ffffff;
+  object-fit: contain;
+}
+.cx .cx-sp-mono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #9ae600;
+  color: #150b36;
+  font-weight: 800;
+  line-height: 1;
+}
+.cx-sp-slot--gold .cx-sp-logo,
+.cx-sp-slot--gold .cx-sp-mono {
+  width: 100.8px;
+  height: 100.8px;
+  border-radius: 9.6px;
+}
+.cx-sp-slot--gold .cx-sp-logo {
+  padding: 11.5px;
+}
+.cx-sp-slot--gold .cx-sp-mono {
+  font-size: 67.2px;
+}
+.cx-sp-slot--silver .cx-sp-logo,
+.cx-sp-slot--silver .cx-sp-mono {
+  width: 72px;
+  height: 72px;
+  border-radius: 7.2px;
+}
+.cx-sp-slot--silver .cx-sp-logo {
+  padding: 8.2px;
+}
+.cx-sp-slot--silver .cx-sp-mono {
+  font-size: 48px;
+}
+.cx-sp-slot--partner .cx-sp-logo,
+.cx-sp-slot--partner .cx-sp-mono {
+  width: 52.8px;
+  height: 52.8px;
+  border-radius: 6px;
+}
+.cx-sp-slot--partner .cx-sp-logo {
+  padding: 6px;
+}
+.cx-sp-slot--partner .cx-sp-mono {
+  font-size: 33.6px;
+}
+.cx-sp-slot--title .cx-sp-logo,
+.cx-sp-slot--title .cx-sp-mono {
+  width: 124.8px;
+  height: 124.8px;
+  border-radius: 12px;
+}
+.cx-sp-slot--title .cx-sp-logo {
+  padding: 14.2px;
+}
+.cx-sp-slot--title .cx-sp-mono {
+  font-size: 86.4px;
+}
+/* The text column: a fixed box's gives the name all the room the plate leaves; the gold banner's is as wide as its content
+   (so the card grows with the name) until the slot's cap makes it shrink. `min-width: 0` all the way down, or a long name
+   widens the row instead of ellipsising. */
+.cx-sp-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cx-sp-slot--gold .cx-sp-text {
+  flex: 0 1 auto;
+}
+.cx-sp-kick {
+  display: block;
+  min-width: 0;
+  margin-bottom: 4.8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(3.6em / 30);
+  text-transform: uppercase;
+  color: #9ae600;
+}
+.cx-sp-name-title {
+  font-size: calc(81.6px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(4.8em / 81.6);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sp-name-gold {
+  font-size: calc(57.6px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(3.6em / 57.6);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sp-name-silver {
+  font-size: calc(40.8px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(1.2em / 40.8);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx-sp-name-partner {
+  font-size: calc(31.2px * var(--cx-fit, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: calc(1.2em / 31.2);
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.cx .cx-sp-link {
+  font-weight: 600;
+  line-height: 1.1;
+  color: #b7aede;
+}
+.cx-sp-slot--title .cx-sp-link {
+  font-size: 33.6px;
+}
+.cx-sp-slot--gold .cx-sp-link {
+  font-size: 31.2px;
+}
+.cx-sp-slot--silver .cx-sp-link,
+.cx-sp-slot--partner .cx-sp-link {
+  font-size: 30px;
+}
+
 /* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
    its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
    the out line in) — with no motion on the way (T6a review I7: `animation: none` froze it at REST, stumps upright). The

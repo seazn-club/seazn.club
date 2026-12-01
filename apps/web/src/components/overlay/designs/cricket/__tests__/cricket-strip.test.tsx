@@ -45,6 +45,7 @@ import { arrival, batterOn, breakLedger, chaseOver, firstOver, inningsOn, overOn
 import { CountdownFace } from "../countdown";
 import { countdownOf } from "../countdown-math";
 import { endedFrame, inPlay, reconnectingFrame, resultFrame, sceneFrame, startingFrame, voidFrame } from "./_scene-frames";
+import { cricketBreakOf, fullCard, sponsorLedger, sponsorOn } from "./_sponsor-frames";
 
 // The real core resolves a sport's design through `designFor`. Cricket is not in the table until T6b's switch
 // (Sequencing 8), so this file alone routes cricket to CRICKET_DESIGN — the seam proof that the design draws inside the
@@ -557,7 +558,11 @@ describe("FIT — every name in a fixed box", () => {
       draw(resultFrame({ ...stress })),
       draw(reconnectingFrame("phone", { ...stress })),
     ].join("");
-    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } }), cards, scenes].join("");
+    // T6b slice 3: the four sponsor looks' name boxes (the title banner at the major break, the three others at the minor one).
+    const looks = (["title", "gold", "silver", "partner"] as const)
+      .map((tier) => draw(sponsorOn(sponsorLedger(), fullCard(tier, { name: "KESTREL TYRES & AUTO SERVICES LTD" }), { ...stress, breakKind: cricketBreakOf(tier === "title" ? "major" : "minor") })))
+      .join("");
+    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } }), cards, scenes, looks].join("");
     const fitted = new Map<string, string>();
     for (const m of html.matchAll(/<span class="cx-fit ([^"]+)"([^>]*)>/g)) {
       const target = /data-fit-target="([^"]+)"/.exec(m[2]!)?.[1];
@@ -575,7 +580,7 @@ describe("FIT — every name in a fixed box", () => {
     containers.set(".cx-total", parts.map((c) => `.${c.find((x) => x.startsWith("cx-"))!}`));
     fitted.delete(".cx-total");
     expect([...fitted.keys()].sort()).toEqual(
-      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line", ".cx-card-name", ".cx-cell-l", ".cx-cell-s", ".cx-cell-v", ".cx-tag-text", ".cx-sn-ctx", ".cx-sn-name", ".cx-sn-fig", ".cx-sn-sched"].sort(),
+      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line", ".cx-card-name", ".cx-cell-l", ".cx-cell-s", ".cx-cell-v", ".cx-tag-text", ".cx-sn-ctx", ".cx-sn-name", ".cx-sn-fig", ".cx-sn-sched", ".cx-sp-name-title", ".cx-sp-name-gold", ".cx-sp-name-silver", ".cx-sp-name-partner"].sort(),
     );
     for (const [box, children] of containers) {
       expect(children, `${box}: its parts`).toEqual([".cx-team", ".cx-score", ".cx-overs"]);
@@ -604,7 +609,7 @@ describe("FIT — every name in a fixed box", () => {
     checked++;
     console.log(`[T6b t1] fitted selectors checked: ${checked}`);
     expect(checked).toBe(fitted.size + 1);
-    expect(fitted.size, "fourteen text fits (five the strip's and the moments', five the cards', four the scenes') and the plate's three parts").toBe(17);
+    expect(fitted.size, "eighteen text fits (five the strip's and the moments', five the cards', four the scenes', four the sponsor looks') and the plate's three parts").toBe(21);
   });
 
   it("every stress string in a fixed box is drawn through FIT (counted)", () => {
@@ -871,7 +876,7 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
     const keys = [...new Set([...src.matchAll(/"(overlay\.[A-Za-z0-9_.]+)"/g)].map((m) => m[1]!))].sort();
     // Pinned: a key that leaves the source (a literal replaced its `msg` call) must not silently leave this list too.
     // A card that adds keys raises it in the same commit.
-    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(56);
+    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(57);
     const probe: Record<string, string> = { ...EN };
     keys.forEach((k, i) => {
       expect(EN[k], `${k} exists in en`).toBeDefined();
@@ -952,6 +957,8 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
       draw(reconnectingFrame("phone", { msg })),
       draw(reconnectingFrame("compositor", { msg })),
     );
+    // T6b slice 3, the sponsor looks: the title banner's kicker (TITLE SPONSOR), drawn at the engine's major break.
+    html.push(draw(sponsorOn(sponsorLedger(), fullCard("title"), { msg, breakKind: cricketBreakOf("major") })));
     const all = html.join("");
     // `overlay.header.notStarted` is READ to tell the model's own "no label" fallback from a real start label
     // (`scenes.tsx` `startLabelOf`) and is never drawn: its two directions are proven by `cricket-scenes.test.tsx`.

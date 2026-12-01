@@ -1,8 +1,8 @@
 // Per-sport overlay T6a — CRICKET_DESIGN, "Broadcast strip" (spec §6.3; mock v4 option A): the strip, the FOUR / SIX /
 // WICKET moments and the always-on title lockup. T6b slice 1 adds the over, batter, innings and toss cards and the match
-// tag; slice 2 the four scene cards (Starting soon, Result, Stream ended, Reconnecting); the sponsor looks follow, then
-// cricket is switched to this design in `designs/index.ts` (Sequencing 8) — until then nothing hands it out, and every
-// sport keeps the legacy bug (R65).
+// tag; slice 2 the four scene cards (Starting soon, Result, Stream ended, Reconnecting); slice 3 the sponsor looks (one per
+// tier: the title banner, the gold banner, the lower third, the chip); then cricket is switched to this design in
+// `designs/index.ts` (Sequencing 8) — until then nothing hands it out, and every sport keeps the legacy bug (R65).
 //
 // R14 / R25: the core draws the one Seazn mark (its watermark); this design draws no "SEAZN LIVE", no badge and no match
 // timer, so `frame.matchElapsed` is not read here.
@@ -22,6 +22,7 @@ import { CricketMatchTag } from "./match-tag";
 import { CricketMoment } from "./moments";
 import { CricketOverCard } from "./over-card";
 import { CricketScene } from "./scenes";
+import { CricketSponsor } from "./sponsor-looks";
 import { CricketStrip } from "./strip";
 import { CricketTossCard } from "./toss-card";
 import "./cricket.css";
@@ -75,6 +76,9 @@ function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
       <CricketBatterCard frame={frame} />
       <CricketInningsCard frame={frame} />
       <CricketTossCard frame={frame} />
+      {/* The break's sponsor, in the look its card's tier sets (R10, §6.5): the gold banner, lower third and chip at the same corner,
+          the title banner across the frame at a major break. Never beside the over card: the core stages one break item. */}
+      <CricketSponsor frame={frame} />
       <CricketMatchTag frame={frame} />
       <CricketStrip frame={frame} />
       {/* R10 + §6.5: the title lockup is ALWAYS on — under a match card, beside a break card, through a moment. Draws only:
