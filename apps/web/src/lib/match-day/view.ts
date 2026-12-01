@@ -12,7 +12,7 @@ import { mayEmbedReplay, youtubeVideoId, type PublicReplayPart } from "@/lib/you
 import { needsYouKey, SEV_ORDER } from "@/components/v2/desk/needs-you";
 import { onlineRoundPhase, resolveOnlineFocus, type OnlineFocus, type OnlineOpened } from "./online";
 import { boardName, boardsPlaying, onlineRoundTitle } from "./online-copy";
-import { CALL_REFUSAL, TBD_ENTRANT, type CallPreview, type CallWarning } from "./call";
+import { ARCHIVED_MATCH, CALL_REFUSAL, TBD_ENTRANT, type CallPreview, type CallWarning } from "./call";
 import { closedNow, closureAtClock } from "./closure";
 import type {
   CourtClosure,
@@ -697,9 +697,13 @@ export function refusalMessage(dict: Dict, code: string, extra: Record<string, u
     case CALL_REFUSAL.COURT_BUSY:
       return t(dict, "matchDay.refusal.COURT_BUSY", { court: str("court_name"), competition: str("competition_name") });
     case CALL_REFUSAL.NOT_CALLABLE:
+      // `status` says why: a side still to be decided, or a match of an archived division or competition. Any other value
+      // (or none: an older server) keeps the generic "already started or finished".
       return extra.status === TBD_ENTRANT
         ? t(dict, "matchDay.refusal.NOT_CALLABLE.tbd")
-        : t(dict, "matchDay.refusal.NOT_CALLABLE");
+        : extra.status === ARCHIVED_MATCH
+          ? t(dict, "matchDay.refusal.NOT_CALLABLE.archived")
+          : t(dict, "matchDay.refusal.NOT_CALLABLE");
     case CALL_REFUSAL.NOT_CALLED:
       return t(dict, "matchDay.refusal.NOT_CALLED");
     case CALL_REFUSAL.NOT_CANDIDATE_COURT:

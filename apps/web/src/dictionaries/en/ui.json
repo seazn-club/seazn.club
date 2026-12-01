@@ -8590,6 +8590,7 @@
   "matchDay.refusal.COURT_BUSY": "{court} already has a match on it ({competition}).",
   "matchDay.refusal.NOT_CALLABLE": "This match has already started or finished.",
   "matchDay.refusal.NOT_CALLABLE.tbd": "A side of this match is still to be decided.",
+  "matchDay.refusal.NOT_CALLABLE.archived": "This match belongs to an archived division or competition, so it can't be called.",
   "matchDay.refusal.NOT_CALLED": "This match is no longer called here. Showing the latest.",
   "matchDay.refusal.SEQ_CONFLICT": "The schedule changed at the same moment. Showing the latest; try again.",
   "matchDay.refusal.other": "That didn't work. Try again.",

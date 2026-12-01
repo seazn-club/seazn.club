@@ -8590,6 +8590,7 @@
   "matchDay.refusal.COURT_BUSY": "Op {court} is al een wedstrijd bezig ({competition}).",
   "matchDay.refusal.NOT_CALLABLE": "Deze wedstrijd is al begonnen of afgelopen.",
   "matchDay.refusal.NOT_CALLABLE.tbd": "Een van de kanten van deze wedstrijd moet nog worden bepaald.",
+  "matchDay.refusal.NOT_CALLABLE.archived": "Deze wedstrijd hoort bij een gearchiveerde divisie of competitie, dus hij kan niet worden opgeroepen.",
   "matchDay.refusal.NOT_CALLED": "Deze wedstrijd is hier niet meer opgeroepen. De laatste stand wordt getoond.",
   "matchDay.refusal.SEQ_CONFLICT": "De planning veranderde op hetzelfde moment. De laatste stand wordt getoond; probeer het opnieuw.",
   "matchDay.refusal.other": "Dat lukte niet. Probeer het opnieuw.",

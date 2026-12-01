@@ -4523,6 +4523,7 @@ export type DictionaryKey =
   | "matchDay.refresh.updatedSeconds"
   | "matchDay.refusal.COURT_BUSY"
   | "matchDay.refusal.NOT_CALLABLE"
+  | "matchDay.refusal.NOT_CALLABLE.archived"
   | "matchDay.refusal.NOT_CALLABLE.tbd"
   | "matchDay.refusal.NOT_CALLED"
   | "matchDay.refusal.NOT_CANDIDATE_COURT"

@@ -22,7 +22,7 @@ import type { Dict } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
 import { routes } from "@/lib/routes";
 import { VENUE_NOUNS, venueNoun } from "@/lib/venue";
-import { CALL_REFUSAL, TBD_ENTRANT, type CallPreview } from "@/lib/match-day/call";
+import { ARCHIVED_MATCH, CALL_REFUSAL, TBD_ENTRANT, type CallPreview } from "@/lib/match-day/call";
 import type { MatchDayBlocker, MatchDayCandidate, MatchDayCourt, MatchDayFixture, MatchDaySummary, MatchDayView, VenueNoun } from "@/lib/match-day/types";
 import {
   callableCount,
@@ -1262,6 +1262,33 @@ describe("refusals in organiser words, every locale", () => {
     );
     expect(refusalMessage(dict, CALL_REFUSAL.NOT_CALLABLE, { status: TBD_ENTRANT })).toBe(t(dict, "matchDay.refusal.NOT_CALLABLE.tbd"));
     expect(refusalMessage(dict, "SOMETHING_NEW")).toBe(t(dict, "matchDay.refusal.other"));
+  });
+
+  // A match of an archived division or competition cannot be called: the server refuses it with `status: "archived"` (the
+  // refusal's own details, asserted on the wire in match-day-blockers.test.ts), and the desk says why in its own sentence in
+  // every locale - not the generic "has already started or finished", which is false for it.
+  it("NOT_CALLABLE for an archived match has its own sentence in every locale; every other status keeps the generic one", () => {
+    expect(ARCHIVED_MATCH, "the wire value the server's refusal carries").toBe("archived");
+    // The word each locale says "archived" with, so a locale that copied the English sentence reds.
+    const STEM: Record<string, RegExp> = { en: /archived/, es: /archivad/, fr: /archivé/, nl: /gearchiveerde/ };
+    let checked = 0;
+    for (const [locale, d] of Object.entries(DICTS)) {
+      const msg = refusalMessage(d, CALL_REFUSAL.NOT_CALLABLE, { status: ARCHIVED_MATCH });
+      expect(msg, `${locale}: its own key`).toBe(t(d, "matchDay.refusal.NOT_CALLABLE.archived"));
+      expect(msg, `${locale}: not the generic sentence`).not.toBe(t(d, "matchDay.refusal.NOT_CALLABLE"));
+      expect(msg, `${locale}: not the TBD sentence`).not.toBe(t(d, "matchDay.refusal.NOT_CALLABLE.tbd"));
+      expect(msg, `${locale}: no raw key, no hole`).not.toMatch(/matchDay\.|\{\w+\}/);
+      expect(msg, `${locale}: says it is archived, in that locale's word`).toMatch(STEM[locale]!);
+      // The positive pair: another status, and no status at all, still read as the generic sentence.
+      for (const extra of [{ status: "in_play" }, { status: "called" }, {}]) {
+        expect(refusalMessage(d, CALL_REFUSAL.NOT_CALLABLE, extra), `${locale} ${JSON.stringify(extra)}`).toBe(t(d, "matchDay.refusal.NOT_CALLABLE"));
+      }
+      checked++;
+    }
+    expect(Object.keys(STEM).sort(), "every locale the page ships has a stem").toEqual(Object.keys(DICTS).sort());
+    expect(checked).toBe(4);
+    // The English sentence of record (the owner's wording), verbatim.
+    expect(t(dict, "matchDay.refusal.NOT_CALLABLE.archived")).toBe("This match belongs to an archived division or competition, so it can't be called.");
   });
 });
 
