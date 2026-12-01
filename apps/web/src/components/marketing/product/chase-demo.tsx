@@ -26,7 +26,6 @@ import {
  */
 
 export type ChaseTile = "pad" | "matchCentre" | "table" | "stream";
-type StreamStyle = "bar" | "bug";
 type StreamState = "soon" | "live" | "recon" | "final";
 
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
@@ -56,7 +55,6 @@ export function ChaseDemo({
   ballsPerOver: number;
 }) {
   const [s, setS] = useState<ChaseState>(openingChase);
-  const [style, setStyle] = useState<StreamStyle>("bar");
   const [state, setState] = useState<StreamState>("live");
   const [pulse, setPulse] = useState(0);
   const calm = useRef<boolean | null>(null);
@@ -207,7 +205,7 @@ export function ChaseDemo({
             {streamControls ? l["stream.labelStreaming"] : l["stream.labelSport"]}
           </small>
           <div className="mkp-vidwrap">
-            <div key={`vid-${pulse}`} className={`mkp-vid${state === "recon" ? " mkp-recon" : ""}${pulse ? " mkp-flash" : ""}`} data-testid="chase-stream" data-stream-style={style} data-stream-state={state}>
+            <div key={`vid-${pulse}`} className={`mkp-vid${state === "recon" ? " mkp-recon" : ""}${pulse ? " mkp-flash" : ""}`} data-testid="chase-stream" data-stream-state={state}>
               <span className="mkp-yt">{l["stream.channel"]}</span>
               {state === "live" && (moment.ball || moment.endOfOver) ? (
                 <div className={`mkp-mom${moment.ball === "out" ? " mkp-mom-out" : ""}`} data-testid="chase-moment" data-moment={moment.ball ?? "over"} aria-live="polite">
@@ -220,7 +218,7 @@ export function ChaseDemo({
                   ) : null}
                 </div>
               ) : null}
-              <div className={`mkp-ov${style === "bug" ? " mkp-bug2" : ""}${state === "soon" ? " mkp-soon" : ""}`}>
+              <div className={`mkp-ov${state === "soon" ? " mkp-soon" : ""}`}>
                 <div className="mkp-ov-a">
                   <span className="mkp-lv">
                     <i />
@@ -242,24 +240,14 @@ export function ChaseDemo({
             </div>
           </div>
           {streamControls ? (
-            <>
-              <div className="mkp-segs" role="group" aria-label={l["stream.style"]}>
-                <span>{l["stream.style"]}</span>
-                {(["bar", "bug"] as const).map((v) => (
-                  <button key={v} type="button" className="mkp-seg" aria-pressed={style === v} data-testid={`chase-seg-style-${v}`} onClick={() => setStyle(v)}>
-                    {l[`stream.${v}`]}
-                  </button>
-                ))}
-              </div>
-              <div className="mkp-segs" role="group" aria-label={l["stream.state"]}>
-                <span>{l["stream.state"]}</span>
-                {(["soon", "live", "recon", "final"] as const).map((v) => (
-                  <button key={v} type="button" className="mkp-seg" aria-pressed={state === v} data-testid={`chase-seg-state-${v}`} onClick={() => setState(v)}>
-                    {l[`stream.${v}`]}
-                  </button>
-                ))}
-              </div>
-            </>
+            <div className="mkp-segs" role="group" aria-label={l["stream.state"]}>
+              <span>{l["stream.state"]}</span>
+              {(["soon", "live", "recon", "final"] as const).map((v) => (
+                <button key={v} type="button" className="mkp-seg" aria-pressed={state === v} data-testid={`chase-seg-state-${v}`} onClick={() => setState(v)}>
+                  {l[`stream.${v}`]}
+                </button>
+              ))}
+            </div>
           ) : null}
         </div>
       ) : null}

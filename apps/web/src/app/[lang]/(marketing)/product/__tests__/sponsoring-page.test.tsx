@@ -81,6 +81,24 @@ describe("/product/sponsoring", () => {
     expect(new Set(Object.values(SPONSOR_TIER_WEIGHTS)).size).toBeGreaterThan(1);
   });
 
+  it("the report step and the lede promise proof only from the Seazn app, and the meta description says it too, in every locale", async () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = DICTS[lang]!;
+      const text = textOf(await renderPage(Page, { lang }));
+      const meta = await generateMetadata({ params: Promise.resolve({ lang }) });
+      expect(meta.description, `${lang} meta`).toBe(d["product.sponsoring.meta.description"]);
+      // The proof is a picture the phone app takes, so the copy that promises it names the app (the product's own name for it).
+      for (const k of ["lede", "road.3.p"]) {
+        const line = d[`product.sponsoring.${k}`]!;
+        expect(line, `${lang} ${k}`).toContain(d["home.app.label"]!);
+        expect(text, `${lang} ${k} renders`).toContain(line);
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * 2);
+  });
+
   it("every picture is a sponsor screen, and an unknown locale is a 404", async () => {
     const html = await renderPage(Page, { lang: "en" });
     const pics = [...html.matchAll(/\/marketing\/product\/([a-z0-9-]+)\.webp/g)].map((m) => m[1]!);

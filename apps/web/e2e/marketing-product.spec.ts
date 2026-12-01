@@ -389,17 +389,12 @@ test.describe("product pages: the working demo", () => {
     await expect(me.nth(3)).toHaveText("0");
   });
 
-  test("streaming: the pad drives the stream, and the style and state switches change it", async ({ page }) => {
+  test("streaming: the pad drives the stream, and the state switches change it", async ({ page }) => {
     await visit(page, "/product/streaming");
     const stream = page.getByTestId("chase-stream");
     await expect(page.getByTestId("chase-tile-table")).toHaveCount(0);
     await tapKey(page, "2");
     await expect(score(page, "chase-stream-score")).toHaveText("29/2");
-    await expect(stream).toHaveAttribute("data-stream-style", "bar");
-    await page.getByTestId("chase-seg-style-bug").click();
-    await expect(stream).toHaveAttribute("data-stream-style", "bug");
-    await expect(page.getByTestId("chase-seg-style-bug")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("chase-seg-style-bar")).toHaveAttribute("aria-pressed", "false");
     for (const [state, word] of [["recon", "Reconnecting"], ["final", "Final"], ["soon", "Starting soon"], ["live", "Live"]] as const) {
       await page.getByTestId(`chase-seg-state-${state}`).click();
       await expect(stream).toHaveAttribute("data-stream-state", state);

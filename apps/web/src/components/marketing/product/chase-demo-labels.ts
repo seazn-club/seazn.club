@@ -10,7 +10,7 @@ const L = [
   "mc.label", "mc.live", "mc.ov", "mc.need", "mc.won", "mc.thisOver",
   "table.label", "table.group", "table.p", "table.w", "table.pts",
   "stream.labelSport", "stream.labelStreaming", "stream.channel", "stream.target", "stream.need",
-  "stream.style", "stream.bar", "stream.bug", "stream.state", "stream.soon", "stream.live", "stream.recon", "stream.final",
+  "stream.state", "stream.soon", "stream.live", "stream.recon", "stream.final",
 ] as const;
 /** The stream tile's moments, worded by the REAL overlay's own dictionary (`public`), so the demo says what the stream says. */
 const MOMENTS = {

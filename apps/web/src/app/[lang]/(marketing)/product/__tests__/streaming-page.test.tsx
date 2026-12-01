@@ -65,6 +65,21 @@ describe("/product/streaming", () => {
     expect(html).toContain('data-testid="chase-tile-pad"');
     expect(html).toContain('data-testid="chase-seg-state-recon"');
     expect(html).not.toContain('data-testid="chase-tile-table"');
+    // The stream opens live on its one look.
+    expect(html).toContain('data-stream-state="live"');
+  });
+
+  it("the lede and the look step print the dictionary's words, in every locale", async () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = DICTS[lang]!;
+      const text = textOf(await renderPage(Page, { lang }));
+      for (const k of ["product.streaming.lede", "product.streaming.road.2.p"]) {
+        expect(text, `${lang} ${k}`).toContain(d[k]!);
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * 2);
   });
 
   it("metadata: canonical and hreflang for all four locales", async () => {
