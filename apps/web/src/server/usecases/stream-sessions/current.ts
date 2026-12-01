@@ -106,7 +106,9 @@ export async function currentSession(auth: AuthCtx, fixtureId: string, deps: Ses
   }
   return {
     id: row.id, fixtureId, mode: row.mode, state: row.state, desiredState: row.desired_state, failReason: row.fail_reason,
-    overlay: row.mode === "composed" ? { themeId: row.theme_id, delayMs: row.overlay_delay_ms } : null,
+    // `themeId` stays on the wire, always null (per-sport overlay T7: the template choice is retired; the phone app and the
+    // seazn-hosted session read this shape, so dropping the key is theirs to agree).
+    overlay: row.mode === "composed" ? { themeId: null, delayMs: row.overlay_delay_ms } : null,
     health: row.heartbeat_at ? { fps: hb?.fps ?? null, bitrateKbps: hb?.bitrateKbps ?? null, lastBeatAt: new Date(row.heartbeat_at).toISOString() } : null,
     ingest: ingestState, output,
     balance: await creditBalance(sql, row.org_id),

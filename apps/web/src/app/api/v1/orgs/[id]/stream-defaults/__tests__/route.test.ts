@@ -1,11 +1,11 @@
-// Seazn-hosted video, Phase 4 Task 38: GET/PUT /api/v1/orgs/{id}/stream-defaults — the club's default Score style and timing (V558),
+// Seazn-hosted video, Phase 4 Task 38: GET/PUT /api/v1/orgs/{id}/stream-defaults — the club's default Score timing (V558; its style retired with the template choice, per-sport overlay T7),
 // over the REAL handler, the REAL session door and the REAL tables. Only `requireUser` (who is signed in) is faked, exactly as the
 // seazn-hosted route's suite does; `requireOrgAuth`'s role lookup runs against real `org_members` rows.
 //
 // What this file owns is the WIRING and the ENVELOPES: who may read and who may write (the granted AND the denied pair, and the paused
-// admin seat's 402 — the T33e rule), the door before the body, the 400 for a body the schema refuses and for a template the registry
-// does not serve, another org's 401, the key ban, and that what the PUT writes is what the GET and the usecase read back. The chain
-// a session copies is stream-club-style.test.ts's.
+// admin seat's 402 — the T33e rule), the door before the body, the 400 for a body the schema refuses,
+// another org's 401, the key ban, and that what the PUT writes is what the GET and the usecase read back. The chain
+// a session copies is stream-club-timing.test.ts's.
 //
 // Sport-agnostic on purpose (TEST-STRATEGY rule 6): the route reads no sport; the chain over every sport is the other file's.
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -60,7 +60,7 @@ const put = (orgId: string, body: unknown, headers: HeadersInit = {}) =>
 
 type Envelope = { ok: boolean; data?: unknown; error?: { code?: string; message: string } };
 const dataOf = async (res: Response) => ((await res.json()) as Envelope).data;
-const NONE = { overlayTemplate: null, overlayDelayMs: null, revision: null };
+const NONE = { overlayDelayMs: null, revision: null };
 
 /** A signed-in OWNER of a fresh org (real users + org_members rows). */
 async function organiser() {
@@ -96,28 +96,26 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     expect(first.status).toBe(200);
     expect(await dataOf(first)).toEqual(NONE);
     expect(await rowsOf(o.orgId), "reading makes no row").toBe(0);
-    const steps: [string, unknown, { overlayTemplate: string | null; overlayDelayMs: number | null }][] = [
-      // T1: one storable style (the bug), so "both at once" follows the style's clear — both fields then really move (null → bug, 0 → 2.5 s).
-      ["style only", { overlayTemplate: "bug" }, { overlayTemplate: "bug", overlayDelayMs: null }],
-      ["timing only keeps the style", { overlayDelayMs: 4500 }, { overlayTemplate: "bug", overlayDelayMs: 4500 }],
-      ["the same body again", { overlayDelayMs: 4500 }, { overlayTemplate: "bug", overlayDelayMs: 4500 }],
-      ["a real 0", { overlayDelayMs: 0 }, { overlayTemplate: "bug", overlayDelayMs: 0 }],
-      ["null clears the style alone (the 0 stays: a real value)", { overlayTemplate: null }, { overlayTemplate: null, overlayDelayMs: 0 }],
-      ["both at once", { overlayTemplate: "bug", overlayDelayMs: 2500 }, { overlayTemplate: "bug", overlayDelayMs: 2500 }],
-      ["null clears both", { overlayTemplate: null, overlayDelayMs: null }, { overlayTemplate: null, overlayDelayMs: null }],
+    // Per-sport overlay T7: the club's default is the timing alone (a sport has one design, so there is no style to default).
+    const steps: [string, unknown, { overlayDelayMs: number | null }][] = [
+      ["a first timing", { overlayDelayMs: 4500 }, { overlayDelayMs: 4500 }],
+      ["the same body again", { overlayDelayMs: 4500 }, { overlayDelayMs: 4500 }],
+      ["a real 0 (a value, not 'unset')", { overlayDelayMs: 0 }, { overlayDelayMs: 0 }],
+      ["null clears it", { overlayDelayMs: null }, { overlayDelayMs: null }],
+      ["a new timing after a clear", { overlayDelayMs: 2500 }, { overlayDelayMs: 2500 }],
     ];
     let lastRevision = 0;
     for (const [name, body, want] of steps) {
       const res = await put(o.orgId, body);
       expect(res.status, name).toBe(200);
-      const answer = (await dataOf(res)) as { overlayTemplate: string | null; overlayDelayMs: number | null; revision: number };
+      const answer = (await dataOf(res)) as { overlayDelayMs: number | null; revision: number };
       expect(answer, name).toMatchObject(want);
       expect(answer.revision, `${name}: every save bumps the revision`).toBeGreaterThan(lastRevision);
       lastRevision = answer.revision;
       expect(await dataOf(await get(o.orgId)), `GET after ${name}`).toEqual(answer);
       expect(await orgStreamDefaultsOf(o.orgId), `the usecase after ${name}`).toEqual(answer);
     }
-    expect(lastRevision, "seven saves, seven revisions").toBe(steps.length);
+    expect(lastRevision, "one revision per save").toBe(steps.length);
     expect(await rowsOf(o.orgId), "one row per org").toBe(1);
   });
 
@@ -128,18 +126,18 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
 
     authState.userId = viewerId;
     expect(await dataOf(await get(o.orgId)), "a viewer reads the defaults").toEqual(NONE);
-    const denied = await put(o.orgId, { overlayTemplate: "bug" });
+    const denied = await put(o.orgId, { overlayDelayMs: 4500 });
     expect(denied.status).toBe(403);
     expect(((await denied.json()) as Envelope).error?.message).toBe("Insufficient permissions");
     expect(await rowsOf(o.orgId), "the viewer wrote nothing").toBe(0);
 
     let granted = 0;
-    // T1: one storable style — the owner's write CLEARS the admin's bug (null), so the second save is visible as a change.
-    for (const [who, userId, template] of [["admin", adminId, "bug"], ["owner", o.ownerId, null]] as const) {
+    // The owner's write CLEARS the admin's timing (null), so the second save is visible as a change.
+    for (const [who, userId, delay] of [["admin", adminId, 3000], ["owner", o.ownerId, null]] as const) {
       authState.userId = userId;
-      const res = await put(o.orgId, { overlayTemplate: template });
+      const res = await put(o.orgId, { overlayDelayMs: delay });
       expect(res.status, who).toBe(200);
-      expect((await orgStreamDefaultsOf(o.orgId)).overlayTemplate, who).toBe(template);
+      expect((await orgStreamDefaultsOf(o.orgId)).overlayDelayMs, who).toBe(delay);
       granted++;
     }
     expect(granted).toBe(2);
@@ -159,10 +157,10 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     expect((await orgStreamDefaultsOf(o.orgId)).overlayDelayMs).toBe(4500);
   });
 
-  it("a body the schema refuses is 400 and writes nothing; so is a template the registry does not serve — counted, each against the owner's own 200 for a good one", async () => {
+  it("a body the schema refuses is 400 and writes nothing — counted, each against the owner's own 200 for a good one", async () => {
     const o = await organiser();
-    const bad: unknown[] = [{}, { overlayDelayMs: 30001 }, { overlayDelayMs: -1 }, { overlayDelayMs: 2.5 }, { overlayTemplate: "" }, { overlayTemplate: 7 },
-      { streamMode: "composed" }, { overlayTemplate: "bug", extra: 1 }, "{not json", { overlayTemplate: "no-such-template" }, { overlayTemplate: "toString" }];
+    const bad: unknown[] = [{}, { overlayDelayMs: 30001 }, { overlayDelayMs: -1 }, { overlayDelayMs: 2.5 },
+      { streamMode: "composed" }, { overlayDelayMs: 4500, extra: 1 }, "{not json"];
     let checked = 0;
     for (const body of bad) {
       expect((await put(o.orgId, body)).status, JSON.stringify(body)).toBe(400);
@@ -170,13 +168,13 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     }
     expect(checked).toBe(bad.length);
     expect(await rowsOf(o.orgId), "nothing written by any of them").toBe(0);
-    expect((await put(o.orgId, { overlayTemplate: "bug", overlayDelayMs: 30000 })).status, "the positive pair: the bound itself").toBe(200);
+    expect((await put(o.orgId, { overlayDelayMs: 30000 })).status, "the positive pair: the bound itself").toBe(200);
   });
 
   it("the door before the body: a viewer's MALFORMED body is 403, a non-member's 401 — never the 400 the owner gets for it (counted)", async () => {
     const o = await organiser();
     const viewerId = await memberOf(o.orgId, "viewer");
-    const bad: unknown[] = [{}, { overlayDelayMs: "no" }, { overlayTemplate: "bug", extra: 1 }, "{not json"];
+    const bad: unknown[] = [{}, { overlayDelayMs: "no" }, { overlayDelayMs: 4500, extra: 1 }, "{not json"];
     let checked = 0;
     for (const body of bad) {
       authState.userId = viewerId;
@@ -196,12 +194,12 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     const foreign = await organiser();               // signs in as ANOTHER org's owner
     expect(foreign.orgId).not.toBe(o.orgId);
     expect((await get(o.orgId)).status).toBe(401);
-    expect((await put(o.orgId, { overlayTemplate: "bug" })).status).toBe(401);
+    expect((await put(o.orgId, { overlayDelayMs: 4500 })).status).toBe(401);
     expect(await rowsOf(o.orgId)).toBe(0);
-    expect((await put(foreign.orgId, { overlayTemplate: "bug" })).status, "the foreign owner writes ITS OWN org").toBe(200);
+    expect((await put(foreign.orgId, { overlayDelayMs: 4500 })).status, "the foreign owner writes ITS OWN org").toBe(200);
     expect(await orgStreamDefaultsOf(o.orgId), "…and this org's defaults are untouched").toEqual(NONE);
     expect((await get("not-a-uuid")).status).toBe(404);
-    expect((await put("not-a-uuid", { overlayTemplate: "bug" })).status).toBe(404);
+    expect((await put("not-a-uuid", { overlayDelayMs: 4500 })).status).toBe(404);
   });
 
   it("an API key — even a manage-scoped one — is refused (403, the route ban) for the read and the write, and writes nothing", async () => {
@@ -214,7 +212,7 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
     }
     const { secret } = await createApiKey(o.auth, { name: "integration", scopes: ["manage"] });
     const auth = { authorization: `Bearer ${secret}` };
-    for (const res of [await get(o.orgId, auth), await put(o.orgId, { overlayTemplate: "bug" }, auth)]) {
+    for (const res of [await get(o.orgId, auth), await put(o.orgId, { overlayDelayMs: 4500 }, auth)]) {
       expect(res.status).toBe(403);
       expect(((await res.json()) as Envelope).error?.message).toMatch(/^API keys cannot access this endpoint/);
     }
@@ -223,7 +221,7 @@ describe.skipIf(!HAS_DB)("GET/PUT /orgs/{id}/stream-defaults — the route", () 
 });
 
 describe("the route is documented and never key-reachable (no DB)", () => {
-  it("GET and PUT /orgs/{id}/stream-defaults are in the OpenAPI document with { overlayTemplate, overlayDelayMs } and in NEVER_KEY_ROUTES", () => {
+  it("GET and PUT /orgs/{id}/stream-defaults are in the OpenAPI document with { overlayDelayMs } and in NEVER_KEY_ROUTES", () => {
     const doc = buildOpenApiDocument() as unknown as {
       paths: Record<string, Record<string, {
         requestBody?: { content: { "application/json": { schema: { properties: Record<string, unknown> } } } };
@@ -234,7 +232,7 @@ describe("the route is documented and never key-reachable (no DB)", () => {
     expect(path?.get, "GET documented").toBeDefined();
     expect(path?.put, "PUT documented").toBeDefined();
     const props = path!.put!.requestBody!.content["application/json"].schema.properties;
-    expect(Object.keys(props).sort()).toEqual(["overlayDelayMs", "overlayTemplate"]);
+    expect(Object.keys(props).sort()).toEqual(["overlayDelayMs"]);
     expect(Object.keys(path!.put!.responses)).toEqual(expect.arrayContaining(["200", "400", "402", "403"]));
     expect(NEVER_KEY_ROUTES).toEqual(expect.arrayContaining(["GET /orgs/:id/stream-defaults", "PUT /orgs/:id/stream-defaults"]));
   });

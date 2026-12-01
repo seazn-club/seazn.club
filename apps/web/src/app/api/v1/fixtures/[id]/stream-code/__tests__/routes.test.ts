@@ -64,7 +64,7 @@ afterAll(async () => {
 const BASE = "https://test.local/api/v1";
 /** R2006: the three score preferences, never chosen — each `null` ("the default") — and the row's revision after the
  *  write (PR #989 confirm N1: a number on every answer; its ORDER is pinned where it is the point). */
-const NO_PREFS = { streamMode: null, overlayTemplate: null, overlayDelayMs: null, revision: expect.any(Number) as number } as const;
+const NO_PREFS = { streamMode: null, overlayDelayMs: null, revision: expect.any(Number) as number } as const;
 
 interface Envelope<T = unknown> {
   ok: boolean;
@@ -211,7 +211,7 @@ describe.skipIf(!HAS_DB)("PUT …/stream-settings over HTTP", () => {
       expect(r.status, JSON.stringify(body)).toBe(400);
       expect(r.body.error?.code, JSON.stringify(body)).toBe("VALIDATION");
       // The refine's own sentence rides the 400's `issues` (v1's ZodError branch): the one thing that tells the refine from any other layer.
-      if (Object.keys(body).length === 0) expect(JSON.stringify(r.body.error?.issues), "{} is refused by the schema's own sentence").toContain("targetId, autoStream, streamMode, overlayTemplate or overlayDelayMs is required");
+      if (Object.keys(body).length === 0) expect(JSON.stringify(r.body.error?.issues), "{} is refused by the schema's own sentence").toContain("targetId, autoStream, streamMode or overlayDelayMs is required");
       checked++;
     }
     expect(checked).toBe(4);
@@ -262,9 +262,9 @@ describe.skipIf(!HAS_DB)("PUT …/stream-settings over HTTP", () => {
 // R2006 (owner ruling 2026-10-19, "Option C"): the three score preferences ride the same PUT, each written only when the
 // body names it. Expected values are the brief's (task R2006, "Route" + P1), never read back from the writer.
 describe.skipIf(!HAS_DB)("PUT …/stream-settings: the score preferences (R2006)", () => {
-  type Row = { stream_mode: string | null; overlay_template: string | null; overlay_delay_ms: number | null; target_id: string | null; target_chosen: boolean; auto_stream: boolean };
+  type Row = { stream_mode: string | null; overlay_delay_ms: number | null; target_id: string | null; target_chosen: boolean; auto_stream: boolean };
   const rowOf = async (fixtureId: string): Promise<Row | undefined> =>
-    (await sql<Row[]>`select stream_mode, overlay_template, overlay_delay_ms, target_id, target_chosen, auto_stream
+    (await sql<Row[]>`select stream_mode, overlay_delay_ms, target_id, target_chosen, auto_stream
                         from fixture_stream_settings where fixture_id = ${fixtureId}`)[0];
   const putOk = async (fixtureId: string, body: unknown): Promise<StreamSettings> => {
     const r = await read<StreamSettings>(await settingsRaw(fixtureId, body));
@@ -295,30 +295,6 @@ describe.skipIf(!HAS_DB)("PUT …/stream-settings: the score preferences (R2006)
     }
     expect(checked).toBe(4);
     expect(await rowOf(o.fixtureId), "no row was written").toBeUndefined();
-  });
-
-  it("overlayTemplate (P1): 'bug' persists and the answer says 'bug'; alone it passes the refine; absent leaves it; null resets; the pick is never touched", async () => {
-    const o = await organiser();
-    const target = await createStreamTarget(o.auth, o.auth.orgId, { kind: "youtube", label: "Court", streamKey: `k-${randomUUID().slice(0, 8)}` });
-    await putOk(o.fixtureId, { targetId: target.id });
-    expect((await putOk(o.fixtureId, { overlayTemplate: "bug" })).overlayTemplate).toBe("bug");
-    const after = (await rowOf(o.fixtureId))!;
-    expect(after.overlay_template).toBe("bug");
-    expect({ target: after.target_id, chosen: after.target_chosen }, "a template write never moves the pick").toEqual({ target: target.id, chosen: true });
-    expect((await putOk(o.fixtureId, { autoStream: true })).overlayTemplate, "absent leaves it").toBe("bug");
-    expect((await putOk(o.fixtureId, { overlayTemplate: null })).overlayTemplate, "null resets to the sport default").toBeNull();
-    expect((await rowOf(o.fixtureId))!.overlay_template).toBeNull();
-  });
-
-  it("overlayTemplate the sport is not offered ('nope') is a 400 naming why, documented, and writes nothing — not even the other fields of the same body", async () => {
-    const o = await organiser();
-    await putOk(o.fixtureId, { overlayTemplate: "bug", overlayDelayMs: 1200 });
-    const refused = await read(await settingsRaw(o.fixtureId, { overlayTemplate: "nope", overlayDelayMs: 4000, streamMode: "passthrough" }));
-    expect(refused.status).toBe(400);
-    expect(refused.body.error?.message).toBe("overlay template not available for this fixture");
-    expect(documented("/fixtures/{id}/stream-settings", "put")).toContain("400");
-    const row = (await rowOf(o.fixtureId))!;
-    expect({ t: row.overlay_template, d: row.overlay_delay_ms, m: row.stream_mode }, "the whole body rolled back").toEqual({ t: "bug", d: 1200, m: null });
   });
 
   it("streamMode: 'passthrough' (Camera only) and 'composed' (Add the score back) persist; null resets; absent leaves it; an unknown mode is a 400", async () => {

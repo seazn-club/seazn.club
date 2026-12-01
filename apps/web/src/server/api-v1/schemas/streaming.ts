@@ -85,7 +85,6 @@ export const CreateStreamSession = z
   .object({
     mode: StreamMode,
     targetId: z.string().uuid(),
-    themeId: z.string().min(1).max(40).optional(),
     overlayDelayMs: OverlayDelayOverrideMs.nullable().optional(),
   })
   .strict();
@@ -145,9 +144,9 @@ export const StreamSessionCurrent = z
     id: z.string(),
     fixtureId: z.string(),
     mode: StreamMode,
-    /** R2006: a COMPOSED session's own score style and timing, as its create copied them (V410's `theme_id` — null is
-     *  the sport's default, resolved by the reader — and `overlay_delay_ms`). Null for passthrough. The panel shows these
-     *  read-only while the session runs: a running session never moves, whatever the settings say since. */
+    /** A COMPOSED session's own timing, as its create copied it (`overlay_delay_ms`). Null for passthrough. `themeId` is
+     *  ALWAYS null since the template choice was retired (per-sport overlay T7, R26) — the key stays because the phone app
+     *  and the seazn-hosted session read this shape; dropping it is theirs to agree. */
     overlay: z.object({ themeId: z.string().nullable(), delayMs: z.number().int().min(0) }).strict().nullable(),
     state: StreamSessionState,
     desiredState: z.enum(["live", "ending"]),
@@ -263,23 +262,21 @@ export type CourtStreamSwitch = z.infer<typeof CourtStreamSwitch>;
  *  pick or start Seazn (422 seazn_unavailable); a live Seazn stream, its recordings and its replays are untouched. */
 export const PutSeaznHosted = z.object({ offered: z.boolean() }).strict();
 export type PutSeaznHosted = z.infer<typeof PutSeaznHosted>;
-/** Task 38 (V558): PUT /orgs/{id}/stream-defaults — the club's default Score style and Score timing, each written only when the body
- *  names it. `overlayTemplate` — a template id the registry serves now (a retired or unknown one is a 400 and writes nothing); null
- *  clears it (the sport's own default). `overlayDelayMs` — whole ms, 0-30000 (V462's check; the same bound as the match's own); null
- *  clears it (the server's default), 0 is a real value. A new stream copies the chain match ?? club ?? default at its start; a stream
- *  already running never moves, and a COURT stream takes the club's style but never its timing. */
+/** Task 38 (V558): PUT /orgs/{id}/stream-defaults — the club's default Score timing, written only when the body names it
+ *  (the default STYLE went with the template choice, per-sport overlay T7). `overlayDelayMs` — whole ms, 0-30000 (V462's check; the
+ *  same bound as the match's own); null clears it (the server's default), 0 is a real value. A new stream copies the chain
+ *  match ?? club ?? default at its start; a stream already running never moves, and a COURT stream never takes the club's timing. T7b
+ *  removes the route. */
 export const PutOrgStreamDefaults = z
   .object({
-    overlayTemplate: z.string().min(1).max(40).nullable().optional(),
     overlayDelayMs: OverlayDelayOverrideMs.nullable().optional(),
   })
   .strict()
-  .refine((b) => b.overlayTemplate !== undefined || b.overlayDelayMs !== undefined, { message: "overlayTemplate or overlayDelayMs is required" });
+  .refine((b) => b.overlayDelayMs !== undefined, { message: "overlayDelayMs is required" });
 export type PutOrgStreamDefaults = z.infer<typeof PutOrgStreamDefaults>;
-/** The answer: the two defaults as stored (`null` = the club sets none, never the resolved value) and the row's `revision` (null with no row). */
+/** The answer: the default as stored (`null` = the club sets none, never the resolved value) and the row's `revision` (null with no row). */
 export const OrgStreamDefaults = z
   .object({
-    overlayTemplate: z.string().nullable(),
     overlayDelayMs: z.number().int().nullable(),
     revision: z.number().int().nullable(),
   })
@@ -290,36 +287,31 @@ export type SeaznHosted = z.infer<typeof SeaznHosted>;
 /** §6.7.3 / §8.1 (plan T3): the fixture's stream settings. `targetId` is the destination pre-pick (PR-1; `null` clears it) and
  *  `autoStream` is the automatic-streaming switch (PR-2, W7). Either or both, at least one: a PUT writes only the fields it
  *  names, so the panel's PR-1 body `{ targetId }` still leaves the switch alone and `{ autoStream }` leaves the pick alone. */
-/** R2006 (owner ruling 2026-10-19, "Option C"): three more preferences, each written only when the body names it.
+/** R2006 (owner ruling 2026-10-19, "Option C"): two more preferences, each written only when the body names it.
  *  `streamMode` — null resets to the default (the score whenever the deployment can run it), `passthrough` is "Camera
- *  only", `composed` is "Add the score back"; every start path reads it (V466). `overlayTemplate` — null resets to the
- *  sport's default; an id the fixture's sport is not offered is a 400 and writes nothing; 40 matches
- *  `CreateStreamSession.themeId`. `overlayDelayMs` — whole ms, 0–30000 (V462's check; lib/stream-settings.ts
- *  `OVERLAY_DELAY_MAX_MS`), null resets to the server's default and 0 is a real override. */
+ *  only", `composed` is "Add the score back"; every start path reads it (V466). `overlayDelayMs` — whole ms, 0–30000
+ *  (V462's check; lib/stream-settings.ts `OVERLAY_DELAY_MAX_MS`), null resets to the server's default and 0 is a real
+ *  override. (There is no style preference: a sport has one design, per-sport overlay T7.) */
 export const PutStreamSettings = z
   .object({
     targetId: z.string().uuid().nullable().optional(),
     autoStream: z.boolean().optional(),
     streamMode: StreamMode.nullable().optional(),
-    overlayTemplate: z.string().min(1).max(40).nullable().optional(),
     overlayDelayMs: OverlayDelayOverrideMs.nullable().optional(),
   })
   .strict()
   .refine(
-    (b) =>
-      b.targetId !== undefined || b.autoStream !== undefined || b.streamMode !== undefined ||
-      b.overlayTemplate !== undefined || b.overlayDelayMs !== undefined,
-    { message: "targetId, autoStream, streamMode, overlayTemplate or overlayDelayMs is required" },
+    (b) => b.targetId !== undefined || b.autoStream !== undefined || b.streamMode !== undefined || b.overlayDelayMs !== undefined,
+    { message: "targetId, autoStream, streamMode or overlayDelayMs is required" },
   );
 export type PutStreamSettings = z.infer<typeof PutStreamSettings>;
 /** The answer: `targetId` is the SAVED choice (`null` when none was chosen or it was cleared); `autoStream` the switch.
- *  R2006: the three stored preferences as stored — `null` is "the default" for each (never the resolved value). */
+ *  R2006: the two stored preferences as stored — `null` is "the default" for each (never the resolved value). */
 export const StreamSettings = z
   .object({
     targetId: z.string().uuid().nullable(),
     autoStream: z.boolean(),
     streamMode: StreamMode.nullable(),
-    overlayTemplate: z.string().nullable(),
     overlayDelayMs: z.number().int().nullable(),
     // PR #989 confirm N1: the row's revision after this write — a counter every write bumps (V466), so later writes to
     // one fixture's settings always answer higher and a reader orders two answers (or an answer and a page read) by it.

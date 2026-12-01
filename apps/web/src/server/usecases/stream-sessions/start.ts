@@ -183,7 +183,7 @@ export async function createSession(
     fixtureId,
     {
       targetId, startCause: "organiser", phone: phone?.standing ?? "unpaired", mode: body.mode,
-      themeId: body.themeId ?? null, overlayDelayMs: body.overlayDelayMs,
+      overlayDelayMs: body.overlayDelayMs,
       ...(courtLinkId === null ? {} : { courtLinkId }),
     },
     deps,
@@ -245,7 +245,6 @@ export async function startBroadcast(
      *  panel showed; the phone's start and the automatic start read the fixture's stored choice (stream-codes.ts
      *  `startModeFor`). */
     mode: CreateStreamSession["mode"];
-    themeId?: string | null;
     /** PR #989 review m2: the organiser's Go live states the timing its panel showed (null: the server's default).
      *  Absent — the phone's start, the automatic start — the fixture's stored timing. Composed only. */
     overlayDelayMs?: number | null;
@@ -267,7 +266,7 @@ export async function startBroadcast(
   // the caller resolved, like any destination — passthrough, whose camera input becomes the output; the composed coercion is gone.
   const target = await isSeaznTarget(sql, orgId, opts.targetId);
   const seazn = target.seazn;
-  const body = { mode: opts.mode, targetId: opts.targetId, themeId: opts.themeId ?? null, overlayDelayMs: opts.overlayDelayMs };
+  const body = { mode: opts.mode, targetId: opts.targetId, overlayDelayMs: opts.overlayDelayMs };
   // R2001: can this deployment run a composed session at all (drivers.ts `composedUnavailable()`, the ONE authority the
   // organiser UI reads too)? Read ONCE, here, and handed to every `admit` below. Asked only for a composed start — a
   // passthrough start reads no new fact and its path is unchanged.
@@ -523,15 +522,12 @@ export async function startBroadcast(
     // Both race backstops (the fixture's and the destination's partial unique index) are mapped on the transaction
     // BOUNDARY below, never in a catch here: Note 4.
     const [s] = await tx<{ id: string }[]>`
-      insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, theme_id, max_duration_minutes, created_by,
+      insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, max_duration_minutes, created_by,
                                            storage_minutes_at_admission, reserved_minutes, destination_kind,
                                            sport_key, competition_id, division_id, fixture_scheduled_at,
                                            venue_id, venue_address, org_timezone, entitlement_via_override,
                                            start_cause, code_id, pairing_id, court_link_id, overlay_delay_ms, api_backed, youtube_broadcast_id)
       select ${fixtureId}, ${orgId}, ${body.mode}, 'requested', ${body.targetId},
-             -- R2004 decision 7: the organiser's template CHOICE is copied, never resolved here (a retired id still reads,
-             -- then resolves at every reader); a themeId the create names wins. The running session never moves with it.
-             coalesce(${body.themeId ?? null}::text, st.overlay_template, od.overlay_template),
              ${MAX_DURATION_MINUTES}, ${actorUserId},
              ${usage.totalStorageMinutes}, ${reservationMinutes(body.mode, MAX_DURATION_MINUTES)}, (select kind from org_stream_targets where id = ${body.targetId}),
              d.sport_key, d.competition_id, f.division_id, f.scheduled_at,
@@ -543,8 +539,7 @@ export async function startBroadcast(
              -- organiser's Go live streams the timing its panel showed even while that timing's own save is in flight.
              -- Court stream device check 3 (D1): the default is a court session's own (0 ms), every other session's 3.1 s.
              -- Task 38 (V558): between the match's own and the default sits the CLUB's timing (org_stream_defaults) - for a MATCH
-             -- stream only: a court session ignores it and keeps its own default (owner, 2026-11-24). The style above takes the club's
-             -- for courts too.
+             -- stream only: a court session ignores it and keeps its own default (owner, 2026-11-24).
              ${body.mode !== "composed"
                ? sql`0`
                : body.overlayDelayMs === undefined
@@ -558,7 +553,7 @@ export async function startBroadcast(
         join organizations o on o.id = ${orgId}
         left join courts c on c.id = f.court_id          -- a fixture with no court leaves venue_* null
         left join venues v on v.id = c.venue_id
-        left join fixture_stream_settings st on st.fixture_id = f.id   -- R2004: the fixture's stored overlay choices
+        left join fixture_stream_settings st on st.fixture_id = f.id   -- R2004: the fixture's stored Score timing (T7b removes it)
         left join org_stream_defaults od on od.org_id = ${orgId}       -- Task 38: the club's (a club with no row sets nothing)
        where f.id = ${fixtureId}
       returning id`;

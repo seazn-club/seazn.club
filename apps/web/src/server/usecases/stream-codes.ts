@@ -10,7 +10,7 @@ import { sql, type Tx } from "@/lib/db";
 import { requireFeature } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
 import { SEAZN_UNAVAILABLE, resolveStreamTarget, type SavedStreamTarget, type StreamTargetSource } from "@/lib/stream-destinations";
-import { STAGE_A_START_MODE, isPickableTemplate, type StreamPrefsRead } from "@/lib/stream-settings";
+import { STAGE_A_START_MODE, type StreamPrefsRead } from "@/lib/stream-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { CaptureRefusalError, codeEnded } from "@/server/api-v1/capture-http";
 import type { PutStreamSettings, StreamCodeShown, StreamMode, StreamSettings } from "@/server/api-v1/schemas";
@@ -468,29 +468,26 @@ export async function resolveAnyStreamCode(
  */
 export async function saveStreamSettings(auth: AuthCtx, fixtureId: string, body: PutStreamSettings): Promise<StreamSettings> {
   requireSessionEditor(auth);
-  const { sportKey } = await fixtureOf(auth, fixtureId);
+  await fixtureOf(auth, fixtureId); // the 404 for another org's fixture, before anything is written
   const a = { orgId: auth.orgId, fixtureId, updatedBy: auth.userId };
   return sql.begin(async (tx) => {
     if (body.targetId !== undefined) await writeStreamSettings(tx, { ...a, targetId: body.targetId });
     if (body.autoStream !== undefined) await writeAutoStream(tx, { ...a, autoStream: body.autoStream });
-    // R2006: each preference has its own writer, as each field above does. A refused template throws inside this
-    // transaction, so a body that also named other fields writes none of them.
+    // R2006: each preference has its own writer, as each field above does.
     if (body.streamMode !== undefined) await writeStreamMode(tx, { ...a, streamMode: body.streamMode });
-    if (body.overlayTemplate !== undefined) await writeOverlayTemplate(tx, { ...a, sportKey, overlayTemplate: body.overlayTemplate });
     if (body.overlayDelayMs !== undefined) await writeOverlayDelay(tx, { ...a, overlayDelayMs: body.overlayDelayMs });
     const [row] = await tx<{
       target_id: string | null; target_chosen: boolean; auto_stream: boolean;
-      stream_mode: StreamMode | null; overlay_template: string | null; overlay_delay_ms: number | null; revision: number;
+      stream_mode: StreamMode | null; overlay_delay_ms: number | null; revision: number;
     }[]>`
-      select target_id, target_chosen, auto_stream, stream_mode, overlay_template, overlay_delay_ms, revision::float8 as revision
+      select target_id, target_chosen, auto_stream, stream_mode, overlay_delay_ms, revision::float8 as revision
         from fixture_stream_settings where fixture_id = ${fixtureId}`;
     // No row only for a body that named nothing (the route's schema refuses that): the defaults, with nothing written.
-    if (row === undefined) return { targetId: null, autoStream: false, streamMode: null, overlayTemplate: null, overlayDelayMs: null, revision: null };
+    if (row === undefined) return { targetId: null, autoStream: false, streamMode: null, overlayDelayMs: null, revision: null };
     return {
       targetId: row.target_chosen ? row.target_id : null,
       autoStream: row.auto_stream,
       streamMode: row.stream_mode,
-      overlayTemplate: row.overlay_template,
       overlayDelayMs: row.overlay_delay_ms,
       revision: row.revision,
     };
@@ -581,23 +578,6 @@ export async function writeStreamMode(
            revision = fixture_stream_settings.revision + 1`;
 }
 
-/** R2006 (V462's `overlay_template`, R2004's reader): the one writer of the organiser's score style. An id this fixture's
- *  sport is not offered NOW (unknown, retired or sport-unsuitable — lib/stream-settings.ts `isPickableTemplate`) is
- *  refused 400 before the write; `null` resets to the sport's default. The same upsert shape as `writeStreamMode`. */
-export async function writeOverlayTemplate(
-  tx: Tx, a: { orgId: string; fixtureId: string; sportKey: string; overlayTemplate: string | null; updatedBy: string | null },
-): Promise<void> {
-  if (a.overlayTemplate !== null && !isPickableTemplate(a.overlayTemplate, a.sportKey)) {
-    throw new HttpError(400, "overlay template not available for this fixture");
-  }
-  await tx`
-    insert into fixture_stream_settings (fixture_id, org_id, overlay_template, updated_by, updated_at, revision)
-    values (${a.fixtureId}, ${a.orgId}, ${a.overlayTemplate}, ${a.updatedBy}, now(), 1)
-    on conflict (fixture_id) do update
-       set overlay_template = excluded.overlay_template, updated_by = excluded.updated_by, updated_at = now(),
-           revision = fixture_stream_settings.revision + 1`;
-}
-
 /** R2006 (V462's `overlay_delay_ms`): the one writer of the organiser's Score timing. `null` resets to the server's
  *  default (config.ts `RELAY_OVERLAY_DELAY_DEFAULT_MS`); `0` is a real override and is stored as 0. The bound is the
  *  schema's and the column's. A composed create copies the effective value into its session, so a session already running
@@ -628,11 +608,11 @@ export function startModeFor(): StreamMode {
  *  row's `revision` (lib/stream-settings.ts `StreamPrefsRead`), the same number a PUT answer carries. */
 export async function streamPrefsOf(orgId: string, fixtureIds: readonly string[]): Promise<Record<string, StreamPrefsRead>> {
   if (fixtureIds.length === 0) return {};
-  const rows = await sql<{ fixture_id: string; stream_mode: StreamMode | null; overlay_template: string | null; overlay_delay_ms: number | null; revision: number }[]>`
-    select fixture_id, stream_mode, overlay_template, overlay_delay_ms, revision::float8 as revision from fixture_stream_settings
+  const rows = await sql<{ fixture_id: string; stream_mode: StreamMode | null; overlay_delay_ms: number | null; revision: number }[]>`
+    select fixture_id, stream_mode, overlay_delay_ms, revision::float8 as revision from fixture_stream_settings
      where org_id = ${orgId} and fixture_id in ${sql([...fixtureIds])}`;
   return Object.fromEntries(
-    rows.map((r) => [r.fixture_id, { streamMode: r.stream_mode, overlayTemplate: r.overlay_template, overlayDelayMs: r.overlay_delay_ms, revision: r.revision }]),
+    rows.map((r) => [r.fixture_id, { streamMode: r.stream_mode, overlayDelayMs: r.overlay_delay_ms, revision: r.revision }]),
   );
 }
 

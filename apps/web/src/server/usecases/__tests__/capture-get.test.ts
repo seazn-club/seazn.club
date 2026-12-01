@@ -1,22 +1,20 @@
 // Capture QR v2 §6.3.1 / §6.4 (T8a) — the phone's descriptor, `getCode`, DB-backed through the REAL code (minted by
 // `ensureStreamCode`), the REAL organiser start (W5, the pre-pick) and FAKE drivers. Every expected value is read from
-// its §6.4 SOURCE — the fixture and org rows, the four ui.json dictionaries, config.ts's declarations, the theme
-// registry, the stored ingest values — never from the module under test.
+// its §6.4 SOURCE — the fixture and org rows, the four ui.json dictionaries, config.ts's declarations, the
+// stored ingest values — never from the module under test.
 //
 // The §6.3.1 decision, one case per bullet: the latest session decides the shape; `cred` only to the phone that is the
 // session's current phone; an ended session that reached warming answers its wire `endReason`; everything else waits.
 // Then each field from its source, the R7 length fit, the 503s, the served counter and C1b both directions through the
 // REAL reissue.
 //
-// "Another sport": the descriptor reads a sport in ONE place — the overlay theme a sport opens on (defaultTemplateFor). Since the
-// per-sport overlay T1 every sport opens on the bug; the cricket case pins that row; nothing else here varies by sport, so the rest
-// runs on the generic rig.
+// "Another sport": the descriptor reads no sport. Since per-sport overlay T7 a sport has ONE design, so the phone's page names no
+// style; the cricket case pins that its url is the generic one's shape, and the rest runs on the generic rig.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { sql } from "@/lib/db";
-import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { CaptureRefusalError } from "@/server/api-v1/capture-http";
 import { CaptureBeat, CaptureDescriptor } from "@/server/api-v1/capture-schemas";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
@@ -98,9 +96,9 @@ async function activeCodeId(fixtureId: string): Promise<string> {
   return k!.id;
 }
 /** Stage A (Global Constraints): the phone's overlay URL, typed from the plan — `host=phone` and the CODE's phone key, never the OBS key. */
-async function phoneUrl(r: CaptureRig, style: string): Promise<string> {
+async function phoneUrl(r: CaptureRig): Promise<string> {
   const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: await activeCodeId(r.fixtureId) });
-  return `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${style}&host=phone&key=${encodeURIComponent(key!)}`;
+  return `${ORIGIN}/overlay/fixtures/${r.fixtureId}?host=phone&key=${encodeURIComponent(key!)}`;
 }
 const get = (r: CaptureRig, phone: string | null, code = r.code, tok = r.tok) => getCode(code, tok, { slot: 0, phone }, r.deps, r.now());
 const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
@@ -111,7 +109,7 @@ async function expectedWaiting(r: CaptureRig, o: { label: string; pollSeconds: n
   return {
     code: r.code, label: o.label, venueTimezone: "UTC", pollSeconds: o.pollSeconds, autoAllowed: false,
     destinationName: o.destinationName,
-    overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")),
+    overlayUrl: await phoneUrl(r),
     scoreSource: "phone",
     heartbeatUrl: `${ORIGIN}/api/v1/capture/codes/${r.code}/beats`,
     startUrl: `${ORIGIN}/api/v1/capture/codes/${r.code}/start`,
@@ -305,11 +303,11 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
   });
 
   // Stage A (plan Task 2, decision 21): the phone draws the score. Expected values are the plan's Global Constraints, typed
-  // here: wire words "phone" | "server", and the phone's url `{origin}/overlay/fixtures/{id}?style={theme}&host=phone&key={phone key}`.
+  // here: wire words "phone" | "server", and the phone's url `{origin}/overlay/fixtures/{id}?host=phone&key={phone key}` (no style: a sport has one design).
   it("waiting answer says phone with a host=phone url: the code's phone key, never the OBS key; null without AUTH_SECRET or without streaming.overlay (W18)", async () => {
     const r = await captureRig();
     const body = await get(r, null);
-    expect(body).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+    expect(body).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r) });
     const params = new URL(body.overlayUrl!).searchParams;
     expect(params.get("host")).toBe("phone");
     expect(params.get("key"), "never the OBS key").not.toBe(overlayKeyFor(r.fixtureId));
@@ -320,15 +318,13 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(await get(r, null), "no streaming.overlay: no url").toMatchObject({ overlayUrl: null, scoreSource: "phone" });
   });
 
-  it("live session says phone: scoreSource phone, scoreUpdates realtime, the phone url on the session's own theme", async () => {
+  it("live session says phone: scoreSource phone, scoreUpdates realtime, the phone url", async () => {
     const r = await captureRig();
     const mine = phoneId("mine");
     const sid = await r.start(mine);
     await moveTo(sid, "live");
-    // T1: one storable style — the session's own theme cannot differ from the default here; T7 deletes this half.
-    await sql`update fixture_stream_sessions set theme_id = 'bug' where id = ${sid}`;
     const body = await get(r, mine);
-    expect(body).toMatchObject({ state: "live", scoreSource: "phone", scoreUpdates: "realtime", overlayUrl: await phoneUrl(r, "bug") });
+    expect(body).toMatchObject({ state: "live", scoreSource: "phone", scoreUpdates: "realtime", overlayUrl: await phoneUrl(r) });
     expect(CaptureDescriptor.parse(body)).toEqual(body);
     setEnv("AUTH_SECRET", undefined);
     expect(await get(r, mine), "no signing secret: still the phone, no url").toMatchObject({ state: "live", scoreSource: "phone", overlayUrl: null, scoreUpdates: "realtime" });
@@ -344,7 +340,7 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     const body = await get(r, mine);
     expect(body).toMatchObject({
       state: "live", scoreSource: "server", scoreUpdates: "realtime",
-      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}&key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`,
+      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?key=${encodeURIComponent(overlayKeyFor(r.fixtureId)!)}`,
     });
     expect(CaptureDescriptor.parse(body)).toEqual(body);
     // Fold-in (Task 6): with no signing secret the composed session still says server — no key, so the base page, and the
@@ -352,12 +348,12 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     setEnv("AUTH_SECRET", undefined);
     expect(await get(r, mine), "no signing secret: still server, the keyless page, polled").toMatchObject({
       state: "live", scoreSource: "server", scoreUpdates: "polled",
-      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}?style=${defaultTemplateFor("generic")}`,
+      overlayUrl: `${ORIGIN}/overlay/fixtures/${r.fixtureId}`,
     });
     setEnv("AUTH_SECRET", "capture-get-test-secret");
     // Ended before warming (no session shape): the answer is about the next start, the camera's.
     await moveTo(sessionId, "failed", { fail: "ingest_timeout", warmingAt: null });
-    expect(await get(r, mine)).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r, defaultTemplateFor("generic")) });
+    expect(await get(r, mine)).toMatchObject({ state: "waiting", scoreSource: "phone", overlayUrl: await phoneUrl(r) });
   });
 
   // Fold-in (Task 2 review, deferred to Task 6): an `over` beat answer is ABOUT the ended session it names, so it names that
@@ -411,51 +407,14 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     }
   });
 
-  // T1 (the plan's ruling: every sport opens on the bug), typed here: the cricket fixture's whole phone url, on the bug.
-  it("ANOTHER SPORT (T1): a cricket fixture's overlay opens on the bug, as every sport's does", async () => {
-    expect(defaultTemplateFor("cricket"), "T1: cricket opens on the bug").toBe("bug");
-    expect(defaultTemplateFor("generic"), "T1: so does the generic sport").toBe("bug");
+  // Per-sport overlay T7: a sport has ONE design, so the phone's page names no style and the descriptor reads no sport at all.
+  // The cricket fixture's whole phone url is the generic one's shape: the page, `host=phone` and the code's phone key (R31's
+  // phone key UI is unchanged) — and nothing between them.
+  it("ANOTHER SPORT: a cricket fixture's phone url is the same shape as every sport's — host=phone and the code's key, no style", async () => {
     const r = await captureRig({ sport: "cricket" });
-    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, "bug"));
-  });
-
-  // R2004 change 7 (review m10): the descriptor's overlayUrl resolves the fixture's STORED template choice
-  // (fixture_stream_settings.overlay_template) when no session has a copy of its own. The expected ids are the per-sport
-  // overlay T1 ruling (every sport opens on the bug, the one storable style), typed here — never read from the registry.
-  it("R2004 test 11 (T1): with no session the overlayUrl follows the STORED choice, resolved — cricket with no choice, 'bug', a retired id or cleared → style=bug; a session's own copy still wins", async () => {
-    const r = await captureRig({ sport: "cricket" });
-    const styleOf = async () => new URL((await get(r, null)).overlayUrl!).searchParams.get("style");
-    expect(await styleOf(), "no stored choice: cricket's default (T1: the bug)").toBe("bug");
-    await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_template) values (${r.fixtureId}, ${r.auth.orgId}, 'bug')
-              on conflict (fixture_id) do update set overlay_template = excluded.overlay_template`;
-    // T1: one storable style — a stored 'bug' cannot differ from the default here; T7 deletes this half.
-    expect((await get(r, null)).overlayUrl).toBe(await phoneUrl(r, "bug"));
-    await sql`update fixture_stream_settings set overlay_template = 'gone' where fixture_id = ${r.fixtureId}`;
-    expect(await styleOf(), "an id no registry holds resolves to the sport's default, never the raw id").toBe("bug");
-    await sql`update fixture_stream_settings set overlay_template = null where fixture_id = ${r.fixtureId}`;
-    expect(await styleOf(), "cleared: the default again").toBe("bug");
-    // A session's own copy (theme_id) is the running stream's choice and still wins over the stored one (a pre-T1 'bar').
-    // T1: one storable style — the stored 'bar' resolves to the bug too, so this win cannot differ; T7 deletes it.
-    await sql`update fixture_stream_settings set overlay_template = 'bar' where fixture_id = ${r.fixtureId}`;
-    const mine = phoneId("mine");
-    const sid = await r.start(mine);
-    await sql`update fixture_stream_sessions set theme_id = 'bug' where id = ${sid}`;
-    expect(new URL((await get(r, mine)).overlayUrl!).searchParams.get("style")).toBe("bug");
-  });
-
-  // T1 (per-sport overlay plan, I1): "bar" is gone from the registry, but a row written before T1 can still hold it — the
-  // settings row's choice or a running session's copy. Either still serves the phone its overlay: on the bug.
-  it("I1: a STORED 'bar' — the settings row's or a session's own copy — serves the phone style=bug; cricket with no choice opens on bug", async () => {
-    const r = await captureRig({ sport: "cricket" });
-    const styleOf = async (phone: string | null) => new URL((await get(r, phone)).overlayUrl!).searchParams.get("style");
-    expect(await styleOf(null), "no stored choice").toBe("bug");
-    await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_template) values (${r.fixtureId}, ${r.auth.orgId}, 'bar')
-              on conflict (fixture_id) do update set overlay_template = excluded.overlay_template`;
-    expect(await styleOf(null), "the settings row holds 'bar'").toBe("bug");
-    const mine = phoneId("mine");
-    const sid = await r.start(mine);
-    await sql`update fixture_stream_sessions set theme_id = 'bar' where id = ${sid}`;
-    expect(await styleOf(mine), "the session's copy holds 'bar'").toBe("bug");
+    const url = (await get(r, null)).overlayUrl!;
+    expect(url).toBe(await phoneUrl(r));
+    expect([...new URL(url).searchParams.keys()], "exactly the host and the key").toEqual(["host", "key"]);
   });
 
   // R2004: a composed session holds a programme input beside the camera; the phone's playbackUrl is the CAMERA's (its own
