@@ -320,6 +320,10 @@ test.describe("R57: the phone's sponsor logos download at the stream's start, ne
       expect(opened?.status(), "the phone door opens the page").toBe(200);
       const root = page.getByTestId("ovl-root");
       await expect(root, "the phone's page drew").toHaveCount(1, { timeout: LOAD_MS });
+      // The cards this test records are cricket's own design's (T6b step 5: `designs/cricket/sponsor-looks.tsx`, the same
+      // `ovl-sponsor-card` / `data-phase` / `img.ovl-sponsor-logo` contract as the legacy card, which is why the recorder
+      // above reads both). Without this the test would pass on whichever design drew — the seam proven by a fixture.
+      await expect(page.getByTestId("cricket-design"), "the page under test draws cricket's own design").toHaveCount(1, { timeout: LOAD_MS });
       // The channel, read off the page itself (no `page.route` here — see the header). No poll since T2: without a
       // channel nothing reaches the page after its first read. Required on a bridge build; otherwise declared.
       const joinUntil = Date.now() + LOAD_MS;
