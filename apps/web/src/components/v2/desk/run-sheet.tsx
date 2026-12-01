@@ -40,6 +40,7 @@ import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { bracketRoundLabel } from "@/components/v2/stages-panel";
 import type { MessageKey } from "@/lib/messages";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { resetFormOf } from "@/lib/reset-row";
 import type { VenueNoun } from "@/lib/venue";
 import { RunSheetRow } from "./run-sheet-row";
 import type { HoldState } from "@/server/relay/domain/session";
@@ -1170,7 +1171,10 @@ function roundDoneText(
   // W6 Task 14c: a stored void line is no match and no bye - it is not counted in "N byes" either. A round of void lines alone has no bye to
   // name, so it says what the line is ("No match"), never "0 byes".
   const rows = fixtures.filter((f) => !isStoredVoidLine(f)).length;
-  if (total === 0 && rows === 0) return msg("bracket.voidTile");
+  // W6 app PR B Task 11 (R24 pick 3): a round whose only line is the grand-final reset nobody owes says "Not needed", as its row does; any other round of void lines still says "No match".
+  if (total === 0 && rows === 0) {
+    return fixtures.length > 0 && fixtures.every((f) => resetFormOf(f) === "not_owed") ? msg("fixture.status.notNeeded") : msg("bracket.voidTile");
+  }
   return roundDoneWords(msgPlural, { done, total, rows });
 }
 

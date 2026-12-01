@@ -203,7 +203,11 @@ describe.runIf(HAS_DB)("W6 every public reader leaves a stored void line out", (
       createElement(Slideshow, { competitionId: "c1", title: "Cup", slides: [bracket!], backHref: "/", liveHref: "/x", labels: slideshowLabels("en") }),
     );
     const cards = (html.match(/class="absolute rounded-lg px-4 py-2/g) ?? []).length;
-    expect(cards, "the slide draws every line but the void one").toBe(all.length - voidIds.size);
+    // W6 app PR B Task 11: this division's grand-final reset is "if needed" (reset on, GF1 unplayed), which the slide draws as its own dashed tile (`slide-reset-if-needed`), not as an
+    // ordinary node card - so the lines on screen are the node cards plus that one tile. The positive pair: the tile is there (the reset is not silently dropped).
+    const ifNeededTiles = (html.match(/data-testid="slide-reset-if-needed"/g) ?? []).length;
+    expect(ifNeededTiles, "the reset's place is drawn once, as the 'If needed' tile").toBe(1);
+    expect(cards + ifNeededTiles, "the slide draws every line but the void one").toBe(all.length - voidIds.size);
 
     const stages = buildDrawModel(
       { stages: data.stages, pools: data.pools, fixtures: data.fixtures, entrantNames: Object.fromEntries(data.entrants.map((e) => [e.id, e.display_name])), poolText: (key) => key },

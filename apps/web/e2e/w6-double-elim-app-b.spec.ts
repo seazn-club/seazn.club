@@ -774,3 +774,116 @@ test.describe("X-DE-9 the reset control opens at reset if needed and locks once 
     await expectNoHorizontalScroll(page);
   });
 });
+
+// W6 double elimination, app PR B, Task 11 (X-DE-11; RB6-G6, G8; R24 picks 3 and 4). The grand-final reset is told by what its stored row holds: while GF1 has no result
+// it is "If needed" (a dashed tile in the organiser's, the public and the big-screen bracket, and a row reading "If needed" on the run sheet); once the winners' champion
+// wins GF1 it is not needed - the run sheet's row reads "Not needed" and every bracket REMOVES it (no tile, no Reset caption); once the losers' champion wins GF1 it is owed
+// and is an ordinary match everywhere. Driven in the browser over a real double elimination of four, the reset's three forms reached by playing it (never by writing a row).
+//
+// EXPECTED VALUES. The words are the dictionary's own (`say`), the forms are the rulebook's (the stored void line: abandoned, no outcome, nobody seated), read back from the
+// rows the product stored. The sequence matters: ONE division is read as "If needed" and then, after GF1, as "Not needed" - a page that drew one marker for both fails one.
+//
+// NOT RUN LOCALLY BY DEFAULT (AGENTS.md: e2e is CI's job); the covering specs are e2e/run-sheet.spec.ts, e2e/hub-knockout.spec.ts, e2e/mobile/organiser-console.spec.ts and
+// e2e/mobile/public-pages.spec.ts. The 320/768/1280 screen batch is the PR's, not this task's.
+test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\"", () => {
+  type Req = Parameters<typeof newCompetition>[0];
+  const surfaces = async (page: Page, request: Req, divisionId: string) => {
+    const path = await divisionPath(request, divisionId);
+    const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(path)!;
+    return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page };
+  };
+  /** The organiser's run sheet and bracket, then the public bracket, then the big-screen bracket slide: what each one says about the reset right now. */
+  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${s.path}?tab=fixtures`);
+    await dismissCookieBanner(page);
+    const row = page.locator(`[data-fixture-no="${resetNo}"]`).first();
+    await expect(row, "the reset has a row on the run sheet").toBeAttached({ timeout: STEP_MS });
+    const sheet = {
+      voidRow: await page.locator(`[data-testid="run-sheet-void"][data-fixture-no="${resetNo}"]`).count(),
+      rowText: ((await row.innerText()) ?? "").replace(/\s+/g, " "),
+      roundBars: (await page.getByTestId("run-sheet-round-bar").allInnerTexts()).map((t) => t.replace(/\s+/g, " ")),
+    };
+    const console_ = page.getByTestId("bracket-panel-de");
+    await expect(console_, "the organiser's bracket is on the page").toBeAttached({ timeout: STEP_MS });
+    const organiserBracket = {
+      ifNeeded: await console_.getByTestId("bracket-reset-if-needed").count(),
+      voidTile: await console_.getByTestId("bracket-void-tile").count(),
+      caption: await console_.getByText(say("bracket.reset"), { exact: true }).count(),
+    };
+    await page.goto(`${s.live}?tab=standings`);
+    const tree = page.locator('[data-bracket="double-elim"]');
+    await expect(tree, "the public bracket is on the page").toBeAttached({ timeout: STEP_MS });
+    const publicBracket = {
+      ifNeeded: await tree.getByTestId("bracket-reset-if-needed").count(),
+      caption: await tree.getByText(say("bracket.reset"), { exact: true }).count(),
+      treeWidth: await tree.locator("div.relative").first().evaluate((el) => (el as HTMLElement).getBoundingClientRect().width),
+    };
+    await page.goto(`${s.live}/present`);
+    await dismissCookieBanner(page);
+    let onSlide = false;
+    for (let i = 0; i < 14 && !onSlide; i++) {
+      await page.waitForTimeout(400);
+      onSlide = (await page.getByText(say("bracket.winners"), { exact: false }).count()) > 0;
+      if (!onSlide) await page.keyboard.press("ArrowRight");
+    }
+    expect(onSlide, "premise: the big screen has a bracket slide").toBe(true);
+    const slide = {
+      ifNeeded: await page.getByTestId("slide-reset-if-needed").count(),
+      caption: await page.getByText(say("bracket.reset"), { exact: true }).count(),
+    };
+    return { sheet, organiserBracket, publicBracket, slide };
+  }
+
+  test("if needed, then not needed: ONE division reads \"If needed\" before GF1 and \"Not needed\" after it, and every bracket removes the reset", async ({ page, request }) => {
+    test.setTimeout(budget(8, 80));
+    const { de, wb, gf } = await toGrandFinal(request, "T11 Sequence");
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
+    const s = await surfaces(page, request, de.divisionId);
+
+    const before = await read(page, s, reset.fixture_no);
+    expect(before.sheet.voidRow, "'if needed' is an ordinary row, not the muted void row").toBe(0);
+    expect(before.sheet.rowText, "the run sheet row reads 'If needed'").toContain(say("fixture.status.ifNeeded"));
+    expect(before.sheet.rowText, "and no longer 'Awaiting draw'").not.toContain(say("runsheet.sub.awaitingDraw"));
+    expect(before.sheet.roundBars.some((t) => t.includes(say("fixture.status.notNeeded"))), "no round bar says 'Not needed' yet").toBe(false);
+    expect([before.organiserBracket.ifNeeded, before.organiserBracket.voidTile, before.organiserBracket.caption], "the organiser's bracket: the dashed tile under the Reset caption").toEqual([1, 0, 1]);
+    expect([before.publicBracket.ifNeeded, before.publicBracket.caption], "the public bracket: the dashed card under the Reset caption").toEqual([1, 1]);
+    expect([before.slide.ifNeeded, before.slide.caption], "the big screen: the dashed tile under the Reset caption").toEqual([1, 1]);
+
+    await homeWins(request, gf.id, gf.home_entrant_id === wb); // the winners' champion wins GF1: the reset is not needed
+    const stored = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([stored.status, stored.outcome ?? null, stored.home_entrant_id, stored.away_entrant_id], "premise: the stored void line").toEqual(["abandoned", null, null, null]);
+
+    const after = await read(page, s, reset.fixture_no);
+    expect(after.sheet.voidRow, "the unneeded reset is the muted void row").toBe(1);
+    expect(after.sheet.rowText, "it reads 'Not needed'").toContain(say("fixture.status.notNeeded"));
+    expect(after.sheet.rowText, "never the draw-dead line's sentence").not.toContain(say("schedule.voidLine"));
+    expect(after.sheet.rowText, "never 'abandoned'").not.toMatch(/abandoned/i);
+    expect(after.sheet.roundBars.some((t) => t.includes(say("fixture.status.notNeeded"))), "its round's bar says 'Not needed'").toBe(true);
+    expect([after.organiserBracket.ifNeeded, after.organiserBracket.voidTile, after.organiserBracket.caption], "the organiser's bracket: no tile, no 'No match' tile, no Reset caption").toEqual([0, 0, 0]);
+    expect([after.publicBracket.ifNeeded, after.publicBracket.caption], "the public bracket: no card, no Reset caption").toEqual([0, 0]);
+    expect(after.publicBracket.treeWidth, "and the reserved column is gone: the tree is narrower").toBeLessThan(before.publicBracket.treeWidth);
+    expect([after.slide.ifNeeded, after.slide.caption], "the big screen: no tile, no Reset caption").toEqual([0, 0]);
+  });
+
+  test("owed: the losers' champion wins GF1 - the reset is an ordinary match on every surface, neither word and no dashed tile", async ({ page, request }) => {
+    test.setTimeout(budget(4, 80));
+    const { de, lb, gf } = await toGrandFinal(request, "T11 Owed");
+    await homeWins(request, gf.id, gf.home_entrant_id === lb);
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, [reset.home_entrant_id, reset.away_entrant_id].every((x) => x !== null)], "premise: the reset is owed - scheduled and seated").toEqual(["scheduled", true]);
+    const s = await surfaces(page, request, de.divisionId);
+
+    const owed = await read(page, s, reset.fixture_no);
+    expect(owed.sheet.voidRow, "an owed reset is not the void row").toBe(0);
+    expect(owed.sheet.rowText).not.toContain(say("fixture.status.ifNeeded"));
+    expect(owed.sheet.rowText).not.toContain(say("fixture.status.notNeeded"));
+    for (const name of await de.entrants().then((es) => es.filter((e) => [reset.home_entrant_id, reset.away_entrant_id].includes(e.id)).map((e) => e.display_name))) {
+      expect(owed.sheet.rowText, "both finalists are named on its row").toContain(name);
+    }
+    expect([owed.organiserBracket.ifNeeded, owed.organiserBracket.voidTile, owed.organiserBracket.caption], "the organiser's bracket: an ordinary tile under the Reset caption").toEqual([0, 0, 1]);
+    expect([owed.publicBracket.ifNeeded, owed.publicBracket.caption], "the public bracket: an ordinary card under the Reset caption").toEqual([0, 1]);
+    expect([owed.slide.ifNeeded, owed.slide.caption], "the big screen: an ordinary tile under the Reset caption").toEqual([0, 1]);
+  });
+});

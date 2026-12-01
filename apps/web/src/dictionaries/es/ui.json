@@ -2909,6 +2909,8 @@
   "bracket.qualifiers": "Clasificatorios",
   "bracket.tbd": "Por definir",
   "bracket.voidTile": "Sin partido",
+  "fixture.status.notNeeded": "No hace falta",
+  "fixture.status.ifNeeded": "Si hace falta",
   "bracket.generateFirst": "Genera los partidos para ver el cuadro",
   "bracket.unavailable": "Estos partidos no se pueden dibujar como un cuadro",
   "bracket.appearsOnceGenerated": "El cuadro aparece cuando se generan los partidos",

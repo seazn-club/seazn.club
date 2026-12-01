@@ -2867,6 +2867,22 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
       expect(doc.matches.map((m) => m.fixtureId)).toContain("gf");
     });
 
+    // W6 app PR B Task 11 (X-DE-11, R24 pick 4): the hub's lists treat `abandoned` as a settled status, so the reset nobody owes - stored abandoned - must never surface there as an
+    // "Abandoned" match. It is no card at all; an ordinary abandoned match in the SAME bracket still reads "abandoned" (the negative's positive pair).
+    it("X-DE-11 the unneeded reset is no hub card - never 'Abandoned' - while an ordinary abandoned match beside it still reads abandoned", async () => {
+      const ordinaryAbandoned = (f: PublicFixture): PublicFixture => (f.id === "wb-1a" ? { ...f, status: "abandoned", outcome: null } : f);
+      const doc = await load({ stages: [de], fixtures: bracket(WINNERS_SIDE_WON, VOID_RESET).map(ordinaryAbandoned), standings: [] });
+      const ids = doc.matches.map((m) => m.fixtureId);
+      expect(ids.length, "anti-vacuity: the bracket's other matches are cards").toBeGreaterThan(0);
+      expect(ids, "no card for the unneeded reset").not.toContain("gf-reset");
+      expect(ids, "the ordinary abandoned match is a card").toContain("wb-1a");
+      expect(doc.matches.find((m) => m.fixtureId === "wb-1a")?.header.statusLine?.key, "and it reads abandoned").toBe("matchCentre.status.abandoned");
+      expect(
+        doc.matches.filter((m) => m.header.statusLine?.key === "matchCentre.status.abandoned").map((m) => m.fixtureId),
+        "exactly one abandoned card: the ordinary one",
+      ).toEqual(["wb-1a"]);
+    });
+
     it("an OWED reset stays on the rail — no champion yet, and it is the round still to play", async () => {
       const view = await deView(LOSERS_SIDE_WON, OWED_RESET);
       expect(view.championFixtureId).toBeNull();

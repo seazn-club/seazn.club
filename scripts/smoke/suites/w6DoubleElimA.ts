@@ -78,8 +78,8 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1. App B T8: 1. App B T9: 2.
-  const EXPECTED_CHECKS = 22;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1. App B T8: 1. App B T9: 2. App B T11: 1.
+  const EXPECTED_CHECKS = 23;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -271,7 +271,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
         seq: 2,
         kind: "double_elim",
         name: "Finals",
-        config: {},
+        // Stated, not defaulted (T9 made a created stage store the reset ON, which adds a 15th line): this check counts the bracket's 14 lines and their marks.
+        config: { bracketReset: false },
         progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 5 }] }], placement: "rank_order", timing: "setup" },
       }),
     )?.id;
@@ -993,6 +994,51 @@ export async function w6DoubleElimASuite(): Promise<void> {
       off.status === 200 && offData?.changed === true && afterOff.length === 0 && on.status === 200 && onData?.changed === true && afterOn.length === 1 && onData?.reset_fixture_id === afterOn[0]?.id &&
         same.status === 200 && sameData?.changed === false && started.status === 200 && gfPlayed && locked.status === 422 && lockedBody.error?.code === "RESET_SETTING_LOCKED" &&
         lockedBefore.length === lockedAfter.length && lockedAfter.length === 1,
+    );
+  }
+
+  // ─── App B T11 (X-DE-11 <- RB6-G6, G8; R24 picks 3 and 4): the PUBLIC bracket draws the reset by the form its stored row is in ──────────────────────────────
+  // Three fresh divisions, each read once in its final state through the live division page (the page the public reads; `data-bracket="double-elim"` is the tree):
+  // (a) GF1 unplayed - the reset is "if needed": a dashed `bracket-reset-if-needed` card and the Reset caption; (b) the winners' champion won GF1 - the reset is the stored void
+  // line (abandoned, nobody seated: the premise, read back from the rows) and the tree draws NO such card and NO Reset caption; (c) the losers' champion won GF1 - the reset is
+  // owed (both finalists seated): an ordinary card, still under the Reset caption, and not the "if needed" one. The three are read apart, so a page that drew one marker for all
+  // of them fails two of the three.
+  {
+    const TREE = 'data-bracket="double-elim"';
+    const IF_NEEDED = 'data-testid="bracket-reset-if-needed"';
+    const CAPTION = ">Reset<";
+    const bracketBody = async (r: { org?: { slug: string }; comp?: { slug: string } | undefined; div?: { slug: string } | undefined }, ready: (body: string) => boolean) => {
+      const path = `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}?tab=standings`;
+      let page = await html(newSession(), path);
+      for (let tries = 0; tries < 20 && page.status === 200 && !ready(page.body); tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        page = await html(newSession(), path);
+      }
+      return page;
+    };
+    const a = await toGrandFinal("Reset if needed");
+    const resetA = (await a.lines()).find((f) => f.ext_key === "gf-reset");
+    const b = await resetRun("Reset not needed", false);
+    const c = await resetRun("Reset owed", true);
+    const pageA = await bracketBody(a, (x) => x.includes(TREE));
+    const pageB = await bracketBody(b, (x) => x.includes(TREE));
+    const pageC = await bracketBody(c, (x) => x.includes(TREE));
+    const seats = (f: Fx | undefined) => [f?.home_entrant_id, f?.away_entrant_id].filter((x) => typeof x === "string").length;
+    const okIfNeeded = a.started.status === 200 && resetA?.status === "scheduled" && seats(resetA) === 0 && pageA.status === 200 && pageA.body.includes(TREE) && pageA.body.includes(IF_NEEDED) && pageA.body.includes(CAPTION);
+    const okNotNeeded =
+      b.started.status === 200 && b.gfScored && b.reset?.status === "abandoned" && b.reset.outcome == null && seats(b.reset) === 0 &&
+      pageB.status === 200 && pageB.body.includes(TREE) && !pageB.body.includes(IF_NEEDED) && !pageB.body.includes(CAPTION);
+    const okOwed =
+      c.started.status === 200 && c.gfScored && c.reset?.status === "scheduled" && seats(c.reset) === 2 &&
+      pageC.status === 200 && pageC.body.includes(TREE) && !pageC.body.includes(IF_NEEDED) && pageC.body.includes(CAPTION);
+    w6Check(
+      "w6 X-DE-11 R24: the public bracket draws the reset by its stored form - a dashed 'If needed' card under the Reset caption before GF1 is settled, nothing at all (no card, no caption) once the winners' champion won it, and an ordinary card when it is owed" +
+        (okIfNeeded && okNotNeeded && okOwed
+          ? ""
+          : ` — if needed: reset ${resetA?.status}/${seats(resetA)} seats, page ${pageA.status}, tree ${pageA.body.includes(TREE)}, card ${pageA.body.includes(IF_NEEDED)}, caption ${pageA.body.includes(CAPTION)}` +
+            `; not needed: scored ${b.gfScored}, reset ${b.reset?.status}/${seats(b.reset)} seats, page ${pageB.status}, tree ${pageB.body.includes(TREE)}, card ${pageB.body.includes(IF_NEEDED)}, caption ${pageB.body.includes(CAPTION)}` +
+            `; owed: scored ${c.gfScored}, reset ${c.reset?.status}/${seats(c.reset)} seats, page ${pageC.status}, tree ${pageC.body.includes(TREE)}, card ${pageC.body.includes(IF_NEEDED)}, caption ${pageC.body.includes(CAPTION)}`),
+      okIfNeeded && okNotNeeded && okOwed,
     );
   }
 

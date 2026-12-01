@@ -2909,6 +2909,8 @@
   "bracket.qualifiers": "Kwalificaties",
   "bracket.tbd": "N.t.b.",
   "bracket.voidTile": "Geen wedstrijd",
+  "fixture.status.notNeeded": "Niet nodig",
+  "fixture.status.ifNeeded": "Indien nodig",
   "bracket.generateFirst": "Genereer de wedstrijden om het schema te zien",
   "bracket.unavailable": "Deze wedstrijden kunnen niet als schema worden getoond",
   "bracket.appearsOnceGenerated": "Het schema verschijnt zodra de wedstrijden zijn gegenereerd",

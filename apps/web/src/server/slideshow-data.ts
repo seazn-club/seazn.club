@@ -17,6 +17,7 @@ import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
 import { creditsNobody, forfeitLedgerOfReason, unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { outcomeTagWords } from "@/lib/outcome-text";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { resetFormOf, type ResetRowShape } from "@/lib/reset-row";
 import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { getDictionary, t } from "@/lib/i18n";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
@@ -237,6 +238,12 @@ export interface FixtureSlideItem {
   roundName?: string;
 }
 
+/** The wire marker `BracketSlideFixture.reset` for a fixture: set for a grand-final reset that is "if needed" or not needed, otherwise nothing. Never throws (a public reader). */
+function resetMark(f: ResetRowShape & { ext_key?: string | null }): { reset: "if_needed" | "not_owed" } | Record<string, never> {
+  const form = resetFormOf(f);
+  return form === "if_needed" || form === "not_owed" ? { reset: form } : {};
+}
+
 /** v13 (PROMPT-64): bracket-slide node — the geometry is computed client-side
  *  by the shared engine twoSidedBracket, so this carries structure + labels. */
 export interface BracketSlideFixture {
@@ -261,6 +268,10 @@ export interface BracketSlideFixture {
   /** W6 Task 14c fix round 1 (I1): a stored void line (`isStoredVoidLine`) is no match. It stays on the wire so the client's bracket layout, which
    *  is computed from this list, keeps every other node where it is; the node itself is drawn as a blank slot. */
   noMatch?: true;
+  /** W6 app PR B Task 11 (X-DE-11, R24 picks 3 and 4): which of its stored forms the grand-final RESET is in, for the two forms the big-screen slide draws differently
+   *  (`lib/reset-row.ts`, told by the line's `ext_key` and never by `conditional`): `if_needed` - a dashed "If needed" tile before GF1 is settled; `not_owed` - the reset is
+   *  not needed, so its tile, its "Reset" caption and its reserved column are removed. Absent on every other line, and on an owed or a played reset (an ordinary node). */
+  reset?: "if_needed" | "not_owed";
 }
 
 export type Slide =
@@ -548,6 +559,7 @@ export async function buildDivisionSlides(
           ...scoreOf(f),
           status: f.status,
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
+          ...resetMark(f),
         })),
       });
     }
@@ -836,6 +848,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
           ...publicScoreOf(f),
           status: f.status,
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
+          ...resetMark(f),
         })),
       });
     }

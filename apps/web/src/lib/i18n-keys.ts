@@ -3222,6 +3222,8 @@ export type DictionaryKey =
   | "fixture.share.decided"
   | "fixture.share.fullTime"
   | "fixture.share.live"
+  | "fixture.status.ifNeeded"
+  | "fixture.status.notNeeded"
   | "footer.col.developers"
   | "footer.col.explore"
   | "footer.col.legal"

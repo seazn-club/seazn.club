@@ -788,7 +788,10 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   const wbTop = LABEL_H;
   const lbTop = wbTop + wbH + LANE_GAP + (lbH > 0 ? LABEL_H : 0);
   const gfX = Math.max(layout.k, layout.lbCols) * COL_W;
-  const totalW = gfX + COL_W * (layout.resetId !== undefined ? 2 : 1);
+  // W6 app PR B Task 11 (R24 pick 4): a reset that is not needed is REMOVED - no tile, no "Reset" caption, no reserved column (the slide is as wide as a reset-less bracket's).
+  // Before GF1 settles it is a dashed "If needed" tile. The wire says which (`BracketSlideFixture.reset`, written from the stored row by the slide builders).
+  const resetOmitted = layout.resetId !== undefined && byId.get(layout.resetId)?.reset === "not_owed";
+  const totalW = gfX + COL_W * (layout.resetId !== undefined && !resetOmitted ? 2 : 1);
   const totalH = lbTop + lbH;
   const wbY = (col: number, row: number) => wbTop + rowCenter(col, row) * SLOT_H;
   const lbY = (col: number, row: number) => lbTop + rowCenter(lbRowUnit(col), row) * SLOT_H;
@@ -796,6 +799,18 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   const label = "absolute font-display text-sm font-semibold uppercase tracking-[0.18em] text-white/50";
   const node = (f: BracketSlideFixture, left: number, top: number) => {
     const live = f.status === "in_play";
+    if (f.reset === "if_needed") {
+      return (
+        <div
+          key={f.id}
+          data-testid="slide-reset-if-needed"
+          className="absolute flex items-center justify-center rounded-lg border border-dashed border-white/25 px-4 py-2 font-display text-xl font-semibold italic leading-tight text-white/50"
+          style={{ left, top, width: NODE_W, height: NODE_H }}
+        >
+          <span className="min-w-0 truncate">{labels.ifNeeded}</span>
+        </div>
+      );
+    }
     return (
       <div
         key={f.id}

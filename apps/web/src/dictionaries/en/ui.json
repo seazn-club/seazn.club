@@ -2909,6 +2909,8 @@
   "bracket.qualifiers": "Qualifiers",
   "bracket.tbd": "TBD",
   "bracket.voidTile": "No match",
+  "fixture.status.notNeeded": "Not needed",
+  "fixture.status.ifNeeded": "If needed",
   "bracket.generateFirst": "Generate fixtures to see the bracket",
   "bracket.unavailable": "These fixtures can't be drawn as a bracket",
   "bracket.appearsOnceGenerated": "The bracket appears once fixtures are generated",

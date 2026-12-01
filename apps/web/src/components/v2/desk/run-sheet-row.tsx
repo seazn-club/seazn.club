@@ -29,6 +29,7 @@ import { courtOptionsFor, type Venue } from "@/components/v2/shared/court-multi-
 import { canEditFixtureTime, fixtureRowAction, hasAssignedScorer, type RowAction } from "@/lib/fixture-row-action";
 import { isBye, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
 import { byePhantomSide, isStoredVoidLine, isWaitingByeLine } from "@/lib/bye-line";
+import { resetFormOf } from "@/lib/reset-row";
 import { queueRowAnchor } from "@/components/v2/external-play-held-copy";
 import type { HoldState } from "@/server/relay/domain/session";
 import { fixtureStatusLabel, VOID_STATUSES } from "@/components/v2/stages-panel";
@@ -320,10 +321,20 @@ export function RunSheetRow({
       awaitsSettle,
       voidLine: true,
     });
+    // W6 app PR B Task 11 (X-DE-11, R24 pick 3): the void line that IS the grand-final reset - GF1 settled and did not earn a rematch - reads "Not needed", not the
+    // draw-dead line's "No match: both places are empty in the draw" (that sentence is false of a reset: its places are empty because nobody owes it). The reset is told by
+    // its key (`resetFormOf`), never by `conditional`; every other void line keeps its sentence.
+    const notNeeded = resetFormOf(fixture) === "not_owed";
     return (
-      <li className="px-4 py-2 text-sm text-slate-500 italic" data-testid="run-sheet-void" data-fixture-no={fixture.fixture_no} data-row-action={action.kind}>
+      <li
+        className="px-4 py-2 text-sm text-slate-500 italic"
+        data-testid="run-sheet-void"
+        data-fixture-no={fixture.fixture_no}
+        data-row-action={action.kind}
+        {...(notNeeded ? { "data-reset-form": "not_owed" } : {})}
+      >
         {inRound ? null : `${msg("schedule.round", { n: fixture.round_no })} · `}
-        {msg("schedule.voidLine")}
+        {notNeeded ? msg("fixture.status.notNeeded") : msg("schedule.voidLine")}
       </li>
     );
   }
@@ -494,11 +505,15 @@ export function RunSheetRow({
     ? [fixtureStatusLabel(msg, fixture.status), decided].filter((p): p is string => Boolean(p)).join(" · ")
     : decided !== null
       ? decided
-      : awaitingDraw
-        ? msg("runsheet.sub.awaitingDraw")
-        : action.kind === "assign_scorer"
-          ? msg("runsheet.sub.noScorer")
-          : null;
+      : resetFormOf(fixture) === "if_needed"
+        ? // W6 app PR B Task 11 (RB6-G8, R24 pick 4): the unsettled reset's seats are empty because GF1 has not decided whether it is owed - it is "If needed", not a
+          // match still awaiting its draw (which asks the organiser for something nobody can give). It keeps its time and court controls.
+          msg("fixture.status.ifNeeded")
+        : awaitingDraw
+          ? msg("runsheet.sub.awaitingDraw")
+          : action.kind === "assign_scorer"
+            ? msg("runsheet.sub.noScorer")
+            : null;
 
   // Task 9 (A3, "two deliberate lines"): the stage/court/round meta text, as a
   // plain string rather than the three-ternary JSX below — computed ONCE so

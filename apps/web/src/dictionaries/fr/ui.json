@@ -2909,6 +2909,8 @@
   "bracket.qualifiers": "Qualifications",
   "bracket.tbd": "À définir",
   "bracket.voidTile": "Pas de match",
+  "fixture.status.notNeeded": "Non nécessaire",
+  "fixture.status.ifNeeded": "Si nécessaire",
   "bracket.generateFirst": "Générez les matchs pour voir le tableau",
   "bracket.unavailable": "Ces matchs ne peuvent pas être affichés en tableau",
   "bracket.appearsOnceGenerated": "Le tableau apparaît une fois les matchs générés",

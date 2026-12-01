@@ -27,7 +27,8 @@ export type ResetRowForm = "if_needed" | "owed" | "not_owed" | "played";
 /** The columns the forms are read from. */
 export interface ResetRowShape {
   status: string;
-  outcome: unknown;
+  /** Absent reads as none (a wire shape that omits the column, like `isStoredVoidLine`'s own parameter). */
+  outcome?: unknown;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
 }
@@ -65,4 +66,35 @@ export function resetRowForm(row: ResetRowShape): ResetRowForm {
   const form = resetRowFormOrNull(row);
   if (form === null) throw new ResetRowShapeError(row);
   return form;
+}
+
+/**
+ * The form of a FIXTURE that may be the reset: null when it is not the reset (its `ext_key` is not `RESET_EXT_KEY`) or when its stored shape is none of the
+ * four forms; never throws. The one question every list and bracket view asks (W6 app PR B Task 11: "Not needed" on the lists, "If needed" and the removed
+ * tile on the bracket views), so the identification is spelled once: the KEY, as `settleReset` tells it - never `conditional`, which a row written before
+ * that column holds as false, and which other lines may carry. A public reader calls this too, which is why it answers null instead of throwing.
+ */
+export function resetFormOf(f: ResetRowShape & { ext_key?: string | null }): ResetRowForm | null {
+  return f.ext_key === RESET_EXT_KEY ? resetRowFormOrNull(f) : null;
+}
+
+/** What a bracket VIEW does with the reset line's own place (R24 picks 3 and 4): `if_needed` - the dashed "If needed" tile, the reserved column kept; `omit` - no tile,
+ *  no "Reset" caption and no reserved column (the reset is not needed); `tile` - the ordinary tile it always was (owed, played, a shape no form can read, or a line that is not
+ *  the reset). One decision, so the console, the public bracket, /present and the printed poster cannot disagree about it. */
+export type ResetDrawing = "tile" | "if_needed" | "omit";
+
+export function resetDrawing(f: ResetRowShape & { ext_key?: string | null }): ResetDrawing {
+  const form = resetFormOf(f);
+  if (form === "if_needed") return "if_needed";
+  if (form === "not_owed") return "omit";
+  return "tile";
+}
+
+/**
+ * The rows the printed poster draws (`exports.ts`, double elimination). The engine lays the bracket out from the rows it is handed and has no word for a reset nobody owes, so
+ * the app hands it none: a `not_owed` reset is dropped (the layout is then a reset-off division's), an `if_needed` one stays and is MARKED so the poster prints the owner's word
+ * in its place. Every other row, including a void-shaped line that is not the reset, passes through untouched.
+ */
+export function resetPosterRows<R extends ResetRowShape & { ext_key?: string | null }>(rows: readonly R[]): (R & { posterIfNeeded: boolean })[] {
+  return rows.filter((r) => resetDrawing(r) !== "omit").map((r) => ({ ...r, posterIfNeeded: resetDrawing(r) === "if_needed" }));
 }
