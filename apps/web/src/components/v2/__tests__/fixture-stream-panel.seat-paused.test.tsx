@@ -14,7 +14,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReactElement } from "react";
 import { renderIsland, propsOf, walk, expandWithHooks, textOf } from "@/components/__tests__/_hook-harness";
-import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { ApiV1Error } from "@/lib/client-v1";
 import { LOCALES } from "@/lib/i18n-constants";
 import { messages, type MessageKey } from "@/lib/messages";
@@ -47,7 +46,7 @@ const uiDict = (locale: string): Record<string, string> => JSON.parse(readFileSy
 const en = uiDict("en");
 const LINE_KEY: MessageKey = "stream.phone.seatPaused";
 const SCORE_OFF: PhoneScore = {
-  available: false, stored: null, template: defaultTemplateFor("football"), delayMs: null, sportKey: "football", editor: null,
+  available: false, stored: null, sportKey: "football",
   modeFailed: false, onMode: () => {},
 };
 const TAB = { fixtureId: "f-1", orgId: "o-1", streamBalance: 3, streamSplit: null, monthlyAllowance: 0, currency: "eur" as const, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: true, tz: "Europe/London", score: SCORE_OFF };

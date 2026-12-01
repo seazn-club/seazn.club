@@ -17,6 +17,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
+import { SPONSOR_STYLE_BY_TIER, type SponsorCard } from "@/lib/sponsor-plan";
+import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
+import { gallerySponsorPlan } from "../gallery-matrix";
 import { OverlayPreview, type OverlayPreviewProps } from "../overlay-preview";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { DESIGN_BY_SPORT, designFor } from "../designs";
@@ -177,5 +180,58 @@ describe("OverlayPreview", () => {
     const without = renderToStaticMarkup(<OverlayPreview {...props({})} />);
     expect(without).not.toContain('data-testid="overlay-moment"');
     expect(without).not.toContain("Ada Okafor");
+  });
+
+  // Per-sport overlay T7 (m5-5): the preview takes the HOST, and it reaches the core — so the Reconnecting card's line and
+  // the scene backdrop are the core's own `reconnectingFeedFor(host)` / `sceneBackdropFor(host)`, never a copy here.
+  // Expected values are the dictionary's own declared strings and the compositor's one solid host (R20, R28): the phone
+  // and a browser source keep their video (see-through, the SCORE line); only the dormant compositor lost its camera.
+  it("host reaches the core: phone and browser → see-through + the score line, compositor (dormant path) → solid + the camera line", () => {
+    const expected = {
+      phone: { backdrop: "see-through", line: DICT["overlay.scene.reconnecting.scoreLine"]! },
+      browser: { backdrop: "see-through", line: DICT["overlay.scene.reconnecting.scoreLine"]! },
+      compositor: { backdrop: "solid", line: DICT["overlay.scene.reconnecting.line"]! },
+    } as const;
+    expect(expected.phone.line, "the two lines differ, so the test can tell them apart").not.toBe(expected.compositor.line);
+    let checked = 0;
+    for (const sportKey of SPORTS) {
+      for (const host of ["phone", "browser", "compositor"] as const) {
+        const html = renderToStaticMarkup(<OverlayPreview {...props({ sportKey, scene: "reconnecting", host })} />);
+        expect(html, `${sportKey} × ${host}: the root names its host`).toMatch(new RegExp(`data-testid="ovl-preview"[^>]*data-host="${host}"`));
+        expect(html, `${sportKey} × ${host}: backdrop`).toContain(`data-backdrop="${expected[host].backdrop}"`);
+        expect(html, `${sportKey} × ${host}: line`).toContain(expected[host].line);
+        const other = host === "compositor" ? expected.phone.line : expected.compositor.line;
+        expect(html, `${sportKey} × ${host}: never the other host's line`).not.toContain(other);
+        checked++;
+      }
+    }
+    console.log(`sport × host combinations checked: ${checked}`);
+    expect(checked, "anti-vacuity").toBe(SPORTS.length * 3);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("a pinned sponsor draws in its tier's slot — the look the planner's own table gives that tier", () => {
+    const tiers = SPONSOR_TIERS.map((tier): SponsorCard => ({ id: `card-${tier}`, sponsorId: `card-${tier}`, name: `Sponsor ${tier}`, logoUrl: null, tier, onStream: true }));
+    let checked = 0;
+    for (const sportKey of ["cricket", "football"]) {
+      for (const card of tiers) {
+        const style = SPONSOR_STYLE_BY_TIER[card.tier];
+        const plan = gallerySponsorPlan(style, card.id, tiers);
+        const html = renderToStaticMarkup(<OverlayPreview {...props({ sportKey, sponsor: { plan, cardId: card.id } })} />);
+        expect(html, `${sportKey} × ${card.tier}: the card is on air`).toContain(`Sponsor ${card.tier}`);
+        expect(html, `${sportKey} × ${card.tier}: in ${style}`).toContain(`data-testid="ovl-sponsor-card" data-style="${style}"`);
+        checked++;
+      }
+    }
+    console.log(`sport × tier combinations checked: ${checked}`);
+    expect(checked, "anti-vacuity").toBe(2 * SPONSOR_TIERS.length);
+    // The slots differ across tiers: the test can see a card drawn in the wrong look.
+    expect(new Set(SPONSOR_TIERS.map((t) => SPONSOR_STYLE_BY_TIER[t])).size, "three looks, so a wrong slot is visible").toBe(3);
+  });
+
+  it("a pinned sponsor whose plan holds no airing of the card is refused by name, never drawn blank", () => {
+    const card: SponsorCard = { id: "c1", sponsorId: "c1", name: "Only", logoUrl: null, tier: "gold", onStream: true };
+    const noAiring = gallerySponsorPlan(null, "c1", [card]);
+    expect(() => OverlayPreview(props({ sponsor: { plan: noAiring, cardId: "c1" } }))).toThrow(/holds no airing of card c1/);
   });
 });

@@ -273,17 +273,23 @@ export const GALLERY_SPONSOR_FACE_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
  *  (default: the title, the first gallery card), the only card ticked, in the slot's look. Since per-sport overlay T4 the
  *  look is the card's TIER (`SPONSOR_STYLE_BY_TIER`), so the cell's card carries the first tier that airs in `style` —
  *  its face (name, logo, link) is the gallery card's own — and the airing is exactly what a broadcast would draw there.
- *  `null` style: the carousel's plan — every card, no airing. Refuses by name when the planner plans otherwise. */
-export function gallerySponsorPlan(style: SponsorStyle | null, cardId: string = GALLERY_SPONSOR_CARDS[0]!.id): SponsorPlan {
+ *  `null` style: the carousel's plan — every card, no airing. Refuses by name when the planner plans otherwise.
+ *  `cards` (per-sport overlay T7, m6-6): the cards the plan is made of and `cardId` is found among — the gallery's own by
+ *  default, or the Overlay preview card's (a club's SAMPLE sponsors, an org's real ones). */
+export function gallerySponsorPlan(
+  style: SponsorStyle | null,
+  cardId: string = GALLERY_SPONSOR_CARDS[0]!.id,
+  cards: readonly SponsorCard[] = GALLERY_SPONSOR_CARDS,
+): SponsorPlan {
   const tier = style === null ? undefined : SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] === style);
   if (style !== null && tier === undefined) throw new Error(`overlay gallery: no tier airs in ${style}`);
-  const face = GALLERY_SPONSOR_CARDS.find((c) => c.id === cardId);
+  const face = cards.find((c) => c.id === cardId);
   if (face === undefined) throw new Error(`overlay gallery: no gallery card ${cardId}`);
   const plan = planSponsors({
     breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: "over_end", size: "minor" }],
     windowSeqs: tier === undefined ? [] : [41],
     settings: { enabled: true, frequency: "busy" },
-    cards: tier === undefined ? GALLERY_SPONSOR_CARDS : [{ ...face, tier }],
+    cards: tier === undefined ? cards : [{ ...face, tier }],
     assignedCards: [],
     assigned: [],
     operatorLog: [],

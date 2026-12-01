@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderIsland, propsOf, walk, expandWithHooks, textOf } from "@/components/__tests__/_hook-harness";
-import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { StreamPhone, StreamTarget } from "@/server/api-v1/schemas";
 import { createErrorText, type StreamSessionView } from "@/lib/stream-session-view";
@@ -45,7 +44,7 @@ const attr = (el: ReactElement, name: string): unknown => propsOf(el)[name];
 const byTestId = (tree: ReactElement[], id: string): ReactElement | undefined => tree.find((el) => attr(el, "data-testid") === id);
 
 const SCORE_OFF: PhoneScore = {
-  available: false, stored: null, template: defaultTemplateFor("football"), delayMs: null, sportKey: "football", editor: null,
+  available: false, stored: null, sportKey: "football",
   modeFailed: false, onMode: () => {},
 };
 const TAB = { fixtureId: "f-1", orgId: "o-1", streamBalance: 3, streamSplit: null, monthlyAllowance: 0, currency: "eur" as const, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: true, tz: "Europe/London", score: SCORE_OFF };

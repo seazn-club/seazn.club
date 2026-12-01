@@ -25,9 +25,8 @@ import { requireOrgPage } from "@/server/page-auth";
 import { streamingPageAccess } from "@/server/stream-panel-context";
 import { listStreamTargets, seaznOfferOf } from "@/server/usecases/stream-targets";
 import { overlayDictOf } from "@/lib/overlay-dict";
-import { overlayDelayDefaultMs, seaznHostedLive } from "@/server/relay/config";
-import { clubScorePreview } from "@/server/stream-club-score";
-import { orgStreamDefaultsOf } from "@/server/usecases/org-stream-defaults";
+import { seaznHostedLive } from "@/server/relay/config";
+import { CLUB_PREVIEW_SPONSORS, clubScorePreview } from "@/server/stream-club-score";
 import { defaultDeps, expireTargetHolders } from "@/server/usecases/stream-sessions";
 
 /** Task 33b: the org's Seazn switch for the Seazn Hosted card, read ONLY with SEAZN_HOSTED_LIVE on (off, nothing offers Seazn and the
@@ -100,12 +99,11 @@ export default async function StreamingPage({
   } catch (err) {
     captureError(err, { orgId: auth.orgId, route: "streaming.expire_holders" });
   }
-  // Task 38: the club's Score style and timing sit under the destinations — what its streams look like, set once. Every member reads
-  // them; the controls are the owner's and the admin's (the route's own gate).
-  const [targets, seazn, clubDefaults, clubPreview, publicDict] = await Promise.all([
+  // Per-sport overlay T7 (R26): the Overlay preview card sits under the destinations — a sample match in the club's own sports,
+  // with sample sponsors. Every member sees the same card; nothing here is read from a sponsor row or a stored default.
+  const [targets, seazn, clubPreview, publicDict] = await Promise.all([
     listStreamTargets(auth, auth.orgId),
     seaznSwitchOf(auth.orgId),
-    orgStreamDefaultsOf(auth.orgId),
     clubScorePreview(auth.orgId),
     getDictionary(locale, "public"),
   ]);
@@ -124,14 +122,10 @@ export default async function StreamingPage({
         </div>
         <StreamDestinationsPanel orgId={auth.orgId} canEdit={canEdit} targets={targets} locale={locale} landing={landing} seazn={seazn} />
         <StreamClubScore
-          orgId={auth.orgId}
-          canEdit={canEdit}
-          stored={clubDefaults}
-          defaultMs={overlayDelayDefaultMs(false)}
-          courtDefaultMs={overlayDelayDefaultMs(true)}
           sports={clubPreview.sports}
           snapshots={clubPreview.snapshots}
           sides={clubPreview.sides}
+          sponsors={CLUB_PREVIEW_SPONSORS}
           overlayDict={overlayDictOf(publicDict as Record<string, string>)}
         />
       </main>

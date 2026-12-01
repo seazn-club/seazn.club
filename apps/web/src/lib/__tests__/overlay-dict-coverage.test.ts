@@ -296,8 +296,8 @@ describe("overlay + panel copy is complete in every locale", () => {
     expect(referencedKeys("overlay").size).toBeGreaterThanOrEqual(8);
     // RE-PIN (2026-09-10, task 6): the panel has landed, so the floor moves
     // past the brief's own `>= 12`. `fixture-stream-panel/` resolves 29
-    // `stream.*` literals and `template-registry.ts` (née `theme-registry.ts`) one more (`stream.tab.bug`;
-    // the bar's `.bar` retired with the bar, per-sport overlay T1) — slate's tab key retired with the match-card layer (2026-09-12).
+    // `stream.*` literals (the template registry's one more, `stream.tab.bug`, retired with the registry: per-sport overlay
+    // T1 took the bar, T7 the bug) — slate's tab key retired with the match-card layer (2026-09-12).
     // 24 is a FLOOR, not that count: it is low enough that adding or merging a
     // key does not red this test, and high enough that a panel which stopped
     // resolving its copy through `msg` (hardcoded English, a deleted tab, a

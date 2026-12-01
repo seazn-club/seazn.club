@@ -9,7 +9,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderIsland, propsOf } from "@/components/__tests__/_hook-harness";
-import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { StreamPhone, StreamSessionCurrent } from "@/server/api-v1/schemas";
 import type { StreamSessionView } from "@/lib/stream-session-view";
@@ -49,7 +48,7 @@ type Replay = StreamSessionCurrent["seaznReplays"][number];
 const m = (k: MessageKey, vars: Record<string, string | number> = {}): string =>
   Object.entries(vars).reduce((s, [k2, v]) => s.replace(`{${k2}}`, String(v)), messages[k] as string);
 const SCORE_OFF: PhoneScore = {
-  available: false, stored: null, template: defaultTemplateFor("football"), delayMs: null, sportKey: "football", editor: null,
+  available: false, stored: null, sportKey: "football",
   modeFailed: false, onMode: () => {},
 };
 const TAB = { fixtureId: "f-1", orgId: "o-1", streamBalance: 3, streamSplit: null, monthlyAllowance: 0, currency: "eur" as const, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: true, tz: "Europe/London", score: SCORE_OFF };

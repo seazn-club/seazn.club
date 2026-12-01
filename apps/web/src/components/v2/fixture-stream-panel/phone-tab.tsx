@@ -534,18 +534,15 @@ export function PhoneTab({
     setCreateError(null);
     try {
       // R2006 (Option C): the mode the tab SHOWS — the score unless the organiser chose Camera only or this deployment
-      // cannot run it (the same rule the phone's start and the automatic start resolve, `effectiveStreamMode`) — and,
-      // for the score, the style the picker shows and the timing Score timing shows (m2: carried, so Go live never races
-      // the timing's own save — the session copies what the organiser saw).
+      // cannot run it (the same rule the phone's start and the automatic start resolve, `effectiveStreamMode`). Per-sport
+      // overlay T7 (R26, R27): the body names no style and no timing — the sport's design is the only one, and the delay
+      // is the server's (`start.ts`'s own chain).
       // Stage A (decisions 21, 22): the start names the camera; the phone draws the score. The stored choice is read only
       // where `SCORE_CHOICE_OFFERED` brings the choice back.
       const mode = SCORE_CHOICE_OFFERED ? effectiveStreamMode(score.stored, score.available) : STAGE_A_START_MODE;
       await apiV1(`/api/v1/fixtures/${fixtureId}/stream-sessions`, {
         method: "POST",
-        json:
-          mode === "composed"
-            ? { mode, targetId: chosen, ...(score.template !== null ? { themeId: score.template } : {}), overlayDelayMs: score.delayMs }
-            : { mode, targetId: chosen },
+        json: { mode, targetId: chosen },
       });
       // n-6: the start saved its destination — a pick that did not save is no longer news, at Ready after it either.
       setPickFailed(false);

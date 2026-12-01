@@ -113,7 +113,7 @@ describe("the slot's placement is the design's own", () => {
 
 // R2007 step 4.2b (coordinator decision G2) — the stage hands the card layout its box and its region as inline custom
 // properties on `.ovl-canvas`. The expected values are the def's own declared box and `cardRegionFor` of it (whose rule is
-// pinned with typed numbers in template-registry.test.ts).
+// pinned with typed numbers in canvas-geometry.test.ts).
 describe("the stage writes --ovl-safe-* and --ovl-card-* from the sport's design", () => {
   const canvasStyleOf = (html: string): string =>
     /data-testid="ovl-root"[^>]*style="([^"]*)"/.exec(html)?.[1] ?? "";
