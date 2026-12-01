@@ -835,6 +835,8 @@
   "overlay.cricket.strikerMark": "▸",
   "overlay.cricket.target": "Doel {target}",
   "overlay.cricket.thisOver": "deze over",
+  "overlay.cricket.atTheCrease": "AAN SLAG",
+  "overlay.cricket.inningsBreak": "INNINGSPAUZE",
   "overlay.sponsor.presentedBy": "GEPRESENTEERD DOOR",
   "overlay.slate.pillUpcoming": "AANKOMEND",
   "overlay.slate.pillResult": "UITSLAG",

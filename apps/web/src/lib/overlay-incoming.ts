@@ -7,6 +7,7 @@
 // The order is the stage's contract:
 //   1. score moments, behind the mount's tip;
 //   2. the end-of-over card, newer than the mount's closed over, so OUT precedes the over card;
+//   2a. cricket's innings card (behind the mount's tip) and batter card (past the mount's crease) — per-sport overlay T5;
 //   3. the toss, only while no match card is up (the card owns the warming openers);
 //   4. the plan's sponsor cards, behind the mount's tip like every moment (OBS opened mid-broadcast must not replay a
 //      break).
@@ -34,6 +35,15 @@ import {
   type ClosedOverBaseline,
 } from "@/lib/overlay-end-of-over";
 import { tossMoment } from "@/lib/overlay-openers";
+import {
+  batterCardBaselineOf,
+  batterCardMoment,
+  batterCardPosition,
+  firstOverPosition,
+  inningsCardMoment,
+  lowerBatterCardBaseline,
+  type BatterCardBaseline,
+} from "@/lib/overlay-cricket-cards";
 import { sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
 
 type TossArgs = Parameters<typeof tossMoment>[0];
@@ -77,13 +87,14 @@ export interface PositionArm {
 export const POSITION_OF: { readonly [P in PositionProducer]: PositionArm } = {
   endOfOver: {
     sourceOf: () => "cricket",
-    // T5 adds the live innings' first-over position for an innings with no complete over.
-    of: (d) => (d.lastClosedOver ? endOfOverSeq(d.lastClosedOver) : null),
+    // T5: an innings with no complete over answers its block's floor, so an undo of its FIRST over's closing ball proves
+    // that card undone instead of reading as no evidence.
+    of: (d) => (d.lastClosedOver ? endOfOverSeq(d.lastClosedOver) : firstOverPosition(d.cricketLive)),
   },
   batterCard: {
     sourceOf: () => "cricket",
-    // T5 fills it from the live pair's batting order; until then no producer raises a batter card.
-    of: () => null,
+    // T5: the live innings' block plus the pair's highest batting order; null at the break.
+    of: (d) => batterCardPosition(d.cricketLive),
   },
   toss: {
     sourceOf: () => "cricket",
@@ -140,11 +151,17 @@ export function readKey(read: MomentRead): string {
   return `${read.lastSeq ?? 0}|${OVERLAY_SOURCES.filter((s) => !read.known[s]).join(",")}`;
 }
 
-/** The stage's mount baselines (rule 7). `closedOver` null = not taken yet: no over card stages until it is.
+/** The stage's mount baselines (rule 7). `closedOver` null = not taken yet: no over card stages until it is; `batter`
+ *  likewise for the batter card (T5).
  *  `sponsorsAtMount` (T3 review I1): the sponsor moment ids the MOUNT snapshot's known plan airs — what may have aired
  *  before this page loaded. Null when the mount's plan fell back: nothing is proven, so no card is let past the baseline
  *  by its opener (`sponsorAfterMount`). Taken once and never moved. */
-export type StageBaselines = { moment: number; closedOver: ClosedOverBaseline | null; sponsorsAtMount: ReadonlySet<string> | null };
+export type StageBaselines = {
+  moment: number;
+  closedOver: ClosedOverBaseline | null;
+  batter: BatterCardBaseline | null;
+  sponsorsAtMount: ReadonlySet<string> | null;
+};
 
 /**
  * Called first with `prev` null on the MOUNT snapshot (the server render), then on each presented snapshot.
@@ -152,6 +169,8 @@ export type StageBaselines = { moment: number; closedOver: ClosedOverBaseline | 
  *    touches — and never moves: a redo is a new seq above it.
  *  - `closedOver` is taken from the first snapshot whose cricket source is known (the mount's, if it is), then lowered
  *    when a known read's `endOfOver` position falls below it (`lowerClosedOverBaseline`).
+ *  - `batter` (T5, P3) the same way: the crease of the first cricket-known snapshot (`BATTER_CARD_BASELINE_NONE` with no
+ *    live innings there), with no per-wicket capture, lowered when the `batterCard` position falls below it.
  * The same object when nothing changed.
  */
 export function nextBaselines(prev: StageBaselines | null, d: OverlayLiveData, read: MomentRead): StageBaselines {
@@ -159,12 +178,14 @@ export function nextBaselines(prev: StageBaselines | null, d: OverlayLiveData, r
   const sponsorsAtMount =
     prev !== null ? prev.sponsorsAtMount : read.known.plan ? new Set((d.sponsorPlan?.airings ?? []).map((a) => a.momentId)) : null;
   let closedOver = prev?.closedOver ?? null;
+  let batter = prev?.batter ?? null;
   if (read.known.cricket) {
     closedOver =
       closedOver === null ? closedOverBaselineOf(d.lastClosedOver) : lowerClosedOverBaseline(closedOver, read.positions.endOfOver);
+    batter = batter === null ? batterCardBaselineOf(d.cricketLive) : lowerBatterCardBaseline(batter, read.positions.batterCard);
   }
-  if (prev !== null && prev.moment === moment && prev.closedOver === closedOver) return prev;
-  return { moment, closedOver, sponsorsAtMount };
+  if (prev !== null && prev.moment === moment && prev.closedOver === closedOver && prev.batter === batter) return prev;
+  return { moment, closedOver, batter, sponsorsAtMount };
 }
 
 /**
@@ -226,6 +247,12 @@ export interface StageIncomingInput {
   /** The over the page mounted with: only a newer closed over airs its card. Null (rule 7: no cricket-known snapshot
    *  yet) stages no over card. */
   closedOverBaseline: ClosedOverBaseline | null;
+  /** T5: the live crease (`OverlayLiveData.cricketLive`) — the batter card's input. */
+  cricketLive: OverlayLiveData["cricketLive"];
+  /** T5: the innings break (`OverlayLiveData.cricketInningsBreak`) — the innings card's input. */
+  cricketInningsBreak: OverlayLiveData["cricketInningsBreak"];
+  /** T5: `StageBaselines.batter`. Null (no cricket-known snapshot yet) stages no batter card. */
+  batterBaseline: BatterCardBaseline | null;
   /** The design's over-card beat (`SportDesign.overCard`). */
   overCard: { holdMs: number; beats: 1 | 2 };
   /** The kinds the design draws (`SportDesign.draws`): nothing else is staged (N6). */
@@ -250,6 +277,10 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
     i.closedOverBaseline === null
       ? null
       : endOfOverMoment({ closed: i.lastClosedOver, since: i.closedOverBaseline, msg: i.msg, ...i.overCard });
+  // T5: the innings card after the mount's tip (ledger-keyed, like every moment), the batter card past the mount's crease.
+  const innings = inningsCardMoment({ brk: i.cricketInningsBreak, baselineSeq: i.momentBaseline, msg: i.msg });
+  const batter =
+    i.batterBaseline === null ? null : batterCardMoment({ live: i.cricketLive, baseline: i.batterBaseline, msg: i.msg });
   const toss = i.showMatchCard
     ? null
     : tossMoment({ toss: i.cricketToss, sideNames: i.sideNames, scoringStarted: i.scoringStarted, msg: i.msg });
@@ -258,7 +289,7 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   const cards = i.read.known.plan
     ? sponsorMoments(i.sponsorPlan).filter((m) => sponsorAfterMount(m, i.momentBaseline, i.sponsorsAtMount))
     : EMPTY_MOMENTS;
-  const all = [...moments, ...(eoo ?? []), ...(toss ? [toss] : []), ...cards];
+  const all = [...moments, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
   return all.filter((m) => i.draws.includes(onAirKindOf(m)));
 }
 

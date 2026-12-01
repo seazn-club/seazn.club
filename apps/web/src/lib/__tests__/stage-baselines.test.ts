@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { fellBackSnapshot, snapshot } from "@/components/overlay/__tests__/_reads";
 import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
+import { BATTER_CARD_BASELINE_NONE } from "../overlay-cricket-cards";
 import { nextBaselines, stageIncoming, stageRead, type StageBaselines } from "../overlay-incoming";
 import { sponsorMomentId } from "../sponsor-plan";
 import { closedOverBaselineOf } from "../overlay-end-of-over";
@@ -36,6 +37,9 @@ const staged = (d: OverlayLiveData, b: StageBaselines) =>
     momentBaseline: b.moment,
     sponsorsAtMount: b.sponsorsAtMount,
     closedOverBaseline: b.closedOver,
+    cricketLive: d.cricketLive,
+    cricketInningsBreak: d.cricketInningsBreak,
+    batterBaseline: b.batter,
     overCard: LEGACY_BUG_DESIGN.overCard,
     draws: LEGACY_BUG_DESIGN.draws,
     read: read(d),
@@ -51,7 +55,7 @@ describe("nextBaselines (rule 7)", () => {
 
   it("B1: a mount on a known read → moment = its lastSeq, closedOver from its closed over", () => {
     const b = nextBaselines(null, KNOWN, read(KNOWN));
-    expect(b).toEqual({ moment: 20, closedOver: closedOverBaselineOf(closed(3)), sponsorsAtMount: new Set() });
+    expect(b).toEqual({ moment: 20, closedOver: closedOverBaselineOf(closed(3)), batter: BATTER_CARD_BASELINE_NONE, sponsorsAtMount: new Set() });
     checked++;
   });
 
@@ -60,14 +64,14 @@ describe("nextBaselines (rule 7)", () => {
     expect(mount.recent, "premise: the fallback's window is empty").toEqual([]);
     const b0 = nextBaselines(null, mount, read(mount));
     // A fold fallback makes the plan unknown too (`stageRead`: plan known ⇔ fold known): no sponsor proof (I1).
-    expect(b0).toEqual({ moment: 20, closedOver: null, sponsorsAtMount: null });
+    expect(b0).toEqual({ moment: 20, closedOver: null, batter: null, sponsorsAtMount: null });
     const b1 = nextBaselines(b0, KNOWN, read(KNOWN));
-    expect(b1).toEqual({ moment: 20, closedOver: closedOverBaselineOf(closed(3)), sponsorsAtMount: null });
+    expect(b1).toEqual({ moment: 20, closedOver: closedOverBaselineOf(closed(3)), batter: BATTER_CARD_BASELINE_NONE, sponsorsAtMount: null });
     expect(staged(KNOWN, b1), "nothing at or below 20, and over 3's card does not stage").toEqual([]);
     // Pair: B1's known mount on the same ledger stages the same nothing — the two mounts agree.
     expect(staged(KNOWN, nextBaselines(null, KNOWN, read(KNOWN)))).toEqual([]);
     // And the witness that "nothing" is the baselines' doing: mounted one over earlier, the FOUR and over 3's card stage.
-    expect(staged(KNOWN, { moment: 17, closedOver: closedOverBaselineOf(closed(2)), sponsorsAtMount: new Set() }).map((m) => m.graphic ?? "slab")).toEqual([
+    expect(staged(KNOWN, { moment: 17, closedOver: closedOverBaselineOf(closed(2)), batter: null, sponsorsAtMount: new Set() }).map((m) => m.graphic ?? "slab")).toEqual([
       "slab",
       "slab",
       "endOfOver",
@@ -79,7 +83,7 @@ describe("nextBaselines (rule 7)", () => {
   it("B3: a mount where only the CRICKET source fell back → moment set, closedOver null until the first cricket-known read", () => {
     const mount = fellBackSnapshot(KNOWN, ["cricket"]);
     const b0 = nextBaselines(null, mount, read(mount));
-    expect(b0).toEqual({ moment: 20, closedOver: null, sponsorsAtMount: new Set() });
+    expect(b0).toEqual({ moment: 20, closedOver: null, batter: null, sponsorsAtMount: new Set() });
     const stillFell = fellBackSnapshot({ ...KNOWN, lastSeq: 21 }, ["cricket"]);
     expect(nextBaselines(b0, stillFell, read(stillFell)), "a second cricket-unknown read takes nothing").toBe(b0);
     expect(nextBaselines(b0, KNOWN, read(KNOWN)).closedOver).toEqual(closedOverBaselineOf(closed(3)));
@@ -87,14 +91,14 @@ describe("nextBaselines (rule 7)", () => {
   });
 
   it("B4: a fall below closedOver on a known read lowers it", () => {
-    const b0: StageBaselines = { moment: 20, closedOver: closedOverBaselineOf(closed(3)), sponsorsAtMount: null };
+    const b0: StageBaselines = { moment: 20, closedOver: closedOverBaselineOf(closed(3)), batter: BATTER_CARD_BASELINE_NONE, sponsorsAtMount: null };
     const undone = snapshot({ ...KNOWN, lastSeq: 21, lastClosedOver: closed(2) });
-    expect(nextBaselines(b0, undone, read(undone))).toEqual({ moment: 20, closedOver: closedOverBaselineOf(closed(2)), sponsorsAtMount: null });
+    expect(nextBaselines(b0, undone, read(undone))).toEqual({ moment: 20, closedOver: closedOverBaselineOf(closed(2)), batter: BATTER_CARD_BASELINE_NONE, sponsorsAtMount: null });
     checked++;
   });
 
   it("B5: a read whose cricket source fell back (position null) does not lower it", () => {
-    const b0: StageBaselines = { moment: 20, closedOver: closedOverBaselineOf(closed(3)), sponsorsAtMount: null };
+    const b0: StageBaselines = { moment: 20, closedOver: closedOverBaselineOf(closed(3)), batter: BATTER_CARD_BASELINE_NONE, sponsorsAtMount: null };
     const fell = fellBackSnapshot({ ...KNOWN, lastSeq: 21 }, ["cricket"]);
     expect(read(fell).positions.endOfOver, "premise: no evidence").toBeNull();
     expect(nextBaselines(b0, fell, read(fell))).toBe(b0);

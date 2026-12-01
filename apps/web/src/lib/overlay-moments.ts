@@ -64,6 +64,9 @@ export interface OverlayMoment extends W1OverlayMoment {
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */
   endOfOver?: import("@/lib/overlay-cricket").OverlayClosedOver;
+  /** Per-sport overlay T5 (r4-m3): the payload for `graphic: "batterCard"` — the arriving batter's batting ORDER; the
+   *  design draws that batter's line off the stage's cricket face (`cricketLive.batters`, by `order`). Never a person id. */
+  batterOrder?: number;
   /** R4 S6: what the queue ranks this moment as. ABSENT = "score": every moment built before sponsors existed (slabs,
    *  the end-of-over card, the toss) is a score moment without saying so. Only `sponsorMoments` writes "sponsor". */
   priority?: MomentPriority;

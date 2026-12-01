@@ -5167,6 +5167,8 @@ export type DictionaryKey =
   | "overlay.chase.need"
   | "overlay.chase.needBalls"
   | "overlay.chase.revised"
+  | "overlay.cricket.atTheCrease"
+  | "overlay.cricket.inningsBreak"
   | "overlay.cricket.strikerMark"
   | "overlay.cricket.target"
   | "overlay.cricket.thisOver"

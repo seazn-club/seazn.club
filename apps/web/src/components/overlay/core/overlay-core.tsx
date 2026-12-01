@@ -282,7 +282,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // it — the next card, and never a start inside a 10 s bucket a showing on this page already used (one id, one card).
   const [carouselMemory] = useState(carouselMemoryStore);
 
-  // The ONE incoming list — moments, end-of-over, toss, sponsor cards, behind the mount's tip and inside the delay gate.
+  // The ONE incoming list — moments, end-of-over, innings and batter cards, toss, sponsor cards, behind the mount's tip and inside the delay gate.
   // Its order and filters live in `stageIncoming` (lib/overlay-incoming.ts), which the sponsor seam test runs too.
   const sideShorts: [string, string] = [model.sides[0].short, model.sides[1].short];
   const sideNames: [string, string] = [model.sides[0].name, model.sides[1].name];
@@ -296,6 +296,10 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     momentBaseline: baselines.moment,
     sponsorsAtMount: baselines.sponsorsAtMount,
     closedOverBaseline: baselines.closedOver,
+    // Per-sport overlay T5: the innings and batter cards' inputs (staged only where the design draws them).
+    cricketLive: data.cricketLive,
+    cricketInningsBreak: data.cricketInningsBreak,
+    batterBaseline: baselines.batter,
     overCard: design.overCard,
     draws: design.draws,
     read,

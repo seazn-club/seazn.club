@@ -12,11 +12,25 @@ import { CLOSED_OVER_BASELINE_NONE, END_OF_OVER_HOLD_MS, endOfOverMoment } from 
 import { tossMoment } from "../overlay-openers";
 import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "../overlay-moments";
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId } from "../sponsor-plan";
-import type { OverlayClosedOver } from "../overlay-cricket";
+import type { OverlayClosedOver, OverlayCricketLive } from "../overlay-cricket";
+import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "../overlay-cricket-cards";
 
 const msg = (key: string) => key;
 const SIDES: [string, string] = ["Hawks", "Royals"];
 const CLOSED: OverlayClosedOver = { inningsIndex: 0, over: 3, runs: 7, wickets: 1, score: "21/1", glyphs: [], batters: [] };
+/** T5: the crease after two wickets — batter 4 has walked in beside opener 2. */
+const BAT = (order: number, onStrike: boolean) => ({ order, runs: 0, balls: 0, fours: 0, sixes: 0, strikeRate: null, onStrike });
+const LIVE: OverlayCricketLive = {
+  inningsIndex: 0,
+  batters: [BAT(4, true), BAT(2, false)],
+  thisOver: [],
+  partnership: { runs: 0, balls: 0 },
+  crr: 7,
+  rrr: null,
+  needRuns: null,
+  ballsLeft: 102,
+  target: null,
+};
 
 /** A cricket snapshot on which every T3 producer has something to raise. */
 const D: OverlayLiveData = snapshot({
@@ -24,13 +38,15 @@ const D: OverlayLiveData = snapshot({
   lastClosedOver: CLOSED,
   cricketToss: { wonBySide: 0, elected: "bat" },
   scoringStarted: false,
+  cricketLive: LIVE,
+  cricketInningsBreak: { seq: 30, inningsIndex: 0, target: null },
 });
 
 /** Each member's OWN producer over a snapshot, or the task that brings it (skipped by name). */
 const PRODUCER: { readonly [P in PositionProducer]: ((d: OverlayLiveData) => OverlayMoment | null) | { owedTo: string } } = {
   endOfOver: (d) =>
     endOfOverMoment({ closed: d.lastClosedOver, since: CLOSED_OVER_BASELINE_NONE, msg, holdMs: END_OF_OVER_HOLD_MS, beats: 1 })?.[0] ?? null,
-  batterCard: { owedTo: "T5 (the batter card's producer lands with T5's wire)" },
+  batterCard: (d) => batterCardMoment({ live: d.cricketLive ?? null, baseline: BATTER_CARD_BASELINE_NONE, msg }),
   toss: (d) => tossMoment({ toss: d.cricketToss, sideNames: SIDES, scoringStarted: d.scoringStarted === true, msg }),
 };
 
@@ -61,20 +77,21 @@ describe("the registration sweep (POSITION_OF)", () => {
       expect({ retractBy: moment!.retractBy, source: moment!.source }, `R3 ${member}`).toEqual({ retractBy: member, source });
       checked++;
     }
-    expect(members.length, "3 members at T3").toBe(3);
-    expect(skipped, "batterCard's R2/R3 skipped by name until T5").toEqual(["batterCard R2/R3: T5 (the batter card's producer lands with T5's wire)"]);
-    expect(checked).toBe(7);
+    expect(members.length, "3 members at T5").toBe(3);
+    expect(skipped, "every member has its producer since T5").toEqual([]);
+    expect(checked).toBe(9);
   });
 
   it("R1's pair: the same snapshot with nothing fallen back gives each producing member a number", () => {
     const read = stageRead(D, "cricket");
     expect(read.positions.endOfOver).not.toBeNull();
     expect(read.positions.toss).not.toBeNull();
+    expect(read.positions.batterCard).not.toBeNull();
   });
 });
 
 describe("the moment-source sweep (rule 4): each producer stamps its carrier's source", () => {
-  it("momentsFor → window (absent), endOfOverMoment and tossMoment → cricket, sponsorMoments → plan", () => {
+  it("momentsFor → window (absent); endOfOverMoment, tossMoment, inningsCardMoment and batterCardMoment → cricket; sponsorMoments → plan", () => {
     const four = momentsFor("cricket", [{ seq: 9, type: "cricket.ball", at: "2026-11-30T10:00:00.000Z", payload: { boundary: 4, runs: 4 } }], 0, msg, SIDES)[0]!;
     // T4: the look is the card's tier's (gold), the hold the break's size's (over_end is a minor).
     const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
@@ -86,6 +103,8 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       ["momentsFor", four, "window"],
       ["endOfOverMoment", (PRODUCER.endOfOver as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["tossMoment", (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
+      ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, msg }), "cricket"],
+      ["batterCardMoment", (PRODUCER.batterCard as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["sponsorMoments", card, "plan"],
     ];
     let checked = 0;
@@ -95,6 +114,6 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       checked++;
     }
     expect(four.source, "a slab leaves its source absent (the `priority` precedent)").toBeUndefined();
-    expect(checked).toBe(4);
+    expect(checked).toBe(6);
   });
 });
