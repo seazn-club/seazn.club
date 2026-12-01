@@ -770,6 +770,9 @@ function inningsBreakOf(
   const brk = breaks?.filter((b) => b.kind === INNINGS_BREAK_KIND).at(-1);
   if (brk === undefined) return null;
   const state = stateOf();
+  // `superOver === null` is kept though it is equivalent today (T5 review m5, MW11): a super over needs one innings a side
+  // (the cfg refines it) and `state.innings` stays at 2 through it, so the length test alone is false there. It says the
+  // rule — a super over's innings is never "the chase" of this target — rather than leaning on that coincidence.
   const chaseIsNext = state.superOver === null && state.innings.length === state.cfg.inningsPerSide * 2 - 1;
   return {
     seq: brk.seq,
