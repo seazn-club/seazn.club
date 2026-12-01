@@ -219,4 +219,4 @@ export { CreateQuickMatch } from "./quick-match.ts";
 export {
   ONLINE_MAX_OWED, OnlineSizeS, OnlinePackageQuoteQuery, OnlinePackagePayInput, OnlinePackageQuote, OnlinePackageRow, OnlinePackagePayResult,
 } from "./online-package.ts";
-export { OVERLAY_AIRING_BATCH_MAX, OVERLAY_AIRING_BODY_MAX_BYTES, OverlayAiringBatch, OverlayAiringsRecorded, OverlayAiringRefusalCode, OverlayAiringRefusal } from "./overlay-airing.ts";
+export { OVERLAY_AIRING_BATCH_MAX, OVERLAY_AIRING_BODY_MAX_BYTES, OverlayAiringBatch, OverlayAiringsRecorded, OverlayAiringRefusalCode, OverlayAiringRefusal, OverlayAiringItemRefusalCode } from "./overlay-airing.ts";

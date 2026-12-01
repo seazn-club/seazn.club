@@ -25,9 +25,9 @@ import { CaptureOverlayMomentId } from "@/lib/overlay-title";
 import { scoreSourceOf } from "@/lib/stream-settings";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { phoneKeyScopeFor } from "@/server/overlay/phone-overlay-key";
-import { isActive, type Mode, type SessionState } from "@/server/relay/domain/session";
+import { isActive, isTerminal, type Mode, type SessionState } from "@/server/relay/domain/session";
 import { log } from "@/server/logger";
-import { AIRING_CLOCK_SKEW_MS, AIRING_HOLD_MS, isFrameMomentId, recordAirings, type AiringSession, type AiringsRecorded } from "./airings";
+import { AIRING_CLOCK_SKEW_MS, AIRING_HOLD_MS, closeOpenAirings, isFrameMomentId, recordAirings, type AiringSession, type AiringsRecorded } from "./airings";
 
 /** Why the route answers no session at all: the key reads nothing of the fixture (401), or no phone session of its code
  *  is running or ended within the clock window (404). */
@@ -91,7 +91,8 @@ function airingOf(raw: unknown): RelayAiring | null {
 
 /**
  * Records one batch of the page's report for the session `phoneAiringSession` resolved. Writes through `recordAirings` with
- * `writer: "phone"` inside a transaction holding the session row's lock, as the heartbeat does, then spends the session's
+ * `writer: "phone"` inside a transaction holding the session row's lock, as the heartbeat does; settles at once any start
+ * written for a session already ENDED (the close's own rule, at its end: T4 review m2); then spends the session's
  * start budget once per start written (a refused spend throws the limiter's 429 and rolls the batch back). Returns the
  * writer's answer with the adapter's `invalid_item` refusals first. Throws PhoneAiringSessionGone when the session row is
  * gone at the lock.
@@ -108,10 +109,13 @@ export async function recordPhoneAirings(s: AiringSession, rawItems: readonly un
   const written: AiringsRecorded = valid.length === 0
     ? { written: 0, refused: 0, why: [], startsWritten: 0 }
     : await sql.begin(async (tx: Tx) => {
-      const [locked] = await tx<{ id: string; org_id: string; fixture_id: string | null }[]>`
-        select id, org_id, fixture_id from fixture_stream_sessions where id = ${s.sessionId} for update`;
+      const [locked] = await tx<{ id: string; org_id: string; fixture_id: string | null; state: SessionState; ended_at: Date | null }[]>`
+        select id, org_id, fixture_id, state, ended_at from fixture_stream_sessions where id = ${s.sessionId} for update`;
       if (locked === undefined) throw new PhoneAiringSessionGone(s.sessionId);
       const out = await recordAirings(tx, { sessionId: locked.id, orgId: locked.org_id, fixtureId: locked.fixture_id }, valid, now, { writer: "phone" });
+      // T4 review m2: an ended session's close (closeOpenAirings) ran once, at its transition, so a start written after it
+      // would stay open for ever. It is settled here, under the same lock, by the close's own rule at the session's end.
+      if (isTerminal(locked.state) && locked.ended_at !== null) await closeOpenAirings(tx, locked.id, locked.ended_at);
       for (let i = 0; i < out.startsWritten; i++) await rateLimit(`overlay-airing-start:${s.sessionId}`, OVERLAY_AIRING_START_LIMIT);
       return out;
     });

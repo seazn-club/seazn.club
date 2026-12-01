@@ -37,6 +37,7 @@ import { captureRig, phoneId, type CaptureRig } from "@/server/usecases/__tests_
 import { AIRING_CLOCK_SKEW_MS, closeOpenAirings, recordAirings, type AiringSession } from "../airings";
 import { assignmentsFor, loadSponsorPlan } from "../assign";
 import { OVERLAY_AIRING_START_LIMIT, PhoneAiringSessionGone, phoneAiringSession, recordPhoneAirings } from "../phone-airings";
+import { ROUTES, requestExampleOf } from "@/server/api-v1/openapi";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -189,6 +190,27 @@ describe.skipIf(!HAS_DB)("the session: which phone session a page's key reaches 
       }
     }
     expect(checked).toBe(6);
+  });
+
+  // T4 review I2: a stop and a restart on the same code opens a SECOND session on the same pairing (the desk's restart, and a
+  // phone's own stop/start, both hand the start the code's slot-0 pairing). The key must reach the NEWEST — the one that is
+  // live — whether the first ended long ago (outside the clock window) or a moment ago (still inside it, where the first
+  // would otherwise be a valid answer too).
+  it("the code's SECOND session on the same pairing (a stop and restart): the key reaches the NEW live one, whether the first ended 30 min ago or 5 min ago, inside the window (2, counted)", async () => {
+    let checked = 0;
+    for (const agoMs of [30 * MIN, 5 * MIN]) {
+      const p = await phoneRig();
+      const now = new Date();
+      const first = await p.session({ state: "completed", endedAt: new Date(now.getTime() - agoMs), liveAt: new Date(now.getTime() - agoMs - 20 * MIN) });
+      await sql`update fixture_stream_sessions set created_at = ${new Date(now.getTime() - agoMs - 25 * MIN)} where id = ${first}`;
+      const second = await p.session({ state: "live", liveAt: new Date(now.getTime() - MIN) });
+      await sql`update fixture_stream_sessions set created_at = ${new Date(now.getTime() - 2 * MIN)} where id = ${second}`;
+      const pairings = await sql<{ pairing_id: string }[]>`select pairing_id from fixture_stream_sessions where id in ${sql([first, second])}`;
+      expect(pairings.map((r) => r.pairing_id), "premise: both sessions are the one pairing's").toEqual([p.pairingId, p.pairingId]);
+      expect(await phoneAiringSession(p.fixtureId, p.key, now), `first ended ${agoMs / MIN} min ago`).toEqual({ sessionId: second, orgId: p.orgId, fixtureId: p.fixtureId });
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   it("no session at all is no_session; a session paired through ANOTHER code of the fixture is no_session; a key with no paired phone session is no_session", async () => {
@@ -484,6 +506,79 @@ describe.skipIf(!HAS_DB)("sequences: the page's report, through the adapter and 
     expect(row).toMatchObject({ ended_estimated: true, ended_at: new Date(t0.getTime() + SCENE_CAROUSEL_MS) });
     expect(row!.ended_at!.getTime() - row!.started_at.getTime(), "bounded by its hold").toBeLessThanOrEqual(row!.hold_ms!);
     expect((await creditOf(p.orgId, s.sessionId, momentId))!.credited_ms).toBeLessThanOrEqual(SCENE_CAROUSEL_MS);
+  });
+
+  // T4 review m2: the adapter admits a TERMINAL session for the clock window, but the session's close (closeOpenAirings)
+  // ran once, at its transition — so a start landing after it would open a row nothing ever closes, shown "still being
+  // counted" for ever. Such a start is settled in the same write by the close's own rule: the earlier of the session's
+  // end and the start plus its hold, estimated, cut short.
+  it("m2: STARTS that land after their session ended (inside the clock window) are settled in the same write by the close's rule — one whose hold runs out first, one whose hold outruns the session's end (2, counted); the session's live sibling stays open", async () => {
+    expect(SCENE_CAROUSEL_MS, "premise: a scene's hold is over 2 s and under a minute").toBeGreaterThan(2 * SEC);
+    expect(SCENE_CAROUSEL_MS).toBeLessThan(MIN);
+    const p = await phoneRig();
+    const now = new Date();
+    const endedAt = new Date(now.getTime() - 5 * MIN);
+    const sid = await p.session({ state: "completed", endedAt, liveAt: new Date(now.getTime() - 40 * MIN) });
+    const s = await phoneAiringSession(p.fixtureId, p.key, now);
+    expect(s, "premise: inside the clock window the key reaches the ended session").toEqual({ sessionId: sid, orgId: p.orgId, fixtureId: p.fixtureId });
+    const sponsorId = await p.sponsor("Acme");
+    const t1 = new Date(endedAt.getTime() - MIN);
+    const t2 = new Date(endedAt.getTime() - 2 * SEC);
+    const out = await recordPhoneAirings(s as AiringSession, [sceneStart(sponsorId, 1, t1), sceneStart(sponsorId, 2, t2)], now);
+    expect(out.written).toBe(2);
+    const rows = await rowsOf(sid);
+    expect(rows.map((r) => [r.moment_id, r.ended_at, r.ended_estimated, r.cut_short])).toEqual([
+      [`scene:${SCENE}:1`, new Date(t1.getTime() + SCENE_CAROUSEL_MS), true, true],
+      [`scene:${SCENE}:2`, endedAt, true, true],
+    ]);
+    expect(rows.length).toBe(2);
+    // The positive pair: a LIVE session's start is left open for its own end.
+    const q = await phoneRig();
+    const live = await liveSession(q, now);
+    const qSponsor = await q.sponsor("Acme");
+    await recordPhoneAirings(live, [sceneStart(qSponsor, 1, new Date(now.getTime() - MIN))], now);
+    expect(await rowsOf(live.sessionId)).toEqual([expect.objectContaining({ ended_at: null, ended_estimated: false })]);
+  });
+
+  // T4 review m4: the published request example was `{"items":[null]}` (z.unknown), which the route answers invalid_item.
+  it("m4: the published OpenAPI request example's items pass the adapter's item checks — with the rig's own sponsor and the server's time, every item is WRITTEN, never invalid_item (count = the example's items)", async () => {
+    const route = ROUTES.find((r) => r.method === "post" && r.path === "/public/fixtures/{id}/overlay/airings");
+    expect(route, "premise: the airing route is published").toBeDefined();
+    const example = requestExampleOf(route!) as { items: Record<string, unknown>[] };
+    expect(example.items.length, "anti-vacuity: the example carries items").toBeGreaterThan(0);
+    const p = await phoneRig();
+    const now = new Date();
+    const s = await liveSession(p, now);
+    const sponsorId = await p.sponsor("Acme");
+    // Only what no static example can know is replaced: the org's own sponsor, and the times moved to the server's clock
+    // (each keeps its distance from the example's first, so an end stays after its start).
+    const first = Date.parse(String(example.items[0]!.at));
+    const items: Record<string, unknown>[] = example.items.map((i) => ({
+      ...i, ...(i.kind === "start" ? { cardId: sponsorId } : {}), at: new Date(now.getTime() + Date.parse(String(i.at)) - first).toISOString(),
+    }));
+    const out = await recordPhoneAirings(s, items, now);
+    expect(out).toEqual({ written: items.length, refused: 0, why: [], startsWritten: items.filter((i) => i.kind === "start").length });
+  });
+
+  it("a restart mid-broadcast (T4 review I2): a batch lands on the first session; the first ends and a second goes live on the SAME pairing; the next batch lands on the second, and the first's rows are untouched", async () => {
+    const p = await phoneRig();
+    const now = new Date();
+    const first = await liveSession(p, now);
+    await sql`update fixture_stream_sessions set created_at = ${new Date(now.getTime() - 40 * MIN)} where id = ${first.sessionId}`;
+    const sponsorId = await p.sponsor("Acme");
+    expect((await recordPhoneAirings(first, [sceneStart(sponsorId, 1, new Date(now.getTime() - 2 * MIN))], now)).written).toBe(1);
+    // The restart: the first ends now (inside the clock window, so it would still be a valid answer), the second goes live.
+    await sql`update fixture_stream_sessions set state = 'completed', ended_at = ${now} where id = ${first.sessionId}`;
+    await sql.begin((tx: Tx) => closeOpenAirings(tx, first.sessionId, now));
+    const before = await rowsOf(first.sessionId);
+    const secondId = await p.session({ state: "live", liveAt: now });
+    const second = await phoneAiringSession(p.fixtureId, p.key, now);
+    expect(second, "the next batch's session").toEqual({ sessionId: secondId, orgId: p.orgId, fixtureId: p.fixtureId });
+    const later = new Date(now.getTime() + 30 * SEC);
+    expect((await recordPhoneAirings(second as AiringSession, [sceneStart(sponsorId, 2, later)], later)).written).toBe(1);
+    expect((await rowsOf(secondId)).map((r) => r.moment_id), "the second session's").toEqual([`scene:${SCENE}:2`]);
+    expect(await rowsOf(first.sessionId), "the first's rows are untouched").toEqual(before);
+    expect(before.map((r) => r.moment_id)).toEqual([`scene:${SCENE}:1`]);
   });
 
   it("the code withdrawn mid-card: the later end is refused (the key is dead: unauthorized), the row stays OPEN crediting at most its hold, and the session close settles it", async () => {

@@ -20,15 +20,27 @@ export const OVERLAY_AIRING_BODY_MAX_BYTES = 16_384;
  */
 export const OverlayAiringBatch = z.strictObject({
   items: z.array(z.unknown()).min(1).max(OVERLAY_AIRING_BATCH_MAX),
+}).meta({
+  // T4 review m4: the published example is a real report (a carousel card on and off, 8 s apart), so a client that copies it
+  // is answered per item, never `invalid_item` for the shape (an untyped item alone would publish `[null]`).
+  examples: [{
+    items: [
+      { kind: "start", momentId: "scene:starting:1", cardId: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b", style: "banner", source: "scene", breakKind: null, at: "2026-08-01T09:00:00Z" },
+      { kind: "end", momentId: "scene:starting:1", at: "2026-08-01T09:00:08Z", cutShort: false },
+    ],
+  }],
 });
 export type OverlayAiringBatch = z.infer<typeof OverlayAiringBatch>;
 
-/** Why one item was not recorded: the writer's own words (`AiringRefusal`, server/sponsors/airings.ts — tsc holds the two
- *  lists equal) and the route's `invalid_item` (the item failed its parse or names no sponsor moment). */
-const OverlayAiringItemRefusal = z.enum([
+/** Why one item was not recorded — the 200's `why[]` words: the writer's own words (`AiringRefusal`,
+ *  server/sponsors/airings.ts — tsc holds the two lists equal) and the route's `invalid_item` (the item failed its parse or
+ *  names no sponsor moment). NOT the route-level refusal words (`OverlayAiringRefusalCode`); the two sets are disjoint. The
+ *  overlay plan's T4b counts these by this name (T4 review I3). */
+export const OverlayAiringItemRefusalCode = z.enum([
   "nul_byte", "clock_skew", "foreign_fixture", "card_not_sponsor", "sponsor_gone", "foreign_sponsor", "another_card",
   "no_start", "end_before_start", "invalid_item",
 ]);
+export type OverlayAiringItemRefusalCode = z.infer<typeof OverlayAiringItemRefusalCode>;
 
 /**
  * The 200: what was written, what was refused and why — the writer's `AiringsRecorded` shape. `why[]` holds one word per
@@ -38,7 +50,7 @@ const OverlayAiringItemRefusal = z.enum([
 export const OverlayAiringsRecorded = z.strictObject({
   written: z.number().int().nonnegative(),
   refused: z.number().int().nonnegative(),
-  why: z.array(OverlayAiringItemRefusal),
+  why: z.array(OverlayAiringItemRefusalCode),
 });
 export type OverlayAiringsRecorded = z.infer<typeof OverlayAiringsRecorded>;
 

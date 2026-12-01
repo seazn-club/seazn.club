@@ -115503,11 +115503,46 @@
                 "required": [
                   "items"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "examples": [
+                  {
+                    "items": [
+                      {
+                        "kind": "start",
+                        "momentId": "scene:starting:1",
+                        "cardId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                        "style": "banner",
+                        "source": "scene",
+                        "breakKind": null,
+                        "at": "2026-08-01T09:00:00Z"
+                      },
+                      {
+                        "kind": "end",
+                        "momentId": "scene:starting:1",
+                        "at": "2026-08-01T09:00:08Z",
+                        "cutShort": false
+                      }
+                    ]
+                  }
+                ]
               },
               "example": {
                 "items": [
-                  null
+                  {
+                    "kind": "start",
+                    "momentId": "scene:starting:1",
+                    "cardId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "style": "banner",
+                    "source": "scene",
+                    "breakKind": null,
+                    "at": "2026-08-01T09:00:00Z"
+                  },
+                  {
+                    "kind": "end",
+                    "momentId": "scene:starting:1",
+                    "at": "2026-08-01T09:00:08Z",
+                    "cutShort": false
+                  }
                 ]
               }
             }
