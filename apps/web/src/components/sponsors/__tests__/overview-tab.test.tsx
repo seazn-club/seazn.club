@@ -411,6 +411,42 @@ describe("Showings (T7, R69 A): a link on every row, and the panel it opens insi
     }
   });
 
+  // T7 review m3: 768 and 834 are touch widths (the e2e width matrix's tablets), and there the actions column squeezed the name
+  // and dropped both buttons to about 30 px. Between `md` and `lg` the actions now take their own line under the figures,
+  // spanning the row, and keep the 44 px floor; from `lg` (a desktop pointer) they take the actions column as before. vitest
+  // cannot see CSS (AGENTS class 2), so this pins the class contract; the hit-test is e2e/mobile/setup-fixture.spec.ts's
+  // "sponsors Overview" test at all seven widths. Both roles, every row (counted).
+  it("m3: between md and lg the actions take a full line under the figures and keep the 44 px floor; from lg the actions column (both roles, counted)", () => {
+    const tokens = (e: ReactElement) => String(propsOf(e).className ?? "").split(/\s+/).filter(Boolean);
+    const at = (cls: string[], re: RegExp) => cls.filter((c) => re.test(c));
+    let checked = 0;
+    for (const canEdit of [true, false]) {
+      const m = mount(canEdit ? {} : { canEdit: false, links: [], shareDefaults: null });
+      for (const r of ROWS) {
+        const cell = m.byTestId("sponsor-overview-actions").find((e) => propsOf(e)["data-row"] === rowKey(r))!;
+        expect(cell, r.name).toBeDefined();
+        const cls = tokens(cell);
+        expect(at(cls, /col-span-/), `${r.name}: a full line from md, one column from lg`).toEqual(["md:col-span-2", "lg:col-span-1"]);
+        // The row's grid: two tracks (name, figures) from md, the actions column added from lg.
+        const holders = m.island.tree().filter((e) => e !== cell && walk(e).includes(cell) && tokens(e).some((c) => /^(md|lg):grid-cols-/.test(c)));
+        expect(holders.length, `${r.name}: one row grid holds the cell`).toBe(1);
+        const grid = tokens(holders[0]!);
+        expect(at(grid, /^md:grid-cols-/), `${r.name}: name and figures from md`).toEqual(["md:grid-cols-[minmax(0,1fr)_24rem]"]);
+        expect(at(grid, /^lg:grid-cols-/), `${r.name}: the actions column from lg`).toEqual(["lg:grid-cols-[minmax(0,1fr)_24rem_8rem]"]);
+        const buttons = walk(cell).slice(1).filter((e) => ["sponsor-overview-showings", "sponsor-overview-share"].includes(String(propsOf(e)["data-testid"])));
+        expect(buttons.length, r.name).toBe(canEdit && r.sponsorId !== null ? 2 : 1);
+        for (const b of buttons) {
+          const bc = tokens(b);
+          expect(bc, `${r.name}: the 44 px floor`).toContain("min-h-11");
+          expect(at(bc, /min-h-0$/), `${r.name}: the floor lifts at lg only`).toEqual(["lg:min-h-0"]);
+          checked++;
+        }
+      }
+    }
+    // Editor: 2 + 2 + 1 (a deleted sponsor has nothing to share); viewer: 1 per row.
+    expect(checked).toBe(5 + ROWS.length);
+  });
+
   const PANEL = <div data-testid="the-panel" />;
   const open = (over: Partial<OverviewTabProps> = {}) => mount({ showings: { key: "s1", panel: PANEL }, ...over });
 

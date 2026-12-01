@@ -79,8 +79,12 @@ export function OverviewTab(props: OverviewTabProps) {
   const dates = span === null ? null : windowDates(span);
   const competitionName = period.kind === "competition" ? (competitions.find((c) => c.id === period.competitionId)?.name ?? null) : null;
   const sharable = canEdit && shareDefaults !== null;
-  // The actions column: Showings alone for a viewer; Showings over Share report for an editor, side by side from `xl`.
-  const cols = sharable ? "md:grid-cols-[minmax(0,1fr)_24rem_8rem] xl:grid-cols-[minmax(0,1fr)_24rem_12.5rem]" : "md:grid-cols-[minmax(0,1fr)_24rem_8rem]";
+  // The actions: Showings alone for a viewer; Showings and Share report for an editor. Between `md` and `lg` (the 768 and 834
+  // tablets, touch widths) they take their own line under the figures, spanning the row, so the name keeps the width and each
+  // button keeps the 44 px floor (T7 review m3). From `lg` they take an actions column: stacked, then side by side from `xl`.
+  const cols = sharable
+    ? "md:grid-cols-[minmax(0,1fr)_24rem] lg:grid-cols-[minmax(0,1fr)_24rem_8rem] xl:grid-cols-[minmax(0,1fr)_24rem_12.5rem]"
+    : "md:grid-cols-[minmax(0,1fr)_24rem] lg:grid-cols-[minmax(0,1fr)_24rem_8rem]";
   const hasDeleted = rows.some((r) => r.sponsorId === null);
 
   /** A value the server does not have: the dash on screen, and words for a screen reader (which would read "em dash"). */
@@ -187,7 +191,7 @@ export function OverviewTab(props: OverviewTabProps) {
               <span>{msg("sponsors.overview.col.viewerImpressions")}</span>
               <span>{msg("sponsors.overview.col.linkClicks")}</span>
             </span>
-            <span />
+            <span className="hidden lg:block" />
           </div>
           <ul aria-label={msg("sponsors.overview.listLabel")} className="grid min-w-0 gap-3 md:gap-0" data-testid="sponsor-overview-list">
             {rows.map((r) => {
@@ -239,13 +243,13 @@ export function OverviewTab(props: OverviewTabProps) {
                       {stat(key, "clicks", msg("sponsors.overview.col.linkClicks"), count(r.linkClicks))}
                     </dl>
                     <div
-                      className="flex min-w-0 flex-wrap gap-2 md:flex-col md:items-stretch xl:flex-row xl:justify-end"
+                      className="flex min-w-0 flex-wrap gap-2 md:col-span-2 md:justify-end lg:col-span-1 lg:flex-col lg:items-stretch xl:flex-row xl:justify-end"
                       data-testid="sponsor-overview-actions"
                       data-row={key}
                     >
                       <Link
                         href={showingsHref(orgSlug, period, key)}
-                        className="btn btn-ghost min-h-11 flex-auto px-2.5 py-1.5 text-xs md:min-h-0 md:flex-none"
+                        className="btn btn-ghost min-h-11 flex-auto px-2.5 py-1.5 text-xs md:flex-none lg:min-h-0"
                         data-testid="sponsor-overview-showings"
                         data-row={key}
                         aria-label={msg("sponsors.overview.showingsFor", { sponsor: r.name })}
@@ -256,7 +260,7 @@ export function OverviewTab(props: OverviewTabProps) {
                       {sharable && r.sponsorId !== null && (
                         <button
                           type="button"
-                          className="btn btn-ghost min-h-11 flex-auto px-2.5 py-1.5 text-xs md:min-h-0 md:flex-none"
+                          className="btn btn-ghost min-h-11 flex-auto px-2.5 py-1.5 text-xs md:flex-none lg:min-h-0"
                           data-testid="sponsor-overview-share"
                           data-row={key}
                           aria-expanded={open}
