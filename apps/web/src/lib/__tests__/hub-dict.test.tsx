@@ -9,6 +9,8 @@
 // rather than a raw key string quietly rendering on the public page.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import en from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { HUB_DICT_KEYS, HUB_DICT_PREFIXES, SERVER_ONLY_KEYS, hubDict } from "@/lib/hub-dict";
@@ -232,6 +234,28 @@ const calledOff = hubDoc({
   ],
 });
 
+/**
+ * An "if needed" grand-final reset (W6 app PR B Task 11, I1): `hubHeader` marks it `header.ifNeeded` (`isIfNeededReset`) and the hub reads "If needed" - on the Matches card
+ * (`match-card.tsx`) and on the Knockout rail chip (`knockout-tab.tsx`) - from `matchCentre.status.ifNeeded`, a key that sits under neither prefix. Round 1 rendered both with
+ * the FULL dictionary, so a slice that dropped the key printed the raw key on the live page with every test green; this document is in the differential below.
+ */
+const IF_NEEDED_KEY = "matchCentre.status.ifNeeded";
+const ifNeeded = hubDoc({
+  matches: [
+    m("gf1", "completed", "2026-09-05T10:00:00.000Z", "premier", { roundLabel: "Grand final", winnerIndex: 0 }),
+    m("reset", "upcoming", null, "premier", {
+      roundLabel: "Grand final (reset)",
+      header: { sides: [koSide("Winner of Grand final", null), koSide("Loser of Grand final", null)], ifNeeded: true },
+    }),
+  ],
+  knockouts: [
+    knockoutView("off", "premier", [koRound("gf-1", "Grand final", ["gf1"], "GF"), koRound("gf-2", "Grand final (reset)", ["reset"], "GF")], {
+      kind: "double_elim",
+      drawable: false,
+    }),
+  ],
+});
+
 const TABS: [string, (d: Dict) => string][] = [
   [
     "Overview",
@@ -245,6 +269,7 @@ const TABS: [string, (d: Dict) => string][] = [
       renderToStaticMarkup(<MatchesTab doc={doc} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<MatchesTab doc={bare} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<MatchesTab doc={calledOff} dict={d} locale="en" now={NOW} />) +
+      renderToStaticMarkup(<MatchesTab doc={ifNeeded} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<MatchesTab doc={abandoned} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<MatchesTab doc={pagedDoc()} dict={d} locale="en" now={NOW} initialFilter="upcoming" />),
   ],
@@ -261,6 +286,7 @@ const TABS: [string, (d: Dict) => string][] = [
       renderToStaticMarkup(<KnockoutTab doc={knockouts} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<KnockoutTab doc={bare} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<KnockoutTab doc={calledOff} dict={d} locale="en" now={NOW} />) +
+      renderToStaticMarkup(<KnockoutTab doc={ifNeeded} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<KnockoutTab doc={titled} dict={d} locale="en" now={NOW} />) +
       renderToStaticMarkup(<KnockoutTab doc={abandoned} dict={d} locale="en" now={NOW} />),
   ],
@@ -371,7 +397,8 @@ describe("hubDict", () => {
     // The slice exists to keep the page small; `matchCentre.` is the match
     // centre's whole vocabulary. What crosses is derived from the same set
     // `hubHeader` keys its status line off, plus its catch-all.
-    const emitted = CALLED_OFF.map((status) => `matchCentre.status.${status}`).sort();
+    // Plus the one word the marker `header.ifNeeded` (not a status) is read as.
+    const emitted = [...CALLED_OFF.map((status) => `matchCentre.status.${status}`), IF_NEEDED_KEY].sort();
     expect(HUB_DICT_KEYS.filter((k) => k.startsWith("matchCentre.")).sort()).toEqual(emitted);
     expect(HUB_DICT_KEYS.filter((k) => !k.startsWith("matchCentre.")), "the one non-status exact key").toEqual([
       "forfeit.tag.abandoned",
@@ -387,5 +414,45 @@ describe("hubDict", () => {
       if (!TABS.some(([, render]) => render(without) !== render(full))) unused.push(key);
     }
     expect(unused, "exact keys no tab reads").toEqual([]);
+  });
+});
+
+describe("hubDict - the hub's 'If needed' (W6 T11 fix round 3: the key was missing from the slice)", () => {
+  it("through the REAL slice, the Matches card and the Knockout rail chip print the word - never the raw key - and the card's crest is the waiting crest a TBD knockout card draws", () => {
+    expect(IF_NEEDED_KEY in slice, "the slice carries the key").toBe(true);
+    const word = (full as Record<string, string>)[IF_NEEDED_KEY]!;
+    expect(word, "premise: the dictionary's word").toBe("If needed");
+    const matches = renderToStaticMarkup(<MatchesTab doc={ifNeeded} dict={slice} locale="en" now={NOW} />);
+    const card = /<div data-testid="mh-match-if-needed"[^>]*>([\s\S]*?)<\/div>/.exec(matches)?.[1] ?? "";
+    expect(card, "premise: the card draws its if-needed row").not.toBe("");
+    expect(card, "the card's word, anchored").toContain(`>${word}</span>`);
+    expect(card, "no raw key on the card").not.toContain(IF_NEEDED_KEY);
+    // What the "?" is (fix round 3): `PendingCrest`, the no-entrant avatar a waiting side of a TBD knockout card draws (owner-approved mock) - the one crest, not a second look.
+    expect(card, "the avatar slot is the pending crest").toContain('data-crest="pending"');
+    const tbd = renderToStaticMarkup(<MatchesTab doc={hubDoc({ matches: [m("tbd", "upcoming", null, "premier", { header: { sides: [koSide("Winner of Semi-finals, match 1", null), koSide("Winner of Semi-finals, match 2", null)] } })] })} dict={slice} locale="en" now={NOW} />);
+    expect((tbd.match(/data-crest="pending"/g) ?? []).length, "a TBD knockout card draws the same crest for each waiting side").toBe(2);
+    const rail = renderToStaticMarkup(<KnockoutTab doc={ifNeeded} dict={slice} locale="en" now={NOW} />);
+    expect(rail, "the rail chip's word, anchored").toContain(`data-testid="knockout-round-if-needed"`);
+    expect(rail).toContain(`>${word}</span>`);
+    expect(rail, "no raw key on the rail").not.toContain(IF_NEEDED_KEY);
+    expect(rail + matches, "no raw matchCentre.* key anywhere on either").not.toMatch(/matchCentre\.status\.[A-Za-z_]+</);
+  });
+
+  it("SWEEP: every dictionary key a hub component reads by a literal `t(dict, \"...\")` is in the slice - so a key under no prefix cannot ship missing again", () => {
+    const dir = join(__dirname, "../../components/public-site/matches-hub");
+    const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f));
+    expect(files.length, "anti-vacuity: the hub components were found").toBeGreaterThan(10);
+    const read = new Map<string, string>();
+    for (const file of files) {
+      const text = readFileSync(join(dir, file), "utf8");
+      for (const hit of text.matchAll(/\bt\(\s*[A-Za-z_.]+\s*,\s*"([^"]+)"/g)) {
+        if (hit[1]! in full) read.set(hit[1]!, file);
+      }
+    }
+    expect(read.size, "anti-vacuity: keys were read").toBeGreaterThan(20);
+    expect(read.has(IF_NEEDED_KEY), "the sweep sees the key that found this").toBe(true);
+    expect([...read.keys()].filter((k) => k.startsWith("matchCentre.")).length, "and reaches the exact-key family it guards").toBeGreaterThan(0);
+    const missing = [...read.entries()].filter(([key]) => !(key in slice) && !(SERVER_ONLY_KEYS as readonly string[]).includes(key)).map(([key, file]) => `${key} (${file})`);
+    expect(missing, `${read.size} keys read by literal; these are missing from the hub's slice`).toEqual([]);
   });
 });
