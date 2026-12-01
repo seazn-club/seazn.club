@@ -48,6 +48,10 @@ export const SCENE_FLOOR_PX = PLATE_TOP_PX - CARD_CLEARANCE_PX;
 /** The match tag's bottom edge (`cricket.css` `.cx-tag`: top 36 + padding 6 + one 33.6 line + padding 6 = 81.6) — lower than the
  *  core's card-region top (72), so a scene's box starts here when the region would let its plate under the tag (T6b review nit). */
 export const TAG_BOTTOM_PX = 81.6;
+/** R77: the gap a scene plate keeps below the match tag at EVERY size — the house card clearance, so the plate's lime lip never
+ *  abuts the tag (after T6b it cleared it by 0 to 1.4 px beside the carousel, where a tall plate fills its box). `cricket.css`
+ *  `.cx-sn` takes it as a top margin and gives that much back from its max-height, so a plate that fills its box still leaves it. */
+export const SCENE_TAG_GAP_PX = CARD_CLEARANCE_PX;
 
 /** T6b's pinned placements (plan, Batch 3): every break card left 48, bottom 192 — the gold banner 1008 wide (mock v4 `#s`:
  *  141.6 tall), the silver lower third 648 × 101, the partner chip 516 × 77. */
@@ -71,7 +75,7 @@ function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
     <div
       data-testid="cricket-design"
       className={`cx${frame.reducedMotion ? " cx-frozen" : ""}`}
-      style={{ "--cx-scene-floor": `${SCENE_FLOOR_PX}px`, "--cx-tag-bottom": `${TAG_BOTTOM_PX}px` } as CSSProperties}
+      style={{ "--cx-scene-floor": `${SCENE_FLOOR_PX}px`, "--cx-tag-bottom": `${TAG_BOTTOM_PX}px`, "--cx-tag-gap": `${SCENE_TAG_GAP_PX}px` } as CSSProperties}
     >
       <CricketMoment frame={frame} />
       {/* The scene's card (Step 2), alone on its own plate in the core's card region, above the strip's plate. */}

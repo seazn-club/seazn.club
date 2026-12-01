@@ -24,7 +24,7 @@ import { OverlaySceneBackdrop } from "../../../overlay-scene";
 import { resultLadderTexts, RESULT_RUNG_NAMES } from "../../../result-ladder";
 import { manualChannel } from "../../../__tests__/_live-harness";
 import type { OverlayFrame } from "../../types";
-import { CRICKET_DESIGN, PLATE_RAISE_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../cricket-design";
+import { CRICKET_DESIGN, PLATE_RAISE_PX, SCENE_FLOOR_PX, SCENE_TAG_GAP_PX, TAG_BOTTOM_PX } from "../cricket-design";
 import { CountdownFace } from "../countdown";
 import { MAX_COUNT_SECONDS, REEL_SPECS, SHORTLY_AFTER_MS, countdownOf, reelDigitAt } from "../countdown-math";
 import { NAMES, SIDES, STRESS_NAMES, STRESS_SIDES, dictOf, msgOf } from "./_cricket-frame";
@@ -192,6 +192,13 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
       expect(TAG_BOTTOM_PX, `premise: the tag reaches below the region's top ${region.y}, or the max() in the CSS is dead`).toBeGreaterThan(region.y);
     }
     expect(draw(startingFrame(START))).toContain(`--cx-tag-bottom:${TAG_BOTTOM_PX}px`);
+  });
+
+  it("R77: the plate keeps a gap below the tag: the design declares it, writes it on `.cx`, and `.cx-sn` takes it as its top margin and gives it back from its max-height", () => {
+    expect(SCENE_TAG_GAP_PX, "a real gap, not zero").toBeGreaterThan(0);
+    expect(draw(startingFrame(START))).toContain(`--cx-tag-gap:${SCENE_TAG_GAP_PX}px`);
+    expect(cssValue(".cx-sn", "margin-top"), "the gap is the plate's top margin").toBe("var(--cx-tag-gap)");
+    expect(cssValue(".cx-sn", "max-height"), "the plate gives the margin back, so a plate that fills its box still ends with it").toBe("calc(100% - var(--cx-tag-gap))");
   });
 
   it("the top component stays hookless: a scene frame draws when the design is called as a plain function (counted 4)", () => {

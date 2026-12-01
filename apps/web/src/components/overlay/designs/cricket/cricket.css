@@ -876,7 +876,9 @@
   justify-content: center;
   z-index: 2;
 }
-/* The plate: the cricket card's own look (night fill, lime lip), content-sized and centred. Its entry is the cards'. */
+/* The plate: the cricket card's own look (night fill, lime lip), content-sized and centred. Its entry is the cards'.
+   R77: the lime lip keeps `--cx-tag-gap` (written on `.cx`) below the match tag at every size. The top margin is the gap and the
+   max-height gives it back, so a plate that fills its box ends where the box does and still starts a gap below the box's top. */
 .cx-sn {
   display: flex;
   flex-direction: column;
@@ -884,7 +886,8 @@
   gap: 24px;
   width: 1536px;
   max-width: 100%;
-  max-height: 100%;
+  margin-top: var(--cx-tag-gap);
+  max-height: calc(100% - var(--cx-tag-gap));
   padding: 33.6px 48px 38.4px;
   background: rgba(21, 11, 54, 0.97);
   border-top: 7.2px solid #9ae600;

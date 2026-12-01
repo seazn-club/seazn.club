@@ -1154,18 +1154,39 @@ test("T6b-6 scene cards — 1920: every text >= 30 px (or FIT >= 75 %), nothing 
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-test("T6b-7 scene floor — the card's box is the core's region trimmed to the match tag's bottom above and the strip plate's top less the clearance below (measured on the real elements), in both regions, for every card", async ({ page }) => {
+/** R77 (owner, 2026-12-01): a gap a viewer can see between the match tag and the scene plate's lime lip, at every size. Typed here on
+ *  purpose — it is the ruling's number, so a design that shrank its own `SCENE_TAG_GAP_PX` to nothing could not move this with it. */
+const MIN_VISIBLE_TAG_GAP_PX = 16;
+/** T6b-7's third region: shorter than any scene card, so every plate has to fill its box. */
+const SQUEEZED_REGION_HEIGHT_PX = 300;
+
+test("T6b-7 scene floor — the card's box is the core's region trimmed to the match tag's bottom above and the strip plate's top less the clearance below (measured on the real elements), in both regions and a squeezed one, for every card; R77: the plate's lip keeps a gap below the tag at every size", async ({ page }) => {
   await openAtT0(page);
   const gap = await clearance();
   const { DESIGN } = await scenesKit();
   let checked = 0;
   let trimmed = 0;
   let startedBelowRegion = 0;
+  let gapsRead = 0;
+  let plateFilledItsBox = 0;
   const bad: string[] = [];
-  for (const region of await sceneRegions()) {
+  // R77: the plate keeps a gap below the match tag at EVERY size. The two real regions leave a tall plate room (the tightest keeps ~17 px of
+  // its own), so a third, SQUEEZED region hands every card less room than it needs: the plate must then fill its box, which is exactly
+  // where it used to abut the tag. The gap is measured on the drawn tag, never on the declared constant.
+  const regions = await sceneRegions();
+  const carousel = regions[1]!;
+  regions.push({ name: "squeezed", box: { ...carousel.box, height: SQUEEZED_REGION_HEIGHT_PX } });
+  for (const region of regions) {
     for (const [kind, frame] of await sceneFrames("en", false)) {
-      await draw(page, { ...frame, reducedMotion: true }, "en", { fresh: true, region: region.box });
+      await draw(page, { ...tagged(frame), reducedMotion: true }, "en", { fresh: true, region: region.box });
       const b = await readSceneBoxes(page, region.box);
+      if (b.tag === null) throw new Error(`premise: ${kind} · ${region.name}: the frame draws a match tag to measure the gap from`);
+      const gapBelowTag = b.card.top - b.tag.bottom;
+      gapsRead++;
+      if (gapBelowTag < DESIGN.SCENE_TAG_GAP_PX - 0.5) bad.push(`${kind} · ${region.name}: the plate's lip is ${gapBelowTag.toFixed(1)} px below the match tag, under the design's ${DESIGN.SCENE_TAG_GAP_PX}`);
+      if (gapBelowTag < MIN_VISIBLE_TAG_GAP_PX) bad.push(`${kind} · ${region.name}: the plate's lip is ${gapBelowTag.toFixed(1)} px below the match tag, under the ${MIN_VISIBLE_TAG_GAP_PX} px a viewer can see`);
+      // The plate fills its box when it ends where the box ends (its max-height binds): the case where the gap is all that stands between them.
+      if (Math.abs(b.card.bottom - b.wrapper.bottom) < 0.5) plateFilledItsBox++;
       if (b.stripPlate === null) throw new Error("premise: the strip's plate is on the page");
       const floor = b.stripPlate.top - gap;
       // The box starts at the region's top or the match tag's bottom, whichever is lower, and ends at the region's bottom or the floor.
@@ -1183,10 +1204,12 @@ test("T6b-7 scene floor — the card's box is the core's region trimmed to the m
       checked++;
     }
   }
-  report("T6b-7", `checked ${checked} placements; the trim was binding in ${trimmed}; the box started below its region's top in ${startedBelowRegion}`);
-  expect(checked, "anti-vacuity: 2 regions x 7 cards").toBe(14);
-  expect(startedBelowRegion, "the tag's floor is exercised: the tag reaches below both regions' tops, for all fourteen placements").toBe(14);
+  report("T6b-7", `checked ${checked} placements; the trim was binding in ${trimmed}; the box started below its region's top in ${startedBelowRegion}; ${gapsRead} tag gaps read, the plate filled its box in ${plateFilledItsBox}`);
+  expect(checked, "anti-vacuity: 3 regions x 7 cards").toBe(21);
+  expect(gapsRead, "anti-vacuity: a gap below the drawn tag was read for every placement").toBe(checked);
+  expect(startedBelowRegion, "the tag's floor is exercised: the tag reaches below all three regions' tops, for all twenty-one placements").toBe(21);
   expect(trimmed, "the trim is exercised: the no-carousel region reaches below the floor, for all seven cards").toBe(7);
+  expect(plateFilledItsBox, "R77 is exercised where it bites: in the squeezed region every card is taller than its box, so every plate fills it").toBe(7);
   expect(bad).toEqual([]);
 });
 
