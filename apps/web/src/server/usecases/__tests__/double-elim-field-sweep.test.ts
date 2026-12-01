@@ -1,19 +1,24 @@
 // W6 app PR B, Task 13 (T6-c; design 6.6; RB6-X6, X7, B4, R9, C1): THE FIELD SWEEP. Every double-elimination size from 2 to 32 entrants (31 sizes,
-// none cut), with the grand-final reset on and off, three result scripts (the favourite wins, the underdog wins, seeded random), two draws (every
-// entrant seeded; the top four seeded and the rest drawn with a printed draw seed), across all of the engine's sports. Each run goes through the real
+// none cut), with the grand-final reset on and off, three result scripts (the favourite wins, the underdog wins, seeded random), two fields (every
+// entrant seeded; the top four seeded and the rest in sign-up order, a reference-seeded shuffle of the registration whose seed is printed), across
+// all of the engine's sports. FOUND (RB6-D2/P4): the product draws a knockout only; a double elimination places its unseeded entrants in sign-up
+// order, which contradicts the owner's rulings RB6-D2 and RB6-P4 and is fixed in a separate follow-up PR - this sweep pins what the product does
+// today, and its second field becomes a real draw when that lands. Each run goes through the real
 // usecases (create, Generate, BUILD, Start, score every line through the sport's own events, Complete) and is judged by `packages/reference` alone:
 // who plays whom in the winners' and the losers' bracket, the rematches, which lines hold no slot, the grand final and the reset, and the full order
-// of places. The helper (`helpers/double-elim-sweep.ts`) holds the three scripts, the two draws and the play-to-end; this file is the plan and the proof.
+// of places. The helper (`helpers/double-elim-sweep.ts`) holds the three scripts, the two fields and the play-to-end; this file is the plan and the proof.
 //
-// WHY A MEASURED PLAN, NOT THE FULL PRODUCT. The full product (31 sizes x 2 x 3 x 2 x 3 scripts and draws and sports) is ~1100 brackets and ~65k lines.
+// WHY A MEASURED PLAN, NOT THE FULL PRODUCT. The full product (31 sizes x 2 x 3 x 2 x 3 scripts and fields and sports) is ~1100 brackets and ~65k lines.
 // The run count per size is DERIVED from a measured cost (AGENTS.md class 20): `PER_LINE_MS` below, measured over 20 real brackets, so moving the
 // measurement moves the plan and the file's timeout with it. A pairwise cover (every pair of axis values seen) is asserted instead of a full product.
+// To re-measure after a CI red: `SWEEP_MEASURE=1` runs the 20-bracket measurement alone (the sweep is skipped) and prints the new constant.
 //
 // single-sport notes: none - every run names its sport; the rotation visits the whole registry (`forEachSport`, so a new sport joins without an edit).
 //
 // TO RUN (scoped; about eight minutes - never the full suite):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
 //   npx vitest run --reporter=json --outputFile=<tmp>.json src/server/usecases/__tests__/double-elim-field-sweep.test.ts
+import { loadavg } from "node:os";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forEachSport } from "@seazn/engine/testkit";
 import { isByeLine, isStoredVoidLine } from "@/lib/bye-line";
@@ -48,7 +53,10 @@ import {
 } from "./helpers/double-elim-sweep";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
+/** `SWEEP_MEASURE=1` runs the 20-bracket measurement alone (to re-derive `PER_LINE_MS` after a CI red) and skips the sweep. */
+const MEASURE = HAS_DB && process.env.SWEEP_MEASURE === "1";
+const dbIt = HAS_DB && !MEASURE ? it : it.skip;
+const measureIt = MEASURE ? it : it.skip;
 
 // ─── the measurement, and the plan derived from it ───────────────────────────────────────────────────────────────────────
 
@@ -78,6 +86,9 @@ const TOTAL_COST_MS = SIZES.reduce((s, n) => s + costOf(n, runsPerSize(n)), 0);
 /** The whole file's budget: three times the measured cost (a slower runner), never below the floor. */
 const FILE_TIMEOUT_MS = Math.max(FLOOR_MS, TOTAL_COST_MS * 3);
 const sizeTimeout = (n: number): number => Math.max(FLOOR_MS, costOf(n, runsPerSize(n)) * 3);
+/** The named differential plays two brackets of n = 8. */
+const NAMED_RUNS = 2;
+const NAMED_TIMEOUT_MS = Math.max(FLOOR_MS, costOf(8, NAMED_RUNS) * 3);
 
 // ─── the rotation: a fixed, printed plan over (script x draw x reset x sport) ────────────────────────────────────────────
 
@@ -107,8 +118,8 @@ function cellsOf(n: number): Cell[] {
 }
 const PLAN: readonly Cell[] = SIZES.flatMap(cellsOf);
 
-/** The axis pairs a cell covers. A pair that names the top-four draw counts only where that draw differs from the fully seeded one (more than four
- *  entrants: at four or fewer nobody is left to draw, so both draws are the same field). */
+/** The axis pairs a cell covers. A pair that names the top-four field counts only where it differs from the fully seeded one (more than four
+ *  entrants: at four or fewer nobody is left to place, so both fields are the same). */
 const axisPairs = (c: Cell): string[] => {
   const draw = c.n > SEEDED_TOP || c.draw === "seeded";
   const pairs = [`script=${c.script}|reset=${c.reset}`, `script=${c.script}|sport=${c.sport}`, `reset=${c.reset}|sport=${c.sport}`];
@@ -146,6 +157,8 @@ const ledger = {
   rematches: 0,
   resetOwedPlayed: 0,
   resetVoid: 0,
+  /** Void resets whose time, court and venue were read back null after holding a slot at BUILD. */
+  resetSlotsReleased: 0,
   resetOff: 0,
   /** Runs at n > 2 whose losers' bracket held no match (must stay empty). */
   lbEmptyRuns: [] as string[],
@@ -165,7 +178,7 @@ const parseLb = (extKey: string): { round: number; game: number } => {
 };
 
 /** Rematches read from what the PRODUCT played: an LB match whose pair met before - in the winners' bracket, or in an earlier LB round (same-round
- *  matches share no entrant). The reference's own simulation says the same of the draw and results it is given; the two are compared. */
+ *  matches share no entrant). The reference's own simulation says the same of the field and results it is given; the two are compared. */
 function observedRematches(p: Played): { key: string; round: number }[] {
   const met = new Set(p.playedRows.filter((r) => r.extKey.startsWith("wb-")).map((r) => pairKey(r.home, r.away)));
   const lb = p.playedRows
@@ -189,12 +202,18 @@ async function runCell(cell: Cell, by: Decide = decideOf(cell), named = false): 
   const key = cellKey(cell);
   const field = drawOf(cell);
   const exp = expectationOf(cell, field, by);
-  const p = await playToEnd(cell, by);
+  let p: Played;
+  try {
+    p = await playToEnd(cell, by);
+  } catch (err) {
+    // a product error inside the run names the run that reproduces it
+    throw new Error(`${key}: the run threw before it could be judged: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
   const strength = (id: string | null): number | null => (id === null ? null : (p.strengthOf.get(id) ?? null));
   const rowOf = new Map(p.rows.map((r) => [r.ext_key, r] as const));
   expect(p.completed, `${key}: Complete answered completed`).toBe(true);
 
-  // the draw: the stored winners'-bracket round 1 is the reference's fold of the field (RB4-D1 to D4), game by game
+  // the field: the stored winners'-bracket round 1 is the reference's fold of the field (RB4-D1 to D4), game by game
   let games = 0;
   for (let g = 0; g < field.frame / 2; g++) {
     const row = rowOf.get(`wb-r0-i${g}`);
@@ -265,13 +284,24 @@ async function runCell(cell: Cell, by: Decide = decideOf(cell), named = false): 
     expect(reset, `${key}: a single-match final stores no reset row`).toBeUndefined();
     ledger.resetOff++;
   } else if (exp.resetOwed) {
-    expect(p.playedRows.some((r) => r.extKey === RESET_EXT_KEY), `${key}: the owed reset was played`).toBe(true);
+    // owed: the two lane champions meet again, and the title is the reset's winner (RB6-G11)
+    const played = p.playedRows.find((r) => r.extKey === RESET_EXT_KEY);
+    expect(played, `${key}: the owed reset was played`).toBeDefined();
+    expect(pairKey(played!.home, played!.away), `${key}: the owed reset is the two lane champions`).toBe(pairKey(exp.wbChampion, exp.lbChampion));
+    expect(played!.winner, `${key}: the owed reset's winner is the champion`).toBe(exp.champion);
     ledger.resetOwedPlayed++;
   } else {
     expect(reset, `${key}: the unowed reset row is stored`).toBeDefined();
     expect(isStoredVoidLine(reset!), `${key}: the unowed reset row is void (abandoned, no result, no seats)`).toBe(true);
     expect(p.playedRows.some((r) => r.extKey === RESET_EXT_KEY), `${key}: an unowed reset was not played`).toBe(false);
+    // its slot is released: it held one after BUILD (so the release is observed, not assumed) and holds none now
+    const builtReset = p.built.find((r) => r.ext_key === RESET_EXT_KEY);
+    expect(builtReset !== undefined && placed(builtReset), `${key}: the reset row held a court and a time after BUILD`).toBe(true);
+    expect(reset!.scheduled_at, `${key}: the void reset holds no time`).toBeNull();
+    expect(reset!.court_id, `${key}: the void reset holds no court`).toBeNull();
+    expect(reset!.venue_id, `${key}: the void reset holds no venue`).toBeNull();
     ledger.resetVoid++;
+    ledger.resetSlotsReleased++;
   }
   expect(p.playedLines, `${key}: lines played = WB matches + LB matches + the grand final + the owed reset`).toBe(exp.wbMatches.size + exp.lbMatches.length + 1 + (exp.resetOwed ? 1 : 0));
 
@@ -297,6 +327,11 @@ describe("W6 field sweep: the measured plan (pure)", () => {
   it("T6-c the budget is derived from the measured constant: every size runs between the floor and the full product, and the minimum fits the cap", () => {
     const table = SIZES.map((n) => `n=${n}:${runsPerSize(n)}`).join(" ");
     console.info(`PER_LINE_MS=${PER_LINE_MS} CAP_MS=${CAP_MS}\nRUNS_PER_SIZE ${table}\ntotal runs ${PLAN.length}, derived cost ${Math.round(TOTAL_COST_MS / 1000)} s, file timeout ${Math.round(FILE_TIMEOUT_MS / 1000)} s`);
+    // the rotation, one line a size: script/field/reset/sport#seed (the seed of the random script and of the sign-up shuffle)
+    console.info(
+      "ROTATION script/field/reset/sport#seed\n" +
+        SIZES.map((n) => `n=${String(n).padStart(2, "0")} (${runsPerSize(n)}) ` + cellsOf(n).map((c) => `${c.script.slice(0, 3)}/${c.draw}/${c.reset ? "on" : "off"}/${c.sport}#${c.seed}`).join(" ")).join("\n"),
+    );
     expect(SIZES.length, "every size from 2 to 32").toBe(31);
     expect(SIZES[0]).toBe(2);
     expect(SIZES.at(-1)).toBe(32);
@@ -367,13 +402,34 @@ describe("W6 field sweep: the measured plan (pure)", () => {
     expect(verdicts(5, "m"), "a seed changes the verdicts").not.toEqual(verdicts(6, "m"));
     expect(pairs.some(([a, b]) => decideOf({ script: "random", seed: 5 })(a, b, "gf") !== decideOf({ script: "random", seed: 5 })(a, b, "reset")), "the reset can differ from the grand final").toBe(true);
     expect(drawOf({ n: 12, draw: "top4", seed: 21 }).slots).not.toEqual(drawOf({ n: 12, draw: "top4", seed: 22 }).slots);
-    expect(drawOf({ n: 12, draw: "seeded", seed: 21 }).slots, "a fully seeded draw ignores the draw seed").toEqual(drawOf({ n: 12, draw: "seeded", seed: 22 }).slots);
+    expect(drawOf({ n: 12, draw: "seeded", seed: 21 }).slots, "a fully seeded field ignores the shuffle seed").toEqual(drawOf({ n: 12, draw: "seeded", seed: 22 }).slots);
   });
 });
 
 // ─── the sweep ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe("W6 field sweep: every size, both settings, scripts, draws and sports (real usecases)", () => {
+/** The measurement recipe: 20 brackets, n = 4, 8, 16, 24, 32 x reset on/off x favourite/underdog, cricket and boardgame alternating. */
+const measureCells = (): Cell[] =>
+  [4, 8, 16, 24, 32].flatMap((n) => [true, false].flatMap((reset) => (["favourite", "underdog"] as const).map((script) => ({ n, reset, script })))).map((c, i) => ({
+    ...c,
+    draw: "seeded" as const,
+    sport: i % 2 === 0 ? "cricket" : "boardgame",
+    seed: 11,
+  }));
+
+describe("W6 field sweep: the measurement recipe (pure)", () => {
+  it("T6-c the re-measurement plays 20 brackets: five sizes, both resets, both scripts, cricket and boardgame", () => {
+    const cells = measureCells();
+    expect(cells.length).toBe(20);
+    expect(new Set(cells.map((c) => c.n))).toEqual(new Set([4, 8, 16, 24, 32]));
+    expect(new Set(cells.map((c) => c.reset))).toEqual(new Set([true, false]));
+    expect(new Set(cells.map((c) => c.script))).toEqual(new Set(["favourite", "underdog"]));
+    expect(new Set(cells.map((c) => c.sport))).toEqual(new Set(["cricket", "boardgame"]));
+    expect(new Set(cells.map(cellKey)).size, "twenty distinct runs").toBe(20);
+  });
+});
+
+describe("W6 field sweep: every size, both settings, scripts, fields and sports (real usecases)", () => {
   beforeAll(() => {
     ledger.startedAt = Date.now();
   });
@@ -384,6 +440,8 @@ describe("W6 field sweep: every size, both settings, scripts, draws and sports (
     g._sql = undefined;
     await client?.end();
     // a `-t` slice, a bail or a skipped size leaves runs unplayed: that is a failure, never a smaller green sweep
+    // (the measurement run, `SWEEP_MEASURE=1`, skips the sweep on purpose and is not a sweep)
+    if (MEASURE) return;
     expect(ledger.runs, "every planned run executed (a slice of this file is not the sweep)").toBe(PLAN.length + ledger.named.length);
   });
 
@@ -392,6 +450,26 @@ describe("W6 field sweep: every size, both settings, scripts, draws and sports (
       for (const cell of cellsOf(n)) await runCell(cell);
     }, sizeTimeout(n));
   }
+
+  // `SWEEP_MEASURE=1 npx vitest run <this file>`: skipped by default. Prints the constant to commit; the machine's load is part of the measurement.
+  measureIt("T6-c RE-MEASURE (SWEEP_MEASURE=1 only): PER_LINE_MS over the 20-bracket recipe", async () => {
+    let ms = 0;
+    let declared = 0;
+    let decided = 0;
+    for (const c of measureCells()) {
+      const t = performance.now();
+      const p = await playToEnd(c);
+      ms += performance.now() - t;
+      expect(p.completed, `${cellKey(c)}: completed`).toBe(true);
+      declared += declaredLines(c.n, c.reset);
+      decided += p.playedLines;
+    }
+    console.info(
+      `MEASURE ${new Date().toISOString().slice(0, 10)} load ${loadavg().map((x) => x.toFixed(1)).join("/")}: 20 brackets, ${Math.round(ms)} ms, ${declared} declared lines ` +
+        `(${decided} decided) = ${(ms / declared).toFixed(1)} ms a declared line -> PER_LINE_MS = ${Math.ceil(ms / declared)} (committed ${PER_LINE_MS})`,
+    );
+    expect(declared, "anti-vacuity: lines measured").toBeGreaterThan(0);
+  }, CAP_MS);
 
   dbIt("T6-c named differential n=8: the loser of WB 2.1 wins LB round 2 and meets a loser of WB 1.3 or 1.4 (RB6-X2); the straight drop would rematch, and a constructed result set rematches first in round E(8)", async () => {
     const frame = 8;
@@ -440,7 +518,7 @@ describe("W6 field sweep: every size, both settings, scripts, draws and sports (
     const second = await runCell(seedCell(found!.seed), decideOf(seedCell(found!.seed)), true);
     const first = observedRematches(second.played).map((r) => r.round).sort((a, b) => a - b)[0];
     expect(first, `the product's first rematch for seed ${found!.seed} is in round ${earliest}`).toBe(earliest);
-  }, 180_000);
+  }, NAMED_TIMEOUT_MS);
 
   dbIt("T6-c the counters: the sweep ran what the plan derived, and every check looked at something", () => {
     const elapsed = Date.now() - ledger.startedAt;
@@ -455,7 +533,7 @@ describe("W6 field sweep: every size, both settings, scripts, draws and sports (
         `rematches ${ledger.rematches}, reset owed+played ${ledger.resetOwedPlayed} void ${ledger.resetVoid} off ${ledger.resetOff}, ` +
         `X6 runs ${ledger.x6Runs}, X7 runs ${ledger.x7Runs}, dead lines ${ledger.deadLinesChecked}, bye lines ${ledger.byeLinesChecked}, wall ${Math.round(elapsed / 1000)} s of ${Math.round(FILE_TIMEOUT_MS / 1000)} s`,
     );
-    expect(ledger.named.length, "the named differential ran its two brackets").toBe(2);
+    expect(ledger.named.length, "the named differential ran its brackets").toBe(NAMED_RUNS);
     expect(ledger.runs, "runs = the derived plan plus the named differential's").toBe(PLAN.length + ledger.named.length);
     expect(ledger.runs).toBeGreaterThan(0);
     expect([...ledger.sizes].sort((a, b) => a - b), "every size ran").toEqual([...SIZES]);
@@ -478,6 +556,7 @@ describe("W6 field sweep: every size, both settings, scripts, draws and sports (
     expect(ledger.x7Runs, "RB6-X7 runs").toBeGreaterThan(0);
     expect(ledger.resetOwedPlayed, "an owed reset was played").toBeGreaterThan(0);
     expect(ledger.resetVoid, "an unowed reset was void").toBeGreaterThan(0);
+    expect(ledger.resetSlotsReleased, "every void reset released the slot it held").toBe(ledger.resetVoid);
     expect(ledger.resetOff, "single-match runs").toBeGreaterThan(0);
     expect(elapsed, "the file ran inside its derived budget (a slower runner is allowed three times the measured cost)").toBeLessThanOrEqual(FILE_TIMEOUT_MS);
   });

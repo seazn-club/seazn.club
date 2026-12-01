@@ -4,9 +4,10 @@
 //   1. WHO WINS    `winnerNumber` - the three result scripts (favourite wins, underdog wins, seeded random) as ONE pure function of
 //                  (script, seed, the two entrants' strengths, which match). The product's play AND the reference's simulation call it,
 //                  so the two cannot decide a match differently.
-//   2. THE FIELD   `drawOf` - the two draws, both laid out by the REFERENCE's own draw (`bracketProgression.draw`, RB4-D1 to D4): every
-//                  entrant seeded, or the top four seeded and the rest drawn at random with a printed seed. The draw is what the product
-//                  must store; it is never read back from the product to say what the product should store.
+//   2. THE FIELD   `drawOf` - the two fields, both laid out by the REFERENCE's own fold (`bracketProgression.draw`, RB4-D1 to D4): every
+//                  entrant seeded, or the top four seeded and the rest in sign-up order (the order a reference-seeded shuffle of the
+//                  registration gives, its seed printed). That layout is what the product must store; it is never read back from the product
+//                  to say what the product should store.
 //   3. THE RUN     `playToEnd` - a pro org, a division of `n` entrants of `sport`, one `double_elim` stage with the setting named, Generate,
 //                  BUILD + apply (so the lines that hold no slot are observable), Start, then every seated line played to a win through the
 //                  sport's OWN scoring vocabulary and the real write path (`scoreEvent`), then Complete. It returns what the product holds.
@@ -15,11 +16,12 @@
 // `doubleElimFeeds` (who meets whom), `resetOwedRB6` (is a reset owed), `placesRB6` (the full order), `earliestRematchRound`. Nothing is
 // read from the stored edges or from `bracketRanks`.
 //
-// A false premise of the brief, found by reading the product (recorded in the report): a double elimination's Generate does NOT draw its
-// unseeded entrants with a stored draw seed. `generate-tx.ts` draws a ROOT KNOCKOUT only (`knockoutDraws`); every other bracket kind is
-// laid out in `active` order (`seed nulls last, created_at, id`; `engine-db/knockout-draw.ts` `rootBracketOrder`). The "random" half of the
-// second draw is therefore REGISTRATION ORDER, and this helper sets it: the unseeded entrants are registered in the order the reference's
-// seeded shuffle (`draw`'s `drawSeed`) gives them, and the product's stored round 1 must equal the reference's slots for that order.
+// FOUND (RB6-D2/P4): a double elimination's Generate does NOT draw its unseeded entrants - the product draws a ROOT KNOCKOUT only
+// (`generate-tx.ts` `knockoutDraws`); every other bracket kind is laid out in `active` order (`seed nulls last, created_at, id`;
+// `engine-db/knockout-draw.ts` `rootBracketOrder`), which contradicts the owner's rulings RB6-D2 and RB6-P4. It is fixed in a separate
+// follow-up PR. Until then the second field is SIGN-UP ORDER, and this helper sets it: the unseeded entrants are registered in the order a
+// reference-seeded shuffle gives them (the printed seed; `bracketProgression.draw`'s own shuffle), and the product's stored round 1 must equal
+// the reference's slots for that order. When the follow-up lands this axis becomes a real draw and its expectation moves with the ruling.
 import { randomUUID } from "node:crypto";
 import { CarromBoardSummary } from "@seazn/engine/sports/carrom";
 import { builtinModules } from "@seazn/engine/sports";
@@ -51,10 +53,11 @@ import { seedOrg } from "../_seed";
 
 export const SCRIPTS = ["favourite", "underdog", "random"] as const;
 export type Script = (typeof SCRIPTS)[number];
+/** The field axis (named `draw` after the reference's fold): `seeded` = every entrant seeded; `top4` = the top four seeded and the rest in SIGN-UP order (FOUND RB6-D2/P4: not a draw, see the header). */
 export const DRAWS = ["seeded", "top4"] as const;
 export type Draw = (typeof DRAWS)[number];
 
-/** How many entrants the second draw seeds; the rest are drawn. A field of 4 or fewer has nobody left to draw (named in the report). */
+/** How many entrants the second field seeds; the rest sign up in the order the shuffle gives. A field of 4 or fewer has nobody left to place (named in the report). */
 export const SEEDED_TOP = 4;
 
 export interface Cell {
@@ -64,7 +67,7 @@ export interface Cell {
   script: Script;
   draw: Draw;
   sport: string;
-  /** The random script's seed AND the second draw's draw seed: one printed number per run. */
+  /** The random script's seed AND the seed of the shuffle that orders the unseeded sign-ups: one printed number per run. */
   seed: number;
 }
 
@@ -114,7 +117,7 @@ export interface Field {
   frame: number;
 }
 
-/** The draw a cell asks for, laid out by the reference. Entrants are named by strength (1..n, 1 = the favourite), so the "favourite" and a
+/** The field a cell asks for, laid out by the reference. Entrants are named by strength (1..n, 1 = the favourite), so the "favourite" and a
  *  seed coincide wherever the field is seeded. */
 export function drawOf(c: Pick<Cell, "n" | "draw" | "seed">): Field {
   const keys = Array.from({ length: c.n }, (_, i) => String(i + 1));
@@ -357,13 +360,14 @@ export interface Row {
   status: string;
   outcome: { kind?: string; winner?: string; loser?: string | null; reason?: string } | null;
   court_id: string | null;
+  venue_id: string | null;
   scheduled_at: Date | null;
 }
 
 export const rowsOf = (stageId: string): Promise<Row[]> =>
   sql<Row[]>`
     select id, ext_key, round_no, seq_in_round, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
-           status, outcome, court_id, scheduled_at
+           status, outcome, court_id, venue_id, scheduled_at
       from fixtures where stage_id = ${stageId} order by round_no, seq_in_round`;
 
 export interface Played {
@@ -385,18 +389,12 @@ export interface Played {
   places: ReadonlyMap<string, number>;
   /** Every line played to a win through the scorer, in play order (a bye or a void line is not played): the product's own ledger of who met whom. */
   playedRows: readonly { extKey: string; home: number; away: number; winner: number }[];
-  /** Lines played to a win through the scorer, and the events posted for them. */
+  /** Lines played to a win through the scorer. */
   playedLines: number;
-  events: number;
-  /** The engine's own count of generated lines for this field and setting. */
-  declaredLines: number;
-  ms: { setup: number; build: number; play: number; complete: number };
 }
 
-const hrms = (): number => performance.now();
-
 /** Register `registration` (strengths) as entrants of `sport`, seeds as `field.seeds` says. Their `created_at` is then set to the order given
- *  (one batch insert stamps one instant, and ties fall to a random id), so `active` order IS the registration order the draw named. */
+ *  (one batch insert stamps one instant, and ties fall to a random id), so `active` order IS the sign-up order the shuffle named. */
 async function registerField(auth: AuthCtx, divisionId: string, sport: string, field: Field): Promise<Map<number, string>> {
   const { sportModule } = variantOf(sport);
   const kind = sportModule.entrantModel?.defaultKind ?? "individual";
@@ -428,7 +426,7 @@ async function buildAndApply(auth: AuthCtx, stageId: string): Promise<number> {
 }
 
 /** Score one decided win on `row` for `winnerId`: Start, then the sport's own events, each at the ledger's tip. */
-async function playWin(auth: AuthCtx, row: Row, winnerId: string, sport: string): Promise<number> {
+async function playWin(auth: AuthCtx, row: Row, winnerId: string, sport: string): Promise<void> {
   const script = WIN_SCRIPTS[sport];
   if (script === undefined) throw new Error(`double-elim-sweep: no win script for ${sport}`);
   if (row.home_entrant_id === null || row.away_entrant_id === null) throw new Error(`double-elim-sweep: ${row.ext_key} is not seated`);
@@ -442,13 +440,11 @@ async function playWin(auth: AuthCtx, row: Row, winnerId: string, sport: string)
     last = await scoreEvent(auth, row.id, { expected_seq: seq, type: e.type, payload: e.payload } as never);
   }
   if (last?.status !== "decided") throw new Error(`double-elim-sweep: ${sport} ${row.ext_key} did not decide after ${events.length} event(s) (status ${String(last?.status)})`);
-  return events.length;
 }
 
 /** The whole run, end to end, through the usecases. Throws, naming the run, on anything the rig itself cannot reach. */
 export async function playToEnd(cell: Cell, by: Decide = decideOf(cell)): Promise<Played> {
   const key = cellKey(cell);
-  const t0 = hrms();
   const field = drawOf(cell);
   const { key: variantKey, raw } = variantOf(cell.sport);
   const { auth } = await seedOrg("pro");
@@ -468,15 +464,12 @@ export async function playToEnd(cell: Cell, by: Decide = decideOf(cell)): Promis
   const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: { bracketReset: cell.reset }, progression: null });
   if (stage === undefined) throw new Error(`${key}: createStages made no stage`);
   await generateStageFixtures(auth, stage.id);
-  const t1 = hrms();
   await buildAndApply(auth, stage.id);
   const built = await rowsOf(stage.id);
-  const t2 = hrms();
   await startDivision(auth, division.id);
 
   const strengthOf = new Map([...idOf].map(([s, id]) => [id, s] as const));
   const playedRows: { extKey: string; home: number; away: number; winner: number }[] = [];
-  let events = 0;
   for (let guard = 0; ; guard++) {
     if (guard > 200) throw new Error(`${key}: the bracket did not finish in 200 lines`);
     const rows = await rowsOf(stage.id);
@@ -485,15 +478,13 @@ export async function playToEnd(cell: Cell, by: Decide = decideOf(cell)): Promis
     const [a, b] = [strengthOf.get(next.home_entrant_id!)!, strengthOf.get(next.away_entrant_id!)!];
     const tag: MatchTag = next.ext_key === RESET_EXT_KEY ? "reset" : next.ext_key === GRAND_FINAL_EXT_KEY ? "gf" : "m";
     const winner = by(a, b, tag);
-    events += await playWin(auth, next, idOf.get(winner)!, cell.sport);
+    await playWin(auth, next, idOf.get(winner)!, cell.sport);
     playedRows.push({ extKey: next.ext_key ?? "?", home: a, away: b, winner });
   }
-  const t3 = hrms();
   const done = await completeStage(auth, stage.id);
   const rows = await rowsOf(stage.id);
   const [snap] = await sql<{ rows: { entrantId: string; rank: number }[] }[]>`
     select rows from standings_snapshots where stage_id = ${stage.id} and pool_id is null`;
-  const t4 = hrms();
   return {
     cell,
     field,
@@ -508,8 +499,5 @@ export async function playToEnd(cell: Cell, by: Decide = decideOf(cell)): Promis
     places: new Map((snap?.rows ?? []).map((r) => [r.entrantId, r.rank] as const)),
     playedRows,
     playedLines: playedRows.length,
-    events,
-    declaredLines: declaredLines(cell.n, cell.reset),
-    ms: { setup: t1 - t0, build: t2 - t1, play: t3 - t2, complete: t4 - t3 },
   };
 }
