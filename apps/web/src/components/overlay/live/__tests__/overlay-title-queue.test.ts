@@ -161,6 +161,17 @@ describe("the title queue (pure)", () => {
     expect(d.written.map((w) => w.title)).toEqual([READY!.title, STALE!.title]);
   });
 
+  it("HW5 (alone): a card word pending when the page goes stale is never written — nothing after it covers for the drop", () => {
+    // No later card event: the drop at the stale word is the ONLY thing between the pending card and the title.
+    const d = drive();
+    d.step({ kind: "health", ...READY! }, 0);
+    d.step({ kind: "cardOn", momentId: OVER_A }, 10); // pending behind READY's hold
+    d.step({ kind: "health", ...STALE! }, 20);
+    expect(d.state().card, "premise: the stale word took the pending card out of the slot").toBeNull();
+    d.settle(60_000);
+    expect(d.written.map((w) => w.title)).toEqual([READY!.title, STALE!.title]);
+  });
+
   it("HW6: on fresh, the card that ended while stale gets its card-off; nothing else (no card on air now)", () => {
     const d = drive();
     d.step({ kind: "health", ...READY! }, 0);

@@ -5,7 +5,7 @@
 // watermark (R14, `watermark.tsx`), `<design.Component frame />` for the sport's design (`designs/index.ts`), and
 // the scene carousel. Both stages — the OBS/compositor one and the phone's — build their source and hand it here
 // through `useStageElement`; this module draws from the source alone.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 // Every design's own stylesheet, on the routes that draw one and no others (`design-sheets.ts`).
 import "./design-sheets";
 import { sportThemeAttr, sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
@@ -47,6 +47,9 @@ import { RESULT_TO_FINAL_MS, endedForMsOf, nextEndedSince, overlayPhaseFor, scen
 import { useProgrammePhase } from "../use-programme-phase";
 import { useCompositorSignals } from "../use-compositor-signals";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
+import { consoleSink, phoneSink } from "../sponsor-airing-sink";
+import { createAiringReporter, fetchAiringTransport } from "../live/overlay-airing-report";
+import type { TitleChannel } from "../live/overlay-title-queue";
 import type { OverlayStageProps } from "../overlay-stage";
 
 /** The card layout's inputs, as the inline custom properties `.ovl-slate-content` reads (R2007 step 9b, decision G2):
@@ -113,6 +116,9 @@ export interface StageSource {
   awaitingDelay: boolean;
   health: HealthState["phase"];
   channel: OverlayChannelState;
+  /** The phone's title channel (`useOverlayLive().titles`), set by `PhoneOverlayStage` alone: with it and the phone's key
+   *  the stage reports its sponsor showings (the phone sink). Absent on every other host. */
+  titles?: TitleChannel;
 }
 
 /** The core's `host` for the phase rules: the page's `host` prop, a browser source (OBS, YoloBox) without one. */
@@ -149,8 +155,28 @@ function useEndedHold(slate: SlateState): number | null {
 }
 
 export function useStageElement(props: OverlayStageProps, source: StageSource) {
-  const { data, latest, transport, presentationNowOffsetMs, awaitingDelay, health, channel } = source;
+  const { data, latest, transport, presentationNowOffsetMs, awaitingDelay, health, channel, titles } = source;
   const compositor = props.host === COMPOSITOR_HOST && !props.snapshotOnly;
+  // Sponsor airtime T4b (R61): where this host's sponsor showings go, picked ONCE by host — the strategy. The compositor's
+  // (dormant) sink prints the console line it always has. The phone's reports each showing to the airing route (Bearer = the
+  // phone's door key) and writes the card word through the page's one title queue; it needs both that queue (only
+  // `PhoneOverlayStage` passes one) and the key. A browser source (OBS), a preview and a static render get no sink: they
+  // rotate and report nothing, as before.
+  const phoneKey = props.host === "phone" && titles !== undefined && props.overlayKey ? props.overlayKey : null;
+  const [reporter] = useState(() =>
+    phoneKey === null
+      ? null
+      : createAiringReporter({ transport: fetchAiringTransport({ fixtureId: props.fixtureId, key: phoneKey }), now: () => Date.now() }),
+  );
+  useEffect(() => {
+    if (reporter === null) return;
+    reporter.start();
+    return () => reporter.stop();
+  }, [reporter]);
+  const sink = useMemo(
+    () => (compositor ? consoleSink() : reporter !== null && titles !== undefined ? phoneSink({ report: reporter.report, titles }) : null),
+    [compositor, reporter, titles],
+  );
   // R2005 change 6: the programme phase — loopback first, fallback B off the newest RECEIVED snapshot (the phase is
   // the compositor's now, so it never waits out the score's presentation delay). No request without the host.
   const programme = useProgrammePhase({ enabled: compositor, webPhase: latest.programmePhase ?? null });
@@ -315,12 +341,13 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
 
   // R2005 change 7 (spec §4.8, D14): the active scene's own `momentsFire` decides — Final discards, so nothing it drops
   // can ever replay. Read off the declaration (`momentsFireIn`), never off a scene id.
-  // R4 S7: proof-of-play lines at the compositor host only (never an OBS page, never a preview).
+  // R4 S7, T4b: proof of play to the host's sink — the compositor's console line or the phone's report (never an OBS page,
+  // never a preview).
   const queued = useMomentQueue(incoming, read, {
     reducedMotion,
     breakOrder: design.breakOrder,
     discard: !momentsFireIn(decision.scene),
-    sponsorLines: compositor,
+    sink,
     // Ruling m4: no break card over a match card (a scene's or the slate's); the carousel is the scene's sponsor path.
     holdSponsors: showMatchCard,
   });
@@ -453,7 +480,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
             <SponsorCarousel
               cards={ticked}
               scene={carouselScene}
-              host={compositor ? COMPOSITOR_HOST : null}
+              sink={sink}
               yielding={moment !== null}
               memory={carouselMemory}
             />

@@ -139,6 +139,9 @@ export function PhoneOverlayStage(props: OverlayStageProps) {
     awaitingDelay: false,
     health: live.health,
     channel: live.channel,
+    // Sponsor airtime T4b: the phone's one title writer, so the stage's sponsor sink writes its card words through the
+    // queue that carries the health words. No other host has a sink that writes a title.
+    titles: live.titles,
   };
   return useStageElement(props, source);
 }

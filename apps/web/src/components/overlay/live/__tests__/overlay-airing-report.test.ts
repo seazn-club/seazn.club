@@ -295,6 +295,25 @@ describe("the reporter (the shell: the transport, one timer)", () => {
     expect(vi.getTimerCount(), "start re-arms the pending retry").toBe(1);
   });
 
+  it("after stop (the page unmounts): a late answer changes nothing and arms no timer, and a new report sends nothing", async () => {
+    let release: (answer: AiringAnswer) => void = () => {};
+    const transport = vi.fn(() => new Promise<AiringAnswer>((resolve) => { release = resolve; }));
+    const r = createAiringReporter({ transport, now: () => Date.now() });
+    r.report(start(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport, "premise: a request is in flight").toHaveBeenCalledTimes(1);
+    r.stop();
+    const before = r.snapshot();
+    release({ kind: "retry" }); // the request of a page that has gone fails late: it would be held for a backoff retry
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.snapshot(), "the late answer changes nothing").toEqual(before);
+    expect(vi.getTimerCount(), "and arms no backoff timer").toBe(0);
+    r.report(start(2));
+    await vi.advanceTimersByTimeAsync(AIRING_REPORT_BACKOFF_MS[0]!);
+    expect(r.snapshot(), "a report after stop is not taken").toEqual(before);
+    expect(transport, "and nothing more is sent").toHaveBeenCalledTimes(1);
+  });
+
   it("a transport that throws is a network failure: retried, never thrown into the page", async () => {
     let calls = 0;
     const transport = vi.fn(async () => {
@@ -311,7 +330,7 @@ describe("the reporter (the shell: the transport, one timer)", () => {
 
 describe("the fetch transport", () => {
   const route = (id: string) => `/api/v1/public/fixtures/${id}/overlay/airings`;
-  const batch = { items: [start(1)] } as const;
+  const batch = { items: [start(1)] };
 
   it("POSTs the batch with the Bearer key in the header, never in the URL, and keepalive set", async () => {
     const calls: { url: string; init: RequestInit }[] = [];
@@ -328,6 +347,7 @@ describe("the fetch transport", () => {
     expect(url, "the key is never in the URL").not.toContain("KEY");
     expect(init.method).toBe("POST");
     expect(init.keepalive).toBe(true);
+    expect(init.credentials, "no cookies: the key is the only credential").toBe("omit");
     const headers = new Headers(init.headers);
     expect(headers.get("authorization")).toBe("Bearer KEY.sig");
     expect(headers.get("content-type")).toContain("application/json");

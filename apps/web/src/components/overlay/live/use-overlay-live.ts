@@ -24,9 +24,14 @@
 //
 // Every health rule lives in `overlay-health.ts`; this hook is the adapter. Its I/O edges are ACCEPTED, not created
 // (`OverlayLiveDeps`), so a test hands it a fake channel and a fake read.
+//
+//   the title queue            -> (sponsor airtime T4b) every health word goes through `overlay-title-queue.ts`'s channel,
+//                                  which `host=phone` shares with the stage's sponsor sink (the card words). Any other host
+//                                  gets the channel unqueued: its words are written straight, at Stage A's times.
 import { useEffect, useRef, useState } from "react";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { initialHealth, nextHealth, STALE_AFTER_MS, type HealthEvent, type HealthState } from "./overlay-health";
+import { createTitleChannel, type TitleChannel } from "./overlay-title-queue";
 import {
   connectOverlayChannel,
   readOverlay,
@@ -69,6 +74,9 @@ export interface OverlayLive {
   receivedAt: number | null;
   health: HealthState["phase"];
   channel: OverlayChannelState;
+  /** The page's ONE title writer (sponsor airtime T4b): every health word goes out through it, and on `host=phone` the
+   *  stage's sponsor sink writes its card words through it too, so the two share one queue. Stable for the hook's life. */
+  titles: TitleChannel;
 }
 
 export function useOverlayLive(
@@ -97,6 +105,18 @@ export function useOverlayLive(
   useEffect(() => {
     overridesRef.current = overrides;
   });
+  // The title channel (sponsor airtime T4b): one per hook, so the stage's sponsor sink and this hook's health words share one
+  // queue. Its edges are the overrides the hook was MOUNTED with (a test's `setTitle` and clock; production passes none and
+  // gets the browser's, for the page's life) — not a ref read in render. Only `host=phone` queues (it alone sends card words);
+  // every other host's health words are written straight.
+  const [titles] = useState(() =>
+    createTitleChannel({
+      write: (title) => (overrides.setTitle ?? BROWSER_DEPS.setTitle)(title),
+      now: () => (overrides.now ?? BROWSER_DEPS.now)(),
+      queued: host === "phone",
+    }),
+  );
+  useEffect(() => () => titles.stop(), [titles]);
 
   useEffect(() => {
     const deps = { ...BROWSER_DEPS, ...overridesRef.current };
@@ -124,7 +144,7 @@ export function useOverlayLive(
       const out = nextHealth(state, e);
       state = out.state;
       if (was !== "stale" && state.phase === "stale") staleEpoch += 1;
-      if (out.title !== null) deps.setTitle(out.title);
+      if (out.title !== null) titles.health(out.title, state.phase === "stale");
       setHealth(state.phase);
     };
     feedRef.current = feed;
@@ -248,12 +268,12 @@ export function useOverlayLive(
       clearSilence();
       closer?.();
     };
-  }, [fixtureId, host, overlayKey, relaySid, relaySt]);
+  }, [fixtureId, host, overlayKey, relaySid, relaySt, titles]);
 
   // The draw: committed data is the score on screen, so the health hears of it after the render that painted it.
   useEffect(() => {
     if (snap?.drawable) feedRef.current?.({ kind: "drawn" });
   }, [snap]);
 
-  return { data: snap?.data ?? null, receivedAt: snap?.at ?? null, health, channel };
+  return { data: snap?.data ?? null, receivedAt: snap?.at ?? null, health, channel, titles };
 }

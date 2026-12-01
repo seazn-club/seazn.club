@@ -18,7 +18,7 @@ Adding sponsors, packages and deals have their own pages: [sponsors](/help/shari
 - **Applies to.** Pick **The whole organisation** or one competition. A competition with no setting of its own follows the organisation. Change anything on the tab and it gets its own.
 - **Show sponsors on the stream.** The switch turns the rotation on or off for that scope. Before you set anything the tab reads **The rotation is off. Tick a sponsor below to switch it on at Normal.**
 - **How often.** **Light** shows sponsors at the big breaks only. **Normal** reads **The big breaks, and every third small one.** **Busy** shows them at every break the sport has.
-- **Where it shows.** **Each sponsor shows in its tier's look: Title and Gold as a banner, Silver as a lower third, Partner as a small chip. Small breaks hold it for 8 seconds, big breaks for 15 seconds. A Title sponsor also stays on screen as “Presented by” and takes the big breaks.**
+- **Where it shows.** **Each sponsor shows in its tier's look: Title and Gold as a banner, Silver as a lower third, Partner as a small chip. Small breaks hold it for 8 seconds, big breaks for 15 seconds. A Title sponsor also stays on screen as “Presented by” and takes the big breaks.** On Community there are no tiers, so every sponsor shows as a Partner chip, at the big breaks too.
 - **Sponsors in the rotation.** Tick the sponsors that should air. On Pro, **Higher tiers take more turns.** A tick applies only to a sponsor with no live deal. A sponsor whose deal is live reads **Set by the live deal** and cannot be ticked here, and one that is not active reads **Not active**.
 
 A package with **Includes On stream** puts its sponsor on the stream when its deal goes live.
@@ -27,13 +27,21 @@ A package with **Includes On stream** puts its sponsor on the stream when its de
 
 **Overview** shows each sponsor's numbers for a **Period**: **This year**, **Last 30 days**, or one competition.
 
-- **Times shown** and **On screen** count the sponsor's cards on streams Seazn Club composes. When the Seazn Club Mobile App draws the score into the video, the sponsor's cards still appear on air, but their airtime is not recorded, so those streams add nothing here.
+- **Times shown** and **On screen** count the sponsor's cards on every stream, the ones Seazn Club composes and the ones the Seazn Club Mobile App draws the score into. On a stream Seazn Club composes, a card counts for the time it was on screen. When the app draws the score into the video, the score page reports each card as it appears and as it leaves, and the app reports whether the card reached the video. A card the app saw in the video counts for the time it was on screen, and no more than the time the app saw it there. A card the app reported as missing from the video counts for nothing.
 - **Link clicks** count taps on the sponsor's tracked links: the logos on your public pages.
 - **Viewer impressions** reads **Coming soon**. It is not measured yet.
 
 ## Showings
 
 Every row on **Overview** has **Showings**. It opens that sponsor's showings for the **Period** you are on: its **Times shown** and **On screen** at the top, then **Each showing**, newest first. A showing names the match, how long the card was on screen, and a picture taken while it played, or **No picture for this showing**. A card that is still on air reads **Still being counted**, and its time on screen so far already counts in **On screen**.
+
+A showing on a stream the Seazn Club Mobile App draws carries one of three lines, and the same line shows on a sponsor's shared report:
+
+- **Proven by a picture of the score graphics**: the app saw the card in the video and kept a picture of it.
+- **Not proven**: the score page reported the card on screen, but the app sent no picture of it. It counts for the time reported, and for no more than the time the app saw it in the video, if the app reported that.
+- **Not in the video — not counted**: the app reported that the card never reached the video. The showing stays in the list and adds nothing to **Times shown** or **On screen**.
+
+A showing on a stream Seazn Club composes carries none of the three lines.
 
 Pick another **Period** and the sponsor stays open. **Back to Overview** returns to the list for the same period.
 

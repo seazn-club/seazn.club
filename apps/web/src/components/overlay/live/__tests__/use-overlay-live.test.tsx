@@ -2,6 +2,7 @@
 // title strings are the phone's contract and are typed here as literals.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
+import { OVERLAY_TITLE_HOLD_MS } from "@/lib/overlay-title";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { ChannelEvents, ReadOverlay } from "../overlay-live-transport";
 import { useOverlayLive, type OverlayLiveDeps } from "../use-overlay-live";
@@ -136,8 +137,11 @@ describe("useOverlayLive", () => {
     await settle();
     f.channel().left();
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(f.titles).toContain("seazn-overlay:stale");
+    // The phone's titles go through the queue (T4b): a word written within one hold of the last (here the second alive beat,
+    // on the same second) waits for it, so the stale word is written at most one hold late. The health state is not delayed.
     expect(island.health()).toBe("stale");
+    await vi.advanceTimersByTimeAsync(OVERLAY_TITLE_HOLD_MS);
+    expect(f.titles).toContain("seazn-overlay:stale");
     f.server.seq = 2;
     f.channel().joined();
     await settle();

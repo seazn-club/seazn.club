@@ -23,21 +23,16 @@
 // WHY THIS IS NOT IN `overlay-health.ts` (the plan said it would be): that file is the four health words and their two
 // timings, and the contract's own sweeps hold it to them. The queue wraps what it returns. The card words' text is built
 // from the contract's prefix (`OVERLAY_TITLE_PREFIX`), so the prefix is still spelled in exactly two source files.
-import {
-  OVERLAY_MOMENT_ID_RE,
-  OVERLAY_TITLE_HOLD_MS,
-  OVERLAY_TITLE_MAX_LENGTH,
-  OVERLAY_TITLE_PREFIX,
-} from "@/lib/overlay-title";
+import { OVERLAY_MOMENT_ID_RE, OVERLAY_TITLE_HOLD_MS, OVERLAY_TITLE_PREFIX } from "@/lib/overlay-title";
 
 type CardWord = "card-on" | "card-off";
 
-/** A card word, built from the contract's prefix, or null when its id is no signal: outside the id encoding, or a title
- *  past the cap (§6.3: "a moment id with anything outside [A-Za-z0-9:._-] is no signal"). */
+/** A card word, built from the contract's prefix, or null when its id is no signal: outside the id encoding (§6.3: "a moment
+ *  id with anything outside [A-Za-z0-9:._-] is no signal"). The id's own bound (`OVERLAY_MOMENT_ID_MAX`, in the same regex)
+ *  keeps every word under the contract's title cap, which `overlay-title-queue.test.ts` (HW7) pins from the constants. */
 function cardTitle(word: CardWord, momentId: string): string | null {
   if (!OVERLAY_MOMENT_ID_RE.test(momentId)) return null;
-  const title = `${OVERLAY_TITLE_PREFIX}${word}:${momentId}`;
-  return title.length <= OVERLAY_TITLE_MAX_LENGTH ? title : null;
+  return `${OVERLAY_TITLE_PREFIX}${word}:${momentId}`;
 }
 
 export type TitleQueueState = {

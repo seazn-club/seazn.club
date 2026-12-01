@@ -17,7 +17,11 @@ import { momentIdOf, type Phase } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS } from "../moment-timing";
 import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
 import { useMomentQueue } from "../use-moment-queue";
+import { consoleSink } from "../sponsor-airing-sink";
 import { fellBackSnapshot, snapshot } from "./_reads";
+
+/** The compositor's sink, built once: the hook reads it through its effect, so a fresh one per render would only re-run it. */
+const CONSOLE = consoleSink();
 
 const F = OVERLAY_MOMENT_FOLD_MS;
 const msg = (key: string) => key;
@@ -65,7 +69,7 @@ function Page(p: P) {
     awaitingDelay: false,
   });
   incomingKeys.push(incoming.map(momentIdOf).join(","));
-  const { current, phase } = useMomentQueue(incoming, read, { reducedMotion: false, sponsorLines: true, breakOrder: LEGACY_BUG_DESIGN.breakOrder });
+  const { current, phase } = useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: LEGACY_BUG_DESIGN.breakOrder });
   frames.push({ at: clockNow(), id: current === null ? null : momentIdOf(current), phase });
   return null;
 }

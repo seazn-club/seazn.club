@@ -23,7 +23,9 @@ import { designSheetsText } from "../designs/__tests__/_design-sheets";
 /** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
  *  the template registry onto the designs). */
 const DESIGNS = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
-import { SponsorCardView, SponsorCarousel, carouselMemoryStore, carouselMomentId } from "../sponsor-card";
+import { CAROUSEL_INITIAL, SponsorCardView, SponsorCarousel, carouselMemoryStore, carouselMomentId, trackCarousel, type CarouselState } from "../sponsor-card";
+import type { SponsorAiringEvent } from "@/lib/overlay-compositor";
+import { consoleSink } from "../sponsor-airing-sink";
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID } from "../gallery-matrix";
 import { openFace, textWidth } from "@/components/public-site/__tests__/font-advance";
 import { CreateSponsor } from "@/server/api-v1/schemas";
@@ -350,7 +352,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
   // A fresh memory box per test: the stage's ref, which outlives every carousel mount.
   let base: CarouselProps;
   beforeEach(() => {
-    base = { cards: [SILVER, GOLD, TITLE], scene: "starting", host: "compositor", yielding: false, memory: carouselMemoryStore() };
+    base = { cards: [SILVER, GOLD, TITLE], scene: "starting", sink: consoleSink(), yielding: false, memory: carouselMemoryStore() };
   });
 
   it("the first card (title) shows at mount, then gold at 10 s, then silver, wrapping — one start and one end each", async () => {
@@ -412,7 +414,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
   });
 
   it("no host (a preview, an OBS page): it still rotates, and logs nothing", async () => {
-    const island = renderIsland<CarouselProps>(SponsorCarousel, { ...base, host: null });
+    const island = renderIsland<CarouselProps>(SponsorCarousel, { ...base, sink: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(shown(island)).toBe("card-t");
     await vi.advanceTimersByTimeAsync(SCENE_CAROUSEL_MS);
@@ -440,7 +442,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
   });
 
   it("unmount with no host, or with nothing showing, logs nothing", async () => {
-    const quiet = renderIsland<CarouselProps>(SponsorCarousel, { ...base, host: null });
+    const quiet = renderIsland<CarouselProps>(SponsorCarousel, { ...base, sink: null });
     await vi.advanceTimersByTimeAsync(4_000);
     quiet.unmount();
     const empty = renderIsland<CarouselProps>(SponsorCarousel, { ...base, cards: [] });
@@ -453,7 +455,7 @@ describe("SponsorCarousel — 10 s each, in carousel order, lines at the composi
 describe("fix round 1, I1 — the rotation survives a remount (the stage keeps its memory)", () => {
   it("unmount at 12 s, remount at 15 s (same memory): no start before 20 s, then the NEXT card (silver, not the title); every id distinct", async () => {
     const memory = carouselMemoryStore();
-    const props: CarouselProps = { cards: [SILVER, GOLD, TITLE], scene: "reconnecting", host: "compositor", yielding: false, memory };
+    const props: CarouselProps = { cards: [SILVER, GOLD, TITLE], scene: "reconnecting", sink: consoleSink(), yielding: false, memory };
     const first = renderIsland<CarouselProps>(SponsorCarousel, props);
     await vi.advanceTimersByTimeAsync(12_000); // title 0–10 s, gold from 10 s
     expect(shown(first)).toBe("card-g");
@@ -480,7 +482,7 @@ describe("fix round 1, I1 — the rotation survives a remount (the stage keeps i
     const island = renderIsland<CarouselProps>(SponsorCarousel, {
       cards: [GOLD, TITLE],
       scene: "starting",
-      host: null,
+      sink: null,
       yielding: false,
       memory: carouselMemoryStore(),
     });
@@ -497,7 +499,7 @@ describe("fix round 1, m2 — a line sponsorLine refuses is dropped at the emit 
     const island = renderIsland<CarouselProps>(SponsorCarousel, {
       cards: [LONG_T, LONG_G, SILVER],
       scene: "starting",
-      host: "compositor",
+      sink: consoleSink(),
       yielding: false,
       memory: carouselMemoryStore(),
     });
@@ -513,5 +515,53 @@ describe("fix round 1, m2 — a line sponsorLine refuses is dropped at the emit 
     expect(lines.map(parse).map((l) => [l.prefix, l.body.cardId])).toEqual([["seazn:sponsor:start", "card-s"]]);
     island.unmount();
     expect(lines.map(parse).map((l) => l.prefix)).toEqual(["seazn:sponsor:start", "seazn:sponsor:end"]);
+  });
+});
+
+describe("trackCarousel (the showing tracker, host-free)", () => {
+  const ID_A = carouselMomentId("starting", NOW);
+  const ID_B = carouselMomentId("starting", NOW + SCENE_CAROUSEL_MS);
+  const showingOf = (momentId: string): CarouselState["showing"] => ({ cardId: "card-s", momentId, startedAt: NOW });
+  const AT = "2026-10-31T10:00:00.000Z";
+  const events = () => {
+    const seen: SponsorAiringEvent[] = [];
+    return {
+      seen,
+      accept: (e: SponsorAiringEvent) => {
+        seen.push(e);
+        return true;
+      },
+    };
+  };
+
+  it("a showing that appears is ONE start; the same state again says nothing; its going is ONE end", () => {
+    const { seen, accept } = events();
+    const on = trackCarousel(null, { ...CAROUSEL_INITIAL, showing: showingOf(ID_A) }, AT, accept);
+    expect(on).toBe(ID_A);
+    expect(trackCarousel(on, { ...CAROUSEL_INITIAL, showing: showingOf(ID_A) }, AT, accept), "re-fed: still tracked").toBe(ID_A);
+    expect(seen.map((e) => e.kind), "one start so far").toEqual(["start"]);
+    const off = trackCarousel(on, { ...CAROUSEL_INITIAL, ended: { momentId: ID_A, cutShort: false } }, AT, accept);
+    expect(off).toBeNull();
+    expect(seen.map((e) => e.kind)).toEqual(["start", "end"]);
+    expect(seen[1]).toMatchObject({ kind: "end", body: { momentId: ID_A, cutShort: false } });
+  });
+
+  it("an end the reducer reported keeps its own cutShort; one it did NOT report (the showing just left) ran short", () => {
+    const reported = events();
+    trackCarousel(ID_A, { ...CAROUSEL_INITIAL, ended: { momentId: ID_A, cutShort: false } }, AT, reported.accept);
+    expect(reported.seen[0]).toMatchObject({ kind: "end", body: { cutShort: false } });
+    // `ended` names ANOTHER showing, or none: this one's reason is unknown, and an unknown exit is a short one.
+    const other = events();
+    trackCarousel(ID_A, { ...CAROUSEL_INITIAL, ended: { momentId: ID_B, cutShort: false } }, AT, other.accept);
+    expect(other.seen[0]).toMatchObject({ kind: "end", body: { momentId: ID_A, cutShort: true } });
+    const none = events();
+    trackCarousel(ID_A, CAROUSEL_INITIAL, AT, none.accept);
+    expect(none.seen[0]).toMatchObject({ kind: "end", body: { momentId: ID_A, cutShort: true } });
+  });
+
+  it("a start the sink drops is not tracked: no end can follow it", () => {
+    const refusing = (e: SponsorAiringEvent) => e.kind !== "start";
+    const on = trackCarousel(null, { ...CAROUSEL_INITIAL, showing: showingOf(ID_A) }, AT, refusing);
+    expect(on).toBeNull();
   });
 });

@@ -227,31 +227,33 @@ export interface SponsorQueueView {
   cutShort: readonly string[];
 }
 
+/** One thing a showing tracker has to say: a card entered `hold`, or left it. The tracker's rules (start on entering
+ *  `hold`, end on leaving, `cutShort`) are shared by every host; what a host DOES with the event is its sink's
+ *  (`SponsorAiringSink`, components/overlay/sponsor-airing-sink.ts: the compositor's console line, the phone's report and
+ *  card word). */
+export type SponsorAiringEvent = { kind: "start"; body: SponsorStartBody } | { kind: "end"; body: SponsorEndBody };
+
+/** A sink's answer to one event: false = it dropped the event. A start the sink drops is never tracked, so no end can
+ *  follow it: S8 sees neither half of the pair. An end's answer is not read. */
+export type SponsorAiringAccept = (event: SponsorAiringEvent) => boolean;
+
 /**
- * The queue's proof-of-play lines for one committed state (preflight row 17: a pure helper, so the rule is testable
- * without a browser). `onAir` is the sponsor moment id whose START line has been logged and whose END has not.
- *  - The tracked card is no longer current ⇒ ONE end line, `cutShort` read off the queue (a score cut, a skip, an undo).
- *  - A sponsor moment is current in `hold` and not yet tracked ⇒ ONE start line.
- * A card the queue cut while it was still folding IN never reached `hold`, so it logs no start and therefore no end
- * (S6 addendum). Re-feeding the same state logs nothing (a second poll is not a second showing). `source` is always
- * `rotation` here (R5).
+ * The queue's showing tracker for one committed state (preflight row 17: a pure helper, so the rule is testable without a
+ * browser). `onAir` is the sponsor moment id whose START has been handed to the sink and whose END has not.
+ *  - The tracked card is no longer current ⇒ ONE end, `cutShort` read off the queue (a score cut, a skip, an undo).
+ *  - A sponsor moment is current in `hold` and not yet tracked ⇒ ONE start.
+ * A card the queue cut while it was still folding IN never reached `hold`, so it starts nothing and therefore ends nothing
+ * (S6 addendum). Re-feeding the same state says nothing (a second poll is not a second showing). `source` is always
+ * `rotation` here (R5). Returns the id now tracked.
  */
-export function sponsorQueueLines(
-  onAir: string | null,
-  view: SponsorQueueView,
-  at: string,
-  build: SponsorLineBuilder = sponsorLine,
-): { onAir: string | null; lines: string[] } {
-  const lines: string[] = [];
+export function trackSponsorQueue(onAir: string | null, view: SponsorQueueView, at: string, accept: SponsorAiringAccept): string | null {
   const m = view.current;
   const sponsor = m !== null && m.graphic === "sponsor" && m.sponsor !== undefined ? m.sponsor : null;
   // S6: the queue's id for a sponsor moment (`${seq}:${kind}`, kind `sponsor.<breakKind>`) IS S4's sponsorMomentId.
   const currentId = m !== null && sponsor !== null ? sponsorMomentId(m.seq, sponsor.breakKind) : null;
   let tracked = onAir;
   if (tracked !== null && tracked !== currentId) {
-    const end: SponsorEndBody = { momentId: tracked, at, cutShort: view.cutShort.includes(tracked) };
-    const line = build("end", end);
-    if (line !== null) lines.push(line);
+    accept({ kind: "end", body: { momentId: tracked, at, cutShort: view.cutShort.includes(tracked) } });
     tracked = null;
   }
   if (tracked === null && currentId !== null && sponsor !== null && view.phase === "hold") {
@@ -263,12 +265,26 @@ export function sponsorQueueLines(
       breakKind: sponsor.breakKind,
       at,
     };
-    // A start the builder drops is never tracked, so no end can follow it: S8 sees neither half of the pair.
-    const line = build("start", start);
-    if (line !== null) {
-      lines.push(line);
-      tracked = currentId;
-    }
+    if (accept({ kind: "start", body: start })) tracked = currentId;
   }
-  return { onAir: tracked, lines };
+  return tracked;
+}
+
+/** The compositor's form of the tracker: each event built into its console line (`build` returns null for a line it
+ *  refuses, and a start it refuses is not tracked). The pure, testable surface of `trackSponsorQueue` for the compositor;
+ *  the hook feeds the tracker a sink. */
+export function sponsorQueueLines(
+  onAir: string | null,
+  view: SponsorQueueView,
+  at: string,
+  build: SponsorLineBuilder = sponsorLine,
+): { onAir: string | null; lines: string[] } {
+  const lines: string[] = [];
+  const next = trackSponsorQueue(onAir, view, at, (e) => {
+    const line = build(e.kind, e.body);
+    if (line === null) return false;
+    lines.push(line);
+    return true;
+  });
+  return { onAir: next, lines };
 }

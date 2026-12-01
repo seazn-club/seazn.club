@@ -34,9 +34,13 @@ import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing
 import type { BreakItemKind } from "../designs/types";
 import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
 import { useMomentQueue } from "../use-moment-queue";
+import { consoleSink } from "../sponsor-airing-sink";
 import { usePresentationDelay } from "../core/use-presentation-delay";
 import { QueueDrive, holdCount } from "./_queue-drive";
 import { readOf, snapshot } from "./_reads";
+
+/** The compositor's sink, built once: the hook reads it through its effect, so a fresh one per render would only re-run it. */
+const CONSOLE = consoleSink();
 
 const F = OVERLAY_MOMENT_FOLD_MS;
 const H = OVERLAY_MOMENT_HOLD_MS;
@@ -385,7 +389,7 @@ describe("M17 — under ?delay=, the sponsor's START line fires no earlier than 
       showMatchCard: false,
       awaitingDelay: presented.awaitingDelay,
     });
-    useMomentQueue(incoming, read, { reducedMotion: false, sponsorLines: true, breakOrder: LEGACY.breakOrder });
+    useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: LEGACY.breakOrder });
     return null;
   }
 

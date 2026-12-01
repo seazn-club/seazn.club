@@ -56,7 +56,7 @@ vi.mock("@/components/public-site/live-score-data", async () => {
   };
 });
 
-import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
+import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { OVERLAY_SCENES } from "../overlay-scenes";
 import { SponsorCarousel } from "../sponsor-card";
 import { SPONSOR_STALE_MS } from "@/lib/sponsor-plan";
@@ -427,7 +427,7 @@ describe("the scene carousel's mount", () => {
         const p = propsOf(el!);
         expect((p.cards as SponsorCard[]).map((c) => c.id)).toEqual([TITLE.id, GOLD.id]);
         expect(p.scene).toBe(scene);
-        expect(p.host, "a preview logs nothing").toBeNull();
+        expect(p.sink, "a preview has no sink: it logs and reports nothing").toBeNull();
         expect(p.yielding).toBe(false);
         checked++;
       }
@@ -448,13 +448,30 @@ describe("the scene carousel's mount", () => {
     expect(carousel(render({ initial: snap({ sponsorPlan: plan }) })), "no scene at all (OBS)").toBeUndefined();
   });
 
-  it("at host=compositor the carousel gets the host (its lines are on)", () => {
+  it("at host=compositor the carousel gets a sink (its lines are on)", () => {
     live.snapshot = snap({ sponsorPlan: cardsOnly([TITLE]) });
     const tree = renderIsland<OverlayStageProps>(
       OverlayStage,
       props({ host: "compositor", sceneOverride: "starting", initial: snap({ sponsorPlan: cardsOnly([TITLE]) }) }), expandDesigns,
     ).tree();
-    expect(propsOf(carousel(tree)!).host).toBe("compositor");
+    expect(propsOf(carousel(tree)!).sink, "the compositor's sink").not.toBeNull();
+  });
+
+  it("a browser source (no host) and the phone's page without its key get no sink; the phone's page with its key gets one", () => {
+    live.snapshot = snap({ sponsorPlan: cardsOnly([TITLE]) });
+    const sinkOf = (over: Partial<OverlayStageProps>, stage: typeof OverlayStage = OverlayStage) =>
+      propsOf(
+        carousel(
+          renderIsland<OverlayStageProps>(
+            stage,
+            props({ sceneOverride: "starting", initial: snap({ sponsorPlan: cardsOnly([TITLE]) }), ...over }),
+            expandDesigns,
+          ).tree(),
+        )!,
+      ).sink;
+    expect(sinkOf({}), "an OBS page reports nothing").toBeNull();
+    expect(sinkOf({ host: "phone" }, PhoneOverlayStage), "the phone's page with no key has no door to report through").toBeNull();
+    expect(sinkOf({ host: "phone", overlayKey: "PHONE-K" }, PhoneOverlayStage), "the phone's page with its key reports").not.toBeNull();
   });
 
   it("yields while a moment is on air (one card at a time)", () => {

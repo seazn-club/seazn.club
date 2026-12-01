@@ -14,9 +14,13 @@
 //   the compositor    those lines, as SC1 converts them, in a `RelayHeartbeat` body to the REAL `heartbeat` usecase
 //   proof of play     `sponsor_airings`, read back; the organiser's figures through `sponsorOverview` (server/sponsors/report.ts)
 //
-// AT T4 THE PHONE WRITES NO AIRING. So every phone half below asserts no `sponsor_airings` row, an undone break's assignment
-// deleted as unaired, and the redo's break assigned afresh. T4b rewrites every phone half (R61). Every compositor half is
-// labelled "compositor (dormant path)": kept, because T4 changes the airing estimate and the style CHECK that path runs.
+// SINCE T4b (R61) THE PHONE WRITES THE AIRING. Every phone half is the compositor half's own flow with the page's lines
+// carried through the REAL airing route (`POST /api/v1/public/fixtures/{id}/overlay/airings`, Bearer = the phone's key) into a
+// PAIRED LIVE SESSION of the phone's code; it asserts the same rows, the same kept or deleted assignments and the same figures.
+// Each phone half then carries its NO-SESSION PAIR: the same lines sent with the key of a code that has no session are refused
+// `no_session` (404), nothing is written, and the assignment follows the unaired rule — the outcome every phone half asserted at
+// T4, when the phone wrote no airing. Every compositor half is labelled "compositor (dormant path)": kept, because T4 changes
+// the airing estimate and the style CHECK that path runs.
 //
 // EXPECTATIONS ARE DECLARATIONS (TEST-STRATEGY rule 2): break kinds and sizes off cricket's `naturalBreaks` (`breakSizeOf`),
 // an over is the T20 config's `ballsPerOver` legal balls, a hold is `SPONSOR_HOLD_MS_BY_SIZE[size]`, a moment id is
@@ -57,7 +61,9 @@ vi.mock("@/lib/sponsor-plan", async (importOriginal) => {
 import { sql, type Tx } from "@/lib/db";
 import { breakSizeOf } from "@seazn/engine/sport";
 import { cricket } from "@seazn/engine/sports/cricket";
-import { RelayAiring, RelayHeartbeat } from "@/server/api-v1/schemas";
+import { OVERLAY_AIRING_BATCH_MAX, RelayAiring, RelayHeartbeat } from "@/server/api-v1/schemas";
+import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
+import { POST as airingsRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/airings/route";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { incomingKey, nextBaselines, readKey, stageIncoming, stageRead, type MomentRead, type StageBaselines } from "@/lib/overlay-incoming";
@@ -72,7 +78,7 @@ import { GET as overlayRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/r
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
 import { setRelayDriversForTest } from "@/server/relay/drivers";
 import { insertStreamCode } from "@/server/relay/secret-columns";
-import { pairPresentPhone, rigUser } from "@/server/relay/__tests__/_session-rig";
+import { pairPresentPhone, rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
 import { relayToken } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { override, phoneId } from "@/server/usecases/__tests__/_capture-rig";
@@ -114,8 +120,13 @@ beforeEach(() => {
   baseEnv();
   F.planner = false;
   F.fired.length = 0;
+  // Redis at the limiter's seam: every bucket counts, none is spent past its limit (the phone's report is rate-limited).
+  __setRateLimitCounterForTests(async () => ({ count: 1, ttlMs: 60_000 }));
 });
-afterEach(() => setRelayDriversForTest(null));
+afterEach(() => {
+  setRelayDriversForTest(null);
+  __setRateLimitCounterForTests(null);
+});
 afterAll(async () => {
   for (const k of ENV_KEYS) {
     if (saved[k] === undefined) delete process.env[k];
@@ -136,8 +147,12 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------------------------------------------------
 // What the engine declares.
 // ---------------------------------------------------------------------------------------------------------------------
-const NATURAL = cricket.naturalBreaks;
-if (NATURAL === undefined) throw new Error("cricket declares no natural breaks");
+// Resolved in one expression, so the narrowing holds inside a hoisted `async function` (a no-session pair) as well as an `it`.
+const NATURAL = (() => {
+  const declared = cricket.naturalBreaks;
+  if (declared === undefined) throw new Error("cricket declares no natural breaks");
+  return declared;
+})();
 const kindOfSize = (size: "minor" | "major"): string => {
   const kinds = NATURAL.kinds.filter((k) => k.size === size);
   if (kinds.length !== 1) throw new Error(`premise: cricket declares ${kinds.length} ${size} kinds, the rows need exactly one`);
@@ -180,16 +195,23 @@ interface Rig {
   now: () => number;
   /** The host's WRITING read, through the real route. */
   read: () => Promise<OverlayLiveData>;
-  /** Compositor only: the session and the Machine's beat (the REAL usecase). */
+  /** The host's running session: the compositor's composed one, or the phone's paired live one (absent on a phone with none). */
   sessionId?: string;
+  /** The host's carrier of the page's lines: the compositor's Machine beat (the REAL usecase), or the phone's report through the
+   *  REAL airing route, asserting every item accepted. Absent on a phone with no session. */
   beat?: (items: RelayAiring[]) => Promise<unknown>;
+  /** The phone's report, through the REAL airing route, as answered (one per batch): the no-session pair reads its refusal. */
+  post?: (items: RelayAiring[]) => Promise<{ status: number; body: unknown }[]>;
   page: Page;
   mount: StageBaselines | null;
   /** How many of the page's lines the compositor has already carried. */
   sent: number;
 }
 
-async function rig(host: Host, players: number, seeds: readonly SponsorSeed[]): Promise<Rig> {
+/** `session`: the phone's door is its key; with a "live" session (the default) the phone is PAIRED to a running one, so the
+ *  page's report is accepted; with "none" the key still reads the fixture but no session of its code exists, so the same report
+ *  is refused `no_session` (404) — the pair every phone row carries. A compositor row has its own composed session. */
+async function rig(host: Host, players: number, seeds: readonly SponsorSeed[], session: "live" | "none" = "live"): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   if (host === "compositor") {
     await override(auth.orgId, "streaming.overlay", true);
@@ -234,14 +256,56 @@ async function rig(host: Host, players: number, seeds: readonly SponsorSeed[]): 
   let path: string;
   let sessionId: string | undefined;
   let beat: Rig["beat"];
+  let post: Rig["post"];
   if (host === "phone") {
-    const codeId = (await sql.begin(async (tx) => insertStreamCode(tx, {
-      orgId: auth.orgId, fixtureId: fx.id, code: Array.from(randomBytes(12), (b) => "0123456789abcdefghjkmnpqrstvwxyz"[b % 32]).join(""),
-      tokHash: createHash("sha256").update(randomBytes(16)).digest("hex"), tokEnc: Buffer.from("sealed-in-test"), issuedBy: await rigUser(),
-    }))).id;
+    let codeId: string;
+    if (session === "none") {
+      // A code and its key, and NO session of that code: the page's report has nowhere to land.
+      codeId = (await sql.begin(async (tx) => insertStreamCode(tx, {
+        orgId: auth.orgId, fixtureId: fx.id, code: Array.from(randomBytes(12), (b) => "0123456789abcdefghjkmnpqrstvwxyz"[b % 32]).join(""),
+        tokHash: createHash("sha256").update(randomBytes(16)).digest("hex"), tokEnc: Buffer.from("sealed-in-test"), issuedBy: await rigUser(),
+      }))).id;
+    } else {
+      // The organiser's real mint, the phone paired through the real beat, and a running session of that pairing (raw: only the
+      // READS are under test here, never `decide`).
+      await ensureStreamCode(auth, fx.id);
+      const paired = await pairPresentPhone(fx.id, { phone: phoneId("r40"), at: new Date(now) });
+      codeId = paired.codeId;
+      const [s] = await sql<{ id: string }[]>`
+        insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, created_by, sport_key, competition_id, division_id,
+                                             entitlement_via_override, pairing_id, live_at)
+        select f.id, ${auth.orgId}, 'passthrough', 'live', ${await rigTarget(auth.orgId)}, ${await rigUser()}, d.sport_key, d.competition_id,
+               f.division_id, true, ${paired.pairingId}, ${new Date(now - 30 * 60_000)}
+          from fixtures f join divisions d on d.id = f.division_id where f.id = ${fx.id}
+        returning id`;
+      sessionId = s!.id;
+      sessions.push(sessionId);
+    }
     const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: codeId });
     expect(key, "premise: the server can sign a phone key").not.toBeNull();
     path = overlayPollPath(fx.id, undefined, { phoneKey: key! });
+    // The page's report queue: batches of at most the route's own cap, Bearer = the page's key, through the REAL route.
+    post = async (items) => {
+      const answers: { status: number; body: unknown }[] = [];
+      for (let from = 0; from < items.length; from += OVERLAY_AIRING_BATCH_MAX) {
+        const res = await airingsRoute(
+          new Request(`https://test.local/api/v1/public/fixtures/${fx.id}/overlay/airings`, {
+            method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key!}` },
+            body: JSON.stringify({ items: items.slice(from, from + OVERLAY_AIRING_BATCH_MAX) }),
+          }),
+          { params: Promise.resolve({ id: fx.id }) },
+        );
+        answers.push({ status: res.status, body: await res.json() });
+      }
+      return answers;
+    };
+    if (session === "live") {
+      beat = async (items) => {
+        const answers = await post!(items);
+        for (const a of answers) expect([a.status, (a.body as { refused?: number }).refused], `the page's report is accepted: ${JSON.stringify(a.body)}`).toEqual([200, 0]);
+        return answers;
+      };
+    }
   } else {
     await grantCredits({ orgId: auth.orgId, delta: 1, createdBy: auth.userId!, note: "R40 undo proof of play", idempotencyKey: randomUUID() });
     const target = await createStreamTarget(auth, auth.orgId, { kind: "youtube", label: "Club", streamKey: `yt-${randomUUID()}` });
@@ -265,7 +329,9 @@ async function rig(host: Host, players: number, seeds: readonly SponsorSeed[]): 
   };
   return {
     host, auth, orgId: auth.orgId, competitionId: competition.id, fixtureId: fx.id, home, away, sponsorIds, now: () => now, read,
-    ...(sessionId === undefined ? {} : { sessionId, beat }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(beat === undefined ? {} : { beat }),
+    ...(post === undefined ? {} : { post }),
     page: composedPage(() => now, (ms) => { now += ms; }),
     mount: null,
     sent: 0,
@@ -381,12 +447,30 @@ function unsent(r: Rig): RelayAiring[] {
   r.sent = r.page.lines.length;
   return items;
 }
-/** The compositor's next beat: every line the page printed since the last one. */
+/** The host's next carry: every line the page produced since the last one — the compositor's beat, or the phone's report
+ *  through the real airing route (a phone with no session has no carrier: its pair reads `expectCarryRefused`). */
 async function beatLines(r: Rig): Promise<RelayAiring[]> {
-  expect(r.host, "premise: only the compositor beats").toBe("compositor");
   const items = unsent(r);
   if (items.length > 0) await r.beat!(items);
   return items;
+}
+/** Items the no-session pairs saw refused, and how many pairs ran (anti-vacuity: the pins below require some, and one per row). */
+let refused = 0;
+let pairsRun = 0;
+/** THE NO-SESSION PAIR: the lines the page produced, sent through the real airing route with the key of a code that has NO
+ *  session, are each refused `no_session` (404) and nothing is written. Returns how many items it refused (0 when the page
+ *  produced no line, as in a row where the card never started). */
+async function expectCarryRefused(r: Rig): Promise<number> {
+  expect(r.host, "premise: only the phone has a no-session pair").toBe("phone");
+  expect(r.sessionId, "premise: the pair's rig has no session").toBeUndefined();
+  pairsRun++;
+  const items = unsent(r);
+  if (items.length === 0) return 0;
+  for (const a of await r.post!(items)) {
+    expect([a.status, JSON.stringify(a.body)], "no session: the report is refused").toEqual([404, expect.stringContaining("no_session")]);
+  }
+  expect(await airingCount(r), "refused: nothing written").toBe(0);
+  return items.length;
 }
 const startsOf = (r: Rig) => r.page.lines.map((l) => itemOf(l.line)).filter((i) => i.kind === "start").map((i) => i.momentId);
 
@@ -489,8 +573,8 @@ const T = 120_000;
 
 describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real path", () => {
   // --- queued → dropped -------------------------------------------------------------------------------------------
-  it("R40-queued phone: the break assigned, its card queued and never started, the closing ball undone → the next read drops the assignment and no airing row exists; pair: no undo → the row stays", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function queuedNoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -503,17 +587,16 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(await assignmentsOf(r), "dropped").toEqual([]);
     expect(await airingCount(r)).toBe(0);
 
-    const p = await rig("phone", 4, [PARTNER]);
+    const p = await rig("phone", 4, [PARTNER], "none");
     const pClosing = (await begin(p, BALLS_PER_OVER)).at(-1)!;
     await readAndPoll(p);
     await readAndPoll(p);
     expect((await assignmentsOf(p)).map((a) => a.moment_id), "pair: no undo → the row stays").toEqual([sponsorMomentId(pClosing.seq, MINOR)]);
     expect(await airingCount(p)).toBe(0);
-    ran.push("queued:phone");
-  }, T);
-
-  it("R40-queued compositor (dormant path): queued, never started, undone → the assignment dropped, the page prints no line, the beat carries nothing, no airing row; pair: no undo → the row stays", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function queuedRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -526,17 +609,27 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(await assignmentsOf(r), "dropped").toEqual([]);
     expect(await airingsOf(r)).toEqual([]);
 
-    const p = await rig("compositor", 4, [PARTNER]);
+    const p = await rig(host, 4, [PARTNER]);
     const pClosing = (await begin(p, BALLS_PER_OVER)).at(-1)!;
     await readAndPoll(p);
     await readAndPoll(p);
     expect((await assignmentsOf(p)).map((a) => a.moment_id), "pair: no undo → the row stays").toEqual([sponsorMomentId(pClosing.seq, MINOR)]);
+  }
+
+  it("R40-queued phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await queuedRow("phone");
+    await queuedNoSession();
+    ran.push("queued:phone");
+  }, T);
+
+  it("R40-queued compositor (dormant path): queued, never started, undone → the assignment dropped, the page prints no line, the beat carries nothing, no airing row; pair: no undo → the row stays", async () => {
+    await queuedRow("compositor");
     ran.push("queued:compositor");
   }, T);
 
   // --- on air → pulled ---------------------------------------------------------------------------------------------
-  it("R40-onAir phone: the card on air, the closing ball undone → the page pulls it, NO airing row, and the assignment DELETED (T4: the phone writes no airing); pair: no undo → it holds in full and the assignment stays", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function onAirNoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -547,7 +640,7 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(await assignmentsOf(r), "deleted: it never aired as far as the database knows").toEqual([]);
     expect(await airingCount(r)).toBe(0);
 
-    const p = await rig("phone", 4, [PARTNER]);
+    const p = await rig("phone", 4, [PARTNER], "none");
     const pClosing = (await begin(p, BALLS_PER_OVER)).at(-1)!;
     const pId = sponsorMomentId(pClosing.seq, MINOR);
     await readAndPoll(p);
@@ -557,11 +650,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     runOut(p);
     expect((await assignmentsOf(p)).map((a) => a.moment_id), "pair: the assignment stays").toEqual([pId]);
     expect(await airingCount(p)).toBe(0);
-    ran.push("onAir:phone");
-  }, T);
-
-  it("R40-onAir compositor (dormant path): start ingested, ball undone → the end line says cutShort, ONE row cut_short, ended_at = the end line's at < started_at + the hold, the assignment KEPT, the report counts it once at ended − started; pair: no undo → cut_short false, on screen = the hold + its fold out", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function onAirRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const sponsor = r.sponsorIds[0]!;
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
@@ -583,7 +675,7 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     const shown = rows[0]!.ended_at!.getTime() - rows[0]!.started_at.getTime();
     expect(await figures(r, sponsor), "the report: shown once, on screen = ended − started").toMatchObject({ timesShown: 1, onScreenMs: shown });
 
-    const p = await rig("compositor", 4, [PARTNER]);
+    const p = await rig(host, 4, [PARTNER]);
     const pClosing = (await begin(p, BALLS_PER_OVER)).at(-1)!;
     const pId = sponsorMomentId(pClosing.seq, MINOR);
     await readAndPoll(p);
@@ -598,12 +690,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     // The declared hold, read last (a tree without the table fails here, after the behaviour above).
     expect(shown, "shorter than the hold").toBeLessThan(holdOf(MINOR));
     expect(pShown, "pair: on screen = the hold + its fold out").toBe(holdOf(MINOR) + OVERLAY_MOMENT_FOLD_MS);
+  }
+
+  it("R40-onAir phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await onAirRow("phone");
+    await onAirNoSession();
+    ran.push("onAir:phone");
+  }, T);
+
+  it("R40-onAir compositor (dormant path): start ingested, ball undone → the end line says cutShort, ONE row cut_short, ended_at = the end line's at < started_at + the hold, the assignment KEPT, the report counts it once at ended − started; pair: no undo → cut_short false, on screen = the hold + its fold out", async () => {
+    await onAirRow("compositor");
     ran.push("onAir:compositor");
   }, T);
 
   // --- finished → never counted twice ------------------------------------------------------------------------------
-  it("R40-finished phone: the card shown in full, then the closing ball undone → the assignment deleted as unaired (no airing row at T4), and a second read resurrects nothing; pair: no undo → the assignment stays", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function finishedNoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -615,11 +717,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await readAndPoll(r);
     expect(await assignmentsOf(r), "deleted as unaired").toEqual([]);
     expect(await airingCount(r), "never counted, let alone twice").toBe(0);
-    ran.push("finished:phone");
-  }, T);
-
-  it("R40-finished compositor (dormant path): start and end (not cut short) ingested; the lines re-sent → one row; the ball undone, the lines re-sent again → still one row, cut_short false, the assignment kept; the start re-sent through recordAirings directly answers { written: 0, refused: 0, why: [], startsWritten: 0 }", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function finishedRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -642,12 +743,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     // The airtime PR (#1339) added startsWritten (the phone's start budget): a re-sent start spends none.
     expect(again, "the re-sent start: neither written nor refused").toEqual({ written: 0, refused: 0, why: [], startsWritten: 0 });
     expect(await airingsOf(r)).toHaveLength(1);
+  }
+
+  it("R40-finished phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await finishedRow("phone");
+    await finishedNoSession();
+    ran.push("finished:phone");
+  }, T);
+
+  it("R40-finished compositor (dormant path): start and end (not cut short) ingested; the lines re-sent → one row; the ball undone, the lines re-sent again → still one row, cut_short false, the assignment kept; the start re-sent through recordAirings directly answers { written: 0, refused: 0, why: [], startsWritten: 0 }", async () => {
+    await finishedRow("compositor");
     ran.push("finished:compositor");
   }, T);
 
   // --- undo, then redo → one showing per break ---------------------------------------------------------------------
-  it("R40-redo phone: unaired undone row freed its position (F9) → the redo's break takes the SAME sponsor at the same position; one assignment, no airing", async () => {
-    const r = await rig("phone", 4, [PARTNER, PARTNER_B]);
+  async function redoNoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER, PARTNER_B], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const first = await readAndPoll(r);
     const pick = p7(first.sponsorPlan);
@@ -665,11 +776,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     until(r, () => onAir(r, redoId), "the redo's card");
     runOut(r);
     expect(await airingCount(r)).toBe(0);
-    ran.push("redo:phone");
-  }, T);
-
-  it("R40-redo compositor (dormant path): the aired undone row keeps its position → the redo's break takes the NEXT sponsor; the redone break airs once; airing rows === showings, one per break", async () => {
-    const r = await rig("compositor", 4, [PARTNER, PARTNER_B]);
+    refused += await expectCarryRefused(r);
+  }
+  async function redoRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER, PARTNER_B]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     const first = await readAndPoll(r);
@@ -695,12 +805,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(perId(rows), "one airing row per break").toEqual({ [id]: 1, [redoId]: 1 });
     expect(rows.length, "rows === showings").toBe(startsOf(r).length);
     expect(rows.find((x) => x.moment_id === redoId), "the redone break airs in full").toMatchObject({ sponsor_id: pick(1), cut_short: false });
+  }
+
+  it("R40-redo phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await redoRow("phone");
+    await redoNoSession();
+    ran.push("redo:phone");
+  }, T);
+
+  it("R40-redo compositor (dormant path): the aired undone row keeps its position → the redo's break takes the NEXT sponsor; the redone break airs once; airing rows === showings, one per break", async () => {
+    await redoRow("compositor");
     ran.push("redo:compositor");
   }, T);
 
   // --- aired, then undone and redone in ONE read (P23) ---------------------------------------------------------------
-  it("R40-oneRead phone: the closing ball undone AND re-bowled before the next read (no airing at T4) → that one read deletes the undone assignment and writes the redo's own", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function oneReadNoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     await readAndPoll(r);
     until(r, () => onAir(r, sponsorMomentId(closing.seq, MINOR)), "the card's hold");
@@ -709,11 +829,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await readAndPoll(r);
     expect((await assignmentsOf(r)).map((a) => a.moment_id), "the undone row gone, the redo's own written, in one read").toEqual([sponsorMomentId(redo.seq, MINOR)]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("oneRead:phone");
-  }, T);
-
-  it("R40-oneRead compositor (dormant path): the start ingested, then undone AND re-bowled before the next writing read → the aired assignment STAYS beside the redo's own row, one airing row for the undone break; pair: no start ingested → the undone assignment is gone", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function oneReadRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -728,7 +847,7 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await beatLines(r);
     expect(perId(await airingsOf(r))[id], "one airing row for the undone break").toBe(1);
 
-    const p = await rig("compositor", 4, [PARTNER]);
+    const p = await rig(host, 4, [PARTNER]);
     const pClosing = (await begin(p, BALLS_PER_OVER)).at(-1)!;
     await readAndPoll(p);
     until(p, () => onAir(p, sponsorMomentId(pClosing.seq, MINOR)), "the card's hold");
@@ -736,12 +855,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     const pRedo = await ball(p, delivery(p, BALLS_PER_OVER));
     await readAndPoll(p);
     expect((await assignmentsOf(p)).map((a) => a.moment_id), "pair: no start ingested → the undone row is gone").toEqual([sponsorMomentId(pRedo.seq, MINOR)]);
+  }
+
+  it("R40-oneRead phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await oneReadRow("phone");
+    await oneReadNoSession();
+    ran.push("oneRead:phone");
+  }, T);
+
+  it("R40-oneRead compositor (dormant path): the start ingested, then undone AND re-bowled before the next writing read → the aired assignment STAYS beside the redo's own row, one airing row for the undone break; pair: no start ingested → the undone assignment is gone", async () => {
+    await oneReadRow("compositor");
     ran.push("oneRead:compositor");
   }, T);
 
   // --- the title claim under undo (R10, R21) -----------------------------------------------------------------------
-  it("R40-title phone: two title cards, the innings break claimed by title card 1; undone before airing → its row deleted, the cursor steps back, the redo's major claims title card 1 again", async () => {
-    const r = await rig("phone", 2, [TITLE_1, TITLE_2]);
+  async function titleNoSession(): Promise<void> {
+    const r = await rig("phone", 2, [TITLE_1, TITLE_2], "none");
     await write(r, "core.start", {});
     await readAndPoll(r);
     const wicket = await ball(r, delivery(r, 1, { wicket: bowled(r) }));
@@ -761,11 +890,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
       { moment_id: sponsorMomentId(redo.seq, MAJOR), sponsor_id: titles[0], position: null, source: "title" },
     ]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("title:phone");
-  }, T);
-
-  it("R40-title compositor (dormant path): two title cards, the innings break claimed by title card 1 and aired, then undone → the row stays, the redo's major claims title card 2", async () => {
-    const r = await rig("compositor", 2, [TITLE_1, TITLE_2]);
+    refused += await expectCarryRefused(r);
+  }
+  async function titleRow(host: Host): Promise<void> {
+    const r = await rig(host, 2, [TITLE_1, TITLE_2]);
     await write(r, "core.start", {});
     await readAndPoll(r);
     const wicket = await ball(r, delivery(r, 1, { wicket: bowled(r) }));
@@ -788,12 +916,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(await airingsOf(r), "the aired claim's proof of play, sourced from its assignment").toEqual([
       expect.objectContaining({ moment_id: id, sponsor_id: titles[0], source: "title", cut_short: true }),
     ]);
+  }
+
+  it("R40-title phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await titleRow("phone");
+    await titleNoSession();
+    ran.push("title:phone");
+  }, T);
+
+  it("R40-title compositor (dormant path): two title cards, the innings break claimed by title card 1 and aired, then undone → the row stays, the redo's major claims title card 2", async () => {
+    await titleRow("compositor");
     ran.push("title:compositor");
   }, T);
 
   // --- the void race, pinned as today's label ----------------------------------------------------------------------
-  it("R40-voidRace phone: a title card's claim on air, its ball undone → the read deletes the claim (no airing at T4); pair: no undo → the claim stays", async () => {
-    const r = await rig("phone", 2, [TITLE_1]);
+  async function voidRaceNoSession(): Promise<void> {
+    const r = await rig("phone", 2, [TITLE_1], "none");
     await write(r, "core.start", {});
     await readAndPoll(r);
     const wicket = await ball(r, delivery(r, 1, { wicket: bowled(r) }));
@@ -806,7 +944,7 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(await assignmentsOf(r), "deleted").toEqual([]);
     expect(await airingCount(r)).toBe(0);
 
-    const p = await rig("phone", 2, [TITLE_1]);
+    const p = await rig("phone", 2, [TITLE_1], "none");
     await write(p, "core.start", {});
     await readAndPoll(p);
     const pWicket = await ball(p, delivery(p, 1, { wicket: bowled(p) }));
@@ -815,11 +953,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(await assignmentsOf(p), "pair: the claim stays").toEqual([
       { moment_id: sponsorMomentId(pWicket.seq, MAJOR), sponsor_id: p.sponsorIds[0], position: null, source: "title" },
     ]);
-    ran.push("voidRace:phone");
-  }, T);
-
-  it("R40-voidRace compositor (dormant path): the undo's read deletes the title claim BEFORE the beat carries its start → one row with the card's sponsor, source 'rotation' (airings.ts rule 3's fallback — today's label, not fixed here), cut_short true; pair: the start carried first → source 'title', the claim kept", async () => {
-    const r = await rig("compositor", 2, [TITLE_1]);
+    refused += await expectCarryRefused(r);
+  }
+  async function voidRaceRow(host: Host): Promise<void> {
+    const r = await rig(host, 2, [TITLE_1]);
     await write(r, "core.start", {});
     await readAndPoll(r);
     const wicket = await ball(r, delivery(r, 1, { wicket: bowled(r) }));
@@ -837,7 +974,7 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
       expect.objectContaining({ moment_id: id, sponsor_id: r.sponsorIds[0], source: "rotation", cut_short: true }),
     ]);
 
-    const p = await rig("compositor", 2, [TITLE_1]);
+    const p = await rig(host, 2, [TITLE_1]);
     await write(p, "core.start", {});
     await readAndPoll(p);
     const pWicket = await ball(p, delivery(p, 1, { wicket: bowled(p) }));
@@ -853,12 +990,23 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
       expect.objectContaining({ moment_id: pId, sponsor_id: p.sponsorIds[0], source: "title", cut_short: true }),
     ]);
     expect((await assignmentsOf(p)).map((a) => a.moment_id), "pair: the claim kept (it aired)").toEqual([pId]);
+  }
+
+  it("R40-voidRace phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await voidRaceRow("phone");
+    await voidRaceNoSession();
+    ran.push("voidRace:phone");
+  }, T);
+
+  it("R40-voidRace compositor (dormant path): the undo's read deletes the title claim BEFORE the beat carries its start → one row with the card's sponsor, source 'rotation' (airings.ts rule 3's fallback — today's label, not fixed here), cut_short true; pair: the start carried first → source 'title', the claim kept", async () => {
+    await voidRaceRow("compositor");
     ran.push("voidRace:compositor");
   }, T);
 
   // --- a plan fallback during the airing (r9-I1; round 12) ---------------------------------------------------------
-  it("R40-fallback phone: the card on air, one read whose plan falls back (fellBack plan, sponsorPlan null) → the card stays on air to its natural end, the assignment kept (the refused planner deleted nothing), no airing row", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function fallbackNoSession(): Promise<void> {
+    F.fired.length = 0; // the live leg above armed and fired the planner fault once; this leg arms its own
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -871,11 +1019,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     until(r, () => currentId(r) !== id, "the card's natural end");
     expect((await assignmentsOf(r)).map((a) => a.moment_id), "kept").toEqual([id]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("fallback:phone");
-  }, T);
-
-  it("R40-fallback compositor (dormant path): start ingested, one read whose plan falls back, then the hold ends → END cutShort false, ONE row cut_short false, on screen = the hold + its fold out, the assignment kept", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function fallbackRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -893,11 +1040,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     const shown = rows[0]!.ended_at!.getTime() - rows[0]!.started_at.getTime();
     expect(await figures(r, r.sponsorIds[0]!)).toMatchObject({ timesShown: 1, onScreenMs: shown });
     expect(shown, "on screen = the hold + its fold out").toBe(holdOf(MINOR) + OVERLAY_MOMENT_FOLD_MS);
+  }
+
+  it("R40-fallback phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await fallbackRow("phone");
+    await fallbackNoSession();
+    ran.push("fallback:phone");
+  }, T);
+
+  it("R40-fallback compositor (dormant path): start ingested, one read whose plan falls back, then the hold ends → END cutShort false, ONE row cut_short false, on screen = the hold + its fold out, the assignment kept", async () => {
+    await fallbackRow("compositor");
     ran.push("fallback:compositor");
   }, T);
 
-  it("R40-fallbackInverse phone: the card on air, a plan fallback keeps it, then the closing ball undone on the next writing read (a KNOWN plan without the card) → pulled, the assignment deleted, no airing row", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function fallbackInverseNoSession(): Promise<void> {
+    F.fired.length = 0; // the live leg above armed and fired the planner fault once; this leg arms its own
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -912,11 +1070,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect([currentId(r), r.page.state.phase], "a real undo still pulls").toEqual([id, "out"]);
     expect(await assignmentsOf(r), "deleted").toEqual([]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("fallbackInverse:phone");
-  }, T);
-
-  it("R40-fallbackInverse compositor (dormant path): start ingested, a plan fallback keeps it, then the ball undone on a KNOWN read → END cutShort true, ONE row cut_short true, ended_at < started_at + the hold, the assignment kept (it aired)", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function fallbackInverseRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -935,12 +1092,22 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect(rows, "ONE row, cut short").toEqual([expect.objectContaining({ moment_id: id, cut_short: true })]);
     expect((await assignmentsOf(r)).map((a) => a.moment_id), "kept (it aired)").toEqual([id]);
     expect(rows[0]!.ended_at!.getTime(), "ended before its hold was out").toBeLessThan(rows[0]!.started_at.getTime() + holdOf(MINOR));
+  }
+
+  it("R40-fallbackInverse phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await fallbackInverseRow("phone");
+    await fallbackInverseNoSession();
+    ran.push("fallbackInverse:phone");
+  }, T);
+
+  it("R40-fallbackInverse compositor (dormant path): start ingested, a plan fallback keeps it, then the ball undone on a KNOWN read → END cutShort true, ONE row cut_short true, ended_at < started_at + the hold, the assignment kept (it aired)", async () => {
+    await fallbackInverseRow("compositor");
     ran.push("fallbackInverse:compositor");
   }, T);
 
   // --- a correction opens a break (R60, R60a) ----------------------------------------------------------------------
-  it("R40-correctionA phone: a wide corrected so the ball closes the over → ONE assignment row for the new break, at the original's seq; no airing", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function correctionANoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER], "none");
     await begin(r, BALLS_PER_OVER - 1);
     const wide = await ball(r, delivery(r, BALLS_PER_OVER, { runs: { bat: 0, extras: { kind: "wide", runs: 1 } } }));
     await readAndPoll(r);
@@ -950,11 +1117,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await readAndPoll(r);
     expect((await assignmentsOf(r)).map((a) => a.moment_id), "ONE row, the original's seq").toEqual([sponsorMomentId(wide.seq, MINOR)]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("correctionA:phone");
-  }, T);
-
-  it("R40-correctionA compositor (dormant path): a wide corrected so the ball closes the over → ONE assignment row, and its card airs ONCE", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function correctionARow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     await begin(r, BALLS_PER_OVER - 1);
     const wide = await ball(r, delivery(r, BALLS_PER_OVER, { runs: { bat: 0, extras: { kind: "wide", runs: 1 } } }));
     await readAndPoll(r);
@@ -969,11 +1135,21 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await beatLines(r);
     expect((await assignmentsOf(r)).map((a) => a.moment_id)).toEqual([id]);
     expect(perId(await airingsOf(r)), "aired once").toEqual({ [id]: 1 });
+  }
+
+  it("R40-correctionA phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await correctionARow("phone");
+    await correctionANoSession();
+    ran.push("correctionA:phone");
+  }, T);
+
+  it("R40-correctionA compositor (dormant path): a wide corrected so the ball closes the over → ONE assignment row, and its card airs ONCE", async () => {
+    await correctionARow("compositor");
     ran.push("correctionA:compositor");
   }, T);
 
-  it("R40-correctionB phone: minor → MAJOR with a ticked title → the major has its OWN row, claimed by the title; the minor's row, never aired, is undone like any other", async () => {
-    const r = await rig("phone", 2, [TITLE_1, PARTNER]);
+  async function correctionBNoSession(): Promise<void> {
+    const r = await rig("phone", 2, [TITLE_1, PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const minorId = sponsorMomentId(closing.seq, MINOR);
     const majorId = sponsorMomentId(closing.seq, MAJOR);
@@ -985,11 +1161,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
       { moment_id: majorId, sponsor_id: titlesOf(first.sponsorPlan)[0], position: null, source: "title" },
     ]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("correctionB:phone");
-  }, T);
-
-  it("R40-correctionB compositor (dormant path): minor → MAJOR, the minor aired → the major has its OWN row claimed by the title, the minor's row kept: two rows, one airing row per aired break", async () => {
-    const r = await rig("compositor", 2, [TITLE_1, PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function correctionBRow(host: Host): Promise<void> {
+    const r = await rig(host, 2, [TITLE_1, PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const minorId = sponsorMomentId(closing.seq, MINOR);
     const majorId = sponsorMomentId(closing.seq, MAJOR);
@@ -1008,11 +1183,21 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
       moment_id: majorId, sponsor_id: titlesOf(first.sponsorPlan)[0], position: null, source: "title",
     });
     expect(perId(await airingsOf(r)), "one airing row per aired break, never two for one id").toEqual({ [minorId]: 1, [majorId]: 1 });
+  }
+
+  it("R40-correctionB phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await correctionBRow("phone");
+    await correctionBNoSession();
+    ran.push("correctionB:phone");
+  }, T);
+
+  it("R40-correctionB compositor (dormant path): minor → MAJOR, the minor aired → the major has its OWN row claimed by the title, the minor's row kept: two rows, one airing row per aired break", async () => {
+    await correctionBRow("compositor");
     ran.push("correctionB:compositor");
   }, T);
 
-  it("R40-correctionC phone: minor → the same minor (a dot corrected to two runs) → still ONE row, under the frozen id; no airing", async () => {
-    const r = await rig("phone", 4, [PARTNER]);
+  async function correctionCNoSession(): Promise<void> {
+    const r = await rig("phone", 4, [PARTNER], "none");
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -1020,11 +1205,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await readAndPoll(r);
     expect((await assignmentsOf(r)).map((a) => a.moment_id), "ONE row, frozen").toEqual([id]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("correctionC:phone");
-  }, T);
-
-  it("R40-correctionC compositor (dormant path): minor → the same minor, the minor aired → ONE row under the frozen id, ONE airing row, no second start line", async () => {
-    const r = await rig("compositor", 4, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function correctionCRow(host: Host): Promise<void> {
+    const r = await rig(host, 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
     await readAndPoll(r);
@@ -1038,11 +1222,21 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect((await assignmentsOf(r)).map((a) => a.moment_id)).toEqual([id]);
     expect(startsOf(r), "one start line").toEqual([id]);
     expect(perId(await airingsOf(r))).toEqual({ [id]: 1 });
+  }
+
+  it("R40-correctionC phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await correctionCRow("phone");
+    await correctionCNoSession();
+    ran.push("correctionC:phone");
+  }, T);
+
+  it("R40-correctionC compositor (dormant path): minor → the same minor, the minor aired → ONE row under the frozen id, ONE airing row, no second start line", async () => {
+    await correctionCRow("compositor");
     ran.push("correctionC:compositor");
   }, T);
 
-  it("R40-correctionD phone: MAJOR → minor (an all-out wicket corrected to a dot) → still ONE row, under the frozen major id; no airing", async () => {
-    const r = await rig("phone", 2, [PARTNER]);
+  async function correctionDNoSession(): Promise<void> {
+    const r = await rig("phone", 2, [PARTNER], "none");
     await begin(r, BALLS_PER_OVER - 1);
     const closing = await ball(r, delivery(r, BALLS_PER_OVER, { wicket: bowled(r) }));
     const id = sponsorMomentId(closing.seq, MAJOR);
@@ -1052,11 +1246,10 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     await readAndPoll(r);
     expect((await assignmentsOf(r)).map((a) => a.moment_id), "ONE row, the frozen major's").toEqual([id]);
     expect(await airingCount(r)).toBe(0);
-    ran.push("correctionD:phone");
-  }, T);
-
-  it("R40-correctionD compositor (dormant path): MAJOR → minor, the major aired → ONE row under the frozen major id, and no new airing", async () => {
-    const r = await rig("compositor", 2, [PARTNER]);
+    refused += await expectCarryRefused(r);
+  }
+  async function correctionDRow(host: Host): Promise<void> {
+    const r = await rig(host, 2, [PARTNER]);
     await begin(r, BALLS_PER_OVER - 1);
     const closing = await ball(r, delivery(r, BALLS_PER_OVER, { wicket: bowled(r) }));
     const id = sponsorMomentId(closing.seq, MAJOR);
@@ -1071,6 +1264,16 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     expect((await assignmentsOf(r)).map((a) => a.moment_id)).toEqual([id]);
     expect(startsOf(r), "no new start line").toEqual([id]);
     expect(perId(await airingsOf(r)), "no new airing").toEqual({ [id]: 1 });
+  }
+
+  it("R40-correctionD phone: the compositor row's flow below, the page's lines carried through the real airing route into a paired live session; pair: with NO session the same lines are refused 404, no row, and the assignment follows the unaired rule", async () => {
+    await correctionDRow("phone");
+    await correctionDNoSession();
+    ran.push("correctionD:phone");
+  }, T);
+
+  it("R40-correctionD compositor (dormant path): MAJOR → minor, the major aired → ONE row under the frozen major id, and no new airing", async () => {
+    await correctionDRow("compositor");
     ran.push("correctionD:compositor");
   }, T);
 
@@ -1078,5 +1281,8 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     const want = ROWS.flatMap((row) => HALVES.map((h) => `${row}:${h}`));
     expect(want).toHaveLength(26);
     expect([...ran].sort()).toEqual([...want].sort());
+    // The no-session pairs reached their refusal: lines were produced and every one was refused, not skipped.
+    expect(pairsRun, "every row has its no-session pair, and each one ran").toBe(ROWS.length);
+    expect(refused, "anti-vacuity: the no-session pairs refused real lines").toBeGreaterThan(0);
   });
 });
