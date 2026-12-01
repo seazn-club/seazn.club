@@ -14,8 +14,8 @@ export function CricketTossCard({ frame }: { frame: OverlayFrame }): ReactNode {
   const moment = onAir.moment;
   const won = frame.faces.cricket?.cricketToss?.wonBySide;
   const winner = won === undefined ? "" : (model.sides[won]?.name ?? "");
-  // `Array.from` splits by code point, so an astral first letter is never cut in half.
-  const initial = winner === "" ? "" : Array.from(winner.trim())[0]!.toUpperCase();
+  // `Array.from` splits by code point, so an astral first letter is never cut in half; a blank name has no first letter.
+  const initial = Array.from(winner.trim())[0]?.toUpperCase() ?? "";
   return (
     <CardShell key={momentKeyOf(moment)} testId="cricket-toss-card" look="toss" moment={moment} phase={phase}>
       <div className="cx-ch cx-ch--toss">

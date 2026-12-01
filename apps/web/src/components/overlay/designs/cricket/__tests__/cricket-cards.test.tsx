@@ -673,6 +673,15 @@ describe("the toss card (Toss B: a card from the strip — plan Step 2, mock mat
     expect(byTestId(bare, "cricket-toss-coin")).toEqual([]);
   });
 
+  it("a winner whose name is blank has no initial: no coin (never an empty disc), the headline still airs", () => {
+    const l = new CricketLedger(T4);
+    const blank = tossOn(l, { sides: [{ id: SIDES[0].id, name: "   " }, SIDES[1]] });
+    expect(byTestId(draw(tossOn(l)), "cricket-toss-coin").length, "premise: a named winner has a coin").toBe(1);
+    const html = draw(blank);
+    expect(byTestId(html, "cricket-toss-coin")).toEqual([]);
+    expect(byTestId(html, "cricket-toss-headline").length).toBe(1);
+  });
+
   it("R40: a read on which the cricket source fell back keeps the coin (the face's toss; `live.cricketToss` is gone on that read)", () => {
     const good = tossOn(new CricketLedger(T4));
     const stale: OverlayFrame = { ...good, live: fellBackSnapshot(good.live, ["cricket"]), faces: { plan: null, cricket: good.live } };
