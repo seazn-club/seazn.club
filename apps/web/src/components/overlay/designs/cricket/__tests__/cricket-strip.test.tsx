@@ -27,7 +27,7 @@ import { ON_AIR_SAMPLES, sponsorOnAir } from "../../__tests__/_frame";
 import { CRICKET_DESIGN } from "../cricket-design";
 import { HOW_KEY } from "../moments";
 import { CricketWicket } from "@seazn/engine/sports/cricket";
-import { FIT_FLOOR, fitScale } from "../fit";
+import { FIT_FLOOR, FIT_PASSES, fitScale, fitTo } from "../fit";
 import {
   CricketLedger,
   NAMES,
@@ -481,6 +481,90 @@ describe("FIT — every name in a fixed box", () => {
     expect(fitScale(300, 360)).toBeCloseTo(300 / 360, 10);
     expect(fitScale(300, 900), "then one line with an ellipsis").toBe(FIT_FLOOR);
     expect(fitScale(0, 0), "an unlaid box (no width yet) keeps the size").toBe(1);
+  });
+
+  // T6a review I3: one ratio is not enough when part of the line does not scale with the font (spacing, rounding), so a
+  // single measure left the es chase note at 0.934 and cut its Revised marker before the floor. `fitTo` re-measures after
+  // each scale it applies. The layout below is a simulated box (no DOM here): a text whose width is `glyphs * scale + fixed`
+  // px, read back as the browser does (`scrollWidth` rounds up). The numbers are the review's measured es note (505 / 499).
+  it("fitTo: re-measures after each applied scale — a line with a part that does not scale still fits before the floor (counted)", () => {
+    const layout = (glyphs: number, fixed: number, client: number) => {
+      const seen: number[] = [];
+      const measureAt = (scale: number) => {
+        seen.push(scale);
+        return { client, scroll: Math.ceil(glyphs * scale + fixed) };
+      };
+      return { measureAt, seen };
+    };
+    const rows: { name: string; glyphs: number; fixed: number; client: number; want: "fits" | "floor" | "one" }[] = [
+      { name: "es note, the review's 505 / 499", glyphs: 460, fixed: 45, client: 499 },
+      { name: "en note 504 / 499", glyphs: 470, fixed: 34, client: 499 },
+      { name: "a long batter 464 / 463", glyphs: 452, fixed: 12, client: 463 },
+      { name: "heavy fixed share", glyphs: 300, fixed: 150, client: 400 },
+      { name: "fits already", glyphs: 300, fixed: 10, client: 400 },
+      { name: "past the floor: ellipsis", glyphs: 900, fixed: 40, client: 400 },
+      // The first ratio (0.84) is above the floor; the line only fits at 0.733, so a later pass must stop AT the floor.
+      { name: "past the floor on a later pass", glyphs: 300, fixed: 200, client: 420 },
+    ].map((r) => ({ ...r, want: r.name === "fits already" ? "one" : r.name.startsWith("past") ? "floor" : "fits" }) as const);
+    let checked = 0;
+    for (const r of rows) {
+      const { measureAt, seen } = layout(r.glyphs, r.fixed, r.client);
+      // The premise each row exists for: one ratio leaves the line overflowing (or there is nothing to do).
+      const once = fitScale(r.client, Math.ceil(r.glyphs + r.fixed));
+      if (r.want === "fits") {
+        expect(Math.ceil(r.glyphs * once + r.fixed), `${r.name}: premise — one ratio still overflows`).toBeGreaterThan(r.client);
+      }
+      const scale = fitTo(measureAt);
+      expect(seen.length, `${r.name}: bounded measures`).toBeLessThanOrEqual(FIT_PASSES);
+      expect(scale, `${r.name}: never below the floor`).toBeGreaterThanOrEqual(FIT_FLOOR);
+      if (r.want === "one") expect(scale, r.name).toBe(1);
+      if (r.want === "floor") expect(scale, r.name).toBe(FIT_FLOOR);
+      if (r.want === "fits") {
+        expect(Math.ceil(r.glyphs * scale + r.fixed), `${r.name}: fits at ${scale}`).toBeLessThanOrEqual(r.client);
+        expect(scale, `${r.name}: above the floor`).toBeGreaterThan(FIT_FLOOR);
+      }
+      checked++;
+    }
+    console.log(`[T6b I3] fitTo rows checked: ${checked}`);
+    expect(checked).toBe(rows.length);
+  });
+
+  // T6a review t1 + I3: every fitted class scales its font through `--cx-fit` (the mutant that dropped the var survived),
+  // and nothing inside a fitted line is sized in fixed px — letter-spacing and the separator's margins ride in `em`, so
+  // they shrink with the text. Read off the rendered states' own FIT boxes, never a list typed here.
+  it("every FIT box's class: font-size calc(<base>px * var(--cx-fit, 1)), spacing in em (counted)", () => {
+    const { l } = firstInnings();
+    const card = { ...GALLERY_SPONSOR_CARDS[0]!, name: "KESTREL TYRES & AUTO SERVICES LTD" };
+    const base = cricketFrame(l, { names: STRESS_NAMES, sides: STRESS_SIDES, over: { titleSponsor: card } });
+    const wicket = l.ball({ out: true });
+    const after = cricketFrame(l);
+    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } })].join("");
+    const fitted = new Map<string, string>();
+    for (const m of html.matchAll(/<span class="cx-fit ([^"]+)"([^>]*)>/g)) {
+      const target = /data-fit-target="([^"]+)"/.exec(m[2]!)?.[1];
+      const cls = m[1]!.trim();
+      fitted.set(target === undefined ? `.${cls}` : `.${cls} ${target}`, cls);
+    }
+    expect([...fitted.keys()].sort()).toEqual(
+      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line"].sort(),
+    );
+    let checked = 0;
+    for (const selector of fitted.keys()) {
+      const size = cssValue(selector, "font-size");
+      expect(size, `${selector}: font-size`).toMatch(/^calc\(\d+(\.\d+)?px \* var\(--cx-fit, 1\)\)$/);
+      const spacing = cssValue(selector, "letter-spacing");
+      // A declaration the reader cannot see (a comment inside the rule) must not pass as "no spacing".
+      const declares = rulesFor(selector).some((r) => r.declarations.includes("letter-spacing"));
+      if (declares) expect(spacing, `${selector}: letter-spacing is readable`).toBeDefined();
+      if (spacing !== undefined) expect(spacing, `${selector}: letter-spacing scales`).not.toMatch(/\dpx/);
+      checked++;
+    }
+    const sepMargin = cssValue(".cx-sep", "margin");
+    expect(sepMargin, "the note's separator: margins scale").toBeDefined();
+    expect(sepMargin!, "the note's separator: margins scale").not.toMatch(/\dpx/);
+    checked++;
+    console.log(`[T6b t1] fitted selectors checked: ${checked}`);
+    expect(checked).toBe(fitted.size + 1);
   });
 
   it("every stress string in a fixed box is drawn through FIT (counted)", () => {

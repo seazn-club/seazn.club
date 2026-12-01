@@ -16,6 +16,35 @@ export function fitScale(client: number, scroll: number): number {
   return Math.max(FIT_FLOOR, client / scroll);
 }
 
+/** The most layouts one fit reads (T6a review I3): the first at full size, then one after each scale it applies. */
+export const FIT_PASSES = 4;
+
+/**
+ * T6a review I3: the scale that fits, RE-MEASURED after each scale it applies. One ratio assumes the whole line scales
+ * with the font; rounding and any part that does not (a border, a glyph's side bearing) leave it a pixel over, and the
+ * ellipsis then cut a line that still had room to shrink — the es chase note lost its Revised marker at 0.934. Each pass
+ * scales by what is still over, never below `FIT_FLOOR`, and stops when the line fits; at most `FIT_PASSES` layouts.
+ * `measureAt(scale)` lays the text out at `scale` and answers its box's client and scroll widths.
+ */
+export function fitTo(measureAt: (scale: number) => { client: number; scroll: number }): number {
+  let { client, scroll } = measureAt(1);
+  if (fitScale(client, scroll) === 1) return 1;
+  let prev = { scale: 1, scroll };
+  let scale = fitScale(client, scroll);
+  for (let pass = 1; pass < FIT_PASSES; pass++) {
+    ({ client, scroll } = measureAt(scale));
+    if (scroll <= client || scale === FIT_FLOOR) return scale;
+    // A secant step through the last two layouts, aimed half a pixel inside the box (`scrollWidth` rounds up): exact for
+    // a line that is part scaling text, part fixed, where the ratio alone only creeps toward it.
+    const slope = (prev.scroll - scroll) / (prev.scale - scale);
+    const ratio = scale * (client / scroll);
+    const secant = slope > 0 ? scale - (scroll - (client - 0.5)) / slope : ratio;
+    prev = { scale, scroll };
+    scale = Math.max(FIT_FLOOR, Math.min(secant, ratio));
+  }
+  return scale;
+}
+
 /**
  * A one-line text that fits its box: `--cx-fit` scales the font size its class declares (`cricket.css`). `target` names a
  * descendant to measure instead of the span itself — for a component this design draws but does not own (the title
@@ -37,12 +66,19 @@ export function Fit({
     const el = ref.current;
     if (el === null) return;
     let live = true;
+    const apply = (scale: number) => {
+      if (scale < 1) el.style.setProperty("--cx-fit", String(scale));
+      else el.style.removeProperty("--cx-fit");
+    };
     const measure = () => {
       if (!live) return;
-      el.style.removeProperty("--cx-fit");
       const box = (target === undefined ? null : el.querySelector<HTMLElement>(target)) ?? el;
-      const scale = fitScale(box.clientWidth, box.scrollWidth);
-      if (scale < 1) el.style.setProperty("--cx-fit", String(scale));
+      apply(
+        fitTo((scale) => {
+          apply(scale);
+          return { client: box.clientWidth, scroll: box.scrollWidth };
+        }),
+      );
     };
     measure();
     void document.fonts?.ready.then(measure);

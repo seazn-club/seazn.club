@@ -87,10 +87,12 @@
   display: flex;
   align-items: center;
 }
+/* Spacing inside a fitted line rides in em — the mock's px over its base size — so it shrinks with the text (T6a review
+   I3): a fixed-px share was what left FIT a pixel over before its floor. */
 .cx-nm {
   font-size: calc(37.2px * var(--cx-fit, 1));
   font-weight: 600;
-  letter-spacing: 0.6px;
+  letter-spacing: calc(0.6em / 37.2);
   text-transform: uppercase;
   color: #cfc7ea;
 }
@@ -187,7 +189,7 @@
 .cx-note-text {
   font-size: calc(30px * var(--cx-fit, 1));
   font-weight: 600;
-  letter-spacing: 1.8px;
+  letter-spacing: calc(1.8em / 30);
   color: #d8d1ef;
 }
 .cx-note b {
@@ -196,7 +198,7 @@
 }
 .cx-sep {
   font-style: normal;
-  margin: 0 4.8px;
+  margin: 0 calc(4.8em / 30);
   color: #fb923c;
 }
 
@@ -288,7 +290,7 @@
 }
 .cx-lockup .ovl-lockup-name {
   font-size: calc(26.4px * var(--cx-fit, 1));
-  letter-spacing: 2.4px;
+  letter-spacing: calc(2.4em / 26.4);
   color: #f5f0e8;
 }
 
