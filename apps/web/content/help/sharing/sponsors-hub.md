@@ -31,6 +31,14 @@ A package with **Includes On stream** puts its sponsor on the stream when its de
 - **Link clicks** count taps on the sponsor's tracked links: the logos on your public pages.
 - **Viewer impressions** reads **Coming soon**. It is not measured yet.
 
+## Showings
+
+Every row on **Overview** has **Showings**. It opens that sponsor's showings for the **Period** you are on: its **Times shown** and **On screen** at the top, then **Each showing**, newest first. A showing names the match, how long the card was on screen, and a still of the stream from when it played, or **No picture for this showing**. A card that is still on air reads **Still being counted**, and its time on screen so far already counts in **On screen**.
+
+Pick another **Period** and the sponsor stays open. **Back to Overview** returns to the list for the same period.
+
+Every member sees **Showings**, a Viewer too. A deleted sponsor's row has it as well, and its showings come without pictures: **This sponsor was deleted, so its showings are listed without their pictures.**
+
 ## Share report
 
 An owner or admin sees **Share report** beside each sponsor on **Overview**, and **Report link** on the sponsor's own page. It makes a link that shows the sponsor's numbers for the dates you choose, to anyone who holds it, with no sign-in.
