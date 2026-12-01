@@ -8,7 +8,8 @@
 //
 // Nothing below hand-builds a plan, a break or a wire line. Expectations: the FIH laws as hockey declares them (an
 // interval after Q1 and Q3, half-time after Q2, a break before a shoot-out — major, S1/S2's ruling), §3.2's dial, and
-// P7's smooth weighted round robin over D9's weights (title 3, gold 2: T, G, T, G, T).
+// P7's smooth weighted round robin over D9's weights (this file's own oracle, `p7Cycle`), and T4's title claim (R10: a
+// ticked title card takes every major break, round robin, outside the rotation's positions).
 //
 // `unstable_cache` is stubbed passthrough (no incremental cache outside the Next runtime — the route test's reason); the
 // fold, the replay, the planner and every write run for real against Postgres.
@@ -37,7 +38,10 @@ import { builtinModules } from "@seazn/engine/sports";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
 import { sponsorMoments } from "@/lib/overlay-moments";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorFrequency, type SponsorPlan } from "@/lib/sponsor-plan";
+import {
+  SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorFrequency, type SponsorPlan,
+} from "@/lib/sponsor-plan";
+import { SPONSOR_TIER_WEIGHTS } from "@/lib/sponsor-tiers";
 import { SPONSOR_SHORT_CODE_PATTERN } from "@/lib/sponsor-short-code";
 import { CAROUSEL_INITIAL, CAROUSEL_STYLE, carouselLines, carouselOrder, carouselStep } from "@/components/overlay/sponsor-card";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
@@ -149,12 +153,54 @@ const rowsOf = (fixtureId: string) => sql<{ moment_id: string; sponsor_id: strin
 const airingRowsOf = (sessionId: string) => sql<{ sponsor_id: string | null; moment_id: string; source: string; break_kind: string | null; style: string }[]>`
   select sponsor_id, moment_id, source, break_kind, style from sponsor_airings where session_id = ${sessionId} order by started_at, moment_id`;
 
+type Card = NonNullable<SponsorPlan>["cards"][number];
+/** The ticked cards in the answer's own order — P7's input. */
+const tickedOf = (plan: SponsorPlan | null | undefined): Card[] => (plan?.cards ?? []).filter((c) => c.onStream === true);
+/** P7, the test's OWN oracle (never the planner's `weightedCycle`): smooth weighted round robin over D9's tier weights. Each
+ *  step adds every card's weight to its score, picks the highest (a tie goes to the earlier card) and takes the total from
+ *  the pick; one full cycle is `total` steps. Per-sport overlay T4 (R10): with no ticked title nothing is title-claimed, so
+ *  every break below is the rotation's, and its sponsor is `cycle[position % cycle.length]`. */
+function p7Cycle(cards: readonly Card[]): Card[] {
+  const weights = cards.map((c) => SPONSOR_TIER_WEIGHTS[c.tier]);
+  const total = weights.reduce((s, w) => s + w, 0);
+  const scores = weights.map(() => 0);
+  const out: Card[] = [];
+  for (let step = 0; step < total; step++) {
+    let pick = 0;
+    for (let k = 0; k < cards.length; k++) {
+      scores[k] = scores[k]! + weights[k]!;
+      if (scores[k]! > scores[pick]!) pick = k;
+    }
+    scores[pick] = scores[pick]! - total;
+    out.push(cards[pick]!);
+  }
+  return out;
+}
+/** The rotation's pick at `position`, off the oracle — and the premise that the cycle names both seeded sponsors, so an
+ *  answer that ignored the order could not pass. */
+function rotationOf(plan: SponsorPlan | null | undefined, sponsors: readonly string[]): (position: number) => string {
+  const cycle = p7Cycle(tickedOf(plan));
+  expect(cycle.length, "premise: the cycle is one full turn of the ticked tiers").toBe(
+    tickedOf(plan).reduce((s, c) => s + SPONSOR_TIER_WEIGHTS[c.tier], 0),
+  );
+  expect([...new Set(cycle.map((c) => c.sponsorId))].sort(), "premise: the cycle names every seeded sponsor").toEqual([...sponsors].sort());
+  return (position) => cycle[position % cycle.length]!.sponsorId;
+}
+const tierOf = (plan: SponsorPlan | null | undefined, sponsorId: string) => {
+  const c = plan?.cards.find((x) => x.sponsorId === sponsorId);
+  if (c === undefined) throw new Error(`premise: the plan carries ${sponsorId}'s card`);
+  return c.tier;
+};
+
 describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledger to proof of play", () => {
-  it("hockey (FIH shoot-out), Light: four whistles → four break cards T, G, T, G; both doors serve the SAME plan; the page's own lines record ONE airing each for a break card and a carousel showing; a real void deletes the undone break's unaired assignment", async () => {
+  // Per-sport overlay T4 (R10): a ticked title card claims every major break, so this row seeds gold and silver with NO
+  // title — its purpose is P7's order across four majors, the two doors and proof of play, not the title claim (the phone
+  // row "a phone read at a major break with a ticked title …" below owns that).
+  it("hockey (FIH shoot-out), Light: four whistles → four break cards in P7's order over gold and silver (no ticked title); both doors serve the SAME plan; the page's own lines record ONE airing each for a break card and a carousel showing; a real void deletes the undone break's unaired assignment", async () => {
     const s = await seedFixture("hockey", "fih-shootout");
     await rotationOn(s.orgId, "light");
-    const title = await sponsor(s.orgId, "Harbourside Building Supplies and Timber Co", "title");
-    const gold = await sponsor(s.orgId, "Gold Co", "gold");
+    const gold = await sponsor(s.orgId, "Harbourside Building Supplies and Timber Co", "gold");
+    const silver = await sponsor(s.orgId, "Silver Co", "silver");
     await append(s, "core.start", {});
     const q2 = await append(s, "hockey.period.advance", { to: "Q2" });
     const q3 = await append(s, "hockey.period.advance", { to: "Q3" });
@@ -162,15 +208,21 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     const ft = await append(s, "hockey.period.advance", { to: "FT" });
 
     const pub = await loadOverlayLiveData(s.fixtureId);
+    const pick = rotationOf(pub.sponsorPlan, [gold, silver]);
     const want = {
-      [sponsorMomentId(q2.seq, "quarter_end")]: title,
-      [sponsorMomentId(q3.seq, "half_time")]: gold,
-      [sponsorMomentId(q4.seq, "quarter_end")]: title,
-      [sponsorMomentId(ft.seq, "shootout_break")]: gold,
+      [sponsorMomentId(q2.seq, "quarter_end")]: pick(0),
+      [sponsorMomentId(q3.seq, "half_time")]: pick(1),
+      [sponsorMomentId(q4.seq, "quarter_end")]: pick(2),
+      [sponsorMomentId(ft.seq, "shootout_break")]: pick(3),
     };
+    expect(new Set(Object.values(want)).size, "premise: the four picks name both sponsors").toBe(2);
     expect(airedBy(pub.sponsorPlan)).toEqual(want);
     for (const kind of ["quarter_end", "half_time", "shootout_break"]) expect(hockeySize(kind), `premise: ${kind} is a major`).toBe("major");
-    for (const a of pub.sponsorPlan!.airings) expect([a.style, a.holdMs]).toEqual([SPONSOR_STYLE_BY_SIZE.major.style, SPONSOR_STYLE_BY_SIZE.major.holdMs]);
+    // T4 (R10 / §6.5): the look from the card's tier, the hold from the break's size.
+    for (const a of pub.sponsorPlan!.airings) {
+      const tier = pub.sponsorPlan!.cards.find((c) => c.id === a.cardId)!.tier;
+      expect([a.style, a.holdMs]).toEqual([SPONSOR_STYLE_BY_TIER[tier], SPONSOR_HOLD_MS_BY_SIZE.major]);
+    }
     expect((await rowsOf(s.fixtureId)).map((r) => r.position)).toEqual([0, 1, 2, 3]);
     // Every card: its id IS its sponsor's (S8), and a linkable sponsor carries its minted code (R7).
     for (const c of pub.sponsorPlan!.cards) {
@@ -196,15 +248,15 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
 
     // …and for a CAROUSEL showing: the ticked cards in the page's order, one 10 s showing, to the same writer.
     const ticked = carouselOrder(relay.sponsorPlan!.cards.filter((c) => c.onStream === true));
-    expect(ticked.map((c) => c.sponsorId), "the carousel leads with the title").toEqual([title, gold]);
+    expect(ticked.map((c) => c.sponsorId), "the carousel leads with the higher tier (SPONSOR_TIERS' rank)").toEqual([gold, silver]);
     const t0 = Date.now();
     const showing = carouselStep(CAROUSEL_INITIAL, { now: t0, order: ticked.map((c) => c.id), yielding: false, scene: SPONSOR_CAROUSEL_SCENES[0]! });
     const shown = carouselLines(null, showing, new Date(t0).toISOString());
     expect(shown.lines).toHaveLength(1);
     expect(await sql.begin((tx: Tx) => recordAirings(tx, scope, shown.lines.map(itemOf), new Date(t0)))).toMatchObject({ written: 1, refused: 0 });
     expect(await airingRowsOf(sessionId)).toEqual(expect.arrayContaining([
-      { sponsor_id: title, moment_id: q4Id, source: "rotation", break_kind: "quarter_end", style: SPONSOR_STYLE_BY_SIZE.major.style },
-      { sponsor_id: title, moment_id: showing.showing!.momentId, source: "scene", break_kind: null, style: CAROUSEL_STYLE },
+      { sponsor_id: want[q4Id], moment_id: q4Id, source: "rotation", break_kind: "quarter_end", style: SPONSOR_STYLE_BY_TIER[tierOf(relay.sponsorPlan, want[q4Id]!)] },
+      { sponsor_id: ticked[0]!.sponsorId, moment_id: showing.showing!.momentId, source: "scene", break_kind: null, style: CAROUSEL_STYLE },
     ]));
     expect(await airingRowsOf(sessionId)).toHaveLength(2);
 
@@ -248,7 +300,10 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
     const timeout = await append(s, "volleyball.timeout", { by: s.home });
     const live = await loadOverlayLiveData(s.fixtureId, { relay: true });
     expect(airedBy(live.sponsorPlan)).toEqual({ [sponsorMomentId(timeout.seq, "timeout")]: a });
-    expect(live.sponsorPlan!.airings[0]).toMatchObject({ style: SPONSOR_STYLE_BY_SIZE.minor.style, holdMs: SPONSOR_STYLE_BY_SIZE.minor.holdMs });
+    // T4 (R10 / §6.5): the look from the card's tier, the hold from the size volleyball DECLARES for a timeout.
+    const timeoutSize = builtinModules.find((m) => m.key === "volleyball")?.naturalBreaks?.kinds.find((k) => k.kind === "timeout")?.size;
+    expect(timeoutSize, "premise: volleyball declares a timeout's size").toBeDefined();
+    expect(live.sponsorPlan!.airings[0]).toMatchObject({ style: SPONSOR_STYLE_BY_TIER[tierOf(live.sponsorPlan, a)], holdMs: SPONSOR_HOLD_MS_BY_SIZE[timeoutSize!] });
     expect((await loadOverlayLiveData(s.fixtureId)).sponsorPlan).toEqual(live.sponsorPlan);
     expect(await rowsOf(s.fixtureId)).toHaveLength(1);
 
@@ -341,34 +396,74 @@ describe.skipIf(!HAS_DB)("S5: the overlay answer's sponsorPlan, from a real ledg
    *  assigns new breaks in. Only a stored assignment then keeps the rotation's place. */
   const eightGoals = async (s: Seeded) => { for (let i = 0; i < 8; i++) await append(s, "hockey.goal", { by: s.home, kind: "fg" }); };
 
+  // T4 (R10): gold and silver, NO ticked title — a title card would claim both majors and the rotation would not move.
   it("phone reads advance the rotation: two breaks on one phone match get two different sponsors, and no airing is recorded", async () => {
     const s = await seedFixture("hockey", "fih-shootout");
     await rotationOn(s.orgId, "light");
-    const title = await sponsor(s.orgId, "Harbourside Building Supplies and Timber Co", "title");
-    const gold = await sponsor(s.orgId, "Gold Co", "gold");
+    const gold = await sponsor(s.orgId, "Harbourside Building Supplies and Timber Co", "gold");
+    const silver = await sponsor(s.orgId, "Silver Co", "silver");
     await append(s, "core.start", {});
     const q2 = await append(s, "hockey.period.advance", { to: "Q2" });
-    expect(airedBy((await phoneRead(s)).sponsorPlan), "the first break: P7's first pick, the title").toEqual({ [sponsorMomentId(q2.seq, "quarter_end")]: title });
+    const first = await phoneRead(s);
+    const pick = rotationOf(first.sponsorPlan, [gold, silver]);
+    expect(pick(0), "premise: P7's first two picks differ").not.toBe(pick(1));
+    expect(airedBy(first.sponsorPlan), "the first break: P7's first pick").toEqual({ [sponsorMomentId(q2.seq, "quarter_end")]: pick(0) });
     await eightGoals(s);
     const q3 = await append(s, "hockey.period.advance", { to: "Q3" });
     const second = airedBy((await phoneRead(s)).sponsorPlan);
-    expect(second[sponsorMomentId(q3.seq, "half_time")], "the second break: P7's second pick, the gold").toBe(gold);
-    expect((await rowsOf(s.fixtureId)).map((r) => [r.sponsor_id, r.position])).toEqual([[title, 0], [gold, 1]]);
+    expect(second[sponsorMomentId(q3.seq, "half_time")], "the second break: P7's second pick").toBe(pick(1));
+    expect((await rowsOf(s.fixtureId)).map((r) => [r.sponsor_id, r.position])).toEqual([[pick(0), 0], [pick(1), 1]]);
     expect(await airingsOfFixture(s.fixtureId), "the phone records no airtime").toBe(0);
   });
 
   it("two phone matches of one org start at different rotation positions", async () => {
     const [x, y] = await seedFixtures("hockey", "fih-shootout", 2);
     await rotationOn(x!.orgId, "light");
-    const title = await sponsor(x!.orgId, "Harbourside Building Supplies and Timber Co", "title");
-    const gold = await sponsor(x!.orgId, "Gold Co", "gold");
+    const gold = await sponsor(x!.orgId, "Harbourside Building Supplies and Timber Co", "gold");
+    const silver = await sponsor(x!.orgId, "Silver Co", "silver");
     await append(x!, "core.start", {});
     const xq2 = await append(x!, "hockey.period.advance", { to: "Q2" });
-    expect(airedBy((await phoneRead(x!)).sponsorPlan)).toEqual({ [sponsorMomentId(xq2.seq, "quarter_end")]: title });
+    const xRead = await phoneRead(x!);
+    const pick = rotationOf(xRead.sponsorPlan, [gold, silver]);
+    expect(pick(0), "premise: P7's first two picks differ").not.toBe(pick(1));
+    expect(airedBy(xRead.sponsorPlan)).toEqual({ [sponsorMomentId(xq2.seq, "quarter_end")]: pick(0) });
     await append(y!, "core.start", {});
     const yq2 = await append(y!, "hockey.period.advance", { to: "Q2" });
-    expect(airedBy((await phoneRead(y!)).sponsorPlan), "the next match takes the org's next position").toEqual({ [sponsorMomentId(yq2.seq, "quarter_end")]: gold });
+    expect(airedBy((await phoneRead(y!)).sponsorPlan), "the next match takes the org's next position").toEqual({ [sponsorMomentId(yq2.seq, "quarter_end")]: pick(1) });
     expect(await airingsOfFixture(x!.fixtureId) + await airingsOfFixture(y!.fixtureId)).toBe(0);
+  });
+
+  it("a phone read at a major break with a ticked title writes one source \"title\" row, position null, and the rotation's next position does not move", async () => {
+    const s = await seedFixture("hockey", "fih-shootout");
+    await rotationOn(s.orgId, "light");
+    const title = await sponsor(s.orgId, "Harbourside Building Supplies and Timber Co", "title");
+    const gold = await sponsor(s.orgId, "Gold Co", "gold");
+    const silver = await sponsor(s.orgId, "Silver Co", "silver");
+    await append(s, "core.start", {});
+    const q2 = await append(s, "hockey.period.advance", { to: "Q2" });
+    expect(hockeySize("quarter_end"), "premise: the Q1 interval is a major").toBe("major");
+    const q2Id = sponsorMomentId(q2.seq, "quarter_end");
+    const sourced = () => sql<{ moment_id: string; sponsor_id: string | null; position: number | null; source: string }[]>`
+      select moment_id, sponsor_id, position, source from sponsor_assignments where fixture_id = ${s.fixtureId} order by seq`;
+    const first = await phoneRead(s);
+    expect(airedBy(first.sponsorPlan), "the major goes to the ticked title").toEqual({ [q2Id]: title });
+    expect(await sourced(), "ONE row: source title, no rotation position").toEqual([{ moment_id: q2Id, sponsor_id: title, position: null, source: "title" }]);
+
+    // The title unticked, the next major is the rotation's: its FIRST position, as if the title claim had never happened
+    // (a claim that took a position would hand this break P7's second pick).
+    await sql`update sponsors set on_stream = false where id = ${title}`;
+    const q3 = await append(s, "hockey.period.advance", { to: "Q3" });
+    const q3Id = sponsorMomentId(q3.seq, "half_time");
+    expect(hockeySize("half_time"), "premise: half-time is a major").toBe("major");
+    const second = await phoneRead(s);
+    const pick = rotationOf(second.sponsorPlan, [gold, silver]);
+    expect(pick(0), "premise: positions 0 and 1 name different sponsors, so the row can tell them apart").not.toBe(pick(1));
+    expect(airedBy(second.sponsorPlan)[q3Id], "the rotation's position 0").toBe(pick(0));
+    expect(await sourced()).toEqual([
+      { moment_id: q2Id, sponsor_id: title, position: null, source: "title" },
+      { moment_id: q3Id, sponsor_id: pick(0), position: 0, source: "rotation" },
+    ]);
+    expect(await airingsOfFixture(s.fixtureId), "the phone records no airtime").toBe(0);
   });
 
   it("phone read draws sponsors, writes the rotation's assignment once, and records no airing", async () => {
