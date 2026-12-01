@@ -42,6 +42,9 @@ import {
 } from "./_cricket-frame";
 import { attrOf, byTestId, classesOf, oneByTestId, textOf } from "./_markup";
 import { arrival, batterOn, breakLedger, chaseOver, firstOver, inningsOn, overOn, tossOn } from "./_card-frames";
+import { CountdownFace } from "../countdown";
+import { countdownOf } from "../countdown-math";
+import { endedFrame, inPlay, reconnectingFrame, resultFrame, sceneFrame, startingFrame, voidFrame } from "./_scene-frames";
 
 // The real core resolves a sport's design through `designFor`. Cricket is not in the table until T6b's switch
 // (Sequencing 8), so this file alone routes cricket to CRICKET_DESIGN — the seam proof that the design draws inside the
@@ -548,7 +551,13 @@ describe("FIT — every name in a fixed box", () => {
       draw(batterOn((() => { const b = arrival().l; b.ball({ bat: 4, boundary: 4 }); return b; })(), stress)),
       draw(inningsOn(breakLedger(), stress)),
     ].join("");
-    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } }), cards].join("");
+    // T6b slice 2: the scene cards' FIT boxes (the context line, the team names, the totals' figures, the Scheduled line).
+    const scenes = [
+      draw(startingFrame(Date.parse("2026-12-01T19:30:00.000Z"), { ...stress })),
+      draw(resultFrame({ ...stress })),
+      draw(reconnectingFrame("phone", { ...stress })),
+    ].join("");
+    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } }), cards, scenes].join("");
     const fitted = new Map<string, string>();
     for (const m of html.matchAll(/<span class="cx-fit ([^"]+)"([^>]*)>/g)) {
       const target = /data-fit-target="([^"]+)"/.exec(m[2]!)?.[1];
@@ -566,7 +575,7 @@ describe("FIT — every name in a fixed box", () => {
     containers.set(".cx-total", parts.map((c) => `.${c.find((x) => x.startsWith("cx-"))!}`));
     fitted.delete(".cx-total");
     expect([...fitted.keys()].sort()).toEqual(
-      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line", ".cx-card-name", ".cx-cell-l", ".cx-cell-s", ".cx-cell-v", ".cx-tag-text"].sort(),
+      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line", ".cx-card-name", ".cx-cell-l", ".cx-cell-s", ".cx-cell-v", ".cx-tag-text", ".cx-sn-ctx", ".cx-sn-name", ".cx-sn-fig", ".cx-sn-sched"].sort(),
     );
     for (const [box, children] of containers) {
       expect(children, `${box}: its parts`).toEqual([".cx-team", ".cx-score", ".cx-overs"]);
@@ -595,7 +604,7 @@ describe("FIT — every name in a fixed box", () => {
     checked++;
     console.log(`[T6b t1] fitted selectors checked: ${checked}`);
     expect(checked).toBe(fitted.size + 1);
-    expect(fitted.size, "ten text fits (five the strip's and the moments', five the cards') and the plate's three parts").toBe(13);
+    expect(fitted.size, "fourteen text fits (five the strip's and the moments', five the cards', four the scenes') and the plate's three parts").toBe(17);
   });
 
   it("every stress string in a fixed box is drawn through FIT (counted)", () => {
@@ -862,7 +871,7 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
     const keys = [...new Set([...src.matchAll(/"(overlay\.[A-Za-z0-9_.]+)"/g)].map((m) => m[1]!))].sort();
     // Pinned: a key that leaves the source (a literal replaced its `msg` call) must not silently leave this list too.
     // A card that adds keys raises it in the same commit.
-    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(38);
+    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(56);
     const probe: Record<string, string> = { ...EN };
     keys.forEach((k, i) => {
       expect(EN[k], `${k} exists in en`).toBeDefined();
@@ -922,8 +931,33 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
       draw(inningsOn(breakLedger(), { msg })),
       draw(tossOn(new CricketLedger(T4), { msg })),
     );
+    // T6b slice 2, the scene cards: Starting soon with and without a start (STARTS IN, the unit labels, Scheduled, STARTING
+    // SOON) and cancelled; the countdown's faces (STARTING SHORTLY when due, counting); Result with its highlights, the
+    // abandoned / cancelled / held words and the verdict-less "decided" (MATCH ENDED); Stream ended (its title, Match not
+    // finished); Reconnecting on a feed each way.
+    const start = Date.parse("2026-12-01T19:30:00.000Z");
+    const startingBase = startingFrame(start, { msg });
+    html.push(
+      draw(startingBase),
+      draw(startingFrame(null, { msg })),
+      draw({ ...startingBase, live: { ...startingBase.live, status: "cancelled" } }),
+      renderToStaticMarkup(createElement(CountdownFace, { state: countdownOf(-1), msg })),
+      renderToStaticMarkup(createElement(CountdownFace, { state: countdownOf(65_500), msg })),
+      draw(resultFrame({ msg, slateMeta: { competition: "Cup", stage: "Final" } })),
+      draw(voidFrame("abandoned", { kind: "no_result" }, { msg })),
+      draw(voidFrame("cancelled", null, { msg })),
+      draw(voidFrame("needs_decision", null, { msg })),
+      draw(sceneFrame(inPlay(), "final", { msg, row: { status: "decided", outcome: null } })),
+      draw(endedFrame({ msg })),
+      draw(reconnectingFrame("phone", { msg })),
+      draw(reconnectingFrame("compositor", { msg })),
+    );
     const all = html.join("");
-    const missing = keys.filter((k, i) => !all.includes(`PRB${i}X`));
+    // `overlay.header.notStarted` is READ to tell the model's own "no label" fallback from a real start label
+    // (`scenes.tsx` `startLabelOf`) and is never drawn: its two directions are proven by `cricket-scenes.test.tsx`.
+    const COMPARED_ONLY = new Set(["overlay.header.notStarted"]);
+    const missing = keys.filter((k, i) => !COMPARED_ONLY.has(k) && !all.includes(`PRB${i}X`));
+    expect(COMPARED_ONLY.size, "every key exempted is one the source names").toBe(keys.filter((k) => COMPARED_ONLY.has(k)).length);
     console.log(`[T6b t2] keys the design reads: ${keys.length}, drawn as probes: ${keys.length - missing.length}`);
     expect(missing, "every key the source names is drawn from the dictionary").toEqual([]);
     // And no word is drawn from anywhere else: the English value of a probed all-caps key is no whole word of any probe

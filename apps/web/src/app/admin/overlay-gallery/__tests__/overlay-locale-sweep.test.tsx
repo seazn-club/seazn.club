@@ -179,7 +179,7 @@ describe("R62 — no English dictionary word on a non-English overlay", () => {
 // renders `CRICKET_DESIGN.Component` itself, over frames a REAL ledger produced through the loader's own steps, in the
 // locale's own words (the page's `msg`; the moment rule run in that locale). Same tokenizer, same forbidden runs, the
 // fixture's made-up names lifted (as the gallery's are), count reported, 0 checked = fail.
-describe("R62 — the cricket design (T6a: strip, moments, title lockup)", () => {
+describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards and scenes)", () => {
   const en = dictOf("en");
   const others = LOCALES.filter((l) => l !== "en");
 
@@ -259,6 +259,36 @@ describe("R62 — the cricket design (T6a: strip, moments, title lockup)", () =>
       out.set(`over card, chasing, ${source} target`, draw({ ...revised, faces: { ...revised.faces, cricket: face } }));
     }
     out.set("over card, long names", draw(tagged(c.overOn(c.chaseOver(), { msg, slateMeta, names: f.STRESS_NAMES, sides: f.STRESS_SIDES }))));
+
+    // T6b slice 2 — the scene cards, each the frame the page builds (the real `sceneFor` + `buildFrame` over a real ledger and
+    // the fixture row's own columns), in `locale`'s words: Starting soon with and without a start (and cancelled), the
+    // countdown's faces, Result (decided, long names, abandoned / cancelled / held, and a verdict-less "decided"), Stream
+    // ended, and Reconnecting on a feed each way. The start label is digits only: the page formats it in the reader's own
+    // locale, which this fixture does not run.
+    const sc = await import("@/components/overlay/designs/cricket/__tests__/_scene-frames");
+    const cd = await import("@/components/overlay/designs/cricket/countdown");
+    const cm = await import("@/components/overlay/designs/cricket/countdown-math");
+    const start = Date.parse("2026-12-01T19:30:00.000Z");
+    const startOpts = { locale, slateMeta, startLabel: "19:30" };
+    const startingBase = sc.startingFrame(start, startOpts);
+    const scenes = {
+      "starting soon, with a start": startingBase,
+      "starting soon, no start": sc.startingFrame(null, { locale, slateMeta }),
+      "starting soon, cancelled": { ...startingBase, live: { ...startingBase.live, status: "cancelled" } },
+      "result": sc.resultFrame({ locale, slateMeta }),
+      "result, long names": sc.resultFrame({ locale, slateMeta, names: f.STRESS_NAMES, sides: f.STRESS_SIDES }),
+      "result, abandoned": sc.voidFrame("abandoned", { kind: "no_result" }, { locale, slateMeta }),
+      "result, cancelled": sc.voidFrame("cancelled", null, { locale, slateMeta }),
+      "result, held": sc.voidFrame("needs_decision", null, { locale, slateMeta }),
+      "result, no verdict": sc.sceneFrame(sc.inPlay(), "final", { locale, slateMeta, row: { status: "decided", outcome: null } }),
+      "stream ended": sc.endedFrame({ locale, slateMeta }),
+      "reconnecting, score feed": sc.reconnectingFrame("phone", { locale, slateMeta }),
+      "reconnecting, camera feed": sc.reconnectingFrame("compositor", { locale, slateMeta }),
+    };
+    for (const [name, frame] of Object.entries(scenes)) out.set(`scene: ${name}`, draw(frame));
+    for (const [name, state] of [["due", cm.countdownOf(-1)], ["counting", cm.countdownOf(65_500)], ["far", cm.countdownOf(400 * 3600_000)]] as const) {
+      out.set(`scene: countdown ${name}`, renderToStaticMarkup(<cd.CountdownFace state={state} msg={msg} />));
+    }
     return out;
   }
 
