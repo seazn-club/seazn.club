@@ -15,6 +15,13 @@
 //     module's); on `fresh` it writes a `card-off` for the card the phone was told is open and that is no longer on air,
 //     then the `card-on` of the card on air now, through the same queue, behind the `fresh` word: the phone resynchronises
 //     by state, not by replay. A resync `card-off` still unsent when the resync `card-on` is queued is replaced by it.
+//   - and NONE BEFORE `ready` (the first health word) either, and not until `ready` has had its hold: the page is not yet
+//     the page the phone trusts, and Next rewrites `document.title` with the route's metadata while it hydrates (measured:
+//     15-56 ms after a word written at mount, 8 loads of 8, T4b review I1) — a card word written then loses the race and the
+//     phone never reads it. The Starting-soon carousel renders from the server, so its first showing's `card-on` is queued
+//     at mount, before anything is read; it waits. `ready` is the same resync as `fresh`: the card on air by then is written
+//     behind it, a card that began and ended before it is never written at all (the phone was never told of it), and a page
+//     that never gets ready writes no card word, as a stale one does not.
 //
 // Two facts the queue keeps, and the resync reads: `onAir` (the card the page shows now, by the tracker's own events) and
 // `phoneOpen` (the card the phone was told is open: the last card word WRITTEN, a `card-on` not followed by its `card-off`).
@@ -38,6 +45,8 @@ function cardTitle(word: CardWord, momentId: string): string | null {
 export type TitleQueueState = {
   /** The page's health is stale (the last health word enqueued left it so): no card word is written. */
   stale: boolean;
+  /** A health word that left the page not stale (`ready`) has been enqueued: until then no card word is written. */
+  opened: boolean;
   /** The card the page shows now, by the tracker's own events; null when none. */
   onAir: string | null;
   /** The card the phone was told is open: the last WRITTEN `card-on` not since closed by a written `card-off`. */
@@ -52,6 +61,7 @@ export type TitleQueueState = {
 
 export const INITIAL_TITLE_QUEUE: TitleQueueState = {
   stale: false,
+  opened: false,
   onAir: null,
   phoneOpen: null,
   health: [],
@@ -79,18 +89,22 @@ export function nextTitleQueue(before: TitleQueueState, e: TitleQueueEvent, nowM
   let s = before;
   switch (e.kind) {
     case "health": {
+      const wasWithheld = withheld(s);
       s = { ...s, health: [...s.health, e.title] };
       if (e.stale && !s.stale) {
         // The page went stale: a pending card word is dropped, since none is written while stale; `fresh` resyncs.
         s = { ...s, stale: true, card: null };
-      } else if (!e.stale && s.stale) {
-        s = { ...s, stale: false, card: resyncCard(s) };
+      } else if (!e.stale) {
+        s = { ...s, stale: false, opened: true };
       }
+      // `ready` (the first word) and `fresh` both end a withholding: what the phone was told and what is on air are
+      // reconciled through the one pending slot, behind the health word.
+      if (wasWithheld && !withheld(s)) s = { ...s, card: resyncCard(s) };
       break;
     }
     case "cardOn": {
       if (cardTitle("card-on", e.momentId) === null) break; // no signal: not a card the phone can be told about
-      s = { ...s, onAir: e.momentId, card: s.stale ? null : { word: "card-on", momentId: e.momentId } };
+      s = { ...s, onAir: e.momentId, card: withheld(s) ? null : { word: "card-on", momentId: e.momentId } };
       break;
     }
     case "cardOff": {
@@ -98,7 +112,7 @@ export function nextTitleQueue(before: TitleQueueState, e: TitleQueueEvent, nowM
       // The end of a card a LATER card-on has already closed on the phone (the carousel's end after a break card's start):
       // it writes nothing, and never displaces the newer card's pending `card-on`.
       if (s.onAir !== e.momentId) break;
-      s = { ...s, onAir: null, card: s.stale ? null : { word: "card-off", momentId: e.momentId } };
+      s = { ...s, onAir: null, card: withheld(s) ? null : { word: "card-off", momentId: e.momentId } };
       break;
     }
     case "drain":
@@ -106,6 +120,9 @@ export function nextTitleQueue(before: TitleQueueState, e: TitleQueueEvent, nowM
   }
   return drain(s, nowMs);
 }
+
+/** No card word is written: the page's health is stale, or it has not yet written `ready`. */
+const withheld = (s: TitleQueueState): boolean => s.stale || !s.opened;
 
 /** On `fresh`: a `card-off` for the card the phone holds open that is no longer on air, then the `card-on` of the card on
  *  air now, if any — through the one pending slot, so the `card-on` replaces the unsent `card-off` (contract: costs nothing). */

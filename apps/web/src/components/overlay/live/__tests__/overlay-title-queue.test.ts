@@ -45,7 +45,7 @@ function health(...events: HealthEvent[]): { title: string; stale: boolean }[] {
 const [READY] = health({ kind: "drawn" });
 const [, STALE] = health({ kind: "drawn" }, { kind: "silence" });
 const [, , FRESH] = health({ kind: "drawn" }, { kind: "silence" }, { kind: "drawn" });
-const [, ALIVE] = health({ kind: "drawn" }, { kind: "tick", nowMs: 10_000 });
+const [, ALIVE, ALIVE2] = health({ kind: "drawn" }, { kind: "tick", nowMs: 10_000 }, { kind: "tick", nowMs: 20_000 });
 
 /** The pure queue, driven by hand: every step is `(event, nowMs)`, and what it writes is collected with its time. */
 function drive() {
@@ -93,40 +93,119 @@ describe("the title queue (pure)", () => {
     expect(d.wake(), "nothing pending, no timer wanted").toBeNull();
   });
 
-  it("a card word on an idle queue is written at once, and the next one waits out the hold", () => {
+  it("a card word on an idle queue (the page ready, its hold over) is written at once, and the next one waits out the hold", () => {
     const d = drive();
+    d.step({ kind: "health", ...READY! }, 0);
     d.step({ kind: "cardOn", momentId: OVER_A }, 1_000);
-    expect(d.written, "written at once").toEqual([{ at: 1_000, title: on(OVER_A) }]);
+    expect(d.written, "ready, then the card word at once").toEqual([
+      { at: 0, title: READY!.title },
+      { at: 1_000, title: on(OVER_A) },
+    ]);
     d.step({ kind: "cardOff", momentId: OVER_A }, 1_000 + 10);
-    expect(d.written, "the off waits behind the hold").toHaveLength(1);
+    expect(d.written, "the off waits behind the hold").toHaveLength(2);
     expect(d.wake()).toBe(1_000 + HOLD);
     d.settle(1_000 + HOLD);
     expect(d.written).toEqual([
+      { at: 0, title: READY!.title },
       { at: 1_000, title: on(OVER_A) },
       { at: 1_000 + HOLD, title: off(OVER_A) },
     ]);
   });
 
+  // I1 (T4b review): Next rewrites `document.title` while the page hydrates, 15-56 ms after a word written at mount. The
+  // Starting-soon carousel renders from the server, so its first card-on is queued at mount, before the first read: a card
+  // word written then loses that race. No card word is written until `ready` has been written and held.
+  describe("I1: no card word before `ready`, and none until `ready` has had its hold", () => {
+    it("a card on air before ready is written BEHIND ready, one full hold later — never before it, never together", () => {
+      const d = drive();
+      d.step({ kind: "cardOn", momentId: SHOWING }, 0); // queued at mount
+      expect(d.written, "nothing is written at mount").toEqual([]);
+      expect(d.wake(), "and no timer is wanted for a card nothing may write").toBeNull();
+      d.step({ kind: "health", ...READY! }, 1_200); // the first read lands: ready
+      d.settle(10 * HOLD);
+      expect(d.written).toEqual([
+        { at: 1_200, title: READY!.title },
+        { at: 1_200 + HOLD, title: on(SHOWING) },
+      ]);
+      expect(d.state().phoneOpen, "the phone was told of it, once").toBe(SHOWING);
+    });
+
+    it("a card that began AND ended before ready is never written: the phone was never told of it, so no card-off either", () => {
+      const d = drive();
+      d.step({ kind: "cardOn", momentId: SHOWING }, 0);
+      d.step({ kind: "cardOff", momentId: SHOWING }, 10_000); // one whole showing, and still not ready
+      d.step({ kind: "health", ...READY! }, 12_000);
+      d.settle(60_000);
+      expect(d.written.map((w) => w.title)).toEqual([READY!.title]);
+      expect(d.state().onAir).toBeNull();
+      expect(d.state().phoneOpen).toBeNull();
+    });
+
+    it("of several cards before ready only the one on air at ready is written", () => {
+      const d = drive();
+      d.step({ kind: "cardOn", momentId: SHOWING }, 0);
+      d.step({ kind: "cardOff", momentId: SHOWING }, 10_000);
+      d.step({ kind: "cardOn", momentId: OVER_B }, 10_010);
+      d.step({ kind: "health", ...READY! }, 12_000);
+      d.settle(60_000);
+      expect(d.written.map((w) => w.title)).toEqual([READY!.title, on(OVER_B)]);
+    });
+
+    it("a page that never becomes ready writes no card word at all, however many cards it shows (the empty case)", () => {
+      const d = drive();
+      let shown = 0;
+      for (const id of [SHOWING, OVER_A, OVER_B]) {
+        d.step({ kind: "cardOn", momentId: id }, shown * 20_000);
+        d.step({ kind: "cardOff", momentId: id }, shown * 20_000 + 10_000);
+        shown++;
+      }
+      d.settle(600_000);
+      expect(shown, "cards shown").toBe(3);
+      expect(d.written).toEqual([]);
+      expect(d.wake()).toBeNull();
+    });
+
+    it("a stale word first (the page never was ready) keeps the card words withheld; `fresh` then ends it like ready", () => {
+      const d = drive();
+      d.step({ kind: "cardOn", momentId: OVER_A }, 0);
+      d.step({ kind: "health", ...STALE! }, 100);
+      expect(d.state().opened, "a stale word does not open the queue").toBe(false);
+      d.step({ kind: "health", ...FRESH! }, 20_000);
+      d.settle(60_000);
+      expect(d.written.map((w) => w.title)).toEqual([STALE!.title, FRESH!.title, on(OVER_A)]);
+    });
+
+    it("after ready the cards flow as before: the first word goes at once on an idle queue", () => {
+      const d = drive();
+      d.step({ kind: "health", ...READY! }, 0);
+      d.step({ kind: "cardOn", momentId: OVER_A }, 5_000);
+      expect(d.written.map((w) => w.title)).toEqual([READY!.title, on(OVER_A)]);
+      expect(d.written[1]!.at).toBe(5_000);
+    });
+  });
+
   it("HW1: a health word due while a card word is pending is written FIRST; health words keep their own order", () => {
     const d = drive();
-    d.step({ kind: "cardOn", momentId: OVER_A }, 0); // written, the hold starts
-    d.step({ kind: "cardOff", momentId: OVER_A }, 10); // pending
-    d.step({ kind: "health", ...READY! }, 20);
-    d.step({ kind: "health", ...ALIVE! }, 30);
-    d.settle(10 * HOLD);
-    expect(d.written.map((w) => w.title)).toEqual([on(OVER_A), READY!.title, ALIVE!.title, off(OVER_A)]);
+    d.step({ kind: "health", ...READY! }, 0);
+    d.step({ kind: "cardOn", momentId: OVER_A }, 1_000); // written, the hold starts
+    d.step({ kind: "cardOff", momentId: OVER_A }, 1_010); // pending
+    d.step({ kind: "health", ...ALIVE! }, 1_020);
+    d.step({ kind: "health", ...ALIVE2! }, 1_030);
+    d.settle(1_000 + 10 * HOLD);
+    expect(d.written.map((w) => w.title)).toEqual([READY!.title, on(OVER_A), ALIVE!.title, ALIVE2!.title, off(OVER_A)]);
     const gaps = d.written.slice(1).map((w, i) => w.at - d.written[i]!.at);
     expect(Math.min(...gaps), "each written word holds").toBeGreaterThanOrEqual(HOLD);
   });
 
   it("HW1 (the bound): a health word waits at most one hold behind a card word already written", () => {
     const d = drive();
-    d.step({ kind: "cardOn", momentId: OVER_A }, 0);
-    d.step({ kind: "health", ...READY! }, 1);
-    d.settle(HOLD);
-    const ready = d.written.find((w) => w.title === READY!.title);
-    expect(ready?.at, "READY written").toBeDefined();
-    expect(ready!.at - 1).toBeLessThanOrEqual(HOLD);
+    d.step({ kind: "health", ...READY! }, 0);
+    d.step({ kind: "cardOn", momentId: OVER_A }, 1_000);
+    d.step({ kind: "health", ...ALIVE! }, 1_001);
+    d.settle(1_000 + HOLD);
+    const alive = d.written.find((w) => w.title === ALIVE!.title);
+    expect(alive?.at, "ALIVE written").toBeDefined();
+    expect(alive!.at - 1_001).toBeLessThanOrEqual(HOLD);
   });
 
   it("HW2: two card words pending leave only the latest", () => {
@@ -250,6 +329,7 @@ describe("the title queue (pure)", () => {
     expect(CaptureOverlayTitle.safeParse(on(longest)).success).toBe(true);
     expect(CaptureOverlayTitle.safeParse(on(past)).success).toBe(false);
     const d = drive();
+    d.step({ kind: "health", ...READY! }, 0); // ready, so a legal id WOULD be written: only the id keeps these out
     let tried = 0;
     for (const id of [...outside, past]) {
       d.step({ kind: "cardOn", momentId: id }, tried * 1_000);
@@ -258,11 +338,11 @@ describe("the title queue (pure)", () => {
     }
     d.settle(60_000);
     expect(tried, "ids tried").toBe(outside.length + 1);
-    expect(d.written, "no word for any of them").toEqual([]);
+    expect(d.written.map((w) => w.title), "no word for any of them").toEqual([READY!.title]);
     expect(d.state().onAir, "none became the page's card on air").toBeNull();
     // ...and the longest legal id is still a word.
     d.step({ kind: "cardOn", momentId: longest }, 100_000);
-    expect(d.written.map((w) => w.title)).toEqual([on(longest)]);
+    expect(d.written.map((w) => w.title)).toEqual([READY!.title, on(longest)]);
   });
 
   it("every title it writes, over a long mixed sequence, is a branch of the contract (counted)", () => {
@@ -298,26 +378,44 @@ describe("the title channel (the shell: one timer, health first, the contract's 
   it("HW3: the drain steps at TITLE_HOLD_MS on a timer, with no requestAnimationFrame defined", async () => {
     expect(typeof (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame, "premise: no rAF here").toBe("undefined");
     const { ch, titles } = channel();
+    ch.health(READY!.title, false);
+    await vi.advanceTimersByTimeAsync(HOLD); // ready's hold is over: the queue is idle
     const t0 = Date.now();
     ch.cardOn(OVER_A);
     ch.cardOff(OVER_A);
     ch.cardOn(OVER_B);
-    expect(titles.map((t) => t.title), "the first is at once; the rest coalesce to the latest").toEqual([on(OVER_A)]);
+    expect(titles.map((t) => t.title), "the first is at once; the rest coalesce to the latest").toEqual([READY!.title, on(OVER_A)]);
     await vi.advanceTimersByTimeAsync(HOLD - 1);
-    expect(titles, "still held one ms before the hold ends").toHaveLength(1);
+    expect(titles, "still held one ms before the hold ends").toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1);
-    expect(titles.map((t) => t.title)).toEqual([on(OVER_A), on(OVER_B)]);
-    expect(titles[1]!.at - t0).toBe(HOLD);
+    expect(titles.map((t) => t.title)).toEqual([READY!.title, on(OVER_A), on(OVER_B)]);
+    expect(titles[2]!.at - t0).toBe(HOLD);
     await vi.advanceTimersByTimeAsync(10 * HOLD);
-    expect(titles, "nothing more is written once the queue is empty").toHaveLength(2);
+    expect(titles, "nothing more is written once the queue is empty").toHaveLength(3);
     expect(vi.getTimerCount(), "no timer left behind").toBe(0);
+  });
+
+  it("I1 (the shell): a card word before ready arms no timer and writes nothing; ready is written at once and the card one hold behind it", async () => {
+    const { ch, titles } = channel();
+    const t0 = Date.now();
+    ch.cardOn(OVER_A);
+    await vi.advanceTimersByTimeAsync(5_000); // a page that has not read yet: seconds pass
+    expect(titles, "nothing written before ready").toEqual([]);
+    expect(vi.getTimerCount(), "no timer for a card nothing may write").toBe(0);
+    ch.health(READY!.title, false);
+    expect(titles.map((t) => t.title), "ready alone, at once").toEqual([READY!.title]);
+    await vi.advanceTimersByTimeAsync(HOLD - 1);
+    expect(titles, "the card waits out ready's whole hold").toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(titles.map((t) => t.title)).toEqual([READY!.title, on(OVER_A)]);
+    expect(titles[1]!.at - t0, "ready at 5 s, the card one hold later").toBe(5_000 + HOLD);
   });
 
   it("a health word is written at once on an idle queue, and `stop` clears a pending drain", async () => {
     const { ch, titles } = channel();
     ch.health(READY!.title, false);
     expect(titles.map((t) => t.title)).toEqual([READY!.title]);
-    ch.cardOn(OVER_A); // waits behind READY's hold
+    ch.cardOn(OVER_A); // waits behind READY's hold (ready is written, so the card IS wanted)
     expect(vi.getTimerCount()).toBe(1);
     ch.stop();
     expect(vi.getTimerCount(), "stop leaves no timer").toBe(0);

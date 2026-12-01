@@ -19,6 +19,8 @@ import type { RelayAiring } from "@/server/api-v1/schemas";
 import {
   AIRING_REPORT_BACKOFF_MS,
   AIRING_REPORT_HELD_MAX,
+  AIRING_REPORT_RETRY_AFTER_MAX_MS,
+  AIRING_REPORT_TIMEOUT_MS,
   INITIAL_AIRING_REPORT,
   createAiringReporter,
   fetchAiringTransport,
@@ -183,6 +185,65 @@ describe("the airing report queue (pure)", () => {
     expect(d.wake()! - (now + 2), "the ladder starts again").toBe(AIRING_REPORT_BACKOFF_MS[0]);
   });
 
+  // M4 (T4b review): a 429's Retry-After is the server's own word for when to come back. It lengthens the ladder's wait, never
+  // shortens it, and is bounded so a hostile or absurd value cannot park the queue for the page's life.
+  it("M4: a retry carrying afterMs waits the LONGER of the ladder's step and the server's word, bounded by the declared cap", () => {
+    const ladder = AIRING_REPORT_BACKOFF_MS[0]!;
+    expect(AIRING_REPORT_RETRY_AFTER_MAX_MS, "premise: the cap is above the ladder's longest step, or it would never bind").toBeGreaterThan(AIRING_REPORT_BACKOFF_MS.at(-1)!);
+    const cases: [string, number | undefined, number][] = [
+      ["no word: the ladder's step", undefined, ladder],
+      ["a word above the step: the word", 45_000, 45_000],
+      ["a word below the step: the ladder's step (the server's word is a floor, not a license to hurry)", 500, ladder],
+      ["a word past the cap: the cap", AIRING_REPORT_RETRY_AFTER_MAX_MS * 50, AIRING_REPORT_RETRY_AFTER_MAX_MS],
+      ["exactly the cap", AIRING_REPORT_RETRY_AFTER_MAX_MS, AIRING_REPORT_RETRY_AFTER_MAX_MS],
+      ["zero", 0, ladder],
+      ["negative", -5_000, ladder],
+      ["not a number", Number.NaN, ladder],
+      ["infinite", Number.POSITIVE_INFINITY, ladder],
+    ];
+    let checked = 0;
+    for (const [name, afterMs, want] of cases) {
+      const d = drive();
+      d.report(start(1), 0);
+      d.answer(afterMs === undefined ? { kind: "retry" } : { kind: "retry", afterMs }, 1_000);
+      expect(d.wake()! - 1_000, name).toBe(want);
+      expect(d.sent, `${name}: nothing is sent before the wait is out`).toHaveLength(1);
+      d.timer(1_000 + want - 1);
+      expect(d.sent, `${name}: still one ms short`).toHaveLength(1);
+      d.timer(1_000 + want);
+      expect(d.sent, `${name}: and then it goes`).toHaveLength(2);
+      checked++;
+    }
+    expect(checked, "cases checked").toBe(cases.length);
+  });
+
+  it("M4 (sequence): the word applies to ITS retry only — the next failure without one is back on the ladder, a success resets it", () => {
+    const d = drive();
+    d.report(start(1), 0);
+    d.answer({ kind: "retry", afterMs: 60_000 }, 0);
+    expect(d.wake()).toBe(60_000);
+    d.timer(60_000);
+    d.answer({ kind: "retry" }, 60_000); // the second failure: the ladder's SECOND step, no word
+    expect(d.wake()! - 60_000).toBe(AIRING_REPORT_BACKOFF_MS[1]);
+  });
+
+  // I2 (T4b review): a request with no answer blocks every later report (one in flight at a time), and the 64-item cap then
+  // drops the OLDEST. The transport's timeout turns the silence into a `retry` answer; this is what that answer does to a queue
+  // that has been waiting behind the silence.
+  it("I2: while a request never answers, later reports pile up behind it and the oldest are dropped at the cap; the timeout's retry answer then sends them all in ONE next batch, in order", () => {
+    const d = drive();
+    d.report(start(0), 0); // in flight: the route never answers it
+    for (let n = 1; n <= 10; n++) d.report(start(n), n * 1_000);
+    expect(d.sent, "premise: one request in flight, nothing else goes out behind it").toHaveLength(1);
+    expect(d.state().held, "premise: the items wait").toHaveLength(10);
+    // The transport gives up on the silent request after its timeout and answers `retry`.
+    d.answer({ kind: "retry" }, 60_000);
+    expect(d.sent, "the backoff holds the retry").toHaveLength(1);
+    d.timer(60_000 + AIRING_REPORT_BACKOFF_MS[0]!);
+    expect(d.sent).toHaveLength(2);
+    expect(d.sent[1]!.items, "the silent batch's items first, then everything that waited, in order").toEqual(Array.from({ length: 11 }, (_, n) => start(n)));
+  });
+
   it("an early timer does not send during the backoff; new items wait for it, then go with the retried ones", () => {
     const d = drive();
     d.report(start(1), 0);
@@ -314,6 +375,57 @@ describe("the reporter (the shell: the transport, one timer)", () => {
     expect(transport, "and nothing more is sent").toHaveBeenCalledTimes(1);
   });
 
+  // M5 (T4b review): a page that unmounts runs the stage's cleanups (`reporter.stop()`) BEFORE its children's (React runs a
+  // deleted tree's passive cleanups parent first), and the scene carousel's cleanup is what reports a showing's cut-short end:
+  // it arrives at a reporter that is already stopped. It goes out once if it can go at once — keepalive keeps the request
+  // alive past the page — and is never retried, never timed.
+  it("M5: a report that arrives after stop, on an idle queue, is sent once and nothing more: no timer, no retry, a late answer changes nothing", async () => {
+    const answers: AiringAnswer[] = [OK, { kind: "retry" }];
+    const sent: unknown[] = [];
+    const transport = vi.fn(async (batch: { items: readonly unknown[] }) => {
+      sent.push(batch);
+      return answers.shift() ?? OK;
+    });
+    const r = createAiringReporter({ transport, now: () => Date.now() });
+    r.report(start(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport, "premise: the first report went and was answered").toHaveBeenCalledTimes(1);
+    expect(r.snapshot().sending, "premise: the queue is idle").toBeNull();
+    r.stop();
+    r.report(end(1, 3_000, true)); // the carousel's cleanup, after the stage's
+    expect(transport, "sent at once").toHaveBeenCalledTimes(2);
+    expect(sent[1]).toEqual({ items: [end(1, 3_000, true)] });
+    await vi.advanceTimersByTimeAsync(0); // its answer is `retry`: a stopped reporter does not retry
+    expect(vi.getTimerCount(), "no backoff timer").toBe(0);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(transport, "and nothing more, ever").toHaveBeenCalledTimes(2);
+  });
+
+  it("M5 (the other side): after stop, a report behind a request in flight or a pending backoff is not sent — the stop still means stop", async () => {
+    // A request in flight.
+    let release: (answer: AiringAnswer) => void = () => {};
+    const busy = vi.fn(() => new Promise<AiringAnswer>((resolve) => { release = resolve; }));
+    const a = createAiringReporter({ transport: busy, now: () => Date.now() });
+    a.report(start(1));
+    await vi.advanceTimersByTimeAsync(0);
+    a.stop();
+    a.report(end(1));
+    release(OK);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(busy, "in flight: the end is not sent").toHaveBeenCalledTimes(1);
+    // A backoff pending.
+    const down = vi.fn(async () => ({ kind: "retry" }) as AiringAnswer);
+    const b = createAiringReporter({ transport: down, now: () => Date.now() });
+    b.report(start(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(b.snapshot().retryAtMs, "premise: backing off").not.toBeNull();
+    b.stop();
+    b.report(end(2));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(down, "backing off: the end is not sent").toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("a transport that throws is a network failure: retried, never thrown into the page", async () => {
     let calls = 0;
     const transport = vi.fn(async () => {
@@ -376,6 +488,70 @@ describe("the fetch transport", () => {
       checked++;
     }
     expect(checked).toBe(cases.length);
+  });
+
+  // M4: the route answers a spent bucket 429 with `Retry-After` in whole seconds (`overlay-airings-route.test.ts`); the HTTP-date
+  // form is the spec's other one (RFC 9110 §10.2.3) and is read the same way.
+  it("M4: a 429's Retry-After (seconds, or an HTTP date) rides the retry answer as afterMs; absent or unreadable it is a plain retry", async () => {
+    const T = Date.parse("2026-12-01T10:00:00.000Z");
+    vi.useFakeTimers({ now: T });
+    try {
+      const cases: [string, string | null, AiringAnswer][] = [
+        ["seconds", "42", { kind: "retry", afterMs: 42_000 }],
+        ["zero seconds", "0", { kind: "retry" }],
+        ["an HTTP date nine seconds on", new Date(T + 9_000).toUTCString(), { kind: "retry", afterMs: 9_000 }],
+        ["an HTTP date in the past", new Date(T - 9_000).toUTCString(), { kind: "retry" }],
+        ["words", "soon", { kind: "retry" }],
+        ["a negative number", "-3", { kind: "retry" }],
+        ["a fraction", "1.5", { kind: "retry" }],
+        ["absent", null, { kind: "retry" }],
+      ];
+      let checked = 0;
+      for (const [name, header, want] of cases) {
+        const send = fetchAiringTransport({
+          fixtureId: "f1",
+          key: "k",
+          fetchImpl: (async () => new Response("{}", { status: 429, headers: header === null ? {} : { "retry-after": header } })) as typeof fetch,
+        });
+        expect(await send(batch), name).toEqual(want);
+        checked++;
+      }
+      expect(checked).toBe(cases.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // I2 (T4b review): `fetch` has no timeout of its own, and one unanswered POST blocks every later report (the queue sends one
+  // at a time). `AbortSignal.timeout` ends it and the answer is `retry`. Real timers: Node's signal timer is not the fake clock's.
+  it("I2: a fetch that never answers is aborted at the timeout and is a retry — the transport's promise settles", async () => {
+    expect(AIRING_REPORT_TIMEOUT_MS, "premise: a real request is given seconds, not milliseconds").toBeGreaterThan(5_000);
+    let seen: AbortSignal | undefined;
+    const silent = (async (_url: string, init: RequestInit) => {
+      seen = init.signal ?? undefined;
+      // As the platform's `fetch` does: never answers, rejects when the signal aborts.
+      return new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+    }) as typeof fetch;
+    const send = fetchAiringTransport({ fixtureId: "f1", key: "k", fetchImpl: silent, timeoutMs: 25 });
+    const t0 = performance.now();
+    expect(await send(batch)).toEqual({ kind: "retry" });
+    expect(performance.now() - t0, "it waited for the timeout, not less").toBeGreaterThanOrEqual(20);
+    expect(seen?.aborted, "the signal fired").toBe(true);
+  });
+
+  it("I2: every request carries a signal that has NOT yet fired, and the default timeout is the declared one", async () => {
+    let seen: AbortSignal | undefined;
+    const send = fetchAiringTransport({
+      fixtureId: "f1",
+      key: "k",
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        seen = init.signal ?? undefined;
+        return new Response(JSON.stringify({ written: 1, refused: 0, why: [] }), { status: 200 });
+      }) as typeof fetch,
+    });
+    await send(batch);
+    expect(seen, "a signal is passed").toBeInstanceOf(AbortSignal);
+    expect(seen!.aborted, "a prompt answer is not cut off").toBe(false);
   });
 
   it("a rejected fetch (the network) is a retry", async () => {

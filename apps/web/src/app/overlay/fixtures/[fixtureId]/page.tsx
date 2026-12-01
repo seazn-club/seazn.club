@@ -133,7 +133,8 @@ export default async function OverlayPage({
   // the start label because that read already happened for the gate.
   // R2005: the relay door reads the row off the base tables and folds under its own cache namespace, and the first
   // paint carries the stored beat's phase as the route's relay answer does (fallback B).
-  // Stage A: the phone's read moves the sponsor rotation as every read does; airtime is the compositor's alone.
+  // The phone's read moves the sponsor rotation as every read does. Airtime is NOT the compositor's alone: on `host=phone` this
+  // page reports its own showings to the airing route and writes their card words into its title (T4b, `live/overlay-airing-report.ts`).
   const live = await loadOverlayLiveData(fixture.id, readsBaseTables(door) ? { relay: true } : {});
   const initial = access?.programmePhase ? { ...live, programmePhase: access.programmePhase } : live;
 

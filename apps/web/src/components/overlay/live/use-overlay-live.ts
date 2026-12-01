@@ -109,10 +109,12 @@ export function useOverlayLive(
   // queue. Its edges are the overrides the hook was MOUNTED with (a test's `setTitle` and clock; production passes none and
   // gets the browser's, for the page's life) — not a ref read in render. Only `host=phone` queues (it alone sends card words);
   // every other host's health words are written straight.
+  // The queue's clock is MONOTONIC (`performance.now()`, T4b review M3): its 250 ms hold is a duration, and a wall clock
+  // that steps back (a sync, a manual change) made the queue believe a hold had an hour left. A test's `now` still wins.
   const [titles] = useState(() =>
     createTitleChannel({
       write: (title) => (overrides.setTitle ?? BROWSER_DEPS.setTitle)(title),
-      now: () => (overrides.now ?? BROWSER_DEPS.now)(),
+      now: () => (overrides.now ?? (() => performance.now()))(),
       queued: host === "phone",
     }),
   );

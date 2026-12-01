@@ -25,8 +25,9 @@ import { OverlayAiringBatch } from "@/server/api-v1/schemas/overlay-airing";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { OVERLAY_MOMENT_FOLD_MS } from "../moment-timing";
 import { ALIVE_EVERY_MS, STALE_AFTER_MS, initialHealth, nextHealth } from "../live/overlay-health";
+import { AIRING_REPORT_BACKOFF_MS } from "../live/overlay-airing-report";
 import { fellBackSnapshot } from "./_reads";
-import { carouselRig, cardsOnly, planAt, quiet, snap, phoneRig, type PhoneRig } from "./_airtime-rig";
+import { READY_WORD, carouselRig, cardsOnly, planAt, quiet, snap, phoneRig, type PhoneRig } from "./_airtime-rig";
 
 const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 const FIXTURE = "11111111-2222-3333-4444-555555555555";
@@ -243,6 +244,22 @@ describe("the emitter, per break card (host=phone)", () => {
   });
 });
 
+describe("the airing report queue's clock (M3)", () => {
+  // The backoff is `now + wait` compared with `now` at the timer. On a wall clock that steps back, the timer fires, finds the
+  // retry still "an hour away" and re-arms for the step: the retry never comes. The page's reporter runs on `performance.now()`.
+  it("M3: a retry after a failed report is sent when its backoff runs out, even if the wall clock was stepped back an hour meanwhile", async () => {
+    let calls = 0;
+    const rig = await healthy({ answer: () => (++calls === 1 ? { status: 503 } : { status: 200, body: { written: 1, refused: 0, why: [] } }) });
+    rig.serve(snap({ lastSeq: 7, recent: [quiet(7, NOW)], sponsorPlan: planAt(7, MINOR, [SILVER], NOW) }));
+    await rig.changed(OVERLAY_MOMENT_FOLD_MS);
+    expect(rig.requests, "premise: the start went out and was answered 503").toHaveLength(1);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await rig.advance(AIRING_REPORT_BACKOFF_MS[0]!);
+    expect(rig.requests, "the retry went out when the ladder's first step was out").toHaveLength(2);
+    expect(rig.requests[1]!.text, "the SAME batch").toBe(rig.requests[0]!.text);
+  });
+});
+
 describe("the two hosts do not trade sinks", () => {
   // One page per test: a second mounted page would keep running under the same fake clock and write into the first's stubs.
   const drive = async (host: "phone" | "compositor") => {
@@ -271,6 +288,20 @@ describe("the two hosts do not trade sinks", () => {
     expect(lines(phone), "the phone prints no proof-of-play line").toEqual([]);
     expect(phone.requests.length, "the phone reports").toBeGreaterThan(0);
     expect(cardWords(phone)).toEqual([on(id), off(id)]);
+  });
+
+  // M1 (T4b review): the sink's guard is ONE test now (the stage owns the phone's title channel AND the page holds the key). An OBS
+  // page carries a key in its url too (the organiser's), and a break card on it must say nothing: no report, no card word.
+  it("a browser source (OBS), key in its url and a break card on air, reports nothing and writes no card word", async () => {
+    const rig = phoneRig({ host: "browser", key: KEY, fixtureId: FIXTURE });
+    await rig.advance(0);
+    await rig.join();
+    rig.serve(snap({ lastSeq: 7, recent: [quiet(7, NOW)], sponsorPlan: planAt(7, MINOR, [SILVER], Date.now()) }));
+    await rig.changed(SPONSOR_HOLD_MS_BY_SIZE[MINOR.size] + 4 * OVERLAY_MOMENT_FOLD_MS);
+    expect(rig.requests.filter((r) => r.url.includes("/overlay/airings")), "no airing report from an OBS page").toEqual([]);
+    expect(cardWords(rig)).toEqual([]);
+    expect(rig.consoleLines.filter((l) => l.startsWith("seazn:sponsor:")), "and no console line either (that is the compositor's)").toEqual([]);
+    expect(words(rig).length, "premise: the page ran and wrote its health words").toBeGreaterThan(0);
   });
 
   it("a phone page with no key has no door to report through, and writes no card word either", async () => {
@@ -330,24 +361,25 @@ describe("the scene carousel on the phone's page (the other shape of airing, pla
     const rig = carouselRig({ key: KEY, fixtureId: FIXTURE, cards: [SILVER], scene: SCENE });
     await rig.advance(0);
     const first = idAt(NOW);
-    expect(rig.titles.map((t) => t.title), "the first showing is on").toEqual([on(first)]);
+    expect(rig.titles.map((t) => t.title), "the page was ready before the scene came up: ready, then the first showing is on").toEqual([READY_WORD, on(first)]);
     expect(rig.items()).toEqual([
-      { kind: "start", momentId: first, cardId: SILVER.id, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: new Date(NOW).toISOString() },
+      // The rig's ready hold ran out before the scene mounted: the showing starts one hold after NOW, in the same bucket.
+      { kind: "start", momentId: first, cardId: SILVER.id, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: new Date(NOW + OVERLAY_TITLE_HOLD_MS).toISOString() },
     ]);
     await rig.advance(SCENE_CAROUSEL_MS);
     const second = idAt(NOW + SCENE_CAROUSEL_MS);
-    expect(rig.titles.map((t) => t.title), "at the boundary: the first is off, the second's on is held back one hold").toEqual([on(first), off(first)]);
+    expect(rig.titles.map((t) => t.title), "at the boundary: the first is off, the second's on is held back one hold").toEqual([READY_WORD, on(first), off(first)]);
     await rig.advance(OVERLAY_TITLE_HOLD_MS);
     expect(second, "premise: the next showing is its own id").not.toBe(first);
     // The first showing's off, then (a hold later, the queue's one-slot rule) the second's on.
-    expect(rig.titles.map((t) => t.title)).toEqual([on(first), off(first), on(second)]);
+    expect(rig.titles.map((t) => t.title)).toEqual([READY_WORD, on(first), off(first), on(second)]);
     expect(ends(rig)[0]).toMatchObject({ momentId: first, cutShort: false });
     expect(starts(rig).map((i) => i.momentId)).toEqual([first, second]);
     // Leaving mid-showing: the second ran short.
     await rig.advance(3_000);
     rig.leave();
     await rig.advance(0);
-    expect(rig.titles.map((t) => t.title)).toEqual([on(first), off(first), on(second), off(second)]);
+    expect(rig.titles.map((t) => t.title)).toEqual([READY_WORD, on(first), off(first), on(second), off(second)]);
     expect(ends(rig).map((i) => [i.momentId, i.cutShort])).toEqual([[first, false], [second, true]]);
     let parsed = 0;
     for (const item of rig.items()) {
@@ -357,12 +389,65 @@ describe("the scene carousel on the phone's page (the other shape of airing, pla
     expect(parsed).toBe(4);
   });
 
-  it("no cards: no showing, no word, no request", async () => {
+  it("no cards: no showing, no card word (ready alone), no request", async () => {
     const rig = carouselRig({ key: KEY, fixtureId: FIXTURE, cards: [], scene: SCENE });
     await rig.advance(3 * SCENE_CAROUSEL_MS);
     rig.leave();
     await rig.advance(0);
-    expect(rig.titles).toEqual([]);
+    expect(rig.titles.map((t) => t.title)).toEqual([READY_WORD]);
     expect(rig.requests).toEqual([]);
+  });
+
+  // I1 (T4b review): the page as it LOADS. The Starting-soon carousel renders from the server, so the first showing starts
+  // before the first read has landed — and Next rewrites `document.title` with the route's metadata while it hydrates, which
+  // took the first card word 15-56 ms into its hold in 8 loads of 8. No card word is written until `ready` has been written
+  // and held; the showing's REPORT is unaffected (it is not the title's).
+  it("I1: a showing that starts before the page is ready reports at once and writes its card-on one full hold BEHIND ready, never before", async () => {
+    const rig = carouselRig({ key: KEY, fixtureId: FIXTURE, cards: [SILVER], scene: SCENE, ready: "later" });
+    await rig.advance(0);
+    const first = idAt(NOW);
+    expect(starts(rig).map((i) => i.momentId), "the report does not wait for ready").toEqual([first]);
+    await rig.advance(2_000); // the first read has not landed: the page's title is the page's own, untouched
+    expect(rig.titles, "no word at all before ready").toEqual([]);
+    rig.ready();
+    const readyAt = Date.now();
+    expect(rig.titles.map((t) => [t.title, t.at])).toEqual([[READY_WORD, readyAt]]);
+    await rig.advance(OVERLAY_TITLE_HOLD_MS - 1);
+    expect(rig.titles.map((t) => t.title), "ready holds its whole hold alone").toEqual([READY_WORD]);
+    await rig.advance(1);
+    expect(rig.titles.map((t) => [t.title, t.at])).toEqual([[READY_WORD, readyAt], [on(first), readyAt + OVERLAY_TITLE_HOLD_MS]]);
+    // From here the page behaves as before: the showing's off at its end.
+    await rig.advance(SCENE_CAROUSEL_MS);
+    expect(rig.titles.map((t) => t.title).slice(0, 3)).toEqual([READY_WORD, on(first), off(first)]);
+  });
+
+  it("I1: a showing that began AND ended before the page was ready writes no card word at all (the phone was never told of it), but its end is reported", async () => {
+    const rig = carouselRig({ key: KEY, fixtureId: FIXTURE, cards: [SILVER], scene: SCENE, ready: "later" });
+    await rig.advance(0);
+    const first = idAt(NOW);
+    await rig.advance(SCENE_CAROUSEL_MS + 500); // a slow load: the whole first showing has gone by, the second is on
+    const second = idAt(NOW + SCENE_CAROUSEL_MS);
+    expect(second, "premise: a second showing is on").not.toBe(first);
+    expect(ends(rig).map((i) => i.momentId), "the first showing's end was reported").toEqual([first]);
+    rig.ready();
+    await rig.advance(OVERLAY_TITLE_HOLD_MS);
+    expect(rig.titles.map((t) => t.title), "ready, then only the card on air NOW; the first showing never had a word").toEqual([READY_WORD, on(second)]);
+  });
+
+  // M5 (T4b review, unverified there): React runs a parent's passive cleanups before its children's when a tree unmounts, so
+  // the stage's `reporter.stop()` runs BEFORE the carousel's cleanup emits the cut-short `end` — which a stopped reporter
+  // dropped. The server's end-of-session close would then have estimated the missing end.
+  it("M5: the whole page unmounting mid-showing still reports the showing's cut-short end", async () => {
+    const rig = carouselRig({ key: KEY, fixtureId: FIXTURE, cards: [SILVER], scene: SCENE });
+    await rig.advance(3_000);
+    const first = idAt(NOW);
+    expect(starts(rig).map((i) => i.momentId), "premise: the showing is on air").toEqual([first]);
+    expect(ends(rig), "premise: it has not ended").toEqual([]);
+    rig.unmountPage();
+    await rig.advance(0);
+    expect(ends(rig).map((i) => [i.momentId, i.cutShort])).toEqual([[first, true]]);
+    expect(RelayAiring.safeParse(ends(rig)[0]).success).toBe(true);
+    await rig.advance(10 * 60_000);
+    expect(rig.requests, "one start request, one end request: nothing retried after the page was gone").toHaveLength(2);
   });
 });

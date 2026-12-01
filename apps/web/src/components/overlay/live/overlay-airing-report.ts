@@ -7,10 +7,17 @@
 //   batches                           at most OVERLAY_AIRING_BATCH_MAX items and OVERLAY_AIRING_BODY_MAX_BYTES of body
 //                                     (both the route's own constants: a batch over either is split before sending)
 //   a network failure, 429 or 5xx     retried with backoff (2, 4, 8, 16, 30 s, then 30 s) while the page lives — a WRITE
-//                                     retry, not a timed read (the overlay plan's "no timed reads" list names it)
+//                                     retry, not a timed read (the overlay plan's "no timed reads" list names it). A 429's
+//                                     `Retry-After` lengthens that wait (never shortens it), up to a cap
+//   no answer for AIRING_REPORT_TIMEOUT_MS  the request is aborted and is a retry: `fetch` has no timeout of its own, and one
+//                                     silent POST would block every later report (one is in flight at a time) while the cap
+//                                     dropped the oldest
 //   any other 4xx                     the batch is DROPPED and counted, never retried: a page whose phone is not streaming
 //                                     (404 `no_session`) would otherwise retry for its whole life
 //   at most 64 held                   past that the oldest go, and the server's end-of-session close estimates what is missing
+//   a page that unmounts              `stop` ends the timers and the retries. A report that still arrives after it (the carousel's
+//                                     cut-short `end`, which React's cleanup order delivers after the stage's `stop`) goes out ONCE
+//                                     if the queue is idle, and is never retried
 //
 // A 200's `why[]` is read as the route's own `OverlayAiringItemRefusalCode` and counted. The counts are the reporter's
 // diagnostics (`snapshot()`); nothing on the page reads them. The key never reaches a log.
@@ -27,6 +34,12 @@ import type { RelayAiring } from "@/server/api-v1/schemas";
 export const AIRING_REPORT_BACKOFF_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000, 30_000];
 /** Spec §6.1.2: at most this many items held; past it the oldest go. */
 export const AIRING_REPORT_HELD_MAX = 64;
+/** T4b review I2: a request with no answer by now is given up on and retried — long enough for a slow phone network's round
+ *  trip, short enough that a silent request holds the queue for seconds, not for the page's life. */
+export const AIRING_REPORT_TIMEOUT_MS = 15_000;
+/** T4b review M4: the longest wait a 429's `Retry-After` can ask for. The ladder tops out at 30 s; a window's remaining seconds
+ *  can be minutes, and a page that waited on a hostile or absurd value would never report again. */
+export const AIRING_REPORT_RETRY_AFTER_MAX_MS = 120_000;
 
 export type AiringLimits = { batchMax: number; bodyMaxBytes: number };
 const ROUTE_LIMITS: AiringLimits = { batchMax: OVERLAY_AIRING_BATCH_MAX, bodyMaxBytes: OVERLAY_AIRING_BODY_MAX_BYTES };
@@ -68,7 +81,8 @@ export const INITIAL_AIRING_REPORT: AiringReportState = {
  *  retrying (the network, a 429, a 5xx), or the batch is refused for good (any other status). */
 export type AiringAnswer =
   | { kind: "recorded"; recorded: OverlayAiringsRecorded | null }
-  | { kind: "retry" }
+  /** `afterMs`: a 429's `Retry-After`, when it carried a readable one (a floor for the wait, bounded by the reducer). */
+  | { kind: "retry"; afterMs?: number }
   | { kind: "drop"; status: number };
 
 export type AiringReportEvent =
@@ -135,7 +149,10 @@ export function nextAiringReport(before: AiringReportState, e: AiringReportEvent
       } else if (e.answer.kind === "retry") {
         // The batch goes back in FRONT: it is the oldest, so a full queue drops IT first (spec: the oldest go).
         const c = capped([...sending, ...s.held], s.counts);
-        const wait = AIRING_REPORT_BACKOFF_MS[Math.min(s.failures, AIRING_REPORT_BACKOFF_MS.length - 1)]!;
+        const step = AIRING_REPORT_BACKOFF_MS[Math.min(s.failures, AIRING_REPORT_BACKOFF_MS.length - 1)]!;
+        // The server's own word is a floor under the ladder's step, never a shortcut under it, and is bounded.
+        const said = e.answer.afterMs;
+        const wait = said !== undefined && Number.isFinite(said) && said > step ? Math.min(said, AIRING_REPORT_RETRY_AFTER_MAX_MS) : step;
         s = { ...s, held: c.held, sending: null, failures: s.failures + 1, retryAtMs: nowMs + wait, counts: { ...c.counts, retries: c.counts.retries + 1 } };
       } else {
         s = {
@@ -169,9 +186,21 @@ function flush(s: AiringReportState, nowMs: number, limits: AiringLimits): Airin
 
 export type AiringTransport = (batch: OverlayAiringBatch) => Promise<AiringAnswer>;
 
+/** A 429's `Retry-After` as ms: whole seconds, or an HTTP date (RFC 9110 §10.2.3). undefined when absent, unreadable or not in
+ *  the future — the ladder's own step then stands. The date form reads the wall clock on purpose: it IS a wall-clock instant. */
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null) return undefined;
+  const v = header.trim();
+  if (/^\d+$/.test(v)) return Number(v) > 0 ? Number(v) * 1_000 : undefined;
+  const at = Date.parse(v);
+  const ms = at - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? ms : undefined;
+}
+
 /** The route over `fetch`: the key in the Authorization header only, `keepalive` so a request in flight survives the page
- *  closing, no cookies. The route answers 429 and 5xx to be retried; every other 4xx drops the batch. */
-export function fetchAiringTransport(deps: { fixtureId: string; key: string; fetchImpl?: typeof fetch }): AiringTransport {
+ *  closing, no cookies, and a timeout (`AbortSignal.timeout`: `fetch` has none). The route answers 429 and 5xx to be retried;
+ *  every other 4xx drops the batch. A timeout is the network failing: a retry. */
+export function fetchAiringTransport(deps: { fixtureId: string; key: string; fetchImpl?: typeof fetch; timeoutMs?: number }): AiringTransport {
   const url = `/api/v1/public/fixtures/${encodeURIComponent(deps.fixtureId)}/overlay/airings`;
   return async (batch) => {
     let res: Response;
@@ -183,11 +212,16 @@ export function fetchAiringTransport(deps: { fixtureId: string; key: string; fet
         keepalive: true,
         credentials: "omit",
         cache: "no-store",
+        signal: AbortSignal.timeout(deps.timeoutMs ?? AIRING_REPORT_TIMEOUT_MS),
       });
     } catch {
       return { kind: "retry" };
     }
-    if (res.status === 429 || res.status >= 500) return { kind: "retry" };
+    if (res.status === 429) {
+      const afterMs = retryAfterMs(res.headers.get("retry-after"));
+      return afterMs === undefined ? { kind: "retry" } : { kind: "retry", afterMs };
+    }
+    if (res.status >= 500) return { kind: "retry" };
     if (res.ok) {
       const parsed = OverlayAiringsRecorded.safeParse(await res.json().catch(() => null));
       return { kind: "recorded", recorded: parsed.success ? parsed.data : null };
@@ -214,7 +248,9 @@ export function createAiringReporter(deps: { transport: AiringTransport; now: ()
     timer = null;
   };
   const run = (event: AiringReportEvent) => {
-    if (stopped) return;
+    // A stopped reporter takes one thing: a report that can go out AT ONCE (no request in flight, no backoff pending) — the
+    // unmounting page's last word. Its answer, a timer, anything else after stop changes nothing.
+    if (stopped && !(event.kind === "report" && state.sending === null && state.retryAtMs === null)) return;
     clear();
     const at = deps.now();
     const step = nextAiringReport(state, event, at);
@@ -226,7 +262,9 @@ export function createAiringReporter(deps: { transport: AiringTransport; now: ()
         () => run({ kind: "answer", answer: { kind: "retry" } }),
       );
     }
-    if (step.wakeAtMs !== null) timer = setTimeout(() => run({ kind: "timer" }), Math.max(0, step.wakeAtMs - at));
+    // A stopped reporter arms nothing: its one allowed send (above) is idle, so it asks for no wake — and if that ever changes
+    // the page still gets no timer after it has gone.
+    if (step.wakeAtMs !== null && !stopped) timer = setTimeout(() => run({ kind: "timer" }), Math.max(0, step.wakeAtMs - at));
   };
   return {
     report: (item) => run({ kind: "report", item }),

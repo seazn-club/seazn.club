@@ -1,11 +1,13 @@
 // The live module's adapter, through the real hook on fake timers with a fake realtime channel and a fake read. The
 // title strings are the phone's contract and are typed here as literals.
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { OVERLAY_TITLE_HOLD_MS } from "@/lib/overlay-title";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { ChannelEvents, ReadOverlay } from "../overlay-live-transport";
 import { useOverlayLive, type OverlayLiveDeps } from "../use-overlay-live";
+import type { TitleChannel } from "../overlay-title-queue";
 
 const NOW = 1_700_000_000_000;
 
@@ -46,6 +48,58 @@ function mount(deps: Partial<OverlayLiveDeps>) {
   return { ...island, health: () => seen()["data-health"], seq: () => seen()["data-seq"] };
 }
 const settle = () => vi.advanceTimersByTimeAsync(0);
+
+// M3 (T4b review): the 250 ms title hold ran on `Date.now()`, a wall clock. A clock stepped BACK (a sync, a manual change, a phone
+// that wakes with a corrected time) while a word waits made the queue believe its hold had an hour to run. `performance.now()`
+// never steps. The hook's DEFAULT clock is the thing under test, so no `now` override is passed.
+describe("the title queue's default clock", () => {
+  /** Hands the hook's own title channel out through an effect (a render writing to a prop is what `react-hooks/immutability` refuses). */
+  function TitlesProbe({ deps, onTitles }: { deps: Partial<OverlayLiveDeps>; onTitles: (t: TitleChannel) => void }) {
+    const live = useOverlayLive({ fixtureId: "f1", overlayKey: "k1", host: "phone", seedLastSeq: null }, deps);
+    useEffect(() => {
+      onTitles(live.titles);
+    }, [live.titles, onTitles]);
+    return <i />;
+  }
+
+  it("M3: a wall clock stepped back an hour while a card word waits out its hold does not stall it (a monotonic clock drives the hold)", async () => {
+    const f = fakes();
+    const out: { titles?: TitleChannel } = {};
+    renderIsland<{ deps: Partial<OverlayLiveDeps>; onTitles: (t: TitleChannel) => void }>(TitlesProbe, {
+      deps: f.deps,
+      onTitles: (t) => {
+        out.titles = t;
+      },
+    });
+    await settle();
+    const titles = out.titles!;
+    titles.health("seazn-overlay:ready", false);
+    titles.cardOn("scene:starting:1");
+    expect(f.titles, "premise: ready written, the card word waits behind its hold").toEqual(["seazn-overlay:ready"]);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await vi.advanceTimersByTimeAsync(OVERLAY_TITLE_HOLD_MS);
+    expect(f.titles, "the word is written when its hold is out, whatever the wall clock did").toEqual(["seazn-overlay:ready", "seazn-overlay:card-on:scene:starting:1"]);
+  });
+
+  it("M3 (the other direction): a wall clock stepped FORWARD an hour does not cut the hold short", async () => {
+    const f = fakes();
+    const out: { titles?: TitleChannel } = {};
+    renderIsland<{ deps: Partial<OverlayLiveDeps>; onTitles: (t: TitleChannel) => void }>(TitlesProbe, {
+      deps: f.deps,
+      onTitles: (t) => {
+        out.titles = t;
+      },
+    });
+    await settle();
+    const titles = out.titles!;
+    titles.health("seazn-overlay:ready", false);
+    vi.setSystemTime(Date.now() + 3_600_000); // an hour later by the wall, no time at all by the monotonic clock
+    titles.cardOn("scene:starting:1");
+    expect(f.titles, "still inside ready's hold: the card word waits").toEqual(["seazn-overlay:ready"]);
+    await vi.advanceTimersByTimeAsync(OVERLAY_TITLE_HOLD_MS);
+    expect(f.titles).toEqual(["seazn-overlay:ready", "seazn-overlay:card-on:scene:starting:1"]);
+  });
+});
 
 describe("useOverlayLive", () => {
   it("reads once on mount", async () => {

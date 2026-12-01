@@ -20,6 +20,8 @@ import en from "@/dictionaries/en/public.json";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { SponsorCarousel, carouselMemoryStore } from "../sponsor-card";
 import { phoneSink } from "../sponsor-airing-sink";
+import { OVERLAY_TITLE_HOLD_MS } from "@/lib/overlay-title";
+import { initialHealth, nextHealth } from "../live/overlay-health";
 import { createTitleChannel } from "../live/overlay-title-queue";
 import { createAiringReporter, fetchAiringTransport } from "../live/overlay-airing-report";
 import type { ChannelEvents, OverlayLiveTarget } from "../live/overlay-live-transport";
@@ -113,7 +115,8 @@ export interface PhoneRig {
 }
 
 export interface RigOptions {
-  host: "phone" | "compositor";
+  /** `browser` is an OBS / YoloBox source: no `host` prop, but the organiser's key rides its url all the same. */
+  host: "phone" | "compositor" | "browser";
   key?: string;
   fixtureId?: string;
   sportKey?: string;
@@ -141,13 +144,23 @@ function stubAiringFetch(requests: Request[], answer?: (req: Request) => { statu
   });
 }
 
+/** Stage A's first word, as `nextHealth` writes it for the first draw — never typed (the page's `ready`). */
+export const READY_WORD = nextHealth(initialHealth(0), { kind: "drawn" }).title!;
+
 export interface CarouselRig {
   titles: { at: number; title: string }[];
   requests: Request[];
   items: () => Record<string, unknown>[];
   advance: (ms: number) => Promise<void>;
-  /** The scene leaves (the carousel unmounts): a showing on air ran short. */
+  /** The page's first draw: `ready` goes to the title queue, as the live module's `nextHealth` word would (a no-op to call
+   *  twice is NOT promised; call it once, on a rig made with `ready: "later"`). */
+  ready: () => void;
+  /** The scene leaves (the carousel unmounts) while the page stays: a showing on air ran short. */
   leave: () => void;
+  /** The WHOLE PAGE unmounts, in React's order: a deleted tree runs a parent's passive cleanups BEFORE its children's
+   *  (`commitPassiveUnmountEffectsInsideOfDeletedTree_begin`), so the stage's own `reporter.stop()` and `titles.stop()` run
+   *  first and the carousel's cut-short `end` arrives at a reporter that is already stopped. */
+  unmountPage: () => void;
 }
 
 /**
@@ -155,8 +168,19 @@ export interface CarouselRig {
  * harness does not expand, so its effects never run under a stage render. Everything around it is the page's own — the
  * reporter and the title channel are built as `core/overlay-core.tsx` builds them (same factories, same transport) and the
  * sink is the REAL `phoneSink` over them.
+ *
+ * `ready` (default "before"): the page is already ready — `ready` written and its hold run out — when the scene comes up,
+ * so the first showing's card word is written at once, as on a page that joined before its carousel. "later" is the page as
+ * it loads: the Starting-soon carousel renders from the server, so its first showing starts BEFORE the first read, and its
+ * card word waits behind `ready` (T4b review I1); the test calls `rig.ready()` when the first read lands.
  */
-export function carouselRig(opts: { key: string; fixtureId: string; cards: readonly SponsorCard[]; scene: string }): CarouselRig {
+export function carouselRig(opts: {
+  key: string;
+  fixtureId: string;
+  cards: readonly SponsorCard[];
+  scene: string;
+  ready?: "before" | "later";
+}): CarouselRig {
   const titles: CarouselRig["titles"] = [];
   const requests: Request[] = [];
   stubAiringFetch(requests);
@@ -164,6 +188,11 @@ export function carouselRig(opts: { key: string; fixtureId: string; cards: reado
   const reporter = createAiringReporter({ transport: fetchAiringTransport({ fixtureId: opts.fixtureId, key: opts.key }), now: () => Date.now() });
   reporter.start();
   const sink = phoneSink({ report: reporter.report, titles: channel });
+  const ready = () => channel.health(READY_WORD, false);
+  if ((opts.ready ?? "before") === "before") {
+    ready();
+    vi.advanceTimersByTime(OVERLAY_TITLE_HOLD_MS); // ready's hold is over: the queue is idle when the scene mounts
+  }
   const island = renderIsland<Parameters<typeof SponsorCarousel>[0]>(SponsorCarousel, {
     cards: opts.cards,
     scene: opts.scene,
@@ -178,9 +207,15 @@ export function carouselRig(opts: { key: string; fixtureId: string; cards: reado
     advance: async (ms) => {
       await vi.advanceTimersByTimeAsync(ms);
     },
+    ready,
     leave: () => {
       island.unmount();
       channel.stop();
+    },
+    unmountPage: () => {
+      reporter.stop();
+      channel.stop();
+      island.unmount();
     },
   };
 }
@@ -206,8 +241,8 @@ export function phoneRig(opts: RigOptions): PhoneRig {
     startLabel: null,
     dict,
     decidedTemplates: decidedOutcomeTemplates((k) => k),
-    host: opts.host,
-    ...(opts.host === "phone" ? { overlayKey: opts.key ?? "PHONE-KEY" } : {}),
+    ...(opts.host === "browser" ? {} : { host: opts.host }),
+    ...(opts.host === "phone" || opts.host === "browser" ? { overlayKey: opts.key ?? "PHONE-KEY" } : {}),
     liveDeps: {
       // The channel does nothing by itself: it joins, hears and leaves when the test says, so a page can go stale.
       connect: async (_t: OverlayLiveTarget, on: ChannelEvents) => {

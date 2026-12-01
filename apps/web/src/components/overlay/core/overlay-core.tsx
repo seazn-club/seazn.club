@@ -162,20 +162,30 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // phone's door key) and writes the card word through the page's one title queue; it needs both that queue (only
   // `PhoneOverlayStage` passes one) and the key. A browser source (OBS), a preview and a static render get no sink: they
   // rotate and report nothing, as before.
-  const phoneKey = props.host === "phone" && titles !== undefined && props.overlayKey ? props.overlayKey : null;
-  const [reporter] = useState(() =>
-    phoneKey === null
-      ? null
-      : createAiringReporter({ transport: fetchAiringTransport({ fixtureId: props.fixtureId, key: phoneKey }), now: () => Date.now() }),
+  //
+  // ONE guard decides it, and its two halves are each a fact the other cannot stand in for: the stage owns a title channel (only
+  // `PhoneOverlayStage` passes one: it IS the phone's stage, so a `host` check beside it was the same fact twice) and the page
+  // holds the phone's door key. The reporter and the channel are made together, so the sink never has one without the other.
+  const [phone] = useState(() =>
+    titles !== undefined && props.overlayKey
+      ? {
+          titles,
+          // A monotonic clock (T4b review M3): the backoff is a duration, and a wall clock that steps back would park a retry.
+          reporter: createAiringReporter({
+            transport: fetchAiringTransport({ fixtureId: props.fixtureId, key: props.overlayKey }),
+            now: () => performance.now(),
+          }),
+        }
+      : null,
   );
   useEffect(() => {
-    if (reporter === null) return;
-    reporter.start();
-    return () => reporter.stop();
-  }, [reporter]);
+    if (phone === null) return;
+    phone.reporter.start();
+    return () => phone.reporter.stop();
+  }, [phone]);
   const sink = useMemo(
-    () => (compositor ? consoleSink() : reporter !== null && titles !== undefined ? phoneSink({ report: reporter.report, titles }) : null),
-    [compositor, reporter, titles],
+    () => (compositor ? consoleSink() : phone !== null ? phoneSink({ report: phone.reporter.report, titles: phone.titles }) : null),
+    [compositor, phone],
   );
   // R2005 change 6: the programme phase — loopback first, fallback B off the newest RECEIVED snapshot (the phase is
   // the compositor's now, so it never waits out the score's presentation delay). No request without the host.

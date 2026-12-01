@@ -3,9 +3,11 @@
 //
 // `sponsor-airtime.spec.ts` posts the page's showings itself (its own `sponsorLine` builder, a fixture on the producer's
 // end). This spec opens the page and posts nothing: it is the producer. Three things are read off a served page:
-//   - its TITLE: every `document.title` the page held, recorded in the page by a 25 ms sampler (the queue holds each word
-//     250 ms, so none is missed): the card words the phone reads, `card-on:<momentId>` at a showing's start and
-//     `card-off:<momentId>` at its end;
+//   - its TITLE: every `document.title` the page held, with the time it took it, recorded in the page by a MutationObserver
+//     (a sampler would blur a 250 ms hold by its own period, and a title rewritten within a tick would hide): the card words
+//     the phone reads, `card-on:<momentId>` at a showing's start and `card-off:<momentId>` at its end. THE FIRST SHOWING's
+//     word must be held its whole 250 ms (T4b review I1: Next rewrote `document.title` with the route's metadata 15-56 ms
+//     after the first word, so the phone never read it — 8 loads of 8);
 //   - its REQUESTS: the page's own `POST …/overlay/airings`, answered by the real route;
 //   - the DATABASE: `sponsor_airings` rows the real adapter and writer wrote from them, and the phone's proof for a card
 //     keyed on the id the TITLE carried, through the real proof route.
@@ -24,7 +26,7 @@ import { expect, test } from "@playwright/test";
 import { apiJson, withDb } from "./helpers";
 import { seedOrgWithFixture } from "./helpers/airtime-rig";
 import { fakeCapturePhone, newPhoneRequest, QR_KEYS, type CaptureQr } from "./helpers/fake-capture-phone";
-import { CaptureOverlayTitle, OVERLAY_TITLE_PREFIX } from "../src/lib/overlay-title";
+import { CaptureOverlayTitle, OVERLAY_TITLE_HOLD_MS, OVERLAY_TITLE_PREFIX } from "../src/lib/overlay-title";
 import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
 import { sceneOfMomentId } from "../src/lib/sponsor-moment-id";
 import { SCENE_CAROUSEL_MS } from "../src/lib/sponsor-plan";
@@ -35,6 +37,11 @@ const MIN = 60_000;
 /** The page loads, joins and mounts its carousel; then one whole showing; then the report queue's flush and a margin. */
 const LOAD_MS = 45_000;
 const SHOWING_BUDGET_MS = LOAD_MS + SCENE_CAROUSEL_MS + 30_000;
+
+/** A title the page held, and when it took it (`performance.now()` in the page). */
+type TitleAt = { t: number; title: string };
+/** A timer may fire a hair before the page's own clock reads the hold out; nothing near the 15-56 ms of the defect. */
+const HOLD_SLACK_MS = 10;
 
 type Airing = { moment_id: string; writer: string; source: string; break_kind: string | null; sponsor_id: string | null; ended_at: Date | null; cut_short: boolean };
 
@@ -92,16 +99,19 @@ test("the phone's overlay page, served, writes card-on and card-off into its tit
     const dial = await apiJson(page.request, `/api/v1/orgs/${rig.orgId}/sponsor-stream-settings`, "PUT", { competitionId: null, enabled: true, frequency: "busy" });
     expect(dial.status, "the dial on").toBe(200);
 
-    // THE PAGE: the phone's overlay url, opened cookie-less as the phone's WebView would. Its titles are sampled in the page;
-    // its airing requests are watched at the browser's network.
+    // THE PAGE: the phone's overlay url, opened cookie-less as the phone's WebView would. Its titles are recorded in the page
+    // (every change, with its time); its airing requests are watched at the browser's network.
     const overlay = await pageCtx.newPage();
     await overlay.addInitScript(() => {
-      const seen: string[] = [];
-      (window as unknown as { __titles: string[] }).__titles = seen;
-      setInterval(() => {
-        const t = document.title;
-        if (seen[seen.length - 1] !== t) seen.push(t);
-      }, 25);
+      const seen: { t: number; title: string }[] = [];
+      (window as unknown as { __titles: { t: number; title: string }[] }).__titles = seen;
+      const note = () => {
+        const title = document.title;
+        if (title !== "" && seen[seen.length - 1]?.title !== title) seen.push({ t: performance.now(), title });
+      };
+      // The document, subtree: the <title> element is created, replaced and re-texted by Next as well as by the page's writer.
+      new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true });
+      note();
     });
     const airingPosts: { status: number; body: unknown; auth: string | undefined }[] = [];
     overlay.on("response", async (res) => {
@@ -115,7 +125,8 @@ test("the phone's overlay page, served, writes card-on and card-off into its tit
     const opened = await overlay.goto(`/overlay/fixtures/${rig.fixtureId}?host=phone&${OVERLAY_KEY_PARAM}=${encodeURIComponent(key!)}`, { waitUntil: "domcontentloaded", timeout: LOAD_MS });
     expect(opened?.status(), "the phone door opens the page").toBe(200);
     await expect(overlay.getByTestId("ovl-root"), "the phone's page drew").toHaveCount(1, { timeout: LOAD_MS });
-    const titles = () => overlay.evaluate(() => (window as unknown as { __titles: string[] }).__titles);
+    const timeline = (): Promise<TitleAt[]> => overlay.evaluate(() => (window as unknown as { __titles: { t: number; title: string }[] }).__titles.slice());
+    const titles = async () => (await timeline()).map((x) => x.title);
 
     // THE WRITER: the page's first showing closes (one whole showing later) and its row is in the database, written by the phone.
     const closed = async (): Promise<Airing[]> =>
@@ -133,27 +144,53 @@ test("the phone's overlay page, served, writes card-on and card-off into its tit
     expect(first, "the row the page's own report wrote").toMatchObject({ writer: "phone", source: "scene", break_kind: null, sponsor_id: sponsorId, cut_short: false });
     expect(SPONSOR_CAROUSEL_SCENES, "the id is a carousel scene's").toContain(sceneOfMomentId(first.moment_id));
 
-    // THE TITLE: the words the phone reads carry the SAME id, on first and off after it.
+    // THE TITLE: the words the phone reads carry the SAME id: the showing's `card-on`, then its end. The end the phone reads is the
+    // showing's own `card-off` OR, when the next showing follows at once, that showing's `card-on`: the carousel rolls straight into its next card and
+    // the first showing's end lands on the page's 10 s `alive` tick, whose word holds the title 250 ms, so the queue's one pending
+    // card slot takes the next `card-on` over the unsent `card-off` ("a card-on closes whatever card is still open on the phone, so a
+    // replaced card-off costs nothing", `overlay-title-queue.ts`, capture spec §6.3). Measured 2026-12-01: 2 of 5 loads. So the end
+    // is whichever of the two comes first after the card-on.
     const on = `${OVERLAY_TITLE_PREFIX}card-on:${first.moment_id}`;
     const off = `${OVERLAY_TITLE_PREFIX}card-off:${first.moment_id}`;
-    await expect.poll(async () => (await titles()).includes(off), { message: "card-off for the closed showing was written", timeout: 15_000 }).toBe(true);
-    const seen = await titles();
-    expect(seen.indexOf(on), "card-on is in the title").toBeGreaterThanOrEqual(0);
-    expect(seen.indexOf(off), "card-off comes after card-on").toBeGreaterThan(seen.indexOf(on));
-    expect(seen.length, "anti-vacuity: the sampler saw the page's words").toBeGreaterThan(1);
-    // Every title the page held is a word of the contract, or the page's OWN title (`seen[0]`: the metadata Next renders, which
-    // also writes it back once at load, over a first word — the phone reads only the contract's, `seazn-overlay:`-prefixed).
-    const own = seen[0]!;
-    expect(own.startsWith(OVERLAY_TITLE_PREFIX), "the first title the sampler saw is the page's own").toBe(false);
-    const words = seen.filter((t) => t !== own);
+    const ends = (ws: readonly string[], from: number): number => ws.findIndex((t, i) => i > from && (t === off || (t.startsWith(`${OVERLAY_TITLE_PREFIX}card-on:`) && t !== on)));
+    const endedOnPhone = async (): Promise<boolean> => {
+      const ws = await titles();
+      const at = ws.indexOf(on);
+      return at >= 0 && ends(ws, at) > at;
+    };
+    try {
+      await expect.poll(endedOnPhone, { message: "the closed showing's end reached the title (its card-off, or the next card-on)", timeout: 15_000 }).toBe(true);
+    } catch (err) {
+      // The title the page held and when, so a red names the broken half (a card word never written, or written and overwritten).
+      throw new Error(`${(err as Error).message}\n  wanted: ${on}, then ${off} or a later card-on\n  timeline: ${JSON.stringify(await timeline())}\n  first row: ${JSON.stringify(first)}`);
+    }
+    const seen = await timeline();
+    const words = seen.map((x) => x.title);
+    expect(words.length, "anti-vacuity: the recorder saw the page's words").toBeGreaterThan(1);
+    const onAt = words.indexOf(on);
+    expect(onAt, `the FIRST showing's card-on is in the title: ${JSON.stringify(words)}`).toBeGreaterThanOrEqual(0);
+    expect(ends(words, onAt), "the showing's end comes after its card-on").toBeGreaterThan(onAt);
+    // I1: the first showing's word held its WHOLE hold — what the phone's read cadence is promised. The next title is the one that
+    // replaced it, so the difference of their times is how long the phone could read it.
+    const heldMs = seen[onAt + 1]!.t - seen[onAt]!.t;
+    expect(heldMs, `the first card-on was held ${heldMs.toFixed(0)} ms of ${OVERLAY_TITLE_HOLD_MS}: ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(OVERLAY_TITLE_HOLD_MS - HOLD_SLACK_MS);
+    // Once the page has written its first card word, nothing foreign follows: no metadata rewrite after it. Before it there is the
+    // page's own title (Next's, `seen[0]`) and the health words, which Next's rewrite may still overwrite (the phone re-reads those).
+    const afterFirstCard = words.slice(words.findIndex((t) => t.startsWith(`${OVERLAY_TITLE_PREFIX}card-`)));
+    expect(afterFirstCard.length, "anti-vacuity: card words were written").toBeGreaterThanOrEqual(2);
     expect(
-      words.every((t) => CaptureOverlayTitle.safeParse(t).success),
-      `every other title the page held is the contract's: ${JSON.stringify(seen)}`,
+      afterFirstCard.every((t) => CaptureOverlayTitle.safeParse(t).success),
+      `from the first card word on, every title the page held is the contract's: ${JSON.stringify(words)}`,
     ).toBe(true);
-    expect(words.filter((t) => t.startsWith(`${OVERLAY_TITLE_PREFIX}card-on:`)).length, "anti-vacuity: the page wrote card words").toBeGreaterThanOrEqual(1);
-    // Steady state: after the load, each card word replaced the one before directly (a showing's on, then its off, then the next on).
-    const afterLoad = seen.slice(seen.indexOf(off));
-    expect(afterLoad.every((t) => t !== own), `no reset of the title once the page has loaded: ${JSON.stringify(afterLoad)}`).toBe(true);
+    expect(afterFirstCard.indexOf(on), "the first card word written is the first showing's card-on").toBe(0);
+    // Every card word of the steady state was held its hold too (a word the page replaced early would be a word the phone misses).
+    let held = 0;
+    for (let i = onAt; i + 1 < seen.length; i++) {
+      if (!CaptureOverlayTitle.safeParse(seen[i]!.title).success) continue;
+      expect(seen[i + 1]!.t - seen[i]!.t, `${seen[i]!.title} held`).toBeGreaterThanOrEqual(OVERLAY_TITLE_HOLD_MS - HOLD_SLACK_MS);
+      held++;
+    }
+    expect(held, "anti-vacuity: held words checked").toBeGreaterThanOrEqual(2);
 
     // THE REQUESTS: answered 200 with the page's key as Bearer, and nothing refused.
     expect(airingPosts.length, "anti-vacuity: the page POSTed").toBeGreaterThanOrEqual(2);
@@ -164,7 +201,7 @@ test("the phone's overlay page, served, writes card-on and card-off into its tit
     }
 
     // THE PROOF JOIN: a proof keyed on the id the TITLE carried is the one the proof route accepts for this session.
-    const card = seen.find((t) => t === on)!.slice(`${OVERLAY_TITLE_PREFIX}card-on:`.length);
+    const card = first.moment_id;
     const proof = await phoneRequest.post(`/api/v1/capture/codes/${q.code}/sponsor-proofs`, {
       headers: { Authorization: `Bearer ${q.tok}` },
       data: { sid, momentId: card, capturedAt: new Date().toISOString(), inVideoAtCapture: true, onAirMs: SCENE_CAROUSEL_MS, inVideoMs: 4_000, image: null },
