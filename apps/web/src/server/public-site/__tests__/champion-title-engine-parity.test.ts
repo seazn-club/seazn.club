@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { bracketTitle, type BracketFixture, type BracketTitle } from "@seazn/engine/competition";
 import { generateDoubleElim, generatePagePlayoff, generateSingleElim, generateStepladder, type BracketFixtureGen } from "@seazn/engine/scheduling";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import { bracketTitleOf, type ChampionFixture } from "../champion";
 
 type Outcome = "champion" | "joint" | "vacant";
@@ -44,7 +45,7 @@ function play(n: number, thirdPlace: boolean, outcome: Outcome): Played {
       outcome: null,
       is_final: isFinal,
       third_place: g.thirdPlace === true,
-      conditional: g.conditional === true,
+      ext_key: g.id,
       home_entrant_id: home ?? null,
       away_entrant_id: away ?? null,
     };
@@ -157,7 +158,7 @@ function playAny(gen: readonly BracketFixtureGen[], plan: Plan, flip: (id: strin
     const state = isFinal ? (plan.finals[g.id] ?? "champion") : "champion";
     const row: ChampionFixture = {
       id: g.id, stage_id: "ko", round_no: g.round + 1, status: "decided", outcome: null,
-      is_final: isFinal, third_place: g.thirdPlace === true, conditional: g.conditional === true,
+      is_final: isFinal, third_place: g.thirdPlace === true, ext_key: g.id,
       home_entrant_id: home ?? null, away_entrant_id: away ?? null,
     };
     const eng: BracketFixture = {
@@ -250,6 +251,7 @@ describe("parity on double elimination (the app reads the reset row as the engin
       expect(finals.length, `n=${n}: a grand final and a conditional reset`).toBe(2);
       const [gf, reset] = [finals[0]!, finals[1]!];
       expect(reset.conditional, `n=${n}: the second final is the conditional reset`).toBe(true);
+      expect(reset.id, `n=${n}: the generator's id for it is the stored key the app tells the reset by (the rows below carry it as their ext_key)`).toBe(RESET_EXT_KEY);
       // A bracket this small can leave a grand final with a side no game feeds (a losers' bye line): there is no
       // finalist pair to rule on, and the engine refuses a joint ruling there. Counted, never silently dropped.
       const probe = playAny(fixtures, { finals: {} }, () => false).rows.find((r) => r.id === gf.id)!;

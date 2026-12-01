@@ -24,6 +24,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GF1_STATES, resetOwedRB6, type Gf1State } from "../../../../../../packages/reference/src/index.ts";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import {
   BRACKET_KINDS,
   BRACKET_SETTLED,
@@ -370,8 +371,8 @@ describe("bracketChampion — the engine's rule, and the one authority for a bra
   });
 
   // W6 app PR B, Task 6 (X-CH-9 <- RB6-C2, C4, C5; X-DE-11 <- RB6-G6, G11; design section 4.2 "The public champion is a reader too"): the title
-  // reads the reset row AS STORED (`lib/reset-row.ts`: `settleReset` is its one writer), never GF1's home seat (RB6-D6). A later conditional
-  // final is no obstacle only when the row is the stored void (`not_owed`); every other form - owed, "if needed" behind a settled GF1 (a settle
+  // reads the reset row AS STORED (`lib/reset-row.ts`: `settleReset` is its one writer), never GF1's home seat (RB6-D6). A later final is no obstacle only when it is THE reset (told by its `ext_key`, as
+  // `settleReset` finds it) and the row is the stored void (`not_owed`); every other form - owed, "if needed" behind a settled GF1 (a settle
   // that was lost), a begun/held/abandoned one, a shape outside the four forms - withholds the title, and a public reader never throws.
   // Before this task the rule was "owed iff GF1's winner is not its HOME entrant", which crowned the WRONG side when the WB champion sat away.
   describe("double elimination: the grand final and the STORED form of its reset (X-CH-9, X-DE-11)", () => {
@@ -382,7 +383,7 @@ describe("bracketChampion — the engine's rule, and the one authority for a bra
     const IF_NEEDED = { status: "scheduled", outcome: null, home_entrant_id: null, away_entrant_id: null } as const;
     const OWED = { status: "scheduled", outcome: null, home_entrant_id: "lb", away_entrant_id: "wb" } as const;
     const VOID = { status: "abandoned", outcome: null, home_entrant_id: null, away_entrant_id: null } as const;
-    const reset = (form: Pick<ChampionFixture, "status" | "outcome" | "home_entrant_id" | "away_entrant_id">) => ko("gf-reset", { round_no: 8, is_final: true, conditional: true, ...form });
+    const reset = (form: Pick<ChampionFixture, "status" | "outcome" | "home_entrant_id" | "away_entrant_id">) => ko(RESET_EXT_KEY, { round_no: 8, is_final: true, ext_key: RESET_EXT_KEY, ...form });
 
     /** GF1 in each of the rulebook's states (`GF1_STATES`), with what the rulebook says the public title is (RB6-C2, C4, C5, G11). `null`: nothing to
      *  crown - GF1 is unsettled, or the reset it earned is still to be played. The WB champion is `wb`, the LB champion `lb`. */
@@ -504,9 +505,9 @@ describe("bracketChampion — the engine's rule, and the one authority for a bra
     it("X-DE-11 a hand-built reset row that OMITS its seats reads as the row it describes: an omitted seat is an empty one (ChampionFixture's seats are optional)", () => {
       // differential: an omitted seat (undefined, not null) read as SEATED would make the void line an unreadable shape and withhold GF1's crown.
       const noSeats = { status: "abandoned", outcome: null } as const;
-      expect(bracketTitleOf([gf({ ...seats(false), outcome: { winner: "wb" } }), ko("gf-reset", { round_no: 8, is_final: true, conditional: true, ...noSeats })])?.fixtureId).toBe("gf");
+      expect(bracketTitleOf([gf({ ...seats(false), outcome: { winner: "wb" } }), ko(RESET_EXT_KEY, { round_no: 8, is_final: true, ext_key: RESET_EXT_KEY, ...noSeats })])?.fixtureId).toBe("gf");
       // the positive pair: the same omission on a reset that is not a void line still withholds ("if needed" behind a settled GF1 is a lost settle)
-      expect(bracketTitleOf([gf({ ...seats(false), outcome: { winner: "wb" } }), ko("gf-reset", { round_no: 8, is_final: true, conditional: true, status: "scheduled", outcome: null })])).toBeNull();
+      expect(bracketTitleOf([gf({ ...seats(false), outcome: { winner: "wb" } }), ko(RESET_EXT_KEY, { round_no: 8, is_final: true, ext_key: RESET_EXT_KEY, status: "scheduled", outcome: null })])).toBeNull();
     });
 
     it("X-DE-11 a reset 'if needed' before GF1 withholds nothing: with GF1 itself unsettled the title is null for lack of a deciding final, and an empty bracket titles nobody", () => {
@@ -515,9 +516,19 @@ describe("bracketChampion — the engine's rule, and the one authority for a bra
       expect(bracketTitleOf([])).toBeNull();
     });
 
-    it("a reset flagged conditional is the only later final that can be passed: a later final that is NOT conditional is owed, whatever its stored shape", () => {
-      const plain = ko("late", { round_no: 8, is_final: true, ...VOID });
+    it("the reset is the only later final that can be passed: a later final under any OTHER key is owed, whatever its stored shape", () => {
+      const plain = ko("late", { round_no: 8, is_final: true, ext_key: "late", ...VOID });
       expect(bracketTitleOf([gf({ ...seats(false), outcome: { winner: "wb" } }), plain])).toBeNull();
+      expect(bracketTitleOf([gf({ ...seats(false), outcome: { winner: "wb" } }), { ...plain, ext_key: undefined }]), "no key at all is no reset").toBeNull();
+    });
+
+    it("X-DE-11 the reset is found by its KEY, as settleReset finds it - never by the `conditional` column (a row written before the column holds false)", () => {
+      // differential: a reader that told the reset by `conditional` withholds the legacy row below (conditional false) and would crown past a flagged row under another key.
+      const wbWon = gf({ ...seats(false), outcome: { winner: "wb" } });
+      const legacy = { ...reset(VOID), conditional: false } as ChampionFixture;
+      expect(bracketTitleOf([wbWon, legacy])?.fixtureId, "the legacy void line is still the reset").toBe("gf");
+      const flaggedOtherKey = { ...ko("late", { round_no: 8, is_final: true, ext_key: "late", ...VOID }), conditional: true } as ChampionFixture;
+      expect(bracketTitleOf([wbWon, flaggedOtherKey]), "a `conditional` flag under another key is not the reset").toBeNull();
     });
   });
 
@@ -540,7 +551,7 @@ describe("bracketChampion — the engine's rule, and the one authority for a bra
     ).toEqual({ fixtureId: "final", winner: "champ" });
   });
 
-  it("a later final that is NOT conditional is always owed — an earlier decided final cannot crown past it", () => {
+  it("a later final that is not the reset is always owed — an earlier decided final cannot crown past it", () => {
     expect(
       bracketChampion([
         ko("first", { round_no: 1, is_final: true, home_entrant_id: "w", outcome: { winner: "w" } }),
@@ -614,7 +625,7 @@ describe("bracketTitleOf — champion, joint winners, vacant (X-CH-1, X-CH-3)", 
   it("a vacant first grand final with its conditional reset still scheduled: the title is WITHHELD (the reset cannot be proven unnecessary)", () => {
     // DE: a double-walkover grand final has no winner, so a later CONDITIONAL reset is not provably unnecessary → withheld.
     const gf = ko("gf", { round_no: 4, is_final: true, home_entrant_id: "wb", away_entrant_id: "lb", status: "forfeited", outcome: { kind: "double_walkover" } });
-    const reset = ko("reset", { round_no: 5, is_final: true, conditional: true, status: "scheduled" });
+    const reset = ko(RESET_EXT_KEY, { round_no: 5, is_final: true, ext_key: RESET_EXT_KEY, status: "scheduled" });
     expect(bracketTitleOf([gf, reset])).toBeNull();
   });
 

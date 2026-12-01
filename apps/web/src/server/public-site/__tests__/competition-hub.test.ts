@@ -17,6 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { byeAward } from "@/lib/fixture-bye";
 import { FIXTURE_STATUSES } from "@/lib/fixture-status";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import { CAMERA_POLICIES } from "@/lib/camera-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -2801,6 +2802,7 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
     d("gf-reset", "GF", 4, 1, {
       is_final: true,
       conditional: true,
+      ext_key: RESET_EXT_KEY,
       home_entrant_id: "e2",
       away_entrant_id: "e1",
       ...reset,

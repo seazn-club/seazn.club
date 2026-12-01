@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { appendScoreEvent, call, check, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { appendScoreEvent, call, check, html, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 // The reference's dead-seat table, written FROM THE RULEBOOK (RB6-B1..B3, E6) by a separate hand: every expected dead line below is its answer,
 // never what the app stored. `LB a.b` is the stored `ext_key` `lb-r{a-1}-i{b-1}` (plan, "The rules stated once").
 import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-seats.ts";
@@ -58,9 +58,9 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * played and its winner is the public champion); the winners' champion wins GF1 and the reset is NOT owed (the stored void line - abandoned, no
  * outcome, no seat - and Complete ends the stage on GF1's winner).
  *
- * T6 of app PR B (X-CH-9, X-DE-11): the PUBLIC HUB crowns off the stored reset row, never GF1's seat order. The same two fours: the hub's knockout view
- * (`GET .../competitions/:slug/hub`) holds no champion while the earned reset is still to be played, crowns the reset's own fixture once it is played, and
- * crowns GF1 where the reset is the stored void line. The expected fixture ids are the stored finals' own ids (found by ext_key), never a reading of GF1.
+ * T6 of app PR B (X-CH-9, X-DE-11): the LIVE division page's title banner follows the stored reset row, not GF1's seat order. Two fours with the reset on and GF1 unplayed, taken
+ * through the real Withdraw door: both finalists out -> the page says the title is vacant; the winners' champion out -> the page crowns the losers' champion (the AWAY seat, the
+ * walkover's winner). The expected champion is the losers' champion found by identity before the withdrawal, never read off the page.
  *
  * Badminton only, on purpose: a bracket's dead seats, reconcile and late entry read no sport field (the generator and the reference are keyed on
  * the field size), and the one sport-dependent write, the scorer's result, is the same `core.start` + game summaries for every line here. The
@@ -727,7 +727,9 @@ export async function w6DoubleElimASuite(): Promise<void> {
   // ─── Checks 17 and 18 (app B T5; X-DE-11, X-DE-12; RB6-G6, G7, G11): the reset is played only when the losers' champion wins GF1 ─────────────────
   // A four with the reset on. Every line but the grand final and the reset is won by the home side; GF1 is won by the side the case asks for, found by
   // identity: the winners' champion is the winner of the highest winners'-lane line, the losers' champion the winner of the highest losers'-lane line.
-  async function resetRun(label: string, losersChampionWins: boolean) {
+  /** A public four with the reset on, started, every line before the grand final won by the home side: the two finalists are found by identity (the winners' champion
+   *  is the winner of the highest winners'-lane line, the losers' champion of the highest losers'-lane line), never by which seat is home. GF1 is not yet scored. */
+  async function toGrandFinal(label: string) {
     const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[];
     const org = orgs.find((o) => o.id === orgId);
     const comp = v1data<{ id: string; slug: string } | undefined>(
@@ -760,6 +762,10 @@ export async function w6DoubleElimASuite(): Promise<void> {
     const wbChampion = winnerOf(laneFinal("wb-"));
     const lbChampion = winnerOf(laneFinal("lb-"));
     const gf = before.find((f) => f.ext_key === "gf");
+    return { org, comp, div, stageId, started, lines, wbChampion, lbChampion, gf };
+  }
+  async function resetRun(label: string, losersChampionWins: boolean) {
+    const { org, comp, div, stageId, started, lines, wbChampion, lbChampion, gf } = await toGrandFinal(label);
     // GF1 is won by the side the case asks for: the home seat's own win is `homeWins`; otherwise the away side wins it.
     const wanted = losersChampionWins ? lbChampion : wbChampion;
     const gfScored = gf === undefined ? false : await (async () => {
@@ -781,20 +787,6 @@ export async function w6DoubleElimASuite(): Promise<void> {
     return pub?.standings?.find((s) => s.stage_id === r.stageId)?.rows ?? [];
   };
 
-  /** The hub's knockout champion fixture id for the run's stage: undefined when the hub has no such view, null while nobody is crowned. */
-  const hubChampion = async (r: Awaited<ReturnType<typeof resetRun>>): Promise<string | null | undefined> => {
-    const hub = v1data<{ knockouts?: { stageId: string; championFixtureId: string | null }[] } | undefined>(
-      await v1(newSession(), `/api/v1/public/orgs/${r.org?.slug}/competitions/${r.comp?.slug}/hub`),
-    );
-    return hub?.knockouts?.find((k) => k.stageId === r.stageId)?.championFixtureId;
-  };
-  // App B T6: what the hub read at each moment, judged in check 19 against the stored finals' ids.
-  let hubOwedBefore: string | null | undefined;
-  let hubOwedAfter: string | null | undefined;
-  let owedResetId = "";
-  let hubVoid: string | null | undefined;
-  let voidGfId = "";
-
   // Check 17: the losers' champion wins GF1. Expected: the reset is owed - scheduled, both finalists seated (the two champions), the stage still
   // active, and Complete answered not-completed; the reset is played (home wins), Complete then completes, and the public standings rank its winner 1st.
   {
@@ -803,10 +795,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
     const owedOk =
       r.started.status === 200 && r.gfScored && r.reset?.status === "scheduled" && JSON.stringify(seated) === JSON.stringify([r.lbChampion, r.wbChampion].sort()) &&
       r.completeAsk?.completed === false;
-    hubOwedBefore = await hubChampion(r);
-    owedResetId = r.reset?.id ?? "";
     const played = r.reset === undefined ? false : await homeWins(r.reset.id);
-    hubOwedAfter = await hubChampion(r);
     const done = await v1(owner, `/api/v1/stages/${r.stageId}/complete`, "POST");
     const resetAfter = (await r.lines()).find((f) => f.ext_key === "gf-reset");
     const champion = (resetAfter?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
@@ -827,8 +816,6 @@ export async function w6DoubleElimASuite(): Promise<void> {
     const r = await resetRun("Reset not earned", false);
     const table = await publicRows(r);
     const gf = (await r.lines()).find((f) => f.ext_key === "gf");
-    voidGfId = gf?.id ?? "";
-    hubVoid = await hubChampion(r);
     const gfWinner = (gf?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
     const ok =
       r.started.status === 200 && r.gfScored && gfWinner === r.wbChampion && r.reset?.status === "abandoned" && r.reset.outcome == null &&
@@ -841,15 +828,52 @@ export async function w6DoubleElimASuite(): Promise<void> {
     );
   }
 
-  // Check 19 (app B T6; X-CH-9, X-DE-11): the public hub reads the stored reset row. Where the losers' champion took GF1 the hub crowns nobody until the earned
-  // reset is played, then crowns the RESET's fixture; where the winners' champion took it the reset is the void line and the hub crowns GF1's fixture.
-  w6Check(
-    "w6 X-CH-9: the public hub crowns nobody while the earned reset is unplayed, the reset's fixture once it is played, and GF1's fixture behind a void reset" +
-      (hubOwedBefore === null && hubOwedAfter === owedResetId && hubVoid === voidGfId && owedResetId !== "" && voidGfId !== ""
-        ? ""
-        : ` — owed before ${JSON.stringify(hubOwedBefore)}, owed after ${JSON.stringify(hubOwedAfter)} (reset ${owedResetId}), void ${JSON.stringify(hubVoid)} (gf ${voidGfId})`),
-    hubOwedBefore === null && hubOwedAfter === owedResetId && hubVoid === voidGfId && owedResetId !== "" && voidGfId !== "",
-  );
+  // Check 19 (app B T6; X-CH-9, X-DE-11): the LIVE division page's title banner (`divisionTitle` over `getPublicDivision`'s fixtures, which still carry the stored void
+  // reset - the surface that read the reset off GF1's seats) follows the stored reset row. Two shapes the old reading got wrong, both brought about through the real
+  // Withdraw door on a four with the reset on, GF1 unplayed: (a) BOTH finalists withdraw - GF1 is the stored double walkover, the reset behind it the void line, and the page
+  // says the title is vacant (it withheld the banner: a vacant GF1 has no winner, so the void reset read as owed); (b) the WINNERS' champion withdraws - GF1 is awarded to the
+  // losers' champion (the AWAY seat), and the page crowns them (it withheld the banner: the winner is not GF1's home entrant, so the void reset read as owed). The
+  // expected champion is the losers' champion found by identity before the withdrawal, never read off the page. A fresh division is read once, in its final state
+  // (a page read is cached), polled for a bounded 10 s as `hubKnockout` does.
+  {
+    const livePage = async (r: Awaited<ReturnType<typeof toGrandFinal>>, ready: (body: string) => boolean) => {
+      let page = await html(newSession(), `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}`);
+      for (let tries = 0; tries < 20 && page.status === 200 && !ready(page.body); tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        page = await html(newSession(), `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}`);
+      }
+      return page;
+    };
+    const nameOf = async (r: Awaited<ReturnType<typeof toGrandFinal>>, entrantId: string) =>
+      (v1data<{ id: string; display_name: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${r.div?.id}/entrants`)) ?? []).find((e) => e.id === entrantId)?.display_name ?? "";
+    const VACANT = 'data-testid="division-title-vacant"';
+    const CHAMPION = 'data-testid="division-title-champion"';
+    /** The banner's own markup (its name sits inside it), never a name that happens to appear elsewhere on the page. */
+    const bannerOf = (body: string) => (body.indexOf(CHAMPION) < 0 ? "" : body.slice(body.indexOf(CHAMPION), body.indexOf(CHAMPION) + 1200));
+
+    const both = await toGrandFinal("Title vacant");
+    const bothOut = [await v1(owner, `/api/v1/entrants/${both.wbChampion}/withdraw`, "POST"), await v1(owner, `/api/v1/entrants/${both.lbChampion}/withdraw`, "POST")];
+    const gfBoth = (await both.lines()).find((f) => f.ext_key === "gf");
+    const resetBoth = (await both.lines()).find((f) => f.ext_key === "gf-reset");
+    const vacantPage = await livePage(both, (b) => b.includes(VACANT));
+
+    const one = await toGrandFinal("Title walkover");
+    const oneOut = await v1(owner, `/api/v1/entrants/${one.wbChampion}/withdraw`, "POST");
+    const lbName = await nameOf(one, one.lbChampion);
+    const wbName = await nameOf(one, one.wbChampion);
+    const walkoverPage = await livePage(one, (b) => b.includes(CHAMPION));
+
+    const ok =
+      both.started.status === 200 && bothOut.every((x) => x.status === 200) && gfBoth?.status === "forfeited" && resetBoth?.status === "abandoned" &&
+      vacantPage.status === 200 && vacantPage.body.includes(VACANT) && !vacantPage.body.includes(CHAMPION) &&
+      one.started.status === 200 && oneOut.status === 200 && lbName !== "" && wbName !== "" && lbName !== wbName && walkoverPage.status === 200 &&
+      bannerOf(walkoverPage.body).includes(lbName) && !bannerOf(walkoverPage.body).includes(wbName) && !walkoverPage.body.includes(VACANT);
+    w6Check(
+      "w6 X-CH-9: the live division page says the title is vacant when both finalists withdraw before the grand final, and crowns the losers' champion when the winners' champion withdraws" +
+        (ok ? "" : ` — start ${both.started.status}/${one.started.status}, withdraws ${bothOut.map((x) => x.status).join(",")}/${oneOut.status}, gf ${gfBoth?.status}, reset ${resetBoth?.status}, vacant page ${vacantPage.status} (vacant ${vacantPage.body.includes(VACANT)}, champion ${vacantPage.body.includes(CHAMPION)}), walkover page ${walkoverPage.status} (banner names the LB champion ${bannerOf(walkoverPage.body).includes(lbName)}, the WB champion ${bannerOf(walkoverPage.body).includes(wbName)})`),
+      ok,
+    );
+  }
 
   check(`w6a: the W6 double elimination app-A suite ran its ${EXPECTED_CHECKS} checks (ran ${checked})`, checked > 0 && checked === EXPECTED_CHECKS);
 }
