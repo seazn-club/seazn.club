@@ -15,7 +15,7 @@ export const OVERLAY_AIRING_BODY_MAX_BYTES = 16_384;
 /**
  * §7.1, per-item refusal (cross-check I5): the ENVELOPE is strict — one key, an array of 1 to 16 — and each item is NOT
  * typed here. The server parses every item alone against `RelayAiring` (the compositor beat's strict item) and checks its
- * moment id; an item that fails, an unknown `style` included, is refused in `why[]` as `invalid_item` while the batch's
+ * moment id, and a start's source and break kind against that id; an item that fails, an unknown `style` included, is refused in `why[]` as `invalid_item` while the batch's
  * other items are written. So a page that knows a style the server does not yet (deploy skew) loses that card only.
  */
 export const OverlayAiringBatch = z.strictObject({
@@ -33,8 +33,8 @@ export const OverlayAiringBatch = z.strictObject({
 export type OverlayAiringBatch = z.infer<typeof OverlayAiringBatch>;
 
 /** Why one item was not recorded — the 200's `why[]` words: the writer's own words (`AiringRefusal`,
- *  server/sponsors/airings.ts — tsc holds the two lists equal) and the route's `invalid_item` (the item failed its parse or
- *  names no sponsor moment). NOT the route-level refusal words (`OverlayAiringRefusalCode`); the two sets are disjoint. The
+ *  server/sponsors/airings.ts — tsc holds the two lists equal) and the route's `invalid_item` (the item failed its parse,
+ *  names no sponsor moment, or is a start whose source or break kind disagrees with its id). NOT the route-level refusal words (`OverlayAiringRefusalCode`); the two sets are disjoint. The
  *  overlay plan's T4b counts these by this name (T4 review I3). */
 export const OverlayAiringItemRefusalCode = z.enum([
   "nul_byte", "clock_skew", "foreign_fixture", "card_not_sponsor", "sponsor_gone", "foreign_sponsor", "another_card",

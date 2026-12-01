@@ -12,7 +12,7 @@
 // The transitions (TEST-STRATEGY rule 1) and where each is pinned:
 //   the session table: every active state, the terminal window and its edge, no session, another code's session, the
 //     court's code, composed (D3), a key with no paired session, another org's key ............ "the session"
-//   every declared id accepted; junk ids refused, writing nothing (D16) ........................ "ids"
+//   every declared id accepted; junk ids, and a start whose source or kind disagrees with its id (m3), refused ... "ids"
 //   the start budget: the spec's worst legitimate window, the edge, what spends, per session ... "the start budget"
 //   a second start, end before start, an undo pull, a correction, stale then fresh, an end after the close (P9), the code
 //     withdrawn mid-card, the adapter's refusals first (D9), a ONE-sponsor carousel's turns ..... "sequences"
@@ -307,6 +307,46 @@ describe.skipIf(!HAS_DB)("ids (D16, F6): every item's moment id is one the proof
     }
     expect(checked).toBe(6);
     expect(await rowsOf(s.sessionId)).toEqual([]);
+  });
+
+  // T4 review m3: a declared id is not enough — a start's `source` must agree with the id's shape (scene ⇔ a carousel id),
+  // and a break start's `breakKind` must be the kind its own id names. Otherwise a scene start on a break id marks that
+  // break's assignment aired, and a rotation start with no assignment copies any text into the row's break_kind.
+  it("a start whose source or break kind disagrees with its id is invalid_item and writes nothing (m3, counted); each coherent twin is written", async () => {
+    const p = await phoneRig();
+    const s = await liveSession(p);
+    const sponsorId = await p.sponsor("Acme");
+    const at = new Date();
+    const other = DECLARED_KINDS.find((k) => k !== OVER_END);
+    expect(other, "premise: the engine declares a second break kind").toBeDefined();
+    const breakId = sponsorMomentId(41, OVER_END);
+    const sceneId = `scene:${SCENE}:41`;
+    const refused: [string, Record<string, unknown>][] = [
+      ["a scene start on a break id", startOf({ momentId: breakId, cardId: sponsorId, source: "scene", breakKind: null, at })],
+      ["a scene start on a break id, naming its kind", startOf({ momentId: breakId, cardId: sponsorId, source: "scene", breakKind: OVER_END, at })],
+      ["a rotation start on a scene id", startOf({ momentId: sceneId, cardId: sponsorId, source: "rotation", breakKind: null, at })],
+      ["an operator start on a scene id", { ...startOf({ momentId: sceneId, cardId: sponsorId, breakKind: null, at }), source: "operator" }],
+      ["a break start naming ANOTHER declared kind", startOf({ momentId: breakId, cardId: sponsorId, breakKind: other!, at })],
+      ["a break start with no kind", startOf({ momentId: breakId, cardId: sponsorId, breakKind: null, at })],
+      ["a break start with junk text as its kind", startOf({ momentId: breakId, cardId: sponsorId, breakKind: "made up", at })],
+      ["an operator break start naming another kind", { ...startOf({ momentId: breakId, cardId: sponsorId, breakKind: other!, at }), source: "operator" }],
+    ];
+    let checked = 0;
+    for (const [what, item] of refused) {
+      expect(await recordPhoneAirings(s, [item], at), what).toEqual({ written: 0, refused: 1, why: ["invalid_item"], startsWritten: 0 });
+      checked++;
+    }
+    expect(checked).toBe(8);
+    expect(await rowsOf(s.sessionId), "none of them wrote a row").toEqual([]);
+
+    // The positive twins: the same ids with the source and kind the id names (the kind read off the id's own grammar).
+    const coherent = [
+      startOf({ momentId: breakId, cardId: sponsorId, breakKind: OVER_END, at }),
+      { ...startOf({ momentId: sponsorMomentId(42, other!), cardId: sponsorId, breakKind: other!, at }), source: "operator" },
+      startOf({ momentId: sceneId, cardId: sponsorId, source: "scene", at }),
+    ];
+    expect(await recordPhoneAirings(s, coherent, at)).toEqual({ written: 3, refused: 0, why: [], startsWritten: 3 });
+    expect((await rowsOf(s.sessionId)).map((r) => r.moment_id).sort()).toEqual([breakId, sponsorMomentId(42, other!), sceneId].sort());
   });
 });
 

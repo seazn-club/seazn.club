@@ -10,8 +10,8 @@ import "server-only";
 //    page left open after the match, a copied URL. A key that reads nothing is `unauthorized`;
 //  - the ids (plan D16): every item is parsed alone against `RelayAiring` and its moment id must be the title contract's
 //    (`CaptureOverlayMomentId`) AND one the proof route can join (`isFrameMomentId`: a declared break kind or a carousel
-//    scene), else it is refused `invalid_item` and the batch's other items are still written; those refusals come first
-//    in `why[]` (plan D9);
+//    scene), and a start's source and break kind must agree with that id (T4 review m3), else it is refused
+//    `invalid_item` and the batch's other items are still written; those refusals come first in `why[]` (plan D9);
 //  - the start budget (plan D10, R2-3): inside the write's transaction, after the writer, the session's start bucket is
 //    spent once per start the writer actually WROTE. Any spend refused throws the limiter's 429, the transaction rolls
 //    back, and nothing of the batch is written.
@@ -22,6 +22,7 @@ import "server-only";
 import { sql, type Tx } from "@/lib/db";
 import { rateLimit, type RateLimitConfig } from "@/lib/rate-limit";
 import { CaptureOverlayMomentId } from "@/lib/overlay-title";
+import { breakKindOfMomentId, sceneOfMomentId } from "@/lib/sponsor-moment-id";
 import { scoreSourceOf } from "@/lib/stream-settings";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { phoneKeyScopeFor } from "@/server/overlay/phone-overlay-key";
@@ -81,12 +82,20 @@ export async function phoneAiringSession(fixtureId: string, key: string, now: Da
   return { sessionId: s.id, orgId: s.org_id, fixtureId: s.fixture_id };
 }
 
-/** Plan D16: the item as the heartbeat's strict item, with a moment id the proof route can join — or null. */
+/** Plan D16: the item as the heartbeat's strict item, with a moment id the proof route can join — or null. A start must
+ *  also agree with its own id (T4 review m3): `source` is "scene" exactly when the id is a carousel id, and a break
+ *  start's `breakKind` is the kind its id names. Otherwise a scene start on a break id would mark that break's assignment
+ *  aired, and a rotation start with no assignment would copy any text into the row's break_kind (rule 3's fallback). */
 function airingOf(raw: unknown): RelayAiring | null {
   const parsed = RelayAiring.safeParse(raw);
   if (!parsed.success) return null;
-  const id = parsed.data.momentId;
-  return CaptureOverlayMomentId.safeParse(id).success && isFrameMomentId(id) ? parsed.data : null;
+  const item = parsed.data;
+  const id = item.momentId;
+  if (!CaptureOverlayMomentId.safeParse(id).success || !isFrameMomentId(id)) return null;
+  if (item.kind === "end") return item;
+  const sceneId = sceneOfMomentId(id) !== null;
+  if ((item.source === "scene") !== sceneId) return null;
+  return sceneId || item.breakKind === breakKindOfMomentId(id) ? item : null;
 }
 
 /**
