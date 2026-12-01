@@ -70,21 +70,13 @@ export function matchLines(ui: Dict, match: SponsorReportShowing["match"]): [str
 /** A verdict a card says out loud: every one but the compositor's (plan D12). */
 export type ShownVerdict = Exclude<AiringVerdict, "compositor">;
 
-/** OWNER QUESTION OPEN (2026-12-01): does an OPEN phone showing say its verdict while it is still being counted? Built per
- *  the plan (D12): yes - "Not proven" sits beside "Still being counted" until the picture lands. The recommendation put to
- *  the owner is no (only "Still being counted" until the showing closes): that is this constant set to false, and the test
- *  "an OPEN phone showing says its verdict as it stands" (report-view.test.tsx) flips with it. */
-export const OPEN_SHOWING_SAYS_VERDICT = true;
-
-/** The verdict a showing's card says, or null for none - the ONE place it is decided. A compositor showing says none (its
- *  frame is its proof); an open one follows `openSaysVerdict` (OPEN_SHOWING_SAYS_VERDICT unless a test asks for the other
- *  state, so both answers to the open owner question are pinned); every other phone showing says the view's word. */
-export function shownVerdict(
-  s: Pick<SponsorReportShowing, "verdict" | "onScreenMs">,
-  openSaysVerdict: boolean = OPEN_SHOWING_SAYS_VERDICT,
-): ShownVerdict | null {
+/** The verdict a showing's card says, or null for none - the ONE place it is decided, for the sponsor's report and the hub's
+ *  Showings panel alike. A compositor showing says none (its frame is its proof). An OPEN (on-air) showing says none either:
+ *  it reads only "Still being counted" until it closes, then its verdict (owner ruling R73, 2026-12-02) - the view's word
+ *  for an open row is only provisional. Every other phone showing says the view's word. */
+export function shownVerdict(s: Pick<SponsorReportShowing, "verdict" | "onScreenMs">): ShownVerdict | null {
   if (s.verdict === "compositor") return null;
-  if (s.onScreenMs === null && !openSaysVerdict) return null;
+  if (s.onScreenMs === null) return null;
   return s.verdict;
 }
 

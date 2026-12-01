@@ -7,9 +7,9 @@
 //   - the match line: both sides, an empty seat ("to be decided"), a deleted fixture;
 //   - an OPEN showing says it is still being counted, never "0 s";
 //   - the verdict line (sponsor airtime, plan T6; owner pick R69: a TEXT LINE under the on-screen time, never a chip on the
-//     picture): each phone verdict says the plan's own words, a compositor showing says none (D12); an OPEN phone showing
-//     says its verdict as it stands, beside "Still being counted" (plan D12 as built; the owner question is open, and the
-//     one place it is decided is `shownVerdict`);
+//     picture): each phone verdict says the plan's own words, a compositor showing says none (D12); an OPEN (on-air) phone
+//     showing reads ONLY "Still being counted" until it closes, then its verdict (owner ruling R73, 2026-12-02; the one
+//     place it is decided is `shownVerdict`);
 //   - viewers with no number is the "Coming soon" legend (owner ruling 2026-11-01, PR B deferred): real text, never
 //     aria-hidden, never a dash or 0, and it prints; a number replaces it (0 too); the footnote promises no YouTube;
 //   - the list says it is the latest N of M when the period holds more showings than it lists (every showing in scope,
@@ -279,16 +279,29 @@ describe("the verdict line (T6, D12, R69)", () => {
     expect(line![2]).toMatch(/^<svg[^>]*aria-hidden="true"/);
   });
 
-  // THE OPEN STATE (owner question open, 2026-12-01). Built per the plan (D12): an open phone showing says its verdict as it
-  // stands, so "Not proven" sits beside "Still being counted" until its picture lands. If the owner takes the recommendation
-  // (only "Still being counted" until it closes), `OPEN_SHOWING_SAYS_VERDICT` flips and THIS test flips with it.
-  it("an OPEN phone showing says its verdict as it stands, beside Still being counted; an open compositor showing says none", () => {
-    expect(shownVerdict({ verdict: "unproven", onScreenMs: null })).toBe("unproven");
-    expect(shownVerdict({ verdict: "proven", onScreenMs: null })).toBe("proven");
+  // THE OPEN STATE: owner ruling R73 (2026-12-02). An open (on-air) showing reads ONLY "Still being counted" until it closes -
+  // no verdict line, whatever the view's word is so far - and then its verdict. The sequence, on the same showing: open, then
+  // closed. An open compositor showing says none either way.
+  it("R73: an OPEN phone showing reads only Still being counted - no verdict line - and the SAME showing once closed says its verdict (3 phone verdicts x 2 states, counted)", () => {
+    const open = esc(t(en, "sponsorReport.showing.open"));
+    let checked = 0;
+    for (const verdict of ["proven", "unproven", "not_in_video"] as const) {
+      const id = crypto.randomUUID();
+      const onAir = draw(report({ showings: [showing({ airingId: id, verdict, onScreenMs: null })] }));
+      expect(onAir, `${verdict} open: still being counted`).toContain(open);
+      expect(verdictLines(onAir), `${verdict} open: no verdict line`).toEqual([]);
+      for (const key of Object.values(VERDICT_KEYS)) expect(onAir, `${verdict} open: no verdict words (${key})`).not.toContain(esc(t(en, key)));
+      expect(shownVerdict({ verdict, onScreenMs: null }), `${verdict} open`).toBeNull();
+      const closed = draw(report({ showings: [showing({ airingId: id, verdict, onScreenMs: 8_000 })] }));
+      expect(closed, `${verdict} closed: no longer being counted`).not.toContain(open);
+      expect(verdictLines(closed).map((m) => m[1]), `${verdict} closed: its verdict`).toEqual([verdict]);
+      expect(shownVerdict({ verdict, onScreenMs: 8_000 }), `${verdict} closed`).toBe(verdict);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    // A closed showing that credits 0 (not in the video) is closed, not open: it says its verdict.
+    expect(shownVerdict({ verdict: "not_in_video", onScreenMs: 0 })).toBe("not_in_video");
     expect(shownVerdict({ verdict: "compositor", onScreenMs: null })).toBeNull();
-    const html = draw(report({ showings: [showing({ verdict: "unproven", onScreenMs: null })] }));
-    expect(html).toContain(esc(t(en, "sponsorReport.showing.open")));
-    expect(verdictLines(html).map((m) => m[1])).toEqual(["unproven"]);
     expect(verdictLines(draw(report({ showings: [showing({ verdict: "compositor", onScreenMs: null })] })))).toEqual([]);
   });
 
@@ -313,11 +326,11 @@ describe("the verdict line (T6, D12, R69)", () => {
 // true for every writer.
 //   I1 a picture's words follow its WRITER: a compositor still is a frame of the broadcast; a phone proof's picture is its
 //      score graphics alone (contract capture-sponsor-proof.v1, `image`) - the alt text and the footnote say so.
-//   m1 both answers to the open owner question (`OPEN_SHOWING_SAYS_VERDICT`), through `shownVerdict`'s second argument.
+//   m1 the open owner question, now answered (R73): an open showing says no verdict, a closed one always says its own.
 //   m3 a PROVEN showing with no url had a picture (the view proves it by a stored one): its placeholder says it cannot be
 //      shown right now, never "no picture" under "Proven by a picture".
-// Killers: A1 every alt the broadcast's; A2 the placeholder always "no picture"; A3 the open rule ignores its argument.
-describe("T6 review add-ons: the picture's words follow its writer; both open-showing answers; an unshowable proof", () => {
+// Killers: A1 every alt the broadcast's; A2 the placeholder always "no picture"; A3 (R73) the open rule dropped.
+describe("T6 review add-ons: the picture's words follow its writer; the open-showing answer; an unshowable proof", () => {
   const PHONE: AiringVerdict[] = ["proven", "unproven", "not_in_video"];
 
   it("I1: each writer's picture is named for what it is - a compositor's the broadcast, every phone verdict's the score graphics (4 writers' verdicts, counted)", () => {
@@ -340,20 +353,16 @@ describe("T6 review add-ons: the picture's words follow its writer; both open-sh
     expect(t(en, "sponsorReport.footnote")).toMatch(/score graphics/);
   });
 
-  it("m1: both answers to the open question - an open phone showing says its verdict only when the flag says so; a closed one always; a compositor never (3 phone verdicts x 2 flags, counted)", () => {
+  it("m1 (answered by R73): an open phone showing says no verdict; a closed one always says its own; a compositor never (3 phone verdicts x 2 states, counted)", () => {
     let checked = 0;
-    for (const flag of [true, false]) {
-      for (const verdict of PHONE) {
-        expect(shownVerdict({ verdict, onScreenMs: null }, flag), `open ${verdict}, flag ${flag}`).toBe(flag ? verdict : null);
-        expect(shownVerdict({ verdict, onScreenMs: 8_000 }, flag), `closed ${verdict}, flag ${flag}`).toBe(verdict);
-        checked++;
-      }
-      expect(shownVerdict({ verdict: "compositor", onScreenMs: null }, flag)).toBeNull();
-      expect(shownVerdict({ verdict: "compositor", onScreenMs: 8_000 }, flag)).toBeNull();
+    for (const verdict of PHONE) {
+      expect(shownVerdict({ verdict, onScreenMs: null }), `open ${verdict}`).toBeNull();
+      expect(shownVerdict({ verdict, onScreenMs: 8_000 }), `closed ${verdict}`).toBe(verdict);
+      checked++;
     }
-    expect(checked).toBe(6);
-    // The default is the built answer, the one place it is set.
-    expect(shownVerdict({ verdict: "unproven", onScreenMs: null })).toBe(shownVerdict({ verdict: "unproven", onScreenMs: null }, reportView.OPEN_SHOWING_SAYS_VERDICT));
+    expect(shownVerdict({ verdict: "compositor", onScreenMs: null })).toBeNull();
+    expect(shownVerdict({ verdict: "compositor", onScreenMs: 8_000 })).toBeNull();
+    expect(checked).toBe(3);
   });
 
   it("m3: a proven showing whose picture cannot be shown says so; every other showing with no picture says it has none (4 verdicts, counted)", () => {
