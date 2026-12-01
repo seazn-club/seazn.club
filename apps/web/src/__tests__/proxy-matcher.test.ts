@@ -57,6 +57,26 @@ describe("proxy matcher (review fix 5)", () => {
     expect(checked).toBe(4);
   });
 
+  it("sponsor airtime T5 (D11): the phone's sponsor proof upload — any code, with or without a trailing slash — never runs proxy, while the beats path and the proof path's near misses still do", () => {
+    const skipped = [
+      "/api/v1/capture/codes/abcdefghjkmn/sponsor-proofs", "/api/v1/capture/codes/abcdefghjkmn/sponsor-proofs/", "/api/v1/capture/codes/x/sponsor-proofs",
+    ];
+    const kept = [
+      "/api/v1/capture/codes/abcdefghjkmn/beats", "/api/v1/capture/codes/abcdefghjkmn/sponsor-proofs-x", "/api/v1/capture/codes/a/b/sponsor-proofs",
+      "/api/v1/capture/codes/abcdefghjkmn/sponsor-proofs/x", "/api/v1/capture/sponsor-proofs",
+    ];
+    let checked = 0;
+    for (const url of skipped) {
+      expect(runs(url), url).toBe(false);
+      checked++;
+    }
+    for (const url of kept) {
+      expect(runs(url), url).toBe(true);
+      checked++;
+    }
+    expect(checked).toBe(8);
+  });
+
   it("R4 S9 (review m2): `runs` is the server's raw-OR-decoded rule — an encoded slash decodes into a path proxy runs on, though the raw path alone would not match", () => {
     const url = "/api/internal/relay/sessions/sid-1/airings/a%2Fb/frame";
     expect(matchesAsGiven(url), "premise: the raw path alone is excluded").toBe(false);

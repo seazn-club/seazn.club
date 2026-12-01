@@ -425,6 +425,8 @@ export const NEVER_KEY_ROUTES: readonly string[] = [
   "POST /capture/codes/:code/scoring-link",
   // Capture record upload (spec 2026-10-12, P1): the operator's Send record — the phone's tok, never a key.
   "POST /capture/codes/:code/records",
+  // Sponsor airtime (spec 2026-11-30 §6.2, web plan T5): the phone's sponsor proof — the phone's tok, never a key.
+  "POST /capture/codes/:code/sponsor-proofs",
   // S2-1 (capture design §7.1): the phone's Remote Scoring bootstrap. Its Bearer is a device link `dl_…` that the route resolves itself —
   // never a key, and a key is refused by it (LINK_INVALID); the one v1 route a `dl_` token opens beyond the fixture surface.
   "GET /device-link",

@@ -10,18 +10,19 @@ import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import { HttpError, handler } from "@/lib/http";
 import { log } from "@/server/logger";
-import { CAPTURE_CODE_LIMIT, CAPTURE_FAIL_LIMIT, CAPTURE_RECORD_LIMIT, CAPTURE_START_LIMIT, rateLimit } from "@/lib/rate-limit";
+import { CAPTURE_CODE_LIMIT, CAPTURE_FAIL_LIMIT, CAPTURE_RECORD_LIMIT, CAPTURE_SPONSOR_PROOF_LIMIT, CAPTURE_START_LIMIT, rateLimit } from "@/lib/rate-limit";
 import { normaliseCode } from "@/server/relay/domain/stream-code";
-import type { CaptureRecordRefusalCode, CaptureRefusalCode } from "./capture-schemas";
+import type { CaptureRecordRefusalCode, CaptureRefusalCode, CaptureSponsorProofRefusalCode } from "./capture-schemas";
 import type { OverlayAiringRefusalCode } from "./schemas";
 import { clientIp, limiterSubject } from "@/lib/client-ip";
 
 export class CaptureRefusalError extends Error {
   constructor(
     readonly status: number,
-    /** The shared capture words, the record route's own twin (Q2: `too_large` stays out of the shared list), or the
-     *  overlay page's airing route's (`overlay-airing.v1`, sponsor airtime T4). */
-    readonly code: CaptureRefusalCode | CaptureRecordRefusalCode | OverlayAiringRefusalCode,
+    /** The shared capture words, the record route's own twin (Q2: `too_large` stays out of the shared list), the overlay
+     *  page's airing route's (`overlay-airing.v1`, sponsor airtime T4), or the sponsor proof route's
+     *  (`capture-sponsor-proof.v1`, sponsor airtime T5). */
+    readonly code: CaptureRefusalCode | CaptureRecordRefusalCode | OverlayAiringRefusalCode | CaptureSponsorProofRefusalCode,
     message: string,
     /** Only `already_live` carries extras on the wire (`{sid, startedBy}`, contract R5). */
     readonly extras?: Record<string, unknown>,
@@ -122,7 +123,8 @@ export function limiterSubjectOf(req: Request): string {
 /**
  * A phone route with its rate limits (§10.4, amended §17.4), inside `captureRoute`, in this order:
  *  1. the code's own budget is spent — ONE budget across the phone routes — and a start spends its own on top; the
- *     records route (spec 2026-10-12 §8) spends its own hourly `capture-record:` bucket INSTEAD of the code's. Only a
+ *     records route (spec 2026-10-12 §8) spends its own hourly `capture-record:` bucket INSTEAD of the code's, and the
+ *     sponsor proof route (sponsor airtime §6.2.1) its own hourly `capture-sponsor-proof:` bucket the same way. Only a
  *     well-formed code has a budget (a malformed one is the use-case's 404, read from nothing). Both are keyed on the
  *     code AND the caller's credential (`credentialKeyOf`, B6 re-review R-1): a code has one tok, so for every real
  *     caller this is exactly §10.4's "per code", while a wrong tok spends only its own throwaway bucket — a flood that
@@ -137,7 +139,7 @@ export function limiterSubjectOf(req: Request): string {
  * Every 429 is the bare `{code: rate_limited, message}` with `Retry-After` = the window's true remaining seconds.
  */
 export async function capturePhoneRoute(
-  req: Request, rawCode: string, route: "get" | "beats" | "start" | "scoring-link" | "records", fn: () => Promise<Response>,
+  req: Request, rawCode: string, route: "get" | "beats" | "start" | "scoring-link" | "records" | "sponsor-proofs", fn: () => Promise<Response>,
 ): Promise<Response> {
   return captureRoute(async () => {
     const code = normaliseCode(rawCode);
@@ -146,6 +148,7 @@ export async function capturePhoneRoute(
       // Spec 2026-10-12 §8: a record spends its OWN hourly bucket INSTEAD of the code's, so a Send never pushes a live
       // phone's beats into 429; every other route keeps the shared budget exactly as before.
       if (route === "records") await rateLimit(`capture-record:${code}:${who}`, CAPTURE_RECORD_LIMIT);
+      else if (route === "sponsor-proofs") await rateLimit(`capture-sponsor-proof:${code}:${who}`, CAPTURE_SPONSOR_PROOF_LIMIT);
       else await rateLimit(`capture-code:${code}:${who}`, CAPTURE_CODE_LIMIT);
       if (route === "start") await rateLimit(`capture-start:${code}:${who}`, CAPTURE_START_LIMIT);
     }

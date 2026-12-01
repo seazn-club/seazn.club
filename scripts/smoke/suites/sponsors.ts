@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   BASE, CONNECT_TEST_ACCOUNT, type Session, newSession, call, check, signIn, tag, setConnect, pageRedirect, html, v1, v1data, smokeDb,
   ledger, timedFixture,
@@ -53,6 +53,49 @@ async function overlayAiringRows(proOrgId: string, fixtureId: string, secret: st
       `overlay airings: a bad key → 401; the code's own key with no phone session → 404 no_session (got ${bad.status}, ${own.status} ${ownBody?.code ?? ""})`,
       secret !== "" && bad.status === 401 && own.status === 404 && ownBody?.code === "no_session" &&
         bad.headers.get("cache-control") === "private, no-store",
+    );
+  } finally {
+    if (codeId) await db`update fixture_stream_codes set ended_at = now(), end_cause = 'expired', tok_enc = null where id = ${codeId}`;
+    await db.end();
+  }
+}
+
+/**
+ * Sponsor airtime T5 — the phone's sponsor proof route on a real server, each able to fail: a wrong tok → 401 code_ended,
+ * and the positive pair, the code's OWN tok, gets past the tok to 404 no_session (a sid no pairing of the code joined).
+ * The code is written straight to its table with a tok whose hash smoke knows (`sha256Hex`, stream-codes.ts), as the code
+ * above is; it is ended afterwards, so nothing later finds an active code smoke left behind.
+ */
+async function sponsorProofRows(proOrgId: string, fixtureId: string): Promise<void> {
+  const db = smokeDb();
+  let codeId: string | null = null;
+  try {
+    const [owner] = await db<{ user_id: string }[]>`select user_id from org_members where org_id = ${proOrgId} order by created_at limit 1`;
+    const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
+    const code = Array.from(randomBytes(12), (b) => alphabet[b % 32]).join("");
+    const tok = randomBytes(16).toString("base64url");
+    const [row] = await db<{ id: string }[]>`
+      insert into fixture_stream_codes (org_id, fixture_id, code, tok_hash, tok_enc, issued_by)
+      values (${proOrgId}, ${fixtureId}, ${code}, ${createHash("sha256").update(tok, "utf8").digest("hex")}, ${Buffer.from("smoke")}, ${owner.user_id})
+      returning id`;
+    codeId = row.id;
+    const post = (bearer: string) =>
+      fetch(`${BASE}/api/v1/capture/codes/${code}/sponsor-proofs`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          sid: randomUUID(), momentId: "1:sponsor.set_end", capturedAt: new Date().toISOString(), inVideoAtCapture: true,
+          onAirMs: 8000, inVideoMs: 6000, image: null,
+        }),
+      });
+    const bad = await post(randomBytes(16).toString("base64url"));
+    const badBody = (await bad.json().catch(() => null)) as { code?: string } | null;
+    const own = await post(tok);
+    const ownBody = (await own.json().catch(() => null)) as { code?: string } | null;
+    check(
+      `sponsor proofs: a wrong tok → 401 code_ended; the code's own tok naming a sid no pairing of the code joined → 404 no_session (got ${bad.status} ${badBody?.code ?? ""}, ${own.status} ${ownBody?.code ?? ""})`,
+      bad.status === 401 && badBody?.code === "code_ended" && own.status === 404 && ownBody?.code === "no_session" &&
+        own.headers.get("cache-control") === "private, no-store",
     );
   } finally {
     if (codeId) await db`update fixture_stream_codes set ended_at = now(), end_cause = 'expired', tok_enc = null where id = ${codeId}`;
@@ -155,6 +198,7 @@ async function sponsorStreamRows(admin: Session, proOrgId: string, competitionId
     await db.end();
   }
   await overlayAiringRows(proOrgId, vb.fixtureId, secret);
+  await sponsorProofRows(proOrgId, vb.fixtureId);
 
   // S10: the board's tagged link, the stream code, and HEAD (a link preview, I3: never a click). The HEAD goes FIRST. Two
   // fences then prove it wrote nothing: once the tagged click's row has landed, the total is before + 1; once the code's

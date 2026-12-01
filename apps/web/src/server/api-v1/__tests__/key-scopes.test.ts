@@ -89,7 +89,7 @@ describe("matchKeyRoute", () => {
     expect(checked, "anti-vacuity: external-play routes checked").toBe(12);
   });
 
-  it("capture QR v2 (T8c, A16; W27): the phone's start and its scoring link are never key-reachable — and an org API key on EACH of the four phone routes finds no key rule", () => {
+  it("capture QR v2 (T8c, A16; W27; sponsor airtime T5): the phone's start, its scoring link and its sponsor proofs are never key-reachable — and an org API key on EACH of the five phone routes finds no key rule", () => {
     expect(NEVER_KEY_ROUTES).toContain("POST /capture/codes/:code/start");
     expect(NEVER_KEY_ROUTES).toContain("POST /capture/codes/:code/scoring-link");
     const phoneRoutes: [string, string][] = [
@@ -97,6 +97,7 @@ describe("matchKeyRoute", () => {
       ["POST", "/capture/codes/:code/beats"],
       ["POST", "/capture/codes/:code/start"],
       ["POST", "/capture/codes/:code/scoring-link"],
+      ["POST", "/capture/codes/:code/sponsor-proofs"],
     ];
     let checked = 0;
     for (const [method, path] of phoneRoutes) {
@@ -104,7 +105,7 @@ describe("matchKeyRoute", () => {
       expect(matchKeyRoute(method, `/api/v1${path.replace(":code", "0123456789ab")}`), `${method} ${path}`).toBeNull();
       checked++;
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(5);
   });
 
   it("Seazn-hosted video (Task 17): the organiser's video read answers signed playback addresses, so it is an explicit NEVER_KEY_ROUTES entry and an org API key finds no key rule for it — while the PUBLIC route beside it is untouched", () => {

@@ -45,7 +45,7 @@ import { HttpError } from "@/lib/errors";
 import { SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE, type SponsorStyle } from "@/lib/sponsor-plan";
 import { putStorageObject, removeStorageObjects } from "@/lib/supabase-storage";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
-import { RelayAiring, type OverlayAiringsRecorded } from "@/server/api-v1/schemas";
+import { CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES, RelayAiring, type OverlayAiringsRecorded } from "@/server/api-v1/schemas";
 import { TERMINAL_STATES, isTerminal, supersededAttempt, type SessionState } from "@/server/relay/domain/session";
 import { verifyRelayToken } from "@/server/relay/tokens";
 import { log } from "@/server/logger";
@@ -371,14 +371,15 @@ const isJpeg = (bytes: Uint8Array): boolean => JPEG_SOI.every((b, i) => bytes[i]
  *        heartbeat asks before it drains such a Machine): a stray Machine's page is not this session's programme;
  *   400  the id names no airing (`isFrameMomentId`);
  *   413  past the bound (inclusive); 415 no JPEG SOI.
- * Then the object is written (replacing an earlier frame of the moment) and the row upserted: one row per (session,
- * moment), its path this frame's. The id is stored VERBATIM — the route hands it over decoded once — so it joins
- * sponsor_airings.moment_id. A storage failure is a 502 (`FrameStorageFailed`) and writes no row (SC2 retries a 5xx
- * once); it is reported ONCE, HERE, tagged with the session's org and FRAME_STORAGE_ROUTE and carrying the session id
- * (S9 carry: the route's `handler` captures a bare 5xx with none of them), with the provider's error as its `cause` — and
- * the route answers that one 502 itself, so its handler does not report it a second time. A row write
- * that fails after the object was stored tombstones the path (V492), so the sweep removes the object no row names. The
- * token and the bytes are never logged. No lock: a frame racing the session's end is still a real frame of a real showing.
+ * Then the storage half, `writeAiringFrame` (kind compositor): the object is written (replacing an earlier frame of the
+ * moment) and the row upserted: one row per (session, moment), its path this frame's. The id is stored VERBATIM — the route
+ * hands it over decoded once — so it joins sponsor_airings.moment_id. A storage failure is a 502 (`FrameStorageFailed`)
+ * and writes no row (SC2 retries a 5xx once); it is reported ONCE, tagged with the session's org and FRAME_STORAGE_ROUTE
+ * and carrying the session id (S9 carry: the route's `handler` captures a bare 5xx with none of them), with the provider's
+ * error as its `cause` — and the route answers that one 502 itself, so its handler does not report it a second time. A row
+ * write that fails after the object was stored tombstones the path (V492), so the sweep removes the object no row names.
+ * The token and the bytes are never logged. No lock: a frame racing the session's end is still a real frame of a real
+ * showing.
  */
 export async function storeAiringFrame(sessionId: string, token: string, momentId: string, bytes: Uint8Array | null): Promise<void> {
   const { att } = await verifyRelayToken(token, { sid: sessionId, scope: "relay-job" });
@@ -399,29 +400,135 @@ export async function storeAiringFrame(sessionId: string, token: string, momentI
     throw new HttpError(413, `a frame is at most ${AIRING_FRAME_MAX_BYTES} bytes`, "FRAME_TOO_LARGE");
   }
   if (!isJpeg(bytes)) throw new HttpError(415, "a frame is a JPEG (image/jpeg)", "FRAME_NOT_JPEG");
-  const path = airingFramePath(s.org_id, s.id, momentId);
-  try {
-    await putStorageObject(path, bytes, "image/jpeg");
-  } catch (err) {
-    const failure = new FrameStorageFailed(err);
-    log.error({ sid: s.id, orgId: s.org_id, err: String(err) }, "sponsor frame: storage refused the frame — 502, the compositor retries once");
-    captureError(failure, { orgId: s.org_id, route: FRAME_STORAGE_ROUTE, extra: { sessionId: s.id } });
-    throw failure;
+  await writeAiringFrame({ kind: "compositor", sessionId: s.id, orgId: s.org_id, momentId, bytes });
+}
+
+/** One frame write, AFTER its route's own checks (sponsor airtime spec §6.2.3; web plan T5): the compositor's still (the
+ *  relay route, `storeAiringFrame`) or the phone's proof (`postSponsorProof`), with the proof's facts. */
+export type AiringFrameWrite =
+  | { kind: "compositor"; sessionId: string; orgId: string; momentId: string; bytes: Uint8Array }
+  | {
+    kind: "phone"; sessionId: string; orgId: string; momentId: string;
+    /** The picture, or null when the phone's capture failed: the times are stored, with no object. */
+    bytes: Uint8Array | null;
+    capturedAt: Date; inVideoAtCapture: boolean; onAirMs: number; inVideoMs: number;
+  };
+
+/** Each kind's byte cap, as its route states it: the compositor's still (spec 2026-10-27 §3.6.3) and the phone's proof
+ *  picture (capture-sponsor-proof.v1, §6.2.2). */
+const FRAME_CAP_BYTES: Readonly<Record<AiringFrameWrite["kind"], number>> = {
+  compositor: AIRING_FRAME_MAX_BYTES,
+  phone: CAPTURE_SPONSOR_PROOF_IMAGE_MAX_BYTES,
+};
+
+/** Reports a frame's storage failure ONCE (S9 carry: tagged with its org and FRAME_STORAGE_ROUTE, its session attached, the
+ *  provider's error as the cause) and hands back the error to throw. Never the bytes, never a credential. */
+function storageFailed(f: AiringFrameWrite, err: unknown, said: string): FrameStorageFailed {
+  const failure = new FrameStorageFailed(err);
+  log.error({ sid: f.sessionId, orgId: f.orgId, kind: f.kind, err: String(err) }, said);
+  captureError(failure, { orgId: f.orgId, route: FRAME_STORAGE_ROUTE, extra: { sessionId: f.sessionId } });
+  return failure;
+}
+
+/** Tombstones `path` (V492: the drain removes an object no row names, and keeps one a row names again); a tombstone that
+ *  cannot be written either is logged, and the object stays until removed by hand. */
+async function tombstoneOrLog(f: AiringFrameWrite, path: string): Promise<void> {
+  await tombstoneFrame(path).catch((e: unknown) => {
+    log.error({ sid: f.sessionId, orgId: f.orgId, kind: f.kind, err: String(e) }, "sponsor frame: the write failed and so did the object's tombstone — the object stays until removed by hand");
+  });
+}
+
+/**
+ * The storage half of a frame, token-free: both routes call it AFTER their own checks (the relay route keeps its token,
+ * attempt and terminal checks; the proof route its tok, session and picture checks). Same bucket, same `airingFramePath`,
+ * same tombstones and sweep for both kinds. A conflict rule per kind (§6.2.3):
+ *
+ *  - compositor: the row's kind is read first, and a PHONE row there means the compositor never touches it (plan D17:
+ *    nothing put, nothing changed, one error logged, "resent" — unreachable while a composed session takes no phone
+ *    proof, so the privacy promise does not rest on that). Else, as S9 always did: the object first (replacing an
+ *    earlier still), then the row upserted — `where kind = 'compositor'`, so a phone row that landed in between is never
+ *    taken over (it would read proven off the compositor's still): that is logged, "resent". A failed put is a reported
+ *    FrameStorageFailed; a failed row write tombstones the path and rethrows.
+ *  - phone (plan D6): the FIRST proof stands. The row is claimed first, its path null (`on conflict do nothing`); none
+ *    claimed ⇒ "resent", nothing put. No picture ⇒ "stored" (its times only). Else the object is put, then the path set
+ *    on the claimed row — so a row reads proven only once its object is stored. ANY failure after the claim (the put
+ *    throws, even after it stored; the path-set throws; the path-set finds no row because the session or org was deleted
+ *    mid-upload) tombstones the path, deletes the claimed row if it is still there, and throws one reported
+ *    FrameStorageFailed (R2-4, F5): no row is left that reads proven, and the retry claims afresh. Residual (named in the
+ *    PR): a delete that fails too leaves a path-null row, read truthfully as unproven, and its retry answers "resent".
+ *
+ * Refused by name before any write: bytes over the kind's cap (RangeError) — each route bounds them first, so it cannot
+ * happen.
+ */
+export async function writeAiringFrame(f: AiringFrameWrite): Promise<"stored" | "resent"> {
+  if (f.bytes !== null && f.bytes.byteLength > FRAME_CAP_BYTES[f.kind]) {
+    throw new RangeError(`writeAiringFrame: a ${f.kind} frame is at most ${FRAME_CAP_BYTES[f.kind]} bytes, got ${f.bytes.byteLength}`);
+  }
+  const path = airingFramePath(f.orgId, f.sessionId, f.momentId);
+  return f.kind === "compositor" ? writeCompositorFrame(f, path) : writePhoneFrame(f, path);
+}
+
+async function writeCompositorFrame(f: Extract<AiringFrameWrite, { kind: "compositor" }>, path: string): Promise<"stored" | "resent"> {
+  const [held] = await sql<{ kind: string }[]>`
+    select kind from sponsor_airing_frames where session_id = ${f.sessionId} and moment_id = ${f.momentId}`;
+  if (held?.kind === "phone") {
+    log.error({ sid: f.sessionId, orgId: f.orgId }, "sponsor frame: the compositor's still names a moment the phone proved — not stored, the phone's proof stands");
+    return "resent";
   }
   try {
-    await sql`
+    await putStorageObject(path, f.bytes, "image/jpeg");
+  } catch (err) {
+    throw storageFailed(f, err, "sponsor frame: storage refused the frame — 502, the compositor retries once");
+  }
+  let written: readonly unknown[];
+  try {
+    written = await sql`
       insert into sponsor_airing_frames (session_id, moment_id, org_id, path)
-      values (${s.id}, ${momentId}, ${s.org_id}, ${path})
-      on conflict (session_id, moment_id) do update set path = excluded.path, created_at = now()`;
+      values (${f.sessionId}, ${f.momentId}, ${f.orgId}, ${path})
+      on conflict (session_id, moment_id) do update set path = excluded.path, created_at = now()
+       where sponsor_airing_frames.kind = 'compositor'
+      returning 1`;
   } catch (err) {
     // The object is stored and no row names it (the session deleted mid-upload, the database gone): its tombstone lets the
     // sweep remove it. A row that does name the path (a replace) keeps its object — the drain checks. The error itself is
     // the route's to report; only a tombstone that cannot be written either is logged here.
-    await tombstoneFrame(path).catch((e: unknown) => {
-      log.error({ sid: s.id, orgId: s.org_id, err: String(e) }, "sponsor frame: the row write failed and so did the object's tombstone — the object stays until removed by hand");
-    });
+    await tombstoneOrLog(f, path);
     throw err;
   }
+  if (written.length === 0) {
+    log.error({ sid: f.sessionId, orgId: f.orgId }, "sponsor frame: a phone proof claimed the moment while the compositor's still was stored — its row stands untouched");
+    return "resent";
+  }
+  return "stored";
+}
+
+async function writePhoneFrame(f: Extract<AiringFrameWrite, { kind: "phone" }>, path: string): Promise<"stored" | "resent"> {
+  const claimed = await sql`
+    insert into sponsor_airing_frames (session_id, moment_id, org_id, path, kind, captured_at, in_video_at_capture, on_air_ms, in_video_ms)
+    values (${f.sessionId}, ${f.momentId}, ${f.orgId}, null, 'phone', ${f.capturedAt}, ${f.inVideoAtCapture}, ${f.onAirMs}, ${f.inVideoMs})
+    on conflict (session_id, moment_id) do nothing
+    returning 1`;
+  if (claimed.length === 0) return "resent";
+  if (f.bytes === null) return "stored";
+  let failure: unknown = null;
+  try {
+    await putStorageObject(path, f.bytes, "image/jpeg");
+    const set = await sql`
+      update sponsor_airing_frames set path = ${path}
+       where session_id = ${f.sessionId} and moment_id = ${f.momentId} and kind = 'phone' and path is null
+      returning 1`;
+    if (set.length === 0) failure = new Error("the claimed proof row was gone when its path was set (its session or org was deleted mid-upload)");
+  } catch (err) {
+    failure = err;
+  }
+  if (failure === null) return "stored";
+  await tombstoneOrLog(f, path);
+  await sql`
+    delete from sponsor_airing_frames where session_id = ${f.sessionId} and moment_id = ${f.momentId} and kind = 'phone'`
+    .catch((e: unknown) => {
+      log.error({ sid: f.sessionId, orgId: f.orgId, err: String(e) }, "sponsor proof: its storage failed and so did the delete of its claimed row — that row reads unproven, and a retry answers resent");
+    });
+  throw storageFailed(f, failure, "sponsor proof: its picture could not be stored — 503, the phone retries");
 }
 
 
