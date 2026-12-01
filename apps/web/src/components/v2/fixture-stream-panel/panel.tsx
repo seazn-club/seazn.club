@@ -5,32 +5,20 @@
 // confirmed 2026-09-10. The design canvas the sheet was drawn on is gone, so
 // the sheet is the authority and nothing here invents a value it does not state.
 //
-// THE REGISTRY IS THE POINT. The score style picker (stream-template-picker.tsx) renders
-// `templatesForSport(sportKey)` in registry order and opens on the fixture's STORED style resolved through
-// `resolveTemplate` (the sport's default when none is stored). There is deliberately NO theme id written as a literal
-// anywhere below.
-//
-// R2006 (owner ruling 2026-10-19, "Option C"): the picker replaced the OBS tab's style strip AND its big preview — each
-// option's thumbnail is the real `<OverlayPreview>` (the one render function, D6), so nothing is lost. Its data is
-// SEEDED FROM THE ROW and upgraded by one fetch of the same overlay endpoint the stage itself polls; the seed is why a
-// fixture whose public endpoint is unreachable still previews. The same picker sits in the Phone tab's score card, the
-// score being the default there: one stored style per fixture, read by the OBS URL and the composed session alike.
+// Per-sport overlay T7 (R26): a sport has ONE design, so there is no style to pick. The OBS tab shows the Overlay preview
+// card (overlay-preview-card.tsx) — this match's sport over the gallery's states and the org's real on-stream sponsors,
+// with no choice, no save and no request — and the Phone tab has no score card at all (its Score timing went with R27).
+// What the panel still stores is the MODE (Camera only and back, R31): `useStreamPrefs`.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Copy } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { resolveTemplate, templatesForSport, type TemplateId } from "@/components/overlay/template-registry";
-import { fetchOverlayFixture, type OverlayLiveData } from "@/components/public-site/live-score-data";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { apiV1 } from "@/lib/client-v1";
-import { useProvidedPhoneSession } from "../stream-session-provider";
-import { fmtDelaySeconds, ScoreTiming, useStreamPrefs } from "../stream-score-settings";
-import { StreamTemplatePicker, type TemplatePreviewData } from "../stream-template-picker";
+import { OverlayPreviewCard, SponsorsHint } from "../overlay-preview-card";
+import { useStreamPrefs } from "../stream-score-settings";
 import { overlayStartLabel, type OverlaySideInput } from "@/lib/overlay-model";
 import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
-import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
-import { effectiveDelayMs, effectiveTemplateId, NO_STREAM_PREFS_READ, SCORE_CHOICE_OFFERED } from "@/lib/stream-settings";
-import type { MessageKey } from "@/lib/messages";
-import { composedSessionOpen } from "@/lib/stream-session-view";
+import { NO_STREAM_PREFS_READ } from "@/lib/stream-settings";
 import { streamUrlSchema } from "@/lib/stream-url";
 import type { StreamPanelFixture, StreamPanelContext } from "./types";
 import { type Msg, switchedOff } from "./shared";
@@ -62,7 +50,6 @@ export function FixtureStreamPanel({
   const msg = useMsg();
   const locale = useLocaleOrDefault();
 
-  const themes = templatesForSport(stream.sportKey);
   // The TAB half of the return: a lazy initialiser, so the page's word picks the opening tab and never overrides the
   // organiser's own choice afterwards. Read ONCE into state: G5 below strips the params, and the answer must survive it.
   const searchParams = useSearchParams();
@@ -104,29 +91,14 @@ export function FixtureStreamPanel({
     },
     [returnedHere],
   );
-  // R2006: the fixture's STORED score preferences (mode, style, timing) — seeded from the page's read, each change shown
-  // at once and saved; a failed save shows the stored value again. ONE copy for both tabs, so the OBS URL, the Phone
-  // tab's score card and its Go live never disagree about the style.
+  // R2006: the fixture's STORED score preference (the mode) — seeded from the page's read, each change shown at once and
+  // saved; a failed save shows the stored value again.
   const prefs = useStreamPrefs(fixture.id, stream.streamPrefs[fixture.id] ?? NO_STREAM_PREFS_READ);
-  // OPENS ON the stored style resolved through the registry (the sport's own default when none is stored, a retired
-  // one's replacement) — never a second rule here.
-  // Task 38: the chain the server copies at a stream's start — the match's own choice, else the CLUB's, else the sport's default.
-  const club = stream.clubStyle;
-  const style: TemplateId = effectiveTemplateId({ match: prefs.prefs.overlayTemplate, club: club.overlayTemplate, sportKey: stream.sportKey });
-  // The match has its OWN style or timing (an override of the club's): its box stays open, with the way back. Otherwise the club's
-  // row is a closed line the organiser may open ("Change for this match").
-  const overridden = prefs.prefs.overlayTemplate !== null || prefs.prefs.overlayDelayMs !== null;
-  const [changing, setChanging] = useState(false);
-  // PR #989 review m1: the page's ONE session (the console's provider — read, never a poll of its own). While a composed
-  // one is up, the OBS tab's grid says a pick applies to the next stream: the running session copied its style.
-  const pageSession = useProvidedPhoneSession(fixture.id);
-  const nextStreamOnly = composedSessionOpen(pageSession?.view ?? null);
   const [copied, setCopied] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [live, setLive] = useState<OverlayLiveData | null>(null);
 
   // The browser's own origin, read as an EXTERNAL STORE rather than seeded
   // into state from an effect: `react-hooks/set-state-in-effect` refuses the
@@ -142,165 +114,22 @@ export function FixtureStreamPanel({
     () => "",
   );
 
-  // ONE fetch of the endpoint the stage itself polls. An async IIFE, not a
-  // `.then` chain: `api()` can reject before returning, and an un-awaited
-  // rejection is invisible to vitest. A failure is deliberately silent — the
-  // seed below still previews.
-  // Task 49: only while a picker (so its thumbnails) can be on screen — the OBS tab, or the Phone tab's Score style row
-  // opened AND its editor placed (the relay offered, the score available, and not Camera only: otherwise the card holds no
-  // editor, whatever is stored). A closed row loads nothing: the fetch below feeds the previews and nothing else.
-  const phoneEditorPlaced = shownTab === "phone" && stream.relayEntitled && !stream.relayDisabled && stream.composedAvailable && prefs.prefs.streamMode !== "passthrough" && SCORE_CHOICE_OFFERED;
-  const previewsShown = shownTab === "obs" || (phoneEditorPlaced && (changing || overridden));
-  useEffect(() => {
-    if (!previewsShown) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        // Read-only (`?preview=1`): previewing must not hand out the stream's sponsor cards (R4 S5 fix round 1, m6).
-        const next = await fetchOverlayFixture(fixture.id, undefined, { preview: true });
-        if (!cancelled) setLive(next);
-      } catch {
-        // transient or unreachable (a private competition) — keep the seed
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [fixture.id, previewsShown]);
-
   // RT: the row's OWN key rides the URL the organiser pastes into OBS — never another fixture's, and none when the page
-  // minted none (the overlay then polls).
+  // minted none (the overlay then polls). No `template=`: a sport has one design now (R1), so the URL names none.
   const overlayKey = stream.overlayKeys[fixture.id];
-  // R2006 (spec §4.4): `template=` — the canonical parameter; the page reads `?style=` forever (R2007), but the panel no
-  // longer writes it.
-  const overlayUrl = `${origin}/overlay/fixtures/${fixture.id}?template=${style}${
-    overlayKey ? `&${OVERLAY_KEY_PARAM}=${encodeURIComponent(overlayKey)}` : ""
+  const overlayUrl = `${origin}/overlay/fixtures/${fixture.id}${
+    overlayKey ? `?${OVERLAY_KEY_PARAM}=${encodeURIComponent(overlayKey)}` : ""
   }`;
 
   const sideOf = (entrantId: string | null, fallback: string): OverlaySideInput => ({
     id: entrantId ?? fallback,
     name: entrantId ? (entrantNames[entrantId] ?? "—") : "—",
   });
-
-  const seed: OverlayLiveData = {
-    status: fixture.status,
-    summary: null,
-    outcome: (fixture.outcome ?? null) as OverlayLiveData["outcome"],
-    lastSeq: null,
-    venueTz: tz,
-  };
-
-  // R2006: every thumbnail renders THIS fixture — its snapshot (the seed until the fetch lands), sides, start label and
-  // the page's overlay dictionary.
-  const previewData: TemplatePreviewData = {
-    sportKey: stream.sportKey,
-    snapshot: live ?? seed,
-    // I3: the AIRED sides (the overlay page's own loader), so the codes are the ones that go out; the row's own names
-    // only when the loader answered nothing for this fixture.
-    sides: stream.overlaySides[fixture.id] ?? [sideOf(fixture.home_entrant_id, "home"), sideOf(fixture.away_entrant_id, "away")],
-    startLabel: overlayStartLabel(fixture.scheduled_at, locale, tz),
-    dict: stream.overlayDict,
-    decidedTemplates: decidedOutcomeTemplates(msg, stream.sportKey),
-  };
-  const picker = (where: "obs" | "phone") => (
-    <StreamTemplatePicker
-      templates={themes}
-      selected={style}
-      onPick={(id) => prefs.save("overlayTemplate", id)}
-      preview={previewData}
-      idPrefix={`stream-${where}-${fixture.id}`}
-      saveFailed={prefs.failed === "overlayTemplate"}
-      // The Phone tab's editor is Ready's alone (a running session shows its read-only summary there instead).
-      note={where === "obs" && nextStreamOnly ? msg("stream.template.nextStream") : null}
-    />
-  );
-  // R2006: Ready's score card body, the Phone tab's picker and Score timing, with the default the next session would serve.
-  // Task 38 + 49: the body is ALWAYS one closed row — "Club style: X · N s", or with no club default "Score: <the sport's own
-  // style> · <the default timing>" — and "Change for this match" opens the match's own override: the picker and Score timing,
-  // MOUNTED only then (no thumbnail exists while closed). The match already having its own choice keeps it open, with "Use club
-  // style" (or, with no club default, "Use the default") writing null for both fields in ONE save. A court session takes the
-  // club's STYLE and never its timing (its default stays 0 s), so its row names the style and its timing default is the court's own.
-  const scoreEditor = (defaultMs: number, court: boolean) => {
-    const clubTiming = !court && club.overlayDelayMs !== null;
-    const styleSet = club.overlayTemplate !== null;
-    const clubDefaults = styleSet || clubTiming;
-    const label = (id: string) => msg(resolveTemplate(id, stream.sportKey).labelKey as MessageKey);
-    // With no club default the row names what the NEXT stream will use — the chain the server copies at start, so the match's own
-    // style and timing once it has them (an overridden row must not name the default it no longer uses), else the sport's style and
-    // the default timing. With club defaults the row's own label says "Club …" and names the club's; the box below holds the match's.
-    const rowText = !clubDefaults
-      ? msg("stream.club.rowDefault", {
-          style: label(effectiveTemplateId({ match: prefs.prefs.overlayTemplate, club: null, sportKey: stream.sportKey })),
-          seconds: fmtDelaySeconds(locale, effectiveDelayMs({ match: prefs.prefs.overlayDelayMs, club: null, court, matchDefaultMs: defaultMs, courtDefaultMs: defaultMs })),
-        })
-      : styleSet && clubTiming
-        ? msg("stream.club.row", { style: label(club.overlayTemplate!), seconds: fmtDelaySeconds(locale, club.overlayDelayMs!) })
-        : styleSet
-          ? msg("stream.club.rowStyle", { style: label(club.overlayTemplate!) })
-          : msg("stream.club.rowTiming", { seconds: fmtDelaySeconds(locale, club.overlayDelayMs!) });
-    const open = overridden || changing;
-    const overrideId = `stream-club-override-${fixture.id}${court ? "-court" : ""}`;
-    return (
-      <div data-testid="stream-club">
-        <div
-          data-testid="stream-club-row"
-          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0"
-        >
-          <span data-testid="stream-club-text" className="min-w-0 break-words text-sm font-medium text-slate-800">{rowText}</span>
-          {!overridden && (
-            <button
-              type="button"
-              data-testid="stream-club-change"
-              aria-expanded={open}
-              aria-controls={overrideId}
-              onClick={() => setChanging(!changing)}
-              className="inline-flex min-h-11 items-center text-sm font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:decoration-purple-700 md:ml-auto md:min-h-9"
-            >
-              {changing ? msg(clubDefaults ? "stream.club.keep" : "stream.club.keepDefault") : msg("stream.club.change")}
-            </button>
-          )}
-        </div>
-        {open && (
-          <div id={overrideId} data-testid="stream-club-override" className="mt-2 min-w-0 rounded-lg border border-purple-200 bg-purple-50/40 p-3">
-            {/* The title says the match HAS its own; it shows only once it does (a stored value), not while the organiser has only opened Change. */}
-            {overridden && (
-              <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span data-testid="stream-club-override-title" className="text-sm font-medium text-slate-800">{msg("stream.club.overrideTitle")}</span>
-                <span data-testid="stream-club-override-tag" className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-800">
-                  {msg("stream.club.overrideTag")}
-                </span>
-              </div>
-            )}
-            {picker("phone")}
-            <div className="mt-3 border-t border-purple-100 pt-1">
-              <ScoreTiming
-                idPrefix={`stream-timing-${fixture.id}`}
-                storedMs={prefs.prefs.overlayDelayMs}
-                defaultMs={clubTiming ? club.overlayDelayMs! : defaultMs}
-                clubDefault={clubTiming}
-                onSave={(ms) => prefs.save("overlayDelayMs", ms)}
-                saveFailed={prefs.failed === "overlayDelayMs"}
-              />
-            </div>
-            <p className="mt-2 text-xs text-slate-600">{msg(clubDefaults ? "stream.club.overrideNote" : "stream.club.overrideNoteDefault")}</p>
-            {overridden && (
-              <button
-                type="button"
-                data-testid="stream-club-use"
-                onClick={() => {
-                  prefs.saveMany({ overlayTemplate: null, overlayDelayMs: null });
-                  setChanging(false);
-                }}
-                className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:decoration-purple-700 md:min-h-9"
-              >
-                {msg(clubDefaults ? "stream.club.use" : "stream.club.useDefault")}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
+  // R26 (I5-6): THIS match's aired names and codes, re-keyed to the gallery's `home` / `away` — its snapshots are written
+  // against those ids, and an id the snapshot does not know would leave the pair unmatched. Everything else on the card —
+  // the sport's states, the org's on-stream sponsors — came from the page.
+  const [aired0, aired1] = stream.overlaySides[fixture.id] ?? [sideOf(fixture.home_entrant_id, "home"), sideOf(fixture.away_entrant_id, "away")];
+  const cardSides: [OverlaySideInput, OverlaySideInput] = [{ ...aired0, id: "home" }, { ...aired1, id: "away" }];
 
   async function copy() {
     try {
@@ -394,9 +223,23 @@ export function FixtureStreamPanel({
 
       {shownTab === "obs" ? (
         <>
-          {/* R2006 (Option C): the score style picker replaces the style strip and the big preview — each option's
-              thumbnail IS the preview, at its own width. */}
-          <div className="mt-3 min-w-0">{picker("obs")}</div>
+          {/* R26: the Overlay preview card — this sport's design over the gallery's states, no choice and no save. It is on
+              THIS tab only; the Phone tab has none (the negative pair is tested in fixture-stream-panel.test.tsx). */}
+          {stream.overlayStates !== null && (
+            <div className="mt-3 min-w-0">
+              <OverlayPreviewCard
+                sportKey={stream.sportKey}
+                states={stream.overlayStates}
+                sides={cardSides}
+                startLabel={overlayStartLabel(fixture.scheduled_at, locale, tz)}
+                dict={stream.overlayDict}
+                sponsors={stream.overlaySponsors}
+                host="browser"
+                idPrefix={`stream-obs-${fixture.id}`}
+                footer={<SponsorsHint orgSlug={stream.orgSlug} hasSponsors={stream.overlaySponsors.length > 0} />}
+              />
+            </div>
+          )}
 
           <div className="relative mt-3">
             <input
@@ -508,13 +351,7 @@ export function FixtureStreamPanel({
               score={{
                 available: stream.composedAvailable,
                 stored: prefs.prefs.streamMode,
-                // The match's OWN style only (null sends none): the club's is the server's to apply (Task 38).
-                template: prefs.prefs.overlayTemplate === null ? null : resolveTemplate(prefs.prefs.overlayTemplate, stream.sportKey).id,
-                delayMs: prefs.prefs.overlayDelayMs,
                 sportKey: stream.sportKey,
-                editor: scoreEditor(stream.overlayDelayDefaultMs, false),
-                // Court stream device check 3 (D1): a court-streamed match's session is a court session, whose default is its own.
-                courtEditor: scoreEditor(stream.courtOverlayDelayDefaultMs, true),
                 modeFailed: prefs.failed === "streamMode",
                 onMode: (m) => prefs.save("streamMode", m),
               }}

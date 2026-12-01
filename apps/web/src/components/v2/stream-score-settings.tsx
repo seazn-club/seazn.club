@@ -1,9 +1,11 @@
 "use client";
 
 // R2006 (owner ruling 2026-10-19, "Option C"): the fixture's stored score preferences on the organiser's panel — the
-// stream mode (the score by default, "Camera only" the organiser's opt-out), the score style and the score timing.
+// stream mode (the score by default, "Camera only" the organiser's opt-out), and — as DATA only, until T7b drops it —
+// the stored delay. Per-sport overlay T7 (R26, R27): the score style is gone (a sport has one design) and so are Score
+// timing's controls and the running session's read-only summary; nothing here edits the delay.
 //
-//  - `useStreamPrefs` holds the three as the panel shows them: seeded from the page's read (StreamPanelContext
+//  - `useStreamPrefs` holds them as the panel shows them: seeded from the page's read (StreamPanelContext
 //    `streamPrefs`), each change shown at once and saved through the ONE settings route (PUT …/stream-settings, a body
 //    naming only that field). Every page read and every save's answer is folded in by the settings row's `revision`
 //    (PR #989 confirm N1): a field takes a read only when it is NEWER than the one the field last took. The panel
@@ -11,20 +13,14 @@
 //    even when that is an older save whose write happened to commit last; a refresh that left the server before a
 //    save landed cannot put the older value back. Until the newest save of a field settles, the field shows the
 //    organiser's own choice (m3); a newest save that fails shows what the server is known to hold now, and says so.
-//  - `ScoreTiming` edits the delay before going live: 0–30 s in steps of 0.1, null = the server's default (handed in,
-//    never typed), 0 a real override. `ScoreLiveSummary` is the read-only pair a running composed session shows: a
-//    running session never moves, so it reads the SESSION's own copy, not the settings.
 import { useReducer, useRef, useState } from "react";
-import { ChevronRight, RotateCcw } from "lucide-react";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { apiV1 } from "@/lib/client-v1";
-import { fmtNumber } from "@/lib/format";
-import { OVERLAY_DELAY_MAX_MS, type StreamPrefs, type StreamPrefsRead } from "@/lib/stream-settings";
+import type { StreamPrefs, StreamPrefsRead } from "@/lib/stream-settings";
 
 export type PrefKey = keyof StreamPrefs;
 
-const PREF_KEYS: readonly PrefKey[] = ["streamMode", "overlayTemplate", "overlayDelayMs"];
-const NONE_IN_FLIGHT: Readonly<Record<PrefKey, number>> = { streamMode: 0, overlayTemplate: 0, overlayDelayMs: 0 };
+const PREF_KEYS: readonly PrefKey[] = ["streamMode", "overlayDelayMs"];
+const NONE_IN_FLIGHT: Readonly<Record<PrefKey, number>> = { streamMode: 0, overlayDelayMs: 0 };
 
 /** What the panel knows of the stored preferences, folded from every READ it has seen — the page's reads and each save's
  *  answer (an answer is a read of the whole row) — field by field: a field takes a read's value only when that read is
@@ -45,7 +41,6 @@ const order = (revision: number | null): number => revision ?? Number.NEGATIVE_I
 
 const knownFrom = (read: StreamPrefsRead): PrefsState["known"] => ({
   streamMode: { value: read.streamMode, revision: order(read.revision) },
-  overlayTemplate: { value: read.overlayTemplate, revision: order(read.revision) },
   overlayDelayMs: { value: read.overlayDelayMs, revision: order(read.revision) },
 });
 
@@ -99,7 +94,7 @@ function prefsReducer(state: PrefsState, action: PrefsAction): PrefsState {
  *  not land (it shows the stored value again); a later save of any field clears it. */
 export function useStreamPrefs(fixtureId: string, initial: StreamPrefsRead) {
   const [state, dispatch] = useReducer(prefsReducer, initial, (read): PrefsState => ({
-    shown: { streamMode: read.streamMode, overlayTemplate: read.overlayTemplate, overlayDelayMs: read.overlayDelayMs },
+    shown: { streamMode: read.streamMode, overlayDelayMs: read.overlayDelayMs },
     known: knownFrom(read),
     inFlight: NONE_IN_FLIGHT,
     seen: read,
@@ -112,11 +107,9 @@ export function useStreamPrefs(fixtureId: string, initial: StreamPrefsRead) {
     dispatch({ type: "read", read: initial });
   }
   // ONE write of one or more fields (a body naming only those): each field is its own save for the fold — its own sequence number,
-  // its own in-flight count, its own settle — while the request is one, so "Use club style" clears style AND timing in a single PUT
-  // and never leaves one cleared and the other not.
+  // its own in-flight count, its own settle — while the request is one.
   const saveMany = (patch: Partial<StreamPrefs>) => {
-    // No "same value" guard here (m4): every caller offers only a change — the picker skips the selected option, Score
-    // timing the delay already in force, and the mode controls exist only for the mode not in force.
+    // No "same value" guard here (m4): every caller offers only a change — the mode controls exist only for the mode not in force.
     const keys = (Object.keys(patch) as PrefKey[]).filter((k) => PREF_KEYS.includes(k));
     const ns = keys.map((k) => ++seq.current[k]);
     for (const k of keys) dispatch({ type: "start", key: k, value: patch[k] as StreamPrefs[PrefKey] });
@@ -140,170 +133,4 @@ export function useStreamPrefs(fixtureId: string, initial: StreamPrefsRead) {
   };
   const save = <K extends PrefKey>(key: K, value: StreamPrefs[K]) => saveMany({ [key]: value } as Partial<StreamPrefs>);
   return { prefs: state.shown, failed, save, saveMany };
-}
-
-/** Seconds as the organiser reads them: one decimal, in the page's locale. */
-export function fmtDelaySeconds(locale: string, ms: number): string {
-  return fmtNumber(locale, ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-}
-
-/** The input's own text for a delay: the DOM value of a number input is always `.`-decimal, whatever the locale. */
-const inputText = (ms: number): string => (ms / 1000).toFixed(1);
-
-/** What a typed delay means: whole tenths of a second within 0–30 s, or a refusal (null). */
-export function parseDelayInput(text: string): number | null {
-  const t = text.trim().replace(",", ".");
-  if (t === "") return null;
-  const s = Number(t);
-  if (!Number.isFinite(s)) return null;
-  const ms = Math.round(s * 10) * 100;
-  return ms >= 0 && ms <= OVERLAY_DELAY_MAX_MS ? ms : null;
-}
-
-/** Score timing, editable — Ready only. Closed by default, its summary the effective delay ("default" while unset). */
-export function ScoreTiming(p: {
-  idPrefix: string;
-  /** The stored override (null = the default). */
-  storedMs: number | null;
-  /** StreamPanelContext.overlayDelayDefaultMs — the server's. */
-  defaultMs: number;
-  onSave: (ms: number | null) => void;
-  saveFailed: boolean;
-  /** Task 38: `defaultMs` is the CLUB's timing, not the server's — the tag and the help say so ("Club default"). */
-  clubDefault?: boolean;
-}) {
-  const msg = useMsg();
-  const locale = useLocaleOrDefault();
-  const effective = p.storedMs ?? p.defaultMs;
-  // The field's draft follows the stored value whenever that moves (a save, a revert, the reset) — adjusted in render
-  // against the value it was drawn from, never by an effect.
-  const [draft, setDraft] = useState(() => inputText(effective));
-  const [draftFor, setDraftFor] = useState(effective);
-  const [invalid, setInvalid] = useState(false);
-  if (draftFor !== effective) {
-    setDraftFor(effective);
-    setDraft(inputText(effective));
-    setInvalid(false);
-  }
-  /** `badInput`: the BROWSER refused what was typed (`validity.badInput` — "2,5" in an en-locale browser). The field
-   *  then reports "" although the organiser typed something, so it is refused aloud, never silently put back (m8). */
-  const commit = (badInput: boolean) => {
-    const ms = parseDelayInput(draft);
-    if (ms === null) {
-      const typed = badInput || draft.trim() !== "";
-      setInvalid(typed);
-      if (!typed) setDraft(inputText(effective));
-      return;
-    }
-    setInvalid(false);
-    setDraft(inputText(ms));
-    // The value already in force saves nothing — typing the default over an unset delay keeps it unset.
-    if (ms !== effective) p.onSave(ms);
-  };
-  const inputId = `${p.idPrefix}-timing-input`;
-  const helpId = `${p.idPrefix}-timing-help`;
-  const errorId = `${p.idPrefix}-timing-error`;
-  return (
-    <details data-testid="stream-timing" className="group">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm md:min-h-9 [&::-webkit-details-marker]:hidden">
-        <span className="font-medium text-slate-800">{msg("stream.timing.title")}</span>
-        <span data-testid="stream-timing-value" className="ml-auto whitespace-nowrap tabular-nums text-slate-700">
-          {msg("stream.timing.value", { seconds: fmtDelaySeconds(locale, effective) })}
-        </span>
-        {p.storedMs === null && (
-          <span data-testid="stream-timing-default" className="min-w-0 text-xs text-slate-600">
-            {msg(p.clubDefault ? "stream.timing.clubDefault" : "stream.timing.default")}
-          </span>
-        )}
-        <ChevronRight
-          aria-hidden
-          className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-          strokeWidth={1.8}
-        />
-      </summary>
-      <div className="pb-1">
-        <p id={helpId} data-testid="stream-timing-help" className="text-xs text-slate-600">
-          {msg(p.clubDefault ? "stream.timing.helpClub" : "stream.timing.help", { seconds: fmtDelaySeconds(locale, p.defaultMs) })}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="flex items-center gap-2">
-            <label htmlFor={inputId} className="sr-only">
-              {msg("stream.timing.inputLabel")}
-            </label>
-            <input
-              id={inputId}
-              data-testid="stream-timing-input"
-              type="number"
-              min={0}
-              max={OVERLAY_DELAY_MAX_MS / 1000}
-              step={0.1}
-              inputMode="decimal"
-              value={draft}
-              aria-describedby={invalid ? `${helpId} ${errorId}` : helpId}
-              aria-invalid={invalid || undefined}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={(e) => commit(e.currentTarget.validity.badInput)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commit(e.currentTarget.validity.badInput);
-                }
-              }}
-              className={`min-h-11 w-24 min-w-0 rounded-md border bg-white px-3 text-sm tabular-nums text-slate-800 outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200 md:min-h-9 ${
-                invalid ? "border-red-300" : "border-slate-200"
-              }`}
-            />
-            <span aria-hidden className="text-sm text-slate-600">
-              {msg("stream.timing.unit")}
-            </span>
-          </span>
-          <button
-            type="button"
-            data-testid="stream-timing-reset"
-            disabled={p.storedMs === null}
-            onClick={() => p.onSave(null)}
-            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:decoration-purple-700 disabled:cursor-not-allowed disabled:text-slate-500 disabled:no-underline md:min-h-9"
-          >
-            <RotateCcw aria-hidden className="h-3.5 w-3.5" strokeWidth={1.8} />
-            {msg("stream.timing.reset")}
-          </button>
-        </div>
-        {invalid && (
-          <p id={errorId} data-testid="stream-timing-invalid" className="mt-1 text-sm text-red-700">
-            {msg("stream.timing.invalid", { max: fmtNumber(locale, OVERLAY_DELAY_MAX_MS / 1000) })}
-          </p>
-        )}
-        {p.saveFailed && (
-          <p data-testid="stream-timing-error" role="alert" className="mt-1 text-sm text-red-700">
-            {msg("stream.timing.saveFailed")}
-          </p>
-        )}
-      </div>
-    </details>
-  );
-}
-
-/** A running composed session's style and timing, read-only: the session's own copy (`view.overlay`). */
-export function ScoreLiveSummary(p: { templateLabel: string; delayMs: number }) {
-  const msg = useMsg();
-  const locale = useLocaleOrDefault();
-  return (
-    <div data-testid="stream-live-score" className="min-w-0 rounded-lg bg-white px-3 text-sm ring-1 ring-purple-100">
-      <div className="flex min-h-11 flex-wrap items-center gap-x-2">
-        <span className="font-medium text-slate-800">{msg("stream.template.title")}</span>
-        <span data-testid="stream-live-template" className="ml-auto min-w-0 truncate text-slate-700">
-          {p.templateLabel}
-        </span>
-      </div>
-      <div className="flex min-h-11 flex-wrap items-center gap-x-2 border-t border-purple-100 py-1">
-        <span className="font-medium text-slate-800">{msg("stream.timing.title")}</span>
-        <span data-testid="stream-live-timing" className="ml-auto tabular-nums text-slate-700">
-          {msg("stream.timing.value", { seconds: fmtDelaySeconds(locale, p.delayMs) })}
-        </span>
-        <span data-testid="stream-live-timing-locked" className="w-full text-xs text-slate-600 md:w-auto">
-          {msg("stream.timing.lockedLive")}
-        </span>
-      </div>
-    </div>
-  );
 }

@@ -22,6 +22,7 @@ import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
 import { forEachSport } from "@seazn/engine/testkit";
 import { builtinModules } from "@seazn/engine/sports";
+import { CLUB_PREVIEW_SPONSORS } from "@/server/stream-club-score";
 import { SPONSOR_SHORT_CODE_PATTERN } from "@/lib/sponsor-short-code";
 import {
   GALLERY_CARD_KINDS,
@@ -336,6 +337,25 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
     expect(() => gallerySponsorPlan("banner", "no-such-card"), "a card the gallery does not hold is refused by name").toThrow(
       /no gallery card no-such-card|airing/,
     );
+  });
+
+  it("gallerySponsorPlan(style, id, CLUB_PREVIEW_SPONSORS) airs that sample card: the cards argument is the plan's source (T7, m6-6)", () => {
+    let checked = 0;
+    for (const card of CLUB_PREVIEW_SPONSORS) {
+      const style = SPONSOR_STYLE_BY_TIER[card.tier];
+      const plan = gallerySponsorPlan(style, card.id, CLUB_PREVIEW_SPONSORS);
+      expect(plan?.airings.map((a) => a.cardId), card.name).toEqual([card.id]);
+      expect(plan?.airings[0]?.style, card.name).toBe(style);
+      expect(plan?.cards.map((c) => c.name), card.name).toEqual([card.name]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: one per tier").toBe(SPONSOR_TIERS.length);
+    // The gallery's own cards stay the default: a sample card is not one of them, so without `cards` it is refused by name.
+    expect(() => gallerySponsorPlan("banner", CLUB_PREVIEW_SPONSORS[0]!.id)).toThrow(/no gallery card/);
+    // The carousel's plan takes the same argument: every card it was given, no airing.
+    const carousel = gallerySponsorPlan(null, CLUB_PREVIEW_SPONSORS[0]!.id, CLUB_PREVIEW_SPONSORS);
+    expect(carousel?.airings).toEqual([]);
+    expect(carousel?.cards.map((c) => c.id)).toEqual(CLUB_PREVIEW_SPONSORS.map((c) => c.id));
   });
 
   it("gallerySponsorPlan(null): the carousel's plan — every gallery card, all ticked, no airing", () => {

@@ -6,11 +6,16 @@ import "server-only";
 // and never a hand-typed payload. A club with no division yet (or none the overlay renders) gets ONE generic preview.
 //
 // A preview must never take the page down: if the sample walk of a sport fails, that sport falls back to the plain scheduled card
-// (the panel's own seed) and the failure is reported; the settings above it still work.
+// (the panel's own seed) and the failure is reported; the destinations above it still work.
+//
+// Per-sport overlay T7 (R26): each sport carries all THREE states the Overlay preview card's six chips draw on (`warming` for Starting
+// soon, `live` for Live, Break and Reconnecting, `ended` for Result and Stream ended), and the club page's SAMPLE sponsors live here.
 import { sql } from "@/lib/db";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
+import type { GallerySnapshotKind } from "@/components/overlay/gallery-matrix";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlaySideInput } from "@/lib/overlay-model";
+import type { SponsorCard } from "@/lib/sponsor-plan";
 import { captureError } from "@/lib/sentry";
 import { gallerySnapshots } from "@/server/overlay/gallery-snapshots";
 
@@ -24,18 +29,45 @@ export const CLUB_PREVIEW_SIDES: [OverlaySideInput, OverlaySideInput] = [
   { id: "away", name: "Northbridge Athletic" },
 ];
 
+/** The SAMPLE sponsors the club page's Overlay preview card draws (per-sport overlay T7, R26 (d), I5-6): one per tier, made
+ *  up, beside `CLUB_PREVIEW_SIDES`. The club page reads no sponsor row at all. NO `shortCode`, on purpose: a made-up code
+ *  could resolve to a real sponsor's `/s/<code>` link. No logo, so the card draws its monogram. */
+export const CLUB_PREVIEW_SPONSORS: readonly SponsorCard[] = [
+  { id: "club-preview-northstar", sponsorId: "club-preview-northstar", name: "Northstar", logoUrl: null, tier: "title", onStream: true },
+  { id: "club-preview-kestrel", sponsorId: "club-preview-kestrel", name: "Kestrel Tyres", logoUrl: null, tier: "gold", onStream: true },
+  { id: "club-preview-bluemill", sponsorId: "club-preview-bluemill", name: "Bluemill", logoUrl: null, tier: "silver", onStream: true },
+  { id: "club-preview-orchard", sponsorId: "club-preview-orchard", name: "Orchard Cafe", logoUrl: null, tier: "partner", onStream: true },
+];
+
+/** One sport's three states, as the overlay draws them before, during and after a match (`gallerySnapshots`). */
+export type ClubPreviewStates = Record<GallerySnapshotKind, OverlayLiveData>;
+
 export interface ClubScorePreview {
   /** The sports the previews can switch between, by name. One entry (a club with a single sport, or the generic fallback) draws no switch. */
   sports: { key: string; name: string }[];
   /** True when `sports` is the generic fallback, not the club's own. */
   fallback: boolean;
-  /** Each sport's live-play snapshot, keyed by sport. */
-  snapshots: Record<string, OverlayLiveData>;
+  /** Each sport's three states (`warming`, `live`, `ended`), keyed by sport — what every chip of the card draws on. */
+  snapshots: Record<string, ClubPreviewStates>;
   sides: [OverlaySideInput, OverlaySideInput];
 }
 
-/** The plain scheduled card — the panel's own seed (fixture-stream-panel/panel.tsx), what a thumbnail shows with nothing played. */
+/** The plain scheduled card — the panel's own seed (fixture-stream-panel/panel.tsx), what a preview shows with nothing played. */
 const SCHEDULED: OverlayLiveData = { status: "scheduled", summary: null, outcome: null, lastSeq: null, venueTz: "UTC" };
+/** A sport whose sample walk failed: the plain scheduled card in every state (reported; the page still renders). */
+const SCHEDULED_STATES: ClubPreviewStates = { warming: SCHEDULED, live: SCHEDULED, ended: SCHEDULED };
+
+/** One sport's three states for the Overlay preview card, by the gallery's own snapshots (real engine folds, never a typed
+ *  payload). A sport the overlay cannot render, or a walk that fails, draws the plain scheduled card in every state and is
+ *  reported — a preview must never take a page down (the panel's and the club page's alike). */
+export function previewStatesOf(sportKey: string, orgId: string, now: number = Date.now()): ClubPreviewStates {
+  try {
+    return gallerySnapshots(now, [sportKey])[sportKey]!;
+  } catch (err) {
+    captureError(err, { orgId, route: "streaming.club_score_preview", extra: { sport: sportKey } });
+    return SCHEDULED_STATES;
+  }
+}
 
 /** The org's overlay-renderable sports, by name (the `sports` catalogue's own), in name order. */
 export async function clubOverlaySports(orgId: string): Promise<{ key: string; name: string }[]> {
@@ -53,14 +85,7 @@ export async function clubScorePreview(orgId: string, now: number = Date.now()):
     sports = [{ key: CLUB_PREVIEW_FALLBACK_SPORT, name: g?.name ?? CLUB_PREVIEW_FALLBACK_SPORT }];
     fallback = true;
   }
-  const snapshots: Record<string, OverlayLiveData> = {};
-  for (const { key } of sports) {
-    try {
-      snapshots[key] = gallerySnapshots(now, [key])[key]!.live;
-    } catch (err) {
-      captureError(err, { orgId, route: "streaming.club_score_preview", extra: { sport: key } });
-      snapshots[key] = SCHEDULED;
-    }
-  }
+  const snapshots: Record<string, ClubPreviewStates> = {};
+  for (const { key } of sports) snapshots[key] = previewStatesOf(key, orgId, now);
   return { sports, fallback, snapshots, sides: CLUB_PREVIEW_SIDES };
 }

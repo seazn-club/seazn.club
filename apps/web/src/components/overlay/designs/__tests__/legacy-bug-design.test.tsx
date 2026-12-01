@@ -116,7 +116,7 @@ describe("LEGACY_BUG_DESIGN — the bug as the stage drew it", () => {
     expect(LEGACY_BUG_DESIGN.breakOrder).toEqual(BREAK_ITEM_KINDS);
   });
 
-  it("its boxes are the template registry's `bug` entry, verbatim (cb03490fcc template-registry.ts:112-131)", () => {
+  it("its boxes are the old registry's `bug` entry, verbatim (the numbers the registry declared before T1)", () => {
     expect(LEGACY_BUG_DESIGN.sceneCardSafeArea).toEqual({ x: 60, y: 54, width: 560, height: 296 });
     // The two the registry declared, verbatim; T4 added the chip (the partner tier's look) — its rules are
     // sponsor-slots.test.ts's, not a registry's.

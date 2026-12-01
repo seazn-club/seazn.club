@@ -23,7 +23,8 @@ export const OVERLAY_SCENES = [
   { id: "live", labelKey: "stream.scene.live", momentsFire: true },
   { id: "starting", labelKey: "stream.scene.starting", momentsFire: true },
   { id: "reconnecting", labelKey: "stream.scene.reconnecting", momentsFire: true },
-  { id: "final", labelKey: "stream.scene.final", momentsFire: false },
+  // The id stays `final` (it is `data-scene` on every host); its LABEL is the chip's name, "Stream ended" (T7, R26).
+  { id: "final", labelKey: "stream.scene.ended", momentsFire: false },
 ] as const satisfies readonly OverlaySceneDef[];
 
 export type SceneId = (typeof OVERLAY_SCENES)[number]["id"];

@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
-import type { TemplateId } from "@/components/overlay/template-registry";
+import type { OverlayPreviewStates } from "@/components/v2/overlay-preview-card";
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { Currency } from "@/lib/currency";
-import type { ClubStreamPrefs, StreamPrefsRead } from "@/lib/stream-settings";
+import type { SponsorCard } from "@/lib/sponsor-plan";
+import type { StreamPrefsRead } from "@/lib/stream-settings";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import type { CreateFailureCode, CreateErrorHolder } from "@/lib/stream-session-view";
 // TYPES only: `@/server/**` is server code, and a runtime import from a client island breaks the build.
@@ -55,22 +55,21 @@ export interface StreamPanelContext {
    *  `composedUnavailable()` (server/stream-panel-context.ts `relayOffer`). False: Go live streams the camera only, with
    *  a one-line reason, and is never blocked. */
   composedAvailable: boolean;
-  /** R2006: each listed fixture's STORED score preferences (mode, template, delay; null = the default), keyed by
+  /** R2006: each listed fixture's STORED score preferences (mode, delay; null = the default), keyed by
    *  fixture as `overlayKeys` is. A fixture missing here reads as all defaults. */
   streamPrefs: Record<string, StreamPrefsRead>;
-  /** R2006: config.ts `RELAY_OVERLAY_DELAY_DEFAULT_MS` — the delay a composed session serves when the fixture sets none.
-   *  Score timing's "Default {seconds}s" and its reset value; the panel never types the number. */
-  overlayDelayDefaultMs: number;
-  /** Court stream device check 3 (D1): config.ts `COURT_PHONE_OVERLAY_DELAY_MS` — the delay a COURT session serves when the
-   *  fixture sets none. Score timing's default while the read model names the match's court. */
-  courtOverlayDelayDefaultMs: number;
-  /** Task 38: the club's default Score style and timing (`org_stream_defaults`; null = none set), for the panel's "Club style: …" row
-   *  and the style the picker opens on. A match's own stored choice wins over it; a COURT stream takes the style and never the timing. */
-  clubStyle: ClubStreamPrefs;
   /** I3 (PR #987 review): each listed fixture's sides as the overlay AIRS them — names masked and codes disambiguated by
-   *  the overlay page's own loader (server/stream-panel-context.ts `overlayPreviewSides`). The style grid's thumbnails
-   *  render these, so a person pair previews the codes it airs. A fixture absent here previews the row's own names. */
+   *  the overlay page's own loader (server/stream-panel-context.ts `overlayPreviewSides`). The Overlay preview card
+   *  renders these, so a person pair previews the codes it airs. A fixture absent here previews the row's own names. */
   overlaySides: Record<string, [OverlaySideInput, OverlaySideInput]>;
+  /** Per-sport overlay T7 (R26): the match's sport in the gallery's three states (`gallerySnapshots`) — what the Overlay
+   *  preview card's chips draw on. Null when the panel is not offered. */
+  overlayStates: OverlayPreviewStates | null;
+  /** Per-sport overlay T7 (R26, I5-6): the org's REAL on-stream sponsors through the stream's own card source, in tier order —
+   *  the card's Break sponsor and its hint. Empty: nobody is ticked onto the stream. */
+  overlaySponsors: readonly SponsorCard[];
+  /** The org's slug, for the card's link to its Sponsors page. */
+  orgSlug: string;
   sportKey: string;
   overlayDict: Record<string, string>;
   /** The org the fixture belongs to — the stream-targets and relay-checkout routes address it. */
@@ -124,28 +123,19 @@ export type CreateError = { code: CreateFailureCode; holder: CreateErrorHolder |
 
 /**
  * R2006 (owner ruling 2026-10-19, "Option C"): what the Phone tab knows of the score — handed down by the panel, which
- * owns the stored preferences (`useStreamPrefs`) and the preview data.
+ * owns the stored preferences (`useStreamPrefs`).
  *  - `available`: the score can stream on this deployment (StreamPanelContext.composedAvailable). False: Go live streams
  *    the camera only, with a one-line reason — never blocked, never an option the API would refuse.
  *  - `stored`: the fixture's stored mode (null: never chosen — the score). The effective mode is
  *    `effectiveStreamMode(stored, available)`, the SAME rule the phone's start and the automatic start resolve.
- *  - `template`: the match's OWN stored style, resolved (null: it has none), sent as Go live's `themeId` for a score stream. Null sends
- *    NO themeId, so the server's chain (the match's, else the club's, else the sport's default) decides — Task 38: the style the
- *    picker merely SHOWS (the club's) is never sent as if the organiser had chosen it.
- *  - `delayMs`: the score timing Score timing shows (null: the server's default), sent as Go live's `overlayDelayMs` for
- *    a score stream — so a delay typed just before Go live streams even while its own save is still in flight (m2).
- *  - `editor`: Ready's score card body — the picker and Score timing (pre-live only).
+ *
+ * Per-sport overlay T7 (R26, R27): the Phone tab has no score card any more — no style to pick, no timing to set, and the
+ * Overlay preview card is the OBS tab's only. What is left is the mode (Camera only and back, R31).
  */
 export interface PhoneScore {
   available: boolean;
   stored: StreamMode | null;
-  template: TemplateId | null;
-  delayMs: number | null;
   sportKey: string;
-  editor: ReactNode;
-  /** Court stream device check 3 (D1): the same body with Score timing on a COURT session's default (0 s), shown while the
-   *  read model names the match's court. Absent: `editor`. */
-  courtEditor?: ReactNode;
   /** The last Camera only / Add the score back did not save — the stored mode shows again, and a line says so. */
   modeFailed: boolean;
   onMode: (mode: StreamMode) => void;
