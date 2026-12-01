@@ -134,7 +134,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">14. Changes</h2>
-            <p>We will notify you by email of material changes to this policy at least 14 days in advance.</p>
+            <p>We will tell you by email or in the app before significant changes take effect.</p>
           </section>
 
           <section>
