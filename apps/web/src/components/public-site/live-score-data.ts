@@ -10,7 +10,13 @@ import type { RecentEvent } from "@/lib/overlay-recent-types";
 import type { ProgrammePhaseWire } from "@/lib/relay-phase";
 import type { SponsorPlan } from "@/lib/sponsor-plan";
 import type { OverlayCarromToss, OverlayTennisToss } from "@/lib/overlay-toss";
-import type { OverlayClosedOver, OverlayCricketLive, OverlayCricketToss, OverlayHighlights } from "@/lib/overlay-cricket";
+import type {
+  OverlayClosedOver,
+  OverlayCricketInningsBreak,
+  OverlayCricketLive,
+  OverlayCricketToss,
+  OverlayHighlights,
+} from "@/lib/overlay-cricket";
 import type { MatchTimeCfg } from "@/components/v2/scorepad/v3/skins/football-match-time";
 import { offsetSampleOf, type ServerOffset } from "@/components/v2/scorepad/server-offset";
 import { overlayServerOffset } from "./overlay-server-offset";
@@ -132,6 +138,14 @@ export interface OverlayLiveData extends LiveFixtureData {
   tennisToss?: OverlayTennisToss | null;
   /** End-of-over card — most recently completed over in the active innings. */
   lastClosedOver?: OverlayClosedOver | null;
+  /** Per-sport overlay T5 — the interval between innings: `seq` the ledger seq of the innings break the replay opened (the
+   *  innings card's id, shared with that break's sponsor), `inningsIndex` the closed innings, `target` what the engine
+   *  states for the next innings (null unless it is the chase). Set iff the engine states no live innings, no result and
+   *  a closed last innings; absent otherwise, and for every sport but cricket. */
+  cricketInningsBreak?: OverlayCricketInningsBreak | null;
+  /** Per-sport overlay T5 — the fixture's raw scheduled start (epoch ms), for the countdown. ABSENT when it has none, and
+   *  for a division in setup on BOTH doors (the public view masks it there; the relay door applies the view's rule). */
+  scheduledAtMs?: number;
   /** True once any scoring (ball / over) has been recorded. */
   scoringStarted?: boolean;
   /** Ended match card — top batter / bowler from the cricket scorecard fold. */

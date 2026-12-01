@@ -49,6 +49,9 @@ interface PublicRow {
    *  side — see `recentOrEmpty`. */
   home_entrant_id: string | null;
   away_entrant_id: string | null;
+  /** Per-sport overlay T5: the raw scheduled start, for the countdown — as the PUBLIC view publishes it (null for a
+   *  division in setup, `public_fixtures_v`), on both doors. */
+  scheduled_at: Date | string | null;
 }
 
 /** Folds once per (fixture, last_seq). The fold reads the whole ledger and
@@ -99,6 +102,7 @@ const EMPTY_CRICKET: OverlayCricketBundleIds = {
   lastClosedOver: null,
   scoringStarted: false,
   highlights: null,
+  inningsBreak: null,
 };
 
 /** Nothing folded: no events yet, no fold inputs, or a fold that fell back. */
@@ -162,7 +166,8 @@ function cachedFold(fixtureId: string, lastSeq: number, ns: FoldNamespace): () =
         active: folded.active,
         rootOf,
       });
-      const cricket = overlayCricketBundleIds(inputs, folded.active);
+      // T5: the innings break's seq is a break the replay opened — named only off a COMPLETE break list.
+      const cricket = overlayCricketBundleIds(inputs, folded.active, breaksComplete ? breaks : null);
       const fellBack: OverlaySource[] = [];
       if (!complete) fellBack.push("window");
       if (!breaksComplete) fellBack.push("plan");
@@ -319,7 +324,7 @@ async function publicOverlayRow(fixtureId: string): Promise<PublicRow> {
   // `publicFixture`'s own guard: a malformed id is the 404 it always was, never a uuid cast error.
   if (!/^[0-9a-f-]{36}$/i.test(fixtureId)) throw new HttpError(404, "fixture not found");
   const [row] = await sql<PublicRow[]>`
-    select id, division_id, status, outcome, summary, last_seq, home_entrant_id, away_entrant_id
+    select id, division_id, status, outcome, summary, last_seq, home_entrant_id, away_entrant_id, scheduled_at
     from public_fixtures_v where id = ${fixtureId} limit 1`;
   if (!row) throw new HttpError(404, "fixture not found");
   return row;
@@ -327,12 +332,16 @@ async function publicOverlayRow(fixtureId: string): Promise<PublicRow> {
 
 /** R2005 change 1 — the RELAY read of the row `publicFixture` serves: the same columns, off the BASE tables (fixtures +
  *  match_states, the two `public_fixtures_v` reads them from), NOT visibility-filtered and UNCACHED. Call ONLY behind
- *  `relayPageAccess`. Unlike the view it publishes the row of a division still in setup unmasked — no column read here
- *  is one the view masks for setup (`scheduled_at`, `venue`, `court_label`, `stream_url` are not read). */
+ *  `relayPageAccess`. Unlike the view it publishes the row of a division still in setup — but no column read here is one
+ *  the view masks for setup unmasked (`venue`, `court_label`, `stream_url` are not read; `scheduled_at`, per-sport overlay
+ *  T5, is taken only where the view would publish it — its own rule, `d.status = 'setup'` ⇒ null — so both doors agree). */
 async function relayFixtureRow(fixtureId: string): Promise<PublicRow> {
   const [row] = await sql<PublicRow[]>`
-    select f.id, f.division_id, f.status, f.outcome, m.summary, m.last_seq, f.home_entrant_id, f.away_entrant_id
-    from fixtures f left join match_states m on m.fixture_id = f.id
+    select f.id, f.division_id, f.status, f.outcome, m.summary, m.last_seq, f.home_entrant_id, f.away_entrant_id,
+           case when d.status = 'setup' then null else f.scheduled_at end as scheduled_at
+    from fixtures f
+    join divisions d on d.id = f.division_id
+    left join match_states m on m.fixture_id = f.id
     where f.id = ${fixtureId}`;
   if (!row) throw new HttpError(404, "fixture not found");
   return row;
@@ -414,6 +423,7 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
     lastClosedOver: cricket.lastClosedOver,
     scoringStarted: cricket.scoringStarted,
     highlights: cricket.highlights,
+    cricketInningsBreak: cricket.inningsBreak,
   });
   // Always set, null included: one shape for "no cards", as `recent` is always set.
   return { ...live, sponsorPlan, ...(fellBack.length > 0 ? { fellBack } : {}) };

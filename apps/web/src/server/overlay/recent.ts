@@ -38,7 +38,8 @@ import {
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
 import { breakSizeOf, type AnySportModule } from "@seazn/engine/sport";
 import type { BreakOpened } from "@/lib/sponsor-plan";
-import { activeInnings, deriveCricketScorecard } from "@seazn/engine/sports/cricket";
+import { foldMatch } from "@seazn/engine/core";
+import { activeInnings, chaseTarget, deriveCricketScorecard, type CricketScorecard, type CricketState } from "@seazn/engine/sports/cricket";
 import {
   highlightsFromScorecard,
   lastClosedOverFromScorecard,
@@ -46,6 +47,8 @@ import {
   scoringStartedFromScorecard,
   tossFromScorecard,
   type OverlayClosedOver,
+  type OverlayCricketCrease,
+  type OverlayCricketInningsBreak,
   type OverlayCricketLive,
   type OverlayCricketToss,
   type OverlayHighlights,
@@ -653,6 +656,8 @@ export type OverlayCricketBundleIds = {
   scoringStarted: boolean;
   /** Ended-card top batter / bowler; `name` holds person id until named. */
   highlights: OverlayHighlights | null;
+  /** Per-sport overlay T5: the interval between innings (`inningsBreakOf`), null outside it. Names nobody. */
+  inningsBreak: OverlayCricketInningsBreak | null;
   /** Per-sport overlay T3 (R40 rule 4): PRESENT when this cricket bundle is empty because a catch fired (the cfg did not
    *  parse, the scorecard threw) — not because the fixture has nothing to show. A non-cricket sport's empty bundle is
    *  not a fallback. The loader marks the read's `fellBack` with `cricket` from it. */
@@ -692,6 +697,9 @@ export type OverlayCricketBundleIds = {
 export function overlayCricketBundleIds(
   inputs: { sportKey: string; module: AnySportModule; cfg: unknown; lineups: LineupPair },
   active: readonly EventEnvelope[],
+  /** T5: the replay's natural breaks over the SAME stream — only when complete (`DerivedReplay.breaksComplete`); null or
+   *  absent ⇒ the break's seq is unproven and no innings break is named. */
+  breaks?: readonly BreakOpened[] | null,
 ): OverlayCricketBundleIds {
   const empty: OverlayCricketBundleIds = {
     live: null,
@@ -699,6 +707,7 @@ export function overlayCricketBundleIds(
     lastClosedOver: null,
     scoringStarted: false,
     highlights: null,
+    inningsBreak: null,
   };
   if (inputs.sportKey !== "cricket") return empty;
   const parsed = inputs.module.configSchema.safeParse(inputs.cfg);
@@ -722,11 +731,46 @@ export function overlayCricketBundleIds(
       lastClosedOver: lastClosedOverFromScorecard(scorecard, idAsName),
       scoringStarted: scoringStartedFromScorecard(scorecard),
       highlights: highlightsFromScorecard(scorecard, idAsName),
+      inningsBreak: inningsBreakOf(scorecard, breaks ?? null, () =>
+        foldMatch(inputs.module, parsed.data, inputs.lineups, active) as CricketState,
+      ),
     };
   } catch (err) {
     log.warn({ err }, "overlay: cricket scorecard failed, serving no crease band");
     return { ...empty, fellBack: true };
   }
+}
+
+/** The engine's declared kind for the interval between innings (`cricket.naturalBreaks`: `innings_break`, a major). */
+const INNINGS_BREAK_KIND = "innings_break";
+
+/**
+ * Per-sport overlay T5 — the interval between innings, or null.
+ *
+ * Set iff the engine states no live innings, no result, and a closed last innings. Its `seq` is the LAST break of the
+ * declared innings-break kind the replay opened over the same stream (the closing event's, or its correction ROOT's —
+ * the seq that break's sponsor is assigned at), so the card and the sponsor share one ledger seq. Without the replay's
+ * complete break list there is no proven seq, and so no innings break: never a stale one.
+ *
+ * The TARGET (round 12): the scorecard states none at the break (`live` is null there), so it is read from the engine's
+ * own authority, `chaseTarget` (DLS revisions and two-innings aggregates included — the value the scorecard's `live.target`
+ * states once the chase opens), over a fold with the PARSED config (the raw one leaves `cfg.inningsPerSide` unset). Only
+ * when the NEXT innings is the chase: the engine's own rule (`inningsPerSide * 2 - 1`, no super over), which the
+ * scorecard mirrors for the same reason. The fold runs only here, at a break, once per cached ledger position.
+ */
+function inningsBreakOf(
+  scorecard: CricketScorecard,
+  breaks: readonly BreakOpened[] | null,
+  stateOf: () => CricketState,
+): OverlayCricketInningsBreak | null {
+  if (scorecard.live !== null || scorecard.result !== null) return null;
+  const inningsIndex = scorecard.innings.length - 1;
+  if (scorecard.innings[inningsIndex]?.closed !== true) return null;
+  const brk = breaks?.filter((b) => b.kind === INNINGS_BREAK_KIND).at(-1);
+  if (brk === undefined) return null;
+  const state = stateOf();
+  const chaseIsNext = state.superOver === null && state.innings.length === state.cfg.inningsPerSide * 2 - 1;
+  return { seq: brk.seq, inningsIndex, target: chaseIsNext ? chaseTarget(state) : null };
 }
 
 /**
@@ -737,14 +781,24 @@ export function overlayCricketBundleIds(
  * consent.
  */
 function nameLiveBlock(
-  live: OverlayCricketLive,
+  live: OverlayCricketCrease,
   personOf: (id: unknown) => RecentPerson | undefined,
-): OverlayCricketLive {
+): OverlayCricketCrease {
   const named = (id: string | undefined) => (id === undefined ? undefined : personOf(id)?.name);
   return {
+    // Field by field (T5): every batter field the wire carries is named here, or it dies between the cache and the wire.
     batters: live.batters.map((b) => {
       const name = named(b.name);
-      return { ...(name === undefined ? {} : { name }), runs: b.runs, balls: b.balls, onStrike: b.onStrike };
+      return {
+        ...(name === undefined ? {} : { name }),
+        runs: b.runs,
+        balls: b.balls,
+        onStrike: b.onStrike,
+        order: b.order,
+        fours: b.fours,
+        sixes: b.sixes,
+        strikeRate: b.strikeRate,
+      };
     }),
     ...(live.bowler === undefined
       ? {}
@@ -760,7 +814,18 @@ export function nameCricketLive(
   live: OverlayCricketLive | null,
   personOf: (id: unknown) => RecentPerson | undefined,
 ): OverlayCricketLive | null {
-  return live === null ? null : nameLiveBlock(live, personOf);
+  if (live === null) return null;
+  // The crease is named; the innings' numbers name nobody and pass through, each one by name (T5).
+  return {
+    ...nameLiveBlock(live, personOf),
+    inningsIndex: live.inningsIndex,
+    partnership: live.partnership,
+    crr: live.crr,
+    rrr: live.rrr,
+    needRuns: live.needRuns,
+    ballsLeft: live.ballsLeft,
+    target: live.target,
+  };
 }
 
 function nameClosedOver(
@@ -825,13 +890,14 @@ export function nameCricketBundle(
     lastClosedOver: nameClosedOver(bundle.lastClosedOver, personOf),
     scoringStarted: bundle.scoringStarted,
     highlights: nameHighlights(bundle.highlights, personOf),
+    inningsBreak: bundle.inningsBreak,
   };
 }
 
 /** The person ids the cricket band will publish — the two at the crease and the
  *  bowler. Read off the id-carrying block itself, so the lookup cannot drift
  *  from what is rendered. */
-export function cricketPersonIdsIn(live: OverlayCricketLive | null): string[] {
+export function cricketPersonIdsIn(live: OverlayCricketCrease | null): string[] {
   if (live === null) return [];
   const ids = [...live.batters.map((b) => b.name), live.bowler?.name];
   return [...new Set(ids.filter((id): id is string => typeof id === "string"))];

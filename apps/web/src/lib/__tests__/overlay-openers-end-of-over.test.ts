@@ -146,8 +146,8 @@ describe("endOfOverMoment", () => {
     ],
     bowler: { name: "Bumrah", overs: "4.0", maidens: 0, runs: 28, wickets: 2 },
     batters: [
-      { name: "Iyer", runs: 40, balls: 24, onStrike: true },
-      { name: "Pant", runs: 12, balls: 8, onStrike: false },
+      { name: "Iyer", runs: 40, balls: 24, onStrike: true, order: 4, fours: 3, sixes: 1, strikeRate: 166.67 },
+      { name: "Pant", runs: 12, balls: 8, onStrike: false, order: 5, fours: 1, sixes: 0, strikeRate: 150 },
     ],
   };
 

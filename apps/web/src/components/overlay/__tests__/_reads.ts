@@ -24,10 +24,10 @@ export function fellBackSnapshot(base: OverlayLiveData, sources: readonly Overla
   let d: OverlayLiveData = { ...base, fellBack: [...sources] };
   if (s.has("fold")) {
     // `{ ...UNFOLDED, fellBack: ["fold"] }`: nothing folded, so every derived field is the empty answer.
-    d = { ...d, recent: [], cricketLive: null, cricketToss: null, lastClosedOver: null, highlights: null, scoringStarted: false };
+    d = { ...d, recent: [], cricketLive: null, cricketToss: null, lastClosedOver: null, highlights: null, scoringStarted: false, cricketInningsBreak: null };
   }
   if (s.has("window")) d = { ...d, recent: [] };
-  if (s.has("cricket")) d = { ...d, cricketLive: null, cricketToss: null, lastClosedOver: null, highlights: null, scoringStarted: false };
+  if (s.has("cricket")) d = { ...d, cricketLive: null, cricketToss: null, lastClosedOver: null, highlights: null, scoringStarted: false, cricketInningsBreak: null };
   if (s.has("plan")) d = { ...d, sponsorPlan: null };
   return d;
 }

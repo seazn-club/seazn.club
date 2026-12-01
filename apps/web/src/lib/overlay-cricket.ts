@@ -36,6 +36,13 @@ export interface OverlayCricketBatter {
    * renderable.
    */
   onStrike: boolean;
+  /** Per-sport overlay T5 (P3): the engine's `BattingLine.order` — the batter's ARRIVAL position in this innings, never an
+   *  identity. The batter card keys on it (`lib/overlay-cricket-cards.ts`), so no person id reaches the wire. */
+  order: number;
+  /** The line's own boundary counts and strike rate, as the engine states them (`BattingLine`; null where it cannot). */
+  fours: number | null;
+  sixes: number | null;
+  strikeRate: number | null;
 }
 
 export interface OverlayCricketBowler {
@@ -48,7 +55,8 @@ export interface OverlayCricketBowler {
   wickets: number;
 }
 
-export interface OverlayCricketLive {
+/** The crease and the over in hand: what the live block and the end-of-over card share (`nameCrease` names both). */
+export interface OverlayCricketCrease {
   /** STRIKER FIRST. Empty between innings and before the first ball. */
   batters: OverlayCricketBatter[];
   bowler?: OverlayCricketBowler;
@@ -56,6 +64,30 @@ export interface OverlayCricketLive {
    *  is this file's job; carrying pre-rendered strings on the wire would put
    *  the notation in two places. */
   thisOver: BallGlyph[];
+}
+
+/** Per-sport overlay T5: the live innings' numbers beside the crease — every one the engine's (`CricketLive`), none
+ *  computed here. */
+export interface OverlayCricketLive extends OverlayCricketCrease {
+  /** The index in `scorecard.innings` of the innings read (P3): the batter card's and the over card's innings term. */
+  inningsIndex: number;
+  partnership: { runs: number; balls: number } | null;
+  crr: number | null;
+  rrr: number | null;
+  needRuns: number | null;
+  ballsLeft: number | null;
+  /** Null outside the chase (the engine states the chase's target only). */
+  target: number | null;
+}
+
+/** Per-sport overlay T5: the interval between innings — set iff the engine states no live innings, no result, and a
+ *  closed last innings. `seq` is the ledger seq of the break the replay opened (so the innings card and that break's
+ *  sponsor share it); `inningsIndex` the closed innings' index; `target` what the engine states for the next innings
+ *  (null unless the next innings is the chase). */
+export interface OverlayCricketInningsBreak {
+  seq: number;
+  inningsIndex: number;
+  target: number | null;
 }
 
 /**
@@ -72,7 +104,8 @@ export function liveFromScorecard(
 ): OverlayCricketLive | null {
   const live = scorecard.live;
   if (!live) return null;
-  const innings = scorecard.innings.at(-1);
+  const inningsIndex = scorecard.innings.length - 1;
+  const innings = scorecard.innings[inningsIndex];
   if (!innings) return null;
 
   const batterOf = (personId: string | null): OverlayCricketBatter | null => {
@@ -85,6 +118,10 @@ export function liveFromScorecard(
       runs: line.runs,
       balls: line.balls,
       onStrike: personId === live.striker,
+      order: line.order,
+      fours: line.fours,
+      sixes: line.sixes,
+      strikeRate: line.strikeRate,
     };
   };
   // Striker first, AND flagged. The order is the reading order; the flag is the
@@ -106,7 +143,18 @@ export function liveFromScorecard(
           wickets: bowlLine.wickets,
         };
 
-  return { batters, ...(bowler === undefined ? {} : { bowler }), thisOver: live.thisOver };
+  return {
+    batters,
+    ...(bowler === undefined ? {} : { bowler }),
+    thisOver: live.thisOver,
+    inningsIndex,
+    partnership: live.partnership === null ? null : { runs: live.partnership.runs, balls: live.partnership.balls },
+    crr: live.crr,
+    rrr: live.rrr,
+    needRuns: live.needRuns,
+    ballsLeft: live.ballsLeft,
+    target: live.target,
+  };
 }
 
 export type OverlayCricketToss = {

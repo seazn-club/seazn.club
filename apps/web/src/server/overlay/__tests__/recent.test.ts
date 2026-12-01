@@ -680,6 +680,7 @@ describe("nameCricketBundle — the ended-card name resolution (I2/M11)", () => 
     lastClosedOver: null,
     scoringStarted: true,
     highlights: null,
+    inningsBreak: null,
   };
 
   it("a MASKED person's highlight renders — masked means shortened for consent, not suppressed", () => {
@@ -715,11 +716,11 @@ describe("nameCricketBundle — the ended-card name resolution (I2/M11)", () => 
         score: "24/2",
         glyphs: [],
         bowler: { name: "A-p1", overs: "3.0", maidens: 0, runs: 8, wickets: 1 },
-        batters: [{ name: "H-p1", runs: 12, balls: 9, onStrike: true }],
+        batters: [{ name: "H-p1", runs: 12, balls: 9, onStrike: true, order: 1, fours: 1, sixes: 0, strikeRate: 133.33 }],
       },
     };
     const named = nameCricketBundle(bundle, personOf);
-    expect(named.lastClosedOver?.batters).toEqual([{ name: "H. One", runs: 12, balls: 9, onStrike: true }]);
+    expect(named.lastClosedOver?.batters).toEqual([{ name: "H. One", runs: 12, balls: 9, onStrike: true, order: 1, fours: 1, sixes: 0, strikeRate: 133.33 }]);
     expect(named.lastClosedOver?.bowler).toEqual({
       name: "Away One",
       overs: "3.0",
@@ -738,6 +739,7 @@ describe("nameCricketBundle — a split over's bowlers (S2-4)", () => {
     toss: null,
     scoringStarted: true,
     highlights: null,
+    inningsBreak: null,
     lastClosedOver: {
       inningsIndex: 0,
       over: 1,
@@ -864,6 +866,7 @@ describe("overlayCricketBundleIds — the events the kernel folds itself", () =>
       lastClosedOver: null,
       scoringStarted: false,
       highlights: null,
+      inningsBreak: null,
       // Per-sport overlay T3 (R40 rule 4): empty BECAUSE the scorecard threw — the loader marks the cricket source.
       fellBack: true,
     });

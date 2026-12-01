@@ -6,7 +6,13 @@
 import type { FoldedFixture } from "@/server/engine-db/fold";
 import type { LiveFixtureData, OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
-import type { OverlayClosedOver, OverlayCricketLive, OverlayCricketToss, OverlayHighlights } from "@/lib/overlay-cricket";
+import type {
+  OverlayClosedOver,
+  OverlayCricketInningsBreak,
+  OverlayCricketLive,
+  OverlayCricketToss,
+  OverlayHighlights,
+} from "@/lib/overlay-cricket";
 import { carromTossOf, tennisTossOf } from "@/lib/overlay-toss";
 import { latestClockAnchor } from "@/components/v2/scorepad/v3/clock";
 import { clockPeriodsOf, type MatchTimeCfg } from "@/components/v2/scorepad/v3/skins/football-match-time";
@@ -17,6 +23,16 @@ interface RowSnapshot {
   summary: LiveFixtureData["summary"];
   outcome: LiveFixtureData["outcome"];
   last_seq: number | null;
+  /** Per-sport overlay T5: as the public view publishes it (null for a division in setup). Absent: a caller that reads
+   *  no start (the gallery's fixtures). */
+  scheduled_at?: Date | string | null;
+}
+
+/** The row's scheduled start as epoch ms, or undefined when it has none (or none that parses). */
+function scheduledAtMsOf(at: Date | string | null | undefined): number | undefined {
+  if (at === null || at === undefined) return undefined;
+  const ms = (at instanceof Date ? at : new Date(at)).getTime();
+  return Number.isFinite(ms) ? ms : undefined;
 }
 
 const minutesAt = (holder: unknown, key: string): number | undefined => {
@@ -218,6 +234,8 @@ export function projectOverlayLiveData(input: {
   scoringStarted?: boolean;
   /** Ended-card top batter / bowler — from the same scorecard fold as the crease. */
   highlights?: OverlayHighlights | null;
+  /** Per-sport overlay T5: the interval between innings, from the same scorecard fold. */
+  cricketInningsBreak?: OverlayCricketInningsBreak | null;
 }): OverlayLiveData {
   const { row, folded, venueTz } = input;
   const out: OverlayLiveData = {
@@ -234,7 +252,10 @@ export function projectOverlayLiveData(input: {
     ...(input.highlights && (input.highlights.batter || input.highlights.bowler)
       ? { highlights: input.highlights }
       : {}),
+    ...(input.cricketInningsBreak ? { cricketInningsBreak: input.cricketInningsBreak } : {}),
   };
+  const scheduledAtMs = scheduledAtMsOf(row.scheduled_at);
+  if (scheduledAtMs !== undefined) out.scheduledAtMs = scheduledAtMs;
   if (!folded) return out;
   const startedAtMs = matchStartedAtMsOf(folded.active);
   if (startedAtMs !== undefined) out.matchStartedAtMs = startedAtMs;
