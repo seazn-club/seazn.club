@@ -6,7 +6,7 @@
 // area, the widths) is the e2e's (`e2e/sponsors-hub.spec.ts`, run by CI) and the walkthrough's.
 //
 // Expected values come from the engine's own declarations (`naturalBreaks.kinds`) and the planner's exported constants
-// (`SPONSOR_STYLE_BY_SIZE`), never a table typed here. Every sweep reports how many it checked (TEST-STRATEGY: zero is a failure).
+// (`SPONSOR_STYLE_BY_TIER`, `SPONSOR_HOLD_MS_BY_SIZE`), never a table typed here. Every sweep reports how many it checked (TEST-STRATEGY: zero is a failure).
 //
 // Killers (one at a time, restore from a cp backup):
 //   K1  D12 default       DEFAULT_FREQUENCY "normal" -> "light"                    -> "opens at the stored frequency / Normal with no row"
@@ -30,7 +30,7 @@ vi.mock("@/lib/sponsor-preview", async (importOriginal) => {
 import { BREAK_FALLBACK_MSG, BREAK_MSG } from "../break-labels";
 import { OnStreamTab, DEFAULT_FREQUENCY, FREQ_MSG, previewCards, sponsorsInScope, type OnStreamSponsor, type OnStreamTabProps } from "../on-stream-tab";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
-import { SPONSOR_FREQUENCIES, SPONSOR_STYLE_BY_SIZE, type BreakOpened, type SponsorCard, type SponsorFrequency } from "@/lib/sponsor-plan";
+import { SPONSOR_FREQUENCIES, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type BreakOpened, type SponsorCard, type SponsorFrequency } from "@/lib/sponsor-plan";
 import { onStreamHref } from "@/lib/sponsors-hub";
 import { t } from "@/lib/i18n-runtime";
 import { previewForSport, type SportPreviewSource } from "@/lib/sponsor-preview";
@@ -179,15 +179,20 @@ describe("the rotation - the dial opens AT the stored value (D12)", () => {
     expect(mount().has("on-stream-off-note"), "on: no off-note").toBe(false);
   });
 
-  it("Where it shows is derived from the planner's constants: small breaks -> lower third, big breaks -> banner", () => {
+  it("Where it shows is derived from the planner's constants: the look by tier (title and gold banner, silver lower third, partner chip), the hold by break size", () => {
+    // Per-sport overlay T4 (R10): was "small breaks -> lower third, big breaks -> banner"; the look now follows the tier.
     const where = mount().text("on-stream-where");
-    const minor = SPONSOR_STYLE_BY_SIZE.minor;
-    const major = SPONSOR_STYLE_BY_SIZE.major;
-    expect(minor.style, "premise: minor is the lower third").toBe("lower_third");
-    expect(major.style, "premise: major is the banner").toBe("banner");
-    expect(where).toBe(msg("sponsors.onStream.whereBody", { minor: minor.holdMs / 1000, major: major.holdMs / 1000 }));
-    expect(where).toMatch(/Small breaks show a lower third for \d+ seconds\. Big breaks show a banner for \d+ seconds\./);
-    expect(minor.holdMs / 1000, "the two numbers differ, so a swap would show").not.toBe(major.holdMs / 1000);
+    const minor = SPONSOR_HOLD_MS_BY_SIZE.minor;
+    const major = SPONSOR_HOLD_MS_BY_SIZE.major;
+    expect(SPONSOR_STYLE_BY_TIER, "premise: the looks the copy names, tier by tier").toEqual({
+      title: "banner",
+      gold: "banner",
+      silver: "lower_third",
+      partner: "chip",
+    });
+    expect(where).toBe(msg("sponsors.onStream.whereBody", { minor: minor / 1000, major: major / 1000 }));
+    expect(where).toMatch(/Title and Gold as a banner, Silver as a lower third, Partner as a small chip\. Small breaks hold it for \d+ seconds, big breaks for \d+ seconds\./);
+    expect(minor / 1000, "the two numbers differ, so a swap would show").not.toBe(major / 1000);
   });
 });
 

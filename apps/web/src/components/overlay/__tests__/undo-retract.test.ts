@@ -39,7 +39,8 @@ import { OVERLAY_RECENT_WINDOW, type RecentEvent } from "@/lib/overlay-recent-ty
 import { SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
 import {
   planSponsors,
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_HOLD_MS_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   sponsorMomentId,
   type BreakDecl,
   type SponsorAssignment,
@@ -132,8 +133,8 @@ const planOf = (w: W): SponsorPlan => {
       momentId: sponsorMomentId(seq, d.kind),
       seq,
       cardId: TITLE.id,
-      style: SPONSOR_STYLE_BY_SIZE[d.size].style,
-      holdMs: SPONSOR_STYLE_BY_SIZE[d.size].holdMs,
+      style: SPONSOR_STYLE_BY_TIER[TITLE.tier], // T4: the card's tier's look
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size],
       breakKind: d.kind,
     })),
   };
@@ -338,7 +339,7 @@ const KINDS: Kind[] = [
     design: CRICKET,
     ids: [sponsorMomentId(S, OVER_END.kind)],
     redoIds: [sponsorMomentId(S + 2, OVER_END.kind)],
-    hold: SPONSOR_STYLE_BY_SIZE.minor.holdMs,
+    hold: SPONSOR_HOLD_MS_BY_SIZE.minor,
     add: (w) => ({ ...w, lastSeq: S, airings: [...w.airings, { seq: S, d: OVER_END }] }),
     undo: (w) => ({ ...w, lastSeq: S + 1, airings: w.airings.filter((a) => a.seq !== S) }),
     redo: (w) => ({ ...w, lastSeq: S + 2, airings: [...w.airings, { seq: S + 2, d: OVER_END }] }),
@@ -713,7 +714,7 @@ describe("C — a source that fell back pulls nothing (rules 3–4), counted 6",
     p.runOut();
     expect(p.s.cutShort, "no cutShort").toEqual([]);
     const a = p.drive.airings.find((x) => x.id === sid)!;
-    expect(a.outAt! - a.holdAt!, "its natural hold").toBe(SPONSOR_STYLE_BY_SIZE.minor.holdMs);
+    expect(a.outAt! - a.holdAt!, "its natural hold").toBe(SPONSOR_HOLD_MS_BY_SIZE.minor);
     // Visible on every frame until `out`, drawn from the faces the core holds.
     let frames = 0;
     for (let i = from; i < p.states.length; i++) {
@@ -1217,17 +1218,18 @@ describe("I — a corrected event is the SAME moment (R56; Calls, R40 rule 9), c
   });
 
   it("I8b minor → MAJOR (R60a): the major's own sponsor holds ONCE, the minor's never again; pairs: minor → minor and major → minor freeze", () => {
-    // The plans come from the real planner over the stored rows (CP4's and CP5's answers).
+    // The plans come from the real planner over the stored rows (CP4's and CP5's answers). T4: with the title card ticked
+    // a MAJOR's row is its claim (source "title", no position); the look is the title card's tier's.
     const stored = (d: BreakDecl): SponsorAssignment => ({
       momentId: sponsorMomentId(S, d.kind),
       seq: S,
       sponsorId: TITLE.sponsorId,
       sponsorName: TITLE.name,
-      position: 0,
-      source: "rotation",
+      position: d.size === "major" ? null : 0,
+      source: d.size === "major" ? "title" : "rotation",
       breakKind: d.kind,
-      style: SPONSOR_STYLE_BY_SIZE[d.size].style,
-      holdMs: SPONSOR_STYLE_BY_SIZE[d.size].holdMs,
+      style: SPONSOR_STYLE_BY_TIER[TITLE.tier],
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size],
       operatorChoiceAt: null,
     });
     const planAfter = (row: SponsorAssignment, live: BreakDecl) =>
@@ -1239,7 +1241,9 @@ describe("I — a corrected event is the SAME moment (R56; Calls, R40 rule 9), c
         assignedCards: [TITLE],
         assigned: [row],
         operatorLog: [],
-        nextPosition: 1,
+        // The stored row's own count: a rotation row holds position 0, a title row is the first claim.
+        nextPosition: row.position === null ? 0 : row.position + 1,
+        titleCursor: row.source === "title" ? 1 : 0,
         now: Date.parse(AT) + 2_000,
         complete: true,
         breakKinds: [OVER_END, INNINGS_BREAK],

@@ -56,7 +56,7 @@ import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/component
 import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
 import { resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
-import { SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
 
 /** Compositor spec 2026-10-15 §4.2: Final holds the programme `FINAL_HOLD_MS` = 10 000 ms before EOS. */
@@ -1401,12 +1401,15 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
 // the Starting soon scene's carousel, then a cricket over's break card. The page prints each showing's start and end
 // on the console (`sponsorQueueLines`, `carouselLines`), the compositor converts them (SC1) and beats them in — done here
 // with the job token, then the `sponsor_airings` rows are read back. Expected values are declarations: the break's size
-// is the cricket module's `naturalBreaks`, its style `SPONSOR_STYLE_BY_SIZE[size]`, the first card the heavier tier.
+// is the cricket module's `naturalBreaks`, its hold `SPONSOR_HOLD_MS_BY_SIZE[size]`, the first card the heavier tier, and its
+// look that card's tier's (`SPONSOR_STYLE_BY_TIER`, per-sport overlay T4).
 // ---------------------------------------------------------------------------------------------------------------------
-test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over airs ONE start and ONE end line for the heavier tier's lower third; beaten in, they are two closed airing rows", async ({ page, browser }) => {
+test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over airs ONE start and ONE end line for the heavier tier's card, in its tier's look; beaten in, they are two closed airing rows", async ({ page, browser }) => {
   const declared = builtinModules.find((m) => m.key === "cricket")?.naturalBreaks?.kinds.find((k) => k.kind === "over_end");
   if (declared === undefined) throw new Error("cricket declares no over_end break");
-  const look = SPONSOR_STYLE_BY_SIZE[declared.size];
+  // The heavier tier takes the rotation's first turn (P7); T4: the look is its tier's, the hold the over's end's size's.
+  const heavierTier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? "title" : "gold";
+  const look = { style: SPONSOR_STYLE_BY_TIER[heavierTier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[declared.size] };
   const EOO_CYCLE_MS = (OVERLAY_MOMENT_FOLD_MS * 2 + END_OF_OVER_HOLD_MS) * 2;
   // The over's push (per-sport overlay T2: no poll), the end-of-over card's beats, the break card's showing.
   const BREAK_LINES_MS = PUSH_STEP_MS + EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS * 2 + look.holdMs + 10_000;
@@ -1425,7 +1428,7 @@ test("S15 sponsors: Starting soon airs the carousel's scene line; a cricket over
   }
   expect((await apiJson(page.request, `/api/v1/orgs/${rig.orgId}/sponsor-stream-settings`, "PUT", { competitionId: null, enabled: true, frequency: "busy" })).status).toBe(200);
   expect(SPONSOR_TIER_WEIGHTS.title, "premise (D9): the tiers are not tied").not.toBe(SPONSOR_TIER_WEIGHTS.gold);
-  const heavierId = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? ids.title : ids.gold;
+  const heavierId = ids[heavierTier];
 
   const c = await composedSession(page, rig);
   const cef = await cefBrowser(browser);

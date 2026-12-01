@@ -37,7 +37,7 @@ import {
 import { OVERLAY_SCENES } from "../src/components/overlay/overlay-scenes";
 import { defaultTemplateFor } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
-import { SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE } from "../src/lib/sponsor-plan";
+import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
 import { sponsorShortLinkText } from "../src/lib/sponsor-clicks";
 import { OVERLAY_REALTIME_PURPOSE, realtimeTokenPath } from "../src/components/public-site/live-score-data";
@@ -1951,7 +1951,8 @@ test.describe("cricket end-of-over card (EOO)", () => {
 /**
  * R4 sponsors on stream, S15 — the break card on OBS (no `host`: F4, the overlay every OBS user adds), driven by the
  * real ledger and the real served plan. Expectations are DECLARATIONS: the break's size is the engine module's own
- * `naturalBreaks`, its style and hold `SPONSOR_STYLE_BY_SIZE[size]`, the first card the heavier tier by
+ * `naturalBreaks`, its hold `SPONSOR_HOLD_MS_BY_SIZE[size]` and its look the card's tier's (`SPONSOR_STYLE_BY_TIER`,
+ * per-sport overlay T4), the first card the heavier tier by
  * `SPONSOR_TIER_WEIGHTS` (P7), the cooldown `SPONSOR_COOLDOWN_MS`.
  *
  * TIME: OBS reads by push since per-sport overlay T2 (one read per pushed change, no poll; each change within
@@ -2012,10 +2013,12 @@ test.describe("R4 sponsors: the break card on OBS", () => {
     return ids;
   }
 
-  test("cricket, Busy: the over's break airs the heavier tier as a lower third AFTER the end-of-over card; a second over inside the cooldown airs its end-of-over card and no sponsor card", async ({
+  test("cricket, Busy: the over's break airs the heavier tier in its tier's look AFTER the end-of-over card; a second over inside the cooldown airs its end-of-over card and no sponsor card", async ({
     browser,
   }) => {
-    const look = SPONSOR_STYLE_BY_SIZE[sizeOf("cricket", "over_end")];
+    // The heavier tier takes the rotation's first turn (P7); T4: the look is its tier's, the hold the over's end's size's.
+    const heavierTier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? "title" : "gold";
+    const look = { style: SPONSOR_STYLE_BY_TIER[heavierTier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("cricket", "over_end")] };
     // Two overs, each: a push to reach the page, the end-of-over card's two beats, and a card's showing.
     const OVER_MS = PUSH_STEP_MS + EOO_CYCLE_MS + cardCycle(look.holdMs);
     test.setTimeout(SEED_MS + 2 * OVER_MS + 60_000);
@@ -2032,7 +2035,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       { name: `Ridge Gold ${rig.fixtureId.slice(0, 6)}`, tier: "gold", url: "https://ridge-gold.example/" },
     ]);
     expect(SPONSOR_TIER_WEIGHTS.title, "premise (D9): the tiers are not tied").not.toBe(SPONSOR_TIER_WEIGHTS.gold);
-    const heavier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? "title" : "gold";
+    const heavier = heavierTier;
 
     const anon = await anonPage(browser);
     try {
@@ -2059,7 +2062,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
         timeout: EOO_CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
       await expect(eoo, "and the end-of-over card is gone by then").toHaveCount(0);
-      await expect(card, "in the style its break's size declares").toHaveAttribute("data-style", look.style);
+      await expect(card, "in its tier's look (T4)").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
       await expect(card, "the heavier tier airs first (D9 weights)").toHaveAttribute("data-tier", heavier);
       const plan = await servedPlan(anon, rig.fixtureId);
@@ -2096,7 +2099,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
   test("cricket, page clock: a six during the card's hold cuts it — the card folds out on the read the six's push brings, with no time passing", async ({
     browser,
   }) => {
-    const look = SPONSOR_STYLE_BY_SIZE[sizeOf("cricket", "over_end")];
+    // The one ticked card is the title (T4: its look, the banner); the hold the over's end's size's.
+    const look = { style: SPONSOR_STYLE_BY_TIER.title, holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("cricket", "over_end")] };
     // One step is a FIFTH of the fold, the shortest phase, so every queue timer is re-armed (React's effect, real
     // time) before its own deadline comes up: no phase is skipped and no deadline drifts.
     const STEP_MS = OVERLAY_MOMENT_FOLD_MS / 5;
@@ -2221,7 +2225,8 @@ test.describe("R4 sponsors: the break card on OBS", () => {
   });
 
   test("volleyball, Busy: a set's end airs a banner", async ({ browser }) => {
-    const look = SPONSOR_STYLE_BY_SIZE[sizeOf("volleyball", "set_end")];
+    // The one ticked card is a gold (no title card, so the rotation's turn; T4: gold's look, the banner); a set end's hold.
+    const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE[sizeOf("volleyball", "set_end")] };
     // A push to reach the page; the set's own score moments (a double beat at most each) ahead of the card; the card.
     test.setTimeout(SEED_MS + PUSH_STEP_MS + 4 * CYCLE_MS + cardCycle(look.holdMs) + 60_000);
     const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
@@ -2239,7 +2244,7 @@ test.describe("R4 sponsors: the break card on OBS", () => {
       await expect(card, "the set's end airs the card").toHaveAttribute("data-phase", "hold", {
         timeout: PUSH_STEP_MS + 4 * CYCLE_MS + OVERLAY_MOMENT_FOLD_MS + 5_000,
       });
-      await expect(card, "a major break's style").toHaveAttribute("data-style", look.style);
+      await expect(card, "the gold card's tier look").toHaveAttribute("data-style", look.style);
       await expect(anon.getByTestId("ovl-sponsor-slot")).toHaveAttribute("data-slot", look.style);
       const plan = await servedPlan(anon, rig.fixtureId);
       expect(plan.airings.map((a) => [a.breakKind, a.cardId, a.style])).toEqual([["set_end", goldId, look.style]]);

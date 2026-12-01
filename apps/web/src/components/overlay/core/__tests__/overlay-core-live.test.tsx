@@ -128,6 +128,7 @@ describe("a cancelled fixture's scene carries no sponsor carousel (T2 m1)", () =
       assigned: [],
       operatorLog: [],
       nextPosition: 0,
+      titleCursor: 0,
       now: Date.now(),
       complete: true,
     }).plan;

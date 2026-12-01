@@ -17,7 +17,7 @@
 // RUN there and its verdict recorded.
 //
 // EVERY EXPECTED VALUE comes from a declaration: the hold lengths from `moment-timing.ts`, the design's own `overCard`,
-// `SPONSOR_STYLE_BY_SIZE` and the size cricket DECLARES for `over_end`; the beats a write raises from the moment rules over
+// `SPONSOR_HOLD_MS_BY_SIZE` and the size cricket DECLARES for `over_end`; the beats a write raises from the moment rules over
 // the route's own `recent`; the window length from `OVERLAY_RECENT_WINDOW`; an over's ids from the answer's
 // `lastClosedOver`. The fake clock is budgeted from those constants (AGENTS.md class 20), never a flat number.
 //
@@ -120,7 +120,7 @@ import { broadcast, publishFixtureUpdate, sponsorsMessage } from "@/lib/realtime
 import { momentsFor, MOMENT_RULES } from "@/lib/overlay-moments";
 import { endOfOverSeq } from "@/lib/overlay-end-of-over";
 import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
-import { SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE } from "@/lib/sponsor-plan";
+import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE } from "@/lib/sponsor-plan";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
@@ -173,8 +173,8 @@ const OVER_END_SIZE = (() => {
   if (kind === undefined) throw new Error("rig: cricket declares no over_end break");
   return kind.size;
 })();
-/** The sponsor card's hold at an over's end: the size cricket DECLARES for `over_end` through the planner's own table. */
-const SPONSOR_HOLD_MS = SPONSOR_STYLE_BY_SIZE[OVER_END_SIZE].holdMs;
+/** The sponsor card's hold at an over's end: the size cricket DECLARES for `over_end` through the planner's size → hold declaration (T4). */
+const SPONSOR_HOLD_MS = SPONSOR_HOLD_MS_BY_SIZE[OVER_END_SIZE];
 const SPONSOR_MS = beatMs(SPONSOR_HOLD_MS);
 
 /** The longest thing the queue can have to say after one write that closes an over with a wicket: the slab's two beats, the

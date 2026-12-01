@@ -15,7 +15,7 @@
 //
 // EXPECTATIONS ARE DECLARATIONS, never typed (TEST-STRATEGY rule 2): the break kinds and their sizes are read off the cricket
 // module's `naturalBreaks` (`kinds`, `breakSizeOf`), an over is its config's `ballsPerOver` legal balls, a break card's style
-// and hold are `SPONSOR_STYLE_BY_SIZE[size]`, a moment id is `sponsorMomentId` (the grammar's one authority), and every seq
+// and hold are the card's tier's look (`SPONSOR_STYLE_BY_TIER`, per-sport overlay T4) and `SPONSOR_HOLD_MS_BY_SIZE[size]`, a moment id is `sponsorMomentId` (the grammar's one authority), and every seq
 // compared is the one a write's own answer or the ledger returned.
 //
 // THE PAIR (TEST-STRATEGY rule 1, the plan's "pair per row"): each row ends with the SAME sequence as an undo and a re-record
@@ -46,7 +46,7 @@ import { cricket } from "@seazn/engine/sports/cricket";
 import { RelayAiring } from "@/server/api-v1/schemas";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
 import { sponsorMoments } from "@/lib/overlay-moments";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorFrequency, type SponsorPlan } from "@/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorFrequency, type SponsorPlan } from "@/lib/sponsor-plan";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -110,10 +110,12 @@ interface Rig {
   sessionId?: string;
 }
 
+/** The rig's sponsor tier: a break card's look is its tier's (T4, R10). */
+const SPONSOR_TIER = "partner" as const;
 async function sponsor(orgId: string, name: string): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
     insert into sponsors (org_id, name, url, tier, on_stream)
-    values (${orgId}, ${name}, ${"https://example.com/" + encodeURIComponent(name)}, 'partner', true) returning id`;
+    values (${orgId}, ${name}, ${"https://example.com/" + encodeURIComponent(name)}, ${SPONSOR_TIER}, true) returning id`;
   return row!.id;
 }
 const rotationOn = (orgId: string, frequency: SponsorFrequency) => sql`
@@ -337,7 +339,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     expect(airedIds(after.sponsorPlan), "the plan's sponsor moment is the ORIGINAL break's").toEqual([wantId]);
     const rows = await assignmentsOf(r);
     expect(rows, "ONE row for that break, the original's — read from the table").toEqual([
-      { seq: closing.seq, moment_id: wantId, break_kind: MINOR, style: SPONSOR_STYLE_BY_SIZE[breakSizeOf(NATURAL, MINOR)].style, hold_ms: SPONSOR_STYLE_BY_SIZE[breakSizeOf(NATURAL, MINOR)].holdMs },
+      { seq: closing.seq, moment_id: wantId, break_kind: MINOR, style: SPONSOR_STYLE_BY_TIER[SPONSOR_TIER], hold_ms: SPONSOR_HOLD_MS_BY_SIZE[breakSizeOf(NATURAL, MINOR)] },
     ]);
     expect(idsOf(rows)).not.toContain(sponsorMomentId(out.seq, MINOR));
     expect(await airingIdsOf(r), "the aired row stays the one proof of play").toEqual([wantId]);
@@ -504,7 +506,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     expect(airedIds(after.sponsorPlan), "the new break airs at the original's seq").toEqual([wantId]);
     const rows = await assignmentsOf(r);
     expect(rows, "ONE new assignment row for that break").toEqual([
-      { seq: wide.seq, moment_id: wantId, break_kind: MINOR, style: SPONSOR_STYLE_BY_SIZE[breakSizeOf(NATURAL, MINOR)].style, hold_ms: SPONSOR_STYLE_BY_SIZE[breakSizeOf(NATURAL, MINOR)].holdMs },
+      { seq: wide.seq, moment_id: wantId, break_kind: MINOR, style: SPONSOR_STYLE_BY_TIER[SPONSOR_TIER], hold_ms: SPONSOR_HOLD_MS_BY_SIZE[breakSizeOf(NATURAL, MINOR)] },
     ]);
     expect(idsOf(rows)).not.toContain(sponsorMomentId(out.seq, MINOR));
     expect((await poll(r)).sponsorPlan?.airings, "a second read serves the same airing and writes nothing").toHaveLength(1);
@@ -546,7 +548,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     expect(rows.map((x) => x.seq), "two rows at the original's seq, one per break").toEqual([closing.seq, closing.seq]);
     expect(idsOf(rows)).toEqual(sorted([minorId, majorId]));
     const major = rows.find((x) => x.moment_id === majorId)!;
-    expect(major).toMatchObject({ break_kind: MAJOR, style: SPONSOR_STYLE_BY_SIZE.major.style, hold_ms: SPONSOR_STYLE_BY_SIZE.major.holdMs });
+    expect(major).toMatchObject({ break_kind: MAJOR, style: SPONSOR_STYLE_BY_TIER[SPONSOR_TIER], hold_ms: SPONSOR_HOLD_MS_BY_SIZE[breakSizeOf(NATURAL, MAJOR)] });
     expect(rows.find((x) => x.moment_id === minorId), "the minor's aired row is kept").toMatchObject({ break_kind: MINOR });
     expect(await airingIdsOf(r), "the minor's proof of play is never deleted").toEqual([minorId]);
     expect(idsOf(rows)).not.toContain(sponsorMomentId(out.seq, MAJOR));

@@ -5,7 +5,11 @@
 //     P2 "every 3rd minor counts every minor break of the fixture, hidden ones included";
 //   - the rotation: SPONSOR_TIER_WEIGHTS (S3, pinned to the owner's D9 table by sponsor-tiers.test.ts) folded through
 //     `p7Oracle` below, which restates P7 from its text and is itself pinned to hand-worked traces;
-//   - the constants: the spec's own numbers (90 s, 8 s / 15 s, 20 s, 10 s).
+//   - the constants: the spec's own numbers (90 s, 8 s / 15 s, 20 s, 10 s) and, per-sport overlay T4 (spec 2026-11-29
+//     R10 / §6.5), the look by TIER (title and gold banner, silver lower third, partner chip).
+//
+// T4: a MAJOR break with a ticked title card is that card's claim (source "title", no position). A row here whose subject
+// is the ROTATION at a major break therefore ticks no title card; the title claim's own rows are sponsor-plan-tiers.test.ts.
 //
 // The sport-shaped break patterns here are SYNTHETIC (`{ kind, size }` only): engine 1.1.0, which declares the real
 // `naturalBreaks.kinds`, is not installable in web yet (controller ruling for S4). The sweep over every real module's
@@ -19,8 +23,9 @@ import {
   NORMAL_MINOR_EVERY,
   SCENE_CAROUSEL_MS,
   SPONSOR_COOLDOWN_MS,
+  SPONSOR_HOLD_MS_BY_SIZE,
   SPONSOR_STALE_MS,
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   SponsorPlanInputError,
   eligibleBreaks,
   graphicsHiddenAt,
@@ -91,6 +96,7 @@ function input(over: Partial<PlanInput> = {}): PlanInput {
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: T0,
     complete: true,
     ...over,
@@ -159,6 +165,7 @@ function liveMatch(o: {
       assigned: [...assigned],
       operatorLog: o.operatorLog ?? [],
       nextPosition: nextPositionOf(assigned, o.startPosition),
+      titleCursor: titleCursorOf(assigned),
       now: Date.parse(b.at) + (o.lagMs ?? SEC),
       complete: true,
     };
@@ -172,6 +179,7 @@ function liveMatch(o: {
       assigned: persisted,
       assignedCards: assignedCardsFor(persisted, inp.cards),
       nextPosition: nextPositionOf(persisted, o.startPosition),
+      titleCursor: titleCursorOf(persisted),
     });
     expect(again.newAssignments, `seq ${b.seq}: re-poll assigns nothing`).toEqual([]);
     expect(again.plan, `seq ${b.seq}: re-poll keeps the plan`).toEqual(r.plan);
@@ -191,6 +199,10 @@ function liveMatch(o: {
 function nextPositionOf(assigned: readonly SponsorAssignment[], start = 0): number {
   return Math.max(start, ...assigned.map((a) => (a.position === null ? -1 : a.position + 1)));
 }
+/** T4 (m13): the title round robin's cursor is the count of title rows so far (the loader's `count(*) … source = 'title'`). */
+function titleCursorOf(assigned: readonly SponsorAssignment[]): number {
+  return assigned.filter((a) => a.source === "title").length;
+}
 
 // ── empty cases first (TEST-STRATEGY: a rule set states its empty case first) ───────────────────────────────────────
 
@@ -204,8 +216,8 @@ describe("planSponsors — the empty cases", () => {
     position: 0,
     source: "rotation",
     breakKind: INNINGS_BREAK.kind,
-    style: SPONSOR_STYLE_BY_SIZE.major.style,
-    holdMs: SPONSOR_STYLE_BY_SIZE.major.holdMs,
+    style: SPONSOR_STYLE_BY_TIER[TITLE.tier],
+    holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
     operatorChoiceAt: null,
   };
 
@@ -251,13 +263,12 @@ describe("planSponsors — the empty cases", () => {
 // ── the spec's numbers ───────────────────────────────────────────────────────────────────────────────────────────
 
 describe("the spec's constants and the moment id", () => {
-  it("constants are the spec's values (§3.2: 90 s cooldown, every 3rd minor, minor → lower third 8 s, major → banner 15 s; §3.4: 20 s stale, 10 s carousel)", () => {
+  it("constants are the spec's values (§3.2: 90 s cooldown, every 3rd minor; 2026-11-29 §6.5: the look by tier — title and gold banner, silver lower third, partner chip — and the hold by size, minor 8 s, major 15 s; §3.4: 20 s stale, 10 s carousel)", () => {
     expect(SPONSOR_COOLDOWN_MS).toBe(90 * SEC);
     expect(NORMAL_MINOR_EVERY).toBe(3);
-    expect(SPONSOR_STYLE_BY_SIZE).toEqual({
-      minor: { style: "lower_third", holdMs: 8 * SEC },
-      major: { style: "banner", holdMs: 15 * SEC },
-    });
+    // T4 (R10): was a size → look table (minor lower third, major banner); the look now follows the card's tier alone.
+    expect(SPONSOR_STYLE_BY_TIER).toEqual({ title: "banner", gold: "banner", silver: "lower_third", partner: "chip" });
+    expect(SPONSOR_HOLD_MS_BY_SIZE).toEqual({ minor: 8 * SEC, major: 15 * SEC });
     expect(SPONSOR_STALE_MS).toBe(20 * SEC);
     expect(SCENE_CAROUSEL_MS).toBe(10 * SEC);
   });
@@ -472,8 +483,8 @@ describe("planSponsors — the cooldown around a frozen card (R4, both direction
         position: 0,
         source: "rotation",
         breakKind: SET_END.kind,
-        style: "banner",
-        holdMs: 15 * SEC,
+        style: SPONSOR_STYLE_BY_TIER[TITLE.tier],
+        holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
         operatorChoiceAt: null,
       },
     ];
@@ -541,19 +552,23 @@ describe("planSponsors — the rotation (D9, D14, P7)", () => {
   });
 
   it("positions continue from nextPosition (D14, F9); each pick is the P7 cycle at position mod length, carrying the card's sponsor and name", () => {
-    // Three majors in one poll (majors are never thinned), the org's cursor at 4.
+    // Three majors in one poll (majors are never thinned), the org's cursor at 4. No ticked title card: with one, each
+    // major would be its claim (T4) — the rotation is this row's subject.
     const breaks = [brk(3, T0, SET_END), brk(4, T0 + 2 * SEC, SET_END), brk(5, T0 + 4 * SEC, SET_END)];
-    const cards = [TITLE, GOLD, SILVER];
+    const cards = [GOLD, SILVER, PARTNER];
     const r = planSponsors(input({ breaks, windowSeqs: [3, 4, 5], cards, nextPosition: 4, now: T0 + 5 * SEC }));
     const cycle = oracleSponsors(cards);
     expect(r.newAssignments.map((a) => a.position)).toEqual([4, 5, 6]);
     expect(r.newAssignments.map((a) => a.sponsorId)).toEqual([4, 5, 6].map((p) => cycle[p % cycle.length]));
+    // T4 (R10): the look is the picked card's tier's, the hold the major's — three tiers here, so three looks.
+    const lookOf = (a: SponsorAssignment): string => SPONSOR_STYLE_BY_TIER[cardOfSponsor(a.sponsorId)!.tier];
+    expect(new Set(r.newAssignments.map(lookOf)).size, "premise: the three picks are three looks").toBe(3);
     for (const a of r.newAssignments) {
       expect(a.source).toBe("rotation");
       expect(a.operatorChoiceAt).toBeNull();
       expect(a.sponsorName).toBe(cardOfSponsor(a.sponsorId)!.name);
-      expect(a.style).toBe(SPONSOR_STYLE_BY_SIZE.major.style);
-      expect(a.holdMs).toBe(SPONSOR_STYLE_BY_SIZE.major.holdMs);
+      expect(a.style).toBe(lookOf(a));
+      expect(a.holdMs).toBe(SPONSOR_HOLD_MS_BY_SIZE.major);
       expect(a.momentId).toBe(sponsorMomentId(a.seq, SET_END.kind));
     }
     expect(r.plan!.airings).toEqual(
@@ -561,14 +576,20 @@ describe("planSponsors — the rotation (D9, D14, P7)", () => {
         momentId: a.momentId,
         seq: a.seq,
         cardId: cardOfSponsor(a.sponsorId)!.id,
-        style: "banner",
-        holdMs: 15 * SEC,
+        style: lookOf(a),
+        holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
         breakKind: SET_END.kind,
       })),
     );
-    // A minor's card is the lower third (spec: minor → lower third 8 s).
+    // A minor's card: its tier's look too (the title card's turn here — a banner at a minor), with the minor's hold.
     const m = planSponsors(input({ breaks: [brk(1, T0, CHANGEOVER)], windowSeqs: [1], now: T0 + SEC }));
-    expect(m.plan!.airings[0]).toMatchObject({ style: "lower_third", holdMs: 8 * SEC, breakKind: CHANGEOVER.kind });
+    const first = cardOfSponsor(oracleSponsors([TITLE, GOLD, SILVER])[0]!)!;
+    expect(m.plan!.airings[0]).toMatchObject({
+      cardId: first.id,
+      style: SPONSOR_STYLE_BY_TIER[first.tier],
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor,
+      breakKind: CHANGEOVER.kind,
+    });
   });
 });
 
@@ -644,9 +665,10 @@ describe("planSponsors — the sequence", () => {
   });
 
   it("a sponsor unticked mid-match: frozen breaks keep it and still air its card; later breaks never pick it", () => {
-    // Title + gold cycle title, gold, title, gold, title. Majors 30 s apart, polled 1 s after each, the window wide
+    // Title + gold cycle title, gold, title, gold, title. Minors 100 s apart (never inside a cooldown; T4: a major would
+    // be the ticked title card's claim, and this row unticks from the ROTATION), polled 1 s after each, the window wide
     // enough to hold every break.
-    const breaks = range(1, 6).map((seq) => brk(seq, T0 + (seq - 1) * 30 * SEC, SET_END));
+    const breaks = range(1, 6).map((seq) => brk(seq, T0 + (seq - 1) * 100 * SEC, OVER_END));
     const window = range(1, 6);
     const assigned: SponsorAssignment[] = [];
     const poll = (seq: number, cards: SponsorCard[]): SponsorPlanResult => {
@@ -701,15 +723,16 @@ describe("planSponsors — the sequence", () => {
       position: 3,
       source: "rotation",
       breakKind: SET_END.kind,
-      style: "banner",
-      holdMs: 15 * SEC,
+      style: SPONSOR_STYLE_BY_TIER[GOLD.tier],
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
       operatorChoiceAt: null,
     };
     const r = planSponsors(
       input({
         breaks: [brk(1, T0, SET_END), brk(2, T0 + 5 * SEC, SET_END)],
         windowSeqs: [1, 2],
-        cards: [TITLE, SILVER],
+        // No ticked title card: break 2 is the rotation's (T4: with one it would be the title's claim, no position).
+        cards: [SILVER, PARTNER],
         assigned: [deleted],
         nextPosition: 4,
         now: T0 + 6 * SEC,
@@ -800,7 +823,9 @@ describe("planSponsors — the sequence", () => {
       holdMs: 6 * SEC, // a hold the size no longer gives (written under an older constant): the stored row wins
       operatorChoiceAt: null,
     });
-    expect(SPONSOR_STYLE_BY_SIZE.minor.holdMs).not.toBe(6 * SEC);
+    expect(SPONSOR_HOLD_MS_BY_SIZE.minor).not.toBe(6 * SEC);
+    // …and a look the tier no longer gives (title's is the banner): the stored row wins that too.
+    expect(SPONSOR_STYLE_BY_TIER[TITLE.tier]).not.toBe("lower_third");
     // Minor 2 opened 30 s after minor 1's card, while graphics were hidden, and the dial is now Light (majors only).
     const breaks = [brk(1, T0, OVER_END), brk(2, T0 + 30 * SEC, OVER_END), brk(3, T0 + 100 * SEC, OVER_END)];
     const r = planSponsors(
@@ -841,10 +866,12 @@ describe("planSponsors — the sequence", () => {
 
 describe("planSponsors — hidden graphics", () => {
   const twoMajors = [brk(1, T0, SET_END), brk(2, T0 + 5 * SEC, SET_END)];
-  const at = { breaks: twoMajors, windowSeqs: [1, 2], now: T0 + 6 * SEC };
+  // No ticked title card: the majors are the rotation's (T4: with one they would be its claims, which take no position).
+  const cards = [GOLD, SILVER, PARTNER];
+  const at = { breaks: twoMajors, windowSeqs: [1, 2], cards, now: T0 + 6 * SEC };
 
   it("a break opened while graphicsHiddenAt is true is not assigned and nextPosition is not consumed (the sponsor keeps its turn)", () => {
-    const cycle = oracleSponsors([TITLE, GOLD, SILVER]);
+    const cycle = oracleSponsors(cards);
     const shown = planSponsors(input(at));
     expect(shown.newAssignments.map((a) => [a.seq, a.position, a.sponsorId])).toEqual([
       [1, 0, cycle[0]],
@@ -872,7 +899,9 @@ describe("planSponsors — hidden graphics", () => {
 
 describe("planSponsors — play next", () => {
   const majors = (n: number): BreakOpened[] => range(1, n).map((seq) => brk(seq, T0 + seq * 30 * SEC, SET_END));
-  const cards = [TITLE, GOLD, SILVER];
+  // No ticked title card: Play next is weighed against the ROTATION here (T4, R21: a live choice, then a title claim,
+  // then the rotation — the title rows are sponsor-plan-tiers.test.ts's).
+  const cards = [GOLD, GOLD_B, SILVER];
   const cycle = oracleSponsors(cards);
   const summary = (as: SponsorAssignment[]) => as.map((a) => [a.seq, a.source, a.position, a.sponsorId]);
 
@@ -891,7 +920,7 @@ describe("planSponsors — play next", () => {
     // Both breaks new in ONE poll (the overlay was not polled in between): the operator break still takes no position.
     const twoFresh = [brk(1, T0 + 50 * SEC, SET_END), brk(2, T0 + 55 * SEC, SET_END)];
     const onePoll = planSponsors(
-      input({ breaks: twoFresh, windowSeqs: [1, 2], operatorLog: [entry(choiceAt, "next_sponsor_id", SILVER.sponsorId)], nextPosition: 4, now: T0 + 56 * SEC }),
+      input({ breaks: twoFresh, windowSeqs: [1, 2], cards, operatorLog: [entry(choiceAt, "next_sponsor_id", SILVER.sponsorId)], nextPosition: 4, now: T0 + 56 * SEC }),
     );
     expect(summary(onePoll.newAssignments)).toEqual([
       [1, "operator", null, SILVER.sponsorId],
@@ -916,14 +945,14 @@ describe("planSponsors — play next", () => {
   it("play next → the break is undone → the choice is pending again and takes the next eligible break", () => {
     const log = [entry(T0 + 10 * SEC, "next_sponsor_id", SILVER.sponsorId)];
     const b1 = brk(1, T0 + 30 * SEC, SET_END);
-    const first = planSponsors(input({ breaks: [b1], windowSeqs: [1], operatorLog: log, now: T0 + 31 * SEC }));
+    const first = planSponsors(input({ breaks: [b1], windowSeqs: [1], cards, operatorLog: log, now: T0 + 31 * SEC }));
     const op = first.newAssignments[0]!;
     expect([op.source, op.sponsorId]).toEqual(["operator", SILVER.sponsorId]);
     // Break 1's event is undone; break 2 opens. Whether S5 still holds the undone row (it aired, so it is kept; or the
     // delete has not run yet) or has deleted it, the row is not live, the choice is unused, and break 2 takes it.
     const b2 = brk(2, T0 + 60 * SEC, SET_END);
     for (const assigned of [[op], []]) {
-      const r = planSponsors(input({ breaks: [b2], windowSeqs: [1, 2], operatorLog: log, assigned, now: T0 + 61 * SEC }));
+      const r = planSponsors(input({ breaks: [b2], windowSeqs: [1, 2], cards, operatorLog: log, assigned, now: T0 + 61 * SEC }));
       expect(summary(r.newAssignments)).toEqual([[2, "operator", null, SILVER.sponsorId]]);
       expect(r.newAssignments[0]!.operatorChoiceAt).toBe(op.operatorChoiceAt);
     }
@@ -940,13 +969,13 @@ describe("planSponsors — play next", () => {
       position: null,
       source: "operator",
       breakKind: SET_END.kind,
-      style: "banner",
-      holdMs: 15 * SEC,
+      style: SPONSOR_STYLE_BY_TIER[SILVER.tier],
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
       operatorChoiceAt: "2026-10-31T10:00:10+00:00", // the same instant as iso(choiceAt), as postgres spells it
     };
     expect(Date.parse(stored.operatorChoiceAt!)).toBe(choiceAt);
     const r = planSponsors(
-      input({ breaks: majors(2), windowSeqs: [1, 2], operatorLog: log, assigned: [stored], now: T0 + 61 * SEC }),
+      input({ breaks: majors(2), windowSeqs: [1, 2], cards, operatorLog: log, assigned: [stored], now: T0 + 61 * SEC }),
     );
     expect(summary(r.newAssignments)).toEqual([[2, "rotation", 0, cycle[0]]]);
   });
@@ -964,8 +993,8 @@ describe("planSponsors — play next", () => {
       position: 0,
       source: "rotation",
       breakKind: SET_END.kind,
-      style: "banner",
-      holdMs: 15 * SEC,
+      style: SPONSOR_STYLE_BY_TIER[PARTNER.tier],
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE.major,
       operatorChoiceAt: null,
     };
     const r = planSponsors(
@@ -1005,17 +1034,19 @@ describe("planSponsors — play next", () => {
 });
 
 describe("planSponsors — one Play next choice airs once", () => {
-  const cycle = oracleSponsors([TITLE, GOLD, SILVER]);
+  // No ticked title card: a major the choice does not take is the rotation's (T4: with one it would be the title's claim).
+  const cards = [GOLD, GOLD_B, SILVER];
+  const cycle = oracleSponsors(cards);
   const log = [entry(T0 + 10 * SEC, "next_sponsor_id", SILVER.sponsorId)];
   const summary = (as: SponsorAssignment[]) => as.map((a) => [a.seq, a.source, a.position, a.sponsorId]);
 
   it("reviewer's probe: choice at 10 s; minor b1 30 s; major b2 35 s; Light gives b2 to the operator; dial → Busy; the poll at 41 s gives b1 nothing of the choice", () => {
     const b1 = brk(1, T0 + 30 * SEC, OVER_END);
     const b2 = brk(2, T0 + 35 * SEC, INNINGS_BREAK);
-    const light = planSponsors(input({ breaks: [b1, b2], windowSeqs: [1, 2], settings: on("light"), operatorLog: log, now: T0 + 36 * SEC }));
+    const light = planSponsors(input({ breaks: [b1, b2], windowSeqs: [1, 2], cards, settings: on("light"), operatorLog: log, now: T0 + 36 * SEC }));
     expect(summary(light.newAssignments)).toEqual([[2, "operator", null, SILVER.sponsorId]]);
     const busy = planSponsors(
-      input({ breaks: [b1, b2], windowSeqs: [1, 2], operatorLog: log, assigned: light.newAssignments, now: T0 + 41 * SEC }),
+      input({ breaks: [b1, b2], windowSeqs: [1, 2], cards, operatorLog: log, assigned: light.newAssignments, now: T0 + 41 * SEC }),
     );
     expect(busy.newAssignments.filter((a) => a.source === "operator")).toEqual([]);
   });
@@ -1025,10 +1056,10 @@ describe("planSponsors — one Play next choice airs once", () => {
     // never thinned, so only the used choice stands between b1 and a second operator airing of the same pick.
     const b1 = brk(1, T0 + 30 * SEC, SET_END);
     const b2 = brk(2, T0 + 35 * SEC, SET_END);
-    const first = planSponsors(input({ breaks: [b2], windowSeqs: [1, 2], operatorLog: log, now: T0 + 36 * SEC }));
+    const first = planSponsors(input({ breaks: [b2], windowSeqs: [1, 2], cards, operatorLog: log, now: T0 + 36 * SEC }));
     expect(summary(first.newAssignments)).toEqual([[2, "operator", null, SILVER.sponsorId]]);
     const back = planSponsors(
-      input({ breaks: [b1, b2], windowSeqs: [1, 2], operatorLog: log, assigned: first.newAssignments, now: T0 + 41 * SEC }),
+      input({ breaks: [b1, b2], windowSeqs: [1, 2], cards, operatorLog: log, assigned: first.newAssignments, now: T0 + 41 * SEC }),
     );
     expect(summary(back.newAssignments)).toEqual([[1, "rotation", 0, cycle[0]]]);
   });
@@ -1085,10 +1116,16 @@ describe("lib/sponsor-plan is client-safe", () => {
     );
   };
 
-  it("imports only the three client-safe authorities - the tier list, the dial's positions and the moment-id grammar (the console page and the hub preview read it too)", () => {
+  it("imports only the four client-safe authorities - the tier list, the dial's positions, the looks (T4) and the moment-id grammar (the console page and the hub preview read it too)", () => {
     const specifiers = importsOf("sponsor-plan.ts");
     expect(specifiers.length, "found the imports").toBeGreaterThan(0);
-    expect(new Set(specifiers)).toEqual(new Set(["@/lib/sponsor-tiers", "@/lib/sponsor-frequencies", "@/lib/sponsor-moment-id"]));
+    expect(new Set(specifiers)).toEqual(
+      new Set(["@/lib/sponsor-tiers", "@/lib/sponsor-frequencies", "@/lib/sponsor-styles", "@/lib/sponsor-moment-id"]),
+    );
+  });
+
+  it("the looks' file imports NOTHING (T4: the relay contract's generator loads it under bare node, which cannot resolve `@/`)", () => {
+    expect(importsOf("sponsor-styles.ts")).toEqual([]);
   });
 
   it("the moment-id grammar's file imports NOTHING (final review m3: the planner, the overlay and the server all read it)", () => {

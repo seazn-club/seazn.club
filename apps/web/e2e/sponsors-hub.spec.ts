@@ -428,7 +428,10 @@ test("on stream: the first tick turns the rotation on at Normal, the dial and a 
     await expect(page.getByTestId("on-stream-dial-busy"), "persisted").toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("on-stream-switch")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId(`on-stream-tick-${harbour}`), "the tick persisted").toBeChecked();
-    await expect(page.getByTestId("on-stream-where"), "where it shows: lower third and banner, with their seconds").toContainText(/lower third for \d+ seconds/);
+    // Per-sport overlay T4 (R10): the look follows the tier, and the holds still follow the break's size.
+    await expect(page.getByTestId("on-stream-where"), "where it shows: each tier's look, then the holds' seconds").toContainText(
+      /Silver as a lower third, Partner as a small chip\. Small breaks hold it for \d+ seconds, big breaks for \d+ seconds/,
+    );
 
     // A competition's own scope: it starts from the org's setting (and says so), then keeps its own after a change.
     await page.getByTestId("on-stream-scope").selectOption(comp.id);

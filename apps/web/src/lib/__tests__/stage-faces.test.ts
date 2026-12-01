@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { fellBackSnapshot, snapshot } from "@/components/overlay/__tests__/_reads";
 import { nextFaces, stageRead } from "../overlay-incoming";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorPlan } from "../sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorPlan } from "../sponsor-plan";
 import type { OverlayClosedOver } from "../overlay-cricket";
 
 const read = (d: OverlayLiveData) => stageRead(d, "cricket");
@@ -17,8 +17,9 @@ const planAt = (seq: number): SponsorPlan => ({
       momentId: sponsorMomentId(seq, "over_end"),
       seq,
       cardId: "c",
-      style: SPONSOR_STYLE_BY_SIZE.minor.style,
-      holdMs: SPONSOR_STYLE_BY_SIZE.minor.holdMs,
+      // T4: the gold card's tier look, an over_end's (minor) hold.
+      style: SPONSOR_STYLE_BY_TIER.gold,
+      holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor,
       breakKind: "over_end",
     },
   ],

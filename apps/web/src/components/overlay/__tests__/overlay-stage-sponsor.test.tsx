@@ -5,7 +5,8 @@
 // hook emits (spec 2026-10-27 §3.6). No fixture on both ends: the lines are what the hook printed to `console.info`.
 //
 // Where the expected values come from: the slot boxes from the registry entry the stage renders (`sponsorSlots`), the
-// holds from `SPONSOR_STYLE_BY_SIZE` (spec §3.2), the fold from `OVERLAY_MOMENT_FOLD_MS`, the region rule from
+// looks from `SPONSOR_STYLE_BY_TIER` (per-sport overlay T4: the card's tier) and the holds from `SPONSOR_HOLD_MS_BY_SIZE`
+// (spec §3.2, the break's size), the fold from `OVERLAY_MOMENT_FOLD_MS`, the region rule from
 // `cardRegionBeside`, the line forms from spec §3.6. Since the per-sport overlay T2 there is no poll on any host: each
 // new payload reaches the page by ONE read that a change message on its channel triggers (`push()` below), where the
 // steps used to advance the poll interval (gone with the poll).
@@ -21,7 +22,8 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { sponsorMoments } from "@/lib/overlay-moments";
 import {
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_HOLD_MS_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   planSponsors,
   sponsorMomentId,
   type BreakDecl,
@@ -121,6 +123,7 @@ function planAt(seq: number, d: BreakDecl, cards: readonly SponsorCard[] = [TITL
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: Date.now() + 500,
     complete: true,
   });
@@ -138,6 +141,7 @@ function cardsOnly(cards: readonly SponsorCard[], assigned: readonly SponsorCard
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: Date.now(),
     complete: true,
   }).plan;
@@ -148,7 +152,8 @@ function cardsOnly(cards: readonly SponsorCard[], assigned: readonly SponsorCard
  *  card an airing still references"). */
 function planWithUnticked(seq: number): SponsorPlan {
   const d: BreakDecl = { kind: "over_end", size: "minor" };
-  const look = SPONSOR_STYLE_BY_SIZE[d.size];
+  // T4: the stored row's look is its sponsor's tier's, its hold the break's size's.
+  const look = { style: SPONSOR_STYLE_BY_TIER[UNTICKED.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
   return planSponsors({
     breaks: [{ seq, at: new Date(Date.now()).toISOString(), ...d }],
     windowSeqs: [seq],
@@ -171,6 +176,7 @@ function planWithUnticked(seq: number): SponsorPlan {
     ],
     operatorLog: [],
     nextPosition: 1,
+    titleCursor: 0,
     now: Date.now() + 500,
     complete: true,
   }).plan;
@@ -216,17 +222,22 @@ const SPORTS = [
   { sportKey: "cricket", d: { kind: "over_end", size: "minor" } as BreakDecl }, // engine 1.1.0 cricket.ts:4697
   { sportKey: "badminton", d: { kind: "game_end", size: "major" } as BreakDecl }, // S4's SPORTS table
 ];
+/** The seam rows' own ticked card (T4: the look follows the tier): cricket's minor airs a SILVER card — the lower third —
+ *  and badminton's major the TITLE card's claim — the banner — so the two rows still prove two slots. */
+const SEAM_SILVER: SponsorCard = { id: "card-seam-silver", sponsorId: "sponsor-seam-silver", name: "Seam Silver Co", logoUrl: null, tier: "silver", onStream: true };
+const SEAM_CARD: Record<string, SponsorCard> = { cricket: SEAM_SILVER, badminton: TITLE };
 
 describe("the seam: planner → payload → stage → queue → card + lines (host=compositor)", () => {
   for (const { sportKey, d } of SPORTS) {
-    const look = SPONSOR_STYLE_BY_SIZE[d.size];
+    const card = SEAM_CARD[sportKey]!;
+    const look = { style: SPONSOR_STYLE_BY_TIER[card.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
     it(`${sportKey} ${d.kind}: hold → ONE start; a second read → no duplicate; out → ONE end, cutShort false; the card in its ${look.style} slot`, async () => {
       live.snapshot = snap();
       const island = renderIsland<OverlayStageProps>(OverlayStage, props({ host: "compositor", sportKey }), expandDesigns);
       await vi.advanceTimersByTimeAsync(0);
       expect(sponsorLines(), "nothing before the break").toEqual([]);
 
-      const plan = planAt(7, d);
+      const plan = planAt(7, d, [card]);
       live.snapshot = snap({ lastSeq: 7, recent: [quiet(7)], sponsorPlan: plan });
       await push(); // the read lands; the card folds in
       expect(sponsorLines(), "folding in: no line yet").toEqual([]);
@@ -238,7 +249,7 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
         prefix: "seazn:sponsor:start",
         body: {
           momentId: sponsorMomentId(7, d.kind),
-          cardId: TITLE.id,
+          cardId: card.id,
           style: look.style,
           source: "rotation",
           breakKind: d.kind,
@@ -250,7 +261,7 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
       const tree = island.tree();
       const view = cardView(tree);
       expect(view, "the card renders").toBeDefined();
-      expect(propsOf(view!)).toMatchObject({ card: TITLE, style: look.style, phase: "hold" });
+      expect(propsOf(view!)).toMatchObject({ card, style: look.style, phase: "hold" });
       const [slot] = byTestId(tree, "ovl-sponsor-slot");
       const box = designFor(sportKey).sponsorSlots[look.style];
       expect(propsOf(slot!)["data-slot"]).toBe(look.style);

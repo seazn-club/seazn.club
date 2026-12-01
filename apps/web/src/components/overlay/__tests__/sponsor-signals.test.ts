@@ -27,7 +27,7 @@ import {
 } from "@/lib/overlay-compositor";
 import {
   SCENE_CAROUSEL_MS,
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   planSponsors,
   sponsorMomentId,
   type BreakDecl,
@@ -153,6 +153,7 @@ function sponsorMomentAt(seq: number, d: BreakDecl): OverlayMoment {
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: T0 + 1_000,
     complete: true,
   });
@@ -202,7 +203,8 @@ describe("sponsorQueueLines — when a line fires", () => {
       const m = sponsorMomentAt(12, d);
       const id = momentIdOf(m);
       expect(id, "premise: the queue id is S4's sponsorMomentId").toBe(sponsorMomentId(12, d.kind));
-      const look = SPONSOR_STYLE_BY_SIZE[d.size];
+      // T4: the line's style is the card's tier's look (the title card: a minor's rotation turn, a major's claim).
+      const look = { style: SPONSOR_STYLE_BY_TIER[TITLE.tier] };
       const states: MomentQueueState[] = [];
       let s = reduce(INITIAL, { type: "enqueue", moments: [m], now: 0, foldMs: F, holdMs: H, breakOrder: LEGACY_BREAK_ORDER });
       states.push(s);

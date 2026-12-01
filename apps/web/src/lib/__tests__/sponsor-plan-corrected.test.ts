@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import {
   planSponsors,
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_HOLD_MS_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   sponsorMomentId,
   type BreakDecl,
   type BreakOpened,
@@ -43,17 +44,19 @@ function fixtureSport(): { sport: string; a: BreakDecl; b: BreakDecl; minor: Bre
 const F = fixtureSport();
 
 const brk = (d: BreakDecl, corrected = false): BreakOpened => ({ seq: S, at: new Date(T0).toISOString(), ...d, ...(corrected ? { corrected: true as const } : {}) });
-/** A stored assignment for (S, d): what the first poll of the ORIGINAL break wrote. */
+/** A stored assignment for (S, d): what the first poll of the ORIGINAL break wrote. T4 (R10): with the title card ticked, a
+ *  MAJOR break is the title card's claim (source "title", no position); a minor is the rotation's. The look is the title
+ *  card's tier's, the hold the break's size's. */
 const stored = (d: BreakDecl, position = 0): SponsorAssignment => ({
   momentId: sponsorMomentId(S, d.kind),
   seq: S,
   sponsorId: TITLE.sponsorId,
   sponsorName: TITLE.name,
-  position,
-  source: "rotation",
+  position: d.size === "major" ? null : position,
+  source: d.size === "major" ? "title" : "rotation",
   breakKind: d.kind,
-  style: SPONSOR_STYLE_BY_SIZE[d.size].style,
-  holdMs: SPONSOR_STYLE_BY_SIZE[d.size].holdMs,
+  style: SPONSOR_STYLE_BY_TIER[TITLE.tier],
+  holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size],
   operatorChoiceAt: null,
 });
 const input = (breaks: BreakOpened[], assigned: SponsorAssignment[]): PlanInput => ({
@@ -64,7 +67,9 @@ const input = (breaks: BreakOpened[], assigned: SponsorAssignment[]): PlanInput 
   assignedCards: [TITLE],
   assigned,
   operatorLog: [],
-  nextPosition: assigned.length,
+  // The match's own rows (as lib/sponsor-preview.ts counts them): the rotation's positions so far, the title claims so far.
+  nextPosition: assigned.filter((a) => a.position !== null).length,
+  titleCursor: assigned.filter((a) => a.source === "title").length,
   now: T0 + 2_000,
   complete: true,
   breakKinds: F.kinds,

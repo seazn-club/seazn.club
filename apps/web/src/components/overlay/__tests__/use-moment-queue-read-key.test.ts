@@ -12,7 +12,7 @@ import type { OverlayCricketToss } from "@/lib/overlay-cricket";
 import { CLOSED_OVER_BASELINE_NONE } from "@/lib/overlay-end-of-over";
 import { TOSS_ABSENT, readKey, stageIncoming, stageRead } from "@/lib/overlay-incoming";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START } from "@/lib/overlay-compositor";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorCard, type SponsorPlan } from "@/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorCard, type SponsorPlan } from "@/lib/sponsor-plan";
 import { momentIdOf, type Phase } from "../moment-queue";
 import { OVERLAY_MOMENT_FOLD_MS } from "../moment-timing";
 import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
@@ -24,7 +24,8 @@ const msg = (key: string) => key;
 const SIDES: [string, string] = ["HAW", "ROY"];
 const TOSS: OverlayCricketToss = { wonBySide: 0, elected: "bat" };
 const TITLE: SponsorCard = { id: "card-title", sponsorId: "s-title", name: "Title", logoUrl: null, tier: "title", onStream: true };
-const LOOK = SPONSOR_STYLE_BY_SIZE.minor;
+/** T4: the title card's tier look, an over_end's (minor) hold. */
+const LOOK = { style: SPONSOR_STYLE_BY_TIER[TITLE.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
 const SID = sponsorMomentId(40, "over_end");
 const PLAN: SponsorPlan = {
   cards: [TITLE],

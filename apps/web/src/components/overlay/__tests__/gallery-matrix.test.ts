@@ -17,7 +17,8 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
 /** The designs a sport's cells are drawn in: exactly one, `designFor(sport)`. A list so each count below reads as
  *  "per design", the sweep it was when a sport had several templates. */
 const designsOf = (sport: string) => [designFor(sport)];
-import { SPONSOR_STYLE_BY_SIZE } from "@/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
 import { SPONSOR_SHORT_CODE_PATTERN } from "@/lib/sponsor-short-code";
 import {
   GALLERY_CAROUSEL_SPORTS,
@@ -281,24 +282,28 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
   });
 
   it("gallerySponsorPlan: the REAL planner's plan — one airing in the slot's own look, naming the 43-character card", () => {
+    // T4 (R10): the look follows the card's TIER, so every look (`SPONSOR_STYLES`, the one list) is a cell, its card a
+    // tier that airs in it; the gallery's sample break is a minor (an over's end), so the hold is the minor's.
     let checked = 0;
-    for (const { style, holdMs } of Object.values(SPONSOR_STYLE_BY_SIZE)) {
+    for (const style of SPONSOR_STYLES) {
       const plan = gallerySponsorPlan(style);
       expect(plan?.airings, style).toHaveLength(1);
       const airing = plan!.airings[0]!;
       expect(airing.style).toBe(style);
-      expect(airing.holdMs).toBe(holdMs);
+      expect(airing.holdMs).toBe(SPONSOR_HOLD_MS_BY_SIZE.minor);
       const card = plan!.cards.find((c) => c.id === airing.cardId);
+      expect(card && SPONSOR_STYLE_BY_TIER[card.tier], `${style}: the card's tier airs in this look`).toBe(style);
       expect(card?.name, "the brief's 43-character name").toHaveLength(43);
       expect(card?.shortCode ?? "", "R7: a printable code").toMatch(SPONSOR_SHORT_CODE_PATTERN);
       checked++;
     }
-    expect(checked, "anti-vacuity").toBe(2);
+    expect(checked, "anti-vacuity: every look").toBe(SPONSOR_STYLES.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("gallerySponsorPlan(style, gold): the airing names the gold card — the only card in the plan", () => {
     const gold = GALLERY_SPONSOR_CARDS[1]!;
-    for (const { style } of Object.values(SPONSOR_STYLE_BY_SIZE)) {
+    for (const style of SPONSOR_STYLES) {
       const plan = gallerySponsorPlan(style, gold.id);
       expect(plan, style).not.toBeNull();
       expect(plan!.airings.map((a) => a.cardId), style).toEqual([gold.id]);

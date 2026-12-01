@@ -31,7 +31,7 @@ import { log } from "@/server/logger";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { builtinModules } from "@seazn/engine/sports";
 import {
-  SPONSOR_STALE_MS, SPONSOR_STYLE_BY_SIZE, sponsorMomentId,
+  SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STALE_MS, SPONSOR_STYLE_BY_TIER, sponsorMomentId,
   type BreakOpened, type SponsorAssignment, type SponsorCard, type SponsorFrequency,
 } from "@/lib/sponsor-plan";
 import { SPONSOR_SHORT_CODE_PATTERN, SPONSOR_SHORT_CODE_MAX_LENGTH, SPONSOR_SHORT_CODE_MIN_LENGTH } from "@/lib/sponsor-short-code";
@@ -180,11 +180,13 @@ const within = <T,>(p: Promise<T>, ms: number) =>
   Promise.race([p.then((v) => ({ done: true as const, v })), new Promise<{ done: false }>((res) => setTimeout(() => res({ done: false }), ms))]);
 
 describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
-  it("back to back (D14): on Light a T20's single innings break airs TITLE in match 1 and GOLD in match 2 — one org cycle, match 2's position is match 1's + 1", async () => {
+  it("back to back (D14): on Light a T20's single innings break airs GOLD in match 1 and SILVER in match 2 — one org cycle, match 2's position is match 1's + 1", async () => {
+    // No ticked TITLE card: per-sport overlay T4 gives a major to a ticked title card's claim (no position), and the org's
+    // ROTATION cycle is this row's subject. (Was title + gold, which T4 turns into two title claims.)
     const r = await rig({ fixtures: 2 });
     await settings(r.orgId, null, true, "light");
-    const title = await sponsor(r.orgId, "Title Co", { tier: "title" });
     const gold = await sponsor(r.orgId, "Gold Co", { tier: "gold" });
+    const silver = await sponsor(r.orgId, "Silver Co", { tier: "silver" });
     const now = Date.now();
     const m1 = t20Breaks(now);
     // Premise, from the engine: the T20 opened over ends (minors) and exactly ONE major, the innings break.
@@ -194,20 +196,22 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const id = sponsorMomentId(ib.seq, ib.kind);
 
     const p1 = await poll(r, r.fixtureIds[0]!, m1.breaks, { now, windowSeqs: m1.windowSeqs });
-    // P7's smooth weighted round robin over title 3 + gold 2 opens T, G, …: position 0 is the title.
-    expect(airedBy(p1)).toEqual({ [id]: title });
+    // P7's smooth weighted round robin over gold 2 + silver 1 opens G, S, …: position 0 is the gold.
+    expect(airedBy(p1)).toEqual({ [id]: gold });
     const m2 = t20Breaks(now + 60 * 60 * SEC);
     const p2 = await poll(r, r.fixtureIds[1]!, m2.breaks, { now: now + 60 * 60 * SEC, windowSeqs: m2.windowSeqs });
-    expect(airedBy(p2), "match 2 continues the org's cycle instead of restarting it").toEqual({ [id]: gold });
+    expect(airedBy(p2), "match 2 continues the org's cycle instead of restarting it").toEqual({ [id]: silver });
 
     const [a1] = await rowsOf(r.fixtureIds[0]!);
     const [a2] = await rowsOf(r.fixtureIds[1]!);
-    expect(a1).toMatchObject({ moment_id: id, sponsor_id: title, sponsor_name: "Title Co", position: 0, source: "rotation", break_kind: "innings_break",
-      style: SPONSOR_STYLE_BY_SIZE.major.style, hold_ms: SPONSOR_STYLE_BY_SIZE.major.holdMs });
-    expect(a2).toMatchObject({ moment_id: id, sponsor_id: gold, sponsor_name: "Gold Co", position: a1!.position! + 1 });
+    // T4: the look is the card's tier's (gold's banner, silver's lower third), the hold the major's.
+    expect(a1).toMatchObject({ moment_id: id, sponsor_id: gold, sponsor_name: "Gold Co", position: 0, source: "rotation", break_kind: "innings_break",
+      style: SPONSOR_STYLE_BY_TIER.gold, hold_ms: SPONSOR_HOLD_MS_BY_SIZE.major });
+    expect(a2).toMatchObject({ moment_id: id, sponsor_id: silver, sponsor_name: "Silver Co", position: a1!.position! + 1,
+      style: SPONSOR_STYLE_BY_TIER.silver, hold_ms: SPONSOR_HOLD_MS_BY_SIZE.major });
     expect((await rowsOf(r.fixtureIds[0]!)).length, "Light: the over ends got nothing").toBe(1);
     // A second poll of match 1 (the same breaks): served from the frozen row, nothing new.
-    expect(airedBy(await poll(r, r.fixtureIds[0]!, m1.breaks, { now, windowSeqs: m1.windowSeqs }))).toEqual({ [id]: title });
+    expect(airedBy(await poll(r, r.fixtureIds[0]!, m1.breaks, { now, windowSeqs: m1.windowSeqs }))).toEqual({ [id]: gold });
     expect(await rowsOf(r.fixtureIds[0]!)).toHaveLength(1);
   });
 
@@ -218,7 +222,8 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const now = Date.now();
     const breaks = [brk(3, "after_goal", hockeySize("after_goal"), now - 3 * SEC), brk(7, "shootout_break", hockeySize("shootout_break"), now - SEC)];
     expect(airedBy(await poll(r, r.fixtureIds[0]!, breaks, { now }))).toEqual({ [sponsorMomentId(7, "shootout_break")]: a });
-    expect((await rowsOf(r.fixtureIds[0]!)).map((x) => [x.break_kind, x.style])).toEqual([["shootout_break", SPONSOR_STYLE_BY_SIZE.major.style]]);
+    // T4: the look is the card's tier's — the helper's default sponsor is a partner, so the chip — never the break's size.
+    expect((await rowsOf(r.fixtureIds[0]!)).map((x) => [x.break_kind, x.style])).toEqual([["shootout_break", SPONSOR_STYLE_BY_TIER.partner]]);
   });
 
   it("concurrent: two fixtures of one org polled at once both commit, with DISTINCT positions", async () => {
@@ -461,7 +466,7 @@ describe.skipIf(!HAS_DB)("S5: guards", () => {
     const a = await sponsor(r.orgId, "Acme");
     const row = (seq: number, position: number): SponsorAssignment => ({
       momentId: sponsorMomentId(seq, "over_end"), seq, sponsorId: a, sponsorName: "Acme", position, source: "rotation", breakKind: "over_end",
-      style: SPONSOR_STYLE_BY_SIZE.minor.style, holdMs: SPONSOR_STYLE_BY_SIZE.minor.holdMs, operatorChoiceAt: null,
+      style: SPONSOR_STYLE_BY_TIER.partner, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor, operatorChoiceAt: null, // Acme: the default partner
     });
     const scope = { fixtureId: r.fixtureIds[0]!, orgId: r.orgId };
     expect(await sql.begin((tx: Tx) => writeAssignments(tx, scope, [row(6, 0)]))).toBe(1);

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { builtinModules } from "@seazn/engine/sports";
 import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
+import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
@@ -45,7 +46,9 @@ import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 //   9. sponsor slots        R4 S7 (spec 2026-10-27 §3.5): every sport × slot its design declares draws the
 //                           real planner's card in that declared slot — clear of the scorebug's declared box, ≥ 150 px
 //                           off the floor, every text ≥ 30 px, nothing overflowing the card, the 43-character name
-//                           ellipsised (lower third) or clamped at two lines (banner) inside it; and the scene
+//                           ellipsised (lower third, and T4's partner chip) or clamped at two lines (banner) inside
+//                           it, on every look (`SPONSOR_STYLES`: since per-sport overlay T4 any tier airs in any
+//                           sport, so every design declares a slot per look); and the scene
 //                           carousel's card sits in the banner slot, clear of the scene's match card
 // The cells are `galleryCells(designFor, …)` — the gallery's one cell source — so a design or scene added to its table
 // is swept here with no edit. Every check prints its count, and zero checked fails it. The per-check
@@ -589,7 +592,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
             const cutY = name.scrollHeight > name.clientHeight + 1;
             const clamp = cs.getPropertyValue("-webkit-line-clamp").trim();
             const nameCut = cutX || cutY;
-            // A cut name must say so: an ellipsis on the lower third's one line, the two-line clamp on the banner.
+            // A cut name must say so: an ellipsis on the lower third's (and the chip's) one line, the two-line clamp on the banner.
             const nameCutOk = !nameCut || (slotName === "banner" ? clamp === "2" : cs.textOverflow === "ellipsis" && !cutY);
             const link = card.querySelector('[data-testid="ovl-sponsor-link"]')?.textContent ?? null;
             return { ...base, slotBox, fills, textChecked, below, overflow, nameCut, nameCutOk, link };
@@ -602,10 +605,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
     console.log(`[9] sponsor slot cells: ${slotCells.length} of ${slotOwed}, carousel cells: ${carouselCells.length} of ${carouselOwed}`);
     expect(slotCells.length).toBe(slotOwed);
     expect(carouselCells.length).toBe(carouselOwed);
-    // Every design the gallery draws shows both of its declared slots.
+    // Every design the gallery draws shows a slot for every look (`SPONSOR_STYLES`, the one list; T4 adds the partner chip).
     const designs = [...new Set(slotCells.map((p) => p.design))];
     for (const design of designs) {
-      expect(new Set(slotCells.filter((p) => p.design === design).map((p) => p.slot)), design).toEqual(new Set(["lower_third", "banner"]));
+      expect(new Set(slotCells.filter((p) => p.design === design).map((p) => p.slot)), design).toEqual(new Set(SPONSOR_STYLES));
     }
     expect(designs.length, "anti-vacuity: designs with sponsor cells").toBeGreaterThan(0);
 
@@ -641,7 +644,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(plainFaces.length, "anti-vacuity: the plain face is drawn").toBeGreaterThan(0);
     // The witness is drawn on EVERY design's every slot, and it is cut on each one (cleanly: `badCut` below).
     const witnessSlots = new Set(witnessFaces.map((p) => `${p.design}|${p.slot}`));
-    const everySlot = new Set(designs.flatMap((d) => ["lower_third", "banner"].map((slot) => `${d}|${slot}`)));
+    const everySlot = new Set(designs.flatMap((d) => SPONSOR_STYLES.map((slot) => `${d}|${slot}`)));
     expect([...witnessSlots].sort(), "the witness reaches every design's every slot").toEqual([...everySlot].sort());
     const witnessWhole = witnessFaces.filter((p) => !p.nameCut).map((p) => p.key);
     // The scene's match card and its brand mark, where the scene draws them (Starting soon always does).
@@ -662,7 +665,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(besideMatch.length, "anti-vacuity: a carousel shares the canvas with a match card (Starting soon)").toBeGreaterThan(0);
     expect(textChecked, "anti-vacuity: no sponsor text read").toBeGreaterThan(0);
     expect(lowerCut, "anti-vacuity: a name is cut on at least one lower third (the witness)").toBeGreaterThan(0);
-    expect(witnessWhole, "anti-vacuity: the longest name allowed is cut on every lower third and banner").toEqual([]);
+    expect(witnessWhole, "anti-vacuity: the longest name allowed is cut on every slot (lower third, banner, chip)").toEqual([]);
     expect.soft(cardless, "a sponsor cell without exactly one card").toEqual([]);
     expect.soft(wrongSlot, "a card drawn in another look's slot").toEqual([]);
     expect.soft(undeclared, "a slot off its declared box").toEqual([]);

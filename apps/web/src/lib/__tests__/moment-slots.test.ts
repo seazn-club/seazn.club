@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { momentIdOf } from "@/components/overlay/moment-queue";
 import { MOMENT_RULES, sponsorMoments } from "../overlay-moments";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type BreakSize } from "../sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type BreakSize } from "../sponsor-plan";
 
 const DERIVED = ["derived.setWon", "derived.pointState"] as const;
 
@@ -48,7 +48,8 @@ describe("the slot sweep (R58)", () => {
     let checked = 0;
     for (const m of builtinModules) {
       for (const k of m.naturalBreaks?.kinds ?? []) {
-        const look = SPONSOR_STYLE_BY_SIZE[k.size as BreakSize];
+        // T4: the gold card's tier look; the hold from the declared kind's size.
+        const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE[k.size as BreakSize] };
         const [moment] = sponsorMoments({
           cards: [{ id: "c", sponsorId: "s", name: "S", logoUrl: null, tier: "gold", onStream: true }],
           airings: [{ momentId: sponsorMomentId(77, k.kind), seq: 77, cardId: "c", style: look.style, holdMs: look.holdMs, breakKind: k.kind }],

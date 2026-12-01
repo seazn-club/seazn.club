@@ -3,7 +3,7 @@
 // cut counts from the moment its slot opens.
 //
 // Expected values come from the constants and the spec, never from the reducer: the holds are `OVER_CARD_HOLD_MS`,
-// `END_OF_OVER_HOLD_MS`, `INNINGS_CARD_HOLD_MS`, `SPONSOR_STYLE_BY_SIZE`, `OVERLAY_MOMENT_HOLD_MS`; the order is §6.4's
+// `END_OF_OVER_HOLD_MS`, `INNINGS_CARD_HOLD_MS`, `SPONSOR_HOLD_MS_BY_SIZE`, `OVERLAY_MOMENT_HOLD_MS`; the order is §6.4's
 // "over card, innings card, sponsor" for cricket (I3), and score first (spec 2026-10-27 §3.4). Every moment is the REAL
 // producer's output (`momentsFor`, `endOfOverMoment`, `sponsorMoments`); the innings card has no producer until T5, so
 // it is a fixture moment shaped as T5's will be (`graphic: "inningsCard"`, `source: "cricket"`, no `retractBy`).
@@ -25,7 +25,7 @@ import {
   closedOverBaselineOf,
   endOfOverMoment,
 } from "@/lib/overlay-end-of-over";
-import { SPONSOR_STALE_MS, SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type BreakDecl, type SponsorCard, type SponsorPlan } from "@/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STALE_MS, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type BreakDecl, type SponsorCard, type SponsorPlan } from "@/lib/sponsor-plan";
 import { SIGNAL_SPONSOR_START } from "@/lib/overlay-compositor";
 import { stageIncoming, stageRead, type StageIncomingInput } from "@/lib/overlay-incoming";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -53,7 +53,8 @@ const INNINGS_BREAK: BreakDecl = { kind: "innings_break", size: "major" };
 const TITLE: SponsorCard = { id: "card-title", sponsorId: "s-title", name: "Title", logoUrl: null, tier: "title", onStream: true };
 
 const planFor = (seq: number, d: BreakDecl = OVER_END): SponsorPlan => {
-  const look = SPONSOR_STYLE_BY_SIZE[d.size];
+  // T4: the card's tier's look, the break's size's hold.
+  const look = { style: SPONSOR_STYLE_BY_TIER[TITLE.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
   return {
     cards: [TITLE],
     airings: [{ momentId: sponsorMomentId(seq, d.kind), seq, cardId: TITLE.id, style: look.style, holdMs: look.holdMs, breakKind: d.kind }],
@@ -109,7 +110,7 @@ describe("the break order (spec §6.4)", () => {
     d.runOut(F, H);
     expect(durations(d)).toEqual([
       { id: momentIdOf(card[0]!), held: OVER_CARD_HOLD_MS },
-      { id: momentIdOf(sp(40)), held: SPONSOR_STYLE_BY_SIZE.minor.holdMs },
+      { id: momentIdOf(sp(40)), held: SPONSOR_HOLD_MS_BY_SIZE.minor },
     ]);
   });
 
@@ -121,7 +122,7 @@ describe("the break order (spec §6.4)", () => {
     expect(durations(d)).toEqual([
       { id: momentIdOf(card[0]!), held: END_OF_OVER_HOLD_MS },
       { id: momentIdOf(card[1]!), held: END_OF_OVER_HOLD_MS },
-      { id: momentIdOf(sp(40)), held: SPONSOR_STYLE_BY_SIZE.minor.holdMs },
+      { id: momentIdOf(sp(40)), held: SPONSOR_HOLD_MS_BY_SIZE.minor },
     ]);
   });
 
@@ -136,7 +137,7 @@ describe("the break order (spec §6.4)", () => {
       d.runOut(F, H);
       expect(d.airings.map((a) => a.id)).toEqual(expected);
       expect(durations(d)[1]!.held, "the innings card's own hold").toBe(INNINGS_CARD_HOLD_MS);
-      expect(durations(d)[2]!.held, "the major's hold").toBe(SPONSOR_STYLE_BY_SIZE.major.holdMs);
+      expect(durations(d)[2]!.held, "the major's hold").toBe(SPONSOR_HOLD_MS_BY_SIZE.major);
       checked++;
     }
     expect(checked).toBe(3);
@@ -300,7 +301,7 @@ describe("characterisation pins (must stay green)", () => {
     const out = slab(40, "out");
     enqueue(d, [...out, ...overCard(CRICKET, 3), sp(40)], 0, CRICKET.breakOrder, 0);
     d.runOut(0, H);
-    expect(durations(d).map((x) => x.held)).toEqual([H, H, OVER_CARD_HOLD_MS, SPONSOR_STYLE_BY_SIZE.minor.holdMs]);
+    expect(durations(d).map((x) => x.held)).toEqual([H, H, OVER_CARD_HOLD_MS, SPONSOR_HOLD_MS_BY_SIZE.minor]);
   });
 });
 

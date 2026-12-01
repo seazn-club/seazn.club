@@ -206,8 +206,26 @@ function paymentStatusOf(p: Cell["payment"]): "pending" | "paid" | "none" {
   return "pending";
 }
 
-/** The airings a poll over `breaks` majors hands each card: one full smooth-weighted-round-robin cycle gives every card exactly
- *  its weight (spec P7), so `cycles` cycles give `cycles x weight`. `tiers`: the aired tier of each card, in any order. */
+/** The rotation's cycle length: one full smooth-weighted-round-robin cycle gives every card exactly its weight (spec P7), so
+ *  `cycles` cycles give `cycles x weight` - of the majors no title card claims (T4: `majorsHandedTo`). `tiers`: the aired tier of
+ *  each card, in any order. */
 export function cycleLength(tiers: readonly SponsorTier[]): number {
   return tiers.reduce((sum, t) => sum + SPONSOR_TIER_WEIGHTS[t], 0);
+}
+
+/** How many of a spin's `breaks` majors ONE ticked card of aired tier `tier` is handed, beside the other ticked cards' aired tiers
+ *  (`onStream`, `tier` among them, any order). Per-sport overlay T4 (spec 2026-11-29 R10, R21; plan Calls I7, m13): a MAJOR
+ *  break with a ticked TITLE card is that card's claim - title cards take turns among themselves - and the rotation (P7) shares
+ *  only the majors no title card claims. Every break a matrix spin hands the planner is a major, so with a title card on the
+ *  stream it takes EVERY break and every other card none; without one, each card takes `breaks / cycle x its weight`.
+ *  Models at most ONE title card (every matrix cell and sequence); more, a tier not on the stream, or a spin that is not whole
+ *  cycles is refused, never guessed. */
+export function majorsHandedTo(tier: SponsorTier, onStream: readonly SponsorTier[], breaks: number): number {
+  if (!onStream.includes(tier)) throw new Error(`oracle: a ${tier} card is not among the cards on the stream (${onStream.join(", ")})`);
+  const titles = onStream.filter((t) => t === "title").length;
+  if (titles > 1) throw new Error(`oracle: models one title card on the stream, not ${titles}`);
+  if (titles === 1) return tier === "title" ? breaks : 0;
+  const cycle = cycleLength(onStream);
+  if (cycle === 0 || breaks % cycle !== 0) throw new Error(`oracle: ${breaks} majors is not whole cycles of ${cycle}`);
+  return (breaks / cycle) * SPONSOR_TIER_WEIGHTS[tier];
 }

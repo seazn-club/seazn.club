@@ -23,7 +23,8 @@
 //   the organiser's numbers S13's `sponsorOverview` and S14's `sponsorReport`, over the rows above
 //
 // EXPECTATIONS ARE DECLARATIONS, never a typed table (TEST-STRATEGY rule 2): the break's size is the cricket module's
-// `naturalBreaks` (over_end); its style and hold are `SPONSOR_STYLE_BY_SIZE[size]`; the first card is the heavier tier by
+// `naturalBreaks` (over_end); its hold is `SPONSOR_HOLD_MS_BY_SIZE[size]` and its look the card's tier's
+// (`SPONSOR_STYLE_BY_TIER`, per-sport overlay T4); the first card is the heavier tier by
 // `SPONSOR_TIER_WEIGHTS` (P7: smooth weighted round robin picks the highest weight first); the card airs after BOTH beats
 // of the end-of-over card (spec §3.4: the score moment at the same event goes first), so its start is timed by
 // `END_OF_OVER_HOLD_MS` and `OVERLAY_MOMENT_FOLD_MS`; time on screen is the card's hold plus its fold out (the end line is
@@ -68,7 +69,7 @@ import { END_OF_OVER_HOLD_MS } from "@/lib/overlay-end-of-over";
 import { incomingKey, nextBaselines, readKey, stageIncoming, stageRead, type MomentRead, type StageBaselines } from "@/lib/overlay-incoming";
 import { LEGACY_BUG_DESIGN } from "@/components/overlay/designs/legacy-bug/legacy-bug-design";
 import {
-  SPONSOR_COOLDOWN_MS, SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type BreakOpened, type SponsorPlan,
+  SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type BreakOpened, type SponsorPlan,
 } from "@/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "@/lib/sponsor-tiers";
 import { SPONSOR_SHORT_CODE_PATTERN } from "@/lib/sponsor-short-code";
@@ -339,7 +340,7 @@ function breaksLastPlanned(): readonly BreakOpened[] {
 }
 
 describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → overview → report, on one composed cricket match", () => {
-  it("Busy, two ticked sponsors: the over's break airs the heavier tier as a lower third AFTER the end-of-over card; one start and one end line; ONE airing row of hold + fold; a second over inside the cooldown airs nothing; the printed code's click is one stream row; the Overview and the report count exactly that", async () => {
+  it("Busy, two ticked sponsors: the over's break airs the heavier tier in its tier's look AFTER the end-of-over card; one start and one end line; ONE airing row of hold + fold; a second over inside the cooldown airs nothing; the printed code's click is one stream row; the Overview and the report count exactly that", async () => {
     const r = await cricketComposedRig();
     // --- The organiser: two sponsors (created OFF the stream), each ticked; then the dial to Busy.
     const title = await createSponsor(r.auth, { name: LONG_NAME, url: "https://harbourside.example/", tier: "title", status: "active" } as never);
@@ -350,9 +351,10 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
 
     // The declarations every expectation below is read from.
     const size = cricketSize("over_end");
-    const look = SPONSOR_STYLE_BY_SIZE[size];
     expect(SPONSOR_TIER_WEIGHTS.title, "premise (D9): the tiers are not tied, so P7's first pick is decided").not.toBe(SPONSOR_TIER_WEIGHTS.gold);
     const heavier = SPONSOR_TIER_WEIGHTS.title > SPONSOR_TIER_WEIGHTS.gold ? title : gold;
+    // T4 (R10): the look is the picked card's tier's; the hold the break's size's.
+    const look = { style: SPONSOR_STYLE_BY_TIER[heavier === title ? "title" : "gold"], holdMs: SPONSOR_HOLD_MS_BY_SIZE[size] };
     const lighter = heavier === title ? gold : title;
 
     // --- EMPTY FIRST: the match is on, no ball bowled. Both doors serve the cards and no airing; the page logs nothing.
@@ -492,7 +494,7 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     const only = await createSponsor(r.auth, { name: "Quay Fisheries", url: "https://quay.example/", tier: "gold", status: "active" } as never);
     await patchSponsor(r.auth, only.id, { on_stream: true } as never);
     await putStreamSettings(r.auth, r.orgId, { competitionId: null, enabled: true, frequency: "busy" });
-    const look = SPONSOR_STYLE_BY_SIZE[cricketSize("over_end")];
+    const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE[cricketSize("over_end")] }; // T4: the gold card's look
     await r.append("core.start", {});
     const mounted = await loadOverlayLiveData(r.fixtureId, { relay: true });
     const mount = mountOf(mounted);
@@ -547,7 +549,8 @@ describe.skipIf(!HAS_DB)("S15: the sponsor chain, plan → airing → click → 
     const only = await createSponsor(r.auth, { name: "Kingsway Dairy", url: "https://kingsway.example/", tier: heavyTier, status: "active" } as never);
     for (const s of [other, only]) await patchSponsor(r.auth, s.id, { on_stream: true } as never);
     await putStreamSettings(r.auth, r.orgId, { competitionId: null, enabled: true, frequency: "busy" });
-    const look = SPONSOR_STYLE_BY_SIZE[cricketSize("over_end")];
+    // T4: the look is the picked (heavier) card's tier's; the hold the break's size's.
+    const look = { style: SPONSOR_STYLE_BY_TIER[heavyTier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[cricketSize("over_end")] };
     await r.append("core.start", {});
     const mounted = await loadOverlayLiveData(r.fixtureId, { relay: true });
     const mount = mountOf(mounted);

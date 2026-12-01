@@ -4,14 +4,15 @@
 // that plan lacks draws nothing rather than a blank box.
 import { describe, expect, it } from "vitest";
 import { sponsorMoments, type OverlayMoment } from "@/lib/overlay-moments";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
 import { nextFaces, stageRead } from "@/lib/overlay-incoming";
 import { momentIdOf } from "../../moment-queue";
 import { fellBackSnapshot, snapshot } from "../../__tests__/_reads";
 import { onAirOf } from "../on-air";
 
-const look = SPONSOR_STYLE_BY_SIZE.minor;
 const CARD = { id: "c1", sponsorId: "s1", name: "Quay", logoUrl: null, tier: "gold" as const, onStream: true };
+/** T4: the card's tier's look, an over_end's (minor) hold. */
+const look = { style: SPONSOR_STYLE_BY_TIER[CARD.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
 const PLAN: SponsorPlan = {
   cards: [CARD],
   airings: [{ momentId: sponsorMomentId(30, "over_end"), seq: 30, cardId: CARD.id, style: look.style, holdMs: look.holdMs, breakKind: "over_end" }],

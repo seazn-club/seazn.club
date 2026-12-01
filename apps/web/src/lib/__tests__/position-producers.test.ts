@@ -11,7 +11,7 @@ import { POSITION_OF, momentSource, stageRead } from "../overlay-incoming";
 import { CLOSED_OVER_BASELINE_NONE, END_OF_OVER_HOLD_MS, endOfOverMoment } from "../overlay-end-of-over";
 import { tossMoment } from "../overlay-openers";
 import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "../overlay-moments";
-import { SPONSOR_STYLE_BY_SIZE, sponsorMomentId } from "../sponsor-plan";
+import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId } from "../sponsor-plan";
 import type { OverlayClosedOver } from "../overlay-cricket";
 
 const msg = (key: string) => key;
@@ -76,7 +76,8 @@ describe("the registration sweep (POSITION_OF)", () => {
 describe("the moment-source sweep (rule 4): each producer stamps its carrier's source", () => {
   it("momentsFor → window (absent), endOfOverMoment and tossMoment → cricket, sponsorMoments → plan", () => {
     const four = momentsFor("cricket", [{ seq: 9, type: "cricket.ball", at: "2026-11-30T10:00:00.000Z", payload: { boundary: 4, runs: 4 } }], 0, msg, SIDES)[0]!;
-    const look = SPONSOR_STYLE_BY_SIZE.minor;
+    // T4: the look is the card's tier's (gold), the hold the break's size's (over_end is a minor).
+    const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
     const card = sponsorMoments({
       cards: [{ id: "c", sponsorId: "s", name: "S", logoUrl: null, tier: "gold", onStream: true }],
       airings: [{ momentId: sponsorMomentId(30, "over_end"), seq: 30, cardId: "c", style: look.style, holdMs: look.holdMs, breakKind: "over_end" }],

@@ -128,12 +128,14 @@ describe("buildFrame — the region check is folded into scene.card, once", () =
     expect(f.msg).toBe(keyMsg);
   });
 
-  it("T3 fills the match tag (R9: the stage label, then the side codes; shown on load) and the title sponsor stays empty (T4)", () => {
+  it("T3 fills the match tag (R9: the stage label, then the side codes; shown on load) and T4 the title sponsor (R10: the plan's ticked title card)", () => {
     // BASE_MODEL's sides are MIL and NOR; the words and the separators are R9's ("T20 SEMI-FINAL · HAWKS v ROYALS").
     const f = buildFrame(inputs({ slateMeta: { competition: "Summer League", stage: "Semi-final" } }));
     expect(f.matchTag).toEqual({ text: "SEMI-FINAL · MIL v NOR", visible: true });
     expect(buildFrame(inputs({ sinceMountMs: MATCH_TAG_ON_LOAD_MS })).matchTag.visible, "past the on-load showing, nothing on air").toBe(false);
-    expect(f.titleSponsor).toBeNull();
+    // T4 filled what T3 left empty: the lockup's card is the faces' plan's ticked TITLE-tier card (here the one card).
+    expect(CARD.tier === "title" && CARD.onStream, "premise: the plan's card is a ticked title card").toBe(true);
+    expect(f.titleSponsor).toEqual(CARD);
     // Round 12 (r9-I1): the frame carries the faces it was handed, for a card to read its face from.
     expect(f.faces).toEqual({ plan: PLAN, cricket: null });
   });

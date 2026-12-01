@@ -3,7 +3,7 @@
 //
 // Where the expected values come from — never from the reducer:
 //   - the stale cut: `SPONSOR_STALE_MS` (spec §3.4 "a sponsor moment waiting > 20 s is dropped");
-//   - the holds: `SPONSOR_STYLE_BY_SIZE` (spec §3.2), `END_OF_OVER_HOLD_MS`, `OVERLAY_MOMENT_HOLD_MS` / `_FOLD_MS`;
+//   - the holds: `SPONSOR_HOLD_MS_BY_SIZE` (spec §3.2, by the break's size), `END_OF_OVER_HOLD_MS`, `OVERLAY_MOMENT_HOLD_MS` / `_FOLD_MS`;
 //   - the air order: spec §3.4 — score first, whatever the arrival order; the stage's own order among score moments
 //     ("moments first, then end-of-over", `overlay-stage.tsx`).
 // Sponsor moments are built by the real `sponsorMoments` from a plan (its own suite: `lib/__tests__/overlay-moments-
@@ -21,7 +21,8 @@ import { CLOSED_OVER_BASELINE_NONE, END_OF_OVER_HOLD_MS, endOfOverMoment } from 
 import { isSponsorMomentId, momentsFor, sponsorMoments, type OverlayMoment } from "@/lib/overlay-moments";
 import {
   SPONSOR_STALE_MS,
-  SPONSOR_STYLE_BY_SIZE,
+  SPONSOR_HOLD_MS_BY_SIZE,
+  SPONSOR_STYLE_BY_TIER,
   planSponsors,
   sponsorMomentId,
   type BreakDecl,
@@ -53,7 +54,8 @@ const INNINGS_BREAK: BreakDecl = { kind: "innings_break", size: "major" }; // en
 
 /** One sponsor moment, through the real `sponsorMoments` (a hand-built plan with one airing of the declared look). */
 function sp(seq: number, d: BreakDecl = OVER_END): OverlayMoment {
-  const look = SPONSOR_STYLE_BY_SIZE[d.size];
+  // T4: the card's tier's look, the break's size's hold.
+  const look = { style: SPONSOR_STYLE_BY_TIER[TITLE.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
   const [moment] = sponsorMoments({
     cards: [TITLE],
     airings: [
@@ -262,13 +264,13 @@ describe("the stale cut — a card that missed its break is dropped, not shown l
 });
 
 describe("holds — a sponsor moment holds its own size's declared hold, not the action's", () => {
-  it("a sponsor moment holds SPONSOR_STYLE_BY_SIZE[size].holdMs, not the action holdMs (both sizes)", () => {
+  it("a sponsor moment holds SPONSOR_HOLD_MS_BY_SIZE[size], not the action holdMs (both sizes)", () => {
     let checked = 0;
     for (const d of [OVER_END, INNINGS_BREAK]) {
       const { airings } = airTimeline(enqueue(INITIAL, [sp(8, d)], 0), 0);
       expect(airings).toHaveLength(1);
       const a = airings[0]!;
-      expect(a.outAt! - a.holdAt!, d.kind).toBe(SPONSOR_STYLE_BY_SIZE[d.size].holdMs);
+      expect(a.outAt! - a.holdAt!, d.kind).toBe(SPONSOR_HOLD_MS_BY_SIZE[d.size]);
       expect(a.outAt! - a.holdAt!).not.toBe(H);
       checked++;
     }
@@ -458,6 +460,7 @@ function planForLastEvent(events: readonly EventEnvelope[], recentSeqs: readonly
     assigned: [],
     operatorLog: [],
     nextPosition: 0,
+    titleCursor: 0,
     now: Date.parse(last.recordedAt) + 2_000,
     complete: true,
   }).plan;
@@ -501,7 +504,7 @@ describe("cricket over end (single sport: the end-of-over card is cricket's alon
       expect(overCards, `${label}: both end-of-over beats`).toHaveLength(2);
       for (const a of overCards) expect(a.outAt! - a.holdAt!, `${label} ${a.id}`).toBe(END_OF_OVER_HOLD_MS);
       const sponsor = airings.at(-1)!;
-      expect(sponsor.outAt! - sponsor.holdAt!).toBe(SPONSOR_STYLE_BY_SIZE.minor.holdMs);
+      expect(sponsor.outAt! - sponsor.holdAt!).toBe(SPONSOR_HOLD_MS_BY_SIZE.minor);
       // Never overlapping: the card's first frame comes after the last over card's last frame.
       for (const a of airings.slice(0, -1)) expect(sponsor.inAt, `${label}: after ${a.id}`).toBeGreaterThanOrEqual(a.endAt!);
       expect(sponsor.inAt, `${label}: inside the stale cut, so it aired`).toBeLessThanOrEqual(SPONSOR_STALE_MS);
@@ -526,7 +529,7 @@ describe("badminton game end (another sport: a set-won slab before the game_end 
     const { airings } = airTimeline(enqueue(INITIAL, [...card, ...slabs], 0), 0);
     expect(airings.map((a) => a.id)).toEqual([...ids(slabs), momentIdOf(card[0]!)]);
     const banner = airings.at(-1)!;
-    expect(banner.outAt! - banner.holdAt!).toBe(SPONSOR_STYLE_BY_SIZE.major.holdMs);
+    expect(banner.outAt! - banner.holdAt!).toBe(SPONSOR_HOLD_MS_BY_SIZE.major);
   });
 });
 
@@ -585,9 +588,9 @@ describe("rule 4 (fix round 1, ruling m4) — while a match card is up, sponsor 
     }
     expect(checked).toBe(2);
     let s = enqueue(INITIAL, [sp(8)], 0);
-    s = tick(tick(s, F), F + SPONSOR_STYLE_BY_SIZE.minor.holdMs);
+    s = tick(tick(s, F), F + SPONSOR_HOLD_MS_BY_SIZE.minor);
     expect(s.phase, "premise: folding out on its own").toBe("out");
-    const left = holdCards(s, true, F + SPONSOR_STYLE_BY_SIZE.minor.holdMs + 10);
+    const left = holdCards(s, true, F + SPONSOR_HOLD_MS_BY_SIZE.minor + 10);
     expect(left.phase).toBe("out");
     expect(left.deadline).toBe(s.deadline);
     expect(left.cutShort).toEqual([]);
