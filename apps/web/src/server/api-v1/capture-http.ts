@@ -87,11 +87,15 @@ export async function captureRoute(fn: () => Promise<Response>): Promise<Respons
 
 /** A17: the capture Bearer. A missing header and a malformed one ("Bearer" with no token, another scheme, extra parts)
  *  all throw `codeEnded()` — the same body as a wrong tok or an ended code, so the wire never tells them apart. NOT
- *  relay/bearer.ts's `bearerOf`, which answers `HttpError(401, …, "RELAY_TOKEN_INVALID")`. */
+ *  relay/bearer.ts's `bearerOf`, which answers `HttpError(401, …, "RELAY_TOKEN_INVALID")`.
+ *
+ *  `refusal` is what a missing or malformed Bearer throws: the capture routes keep the default; the overlay page's airing
+ *  route (`overlay-airing.v1`, sponsor airtime T4) passes its own `unauthorized`. One reader either way, and the route-tree
+ *  sweep (turnstile-gate.test.ts) recognises a handler that calls it as sitting behind a Bearer door. */
 const BEARER = /^Bearer ([^\s]+)$/;
-export function captureBearer(req: Request): string {
+export function captureBearer(req: Request, refusal: () => CaptureRefusalError = codeEnded): string {
   const m = BEARER.exec(req.headers.get("authorization") ?? "");
-  if (!m) throw codeEnded();
+  if (!m) throw refusal();
   return m[1]!;
 }
 

@@ -1,13 +1,13 @@
 import { OVERLAY_AIRING_LIMIT, rateLimit } from "@/lib/rate-limit";
-import { CaptureRefusalError, captureJson, captureRoute, credentialKeyOf } from "@/server/api-v1/capture-http";
+import { CaptureRefusalError, captureBearer, captureJson, captureRoute, credentialKeyOf } from "@/server/api-v1/capture-http";
 import { OVERLAY_AIRING_BATCH_MAX, OVERLAY_AIRING_BODY_MAX_BYTES, OverlayAiringBatch, type OverlayAiringsRecorded } from "@/server/api-v1/schemas";
 import { readCapped } from "@/server/relay/record-body";
 import { PhoneAiringSessionGone, phoneAiringSession, recordPhoneAirings } from "@/server/sponsors/phone-airings";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** The page's key rides ONLY in the Authorization header (spec §6.1 decision 3): a `?key=` in the query is never read. */
-const BEARER = /^Bearer ([^\s]+)$/;
+/** The page's key rides ONLY in the Authorization header (spec §6.1 decision 3): a `?key=` in the query is never read. It is
+ *  read by `captureBearer`, the one Bearer reader the capture routes share, here refusing in this contract's word. */
 const unauthorized = () => new CaptureRefusalError(401, "unauthorized", "this key reads nothing of the fixture");
 const noSession = () => new CaptureRefusalError(404, "no_session", "no phone session of this key's code is streaming");
 
@@ -23,9 +23,7 @@ const noSession = () => new CaptureRefusalError(404, "no_session", "no phone ses
  */
 export async function POST(req: Request, { params }: Ctx) {
   return captureRoute(async () => {
-    const bearer = BEARER.exec(req.headers.get("authorization") ?? "");
-    if (!bearer) throw unauthorized();
-    const key = bearer[1]!;
+    const key = captureBearer(req, unauthorized);
     const raw = await readCapped(req.body, OVERLAY_AIRING_BODY_MAX_BYTES);
     if (raw === null) throw new CaptureRefusalError(413, "too_large", `the body is over ${OVERLAY_AIRING_BODY_MAX_BYTES} bytes`);
     let json: unknown;

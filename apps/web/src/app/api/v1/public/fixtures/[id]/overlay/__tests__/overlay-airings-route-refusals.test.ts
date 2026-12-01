@@ -61,6 +61,30 @@ describe("POST …/overlay/airings — the adapter's answers on the wire", () =>
     expect(recordPhoneAirings, "neither reaches the write").not.toHaveBeenCalled();
   });
 
+  // The Bearer is read by the capture routes' shared reader (`captureBearer`, which the route-tree sweep detects as the door), whose
+  // own default word is `code_ended`. This route must keep its contract's word on the wire, and refuse before it reads the body or
+  // looks the key up.
+  it("no usable Bearer is 401 `unauthorized` (this contract's word, never the capture routes' `code_ended`), before the key is looked up or the write (5, counted)", async () => {
+    let checked = 0;
+    for (const auth of [undefined, "", "Bearer", "Basic dXNlcjpwYXNz", "Bearer a b"]) {
+      const res = await POST(
+        new Request(`http://app.test/api/v1/public/fixtures/${FIXTURE}/overlay/airings`, {
+          method: "POST", headers: { ...(auth === undefined ? {} : { authorization: auth }), "content-type": "application/json" }, body: JSON.stringify({ items: [{}] }),
+        }),
+        { params: Promise.resolve({ id: FIXTURE }) },
+      );
+      expect([auth, res.status]).toEqual([auth, 401]);
+      expect([auth, OverlayAiringRefusal.parse(await res.json()).code]).toEqual([auth, "unauthorized"]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(phoneAiringSession, "the key is never looked up without a Bearer").not.toHaveBeenCalled();
+    expect(recordPhoneAirings).not.toHaveBeenCalled();
+    // The positive pair: the same request WITH a Bearer reaches the key's lookup.
+    await post();
+    expect(phoneAiringSession).toHaveBeenCalledTimes(1);
+  });
+
   it("the session gone at the write's lock (PhoneAiringSessionGone) is 404 no_session, exactly as a session never found", async () => {
     vi.mocked(recordPhoneAirings).mockRejectedValueOnce(new PhoneAiringSessionGone(SESSION.sessionId));
     const res = await post();
