@@ -79,7 +79,7 @@ describe("the settled-poll override reaches e2e and nothing that ships", () => {
     expect(playwrightJobs.length, "anti-vacuity: e2e.yml has Playwright jobs").toBeGreaterThan(0);
     for (const job of playwrightJobs) {
       // The JOB-level env block: `    env:` at four spaces, its entries at six, until the indent drops back.
-      const envAt = job.body.findIndex((l) => l === "    env:");
+      const envAt = job.body.findIndex((l) => l === "    env:" || l === "    env: &e2e_env");
       expect(envAt, `${job.name}: has a job-level env block`).toBeGreaterThanOrEqual(0);
       const env: string[] = [];
       for (const l of job.body.slice(envAt + 1)) {
