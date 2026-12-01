@@ -913,7 +913,7 @@
   "sponsorReport.viewersNote": "Les chiffres d’audience arrivent bientôt.",
   "sponsorReport.showings.title": "Chaque passage",
   "sponsorReport.showings.latest": "Les {shown} passages les plus récents sur {total}, du plus récent au plus ancien.",
-  "sponsorReport.showings.empty": "Rien n’a encore été diffusé sur cette période. Chaque passage apparaîtra ici, avec une image de la diffusion, dès qu’un match diffusé mettra votre carte à l’écran.",
+  "sponsorReport.showings.empty": "Rien n’a encore été diffusé sur cette période. Chaque passage apparaîtra ici, avec une image du moment où votre carte est passée, dès qu’un match diffusé mettra votre carte à l’écran.",
   "sponsorReport.frame.missing": "Pas d’image pour ce passage",
   "sponsorReport.frame.unavailable": "Cette image ne peut pas être affichée pour le moment",
   "sponsorReport.frame.alt": "La diffusion au passage de votre carte : {match}",

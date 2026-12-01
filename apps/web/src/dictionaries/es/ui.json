@@ -913,7 +913,7 @@
   "sponsorReport.viewersNote": "Las cifras de espectadores llegarán pronto.",
   "sponsorReport.showings.title": "Cada aparición",
   "sponsorReport.showings.latest": "Las {shown} apariciones más recientes de {total}, de la más nueva a la más antigua.",
-  "sponsorReport.showings.empty": "Todavía no se ha emitido nada en este periodo. Cada aparición se mostrará aquí, con una imagen de la retransmisión, cuando un partido retransmitido ponga tu tarjeta en pantalla.",
+  "sponsorReport.showings.empty": "Todavía no se ha emitido nada en este periodo. Cada aparición se mostrará aquí, con una imagen del momento en que apareció tu tarjeta, cuando un partido retransmitido ponga tu tarjeta en pantalla.",
   "sponsorReport.frame.missing": "Sin imagen de esta aparición",
   "sponsorReport.frame.unavailable": "Esta imagen no se puede mostrar ahora",
   "sponsorReport.frame.alt": "La retransmisión cuando apareció tu tarjeta: {match}",

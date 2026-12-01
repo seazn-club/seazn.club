@@ -913,7 +913,7 @@
   "sponsorReport.viewersNote": "Kijkcijfers volgen binnenkort.",
   "sponsorReport.showings.title": "Elke vertoning",
   "sponsorReport.showings.latest": "De laatste {shown} van {total} vertoningen, nieuwste eerst.",
-  "sponsorReport.showings.empty": "In deze periode is nog niets uitgezonden. Elke vertoning verschijnt hier, met een beeld uit de uitzending, zodra een gestreamde wedstrijd je kaart in beeld brengt.",
+  "sponsorReport.showings.empty": "In deze periode is nog niets uitgezonden. Elke vertoning verschijnt hier, met een beeld van het moment dat je kaart in beeld kwam, zodra een gestreamde wedstrijd je kaart in beeld brengt.",
   "sponsorReport.frame.missing": "Geen beeld van deze vertoning",
   "sponsorReport.frame.unavailable": "Dit beeld kan nu niet worden getoond",
   "sponsorReport.frame.alt": "De uitzending toen je kaart in beeld kwam: {match}",

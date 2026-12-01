@@ -913,7 +913,7 @@
   "sponsorReport.viewersNote": "Viewer numbers are coming soon.",
   "sponsorReport.showings.title": "Each showing",
   "sponsorReport.showings.latest": "The latest {shown} of {total} showings, newest first.",
-  "sponsorReport.showings.empty": "Nothing aired in this period yet. Each showing appears here, with a picture from the broadcast, once a streamed match puts your card on screen.",
+  "sponsorReport.showings.empty": "Nothing aired in this period yet. Each showing appears here, with a picture of the moment your card played, once a streamed match puts your card on screen.",
   "sponsorReport.frame.missing": "No picture for this showing",
   "sponsorReport.frame.unavailable": "This picture can't be shown right now",
   "sponsorReport.frame.alt": "The broadcast as your card played: {match}",

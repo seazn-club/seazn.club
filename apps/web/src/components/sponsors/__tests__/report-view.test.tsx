@@ -371,3 +371,22 @@ describe("T6 review add-ons: the picture's words follow its writer; both open-sh
     expect(checked).toBe(4);
   });
 });
+
+// T7 review m2: the empty report says what each showing will bring, and a showing's picture is the broadcast's frame OR, on a
+// phone stream, its score graphics (I1 above) - so the empty line names the picture by its moment, the footnote's own words,
+// never by one writer. Every locale draws its own line (counted).
+describe("T7 review add-on: the empty report's picture fits both writers", () => {
+  it("m2: the empty line says each showing comes with a picture of the moment the card played, drawn in every locale (4, counted)", async () => {
+    expect(t(en, "sponsorReport.showings.empty")).toBe(
+      "Nothing aired in this period yet. Each showing appears here, with a picture of the moment your card played, once a streamed match puts your card on screen.",
+    );
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const ui = await getDictionary(locale, "ui");
+      const html = renderToStaticMarkup(<SponsorReportView report={report({ timesShown: 0, onScreenMs: 0, showings: [] })} ui={ui} locale={locale} />);
+      expect(html, locale).toContain(esc(t(ui, "sponsorReport.showings.empty")));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
