@@ -21,6 +21,7 @@ export function preloadLogoUrls(plan: SponsorPlan): string[] {
 /** For each logo URL not already held: one `Image`, its `src` set, `decode()` asked for, and the element kept for the
  *  page's life — never dropped, never requested twice (the browser's cache then serves every card that draws it). */
 export function useSponsorLogoPreload(plan: SponsorPlan): void {
+  // `held` alone makes "never dropped, never requested twice" true, so the `includes` dedupe and the core's `faces.plan` are equivalent mutants (T4 review m3).
   const held = useRef<Map<string, HTMLImageElement>>(new Map());
   const urls = preloadLogoUrls(plan);
   const key = urls.join("\n");
