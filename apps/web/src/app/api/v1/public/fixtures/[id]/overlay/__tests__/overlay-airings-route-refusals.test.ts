@@ -5,12 +5,21 @@
 // driven against real Postgres in overlay-airings-route.test.ts. No sport: the route reads none.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@sentry/nextjs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sentry/nextjs")>();
+  return { ...actual, captureException: vi.fn() };
+});
 vi.mock("@/server/sponsors/phone-airings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/sponsors/phone-airings")>();
   return { ...actual, phoneAiringSession: vi.fn(), recordPhoneAirings: vi.fn() };
 });
 
+import * as Sentry from "@sentry/nextjs";
+import type { Event } from "@sentry/nextjs";
 import { HttpError } from "@/lib/errors";
+import { scrubSentryEvent } from "@/lib/scrub-score-url";
+import { log } from "@/server/logger";
+import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { OverlayAiringRefusal } from "@/server/api-v1/schemas";
 import { PhoneAiringSessionGone, phoneAiringSession, recordPhoneAirings } from "@/server/sponsors/phone-airings";
@@ -77,6 +86,41 @@ describe("POST …/overlay/airings — the adapter's answers on the wire", () =>
     expect(body.code).toBe("unavailable");
     expect(body.message).not.toContain("internal detail");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  // T4 review I1 + m5: the 503 path is the one where both the logger and Sentry fire (captureRoute's catch), with the
+  // phone's REAL key as the Bearer. No log line and no captureException argument carries it, and the event Sentry builds
+  // from this very request (its URL and headers, as the SDK's request data attaches them) leaves the scrub without it.
+  it("the 503 path with the phone's real key: no log line and no Sentry capture carries the key, and the event from this request is scrubbed to `Bearer [tok]` (lines counted)", async () => {
+    vi.stubEnv("AUTH_SECRET", "t4-review-m5-secret");
+    const key = phoneOverlayKeyFor({ kind: "code", streamCodeId: "9e8d7c6b-5a49-4838-8271-605f4e3d2c1b" })!;
+    expect(key, "premise: the producer mints a key").toMatch(/^[A-Za-z0-9_-]{22}$/);
+    vi.mocked(Sentry.captureException).mockClear();
+    const lines: string[] = [];
+    const spies: { mockRestore(): void }[] = [];
+    for (const level of ["info", "warn", "error", "debug"] as const) {
+      spies.push(vi.spyOn(log, level).mockImplementation(((...args: unknown[]) => { lines.push(JSON.stringify(args, (_k, v: unknown) => (v instanceof Error ? { message: v.message, stack: v.stack } : v))); }) as never));
+    }
+    vi.mocked(recordPhoneAirings).mockRejectedValueOnce(new Error("deadlock detected"));
+    const req = new Request(`http://app.test/api/v1/public/fixtures/${FIXTURE}/overlay/airings`, {
+      method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ items: [{}] }),
+    });
+    const res = await POST(req, { params: Promise.resolve({ id: FIXTURE }) });
+    expect(res.status).toBe(503);
+    expect(lines.length, "anti-vacuity: the 503 path logged").toBeGreaterThanOrEqual(1);
+    for (const line of lines) expect(line).not.toContain(key);
+    expect(vi.mocked(Sentry.captureException), "reported once").toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(vi.mocked(Sentry.captureException).mock.calls[0], (_k, v: unknown) => (v instanceof Error ? { message: v.message, stack: v.stack } : v))).not.toContain(key);
+    const event: Event = {
+      exception: { values: [{ type: "Error", value: "deadlock detected" }] },
+      request: { method: req.method, url: req.url, headers: Object.fromEntries(req.headers) },
+    };
+    expect(JSON.stringify(event), "premise: the request's event carries the key").toContain(key);
+    const out = scrubSentryEvent(event);
+    expect(out.request?.headers?.authorization).toBe("Bearer [tok]");
+    expect(JSON.stringify(out)).not.toContain(key);
+    for (const spy of spies) spy.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   it("the positive pair: a written batch is 200 with the bare {written, refused, why}, startsWritten dropped", async () => {
