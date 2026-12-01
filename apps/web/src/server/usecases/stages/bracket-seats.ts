@@ -8,6 +8,8 @@ import { feedsNextMatch } from "@/lib/bracket-next-match";
 import { advancesNobody, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import { killsLoserEdge, lockDivisionConfigShared, lockStageSeats } from "@/server/engine-db/fed-seats";
 import { parseStageKind } from "@/server/engine-db/competition/kinds";
+import { settleReset } from "@/server/engine-db/competition/reset-row";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { deadSeatLeaverSql } from "@/server/engine-db/system-bye-sql";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
@@ -110,6 +112,9 @@ async function awardSeededByes(tx: Tx, stageId: string): Promise<string[]> {
        where f.stage_id = ${stageId}
          and f.status = 'scheduled'
          and f.outcome is null
+         -- W6 (X-DE-11, ruling 293): never the grand-final reset. It is settleReset's row alone; an open seat there waits for a finalist
+         -- or belongs to a reset that is not owed, never a bye, and a walkover credited on it would crown a title the reset does not decide.
+         and f.ext_key is distinct from ${RESET_EXT_KEY}
          and (
            (f.away_entrant_id is null and f.home_entrant_id is not null
               and f.away_slot_label->>'key' = ${BYE_SLOT_LABEL.key})
@@ -286,6 +291,8 @@ function seatDeparted(bye: boolean, e: FeederEdge | undefined, stageKind: StageK
 
 interface SeatRow {
   id: string;
+  /** W6 (X-DE-11): the reset's key - the resolver never writes that row, `settleReset` does (the stored fact, one writer). */
+  ext_key: string | null;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
   home_slot_label: { key?: string; params?: unknown } | null;
@@ -484,7 +491,7 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
   const touched = new Set<string>();
   for (let pass = 0; pass < MAX_CASCADE_PASSES; pass++) {
     const rows = await tx<SeatRow[]>`
-      select id, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
+      select id, ext_key, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
              status, outcome, winner_to_fixture, winner_to_slot,
              loser_to_fixture, loser_to_slot, third_place,
              ${hasActiveAbandonSql(tx, "fixtures")} as has_active_abandon,
@@ -510,6 +517,9 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
     let wrote = 0;
     for (const f of rows) {
       if (f.status !== "scheduled" || f.outcome !== null) continue;
+      // W6 (X-DE-11, ruling 293): the grand-final reset is not the resolver's. An open seat there is a finalist it is not owed - a stamp or a
+      // void written here would award or hide a rematch the reset's own stored form (`settleReset`, after this loop) already decides.
+      if (f.ext_key === RESET_EXT_KEY) continue;
       const openHome = f.home_entrant_id === null;
       const openAway = f.away_entrant_id === null;
       if (!openHome && !openAway) continue;
@@ -595,6 +605,13 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
     const settled = await awardSeededByes(tx, stageId);
     for (const id of settled) touched.add(id);
     for (const id of await advanceSettledByes(tx, settled)) touched.add(id);
+    // W6 (X-DE-11, ruling 293): once the seats of this pass are filled and settled, the reset row is made what GF1's stored state says it
+    // is - seated iff owed, else the stored void. AFTER the fill (a fill is what seats a finalist) and in every pass, so a pass that
+    // settles GF1 as a bye (RB6-F7) leaves the reset void in the SAME call. Idempotent: a pass that changes nothing writes nothing.
+    if (stageKind === "double_elim") {
+      const reset = await settleReset(tx, stageId);
+      if (reset.changed && reset.resetFixtureId !== null) touched.add(reset.resetFixtureId);
+    }
     if (wrote === 0 && settled.length === 0) return [...touched];
   }
   // Deliberately not a typed, localised refusal. This is a runaway guard for a

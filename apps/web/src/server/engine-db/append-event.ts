@@ -805,6 +805,17 @@ export async function appendEventInTx(
     `;
   }
 
+  // W6 (X-DE-11, ruling 293): a write that took back or changed a STORED decision of a double elimination may have moved the grand final's
+  // settled state - whether the reset row is owed, void or "if needed" again. Settled here, AFTER the release above gave its seats back and
+  // after this row holds its new outcome, in the same transaction (a first decision is settled by the resolver pass `onDecided` runs). A write
+  // with no stored decision before it pays nothing: not one query. Imported where used, as the entrants edge in fed-seats is - this file sits
+  // on a cycle (entrants -> stages -> ... -> here).
+  if (stageKind === "double_elim" && fixture.outcome !== null) {
+    const { settleReset } = await import("./competition/reset-row");
+    const reset = await settleReset(tx, fixture.stage_id);
+    if (reset.changed && reset.resetFixtureId !== null && !released.includes(reset.resetFixtureId)) released.push(reset.resetFixtureId);
+  }
+
   // Delivered to LISTEN'ers on commit (Postgres queues NOTIFY until commit) —
   // the "publish after commit" of spec 03 §5, dependency-free.
   await tx`select pg_notify('fixture_events', ${JSON.stringify({

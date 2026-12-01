@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 import ExcelJS from "exceljs";
 import { apiJson, divisionPath, expectNoHorizontalScroll } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { deDivision, newCompetition, playOut, type Fx } from "./support/w6-double-elim-kit";
+import { deDivision, homeWins, newCompetition, playable, playOut, type Fx } from "./support/w6-double-elim-kit";
 import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
 
 // W6 double elimination, app PR B, Task 3 (ST-G33; X-FR-7, X-FR-9; rulebook-W6-double-elim.md section 10, RB6-R3). A finished double elimination
@@ -173,5 +173,84 @@ test.describe("X-DE-13 a no-show drops to the losers' bracket", () => {
       checked++;
     }
     expect(checked, "every entrant was compared").toBe(4);
+  });
+});
+
+// W6 double elimination, app PR B, Task 5 (X-DE-11, X-DE-12; RB6-G6, G7, G11; owner rulings 293, 298). The grand-final reset is played only when the
+// losers' champion wins the first final, and that is a STORED fact: the reset the grand final did not earn is the stored void line (abandoned, no outcome,
+// no seat), the one it earned is seated with both finalists and holds the stage open. Driven over the real HTTP API of a signed-in organiser, two runs of a
+// four with the reset on (`bracketReset`): earned and played; not needed.
+//
+// EXPECTED VALUES. Who the two finalists are is read off the stored outcomes of the two lanes' last lines (the winners' champion won the highest
+// winners'-lane line, the losers' champion the highest losers'-lane line), and GF1 is won by the side the case asks for found by THAT identity, never by
+// which seat is home. Nothing here derives the reset's answer from GF1's winner or its home seat.
+//
+// NOT RUN LOCALLY (AGENTS.md: e2e is CI's job); its covering specs are e2e/knockout.spec.ts, e2e/bracket-finish.spec.ts, e2e/competition-desk.spec.ts,
+// e2e/run-sheet.spec.ts, e2e/w4-knockout-app-b.spec.ts and e2e/walkthrough/w4-final-stages.spec.ts.
+test.describe("X-DE-11 the reset is played only when the losers' champion wins the first final", () => {
+  async function toGrandFinal(request: Parameters<typeof newCompetition>[0], label: string) {
+    const comp = await newCompetition(request, `W6 B reset ${label}`, "public");
+    const de = await deDivision(request, comp.id, label, 4, { start: true, stageConfig: { bracketReset: true } });
+    const isFinalOrReset = (l: Fx) => l.ext_key === "gf" || l.ext_key === "gf-reset";
+    for (let pass = 0; pass < 20; pass++) {
+      const next = (await de.rows()).find((l) => playable(l) && !isFinalOrReset(l));
+      if (next === undefined) break;
+      await homeWins(request, next.id);
+    }
+    const rows = await de.rows();
+    const winnerOf = (l: Fx | undefined) => (l?.outcome as { winner?: string } | null | undefined)?.winner;
+    const laneFinal = (prefix: string) =>
+      rows.filter((l) => l.ext_key?.startsWith(prefix)).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0];
+    const wb = winnerOf(laneFinal("wb-"));
+    const lb = winnerOf(laneFinal("lb-"));
+    expect([typeof wb, typeof lb], "premise: both lanes' last lines are decided").toEqual(["string", "string"]);
+    expect(wb, "premise: two different finalists").not.toBe(lb);
+    const gf = rows.find((l) => l.ext_key === "gf")!;
+    expect(playable(gf), "premise: the grand final is seated and waiting").toBe(true);
+    return { de, wb: wb!, lb: lb!, gf };
+  }
+  const complete = (request: Parameters<typeof newCompetition>[0], stageId: string) =>
+    apiJson<{ completed: boolean }>(request, `/api/v1/stages/${stageId}/complete`, "POST");
+
+  test("earned: the losers' champion wins GF1 - the reset is seated and held open, played, and its winner is the champion", async ({ request }) => {
+    test.setTimeout(budget(0, 160));
+    const { de, wb, lb, gf } = await toGrandFinal(request, "Earned");
+    await homeWins(request, gf.id, gf.home_entrant_id === lb);
+
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect(reset.status, "the reset is owed, so a scheduled line").toBe("scheduled");
+    expect([reset.home_entrant_id, reset.away_entrant_id].sort(), "both finalists are seated in it").toEqual([lb, wb].sort());
+    const waiting = await complete(request, de.stageId);
+    expect([waiting.status, waiting.data?.completed], "Complete waits for the owed reset").toEqual([200, false]);
+    expect(await de.stageStatus(), "the stage is still running").toBe("active");
+
+    await homeWins(request, reset.id);
+    const done = await complete(request, de.stageId);
+    expect([done.status, done.data?.completed], JSON.stringify(done.error)).toEqual([200, true]);
+    const played = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    const champion = (played.outcome as { winner?: string }).winner;
+    expect(champion, "the reset has a winner").toBeDefined();
+    const table = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(table.status, JSON.stringify(table.error)).toBe(200);
+    expect(table.data!.rows.find((r) => r.rank === 1)?.entrantId, "the reset's winner is first").toBe(champion);
+  });
+
+  test("not needed: the winners' champion wins GF1 - the reset is the stored void line, nothing is left to play, and GF1's winner is the champion", async ({ request }) => {
+    test.setTimeout(budget(0, 120));
+    const { de, wb, gf } = await toGrandFinal(request, "NotNeeded");
+    await homeWins(request, gf.id, gf.home_entrant_id === wb);
+
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "the stored void line: abandoned, no outcome, no seat").toEqual([
+      "abandoned",
+      null,
+      null,
+      null,
+    ]);
+    const done = await complete(request, de.stageId);
+    expect([done.status, done.data?.completed], "the first Complete ends the stage - nothing is owed").toEqual([200, true]);
+    const table = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(table.status, JSON.stringify(table.error)).toBe(200);
+    expect(table.data!.rows.find((r) => r.rank === 1)?.entrantId, "GF1's winner is first").toBe(wb);
   });
 });

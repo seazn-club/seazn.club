@@ -347,7 +347,8 @@ dbDescribe("W6 open count: a double elimination advances over its draw-dead line
   }, 240_000);
 
   it("W6 open count: an unneeded reset is still not owed, and an owed one still holds the stage", async () => {
-    // The kept clause (deleted in W6 app PR B with settleReset): the grand final's HOME entrant is the winners' champion.
+    // W6 (X-DE-11, ruling 293): the open count reads the reset's STORED row - the stored void line when the grand final did not earn it, a seated
+    // scheduled line when it did - never the grand final's winner and home seat.
     const owed = await deRig(4, "badminton", { bracketReset: true });
     const resetKey = "gf-reset";
     expect((await rowsOf(owed.stageId)).some((f) => f.ext_key === resetKey), "premise: a bracketReset stage stores a gf-reset line").toBe(true);
@@ -364,7 +365,7 @@ dbDescribe("W6 open count: a double elimination advances over its draw-dead line
     const statuses = await playOut(unneeded, PLAYED, () => true, (k) => k === resetKey);
     expect(statuses.length, "anti-vacuity").toBeGreaterThan(0);
     const unplayed = (await rowsOf(unneeded.stageId)).find((f) => f.ext_key === resetKey)!;
-    expect(unplayed.status, "the reset was never played").toBe("scheduled");
+    expect([unplayed.status, unplayed.outcome, unplayed.home_entrant_id, unplayed.away_entrant_id], "the reset was never played: the stored void line").toEqual(["abandoned", null, null, null]);
     expect(await stageStatus(unneeded.stageId), "complete over an unplayed, unneeded reset").toBe("complete");
   }, 300_000);
 });

@@ -261,8 +261,10 @@ export async function departedOf(tx: Tx, ids: readonly (string | undefined)[]): 
  *  (lib/division-phase.ts) reads a label beside an empty seat as "this seat
  *  still owes the draw" — stamping one there would put a drawn bracket back
  *  on the desk as "Needs draw". Every renderer names a NULL seat from the feed
- *  edges instead (`feedLabels`), so both read "Winner of R1·2" again. */
-function drawnLabel(src: Node, side: Side): Step["label"] {
+ *  edges instead (`feedLabels`), so both read "Winner of R1·2" again.
+ *
+ *  Exported for `settleReset` (competition/reset-row.ts), which puts the grand-final reset's two open seats back to this value. */
+export function drawnLabel(src: Pick<Node, "timing" | "round_no" | "seq_in_round">, side: Side): Step["label"] {
   if (src.timing === "setup") return null;
   return {
     key: side === "loser" ? "slot.loser_match" : "slot.winner_match",

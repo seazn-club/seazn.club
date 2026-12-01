@@ -51,6 +51,13 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * places, two entrants at 5th and two at 7th, none nulled. The expected places are the reference's (`placesRB6`) over the exits read from the
  * stored losers'-bracket lines, never the app's own table.
  *
+ * T5 of app PR B (X-DE-11, X-DE-12; RB6-G6, G7, G11; owner rulings 293, 298): the grand-final reset is seated only when owed, and is a stored fact.
+ * Two fours with the reset on, played to a title (every line but the grand final won by the home side; the grand final by the side the case asks
+ * for, found by WHO it is - the winners' champion or the losers' champion, read off the stored finals of the two lanes - never by which seat is home):
+ * the losers' champion wins GF1 and the reset is OWED (both finalists seated, the stage not complete, Complete refuses to end it, the reset is
+ * played and its winner is the public champion); the winners' champion wins GF1 and the reset is NOT owed (the stored void line - abandoned, no
+ * outcome, no seat - and Complete ends the stage on GF1's winner).
+ *
  * Badminton only, on purpose: a bracket's dead seats, reconcile and late entry read no sport field (the generator and the reference are keyed on
  * the field size), and the one sport-dependent write, the scorer's result, is the same `core.start` + game summaries for every line here. The
  * second-sport halves live where a database runs both: `double-elim-start-reconcile.test.ts` ("repeats the placement in a second sport") and
@@ -60,8 +67,8 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1.
-  const EXPECTED_CHECKS = 16;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2.
+  const EXPECTED_CHECKS = 18;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -709,6 +716,104 @@ export async function w6DoubleElimASuite(): Promise<void> {
     w6Check(
       "w6 X-DE-13: a walkover on WB 1.1 seats the absent side in LB 1.1 (one loss), it plays on, and the finished four's public places are the rulebook's" +
         (ok ? "" : ` — start ${started.status}, walkover ${walked.status}, seated ${seated}, played ${played}, complete ${completed.status}, rows ${table.length}, absent place ${want?.get(absent)}`),
+      ok,
+    );
+  }
+
+  // ─── Checks 17 and 18 (app B T5; X-DE-11, X-DE-12; RB6-G6, G7, G11): the reset is played only when the losers' champion wins GF1 ─────────────────
+  // A four with the reset on. Every line but the grand final and the reset is won by the home side; GF1 is won by the side the case asks for, found by
+  // identity: the winners' champion is the winner of the highest winners'-lane line, the losers' champion the winner of the highest losers'-lane line.
+  async function resetRun(label: string, losersChampionWins: boolean) {
+    const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[];
+    const org = orgs.find((o) => o.id === orgId);
+    const comp = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W6 Double Elim B reset ${label} ${tag}`, visibility: "public" }),
+    );
+    const div = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${comp?.id}/divisions`, "POST", { name: label, sport_key: "badminton", variant_key: "bwf", config: {} }),
+    );
+    await v1(
+      owner,
+      `/api/v1/divisions/${div?.id}/entrants`,
+      "POST",
+      Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `${label} P${i + 1} ${tag}`, seed: i + 1 })),
+    );
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "double_elim", name: label, config: { bracketReset: true } }),
+    )?.id;
+    await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
+    const started = await v1(owner, `/api/v1/divisions/${div?.id}/start`, "POST");
+    const lines = async () => (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${div?.id}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const isGfOrReset = (f: Fx) => f.ext_key === "gf" || f.ext_key === "gf-reset";
+    for (let pass = 0; pass < 40; pass++) {
+      const next = (await lines()).find((f) => playable(f) && !isGfOrReset(f));
+      if (next === undefined) break;
+      await homeWins(next.id);
+    }
+    const before = await lines();
+    const winnerOf = (f: Fx | undefined) => (f?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
+    const laneFinal = (prefix: string) => before.filter((f) => f.ext_key?.startsWith(prefix)).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0];
+    const wbChampion = winnerOf(laneFinal("wb-"));
+    const lbChampion = winnerOf(laneFinal("lb-"));
+    const gf = before.find((f) => f.ext_key === "gf");
+    // GF1 is won by the side the case asks for: the home seat's own win is `homeWins`; otherwise the away side wins it.
+    const wanted = losersChampionWins ? lbChampion : wbChampion;
+    const gfScored = gf === undefined ? false : await (async () => {
+      await appendScoreEvent(owner, gf.id, "core.start", {});
+      const home = gf.home_entrant_id === wanted;
+      await appendScoreEvent(owner, gf.id, "badminton.game.summary", home ? { home: 21, away: 10 } : { home: 10, away: 21 });
+      const last = await appendScoreEvent(owner, gf.id, "badminton.game.summary", home ? { home: 21, away: 12 } : { home: 12, away: 21 });
+      return last.status < 300;
+    })();
+    const afterGf = await lines();
+    const reset = afterGf.find((f) => f.ext_key === "gf-reset");
+    const completeAsk = v1data<{ completed?: boolean } | undefined>(await v1(owner, `/api/v1/stages/${stageId}/complete`, "POST"));
+    return { org, comp, div, stageId, started, lines, wbChampion, lbChampion, wanted, gfScored, reset, completeAsk };
+  }
+  const publicRows = async (r: Awaited<ReturnType<typeof resetRun>>) => {
+    const pub = v1data<{ standings?: { stage_id: string; rows: { entrantId: string; rank: number | null }[] }[] } | undefined>(
+      await v1(newSession(), `/api/v1/public/orgs/${r.org?.slug}/competitions/${r.comp?.slug}/divisions/${r.div?.slug}/standings`),
+    );
+    return pub?.standings?.find((s) => s.stage_id === r.stageId)?.rows ?? [];
+  };
+
+  // Check 17: the losers' champion wins GF1. Expected: the reset is owed - scheduled, both finalists seated (the two champions), the stage still
+  // active, and Complete answered not-completed; the reset is played (home wins), Complete then completes, and the public standings rank its winner 1st.
+  {
+    const r = await resetRun("Reset earned", true);
+    const seated = [r.reset?.home_entrant_id, r.reset?.away_entrant_id].filter((x): x is string => typeof x === "string").sort();
+    const owedOk =
+      r.started.status === 200 && r.gfScored && r.reset?.status === "scheduled" && JSON.stringify(seated) === JSON.stringify([r.lbChampion, r.wbChampion].sort()) &&
+      r.completeAsk?.completed === false;
+    const played = r.reset === undefined ? false : await homeWins(r.reset.id);
+    const done = await v1(owner, `/api/v1/stages/${r.stageId}/complete`, "POST");
+    const resetAfter = (await r.lines()).find((f) => f.ext_key === "gf-reset");
+    const champion = (resetAfter?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
+    const table = await publicRows(r);
+    const ok =
+      owedOk && played && done.status === 200 && (v1data<{ completed?: boolean } | undefined>(done))?.completed === true && champion !== "" &&
+      table.find((t) => t.rank === 1)?.entrantId === champion && table.length === 4;
+    w6Check(
+      "w6 X-DE-11 RB6-G11: the losers' champion wins the first final - the reset is owed and seated, Complete waits for it, and its winner is the public champion" +
+        (ok ? "" : ` — start ${r.started.status}, gf ${r.gfScored}, reset ${r.reset?.status} seats ${JSON.stringify(seated)}, ask ${JSON.stringify(r.completeAsk)}, played ${played}, complete ${done.status}, rows ${table.length}`),
+      ok,
+    );
+  }
+
+  // Check 18: the winners' champion wins GF1. Expected: the reset is the stored void line (abandoned, no outcome, no seat, no event), nothing is owed,
+  // the very first Complete ends the stage, and the public standings rank GF1's winner 1st.
+  {
+    const r = await resetRun("Reset not earned", false);
+    const table = await publicRows(r);
+    const gf = (await r.lines()).find((f) => f.ext_key === "gf");
+    const gfWinner = (gf?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
+    const ok =
+      r.started.status === 200 && r.gfScored && gfWinner === r.wbChampion && r.reset?.status === "abandoned" && r.reset.outcome == null &&
+      r.reset.home_entrant_id === null && r.reset.away_entrant_id === null && r.completeAsk?.completed === true &&
+      table.length === 4 && table.find((t) => t.rank === 1)?.entrantId === gfWinner;
+    w6Check(
+      "w6 X-DE-11 RB6-G6: the winners' champion wins the first final - the reset is the stored void line, the first Complete ends the stage, and GF1's winner is the public champion" +
+        (ok ? "" : ` — start ${r.started.status}, gf ${r.gfScored}, winner ${gfWinner === r.wbChampion}, reset ${r.reset?.status}, ask ${JSON.stringify(r.completeAsk)}, rows ${table.length}`),
       ok,
     );
   }

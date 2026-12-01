@@ -9,6 +9,7 @@ import { carryDeltas, placementTable, progressionSize, type BracketFixture, type
 import { parseExtKey, parseStageKind, bracketWinnerLoser } from "@/server/engine-db/competition";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "@/server/engine-db/level-seat";
 import { engineFixtureStatus as toBracketFixtureStatus } from "@/lib/fixture-engine-status";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import { takeCutIssue } from "@/lib/field-cut-gate";
 import { refuseCutBeyondTables } from "./cut-gate";
 import { resolveStoredProgression } from "../stored-progression";
@@ -180,6 +181,9 @@ export async function loadBracketFixtures(tx: Tx, stageId: string): Promise<Brac
       ...(joint ? { isFinal: true, jointWinners: true } : {}),
       ...(bracket !== undefined ? { bracket } : {}),
       ...(thirdPlace ? { thirdPlace: true } : {}),
+      // W6 (X-DE-11): the SAME mapping `toBracketFixture` makes - the reset is told by its key - so the carry-over's rebuild reads a stored-void reset
+      // as the settled line it is and an owed one as the open line it is.
+      ...(f.ext_key === RESET_EXT_KEY ? { conditional: true } : {}),
       ...(f.home_entrant_id !== null ? { home: f.home_entrant_id } : {}),
       ...(f.away_entrant_id !== null ? { away: f.away_entrant_id } : {}),
       ...(winner !== undefined ? { winner } : {}),

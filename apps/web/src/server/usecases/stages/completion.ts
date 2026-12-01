@@ -36,13 +36,14 @@ import { BEST_NTH_REFUSAL_CODES, CROSS_POOL_REFUSAL_CODES } from "@/lib/seeding-
  * (round, then position) — `[]` for any other kind, an unknown stage, or a bracket with nothing owed.
  *
  * Owed means pending as stage completion reads it (`completionEngineStatus`: scheduled or in play, a recorded abandon
- * held for the organiser's settle included; a cancelled line, a cascade void and a settled abandon are not). Two pending
- * shapes are NOT owed, because nobody can ever play them:
- *  - a bye line (`isByeLine`) — a seat padded out or left dead by a departure, e.g. a third-place line whose BOTH semi
- *    losers have left (withdrawal-w2b's R-1 consequence: the stage completes on its final);
- *  - a double-elimination reset (`conditional`) that the grand final did not trigger: owed only when the grand final's
- *    winner is not its home entrant, the winners' champion (champion.ts `bracketTitleOf`, the engine harness's rule).
- *    Until that grand final has a winner it is not owed either; the grand final itself is.
+ * held for the organiser's settle included; a cancelled line, a cascade void and a settled abandon are not). One pending
+ * shape is NOT owed, because nobody can ever play it: a bye line (`isByeLine`) — a seat padded out or left dead by a
+ * departure, e.g. a third-place line whose BOTH semi losers have left (withdrawal-w2b's R-1 consequence: the stage completes
+ * on its final).
+ *
+ * W6 (X-DE-11, ruling 293): a double-elimination reset is read like every other line - from its STORED row. One the grand final
+ * did not earn is the stored void line (`settleReset`, `abandoned`, settled above), one it earned is seated and owed, and one
+ * not yet knowable is scheduled and owed with GF1 - so there is no derivation of the grand final's winner and home seat here.
  * App PR B aliases the engine's same-named export against this one (controller ruling R15).
  */
 export async function undecidedBracketFixtures(tx: Tx, stageId: string): Promise<string[]> {
@@ -52,16 +53,13 @@ export async function undecidedBracketFixtures(tx: Tx, stageId: string): Promise
     (ByeLineRow & {
       id: string;
       round_no: number;
-      is_final: boolean;
-      third_place: boolean;
-      conditional: boolean;
       has_active_abandon: boolean;
       expunged: boolean;
       no_result: boolean;
     })[]
   >`
     select f.id, f.round_no, f.ext_key, f.status, f.outcome, f.home_entrant_id, f.away_entrant_id,
-           f.home_slot_label, f.away_slot_label, f.is_final, f.third_place, f.conditional,
+           f.home_slot_label, f.away_slot_label,
            ${hasActiveAbandonSql(tx)} as has_active_abandon,
            ${hasActiveAbandonSql(tx, "f", { expunge: true })} as expunged,
            ${hasActiveAbandonSql(tx, "f", { noResult: true })} as no_result
@@ -69,23 +67,11 @@ export async function undecidedBracketFixtures(tx: Tx, stageId: string): Promise
      where f.stage_id = ${stageId}
      order by f.round_no, f.seq_in_round, f.id`;
   const status = (r: (typeof rows)[number]) => completionEngineStatus(stage.kind, r);
-  const winnerOf = (r: (typeof rows)[number]): string | null =>
-    status(r) === "decided" || status(r) === "walkover" ? ((r.outcome as { winner?: string } | null)?.winner ?? null) : null;
-  // The grand final a reset follows: the latest earlier final, not itself conditional, not a bronze match.
-  const resetOwed = (reset: (typeof rows)[number]): boolean => {
-    const gf = rows
-      .filter((r) => r.is_final && !r.conditional && !r.third_place && r.round_no < reset.round_no)
-      .sort((a, b) => b.round_no - a.round_no)[0];
-    const winner = gf === undefined ? null : winnerOf(gf);
-    return gf !== undefined && winner !== null && winner !== gf.home_entrant_id;
-  };
   return rows
     .filter((r) => {
       const s = status(r);
       if (s !== "scheduled" && s !== "in_play") return false;
-      if (isByeLine(r)) return false;
-      if (r.conditional && !resetOwed(r)) return false;
-      return true;
+      return !isByeLine(r);
     })
     .map((r) => r.id);
 }
