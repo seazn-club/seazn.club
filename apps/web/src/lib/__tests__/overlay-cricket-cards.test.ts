@@ -38,7 +38,19 @@ import {
   lowerBatterCardBaseline,
 } from "../overlay-cricket-cards";
 import { BATTER_CARD_HOLD_MS, END_OF_OVER_HOLD_MS, INNINGS_CARD_HOLD_MS, endOfOverMoment, endOfOverSeq } from "../overlay-end-of-over";
-import { isProvenUndone, nextBaselines, nextFaces, stageIncoming, stageRead, type StageIncomingInput } from "../overlay-incoming";
+import {
+  isProvenUndone,
+  nextBaselines,
+  nextFaces,
+  stageIncoming,
+  stageRead,
+  type StageBaselines,
+  type StageIncomingInput,
+} from "../overlay-incoming";
+import type { OverlayMoment } from "../overlay-moments";
+import { INITIAL } from "@/components/overlay/moment-queue";
+import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "@/components/overlay/moment-timing";
+import { QueueDrive, holdCount } from "@/components/overlay/__tests__/_queue-drive";
 import type { OverlayClosedOver } from "../overlay-cricket";
 import { CricketLedger } from "./_cricket-ledger";
 
@@ -360,7 +372,7 @@ describe("inningsCardMoment (I6)", () => {
 describe("R40 — the positions and the batter baseline (BP1–BP8)", () => {
   const rows = new Set<string>();
 
-  it("BP1: the batterCard position is the live innings + the pair's highest order; pair: null at the innings break", () => {
+  it("BP1: the batterCard position is the live innings + the pair's highest order; pair: the next innings' floor pre-match and at a named break, null with no evidence", () => {
     const l = new CricketLedger(T2);
     let checked = 0;
     for (const step of [() => l.ball(), () => l.ball({ out: true }), () => l.ball({ bat: 1 }), () => l.ball({ out: true })]) {
@@ -373,8 +385,38 @@ describe("R40 — the positions and the batter baseline (BP1–BP8)", () => {
       checked++;
     }
     expect(checked).toBe(4);
+    // T5 review I2 (orchestrator decision 2026-12-01; was "null at the innings break"): with no live innings, the position
+    // is the NEXT innings' floor — what the over arm answers once that innings opens on a dot, before any complete over.
+    const floorOnceOpen = (x: CricketLedger) => {
+      const opened = x.fork();
+      opened.ball();
+      const d = dataOf(opened);
+      expect(d.lastClosedOver ?? null, "premise: the opened innings has no complete over").toBeNull();
+      expect(d.cricketLive, "premise: it is live").toBeTruthy();
+      return read(d).positions.endOfOver;
+    };
+    const pre = new CricketLedger(T2);
+    const preRead = read(dataOf(pre));
+    expect(dataOf(pre).scoringStarted, "premise: before the first ball").toBe(false);
+    expect(preRead.positions.batterCard, "pre-match: innings 1's floor").toBe(floorOnceOpen(pre));
+    expect(preRead.positions.endOfOver, "pre-match, the over arm too").toBe(floorOnceOpen(pre));
+    const lastLive = read(dataOf(l)).positions.batterCard;
+    expect(lastLive, "premise: innings 1 is live").not.toBeNull();
     l.closeInnings();
-    expect(read(dataOf(l)).positions.batterCard, "the break").toBeNull();
+    const atBreak = dataOf(l);
+    expect(atBreak.cricketInningsBreak, "premise: the break is named").toBeTruthy();
+    expect(read(atBreak).positions.batterCard, "the break: innings 2's floor").toBe(floorOnceOpen(l));
+    expect(read(atBreak).positions.batterCard!, "above innings 1's last live position: nothing of it is forgotten").toBeGreaterThan(lastLive!);
+    // No evidence stays null: a break the wire does not name (an incomplete break list), a decided match, another sport.
+    expect(read({ ...atBreak, cricketInningsBreak: null }).positions.batterCard, "an unnamed break").toBeNull();
+    const done = new CricketLedger(T2);
+    done.closeInnings();
+    done.ball({ bat: 1 });
+    expect(done.scorecard().result, "premise: decided").not.toBeNull();
+    expect(read(dataOf(done)).positions.batterCard, "a result").toBeNull();
+    expect(read({ ...dataOf(pre), scoringStarted: undefined }).positions.batterCard, "a row seed (no scoringStarted)").toBeNull();
+    expect(stageRead(dataOf(pre), "football").positions.batterCard, "another sport's page").toBeNull();
+    expect(stageRead(dataOf(pre), "football").positions.endOfOver, "another sport's page, the over arm").toBeNull();
     rows.add("BP1");
   });
 
@@ -540,5 +582,182 @@ describe("R40 — the positions and the batter baseline (BP1–BP8)", () => {
 
   it("every row ran, counted", () => {
     expect([...rows].sort()).toEqual(["BP1", "BP2", "BP3", "BP4", "BP5", "BP6", "BP7", "BP8"]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T5 review I2 (orchestrator decision 2026-12-01): an undo whose first OBSERVED read lands before an innings' first ball.
+// ---------------------------------------------------------------------------------------------------------------------
+/** The core's per-read path, over the REAL pieces: `stageRead`, `nextBaselines` (mount first), `stageIncoming` with the
+ *  core's own argument list, and the hook's `sync` then `enqueue` into the real queue reducer (`QueueDrive`), run out
+ *  after every read. A design that draws every cricket card, in cricket's declared break order (spec §6.4). */
+class StagePath {
+  private baselines: StageBaselines | null = null;
+  readonly drive = new QueueDrive(INITIAL, 0);
+  constructor(mount: OverlayLiveData) {
+    this.present(mount);
+  }
+  present(d: OverlayLiveData): readonly OverlayMoment[] {
+    const r = read(d);
+    this.baselines = nextBaselines(this.baselines, d, r);
+    const incoming = stageIncoming({
+      sportKey: "cricket",
+      recent: d.recent,
+      lastClosedOver: d.lastClosedOver,
+      cricketToss: d.cricketToss,
+      scoringStarted: d.scoringStarted === true,
+      sponsorPlan: d.sponsorPlan ?? null,
+      momentBaseline: this.baselines.moment,
+      sponsorsAtMount: this.baselines.sponsorsAtMount,
+      closedOverBaseline: this.baselines.closedOver,
+      cricketLive: d.cricketLive,
+      cricketInningsBreak: d.cricketInningsBreak,
+      batterBaseline: this.baselines.batter,
+      overCard: { holdMs: END_OF_OVER_HOLD_MS, beats: 1 },
+      draws: ["moment", "over-card", "batter-card", "innings-card", "toss", "sponsor"],
+      read: r,
+      msg,
+      sideShorts: ["H", "A"],
+      sideNames: ["Home", "Away"],
+      showMatchCard: false,
+      awaitingDelay: false,
+    });
+    const F = OVERLAY_MOMENT_FOLD_MS;
+    const H = OVERLAY_MOMENT_HOLD_MS;
+    const now = this.drive.now + 1;
+    this.drive.step({ type: "sync", live: incoming, read: r, now, foldMs: F, holdMs: H });
+    if (incoming.length > 0)
+      this.drive.step({ type: "enqueue", moments: incoming, now, foldMs: F, holdMs: H, breakOrder: ["over-card", "innings-card", "sponsor"] });
+    this.drive.runOut(F, H);
+    return incoming;
+  }
+  holds(id: string): number {
+    return holdCount(this.drive, id);
+  }
+}
+
+describe("T5 review I2 — undo back past an innings' first ball, then re-record: the card airs exactly once more", () => {
+  const shapes = new Set<string>();
+  /** The batter card the producer raises on `d`, by id; a premise that there is one. */
+  const batterIdOn = (d: OverlayLiveData) => {
+    const m = card(d);
+    expect(m, "premise: a batter card").not.toBeNull();
+    return idOf(m)!;
+  };
+  /** The re-recorded read: `record` runs on the first call only, so a second call is a re-sent read of the same ledger. */
+  const redoOnce = (l: CricketLedger, record: () => void) => {
+    let done = false;
+    return () => {
+      if (!done) record();
+      done = true;
+      return dataOf(l);
+    };
+  };
+  /** Aired once, then the undone read, then the re-recorded read: once more, and no more. */
+  function expectOnceMore(s: StagePath, id: string, undone: OverlayLiveData, redo: () => OverlayLiveData, by: "batterCard" | "endOfOver") {
+    expect(s.holds(id), "premise: it aired before the undo").toBe(1);
+    s.present(undone);
+    expect(isProvenUndone(id, by, read(undone)), "the undone read proves it undone").toBe(true);
+    s.present(redo());
+    expect(s.holds(id), "re-recorded: aired exactly once more").toBe(2);
+    s.present(redo());
+    expect(s.holds(id), "a re-sent read never re-airs it").toBe(2);
+  }
+
+  it("a single Take back of the innings' first-ball wicket (the author's case)", () => {
+    const l = new CricketLedger(T2);
+    const s = new StagePath(dataOf(l));
+    const w = l.ball({ out: true });
+    const id = batterIdOn(dataOf(l));
+    s.present(dataOf(l));
+    l.undo(w);
+    const undone = dataOf(l);
+    expect(undone.cricketLive ?? null, "premise: no live innings").toBeNull();
+    expectOnceMore(s, id, undone, redoOnce(l, () => l.ball({ out: true })), "batterCard");
+    shapes.add("take-back");
+  });
+
+  it("Void back to here: a first-ball wicket and two balls after it, voided newest first, one read", () => {
+    const l = new CricketLedger(T2);
+    const s = new StagePath(dataOf(l));
+    const w = l.ball({ out: true });
+    const id = batterIdOn(dataOf(l));
+    s.present(dataOf(l));
+    const d2 = l.ball();
+    s.present(dataOf(l));
+    const d3 = l.ball();
+    s.present(dataOf(l));
+    for (const seq of [d3, d2, w]) l.undo(seq);
+    const undone = dataOf(l);
+    expect(undone.scoringStarted, "premise: back before the first ball").toBe(false);
+    expectOnceMore(s, id, undone, redoOnce(l, () => l.ball({ out: true })), "batterCard");
+    shapes.add("void-back");
+  });
+
+  it("coalesced Take backs: a dot and a wicket, both taken back before the page reads", () => {
+    const l = new CricketLedger(T2);
+    const s = new StagePath(dataOf(l));
+    const dot = l.ball();
+    const w = l.ball({ out: true });
+    const id = batterIdOn(dataOf(l));
+    s.present(dataOf(l));
+    l.undo(w);
+    l.undo(dot);
+    const undone = dataOf(l);
+    expect(undone.cricketLive ?? null, "premise: no live innings on the one read").toBeNull();
+    expectOnceMore(
+      s,
+      id,
+      undone,
+      redoOnce(l, () => {
+        l.ball();
+        l.ball({ out: true });
+      }),
+      "batterCard",
+    );
+    shapes.add("coalesced");
+  });
+
+  it("innings 2 back to the break: its first-ball wicket taken back; innings 1's cards and the innings card stay aired once", () => {
+    const l = new CricketLedger(T2);
+    l.ball({ out: true });
+    const s = new StagePath(dataOf(l));
+    const closing = l.closeInnings();
+    const brk = dataOf(l);
+    const inningsId = idOf(inningsCardMoment({ brk: brk.cricketInningsBreak, baselineSeq: 0, msg }));
+    expect(inningsId, "premise: the break is named").not.toBeNull();
+    s.present(brk);
+    expect(s.holds(inningsId!), "premise: the innings card aired").toBe(1);
+    const w = l.ball({ out: true });
+    const id = batterIdOn(dataOf(l));
+    expect(id, "premise: innings 2's card, not innings 1's").not.toBe(batterIdOn(dataOf(l, closing - 1)));
+    s.present(dataOf(l));
+    l.undo(w);
+    const undone = dataOf(l);
+    expect(undone.cricketInningsBreak?.seq, "premise: back at the break").toBe(brk.cricketInningsBreak?.seq);
+    expectOnceMore(s, id, undone, redoOnce(l, () => l.ball({ out: true })), "batterCard");
+    expect(s.holds(inningsId!), "the innings card is ledger-keyed: never again").toBe(1);
+    shapes.add("innings-2-to-break");
+  });
+
+  it("the over-1 card before the match: all six balls of over 1 voided before a read, then re-bowled", () => {
+    const l = new CricketLedger(T2);
+    const s = new StagePath(dataOf(l));
+    const balls: number[] = [];
+    for (let i = 0; i < l.cfg.ballsPerOver; i++) balls.push(l.ball());
+    const closed = dataOf(l);
+    const over = endOfOverMoment({ closed: closed.lastClosedOver, since: { inningsIndex: -1, over: 0 }, msg, holdMs: END_OF_OVER_HOLD_MS, beats: 1 });
+    expect(over, "premise: over 1 closed").not.toBeNull();
+    const id = idOf(over![0]!)!;
+    s.present(closed);
+    for (const seq of [...balls].reverse()) l.undo(seq);
+    const undone = dataOf(l);
+    expect(undone.scoringStarted, "premise: before the match's first ball").toBe(false);
+    expectOnceMore(s, id, undone, redoOnce(l, () => l.dots(l.cfg.ballsPerOver)), "endOfOver");
+    shapes.add("over-1-pre-match");
+  });
+
+  it("every shape ran, counted", () => {
+    expect([...shapes].sort()).toEqual(["coalesced", "innings-2-to-break", "over-1-pre-match", "take-back", "void-back"]);
   });
 });

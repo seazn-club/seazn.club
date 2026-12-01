@@ -40,6 +40,7 @@ import {
   batterCardMoment,
   batterCardPosition,
   firstOverPosition,
+  nextInningsFloor,
   inningsCardMoment,
   lowerBatterCardBaseline,
   type BatterCardBaseline,
@@ -82,19 +83,24 @@ export interface PositionArm {
  * its moment; `position-producers.test.ts` then sweeps it with no new test code. `stageRead` nulls the position itself
  * whenever the arm's source fell back, so no arm can forget to.
  *
- * The page's `sportKey` reaches every arm (round 12, the groups plan's P26); T3's three arms are cricket's and ignore it.
+ * The page's `sportKey` reaches every arm (round 12, the groups plan's P26). T3's three arms are cricket's; the over and
+ * batter arms read it only for the pre-match floor (`nextInningsFloor`, T5 review I2), so another sport's page proves
+ * nothing there.
  */
 export const POSITION_OF: { readonly [P in PositionProducer]: PositionArm } = {
   endOfOver: {
     sourceOf: () => "cricket",
     // T5: an innings with no complete over answers its block's floor, so an undo of its FIRST over's closing ball proves
-    // that card undone instead of reading as no evidence.
-    of: (d) => (d.lastClosedOver ? endOfOverSeq(d.lastClosedOver) : firstOverPosition(d.cricketLive)),
+    // that card undone instead of reading as no evidence. T5 review I2: with no live innings and no closed over (over 1
+    // voided before the match), the NEXT innings' floor.
+    of: (d, sportKey) =>
+      d.lastClosedOver ? endOfOverSeq(d.lastClosedOver) : (firstOverPosition(d.cricketLive) ?? nextInningsFloor(d, sportKey)),
   },
   batterCard: {
     sourceOf: () => "cricket",
-    // T5: the live innings' block plus the pair's highest batting order; null at the break.
-    of: (d) => batterCardPosition(d.cricketLive),
+    // T5: the live innings' block plus the pair's highest batting order. T5 review I2: with no live innings, the NEXT
+    // innings' floor (pre-match, or a named break), so an undo back past an innings' first ball proves its cards undone.
+    of: (d, sportKey) => batterCardPosition(d.cricketLive) ?? nextInningsFloor(d, sportKey),
   },
   toss: {
     sourceOf: () => "cricket",

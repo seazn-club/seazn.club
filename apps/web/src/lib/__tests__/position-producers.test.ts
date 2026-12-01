@@ -2,8 +2,9 @@
 // beside it the moment-source sweep (rule 4). A producer the groups plans add joins both sweeps with no new test code.
 //
 // Each expected value comes from the PRODUCER's own output over the same snapshot (its moment's seq, `retractBy`,
-// `source`), never typed. The sweep calls `stageRead(d, "cricket")`: T3's three arms are cricket's and ignore `sportKey`
-// (round 12; the groups plan's G1 owns the mutant that proves the parameter).
+// `source`), never typed. The sweep calls `stageRead(d, "cricket")`: T3's three arms are cricket's. The over and batter
+// arms read `sportKey` only for the pre-match floor (T5 review I2; `overlay-cricket-cards.test.ts` BP1 proves it); the
+// groups plan's G1 owns the rows for its own arms.
 import { describe, expect, it } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { snapshot } from "@/components/overlay/__tests__/_reads";

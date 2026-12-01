@@ -34,9 +34,31 @@ function batterSeq(inningsIndex: number, order: number): number {
   return (inningsIndex + 1) * INNINGS_STRIDE + order;
 }
 
-/** R40 (rounds 10–11): the `batterCard` position — the live pair's, null with no live innings (the break: no evidence). */
+/** R40 (rounds 10–11): the live pair's `batterCard` position, null with no live innings (`POSITION_OF` then asks
+ *  `nextInningsFloor`). */
 export function batterCardPosition(live: OverlayCricketLive | null | undefined): number | null {
   return live ? batterSeq(live.inningsIndex, maxOrderOf(live)) : null;
+}
+
+/** The page's sport key for cricket — the key `overlayCricketBundleIds` gates on. */
+const CRICKET_SPORT_KEY = "cricket";
+
+/**
+ * T5 review I2 (orchestrator decision 2026-12-01; it amends BP1, whose pair was "null at the innings break"): with NO
+ * live innings, the NEXT innings' floor — its block's 0, below every card that innings can raise and above every card a
+ * closed innings raised. So an undo whose first observed read lands before an innings' first ball (a Take back of its
+ * first-ball wicket, Void back to here, coalesced Take backs, innings 2 back to the break, over 1 voided before the match)
+ * proves that innings' cards undone, and the re-recorded arrival or over airs once more instead of staying seen.
+ *  - At a break the wire names (`cricketInningsBreak`): the innings after the closed one — a super-over break included
+ *    (3000, below the super over's 3003).
+ *  - Before the first ball (`scoringStarted === false` on a cricket page): innings 1's block.
+ *  - Null otherwise: a break the wire does not name (an incomplete break list), a decided match, an absent
+ *    `scoringStarted` (a row seed) or another sport's page prove nothing.
+ * Asked only with no live innings (`POSITION_OF`): a live innings answers for itself.
+ */
+export function nextInningsFloor(d: Pick<OverlayLiveData, "cricketInningsBreak" | "scoringStarted">, sportKey: string): number | null {
+  if (d.cricketInningsBreak) return (d.cricketInningsBreak.inningsIndex + 2) * INNINGS_STRIDE;
+  return sportKey === CRICKET_SPORT_KEY && d.scoringStarted === false ? INNINGS_STRIDE : null;
 }
 
 /** R40: the `endOfOver` position of a live innings with no complete over yet — its block's floor, below every over card
