@@ -64,8 +64,9 @@ export async function person(orgId: string, fullName: string): Promise<Person> {
 
 /** A competition with one generic doubles division: one pair per roster, a round robin between them, the given schedule
  *  settings. `matchMinutes` and `minRest` are the division's own (`schedule_settings.config`). With `teams`, a FOOTBALL
- *  division instead, of name-only teams with NO roster (members are optional): one per name, `rosters` ignored. With
- *  `competitionId`, the division is added to that competition instead of a new one (named `division`, default "Doubles"). */
+ *  division instead, one team per name: name-only teams with NO roster (members are optional) when `rosters` is empty,
+ *  else `rosters[i]` is team i's members (an empty one leaves that team name-only). With `competitionId`, the division is
+ *  added to that competition instead of a new one (named `division`, default "Doubles"). */
 export async function seedCompetition(
   auth: AuthCtx,
   label: string,
@@ -96,17 +97,21 @@ export async function seedCompetition(
           config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
         },
   );
-  if (opts.teams !== undefined) rosters = opts.teams.map(() => []);
+  if (opts.teams !== undefined && rosters.length === 0) rosters = opts.teams.map(() => []);
+  if (opts.teams !== undefined && rosters.length !== opts.teams.length) {
+    throw new Error(`seedCompetition: ${rosters.length} rosters for ${opts.teams.length} teams`);
+  }
+  const membersOf = (people: Person[]) => people.map((p) => ({ person_id: p.id, is_captain: false, roles: [] }));
   await createEntrants(
     auth,
     division.id,
     opts.teams !== undefined
-      ? opts.teams.map((team, i) => ({ kind: "team" as const, display_name: team, seed: i + 1, members: [] }))
+      ? opts.teams.map((team, i) => ({ kind: "team" as const, display_name: team, seed: i + 1, members: membersOf(rosters[i]!) }))
       : rosters.map((people, i) => ({
           kind: "pair" as const,
           display_name: people.map((p) => p.name.split(" ")[0]).join(" & "),
           seed: i + 1,
-          members: people.map((p) => ({ person_id: p.id, is_captain: false, roles: [] })),
+          members: membersOf(people),
         })),
   );
   const entrants = await sql<{ id: string; display_name: string; seed: number }[]>`

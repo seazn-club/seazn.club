@@ -14,10 +14,16 @@ import "server-only";
 //    `resolveVenueTz` — the zone the desk reads the same division's match_day phase in; controller ruling I2). The call preview
 //    reads its queue through the same `divisionDays`. The view's `date` label alone is the organisation's day.
 //  - An archived division is gone from the competition, as on the desk (`listDivisions` lists live divisions only): it adds
-//    no court, no queue row, no candidate and no count. What holds a court stays org-wide, archived divisions' matches
-//    included: a match of an archived division still in play still holds its court, and is still this competition's.
+//    no court, no queue row, no candidate and no count. What holds a court stays org-wide, except an archived division's or
+//    competition's: such a match, in play or called, holds no court and no player (`notArchivedSql`, match-day-call.ts;
+//    spec 2026-12-01-match-day-blockers-design.md). Nor is it ever a candidate: an archived competition's own board offers
+//    none of its matches (`unarchivedMatches`, the question a call refuses by; controller ruling R5).
 //  - Candidates for a free court (§7) are ranked by `rankCandidates`; a player busy elsewhere is judged by A1's `whoIsBusy`,
 //    the same judge a call refuses PLAYER_BUSY by.
+//  - Every match that blocks a candidate (`blocked.blockers`), or holds a court another competition has in use
+//    (`in_use_blockers`), is listed by match-day-blockers.ts. Only the desk's two reads add the lists, here in `getMatchDay`
+//    and `matchDayCandidates`, never in `readBoard` or `candidatesIn`, which the Match Day code's reads share: the lists name
+//    other competitions' matches, and are an editor's (the routes and the page strip them: lib/match-day/view.ts).
 import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -29,6 +35,7 @@ import { routes } from "@/lib/routes";
 import { closedNow, closureOf } from "@/lib/match-day/closure";
 import type {
   CourtClosure,
+  MatchDayBlocker,
   MatchDayCandidate,
   MatchDayCourt,
   MatchDayCourtState,
@@ -49,6 +56,7 @@ import { frozenCompetitionIds } from "./entitlement-freeze";
 import { resolveCandidateCourts } from "./court-candidates";
 import { listDivisions } from "./divisions";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
+import { candidateBlockers, courtBlockers } from "./match-day-blockers";
 import {
   callableCourtsByFixture,
   dayTable,
@@ -56,8 +64,10 @@ import {
   divisionDays,
   IN_PLAY,
   liveCallSql,
+  notArchivedSql,
   targetCourt,
   todayIn,
+  unarchivedMatches,
   whoIsBusy,
 } from "./match-day-call";
 import { courtNamesById, loadSettings, MOVABLE_STATUS } from "./schedule";
@@ -352,7 +362,8 @@ export interface FixtureRow {
   finished_at: Date | null;
 }
 
-/** What holds a court now, from any competition: a match playing (rank 0) or a call that holds (rank 1). */
+/** What holds a court now, from any competition: a match playing (rank 0) or a call that holds (rank 1). A match of an
+ *  archived division or competition is never one (`notArchivedSql`). */
 interface HolderRow {
   id: string;
   court_id: string;
@@ -484,7 +495,8 @@ export async function readBoard(
      order by d.created_at, d.id`;
   const liveDivisions = new Set(divisions.map((d) => d.id));
   const compDays = divisions.map((d) => ({ division_id: d.id, ...todayIn(resolveVenueTz(d.tz, comp.org_tz), now) }));
-  // Every division of the organisation's day, archived ones too: what holds a court, and what is planned on it, is org-wide.
+  // Every division of the organisation's day, archived ones too: what is planned on a court is org-wide. (What HOLDS a
+  // court leaves archived divisions and competitions out: the holders read below.)
   const orgDays = await divisionDays(tx, comp.org_tz, now, tx`true`);
   const minutesByDivision = new Map<string, number>();
   const candidateDivision = new Map<string, string>(); // court id -> the first division's sport
@@ -535,7 +547,7 @@ export async function readBoard(
   await boardReadHook?.("rows");
 
   // The court set: every live division's candidate courts, and every court one of their matches today is on. A match of an
-  // archived division in play (read above: it may hold one of these courts) adds no court of its own.
+  // archived division in play (read above) adds no court of its own, and holds none (the holders read below).
   const onBoard = new Set([
     ...candidateDivision.keys(),
     ...rows.flatMap((r) => (r.court_id !== null && liveDivisions.has(r.division_id) ? [r.court_id] : [])),
@@ -554,12 +566,12 @@ export async function readBoard(
         select g.id, g.court_id, d.competition_id, c.name as competition_name, g.division_id, 0 as rank,
                null::timestamptz as started_at
           from fixtures g join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
-         where g.status = ${IN_PLAY} and g.court_id in ${tx(courtIds)}
+         where g.status = ${IN_PLAY} and g.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}
         union all
         select g.id, fc.court_id, d.competition_id, c.name as competition_name, g.division_id, 1 as rank, null as started_at
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
           join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
-         where ${liveCallSql(tx)} and fc.court_id in ${tx(courtIds)}`
+         where ${liveCallSql(tx)} and fc.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}`
     : [];
   await boardReadHook?.("holders");
   // READ COMMITTED (task F2, A2 review m1): `rows` and `holders` are two statements, each on a snapshot of its own. One of this
@@ -726,15 +738,21 @@ export async function readBoard(
  * (`board.noCourt`, Match Day's own rule: unstarted, both sides seated, an active stage, planned no later than today), the FIRST
  * free court on the board's list that one of those matches may be called onto — the scheduler's own candidate set,
  * `callableCourtsByFixture`, the set its call would be judged by — or null when no such court is free. A division with no such
- * match is absent: a TBD-only knockout has nothing a court could take, and the link would promise a list it is not on. Shared by
+ * match is absent: a TBD-only knockout has nothing a court could take, and the link would promise a list it is not on; so is a
+ * division of an archived competition, whose matches cannot be called (`unarchivedMatches`). Shared by
  * Match Day's Needs you and the division run sheet's link (`findCourtForDivision`).
  */
 async function findCourtsOf(tx: Tx, board: Pick<Board, "courts" | "noCourt">): Promise<Map<string, MatchDayFindCourt>> {
   const out = new Map<string, MatchDayFindCourt>();
   if (board.noCourt.length === 0) return out;
-  const allowed = await callableCourtsByFixture(tx, board.noCourt);
+  // An archived competition's own board still lists its ready matches, and none of them can be called (`assertCallable`, the same
+  // question, one statement): the link would lead to a court whose list is empty. Nothing left is a division with no link. (A
+  // division archived inside a live competition is off the board already.)
+  const unarchived = await unarchivedMatches(tx, board.noCourt.map((r) => r.id));
+  const callable = board.noCourt.filter((r) => unarchived.has(r.id));
+  const allowed = await callableCourtsByFixture(tx, callable);
   const usable = new Map<string, { courts: Set<string>; noun: MatchDayFindCourt["noun"] }>();
-  for (const r of board.noCourt) {
+  for (const r of callable) {
     let entry = usable.get(r.division_id);
     if (entry === undefined) {
       entry = { courts: new Set(), noun: venueNoun(r.sport_key) };
@@ -834,6 +852,7 @@ function courtView(
   extras: (fixtureId: string) => PlayingExtras,
   switches: Switches,
   streamLink: MatchDayCourt["stream_link"],
+  inUseBlockers: MatchDayBlocker[],
 ): MatchDayCourt {
   const queue: MatchDayQueued[] = c.queue.map((q) => ({
     ...fixtureView(q.row, rounds, streams, NO_EXTRAS, switches),
@@ -849,6 +868,7 @@ function courtView(
     state: c.state,
     current: c.current === null ? null : fixtureView(c.current, rounds, streams, extras(c.current.id), switches),
     in_use_by: c.in_use_by,
+    in_use_blockers: inUseBlockers,
     free_since: iso(c.free_since),
     queue,
     closure: c.closure,
@@ -870,9 +890,13 @@ export async function getMatchDay(
   const locale = opts.locale ?? DEFAULT_LOCALE;
   // Read before the tenant transaction (a file, not a connection): the round codes named inside it are in the reader's language.
   const dict = await getDictionary(locale, "ui");
-  const { board, serving, findCourts, rounds } = await withTenant(auth.orgId, async (tx) => {
+  const { board, serving, findCourts, rounds, inUse } = await withTenant(auth.orgId, async (tx) => {
     // The "no court yet" arm too: Needs you's "Find a court" is offered only for a division with such a match (R2).
     const board = await readBoard(tx, competitionId, now, { noCourt: true });
+    // Every match holding each court another competition has in use. Here and not in `readBoard`, which the Match Day code's
+    // day read shares. A second statement after the board's holders (READ COMMITTED): a holder that ends in between leaves
+    // the list shorter than the state says for this one poll.
+    const inUse = await courtBlockers(tx, board.courts.filter((c) => c.state === "in_use_elsewhere").map((c) => c.court_id));
     const findCourts = await findCourtsOf(tx, board);
     // Who serves, on this competition's playing matches only — on a court, or on none (B4: the same scoreboard either way) —
     // for a sport whose engine reads a serve (S1). One match whose fold throws (a side whose entrant went: `loadFoldInputs`'
@@ -901,7 +925,7 @@ export async function getMatchDay(
       ...board.playingNoCourt,
     ];
     const rounds = await readRounds(tx, shown, dict);
-    return { board, serving, findCourts, rounds };
+    return { board, serving, findCourts, rounds, inUse };
   });
   // Each reads through its own connection: none may run inside the tenant transaction above (pool nesting).
   const ids = [
@@ -1002,7 +1026,9 @@ export async function getMatchDay(
     date: board.day,
     tz: board.tz,
     now: now.toISOString(),
-    courts: board.courts.map((c) => courtView(c, rounds, streams, extras, switches, courtStreams.links.get(c.court_id) ?? null)),
+    courts: board.courts.map((c) =>
+      courtView(c, rounds, streams, extras, switches, courtStreams.links.get(c.court_id) ?? null, inUse.get(c.court_id) ?? []),
+    ),
     playing_no_court: playingNoCourt.map((r) => fixtureView(r, rounds, streams, extras(r.id), switches)),
     needs_you: withFindCourt(dict, atHome, findCourts, routes.competitionMatchDay(board.comp.org_slug, board.comp.slug)),
     results_owed: needsYouHome(fixturesToday) === "match_day" ? resultsOwedOf(desk) : 0,
@@ -1033,7 +1059,8 @@ const ready = (r: FixtureRow): boolean => r.home_entrant_id !== null && r.away_e
  * 1, R1: the scheduler's own candidate set, `callableCourtsByFixture` — the set a call refuses NOT_CANDIDATE_COURT by), whichever
  * arm it came by. Each carries how long it would wait where it is and how far behind its plan
  * that is, and a hard stop when a player — a doubles partner counts; for a side with no roster, the side — is in a match playing
- * or called elsewhere (A1's `whoIsBusy`, the judge a call refuses by). 404 for a court that is not the org's, or is archived.
+ * or called elsewhere (A1's `whoIsBusy`, the judge a call refuses by), with every match that blocks it (`candidateBlockers`,
+ * over the same held matches). 404 for a court that is not the org's, or is archived.
  */
 export async function matchDayCandidates(
   auth: AuthCtx,
@@ -1043,7 +1070,14 @@ export async function matchDayCandidates(
   opts: { locale?: Locale } = {},
 ): Promise<MatchDayCandidate[]> {
   const dict = await getDictionary(opts.locale ?? DEFAULT_LOCALE, "ui");
-  const ranked = await withTenant(auth.orgId, (tx) => candidatesIn(tx, competitionId, courtId, now, dict));
+  const { ranked, blockers } = await withTenant(auth.orgId, async (tx) => {
+    const ranked = await candidatesIn(tx, competitionId, courtId, now, dict);
+    // The blocked ones' lists, read here and never in `candidatesIn`: the Match Day code's candidates share that, and must
+    // never read another competition's matches' names. The held matches are read a second time (READ COMMITTED): if the one
+    // that blocked a candidate has ended in between, it is blocked with an empty list for this one answer.
+    const blockers = await candidateBlockers(tx, ranked.filter((r) => r.candidate.blocked !== null).map((r) => r.row));
+    return { ranked, blockers };
+  });
   const ids = ranked.map((c) => c.row.id);
   // Ruling O14 (2026-11-16, superseding R11): a candidate carries the match's REAL Stream switch and own-code flag, so the day's first
   // match can be switched on before it is called. One statement however many candidates (no court ids: the links are the board's).
@@ -1052,6 +1086,7 @@ export async function matchDayCandidates(
     const sw = courtStreams.switches.get(candidate.fixture.id);
     return {
       ...candidate,
+      blocked: candidate.blocked === null ? null : { ...candidate.blocked, blockers: blockers.get(candidate.fixture.id) ?? [] },
       fixture: {
         ...candidate.fixture, stream: streams[candidate.fixture.id] ?? null,
         court_stream: sw?.on ?? false, own_stream_code: sw?.ownCode ?? false,
@@ -1060,8 +1095,9 @@ export async function matchDayCandidates(
   });
 }
 
-/** One candidate as `candidatesIn` ranks it: the desk's row (its `fixture.stream` not yet read: null), and the board row it
- *  came from, for a reader that shapes it otherwise (the Match Day code's candidates, match-day-code-call.ts). */
+/** One candidate as `candidatesIn` ranks it: the desk's row (its `fixture.stream` not yet read: null, and `blocked.blockers`
+ *  not listed: empty), and the board row it came from, for a reader that shapes it otherwise (the Match Day code's
+ *  candidates, match-day-code-call.ts). */
 export interface RankedCandidate {
   candidate: MatchDayCandidate;
   row: FixtureRow;
@@ -1130,10 +1166,13 @@ export async function candidatesIn(
   }
   const keep = opts.keep;
   const seen = keep === undefined ? picked : picked.filter((p) => keep(p.row, board));
-  const allowed = await callableCourtsByFixture(tx, seen.map((p) => p.row));
+  // An archived match is never offered: the call and its preview refuse it (`assertCallable`, the same question; ruling R5).
+  const unarchived = await unarchivedMatches(tx, seen.map((p) => p.row.id));
+  const offerable = seen.filter((p) => unarchived.has(p.row.id));
+  const allowed = await callableCourtsByFixture(tx, offerable.map((p) => p.row));
   // A candidate for this court is one its division may play on, or one already planned on it (task F7: the call's own
   // exemption, `assertCallable` — this court's queue never hides a match the call would take).
-  const usable = seen.filter((p) => p.row.court_id === courtId || allowed.get(p.row.id)?.has(courtId) === true);
+  const usable = offerable.filter((p) => p.row.court_id === courtId || allowed.get(p.row.id)?.has(courtId) === true);
   const busy = await whoIsBusy(tx, usable.map((p) => p.row));
   // Their round codes, as the board names them (E2 item 7), in the reader's language.
   const rounds = await readRounds(tx, usable.map((p) => p.row), dict);
@@ -1156,6 +1195,7 @@ export async function candidatesIn(
                 kind: "player_busy" as const,
                 person_name: holder.name,
                 court_name: holder.court_id === null ? null : (board.courtNames.get(holder.court_id) ?? null),
+                blockers: [], // the desk's alone: `matchDayCandidates` fills it
               },
       };
     }),

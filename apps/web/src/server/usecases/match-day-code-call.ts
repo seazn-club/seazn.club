@@ -194,7 +194,12 @@ export async function candidatesForCode(code: MatchDayCodeRow, courtId: string, 
         planned_at: c.planned_at,
         waiting_minutes: c.waiting_minutes,
         behind_minutes: c.behind_minutes,
-        blocked: c.blocked,
+        // The contract names who is busy and where, and nothing else: picked key by key, never passed whole, so nothing
+        // the desk's `blocked` gains (its blockers name other competitions' matches) can reach a code holder.
+        blocked:
+          c.blocked === null
+            ? null
+            : { kind: c.blocked.kind, person_name: c.blocked.person_name, court_name: c.blocked.court_name },
       })),
     };
   });

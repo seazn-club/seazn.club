@@ -8,13 +8,23 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ORG_ROLES, EDITOR_ROLES, isEditorRole, type OrgRole } from "@/lib/types";
-import { matchDayForReader } from "@/lib/match-day/view";
-import type { MatchDayBoardRow, MatchDayOnlineRound, MatchDayView } from "@/lib/match-day/types";
+import { candidatesForReader, isCandidateList, matchDayForReader } from "@/lib/match-day/view";
+import type {
+  MatchDayBlocker,
+  MatchDayBoardRow,
+  MatchDayCandidate,
+  MatchDayCourt,
+  MatchDayOnlineRound,
+  MatchDayView,
+} from "@/lib/match-day/types";
 import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
 
-type Strip = Pick<MatchDayView, "needs_you" | "results_owed"> & { courts: string[]; fixtures_today: number };
+type Strip = Pick<MatchDayView, "needs_you" | "results_owed" | "courts"> & { fixtures_today: number };
+/** A court as the strip reads it: only its blocker list is the strip's business. */
+const court = (court_id: string, in_use_blockers: MatchDayBlocker[] = [], more: Partial<MatchDayCourt> = {}): MatchDayCourt =>
+  ({ court_id, in_use_blockers, ...more }) as MatchDayCourt;
 const ROW = { key: "k-1", severity: "red" as const, kind: "result_missing" as const, title: "Result owed", sub: "Court 1", action: { label: "Open", href: "/x" } };
-const VIEW: Strip = { needs_you: [ROW, { ...ROW, key: "k-2", kind: "unscheduled" as const }], results_owed: 3, courts: ["c-1", "c-2"], fixtures_today: 7 };
+const VIEW: Strip = { needs_you: [ROW, { ...ROW, key: "k-2", kind: "unscheduled" as const }], results_owed: 3, courts: [court("c-1"), court("c-2")], fixtures_today: 7 };
 
 describe("matchDayForReader — the organiser's to-do list reaches organisers only", () => {
   it("EMPTY CASE FIRST: a view with no rows and nothing owed is the same for every reader", () => {
@@ -132,5 +142,112 @@ describe("matchDayForReader - a hold's reason reaches organisers only (MD-R21)",
     const quiet = { ...VIEW, online_rounds: [row("s-1:2", [held("a", null)], [])] };
     expect(reasonsOf(matchDayForReader(quiet, false).online_rounds)).toEqual([null]);
     expect("online_rounds" in matchDayForReader(VIEW, false), "no key is invented").toBe(false);
+  });
+});
+
+// Match Day blockers (spec 2026-12-01-match-day-blockers-design.md, "Who sees it"): a blocker names another competition's
+// match, so the LISTS are an editor's. Two reads carry them - the view's courts (`matchDayForReader`) and a free court's
+// candidates (`candidatesForReader`) - and who is busy, where, and who has the court (`person_name`, `court_name`,
+// `in_use_by`) stays every reader's. The routes' own test drives real roles over HTTP (blockers-by-role.test.ts).
+describe("blocker lists reach organisers only - both reads", () => {
+  const blocker = (id: string): MatchDayBlocker => ({
+    fixture_id: id, competition_name: `Stuck ${id}`, division_name: "Doubles", fixture_no: 4, court_name: "Court 1",
+    path: `/o/club/c/stuck/d/doubles/f/4-${id}`, held: "playing", activity: null, home: "Aces", away: "Kites",
+    people: [{ person_name: "Ann Archer", entrant_name: "Aces" }],
+  });
+  const COURTS: MatchDayCourt[] = [
+    court("c-1", [blocker("m-1"), blocker("m-2")], { court_name: "Court 1", state: "in_use_elsewhere", in_use_by: "Stuck Cup" }),
+    court("c-2", [], { court_name: "Court 2", state: "free", in_use_by: null }),
+  ];
+  const BLOCKED_VIEW: Strip = { ...VIEW, courts: COURTS };
+  const CANDIDATES = [
+    { source: "no_court", blocked: null },
+    { source: "no_court", blocked: { kind: "player_busy", person_name: "Ann Archer", court_name: "Court 1", blockers: [blocker("m-3"), blocker("m-4")] } },
+  ] as unknown as MatchDayCandidate[];
+  const listsOf = (v: Strip) => v.courts.map((c) => c.in_use_blockers.length);
+
+  it("EMPTY CASE FIRST: no courts and no candidates are the same for every reader", () => {
+    const none: Strip = { ...VIEW, courts: [] };
+    for (const canEdit of [true, false]) {
+      expect(matchDayForReader(none, canEdit).courts).toEqual([]);
+      expect(candidatesForReader([], canEdit)).toEqual([]);
+    }
+  });
+
+  it("every org role and an API key: an organiser keeps both lists; anyone else gets none, and keeps who is busy, where, and who has the court", () => {
+    let checked = 0;
+    let stripped = 0;
+    for (const role of [...ORG_ROLES, null]) {
+      const canEdit = isEditorRole(role);
+      const view = matchDayForReader(BLOCKED_VIEW, canEdit);
+      const list = candidatesForReader(CANDIDATES, canEdit);
+      expect(listsOf(view), `${role}: courts`).toEqual(canEdit ? [2, 0] : [0, 0]);
+      expect(list.map((c) => c.blocked?.blockers.length ?? null), `${role}: candidates`).toEqual([null, canEdit ? 2 : 0]);
+      // What every reader keeps.
+      expect(view.courts.map((c) => [c.court_name, c.state, c.in_use_by]), `${role}`).toEqual([
+        ["Court 1", "in_use_elsewhere", "Stuck Cup"],
+        ["Court 2", "free", null],
+      ]);
+      expect(list[1]!.blocked, `${role}`).toMatchObject({ kind: "player_busy", person_name: "Ann Archer", court_name: "Court 1" });
+      expect(list[0], `${role}: an unblocked candidate is untouched`).toBe(CANDIDATES[0]);
+      if (!canEdit) {
+        const wire = JSON.stringify([view.courts, list]);
+        for (const id of ["m-1", "m-2", "m-3", "m-4"]) expect(wire, `${role}: ${id} does not travel`).not.toContain(id);
+        stripped++;
+      }
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every org role and the key's null role").toBe(ORG_ROLES.length + 1);
+    expect(stripped, "anti-vacuity: the viewer and the key").toBe(2);
+  });
+
+  it("an organiser gets the very same objects; a reader's strip never mutates its input, and stripping twice is stripping once", () => {
+    expect(matchDayForReader(BLOCKED_VIEW, true)).toBe(BLOCKED_VIEW);
+    expect(candidatesForReader(CANDIDATES, true)).toBe(CANDIDATES);
+    const view = matchDayForReader(BLOCKED_VIEW, false);
+    const list = candidatesForReader(CANDIDATES, false);
+    expect(listsOf(BLOCKED_VIEW)).toEqual([2, 0]);
+    expect(CANDIDATES[1]!.blocked!.blockers).toHaveLength(2);
+    expect(matchDayForReader(view, false)).toEqual(view);
+    expect(candidatesForReader(list, false)).toEqual(list);
+  });
+
+  it("a view that has no courts key at all gains none", () => {
+    const bare = { needs_you: VIEW.needs_you, results_owed: 3 };
+    expect("courts" in matchDayForReader(bare, false)).toBe(false);
+  });
+
+  it("isCandidateList: a blocked row with no `blockers` is an answer from a server older than the page - it is a list, and reads as an empty one; a `blockers` that is no list is still refused", () => {
+    expect(isCandidateList([])).toBe(true);
+    expect(isCandidateList(CANDIDATES)).toBe(true);
+    expect(isCandidateList(candidatesForReader(CANDIDATES, false)), "a reader's empty list is a list").toBe(true);
+    // A rolling deploy: the page is new, the server is not, and its blocked row has `kind`, `person_name`, `court_name` and no list.
+    const old = { kind: "player_busy", person_name: "Ann Archer", court_name: null };
+    const accepted: [string, unknown][] = [
+      ["blocked without blockers (an older server)", [{ blocked: old }]],
+      ["a blocked row without blockers among good ones", [...CANDIDATES, { blocked: old }]],
+      ["a blocked row with an empty list", [{ blocked: { ...old, blockers: [] } }]],
+    ];
+    const refused: [string, unknown][] = [
+      ["blockers that is a number", [{ blocked: { ...old, blockers: 2 } }]],
+      ["blockers that is null", [{ blocked: { ...old, blockers: null } }]],
+      ["blockers that is an object", [{ blocked: { ...old, blockers: {} } }]],
+      ["blockers that is a string", [{ blocked: { ...old, blockers: "m-1" } }]],
+      ["one malformed row among good ones", [...CANDIDATES, { blocked: { ...old, blockers: 2 } }]],
+      ["a row with no blocked at all", [{ source: "no_court" }]],
+      ["blocked that is no object", [{ blocked: "busy" }]],
+      ["a row that is no object", [null]],
+    ];
+    let checked = 0;
+    for (const [what, value] of accepted) {
+      expect(isCandidateList(value), what).toBe(true);
+      checked++;
+    }
+    for (const [what, value] of refused) {
+      expect(isCandidateList(value), what).toBe(false);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every case ran").toBe(accepted.length + refused.length);
+    expect(checked).toBe(11);
   });
 });

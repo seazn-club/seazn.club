@@ -4,7 +4,8 @@
 //    (court-scoreboard.tsx) with its stream in the corner; Open pad, the scorer's QR, the queue;
 //  - called: "Called: waiting for players", the match, Undo call (A1's DELETE …/call), the scorer's QR, the queue;
 //  - free: "Court 5 is free" and the candidates (candidate-list.tsx);
-//  - in use by another competition: greyed, named, nothing to press.
+//  - in use by another competition: greyed, named, no call. An editor gets the matches holding it, behind Show, each with
+//    Open (blocker-list.tsx, spec 2026-12-01); a reader sent no list has nothing to press.
 // On a phone it is a full screen of its own with "‹ All courts" back; from md it is the right-hand column.
 // A refused call or undo is held ABOVE the state panels (`notice`, kept by the shell per court): the refusal triggers a
 // refresh, and the refresh can change the court's state and unmount the panel that was refused (review M5).
@@ -52,6 +53,7 @@ import {
 import { closeCodeOnPair, type PairSeen } from "@/lib/stream-pair";
 import { venueNoun } from "@/lib/venue";
 import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
+import { BlockerList } from "./blocker-list";
 import { FreeCourt } from "./candidate-list";
 import { ClosureLine } from "./court-list";
 import { failureMessage } from "./call-sheet";
@@ -306,11 +308,19 @@ export function CourtFocus({
         />
       )}
       {court.state === "in_use_elsewhere" && (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-100 p-5 text-slate-600">
-          <p className="text-lg font-semibold text-slate-700">
+        <div className="min-w-0 rounded-2xl border border-dashed border-slate-300 bg-slate-100 p-5 text-slate-600">
+          <p className="text-lg font-semibold text-slate-700 [overflow-wrap:anywhere]">
             {t(dict, "matchDay.state.inUse", { competition: court.in_use_by ?? "" })}
           </p>
           <p className="mt-1 text-sm">{t(dict, "matchDay.inUse.body")}</p>
+          {/* An editor's list of the matches holding this court. Read with a fallback: the poll's shape check does not ask
+              for it, so a server older than the page (a rolling deploy) may send none. Keyed by the court: another in-use
+              court opens closed. */}
+          {(court.in_use_blockers ?? []).length > 0 && (
+            <div className="mt-3 min-w-0">
+              <BlockerList key={court.court_id} ctx={ctx} blockers={court.in_use_blockers} scope="court" />
+            </div>
+          )}
         </div>
       )}
 

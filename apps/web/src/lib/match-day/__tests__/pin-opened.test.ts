@@ -14,7 +14,7 @@ const court = (id: string, o: Partial<MatchDayCourt> = {}): MatchDayCourt => ({
   sport_noun: "court",
   state: "free",
   current: null,
-  in_use_by: null,
+  in_use_by: null, in_use_blockers: [],
   free_since: null,
   queue: [],
   closure: null,

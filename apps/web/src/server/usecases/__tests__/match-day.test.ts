@@ -16,7 +16,8 @@
 //    organisation's, else UTC (`resolveVenueTz`, the zone the desk's match_day phase reads the same division in — controller
 //    ruling I2). The view's `date` label stays the organisation's day;
 //  - an archived division is gone from the competition (as on the desk, which lists live divisions only): it adds no court, no
-//    queue row, no candidate and no count — but a match of it in play still holds its court, for every competition (I1);
+//    queue row, no candidate and no count (I1) — and a match of it, in play or called, holds no court and no player, for any
+//    competition (spec 2026-12-01-match-day-blockers-design.md; every read is witnessed in match-day-blockers.test.ts);
 //  - candidates (§7): this court's own next match, other courts' next matches (and a called, unstarted match, which "can also be
 //    called to a different free court"), ready no-court matches in active stages; never a TBD side; a player busy elsewhere —
 //    a doubles partner counts, and for a side with no roster the side itself — blocks, with the person and the court named.
@@ -1451,7 +1452,7 @@ describe.skipIf(!HAS_DB)("countFixturesToday", () => {
     expect(offered).not.toContain(E);
   });
 
-  it("an archived division adds no court, queue row, candidate or count; its match in play still holds its court — on its own competition's board and on another competition's", async () => {
+  it("an archived division adds no court, queue row, candidate or count; its match in play holds no court — on its own competition's board or on another competition's", async () => {
     const day = await seedDay();
     const { p1, p2, p3, p4 } = pairs(day);
     const c4 = await addCourt(day, "hallB", "Court 4", 1);
@@ -1479,23 +1480,29 @@ describe.skipIf(!HAS_DB)("countFixturesToday", () => {
     const [x, y] = other.pairs;
     const xy = between(other, x!, y!).id;
     await place(day, xy, 20, day.courts.c1);
+
+    // Before the archive, another competition's board: both matches in play hold their courts. Court 1 is held until
+    // max(10, 0 + 30) = 30, so its planned xy waits: max(20, 30) = 30.
+    const before = await getMatchDay(day.auth, other.id, at(10));
+    expect(courtOf(before, day.courts.c1)).toMatchObject({ state: "in_use_elsewhere", in_use_by: day.comp.name });
+    expect(courtOf(before, day.courts.c2)).toMatchObject({ state: "in_use_elsewhere", in_use_by: day.comp.name });
+    expect(queueOf(courtOf(before, day.courts.c1))).toEqual([[xy, 20, 30]]);
     await sql`update divisions set archived_at = now() where id = ${day.comp.divisionId}`;
 
     const view = await getMatchDay(day.auth, day.comp.id, at(10));
     // Court 1 alone: not Courts 2-3 (the archived division's candidates), not Court 4 (its match today), not Court 2 (its
-    // match in play). Its match in play on Court 1 is still what holds Court 1.
+    // match in play). Its match in play on Court 1 no longer holds Court 1.
     expect(view.courts.map((c) => c.court_id)).toEqual([day.courts.c1]);
-    expect(courtOf(view, day.courts.c1)).toMatchObject({ state: "playing", current: { id: f34 }, queue: [] });
+    expect(courtOf(view, day.courts.c1)).toMatchObject({ state: "free", current: null, queue: [] });
     expect(view.fixtures_today).toBe(0);
     expect(await competitionFixturesToday(day.auth, day.comp.id, at(10))).toBe(0);
     expect(await matchDayCandidates(day.auth, day.comp.id, day.courts.c1, at(10))).toEqual([]);
 
-    // Another competition's board: both matches in play hold their courts. Court 1 is held until max(10, 0 + 30) = 30, so
-    // its planned xy waits: max(20, 30) = 30.
+    // After it, nothing of the archived division holds there either, and xy waits for nothing: max(20, 10) = 20.
     const theirs = await getMatchDay(day.auth, other.id, at(10));
-    expect(courtOf(theirs, day.courts.c1)).toMatchObject({ state: "in_use_elsewhere", in_use_by: day.comp.name });
-    expect(courtOf(theirs, day.courts.c2)).toMatchObject({ state: "in_use_elsewhere", in_use_by: day.comp.name });
-    expect(queueOf(courtOf(theirs, day.courts.c1))).toEqual([[xy, 20, 30]]);
+    expect(courtOf(theirs, day.courts.c1)).toMatchObject({ state: "free", in_use_by: null });
+    expect(courtOf(theirs, day.courts.c2)).toMatchObject({ state: "free", in_use_by: null });
+    expect(queueOf(courtOf(theirs, day.courts.c1))).toEqual([[xy, 20, 20]]);
   });
 
   // Match Day online, Task 5: an online chess division beside an in-hall one in the SAME competition. The online boards carry no
@@ -1533,6 +1540,23 @@ const seen = (c: MatchDayCandidate) => ({
   blocked: c.blocked,
 });
 
+/** One entry of `blocked.blockers`, by the facts a case here set up itself (match-day-blockers.test.ts pins a whole row): the
+ *  match's id, how it is held, its court, its last activity, and exactly whom of the waiting match it keeps. */
+const blocker = (
+  fixtureId: string,
+  held: "playing" | "called",
+  courtName: string,
+  activity: { kind: string; at: string } | null,
+  people: [person: string, entrant: string][],
+): unknown =>
+  expect.objectContaining({
+    fixture_id: fixtureId,
+    held,
+    court_name: courtName,
+    activity,
+    people: people.map(([person_name, entrant_name]) => ({ person_name, entrant_name })),
+  });
+
 describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
   it("ranks this court's next match, other courts' next READY matches and ready no-court matches; leaves out a TBD side and a court's later matches; blocks on a busy doubles PARTNER by person", async () => {
     const day = await seedDay();
@@ -1560,7 +1584,13 @@ describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
 
     const ranked = await matchDayCandidates(day.auth, day.comp.id, day.courts.c3, at(20));
 
-    const bobOnCourt2 = { kind: "player_busy", person_name: "Bob Bell", court_name: "Court 2" };
+    const bobOnCourt2 = {
+      kind: "player_busy",
+      person_name: "Bob Bell",
+      court_name: "Court 2",
+      // Marked in play by hand, with no start event: no activity to date it by.
+      blockers: [blocker(mixed.fixtures[0]!.id, "playing", "Court 2", null, [["Bob Bell", "Bob & Xan"]])],
+    };
     // Court 1 is free from 20: the TBD f12 max(5, 20) = 20, ends 50; f23 max(10, 50) = 50: 30 to wait, 40 behind.
     // f14 on Court 3: max(30, 20) = 30, 10 to wait.
     expect(ranked.map(seen)).toEqual([
@@ -1586,9 +1616,15 @@ describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
     const ranked = await matchDayCandidates(day.auth, football.id, day.courts.c3, at(20));
 
     expect(ranked.map((c) => c.source)).toEqual(["no_court", "no_court"]);
+    const byTeam = (team: string) => ({
+      kind: "player_busy",
+      person_name: team,
+      court_name: "Court 1",
+      blockers: [blocker(ab.id, "playing", "Court 1", null, [[team, team]])],
+    });
     expect(Object.fromEntries(ranked.map((c) => [c.fixture.id, c.blocked]))).toEqual({
-      [between(football, ajax!, celtic!).id]: { kind: "player_busy", person_name: "Ajax", court_name: "Court 1" },
-      [between(football, benfica!, celtic!).id]: { kind: "player_busy", person_name: "Benfica", court_name: "Court 1" },
+      [between(football, ajax!, celtic!).id]: byTeam("Ajax"),
+      [between(football, benfica!, celtic!).id]: byTeam("Benfica"),
     });
   });
 
@@ -1605,7 +1641,17 @@ describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
     expect(mine!.fixture.called_at).toBe(iso(10));
     // Eve (P3) is called onto Court 1: first by name of the busy P3 and P4 people in f13.
     const f13 = ranked.find((c) => c.fixture.id === between(day.comp, p1, p3).id);
-    expect(f13?.blocked).toEqual({ kind: "player_busy", person_name: "Eve Ellis", court_name: "Court 1" });
+    expect(f13?.blocked).toEqual({
+      kind: "player_busy",
+      person_name: "Eve Ellis",
+      court_name: "Court 1",
+      blockers: [
+        blocker(f34.id, "called", "Court 1", { kind: "called", at: iso(10) }, [
+          ["Eve Ellis", "Eve & Fay"],
+          ["Fay Fox", "Eve & Fay"],
+        ]),
+      ],
+    });
   });
 
   // Match Day E2 item 1. The planned time each source prints is the match's OWN plan (its queue slot on its court, or its

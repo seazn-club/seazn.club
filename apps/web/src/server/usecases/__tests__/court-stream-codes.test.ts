@@ -8,6 +8,8 @@
 //   - C1(c) for a court: a record is served within 24 h of the later of the code's end and its COURT sessions' ends;
 //   - the facts: the org's matches on the court today, in play, called, or under an open court session; a match with its
 //     own ACTIVE code is not streamed by the court, whatever its switch says; the SQL's order is Match Day's queue order.
+//     An archived division's or competition's match is not the court's (Match Day blockers, controller ruling R6), unless
+//     one of this link's court sessions is open on it (R8 still holds).
 //
 // The link is for 2026-11-07, the seed's T0 day (Europe/Amsterdam): every clock below is passed in, never read.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,13 +22,15 @@ vi.mock("node:crypto", async (importOriginal) => {
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { CaptureRefusalError } from "@/server/api-v1/capture-http";
-import { queueOrder } from "@/server/relay/domain/court-stream";
+import { courtFocus, queueOrder } from "@/server/relay/domain/court-stream";
 import { insertStreamCode, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { rigApiTarget, rigTarget, sessionOnTarget } from "@/server/relay/__tests__/_session-rig";
 import { asFixtureCode, courtFactsOf, type ResolvedCourtCode } from "../court-stream-codes";
 import { linkCourtStream, setCourtStream, withdrawCourtStream } from "../court-streams";
 import { ensureStreamCode, resolveAnyStreamCode, resolveStreamCode } from "../stream-codes";
-import { at, place, seedDay, setStatus, type Day } from "./_match-day-seed";
+import { patchCompetition } from "../competitions";
+import { archiveDivision } from "../divisions";
+import { at, person, place, seedCompetition, seedDay, setStatus, type Day } from "./_match-day-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const savedKek = process.env.RELAY_KEK;
@@ -301,6 +305,54 @@ describe.skipIf(!HAS_DB)("court stream codes", () => {
     await sql`update fixture_stream_sessions set state = 'completed', end_reason = 'stopped', ended_at = now() where id = ${sid}`;
     expect(await factIds()).toEqual([]);
   });
+
+  // R6: Match Day lets the court be called onto once a stale match is archived, so the camera must not stay with it. The
+  // stale match kicked off LATER than the live one: unfiltered, newest kickoff would take the camera.
+  it.each(["division archived", "competition archived"] as const)(
+    "courtFactsOf (R6): another competition's matches on the court leave the facts once it is %s, except under an open court session",
+    async (mode) => {
+      const people: Awaited<ReturnType<typeof person>>[] = [];
+      for (const n of ["Ivo Ince", "Jo Judd", "Kai Kerr", "Lia Lowe", "Max Moss", "Nia Nash", "Oli Orr", "Pia Pratt"]) {
+        people.push(await person(day.orgId, n));
+      }
+      const stale = await seedCompetition(day.auth, "Stuck Cup", [0, 2, 4, 6].map((i) => [people[i]!, people[i + 1]!]), {
+        courts: [day.courts.c2],
+      });
+      const [playing, planned, called] = stale.fixtures.map((f) => f.id);
+      const live = fx[0]!;
+      const kickoff = async (fixtureId: string, minute: number) => {
+        await place(day, fixtureId, minute, day.courts.c2);
+        await sql`insert into score_events (fixture_id, org_id, seq, type, payload, recorded_at)
+                  values (${fixtureId}, ${day.orgId}, 1, 'core.start', '{}', ${at(minute)})`;
+        await setStatus(fixtureId, "in_play");
+        await setCourtStream(day.auth, fixtureId, true, at(0));
+      };
+      await kickoff(live, -30);
+      await kickoff(playing!, -5);
+      await place(day, planned!, 90, day.courts.c2);
+      await place(day, called!, -10, day.courts.c2);
+      await sql`insert into fixture_calls (fixture_id, org_id, court_id, called_at) values (${called!}, ${day.orgId}, ${day.courts.c2}, ${at(-10)})`;
+
+      // The positive pair: unarchived, all four are the court's, and the newer kickoff is the camera's match.
+      expect((await factIds()).sort()).toEqual([live, playing!, planned!, called!].sort());
+      expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({ start: playing, scoringFixtureId: called });
+
+      if (mode === "division archived") await archiveDivision(day.auth, stale.divisionId);
+      else await patchCompetition(day.auth, stale.id, { status: "archived" });
+
+      expect(await factIds()).toEqual([live]);
+      expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({
+        start: live, focusFixtureId: live, nextFixtureId: null, scoringFixtureId: null,
+      });
+
+      // R8: a video already running on the archived match keeps it, and only it, until that session ends.
+      const sid = await courtSession(playing!);
+      expect((await factIds()).sort()).toEqual([live, playing!].sort());
+      expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({ current: { fixtureId: playing, sid }, start: null });
+      await sql`update fixture_stream_sessions set state = 'completed', end_reason = 'stopped', ended_at = now() where id = ${sid}`;
+      expect(await factIds()).toEqual([live]);
+    },
+  );
 
   it("SQL queue order equals queueOrder() on a seeded court of 6 matches (ties on time, round and seq)", async () => {
     expect(fx).toHaveLength(6);

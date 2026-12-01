@@ -12,7 +12,7 @@ import { mayEmbedReplay, youtubeVideoId, type PublicReplayPart } from "@/lib/you
 import { needsYouKey, SEV_ORDER } from "@/components/v2/desk/needs-you";
 import { onlineRoundPhase, resolveOnlineFocus, type OnlineFocus, type OnlineOpened } from "./online";
 import { boardName, boardsPlaying, onlineRoundTitle } from "./online-copy";
-import { CALL_REFUSAL, TBD_ENTRANT, type CallPreview, type CallWarning } from "./call";
+import { ARCHIVED_MATCH, CALL_REFUSAL, TBD_ENTRANT, type CallPreview, type CallWarning } from "./call";
 import { closedNow, closureAtClock } from "./closure";
 import type {
   CourtClosure,
@@ -605,9 +605,23 @@ export function freezeSeenAfterPoll(seenAt: number | null, frozen: boolean | nul
   return frozen === false && startedAt > seenAt ? null : seenAt;
 }
 
-/** The same guard for a candidates answer. */
+/** The same guard for a candidates answer: a list whose every row has a `blocked` (null or an object), and whose `blockers`, where
+ *  a blocked row has them, is a list. A server older than the page (a rolling deploy) sends a blocked row with no `blockers`: that
+ *  answer is a good one, and the row reads as one with an empty list (the free court shows today's reason and no list, as it does
+ *  for a reader without an editor's role). A `blockers` that is present and is no list is a different answer from the one this
+ *  page knows, and it is refused: the free court treats the read as failed, keeps the list it already has or says it could not load. */
 export function isCandidateList(v: unknown): v is MatchDayCandidate[] {
-  return Array.isArray(v);
+  return (
+    Array.isArray(v) &&
+    v.every((c: unknown) => {
+      if (typeof c !== "object" || c === null) return false;
+      const { blocked } = c as Partial<MatchDayCandidate>;
+      if (blocked === null) return true;
+      if (typeof blocked !== "object") return false;
+      const { blockers } = blocked as Partial<NonNullable<MatchDayCandidate["blocked"]>>;
+      return blockers === undefined || Array.isArray(blockers);
+    })
+  );
 }
 
 /** The same filter on a free court's candidates. */
@@ -683,9 +697,13 @@ export function refusalMessage(dict: Dict, code: string, extra: Record<string, u
     case CALL_REFUSAL.COURT_BUSY:
       return t(dict, "matchDay.refusal.COURT_BUSY", { court: str("court_name"), competition: str("competition_name") });
     case CALL_REFUSAL.NOT_CALLABLE:
+      // `status` says why: a side still to be decided, or a match of an archived division or competition. Any other value
+      // (or none: an older server) keeps the generic "already started or finished".
       return extra.status === TBD_ENTRANT
         ? t(dict, "matchDay.refusal.NOT_CALLABLE.tbd")
-        : t(dict, "matchDay.refusal.NOT_CALLABLE");
+        : extra.status === ARCHIVED_MATCH
+          ? t(dict, "matchDay.refusal.NOT_CALLABLE.archived")
+          : t(dict, "matchDay.refusal.NOT_CALLABLE");
     case CALL_REFUSAL.NOT_CALLED:
       return t(dict, "matchDay.refusal.NOT_CALLED");
     case CALL_REFUSAL.NOT_CANDIDATE_COURT:
@@ -776,16 +794,26 @@ function boardForReader(b: MatchDayBoardRow, canEdit: boolean): MatchDayBoardRow
 
 /** Match Day as THIS reader may receive it (task G5; PB2 item 3): an organiser (`canEdit`, an editor's role) gets the view
  *  whole; anyone else — a view-only member, an API key — gets no Needs-you rows and no owed-result count, the organiser's
- *  to-do list, and no WHY on a held online board (MD-R21: `hold_reason`, on each round's boards and on `needs_decision`, is
- *  null - the board is still listed, still held; the reason names the players' conduct, as a flag's evidence does, MD-R13).
- *  The ONE strip both doors use: the page's first paint (which is serialised into the response) and the poll that
- *  follows it every few seconds. The rest of the board is the organiser's. */
-export function matchDayForReader<V extends Pick<MatchDayView, "needs_you" | "results_owed"> & { online_rounds?: MatchDayView["online_rounds"] }>(
-  view: V,
-  canEdit: boolean,
-): V {
+ *  to-do list, no list of the matches holding a court (`in_use_blockers`: they name other competitions' matches; the court
+ *  still says who has it, `in_use_by`), and no WHY on a held online board (MD-R21: `hold_reason`, on each round's boards and
+ *  on `needs_decision`, is null - the board is still listed, still held; the reason names the players' conduct, as a flag's
+ *  evidence does, MD-R13).
+ *  The ONE strip both doors of the view use: the page's first paint (which is serialised into the response) and the poll that
+ *  follows it every few seconds. A free court's candidates are the other read with a list to strip (`candidatesForReader`).
+ *  The rest of the board is the organiser's. */
+export function matchDayForReader<
+  V extends Pick<MatchDayView, "needs_you" | "results_owed"> & {
+    courts?: MatchDayView["courts"];
+    online_rounds?: MatchDayView["online_rounds"];
+  },
+>(view: V, canEdit: boolean): V {
   if (canEdit) return view;
-  const stripped = { ...view, needs_you: [], results_owed: 0 };
+  const stripped: V = {
+    ...view,
+    needs_you: [],
+    results_owed: 0,
+    ...(view.courts === undefined ? {} : { courts: view.courts.map((c) => ({ ...c, in_use_blockers: [] })) }),
+  };
   if (view.online_rounds === undefined) return stripped;
   return {
     ...stripped,
@@ -795,6 +823,14 @@ export function matchDayForReader<V extends Pick<MatchDayView, "needs_you" | "re
       needs_decision: r.needs_decision.map((b) => boardForReader(b, false)),
     })),
   };
+}
+
+/** A free court's candidates as THIS reader may receive them: an organiser gets the list whole; anyone else gets every
+ *  blocked row with no `blockers` (they name other competitions' matches). Who is busy and on which court (`person_name`,
+ *  `court_name`) is every reader's. Beside `matchDayForReader`, the strip of the view. */
+export function candidatesForReader(list: MatchDayCandidate[], canEdit: boolean): MatchDayCandidate[] {
+  if (canEdit) return list;
+  return list.map((c) => (c.blocked === null ? c : { ...c, blocked: { ...c.blocked, blockers: [] } }));
 }
 
 /** How many things need the organiser, by the header's own count (fix round 1, m1): every list row that is NOT an owed result,

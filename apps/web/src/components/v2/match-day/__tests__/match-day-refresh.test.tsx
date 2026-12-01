@@ -42,7 +42,7 @@ const T0 = new Date("2026-11-17T10:00:00.000Z");
 
 const court = (id: string): MatchDayCourt => ({
   court_id: id, court_name: `Court ${id}`, venue_id: "v", venue_name: "Hall", sport_noun: "court", state: "free", current: null,
-  in_use_by: null, free_since: null, queue: [], closure: null, stream_link: null,
+  in_use_by: null, in_use_blockers: [], free_since: null, queue: [], closure: null, stream_link: null,
 });
 const view = (now: string): MatchDayView => ({
   competition_id: "comp-1", date: "2026-11-17", tz: "Europe/London", now, courts: [court("1")], playing_no_court: [], needs_you: [],

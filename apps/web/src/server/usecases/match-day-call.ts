@@ -9,13 +9,16 @@ import "server-only";
 // delta gate, so a later board edit of the bumped match is not refused for it (match-day-call.test.ts, Review Focus 5).
 //
 // What a call DOES refuse (§7.2 hard stops), each a 409 named in lib/match-day/call.ts:
-//  - the match is not unstarted, or a side is still to be decided (NOT_CALLABLE);
+//  - the match is not unstarted, its division or competition is archived (controller ruling R5: Undo is not refused), or a
+//    side is still to be decided (NOT_CALLABLE);
 //  - the target court has a match playing, or a live call, from ANY competition: courts are org-level (COURT_BUSY);
 //  - the target court is not one the match's division may play on: the scheduler's own candidate set for the match
 //    (`callableCourtsByFixture`, below: court-candidates.ts's resolver, per match) (NOT_CANDIDATE_COURT; B4 fix round 1, R1);
 //  - a PERSON of the match is in a match playing, or called, on another court. Person-level, so a doubles partner counts,
 //    and resolved through the scheduler's own `peopleByEntrant` + `peopleOf` (PLAYER_BUSY). And, for a side with no roster
 //    (a name-only team or player: members are optional), the ENTRANT itself in such a match (PLAYER_BUSY, the entrant's name).
+// A match of an archived division or competition keeps nobody off a court: both busy stops leave it out (`notArchivedSql`,
+// below).
 //
 // "A live call" is a `fixture_calls` row whose fixture is still unstarted AND still exactly where the call put it: on the court
 // it was called to, at the time it was called (`liveCallSql`). The status, not the row, says whether a call still holds: a called
@@ -42,6 +45,7 @@ import { estimateQueue } from "@/lib/match-day/estimate";
 import { closureWarning, type UsableWindow } from "@/lib/match-day/closure";
 import { resolveVenueTz } from "@/lib/tz";
 import {
+  ARCHIVED_MATCH,
   CALL_REFUSAL,
   TBD_ENTRANT,
   type CallPreview,
@@ -123,6 +127,36 @@ export function liveCallSql(tx: Tx | postgres.Sql) {
   const fc = tx(LIVE_CALL_ALIASES.call);
   const g = tx(LIVE_CALL_ALIASES.fixture);
   return tx`(${g}.status = ${MOVABLE_STATUS} and ${g}.court_id = ${fc}.court_id and ${g}.scheduled_at = ${fc}.called_at)`;
+}
+
+/**
+ * True when the division `divisionIdColumn` names is not archived (`divisions.archived_at`) and neither is its competition
+ * (`competitions.status = 'archived'`). A match of an archived division or competition holds no player and no court (spec
+ * 2026-12-01-match-day-blockers-design.md, "Who counts as a blocker"): archiving is how an organiser sets aside matches
+ * nobody will finish.
+ *
+ * The ONE spelling of that rule. Every read of "who is held" adds it to BOTH its arms (in play, called): the player-busy
+ * judge's held matches and a call's court-busy check (below), and the board's court holders (match-day.ts `readBoard`). So
+ * does the court camera's choice of match (court-stream-codes.ts `courtFactsOf`, ruling R6), and what may be called at all
+ * (`unarchivedMatches`, ruling R5). The subquery's aliases are its own, so a caller's `d` or `c` is never shadowed.
+ */
+export function notArchivedSql(tx: Tx | postgres.Sql, divisionIdColumn: postgres.Fragment) {
+  return tx`exists (
+    select 1 from divisions held_d join competitions held_c on held_c.id = held_d.competition_id
+     where held_d.id = ${divisionIdColumn} and held_d.archived_at is null and held_c.status <> 'archived')`;
+}
+
+/**
+ * Of the matches `ids`, those whose division and competition are not archived: the ONE question a call and its preview
+ * (`assertCallable`, so the desk's and a Match Day code's) and the candidate lists (match-day.ts `candidatesIn`) ask before a
+ * match is taken or offered (controller ruling R5). An archived match holds nothing, so a call of one would put it on a court
+ * that reads free, with no Undo, and let calls stack on it. Undo call does NOT ask: a call made before the archive can still be
+ * taken back.
+ */
+export async function unarchivedMatches(tx: Tx, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  const rows = await tx<{ id: string }[]>`
+    select f.id from fixtures f where f.id in ${tx(ids)} and ${notArchivedSql(tx, tx`f.division_id`)}`;
+  return new Set(rows.map((r) => r.id));
 }
 
 /** The fixture, with its competition. `lock` takes the locks a call or an Undo writes under, in the board's own order: the
@@ -351,6 +385,11 @@ export async function callableCourtsByFixture(
 /** §7.2's hard stops, in the order a person reads them: the match itself, the court, then its players. */
 async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames: ReadonlyMap<string, string>): Promise<void> {
   assertUnstarted(f);
+  if (!(await unarchivedMatches(tx, [f.id])).has(f.id)) {
+    refuse(CALL_REFUSAL.NOT_CALLABLE, "this match's division or competition is archived, so it cannot be called", {
+      status: ARCHIVED_MATCH,
+    });
+  }
   if (f.home_entrant_id === null || f.away_entrant_id === null) {
     refuse(CALL_REFUSAL.NOT_CALLABLE, "a side of this match is still to be decided", { status: TBD_ENTRANT });
   }
@@ -366,17 +405,20 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
     });
   }
 
-  // The court: a match playing on it, or a live call onto it, from any competition of the org (RLS scopes to the org).
+  // The court: a match playing on it, or a live call onto it, from any competition of the org (RLS scopes to the org) that
+  // is not archived (nor its division: `notArchivedSql`).
   const [busy] = await tx<{ competition_name: string }[]>`
     select c.name as competition_name
       from (
         select f.id, f.division_id, 0 as rank
           from fixtures f
          where f.court_id = ${courtId} and f.status = ${IN_PLAY} and f.id <> ${f.id}
+           and ${notArchivedSql(tx, tx`f.division_id`)}
         union all
         select g.id, g.division_id, 1 as rank
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
          where fc.court_id = ${courtId} and ${liveCallSql(tx)} and g.id <> ${f.id}
+           and ${notArchivedSql(tx, tx`g.division_id`)}
       ) b
       join divisions d on d.id = b.division_id
       join competitions c on c.id = d.competition_id
@@ -401,9 +443,10 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
 }
 
 /** A match that holds its people, and its sides, right now: playing (`in_play`), or called with the call still holding
- *  (`liveCallSql`), anywhere in the org (RLS). rank 0 = playing, 1 = called; a called match holds its call's court. In the
- *  order the busy questions name them: playing before called, then by id. */
-interface HeldMatch {
+ *  (`liveCallSql`), anywhere in the org (RLS), in a division and competition not archived (`notArchivedSql`). rank 0 =
+ *  playing, 1 = called; a called match holds its call's court. In the order the busy questions name them: playing before
+ *  called, then by id. */
+export interface HeldMatch {
   id: string;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
@@ -411,15 +454,15 @@ interface HeldMatch {
   rank: number;
 }
 
-async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
+export async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
   return tx<HeldMatch[]>`
     select g.id, g.home_entrant_id, g.away_entrant_id, g.court_id, 0 as rank
       from fixtures g
-     where g.status = ${IN_PLAY}
+     where g.status = ${IN_PLAY} and ${notArchivedSql(tx, tx`g.division_id`)}
     union all
     select g.id, g.home_entrant_id, g.away_entrant_id, fc.court_id, 1 as rank
       from fixture_calls fc join fixtures g on g.id = fc.fixture_id
-     where ${liveCallSql(tx)}
+     where ${liveCallSql(tx)} and ${notArchivedSql(tx, tx`g.division_id`)}
      order by rank, id`;
 }
 
@@ -429,12 +472,59 @@ export interface BusyHolder {
   court_id: string | null;
 }
 
-const sidesOf = (f: { home_entrant_id: string | null; away_entrant_id: string | null }): string[] =>
+/** A match's entrants, home then away; a side still to be decided is none. */
+export const sidesOf = (f: { home_entrant_id: string | null; away_entrant_id: string | null }): string[] =>
   [f.home_entrant_id, f.away_entrant_id].filter((e): e is string => e !== null);
+
+/** What one held match keeps of a waiting match: those of the waiting match's people who are in it too (the scheduler's own
+ *  `peopleOf`: person-level), and those of its entrants that are sides of it too (the entrant itself is all a side with no
+ *  roster has). At least one of the two is not empty. */
+export interface Hold {
+  match: HeldMatch;
+  personIds: readonly string[];
+  entrantIds: readonly string[];
+}
+
+export interface Holds {
+  /** The rosters of every side read (`peopleByEntrant`). A side with no roster is absent. */
+  rosters: ReadonlyMap<string, readonly string[]>;
+  /** Waiting match id -> its holds, in the held matches' own order. A match nothing holds is absent. */
+  of: ReadonlyMap<string, readonly Hold[]>;
+}
+
+/**
+ * The ONE reading of which held matches block which waiting matches: a held match blocks when it is NOT the waiting match
+ * itself and shares a PERSON or an ENTRANT with it. Both readers of "why can this match not start" are built on this: the
+ * judge (`whoIsBusy`, below: who PLAYER_BUSY names) and the list of every blocker (match-day-blockers.ts
+ * `candidateBlockers`). So a match is blocked exactly when its list has a match in it.
+ */
+export async function readHolds(
+  tx: Tx,
+  fixtures: readonly { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[],
+): Promise<Holds> {
+  const of = new Map<string, Hold[]>();
+  if (fixtures.length === 0) return { rosters: new Map(), of };
+  const held = await heldMatches(tx);
+  if (held.length === 0) return { rosters: new Map(), of };
+  const rosters = await peopleByEntrant(tx, [...new Set([...fixtures.flatMap(sidesOf), ...held.flatMap(sidesOf)])]);
+  const heldPeople = held.map((g) => new Set(peopleOf(g, rosters)));
+  for (const f of fixtures) {
+    const mine = peopleOf(f, rosters);
+    const holds: Hold[] = [];
+    held.forEach((g, i) => {
+      if (g.id === f.id) return;
+      const personIds = mine.filter((p) => heldPeople[i]!.has(p));
+      const entrantIds = sidesOf(f).filter((e) => e === g.home_entrant_id || e === g.away_entrant_id);
+      if (personIds.length > 0 || entrantIds.length > 0) holds.push({ match: g, personIds, entrantIds });
+    });
+    if (holds.length > 0) of.set(f.id, holds);
+  }
+  return { rosters, of };
+}
 
 /**
  * PLAYER_BUSY's ONE judge (§7.2), for one match (a call, its preview) or many (Match Day's candidates): for each match, who
- * is in a match playing, or called, elsewhere — never the match itself. Two arms, the person arm first:
+ * is in a match playing, or called, elsewhere — never the match itself (`readHolds`). Two arms, the person arm first:
  *  - by PERSON, through the scheduler's own `peopleByEntrant` + `peopleOf`: a doubles partner on another court is a person of
  *    this match even when the two matches share no entrant. Several busy: the first by `full_name` (in the database's own
  *    order, so the answer never depends on the order roster rows come back in), on the first of their matches in held order;
@@ -448,21 +538,17 @@ export async function whoIsBusy(
   fixtures: readonly { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[],
 ): Promise<Map<string, BusyHolder>> {
   const out = new Map<string, BusyHolder>();
-  if (fixtures.length === 0) return out;
-  const held = await heldMatches(tx);
-  if (held.length === 0) return out;
-  const people = await peopleByEntrant(tx, [...new Set([...fixtures.flatMap(sidesOf), ...held.flatMap(sidesOf)])]);
-  const heldPeople = held.map((g) => new Set(peopleOf(g, people)));
+  const { of } = await readHolds(tx, fixtures);
+  if (of.size === 0) return out;
 
   // The person arm: per match, each busy person and the court of the first held match they are in.
   const busyPeople = new Map<string, Map<string, string | null>>();
-  for (const f of fixtures) {
+  for (const [fixtureId, holds] of of) {
     const where = new Map<string, string | null>();
-    for (const personId of peopleOf(f, people)) {
-      const i = held.findIndex((g, k) => g.id !== f.id && heldPeople[k]!.has(personId));
-      if (i >= 0) where.set(personId, held[i]!.court_id);
+    for (const { match, personIds } of holds) {
+      for (const personId of personIds) if (!where.has(personId)) where.set(personId, match.court_id);
     }
-    if (where.size > 0) busyPeople.set(f.id, where);
+    if (where.size > 0) busyPeople.set(fixtureId, where);
   }
   if (busyPeople.size > 0) {
     const ids = [...new Set([...busyPeople.values()].flatMap((m) => [...m.keys()]))];
@@ -476,18 +562,16 @@ export async function whoIsBusy(
   }
 
   // The entrant arm, for every match the person arm left free.
-  const rest = fixtures.filter((f) => !out.has(f.id));
-  const restSides = [...new Set(rest.flatMap(sidesOf))];
+  const rest = [...of].filter(([fixtureId]) => !out.has(fixtureId));
+  const restSides = [...new Set(rest.flatMap(([, holds]) => holds.flatMap((h) => h.entrantIds)))];
   if (restSides.length === 0) return out;
   const entrants = await tx<{ id: string; display_name: string }[]>`
     select id, display_name from entrants where id in ${tx(restSides)} order by display_name, id`;
   const nameOrder = new Map(entrants.map((e, i) => [e.id, i]));
-  for (const f of rest) {
+  for (const [fixtureId, holds] of rest) {
     let best: { rank: number; order: number; name: string; court_id: string | null } | null = null;
-    for (const g of held) {
-      if (g.id === f.id) continue;
-      for (const e of sidesOf(f)) {
-        if (e !== g.home_entrant_id && e !== g.away_entrant_id) continue;
+    for (const { match: g, entrantIds } of holds) {
+      for (const e of entrantIds) {
         const order = nameOrder.get(e);
         if (order === undefined) throw new Error("match-day: a busy side has no entrants row");
         if (best === null || g.rank < best.rank || (g.rank === best.rank && order < best.order)) {
@@ -495,7 +579,7 @@ export async function whoIsBusy(
         }
       }
     }
-    if (best !== null) out.set(f.id, { name: best.name, court_id: best.court_id });
+    if (best !== null) out.set(fixtureId, { name: best.name, court_id: best.court_id });
   }
   return out;
 }
@@ -664,8 +748,8 @@ export async function previewCallAs(
     };
     const tz = settings.orgTz;
     const start = now.getTime();
-    // Every division's day (any competition's match on the court is part of the queue), archived ones too: a court's occupancy
-    // is org-wide.
+    // Every division's day, archived ones too: any competition's PLANNED match on the court is part of the queue, and this read
+    // does not leave archived ones out. What HOLDS the court is the other question, asked above (`assertCallable`), which does.
     const days = await divisionDays(tx, tz, now, tx`true`);
     const calledEnd = start + settings.config.matchMinutes * MS_PER_MIN;
 

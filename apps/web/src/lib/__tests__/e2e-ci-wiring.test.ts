@@ -245,6 +245,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // rich-text boxes, Settle on a frozen run sheet, the New competition form's
   // "created private" note on a full public limit, and the frozen banner's names.
   "match-day-pb3-minors.spec.ts",
+  // Match Day blockers (spec 2026-12-01) — what is holding a greyed match or a court another competition has in use: Show, a
+  // real poll with the list open, Open, Abandon, Back; a match only called; long names at 1280, 768 and 320.
+  "match-day-blockers.spec.ts",
   // Match Day Phase A, walked by an organiser (Task W) - the organiser's day on the Match Day page (open from the competition, the
   // courts, the venue filter, Remote scoring Hide / Show, a closed court, Call and Undo with the preview's warnings, a refused busy
   // player, the Final, the breadcrumb back) and the stage card (the rules strip, the card's actions, round bars and rows in time order,
