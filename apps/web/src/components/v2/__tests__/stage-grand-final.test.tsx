@@ -280,6 +280,59 @@ describe("X-DE-9 the server's refusals are rendered by name, in the reader's lan
   });
 });
 
+describe("X-DE-9 fix round 1 (M1): a saved flip holds the control busy until the page is read again", () => {
+  // The page's re-read hands the card a freshly deserialised `config` object; `rerender` with a new object is that arrival. Before the fix `busy` cleared when
+  // the PATCH ended, the control showed the OLD stored value enabled, and `reset === stored` swallowed a tap that put it back.
+  const props = (config: Record<string, unknown>) => ({ stageId: "s1", config, locked: false, resetSlot: null, canEdit: true });
+
+  it("the empty case first: before any flip the control is not busy", () => {
+    expect(choice(mount()).busy ?? false).toBe(false);
+  });
+
+  it("after a saved flip the control stays busy while the config is the one it had, and a second tap sends nothing", async () => {
+    apiV1Mock.mockResolvedValue(answer());
+    const held = { bracketReset: true };
+    const h = mount({ config: held });
+    await pick(h, false);
+    expect(calls(), "premise: the flip was sent").toHaveLength(1);
+    expect(refresh, "premise: the page is being read again").toHaveBeenCalledTimes(1);
+    expect(choice(h).busy, "busy: the read has not landed").toBe(true);
+    expect(choice(h).value, "it still shows the stored value, not a guess").toBe(true);
+    await pick(h, false);
+    await pick(h, true);
+    expect(calls(), "no second request while the page is stale").toHaveLength(1);
+    // the same object handed back again (a re-render of the parent, not a read) does not release it
+    h.rerender(props(held));
+    expect(choice(h).busy).toBe(true);
+  });
+
+  it("when the re-read lands (a new config) the control is live again and the revert tap is NOT swallowed", async () => {
+    apiV1Mock.mockResolvedValue(answer());
+    const h = mount({ config: { bracketReset: true } });
+    await pick(h, false);
+    h.rerender(props({ bracketReset: false }));
+    expect(choice(h).busy ?? false, "released by the new config").toBe(false);
+    expect(choice(h).value).toBe(false);
+    await pick(h, true);
+    expect(calls().map((c) => c.json), "the revert reached the server").toEqual([{ bracketReset: false }, { bracketReset: true }]);
+    expect(choice(h).busy, "and holds again for its own re-read").toBe(true);
+  });
+
+  it("a refusal and a plain failure release at once: nothing was written, so there is no re-read to wait for", async () => {
+    apiV1Mock.mockRejectedValueOnce(new ApiV1Error("x", 422, "RESET_SETTING_LOCKED", {}));
+    const refused = mount();
+    await pick(refused, false);
+    expect(choice(refused).busy ?? false, "refused").toBe(false);
+    apiV1Mock.mockRejectedValueOnce(new Error("network down"));
+    const failed = mount();
+    await pick(failed, false);
+    expect(choice(failed).busy ?? false, "failed").toBe(false);
+    apiV1Mock.mockResolvedValueOnce(answer());
+    await pick(failed, false);
+    expect(calls().at(-1)!.json, "and the next tap goes out").toEqual({ bracketReset: false });
+  });
+});
+
 describe("X-DE-9 the stage mount's own guards", () => {
   it("a viewer is handed nothing, and an editor is handed the control (the pair)", () => {
     const viewer = mount({ canEdit: false });

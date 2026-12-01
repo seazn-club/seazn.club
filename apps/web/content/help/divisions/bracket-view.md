@@ -15,6 +15,8 @@ On a phone the tree is wider than the screen, so you swipe it sideways.
 
 **Third place** is a choice on the stage card: **Shared** or **Play-off match**. With **Shared**, no third-place match is drawn. The choice cannot change once play has started.
 
+A double elimination's stage card has a **Grand final** choice: **Reset if needed** or **Single match**. A new double elimination opens at **Reset if needed**. If the winners' bracket champion loses the grand final, the two play once more to decide the title. With **Single match**, one match decides it, whoever wins. You can change the choice until the first grand final has a result. After that the card reads **The grand final has been played. This cannot change now.** Choosing **Single match** removes the reset match. If it had a time and court, the card tells you that slot is free again, and a reset match you turn back on has no time or court yet.
+
 - **Double elimination** shows a **Winners bracket** with its rounds and a **Losers bracket** with its own rounds.
 - **Playoffs (IPL style)** shows **Qualifier 1**, **Eliminator**, **Qualifier 2** and the **Final**. It needs exactly four qualifiers. Choose **Group + Playoffs (IPL style)** in the division builder.
 - A **stepladder** shows **Rung 1**, **Rung 2** and so on, then the **Final**.

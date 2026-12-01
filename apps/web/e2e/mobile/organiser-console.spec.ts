@@ -1619,6 +1619,12 @@ test("X-DE-9 the Grand final control on the stage card: two segments at the tap 
   test.setTimeout(120_000 + TAPS * 20_000 + 40 * 2_500);
   const comp = await newCompetition(request, `W6 B control ${width}`, "public");
   const de = await deDivision(request, comp.id, `Control${width}`, 4, { start: true, stageConfig: { bracketReset: true } });
+  // The reset holds a slot, so the flip to Single match has a released slot to say (the desktop released-slot test places it the same way): without this the
+  // notice never renders and a width check of it would measure nothing.
+  const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset");
+  expect(reset, "premise: the drawn bracket holds the reset row").toBeDefined();
+  const placed = await apiJson(request, `/api/v1/fixtures/${reset!.id}`, "PATCH", { scheduled_at: "2030-06-01T10:00:00.000Z" });
+  expect(placed.status, JSON.stringify(placed.error)).toBeLessThan(300);
 
   await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"), { waitUntil: "load" });
   await dismissCookieBanner(page);
@@ -1660,6 +1666,11 @@ test("X-DE-9 the Grand final control on the stage card: two segments at the tap 
   await expect(control).toHaveAttribute("data-grand-final", "single", { timeout: 20_000 });
   await expect(control.getByTestId("stage-grand-final-choice-note")).toHaveText(say("grandFinal.singleHint"));
   await inside(control.getByTestId("stage-grand-final-choice-note"), "the Single match helper line");
+  // the released slot is said once, and its long sentence wraps inside the viewport
+  const notice = page.getByTestId("stage-grand-final-notice");
+  await expect(notice, "the released slot is said").toBeVisible({ timeout: 20_000 });
+  await expect(notice, "it names the time the reset held").toContainText(/\d{2}:\d{2}/);
+  await inside(notice, "the released notice");
   await expectNoHorizontalScroll(page);
   await segments[0]!.click();
   await expect(control).toHaveAttribute("data-grand-final", "reset", { timeout: 20_000 });

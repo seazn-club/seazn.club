@@ -8,6 +8,11 @@
 // The flip writes no ledger row and has no Undo (Task 9): flipping back is the undo. So the one thing an organiser could lose without noticing - the time
 // and court the removed reset held - is said once, here, in a notice that outlives the page's re-read. The PATCH answer names only the removed row
 // (`released_slot.fixture_id`); the words for its slot are the card's own (`resetSlot`, read off the stage's fixtures BEFORE the row goes).
+//
+// BUSY UNTIL THE PAGE IS READ AGAIN (fix round 1, M1). `router.refresh()` returns at once; the new `config` arrives some time later. Releasing `busy` at the
+// PATCH's end left a window where the control showed the OLD stored value, enabled, and `reset === stored` swallowed a tap that put it back. So a saved flip
+// holds the control busy until a newer `config` arrives: the page's re-read hands this card a freshly deserialised object, so an unchanged reference means the
+// read has not landed. Only a SAVED flip holds; a refusal and a failure release at once (nothing was written, and the page is read again on a refusal).
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -43,10 +48,14 @@ export function StageGrandFinal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The `config` the card held when a flip was saved: until a different one arrives the page has not been read again.
+  const [savedAt, setSavedAt] = useState<{ config: Record<string, unknown> | null | undefined } | null>(null);
+  const reading = savedAt !== null && savedAt.config === config;
   const stored = bracketResetOf(config);
 
   async function pick(reset: boolean) {
-    if (reset === stored) return;
+    // a saved flip is waiting for the page to be read again: `stored` is stale, so a pick now would be judged against the wrong value
+    if (reset === stored || reading) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -57,6 +66,7 @@ export function StageGrandFinal({
         const named = resetSlot !== null && resetSlot.fixtureId === released.fixture_id ? resetSlot.label : null;
         setNotice(named === null ? msg("grandFinal.releasedNoSlot") : msg("grandFinal.released", { slot: named }));
       }
+      setSavedAt({ config });
       router.refresh();
     } catch (err) {
       const named = err instanceof ApiV1Error ? (err.code === SCHEDULE_LOCKED_CODE ? msg("stage.error.scheduleFrozen") : doubleElimRefusalText(err.code, err.extra, msg)) : null;
@@ -71,7 +81,7 @@ export function StageGrandFinal({
   if (!canEdit) return null;
   return (
     <div className="min-w-0 space-y-2 border-b border-slate-100 px-4 py-3" data-testid="stage-grand-final">
-      <GrandFinalChoice value={stored} onChange={(reset) => void pick(reset)} readOnlyReason={locked ? msg("grandFinal.locked") : null} busy={busy} testId="stage-grand-final-choice" />
+      <GrandFinalChoice value={stored} onChange={(reset) => void pick(reset)} readOnlyReason={locked ? msg("grandFinal.locked") : null} busy={busy || reading} testId="stage-grand-final-choice" />
       {notice && (
         <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800" data-testid="stage-grand-final-notice">
           {notice}

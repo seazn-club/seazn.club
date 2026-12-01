@@ -24,7 +24,7 @@ On the **Competition created** panel, press **Add division**. Later, open the co
 
 The step starts with a plan for your numbers. It asks for **Entrants**, **Courts** and **Hours**, and uses them for the estimates. The plan itself is not saved.
 
-Below it, **Suggested formats** lists formats with the matches and the time each one needs for your numbers. For 16 entrants in badminton it starts with **Knockout**, then **Qualifying + Main draw**, **Knockout + Plate**, **Double elimination** and **Swiss**, and a button shows 11 more. **How this works →** and **Show example fixtures** sit below the list. The [format guides](/help/formats) explain each format. A knockout also asks how **Third place** is decided: **Shared** or **Play-off match**.
+Below it, **Suggested formats** lists formats with the matches and the time each one needs for your numbers. For 16 entrants in badminton it starts with **Knockout**, then **Qualifying + Main draw**, **Knockout + Plate**, **Double elimination** and **Swiss**, and a button shows 11 more. **How this works →** and **Show example fixtures** sit below the list. The [format guides](/help/formats) explain each format. A knockout also asks how **Third place** is decided: **Shared** or **Play-off match**. A double elimination asks about the **Grand final**: **Reset if needed** or **Single match**. It opens at **Reset if needed**, and you can change it on the stage card until the first grand final has a result.
 
 Fixtures are drawn later, from the division itself, so nothing is generated yet.
 

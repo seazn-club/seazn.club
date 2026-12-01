@@ -51,6 +51,8 @@ import { applyResetSetting, completeStage, createStages, generateStageFixtures, 
 import { instantiateTemplate } from "../templates";
 import { createCheckpoint, divisionHistory, redoDivision, restoreCheckpoint, undoDivision } from "../history";
 import { listResetLockedStageIds } from "../knockout-desk";
+import { grandFinalHasResult } from "@/server/engine-db/competition/reset-row";
+import { log } from "@/server/logger";
 import { moveFixture, startDivision } from "../schedule";
 import { declareJointWinners, undoJointWinners } from "../joint-winners";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -674,6 +676,38 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
     const [ko] = await createStages(s.auth, s.divisionId, CreateStages.parse([{ seq: 1, kind: "knockout", name: "K", config: {} }]));
     await generateStageFixtures(s.auth, ko!.id);
     expect(await listResetLockedStageIds(s.auth, s.divisionId), "a knockout is no double elimination").toEqual([]);
+  });
+
+  // Fix round 1 (M2): the page reads this list on the organiser's fixtures tab, so a stage whose stored rows cannot be rebuilt into a bracket must not turn that tab
+  // into a 500. It is left UNLOCKED (the PATCH reads the same rows and refuses on its own account), the others are still listed, and the fault is logged once.
+  dbIt("a stage whose rows cannot be read is left out and logged once; the list still returns and the others are present", async () => {
+    const good = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+    await playToGf1(good);
+    await decideGf1(good, "wb");
+    const [bad] = await createStages(good.auth, good.divisionId, CreateStages.parse([{ seq: 2, kind: "double_elim", name: "Broken", config: { bracketReset: true } }]));
+    await generateStageFixtures(good.auth, bad!.id);
+    expect(await listResetLockedStageIds(good.auth, good.divisionId), "premise: the second stage is drawn and, with its grand final open, not locked").toEqual([good.stageId]);
+    // a stored outcome kind the engine does not know: the bracket rebuild of THIS stage throws
+    const hit = await sql`update fixtures set outcome = ${sql.json({ kind: "not_an_outcome_kind" })}, status = 'decided' where stage_id = ${bad!.id} and ext_key = 'gf'`;
+    expect(hit.count, "premise: the corruption reached the grand final row").toBe(1);
+    await expect(withTenant(good.auth.orgId, (tx) => grandFinalHasResult(tx, bad!.id)), "premise: the rebuild really throws for it").rejects.toThrow();
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    try {
+      expect(await listResetLockedStageIds(good.auth, good.divisionId), "the broken stage is absent and the good one is still listed").toEqual([good.stageId]);
+      expect(warn, "logged once, naming the stage").toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(warn.mock.calls[0])).toContain(bad!.id);
+    } finally {
+      warn.mockRestore();
+    }
+    // a well-read division logs nothing
+    const clean = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    try {
+      const fine = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+      expect(await listResetLockedStageIds(fine.auth, fine.divisionId)).toEqual([]);
+      expect(clean, "nothing to report").not.toHaveBeenCalled();
+    } finally {
+      clean.mockRestore();
+    }
   });
 
   dbIt("the refusal is the table's row: 422, its English and its dictionary key", async () => {
