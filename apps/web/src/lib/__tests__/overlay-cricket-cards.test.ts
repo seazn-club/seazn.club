@@ -790,6 +790,35 @@ describe("T5 review I2 — undo back past an innings' first ball, then re-record
     shapes.add("innings-2-to-break");
   });
 
+  // T5b review m1 (probe P1): the next-innings floor (`nextInningsFloor`) is what keeps the CLOSED innings' cards seen across
+  // its own break. A break read, then an undo of the closing ball, must not return innings 1's last batter card: the floor
+  // at the break is innings 2's block (2000), above every position innings 1 raised (1003). A floor one block low (1000)
+  // reads that card's position as undone at the break and airs it a second time — mutant Me.
+  it("a break read, then the closing ball undone: the closed innings' last batter card does not air again (T5b review m1)", () => {
+    const l = new CricketLedger(T2);
+    const s = new StagePath(dataOf(l));
+    l.ball({ out: true });
+    const id = batterIdOn(dataOf(l));
+    s.present(dataOf(l));
+    expect(s.holds(id), "premise: the card aired once, in the live innings").toBe(1);
+    const closing = l.closeInnings();
+    const atBreak = dataOf(l);
+    expect(atBreak.cricketInningsBreak, "premise: the page reads the break").toBeTruthy();
+    s.present(atBreak);
+    expect(s.holds(id), "the break read forgets nothing the innings aired").toBe(1);
+    l.undo(closing);
+    const reopened = dataOf(l);
+    expect(reopened.cricketInningsBreak ?? null, "premise: the innings is open again").toBeNull();
+    expect(batterIdOn(reopened), "premise: the same card's id is derivable on this read").toBe(id);
+    s.present(reopened);
+    expect(s.holds(id), "the undone closing ball does not re-air the closed innings' last batter card").toBe(1);
+    // The pair: bowling the closing ball again re-reads the break, and the card still airs once.
+    l.closeInnings();
+    s.present(dataOf(l));
+    expect(s.holds(id), "re-closed: still once").toBe(1);
+    shapes.add("break-read-then-undo");
+  });
+
   it("the over-1 card before the match: all six balls of over 1 voided before a read, then re-bowled", () => {
     const l = new CricketLedger(T2);
     const s = new StagePath(dataOf(l));
@@ -808,6 +837,6 @@ describe("T5 review I2 — undo back past an innings' first ball, then re-record
   });
 
   it("every shape ran, counted", () => {
-    expect([...shapes].sort()).toEqual(["coalesced", "innings-2-to-break", "over-1-pre-match", "take-back", "void-back"]);
+    expect([...shapes].sort()).toEqual(["break-read-then-undo", "coalesced", "innings-2-to-break", "over-1-pre-match", "take-back", "void-back"]);
   });
 });
