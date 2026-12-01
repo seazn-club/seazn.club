@@ -8,7 +8,7 @@ import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
 import { GALLERY_SPONSOR_FACE_SPORTS } from "../src/components/overlay/gallery-matrix";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
-import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX } from "../src/components/overlay/designs/cricket/cricket-design";
+import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../src/components/overlay/designs/cricket/cricket-design";
 import { FIT_FLOOR } from "../src/components/overlay/designs/cricket/fit";
 import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 
@@ -30,8 +30,8 @@ import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 //   7. frames               `?frame=844` / `?frame=390` render each preview at that width
 //   8. figures              no crease figure or ball glyph is ellipsised, clipped or out of its entry, at every frame,
 //                           and the striker's mark leads its name (review a and confirm pass, PR #974)
-//   8b. squeeze             with the bug's striker name made hostile, it ellipses and every figure still sits whole
-//                           inside its own entry
+//   8b. squeeze             with every batter and bowler name on the cricket strip made hostile, it shrinks to FIT_FLOOR,
+//                           ellipses, and every figure still sits whole inside its own entry
 //   4c. Result card         every Result card fits by its measured headline ladder (owner ruling 1, 2026-10-19): every
 //                           locale × every `fixture.decidedBy.*` sentence with a 43-character winner, through the real
 //                           producer (the gallery's stress mode); never clamped, nothing hidden, each rung only when
@@ -72,6 +72,14 @@ const TOL = 1.5;
 // keeps its legacy-bug reads for the bug sports (unchanged) and reads cricket through CRICKET_DESIGN's own DOM, counted
 // APART: a sweep that reaches zero cricket rows fails, so the bug's rows can never stand in for cricket's.
 const ENGINE_SPORTS = builtinModules.map((m) => m.key);
+/** The over the gallery plays (`GALLERY_PRESET.cricket` is "t20"): the engine's own `ballsPerOver` for that variant, never typed here. */
+const BALLS_PER_OVER = ((): number => {
+  const cricket = builtinModules.find((m) => m.key === "cricket");
+  if (cricket === undefined) throw new Error("the engine has no cricket module");
+  const cfg = cricket.configSchema.parse(cricket.variants.t20) as { ballsPerOver: number };
+  if (!Number.isInteger(cfg.ballsPerOver) || cfg.ballsPerOver < 2) throw new Error(`premise: the t20 over is ${cfg.ballsPerOver} balls`);
+  return cfg.ballsPerOver;
+})();
 const CRICKET_SPORTS = ENGINE_SPORTS.filter((k) => designFor(k) === CRICKET_DESIGN);
 const BUG_SPORTS = ENGINE_SPORTS.filter((k) => designFor(k) === LEGACY_BUG_DESIGN);
 /** A sport drawn by a design this spec reads neither as the bug nor as cricket: it owes checks written for it. */
@@ -219,6 +227,9 @@ interface CellProbe {
   cardBox: Box | null;
   /** 4 — cricket only: the raised plate's box (its top is `PLATE_TOP_PX`; the strip alone is the declared safe area). */
   plateBox: Box | null;
+  /** 4 — cricket only: the scene WRAPPER's box (`[data-testid="cricket-scene"]`), the element the floor trim and the match tag's
+   *  floor are declared on. The card's own box says nothing about them until a card is tall enough to reach them. */
+  sceneBox: Box | null;
   /** 4 — R14 (per-sport overlay T1 Step 9b): the core's one Seazn mark (`core/watermark.tsx`), top-right on EVERY
    *  cell, clear of every card region, the design's declared box and the match card. */
   markBox: Box | null;
@@ -294,6 +305,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           templateBox: null,
           cardBox: null,
           plateBox: null,
+          sceneBox: null,
           markBox: null,
           marks: 0,
           cardFit: [] as string[],
@@ -348,6 +360,8 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
         const plateBox = drawn === "cricket" && plate ? toCanvas(plate.getBoundingClientRect()) : null;
         const card = root.querySelector<HTMLElement>('[data-testid="ovl-slate-card"], [data-testid="cricket-scene-card"]');
         const cardBox = card ? toCanvas(card.getBoundingClientRect()) : null;
+        const scene = drawn === "cricket" ? root.querySelector<HTMLElement>('[data-testid="cricket-scene"]') : null;
+        const sceneBox = scene ? toCanvas(scene.getBoundingClientRect()) : null;
         const marks = root.querySelectorAll<HTMLElement>('[data-testid="ovl-watermark"]');
         const markBox = marks[0] ? toCanvas(marks[0].getBoundingClientRect()) : null;
         // 4b — a card that fits its region by clipping is not a fit (`.ovl-slate-card` is overflow: hidden, max-height
@@ -416,6 +430,7 @@ async function probeCells(page: Page): Promise<CellProbe[]> {
           templateBox,
           cardBox,
           plateBox,
+          sceneBox,
           markBox,
           marks: marks.length,
           cardFit,
@@ -567,7 +582,7 @@ const HOSTILE_NAME = "Wolfeschlegelsteinhausenbergerdorff ".repeat(12).slice(0, 
  * box is narrowed by 3 px so the design's own ResizeObserver re-measures (`fit.tsx` re-fits on a width change, never on a
  * text edit), and the read waits for it. Each name must then have shrunk to FIT_FLOOR and ellipsise — inside its own box.
  */
-async function probeCreaseFigures(a: { hostile: string | null; fitFloor: number; cricketSports: readonly string[] }) {
+async function probeCreaseFigures(a: { hostile: string | null; fitFloor: number; cricketSports: readonly string[]; fullOver: number | null }) {
   const cut: string[] = [];
   const out = {
     cells: 0,
@@ -580,6 +595,8 @@ async function probeCreaseFigures(a: { hostile: string | null; fitFloor: number;
     bowlerNames: 0,
     namesEllipsised: 0,
     namesAtFloor: 0,
+    overs: 0,
+    chipsFilled: 0,
     cut,
   };
   const visible = (el: HTMLElement) =>
@@ -617,6 +634,24 @@ async function probeCreaseFigures(a: { hostile: string | null; fitFloor: number;
       const n = name.getBoundingClientRect();
       const e = entry?.getBoundingClientRect();
       if (e === undefined || n.left < e.left - 1 || n.right > e.right + 1) cut.push(`${keyOf(name)}: the hostile name spills out of its entry`);
+    }
+  }
+  // T6b review m4: the gallery's seeded over is short (a few chips), so a chip row's spacing could grow to nothing the check
+  // could see. With `fullOver`, every chip row on the page is topped up to a whole over — the newest chip cloned — and the
+  // figure reads below then hold every chip of it: whole, inside the bowler's entry and every box that clips.
+  if (a.fullOver !== null) {
+    for (const root of roots) {
+      for (const run of root.querySelectorAll<HTMLElement>(".cx-dots-run")) {
+        if (!visible(run)) continue;
+        const chips = () => run.querySelectorAll<HTMLElement>('[data-testid="cricket-chip"]');
+        const newest = chips()[chips().length - 1];
+        if (newest === undefined) continue;
+        out.overs++;
+        while (chips().length < a.fullOver) {
+          run.append(newest.cloneNode(true));
+          out.chipsFilled++;
+        }
+      }
     }
   }
   const figureSelector = [
@@ -828,6 +863,23 @@ test.describe("the staff overlay gallery (R2007)", () => {
       .filter((c) => c.cardBox!.y + c.cardBox!.height > SCENE_FLOOR_PX + TOL)
       .map((c) => `${c.key}: card ${fmt(c.cardBox)} reaches past the scene floor y ${SCENE_FLOOR_PX}`);
     const overPlate = cricketCards.filter((c) => c.plateBox !== null && intersects(c.cardBox!, c.plateBox)).map((c) => `${c.key}: card ${fmt(c.cardBox)} meets plate ${fmt(c.plateBox)}`);
+    // The trim itself, measured on the scene's WRAPPER (T6b review m3): the card is centred inside it and no gallery card is tall
+    // enough to reach the floor, so a card read cannot see the trim go. The wrapper's own bottom is the core's region bottom (912,
+    // below the floor) cut to the floor; its top is the region's top or the match tag's bottom, the lower. Expected values are the
+    // design's own exports and the core's solver, never the wrapper's own CSS.
+    const sceneCells = cricketCells.filter((c) => c.sceneBox !== null);
+    const wrapperPastFloor = sceneCells
+      .filter((c) => c.sceneBox!.y + c.sceneBox!.height > SCENE_FLOOR_PX + TOL)
+      .map((c) => `${c.key}: scene box ${fmt(c.sceneBox)} ends past the scene floor y ${SCENE_FLOOR_PX}`);
+    const wrapperUnderTag = sceneCells
+      .filter((c) => c.sceneBox!.y < Math.max(cardRegionFor(c.safeArea)!.y, TAG_BOTTOM_PX) - TOL)
+      .map((c) => `${c.key}: scene box ${fmt(c.sceneBox)} starts above the match tag's bottom ${TAG_BOTTOM_PX}`);
+    const trimBound = sceneCells.filter((c) => Math.abs(c.sceneBox!.y + c.sceneBox!.height - SCENE_FLOOR_PX) <= TOL).length;
+    console.log(`[4] cricket scene boxes: ${sceneCells.length}, past the floor ${wrapperPastFloor.length}, above the tag's bottom ${wrapperUnderTag.length}, cut exactly to the floor ${trimBound}`);
+    expect(sceneCells.length, "anti-vacuity: no cricket scene box was read").toBeGreaterThan(0);
+    expect(trimBound, "anti-vacuity: the trim binds somewhere (a region reaching below the floor, cut to it)").toBeGreaterThan(0);
+    expect.soft(wrapperPastFloor, "a cricket scene box past the scene floor").toEqual([]);
+    expect.soft(wrapperUnderTag, "a cricket scene box starting above the match tag's bottom").toEqual([]);
     console.log(`[4] cricket: plates checked ${cricketCells.filter((c) => c.plateBox !== null).length} of ${cricketCells.length}, scene cards checked against the floor ${cricketCards.length}, off the plate's top ${plateOff.length}, past the floor ${pastFloor.length}, over the plate ${overPlate.length}`);
     expect(cricketCards.length, "anti-vacuity: a cricket scene card was read").toBeGreaterThan(0);
     expect.soft(plateOff, "cricket's plate off its declared top").toEqual([]);
@@ -1140,7 +1192,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
     await signInStaff(page);
     for (const query of ["", "?frame=844", "?frame=390"]) {
       const declared = await openGallery(page, query);
-      const read = await page.evaluate(probeCreaseFigures, { hostile: null, fitFloor: FIT_FLOOR, cricketSports: CRICKET_SPORTS });
+      const read = await page.evaluate(probeCreaseFigures, { hostile: null, fitFloor: FIT_FLOOR, cricketSports: CRICKET_SPORTS, fullOver: BALLS_PER_OVER });
       console.log(
         `[8] frame ${query || "full"}: cells ${declared} (cricket ${read.cells}), figures + chips checked: ${read.figures} (on the strip: ${read.stripFigures}), striker marks checked: ${read.marks}, cut boxes read: ${read.ellipsised}, figures cut: ${read.cut.length}`,
       );
@@ -1149,6 +1201,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
       // The strip's own figures, apart — the aggregate would hide a strip that drew nothing.
       expect(read.stripFigures, `anti-vacuity: no figure was read inside the cricket strip at ${query || "full"}`).toBeGreaterThan(0);
       expect(read.marks, `anti-vacuity: no striker mark was read at ${query || "full"}`).toBeGreaterThan(0);
+      // The chip rows were topped up to a whole over before the read (m4): at least one row was, and a row short of it grew.
+      expect(read.overs, `anti-vacuity: no chip row was read at ${query || "full"}`).toBeGreaterThan(0);
+      expect(read.chipsFilled, `anti-vacuity: no chip row was topped up to the over's ${BALLS_PER_OVER} balls at ${query || "full"}`).toBeGreaterThan(0);
+      console.log(`[8] frame ${query || "full"}: chip rows ${read.overs}, chips added to reach a ${BALLS_PER_OVER}-ball over: ${read.chipsFilled}`);
       expect.soft(read.cut, `figures cut at ${query || "full"}`).toEqual([]);
     }
   });
@@ -1162,14 +1218,14 @@ test.describe("the staff overlay gallery (R2007)", () => {
   // with the bar — per-sport overlay T1; the corner bug's striker line went with the switch.) Read at all three frames, as check 8
   // is (the brief's acceptance: "check 8 and 8b at 1920, 844 and 390"); a frame scales the one 1920 layout, so all three
   // must agree.
-  test("check 8b: a hostile striker name ellipses on the bug, and every figure still sits whole inside its own entry", async ({ page }) => {
+  test("check 8b: a hostile batter or bowler name ellipses on the cricket strip, and every figure still sits whole inside its own entry", async ({ page }) => {
     test.setTimeout(300_000);
     await signInStaff(page);
     let frames = 0;
     for (const query of ["", "?frame=844", "?frame=390"]) {
       const at = query || "full";
       const declared = await openGallery(page, query);
-      const read = await page.evaluate(probeCreaseFigures, { hostile: HOSTILE_NAME, fitFloor: FIT_FLOOR, cricketSports: CRICKET_SPORTS });
+      const read = await page.evaluate(probeCreaseFigures, { hostile: HOSTILE_NAME, fitFloor: FIT_FLOOR, cricketSports: CRICKET_SPORTS, fullOver: null });
       console.log(
         `[8b] frame ${at}: cells ${declared} (cricket ${read.cells}), names squeezed: ${read.namesSqueezed} (batters ${read.batterNames}, bowlers ${read.bowlerNames}; shrunk to FIT_FLOOR ${FIT_FLOOR}: ${read.namesAtFloor}, ellipsised: ${read.namesEllipsised}), figures + chips + marks checked: ${read.figures + read.marks} (strip figures: ${read.stripFigures}), figures cut: ${read.cut.length}`,
       );
