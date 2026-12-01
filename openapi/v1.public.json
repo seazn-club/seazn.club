@@ -53772,6 +53772,10 @@
                                   "onlineStarting": {
                                     "type": "boolean",
                                     "const": true
+                                  },
+                                  "ifNeeded": {
+                                    "type": "boolean",
+                                    "const": true
                                   }
                                 },
                                 "required": [
@@ -56944,6 +56948,10 @@
                                   "type": "string"
                                 },
                                 "onlineStarting": {
+                                  "type": "boolean",
+                                  "const": true
+                                },
+                                "ifNeeded": {
                                   "type": "boolean",
                                   "const": true
                                 }
