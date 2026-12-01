@@ -1,4 +1,4 @@
-// Per-sport overlay T3 (R40, R56) — the retract guard on the REAL PATH, one named row per Calls hazard (RP1–RP14) and a
+// Per-sport overlay T3 (R40, R56) — the retract guard on the REAL PATH, one named row per Calls hazard (RP1–RP17) and a
 // per-sport sweep, each on BOTH page paths: `host=phone` first (the phone's own door and key, the relay fold namespace;
 // R53), then the browser host (`?key=`, the public door, the public fold namespace).
 //
@@ -99,8 +99,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtinModules } from "@seazn/engine/sports";
 import { cricket } from "@seazn/engine/sports/cricket";
+import { CarromBoardSummary } from "@seazn/engine/sports/carrom";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
-import { connectionOptions, sql } from "@/lib/db";
+import { connectionOptions, sql, type Tx } from "@/lib/db";
 import { log } from "@/server/logger";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -117,16 +118,19 @@ import { GET as tokenRoute } from "@/app/api/v1/public/fixtures/[id]/realtime-to
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { broadcast, publishFixtureUpdate, sponsorsMessage } from "@/lib/realtime";
-import { momentsFor, MOMENT_RULES } from "@/lib/overlay-moments";
+import { momentsFor, MOMENT_RULES, sponsorMoments } from "@/lib/overlay-moments";
 import { endOfOverSeq } from "@/lib/overlay-end-of-over";
 import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
-import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE } from "@/lib/sponsor-plan";
+import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
+import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorQueueLines } from "@/lib/overlay-compositor";
+import { RelayAiring } from "@/server/api-v1/schemas";
+import { recordAirings } from "@/server/sponsors/airings";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
 import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
 import { insertStreamCode } from "@/server/relay/secret-columns";
-import { rigUser } from "@/server/relay/__tests__/_session-rig";
+import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
 import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 import { OverlayMomentSlab } from "../overlay-moment";
@@ -1642,6 +1646,132 @@ async function rp16(host: Host) {
   o.island.unmount();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// RP17 — carrom's breaks under a Correct (T3 review m2, R60a). Engine 11.2.0 gives carrom two natural breaks; their kinds
+// and sizes are read off the module's declaration, never typed. Carrom raises no score moment (its `MOMENT_RULES` set is
+// empty, so the sweep skips it by name), but its breaks carry sponsor cards on every host.
+// ---------------------------------------------------------------------------------------------------------------------
+const CARROM = builtinModules.find((m) => m.key === "carrom");
+/** The carrom kind of one size, off the declaration (exactly one each, or the row's premise is gone). */
+function carromKind(size: "minor" | "major"): string {
+  const kinds = (CARROM?.naturalBreaks?.kinds ?? []).filter((k) => k.size === size);
+  if (kinds.length !== 1) throw new Error(`premise: carrom declares ${kinds.length} ${size} break kinds, RP17 needs exactly one`);
+  return kinds[0]!.kind;
+}
+/** ICF 52(b)(ii): the most coins a board's winner can leave the opponent — the schema's own bound. */
+const CARROM_COINS_MAX = CarromBoardSummary.shape.opponentCoinsLeft.maxValue;
+
+/** A live session on the fixture: proof of play keys on one (the compositor's writer, `load-sponsor-plan.test.ts`'s seat). */
+async function liveSession(r: Rig): Promise<string> {
+  const targetId = await rigTarget(r.auth.orgId);
+  const createdBy = await rigUser();
+  const [row] = await pumped(sql<{ id: string }[]>`
+    insert into fixture_stream_sessions (fixture_id, org_id, mode, state, target_id, created_by, sport_key, competition_id, division_id, entitlement_via_override)
+    select f.id, ${r.auth.orgId}, 'passthrough', 'live', ${targetId}, ${createdBy}, d.sport_key, d.competition_id, f.division_id, true
+      from fixtures f join divisions d on d.id = f.division_id where f.id = ${r.fixtureId}
+    returning id`);
+  return row!.id;
+}
+/** SC1's conversion (spec §3.6.2): a queue line's name is its `kind`, its JSON the rest — parsed by the contract twin. */
+function airingOf(line: string): RelayAiring {
+  const space = line.indexOf(" ");
+  const signal = line.slice(0, space);
+  if (signal !== SIGNAL_SPONSOR_START && signal !== SIGNAL_SPONSOR_END) throw new Error(`not a sponsor line: ${line}`);
+  return RelayAiring.parse({ kind: signal === SIGNAL_SPONSOR_START ? "start" : "end", ...(JSON.parse(line.slice(space + 1)) as object) });
+}
+/** Proof of play for a card the page HELD: its start line, built from the plan's own moment, through S8's writer. After it
+ *  the assignment is AIRED — the state in which a re-plan keeps its row whatever happens to the break (LC8's `air`). */
+async function proofOfPlay(r: Rig, plan: SponsorPlan | null | undefined, id: string): Promise<void> {
+  const moment = sponsorMoments(plan ?? null).find((m) => `${m.seq}:${m.kind}` === id);
+  expect(moment, `premise: the plan queues ${id}`).toBeDefined();
+  const on = sponsorQueueLines(null, { current: moment!, phase: "hold", cutShort: [] }, new Date().toISOString());
+  expect(on.lines, "premise: the page prints the start line").toHaveLength(1);
+  const sessionId = await liveSession(r);
+  const wrote = await pumped(
+    sql.begin((tx: Tx) => recordAirings(tx, { sessionId, orgId: r.auth.orgId, fixtureId: r.fixtureId }, on.lines.map(airingOf), new Date())),
+  );
+  expect(wrote).toMatchObject({ written: 1, refused: 0 });
+}
+
+/** RP17 — T3 review m2, R60a on carrom, through the real fold, loader and page. Home banks maximum boards until one more
+ *  closes game 1, the cooldown runs out, and a SMALL board is banked: its `board_end` card holds once and its proof of play
+ *  is written. Then two Corrects of that board, in sequence:
+ *    1. the same size (a few more coins, the game still open) → the freeze (R58): nothing holds again, ONE row;
+ *    2. the replacement corrected again to the maximum, which now CLOSES game 1 (`board_end` → `game_end`, minor → MAJOR)
+ *       → a break that did not exist: its own card, at the ORIGINAL board's seq under the new kind, holds ONCE for the
+ *       major's full hold; the aired `board_end` card never holds again and its row is KEPT — two rows at that seq, none at
+ *       either replacement's. */
+async function rp17(host: Host) {
+  const variantKey = firstVariant("carrom");
+  const cfg = CARROM!.configSchema.parse((CARROM!.variants as Record<string, unknown>)[variantKey]) as { gameTo: number; pointsPerCoin: number };
+  const MINOR = carromKind("minor");
+  const MAJOR = carromKind("major");
+  // The boards, off the cfg: `k` maximum boards stay short of the game, one more closes it, and one coin does not.
+  const maxBoard = CARROM_COINS_MAX! * cfg.pointsPerCoin;
+  const k = Math.ceil(cfg.gameTo / maxBoard) - 1;
+  expect(k * maxBoard + cfg.pointsPerCoin, "premise: a one-coin board leaves game 1 open").toBeLessThan(cfg.gameTo);
+  expect(k * maxBoard + 2 * cfg.pointsPerCoin, "premise: so does a two-coin board").toBeLessThan(cfg.gameTo);
+  expect((k + 1) * maxBoard, "premise: a maximum board after them closes it").toBeGreaterThanOrEqual(cfg.gameTo);
+
+  const r = await seedRig("carrom", variantKey, { sponsors: true });
+  await score(r, "core.start");
+  const o = await mountOverlay(r, host);
+  const board = (coins: number) => ({ winner: r.home, opponentCoinsLeft: coins });
+  for (let i = 0; i < k; i++) {
+    await score(r, "carrom.board.summary", board(CARROM_COINS_MAX!));
+    await o.settled();
+  }
+  await o.idle();
+  await o.watch(SPONSOR_COOLDOWN_MS);
+  const small = await score(r, "carrom.board.summary", board(1));
+  await o.settled();
+  const minorId = sponsorMomentId(small.seq, MINOR);
+  const majorId = sponsorMomentId(small.seq, MAJOR);
+  const rowsOf = () => sql<{ seq: number; moment_id: string; break_kind: string }[]>`
+    select seq, moment_id, break_kind from sponsor_assignments where fixture_id = ${r.fixtureId} and seq >= ${small.seq} order by moment_id`;
+  /** The plan's airings from the small board on (the first board's own card is in the window too). */
+  const airingsFrom = (plan: SponsorPlan | null | undefined) => (plan?.airings ?? []).filter((a) => a.seq >= small.seq);
+  await o.until(`${minorId} holds`, () => isOnAir(o, minorId, "hold"));
+  await o.idle();
+  expect(holdsOf(o, (e) => e.id === minorId), "premise: the small board's card held once").toHaveLength(1);
+  expectFullHold(o, minorId, SPONSOR_HOLD_MS_BY_SIZE.minor, "premise: a minor break's card");
+  await proofOfPlay(r, lastData().sponsorPlan, minorId);
+  const mark = o.log.length;
+
+  // 1. The same size: the board corrected to two coins — still a banked board, the game still open.
+  const fix1 = await correct(r, small.event_id, "carrom.board.summary", board(2));
+  await o.settled();
+  expect(fix1.seq, "premise: the replacement is a new seq").toBeGreaterThan(small.seq);
+  expect(lastData().lastSeq, "premise: the page read the correction").toBe(fix1.seq);
+  await o.watch(QUIET_MS);
+  expect(heldIds(o, mark), "the same size: the corrected board's card never holds again").toEqual([]);
+  expect((await rowsOf()).map((x) => x.moment_id), "ONE row, the original's").toEqual([minorId]);
+  expect(airingsFrom(lastData().sponsorPlan).map((a) => a.momentId), "the plan airs the original's id").toEqual([minorId]);
+
+  // 2. Minor → MAJOR: the replacement corrected again, to the board that closes game 1.
+  const fix2 = await correct(r, fix1.event_id, "carrom.board.summary", board(CARROM_COINS_MAX!));
+  await o.settled();
+  expect(lastData().lastSeq, "premise: the page read the second correction").toBe(fix2.seq);
+  const airings = airingsFrom(lastData().sponsorPlan);
+  expect(airings.map((a) => a.momentId), "the plan airs the MAJOR at the original board's seq").toEqual([majorId]);
+  expect(airings[0]?.openedSeq, "opened by the second replacement's own seq").toBe(fix2.seq);
+  await o.until(`${majorId} holds`, () => isOnAir(o, majorId, "hold"));
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(heldIds(o, mark), "the major's card once; the minor's never again").toEqual([majorId]);
+  expectFullHold(o, majorId, SPONSOR_HOLD_MS_BY_SIZE.major, "a major break's card");
+  const rows = await rowsOf();
+  expect(rows.map((x) => [x.seq, x.moment_id, x.break_kind]), "two rows at the original's seq: the aired minor KEPT, the major its own").toEqual(
+    [
+      [small.seq, majorId, MAJOR],
+      [small.seq, minorId, MINOR],
+    ].sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
+  );
+  expect(rows.map((x) => x.seq), "no row at either replacement's seq").not.toContain(fix1.seq);
+  expect(rows.map((x) => x.seq)).not.toContain(fix2.seq);
+  o.island.unmount();
+}
+
 // =====================================================================================================================
 // The sweep: the window fallback and the mount on a fallback, per sport (P17 (a) is `p17a`, above)
 // =====================================================================================================================
@@ -1759,6 +1889,7 @@ const ROWS: { name: string; run: (host: Host) => Promise<void> }[] = [
   { name: "RP14 the over's closing ball corrected: neither the card nor the sponsor holds again, one assignment row (pair: undo + re-bowl → the card once more, then the sponsor)", run: rp14 },
   { name: "RP15 mounted between a wide and its Correct to a legal ball (T3 review I1, R60): the over card, then its sponsor, once each, one row (pair: a Correct opening nothing → nothing)", run: rp15 },
   { name: "RP16 a Correct, then an Undo of its replacement (T3 review m3): the OUT is pulled and never holds again; the re-recorded OUT once (pair: its replacement left alone → full hold)", run: rp16 },
+  { name: "RP17 carrom (T3 review m2, R60a): a banked board corrected at the same size holds nothing again; corrected again to close the game, the game_end card holds once and the aired board_end row is kept", run: rp17 },
 ];
 
 describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R40, R56)", () => {
@@ -1794,10 +1925,10 @@ describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R4
     }
   }
 
-  it("every row ran on both hosts: checked === 2 × (16 + 3 × the swept sports), counted", () => {
+  it("every row ran on both hosts: checked === 2 × (17 + 3 × the swept sports), counted", () => {
     const expected = HOSTS.length * (ROWS.length + 3 * SWEEP.length);
     expect(SWEEP.length, "the swept sports, read from the registry").toBeGreaterThan(0);
-    expect(ROWS.length, "the named rows").toBe(16);
+    expect(ROWS.length, "the named rows").toBe(17);
     expect(ran.length, "rows that ran to their end").toBe(expected);
     expect(new Set(ran).size, "each exactly once").toBe(expected);
     expect(sweepStats, "each sweep row ran for every sport on both hosts").toEqual({
