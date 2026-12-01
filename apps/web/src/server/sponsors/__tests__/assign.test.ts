@@ -216,9 +216,11 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
   });
 
   it("title cards take turns across the ORG's matches (T4 review I3, m13): the cursor counts every fixture's claims, not one fixture's", async () => {
-    // Three matches of one org, two in one competition and one in another, each a real T20 with ONE major (its innings
-    // break). Two ticked title cards: match 1 claims one, match 2 the OTHER, match 3 comes back round — so a cursor that
-    // counted only this fixture's claims (match 2 = match 1) or only the latest fixture's (match 3 = match 2) reds.
+    // Three matches of one org, each a real T20 with ONE major (its innings break): matches 1 and 3 in one competition,
+    // match 2 in ANOTHER (T5 review m4: second, so the competition split decides it). Two ticked title cards: match 1
+    // claims one, match 2 the OTHER, match 3 comes back round — so a cursor that counted only this fixture's claims
+    // (match 2 = match 1), only this COMPETITION's (match 2 counts none, = match 1) or only the latest fixture's
+    // (match 3 = match 2) reds.
     const r = await rig({ fixtures: 2 });
     const extra = await startedDivisionWithFixture(r.auth);
     const [d3] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${extra.divisionId}`;
@@ -229,8 +231,8 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     const now = Date.now();
     const matches = [
       { rig: r, fixtureId: r.fixtureIds[0]!, at: now },
-      { rig: r, fixtureId: r.fixtureIds[1]!, at: now + 60 * 60 * SEC },
-      { rig: r3, fixtureId: extra.fixtureId, at: now + 2 * 60 * 60 * SEC },
+      { rig: r3, fixtureId: extra.fixtureId, at: now + 60 * 60 * SEC },
+      { rig: r, fixtureId: r.fixtureIds[1]!, at: now + 2 * 60 * 60 * SEC },
     ];
     const aired: string[] = [];
     for (const [k, m] of matches.entries()) {
@@ -246,7 +248,7 @@ describe.skipIf(!HAS_DB)("S5: the sponsor assignment writer", () => {
     }
     expect(titles, "premise: match 1 airs a title card").toContain(aired[0]);
     const other = titles.find((t) => t !== aired[0]);
-    expect(aired[1], "match 2 takes the OTHER title card: the cursor counted match 1's claim").toBe(other);
+    expect(aired[1], "match 2 (another competition) takes the OTHER title card: the cursor counted match 1's claim across competitions").toBe(other);
     expect(aired[2], "match 3 comes back round: the cursor counted both earlier matches' claims").toBe(aired[0]);
   });
 
