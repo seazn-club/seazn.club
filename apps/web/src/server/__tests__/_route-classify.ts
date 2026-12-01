@@ -11,7 +11,8 @@
 //   billing    the group payer's door                                    requireBillingOwner
 //   cron       a shared-secret header                                    reads `x-cron-secret` against CRON_SECRET (cron, peer revalidate, funnel/remind)
 //   webhook    a verified signature                                      constructEvent( / verifySignature(
-//   harness    a fake-driver control route                               fakeControlEnabled( / youtubeFakeRoutesEnabled( (404 outside a harness)
+//   harness    a fake-driver control route                               fakeControlEnabled( / youtubeFakeRoutesEnabled( /
+//              or the e2e realtime bridge                                e2eRealtimeBusActive( (404 outside a harness; never on Fly)
 //   bearer     a minted bearer credential read off the request           bearerOf( / captureBearer(  (both throw without one)
 //   session401 `getCurrentUser()` or `getCurrentSession()` and an explicit 401 in the same body  (the legacy "Unauthorized"
 //              shape; the session form is the one that can also read an impersonation, quick match /api/quick-match/<id>)
@@ -122,7 +123,7 @@ export function classifyHandler(h: Handler, deps: ClassifyDeps): RouteClass {
   if (BILLING.test(b)) return "billing";
   if (/x-cron-secret/i.test(b) && /\bCRON_SECRET\b/.test(h.source)) return "cron";
   if (/\b(?:constructEvent|verifySignature)\(/.test(b)) return "webhook";
-  if (/\b(?:fakeControlEnabled|youtubeFakeRoutesEnabled)\(/.test(b)) return "harness";
+  if (/\b(?:fakeControlEnabled|youtubeFakeRoutesEnabled|e2eRealtimeBusActive)\(/.test(b)) return "harness";
   if (/\b(?:bearerOf|captureBearer)\(/.test(b)) return "bearer";
   if (/\bgetCurrent(?:User|Session)\(/.test(b) && /\b401\b/.test(b)) return "session401";
   for (const imp of serverImports(h.source)) {

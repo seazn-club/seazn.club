@@ -408,6 +408,7 @@ describe("route-tree sweep: every write handler under app/api is gated, behind a
       ["cron", "const s = process.env.CRON_SECRET;\nexport async function POST(req: Request) { req.headers.get('x-cron-secret'); }"],
       ["webhook", "export async function POST(req: Request) { stripe.webhooks.constructEvent(raw, sig, secret); }"],
       ["harness", "export async function POST() { if (!fakeControlEnabled(process.env)) throw new Error(); }"],
+      ["harness", "export async function DELETE(req: Request) { if (!e2eRealtimeBusActive()) return notFound(); }"],
       ["bearer", "export async function POST(req: Request) { const t = bearerOf(req); }"],
       ["session401", "export async function POST() { const u = await getCurrentUser(); if (!u) return json({}, { status: 401 }); }"],
       ["session401", "export async function DELETE() { const s = await getCurrentSession(); if (!s) throw new HttpError(401, 'x'); }"],

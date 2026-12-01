@@ -177,10 +177,13 @@ describe("one module names a title, and one function writes it", () => {
   };
   walk(SRC);
 
-  it("`seazn-overlay:` appears in exactly one non-test source file, overlay-health.ts", () => {
+  // Since the airtime PR (#1339) the title channel is one contract, capture-overlay-title.v1, whose module
+  // (lib/overlay-title.ts) DESCRIBES the words for the phone that reads them; it writes none. The writer is still
+  // overlay-health.ts alone, and `document.title` has one assignment (the next test).
+  it("`seazn-overlay:` appears in exactly two non-test source files: the writer, overlay-health.ts, and the contract's module, lib/overlay-title.ts", () => {
     expect(files.length, "files scanned").toBeGreaterThan(100);
-    const naming = files.filter((p) => readFileSync(p, "utf8").includes("seazn-overlay:")).map((p) => relative(SRC, p));
-    expect(naming).toEqual(["components/overlay/live/overlay-health.ts"]);
+    const naming = files.filter((p) => readFileSync(p, "utf8").includes("seazn-overlay:")).map((p) => relative(SRC, p)).sort();
+    expect(naming).toEqual(["components/overlay/live/overlay-health.ts", "lib/overlay-title.ts"]);
   });
 
   it("`document.title` is assigned in exactly one place: the live module's setTitle", () => {
