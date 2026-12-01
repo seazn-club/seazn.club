@@ -185,6 +185,10 @@ export type CaseFact = "withdrawn" | "expunged" | "voided" | "cut_short" | "late
 
 export interface ObservedRun {
   caseId: string;
+  /** The driver answers the product's OWN `stage_completed` event (the HTTP driver), which carries a bracket's `places` and `title`: a completed
+   *  double elimination that served none is then a defect, named by the place check. Absent on the fakes and the browser layer (they serve none,
+   *  and the check says "not observed" by name instead). */
+  placesServed?: boolean;
   facts: CaseFact[];
   stages: ObservedStage[];
   withdrawal: WithdrawalObs | null;
@@ -203,6 +207,12 @@ export interface InvariantResult { verdict: Verdict; checked: number; evidence: 
  *  the withdrawal cascade skips it, ruling C17). Pinned against the api-v1 fixture-status enum - the list loop F's Task 7
  *  declares once in apps/web/src/lib/fixture-status.ts - by invariants.test.ts, which stays red until that merges. */
 export const TERMINAL_STATUSES: readonly string[] = Object.freeze(["decided", "finalized", "forfeited", "abandoned", "cancelled"]);
+
+/** The statuses under which a bracket fixture's outcome SEATS someone (`level-seat.ts` SEATING_STATUSES; `needs_decision` is deliberately absent: a
+ *  held fixture seats nobody). The product stores a played result as `decided` / `finalized`, and an award or a double walkover as `forfeited`
+ *  (append-event.ts, fed-seats.ts) - never as the engine's `walkover`. The place check gates on THIS set, read off `ObservedFixture.status` (a DB
+ *  value); the engine's words come only from `engineFixtureStatus`. Mirrored here because the source is `server-only`; pinned against both. */
+export const SEATING_STATUSES: readonly string[] = Object.freeze(["decided", "forfeited", "finalized"]);
 
 export function isTerminal(status: string): boolean {
   return TERMINAL_STATUSES.includes(status);

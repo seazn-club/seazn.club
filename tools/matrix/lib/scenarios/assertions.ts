@@ -299,18 +299,30 @@ export function referenceBracketFinish(rec: Recorder, observed: ObservedRun, opt
   // I2 (rank 1 and a permutation, type-only) cannot. A completion that served no places at all (a fake, a model) is named, never judged.
   const placed = observed.stages.filter((s) => s.kind === "double_elim" && s.complete?.completed === true);
   const unserved = placed.filter((s) => s.complete?.places === undefined || s.complete.places === null);
+  // A driver that answers the product's own stage_completed event (the HTTP driver) carries the places on the wire: there, no places is a defect.
+  // The fakes and the browser layer serve none, and say "not observed" by name instead.
+  const mustServe = observed.placesServed === true;
   let placesRanked = 0;
-  for (const s of placed.filter((x) => !unserved.includes(x))) {
+  const unseated: string[] = [];
+  for (const s of placed) {
+    if (unserved.includes(s)) {
+      if (mustServe) items.push({ ok: false, note: `stage ${s.seq} (double_elim) places: the completion served no places, and this driver answers the product's own stage_completed event, which carries them (RB6-R9)` });
+      continue;
+    }
     const r = doubleElimPlacesCheck(s);
     placesRanked += r.checked;
-    items.push({ ok: r.mismatches.length === 0, note: `stage ${s.seq} (double_elim) places: ${r.checked} entrant(s) ranked${r.mismatches.length === 0 ? "" : `, ${r.mismatches.length} mismatch(es): ${r.mismatches.map((m) => `${m.entrantId ?? "(stage)"} ${m.why}`).join("; ")}`}` });
+    unseated.push(...r.skipped);
+    const bad = r.mismatches.length === 0 ? "" : `, ${r.mismatches.length} mismatch(es): ${r.mismatches.map((m) => `${m.entrantId ?? "(stage)"} ${m.why}`).join("; ")}`;
+    const notJudged = r.skipped.length === 0 ? "" : ` (not judged: ${r.skipped.join("; ")})`;
+    items.push({ ok: r.mismatches.length === 0, note: `stage ${s.seq} (double_elim) places: ${r.checked} entrant(s) ranked${bad}${notJudged}` });
   }
   const verdict = assertion("life-reference-bracket-finish", items);
   if (verdict.verdict !== "pass") return verdict;
   const parts = [
     ...(forfeitLine === null ? [] : [forfeitLine]),
     ...(placed.length === unserved.length ? [] : [`double_elim places: ${placesRanked} entrant(s) ranked on ${placed.length - unserved.length} stage(s)`]),
-    ...(unserved.length === 0 ? [] : [`places not observed on ${unserved.length} completed double_elim stage(s)`]),
+    ...(unserved.length === 0 || mustServe ? [] : [`places not observed on ${unserved.length} completed double_elim stage(s)`]),
+    ...(unseated.length === 0 ? [] : [`${unseated.length} ranked entrant(s) in no fixture of their stage, not judged (${unseated.join("; ")})`]),
     ...(skipped.length === 0 ? [] : [`${skipped.length} drive(s) not judged (${[...new Set(skipped)].join("; ")})`]),
     ...(loserSkipped.length === 0 ? [] : [`loser seat not judged on ${loserSkipped.length} drive(s) (${[...new Set(loserSkipped)].join("; ")})`]),
   ];

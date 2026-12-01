@@ -271,6 +271,7 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
     let rows = 0;
     let laidOut = 0;
     let fixtures = 0;
+    let resetShapes = 0;
     for (const r of ROW_KEYS) {
       if (modelRowRefusal(r) !== null) continue;
       const [body, ...rest] = stagesForRow(r);
@@ -290,7 +291,13 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
           }
         })();
         const read = lastRoundReadDiverges(body!.kind, body!.config, n);
-        expect(read.diverges, `${r} (${body!.kind} ${JSON.stringify(body!.config)}) of ${n}`).toEqual([]);
+        // Where the two read parts is the engine's own declaration, not a list typed here: a reset's non-conditional grand final (its winner AND loser
+        // feed the reset row). Every other fixture agrees. (The two-entrant opener is the second test's: the model's first field is above two.)
+        const laid = engineLaysOut ? BRACKET_OF[body!.kind]!(Array.from({ length: n }, (_, i) => `e${i + 1}`), body!.config).fixtures : [];
+        const hasReset = laid.some((g) => g.conditional === true);
+        const declared = laid.filter((g) => hasReset && g.isFinal === true && g.conditional !== true).map((g) => g.id);
+        expect(read.diverges, `${r} (${body!.kind} ${JSON.stringify(body!.config)}) of ${n}`).toEqual(declared);
+        if (hasReset) resetShapes++;
         expect(read.checked > 0, `${r} of ${n}: fixtures read exactly when the engine lays the field out`).toBe(engineLaysOut);
         if (engineLaysOut) laidOut++;
         fixtures += read.checked;
@@ -300,6 +307,7 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
     expect(kinds, "the kind I-5 bites on is among them").toContain("double_elim");
     expect(laidOut, "shapes read").toBeGreaterThanOrEqual(rows);
     expect(fixtures).toBeGreaterThan(laidOut);
+    expect(resetShapes, "the sweep reaches a bracket with a reset, where the divergence is declared").toBeGreaterThan(0);
   });
 
   it("loop F I-5 on the model: where the two part — a bracket reset's grand final, a two-entrant double elim's winners' match — the read names each, and Start refuses the shape by name before the product is asked", async () => {

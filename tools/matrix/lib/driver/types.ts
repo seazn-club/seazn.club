@@ -234,6 +234,9 @@ export interface ProbeOutcome { status: number; code: string | null }
 export interface StagesProbe { status: number; code: string | null; featureKey: string | null }
 
 export interface OrganiserDriver {
+  /** True on a driver whose `completeStage` answers the product's own `stage_completed` event (the HTTP driver): a completed bracket's `places`
+   *  and `title` are on the wire there, so a completion without them is a defect. Absent on the fakes and the browser layer, which serve none. */
+  readonly servesPlaces?: boolean;
   createCompetition(input: { name: string; slug: string }): Promise<CompetitionRef>;
   /** W1-driving Task 13 (ruling 47): ONE organiser act builds a catalog
    *  template's competition, division and stages — and no entrant

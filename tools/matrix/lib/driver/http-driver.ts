@@ -56,6 +56,8 @@ const toDivisionRef = (d: { id: string; slug: string; sport_key: string; variant
   ({ id: d.id, slug: d.slug, sportKey: d.sport_key, variantKey: d.variant_key, config: d.config ?? {} });
 
 export class HttpDriver implements OrganiserDriver {
+  /** completeStage answers the product's own stage_completed event: `places` and `title` are on the wire (the reference place check requires them). */
+  readonly servesPlaces = true;
   readonly #base: string;
   readonly #session: Session;
   readonly #expectedOrgId: string;

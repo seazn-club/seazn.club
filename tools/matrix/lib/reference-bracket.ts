@@ -38,7 +38,7 @@ import { EngineError, type StageKind } from "@seazn/engine/core";
 import { DoubleElimRuledOut, FORFEIT_REASONS, LEVEL_KINDS, OutOfScope, ProgressionRuledOut, RuledOut, doubleElimFeeds, loserDropsRB6, placesRB6, requireFamily, vacatedLbRoundRB6, type Action, type BracketCase, type BracketExpect, type DoubleElimTitle, type FeedLine, type LevelKind, type LoserReason, type PlayResult, type WinMethod } from "@seazn/reference";
 import { feedsNextMatch } from "../../../apps/web/src/lib/bracket-next-match.ts";
 import { foldStream } from "./fold.ts";
-import type { ObservedFixture, ObservedOutcome, ObservedStage } from "./observed.ts";
+import { SEATING_STATUSES, type ObservedFixture, type ObservedOutcome, type ObservedStage } from "./observed.ts";
 import { BRACKET_OF } from "./scenarios/terminal-finals.ts";
 import { sportModule } from "./sport-cfg.ts";
 import type { FixtureRow } from "./driver/types.ts";
@@ -332,12 +332,10 @@ function doubleElimLoserSeat(row: FixtureRow, rows: readonly FixtureRow[]): Lose
   const label = `WB ${Number(wb[1]) + 1}.${Number(wb[2]) + 1}`;
   const into = frame === 2 ? ["gf"] : feeds.filter((l) => [l.home, l.away].some((f) => f.side === "loser" && f.line === label)).map((l) => keyOfLine(l.line));
   if (into.length === 0) return { line: "none" };
-  if (into.length > 1) return { line: "unresolved", why: `the reference wires ${into.length} loser lines out of ${row.ext_key}` };
+  // One loser line per winners'-bracket game (the reference's feeds, RB6-X1 to X3), and a stored line by key: the stage was verified key for key above.
   const target = into[0];
-  const intoRow = rows.find((r) => r.ext_key === target);
-  if (intoRow === undefined) return { line: "unresolved", why: `the loser line of ${row.ext_key} points at ${target}, which the product did not store` };
   const here = [row.home_entrant_id, row.away_entrant_id].filter((e): e is string => e !== null);
-  const held = [intoRow.home_entrant_id, intoRow.away_entrant_id].filter((e): e is string => e !== null);
+  const held = rows.filter((r) => r.ext_key === target).flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((e): e is string => e !== null);
   const found = here.filter((e) => held.includes(e));
   const elsewhere = found.length > 0 ? [] : rows.filter((r) => r.ext_key !== target && r.ext_key?.startsWith("lb-") === true && [r.home_entrant_id, r.away_entrant_id].some((e) => e !== null && here.includes(e))).map((r) => r.ext_key!);
   return { line: "seat", target, slot: "either", seated: found[0] ?? null, ...(found[1] === undefined ? {} : { alsoSeated: found[1] }), ...(elsewhere.length === 0 ? {} : { elsewhere }) };
@@ -481,7 +479,9 @@ function laneOf(extKey: string | null | undefined): { lane: "WB" | "LB"; round: 
   return m === null ? null : { lane: m[1] === "wb" ? "WB" : "LB", round: Number(m[2]) + 1 };
 }
 
-const settledFixture = (f: ObservedFixture): boolean => f.status === "decided" || f.status === "walkover";
+/** A fixture whose outcome SEATS someone, by the product's stored status (a DB value: `decided` / `finalized` for a played result, `forfeited` for an
+ *  award or a double walkover - never the engine's `walkover`). `abandoned` (a void line) and the live statuses decide nothing. */
+const settledFixture = (f: ObservedFixture): boolean => SEATING_STATUSES.includes(f.status);
 
 /** Every entrant's EXIT, as the LB round of the seat they vacate (RB6-R3, R6, R7, vacatedLbRoundRB6): the EARLIEST fixture a walkover put them out
  *  at (a withdrawn or disqualified entrant, or either side of a double walkover - loserDropsRB6 says which reasons take an entrant out of the

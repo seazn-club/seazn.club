@@ -315,6 +315,10 @@ export interface NextMatchText {
   everyAppend: boolean;
   /** next-match-started.ts nextMatchStartedMessage, for a label. */
   message: (label: string) => string;
+  /** fed-seats.ts: how many `hasStarted(t)` gates there are, each of which refuses through `startedRefusal` (the ONE place that builds the
+   *  NEXT_MATCH_STARTED HttpError, which also answers a reset's own codes - Task 8). A gate that threw its own error would be a second refusal
+   *  this reader does not see, so the count of gates and the count of `throw await startedRefusal` must agree or the reader throws. */
+  startedSites: number;
   /** Where the refusal names the fed match on the wire (W1b carry c): the
    *  HttpError's extra `{ [key]: ref }`, whose `ref` is boardRef's over the fed
    *  node with `[idField]: t.id`, which api-v1 http.ts spreads into `error` —
@@ -323,11 +327,22 @@ export interface NextMatchText {
 }
 
 /** fed-seats.ts planRelease (ruling RR-1): a write that takes back a knockout
- *  decision whose next match has started is refused by name. */
+ *  decision whose next match has started is refused by name. Since W6 app B Task 8 every gate throws `await startedRefusal(tx, t)`, whose
+ *  final `return new HttpError(409, nextMatchStartedMessage(...), CODE, { next_match: ref })` is the NEXT_MATCH_STARTED refusal (its reset
+ *  branch above that return answers the grand-final codes, which the knockout model never reaches). */
 export function nextMatchStartedText(): NextMatchText {
   const fed = read("apps/web/src/server/engine-db/fed-seats.ts");
-  const thrown = /\n\s*if \(!reset && hasStarted\(t\)\) \{\s*const ref = await boardRef\(tx, t\);\s*throw new HttpError\((\d{3}), nextMatchStartedMessage\([^;]*?\), ([A-Z_]+), \{ (\w+): ref \}\);/.exec(fed);
-  if (thrown === null) throw new Error("product-text: fed-seats.ts NEXT_MATCH_STARTED refusal not found in the expected shape — re-read it and update the model's NEXT_MATCH_LOCK");
+  const refusal = /\nasync function startedRefusal\(tx: Tx, started: Node\): Promise<HttpError> \{([\s\S]*?)\n\}\n/.exec(fed)?.[1];
+  const thrown = refusal === undefined ? null : /\n\s*return new HttpError\((\d{3}), nextMatchStartedMessage\([^;]*?\), ([A-Z_]+), \{ (\w+): ref \}\);/.exec(refusal);
+  if (thrown === null) throw new Error("product-text: fed-seats.ts startedRefusal's NEXT_MATCH_STARTED return not found in the expected shape — re-read it and update the model's NEXT_MATCH_LOCK");
+  // Every gate refuses through it: the gates (hasStarted uses, bar its definition) and the throws of startedRefusal agree, and the message
+  // is built nowhere else (one call, the return above).
+  const gates = (fed.match(/\bhasStarted\(/g) ?? []).length - 1;
+  const throwsThrough = (fed.match(/throw await startedRefusal\(tx, t\)/g) ?? []).length;
+  const messageBuilds = (fed.match(/\bnextMatchStartedMessage\(/g) ?? []).length;
+  if (gates < 1 || gates !== throwsThrough || messageBuilds !== 1) {
+    throw new Error(`product-text: fed-seats.ts has ${gates} hasStarted gate(s), ${throwsThrough} \`throw await startedRefusal\`, ${messageBuilds} nextMatchStartedMessage call(s) — every NEXT_MATCH_STARTED site must go through startedRefusal; re-read it`);
+  }
   // The fed match's id inside that ref: boardRef's own field over the node it is given.
   const idField = /\nasync function boardRef\(tx: Tx, t: Node\): Promise<NextMatchRef> \{[\s\S]*?\n\s*const ref: NextMatchRef = \{ (\w+): t\.id,/.exec(fed)?.[1];
   if (idField === undefined) throw new Error("product-text: fed-seats.ts boardRef no longer names the fed fixture's id as `<field>: t.id` — re-read it and update nextMatchFixtureId");
@@ -349,11 +364,11 @@ export function nextMatchStartedText(): NextMatchText {
   const cascade = /\nfunction isCascadeWalkover\(t: Node\): boolean \{\s*return t\.status === "([a-z_]+)" && \(t\.outcome as \{ kind\?: string \} \| null\)\?\.kind === "([a-z_]+)" && t\.live_events === 0;\s*\}/.exec(fed);
   if (cascade === null) throw new Error("product-text: fed-seats.ts isCascadeWalkover is not the three-term exemption the model mirrors — re-read it");
   // W4 B5a n-2 widened `reset` by ONE term (a departure double walkover that feeds nothing: a vacant final, which the model never builds); pinned whole so a third term reds here and is read.
-  const resetExempt = /\n\s*const reset = isCascadeWalkover\(t\) \|\| \(isDepartureDoubleWalkover\(t\) && t\.winner_to_fixture === null && t\.loser_to_fixture === null\);\s*if \(!reset && hasStarted\(t\)\) \{/.test(fed);
+  const resetExempt = /\n\s*const reset = isCascadeWalkover\(t\) \|\| \(isDepartureDoubleWalkover\(t\) && t\.winner_to_fixture === null && t\.loser_to_fixture === null\);\s*if \(!reset && hasStarted\(t\)\) throw await startedRefusal\(tx, t\);/.test(fed);
   const everyAppend = /\n {2}const \w+ = await releaseFedSeats\(tx, fixtureId, fixture\.outcome, outcome\);/.test(read("apps/web/src/server/engine-db/append-event.ts"));
   const template = /\nexport function nextMatchStartedMessage\(label: string\): string \{\s*return `([^`]*)`;\s*\}/.exec(lib)?.[1];
   if (template === undefined) throw new Error(`product-text: ${from[1]}.ts nextMatchStartedMessage not found`);
-  return { status: Number(thrown[1]), code, notStarted: started[1], cascade: { status: cascade[1], outcomeKind: cascade[2] }, resetExempt, everyAppend, message: (label) => template.replace("${label}", label), wire: { key: thrown[3], idField } };
+  return { status: Number(thrown[1]), code, startedSites: gates, notStarted: started[1], cascade: { status: cascade[1], outcomeKind: cascade[2] }, resetExempt, everyAppend, message: (label) => template.replace("${label}", label), wire: { key: thrown[3], idField } };
 }
 
 /** usecases/stages/generators.ts bracketToGen: the round_no the product stores for an engine

@@ -4,10 +4,9 @@
 // double elimination row of every sport (w6b-cells.ts).
 //
 // The script plays the row end to end, as LIFECYCLE does, over a field of eight, and carries the shared assertions that judge a bracket
-// (built-as-posted, the fold, the results as posted, referenceBracketFinish - which now reads every drive's loser seat and the full order of places
-// from the REFERENCE, T6-b and T6-h - the stage completed, the loop bounded, the lineups) plus its own: the setting is posted and stored off, no
-// `gf-reset` row exists, and the one grand final is there.
-import type { StagePostBody } from "../catalogue.ts";
+// (built-as-posted - which holds the setting stored off against the body that posted it off - the fold, the results as posted, referenceBracketFinish - which now reads every drive's loser seat and the full order of places
+// from the REFERENCE, T6-b and T6-h - the stage completed, the loop bounded, the lineups) plus its own: no
+// `gf-reset` row exists.
 import type { ObservedRun } from "../observed.ts";
 import { singleMatchBodies, w6bField } from "../w6b-cells.ts";
 import { assertion, builtAsPosted, foldParity, lineupsPut, loopBounded, referenceBracketFinish, resultsAsPosted, stageCompleted, type Item } from "./assertions.ts";
@@ -17,22 +16,15 @@ import type { Scenario } from "./types.ts";
 /** The id of the script's own check. */
 export const SINGLE_MATCH_CHECK = "w6b-single-match-no-reset";
 
-/** The script's own items, four per double elimination stage the run built: the body posted the setting off, the product stored it off, no `gf-reset`
- *  row was drawn, and the grand final (`gf`) was. A run with no double elimination stage has no items, which `assertion` fails (R25). */
-export function singleMatchItems(posted: readonly StagePostBody[], observed: ObservedRun): Item[] {
-  const items: Item[] = [];
-  for (const s of observed.stages) {
-    if (s.kind !== "double_elim") continue;
-    const sent = posted.find((b) => b.seq === s.seq)?.config.bracketReset;
-    const stored = s.config.bracketReset;
+/** The script's own items, one per double elimination stage the run built: no `gf-reset` row was drawn (RB6-G6: a reset that is not owed does not
+ *  exist). The other facts a single-match run holds are not restated here: `builtAsPosted` judges the stored `bracketReset` against the posted body
+ *  key by key, and `stageCompleted` needs `gf` decided (the stage's terminal finals, read from the stored config). Nothing else reads the drawn
+ *  fixtures against the setting. A run with no double elimination stage has no items, which `assertion` fails (R25). */
+export function singleMatchItems(observed: ObservedRun): Item[] {
+  return observed.stages.filter((s) => s.kind === "double_elim").map((s) => {
     const resets = s.fixtures.filter((f) => f.extKey === "gf-reset").length;
-    const finals = s.fixtures.filter((f) => f.extKey === "gf").length;
-    items.push({ ok: sent === false, note: `stage ${s.seq}: posted bracketReset ${String(sent)}, single match posts false` });
-    items.push({ ok: stored === false, note: `stage ${s.seq}: stored bracketReset ${String(stored)}, posted off` });
-    items.push({ ok: resets === 0, note: `stage ${s.seq}: single match drew ${resets} gf-reset row(s), none expected (RB6-G6)` });
-    items.push({ ok: finals === 1, note: `stage ${s.seq}: drew ${finals} grand final(s) (gf), one expected` });
-  }
-  return items;
+    return { ok: resets === 0, note: `stage ${s.seq}: single match drew ${resets} gf-reset row(s), none expected (RB6-G6)` };
+  });
 }
 
 export const w6bSingleMatch: Scenario = {
@@ -56,7 +48,7 @@ export const w6bSingleMatch: Scenario = {
         stageCompleted(observed),
         loopBounded(rec, observed),
         lineupsPut(rec, setup),
-        assertion(SINGLE_MATCH_CHECK, singleMatchItems(setup.built.posted.stages, observed)),
+        assertion(SINGLE_MATCH_CHECK, singleMatchItems(observed)),
       ],
     };
   },

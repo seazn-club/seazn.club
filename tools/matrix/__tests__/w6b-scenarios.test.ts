@@ -15,6 +15,7 @@ import { W1_DRIVING_SCENARIOS, atomsOf, planW1Driving, readDropIndex } from "../
 import { resolveSportCfg } from "../lib/sport-cfg.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
 import { W6B_ROW, singleMatchBodies, w6bCells, w6bField } from "../lib/w6b-cells.ts";
+import { assertion } from "../lib/scenarios/assertions.ts";
 import { SINGLE_MATCH_CHECK, singleMatchItems } from "../lib/scenarios/w6b-single-match.ts";
 import { FakeKnockoutDriver } from "./fake-driver.ts";
 
@@ -93,61 +94,67 @@ describe("singleMatchBodies: the row's bodies with every double elimination post
   });
 });
 
-describe("W6B_SINGLE_MATCH's own check: the posted setting is stored off, and the grand final is the one final", () => {
+describe("W6B_SINGLE_MATCH's own check: a single-match stage draws no gf-reset row (the one fact no shared assertion reads off the drawn fixtures)", () => {
   const stage = (over: Partial<ObservedStage> = {}, fixtures: Partial<ObservedFixture>[] = [{ extKey: "gf", isFinal: true }]): ObservedStage => ({
     id: "s1", seq: 1, kind: "double_elim", config: { bracketReset: false }, field: F8, fieldSource: "division", standings: [], generates: [], pairRounds: [], complete: null,
-    fixtures: fixtures.map((f, i) => ({ id: `f${i}`, stageId: "s1", poolId: null, roundNo: 1, home: null, away: null, status: "decided", outcome: null, declared: null, ...f })),
+    fixtures: fixtures.map((f, i) => ({ id: `f${i}`, stageId: "s1", poolId: null, roundNo: 1, home: null, away: null, status: "finalized", outcome: null, declared: null, ...f })),
     ...over,
   });
   const run = (stages: ObservedStage[]): ObservedRun => ({ caseId: "c", facts: [], withdrawal: null, configEdit: null, stages });
-  const posted = (reset: boolean | undefined): StagePostBody[] => [{ seq: 1, kind: "double_elim", name: "DE", config: reset === undefined ? {} : { bracketReset: reset }, progression: null } as StagePostBody];
 
-  it("a single-match stage that stored the setting off and drew no gf-reset passes, and the items are counted", () => {
-    const items = singleMatchItems(posted(false), run([stage()]));
+  it("a single-match stage that drew no gf-reset passes, one item per double elimination stage", () => {
+    const items = singleMatchItems(run([stage(), stage({ id: "s2", seq: 2 })]));
     expect(failing(items)).toEqual([]);
-    expect(items.length).toBe(4); // posted off, stored off, no gf-reset, the grand final is there
+    expect(items).toHaveLength(2);
   });
 
-  it("each defect reds on its own: the posted body still resets, the product stored it on, a gf-reset was drawn, there is no grand final", () => {
-    const reds: readonly [string, StagePostBody[], ObservedRun, RegExp][] = [
-      ["posted on", posted(true), run([stage()]), /posted bracketReset true/],
-      ["posted nothing", posted(undefined), run([stage()]), /posted bracketReset undefined/],
-      ["stored on", posted(false), run([stage({ config: { bracketReset: true } })]), /stored bracketReset true/],
-      ["stored nothing", posted(false), run([stage({ config: {} })]), /stored bracketReset undefined/],
-      ["a gf-reset drawn", posted(false), run([stage({}, [{ extKey: "gf", isFinal: true }, { extKey: "gf-reset", isFinal: true, status: "void" }])]), /drew 1 gf-reset row/],
-      ["no grand final", posted(false), run([stage({}, [{ extKey: "wb-r0-i0" }])]), /drew 0 grand final/],
-    ];
+  it("a gf-reset row drawn reds, by name, whatever its status (a void reset not owed is still a row the single match must not draw)", () => {
     let seen = 0;
-    for (const [label, body, observed, why] of reds) {
-      const bad = failing(singleMatchItems(body, observed)).join(" | ");
-      expect(bad, label).toMatch(why);
+    for (const status of ["abandoned", "scheduled", "finalized"]) {
+      const bad = failing(singleMatchItems(run([stage({}, [{ extKey: "gf", isFinal: true }, { extKey: "gf-reset", isFinal: true, status }])])));
+      expect(bad.join(" | "), status).toMatch(/drew 1 gf-reset row\(s\), none expected \(RB6-G6\)/);
       seen++;
     }
-    expect(seen).toBe(reds.length);
+    expect(seen).toBe(3);
   });
 
-  it("zero double elimination stages is no pass: the assertion fails on zero items (R25)", () => {
-    expect(singleMatchItems(posted(false), run([stage({ kind: "league" })]))).toEqual([]);
+  it("zero double elimination stages is no pass: no items, which the assertion fails on (R25)", () => {
+    expect(singleMatchItems(run([stage({ kind: "league" })]))).toEqual([]);
+    expect(assertion(SINGLE_MATCH_CHECK, singleMatchItems(run([stage({ kind: "league" })]))).verdict).toBe("fail");
   });
 });
 
 describe("W6B_SINGLE_MATCH through a driver: the script drives the single-match row end to end on the double elimination fake", () => {
+  const sport = "generic";
+  const variant = "win_loss";
+  const spec = { caseId: `${W6B_ROW}|${sport}|${variant}|W6B_SINGLE_MATCH`, row: W6B_ROW, sport, variant, scenario: "W6B_SINGLE_MATCH" as const, canary: false };
+  const runOn = (driver: FakeKnockoutDriver) => SCENARIOS.W6B_SINGLE_MATCH.run({ driver, spec, orgSlug: "o", cfg: resolveSportCfg(sport, variant), tag: "t", denied: [] } satisfies ScenarioContext);
+
   it("runs, posts the setting off, completes the stage, and every assertion it returns passes with items counted (the fake draws no reset, as a product does not with it off)", async () => {
-    const sport = "generic";
-    const variant = "win_loss";
-    const driver = new FakeKnockoutDriver({ doubleElim: true });
-    const spec = { caseId: `${W6B_ROW}|${sport}|${variant}|W6B_SINGLE_MATCH`, row: W6B_ROW, sport, variant, scenario: "W6B_SINGLE_MATCH" as const, canary: false };
-    const ctx: ScenarioContext = { driver, spec, orgSlug: "o", cfg: resolveSportCfg(sport, variant), tag: "t", denied: [] };
-    const out = await SCENARIOS.W6B_SINGLE_MATCH.run(ctx);
+    const out = await runOn(new FakeKnockoutDriver({ doubleElim: true }));
     const own = out.assertions.find((a) => a.id === SINGLE_MATCH_CHECK);
     expect(own, "the scenario returns its own check").toBeDefined();
     expect(own!.verdict).toBe("pass");
-    expect(own!.checked).toBeGreaterThan(0);
+    expect(own!.checked).toBe(1); // one double elimination stage, one fact: no gf-reset
     expect(out.assertions.filter((a) => a.verdict === "fail").map((a) => `${a.id}: ${a.evidence.join("; ")}`)).toEqual([]);
     expect(out.assertions.length).toBeGreaterThan(1);
     const de = out.observed.stages.find((s) => s.kind === "double_elim")!;
     expect(de.config.bracketReset).toBe(false);
     expect(de.complete?.completed).toBe(true);
     expect(de.fixtures.some((f) => f.extKey === "gf-reset")).toBe(false);
+    // the fake serves no places: the places check says so by name and does not fail, and the run is not marked as one that must serve them
+    expect(out.observed.placesServed).toBeUndefined();
+    const finish = out.assertions.find((a) => a.id === "life-reference-bracket-finish")!;
+    expect(finish.verdict).toBe("pass");
+    expect(finish.reason).toMatch(/places not observed on 1 completed double_elim stage\(s\)/);
+  });
+
+  it("a driver that answers the product's own completion event (the HTTP driver) must serve places: the snapshot carries that, and the same run FAILS where the fake only says 'not observed'", async () => {
+    class ServingFake extends FakeKnockoutDriver { readonly servesPlaces = true; }
+    const out = await runOn(new ServingFake({ doubleElim: true }));
+    expect(out.observed.placesServed).toBe(true);
+    const finish = out.assertions.find((a) => a.id === "life-reference-bracket-finish")!;
+    expect(finish.verdict).toBe("fail");
+    expect(finish.evidence.join("\n")).toMatch(/\(double_elim\) places: the completion served no places, and this driver answers the product's own stage_completed event/);
   });
 });
