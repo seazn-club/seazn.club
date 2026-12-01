@@ -350,7 +350,7 @@ beforeEach(() => {
   h.sponsorOverview.mockResolvedValue([{ sponsorId: "s1" }, { sponsorId: null }]);
   h.listReportLinks.mockResolvedValue([{ id: "l1" }, { id: "l2" }]);
   h.reportLinkDefaults.mockResolvedValue({ from: "2026-01-01", to: "2026-12-31", competitionId: null });
-  h.sponsorShowings.mockResolvedValue({ name: "Harbour", deleted: false, timesShown: 2, onScreenMs: 13_000, showingsTotal: 3, showings: [] });
+  h.sponsorShowings.mockResolvedValue({ name: "Harbour", deleted: false, pictures: "shown", timesShown: 2, onScreenMs: 13_000, showingsTotal: 3, showings: [] });
   asMember("owner", true);
 });
 

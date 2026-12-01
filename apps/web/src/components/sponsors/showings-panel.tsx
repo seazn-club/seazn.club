@@ -11,6 +11,10 @@
 // and this panel draws no picture and no picture box (`pictures="withheld"`), with one line saying why so the organiser does not
 // read it as a fault. A key that names nothing of the org's is one quiet line, never the list.
 //
+// OWNER RULING R71 (2026-12-02): proof pictures go only to members who can MANAGE sponsors. The loader decides (`pictures` on
+// the read: it signs nothing for anyone else), and this panel draws the loader's word - a reader who cannot manage sponsors
+// sees every showing's label, time and verdict, with a neutral box where the picture would be.
+//
 // Layout (house console theme; the T7 mock is layout only): the sponsor's tile and name (truncating, the full name in a title,
 // `min-w-0` on its chain) beside its two figures - the Overview row's own. The name's block asks for 15rem before it shrinks
 // (`flex-[1_1_15rem]`), so on a phone the figures WRAP under it instead of squeezing the name to one letter (a `flex-1` block
@@ -77,7 +81,7 @@ export function SponsorShowingsPanel({ data, ui, locale }: { data: SponsorShowin
           frameAlt={(match, kind) =>
             t(ui, kind === "broadcast" ? "sponsors.showings.frameAlt" : "sponsors.showings.frameAltScore", { sponsor: data.name, match })
           }
-          pictures={data.deleted ? "withheld" : "shown"}
+          pictures={data.pictures}
           ui={ui}
           locale={locale}
         />

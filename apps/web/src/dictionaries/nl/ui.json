@@ -871,6 +871,7 @@
   "sponsors.showings.back": "Terug naar overzicht",
   "sponsors.showings.empty": "In deze periode is niets van deze sponsor uitgezonden. Kies een andere periode om de andere vertoningen te zien.",
   "sponsors.showings.deletedNote": "Deze sponsor is verwijderd, dus de vertoningen staan hier zonder hun beelden.",
+  "sponsors.showings.managersOnly": "Beelden zijn zichtbaar voor wie de sponsors beheert",
   "sponsors.showings.notFound": "Deze link opent geen sponsor van je organisatie. Ga terug naar het overzicht en open Vertoningen vanuit de rij van een sponsor.",
   "sponsors.showings.frameAlt": "De uitzending toen de kaart van {sponsor} in beeld kwam: {match}",
   "sponsors.showings.frameAltScore": "De scorebalk toen de kaart van {sponsor} in beeld kwam: {match}",

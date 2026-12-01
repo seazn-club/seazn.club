@@ -11,6 +11,11 @@
 //     days ending with `now`'s day; One competition is every row whose competition SNAPSHOT is it, with no time bound;
 //   - a showing's frame is handed out only as a signed url, never its path (S14); the list is newest first;
 //   - every member may read (R19); another org's auth is the 404 the other readers give (`assertOrg`);
+//   - OWNER RULING R71 (2026-12-02): proof pictures in the hub go ONLY to members who can MANAGE sponsors. The app's existing
+//     permission for that is the sponsor write routes' door, `requireOrgAuth(…, "write")` = the house's EDITOR_ROLES (owner,
+//     admin; lib/types.ts), the same predicate the hub reads as `canEdit` (`isEditorRole`, page-auth.ts). Any other reader -
+//     a viewer, an API key - is handed the showings with label, time and verdict, NO frame signed and no path, and the word
+//     `pictures: "managers"`. The hand table below (`MANAGES_SPONSORS`) is typed from the ruling;
 //   - the sponsor is named by the Overview row's key: a live sponsor's id, a deleted one's `gone-<name its airings kept>`
 //     (R16). A key that names nothing of THIS org's - another org's sponsor, a made-up id, a malformed key - is null, the
 //     same answer for each (no leak);
@@ -22,7 +27,8 @@
 //   the same window as a report link (parity) ......... "equals the token report"
 //   a period change; an empty period ................... "a period change"
 //   another org's auth; a foreign / unknown key ......... "tenancy"
-//   a viewer (R19) ..................................... "R19"
+//   a viewer, an admin, an API key (R19, R71) .......... "R71: who is handed pictures"
+//   a member demoted manager -> viewer, then back (R71) . "R71 sequence"
 //   a sponsor deleted mid-period (R16, R66) ............ "a sponsor deleted mid-period"
 //   an archived sponsor, then unarchived (D15) ......... "an archived sponsor's panel opens like a live one's" (T7 review m1)
 //   a sponsor that never aired ......................... "empty"
@@ -37,8 +43,22 @@
 //   K3 the deleted sponsor read without `sponsor_id is null` -> "a sponsor deleted mid-period ... a live sponsor's rows
 //                                                          under the same name are not its"
 //   K9 the live head check also requires `archived_at is null` (T7 review M9) -> "an archived sponsor's panel ..."
+//   R1 the role check dropped (a live sponsor's frames signed for every reader)   -> both R71 tests
+//   R2 the role check reads "not a viewer" (an API key's null role signs)         -> "R71: who is handed pictures"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
+
+// The R71 sequence drives the REAL page auth (`requireOrgPage`: the membership list, `isEditorRole`) and the REAL role route;
+// only the two cookie reads are stood in for: who is signed in (`getCurrentUser`), and the acting owner (`requireOrgRole`).
+const session = vi.hoisted(() => ({ user: null as null | User }));
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  return {
+    ...actual,
+    getCurrentUser: vi.fn(async () => session.user),
+    requireOrgRole: vi.fn(async () => ({ user: session.user, role: "owner" as const })),
+  };
+});
 
 const signs = vi.hoisted(() => ({ calls: [] as { orgId: string; path: string; ttl: number }[] }));
 vi.mock("@/lib/supabase-storage", async (importOriginal) => {
@@ -58,7 +78,10 @@ import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { seedOrg } from "@/server/usecases/__tests__/_seed";
+import { EDITOR_ROLES, ORG_ROLES, type OrgRole, type User } from "@/lib/types";
+import { requireOrgPage } from "@/server/page-auth";
+import { POST as setMemberRole } from "@/app/api/orgs/[id]/members/[userId]/role/route";
+import { makeUser, seedOrg } from "@/server/usecases/__tests__/_seed";
 import { startedCricketDivisionWithFixture, startedDivisionWithFixture } from "@/server/usecases/__tests__/_rig";
 import { archiveSponsor, deleteSponsor, unarchiveSponsor } from "@/server/usecases/sponsors";
 import { rigTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
@@ -299,7 +322,7 @@ describe.skipIf(!HAS_DB)("T7: a period change, and an empty period", () => {
     expect(july.showingsTotal, "the July rows are in the last 30 days of 15 July").toBe(10);
     signs.calls = [];
     const september = must(await sponsorShowings(r.auth, r.auth.orgId, r.sponsorId, LAST_30, at("2026-09-01T12:00:00.000Z")));
-    expect(september).toEqual({ name: SPONSOR, deleted: false, timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] });
+    expect(september).toEqual({ name: SPONSOR, deleted: false, pictures: "shown", timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] });
     expect(signs.calls, "nothing to sign").toEqual([]);
     // The same sponsor, This year at September: the July rows again (the period, not the sponsor, emptied the list).
     expect(must(await sponsorShowings(r.auth, r.auth.orgId, r.sponsorId, THIS_YEAR, at("2026-09-01T12:00:00.000Z"))).showingsTotal).toBe(10);
@@ -340,15 +363,130 @@ describe.skipIf(!HAS_DB)("T7: tenancy - another org's auth, and keys that name n
   });
 });
 
-describe.skipIf(!HAS_DB)("T7: R19 - a viewer reads it", () => {
-  it("a viewer reads what the owner reads", async () => {
+/** R71, typed from the ruling: who can MANAGE sponsors - and so is handed proof pictures in the hub. */
+const MANAGES_SPONSORS: Record<OrgRole, boolean> = { owner: true, admin: true, viewer: false };
+
+/** A read's picture traffic, searched in the WHOLE payload: every stored path of the sponsor, and every mark of a signed url
+ *  (counted, so a search over nothing is a red). */
+function pictureTraffic(read: SponsorShowings, storedPaths: readonly string[]): { paths: number; signedMarks: number; framed: number; searched: number } {
+  const payload = JSON.stringify(read);
+  let paths = 0;
+  let signedMarks = 0;
+  let searched = 0;
+  for (const p of storedPaths) {
+    paths += payload.split(p).length - 1;
+    searched++;
+  }
+  for (const needle of ["storage.test/signed", "sig=", "https://"]) {
+    signedMarks += payload.split(needle).length - 1;
+    searched++;
+  }
+  expect(searched, "anti-vacuity: every path and mark searched").toBe(storedPaths.length + 3);
+  return { paths, signedMarks, framed: read.showings.filter((s) => s.frameUrl !== null).length, searched };
+}
+
+/** The sponsor's stored pictures, as the credited view carries them (premise: the read has something to withhold). */
+async function storedPathsOf(orgId: string, sponsorId: string): Promise<string[]> {
+  const rows = await sql<{ frame_path: string }[]>`
+    select frame_path from sponsor_airings_credited where org_id = ${orgId} and sponsor_id = ${sponsorId} and frame_path is not null`;
+  return rows.map((x) => x.frame_path);
+}
+
+// Owner ruling R71 (2026-12-02), enforced by the LOADER: a reader who cannot manage sponsors is handed every showing with its
+// label, time and verdict, and NO picture - nothing signed for them, no path, no url - and the word `managers` for the panel.
+// R19 still holds: every member reads the panel (never refused), the figures included.
+describe.skipIf(!HAS_DB)("R71: who is handed pictures - only a member who can manage sponsors", () => {
+  it("the hand table is every org role, and it is the house's write role set (what the sponsor write routes admit)", () => {
+    expect(Object.keys(MANAGES_SPONSORS).sort(), "a new role owes a decision here").toEqual([...ORG_ROLES].sort());
+    let checked = 0;
+    for (const role of ORG_ROLES) {
+      expect(MANAGES_SPONSORS[role], role).toBe((EDITOR_ROLES as readonly string[]).includes(role));
+      checked++;
+    }
+    expect(checked).toBe(ORG_ROLES.length);
+  });
+
+  it("owner and admin: signed pictures; a viewer and an API key: the same showings and figures, 0 signed urls, 0 paths, nothing signed (every org role + a key, counted)", async () => {
     const r = await rig();
+    const stored = await storedPathsOf(r.auth.orgId, r.sponsorId);
+    expect(stored.length, "premise: the view carries the sponsor's stored pictures (A and B on each sport)").toBe(4);
     const owner = must(await sponsorShowings(r.auth, r.auth.orgId, r.sponsorId, THIS_YEAR, NOW));
-    const viewer: AuthCtx = { ...r.auth, role: "viewer" };
-    const asViewer = must(await sponsorShowings(viewer, r.auth.orgId, r.sponsorId, THIS_YEAR, NOW));
-    expect(asViewer.showings.length, "anti-vacuity").toBe(10);
-    expect(asViewer.showings.map(shape)).toEqual(owner.showings.map(shape));
-    expect({ ...asViewer, showings: [] }).toEqual({ ...owner, showings: [] });
+    const readers: [string, AuthCtx, boolean][] = [
+      ...ORG_ROLES.map((role): [string, AuthCtx, boolean] => [role, { ...r.auth, role }, MANAGES_SPONSORS[role]]),
+      ["an API key", { orgId: r.auth.orgId, via: "api_key", userId: null, role: null, keyId: randomUUID(), keyScopes: ["read", "write"] }, false],
+    ];
+    let checked = 0;
+    for (const [who, auth, manages] of readers) {
+      signs.calls = [];
+      const read = must(await sponsorShowings(auth, r.auth.orgId, r.sponsorId, THIS_YEAR, NOW));
+      // R19: every reader gets every showing, its label, time and verdict, and the figures.
+      expect(read.showings.length, `${who}: anti-vacuity`).toBe(10);
+      expect(read.showings.map((s) => ({ ...shape(s), framed: undefined })), who).toEqual(owner.showings.map((s) => ({ ...shape(s), framed: undefined })));
+      expect([read.name, read.deleted, read.timesShown, read.onScreenMs, read.showingsTotal], who)
+        .toEqual([owner.name, owner.deleted, owner.timesShown, owner.onScreenMs, owner.showingsTotal]);
+      const traffic = pictureTraffic(read, stored);
+      if (manages) {
+        expect(read.pictures, who).toBe("shown");
+        expect(traffic.framed, `${who}: the stored pictures, signed`).toBe(4);
+        expect(signs.calls.length, `${who}: four frames signed`).toBe(4);
+        expect(traffic.paths, `${who}: never the path itself`).toBe(0);
+      } else {
+        expect(read.pictures, who).toBe("managers");
+        expect(traffic, `${who}: no picture in the payload`).toEqual({ paths: 0, signedMarks: 0, framed: 0, searched: stored.length + 3 });
+        expect(signs.calls, `${who}: nothing signed for them`).toEqual([]);
+      }
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every org role and a key").toBe(ORG_ROLES.length + 1);
+    expect(readers.filter(([, , m]) => m).length, "both sides were read").toBe(2);
+  });
+});
+
+describe.skipIf(!HAS_DB)("R71 sequence: a member's role changes between two reads", () => {
+  it("manager -> viewer: the next read signs nothing; viewer -> manager: the read after signs again (the real page auth, the real role route)", async () => {
+    const r = await rig();
+    const stored = await storedPathsOf(r.auth.orgId, r.sponsorId);
+    expect(stored.length, "premise").toBe(4);
+    const member = await makeUser("member");
+    await sql`insert into org_members (org_id, user_id, role) values (${r.auth.orgId}, ${member.id}, 'admin')`;
+    const [org] = await sql<{ slug: string }[]>`select slug from organizations where id = ${r.auth.orgId}`;
+    session.user = { id: member.id, display_name: "member", email: member.email, avatar_url: null, timezone: null, locale: null } satisfies User;
+    try {
+      /** One page visit: the hub page's own auth, then its one read. */
+      const visit = async () => {
+        const page = await requireOrgPage(org!.slug);
+        signs.calls = [];
+        const read = must(await sponsorShowings(page.auth, page.auth.orgId, r.sponsorId, THIS_YEAR, NOW));
+        return { role: page.auth.role, canEdit: page.canEdit, read, signed: signs.calls.length, traffic: pictureTraffic(read, stored) };
+      };
+      const setRole = async (role: "admin" | "viewer") => {
+        const res = await setMemberRole(
+          new Request(`http://localhost/api/orgs/${r.auth.orgId}/members/${member.id}/role`, {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role }),
+          }),
+          { params: Promise.resolve({ id: r.auth.orgId, userId: member.id }) },
+        );
+        expect(res.status, `the role route set ${role}`).toBe(200);
+      };
+
+      const steps: [string, "admin" | "viewer" | null, boolean][] = [["an admin", null, true], ["demoted to viewer", "viewer", false], ["promoted back to admin", "admin", true]];
+      let checked = 0;
+      for (const [step, change, manages] of steps) {
+        if (change !== null) await setRole(change);
+        const v = await visit();
+        expect([v.role, v.canEdit], `${step}: the page's own auth`).toEqual([manages ? "admin" : "viewer", manages]);
+        expect(v.read.showings.length, `${step}: every showing listed`).toBe(10);
+        if (manages) {
+          expect([v.read.pictures, v.traffic.framed, v.signed, v.traffic.paths], step).toEqual(["shown", 4, 4, 0]);
+        } else {
+          expect([v.read.pictures, v.traffic.framed, v.signed, v.traffic.paths, v.traffic.signedMarks], step).toEqual(["managers", 0, 0, 0, 0]);
+        }
+        checked++;
+      }
+      expect(checked).toBe(3);
+    } finally {
+      session.user = null;
+    }
   });
 });
 
@@ -372,6 +510,7 @@ describe.skipIf(!HAS_DB)("T7: a sponsor deleted mid-period (R16) - its showings 
     const after = must(await sponsorShowings(r.auth, r.auth.orgId, key, THIS_YEAR, NOW));
     expect(after.name).toBe(SPONSOR);
     expect(after.deleted).toBe(true);
+    expect(after.pictures, "R66: the loader's word for the panel").toBe("withheld");
     // The same showings and figures as before the delete: label and time kept, verdicts kept.
     expect(after.showings.map((s) => ({ ...shape(s), framed: undefined }))).toEqual(before.showings.map((s) => ({ ...shape(s), framed: undefined })));
     expect([after.timesShown, after.onScreenMs, after.showingsTotal]).toEqual([before.timesShown, before.onScreenMs, before.showingsTotal]);
@@ -456,7 +595,7 @@ describe.skipIf(!HAS_DB)("T7: empty - a sponsor that never aired", () => {
     const quiet = await sponsorRow(auth.orgId, "Quayside Print Shop");
     for (const p of [THIS_YEAR, LAST_30]) {
       expect(await sponsorShowings(auth, auth.orgId, quiet, p, NOW), p.kind)
-        .toEqual({ name: "Quayside Print Shop", deleted: false, timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] });
+        .toEqual({ name: "Quayside Print Shop", deleted: false, pictures: "shown", timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] });
     }
     expect(signs.calls).toEqual([]);
   });

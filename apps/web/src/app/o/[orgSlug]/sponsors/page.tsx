@@ -247,7 +247,8 @@ export default async function SponsorsHubPage({
     const now = new Date();
     // `?showings=<row key>` (web plan T7, owner pick R69 A): that sponsor's Showings panel, in this tab, for this period. The ONE
     // read it needs is `sponsorShowings` (null for a key naming nothing of this org's: the panel's not-found line); the list's
-    // reads are not made - the panel shows none of them. Every member opens it (R19), as every member reads the Overview.
+    // reads are not made - the panel shows none of them. Every member opens it (R19), as every member reads the Overview; the
+    // pictures are the loader's to give, from this page's own auth, and it gives them only to a sponsor manager (R71).
     const showingsKey = resolveShowingsParam(rawShowings);
     if (showingsKey !== null) {
       const showings = await sponsorShowings(page.auth, active.id, showingsKey, period, now);

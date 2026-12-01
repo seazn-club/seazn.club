@@ -22,6 +22,8 @@
 // Expected figures are T3's rule table worked by hand: timesShown 2 (A and C), on screen 6 + 5 = 11 s, three cards listed.
 // Web plan T7: then the signed-in ORGANISER opens the same showings in the hub (the Overview row's Showings link), sees the
 // same verdict labels, picks another period inside the panel (it stays open) and goes Back (the period kept).
+// Owner ruling R71: a VIEWER of the org opens the same panel and sees every showing, with the neutral managers-only box in
+// place of each picture (no picture, no "No picture" claim).
 // T7 review m4: the sponsor is then DELETED while its panel is open; the next read says the link opens nothing, and the
 // Overview's deleted row opens owner ruling R66's state (the same labels, the deleted note, no picture and no picture box).
 // Copy is read from the dictionary the page renders from, never retyped.
@@ -273,6 +275,45 @@ test("a phone's three showings and their proofs reach the sponsor's report: prov
     };
     await sameLabels("the panel");
     await expectNoHorizontalScroll(page);
+    // The owner manages sponsors (R71): their cards hold the pictures (or, on CI's stub storage, the report's placeholder),
+    // never the managers-only box.
+    await expect(panel.getByTestId("report-frame-managers"), "R71: an owner's panel has no managers-only box").toHaveCount(0);
+
+    // OWNER RULING R71: A VIEWER of the org opens the same panel - every showing with its label, time and verdict - and in
+    // place of each picture the neutral managers-only box: the loader signed nothing for them (the DB half, counted:
+    // server/sponsors/__tests__/report-showings.test.ts "R71"). No picture and no "No picture" claim.
+    const viewerEmail = `delivered+airtime-viewer-${rig.tag}@resend.dev`;
+    await withDb(async (sql) => {
+      const [{ id }] = await sql<{ id: string }[]>`
+        insert into users (email, display_name, email_verified) values (${viewerEmail}, ${"Airtime Viewer " + rig.tag}, true) returning id`;
+      await sql`insert into org_members (org_id, user_id, role) values (${rig.orgId}, ${id}, 'viewer')`;
+    });
+    const viewerCtx = await browser.newContext({ storageState: EMPTY_JAR, viewport: { width: 1280, height: 900 } });
+    try {
+      const viewer = await viewerCtx.newPage();
+      await signInAs(viewer, viewerEmail);
+      await viewer.goto(`${hub}?tab=overview&period=last_30_days&showings=${sponsorId}`);
+      const viewerPanel = viewer.getByTestId("sponsor-showings");
+      await expect(viewerPanel, "R19: a viewer opens the panel").toBeVisible();
+      await expect(viewer.getByTestId("sponsor-showings-onscreen"), "the figures are every member's").toHaveText(fmtOnScreen("en", 11 * SEC));
+      const viewerCards = viewerPanel.getByTestId("report-showing");
+      await expect(viewerCards).toHaveCount(3);
+      let seen = 0;
+      for (const [i, [verdict, msg]] of want.entries()) {
+        const line = viewerCards.nth(i).getByTestId("report-verdict");
+        await expect(line, `the viewer's card ${i + 1}`).toHaveAttribute("data-verdict", verdict);
+        await expect(line, `the viewer's card ${i + 1}`).toHaveText(ui(msg));
+        await expect(viewerCards.nth(i).getByTestId("report-frame-managers"), `the viewer's card ${i + 1}`).toHaveText(ui("sponsors.showings.managersOnly"));
+        seen++;
+      }
+      expect(seen).toBe(3);
+      await expect(viewerPanel.locator("img"), "R71: no picture for a viewer").toHaveCount(0);
+      await expect(viewerPanel.getByTestId("report-frame-missing"), "R71: never the no-picture claim").toHaveCount(0);
+      await expect(viewerPanel.getByTestId("report-frame-managers")).toHaveCount(3);
+      await expectNoHorizontalScroll(viewer);
+    } finally {
+      await viewerCtx.close();
+    }
 
     // A period picked INSIDE the panel keeps the sponsor.
     await page.getByTestId("sponsor-overview-period").selectOption("this_year");

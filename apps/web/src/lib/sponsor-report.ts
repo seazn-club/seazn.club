@@ -155,6 +155,14 @@ export interface SponsorReportShowing {
   watchUrl: string | null;
 }
 
+/** What a showings list does with its pictures, as the SERVER decided for this reader:
+ *  - `shown`: each showing's signed picture, or the placeholder box when it has none (a sponsor's report; a sponsor manager);
+ *  - `withheld`: no picture and no box - owner ruling R66, a DELETED sponsor's showings carry label and time only;
+ *  - `managers`: owner ruling R71 (2026-12-02), proof pictures in the hub go only to members who can manage sponsors. Nothing
+ *    was signed for this reader; each card holds a neutral box saying who sees pictures (never "no picture", which would
+ *    claim the showing has none). */
+export type ShowingPictures = "shown" | "withheld" | "managers";
+
 /** One sponsor's showings for the organiser's Showings panel (sponsor airtime, web plan T7; owner pick R69 A):
  *  `server/sponsors/report.ts` `sponsorShowings` builds it, over the period on screen, by the report's own read. */
 export interface SponsorShowings {
@@ -163,6 +171,9 @@ export interface SponsorShowings {
   /** A DELETED sponsor (R16), read by the name its airings kept. Owner ruling R66: its showings carry their label and time
    *  only - no frame is signed (every `frameUrl` is null) and the panel draws no picture box. */
   deleted: boolean;
+  /** What the panel does with pictures, decided by the loader for THIS reader (R66, R71): `shown` only when the sponsor is
+   *  not deleted AND the reader can manage sponsors; otherwise no frame was signed and every `frameUrl` is null. */
+  pictures: ShowingPictures;
   /** The period's counted showings and their credited time: the Overview row's two figures. */
   timesShown: number;
   onScreenMs: number;

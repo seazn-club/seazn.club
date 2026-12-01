@@ -7,12 +7,20 @@
 //     sponsor report's "your card";
 //   - R66 (privacy pick (b)): a deleted sponsor's showings are label and time only - no picture and no picture box, even if a
 //     url were handed in - and one line says why, so the organiser does not read it as a fault;
-//   - a key that names nothing is its own quiet state, never the list.
+//   - a key that names nothing is its own quiet state, never the list;
+//   - R71 (2026-12-02): a reader who cannot manage sponsors is handed no picture (`pictures: "managers"`, the loader's word):
+//     every card keeps its label, time and verdict, and holds a NEUTRAL box saying who sees pictures - never "No picture",
+//     which would claim the showing has none - and no picture even if a url were handed in;
+//   - R73 (2026-12-02): an on-air showing in the panel reads only "Still being counted", then its verdict once closed.
 // Copy is the dictionary's (`t(ui, key)`), never retyped; every locale is drawn.
 //
 // Killers (T7):
 //   P1 a deleted sponsor's card draws its picture box   -> "R66: a deleted sponsor ... no picture box"
 //   P2 the organiser's empty line is the report's        -> "empty: the organiser's own line"
+// Killers (R71/R73):
+//   V1 the card ignores `managers` (draws the picture)   -> "R71: a reader who cannot manage sponsors ..."
+//   V2 the managers box says the report's "No picture"   -> "R71: a reader who cannot manage sponsors ..."
+//   V3 the open rule dropped                             -> "R73: an on-air showing in the panel ..."
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getDictionary, t } from "@/lib/i18n";
@@ -46,6 +54,7 @@ const showing = (over: Partial<SponsorReportShowing> = {}): SponsorReportShowing
 const LIVE: SponsorShowings = {
   name: LONG_NAME,
   deleted: false,
+  pictures: "shown",
   timesShown: 2,
   onScreenMs: 13_000,
   showingsTotal: 3,
@@ -115,7 +124,7 @@ describe("a live sponsor: the report's cards, in the organiser's words", () => {
 });
 
 describe("R66: a deleted sponsor - label and time only", () => {
-  const GONE: SponsorShowings = { ...LIVE, name: "Ashgrove Dental", deleted: true };
+  const GONE: SponsorShowings = { ...LIVE, name: "Ashgrove Dental", deleted: true, pictures: "withheld" };
 
   it("no picture and no picture box on any card - even if a url were handed in - while every card keeps its time, verdict and date; one line says why (counted)", () => {
     const html = draw(GONE);
@@ -130,6 +139,69 @@ describe("R66: a deleted sponsor - label and time only", () => {
     expect(html).toContain(esc(t(en, "sponsors.overview.deleted")));
     // The positive pair: the same showings for a live sponsor carry their pictures.
     expect(count(draw(LIVE), "<img ")).toBe(2);
+  });
+});
+
+// Owner ruling R71 (2026-12-02): proof pictures in the hub go ONLY to members who can manage sponsors. The server decides
+// (`sponsorShowings` signs nothing for anyone else and says `pictures: "managers"`; report-showings.test.ts drives it); the
+// panel draws that word. A url handed in anyway is still not drawn: the card trusts the word, not the field.
+describe("R71: a reader who cannot manage sponsors - every showing, no picture, a neutral box", () => {
+  const VIEWER: SponsorShowings = { ...LIVE, pictures: "managers" };
+  const MANAGERS = "sponsors.showings.managersOnly";
+
+  it("every card keeps its label, time, verdict and date, and holds the neutral box in place of the picture - never a picture, never 'No picture' (counted)", () => {
+    const html = draw(VIEWER);
+    const cards = count(html, 'data-testid="report-showing"');
+    expect(cards, "anti-vacuity: the cards are drawn").toBe(VIEWER.showings.length);
+    expect(count(html, "<img "), "no picture, though urls were handed in").toBe(0);
+    expect(count(html, 'data-testid="report-frame-managers"'), "one neutral box per card").toBe(cards);
+    expect(count(html, esc(t(en, MANAGERS))), "the box says who sees pictures, once per card").toBe(cards);
+    // Neutral: it never says the showing HAS no picture, nor that one cannot be shown.
+    expect(html).not.toContain(esc(t(en, "sponsorReport.frame.missing")));
+    expect(html).not.toContain(esc(t(en, "sponsorReport.frame.unavailable")));
+    expect(count(html, 'data-testid="report-frame-missing"')).toBe(0);
+    expect(t(en, MANAGERS), "premise: the neutral words are not the no-picture words").not.toBe(t(en, "sponsorReport.frame.missing"));
+    // Label, time, verdict and date kept.
+    expect(count(html, 'data-testid="report-verdict"'), "the verdicts stay").toBe(2);
+    expect(count(html, "<time "), "the dates stay").toBe(cards);
+    expect(html).toContain(esc(t(en, "sponsorReport.showing.onScreen", { duration: fmtOnScreen("en", 5_000) })));
+    expect(html).toContain(esc(matchLabel(en, VIEWER.showings[0]!.match)));
+    // Not the deleted sponsor's state: no deleted note, no chip.
+    expect(html).not.toContain('data-testid="sponsor-showings-withheld"');
+    expect(html).not.toContain(esc(t(en, "sponsors.overview.deleted")));
+    // The positive pair: a manager's read of the same showings draws its pictures and no neutral box.
+    const manager = draw(LIVE);
+    expect(count(manager, "<img ")).toBe(2);
+    expect(count(manager, 'data-testid="report-frame-managers"')).toBe(0);
+  });
+
+  it("a deleted sponsor read by such a reader stays R66's state: no picture and no box at all", () => {
+    const html = draw({ ...VIEWER, deleted: true, pictures: "withheld" });
+    expect(count(html, 'data-testid="report-showing"')).toBe(3);
+    expect(count(html, "<img ")).toBe(0);
+    expect(count(html, 'data-testid="report-frame-managers"')).toBe(0);
+    expect(count(html, 'data-testid="report-frame-missing"')).toBe(0);
+    expect(html).toContain(esc(t(en, "sponsors.showings.deletedNote")));
+  });
+});
+
+// Owner ruling R73 (2026-12-02): the panel draws the report's own card, so an on-air showing reads only "Still being counted"
+// here too - no verdict line - and the same showing says its verdict once it closes.
+describe("R73: an on-air showing in the panel", () => {
+  it("reads only Still being counted, with no verdict line; the same showing closed says its verdict (3 phone verdicts x 2 states, counted)", () => {
+    const open = esc(t(en, "sponsorReport.showing.open"));
+    let checked = 0;
+    for (const verdict of ["proven", "unproven", "not_in_video"] as const) {
+      const id = crypto.randomUUID();
+      const onAir = draw({ ...LIVE, showings: [showing({ airingId: id, verdict, onScreenMs: null, frameUrl: null })] });
+      expect(onAir, `${verdict} open`).toContain(open);
+      expect(count(onAir, 'data-testid="report-verdict"'), `${verdict} open: no verdict line`).toBe(0);
+      const closed = draw({ ...LIVE, showings: [showing({ airingId: id, verdict, onScreenMs: 5_000, frameUrl: null })] });
+      expect(closed, `${verdict} closed`).not.toContain(open);
+      expect(closed, `${verdict} closed: its verdict`).toMatch(new RegExp(`data-testid="report-verdict" data-verdict="${verdict}"`));
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 });
 
@@ -153,14 +225,18 @@ describe("empty and not found", () => {
 });
 
 describe("every locale", () => {
-  it("draws every state in its own words - no key left raw, no English in another locale's organiser lines (4 locales x 4 states, counted)", async () => {
+  it("draws every state in its own words - no key left raw, no English in another locale's organiser lines (4 locales x 5 states, counted)", async () => {
     const states: [string, SponsorShowings | null][] = [
       ["live", LIVE],
-      ["deleted", { ...LIVE, deleted: true }],
+      ["deleted", { ...LIVE, deleted: true, pictures: "withheld" }],
+      ["managers only (R71)", { ...LIVE, pictures: "managers" }],
       ["empty", { ...LIVE, timesShown: 0, onScreenMs: 0, showingsTotal: 0, showings: [] }],
       ["not found", null],
     ];
-    const OWN = ["sponsors.showings.empty", "sponsors.showings.deletedNote", "sponsors.showings.notFound", "sponsors.showings.frameAlt", "sponsors.showings.frameAltScore"] as const;
+    const OWN = [
+      "sponsors.showings.empty", "sponsors.showings.deletedNote", "sponsors.showings.notFound", "sponsors.showings.frameAlt", "sponsors.showings.frameAltScore",
+      "sponsors.showings.managersOnly",
+    ] as const;
     let checked = 0;
     for (const locale of LOCALES) {
       const ui = await getDictionary(locale, "ui");

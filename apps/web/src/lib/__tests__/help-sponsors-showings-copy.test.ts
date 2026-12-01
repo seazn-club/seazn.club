@@ -1,7 +1,7 @@
 // Truth-in-copy for the Sponsors hub help page's Showings section (sharing/sponsors-hub.md, "## Showings"; sponsor airtime web
 // plan T9 Step 1). The hub's Overview gained a Showings link on every row and an in-hub panel (T7, owner pick R69 A), so the
 // page names what the panel draws: the link, Back, the period picker, the two figures, the list's heading, an open showing's
-// line, the no-picture line and a deleted sponsor's note (R66). Every one is a dictionary string the panel or the report's
+// line, the no-picture line, a deleted sponsor's note (R66) and the box a reader who cannot manage sponsors sees (R71). Every one is a dictionary string the panel or the report's
 // shared card draws (showings-panel.tsx, overview-tab.tsx, report-view.tsx), so a reworded label would leave the page wrong
 // behind a green suite. The expected words are the English dictionary's own, never typed here.
 // Sport: not applicable (the hub reads no sport).
@@ -22,6 +22,7 @@ const LABEL_KEYS = [
   "sponsorReport.showing.open", // an open showing's line (report-view.tsx)
   "sponsorReport.frame.missing", // a showing with no picture
   "sponsors.showings.deletedNote", // a deleted sponsor (R66)
+  "sponsors.showings.managersOnly", // a reader who cannot manage sponsors (R71)
 ] as const;
 
 /** The section, from its heading to the next one. */

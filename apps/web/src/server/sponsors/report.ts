@@ -43,7 +43,7 @@ import "server-only";
 import type postgres from "postgres";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { mayHoldBearerCredential } from "@/lib/types";
+import { isEditorRole, mayHoldBearerCredential } from "@/lib/types";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { SIGNED_READ_MAX_TTL_SEC, signedReadUrls } from "@/lib/supabase-storage";
 import { assertUuid, isUuid, type AuthCtx } from "@/server/api-v1/auth";
@@ -67,6 +67,7 @@ import {
   type SponsorOverviewRow,
   type SponsorPeriod,
   type SponsorReport,
+  type ShowingPictures,
   type SponsorReportShowing,
   type SponsorShowings,
 } from "@/lib/sponsor-report";
@@ -449,6 +450,14 @@ export async function sponsorReport(token: string, now: Date): Promise<SponsorRe
   };
 }
 
+/** R71: may this reader see proof pictures in the hub - can they MANAGE sponsors? The app's existing permission for that, not
+ *  a new one: the sponsor write routes admit `requireOrgAuth(…, "write")` (api-v1/auth.ts), whose session roles are the
+ *  house's editor roles, and the hub offers its sponsor-managing tabs and controls to the same set (`canEdit` =
+ *  `isEditorRole`, page-auth.ts). An API key resolves `role: null` and is not one. */
+function managesSponsors(auth: AuthCtx): boolean {
+  return isEditorRole(auth.role);
+}
+
 /** The sponsor an Overview row's key names (`overviewRowKey`): a live one by its id, a deleted one by the name its airings
  *  kept; null for a key that is neither (no statement is spent on it). A deleted name - even an empty one - is answered by the
  *  head check in `sponsorShowings` (some airing of the org still carries it), the one guard for every name. */
@@ -469,7 +478,10 @@ function showingsSponsorOf(key: string): ShowingsScope["sponsor"] | null {
  *
  * Every member may read it (R19, as the Overview). OWNER RULING R66 (privacy pick (b)): a DELETED sponsor's showings carry
  * label and time only - no frame of it is signed, so "deleting the sponsor ... its stills are no longer shown to anyone"
- * stays true; a live sponsor's frames are signed as the report signs them.
+ * stays true. OWNER RULING R71 (2026-12-02): a live sponsor's frames are signed, as the report signs them, ONLY for a reader
+ * who can manage sponsors (`managesSponsors`); anyone else - a viewer, an API key - reads the same showings and figures with
+ * no frame signed, and `pictures: "managers"` tells the panel why. Decided here, from the caller's own auth, so no page or
+ * component can hand a picture to a reader the loader did not sign it for.
  */
 export async function sponsorShowings(
   auth: AuthCtx,
@@ -500,12 +512,15 @@ export async function sponsorShowings(
   });
   if (read === null) return null;
   const deleted = !("id" in sponsor);
+  const pictures: ShowingPictures = deleted ? "withheld" : managesSponsors(auth) ? "shown" : "managers";
   return {
     name: read.name,
     deleted,
+    pictures,
     timesShown: read.showings.shown,
     onScreenMs: Math.round(read.showings.onMs),
     showingsTotal: read.showings.total,
-    showings: await presentShowings(orgId, read.showings, deleted ? "withhold" : "sign"),
+    // Signed ONLY for a manager's read of a live sponsor: for anyone else nothing is signed, so no url and no path leaves.
+    showings: await presentShowings(orgId, read.showings, pictures === "shown" ? "sign" : "withhold"),
   };
 }

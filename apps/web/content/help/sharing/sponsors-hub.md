@@ -37,7 +37,7 @@ Every row on **Overview** has **Showings**. It opens that sponsor's showings for
 
 Pick another **Period** and the sponsor stays open. **Back to Overview** returns to the list for the same period.
 
-Every member sees **Showings**, a Viewer too. A deleted sponsor's row has it as well, and its showings come without pictures: **This sponsor was deleted, so its showings are listed without their pictures.**
+Every member sees **Showings**, a Viewer too, but only an owner or admin sees the pictures. A Viewer sees each showing's match, time and day, with **Pictures are visible to sponsor managers** in place of the picture. A deleted sponsor's row has **Showings** as well, and its showings come without pictures for everyone: **This sponsor was deleted, so its showings are listed without their pictures.**
 
 ## Share report
 

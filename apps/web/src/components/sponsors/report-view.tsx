@@ -16,13 +16,15 @@
 //
 // The showings list is ONE component (`SponsorShowingsList`, web plan T7): this report draws it, and so does the organiser's
 // Showings panel in the hub (components/sponsors/showings-panel.tsx; owner pick R69 A), each in its own words (the empty line,
-// the picture's alt text) - and the panel withholds a deleted sponsor's pictures (owner ruling R66: no picture, no box).
+// the picture's alt text) - and the panel withholds a deleted sponsor's pictures (owner ruling R66: no picture, no box), and
+// every picture from a reader who cannot manage sponsors (owner ruling R71: a neutral box saying who sees pictures). The
+// SERVER decides both (`sponsorShowings` signs nothing then); the list draws its word (`ShowingPictures`).
 import type { CSSProperties, ReactNode } from "react";
 import { CircleCheck, CircleMinus, EyeOff, type LucideIcon } from "lucide-react";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
 import { fmtNumber } from "@/lib/format";
-import { fmtOnScreen, type AiringVerdict, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
+import { fmtOnScreen, type AiringVerdict, type ShowingPictures, type SponsorReport, type SponsorReportShowing } from "@/lib/sponsor-report";
 // The public day as the invoice prints it: English day-month-year ("2 Jun 2026"), never bare `en`'s US order (final re-review N3).
 import { invoiceDay } from "@/lib/sponsor-invoice";
 import { PrintButton } from "@/components/print-button";
@@ -123,9 +125,10 @@ export function sponsorInitials(name: string): string {
 /** A picture's alt text from its match label and what it is (`frameKindOf`), in the reader's own words. */
 export type FrameAlt = (match: string, kind: FrameKind) => string;
 
-/** Whether a list draws its showings' pictures: `shown` (a picture, or the placeholder box when there is none) or `withheld`
- *  (no picture and no box: owner ruling R66, a deleted sponsor's showings in the hub carry label and time only). */
-export type ShowingPictures = "shown" | "withheld";
+/** The box a card draws in place of its picture, its own pattern for both states: the report's placeholder (a picture that
+ *  cannot be shown, or none) and R71's neutral box for a reader who cannot manage sponsors. */
+const FRAME_BOX =
+  "grid aspect-video w-full place-items-center bg-accent-soft bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(124_58_237/0.06)_10px_20px)] px-4 text-center text-xs text-ink-muted";
 
 function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowing; ui: Dict; locale: Locale; pictures: ShowingPictures; frameAlt: FrameAlt }) {
   const match = matchLabel(ui, s.match);
@@ -134,7 +137,13 @@ function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowin
   return (
     <li data-testid="report-showing" className="min-w-0 break-inside-avoid">
       <figure className="min-w-0 overflow-hidden rounded-xl border border-accent-line bg-surface print:rounded-md">
-        {pictures === "withheld" ? null : s.frameUrl !== null ? (
+        {pictures === "withheld" ? null : pictures === "managers" ? (
+          // R71: the reader cannot manage sponsors, so nothing was signed for them. Neutral words: who sees pictures, never
+          // whether this showing has one. A url handed in anyway is not drawn.
+          <div data-testid="report-frame-managers" className={FRAME_BOX}>
+            {t(ui, "sponsors.showings.managersOnly")}
+          </div>
+        ) : s.frameUrl !== null ? (
           // eslint-disable-next-line @next/next/no-img-element -- a short-lived SIGNED url to a private bucket: next/image would re-fetch it through the optimiser, which has no rule for it
           <img
             src={s.frameUrl}
@@ -144,10 +153,7 @@ function Showing({ s, ui, locale, pictures, frameAlt }: { s: SponsorReportShowin
             className="block aspect-video w-full bg-court object-cover"
           />
         ) : (
-          <div
-            data-testid="report-frame-missing"
-            className="grid aspect-video w-full place-items-center bg-accent-soft bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(124_58_237/0.06)_10px_20px)] px-4 text-center text-xs text-ink-muted"
-          >
+          <div data-testid="report-frame-missing" className={FRAME_BOX}>
             {t(ui, missingFrameMsg(s))}
           </div>
         )}

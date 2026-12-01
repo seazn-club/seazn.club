@@ -10136,6 +10136,7 @@ export type DictionaryKey =
   | "sponsors.showings.empty"
   | "sponsors.showings.frameAlt"
   | "sponsors.showings.frameAltScore"
+  | "sponsors.showings.managersOnly"
   | "sponsors.showings.notFound"
   | "sponsors.tier.gold"
   | "sponsors.tier.partner"
