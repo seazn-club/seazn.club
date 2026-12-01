@@ -114,6 +114,26 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
     expect(readFileSync(join(HERE, "../scenes.tsx"), "utf8")).not.toContain("cricket-scene-panel");
   });
 
+  it("R14: no scene card draws a Seazn word, mark or watermark — the core's watermark is the one mark (counted 7 frames)", () => {
+    const frames = [
+      startingFrame(START),
+      startingFrame(null),
+      resultFrame(),
+      voidFrame("abandoned", { kind: "no_result" }),
+      endedFrame(),
+      reconnectingFrame("phone"),
+      reconnectingFrame("compositor"),
+    ];
+    for (const frame of frames) {
+      const html = draw(frame);
+      const card = oneByTestId(html, "cricket-scene");
+      expect(card, `${frame.scene.card}: no Seazn word`).not.toMatch(/seazn/i);
+      expect(card, `${frame.scene.card}: no image at all`).not.toContain("<img");
+      expect(html, `${frame.scene.card}: no watermark from the design`).not.toContain("ovl-watermark");
+    }
+    expect(frames.length).toBe(7);
+  });
+
   it("the plate paints in its own box only: the wrapper takes the core's card region and paints nothing, no rule is full-frame", () => {
     const wrapper = CSS.filter((r) => r.selector === ".cx-scene");
     expect(wrapper.length, "the scene wrapper is styled").toBeGreaterThan(0);
