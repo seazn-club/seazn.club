@@ -92,14 +92,19 @@ describe("the shared checks that a picture and a diagram meet", () => {
 });
 
 describe("how-swiss-pairing-works: what the pairing counts", () => {
-  // The app hands the pairer who has met, each player's colours and who has had a bye, and no float history (`SwissHistoryState` in
-  // `server/usecases/stages/swiss-gen.ts`), so the pairing cannot prefer a player who has floated less in an earlier round. The post
-  // may say each group floats as few players as it must; it may not say anyone is picked by how often they floated.
-  it("does not say a floater is chosen by how many floats they have had, and does say the group above is settled first", async () => {
+  // The app hands the pairer the facts of every earlier round (`loadSwissHistory` in `server/usecases/stages/swiss-gen.ts`; engine 11.1
+  // X-SW-32, FIDE C.04.3 Art. 1.4.2-1.4.4, [C14]-[C17]), so the pairing weighs who moved down and who moved up in the PREVIOUS round
+  // and the one before it, and counts a bye and a win without playing as moving down. It does not count how often a player has
+  // moved down over the whole stage: a float three or more rounds back counts for nothing. The post may say the first and not the second.
+  it("says the window is the last two rounds and that a bye is a move down, and does not say anyone is picked by how often they moved down", async () => {
     const out = await render("how-swiss-pairing-works");
     const text = unescape(htmlOf(out)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(text.length, "the post rendered (zero would prove nothing)").toBeGreaterThan(500);
-    expect(text, "a float history the app never sends").not.toMatch(/floated least|least[- ]floated|fewest earlier floats|floated before/i);
+    expect(text, "a float COUNT the pairing no longer reads").not.toMatch(/floated least|least[- ]floated|fewest earlier floats|floated before|moved down least often|moved down fewest|least often/i);
+    expect(text, "the previous round").toMatch(/avoids a player who moved down in the previous round/);
+    expect(text, "the round before it").toMatch(/one who moved down two rounds before/);
+    expect(text, "a bye is a move down").toMatch(/A bye counts as moving down, and so does a win without playing/);
+    expect(text, "an old float counts for nothing").toMatch(/three or more rounds back counts for nothing/);
     expect(text, "the top-down rule is still stated").toMatch(/the group above is settled first/);
   });
 });
