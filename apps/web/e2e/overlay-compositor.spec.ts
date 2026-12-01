@@ -1248,19 +1248,18 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   await expect(page.getByTestId("stream-live-timing"), "a running session keeps its own timing").toHaveText(en("stream.timing.value", { seconds: "1.5" }));
   expect((await sessionModeOf(sid))!.overlay_delay_ms).toBe(1500);
 
-  // 6. PR #989 review m1: the OBS tab's grid stays editable while the score is on air, and says a pick applies to the NEXT stream — read
-  //    from the page's ONE session (the console's provider), the real producer of that fact.
+  // 6. The OBS tab keeps its state preview while the score is on air, and the Phone tab keeps the running session's own style. R81: the
+  //    registry offers one template, so the OBS tab previews it instead of offering a pick, and the "Applies to the next stream" line
+  //    (PR #989 review m1, which described a pick) is not shown; fixture-stream-panel.test.tsx covers that line with two templates.
   await page.getByTestId("stream-tab-obs").click();
-  const obsNote = page.getByTestId("stream-template-picker").getByTestId("stream-template-note");
-  await expect(obsNote).toHaveText(en("stream.template.nextStream"));
+  await expect(page.getByTestId("stream-template-preview"), "on air: the OBS tab previews the one look").toBeVisible();
   await page.getByTestId("stream-tab-phone").click();
   await expect(page.getByTestId("stream-live-template"), "back on the Phone tab: the running session's own style").toHaveText(styleLabel);
-  // The positive pair: once the session has ended, the line goes.
+  // Once the session has ended, the OBS tab still previews it.
   await endNow(page, rig.fixtureId, sid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
   await page.getByTestId("stream-tab-obs").click();
-  await expect(page.getByTestId("stream-template-picker")).toBeVisible();
-  await expect(obsNote, "no session up: no line").toHaveCount(0, { timeout: STREAM_POLL_MS * 3 });
+  await expect(page.getByTestId("stream-template-preview")).toBeVisible();
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1445,7 +1444,7 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
     await expect(control).toHaveCount(1, { timeout: 30_000 });
     await control.click();
     await page.getByTestId("stream-tab-obs").click();
-    const thumb = '[data-testid="stream-template-picker"] [data-testid="stream-template-bug"]';
+    const thumb = '[data-testid="stream-template-preview"] [data-testid="ovl-preview"]';
     await expect(code(page, thumb, "home")).toBeAttached({ timeout: 30_000 });
     const previewed = [(await code(page, thumb, "home").innerText()).trim(), (await code(page, thumb, "away").innerText()).trim()];
     expect(previewed, "the thumbnail's codes are the aired codes").toEqual(aired);

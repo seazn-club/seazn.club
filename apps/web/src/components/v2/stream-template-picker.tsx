@@ -14,6 +14,11 @@
 //    clipping scan has nothing to exempt (AGENTS.md class 23).
 //  - Tap targets: every option is a full card; every segment is 44 px tall on a phone and 36 px from 768 (owner ruling
 //    2026-10-19, "switch heights").
+//  - ONE template is no choice (owner ruling R81, 2026-12-02): the picker is not rendered — no "Score style" title, no radio
+//    group, no lone radio, no "applies to the next stream" note (a pick is all it described). What stays is the PREVIEW the
+//    organiser still needs before going live: the scene toggle and this fixture's one real thumbnail, under their own test
+//    id (`stream-template-preview`), so "preview every state" stays true of the product. Two or more templates are the
+//    picker below, unchanged.
 //  - Keyboard (PR #989 review m6): both radiogroups are ONE tab stop each — the checked radio is tabbable, the rest are
 //    not (roving tabindex) — and the arrow keys move and select within the group, wrapping, as the WAI-ARIA radio group
 //    pattern expects; Home/End jump to the ends.
@@ -93,6 +98,31 @@ function useCellWidth(): [(el: HTMLElement | null) => (() => void) | undefined, 
   return [ref, w];
 }
 
+/** One thumbnail: the real overlay render for this fixture, in a 16:9 cell it measures and fills. Decorative — the option
+ *  it sits in (or the scene toggle beside it) carries the name. */
+function TemplateThumb(p: { scene: SceneId; preview: TemplatePreviewData }) {
+  const [ref, w] = useCellWidth();
+  return (
+    <span
+      ref={ref}
+      aria-hidden
+      className="block w-full overflow-hidden rounded-md"
+      style={{ aspectRatio: "1920 / 1080", background: "linear-gradient(180deg, #3d7a3a, #2e6a2d)" }}
+    >
+      <OverlayPreview
+        sportKey={p.preview.sportKey}
+        scene={p.scene}
+        snapshot={p.preview.snapshot}
+        sides={p.preview.sides}
+        startLabel={p.preview.startLabel}
+        dict={p.preview.dict}
+        decidedTemplates={p.preview.decidedTemplates}
+        frameWidth={w ?? THUMB_FALLBACK_W_PX}
+      />
+    </span>
+  );
+}
+
 function TemplateOption(p: {
   def: OverlayTemplateDef;
   selected: boolean;
@@ -103,7 +133,6 @@ function TemplateOption(p: {
   preview: TemplatePreviewData;
 }) {
   const msg = useMsg();
-  const [ref, w] = useCellWidth();
   return (
     <button
       type="button"
@@ -117,23 +146,7 @@ function TemplateOption(p: {
         p.selected ? "ring-2 ring-purple-600" : "ring-1 ring-purple-100 hover:ring-purple-300"
       }`}
     >
-      <span
-        ref={ref}
-        aria-hidden
-        className="block w-full overflow-hidden rounded-md"
-        style={{ aspectRatio: "1920 / 1080", background: "linear-gradient(180deg, #3d7a3a, #2e6a2d)" }}
-      >
-        <OverlayPreview
-          sportKey={p.preview.sportKey}
-          scene={p.scene}
-          snapshot={p.preview.snapshot}
-          sides={p.preview.sides}
-          startLabel={p.preview.startLabel}
-          dict={p.preview.dict}
-          decidedTemplates={p.preview.decidedTemplates}
-          frameWidth={w ?? THUMB_FALLBACK_W_PX}
-        />
-      </span>
+      <TemplateThumb scene={p.scene} preview={p.preview} />
       <span className="flex min-h-8 min-w-0 items-center gap-2 px-1.5">
         <span
           aria-hidden
@@ -172,6 +185,49 @@ export function StreamTemplatePicker(p: {
   };
   const titleId = `${p.idPrefix}-template-title`;
   const sceneId = `${p.idPrefix}-template-scenes`;
+  const scenes = (
+    <div className={`${p.templates.length > 1 ? "mt-2 " : ""}flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-3`}>
+      <span id={sceneId} className="text-xs text-slate-600">
+        {msg("stream.template.scenes")}
+      </span>
+      <div
+        role="radiogroup"
+        aria-labelledby={sceneId}
+        data-testid="stream-scene-group"
+        onKeyDown={radioGroupKeys(sceneAt, OVERLAY_SCENES.length, (i) => setScene(OVERLAY_SCENES[i]!.id))}
+        className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 md:flex md:w-fit"
+      >
+        {OVERLAY_SCENES.map((s, i) => (
+          <button
+            key={s.id}
+            type="button"
+            role="radio"
+            aria-checked={scene === s.id}
+            tabIndex={i === (sceneAt < 0 ? 0 : sceneAt) ? 0 : -1}
+            data-testid={`stream-scene-${s.id}`}
+            onClick={() => setScene(s.id)}
+            className={`min-h-11 min-w-11 rounded-md px-3 text-xs font-medium leading-tight md:min-h-9 ${
+              scene === s.id ? "bg-white text-purple-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {msg(s.labelKey as MessageKey)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  // R81: a single template is not a choice. Nothing to title, pick or save — only the state preview of the one look.
+  if (p.templates.length < 2) {
+    if (p.templates.length === 0) return null;
+    return (
+      <div data-testid="stream-template-preview" className="min-w-0">
+        {scenes}
+        <div className="mt-3 w-full min-w-0 md:max-w-[280px]">
+          <TemplateThumb scene={scene} preview={p.preview} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div data-testid="stream-template-picker" className="min-w-0">
       <p id={titleId} className="text-sm font-medium text-slate-800">
@@ -182,35 +238,7 @@ export function StreamTemplatePicker(p: {
           {p.note}
         </p>
       )}
-      <div className="mt-2 flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-3">
-        <span id={sceneId} className="text-xs text-slate-600">
-          {msg("stream.template.scenes")}
-        </span>
-        <div
-          role="radiogroup"
-          aria-labelledby={sceneId}
-          data-testid="stream-scene-group"
-          onKeyDown={radioGroupKeys(sceneAt, OVERLAY_SCENES.length, (i) => setScene(OVERLAY_SCENES[i]!.id))}
-          className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 md:flex md:w-fit"
-        >
-          {OVERLAY_SCENES.map((s, i) => (
-            <button
-              key={s.id}
-              type="button"
-              role="radio"
-              aria-checked={scene === s.id}
-              tabIndex={i === (sceneAt < 0 ? 0 : sceneAt) ? 0 : -1}
-              data-testid={`stream-scene-${s.id}`}
-              onClick={() => setScene(s.id)}
-              className={`min-h-11 min-w-11 rounded-md px-3 text-xs font-medium leading-tight md:min-h-9 ${
-                scene === s.id ? "bg-white text-purple-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {msg(s.labelKey as MessageKey)}
-            </button>
-          ))}
-        </div>
-      </div>
+      {scenes}
       <div
         role="radiogroup"
         aria-labelledby={titleId}

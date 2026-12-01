@@ -35,7 +35,7 @@ import {
   OVERLAY_TOSS_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
 import { OVERLAY_SCENES } from "../src/components/overlay/overlay-scenes";
-import { defaultTemplateFor } from "../src/components/overlay/template-registry";
+import { defaultTemplateFor, templatesForSport } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -878,7 +878,7 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
 // ===========================================================================
 
 test.describe("R2006: the OBS tab's score style grid", () => {
-  test("a real thumbnail per template fits its cell at every width; scenes move them all; a pick persists and moves the OBS link", async ({ browser }) => {
+  test("the one look's real thumbnail fits its cell at every width and the scenes move it; the OBS link names the sport's default", async ({ browser }) => {
     test.setTimeout(150_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
@@ -904,39 +904,30 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       // §8's style tabs and big preview are gone (Option C item 4).
       await expect(page.locator('[data-testid="stream-preview"]')).toHaveCount(0);
       await expect(page.locator("[data-stream-style]")).toHaveCount(0);
-      const picker = page.locator('[data-testid="stream-template-picker"]');
+      // R81: one template is no choice, so the panel previews the one look (the scene toggle and its thumbnail) and offers no picker.
+      const picker = page.locator('[data-testid="stream-template-preview"]');
       await expect(picker).toHaveCount(1);
-      const options = picker.locator('[role="radio"][data-template]');
-      const ids = await options.evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-      console.log(`templates offered: ${ids.length} (${ids.join(", ")})`);
-      expect(ids.length, "anti-vacuity: the picker offers a template").toBeGreaterThanOrEqual(1);
-      expect(new Set(ids).size, "one option per template").toBe(ids.length);
-      expect(ids, "the overlay page's default is one of them").toContain(pageDefault);
-      const checked = () => picker.locator('[role="radio"][data-template][aria-checked="true"]');
-      await expect(checked()).toHaveCount(1);
-      await expect(checked(), "nothing stored: the panel opens on the overlay page's own default").toHaveAttribute("data-template", pageDefault!);
+      // One thumbnail per template the registry offers for this fixture's sport — read from the registry, never typed.
+      const ids = templatesForSport("hockey").map((t) => t.id);
+      expect(ids.length, "anti-vacuity: the sport has a look to preview").toBeGreaterThanOrEqual(1);
+      expect(ids, "the overlay page's default is among them").toContain(pageDefault);
+      await expect(picker.locator('[data-testid="ovl-preview"]'), "one real thumbnail per template").toHaveCount(ids.length);
       const link = page.locator('[data-testid="stream-link"]');
       const linkUrl = async () => new URL(await link.inputValue());
       await expect.poll(async () => (await linkUrl()).searchParams.get("template"), { timeout: 30_000 }).toBe(pageDefault);
       expect((await linkUrl()).searchParams.has("style"), "the panel writes ?template=, never ?style=").toBe(false);
 
-      // PAINT + TAP at every width.
+      // PAINT at every width. The thumbnail is a preview, not a control: nothing to tap, only a canvas that fills its own cell.
       const measure = () =>
         page.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>('[data-testid="stream-template-picker"] [role="radio"][data-template]')].map((opt) => {
-            const cell = opt.querySelector<HTMLElement>("span[aria-hidden]")!;
-            const canvas = opt.querySelector<HTMLElement>('[data-testid="ovl-preview-canvas"]')!;
+          [...document.querySelectorAll<HTMLElement>('[data-testid="stream-template-preview"] [data-testid="ovl-preview"]')].map((thumb, i) => {
+            const cell = thumb.closest<HTMLElement>("span[aria-hidden]")!;
+            const canvas = thumb.querySelector<HTMLElement>('[data-testid="ovl-preview-canvas"]')!;
             const c = canvas.getBoundingClientRect();
-            // Below md the Stream panel opens BELOW the pad (chrome down, 2026-09-02), so an option can sit past the first
-            // 900px: a tap needs it scrolled into view first, as a thumb does it (elementFromPoint is null off-screen).
-            opt.scrollIntoView({ block: "center" });
-            const box = opt.getBoundingClientRect();
-            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + Math.min(box.height / 2, 40));
-            return {
-              id: opt.getAttribute("data-template"),
-              cellW: cell.clientWidth, cellH: cell.clientHeight, canvasW: c.width, canvasH: c.height,
-              optH: box.height, hitOwn: hit !== null && opt.contains(hit),
-            };
+            // Below md the Stream panel opens BELOW the pad (chrome down, 2026-09-02), so the thumbnail can sit past the first
+            // 900px: measure it scrolled into view, as a thumb scrolls to it.
+            cell.scrollIntoView({ block: "center" });
+            return { index: i, cellW: cell.clientWidth, cellH: cell.clientHeight, canvasW: c.width, canvasH: c.height };
           }),
         );
       let thumbs = 0;
@@ -951,12 +942,10 @@ test.describe("R2006: the OBS tab's score style grid", () => {
           })
           .toBe(true);
         const boxes = await measure();
-        expect(boxes.map((b) => b.id), `${w}: every option still there`).toEqual(ids);
+        expect(boxes.length, `${w}: every thumbnail still there`).toBe(ids.length);
         for (const b of boxes) {
-          expect(Math.abs(b.canvasW - b.cellW), `${w} ${b.id}: a ${b.canvasW}px canvas in a ${b.cellW}px cell`).toBeLessThanOrEqual(1.5);
-          expect(Math.abs(b.canvasH - b.cellH), `${w} ${b.id}: a ${b.canvasH}px canvas in a ${b.cellH}px cell, vertically`).toBeLessThanOrEqual(1.5);
-          expect(b.optH, `${w} ${b.id}: the option is a 44px target`).toBeGreaterThanOrEqual(44);
-          expect(b.hitOwn, `${w} ${b.id}: a tap on the option lands on the option`).toBe(true);
+          expect(Math.abs(b.canvasW - b.cellW), `${w} #${b.index}: a ${b.canvasW}px canvas in a ${b.cellW}px cell`).toBeLessThanOrEqual(1.5);
+          expect(Math.abs(b.canvasH - b.cellH), `${w} #${b.index}: a ${b.canvasH}px canvas in a ${b.cellH}px cell, vertically`).toBeLessThanOrEqual(1.5);
           thumbs++;
         }
         for (const scene of OVERLAY_SCENES) {
@@ -995,11 +984,14 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       // THE SEAM: pick the other template; it is saved, moves the link, survives a reload, and OBS renders it.
       test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
       expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
+      // With two or more templates the panel renders the picker itself (R81), not the preview.
+      const choice = page.locator('[data-testid="stream-template-picker"]');
+      const checked = () => choice.locator('[role="radio"][data-template][aria-checked="true"]');
       const other = ids.find((id) => id !== pageDefault)!;
       const saved = page.waitForResponse(
         (r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`,
       );
-      await picker.locator(`[role="radio"][data-template="${other}"]`).click();
+      await choice.locator(`[role="radio"][data-template="${other}"]`).click();
       const res = await saved;
       expect(res.status(), "the pick is saved").toBe(200);
       expect(res.request().postDataJSON(), "the body names the template alone").toEqual({ overlayTemplate: other });
@@ -1024,7 +1016,7 @@ test.describe("R2006: the OBS tab's score style grid", () => {
 
   // PR #989 review m6: the WAI-ARIA radio group pattern, in a real browser — focus is what a keyboard user has, and only
   // a browser moves it. Each group is ONE tab stop (the checked radio); the arrows move AND select, wrapping; Tab leaves.
-  test("the keyboard: each radiogroup is one tab stop; the arrows move focus and the selection, wrapping; a keyboard pick is saved", async ({ browser }) => {
+  test("the keyboard: the scene group is one tab stop and its arrows move focus and the scene, wrapping; a keyboard pick is saved", async ({ browser }) => {
     test.setTimeout(90_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
@@ -1034,30 +1026,36 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       await openFixture(page, rig);
       await streamControl(page).click();
       await page.locator('[data-testid="stream-tab-obs"]').click();
-      const picker = page.locator('[data-testid="stream-template-picker"]');
-      const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-      expect(ids.length, "anti-vacuity: the picker offers a template").toBeGreaterThanOrEqual(1);
+      // R81: with one template the panel previews it and offers no template group, so the keyboard walk is the scene group's.
+      await expect(page.locator('[data-testid="stream-template-preview"]')).toHaveCount(1);
       const focused = () => page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         return el?.getAttribute("data-template") ?? el?.getAttribute("data-testid") ?? el?.tagName ?? null;
       });
       const tabStops = (group: string) => page.locator(`[data-testid="${group}"] [role="radio"][tabindex="0"]`);
       await expect(tabStops("stream-scene-group"), "the scene group: one tab stop").toHaveCount(1);
-      await expect(tabStops("stream-template-group"), "the template group: one tab stop").toHaveCount(1);
-      const start = (await picker.locator('[role="radio"][data-template][aria-checked="true"]').getAttribute("data-template"))!;
 
-      // Scenes: from the checked scene, ArrowRight moves the scene and focus; Tab goes to the CHECKED template (the
-      // template group's only stop), never to its first option by default.
+      // Scenes: from the checked scene, ArrowRight moves the scene and focus; ArrowLeft wraps back; Tab leaves the group.
       const scenes = OVERLAY_SCENES.map((x) => `stream-scene-${x.id}`);
       await page.getByTestId(scenes[0]!).focus();
       await page.keyboard.press("ArrowRight");
       await expect(page.getByTestId(scenes[1]!)).toHaveAttribute("aria-checked", "true");
       expect(await focused(), "focus follows the scene").toBe(scenes[1]);
+      await expect(tabStops("stream-scene-group"), "still one tab stop — now the new scene").toHaveCount(1);
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByTestId(scenes[0]!)).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByTestId(scenes[scenes.length - 1]!)).toHaveAttribute("aria-checked", "true");
+      expect(await focused(), "ArrowLeft from the first scene wraps to the last").toBe(scenes[scenes.length - 1]);
       await page.keyboard.press("Tab");
-      expect(await focused(), "Tab lands on the checked template").toBe(start);
+      expect(scenes, "Tab leaves the scene group").not.toContain(await focused());
 
       // Templates: ArrowRight picks the next option in order (wrapping), focus follows, and the pick is saved.
       test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
+      const picker = page.locator('[data-testid="stream-template-picker"]');
+      const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
+      await expect(tabStops("stream-template-group"), "the template group: one tab stop").toHaveCount(1);
+      const start = (await picker.locator('[role="radio"][data-template][aria-checked="true"]').getAttribute("data-template"))!;
       expect(ids.length, "premise: at least two templates").toBeGreaterThanOrEqual(2);
       const next = ids[(ids.indexOf(start) + 1) % ids.length]!;
       const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`);

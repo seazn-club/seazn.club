@@ -1401,10 +1401,13 @@ for (const width of CLUB_STYLE_WIDTHS) {
     await expect(club.getByTestId("club-score-scope"), "the scope line names the style alone").toContainText(en("streaming.club.scope.restStyle"));
     await expect(club.getByTestId("stream-timing"), "Stage A: no Score timing on the club's section").toHaveCount(0);
     expect(await defaultsApi(), "premise: the club sets nothing").toEqual({ overlayTemplate: null, overlayDelayMs: null, revision: null });
-    await club.locator(`[role="radio"][data-template="${clubStyle}"]`).click();
+    // R81: one style is no choice, so the section PREVIEWS it (the scene toggle and its thumbnail) and has no radio to tap. The style is stored
+    // through the org route, as the timing is below — the way a club that chose it before holds one — and told apart from null by the API's
+    // readback, the none line going, the reset link and the viewer's words.
+    await expect(club.getByTestId("stream-template-preview"), "the section previews the one look").toBeVisible();
+    const styleBack = await apiJson<{ overlayTemplate: string | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`, "PUT", { overlayTemplate: clubStyle });
+    expect(styleBack.status, `PUT stream-defaults { overlayTemplate: ${clubStyle} }: ${JSON.stringify(styleBack.error)}`).toBe(200);
     await expect.poll(async () => (await defaultsApi())?.overlayTemplate, { message: "the style saved", timeout: SAVE_MS }).toBe(clubStyle);
-    await expect(club.locator(`[role="radio"][data-template="${clubStyle}"]`)).toHaveAttribute("aria-checked", "true");
-    await expect(club.getByTestId("club-score-style-none")).toHaveCount(0);
     // A timing stored the only way left, the org route (kept for the compositor's return), so the absences below are read with one held.
     const timingBack = await apiJson<{ overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`, "PUT", { overlayDelayMs: 4500 });
     expect(timingBack.status, `PUT stream-defaults { overlayDelayMs: 4500 }: ${JSON.stringify(timingBack.error)}`).toBe(200);
@@ -1414,7 +1417,8 @@ for (const width of CLUB_STYLE_WIDTHS) {
 
     // 2. Kept across a reload: the page reads the club's own row back; a stored timing brings no control back.
     await page.reload();
-    await expect(club.locator(`[role="radio"][data-template="${clubStyle}"]`), "after a reload: the style is still selected").toHaveAttribute("aria-checked", "true", { timeout: NAV_MS });
+    await expect(club.getByTestId("club-score-style-reset"), "after a reload: the page reads the stored style back (the reset link is offered)").toBeVisible({ timeout: NAV_MS });
+    await expect(club.getByTestId("club-score-style-none"), "a stored style: no none line").toHaveCount(0);
     await expect(club.getByTestId("stream-timing"), "a stored timing brings no Score timing back").toHaveCount(0);
     await expect(club.getByText(en("stream.timing.title"), { exact: true })).toHaveCount(0);
 
