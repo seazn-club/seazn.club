@@ -30,7 +30,7 @@ import { rulesWriteErrorText } from "@/lib/config-issue-copy";
 import { PLAYED_REFUSAL_CODE } from "@/lib/played-fixture-statuses";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import { resetSlotOf } from "@/lib/grand-final";
-import { whenLabel } from "@/lib/division-status-line";
+import { whenLabel } from "@/lib/when-label";
 import { isSwissRefusalCode, swissRefusalKey } from "@/lib/swiss-refusals";
 import { isUndoRefusalCode, undoRefusalText } from "@/lib/undo-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";

@@ -67,14 +67,11 @@ export interface StatusLineInput {
  * twice over — first date-from-org/clock-from-display, then
  * bucket-in-org/print-in-display.
  */
-export function whenLabel(iso: string, locale: string, tz: string): string {
-  const at = new Date(iso);
-  const parts = new Intl.DateTimeFormat(locale, {
-    timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false,
-  }).formatToParts(at);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${get("weekday")} ${get("day")} ${get("month")} ${get("hour")}:${get("minute")}`;
-}
+// The function itself lives in `when-label.ts` (client-safe). This file imports `@/lib/i18n`, which is `server-only`, so a `"use client"`
+// module (`stages-panel.tsx`, W6 PR B Task 10) could not import it from here and `next build` failed. Re-exported: every other reader
+// keeps this import.
+import { whenLabel } from "@/lib/when-label";
+export { whenLabel };
 
 /**
  * "Sat 12 Sep" — the competition masthead pill's "Next {when}" ladder step
