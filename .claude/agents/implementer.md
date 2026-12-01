@@ -59,6 +59,7 @@ invocation and complete it end to end.
   the scoped vitest paths, the specific e2e spec, the specific
   walkthrough. Everything else is CI's job. A full local run costs an
   hour and saturates the machine, which itself reds unrelated suites.
+- Never `gh workflow run e2e.yml` for a full run; verify with the specific specs locally. A Linux-only check may use the `-f specs=` dispatch; the orchestrator owns the one full run.
 - Run relevant test suites with a RAW reporter and read real pass/fail
   counts and exit codes. Never trust wrapper/proxy summaries — `rtk`
   prints `PASS(0) FAIL(0)` for a suite that FAILED TO COLLECT, and

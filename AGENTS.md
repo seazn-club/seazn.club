@@ -372,9 +372,16 @@ or `fixture-console.tsx` at a phone width. Not derivable from the code:
   An edit to that file's CONTENTS affects live CI rather than being dead
   weight. Verifying locally as well is still useful (prod build +
   `E2E_PROD_TARGET`) — CI is the arbiter, not the only signal.
-  `workflow_dispatch` `specs` input runs only the named files on one Linux leg
-  — use it to prove a Linux-only fix; it is not a sweep and never replaces the
-  full run before a merge.
+- **Who dispatches `e2e.yml`, and when** (owner, 2026-12-01). An agent NEVER
+  dispatches it for its own change alone: it runs the SPECIFIC specs covering
+  its changed files locally, against its seazn-env server. The orchestrator
+  dispatches ONE full run per integration point — after all parallel agents on
+  a branch have landed, or before a PR merges. Full runs on one ref cancel each
+  other (the concurrency group), so a second full dispatch kills the first. For
+  a Linux-only check (fonts, which macOS cannot reproduce) use
+  `gh workflow run e2e.yml --ref <branch> -f specs="<files>" [-f project=<name>]`
+  — one Linux leg, minutes, in its own concurrency group so it cancels no full
+  run. It is never a sweep, and never replaces the full run before a merge.
 - Smoke CI runs on **PRs only** — merging locally and pushing to `main`
   skips it. Behavior changes need a PR or a local full-smoke first.
 - Every change ships a test that fails without it.

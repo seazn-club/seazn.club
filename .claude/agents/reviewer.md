@@ -76,6 +76,7 @@ most often decide a verdict:
   covering the CHANGED files are the bar; everything else is CI's job.
   A verdict of "Needs fixes" may not rest on a full suite not having
   been run locally.
+- Never `gh workflow run e2e.yml` for a full run; verify with the specific specs locally. A Linux-only check may use the `-f specs=` dispatch; the orchestrator owns the one full run.
 - **`/admin` is desktop-only** — verified at 1280 only, no 320/768, no
   design polish, and a narrow-width `/admin` overflow is a NON-ISSUE
   rather than a finding (owner, 2026-09-28). Every other surface keeps
