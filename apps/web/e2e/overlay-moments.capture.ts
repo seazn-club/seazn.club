@@ -21,6 +21,10 @@
 // Per-sport overlay T1: every sport draws ONE design (the corner bug, for now), and the overlay page reads no
 // `?style=`/`?template=`, so every scene below opens the plain URL. The bar's scenes are shot on the bug, and the bar's
 // own name-ladder scene went with the bar.
+//
+// T6b step 5: cricket is the exception — it draws its OWN design (`designs/cricket/`), so its two scenes below read
+// `cricket-moment` (its stage, one per moment, carrying `data-kind` and `data-moment`) and not the bug's
+// `overlay-moment` slab, and are named `cricket-design-*`. The other sports' scenes are unchanged.
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +36,7 @@ import {
   seedOverlayFixture,
   sendEvent,
 } from "./overlay-kit";
-import { OVERLAY_MOMENT_FOLD_MS } from "../src/components/overlay/moment-timing";
+import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/components/overlay/moment-timing";
 
 const DIR = process.env.GALLERY_DIR ?? "";
 test.skip(!DIR, "set GALLERY_DIR to capture");
@@ -62,6 +66,42 @@ async function settled(page: Page): Promise<void> {
   );
 }
 
+/** Cricket's moment settled for a photograph (T6b step 5). Its design's moment is a CSS timeline (`cx-slam*`, `cx-outIn`:
+ *  the word slams in, the out panel slides in, the effect plays), started when the stage mounts and running past the
+ *  slab's 2 s hold — so "the hold class is on" is not "the word is at rest", and waiting on the clock races the fold
+ *  out. Instead the page's own animations are READ and SEEKED: the word's and the out panel's last keyframe before
+ *  their rest (`getKeyframes`, never a typed number), plus a margin, with every animation of the moment paused there —
+ *  one deterministic frame, taken from the hold. Returns the seek time so the scene can assert it was a real one. */
+async function settledCricket(page: Page): Promise<number> {
+  const moment = page.locator('[data-testid="cricket-moment"]');
+  await expect(moment, "the moment is on air, in its hold").toHaveClass(/\bcx-phase-hold\b/, { timeout: 40_000 });
+  const seekedTo = await page.evaluate((margin) => {
+    const stage = document.querySelector('[data-testid="cricket-moment"]');
+    if (stage === null) return -1;
+    const rests: number[] = [];
+    for (const el of stage.querySelectorAll('[data-testid="cricket-moment-word"], .cx-out')) {
+      for (const a of el.getAnimations()) {
+        const t = a.effect?.getComputedTiming().duration;
+        const frames = (a.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
+        // The offset of the keyframe BEFORE the last: from there to the end the element holds still.
+        const before = frames.length >= 2 ? frames[frames.length - 2]!.offset : null;
+        if (typeof t === "number" && before !== null && before !== undefined) rests.push(before * t);
+      }
+    }
+    if (rests.length === 0) return -2;
+    const at = Math.max(...rests) + margin;
+    for (const a of stage.getAnimations({ subtree: true })) {
+      a.pause();
+      a.currentTime = at;
+    }
+    return at;
+  }, 50);
+  expect(seekedTo, "the word's and out panel's animations were read and seeked").toBeGreaterThan(0);
+  // Taken from the hold: its fold in (250 ms) plus its hold (2000 ms) is all the seek may stand for.
+  expect(seekedTo, "the seek stays inside the slab's showing").toBeLessThan(OVERLAY_MOMENT_FOLD_MS + OVERLAY_MOMENT_HOLD_MS);
+  return seekedTo;
+}
+
 async function shoot(page: Page, name: string): Promise<void> {
   mkdirSync(DIR, { recursive: true });
   const path = join(DIR, `${name}.png`);
@@ -69,7 +109,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   shots.push(path);
 }
 
-test("cricket — six and out", async ({ page, browser }) => {
+test("cricket — six and out, on cricket's own design", async ({ page, browser }) => {
   test.setTimeout(300_000);
   const rig = await seedCricketOverlayFixture(page);
   const ctx = await browser.newContext({
@@ -78,8 +118,11 @@ test("cricket — six and out", async ({ page, browser }) => {
   });
   const view = await ctx.newPage();
   await view.goto(`/overlay/fixtures/${rig.fixtureId}`);
-  const slab = view.locator('[data-testid="overlay-moment"]');
-  await expect(slab, "nothing replays on mount").toHaveCount(0);
+  // Cricket draws its own design, not the bug's slab (T6b step 5): the stage is `cricket-moment`.
+  await expect(view.getByTestId("cricket-design"), "cricket's own design is drawn").toHaveCount(1);
+  const moment = view.locator('[data-testid="cricket-moment"]');
+  await expect(moment, "nothing replays on mount").toHaveCount(0);
+  await expect(view.locator('[data-testid="overlay-moment"]'), "and the bug's slab is never drawn for cricket").toHaveCount(0);
 
   const ball = (ballInOver: number, extra: Record<string, unknown>) =>
     sendEvent(page.request, rig.fixtureId, "cricket.ball", {
@@ -92,21 +135,28 @@ test("cricket — six and out", async ({ page, browser }) => {
     });
 
   await ball(4, { runs: { bat: 6 }, boundary: 6 });
-  await settled(view);
-  await expect(slab).toHaveAttribute("data-kind", "six");
-  await shoot(view, "cricket-bug-six");
-  await expect(slab).toHaveCount(0, { timeout: 40_000 });
+  const sixAt = await settledCricket(view);
+  await expect(moment).toHaveAttribute("data-kind", "six");
+  await expect(view.getByTestId("cricket-moment-word"), "the SIX's word is on the stage").toHaveText(/\S/);
+  await shoot(view, "cricket-design-six");
+  await expect(moment, "photographed from the hold, not after it").toHaveClass(/\bcx-phase-hold\b/);
+  await expect(moment).toHaveCount(0, { timeout: 40_000 });
 
   await ball(5, {
     runs: { bat: 0 },
     wicket: { kind: "caught", out: rig.offenderIds[1], fielder: rig.offenderIds[2], bowlerCredited: true },
   });
-  await settled(view);
-  await expect(slab).toHaveAttribute("data-tone", "dismissal");
-  // The batter's line and the bug's striker line in ONE frame — the wave's two
-  // surfaces together, which is what a reviewer actually needs to judge.
-  await expect(slab).toContainText("(");
-  await shoot(view, "cricket-bug-out");
+  const outAt = await settledCricket(view);
+  await expect(moment).toHaveAttribute("data-kind", "wicket");
+  // The out panel in ONE frame with the strip: the dismissed batter, his figures "N (M)", how he went and the OUT tag —
+  // the surfaces a reviewer actually needs to judge together.
+  await expect(view.getByTestId("cricket-out-batter")).toHaveText(/\S/);
+  await expect(view.getByTestId("cricket-out-figures")).toHaveText(/^\d+ \(\d+\)$/);
+  await expect(view.getByTestId("cricket-out-how")).toHaveText(/\S/);
+  await expect(view.getByTestId("cricket-out-tag")).toHaveText(/\S/);
+  await shoot(view, "cricket-design-out");
+  await expect(moment, "photographed from the hold, not after it").toHaveClass(/\bcx-phase-hold\b/);
+  console.log(`cricket moments settled at ${sixAt} ms (six) and ${outAt} ms (out)`);
   await ctx.close();
 });
 

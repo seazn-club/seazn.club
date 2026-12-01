@@ -9,7 +9,10 @@
 // What it shoots: two sports' scorebugs at the size they are authored at (1920×1080), live and ended — cricket and
 // badminton, each on its sport's ONE design (per-sport overlay T1: the bar is gone, and the page reads no `?style=` or
 // `?template=`, so both are shot through the plain URL — on a pre-T1 base build that URL draws each sport's old
-// default, cricket's bar). The phone frames (844×475 landscape, 390×219 portrait: the size a viewer
+// default, cricket's bar). Since T6b step 5 the two sports draw DIFFERENT designs: cricket its own (the strip, its
+// plate and its Result scene — `designs/cricket/`), badminton the legacy bug (and its slate). `shoot` is told which
+// and asserts that design's own DOM, so a cricket capture that quietly fell back to the bug fails here, not in review.
+// The phone frames (844×475 landscape, 390×219 portrait: the size a viewer
 // watching the broadcast in a phone's YouTube app sees the 1920 canvas at) are the same captures scaled down by the
 // browser itself, through a 1920-wide canvas transformed into a frame-sized box — never a resized PNG.
 //
@@ -53,15 +56,33 @@ async function anon(page: Page): Promise<Page> {
   return ctx.newPage();
 }
 
+/** The design a capture is of: the legacy bug (every sport but cricket) or cricket's own (T6b step 5). */
+type Design = "bug" | "cricket";
+
+/** The DOM that says which design is on screen, and the card a decided match raises, per design — read off the
+ *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the bug's `ovl-bug` and `ovl-slate`). */
+async function expectDesign(page: Page, design: Design, state: "live" | "ended"): Promise<void> {
+  const root = page.getByTestId("ovl-root");
+  await expect(root).toHaveAttribute("data-design", "default");
+  if (design === "cricket") {
+    await expect(page.getByTestId("cricket-design"), "cricket draws its own design").toHaveCount(1);
+    await expect(page.getByTestId("cricket-strip"), "its strip is the scorebug").toHaveCount(1);
+    await expect(page.locator(".ovl-bug"), "and not the legacy bug").toHaveCount(0);
+    if (state === "ended") await expect(page.getByTestId("cricket-scene")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
+    else await expect(page.getByTestId("cricket-scene")).toHaveCount(0);
+  } else {
+    await expect(page.locator(".ovl-bug"), "the legacy bug is drawn").toHaveCount(1);
+    await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
+    if (state === "ended") await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
+    else await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
+  }
+}
+
 /** Shoots the overlay at 1920×1080, then the same page scaled into each phone frame. */
-async function shoot(page: Page, url: string, name: string, state: "live" | "ended"): Promise<void> {
+async function shoot(page: Page, url: string, name: string, state: "live" | "ended", design: Design): Promise<void> {
   await page.goto(url);
   await expect(page.getByTestId("ovl-root")).toHaveCount(1);
-  if (state === "ended") {
-    await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
-  } else {
-    await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
-  }
+  await expectDesign(page, design, state);
   await page.evaluate(() => document.fonts.ready);
   // Let every entrance transition finish: a motion frame photographs like a layout defect.
   await page.waitForTimeout(1_500);
@@ -100,12 +121,10 @@ test.beforeAll(() => {
 
 test("cricket: live, then ended", async ({ page }) => {
   test.setTimeout(240_000);
-  // Live: the rostered over (a single, a four, a wide, a wicket) — the bug's innings strip and its striker line.
+  // Live: the rostered over (a single, a four, a wide, a wicket) — cricket's strip: its batters, plate and bowler.
   const live = await seedCricketOverlayFixture(page);
   const viewer = await anon(page);
-  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "cricket-live", "live");
-  await expect(viewer.getByTestId("ovl-root")).toHaveAttribute("data-design", "default");
-  await expect(viewer.locator(".ovl-bug")).toHaveCount(1);
+  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "cricket-live", "live", "cricket");
 
   // Ended: a T20 decided by its second innings' summary (the undo e2e's own deciding write).
   const ended = await seedUndoOverlayFixture(page, {
@@ -116,7 +135,7 @@ test("cricket: live, then ended", async ({ page }) => {
   });
   await sendEvent(page.request, ended.fixtureId, "cricket.innings.summary", { runs: 168, wickets: 5, legalBalls: 120 });
   await sendEvent(page.request, ended.fixtureId, "cricket.innings.summary", { runs: 141, wickets: 9, legalBalls: 120 });
-  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "cricket-ended", "ended");
+  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "cricket-ended", "ended", "cricket");
   await viewer.context().close();
 });
 
@@ -143,9 +162,7 @@ test("badminton: live, then ended", async ({ page }) => {
   await rally(live.fixtureId, live.awayEntrantId);
   await rally(live.fixtureId, live.awayEntrantId);
   const viewer = await anon(page);
-  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "badminton-live", "live");
-  await expect(viewer.getByTestId("ovl-root")).toHaveAttribute("data-design", "default");
-  await expect(viewer.locator(".ovl-bug")).toHaveCount(1);
+  await shoot(viewer, `/overlay/fixtures/${live.fixtureId}`, "badminton-live", "live", "bug");
 
   // Ended: home wins 11-7, 11-9.
   const ended = await seedUndoOverlayFixture(page, {
@@ -165,7 +182,7 @@ test("badminton: live, then ended", async ({ page }) => {
   }
   await rally(ended.fixtureId, ended.homeEntrantId);
   await rally(ended.fixtureId, ended.homeEntrantId);
-  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "badminton-ended", "ended");
+  await shoot(viewer, `/overlay/fixtures/${ended.fixtureId}`, "badminton-ended", "ended", "bug");
   await viewer.context().close();
 });
 
