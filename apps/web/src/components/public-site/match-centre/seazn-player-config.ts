@@ -65,7 +65,9 @@ export function isDesktopBox(clientWidth: number): boolean {
  * The rung a desktop box is capped at, as an index into `levels` (hls.js's own order: ascending bandwidth): the tallest rung of
  * DESKTOP_MAX_RUNG_HEIGHT lines or under; with none that low, the lowest rung. Of rungs of equal height the LATER wins (hls.js orders
  * by bandwidth, and its own cap rule takes the greatest bandwidth of a tie). A rung with no usable height (hls.js reads a missing
- * RESOLUTION as 0) is skipped; -1 when there are no rungs, or none has a height: leave the choice to hls.js.
+ * RESOLUTION as 0; it may be an audio-only rendition) is never the cap while any rung has a height: it is skipped, so with nothing
+ * known at or under 720 the answer is the lowest KNOWN rung, never an unknown one. -1 when there are no rungs, or none has a height:
+ * leave the choice to hls.js.
  */
 export function desktopCapLevel(levels: readonly { height: number }[]): number {
   let under = -1;

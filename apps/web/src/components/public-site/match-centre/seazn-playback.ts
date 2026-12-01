@@ -22,7 +22,8 @@
 //   - The player is told its own size (seazn-player-config.ts): a box narrower than 480 CSS px (a portrait phone) has its rung capped to the box by
 //     hls.js, and the first load starts ON the cap (the rung hls.js itself would allow for the box the viewer has at the first play), not
 //     on the lowest rung. A box of 480 or more (a desktop, a tablet) is measured once, when the instance is built, and is NOT capped to the box:
-//     its cap is the highest rung of 720 lines or under, set when the manifest has parsed, and the first load starts on that.
+//     its cap is the highest rung of 720 lines or under, set when the manifest has parsed (and again if hls.js drops a rung and
+//     re-indexes the table), and the first load starts on that.
 //   - A failure the player cannot recover from (a fatal hls.js error, a browser hls.js cannot run in, a bundle that will not load,
 //     an element error) is `onFatal`: the player says so and the island reads the route again for a fresh address. It comes with
 //     WHY, as codes only (`PlaybackFailure`: hls.js's error type and details, the HTTP status it got, the element's MediaError code),
@@ -142,15 +143,19 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
           xhrSetup: (xhr, url) => xhr.open("GET", held === null ? url : withToken(url, held), true),
         });
         h.attachMedia(video);
+        // hls.js caps nothing for a desktop's box, so the cap is ours: the highest rung of 720 lines or under (-1: no rung to name, left
+        // alone). A cap is an INDEX, and hls.js can drop a rung after the parse (`removeLevel`) and re-index the rest, so it is worked out
+        // again from every table hls.js announces; writing the same value again is a no-op there.
+        const capDesktop = (levels: readonly { height: number }[]): void => {
+          const cap = desktopCapLevel(levels);
+          if (cap >= 0) h.autoLevelCapping = cap;
+        };
         h.on(HlsCtor.Events.MANIFEST_PARSED, () => {
           parsed = true;
-          if (desktop) {
-            // hls.js caps nothing for this box, so the cap is ours: the highest rung of 720 lines or under (-1: no rung to name, left alone).
-            const cap = desktopCapLevel(h.levels);
-            if (cap >= 0) h.autoLevelCapping = cap;
-          }
+          if (desktop) capDesktop(h.levels);
           if (started) beginLoad(h);
         });
+        if (desktop) h.on(HlsCtor.Events.LEVELS_UPDATED, (_event, data) => capDesktop(data.levels));
         h.on(HlsCtor.Events.ERROR, (_event, data) => {
           if (data.fatal) onFatal(hlsFailureOf(data));
         });

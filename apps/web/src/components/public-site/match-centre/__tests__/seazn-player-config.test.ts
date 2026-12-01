@@ -102,6 +102,27 @@ describe("desktopCapLevel: the highest rung at or under 720 lines", () => {
     expect(desktopCapLevel(rungs([Number.NaN, 720, 1080]))).toBe(1);
     expect(desktopCapLevel(rungs([Number.NaN]))).toBe(-1);
   });
+
+  it("an unknown-height rung (it may be an audio-only rendition) is NEVER the cap while any rung has a height: nothing known at or under 720 -> the lowest KNOWN rung", () => {
+    // [heights, index], read off by hand: skip the unknowns (0), then the tallest known <= 720, else the lowest known
+    const cases: [number[], number][] = [
+      [[0, 1080], 1],
+      [[1080, 0], 0],
+      [[0, 1080, 1440], 1],
+      [[1440, 0, 1080], 2],
+      [[0, 720, 1080], 1],
+      [[360, 0, 1080], 0],
+      [[0, 0, 1080], 2],
+    ];
+    let checked = 0;
+    for (const [heights, index] of cases) {
+      const got = desktopCapLevel(rungs(heights));
+      expect(got, heights.join("/")).toBe(index);
+      expect(heights[got], `${heights.join("/")}: a rung with a known height`).toBeGreaterThan(0);
+      checked++;
+    }
+    expect(checked, "cases checked").toBe(cases.length);
+  });
 });
 
 describe("isDesktopBox: the 480 css px rule", () => {
@@ -186,6 +207,39 @@ describe("the hls.js config the player is built with", () => {
     expect(h.levels[h.autoLevelCapping]!.height).toBe(720);
     expect(h.maxAutoLevel, "the highest rung ABR may pick").toBe(2);
     expect(h.levels[h.maxAutoLevel]!.height, "never the 1080 rung").toBeLessThanOrEqual(720);
+    h.destroy();
+  });
+
+  it("a real instance that drops a rung after the parse (removeLevel) leaves a held cap index on the WRONG rung until it is worked out again from the new table", () => {
+    const playlist = [
+      "#EXTM3U",
+      ...[360, 480, 720, 1080].flatMap((h, i) => [`#EXT-X-STREAM-INF:BANDWIDTH=${(i + 1) * 1_000_000},RESOLUTION=${Math.round((h * 16) / 9)}x${h}`, `rung_${h}.m3u8`]),
+    ].join("\n");
+    const url = "https://playback.fake.invalid/token/manifest/video.m3u8";
+    const h = new Hls({ ...SEAZN_HLS_DESKTOP_PLAYER_CONFIG, enableWorker: false, autoStartLoad: false });
+    const parsed = M3U8Parser.parseMasterPlaylist(playlist, url);
+    h.trigger(Events.MANIFEST_LOADED, { ...parsed, audioTracks: [], subtitleTracks: [], url, stats: {} as never, networkDetails: null } as never);
+    h.autoLevelCapping = desktopCapLevel(h.levels);
+    expect(h.levels[h.autoLevelCapping]!.height, "premise: capped on the 720 rung").toBe(720);
+    let updated: number[] | null = null;
+    h.on(Events.LEVELS_UPDATED, (_e, data) => {
+      updated = data.levels.map((l) => l.height);
+    });
+    h.removeLevel(0);
+    expect(updated, "the library announces the table that is left").toEqual([480, 720, 1080]);
+    expect(h.levels.map((l) => l.height), "and re-indexes it").toEqual([480, 720, 1080]);
+    expect(h.levels[h.autoLevelCapping]!.height, "premise: the held index now names the 1080 rung").toBe(1080);
+    expect(h.levels[h.maxAutoLevel]!.height, "and the library's own ceiling follows it").toBe(1080);
+    h.autoLevelCapping = desktopCapLevel(h.levels);
+    expect(h.levels[h.autoLevelCapping]!.height).toBe(720);
+    expect(h.levels[h.maxAutoLevel]!.height, "worked out again: the ceiling is back on 720").toBe(720);
+    // Writing the same cap again is a no-op: the library announces a new ceiling only when it moves.
+    let ceilingChanges = 0;
+    h.on(Events.MAX_AUTO_LEVEL_UPDATED, () => void ceilingChanges++);
+    h.autoLevelCapping = h.autoLevelCapping;
+    expect(ceilingChanges, "the same value again moves nothing").toBe(0);
+    h.autoLevelCapping = 0;
+    expect(ceilingChanges, "premise: a different value does").toBe(1);
     h.destroy();
   });
 });

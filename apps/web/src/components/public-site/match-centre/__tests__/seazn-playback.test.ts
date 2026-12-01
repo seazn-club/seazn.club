@@ -49,7 +49,7 @@ const hls = vi.hoisted(() => ({
 vi.mock("hls.js", async () => {
   hls.capRule = (await vi.importActual<typeof import("hls.js")>("hls.js")).CapLevelController.getMaxLevelByMediaSize as never;
   class FakeHls implements FakeHlsInstance {
-    static Events = { ERROR: "hlsError", MANIFEST_PARSED: "hlsManifestParsed" };
+    static Events = { ERROR: "hlsError", MANIFEST_PARSED: "hlsManifestParsed", LEVELS_UPDATED: "hlsLevelsUpdated" };
     static isSupported() {
       hls.isSupportedCalls++;
       return hls.supported;
@@ -687,6 +687,68 @@ describe("createPlayback: the rung a desktop-sized box starts on and is capped a
     expect(h.config.capLevelToPlayerSize).toBe(false);
     expect(h.startLevel).toBe(want);
     made.playback.dispose();
+  });
+
+  it("PLAY BEFORE PARSE on a desktop box: the viewer pressed play first, so the parse itself sets the cap, THEN starts on it, THEN fetches", async () => {
+    const want = FOUR.findIndex((r) => r.height === 720);
+    const made = make();
+    made.video.clientWidth = 900;
+    made.playback.setSource(A);
+    made.video.fire("play");
+    await flush();
+    const h = hls.instances[0]!;
+    expect(h.calls, "premise: built, attached and loading the manifest; no cap, no start rung, no media yet").toEqual(["attachMedia:video", `loadSource:${A}`]);
+    parseManifest(h, FOUR);
+    expect(h.calls, "the cap first, then the start rung it names, then the fetch").toEqual([
+      "attachMedia:video",
+      `loadSource:${A}`,
+      `autoLevelCapping:${want}`,
+      `startLevel:${want}`,
+      "startLoad:",
+    ]);
+    expect(FOUR[h.startLevel]!.height).toBe(720);
+    made.playback.dispose();
+  });
+
+  // hls.js can drop a rung after the parse (`removeLevel`, from its error handling) and re-indexes the rest, so a cap held as an index
+  // can come to point at a different rung: with the 360 rung gone, index 2 of 360/480/720/1080 names the 1080 rung. It announces the new
+  // table as LEVELS_UPDATED, and a desktop's cap is worked out again from it (a write of the same value is a no-op in hls.js).
+  it("a rung removed after the parse (LEVELS_UPDATED) re-clamps a desktop cap onto the tallest rung of 720 lines or under, for each rung removed, and the first load starts on the new cap", async () => {
+    let checked = 0;
+    const moved = new Set<number>();
+    // [removed rung's height, the height the cap must be on afterwards]: read off the ladder by hand (the owner's 720 ceiling)
+    for (const [removed, capHeight] of [[360, 720], [480, 720], [720, 480], [1080, 720]] as const) {
+      hls.instances.length = 0;
+      const { playback, video, h } = await begin(900, FOUR, { play: false });
+      expect(FOUR[h.autoLevelCapping]!.height, "premise: capped on the 720 rung at the parse").toBe(720);
+      const left = FOUR.filter((r) => r.height !== removed);
+      h.levels = left; // hls.js's removeLevel re-indexes its table, then announces it
+      h.handlers.get("hlsLevelsUpdated")!("hlsLevelsUpdated", { levels: left });
+      expect(left[h.autoLevelCapping]?.height, `rung ${removed} removed: the cap names the ${capHeight}p rung of what is left`).toBe(capHeight);
+      expect(left[h.autoLevelCapping]!.height).toBeLessThanOrEqual(720);
+      video.fire("play");
+      expect(h.startLevel, `rung ${removed} removed: the first load starts on the re-clamped cap`).toBe(h.autoLevelCapping);
+      moved.add(h.autoLevelCapping);
+      checked++;
+      playback.dispose();
+    }
+    expect(checked, "rungs removed").toBe(4);
+    expect(moved.size, "the cap follows the table (removing the 360 rung moves it, removing the 1080 rung does not)").toBeGreaterThan(1);
+  });
+
+  it("LEVELS_UPDATED where the cap does not move writes the same cap again (a no-op in hls.js); a phone box registers no such handler and writes no cap", async () => {
+    const want = FOUR.findIndex((r) => r.height === 720);
+    const desktop = await begin(900, FOUR, { play: false });
+    const above = FOUR.filter((r) => r.height !== 1080);
+    desktop.h.levels = above;
+    desktop.h.handlers.get("hlsLevelsUpdated")!("hlsLevelsUpdated", { levels: above });
+    expect(desktop.h.autoLevelCapping, "the 1080 rung went: the 720 rung is still index 2").toBe(want);
+    desktop.playback.dispose();
+    hls.instances.length = 0;
+    const phone = await begin(360, FOUR, { play: false, box: { width: 360, height: 203, dpr: 1 } });
+    expect(phone.h.handlers.has("hlsLevelsUpdated"), "no cap of ours to keep, so nothing listens").toBe(false);
+    expect(capWrites(phone.h)).toEqual([]);
+    phone.playback.dispose();
   });
 
   it("a browser that plays HLS itself is untouched at a desktop width: video.src, no hls.js, no cap", async () => {
