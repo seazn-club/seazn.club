@@ -87,6 +87,7 @@ import { byPoolOrder } from "@/lib/pool-order";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
 import { isSwissByeShellExtKey } from "@/lib/swiss-shell";
 import { BYE_SLOT_LABEL, isStoredVoidLine, withoutVoidLines } from "@/lib/bye-line";
+import { isIfNeededReset } from "@/lib/reset-row";
 import { swissRoundState, type SwissRoundState } from "@/lib/swiss-round-state";
 import { readEveryPublicDivision } from "./read-every-division";
 import { readHubStreamFlags, type HubStream } from "./hub-stream-flags";
@@ -529,6 +530,9 @@ export function hubHeader(
     pillNote: null,
     metaLine: null,
     updatedAt: generatedAt,
+    // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet. The card and the Knockout rail chip read "If needed" off it instead of the slot
+    // labels and a time; the bucket stays `upcoming`, so the Matches tab's "Upcoming" counts the slot (a scheduled one, marked) - a decision, pinned by a test.
+    ...(status === "scheduled" && isIfNeededReset(fixture) ? { ifNeeded: true as const } : {}),
   };
 }
 

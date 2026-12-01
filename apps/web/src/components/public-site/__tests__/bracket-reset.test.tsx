@@ -2,6 +2,7 @@
 // (`lib/reset-row.ts`, told by `ext_key`, never by `conditional`): "If needed" in a dashed card before the grand final is settled, an ordinary card when the
 // reset is owed or played, and NOTHING once it is not needed - no card, no "Reset" caption, no reserved column (the tree is as wide as a reset-less one).
 // A public reader never throws: a reset row no form can read draws as the ordinary card it did before. Node env: read off the real markup, in English.
+// Sport-free by construction (M6): the reset's forms are told by stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads, and nothing in this renderer / builder reads a sport field to decide them, so ONE sport (or none) is the whole input space - the hub and match-page builders, which do take a sport, sweep the registry in server/public-site/__tests__/if-needed-header.test.ts.
 import { beforeAll, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";

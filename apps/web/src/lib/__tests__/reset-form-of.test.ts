@@ -3,8 +3,10 @@
 // (`RESET_EXT_KEY`, as `settleReset` tells it), never by the `conditional` column (a row written before that column holds `conditional = false`),
 // and a shape no form can read answers null, never throws (a public reader must not 500 over one bad row).
 // Expected values are the rulebook's forms, typed as a table of rows - never read back from the function under test.
+// Sport-free by construction (M6): the four forms are told by stored columns (ext_key, status, outcome, the two seats), which no sport's rule reads and no function here takes a sport for,
+// so a single sport-less table is the whole input space; the readers that DO take a sport (the hub and match-page builders) sweep the registry in server/public-site/__tests__/if-needed-header.test.ts.
 import { describe, expect, it } from "vitest";
-import { GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, resetDrawing, resetFormOf, resetPosterRows, type ResetRowForm } from "../reset-row";
+import { GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, isIfNeededReset, resetDrawing, resetFormOf, resetPosterRows, type ResetRowForm } from "../reset-row";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -128,5 +130,33 @@ describe("X-DE-11 resetPosterRows: the rows the printed poster draws", () => {
     expect(resetPosterRows([...rows(null), { id: "dead", ...dead }]).map((x) => x.id)).toEqual(["w", "gf", "dead"]);
     expect(resetPosterRows(rows(null)).length, "anti-vacuity: the empty case (no reset line) is the input").toBe(2);
     expect(resetPosterRows([]), "and an empty input is empty").toEqual([]);
+  });
+});
+
+describe("X-DE-11 fix round 1 (I1) isIfNeededReset: the one marker the public surfaces carry", () => {
+  it("is true for the 'if needed' form alone, false for the other three forms - the table's own form column decides", () => {
+    let checked = 0;
+    for (const c of FORMS) {
+      expect(isIfNeededReset(c.row), c.name).toBe(c.form === "if_needed");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: all four forms").toBe(4);
+    expect(FORMS.filter((c) => c.form === "if_needed").length, "and one of them owes true").toBe(1);
+  });
+
+  it("is false for a line that is not the reset - GF1 unseated before the semi-finals, no key, another key - and for a shape no form reads; it never throws", () => {
+    const unseated = { status: "scheduled", outcome: null, home_entrant_id: null, away_entrant_id: null };
+    for (const ext_key of [GRAND_FINAL_EXT_KEY, null, undefined, "wb-r0-i0", "gf-reset-2"]) {
+      expect(isIfNeededReset({ ...unseated, ext_key }), `ext_key ${String(ext_key)}`).toBe(false);
+    }
+    expect(isIfNeededReset({ ...unseated }), "no ext_key field at all").toBe(false);
+    expect(isIfNeededReset(reset("cancelled", null, null, null)), "a cancelled reset").toBe(false);
+    expect(isIfNeededReset(reset("scheduled", null, A, null)), "one seat held").toBe(false);
+    expect(isIfNeededReset(reset("scheduled", { kind: "draw" }, null, null)), "scheduled but carrying an outcome").toBe(false);
+  });
+
+  it("the legacy row (conditional = false, written before that column) is still the reset: the key decides, never the column", () => {
+    expect(isIfNeededReset(reset("scheduled", null, null, null, { conditional: false }))).toBe(true);
+    expect(isIfNeededReset(reset("scheduled", null, null, null, { conditional: true }))).toBe(true);
   });
 });

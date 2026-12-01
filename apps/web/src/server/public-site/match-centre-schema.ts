@@ -85,6 +85,13 @@ export const MatchCentreHeader = z.object({
    * subheading) keeps its scheduled reading, and every other sport's and state's header is the one it always was.
    */
   onlineStarting: z.literal(true).optional(),
+  /**
+   * W6 app PR B Task 11 fix round 1 (I1): the match is a double elimination's grand-final reset that is "if needed" - its first grand final is unsettled, so nobody is
+   * seated and the reset may never be played (`isIfNeededReset`, lib/reset-row.ts: the ONE reader). The hub card, the rail chip and the match page read "If needed" instead of
+   * the slot labels and "Scheduled"; any time or court the organiser set stays. PRESENT ONLY when true (never `false`) and only beside a `scheduled` status, which it does not
+   * change, so the hub's "Upcoming" still counts it and a document cached before the field existed reads as an ordinary match.
+   */
+  ifNeeded: z.literal(true).optional(),
 });
 
 export const CricketBattingRow = z.object({ person: Person, runs: z.number(), balls: z.number(), fours: z.number().nullable(), sixes: z.number().nullable(), strikeRate: z.string().nullable(), dismissal: Msg, notOut: z.boolean() });

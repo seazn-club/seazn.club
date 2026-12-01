@@ -2,6 +2,7 @@
 // stored row is in. `reset` rides each fixture on the slide's wire (`BracketSlideFixture.reset`, written by both slide builders from `resetFormOf`): "If needed" in a
 // dashed tile before the grand final is settled, an ordinary tile when it is owed or played (no marker), and NOTHING once it is not needed - no tile, no "Reset"
 // caption, no reserved column. Node env: read off the real `<Slideshow>` markup, in English.
+// Sport-free by construction (M6): the reset's forms are told by stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads, and nothing in this renderer / builder reads a sport field to decide them, so ONE sport (or none) is the whole input space - the hub and match-page builders, which do take a sport, sweep the registry in server/public-site/__tests__/if-needed-header.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +12,7 @@ vi.mock("next/navigation", () => ({
 
 import { Slideshow } from "@/components/v2/slideshow";
 import { slideshowLabels } from "@/server/slideshow-labels";
-import type { BracketSlideFixture, Slide } from "@/server/slideshow-data";
+import type { BracketSlideFixture, FixtureSlideItem, Slide } from "@/server/slideshow-data";
 
 const FX = (id: string, round: number, seq: number, home: string | null, away: string | null, extra: Partial<BracketSlideFixture> = {}): BracketSlideFixture => ({
   id, round_no: round, seq_in_round: seq, home, away, home_slot_label: null, away_slot_label: null, line: null, status: "scheduled", ...extra,
@@ -83,5 +84,55 @@ describe("X-DE-11 /present's bracket slide: \"If needed\" before the grand final
     const withDead = { ...s, fixtures: s.fixtures.map((f) => (f.id === "l1" ? { ...f, noMatch: true as const, status: "abandoned" } : f)) };
     expect(treeWidth(board(withDead)), "the slide keeps every column").toBe(treeWidth(board(s)));
     expect(captions(board(withDead), "Reset"), "and the Reset caption").toBe(1);
+  });
+});
+
+describe("X-DE-11 fix round 1 (M2) the /present tile shows the whole word", () => {
+  it("the tile's label is not clipped: no `truncate` (its overflow clip cut the italic final \"d\"), and `pr-1` leaves the italic overhang its room", () => {
+    const tiles = ifNeededTiles(board(slide("if_needed")));
+    expect(tiles.length, "anti-vacuity: the tile is there").toBe(1);
+    const label = /<span class="([^"]*)">If needed<\/span>/.exec(tiles[0]!);
+    expect(label, "the label span is the tile's child").not.toBeNull();
+    const tokens = label![1]!.split(" ");
+    expect(tokens, "no overflow clip on the word").not.toContain("truncate");
+    expect(tokens, "the italic overhang's room").toContain("pr-1");
+    expect(tiles[0], "the tile itself is italic - the reason for the room").toContain(" italic ");
+  });
+});
+
+describe("X-DE-11 fix round 1 (I1) /present's \"Coming up\" list reads \"If needed\" for the reset", () => {
+  const item = (home: string, away: string, over: Partial<FixtureSlideItem> = {}): FixtureSlideItem => ({
+    home, away, homeLogo: null, awayLogo: null, line: null, status: "scheduled", round: 9, roundName: "Grand final (reset)", ...over,
+  });
+  const list = (items: FixtureSlideItem[]): Slide => ({ kind: "fixtures", division: "Open", title: "Coming up", items });
+  const labels = slideshowLabels("en");
+  const rows = (h: string) => h.split("<li ").slice(1);
+
+  it("the marked row draws the word in place of the two slot labels, the vs and the status word; an ordinary row keeps all four", () => {
+    const html = board(list([item("Winner of Grand final", "Loser of Grand final", { ifNeeded: true }), item("Ants", "Bees", { round: 3, roundName: "Round 3" })]));
+    const [reset, plain] = rows(html);
+    expect(rows(html).length, "anti-vacuity: two rows").toBe(2);
+    expect(reset, "the marked row").toContain('data-testid="slide-row-if-needed"');
+    expect(reset).toContain(`>${labels.ifNeeded}</span>`);
+    expect(reset, "no slot label").not.toMatch(/Winner of Grand final|Loser of Grand final/);
+    expect(reset, "no 'Scheduled'").not.toContain(labels.status["scheduled"]!);
+    expect(reset, "no vs").not.toContain(`>${labels.vs}<`);
+    expect(reset, "the round's name stays").toContain("Grand final (reset)");
+    expect(plain, "the pair: an ordinary row has no marker").not.toContain('data-testid="slide-row-if-needed"');
+    expect(plain).toContain("Ants");
+    expect(plain).toContain("Bees");
+    expect(plain, "and still says Scheduled").toContain(labels.status["scheduled"]!);
+  });
+
+  it("every locale's slide carries its own word (the labels are the board's dictionary's)", () => {
+    const words = new Set<string>();
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const l = slideshowLabels(locale);
+      const html = renderToStaticMarkup(createElement(Slideshow, { competitionId: "c1", title: "Cup", slides: [list([item("a", "b", { ifNeeded: true })])], backHref: "/", liveHref: "/live/o/c", labels: l }));
+      expect(html, locale).toContain(`data-testid="slide-row-if-needed"`);
+      expect(html, locale).toContain(`>${l.ifNeeded}</span>`);
+      words.add(l.ifNeeded);
+    }
+    expect(words.size, "four distinct words").toBe(4);
   });
 });

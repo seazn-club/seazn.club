@@ -4921,6 +4921,7 @@
   "fixture.share.live": "{home} vs {away} — {division}, {competition}. Síguelo en directo:",
   "fixture.share.fullTime": "final del partido",
   "fixture.meta.title": "{home} vs {away} — {division}",
+  "fixture.meta.titleIfNeeded": "Si hace falta — {division}",
   "fixture.meta.titleDecided": "{home} vs {away} — {division} ({result})",
   "fixture.meta.description": "{home} vs {away} en {competition}",
   "fixture.meta.jsonLdName": "{home} vs {away} — {division}, {competition}",

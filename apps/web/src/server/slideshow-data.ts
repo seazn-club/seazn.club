@@ -17,7 +17,7 @@ import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
 import { creditsNobody, forfeitLedgerOfReason, unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { outcomeTagWords } from "@/lib/outcome-text";
 import { isStoredVoidLine } from "@/lib/bye-line";
-import { resetFormOf, type ResetRowShape } from "@/lib/reset-row";
+import { isIfNeededReset, resetFormOf, type ResetRowShape } from "@/lib/reset-row";
 import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { getDictionary, t } from "@/lib/i18n";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
@@ -228,6 +228,9 @@ export interface FixtureSlideItem {
    *  "Ended" for an abandon decided by DLS or the award policy. Read through the one reader (`statusTagOf`). Absent on
    *  a played result, a bye, and a double walkover, whose tag already stands in the score's place (`tag`). */
   statusTag?: { word: string; full: string };
+  /** W6 app PR B Task 11 fix round 1 (I1): the row is a double elimination's grand-final reset that is "if needed" (`isIfNeededReset`) - the slide draws the word where the two
+   *  slot labels were. Present only when true; every other row is exactly what it was. */
+  ifNeeded?: true;
   status: string;
   round: number;
   /** N1d d4 — the fixture's round NAME in the org's locale ("Losers' round 1"),
@@ -505,6 +508,7 @@ export async function buildDivisionSlides(
     homeLogo: logos[f.home_entrant_id ?? ""] ?? null,
     awayLogo: logos[f.away_entrant_id ?? ""] ?? null,
     ...scoreOf(f),
+    ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
     status: f.status,
     round: f.round_no,
   });
@@ -802,6 +806,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     homeLogo: null,
     awayLogo: null,
     ...publicScoreOf(f),
+    ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
     status: f.status,
     round: f.round_no,
     // N1d d4 — the row's round as the hub's rail names it, never the board's

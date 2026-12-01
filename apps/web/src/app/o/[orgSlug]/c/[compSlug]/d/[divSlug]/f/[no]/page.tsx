@@ -22,6 +22,7 @@ import { DEPARTED_STATUSES, getEntrant } from "@/server/usecases/entrants";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { resetFormOf } from "@/lib/reset-row";
 import { VoidLineMatch } from "@/components/v2/void-line-match";
 import { resolveModule } from "@/server/engine-db";
 import {
@@ -87,7 +88,8 @@ export default async function FixturePage({
     const ui = await getDictionary(await resolveLocale(), "ui");
     return (
       <VoidLineMatch
-        title={t(ui, "schedule.voidLine")}
+        // W6 app PR B Task 11 fix round 1 (M1): the reset nobody owes reads "Not needed", as the run sheet's row does; any other void line (a draw-dead one) keeps "No match: ...".
+        title={t(ui, resetFormOf(fixture) === "not_owed" ? "fixture.status.notNeeded" : "schedule.voidLine")}
         backHref={isMember ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : "/me"}
         backLabel={t(ui, isMember ? "fixture.back.fixtures" : "fixture.back.myMatches")}
         backPhoneHidden={isMember}

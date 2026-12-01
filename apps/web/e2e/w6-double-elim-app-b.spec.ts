@@ -793,7 +793,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page };
   };
   /** The organiser's run sheet and bracket, then the public bracket, then the big-screen bracket slide: what each one says about the reset right now. */
-  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number) {
+  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${s.path}?tab=fixtures`);
     await dismissCookieBanner(page);
@@ -819,6 +819,28 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       caption: await tree.getByText(say("bracket.reset"), { exact: true }).count(),
       treeWidth: await tree.locator("div.relative").first().evaluate((el) => (el as HTMLElement).getBoundingClientRect().width),
     };
+    // Fix round 1 (I1): the hub's Matches card and Knockout rail chip, and the match page - the same reset, read as a spectator reads it. A void line has no public
+    // page (a 404), so the page is read only while the reset is a match; the card and the chip are simply absent then.
+    const hubBase = s.live.replace(/\/[^/]+$/, "");
+    await page.goto(`${hubBase}?tab=matches`);
+    await dismissCookieBanner(page);
+    await expect(page.getByTestId("mh-tab-panel-matches"), "the hub's Matches tab is on the page").toBeVisible({ timeout: STEP_MS });
+    const hubCard = page.getByTestId(`mh-match-${resetId}`);
+    const hub = {
+      card: await hubCard.count(),
+      cardIfNeeded: await hubCard.getByTestId("mh-match-if-needed").count(),
+      cardText: ((await hubCard.count()) > 0 ? await hubCard.first().innerText() : "").replace(/\s+/g, " "),
+    };
+    await page.goto(`${hubBase}?tab=knockout`);
+    await expect(page.getByTestId("mh-tab-panel-knockout"), "the hub's Knockout tab is on the page").toBeVisible({ timeout: STEP_MS });
+    const rail = { chip: await page.getByTestId("knockout-round-if-needed").count() };
+    const matchPageRes = await page.goto(`${s.live}/fixtures/${resetId}`);
+    const matchPage = {
+      status: matchPageRes?.status() ?? 0,
+      ifNeeded: await page.getByTestId("mc-if-needed").count(),
+      scheduledChip: await page.getByTestId("mc-result-chip").count(),
+      h1: ((await page.locator("h1").first().innerText().catch(() => "")) ?? "").replace(/\s+/g, " "),
+    };
     await page.goto(`${s.live}/present`);
     await dismissCookieBanner(page);
     let onSlide = false;
@@ -832,7 +854,14 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       ifNeeded: await page.getByTestId("slide-reset-if-needed").count(),
       caption: await page.getByText(say("bracket.reset"), { exact: true }).count(),
     };
-    return { sheet, organiserBracket, publicBracket, slide };
+    // "Coming up" is another slide of the same deck: walk it round and count the row that reads the word (the reset's row, never a slot label).
+    let comingUp = 0;
+    for (let i = 0; i < 14; i++) {
+      comingUp += await page.getByTestId("slide-row-if-needed").count();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(300);
+    }
+    return { sheet, organiserBracket, publicBracket, slide, hub, rail, matchPage, comingUp };
   }
 
   test("if needed, then not needed: ONE division reads \"If needed\" before GF1 and \"Not needed\" after it, and every bracket removes the reset", async ({ page, request }) => {
@@ -842,7 +871,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
     const s = await surfaces(page, request, de.divisionId);
 
-    const before = await read(page, s, reset.fixture_no);
+    const before = await read(page, s, reset.fixture_no, reset.id);
     expect(before.sheet.voidRow, "'if needed' is an ordinary row, not the muted void row").toBe(0);
     expect(before.sheet.rowText, "the run sheet row reads 'If needed'").toContain(say("fixture.status.ifNeeded"));
     expect(before.sheet.rowText, "and no longer 'Awaiting draw'").not.toContain(say("runsheet.sub.awaitingDraw"));
@@ -850,12 +879,19 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([before.organiserBracket.ifNeeded, before.organiserBracket.voidTile, before.organiserBracket.caption], "the organiser's bracket: the dashed tile under the Reset caption").toEqual([1, 0, 1]);
     expect([before.publicBracket.ifNeeded, before.publicBracket.caption], "the public bracket: the dashed card under the Reset caption").toEqual([1, 1]);
     expect([before.slide.ifNeeded, before.slide.caption], "the big screen: the dashed tile under the Reset caption").toEqual([1, 1]);
+    // Fix round 1 (I1): every OTHER public surface says the word too, never the two slot labels of a match that may not be played.
+    expect([before.hub.card, before.hub.cardIfNeeded], "the hub's Matches card reads 'If needed'").toEqual([1, 1]);
+    expect(before.hub.cardText, "and no slot label on it").not.toMatch(/Winner of|Loser of/);
+    expect(before.rail.chip, "the hub's Knockout rail chip reads 'If needed' (once)").toBe(1);
+    expect([before.matchPage.status, before.matchPage.ifNeeded, before.matchPage.scheduledChip], "the match page reads 'If needed' and has no 'Scheduled' chip").toEqual([200, 1, 0]);
+    expect(before.matchPage.h1, "its title is the word, not the two slot labels").toContain(publicDict["matchCentre.status.ifNeeded"]!);
+    expect(before.comingUp, "the big screen's 'Coming up' row reads 'If needed'").toBeGreaterThanOrEqual(1);
 
     await homeWins(request, gf.id, gf.home_entrant_id === wb); // the winners' champion wins GF1: the reset is not needed
     const stored = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([stored.status, stored.outcome ?? null, stored.home_entrant_id, stored.away_entrant_id], "premise: the stored void line").toEqual(["abandoned", null, null, null]);
 
-    const after = await read(page, s, reset.fixture_no);
+    const after = await read(page, s, reset.fixture_no, reset.id);
     expect(after.sheet.voidRow, "the unneeded reset is the muted void row").toBe(1);
     expect(after.sheet.rowText, "it reads 'Not needed'").toContain(say("fixture.status.notNeeded"));
     expect(after.sheet.rowText, "never the draw-dead line's sentence").not.toContain(say("schedule.voidLine"));
@@ -865,6 +901,8 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([after.publicBracket.ifNeeded, after.publicBracket.caption], "the public bracket: no card, no Reset caption").toEqual([0, 0]);
     expect(after.publicBracket.treeWidth, "and the reserved column is gone: the tree is narrower").toBeLessThan(before.publicBracket.treeWidth);
     expect([after.slide.ifNeeded, after.slide.caption], "the big screen: no tile, no Reset caption").toEqual([0, 0]);
+    expect([after.hub.card, after.hub.cardIfNeeded, after.rail.chip, after.comingUp], "no card, no chip, no 'Coming up' row once it is not needed").toEqual([0, 0, 0, 0]);
+    expect(after.matchPage.status, "and its direct URL is the void line's 404").toBe(404);
   });
 
   test("owed: the losers' champion wins GF1 - the reset is an ordinary match on every surface, neither word and no dashed tile", async ({ page, request }) => {
@@ -875,7 +913,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([reset.status, [reset.home_entrant_id, reset.away_entrant_id].every((x) => x !== null)], "premise: the reset is owed - scheduled and seated").toEqual(["scheduled", true]);
     const s = await surfaces(page, request, de.divisionId);
 
-    const owed = await read(page, s, reset.fixture_no);
+    const owed = await read(page, s, reset.fixture_no, reset.id);
     expect(owed.sheet.voidRow, "an owed reset is not the void row").toBe(0);
     expect(owed.sheet.rowText).not.toContain(say("fixture.status.ifNeeded"));
     expect(owed.sheet.rowText).not.toContain(say("fixture.status.notNeeded"));
@@ -885,5 +923,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([owed.organiserBracket.ifNeeded, owed.organiserBracket.voidTile, owed.organiserBracket.caption], "the organiser's bracket: an ordinary tile under the Reset caption").toEqual([0, 0, 1]);
     expect([owed.publicBracket.ifNeeded, owed.publicBracket.caption], "the public bracket: an ordinary card under the Reset caption").toEqual([0, 1]);
     expect([owed.slide.ifNeeded, owed.slide.caption], "the big screen: an ordinary tile under the Reset caption").toEqual([0, 1]);
+    expect([owed.hub.card, owed.hub.cardIfNeeded, owed.rail.chip, owed.comingUp], "the hub's card is ordinary and no chip or 'Coming up' row reads the word").toEqual([1, 0, 0, 0]);
+    expect([owed.matchPage.status, owed.matchPage.ifNeeded, owed.matchPage.scheduledChip], "the match page is an ordinary scheduled match").toEqual([200, 0, 1]);
   });
 });

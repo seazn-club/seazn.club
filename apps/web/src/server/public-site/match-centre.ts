@@ -100,6 +100,7 @@ import { matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
+import { isIfNeededReset } from "@/lib/reset-row";
 import type { PublicFixture } from "./data";
 import type { PublicPerson } from "./public-lineups";
 import { buildSets, buildTimeline } from "./timeline";
@@ -1208,6 +1209,8 @@ function buildHeader(
     updatedAt: now.toISOString(),
     // Starting: only beside a header that still reads scheduled — never over R3's live fold, nor any settled state.
     ...(onlineGameStarting && status === "scheduled" ? { onlineStarting: true as const } : {}),
+    // W6 app PR B Task 11 fix round 1 (I1): a grand-final reset nobody owes yet reads "If needed", beside the status it leaves as `scheduled`.
+    ...(status === "scheduled" && isIfNeededReset(fixture) ? { ifNeeded: true as const } : {}),
   };
 }
 

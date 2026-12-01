@@ -407,6 +407,15 @@ function roundBadge(
       </>
     );
   }
+  // W6 app PR B Task 11 fix round 1 (I1): a round that holds only the "if needed" grand-final reset reads "If needed" where "0/1" said a match was still to be played.
+  // Every fixture of the round must carry the marker (`header.ifNeeded`, `isIfNeededReset`): a round holding anything else keeps its count.
+  if (fixtures.length > 0 && fixtures.every((match) => match?.header.ifNeeded === true)) {
+    return (
+      <span data-testid="knockout-round-if-needed" className="ml-2 text-xs italic opacity-80">
+        {t(dict, "matchCentre.status.ifNeeded")}
+      </span>
+    );
+  }
   const done = fixtures.filter((match) => match?.bucket === "completed").length;
   // One string, not `{done}/{total}`: React separates adjacent text children
   // with comment nodes in server markup.

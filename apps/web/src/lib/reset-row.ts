@@ -78,6 +78,15 @@ export function resetFormOf(f: ResetRowShape & { ext_key?: string | null }): Res
   return f.ext_key === RESET_EXT_KEY ? resetRowFormOrNull(f) : null;
 }
 
+/**
+ * The ONE marker a public surface carries for an "if needed" reset (W6 app PR B Task 11 fix round 1, I1): true only for the reset row of a division whose first grand final is
+ * unsettled - scheduled, no outcome, nobody seated. The hub card and rail chip, the match page, /present's "Coming up" and the competition poster all read the words "If needed" off
+ * this one answer instead of printing the slot labels ("Winner of Grand final") and "Scheduled" for a match nobody owes yet. Never throws (a public reader).
+ */
+export function isIfNeededReset(f: ResetRowShape & { ext_key?: string | null }): boolean {
+  return resetFormOf(f) === "if_needed";
+}
+
 /** What a bracket VIEW does with the reset line's own place (R24 picks 3 and 4): `if_needed` - the dashed "If needed" tile, the reserved column kept; `omit` - no tile,
  *  no "Reset" caption and no reserved column (the reset is not needed); `tile` - the ordinary tile it always was (owed, played, a shape no form can read, or a line that is not
  *  the reset). One decision, so the console, the public bracket, /present and the printed poster cannot disagree about it. */

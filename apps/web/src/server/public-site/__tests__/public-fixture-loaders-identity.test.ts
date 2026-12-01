@@ -349,7 +349,11 @@ async function getPublicFixtureBodyBefore(shell: PublicCompetitionShell, divisio
            (select x.winner_to_fixture from fixtures x where x.id = public_fixtures_v.id) as winner_to_fixture,
            (select x.winner_to_slot    from fixtures x where x.id = public_fixtures_v.id) as winner_to_slot,
            (select x.loser_to_fixture  from fixtures x where x.id = public_fixtures_v.id) as loser_to_fixture,
-           (select x.loser_to_slot     from fixtures x where x.id = public_fixtures_v.id) as loser_to_slot
+           (select x.loser_to_slot     from fixtures x where x.id = public_fixtures_v.id) as loser_to_slot,
+           -- W6 app PR B Task 11 fix round 1 (I1), mirrored after the freeze like the joint-winners stamp: the real loader now reads the key that tells the
+           -- grand-final reset (isIfNeededReset), so the match page can say "If needed". The reference reads it the same way, or its document would lack the field.
+           -- (No backticks in here: this is inside a tagged template.)
+           (select x.ext_key           from fixtures x where x.id = public_fixtures_v.id) as ext_key
     from public_fixtures_v
     where id = ${fixtureId} and division_id = ${division.id} limit 1`;
   if (!fixtureRow) return null;

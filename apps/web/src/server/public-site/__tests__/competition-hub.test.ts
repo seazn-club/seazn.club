@@ -480,9 +480,11 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
     // Every field but `onlineStarting` (T17 owner change, 2026-10-13): that one is present ONLY on an online chess
     // board whose round is open with no move yet, read by the match centre alone — the hub keeps its scheduled
     // reading, so its header never carries the key.
-    const ONLY_WHEN_STARTING = "onlineStarting";
-    expect(Object.keys(MatchCentreHeader.shape), "premise: the schema declares it").toContain(ONLY_WHEN_STARTING);
-    expect(Object.keys(header).sort()).toEqual(Object.keys(MatchCentreHeader.shape).filter((k) => k !== ONLY_WHEN_STARTING).sort());
+    // Nor `ifNeeded` (W6 app PR B Task 11 fix round 1, I1): present ONLY on an "if needed" grand-final reset (`isIfNeededReset`) - an ordinary fixture never carries the key
+    // (absent, never false). Its presence on the reset is pinned in if-needed-header.test.ts.
+    const ONLY_WHEN_TRUE = ["onlineStarting", "ifNeeded"];
+    for (const key of ONLY_WHEN_TRUE) expect(Object.keys(MatchCentreHeader.shape), `premise: the schema declares ${key}`).toContain(key);
+    expect(Object.keys(header).sort()).toEqual(Object.keys(MatchCentreHeader.shape).filter((k) => !ONLY_WHEN_TRUE.includes(k)).sort());
   });
 
   it("scoreLines are matched to each side BY ENTRANT ID, not by array position", () => {

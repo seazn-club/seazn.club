@@ -4921,6 +4921,7 @@
   "fixture.share.live": "{home} tegen {away} — {division}, {competition}. Volg het live:",
   "fixture.share.fullTime": "einde wedstrijd",
   "fixture.meta.title": "{home} tegen {away} — {division}",
+  "fixture.meta.titleIfNeeded": "Indien nodig — {division}",
   "fixture.meta.titleDecided": "{home} tegen {away} — {division} ({result})",
   "fixture.meta.description": "{home} tegen {away} bij {competition}",
   "fixture.meta.jsonLdName": "{home} tegen {away} — {division}, {competition}",

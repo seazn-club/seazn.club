@@ -531,44 +531,53 @@ export function Slideshow({
                       >
                         {f.roundName ?? fill(labels.round, "round", f.round)}
                       </span>
-                      <span className="flex min-w-0 items-center justify-end gap-3 text-right font-display text-4xl font-semibold">
-                        {/* OWNER RULING A (2026-09-15): a name too long for its
-                            track WRAPS to a second line rather than being cut.
-                            The final between two unplayed semi-finals ("Winner
-                            of Semi-finals, match 1/2") needs ~390px against a
-                            358px track at 1280, and the room to widen the track
-                            is locked in the fixed round/status columns. Two
-                            lines cost row height, which the board has. */}
-                        <span className="line-clamp-2 min-w-0 break-words">{f.home}</span>
-                        {f.homeLogo && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={f.homeLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-                        )}
-                      </span>
-                      <span
-                        className={`shrink-0 px-2 text-center font-display tabular-nums ${
-                          f.line
-                            ? "text-5xl font-bold text-accent-line"
-                            : "text-2xl font-semibold text-court-muted"
-                        }`}
-                      >
-                        {/* Review I-1: a double walkover has no score — its tag, in the "vs" voice. */}
-                        {f.line ?? f.tag ?? labels.vs}
-                      </span>
-                      <span className="flex min-w-0 items-center gap-3 font-display text-4xl font-semibold">
-                        {f.awayLogo && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={f.awayLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-                        )}
-                        <span className="line-clamp-2 min-w-0 break-words">{f.away}</span>
-                      </span>
+                      {f.ifNeeded === true ? (
+                        // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet - its word where the two slot labels and the "vs" were, across their three tracks.
+                        <span data-testid="slide-row-if-needed" className="col-span-3 min-w-0 px-1 font-display text-3xl font-semibold italic text-court-muted">
+                          {labels.ifNeeded}
+                        </span>
+                      ) : (
+                        <>
+                        <span className="flex min-w-0 items-center justify-end gap-3 text-right font-display text-4xl font-semibold">
+                          {/* OWNER RULING A (2026-09-15): a name too long for its
+                              track WRAPS to a second line rather than being cut.
+                              The final between two unplayed semi-finals ("Winner
+                              of Semi-finals, match 1/2") needs ~390px against a
+                              358px track at 1280, and the room to widen the track
+                              is locked in the fixed round/status columns. Two
+                              lines cost row height, which the board has. */}
+                          <span className="line-clamp-2 min-w-0 break-words">{f.home}</span>
+                          {f.homeLogo && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={f.homeLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
+                          )}
+                        </span>
+                        <span
+                          className={`shrink-0 px-2 text-center font-display tabular-nums ${
+                            f.line
+                              ? "text-5xl font-bold text-accent-line"
+                              : "text-2xl font-semibold text-court-muted"
+                          }`}
+                        >
+                          {/* Review I-1: a double walkover has no score — its tag, in the "vs" voice. */}
+                          {f.line ?? f.tag ?? labels.vs}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-3 font-display text-4xl font-semibold">
+                          {f.awayLogo && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={f.awayLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
+                          )}
+                          <span className="line-clamp-2 min-w-0 break-words">{f.away}</span>
+                        </span>
+                        </>
+                      )}
                       <span className="flex items-center justify-end gap-2 font-display text-lg font-semibold uppercase tracking-wide">
                         {live ? (
                           <>
                             <span className="animate-live-pulse h-2 w-2 rounded-full bg-emerald-400" />
                             <span className="text-emerald-300">{labels.live}</span>
                           </>
-                        ) : (
+                        ) : f.ifNeeded === true ? null : (
                           <span className="text-court-muted">
                             {/* Loop R M-11: a credited result's house tag in place of the status word ("Forfeit" for
                                 every reason, "Ended" for a DLS abandon), as the organiser's result line draws it — a
@@ -807,7 +816,8 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
           className="absolute flex items-center justify-center rounded-lg border border-dashed border-white/25 px-4 py-2 font-display text-xl font-semibold italic leading-tight text-white/50"
           style={{ left, top, width: NODE_W, height: NODE_H }}
         >
-          <span className="min-w-0 truncate">{labels.ifNeeded}</span>
+          {/* No `truncate`: its overflow clip cut the italic final "d" of "If needed" (M2). The word is short, so it wraps if a locale's is long; `pr-1` is the italic overhang's room. */}
+          <span className="min-w-0 break-words pr-1 text-center">{labels.ifNeeded}</span>
         </div>
       );
     }

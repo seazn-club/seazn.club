@@ -66,6 +66,7 @@ function statusChip(
   status: MatchCentreHeaderT["status"],
   dict: PublicDict,
   onlineStarting: MatchCentreHeaderT["onlineStarting"],
+  ifNeeded: MatchCentreHeaderT["ifNeeded"],
 ): { testId: string; text: string } | null {
   switch (status) {
     case "in_play":
@@ -76,6 +77,8 @@ function statusChip(
       // T17 owner change (2026-10-13): an online board whose round is open with no move yet. Read here, under
       // `scheduled` only — the flag never reaches another state's chip.
       if (onlineStarting === true) return { testId: "mc-starting-pill", text: t(dict, "matchCentre.status.starting") };
+      // W6 app PR B Task 11 fix round 1 (I1): an "if needed" grand-final reset is not "Scheduled" - the body below says "If needed" in the sides' place, once.
+      if (ifNeeded === true) return null;
       return { testId: "mc-result-chip", text: t(dict, "matchCentre.status.scheduled") };
     case "other":
       // No chip — `header.statusLine` below is expected to name the reason
@@ -121,7 +124,7 @@ export function CourtCard({ header, dict, replay }: CourtCardProps) {
   // key form invents a key nobody should author.
   const phaseLabel =
     header.phase === null ? null : (lookupPhaseTerm(dict, header.phase) ?? header.phase);
-  const chip = statusChip(header.status, dict, header.onlineStarting);
+  const chip = statusChip(header.status, dict, header.onlineStarting, header.ifNeeded);
   const starting = chip?.testId === "mc-starting-pill";
   return (
     <div
@@ -205,70 +208,78 @@ export function CourtCard({ header, dict, replay }: CourtCardProps) {
             {header.metaLine}
           </p>
         ) : null}
-        <div className="space-y-2">
-          {header.sides.map((side, i) => {
-            const idx = i as 0 | 1;
-            const batting = header.battingIndex === idx;
-            return (
-              <div
-                key={side.entrantId}
-                className={`flex items-baseline justify-between gap-3 tabular-nums ${batting ? "font-bold" : ""}`}
-              >
-                {/* `min-w-0` is what lets `truncate` engage at all: this span
-                    is an item of the row-flex above, so without it the
-                    automatic minimum size (`min-width: auto`,
-                    css-flexbox-1 §4.5) refuses to shrink it below its content
-                    and a long entrant name pushes the score off the row
-                    instead of ellipsing — AGENTS.md, "`truncate` needs
-                    `min-w-0` on the whole ancestor chain, not just the span".
-                    Latent until now (short seeded names never reached the
-                    threshold) and found by the streaming-T1 visual gate's
-                    `truncate-chain` check, which reds on this span without
-                    it. `(public)/live/[orgSlug]/layout.tsx:83` already
-                    pairs the two the same way. */}
-                {/* THE CREST TILE, in the side's own colour.
-                    `Side.colour` and `Side.badgeUrl` have been on the wire
-                    since W1 (`match-centre-schema.ts:11`, populated at
-                    `match-centre-load.ts:207` from `colors.home_primary`) and
-                    this card read NEITHER — the inert-seam class, and the
-                    second time this exact seam has been found: `EntityLogo`'s
-                    own header records `Side.colour` being built for every hub
-                    fixture and read by nothing, fixed then for match cards and
-                    not here. The design board's court card is crest tiles in
-                    team colours; this is what makes that possible. */}
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <EntityLogo
-                    src={side.badgeUrl}
-                    name={side.name}
-                    colour={side.colour}
-                    size={32}
-                  />
-                  {/* The FULL name, not the three-letter `short`. A scorebug
-                      that reads "SOU vs CAN" makes a spectator decode their own
-                      club; the board shows "Southend Blue Blazers". `short`
-                      still earns its place where the box really is too small —
-                      it is not removed from the wire, just not the default
-                      here. `min-w-0` + `truncate` is what keeps a long name
-                      from pushing the score off the row. */}
-                  <span className="min-w-0 truncate font-display text-xl font-semibold uppercase tracking-wide sm:text-2xl">
-                    {side.name || side.short}
+        {header.ifNeeded === true ? (
+          // W6 app PR B Task 11 fix round 1 (I1): the reset's sides are slot labels ("Winner of Grand final") for a match nobody owes yet; the word stands in their place, and
+          // the sentence below ("Starts ...") still carries any time the organiser set.
+          <p data-testid="mc-if-needed" className="font-display text-2xl font-semibold uppercase italic tracking-wide text-court-muted sm:text-3xl">
+            {t(dict, "matchCentre.status.ifNeeded")}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {header.sides.map((side, i) => {
+              const idx = i as 0 | 1;
+              const batting = header.battingIndex === idx;
+              return (
+                <div
+                  key={side.entrantId}
+                  className={`flex items-baseline justify-between gap-3 tabular-nums ${batting ? "font-bold" : ""}`}
+                >
+                  {/* `min-w-0` is what lets `truncate` engage at all: this span
+                      is an item of the row-flex above, so without it the
+                      automatic minimum size (`min-width: auto`,
+                      css-flexbox-1 §4.5) refuses to shrink it below its content
+                      and a long entrant name pushes the score off the row
+                      instead of ellipsing — AGENTS.md, "`truncate` needs
+                      `min-w-0` on the whole ancestor chain, not just the span".
+                      Latent until now (short seeded names never reached the
+                      threshold) and found by the streaming-T1 visual gate's
+                      `truncate-chain` check, which reds on this span without
+                      it. `(public)/live/[orgSlug]/layout.tsx:83` already
+                      pairs the two the same way. */}
+                  {/* THE CREST TILE, in the side's own colour.
+                      `Side.colour` and `Side.badgeUrl` have been on the wire
+                      since W1 (`match-centre-schema.ts:11`, populated at
+                      `match-centre-load.ts:207` from `colors.home_primary`) and
+                      this card read NEITHER — the inert-seam class, and the
+                      second time this exact seam has been found: `EntityLogo`'s
+                      own header records `Side.colour` being built for every hub
+                      fixture and read by nothing, fixed then for match cards and
+                      not here. The design board's court card is crest tiles in
+                      team colours; this is what makes that possible. */}
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <EntityLogo
+                      src={side.badgeUrl}
+                      name={side.name}
+                      colour={side.colour}
+                      size={32}
+                    />
+                    {/* The FULL name, not the three-letter `short`. A scorebug
+                        that reads "SOU vs CAN" makes a spectator decode their own
+                        club; the board shows "Southend Blue Blazers". `short`
+                        still earns its place where the box really is too small —
+                        it is not removed from the wire, just not the default
+                        here. `min-w-0` + `truncate` is what keeps a long name
+                        from pushing the score off the row. */}
+                    <span className="min-w-0 truncate font-display text-xl font-semibold uppercase tracking-wide sm:text-2xl">
+                      {side.name || side.short}
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span
-                    data-testid={`mc-score-${idx}`}
-                    className="font-display text-2xl font-bold tabular-nums md:text-4xl"
-                  >
-                    {header.scoreLines[idx] ?? "—"}
+                  <span className="shrink-0 text-right">
+                    <span
+                      data-testid={`mc-score-${idx}`}
+                      className="font-display text-2xl font-bold tabular-nums md:text-4xl"
+                    >
+                      {header.scoreLines[idx] ?? "—"}
+                    </span>
+                    {header.subLines[idx] ? (
+                      <span className="ml-1.5 text-xs text-court-muted">{header.subLines[idx]}</span>
+                    ) : null}
                   </span>
-                  {header.subLines[idx] ? (
-                    <span className="ml-1.5 text-xs text-court-muted">{header.subLines[idx]}</span>
-                  ) : null}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
         {/* ONE ROW, ruled off above it — the board's composition. The chase
             sentence is the loud half (it is the thing a spectator came to
             read: "Queens need 34 from 21"), the rates are the quiet half on

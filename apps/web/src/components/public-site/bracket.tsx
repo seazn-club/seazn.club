@@ -579,7 +579,8 @@ function DoubleElim({
                 ? lbY(node.col, node.row) - NODE_H / 2
                 : gfY - NODE_H / 2;
           const left = node.lane === "GF" ? gfX + node.col * COL_W : node.col * COL_W;
-          // W6 app PR B Task 11 (R24 pick 4, RB6-G8): before GF1 settles the reset is a dashed "If needed" card - no names, no link, no promise of a match.
+          // W6 app PR B Task 11 (R24 pick 4, RB6-G8): before GF1 settles the reset is a dashed "If needed" card - no names, no promise of a match. It is deliberately not a link:
+          // the match page behind it exists, but it reads the same word (plus any time or court the organiser set) and names nobody, so a spectator gains nothing from the click.
           if (resetDrawing(f) === "if_needed") {
             return (
               <div key={node.fixtureId} data-lane={node.lane} className="absolute" style={{ left, top, width: NODE_W }}>

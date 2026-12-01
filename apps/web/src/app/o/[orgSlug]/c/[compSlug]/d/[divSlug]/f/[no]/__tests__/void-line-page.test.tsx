@@ -7,6 +7,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 const scene = vi.hoisted(() => ({
   canEdit: true, canScore: true, frozen: false, status: "scheduled", open: [] as string[], feedsNext: true, stageKind: null as string | null,
   homeId: "e-home" as string | null, awayId: "e-away" as string | null, outcome: null as unknown, role: "admin" as string | null, locale: "en", frozenIds: [] as string[],
+  extKey: null as string | null,
 }));
 const spies = vi.hoisted(() => ({
   loader: vi.fn(), openStreams: vi.fn(), matchRules: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@/server/usecases/fixtures", () => ({
     home_slot_label: null,
     away_slot_label: null,
     officials: null,
+    ext_key: scene.extKey,
   })),
   getFixtureState: vi.fn(async () => ({ status: scene.status, last_seq: 0, summary: null, state: null, outcome: null })),
   listEvents: vi.fn(async () => []),
@@ -125,7 +127,7 @@ const render = async () =>
 beforeEach(() => {
   Object.assign(scene, {
     canEdit: true, canScore: true, frozen: false, status: "scheduled", open: [], feedsNext: true, stageKind: null, homeId: "e-home", awayId: "e-away",
-    outcome: null, role: "admin", locale: "en", frozenIds: [],
+    outcome: null, role: "admin", locale: "en", frozenIds: [], extKey: null,
   });
   spies.loader.mockReset();
   spies.loader.mockImplementation(async () => ({ entitled: true, relayEntitled: true, relayDisabled: false, orgId: "org-1", streamBalance: 2 }));
@@ -190,5 +192,40 @@ describe("W6 the organiser's match page of a void line", () => {
     const guest = renderToStaticMarkup((await render()) as never);
     expect(guest).toContain('href="/me"');
     expect(guest).not.toMatch(/max-md:hidden/);
+  });
+});
+
+// W6 app PR B Task 11 fix round 1 (M1): the direct URL of the reset nobody owes (PR A's stored void line, told by its `ext_key`) titled itself "No match: both places are empty in the draw" - the
+// draw-dead line's sentence - while the run sheet's row already reads "Not needed". It now reads the same word; the draw-dead line keeps its own sentence.
+// Sport-free by construction: the title is chosen by the stored columns (ext_key, status, outcome, seats); the page's only sport use is the console it does not mount for a void line.
+describe("W6 T11 fix round 1 (M1) - the organiser's match page of the unneeded reset", () => {
+  const VOID = { status: "abandoned", homeId: null, awayId: null, outcome: null } as const;
+  const title = async () => (renderToStaticMarkup((await render()) as never).match(/<h1[^>]*>(.*?)<\/h1>/) ?? [])[1];
+
+  it("says 'Not needed' in every locale, and never the draw-dead line's 'No match' sentence", async () => {
+    Object.assign(scene, VOID, { extKey: "gf-reset" });
+    const dicts = { en: ui, es: uiEs, fr: uiFr, nl: uiNl } as Record<string, Record<string, string>>;
+    let checked = 0;
+    for (const [locale, d] of Object.entries(dicts)) {
+      scene.locale = locale;
+      expect(await title(), locale).toBe(d["fixture.status.notNeeded"]);
+      expect(await title(), locale).not.toBe(d["schedule.voidLine"]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
+
+  it("the pair: a void line that is NOT the reset (a draw-dead one) keeps its own sentence, and the page still mounts no console for either", async () => {
+    Object.assign(scene, VOID, { extKey: "lb-r0-i0" });
+    expect(await title()).toBe(ui["schedule.voidLine"]);
+    Object.assign(scene, VOID, { extKey: null });
+    expect(await title(), "no key at all").toBe(ui["schedule.voidLine"]);
+    Object.assign(scene, VOID, { extKey: "gf-reset" });
+    expect(find(await render(), FixtureConsole), "the unneeded reset mounts no console").toBeNull();
+  });
+
+  it("the sequence: the reset that IS owed (both finalists seated) is an ordinary match - the console, not the title", async () => {
+    Object.assign(scene, { status: "scheduled", homeId: "e-home", awayId: "e-away", outcome: null, extKey: "gf-reset" });
+    expect(find(await render(), FixtureConsole)).not.toBeNull();
   });
 });

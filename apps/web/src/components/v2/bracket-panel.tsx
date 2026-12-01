@@ -542,7 +542,8 @@ function DoubleElimPanel({
           className="absolute flex items-center justify-center rounded-lg border border-dashed border-[color:var(--app-hairline,#334155)] px-2.5 text-xs italic text-[color:var(--app-fg-muted,#94a3b8)] transition hover:-translate-y-0.5"
           style={{ left, top, width: NODE_W, height: NODE_H }}
         >
-          <span className="truncate">{msg("fixture.status.ifNeeded")}</span>
+          {/* No `truncate`: its overflow clip cut the italic final "d" (M2, the /present tile). `pr-1` is the italic overhang's room. */}
+          <span className="min-w-0 break-words pr-1 text-center">{msg("fixture.status.ifNeeded")}</span>
         </Link>
       );
     }

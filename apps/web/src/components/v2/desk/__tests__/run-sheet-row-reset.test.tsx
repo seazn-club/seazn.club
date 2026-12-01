@@ -3,6 +3,7 @@
 // "If needed" instead of "Awaiting draw"; an owed one is an ordinary match. The reset is told by its `ext_key` (never by `conditional`), and a reset row no form
 // can read keeps its plain status. Node env (AGENTS.md class 2): read off the real `RunSheetRow` / `RunSheet` markup, in the real dictionaries.
 // Expected words are typed here from the rulebook (the owner's picks), not read back from the code under test.
+// Sport-free by construction (M6): the reset's forms are told by stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads, and nothing in this renderer / builder reads a sport field to decide them, so ONE sport (or none) is the whole input space - the hub and match-page builders, which do take a sport, sweep the registry in server/public-site/__tests__/if-needed-header.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DictProvider } from "@/components/i18n/dict-provider";
@@ -210,5 +211,18 @@ describe("X-DE-11 a reset row no form can read renders as its plain status", () 
     expect(text(html)).toContain((enUi as Record<string, string>)["schedule.fstatus.cancelled"]!);
     expect(text(html)).not.toContain("Not needed");
     expect(html, "the positive pair: a cancelled match is struck").toContain("line-through");
+  });
+});
+
+// M3 (fix round 1): `data-reset-form` is the hook a browser test reads the unneeded reset's row by (e2e/w6-double-elim-app-b.spec.ts, "X-DE-11 the unneeded reset"); it was written
+// and read by nothing. Pinned here so the attribute cannot be deleted from the row without the e2e's locator going dark unseen.
+describe("X-DE-11 fix round 1 (M3) the unneeded reset's row carries its form", () => {
+  it("data-reset-form=\"not_owed\" is on the unneeded reset's row alone - not on the other forms, nor on a draw-dead void line", () => {
+    expect(row(NOT_OWED_ROW()), "the unneeded reset").toContain('data-reset-form="not_owed"');
+    expect(row(OWED_ROW()), "owed").not.toContain("data-reset-form");
+    expect(row(IF_NEEDED_ROW()), "if needed").not.toContain("data-reset-form");
+    expect(row(reset(9, { status: "decided", outcome: { kind: "win", winner: "e1", loser: "e2" } as never })), "played").not.toContain("data-reset-form");
+    expect(row(fx(9, { ...voidShape, round_no: 5, lane: "LB", conditional: true, ext_key: "lb-r0-i0" })), "a draw-dead void line").not.toContain("data-reset-form");
+    expect((row(NOT_OWED_ROW()).match(/data-reset-form="/g) ?? []).length, "once").toBe(1);
   });
 });

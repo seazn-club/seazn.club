@@ -2,6 +2,7 @@
 // of its forms. `BracketSlideFixture.reset` ("if_needed" | "not_owed") is written by the slide builder from `resetFormOf` (the key, never `conditional`); an owed or a played
 // reset carries no marker (it is an ordinary node), and neither does any line that is not the reset. Driven through the real public builder (`buildPublicDivisionSlides`), which
 // the consumer test (`components/v2/__tests__/slideshow-reset.test.tsx`) reads the other end of. Pure, no DB.
+// Sport-free by construction (M6): the reset's forms are told by stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads, and nothing in this renderer / builder reads a sport field to decide them, so ONE sport (or none) is the whole input space - the hub and match-page builders, which do take a sport, sweep the registry in server/public-site/__tests__/if-needed-header.test.ts.
 import { describe, expect, it } from "vitest";
 import { buildPublicDivisionSlides, type PublicSlideInput } from "../slideshow-data";
 
@@ -65,5 +66,40 @@ describe("X-DE-11 the slide wire marks the reset by its form", () => {
     let f: Awaited<ReturnType<typeof wire>> = {};
     await expect((async () => { f = await wire(input(odd)); })()).resolves.toBeUndefined();
     expect(f.gfr?.reset).toBeUndefined();
+  });
+});
+
+describe("X-DE-11 fix round 1 (I1) the \"Coming up\" row carries the reset's marker", () => {
+  const comingUp = async (i: PublicSlideInput) => {
+    const slides = await buildPublicDivisionSlides(i);
+    const s = slides.find((x) => x.kind === "fixtures" && x.title === "Coming up");
+    return s?.kind === "fixtures" ? s.items : [];
+  };
+
+  it("only an 'if needed' reset's row is marked; owed (an ordinary upcoming match), GF1 and every other upcoming line are not", async () => {
+    const forms: Record<"if_needed" | "owed" | "not_owed" | "played", { marked: boolean; listed: boolean }> = {
+      if_needed: { marked: true, listed: true },
+      owed: { marked: false, listed: true },
+      not_owed: { marked: false, listed: false }, // abandoned: not "scheduled", so not in Coming up at all
+      played: { marked: false, listed: false },
+    };
+    let checked = 0;
+    for (const form of Object.keys(forms) as (keyof typeof forms)[]) {
+      const items = await comingUp(input(FORMS[form]));
+      const rows = items.filter((x) => x.round === 10);
+      expect(rows.length, `${form}: listed`).toBe(forms[form].listed ? 1 : 0);
+      for (const x of rows) expect(x.ifNeeded, form).toBe(forms[form].marked ? true : undefined);
+      expect(items.filter((x) => x.round !== 10 && x.ifNeeded !== undefined), `${form}: no other row is marked`).toEqual([]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four forms").toBe(4);
+    const items = await comingUp(input(FORMS.if_needed));
+    expect(items.length, "anti-vacuity: the list holds the other upcoming lines too").toBeGreaterThan(1);
+  });
+
+  it("told by the key: a seatless scheduled line under another key (GF1 before the semi-finals) is not marked", async () => {
+    const items = await comingUp({ ...input(null), fixtures: [F("gf", 9, 1, null, null, { ext_key: "gf" }), F("w1", 1, 1, "e1", "e2")] });
+    expect(items.length, "anti-vacuity: both upcoming lines listed").toBe(2);
+    expect(items.filter((x) => x.ifNeeded !== undefined)).toEqual([]);
   });
 });
