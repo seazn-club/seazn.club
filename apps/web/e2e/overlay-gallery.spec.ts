@@ -1688,10 +1688,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
     const lockupBoxes = Object.fromEntries(ENGINE_SPORTS.map((k) => [k, designFor(k).lockupBox]));
     const probe = await page.evaluate(
       ({ plates, boxes, canvasW }) => {
-        const cardCells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter((c) => (c.dataset.card ?? "") !== "");
+        const cardCells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter((c) => (c.dataset.galleryCard ?? "") !== "");
         const wrong: string[] = [];
         for (const cell of cardCells) {
-          const kind = cell.dataset.card ?? "";
+          const kind = cell.dataset.galleryCard ?? "";
           for (const [k, plate] of Object.entries(plates)) {
             const n = cell.querySelectorAll(`[data-testid="${plate}"]`).length;
             if (n !== (k === kind ? 1 : 0)) wrong.push(`${cell.dataset.galleryCell}: ${n} × ${plate} (this cell is the ${kind})`);
@@ -1718,7 +1718,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
             wrong.push(`${cell.dataset.galleryCell}: lockup at ${x.toFixed(0)},${y.toFixed(0)} ${(r.width * scale).toFixed(0)}×${(r.height * scale).toFixed(0)} is outside ${JSON.stringify(box)}`);
           }
         }
-        return { cards: cardCells.map((c) => c.dataset.card ?? ""), lockups: lockupCells.length, sports: [...sports].sort(), wrong };
+        return { cards: cardCells.map((c) => c.dataset.galleryCard ?? ""), lockups: lockupCells.length, sports: [...sports].sort(), wrong };
       },
       { plates: PLATE, boxes: lockupBoxes, canvasW: CANVAS_W },
     );

@@ -7779,7 +7779,7 @@
   "admin.captureRecords.breadcrumb": "Admin",
   "admin.captureRecords.invalidLines": "Bad lines dropped (invalid or secret-shaped)",
   "admin.overlayGallery.nav": "Overlay gallery",
-  "admin.overlayGallery.title": "Overlay templates",
+  "admin.overlayGallery.title": "Overlay designs",
   "admin.overlayGallery.sport": "Sport",
   "admin.overlayGallery.allSports": "All sports",
   "admin.overlayGallery.frame": "Frame",

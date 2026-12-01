@@ -17,9 +17,9 @@ import type { OnAirItem, SportDesign } from "./designs/types";
 
 /** What a cell needs of a sport's design: its id and the kinds it draws. The id is any string here, so the
  *  extensibility test's probe design (a sport's NEXT design) runs through the same cell source. The sponsor looks are
- *  NOT read off the design (per-sport overlay T8): every design declares a slot per look (`SportDesign.sponsorSlots` is a
+ *  NOT part of it (per-sport overlay T8): every design declares a slot per look (`SportDesign.sponsorSlots` is a
  *  `Record<SponsorStyle, …>`), and a tier airs in any of them, so the cells follow `SPONSOR_STYLES`, the one list. */
-export type GalleryDesign = { id: string; sponsorSlots: SportDesign["sponsorSlots"]; draws: SportDesign["draws"] };
+export type GalleryDesign = { id: string; draws: SportDesign["draws"] };
 
 /** Per-sport overlay T8: the break and opener cards a design can draw — the `OnAirItem` kinds that are neither a slab nor a
  *  sponsor. A card cell draws one of them through the REAL producer (`endOfOverMoment`, `batterCardMoment`,

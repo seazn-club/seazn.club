@@ -15,7 +15,8 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { slateStateOf } from "@/components/overlay/overlay-slate";
-import { GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS } from "@/components/overlay/gallery-matrix";
+import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, type CardSample } from "@/components/overlay/gallery-matrix";
+import { declaresToss } from "@/lib/overlay-openers";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
 import { designFor } from "@/components/overlay/designs";
 import { onAirKindOf } from "@/lib/overlay-incoming";
@@ -365,6 +366,60 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
   it("the empty case: no samples, no snapshots; a sample for a sport the overlay does not render is refused by name", () => {
     expect(galleryCardSnapshots(NOW, [])).toEqual({});
     expect(() => galleryCardSnapshots(NOW, [{ id: "x", sportKey: "chess", kind: "toss", state: "toss" }])).toThrow(/chess is not an overlay sport/);
+  });
+
+  it("a walk that never reaches the state a sample names is refused by name, never drawn from the wrong frame", () => {
+    // Tennis has no toss and no innings break: no prefix of its walk shows either, so the scan runs out and must refuse. The
+    // premise is checked, not assumed — tennis IS an overlay sport (a different refusal would otherwise satisfy the throw).
+    expect(OVERLAY_SPORT_KEYS, "premise: tennis is an overlay sport").toContain("tennis");
+    expect(() => galleryCardSnapshots(NOW, [{ id: "t", sportKey: "tennis", kind: "toss", state: "toss" }])).toThrow(/never reaches the toss state for t/);
+    expect(() => galleryCardSnapshots(NOW, [{ id: "i", sportKey: "tennis", kind: "innings-card", state: "innings-break" }])).toThrow(
+      /never reaches the innings-break state for i/,
+    );
+    // The positive pair: the same two states ARE reached by the sport whose walk shows them (cricket, in the samples above).
+    const reached = galleryCardSnapshots(NOW, [
+      { id: "t", sportKey: "cricket", kind: "toss", state: "toss" },
+      { id: "i", sportKey: "cricket", kind: "innings-card", state: "innings-break" },
+    ]);
+    expect(Object.keys(reached).sort()).toEqual(["i", "t"]);
+  });
+
+  it("reverse guard: every card a sport's design DRAWS and the stage can raise for that sport has a sample — a design that draws a card never gets a silently missing cell", () => {
+    // Which (sport, card) pairs the stage can raise is read off the REAL path, not typed here: the sport's own seeded walk
+    // folded to the state the card is drawn from (`galleryCardSnapshots`, which refuses by name when the walk never gets
+    // there) and then the card's own producer over it. `declaresToss` alone cannot say it: tennis and carrom declare a toss
+    // event, but the overlay's bundle carries only cricket's, so no producer raises a toss for them (the refusal above).
+    expect(declaresToss("tennis") && declaresToss("carrom") && declaresToss("cricket"), "premise: the declaration alone over-promises").toBe(true);
+    const cardKinds: readonly string[] = GALLERY_CARD_KINDS;
+    let pairs = 0;
+    let raisable = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of designFor(sport).draws) {
+        if (kind === "moment" || kind === "sponsor") continue;
+        expect(cardKinds, `${sport}: its design draws "${kind}", a card the gallery has no kind for`).toContain(kind);
+        pairs++;
+        const state = GALLERY_CARD_SAMPLES.find((s) => s.kind === kind)?.state;
+        expect(state, `no sample names the state a "${kind}" card is drawn from`).toBeDefined();
+        const probe: CardSample = { id: `probe-${sport}-${kind}`, sportKey: sport, kind, state: state! };
+        let snapshot: OverlayLiveData;
+        try {
+          snapshot = galleryCardSnapshots(NOW, [probe])[probe.id]!;
+        } catch (e) {
+          if (/never reaches the/.test(String(e))) continue; // the walk never shows the state: the stage cannot raise this card here
+          throw e;
+        }
+        const moment = galleryCardMoment(probe, snapshot, { msg, sideNames, overCard: designFor(sport).overCard });
+        if (moment === null) continue;
+        raisable++;
+        expect(
+          GALLERY_CARD_SAMPLES.some((s) => s.sportKey === sport && s.kind === kind),
+          `${sport}: its design draws a ${kind} card and the stage raises one from its walk, but no gallery sample draws it`,
+        ).toBe(true);
+      }
+    }
+    console.log(`design card draws checked: ${pairs} (sport, card) pairs, ${raisable} raisable`);
+    expect(pairs, "anti-vacuity: the designs draw cards").toBeGreaterThan(0);
+    expect(raisable, "anti-vacuity: at least cricket's cards are raisable").toBeGreaterThan(0);
   });
 
   it("deterministic: the same instant draws the same states", () => {
