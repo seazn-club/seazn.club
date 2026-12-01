@@ -24,7 +24,7 @@ import { OverlaySceneBackdrop } from "../../../overlay-scene";
 import { resultLadderTexts, RESULT_RUNG_NAMES } from "../../../result-ladder";
 import { manualChannel } from "../../../__tests__/_live-harness";
 import type { OverlayFrame } from "../../types";
-import { CRICKET_DESIGN, PLATE_RAISE_PX, SCENE_FLOOR_PX } from "../cricket-design";
+import { CRICKET_DESIGN, PLATE_RAISE_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../cricket-design";
 import { CountdownFace } from "../countdown";
 import { MAX_COUNT_SECONDS, REEL_SPECS, SHORTLY_AFTER_MS, countdownOf, reelDigitAt } from "../countdown-math";
 import { NAMES, SIDES, STRESS_NAMES, STRESS_SIDES, dictOf, msgOf } from "./_cricket-frame";
@@ -137,9 +137,12 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
   it("the plate paints in its own box only: the wrapper takes the core's card region and paints nothing, no rule is full-frame", () => {
     const wrapper = CSS.filter((r) => r.selector === ".cx-scene");
     expect(wrapper.length, "the scene wrapper is styled").toBeGreaterThan(0);
-    for (const prop of ["left", "top", "width"]) {
-      expect(cssValue(".cx-scene", prop), `.cx-scene ${prop} reads the core's region`).toMatch(/var\(--ovl-card-(x|y|w)\)/);
+    for (const prop of ["left", "width"]) {
+      expect(cssValue(".cx-scene", prop), `.cx-scene ${prop} reads the core's region`).toMatch(/var\(--ovl-card-(x|w)\)/);
     }
+    // The top is the region's, or the match tag's bottom where that is lower (`--cx-scene-top`, T6b review nit).
+    expect(cssValue(".cx-scene", "top"), "the top is the box's own start").toBe("var(--cx-scene-top)");
+    expect(cssValue(".cx-scene", "--cx-scene-top"), "the start is the lower of the region's top and the tag's bottom").toMatch(/^max\(var\(--ovl-card-y\), var\(--cx-tag-bottom\)\)$/);
     expect(cssValue(".cx-scene", "height"), "the height is the region's, trimmed to the floor").toMatch(/var\(--ovl-card-h\)/);
     const sceneRules = CSS.filter((r) => /^\.cx-(scene|sn)(?![a-z0-9])/.test(r.selector));
     expect(sceneRules.length, "anti-vacuity: the scene rules were found").toBeGreaterThanOrEqual(12);
@@ -177,6 +180,18 @@ describe("the scene card's place: one plate, alone, above the strip's plate (R20
     const beside = cardRegionBeside(region, CRICKET_DESIGN.sponsorSlots.banner);
     expect(beside, "the carousel leaves the card a region").not.toBeNull();
     expect(beside!.y + beside!.height).toBeLessThanOrEqual(SCENE_FLOOR_PX);
+  });
+
+  it("the scene box starts below the match tag: the tag's bottom is the stylesheet's own sum, sits lower than the core's region top, and reaches `.cx` as a variable", () => {
+    const pad = cssValue(".cx-tag", "padding")!.split(/\s+/);
+    const fromCss = px(cssValue(".cx-tag", "top")) + px(pad[0]) + px(cssValue(".cx-tag-text", "line-height")) + px(pad[0]);
+    expect(TAG_BOTTOM_PX, "the declared bottom is top + padding + one line + padding, read from the CSS").toBeCloseTo(fromCss, 6);
+    const full = cardRegionFor(CRICKET_DESIGN.sceneCardSafeArea)!;
+    const beside = cardRegionBeside(full, CRICKET_DESIGN.sponsorSlots.banner)!;
+    for (const region of [full, beside]) {
+      expect(TAG_BOTTOM_PX, `premise: the tag reaches below the region's top ${region.y}, or the max() in the CSS is dead`).toBeGreaterThan(region.y);
+    }
+    expect(draw(startingFrame(START))).toContain(`--cx-tag-bottom:${TAG_BOTTOM_PX}px`);
   });
 
   it("the top component stays hookless: a scene frame draws when the design is called as a plain function (counted 4)", () => {

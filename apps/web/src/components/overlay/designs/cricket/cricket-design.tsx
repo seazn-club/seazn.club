@@ -7,8 +7,8 @@
 // R14 / R25: the core draws the one Seazn mark (its watermark); this design draws no "SEAZN LIVE", no badge and no match
 // timer, so `frame.matchElapsed` is not read here.
 //
-// The stylesheet (`cricket.css`) reaches the page through `app/globals.css`'s `@import`, never from this module: the
-// designs table is imported by Node loaders that cannot parse CSS (`import-boundary.test.ts`).
+// The stylesheet (`cricket.css`) reaches the page through `core/design-sheets.ts` (the overlay core imports it), never from
+// this module: the designs table is imported by Node loaders that cannot parse CSS (`import-boundary.test.ts`).
 //
 // The top component is HOOKLESS (T1 review m1): it is a pure function of the frame, and `Fit` is the one child that holds
 // state. `prefers-reduced-motion` reaches it as `frame.reducedMotion` and freezes every animation through one class —
@@ -45,6 +45,9 @@ export const PLATE_RAISE_PX = 38.4;
  *  declared `sceneCardSafeArea`, whose slot-clearance invariant (`sponsor-slots.test.ts`) is the core's. */
 export const PLATE_TOP_PX = STRIP.y - PLATE_RAISE_PX;
 export const SCENE_FLOOR_PX = PLATE_TOP_PX - CARD_CLEARANCE_PX;
+/** The match tag's bottom edge (`cricket.css` `.cx-tag`: top 36 + padding 6 + one 33.6 line + padding 6 = 81.6) — lower than the
+ *  core's card-region top (72), so a scene's box starts here when the region would let its plate under the tag (T6b review nit). */
+export const TAG_BOTTOM_PX = 81.6;
 
 /** T6b's pinned placements (plan, Batch 3): every break card left 48, bottom 192 — the gold banner 1008 wide (mock v4 `#s`:
  *  141.6 tall), the silver lower third 648 × 101, the partner chip 516 × 77. */
@@ -68,7 +71,7 @@ function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
     <div
       data-testid="cricket-design"
       className={`cx${frame.reducedMotion ? " cx-frozen" : ""}`}
-      style={{ "--cx-scene-floor": `${SCENE_FLOOR_PX}px` } as CSSProperties}
+      style={{ "--cx-scene-floor": `${SCENE_FLOOR_PX}px`, "--cx-tag-bottom": `${TAG_BOTTOM_PX}px` } as CSSProperties}
     >
       <CricketMoment frame={frame} />
       {/* The scene's card (Step 2), alone on its own plate in the core's card region, above the strip's plate. */}

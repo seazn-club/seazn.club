@@ -1077,6 +1077,8 @@ interface SceneBoxes {
   card: { left: number; top: number; right: number; bottom: number; width: number; height: number };
   /** The strip's own plate (`[data-testid="cricket-plate"]`), the real element the floor is measured from. */
   stripPlate: { top: number } | null;
+  /** The match tag's own box, where the frame draws one (T6b review nit: the plate met it by ~4 px). */
+  tag: { left: number; right: number; bottom: number } | null;
 }
 const readSceneBoxes = (page: Page, region: Region): Promise<SceneBoxes> =>
   page.evaluate((region) => {
@@ -1089,7 +1091,8 @@ const readSceneBoxes = (page: Page, region: Region): Promise<SceneBoxes> =>
     const card = box(document.querySelector('[data-testid="cricket-scene-card"]'));
     if (wrapper === null || card === null) throw new Error("no scene card on the page");
     const strip = document.querySelector('[data-testid="cricket-plate"]')?.getBoundingClientRect();
-    return { region, wrapper, card, stripPlate: strip === undefined ? null : { top: strip.top } };
+    const tag = document.querySelector('[data-testid="cricket-match-tag"]')?.getBoundingClientRect();
+    return { region, wrapper, card, stripPlate: strip === undefined ? null : { top: strip.top }, tag: tag === undefined ? null : { left: tag.left, right: tag.right, bottom: tag.bottom } };
   }, region);
 
 /** The clearance the core keeps between a card and anything below it (`canvas-geometry.ts`), read, never typed. */
@@ -1099,13 +1102,16 @@ const clearance = async (): Promise<number> => (await scenesKit()).GEO.CARD_CLEA
 test("T6b-6 scene cards — 1920: every text >= 30 px (or FIT >= 75 %), nothing overflows, centred in the core's region and ending above the strip plate; stress names, four locales, both regions", async ({ page }) => {
   await openAtT0(page);
   const gap = await clearance();
+  const { DESIGN } = await scenesKit();
   const t = newTally();
   let boxes = 0;
+  let tagsRead = 0;
   for (const region of await sceneRegions()) {
     for (const locale of LOCALES) {
       for (const [kind, frame] of await sceneFrames(locale, true)) {
         const label = `${kind} · ${locale} · ${region.name}`;
-        await draw(page, { ...frame, reducedMotion: true }, locale, { fresh: true, region: region.box });
+        // The match tag shows over every scene (the board's starting-soon draws it), so the scene is drawn WITH it.
+        await draw(page, { ...tagged(frame), reducedMotion: true }, locale, { fresh: true, region: region.box });
         const p = await probeCard(page, "cricket-scene-card", ".cx-reel");
         expect(p.count, `${label}: exactly one plate`).toBe(1);
         t.states++;
@@ -1125,6 +1131,14 @@ test("T6b-6 scene cards — 1920: every text >= 30 px (or FIT >= 75 %), nothing 
         const tol = 0.5;
         if (b.card.bottom > floor + tol) t.bad.push(`${label}: the plate ends at ${b.card.bottom.toFixed(1)}, below the floor ${floor.toFixed(1)} (strip plate top ${b.stripPlate.top.toFixed(1)} - ${gap})`);
         if (b.card.top < region.box.y - tol) t.bad.push(`${label}: the plate starts at ${b.card.top.toFixed(1)}, above its region's top ${region.box.y}`);
+        // The plate stays out from under the tag: measured on the drawn tag (never its declared bottom), where the two overlap across.
+        if (b.tag === null) t.bad.push(`${label}: the frame draws no match tag, so nothing was checked against it`);
+        else {
+          tagsRead++;
+          const across = Math.min(b.tag.right, b.card.right) > Math.max(b.tag.left, b.card.left);
+          if (across && b.card.top < b.tag.bottom - tol) t.bad.push(`${label}: the plate starts at ${b.card.top.toFixed(1)}, under the match tag (its bottom ${b.tag.bottom.toFixed(1)})`);
+          if (Math.abs(b.tag.bottom - DESIGN.TAG_BOTTOM_PX) > tol) t.bad.push(`${label}: the tag's bottom is ${b.tag.bottom.toFixed(1)}, the design declares ${DESIGN.TAG_BOTTOM_PX}`);
+        }
         if (b.card.left < region.box.x - tol || b.card.right > region.box.x + region.box.width + tol) {
           t.bad.push(`${label}: the plate ${b.card.left.toFixed(1)}..${b.card.right.toFixed(1)} leaves its region ${region.box.x}..${region.box.x + region.box.width}`);
         }
@@ -1133,17 +1147,20 @@ test("T6b-6 scene cards — 1920: every text >= 30 px (or FIT >= 75 %), nothing 
       }
     }
   }
-  report("T6b-6", `${boxes} plates placed`);
+  report("T6b-6", `${boxes} plates placed, ${tagsRead} match tags read`);
   expect(boxes, "anti-vacuity: 2 regions x 4 locales x 7 cards").toBe(2 * 4 * 7);
+  expect(tagsRead, "anti-vacuity: a tag was read beside every plate").toBe(boxes);
   finish("T6b-6", t);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-test("T6b-7 scene floor — the card's box is the core's region trimmed to the strip plate's top less the clearance (measured on the real plate), in both regions, for every card", async ({ page }) => {
+test("T6b-7 scene floor — the card's box is the core's region trimmed to the match tag's bottom above and the strip plate's top less the clearance below (measured on the real elements), in both regions, for every card", async ({ page }) => {
   await openAtT0(page);
   const gap = await clearance();
+  const { DESIGN } = await scenesKit();
   let checked = 0;
   let trimmed = 0;
+  let startedBelowRegion = 0;
   const bad: string[] = [];
   for (const region of await sceneRegions()) {
     for (const [kind, frame] of await sceneFrames("en", false)) {
@@ -1151,20 +1168,24 @@ test("T6b-7 scene floor — the card's box is the core's region trimmed to the s
       const b = await readSceneBoxes(page, region.box);
       if (b.stripPlate === null) throw new Error("premise: the strip's plate is on the page");
       const floor = b.stripPlate.top - gap;
-      const expected = Math.min(region.box.height, floor - region.box.y);
-      if (region.box.height > floor - region.box.y) trimmed++;
+      // The box starts at the region's top or the match tag's bottom, whichever is lower, and ends at the region's bottom or the floor.
+      const top = Math.max(region.box.y, DESIGN.TAG_BOTTOM_PX);
+      if (top > region.box.y) startedBelowRegion++;
+      const expected = Math.min(region.box.y + region.box.height, floor) - top;
+      if (region.box.y + region.box.height > floor) trimmed++;
       const label = `${kind} · ${region.name}`;
-      report("T6b-7", `${label}: region ${region.box.y}..${region.box.y + region.box.height}, floor ${floor.toFixed(1)}, wrapper ${b.wrapper.top.toFixed(1)}..${b.wrapper.bottom.toFixed(1)} (${b.wrapper.height.toFixed(1)} tall, expected ${expected.toFixed(1)}), plate bottom ${b.card.bottom.toFixed(1)}`);
+      report("T6b-7", `${label}: region ${region.box.y}..${region.box.y + region.box.height}, floor ${floor.toFixed(1)}, wrapper ${b.wrapper.top.toFixed(1)}..${b.wrapper.bottom.toFixed(1)} (${b.wrapper.height.toFixed(1)} tall, expected ${expected.toFixed(1)} from ${top.toFixed(1)}), plate bottom ${b.card.bottom.toFixed(1)}`);
       if (Math.abs(b.wrapper.height - expected) > 0.5) bad.push(`${label}: the box is ${b.wrapper.height.toFixed(1)} tall, expected ${expected.toFixed(1)}`);
-      if (Math.abs(b.wrapper.top - region.box.y) > 0.5 || Math.abs(b.wrapper.left - region.box.x) > 0.5 || Math.abs(b.wrapper.width - region.box.width) > 0.5) {
-        bad.push(`${label}: the box does not sit in its region`);
+      if (Math.abs(b.wrapper.top - top) > 0.5 || Math.abs(b.wrapper.left - region.box.x) > 0.5 || Math.abs(b.wrapper.width - region.box.width) > 0.5) {
+        bad.push(`${label}: the box starts at ${b.wrapper.top.toFixed(1)} (expected ${top.toFixed(1)}: the region's ${region.box.y} or the tag's ${DESIGN.TAG_BOTTOM_PX}, the lower) or does not sit in its region`);
       }
       if (b.wrapper.bottom > floor + 0.5) bad.push(`${label}: the box ends at ${b.wrapper.bottom.toFixed(1)}, below the floor ${floor.toFixed(1)}`);
       checked++;
     }
   }
-  report("T6b-7", `checked ${checked} placements; the trim was binding in ${trimmed}`);
+  report("T6b-7", `checked ${checked} placements; the trim was binding in ${trimmed}; the box started below its region's top in ${startedBelowRegion}`);
   expect(checked, "anti-vacuity: 2 regions x 7 cards").toBe(14);
+  expect(startedBelowRegion, "the tag's floor is exercised: the tag reaches below both regions' tops, for all fourteen placements").toBe(14);
   expect(trimmed, "the trim is exercised: the no-carousel region reaches below the floor, for all seven cards").toBe(7);
   expect(bad).toEqual([]);
 });
@@ -1369,8 +1390,9 @@ test("T6b-11 scene cards paint on their own plate only — the video shows throu
 type SponsorCardT = ReturnType<Sponsors["fullCard"]>;
 type Tier = "title" | "gold" | "silver" | "partner";
 const TITLE_BANNER = { left: 0, width: 1920, bottom: 185, height: 180 };
-/** The tier of the card and the break's size, and the look §6.5 says it draws: a title card at a MINOR break takes the gold banner look
- *  (the mock is silent there; the recorded decision), so the fifth row is the title tier drawn in the gold box. */
+/** The tier of the card and the break's size, and the look §6.5 and R76 say it draws: a title card at a MINOR break takes the gold
+ *  banner's size and slot WITH the TITLE SPONSOR kicker (R76, owner "A" 2026-12-01), so the second row is the title tier drawn in
+ *  the gold box. The kicker follows the TIER: both title rows carry it, no other row does. */
 const LOOK_AT: readonly { look: Tier; tier: Tier; size: "major" | "minor" }[] = [
   { look: "title", tier: "title", size: "major" },
   { look: "gold", tier: "title", size: "minor" },
@@ -1481,14 +1503,16 @@ test("T6b-12 sponsor looks — 1920: each look in its measured box (title banner
         }
         bad.push(...cutAboveFloor(label, p.name));
         if (p.pageScroll > 1920 + 0.5) bad.push(`${label}: the page scrolls horizontally (${p.pageScroll}px)`);
-        // The kicker is the title banner's alone, in the locale's own words, whole.
-        if (look === "title") {
+        // The kicker is the title TIER's alone (R76: the title banner at a major break, the gold box at a minor one), in the
+        // locale's own words, whole. A title card in the gold box still measures the gold banner's 142 above: the kicker rides
+        // the line under the name rather than growing the box.
+        if (tier === "title") {
           const word = F.dictOf(locale)["overlay.sponsor.titleSponsor"];
           if (p.kicker === null || p.kicker.text !== word) bad.push(`${label}: kicker ${JSON.stringify(p.kicker?.text)}, wanted ${JSON.stringify(word)}`);
           else if (p.kicker.clipped) bad.push(`${label}: the kicker is clipped`);
           if (p.kicker !== null && p.kicker.size < D9_MIN_PX - 0.05) bad.push(`${label}: the kicker is ${p.kicker.size}px`);
           kickers++;
-        } else if (p.kicker !== null) bad.push(`${label}: a ${look} look drew a kicker`);
+        } else if (p.kicker !== null) bad.push(`${label}: a ${tier} card drew a kicker`);
         // The face: a logo or the first letter, and the short link where there is a code.
         if (card.logoUrl) {
           if (!p.logo || p.mono !== null) bad.push(`${label}: wanted the logo alone (logo ${p.logo}, letter ${p.mono})`);
@@ -1506,7 +1530,7 @@ test("T6b-12 sponsor looks — 1920: each look in its measured box (title banner
   }
   report("T6b-12", `${looks} looks measured; ${kickers} kickers, ${logos} logos, ${monos} first letters, ${links} links`);
   expect(looks, "anti-vacuity: five tier/break rows x four locales x four cards").toBe(LOOK_AT.length * LOCALES.length * 4);
-  expect(kickers, "the title banner's kicker, in every locale and card").toBe(LOCALES.length * 4);
+  expect(kickers, "the title tier's kicker (both of its rows: the banner at a major break, the gold box at a minor one), in every locale and card").toBe(LOCALES.length * 4 * LOOK_AT.filter((r) => r.tier === "title").length);
   expect(logos + monos, "every look drew a face").toBe(looks);
   expect(links, "links where there was a code").toBeGreaterThan(0);
   t.bad.push(...bad);
@@ -1614,4 +1638,61 @@ test("T6b-13 R23 — the gold banner grows with its name up to 1008 and no furth
   expect(orders, "anti-vacuity: four looks").toBe(4);
   expect(ellipsised, "anti-vacuity: the 80-character name is cut in every look").toBe(4);
   expect(bad).toEqual([]);
+});
+
+// =====================================================================================================================
+// T6b-14 — T6b review nit: "a red remnant on the out panel". The wicket band waits for the stumps' effect (the first beat's);
+// the `.bis` beat plays no effect, so the band must not wait on it. Read off the DOM: every animation is seeked, 25 ms at a time,
+// and the band's painted width is read — the first instant it has any is when the red starts to show.
+test("T6b-14 wicket band — the second beat's band wipes in at once under its word and out panel; the first beat's still waits for the stumps' effect", async ({ page }) => {
+  await open(page);
+  const { l } = firstInnings();
+  const wicket = l.ball({ out: true });
+  const base = frameOf(l);
+  const moments = quiet(() => F.momentsAt(base, wicket));
+  expect(moments.map((m) => m.kind), "premise: a wicket airs as two beats").toEqual(["wicket", "wicket.bis"]);
+  const STEP_MS = 25;
+  const read = async (moment: (typeof moments)[number]) => {
+    await draw(page, { ...base, onAir: { kind: "moment", moment } as OverlayFrame["onAir"], phase: "hold", reducedMotion: false }, "en", { fresh: true });
+    return page.evaluate((step) => {
+      const band = document.querySelector<HTMLElement>(".cx-ev-band")!;
+      const word = document.querySelector<HTMLElement>(".cx-ev-word")!;
+      const out = document.querySelector<HTMLElement>(".cx-out")!;
+      let firstShown: number | null = null;
+      let fullAt: number | null = null;
+      let wordAtZero = -1;
+      let outAtZero = -1;
+      const stageW = document.getElementById("stage")!.getBoundingClientRect().width;
+      for (let t = 0; t <= 1500; t += step) {
+        for (const a of document.getAnimations()) {
+          a.pause();
+          a.currentTime = t;
+        }
+        const w = band.getBoundingClientRect().width;
+        if (t === 0) {
+          wordAtZero = Number.parseFloat(getComputedStyle(word).opacity);
+          outAtZero = Number.parseFloat(getComputedStyle(out).opacity);
+        }
+        if (firstShown === null && w > 0.5) firstShown = t;
+        if (fullAt === null && Math.abs(w - stageW) < 0.5) fullAt = t;
+      }
+      return { firstShown, fullAt, wordAtZero, outAtZero, stageW };
+    }, STEP_MS);
+  };
+  const beat1 = await read(moments[0]!);
+  const beat2 = await read(moments[1]!);
+  report("T6b-14", `beat 1: band first shown at ${beat1.firstShown} ms, full at ${beat1.fullAt} ms (word ${beat1.wordAtZero} at 0); beat 2: first shown ${beat2.firstShown} ms, full ${beat2.fullAt} ms (word ${beat2.wordAtZero}, out panel ${beat2.outAtZero} at 0)`);
+  // Premises, so a zero is a failure: both bands were measured, over a stage of the canvas's width.
+  expect(beat1.stageW, "premise: the stage is the canvas").toBe(1920);
+  expect(beat1.firstShown, "premise: beat 1's band shows within the window").not.toBeNull();
+  expect(beat1.fullAt, "premise: beat 1's band fills the stage within the window").not.toBeNull();
+  expect(beat2.fullAt, "beat 2's band fills the stage within the window").not.toBeNull();
+  // The word and the out panel are up at once on beat 2 (the rule the band now follows) ...
+  expect(beat2.wordAtZero, "beat 2: the word is up at once").toBe(1);
+  expect(beat2.outAtZero, "beat 2: the out panel is up at once").toBe(1);
+  // ... so its band must be showing within the first step, not after the 450 ms the first beat waits for the effect.
+  expect(beat2.firstShown!, "beat 2: the band starts to wipe in at once, under the word").toBeLessThanOrEqual(STEP_MS);
+  // The pair: the first beat's band does still wait (else the check above reads a band that never waited).
+  expect(beat1.firstShown!, "beat 1: the band waits for the stumps' effect").toBeGreaterThanOrEqual(400);
+  expect(beat2.fullAt!, "beat 2: the band is whole well before the first beat's").toBeLessThan(beat1.fullAt!);
 });

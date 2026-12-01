@@ -19,6 +19,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseCss, declaredValue, type CssRule } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 import { SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
+import { LOCALES } from "@/lib/i18n-constants";
 import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { SponsorCardView } from "../../../sponsor-card";
 import type { Phase } from "../../../moment-queue";
@@ -50,9 +51,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-/** The rulebook's looks (spec §6.5, owner "Ok" 2026-11-29; plan Step 1 / the title-at-a-minor-break decision): a title card
- *  takes the title banner at a MAJOR break and the gold banner look at a minor one (it also rides the rotation); gold the gold
- *  banner; silver the lower third; partner the chip. Typed from the ruling, not read off the design. */
+/** The rulebook's looks (spec §6.5, owner "Ok" 2026-11-29; R76, owner "A" 2026-12-01): a title card takes the title banner at a
+ *  MAJOR break and, at a minor one (it also rides the rotation), the gold banner's size and slot WITH the TITLE SPONSOR kicker;
+ *  gold the gold banner; silver the lower third; partner the chip. Typed from the rulings, not read off the design. */
 type Look = "title" | "gold" | "silver" | "partner";
 const lookFor = (tier: SponsorTier, size: "minor" | "major"): Look =>
   tier === "title" ? (size === "major" ? "title" : "gold") : tier === "gold" ? "gold" : tier === "silver" ? "silver" : "partner";
@@ -110,25 +111,53 @@ describe("each tier draws its look, in its box (R10, §6.5)", () => {
     expect(new Set([...looks, attrOf(cardOf(atMajor), "data-look")]).size).toBe(4);
   });
 
-  it("the title banner only at a MAJOR break, with its kicker (TITLE SPONSOR, from the dictionary); never at a minor one", () => {
-    let withKicker = 0;
-    let without = 0;
+  it("R76: a title card draws the TITLE SPONSOR kicker at EVERY break (the title banner at a major one, the gold banner's slot at a minor one); no other tier ever draws it", () => {
+    let titleMajor = 0;
+    let titleMinor = 0;
+    let others = 0;
     for (const { kind, size } of CRICKET_BREAKS) {
-      const html = draw(sponsorOn(sponsorLedger(), fullCard("title"), { breakKind: kind }));
-      const kicks = byTestId(html, "cricket-sponsor-kicker");
-      if (size === "major") {
-        expect(attrOf(cardOf(html), "data-look"), kind).toBe("title");
-        expect(kicks.map(textOf), `${kind}: the kicker`).toEqual([EN["overlay.sponsor.titleSponsor"]]);
-        withKicker++;
-      } else {
-        expect(attrOf(cardOf(html), "data-look"), kind).not.toBe("title");
-        expect(kicks, `${kind}: no kicker off a major break`).toEqual([]);
-        without++;
+      for (const tier of SPONSOR_TIERS) {
+        const html = draw(sponsorOn(sponsorLedger(), fullCard(tier), { breakKind: kind }));
+        const label = `${tier} at ${kind} (${size})`;
+        const kicks = byTestId(html, "cricket-sponsor-kicker");
+        if (tier !== "title") {
+          expect(kicks, `${label}: only the title sponsor reads as the title sponsor`).toEqual([]);
+          others++;
+          continue;
+        }
+        expect(kicks.map(textOf), `${label}: the kicker`).toEqual([EN["overlay.sponsor.titleSponsor"]]);
+        if (size === "major") {
+          expect(attrOf(cardOf(html), "data-look"), label).toBe("title");
+          titleMajor++;
+        } else {
+          // R76: the gold banner's size and slot (the gold look's box), never the full-width banner's.
+          expect(attrOf(cardOf(html), "data-look"), label).toBe("gold");
+          expect(classesOf(slotOf(html)), `${label}: the gold banner's slot`).toContain("cx-sp-slot--gold");
+          expect(classesOf(slotOf(html)), `${label}: never the full-width banner's`).not.toContain("cx-sp-slot--title");
+          expect(attrOf(slotOf(html), "data-slot"), `${label}: the planner's banner slot`).toBe("banner");
+          titleMinor++;
+        }
       }
     }
     expect(EN["overlay.sponsor.titleSponsor"], "the key exists and says what the plan says").toBe("TITLE SPONSOR");
-    expect(withKicker + without, "anti-vacuity: both sizes").toBe(2);
-    expect(withKicker).toBe(1);
+    expect(titleMajor, "anti-vacuity: a title card at the major break").toBe(1);
+    expect(titleMinor, "anti-vacuity: a title card at the minor break").toBe(1);
+    expect(others, "anti-vacuity: the other three tiers at both breaks").toBe(3 * 2);
+  });
+
+  it("R76: the kicker follows the TIER, in every locale's own words — a title card at a minor break draws it, a gold card at the major break never does", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const words = dictOf(locale)["overlay.sponsor.titleSponsor"];
+      expect(words, `${locale}: the key has words`).toBeTruthy();
+      const atMinor = draw(sponsorOn(sponsorLedger(), fullCard("title"), { breakKind: MINOR, msg: msgOf(locale) }));
+      expect(byTestId(atMinor, "cricket-sponsor-kicker").map(textOf), `${locale}: a title card at a minor break`).toEqual([words]);
+      const goldAtMajor = draw(sponsorOn(sponsorLedger(), fullCard("gold"), { breakKind: MAJOR, msg: msgOf(locale) }));
+      expect(byTestId(goldAtMajor, "cricket-sponsor-kicker"), `${locale}: a gold card at the major break`).toEqual([]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every locale the product ships").toBe(LOCALES.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("R21: an operator's pick at a major break is that card's own look — a gold card at the innings break is the gold banner, no kicker", () => {

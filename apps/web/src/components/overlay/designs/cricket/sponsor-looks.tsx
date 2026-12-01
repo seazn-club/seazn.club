@@ -3,8 +3,11 @@
 //
 // The on-air `sponsor` item is drawn in the look its card's TIER sets:
 //   title   → the TITLE BANNER at a MAJOR break (the innings break): a full-width bar, left 0 / bottom 185 / 180 tall, with
-//             a TITLE SPONSOR kicker. At a MINOR break a title card is also in the rotation (§6.5): the mock is silent on how
-//             it looks there, so it takes the GOLD banner look — the banner slot every banner look shares. Recorded decision.
+//             a TITLE SPONSOR kicker. At a MINOR break a title card is also in the rotation (§6.5) and draws in the GOLD
+//             banner's size and slot — the banner slot every banner look shares — STILL WITH the kicker (R76, owner "A",
+//             2026-12-01): the full-width banner is the major break's alone, and the title sponsor always reads as the title
+//             sponsor. So the kicker follows the card's TIER, never the look; in the gold box it rides the line under the name
+//             (`cricket.css`, `.cx-sp-slot--kick`), which keeps the box the declared 142 tall.
 //   gold    → the gold banner: left 48 / bottom 192, sized by its content up to the declared banner slot's width (R23).
 //   silver  → the lower third: a fixed 648 × 101 box at the same corner.
 //   partner → the chip: a fixed 516 × 77 box at the same corner.
@@ -43,8 +46,9 @@ export function isMajorBreak(momentId: string): boolean {
   return kind !== null && CRICKET_MAJOR_BREAKS.has(kind);
 }
 
-/** The look a card draws in (R10, §6.5). The slot style is the planner's own table (`SPONSOR_STYLE_BY_TIER`); only the title
- *  banner's split from the gold one needs the tier and the break's size. */
+/** The look a card draws in (R10, §6.5, R76). The slot style is the planner's own table (`SPONSOR_STYLE_BY_TIER`); only the
+ *  title banner's split from the gold one needs the tier and the break's size. A title card at a minor break is the GOLD look
+ *  (the gold banner's size and slot); its kicker is `hasKicker`'s, not the look's. */
 export function lookOf(card: SponsorCard, major: boolean): SponsorLook {
   switch (SPONSOR_STYLE_BY_TIER[card.tier]) {
     case "banner":
@@ -55,6 +59,10 @@ export function lookOf(card: SponsorCard, major: boolean): SponsorLook {
       return "partner";
   }
 }
+
+/** R76: the TITLE SPONSOR kicker belongs to the title TIER — at every break, in whichever look the card draws. The title sponsor
+ *  always reads as the title sponsor; no other tier ever carries the word. */
+export const hasKicker = (card: SponsorCard): boolean => card.tier === "title";
 
 /** A logo-less sponsor gets its name's first letter on a plate — never a broken-image box on a broadcast. The same rule as
  *  `SponsorCardView`'s (`sponsor-card.tsx`), which does not export it; the looks suite compares the two on odd names. */
@@ -68,6 +76,7 @@ export function CricketSponsor({ frame }: { frame: OverlayFrame }): ReactNode {
   // design's own guard on that invariant, and nothing replaces it with a blank box).
   if (!(frame.faces.plan?.cards.some((c) => c.id === card.id) ?? false)) return null;
   const look = lookOf(card, isMajorBreak(onAir.momentId));
+  const kicker = hasKicker(card);
   const style = SPONSOR_STYLE_BY_TIER[card.tier];
   const link = sponsorShortLinkText(card.shortCode);
   return (
@@ -76,7 +85,7 @@ export function CricketSponsor({ frame }: { frame: OverlayFrame }): ReactNode {
       key={onAir.momentId}
       data-testid="ovl-sponsor-slot"
       data-slot={style}
-      className={`cx-sp-slot cx-sp-slot--${look} cx-phase-${phase}`}
+      className={`cx-sp-slot cx-sp-slot--${look}${kicker ? " cx-sp-slot--kick" : ""} cx-phase-${phase}`}
       style={{ "--cx-fold": `${OVERLAY_MOMENT_FOLD_MS}ms` } as CSSProperties}
     >
       <div data-testid="ovl-sponsor-card" data-style={style} data-tier={card.tier} data-phase={phase} data-look={look} className="cx-sp">
@@ -90,7 +99,7 @@ export function CricketSponsor({ frame }: { frame: OverlayFrame }): ReactNode {
           </span>
         )}
         <div className="cx-sp-text">
-          {look === "title" ? (
+          {kicker ? (
             <small data-testid="cricket-sponsor-kicker" className="cx-sp-kick">
               {msg("overlay.sponsor.titleSponsor")}
             </small>

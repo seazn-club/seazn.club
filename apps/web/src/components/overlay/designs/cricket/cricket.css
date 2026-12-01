@@ -391,6 +391,12 @@
 .cx-event[data-beat="2"] .cx-out {
   animation: none;
 }
+/* ...and so is the band: the wicket band waits 450 ms (`cx-wipe45`) for the stumps' effect, and the `.bis` beat plays none. Left
+   to inherit the wait, the second beat stood the white word and the out panel on bare video for 450 ms and then wiped the red in
+   behind them (T6b review nit: a red remnant on the out panel). It wipes at once instead, as the other kinds' bands do. */
+.cx-event--wicket[data-beat="2"] .cx-ev-band {
+  animation-name: cx-wipe0;
+}
 
 .cx-fx div {
   position: absolute;
@@ -855,12 +861,16 @@
    browser source) shows it everywhere the card is not. The region ends 24 px above the strip (912); the strip's centre plate
    rises 38.4 above it, so the wrapper is trimmed to `--cx-scene-floor` (873.6 = plate top 897.6 less the 24 px clearance,
    written on `.cx` by the design). D9: every text is 30 px or more, a FIT box's base too (its floor is 75 % of it). --- */
+/* The box starts at the core's region top, or below the match tag where the tag reaches lower (the tag's bottom is 81.6, the
+   region's top 72, and the tag shows over every scene: a plate as tall as the beside-the-carousel region met it by ~4 px). It
+   ends at the region's bottom or the floor, whichever is higher. `--cx-tag-bottom` and `--cx-scene-floor` are written on `.cx`. */
 .cx-scene {
+  --cx-scene-top: max(var(--ovl-card-y), var(--cx-tag-bottom));
   position: absolute;
   left: var(--ovl-card-x);
-  top: var(--ovl-card-y);
+  top: var(--cx-scene-top);
   width: var(--ovl-card-w);
-  height: min(var(--ovl-card-h), calc(var(--cx-scene-floor) - var(--ovl-card-y)));
+  height: min(calc(var(--ovl-card-y) + var(--ovl-card-h) - var(--cx-scene-top)), calc(var(--cx-scene-floor) - var(--cx-scene-top)));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1386,6 +1396,31 @@
 }
 .cx-sp-slot--gold .cx-sp-text {
   flex: 0 1 auto;
+}
+/* R76: a TITLE card at a minor break is the gold banner WITH its kicker. Stacked over the name and the link the three lines
+   (33 + 63 + 34 px) would grow the banner past the declared 142-tall slot, so the kicker and the link share the line under
+   the name — the name on the first row across both columns, then the kicker, then the link beside it (two lines, ~98 px, inside
+   the plate's 100.8). A grid, not a wrapper: the DOM is the same for every look (kicker, name, link in source order). */
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-text {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 24px;
+  align-items: baseline;
+  align-content: center;
+}
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-name-gold {
+  grid-area: 1 / 1 / 2 / 3;
+}
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-kick {
+  grid-area: 2 / 1;
+  margin-bottom: 0;
+}
+.cx-sp-slot--gold.cx-sp-slot--kick .cx-sp-link {
+  grid-area: 2 / 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .cx-sp-kick {
   display: block;

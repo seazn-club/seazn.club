@@ -15,6 +15,7 @@ import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf } from "./_frame";
 import { idleOf, sampleFrameFor, sponsorFrameFor } from "./_samples";
 import { OVERLAY_SCENES } from "../../overlay-scenes";
 import { phaseForScene, sceneFor } from "../../overlay-scene";
+import { designSheetsText } from "./_design-sheets";
 
 const DESIGNS: readonly SportDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN])];
 
@@ -27,11 +28,8 @@ function isPermutation(order: readonly string[], of: readonly string[]): boolean
 
 const GLOBALS = join(dirname(fileURLToPath(import.meta.url)), "../../../../app/globals.css");
 const CSS = readFileSync(GLOBALS, "utf8");
-/** globals.css and every local sheet it `@import`s (each design's own, T6b Step 5): the CSS a page actually gets. */
-const STYLESHEETS = [
-  CSS,
-  ...[...CSS.matchAll(/^@import\s+["'](\.[^"']+)["']\s*;/gm)].map((m) => readFileSync(join(dirname(GLOBALS), m[1]!), "utf8")),
-].join("\n");
+/** globals.css and every design sheet the overlay core loads (`core/design-sheets.ts`): the CSS a page that draws a design gets. */
+const STYLESHEETS = [CSS, designSheetsText()].join("\n");
 
 const draw = (d: SportDesign, frame: OverlayFrame): string => renderToStaticMarkup(createElement(d.Component, { frame }));
 
@@ -131,7 +129,7 @@ describe("the design contract", () => {
   });
 
   // T6b Step 5: a design's moment is not always the bug's slab — cricket draws its own banner (`cx-event--<look>`), styled
-  // by its own sheet, which reaches the page through `globals.css`'s `@import` (`import-boundary.test.ts`). So every
+  // by its own sheet, which reaches the page through `core/design-sheets.ts` (`import-boundary.test.ts`). So every
   // modifier class (`block--modifier`) a design's moment draws must be defined in the app's stylesheets: globals.css and
   // every sheet it imports. The legacy bug keeps its own floor: a placed slab AND its slot.
   it("every modifier class a design's moment draws is one the app's stylesheets define (no unstyled moment)", () => {

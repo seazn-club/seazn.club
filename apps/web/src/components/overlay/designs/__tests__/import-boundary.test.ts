@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { designSheetPaths, sheetImports } from "./_design-sheets";
 
 const DESIGNS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -131,31 +132,37 @@ describe("R50 — designs import nothing the frame does not carry", () => {
   });
 });
 
-// Per-sport overlay T6b Step 5 (the switch): a design's stylesheet reaches every page that draws it through the app's ONE
-// global sheet, `app/globals.css` — an `@import` of the design's own file, which Tailwind inlines at build — and never
-// through a module import in the design. The designs table is imported by Node loaders that cannot parse CSS (every
-// Playwright spec that reads a design's declarations, `overlay-gallery.spec.ts` first), so a stylesheet imported by a
-// design module stops those specs from loading at all. Read off the folder, so a design added with its own sheet reds
-// here until the sheet is wired.
-describe("every design stylesheet is on the page through app/globals.css", () => {
-  const GLOBALS = join(DESIGNS_DIR, "../../../app/globals.css");
-  const imports = (css: string): string[] => [...css.matchAll(/^@import\s+["']([^"']+)["']\s*;/gm)].map((m) => m[1]!);
+// Per-sport overlay T6b Step 5 (the switch) and its fix round: a design's stylesheet reaches every page that draws a design
+// through ONE module, `core/design-sheets.ts`, which the overlay core imports for its side effect — so the sheet rides the
+// routes that mount an overlay stage (the overlay page, the template previews, the staff gallery) and not every route's
+// global CSS. It is never imported by a design module: the designs table is imported by Node loaders that cannot parse CSS
+// (every Playwright spec that reads a design's declarations, `overlay-gallery.spec.ts` first), so a stylesheet imported by a
+// design module stops those specs from loading at all. Read off the folder, so a design added with its own sheet reds here
+// until the sheet is wired.
+describe("every design stylesheet is loaded by the overlay core through core/design-sheets.ts", () => {
+  const CORE = join(DESIGNS_DIR, "../core");
 
-  it("PREMISE: the reader sees an @import line and only an @import line", () => {
-    expect(imports(`@import "tailwindcss";\n@import "../x/y.css";\n.a { b: c; }\n/* @import "z.css"; */`)).toEqual([
-      "tailwindcss",
+  it("PREMISE: the reader sees a bare stylesheet import line and only that", () => {
+    expect(sheetImports(`import "../x/y.css";\nimport { a } from "./z";\nimport "./side-effect";\n// import "../c/d.css";\nimport type { T } from "./t.css";`)).toEqual([
       "../x/y.css",
     ]);
   });
 
-  it("each .css file under designs/ is @imported by globals.css, resolving to that file (counted, 0 ⇒ fail)", () => {
+  it("each .css file under designs/ is imported by design-sheets.ts, resolving to that file (counted, 0 ⇒ fail)", () => {
     const sheets = (readdirSync(DESIGNS_DIR, { recursive: true }) as string[])
       .filter((f) => f.endsWith(".css") && !f.split(/[\\/]/).includes("__tests__"))
       .map((f) => join(DESIGNS_DIR, f));
-    const imported = new Set(imports(readFileSync(GLOBALS, "utf8")).map((s) => join(dirname(GLOBALS), s)));
+    const imported = new Set(designSheetPaths());
     const missing = sheets.filter((s) => !imported.has(s));
-    console.log(`design stylesheets: ${sheets.length}, imported by globals.css: ${sheets.length - missing.length}`);
+    console.log(`design stylesheets: ${sheets.length}, imported by core/design-sheets.ts: ${sheets.length - missing.length}`);
     expect(sheets.length, "anti-vacuity: the cricket design has a sheet").toBeGreaterThan(0);
     expect(missing).toEqual([]);
+    // Every line of the module names a sheet that exists (a typo would otherwise load nothing and read as wired).
+    for (const p of imported) expect(readFileSync(p, "utf8").length, p).toBeGreaterThan(0);
+  });
+
+  it("the overlay core is what loads design-sheets.ts: the seam has a real consumer, not only a producer", () => {
+    const core = readFileSync(join(CORE, "overlay-core.tsx"), "utf8");
+    expect(core, "overlay-core.tsx imports ./design-sheets for its side effect").toMatch(/^import\s+["']\.\/design-sheets["']\s*;/m);
   });
 });

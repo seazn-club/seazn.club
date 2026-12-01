@@ -57,7 +57,8 @@ vi.mock("@/components/overlay/designs", async (importOriginal) => {
 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CSS: CssRule[] = parseCss(readFileSync(join(HERE, "../cricket.css"), "utf8"));
+const CSS_TEXT = readFileSync(join(HERE, "../cricket.css"), "utf8");
+const CSS: CssRule[] = parseCss(CSS_TEXT);
 const EN = dictOf("en");
 const en = msgOf("en");
 
@@ -790,6 +791,19 @@ describe("moments — FOUR, SIX, WICKET", () => {
       });
     }
     expect(checked).toBe(6);
+  });
+
+  // T6b review nit (a red remnant on the out panel): the wicket band waits for the stumps' effect, which only the first beat
+  // plays. A second beat that inherits the wait stands its word and out panel on bare video for 450 ms. The browser row
+  // (`overlay-cricket-design.spec.ts` T6b-14) measures the band's width over time; this is the declaration it reads.
+  it("the wicket band waits for the effect on beat 1 and not on beat 2 (the two rules, and the two keyframes they name)", () => {
+    const first = cssValue(".cx-event--wicket .cx-ev-band", "animation-name");
+    const second = cssValue('.cx-event--wicket[data-beat="2"] .cx-ev-band', "animation-name");
+    const base = cssValue(".cx-ev-band", "animation");
+    expect(first, "beat 1 waits (the 45 keyframes)").toBe("cx-wipe45");
+    expect(second, "beat 2 does not wait: it names the wait-free keyframes the other kinds' bands run").toBe("cx-wipe0");
+    expect(base, "the base band runs the wait-free keyframes").toMatch(/^cx-wipe0\b/);
+    for (const name of [first, second]) expect(CSS_TEXT, `@keyframes ${name} is declared`).toMatch(new RegExp(`@keyframes ${name}\\s*\\{`));
   });
 
   it("an unknown cricket moment kind still airs, on its own headline (never a dropped moment)", () => {

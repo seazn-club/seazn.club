@@ -6,6 +6,8 @@
 // the scene carousel. Both stages — the OBS/compositor one and the phone's — build their source and hand it here
 // through `useStageElement`; this module draws from the source alone.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// Every design's own stylesheet, on the routes that draw one and no others (`design-sheets.ts`).
+import "./design-sheets";
 import { sportThemeAttr, sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
 import {
   nextBaselines,

@@ -1,8 +1,4 @@
 @import "tailwindcss";
-/* Per-sport overlay designs: each design's own sheet, inlined here at build. A design module never imports its CSS — the
-   designs table is read by Node loaders that cannot parse a stylesheet (Playwright specs); `import-boundary.test.ts`
-   holds every sheet under `components/overlay/designs/` to a line here. */
-@import "../components/overlay/designs/cricket/cricket.css";
 
 :root {
   /* Floodlit-daylight canvas (docs/superpowers/specs/2026-07-12 §5): warm

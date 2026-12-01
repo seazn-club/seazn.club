@@ -18,7 +18,7 @@ import type { SportDesign } from "../designs/types";
 import type { SponsorStyle } from "@/lib/sponsor-plan";
 import { frameOf } from "../designs/__tests__/_frame";
 import { sponsorFrameFor } from "../designs/__tests__/_samples";
-import { readFileSync } from "node:fs";
+import { designSheetsText } from "../designs/__tests__/_design-sheets";
 
 /** Every design the table can hand out — its rows plus the fallback (per-sport overlay T1: the sponsor slots moved off
  *  the template registry onto the designs). */
@@ -104,13 +104,10 @@ describe("SponsorCardView — the face", () => {
 });
 
 describe("the stylesheet: truncation chain and the 43-character name (Review Focus 5)", () => {
-  // The app's stylesheets: globals.css and every local sheet it `@import`s — since the switch (per-sport overlay T6b) a
-  // design's own sheet reaches the page that way, and may rearrange the core card in its slots.
+  // The app's stylesheets: globals.css and every design sheet the overlay core loads (`core/design-sheets.ts`) — since the
+  // switch (per-sport overlay T6b) a design's own sheet reaches the page that way, and may rearrange the core card in its slots.
   const GLOBALS = readGlobalsCss();
-  const IMPORTED = [...GLOBALS.matchAll(/^@import\s+["'](\.[^"']+)["']\s*;/gm)].map((m) =>
-    readFileSync(join(process.cwd(), "src/app", m[1]!), "utf8"),
-  );
-  const RULES = parseCss([GLOBALS, ...IMPORTED].join("\n"));
+  const RULES = parseCss([GLOBALS, designSheetsText()].join("\n"));
   const value = (selector: string, prop: string) => {
     const found = RULES.filter((r) => r.selector === selector).map((r) => declaredValue(r, prop)).filter((v) => v !== undefined);
     return found.at(-1);
