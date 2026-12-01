@@ -16,19 +16,24 @@ import { OVERLAY_SCENES } from "@/components/overlay/overlay-scenes";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { designFor } from "@/components/overlay/designs";
 import {
+  GALLERY_CARD_SAMPLES,
   GALLERY_MOMENT_SAMPLES,
   GALLERY_SPONSOR_CARDS,
   GALLERY_SPONSOR_WITNESS_ID,
   gallerySponsorPlan,
+  type GalleryCardKind,
   type GalleryCell,
   type GallerySnapshotKind,
 } from "@/components/overlay/gallery-matrix";
+import { galleryCardMoment } from "@/components/overlay/gallery-cards";
 
 export type GalleryFrame = "full" | "844" | "390";
 
 export interface OverlayGalleryProps {
   cells: GalleryCell[];
   snapshots: Record<string, Record<GallerySnapshotKind, OverlayLiveData>>;
+  /** T8: the state each card sample is drawn from, keyed by sample id (`galleryCardSnapshots`). */
+  cardSnapshots: Record<string, OverlayLiveData>;
   /** Keyed `${status}:${sportKey}`. */
   variantSnapshots: Record<string, OverlayLiveData>;
   sides: [OverlaySideInput, OverlaySideInput];
@@ -49,6 +54,14 @@ const SPONSOR_SLOT_LABEL: Readonly<Record<SponsorStyle, string>> = {
   chip: "admin.overlayGallery.sponsorSlot.chip",
 };
 
+/** T8: the caption for each card a design can draw. */
+const CARD_LABEL: Readonly<Record<GalleryCardKind, string>> = {
+  "over-card": "admin.overlayGallery.card.overCard",
+  "batter-card": "admin.overlayGallery.card.batterCard",
+  "innings-card": "admin.overlayGallery.card.inningsCard",
+  toss: "admin.overlayGallery.card.toss",
+};
+
 const FRAME_LABEL: Readonly<Record<GalleryFrame, string>> = {
   full: "admin.overlayGallery.frameFull",
   "844": "admin.overlayGallery.framePhoneLandscape",
@@ -62,11 +75,28 @@ function cellData(
   props: OverlayGalleryProps,
   msg: OverlayMsg,
 ): { snapshot: OverlayLiveData; moment: OverlayMoment | undefined } {
+  // A card cell reads its own state (`cardSnapshots`): the innings break and the pre-ball toss are in no snapshot kind.
   const snapshot =
-    cell.resultStatus !== null
-      ? props.variantSnapshots[`${cell.resultStatus}:${cell.sportKey}`]
-      : props.snapshots[cell.sportKey]?.[cell.snapshot];
+    cell.cardSampleId !== null
+      ? props.cardSnapshots[cell.cardSampleId]
+      : cell.resultStatus !== null
+        ? props.variantSnapshots[`${cell.resultStatus}:${cell.sportKey}`]
+        : props.snapshots[cell.sportKey]?.[cell.snapshot];
   if (snapshot === undefined) throw new Error(`overlay gallery: no snapshot for cell ${cell.key}`);
+  // T8: a card cell pins the moment the stage's own producer raises over its state (`galleryCardMoment`), in the design's beat.
+  if (cell.cardSampleId !== null) {
+    const sample = GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId);
+    if (sample === undefined) throw new Error(`overlay gallery: no card sample ${cell.cardSampleId}`);
+    const moment = galleryCardMoment(sample, snapshot, {
+      msg,
+      sideNames: [props.sides[0].name, props.sides[1].name],
+      overCard: designFor(cell.sportKey).overCard,
+    });
+    if (moment === null) throw new Error(`overlay gallery: sample ${sample.id} raises no card`);
+    return { snapshot, moment };
+  }
+  // T8: the lockup cell is the live frame with the title sponsor's plan and no airing — the lockup alone.
+  if (cell.lockup) return { snapshot: { ...snapshot, sponsorPlan: gallerySponsorPlan(null) }, moment: undefined };
   // R4 S7: a sponsor cell pins the card the REAL planner airs in that slot; a carousel cell carries the cards only, and
   // the stage's carousel shows them. Both on the cell's own snapshot, so the scene and the scorebug are the real ones.
   if (cell.sponsorSlot !== null) {
@@ -121,6 +151,12 @@ function cellState(cell: GalleryCell, ui: Record<string, string>, moment: Overla
     return t(ui, "admin.overlayGallery.sponsorCard", { slot });
   }
   if (cell.carousel) return t(ui, "admin.overlayGallery.sponsorCarousel");
+  if (cell.lockup) return t(ui, "admin.overlayGallery.lockup");
+  if (cell.cardSampleId !== null) {
+    const kind = GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId)?.kind;
+    if (kind === undefined) throw new Error(`overlay gallery: no card sample ${cell.cardSampleId}`);
+    return t(ui, CARD_LABEL[kind]);
+  }
   if (cell.resultStatus !== null) return t(ui, `score.status.${cell.resultStatus}`);
   if (moment !== undefined) return `${t(ui, "admin.overlayGallery.moments")}: ${moment.headline}`;
   return t(ui, `admin.overlayGallery.snapshot.${cell.snapshot}`);
@@ -205,6 +241,8 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                     data-sponsor-card={cell.sponsorCard ?? ""}
                     data-sponsor-face={sponsorFaceOf(cell)}
                     data-sponsor-carousel={cell.carousel ? "1" : ""}
+                    data-card={GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId)?.kind ?? ""}
+                    data-lockup={cell.lockup ? "1" : ""}
                     data-sponsor-slots={JSON.stringify(def.sponsorSlots)}
                     className="m-0 space-y-1.5"
                   >

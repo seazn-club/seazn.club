@@ -81,7 +81,10 @@ describe("a throwaway design reaches every reader with no other edit", () => {
     const cells = all.filter((c) => c.designId === "probe");
     const firing = OVERLAY_SCENES.filter((s) => s.momentsFire).length;
     const samples = GALLERY_MOMENT_SAMPLES.filter((s) => s.sportKey === H.sport).length;
-    const plain = cells.filter((c) => c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && !c.carousel);
+    const plain = cells.filter((c) => c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && !c.carousel && !c.lockup && c.cardSampleId === null);
+    // T8: the probe's sport gets its lockup cell on the probe design too — one per sport, whatever the design.
+    const lockup = cells.filter((c) => c.lockup);
+    expect(lockup, "T8: one lockup cell, on the probe").toHaveLength(1);
     const moment = cells.filter((c) => c.momentSampleId !== null);
     const variant = cells.filter((c) => c.resultStatus !== null);
     const sponsor = cells.filter((c) => c.sponsorSlot !== null);
