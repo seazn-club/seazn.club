@@ -1,9 +1,9 @@
 ---
 name: docs-follow-product
-description: Use when a change alters engine rules or an engine bump, scoring or pairing logic, UI copy, a label, route or testid, or a plan limit, before opening the PR. Brings the help and blog pages in line with the product in the same PR.
+description: Use when a change alters engine rules or an engine bump, scoring or pairing logic, UI copy, a label, route or testid, or a plan limit, before opening the PR. Brings the help, blog and marketing pages in line with the product in the same PR.
 ---
 
-# Help and blog follow the product
+# Help, blog and marketing follow the product
 
 Pages that disagree with the product are defects even under a green suite: the sweeps read the pages, not your change. Work the branches your change touches. Done means every touched branch met its criterion, and the PR body answers for the rest.
 
@@ -45,6 +45,17 @@ cd apps/web && npx vitest run --reporter=json --outputFile="${TMPDIR:-/tmp}/help
 3. Credits are "Seazn credits". Help and blog are English only; the four locale dictionaries do not apply.
 4. Run the help sweeps from B.4 against a real database.
 
+## E. Marketing (every change a user can see)
+
+The marketing site sells the product, so a page that disagrees with it is a defect too. It is one template per sport plus a few hand-built demos, so a check is a search, not an audit.
+
+1. Search the marketing copy and components for the changed feature, label and sport:
+   `grep -a -rn -i -e "<feature or old label>" -e "<sport>" apps/web/src/dictionaries/en/marketing.json apps/web/src/components/marketing "apps/web/src/app/[lang]/(marketing)"`.
+2. Fix every statement the change makes false, in all 4 locales. Criterion: each hit is either still true or edited.
+3. A hand-built demo that DRAWS the changed screen (e.g. `components/marketing/product/chase-demo.tsx` draws cricket's stream; `goal-demo`, `rally-demo` and `tennis-demo` draw theirs) is fixed or redrawn in the same PR, or listed under **Found, not fixed**. Check it at 320, 768 and 1280.
+4. A marketing screenshot of the changed screen (`apps/web/public/marketing/product/*.webp`; find its page with `grep -a -rn "<file>.webp" "apps/web/src/app/[lang]/(marketing)"`) is re-shot, or listed under **Found, not fixed**.
+5. New selling lines for the change are optional and are the owner's call. Propose them in the PR body; never invent a claim the product does not make (D applies).
+
 ## D. A product defect met while writing
 
 Describe the product as it behaves today, or leave the claim out. Add the defect to the PR body under **Found, not fixed**, with what the page would have said, what the product does, and `file:line`.
@@ -52,7 +63,7 @@ Describe the product as it behaves today, or leave the claim out. Add the defect
 ## PR body
 
 - The template checkbox in `.github/pull_request_template.md`, ticked, or "not affected" with the reason.
-- Pages touched, as paths.
+- Pages touched, as paths (help, blog and marketing).
 - Goldens moved, with the posts re-read for each.
 - Sweeps run, each with passed and total from the JSON file, and the pending count.
 - **Found, not fixed**, when D applied.

@@ -409,11 +409,14 @@ or `fixture-console.tsx` at a phone width. Not derivable from the code:
   i18n work owed: `content/help/**` (one English tree) and
   `apps/web/src/games/**` (Seazn Games — declared 2026-08-26, spec
   `docs/superpowers/specs/2026-08-26-games-board-redesign-and-new-games-design.md`).
-- **Help and blog follow the product, in the same PR.** A change to engine
+- **Help, blog and marketing follow the product, in the same PR** (marketing
+  added by the owner, 2026-12-01). A change to engine
   rules, scoring or pairing logic, or to a screen label, route, testid or plan
   limit a user can see, ships with its `apps/web/content/help` and
   `apps/web/content/blog` update, or a line in the PR body saying why neither
-  is affected. The procedure (blog goldens, copy sweeps, plan
+  is affected. Marketing: fix what the change makes false in the marketing
+  copy, a demo that draws the changed screen, or a marketing screenshot of it
+  (section E of the skill); new selling lines are the owner's call. The procedure (blog goldens, copy sweeps, plan
   tokens, the PR body's "Found, not fixed" section) lives in
   `.claude/skills/docs-follow-product/SKILL.md`; load it before opening the PR.
 - UI work is verified by screenshot at desktop (1280), **320px**, and
