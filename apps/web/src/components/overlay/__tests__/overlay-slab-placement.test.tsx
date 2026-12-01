@@ -18,6 +18,8 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { cardRegionFor } from "../canvas-geometry";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
+import type { SportDesign } from "../designs/types";
 
 /** Every sport the design table declares: each is rendered through its own design. */
 const SPORTS = Object.keys(DESIGN_BY_SPORT);
@@ -62,15 +64,21 @@ const props = (data: OverlayLiveData): OverlayStageProps => ({
 });
 
 // R2007 (spec 2026-10-15 §4.7) — the slab attaches where the scorebug is. The legacy bug's placement is typed from that
-// spec (bug → bug), so a design that draws its slab on another placement goes red here.
-const SPEC_PLACEMENT = new Map([[LEGACY_BUG_DESIGN, "bug"]]);
+// spec (bug → bug), so a design that draws its slab on another placement goes red here. Per-sport overlay T6b (the
+// switch): cricket's moment is no slab in a slot — it is the design's own event stage above the strip (mock v4 `.event`),
+// `cricket-moment` inside the cricket design's root, carrying the moment's id.
+type Placement = { slot: string } | { stage: "cricket-moment" };
+const SPEC_PLACEMENT = new Map<SportDesign, Placement>([
+  [LEGACY_BUG_DESIGN, { slot: "bug" }],
+  [CRICKET_DESIGN, { stage: "cricket-moment" }],
+]);
 const PINNED: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Milton Keynes Rovers", tone: "led", seq: 9 };
 
 const slotClassOf = (html: string): string | undefined =>
   /data-testid="ovl-moment-slot" class="([^"]*)"/.exec(html)?.[1];
 
 describe("the slot's placement is the design's own", () => {
-  it("for every sport, the slot class is ovl-moment-slot--<its design's placement>, and it holds the slab", () => {
+  it("for every sport, the moment airs where its design places it: the bug's slot (ovl-moment-slot--<placement>, holding the slab) or the design's own stage", () => {
     let checked = 0;
     for (const sportKey of SPORTS) {
       const design = designFor(sportKey);
@@ -79,10 +87,17 @@ describe("the slot's placement is the design's own", () => {
       const html = renderToStaticMarkup(
         <OverlayStage {...props(live([]))} sportKey={sportKey} snapshotOnly pinnedMoment={PINNED} />,
       );
-      expect(slotClassOf(html)?.split(" "), sportKey).toContain(`ovl-moment-slot--${placement}`);
-      expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
-        /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
-      );
+      if (placement === undefined) continue;
+      if ("slot" in placement) {
+        expect(slotClassOf(html)?.split(" "), sportKey).toContain(`ovl-moment-slot--${placement.slot}`);
+        expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
+          /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
+        );
+      } else {
+        expect(html, `${sportKey}: the pinned moment airs on the design's own stage, inside its root`).toMatch(
+          new RegExp(`data-testid="cricket-design"[^>]*>.*data-testid="${placement.stage}"[^>]*data-moment="${PINNED.seq}:${PINNED.kind}"`, "s"),
+        );
+      }
       checked++;
     }
     console.log(`sports checked: ${checked}`);

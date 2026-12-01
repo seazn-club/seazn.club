@@ -68,7 +68,8 @@ describe("Reconnecting names the feed that dropped, per host (R28/R63)", () => {
         expect(score, `${locale}: the two lines differ, or a row cannot tell them apart`).not.toBe(stream);
         for (const [host, owed] of HOSTS) {
           const html = reconnectingCard(sportKey, host, dict);
-          expect(html, `${sportKey}/${locale}/${host}: a Reconnecting card is drawn`).toContain('data-card="reconnecting"');
+          // The legacy bug's match card names its card `data-card`; cricket's own scene card (T6b's switch) `data-scene-card`.
+          expect(html, `${sportKey}/${locale}/${host}: a Reconnecting card is drawn`).toMatch(/data-(?:scene-)?card="reconnecting"/);
           const [want, not] = owed === "score" ? [score!, stream!] : [stream!, score!];
           expect(html, `${sportKey}/${locale}/${host}: its line`).toContain(want);
           expect(html, `${sportKey}/${locale}/${host}: never the other host's line`).not.toContain(not);

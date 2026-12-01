@@ -89,13 +89,17 @@ function textsOf(html: string): string[] {
   return [...nodes, ...attrs].map((t) => decode(t).replace(/\s+/g, " ").trim()).filter((t) => t !== "");
 }
 
-/** The gallery's own declared names, longest first, so a long name is lifted before a name it contains. */
-const NAMES = [
+/** The gallery's own declared names, longest first, so a long name is lifted before a name it contains. Each in both its
+ *  cases: since the switch (T6b Step 5) cricket's cells reach this sweep, and its match tag draws the slate label and both
+ *  side names UPPER-CASED in the markup — declared data, no dictionary value in either case (the cricket block below lifts
+ *  them the same way). */
+const DECLARED_NAMES = [
   ...GALLERY_SIDES.map((s) => s.name),
   GALLERY_SLATE_META.competition,
   GALLERY_SLATE_META.stage,
   ...GALLERY_SPONSOR_CARDS.map((c) => c.name),
-].sort((a, b) => b.length - a.length);
+];
+const NAMES = [...DECLARED_NAMES, ...DECLARED_NAMES.map((n) => n.toUpperCase())].sort((a, b) => b.length - a.length);
 
 function findElement(node: ReactNode, match: (el: ReactElement) => boolean): ReactElement | undefined {
   if (Array.isArray(node)) {
@@ -146,6 +150,11 @@ describe("R62 — no English dictionary word on a non-English overlay", () => {
       const longest = Math.max(...[...forbidden].map((run) => run.split(" ").length));
       const { cells, overlays } = await renderOverlays(locale);
       expect(overlays.size, `${locale}: one overlay per declared cell`).toBe(cells);
+      // Since the switch (T6b Step 5) the gallery reaches cricket's OWN design: every cricket cell draws it, counted.
+      const cricketKeys = [...overlays.keys()].filter((k) => k.split("|")[1] === "cricket");
+      const cricketDrawn = cricketKeys.filter((k) => overlays.get(k)!.includes('data-testid="cricket-design"'));
+      expect(cricketKeys.length, "anti-vacuity: the gallery has cricket cells").toBeGreaterThan(0);
+      expect(cricketDrawn, `${locale}: every cricket cell draws the cricket design`).toEqual(cricketKeys);
       let texts = 0;
       const hits: string[] = [];
       for (const [key, html] of overlays) {
@@ -175,7 +184,8 @@ describe("R62 — no English dictionary word on a non-English overlay", () => {
 });
 
 // Per-sport overlay T6a (R62, plan Step 5b): the CRICKET design's strip, moments and title lockup, every state × every
-// non-English locale. Cricket is not in the design table until T6b, so the gallery above cannot reach it; this block
+// non-English locale. Since the switch (T6b Step 5) the gallery above reaches cricket too, but only in the gallery's states;
+// this block, kept, covers every state the cards and scenes can reach, and
 // renders `CRICKET_DESIGN.Component` itself, over frames a REAL ledger produced through the loader's own steps, in the
 // locale's own words (the page's `msg`; the moment rule run in that locale). Same tokenizer, same forbidden runs, the
 // fixture's made-up names lifted (as the gallery's are), count reported, 0 checked = fail.

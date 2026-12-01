@@ -15,7 +15,9 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { OverlayStage, type OverlayStageProps } from "../../overlay-stage";
 import { OverlaySceneBackdrop } from "../../overlay-scene";
 import type { SceneId } from "../../overlay-scenes";
-import { expandDesigns } from "../../__tests__/_design-tree";
+import { designMarkupOf, expandDesigns } from "../../__tests__/_design-tree";
+import { designFor } from "../../designs";
+import { CRICKET_DESIGN } from "../../designs/cricket/cricket-design";
 import { manualChannel } from "../../__tests__/_live-harness";
 
 /** The scenes that draw a backdrop (`sceneFor` names them; the core renders `OverlaySceneBackdrop` for each). */
@@ -47,30 +49,46 @@ function stageProps(sportKey: string, host: (typeof HOSTS)[number][0], scene: Sc
   };
 }
 
-/** The backdrop the core rendered, by its element type, drawn to markup (its own `data-backdrop`). */
-function backdropOf(props: OverlayStageProps): string {
+/** The backdrop the core rendered, by its element type, drawn to markup (its own `data-backdrop`) — and the design's own
+ *  markup on the same canvas. */
+function backdropOf(props: OverlayStageProps): { html: string; design: string } {
   // The harness hands back every element of the tree, flat (`overlay-stage-compositor.test.tsx` finds it the same way).
   const tree = renderIsland<OverlayStageProps>(OverlayStage, props, expandDesigns).tree();
   const found = tree.filter((el) => (el as ReactElement).type === OverlaySceneBackdrop) as ReactElement[];
   expect(found, "exactly one backdrop").toHaveLength(1);
-  return renderToStaticMarkup(found[0]!);
+  return { html: renderToStaticMarkup(found[0]!), design: designMarkupOf(tree) };
 }
 
 describe("the scene backdrop is the host's (R20)", () => {
   it("every sport's design × {starting, reconnecting, final} × {phone, browser, compositor} draws the host's backdrop", () => {
     let checked = 0;
+    let cricketRows = 0;
+    let bugRows = 0;
     const sports = forEachSport(({ key }) => {
       for (const scene of SCENES) {
         for (const [host, want] of HOSTS) {
-          const html = backdropOf(stageProps(key, host, scene));
+          const { html, design } = backdropOf(stageProps(key, host, scene));
           expect(html, `${key}/${scene}/${host}`).toContain(`data-backdrop="${want}"`);
           expect(html, `${key}/${scene}/${host}: its scene`).toContain(`data-scene="${scene}"`);
+          // T6b Step 5 (r4-m5): the count does not grow at the switch — cricket was counted on the bug — so the rows say
+          // WHICH design drew them: cricket's its own root, every other sport the bug.
+          if (designFor(key) === CRICKET_DESIGN) {
+            expect(design, `${key}/${scene}/${host}: the cricket design's root`).toContain('data-testid="cricket-design"');
+            expect(design, `${key}/${scene}/${host}: not the bug`).not.toContain('<div class="ovl-bug"');
+            cricketRows++;
+          } else {
+            expect(design, `${key}/${scene}/${host}: the bug`).toContain('<div class="ovl-bug"');
+            bugRows++;
+          }
           checked++;
         }
       }
     });
+    console.log(`backdrop rows: ${checked} (cricket design ${cricketRows}, legacy bug ${bugRows})`);
     expect(sports, "the registry's sports were visited").toBeGreaterThan(0);
     expect(checked, "sports × 3 scenes × 3 hosts").toBe(sports * SCENES.length * HOSTS.length);
+    expect(cricketRows, "cricket × 3 scenes × 3 hosts").toBe(SCENES.length * HOSTS.length);
+    expect(bugRows).toBe(checked - cricketRows);
   });
 
   it("the see-through rule declares no background fill; the solid rule keeps var(--sport-board)", () => {

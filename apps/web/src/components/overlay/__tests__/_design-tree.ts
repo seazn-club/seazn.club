@@ -11,6 +11,7 @@
 // hook there throws "Invalid hook call" or silently reads nothing. A design that needs state puts it in a child
 // component, which `walk` leaves as an element for its own test to render.
 import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
 import type { OverlayFrame } from "../designs/types";
 
@@ -35,4 +36,18 @@ export function expandDesigns(node: ReactNode, out: ReactElement[] = []): ReactE
 export function frameOf(tree: readonly ReactElement[]): OverlayFrame | undefined {
   const el = tree.find((e) => DESIGN_COMPONENTS.has(e.type));
   return el === undefined ? undefined : (el.props as { frame: OverlayFrame }).frame;
+}
+
+/** The markup the design draws for the frame the stage handed it: its whole subtree, CHILDREN included, through React's own
+ *  server renderer (per-sport overlay T6b: cricket draws its looks, scenes and moments in child components, which
+ *  `expandDesigns` leaves as elements). The core's own siblings of the design — the scene carousel — are not in it. */
+export function designMarkupOf(tree: readonly ReactElement[]): string {
+  const el = tree.find((e) => DESIGN_COMPONENTS.has(e.type));
+  return el === undefined ? "" : renderToStaticMarkup(el);
+}
+
+/** Is a scene's match card (warming, Result, Stream ended, Reconnecting) drawn, as the design draws it: the legacy bug's
+ *  `OverlayMatchCard` (`ovl-slate`), or cricket's own scene card (`cricket-scene`, since T6b's switch). */
+export function sceneCardDrawn(tree: readonly ReactElement[]): boolean {
+  return /data-testid="(ovl-slate|cricket-scene)"/.test(designMarkupOf(tree));
 }

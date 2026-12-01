@@ -44,7 +44,7 @@ import { loadOverlayLiveData } from "@/server/overlay/load";
 import { GET as overlayRoute } from "@/app/api/v1/public/fixtures/[id]/overlay/route";
 import { GET as tokenRoute } from "@/app/api/v1/public/fixtures/[id]/realtime-token/route";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
-import { expandDesigns } from "./_design-tree";
+import { expandDesigns, sceneCardDrawn } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayModel } from "@/lib/overlay-model";
 import { OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
@@ -55,7 +55,6 @@ import { rigUser } from "@/server/relay/__tests__/_session-rig";
 import { ensureRelaySecret } from "@/server/overlay/__tests__/_relay-overlay-rig";
 import { createHash, randomBytes } from "node:crypto";
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OverlayMatchCard } from "../overlay-slate";
 import { OverlaySceneBackdrop } from "../overlay-scene";
 import { OverlayBug } from "../overlay-bug";
 import { DRAIN_MS } from "../core/use-presentation-delay";
@@ -315,8 +314,8 @@ async function mountOverlay(r: Rig, extra: Partial<OverlayStageProps> = {}, host
   return {
     island,
     harness,
-    /** Is the match/end card layer mounted over the scorebug? */
-    cardUp: () => tree().some((el) => el.type === OverlayMatchCard),
+    /** Is the match/end card drawn over the scorebug — as the sport's design draws it (cricket its own, since T6b)? */
+    cardUp: () => sceneCardDrawn(tree()),
     /** The scene backdrop on air (`final` once the Result has held), or null. */
     scene: () => (propsOf(tree().find((el) => el.type === OverlaySceneBackdrop) ?? { props: {} } as ReactElement).scene as string | undefined) ?? null,
     /** What the stage handed its theme — for the failure message, never for the verdict. */

@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
-import { expandDesigns } from "./_design-tree";
+import { designMarkupOf, expandDesigns, sceneCardDrawn } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { sponsorMoments } from "@/lib/overlay-moments";
@@ -38,7 +38,7 @@ import { GALLERY_CAROUSEL_SPORTS } from "../gallery-matrix";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 
 /** Per-sport overlay T1: the sweeps that ran per TEMPLATE (bar, bug) run per SPORT — the gallery's carousel pair, one
- *  design each through `designFor` (both the legacy bug in T1; cricket gets its own in T6). */
+ *  design each through `designFor` (since T6b's switch: cricket's own design, and badminton's legacy bug). */
 const CAROUSEL_SPORTS: readonly string[] = GALLERY_CAROUSEL_SPORTS;
 
 const live = vi.hoisted(() => ({ calls: [] as unknown[][], snapshot: null as unknown }));
@@ -57,9 +57,8 @@ vi.mock("@/components/public-site/live-score-data", async () => {
 });
 
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OverlayMatchCard } from "../overlay-slate";
 import { OVERLAY_SCENES } from "../overlay-scenes";
-import { SponsorCardView, SponsorCarousel } from "../sponsor-card";
+import { SponsorCarousel } from "../sponsor-card";
 import { SPONSOR_STALE_MS } from "@/lib/sponsor-plan";
 
 const NOW = Date.parse("2026-10-31T10:00:00.000Z");
@@ -215,12 +214,24 @@ function props(over: Partial<OverlayStageProps> = {}): OverlayStageProps {
 }
 
 const byTestId = (tree: ReactElement[], id: string) => tree.filter((el) => propsOf(el)["data-testid"] === id);
-const cardView = (tree: ReactElement[]) => tree.find((el) => el.type === SponsorCardView);
+/** The break card the DESIGN draws on air, read off its markup (`designMarkupOf`): since the switch (T6b) cricket draws its
+ *  own looks, not the core's `SponsorCardView`, and both carry the card testid with its style, phase and tier. The scene
+ *  carousel is the core's, drawn beside the design, so it is never read here. */
+const cardView = (tree: ReactElement[]) => {
+  const html = designMarkupOf(tree);
+  const tag = /<[a-z]+ [^>]*data-testid="ovl-sponsor-card"[^>]*>/.exec(html)?.[0];
+  if (tag === undefined) return undefined;
+  const attr = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+  return { style: attr("data-style"), phase: attr("data-phase"), tier: attr("data-tier"), html };
+};
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;");
 const carousel = (tree: ReactElement[]) => tree.find((el) => el.type === SponsorCarousel);
 
-const SPORTS = [
-  { sportKey: "cricket", d: { kind: "over_end", size: "minor" } as BreakDecl }, // engine 1.1.0 cricket.ts:4697
-  { sportKey: "badminton", d: { kind: "game_end", size: "major" } as BreakDecl }, // S4's SPORTS table
+/** `placedBy`: how the design places the card — the legacy bug writes its declared box onto the slot as custom properties;
+ *  cricket (since T6b's switch) draws its look's own slot class, the minor break's silver card the lower third. */
+const SPORTS: readonly { sportKey: string; d: BreakDecl; placedBy: "vars" | { look: string } }[] = [
+  { sportKey: "cricket", d: { kind: "over_end", size: "minor" }, placedBy: { look: "silver" } }, // engine 1.1.0 cricket.ts:4697
+  { sportKey: "badminton", d: { kind: "game_end", size: "major" }, placedBy: "vars" }, // S4's SPORTS table
 ];
 /** The seam rows' own ticked card (T4: the look follows the tier): cricket's minor airs a SILVER card — the lower third —
  *  and badminton's major the TITLE card's claim — the banner — so the two rows still prove two slots. */
@@ -228,7 +239,7 @@ const SEAM_SILVER: SponsorCard = { id: "card-seam-silver", sponsorId: "sponsor-s
 const SEAM_CARD: Record<string, SponsorCard> = { cricket: SEAM_SILVER, badminton: TITLE };
 
 describe("the seam: planner → payload → stage → queue → card + lines (host=compositor)", () => {
-  for (const { sportKey, d } of SPORTS) {
+  for (const { sportKey, d, placedBy } of SPORTS) {
     const card = SEAM_CARD[sportKey]!;
     const look = { style: SPONSOR_STYLE_BY_TIER[card.tier], holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size] };
     it(`${sportKey} ${d.kind}: hold → ONE start; a second read → no duplicate; out → ONE end, cutShort false; the card in its ${look.style} slot`, async () => {
@@ -257,22 +268,24 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
         },
       });
 
-      // The card on air: the real card view, in the slot the design declares for this look.
+      // The card on air, as the design draws it, in the slot the design places this look in.
       const tree = island.tree();
       const view = cardView(tree);
       expect(view, "the card renders").toBeDefined();
-      expect(propsOf(view!)).toMatchObject({ card, style: look.style, phase: "hold" });
-      const [slot] = byTestId(tree, "ovl-sponsor-slot");
-      const box = designFor(sportKey).sponsorSlots[look.style];
-      expect(propsOf(slot!)["data-slot"]).toBe(look.style);
-      expect(propsOf(slot!).style).toMatchObject({
-        "--ovl-sponsor-x": `${box.x}px`,
-        "--ovl-sponsor-y": `${box.y}px`,
-        "--ovl-sponsor-w": `${box.width}px`,
-        "--ovl-sponsor-h": `${box.height}px`,
-      });
-      // The moment slot stays empty: a sponsor card is never drawn as a score slab.
-      expect(propsOf(byTestId(tree, "ovl-moment-slot")[0]!).children ?? null).toBeNull();
+      expect(view).toMatchObject({ style: look.style, phase: "hold", tier: card.tier });
+      expect(view!.html, "the card's own name").toContain(`>${escapeHtml(card.name)}<`);
+      const slot = /<div [^>]*data-testid="ovl-sponsor-slot"[^>]*>/.exec(view!.html)?.[0] ?? "";
+      expect(slot, "the slot names its look").toContain(`data-slot="${look.style}"`);
+      if (placedBy === "vars") {
+        const box = designFor(sportKey).sponsorSlots[look.style];
+        expect(slot).toContain(`--ovl-sponsor-x:${box.x}px;--ovl-sponsor-y:${box.y}px;--ovl-sponsor-w:${box.width}px;--ovl-sponsor-h:${box.height}px`);
+      } else {
+        // Cricket's slot is its look's own class; `cricket-sponsor-looks.test.tsx` pins each look's CSS box at the slot
+        // the design declares for it.
+        expect(slot).toContain(`cx-sp-slot--${placedBy.look}`);
+      }
+      // A sponsor card is never drawn as a score moment.
+      expect(view!.html).not.toMatch(/data-testid="(overlay-moment|cricket-moment)"/);
 
       // A second read re-sends the same window and plan: no second start.
       await push();
@@ -481,9 +494,9 @@ describe("the scene carousel's mount", () => {
 const SILVER: SponsorCard = { id: "card-silver", sponsorId: "sponsor-silver", name: "Silver Co", logoUrl: null, tier: "silver", onStream: true };
 /** A break card's lines (the queue's: `source: "rotation"` on its start) — never the carousel's `scene:` ids. */
 const rotationLines = () => sponsorLines().filter((l) => !String(parse(l).body.momentId).startsWith("scene:"));
-const matchCardUp = (tree: ReactElement[]) => tree.some((el) => el.type === OverlayMatchCard);
-/** A break card drawn by the stage itself — not the carousel's (its card renders inside SponsorCarousel). */
-const breakCardSlot = (tree: ReactElement[]) => byTestId(tree, "ovl-sponsor-slot").filter((el) => propsOf(el)["data-carousel"] === undefined);
+const matchCardUp = sceneCardDrawn;
+/** A break card drawn by the design — never the carousel's (the core draws that beside the design). */
+const breakCardSlot = (tree: ReactElement[]) => (cardView(tree) === undefined ? [] : [cardView(tree)!.html]);
 
 describe("ruling m4 — break cards WAIT while a match card is up; the carousel is the scene's sponsor path", () => {
   const d = SPORTS[0]!.d;
@@ -547,7 +560,10 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
     let underCard = 0;
     let aired = 0;
     let combos = 0;
+    const perSport = new Map<string, { underCard: number; aired: number }>();
     for (const sportKey of CAROUSEL_SPORTS) {
+      const mine = { underCard: 0, aired: 0 };
+      perSport.set(sportKey, mine);
       for (const scene of OVERLAY_SCENES) {
         for (const status of ["in_play", "scheduled", "completed"] as const) {
           // Every host reads on a change whatever the status, so every combo receives the break.
@@ -564,8 +580,12 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
             const tree = island.tree();
             if (matchCardUp(tree)) {
               underCard++;
+              mine.underCard++;
               expect(breakCardSlot(tree), `${sportKey} × ${scene.id} × ${status} t=${t}`).toEqual([]);
-            } else if (breakCardSlot(tree).length > 0) aired++;
+            } else if (breakCardSlot(tree).length > 0) {
+              aired++;
+              mine.aired++;
+            }
           }
           island.unmount();
           combos++;
@@ -573,6 +593,13 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
       }
     }
     console.log(`m4 witness: ${combos} combos, ${underCard} steps under a match card, ${aired} steps with a break card off it`);
+    // Per sport, not just in total: since the switch the two sports draw through two designs, and one design's counts must
+    // never stand in for the other's.
+    for (const [sportKey, n] of perSport) {
+      console.log(`m4 witness ${sportKey}: ${n.underCard} under a match card, ${n.aired} with a break card off it`);
+      expect(n.underCard, `anti-vacuity: ${sportKey}'s match card was up`).toBeGreaterThan(0);
+      expect(n.aired, `anti-vacuity: ${sportKey}'s break card aired off it`).toBeGreaterThan(0);
+    }
     expect(combos).toBe(2 * OVERLAY_SCENES.length * 3);
     expect(underCard, "anti-vacuity: the match card was up").toBeGreaterThan(0);
     expect(aired, "anti-vacuity: off the match card the same break DOES air").toBeGreaterThan(0);
