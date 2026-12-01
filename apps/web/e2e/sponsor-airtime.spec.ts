@@ -22,6 +22,8 @@
 // Expected figures are T3's rule table worked by hand: timesShown 2 (A and C), on screen 6 + 5 = 11 s, three cards listed.
 // Web plan T7: then the signed-in ORGANISER opens the same showings in the hub (the Overview row's Showings link), sees the
 // same verdict labels, picks another period inside the panel (it stays open) and goes Back (the period kept).
+// T7 review m4: the sponsor is then DELETED while its panel is open; the next read says the link opens nothing, and the
+// Overview's deleted row opens owner ruling R66's state (the same labels, the deleted note, no picture and no picture box).
 // Copy is read from the dictionary the page renders from, never retyped.
 //
 // ONE SPORT, on purpose: the two airing shapes a phone can carry (a carousel scene id; a declared break's id) are swept per
@@ -38,7 +40,7 @@ import { signInAs } from "./overlay-kit";
 import { SIGNAL_SPONSOR_END, SIGNAL_SPONSOR_START, sponsorLine } from "../src/lib/overlay-compositor";
 import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
 import { sceneMomentId } from "../src/lib/sponsor-moment-id";
-import { fmtOnScreen, isoDay, reportLinkPath } from "../src/lib/sponsor-report";
+import { fmtOnScreen, isoDay, overviewRowKey, reportLinkPath } from "../src/lib/sponsor-report";
 import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
 import { SPONSOR_CAROUSEL_SCENES } from "../src/components/overlay/overlay-scenes";
 
@@ -283,6 +285,33 @@ test("a phone's three showings and their proofs reach the sponsor's report: prov
     await expect(page.getByTestId("sponsor-overview-period")).toHaveValue("this_year");
     await expect(page.getByTestId("sponsor-overview-list")).toBeVisible();
     await expect(page.getByTestId("sponsor-showings")).toHaveCount(0);
+
+    // T7 review m4: THE SPONSOR IS DELETED WHILE ITS PANEL IS OPEN. The open page keeps what it drew; the next read (a reload)
+    // finds the id names nothing and says so, with Back still there. The Overview then lists the deleted sponsor under the
+    // name its airings kept, and its panel is owner ruling R66's state: the same showings and verdict labels, the deleted
+    // note, and no picture and no picture box on any card.
+    await open.click();
+    await page.waitForURL((u) => u.searchParams.get("showings") === sponsorId);
+    await expect(panel).toBeVisible();
+    const gone = await apiJson(page.request, `/api/v1/orgs/${rig.orgId}/sponsors/${sponsorId}`, "DELETE");
+    expect(gone.status, JSON.stringify(gone.error)).toBe(200);
+    await page.reload();
+    await expect(page.getByTestId("sponsor-showings-not-found"), "the next read: the id names nothing now").toHaveText(ui("sponsors.showings.notFound"));
+    await expect(panel).toHaveCount(0);
+    await page.getByTestId("sponsor-showings-back").click();
+    await page.waitForURL((u) => u.pathname === hub && u.searchParams.get("showings") === null);
+    const goneKey = overviewRowKey({ sponsorId: null, name: "Harbourside Timber" });
+    const goneRow = page.getByTestId(`sponsor-overview-row-${goneKey}`);
+    await expect(goneRow, "the Overview lists the deleted sponsor under its airings' name").toBeVisible();
+    await expect(goneRow).toContainText(ui("sponsors.overview.deleted"));
+    await goneRow.getByTestId("sponsor-overview-showings").click();
+    await page.waitForURL((u) => u.searchParams.get("showings") === goneKey);
+    await expect(page.getByTestId("sponsor-showings-withheld")).toHaveText(ui("sponsors.showings.deletedNote"));
+    await sameLabels("the deleted sponsor's panel");
+    await expect(panel.locator("img"), "R66: no picture").toHaveCount(0);
+    await expect(panel.getByTestId("report-frame-missing"), "R66: no picture box either").toHaveCount(0);
+    await expect(page.getByTestId("sponsor-showings-onscreen"), "its figures are kept").toHaveText(fmtOnScreen("en", 11 * SEC));
+    await expectNoHorizontalScroll(page);
   } finally {
     await phone.dispose();
     if (sid !== null) {
