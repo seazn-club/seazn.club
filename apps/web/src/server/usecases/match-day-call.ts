@@ -16,6 +16,8 @@ import "server-only";
 //  - a PERSON of the match is in a match playing, or called, on another court. Person-level, so a doubles partner counts,
 //    and resolved through the scheduler's own `peopleByEntrant` + `peopleOf` (PLAYER_BUSY). And, for a side with no roster
 //    (a name-only team or player: members are optional), the ENTRANT itself in such a match (PLAYER_BUSY, the entrant's name).
+// A match of an archived division or competition keeps nobody off a court: both busy stops leave it out (`notArchivedSql`,
+// match-day-blockers.ts).
 //
 // "A live call" is a `fixture_calls` row whose fixture is still unstarted AND still exactly where the call put it: on the court
 // it was called to, at the time it was called (`liveCallSql`). The status, not the row, says whether a call still holds: a called
@@ -54,6 +56,7 @@ import { dayKeyInTz, usableWindows, ymdAddDays, zonedTimeToUtc } from "@seazn/en
 import { candidateCourtsByFixture, requiredCourtTagsByFixture, resolveCourtCalendars } from "./court-candidates";
 import { liveCourt, venueBack } from "./court-restore-sql";
 import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
+import { notArchivedSql } from "./match-day-blockers";
 import { readRounds, roundOf } from "./match-day-rounds";
 import {
   afterScheduleWrite,
@@ -366,17 +369,20 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
     });
   }
 
-  // The court: a match playing on it, or a live call onto it, from any competition of the org (RLS scopes to the org).
+  // The court: a match playing on it, or a live call onto it, from any competition of the org (RLS scopes to the org) that
+  // is not archived (nor its division: `notArchivedSql`).
   const [busy] = await tx<{ competition_name: string }[]>`
     select c.name as competition_name
       from (
         select f.id, f.division_id, 0 as rank
           from fixtures f
          where f.court_id = ${courtId} and f.status = ${IN_PLAY} and f.id <> ${f.id}
+           and ${notArchivedSql(tx, tx`f.division_id`)}
         union all
         select g.id, g.division_id, 1 as rank
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
          where fc.court_id = ${courtId} and ${liveCallSql(tx)} and g.id <> ${f.id}
+           and ${notArchivedSql(tx, tx`g.division_id`)}
       ) b
       join divisions d on d.id = b.division_id
       join competitions c on c.id = d.competition_id
@@ -401,8 +407,9 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
 }
 
 /** A match that holds its people, and its sides, right now: playing (`in_play`), or called with the call still holding
- *  (`liveCallSql`), anywhere in the org (RLS). rank 0 = playing, 1 = called; a called match holds its call's court. In the
- *  order the busy questions name them: playing before called, then by id. */
+ *  (`liveCallSql`), anywhere in the org (RLS), in a division and competition not archived (`notArchivedSql`). rank 0 =
+ *  playing, 1 = called; a called match holds its call's court. In the order the busy questions name them: playing before
+ *  called, then by id. */
 interface HeldMatch {
   id: string;
   home_entrant_id: string | null;
@@ -415,11 +422,11 @@ async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
   return tx<HeldMatch[]>`
     select g.id, g.home_entrant_id, g.away_entrant_id, g.court_id, 0 as rank
       from fixtures g
-     where g.status = ${IN_PLAY}
+     where g.status = ${IN_PLAY} and ${notArchivedSql(tx, tx`g.division_id`)}
     union all
     select g.id, g.home_entrant_id, g.away_entrant_id, fc.court_id, 1 as rank
       from fixture_calls fc join fixtures g on g.id = fc.fixture_id
-     where ${liveCallSql(tx)}
+     where ${liveCallSql(tx)} and ${notArchivedSql(tx, tx`g.division_id`)}
      order by rank, id`;
 }
 

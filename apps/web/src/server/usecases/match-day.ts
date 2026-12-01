@@ -14,8 +14,9 @@ import "server-only";
 //    `resolveVenueTz` — the zone the desk reads the same division's match_day phase in; controller ruling I2). The call preview
 //    reads its queue through the same `divisionDays`. The view's `date` label alone is the organisation's day.
 //  - An archived division is gone from the competition, as on the desk (`listDivisions` lists live divisions only): it adds
-//    no court, no queue row, no candidate and no count. What holds a court stays org-wide, archived divisions' matches
-//    included: a match of an archived division still in play still holds its court, and is still this competition's.
+//    no court, no queue row, no candidate and no count. What holds a court stays org-wide, except an archived division's or
+//    competition's: such a match, in play or called, holds no court and no player (`notArchivedSql`, match-day-blockers.ts;
+//    spec 2026-12-01-match-day-blockers-design.md).
 //  - Candidates for a free court (§7) are ranked by `rankCandidates`; a player busy elsewhere is judged by A1's `whoIsBusy`,
 //    the same judge a call refuses PLAYER_BUSY by.
 import type postgres from "postgres";
@@ -60,6 +61,7 @@ import {
   todayIn,
   whoIsBusy,
 } from "./match-day-call";
+import { notArchivedSql } from "./match-day-blockers";
 import { courtNamesById, loadSettings, MOVABLE_STATUS } from "./schedule";
 import { fixtureFormatLines } from "./fixtures";
 import { readRounds, roundOf } from "./match-day-rounds";
@@ -484,7 +486,8 @@ export async function readBoard(
      order by d.created_at, d.id`;
   const liveDivisions = new Set(divisions.map((d) => d.id));
   const compDays = divisions.map((d) => ({ division_id: d.id, ...todayIn(resolveVenueTz(d.tz, comp.org_tz), now) }));
-  // Every division of the organisation's day, archived ones too: what holds a court, and what is planned on it, is org-wide.
+  // Every division of the organisation's day, archived ones too: what is planned on a court is org-wide. (What HOLDS a
+  // court leaves archived divisions and competitions out: the holders read below.)
   const orgDays = await divisionDays(tx, comp.org_tz, now, tx`true`);
   const minutesByDivision = new Map<string, number>();
   const candidateDivision = new Map<string, string>(); // court id -> the first division's sport
@@ -535,7 +538,7 @@ export async function readBoard(
   await boardReadHook?.("rows");
 
   // The court set: every live division's candidate courts, and every court one of their matches today is on. A match of an
-  // archived division in play (read above: it may hold one of these courts) adds no court of its own.
+  // archived division in play (read above) adds no court of its own, and holds none (the holders read below).
   const onBoard = new Set([
     ...candidateDivision.keys(),
     ...rows.flatMap((r) => (r.court_id !== null && liveDivisions.has(r.division_id) ? [r.court_id] : [])),
@@ -554,12 +557,12 @@ export async function readBoard(
         select g.id, g.court_id, d.competition_id, c.name as competition_name, g.division_id, 0 as rank,
                null::timestamptz as started_at
           from fixtures g join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
-         where g.status = ${IN_PLAY} and g.court_id in ${tx(courtIds)}
+         where g.status = ${IN_PLAY} and g.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}
         union all
         select g.id, fc.court_id, d.competition_id, c.name as competition_name, g.division_id, 1 as rank, null as started_at
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
           join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
-         where ${liveCallSql(tx)} and fc.court_id in ${tx(courtIds)}`
+         where ${liveCallSql(tx)} and fc.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}`
     : [];
   await boardReadHook?.("holders");
   // READ COMMITTED (task F2, A2 review m1): `rows` and `holders` are two statements, each on a snapshot of its own. One of this
