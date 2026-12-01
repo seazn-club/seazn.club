@@ -11,8 +11,8 @@
 // through the sport-blind door (`core.forfeit`, one loss in a double elimination), and a HELD level result in GF1 (cricket's abandon, football's
 // level full time) is its own named case.
 //
-// MARKED, owed to later tasks: joint winners offered on the reset (Task 8's predicate), the vacant title through its door (Task 5b), the setting
-// flip's void (Task 9), the public champion (Task 6). The shapes table writes those two GF1 states with the rig, and says so.
+// MARKED, owed to later tasks: joint winners offered on the reset (Task 8's predicate), the setting flip's void (Task 9), the public champion
+// (Task 6). The shapes table writes the joint GF1 state with the rig, and says so; the vacant one goes through its real door since Task 5b.
 //
 // TO RUN (scoped):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
@@ -404,8 +404,9 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── one table of GF1 shapes ─────────────────────────────────────────────────────────────────────────────────────────
 
-  /** How each GF1 state is reached. `real` states go through the product's own doors, so the reset must already be settled when they return; the two
-   *  that have no door yet are WRITTEN BY THE RIG and marked: joint winners on a double elimination (Task 8 opens that door) and a vacant title (Task 5b). */
+  /** How each GF1 state is reached. `real` states go through the product's own doors, so the reset must already be settled when they return; the one
+   *  that has no door yet is WRITTEN BY THE RIG and marked: joint winners on a double elimination (Task 8 opens that door). The vacant title's door
+   *  is Task 5b's: both finalists out (a Withdraw, then a Withdraw). */
   const SHAPES: { state: Gf1State; n: number; real: boolean; mark?: string; drive: (s: Scene) => Promise<void> }[] = [
     { state: "unsettled", n: 4, real: true, drive: async (s) => void (await playToGf1(s)) },
     { state: "wb_won", n: 4, real: true, drive: async (s) => (await playToGf1(s), decideGf1(s, "wb")) },
@@ -424,12 +425,14 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     {
       state: "vacant",
       n: 4,
-      real: false,
-      mark: "written by the rig: needs Task 5b (the vacant title's door on a grand final)",
+      real: true,
       drive: async (s) => {
         await playToGf1(s);
+        const ch = await champions(s.stageId);
+        await withdrawEntrantCascade(s.auth, ch.wb, {});
+        await withdrawEntrantCascade(s.auth, ch.lb, {});
         const gf = byKey(await rowsOf(s.stageId), "gf");
-        await sql`update fixtures set status = 'forfeited', outcome = ${sql.json({ kind: "double_walkover" } as never)} where id = ${gf.id}`;
+        expect([gf.status, gf.outcome], "the vacant title's door: GF1 is the departure double walkover").toEqual(["forfeited", { kind: "double_walkover" }]);
       },
     },
     {

@@ -808,8 +808,8 @@ interface VacantFinalRow {
  * finalist's seat was never taken from them: nothing is placed, a departure write is read again.
  *
  * Called by the Reinstate write (entrants.ts `writeEntrantPatch`) AFTER the status flipped, under the division lock it
- * already holds. For the entrant's seat in a knockout's deciding final (`is_final`, never a third-place match) with no live
- * event behind its forfeit:
+ * already holds. For the entrant's seat in a knockout's or a double elimination's deciding final (`is_final`, never a third-place
+ * match; a double elimination's is the reset when it is owed, else GF1, X-CH-9) with no live event behind its forfeit:
  *  - a departure DOUBLE WALKOVER whose other finalist is still out: a walkover to the reinstated one, the award a
  *    withdrawal's cascade writes (X-CH-2's shape, `withdrew`, no event; its score is written beside it);
  *  - a departure double walkover whose other finalist is back too, or a no-event `withdrew` walkover OVER the reinstated
@@ -828,11 +828,15 @@ export async function reviveVacantFinal(
 ): Promise<{ fixtureId: string; now: "walkover" | "scheduled" } | null> {
   const { DEPARTED_STATUSES } = await import("@/server/usecases/entrants");
   const departed = [...DEPARTED_STATUSES];
+  // W6 Task 5b (X-CH-9): a double elimination's grand final AND its reset are both `is_final`, so the probe takes the LATEST round's: the deciding
+  // match of a stage whose reset is owed is the reset, and a forfeited GF1 behind it (a recorded walkover by one finalist, the reset then left
+  // vacant) is not the line a Reinstate reverses. A reset that is not owed is the stored void (no seats), which the seat filter below skips.
   const [probe] = await tx<{ id: string; stage_id: string }[]>`
     select f.id, f.stage_id from fixtures f join stages s on s.id = f.stage_id
-     where f.is_final and not f.third_place and s.kind = 'knockout' and f.status = 'forfeited'
+     where f.is_final and not f.third_place and s.kind in ('knockout', 'double_elim') and f.status = 'forfeited'
        and (f.home_entrant_id = ${entrantId} or f.away_entrant_id = ${entrantId})
        and f.home_entrant_id is not null and f.away_entrant_id is not null
+     order by f.round_no desc
      limit 1`;
   if (!probe) return null;
   // The house lock order (stage seats, then the fixture's own, then the format freeze) - the Reinstate holds `division:`.
@@ -867,6 +871,10 @@ export async function reviveVacantFinal(
     await tx`update fixtures set status = 'scheduled', outcome = null where id = ${f.id} and status = 'forfeited'`;
     if (halfReversed) await clearAwardedMatchState(tx, f.id);
   }
+  // W6 Task 5b (X-CH-9): in a double elimination the reset row follows GF1's stored state. A vacant GF1 reopened leaves the reset "if needed" again
+  // (it was the stored void), and this write moves no resolver pass of its own. A knockout has no reset row: one small read, nothing written.
+  const { settleReset } = await import("./competition/reset-row");
+  await settleReset(tx, f.stage_id);
   if (f.stage_status === "complete") {
     if (now === "walkover") {
       const { refreshCompletedBracketPlacementTx } = await import("./competition");

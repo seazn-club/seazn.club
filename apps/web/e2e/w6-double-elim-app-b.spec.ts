@@ -254,3 +254,88 @@ test.describe("X-DE-11 the reset is played only when the losers' champion wins t
     expect(table.data!.rows.find((r) => r.rank === 1)?.entrantId, "GF1's winner is first").toBe(wb);
   });
 });
+
+// W6 double elimination, app PR B, Task 5b (X-CH-9, X-FR-8; RB6-C4, R7; owner ruling 306(c)). When BOTH finalists are out before the deciding match, the title is
+// VACANT: the grand final is stored as a double walkover, Complete finishes the stage, nobody is first and both finalists share 2nd; Reinstate reverses it.
+// Driven over the real HTTP API of a signed-in organiser (`POST /entrants/{id}/withdraw` twice, `PATCH /entrants/{id}` back to `registered`).
+//
+// EXPECTED VALUES. The places are the REFERENCE's (`placesRB6`, a `vacant` title over the two finalists + the exits read off the stored losers'-bracket
+// lines), and who the finalists are is read off the stored outcomes of the lanes' last lines - never the product's own table.
+//
+// DIFFERENTIAL. On the old product the grand final was left open with both finalists out (scheduled, no outcome) and Complete refused, so the first
+// assertions below (the stored double walkover, Complete) go red there.
+//
+// NOT RUN LOCALLY (AGENTS.md: e2e is CI's job); its covering specs are e2e/walkthrough/withdrawn-entrant-organiser.spec.ts, e2e/bracket-finish.spec.ts,
+// e2e/hub-knockout.spec.ts and e2e/mobile/public-pages.spec.ts. The hub banner and the live page's vacant title are Task 15's walkthrough and the visual batch.
+test.describe("X-CH-9 both finalists withdraw: the title is vacant, and Reinstate brings the final back", () => {
+  test("both out before the grand final: a stored double walkover, Complete ends the stage, nobody is first and both finalists are 2nd; Reinstate reopens the final", async ({
+    request,
+  }) => {
+    test.setTimeout(budget(0, 200));
+    const comp = await newCompetition(request, "W6 B vacant", "public");
+    const de = await deDivision(request, comp.id, "Vacant4", 4, { start: true, stageConfig: { bracketReset: true } });
+    const isFinalOrReset = (l: Fx) => l.ext_key === "gf" || l.ext_key === "gf-reset";
+    for (let pass = 0; pass < 20; pass++) {
+      const next = (await de.rows()).find((l) => playable(l) && !isFinalOrReset(l));
+      if (next === undefined) break;
+      await homeWins(request, next.id);
+    }
+    const rows = await de.rows();
+    const winnerOf = (l: Fx | undefined) => (l?.outcome as { winner?: string } | null | undefined)?.winner;
+    const laneFinal = (prefix: string) =>
+      rows.filter((l) => l.ext_key?.startsWith(prefix)).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0];
+    const wb = winnerOf(laneFinal("wb-"));
+    const lb = winnerOf(laneFinal("lb-"));
+    expect([typeof wb, typeof lb], "premise: both lanes' last lines are decided").toEqual(["string", "string"]);
+    expect(wb, "premise: two different finalists").not.toBe(lb);
+    expect(playable(rows.find((l) => l.ext_key === "gf")!), "premise: the grand final is seated and waiting").toBe(true);
+
+    // both finalists withdraw, through the organiser's Withdraw door
+    for (const id of [wb!, lb!]) {
+      const out = await apiJson(request, `/api/v1/entrants/${id}/withdraw`, "POST");
+      expect(out.status, JSON.stringify(out.error)).toBe(200);
+    }
+    const after = await de.rows();
+    const gf = after.find((l) => l.ext_key === "gf")!;
+    expect([gf.status, gf.outcome], "the grand final is the stored double walkover").toEqual(["forfeited", { kind: "double_walkover" }]);
+    const reset = after.find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "the reset behind it is the stored void line").toEqual(["abandoned", null, null, null]);
+
+    const done = await apiJson<{ completed: boolean }>(request, `/api/v1/stages/${de.stageId}/complete`, "POST");
+    expect([done.status, done.data?.completed], JSON.stringify(done.error)).toEqual([200, true]);
+
+    // the places: the rulebook's vacant title over the two finalists, the two others by their exit round
+    const exits = after
+      .filter((l) => /^lb-r\d+-i\d+$/.test(l.ext_key ?? "") && l.status === "decided")
+      .map((l) => ({ entrantId: (l.outcome as { loser: string }).loser, lbRound: Number(/^lb-r(\d+)-/.exec(l.ext_key!)![1]) + 1 }));
+    const want = new Map(placesRB6({ title: { kind: "vacant", finalists: [wb!, lb!] }, exits }));
+    expect(want.size, "the rulebook placed all four").toBe(4);
+    expect([want.get(wb!), want.get(lb!)], "oracle: both finalists are 2nd").toEqual([2, 2]);
+    expect([...want.values()].includes(1), "oracle: nobody is first").toBe(false);
+    const table = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(table.status, JSON.stringify(table.error)).toBe(200);
+    let checked = 0;
+    for (const r of table.data!.rows) {
+      expect(r.rank, `${r.entrantId} keeps the rulebook's place`).toBe(want.get(r.entrantId));
+      checked++;
+    }
+    expect(checked, "every entrant was compared").toBe(4);
+
+    // Reinstate the first finalist: a walkover to them (champion), the stage stays complete
+    const back1 = await apiJson(request, `/api/v1/entrants/${wb}`, "PATCH", { status: "registered" });
+    expect(back1.status, JSON.stringify(back1.error)).toBe(200);
+    const one = (await de.rows()).find((l) => l.ext_key === "gf")!;
+    expect([one.status, (one.outcome as { winner?: string; reason?: string } | null)?.winner, (one.outcome as { reason?: string } | null)?.reason], "a walkover to the finalist who is back").toEqual([
+      "forfeited",
+      wb,
+      "withdrew",
+    ]);
+    // Reinstate the second: the grand final is open again, and the stage with it
+    const back2 = await apiJson(request, `/api/v1/entrants/${lb}`, "PATCH", { status: "registered" });
+    expect(back2.status, JSON.stringify(back2.error)).toBe(200);
+    const both = (await de.rows()).find((l) => l.ext_key === "gf")!;
+    expect([both.status, both.outcome ?? null], "the grand final is open again").toEqual(["scheduled", null]);
+    expect([both.home_entrant_id, both.away_entrant_id].sort(), "both finalists seated again").toEqual([wb, lb].sort());
+    expect(await de.stageStatus(), "the stage is running again").toBe("active");
+  });
+});

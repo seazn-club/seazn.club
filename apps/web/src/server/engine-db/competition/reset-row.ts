@@ -16,7 +16,7 @@ import "server-only";
 // reads `fixtures.conditional` - the key `gf-reset` is the durable fact - and never GF1's home seat.
 import { EngineError } from "@seazn/engine/core";
 import { SETTLED_FIXTURE_STATUSES, resetOwed } from "@seazn/engine/competition";
-import { RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
+import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm, type ResetRowShape } from "@/lib/reset-row";
 import { hasActiveAbandonSql } from "../recorded-abandon";
 import { drawnLabel } from "../fed-seats";
 import { bracketFixturesOf, type BracketFixtureRow } from "./bracket-stage";
@@ -34,6 +34,15 @@ export interface SettleResetResult {
 }
 
 const NONE: SettleResetResult = { resetFixtureId: null, form: null, changed: false, releasedSlot: null };
+
+/** The form a stage's STORED reset row is in, or null when the stage has no reset row (the setting off, a knockout). Read-only; a shape outside the
+ *  four forms throws `ResetRowShapeError` by name (`resetRowForm`). For a caller that must ask "is the reset owed" before it writes - never a
+ *  derivation from GF1, and never a second answer beside `settleReset`'s. */
+export async function readResetForm(tx: Tx, stageId: string): Promise<ResetRowForm | null> {
+  const [row] = await tx<ResetRowShape[]>`
+    select status, outcome, home_entrant_id, away_entrant_id from fixtures where stage_id = ${stageId} and ext_key = ${RESET_EXT_KEY}`;
+  return row === undefined ? null : resetRowForm(row);
+}
 
 /** The statuses of a reset row `settleReset` may write: scheduled ("if needed", or owed and not begun) and abandoned (the stored void). A begun,
  *  held or played reset is a live match or a result, and is read as it is. Never a held (`needs_decision`) one: it has an outcome. */

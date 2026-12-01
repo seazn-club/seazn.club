@@ -48,6 +48,8 @@ import { HttpError } from "@/lib/errors";
 import { resolveModule } from "@/server/engine-db/registry";
 import type { CascadeWriter } from "@/server/engine-db/append-event";
 import { rowAwaitsSettle } from "@/server/engine-db/recorded-abandon";
+import { readResetForm } from "@/server/engine-db/competition/reset-row";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import {
   WITHDRAWAL_PENDING_STATUSES,
   WITHDRAWAL_PLAYED_STATUSES,
@@ -275,6 +277,8 @@ interface FixtureRowLite {
   /** The bracket-role flags (V368), carried by `listDivisionFixtures` rows. */
   is_final?: boolean;
   third_place?: boolean;
+  /** The generator's id of the line: `gf-reset` names a double elimination's grand-final reset (`RESET_EXT_KEY`). */
+  ext_key?: string | null;
 }
 
 /** The line's active result events, newest first — what an expunge removes: every effective (not-yet-voided) state-bearing
@@ -391,10 +395,18 @@ async function applyUpdate(
   out.voided++;
 }
 
-/** X-CH-3's scope: the deciding final of a KNOCKOUT - `is_final`, never a third-place match - which feeds no next match
- *  (the caller has asked `feedsNextMatch`). */
-function isDecidingFinalOfKnockout(step: { fixture: FixtureRowLite; bracket?: { kind: string } }): boolean {
-  return step.bracket?.kind === "knockout" && step.fixture.is_final === true && step.fixture.third_place !== true;
+/** X-CH-3 / X-CH-9's scope: the DECIDING match of a bracket - `is_final`, never a third-place match - which feeds no next match
+ *  (the caller has asked `feedsNextMatch`).
+ *  - a knockout's final: the one `is_final` line;
+ *  - a double elimination's: GF1 while the reset row is not `owed`, and the reset once it is `owed` (RB6-C4: the title is the last match the
+ *    stage owes). The reset's form is the STORED row's (`readResetForm` -> `resetRowForm`, Task 5): never re-derived from GF1 or its home seat.
+ *    Both rows are `is_final`, so the flag alone cannot tell which of the two is the deciding one. */
+async function isDecidingMatch(auth: AuthCtx, step: { fixture: FixtureRowLite; bracket?: { kind: string } }): Promise<boolean> {
+  if (step.fixture.is_final !== true || step.fixture.third_place === true) return false;
+  if (step.bracket?.kind === "knockout") return true;
+  if (step.bracket?.kind !== "double_elim") return false;
+  const form = await withTenant(auth.orgId, (tx) => readResetForm(tx, step.fixture.stage_id));
+  return step.fixture.ext_key === RESET_EXT_KEY ? form === "owed" : form !== "owed";
 }
 
 /** X-TP-7's scope: the third-place match of a KNOCKOUT (`third_place`), which feeds no next match. */
@@ -745,7 +757,9 @@ async function runWithdrawEntrantCascade(
         // The `withdrew` forfeit is voided and the line re-enters the plan; the branch below writes the no-event double
         // walkover. Only a line whose whole ledger is that one forfeit: a played line stays as played (ruling 271), and
         // anything else on the ledger is the organiser's.
-        if (stage.kind === "knockout") {
+        // W6 Task 5b (X-CH-9): a double elimination's grand final and reset are `is_final` too - the same re-entry, and `isDecidingMatch` then
+        // reads the reset's stored form to say which of the two is the match left vacant.
+        if (stage.kind === "knockout" || stage.kind === "double_elim") {
           for (const f of mine) {
             const o = f.outcome as { kind?: string; winner?: string; reason?: string } | null;
             const scoped = f.is_final === true || f.third_place === true;
@@ -819,6 +833,7 @@ async function runWithdrawEntrantCascade(
             // A double-elimination grand final with a bracket reset feeds only its own rematch: a final too (I-5).
             const feeds = feedsNextMatch(step.fixture) || step.bracket.kind === "ladder";
             const line = await lineLedger(auth, sportModule, u.fixtureId);
+            const deciding = await isDecidingMatch(auth, step);
             if (line.played) {
               out.left_to_organiser.push(u.fixtureId);
             } else if (feeds) {
@@ -830,12 +845,14 @@ async function runWithdrawEntrantCascade(
               else await departSeat(auth, u.fixtureId, entrantId, "double_walkover");
               settled.push(u.fixtureId);
               out.walkovers++;
-            } else if (isDecidingFinalOfKnockout(step) && !line.live) {
+            } else if (deciding && !line.live) {
               // W4 T11 (X-CH-3; WD-CASC's vacant half): both finalists are out and the final feeds nothing - the title is
               // VACANT, automatically, written as a departure double walkover (no event, as a bye is written). It is
               // reversible: a Reinstate of either finalist reads the line again (`reviveVacantFinal`). Only the DECIDING
-              // final of a knockout: a third-place match is Task 9's (X-TP-7), and a double-elimination grand final feeds
-              // its own reset, which a vacant grand final would leave owed for good (C32, parked).
+              // match: a third-place match is Task 9's (X-TP-7). W6 Task 5b (X-CH-9): in a double elimination that is GF1
+              // while no reset is owed and the reset once it is (`isDecidingMatch`) - the write feeds the reset's own stored
+              // form (`resolveBracketSeats`, in `writeDepartedSeat`, settles it in the same transaction), so a vacant GF1 no
+              // longer leaves a reset owed for good (C32).
               await departSeat(auth, u.fixtureId, entrantId, "double_walkover");
               settled.push(u.fixtureId);
               out.walkovers++;
@@ -847,7 +864,7 @@ async function runWithdrawEntrantCascade(
               await departSeat(auth, u.fixtureId, entrantId, "double_walkover");
               settled.push(u.fixtureId);
               out.walkovers++;
-            } else if (isDecidingFinalOfKnockout(step) || isThirdPlaceOfKnockout(step)) {
+            } else if (deciding || isThirdPlaceOfKnockout(step)) {
               // Review m-3: a Start with nothing played is a live ledger the no-event write refuses; the final stays open and is
               // NAMED, so the organiser is told it is theirs to settle or void.
               out.left_to_organiser.push(u.fixtureId);

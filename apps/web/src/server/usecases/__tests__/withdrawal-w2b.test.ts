@@ -1189,7 +1189,7 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     expect(places, "place-deciding lines checked").toBeGreaterThanOrEqual(SHAPES.length);
   }, 120_000);
 
-  it("I-5: a double-elimination grand final WITH a bracket reset is a final — a double walkover on it is refused, a withdrawal leaves it open, and the resolver never writes one", async () => {
+  it("I-5: a double-elimination grand final WITH a bracket reset is a final — a double walkover on it is refused, both finalists leaving makes the title vacant (X-CH-9), and the resolver never writes one on dead seats", async () => {
     // single-sport: badminton; the rule reads the feed graph (both edges into the reset), never the sport.
     const reset = { stageKind: "double_elim" as const, stageConfig: { bracketReset: true } };
     // (1) The append guard (D19), on a real reset grand final: a two-entrant field, the winners' match played.
@@ -1201,11 +1201,15 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     expect([gf.home_entrant_id, gf.away_entrant_id], "rig: seated").toEqual([wb.home_entrant_id, wb.away_entrant_id]);
     await expect(post(two.auth, gf.id, "core.forfeit", { by: "both", reason: "walkover" })).rejects.toMatchObject({ code: "DOUBLE_WALKOVER_NO_NEXT_MATCH" });
     expect([(await fixtureRow(gf.id)).status, await activeTypes(gf.id)], "nothing written").toEqual(["scheduled", []]);
-    // (2) The withdrawal cascade: both finalists gone (one by a bare status write) — the grand final stays open.
+    // (2) The withdrawal cascade: both finalists gone (one by a bare status write). W6 Task 5b (X-CH-9, RB6-C4): the title is VACANT - the grand final is
+    // the departure double walkover, both seats held, and its reset behind it is the stored void (it used to stay open: "a vacant grand final would
+    // leave the reset owed for good", C32 - Task 5's stored void answers that).
     await sql`update entrants set status = 'disqualified' where id = ${gf.home_entrant_id}`;
-    expect(await withdrawEntrantCascade(two.auth, gf.away_entrant_id!)).toMatchObject({ walkovers: 0, voided: 0 });
-    const open = await fixtureRow(gf.id);
-    expect([open.status, open.outcome, open.home_entrant_id, open.away_entrant_id]).toEqual(["scheduled", null, gf.home_entrant_id, gf.away_entrant_id]);
+    expect(await withdrawEntrantCascade(two.auth, gf.away_entrant_id!)).toMatchObject({ walkovers: 1, voided: 0 });
+    const vacant = await fixtureRow(gf.id);
+    expect([vacant.status, vacant.outcome, vacant.home_entrant_id, vacant.away_entrant_id]).toEqual(["forfeited", { kind: "double_walkover" }, gf.home_entrant_id, gf.away_entrant_id]);
+    const voidReset = await fixtureRow(gf.winner_to_fixture!);
+    expect([voidReset.status, voidReset.outcome, voidReset.home_entrant_id, voidReset.away_entrant_id], "the reset behind a vacant grand final is the stored void").toEqual(["abandoned", null, null, null]);
     // (3) The resolver (X-WD-4's departure double walkover): every seat of the grand final dies through departure.
     const four = await seedBracket({ ...badminton, ...reset, entrants: 4 });
     const rows = await rowsOf(four.stageId);

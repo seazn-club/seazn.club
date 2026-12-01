@@ -6,7 +6,8 @@
 //    (`vacatedLbRoundRB6`); a one-loss forfeit or a played loss DROPS them, so the WB row names no exit;
 //  - both sides of a double walkover: out in that line's round (a WB line's vacated LB round);
 //  - left a seat before it was played (a `vacated` entry the test names): out where the seat vacated.
-// A bye names no loser. The deciding match is the reset when it holds an outcome, else the grand final.
+// A bye names no loser. The deciding match is the reset when it holds an outcome, else the grand final. A deciding match stored as a double
+// walkover (W6 Task 5b: both finalists left before it) is a VACANT title over its two seats - nobody 1st, both 2nd (RB6-R7).
 import { expect } from "vitest";
 import { parseExtKey } from "@/server/engine-db/competition";
 import { loserDropsRB6, placesRB6, vacatedLbRoundRB6, type DoubleElimTitle, type LoserReason } from "../../../../../../../packages/reference/src/index.ts";
@@ -74,13 +75,21 @@ export function rulebookPlaces(rows: readonly FixtureRow[], entrantIds: readonly
   for (const v of vacated) exits.push({ entrantId: v.entrantId, lbRound: vacatedLbRoundRB6({ lane: v.lane, round: v.round }) });
   const reset = rows.find((r) => r.ext_key === "gf-reset");
   const deciding = reset?.outcome ? reset : rows.find((r) => r.ext_key === "gf");
-  if (deciding?.outcome == null || typeof deciding.outcome.winner !== "string") throw new Error("rig: the deciding match has no winner");
-  const title: DoubleElimTitle = {
-    kind: "champion",
-    champion: deciding.outcome.winner,
-    runnerUp: typeof deciding.outcome.loser === "string" ? deciding.outcome.loser : null,
-  };
-  const finalists = [title.champion, ...(title.runnerUp === null ? [] : [title.runnerUp])];
+  if (deciding?.outcome == null) throw new Error("rig: the deciding match has no outcome");
+  let title: DoubleElimTitle;
+  if (deciding.outcome.kind === "double_walkover") {
+    // W6 Task 5b (X-CH-9 <- RB6-C4): a deciding match both sides walked from crowns nobody - the title is vacant and its two seats are 2nd (RB6-R7).
+    if (deciding.home_entrant_id === null || deciding.away_entrant_id === null) throw new Error("rig: a vacant deciding match holds both seats");
+    title = { kind: "vacant", finalists: [deciding.home_entrant_id, deciding.away_entrant_id] };
+  } else {
+    if (typeof deciding.outcome.winner !== "string") throw new Error("rig: the deciding match has no winner");
+    title = {
+      kind: "champion",
+      champion: deciding.outcome.winner,
+      runnerUp: typeof deciding.outcome.loser === "string" ? deciding.outcome.loser : null,
+    };
+  }
+  const finalists: string[] = title.kind === "vacant" ? [...title.finalists] : [title.champion, ...(title.runnerUp === null ? [] : [title.runnerUp])];
   const places = placesRB6({ title, exits: [...exits, ...finalists.map((entrantId) => ({ entrantId, lbRound: "deciding" as const }))] });
   expect([...places.keys()].sort(), "rig: the rulebook placed every entrant exactly once").toEqual([...entrantIds].sort());
   return { title, places, exits: exits.length };
