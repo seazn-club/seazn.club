@@ -10,7 +10,8 @@
 //     never "total + 1".
 import { describe, expect, it } from "vitest";
 import { cricket } from "@seazn/engine/sports/cricket";
-import { overlayCricketBundleIds, replayDerived } from "../recent";
+import { cricketBundlePersonIdsIn, nameCricketBundle, overlayCricketBundleIds, replayDerived } from "../recent";
+import type { CricketScorecard } from "@seazn/engine/sports/cricket";
 import { CricketLedger } from "@/lib/__tests__/_cricket-ledger";
 
 const NATURAL = cricket.naturalBreaks;
@@ -52,7 +53,14 @@ describe("cricketInningsBreak — the interval between innings, from the engine'
     opened.ball();
     const engineTarget = opened.scorecard().live?.target;
     expect(engineTarget, "premise: the chase states a target").toEqual(expect.any(Number));
-    expect(bundle.inningsBreak).toEqual({ seq: closing, inningsIndex: sc.innings.length - 1, target: engineTarget });
+    expect(bundle.inningsBreak).toEqual({
+      seq: closing,
+      inningsIndex: sc.innings.length - 1,
+      target: engineTarget,
+      // T6a review I1: pinned exactly by "the break's side and last crease" below.
+      side: expect.any(Number),
+      crease: expect.any(Object),
+    });
     expect(bundle.inningsBreak?.inningsIndex, "innings 1 is index 0").toBe(0);
 
     // A second fold of the same ledger answers the same (the cache key is the ledger position).
@@ -166,6 +174,8 @@ describe("cricketInningsBreak.target under DLS — never a number the engine has
       seq: closing,
       inningsIndex: 0,
       target: null,
+      side: expect.any(Number),
+      crease: expect.any(Object),
     });
     expect(bundleOf(opened).bundle.live?.target, "the chase states the engine's figure once it opens").toBe(target);
   });
@@ -224,5 +234,131 @@ describe("cricketInningsBreak.target under DLS — never a number the engine has
     // Law 21 / the engine's single-innings rule with no revision: one more than the first innings.
     expect(target, "premise: the Laws' figure").toBe(firstInningsRuns(l) + 1);
     expect(bundleOf(l).bundle.inningsBreak?.target).toBe(target);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T6a review I1 (per-sport overlay T6b): the strip was blank for the whole break. The break now carries the closed
+// innings' SIDE (its row, home 0 / away 1 — the scorecard's own `innings[i].side`) and its LAST CREASE: the batters the
+// engine lists not out (and, when the side was all out, the batter whose fall closed it — `fallOfWickets`' last), the
+// last over's last bowler with his figures, and that over's balls. Every value below is read off the engine's scorecard.
+type Innings = CricketScorecard["innings"][number];
+/** The batters the strip keeps at the break, off the engine's own lines: the not-outs, plus the last wicket's batter when
+ *  fewer than two remain (all out), in batting order. */
+function lastCreaseOf(inn: Innings) {
+  const notOut = inn.batting.filter((b) => b.dismissal.kind === "not_out");
+  const lastOut = inn.fallOfWickets.at(-1)?.batter;
+  const lines =
+    notOut.length >= 2 || lastOut === undefined ? notOut : [...notOut, inn.batting.find((b) => b.person === lastOut)!];
+  return [...lines].sort((a, b) => a.order - b.order);
+}
+const sidesOf = (l: CricketLedger) => [l.lineups.home.entrantId, l.lineups.away.entrantId];
+
+describe("the break's side and last crease (T6a review I1)", () => {
+  it("a quota close: the batting side's row, its two not-out batters (nobody on strike), the last over's bowler and balls", () => {
+    const l = new CricketLedger(T2);
+    l.ball({ bat: 4, boundary: 4 });
+    l.ball({ out: true });
+    l.ball({ bat: 1 });
+    l.closeInnings();
+    const brk = bundleOf(l).bundle.inningsBreak!;
+    const inn = l.scorecard().innings[0]!;
+    expect(sidesOf(l).indexOf(inn.side), "premise: home bats first (the ledger's toss)").toBe(0);
+    expect(brk.side).toBe(sidesOf(l).indexOf(inn.side));
+    const kept = lastCreaseOf(inn);
+    expect(kept.length, "premise: two not out at a quota close").toBe(2);
+    expect(brk.crease!.batters).toEqual(
+      kept.map((b) => ({
+        name: b.person, runs: b.runs, balls: b.balls, onStrike: false, order: b.order, fours: b.fours, sixes: b.sixes,
+        strikeRate: b.strikeRate,
+      })),
+    );
+    const last = inn.overs.at(-1)!;
+    const bowlerId = last.bowlers?.at(-1) ?? last.bowler!;
+    const line = inn.bowling.find((b) => b.person === bowlerId)!;
+    expect(brk.crease!.bowler).toEqual({
+      name: bowlerId, overs: line.overs, maidens: line.maidens, runs: line.runs, wickets: line.wickets,
+    });
+    expect(brk.crease!.thisOver).toEqual(last.balls);
+    expect(last.balls.length, "premise: the last over has balls").toBeGreaterThan(0);
+  });
+
+  it("all out: the last man and the batter whose fall closed the innings; the unfinished last over's balls", () => {
+    const l = new CricketLedger(T2);
+    l.ball({ bat: 2 });
+    let wickets = 0;
+    while (l.scorecard().live !== null && wickets < 20) {
+      l.ball({ out: true });
+      wickets++;
+    }
+    const sc = l.scorecard();
+    const inn = sc.innings[0]!;
+    expect(inn.closed, "premise: the innings closed").toBe(true);
+    expect(inn.total.wickets, "premise: all out").toBe(wickets);
+    expect(inn.total.legalBalls, "premise: before the quota").toBeLessThan(12);
+    const brk = bundleOf(l).bundle.inningsBreak!;
+    const kept = lastCreaseOf(inn);
+    expect(kept.length, "premise: one not out and the last wicket").toBe(2);
+    expect(brk.crease!.batters.map((b) => b.name)).toEqual(kept.map((b) => b.person));
+    expect(brk.crease!.thisOver).toEqual(inn.overs.at(-1)!.balls);
+  });
+
+  it("a split last over (Law 17.8, CK-BC-1): the bowler kept is the one who finished it, with his own figures", () => {
+    const l = new CricketLedger(T2);
+    l.dots(6);
+    l.ball({ bat: 1 });
+    l.ball({ bat: 4, boundary: 4 });
+    const away = [...l.lineups.away.slots].sort((a, b) => (a.orderNo ?? 0) - (b.orderNo ?? 0)).map((x) => x.personId);
+    const relief = away.at(-3)!;
+    l.push("cricket.bowler.change", { bowler: relief, reason: "incapacitated" });
+    l.ball({ bat: 2 });
+    l.closeInnings();
+    const inn = l.scorecard().innings[0]!;
+    const last = inn.overs.at(-1)!;
+    expect(last.bowlers, "premise: the engine logged the split").toHaveLength(2);
+    expect(last.bowlers!.at(-1), "premise: the relief finished it").toBe(relief);
+    expect(last.bowler, "premise: `bowler` stays the over's first").not.toBe(relief);
+    const line = inn.bowling.find((b) => b.person === relief)!;
+    expect(bundleOf(l).bundle.inningsBreak!.crease!.bowler).toEqual({
+      name: relief, overs: line.overs, maidens: line.maidens, runs: line.runs, wickets: line.wickets,
+    });
+  });
+
+  it("two innings a side: each break names its own side (home, away, home)", () => {
+    const l = new CricketLedger({ inningsPerSide: 2, ballsPerInnings: null });
+    const rows: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      l.ball({ bat: 2 });
+      l.push("cricket.innings.declare", {});
+      const brk = bundleOf(l).bundle.inningsBreak!;
+      const inn = l.scorecard().innings[k]!;
+      expect(brk.side, `innings ${k + 1}`).toBe(sidesOf(l).indexOf(inn.side));
+      rows.push(brk.side!);
+    }
+    expect(rows, "the engine's own batting order of the innings").toEqual([0, 1, 0]);
+  });
+
+  it("the names: every kept person is looked up (the loader's id list) and named; no id reaches the wire", () => {
+    const l = new CricketLedger(T2);
+    l.ball({ bat: 1 });
+    l.closeInnings();
+    const bundle = bundleOf(l).bundle;
+    // Mid-break the crease and the closed over hold nobody (the engine states no live innings): only the break names them.
+    expect(bundle.live, "premise: no live crease at the break").toBeNull();
+    const brk = bundle.inningsBreak!;
+    const people = [...brk.crease!.batters.map((b) => b.name!), brk.crease!.bowler!.name!];
+    expect(people.length, "anti-vacuity").toBe(3);
+    const ids = cricketBundlePersonIdsIn(bundle);
+    for (const id of people) expect(ids, `${id} is looked up`).toContain(id);
+    const named = nameCricketBundle(bundle, (id) =>
+      typeof id === "string" ? { name: `Name of ${id}`, masked: id === people[0] } : undefined,
+    ).inningsBreak!;
+    expect(named.crease!.batters.map((b) => b.name)).toEqual(people.slice(0, 2).map((id) => `Name of ${id}`));
+    expect(named.crease!.batters[0]!.masked, "the consent layer's marker rides (I2)").toBe(true);
+    expect(named.crease!.bowler!.name).toBe(`Name of ${people[2]}`);
+    expect({ seq: named.seq, inningsIndex: named.inningsIndex, target: named.target, side: named.side }).toEqual({
+      seq: brk.seq, inningsIndex: brk.inningsIndex, target: brk.target, side: brk.side,
+    });
+    for (const id of people) expect(JSON.stringify(named), "no person id on the wire").not.toContain(`"${id}"`);
   });
 });

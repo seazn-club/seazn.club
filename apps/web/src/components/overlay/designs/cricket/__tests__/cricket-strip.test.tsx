@@ -181,6 +181,83 @@ describe("the strip — the plate", () => {
     expect(textOf(plate), "never the first innings' CRR line in a chase").not.toContain(EN["overlay.cricket.crr"]);
   });
 
+  // T6a review I1: the strip was blank for the whole innings break (mock v4 `#s`: "HAWKS 179-6 20.0 ov / INNINGS BREAK ·
+  // TARGET 180", the last batters, bowler and over chips). Every expected value is the engine's scorecard of the ledger.
+  it("the innings break: the plate names the side that batted, its total and overs; INNINGS BREAK · TARGET n; the last crease stays", () => {
+    const { l } = firstInnings();
+    l.ball({ out: true });
+    l.closeInnings();
+    const sc = l.scorecard();
+    expect(sc.live, "premise: the engine states no live innings at the break").toBeNull();
+    const frame = cricketFrame(l);
+    expect(frame.model.focus, "premise: the model names no hero at the break").toBeUndefined();
+    const brk = frame.faces.cricket!.cricketInningsBreak!;
+    expect(brk, "premise: the loader names the break").toBeTruthy();
+    const inn = sc.innings[brk.inningsIndex]!;
+    const row = SIDES.findIndex((s) => s.id === inn.side);
+    const opened = l.fork();
+    opened.ball();
+    const target = opened.scorecard().live!.target!;
+    expect(target, "premise: the engine states the chase's target").toEqual(expect.any(Number));
+    const html = draw(frame);
+    const plate = oneByTestId(html, "cricket-plate");
+    expect(textOf(oneByTestId(plate, "cricket-team"))).toBe(frame.model.sides[row]!.short);
+    expect(textOf(oneByTestId(plate, "cricket-score"))).toBe(`${inn.total.runs}-${inn.total.wickets}`);
+    // The overs are the engine's own line for that side (`OverlaySide.sub`, "(4)" for a closed four-over innings — the
+    // summary's form, where the scorecard writes "4.0"), never the other side's.
+    const sub = frame.model.sides[row]!.sub!;
+    expect(sub, "premise: the closed innings' line").toMatch(/^\(\d/);
+    expect(frame.model.sides[1 - row]!.sub, "premise: the other side's line differs").not.toBe(sub);
+    expect(textOf(oneByTestId(plate, "cricket-overs"))).toBe(`${sub.slice(1, -1)} ${EN["overlay.cricket.ov"]}`);
+    expect(textOf(oneByTestId(plate, "cricket-note"))).toBe(
+      `${EN["overlay.cricket.inningsBreak"]} · ${en("overlay.cricket.target", { target })}`,
+    );
+    // The last crease: the engine's not-out batters, nobody on strike; the last over's bowler, his figures, its balls.
+    const notOut = inn.batting.filter((b) => b.dismissal.kind === "not_out").sort((a, b) => a.order - b.order);
+    expect(notOut.length, "premise: two not out").toBe(2);
+    expect(byTestId(html, "cricket-batter-name").map(textOf)).toEqual(notOut.map((b) => ruled(NAMES[b.person]!)));
+    expect(byTestId(html, "cricket-runs").map(textOf)).toEqual(notOut.map((b) => String(b.runs)));
+    expect(byTestId(html, "cricket-batter").map((r) => attrOf(r, "data-on-strike"))).toEqual(["0", "0"]);
+    const last = inn.overs.at(-1)!;
+    const bowlerId = last.bowlers?.at(-1) ?? last.bowler!;
+    const figures = inn.bowling.find((b) => b.person === bowlerId)!;
+    expect(textOf(oneByTestId(html, "cricket-bowler-name"))).toBe(ruled(NAMES[bowlerId]!));
+    expect(textOf(oneByTestId(html, "cricket-figures"))).toBe(`${figures.wickets}-${figures.runs} (${figures.overs})`);
+    expect(byTestId(html, "cricket-chip").map(textOf)).toEqual(last.balls.map(ballGlyphText));
+  });
+
+  it("the innings break with no target to state (the next innings is not the chase): INNINGS BREAK alone, the side still named", () => {
+    const l = new CricketLedger({ inningsPerSide: 2, ballsPerInnings: null });
+    l.ball({ bat: 2 });
+    l.push("cricket.innings.declare", {});
+    l.ball({ bat: 3 });
+    l.push("cricket.innings.declare", {});
+    const frame = cricketFrame(l);
+    const brk = frame.faces.cricket!.cricketInningsBreak!;
+    expect(brk.target, "premise: innings 2's break states no target").toBeNull();
+    const inn = l.scorecard().innings[brk.inningsIndex]!;
+    const row = SIDES.findIndex((s) => s.id === inn.side);
+    expect(row, "premise: the AWAY side batted innings 2").toBe(1);
+    const plate = oneByTestId(draw(frame), "cricket-plate");
+    expect(textOf(oneByTestId(plate, "cricket-team"))).toBe(frame.model.sides[1]!.short);
+    expect(textOf(oneByTestId(plate, "cricket-score"))).toBe(`${inn.total.runs}-${inn.total.wickets}`);
+    expect(textOf(oneByTestId(plate, "cricket-note"))).toBe(EN["overlay.cricket.inningsBreak"]);
+  });
+
+  it("the break comes from the cricket FACE (R40): a read that fell back keeps the break's plate and crease", () => {
+    const { l } = firstInnings();
+    l.closeInnings();
+    const frame = cricketFrame(l);
+    const fell = draw({ ...frame, live: { ...frame.live, cricketInningsBreak: null, cricketLive: null } });
+    expect(textOf(oneByTestId(fell, "cricket-note"))).toContain(EN["overlay.cricket.inningsBreak"]);
+    expect(byTestId(fell, "cricket-batter").length).toBe(2);
+    // And the face that moved on (the chase opened) draws no break.
+    const next = l.fork();
+    next.ball();
+    const moved = cricketFrame(next);
+    expect(textOf(oneByTestId(draw(moved), "cricket-note"))).not.toContain(EN["overlay.cricket.inningsBreak"]);
+  });
+
   it("a revised chase target says how it was set (owner ruling 2026-09-10): DLS, Revised, or nothing", () => {
     const l = chase();
     const base = cricketFrame(l);

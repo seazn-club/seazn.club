@@ -736,7 +736,7 @@ export function overlayCricketBundleIds(
       lastClosedOver: lastClosedOverFromScorecard(scorecard, idAsName),
       scoringStarted: scoringStartedFromScorecard(scorecard),
       highlights: highlightsFromScorecard(scorecard, idAsName),
-      inningsBreak: inningsBreakOf(scorecard, breaks ?? null, () =>
+      inningsBreak: inningsBreakOf(scorecard, breaks ?? null, sides, () =>
         foldMatch(inputs.module, parsed.data, inputs.lineups, active) as CricketState,
       ),
     };
@@ -767,6 +767,7 @@ const INNINGS_BREAK_KIND = "innings_break";
 function inningsBreakOf(
   scorecard: CricketScorecard,
   breaks: readonly BreakOpened[] | null,
+  sides: readonly [string, string],
   stateOf: () => CricketState,
 ): OverlayCricketInningsBreak | null {
   if (scorecard.live !== null || scorecard.result !== null) return null;
@@ -779,12 +780,56 @@ function inningsBreakOf(
   // (the cfg refines it) and `state.innings` stays at 2 through it, so the length test alone is false there. It says the
   // rule — a super over's innings is never "the chase" of this target — rather than leaning on that coincidence.
   const chaseIsNext = state.superOver === null && state.innings.length === state.cfg.inningsPerSide * 2 - 1;
+  const closed = scorecard.innings[inningsIndex]!;
+  const row = sides.indexOf(closed.side);
   return {
     seq: brk.seq,
     // T5 review m1: a Correct that opened the break carries the replacement's own seq, for the card's mount test.
     ...(brk.openedSeq === undefined ? {} : { openedSeq: brk.openedSeq }),
     inningsIndex,
     target: chaseIsNext && !dlsTargetPending(state) ? chaseTarget(state) : null,
+    ...(row === 0 || row === 1 ? { side: row } : {}),
+    crease: lastCreaseOf(closed),
+  };
+}
+
+/**
+ * T6a review I1: a closed innings' last crease, every figure the scorecard's own. The batters are the ones it lists not
+ * out; when fewer than two remain (all out), the batter whose fall closed the innings (`fallOfWickets`' last) joins
+ * them, so the strip still shows the pair the innings ended with. Nobody is on strike between innings. The bowler is the
+ * last over's last (a split over's, Law 17.8), with his innings figures; the balls are that over's, finished or not.
+ */
+function lastCreaseOf(innings: CricketScorecard["innings"][number]): OverlayCricketCrease {
+  const notOut = innings.batting.filter((b) => b.dismissal.kind === "not_out");
+  const lastOut = notOut.length >= 2 ? undefined : innings.fallOfWickets.at(-1)?.batter;
+  const lastOutLine = lastOut === undefined ? undefined : innings.batting.find((b) => b.person === lastOut);
+  const lines = [...notOut, ...(lastOutLine === undefined ? [] : [lastOutLine])].sort((a, b) => a.order - b.order);
+  const over = innings.overs.at(-1);
+  const bowlerId = over === undefined ? null : (over.bowlers?.at(-1) ?? over.bowler);
+  const bowlLine = bowlerId === null ? undefined : innings.bowling.find((b) => b.person === bowlerId);
+  return {
+    batters: lines.map((b) => ({
+      name: b.person,
+      runs: b.runs,
+      balls: b.balls,
+      onStrike: false,
+      order: b.order,
+      fours: b.fours,
+      sixes: b.sixes,
+      strikeRate: b.strikeRate,
+    })),
+    ...(bowlLine === undefined
+      ? {}
+      : {
+          bowler: {
+            name: bowlLine.person,
+            overs: bowlLine.overs,
+            maidens: bowlLine.maidens,
+            runs: bowlLine.runs,
+            wickets: bowlLine.wickets,
+          },
+        }),
+    thisOver: over?.balls ?? [],
   };
 }
 
@@ -927,7 +972,11 @@ export function nameCricketBundle(
     lastClosedOver: nameClosedOver(bundle.lastClosedOver, personOf),
     scoringStarted: bundle.scoringStarted,
     highlights: nameHighlights(bundle.highlights, personOf),
-    inningsBreak: bundle.inningsBreak,
+    // T6a review I1: the break's last crease is named like the live one; the rest of the break names nobody.
+    inningsBreak:
+      bundle.inningsBreak?.crease === undefined
+        ? bundle.inningsBreak
+        : { ...bundle.inningsBreak, crease: nameLiveBlock(bundle.inningsBreak.crease, personOf) },
   };
 }
 
@@ -952,6 +1001,7 @@ export function cricketBundlePersonIdsIn(bundle: OverlayCricketBundleIds): strin
     }
     for (const b of bundle.lastClosedOver.bowlers ?? []) if (b.name !== undefined) ids.add(b.name);
   }
+  for (const id of cricketPersonIdsIn(bundle.inningsBreak?.crease ?? null)) ids.add(id);
   if (bundle.highlights?.batter?.name) ids.add(bundle.highlights.batter.name);
   if (bundle.highlights?.bowler?.name) ids.add(bundle.highlights.bowler.name);
   return [...ids];

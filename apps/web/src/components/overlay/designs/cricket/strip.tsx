@@ -11,7 +11,12 @@
 //     count — a competition with eight-ball overs would disagree with any arithmetic here;
 //   - the team chip: `OverlaySide.short`, verbatim (R51 is the groups plan's G2b, through that one function).
 import type { ReactNode } from "react";
-import { ballGlyphText, type OverlayCricketBatter, type OverlayCricketLive } from "@/lib/overlay-cricket";
+import {
+  ballGlyphText,
+  type OverlayCricketBatter,
+  type OverlayCricketInningsBreak,
+  type OverlayCricketLive,
+} from "@/lib/overlay-cricket";
 import { chaseTargetSource } from "@/lib/public-site";
 import type { BallGlyph } from "@seazn/engine/sports/cricket";
 import type { OverlayFrame } from "../types";
@@ -99,6 +104,25 @@ function Note({ crease, frame }: { crease: OverlayCricketLive; frame: OverlayFra
   );
 }
 
+/** T6a review I1 (mock v4 `#s`): the innings break's note — "INNINGS BREAK", and the next innings' target where the
+ *  engine states one (only when the chase is next, and never a DLS figure it has yet to compute). */
+function BreakNote({ brk, frame }: { brk: OverlayCricketInningsBreak; frame: OverlayFrame }): ReactNode {
+  const { msg } = frame;
+  return (
+    <div data-testid="cricket-note" className="cx-note">
+      <Fit className="cx-note-text">
+        {msg("overlay.cricket.inningsBreak")}
+        {brk.target !== null ? (
+          <>
+            {" "}
+            <i className="cx-sep">·</i> {filled(msg("overlay.cricket.target"), { target: brk.target })}
+          </>
+        ) : null}
+      </Fit>
+    </div>
+  );
+}
+
 function BatterRow({ batter }: { batter: OverlayCricketBatter }): ReactNode {
   const name = drawnName(batter);
   return (
@@ -120,25 +144,35 @@ function BatterRow({ batter }: { batter: OverlayCricketBatter }): ReactNode {
 
 export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
   const { model, msg } = frame;
-  const crease = frame.faces.cricket?.cricketLive ?? null;
-  const hero = model.focus?.hero;
+  const face = frame.faces.cricket;
+  const crease = face?.cricketLive ?? null;
+  // T6a review I1: between innings the engine states no live innings and the model no hero; the strip then draws the
+  // break the face names — the closed innings' side and total, INNINGS BREAK, and its last crease — never a blank bar.
+  const brk = crease === null ? (face?.cricketInningsBreak ?? null) : null;
+  const hero = model.focus?.hero ?? brk?.side;
   const side = hero === undefined ? null : model.sides[hero];
-  const innings = hero === undefined ? undefined : frame.live.cricket?.innings.at(-1);
+  const innings =
+    brk !== null
+      ? frame.live.cricket?.innings[brk.inningsIndex]
+      : hero === undefined
+        ? undefined
+        : frame.live.cricket?.innings.at(-1);
   const overs = side === null ? null : oversOf(side.sub);
   // T6b (T6a carry): between overs the engine names no bowler and the over is empty; the panel then keeps the over just
   // bowled's LAST bowler and his figures (the loader's `lastClosedOver`, same innings only) until the next ball names one.
   // The over's chips stay with him (review T6a gap hunt): the over's last ball is never gone before it is seen.
-  const closed = frame.faces.cricket?.lastClosedOver ?? null;
+  const closed = face?.lastClosedOver ?? null;
   const betweenOvers =
     crease !== null && crease.thisOver.length === 0 && closed !== null && closed.inningsIndex === crease.inningsIndex;
-  const bowler = crease?.bowler ?? (betweenOvers ? (closed.bowlers?.at(-1) ?? closed.bowler) : undefined);
-  const chips = betweenOvers ? closed.glyphs : (crease?.thisOver ?? []);
+  const bowler = crease?.bowler ?? (betweenOvers ? (closed.bowlers?.at(-1) ?? closed.bowler) : brk?.crease?.bowler);
+  const chips = betweenOvers ? closed.glyphs : (crease?.thisOver ?? brk?.crease?.thisOver ?? []);
+  const batters = crease?.batters ?? brk?.crease?.batters ?? [];
   const bowlerName = drawnName(bowler);
   return (
     <div data-testid="cricket-strip" className="cx-strip">
       <div className="cx-inner">
         <div data-testid="cricket-batters" className="cx-bat">
-          {(crease?.batters ?? []).map((b) => (
+          {batters.map((b) => (
             <BatterRow key={b.order} batter={b} />
           ))}
         </div>
@@ -161,7 +195,11 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
               </span>
             ) : null}
           </div>
-          {crease !== null && side !== null ? <Note crease={crease} frame={frame} /> : null}
+          {crease !== null && side !== null ? (
+            <Note crease={crease} frame={frame} />
+          ) : brk !== null ? (
+            <BreakNote brk={brk} frame={frame} />
+          ) : null}
         </div>
         <div data-testid="cricket-bowler" className="cx-bowl">
           <div className="cx-brow">

@@ -97,6 +97,13 @@ export interface OverlayCricketInningsBreak {
   openedSeq?: number;
   inningsIndex: number;
   target: number | null;
+  /** T6a review I1 (per-sport overlay T6b): the closed innings' batting side's ROW (home 0, away 1 — the scorecard's own
+   *  `innings[i].side`), so the strip's plate names the side whose total it shows. Absent only when the side is neither. */
+  side?: 0 | 1;
+  /** T6a review I1: the closed innings' last crease, so the strip is never blank for the break — the batters the engine
+   *  lists not out (plus, when fewer than two remain, the batter whose fall closed it), nobody on strike; the last over's
+   *  last bowler and his figures; that over's balls. Person ids until `nameCricketBundle` names them, like the live one. */
+  crease?: OverlayCricketCrease;
 }
 
 /**
