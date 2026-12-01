@@ -15,13 +15,16 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { slateStateOf } from "@/components/overlay/overlay-slate";
-import { GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS } from "@/components/overlay/gallery-matrix";
+import { GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS } from "@/components/overlay/gallery-matrix";
+import { galleryCardMoment } from "@/components/overlay/gallery-cards";
+import { designFor } from "@/components/overlay/designs";
+import { onAirKindOf } from "@/lib/overlay-incoming";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { CORE_EVENT_SCHEMAS, isKernelOwnedEventType, kernelOwnsEvent } from "@seazn/engine/core";
 import { defaultLineupPair } from "@seazn/engine/testkit";
 import { resolvePositions } from "@seazn/engine/sport";
 import { resolveLatestModule } from "@/server/engine-db/registry";
-import { GALLERY_SIDES, galleryResultVariants, gallerySnapshots, walkToDecision } from "../gallery-snapshots";
+import { GALLERY_SIDES, galleryCardSnapshots, galleryResultVariants, gallerySnapshots, walkToDecision } from "../gallery-snapshots";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../dictionaries/en/public.json"), "utf8"));
@@ -294,6 +297,79 @@ describe("walkToDecision — a match-ending sanction is redrawn like the forfeit
       expect(walksOffered, `${sportKey}: no seed drew a ${decl.endLevels.join("/")} card — the sweep proved nothing`).toBeGreaterThan(0);
     },
   );
+});
+
+// Per-sport overlay T8: the gallery's card cells (over, batter and innings cards, the toss) are drawn from the states their
+// PRODUCERS read, folded from the same seeded walk. Each is raised by the stage's own producer (`galleryCardMoment` calls
+// `endOfOverMoment` / `batterCardMoment` / `inningsCardMoment` / `tossMoment`), so a snapshot that does not hold the state
+// its card needs fails here, not as a blank cell on a staff member's screen.
+describe("galleryCardSnapshots (T8) — every card sample's state, raised by the real producer", () => {
+  const NOW = 1_800_000_000_000;
+  const cards = galleryCardSnapshots(NOW);
+  const sideNames = [GALLERY_SIDES[0].name, GALLERY_SIDES[1].name] as const;
+
+  it("one snapshot per card sample, and the card's own producer raises exactly the on-air kind the sample names", () => {
+    let raised = 0;
+    for (const sample of GALLERY_CARD_SAMPLES) {
+      const snapshot = cards[sample.id];
+      expect(snapshot, `${sample.id}: no snapshot`).toBeDefined();
+      const moment = galleryCardMoment(sample, snapshot!, { msg, sideNames, overCard: designFor(sample.sportKey).overCard });
+      expect(moment, `${sample.id}: its producer raised nothing`).not.toBeNull();
+      expect(onAirKindOf(moment!), sample.id).toBe(sample.kind);
+      raised++;
+    }
+    console.log(`card samples raised: ${raised}`);
+    expect(raised, "anti-vacuity").toBe(GALLERY_CARD_SAMPLES.length);
+    expect(raised).toBeGreaterThan(0);
+    expect(Object.keys(cards).sort(), "no snapshot for a sample that is not declared").toEqual(GALLERY_CARD_SAMPLES.map((s) => s.id).sort());
+  });
+
+  it("each state is the state it names: live is the live sample, toss has a toss and no ball, innings-break is a closed innings and no crease", () => {
+    const live = gallerySnapshots(NOW, ["cricket"]).cricket!.live;
+    let checked = 0;
+    for (const sample of GALLERY_CARD_SAMPLES) {
+      const snapshot = cards[sample.id]!;
+      if (sample.state === "live") {
+        expect(snapshot, sample.id).toEqual(live);
+      } else if (sample.state === "toss") {
+        expect(snapshot.cricketToss, `${sample.id}: the toss is recorded`).toBeTruthy();
+        expect(snapshot.scoringStarted, `${sample.id}: no ball bowled yet`).toBe(false);
+        expect(snapshot.status, sample.id).toBe("in_play");
+      } else {
+        expect(snapshot.cricketInningsBreak, `${sample.id}: the interval between innings`).toBeTruthy();
+        expect(snapshot.cricketLive ?? null, `${sample.id}: nobody at the crease at the break`).toBeNull();
+        expect(snapshot.status, sample.id).toBe("in_play");
+      }
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(GALLERY_CARD_SAMPLES.length);
+    // The states are distinct: no two samples share a snapshot by accident (a toss that is the live frame proves nothing).
+    const states = new Set(GALLERY_CARD_SAMPLES.map((s) => s.state));
+    expect(states.size, "premise: the samples cover three different states").toBe(3);
+    const frames = [...states].map((st) => JSON.stringify(cards[GALLERY_CARD_SAMPLES.find((s) => s.state === st)!.id]));
+    expect(new Set(frames).size).toBe(3);
+  });
+
+  it("the live and ended samples of every sport carry no innings break — the break is its own state, never a leak into them", () => {
+    const all = gallerySnapshots(NOW);
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        expect(all[sport]![kind].cricketInningsBreak ?? null, `${sport}/${kind}`).toBeNull();
+        checked++;
+      }
+    }
+    expect(checked).toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+  });
+
+  it("the empty case: no samples, no snapshots; a sample for a sport the overlay does not render is refused by name", () => {
+    expect(galleryCardSnapshots(NOW, [])).toEqual({});
+    expect(() => galleryCardSnapshots(NOW, [{ id: "x", sportKey: "chess", kind: "toss", state: "toss" }])).toThrow(/chess is not an overlay sport/);
+  });
+
+  it("deterministic: the same instant draws the same states", () => {
+    expect(galleryCardSnapshots(NOW)).toEqual(cards);
+  });
 });
 
 // Task 38: the Streaming page's club preview draws only the sports a club has — `gallerySnapshots(now, sportKeys)` walks just those.

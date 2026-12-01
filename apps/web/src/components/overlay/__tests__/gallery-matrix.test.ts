@@ -18,9 +18,14 @@ import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
  *  "per design", the sweep it was when a sport had several templates. */
 const designsOf = (sport: string) => [designFor(sport)];
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
+import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
+import { forEachSport } from "@seazn/engine/testkit";
+import { builtinModules } from "@seazn/engine/sports";
 import { SPONSOR_SHORT_CODE_PATTERN } from "@/lib/sponsor-short-code";
 import {
+  GALLERY_CARD_KINDS,
+  GALLERY_CARD_SAMPLES,
   GALLERY_CAROUSEL_SPORTS,
   GALLERY_MOMENT_SAMPLES,
   GALLERY_RESULT_VARIANT_SPORTS,
@@ -106,16 +111,21 @@ describe("galleryMatrix — the size, from the declarations", () => {
       VARIANTS,
       GALLERY_CAROUSEL_SPORTS,
       GALLERY_SPONSOR_FACE_SPORTS,
+      GALLERY_CARD_SAMPLES,
     );
     const firing = OVERLAY_SCENES.filter((s) => s.momentsFire).length;
     const carouselScenes = OVERLAY_SCENES.filter((s) => SPONSOR_CAROUSEL_SCENES.includes(s.id)).length;
     let expected = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       expected += designsOf(sport).length * OVERLAY_SCENES.length * GALLERY_SNAPSHOT_KINDS.length;
-      // R4 S7: template × sport × each slot the template declares (spec 2026-10-27 §3.5), plus the plain face's (m3).
+      // R4 S7 / T8: design × sport × EVERY look (`SPONSOR_STYLES`, the chip included; spec 2026-10-27 §3.5), plus the plain face's (m3).
       const faces = (GALLERY_SPONSOR_FACE_SPORTS as readonly string[]).includes(sport) ? GALLERY_SPONSOR_CARDS.length : 1;
-      for (const def of designsOf(sport)) expected += Object.keys(def.sponsorSlots).length * faces;
+      expected += designsOf(sport).length * SPONSOR_STYLES.length * faces;
+      // T8: one lockup cell per sport and design (the title sponsor's "presented by" plate, always on).
+      expected += designsOf(sport).length;
     }
+    // T8: a card sample's cell exists iff its sport's design DRAWS that card (`SportDesign.draws`), read off the design.
+    for (const c of GALLERY_CARD_SAMPLES) for (const def of designsOf(c.sportKey)) if (def.draws.includes(c.kind)) expected += 1;
     for (const s of GALLERY_MOMENT_SAMPLES) expected += designsOf(s.sportKey).length * firing;
     for (const v of VARIANTS) expected += designsOf(v.sportKey).length;
     for (const sport of GALLERY_CAROUSEL_SPORTS) expected += designsOf(sport).length * carouselScenes;
@@ -128,10 +138,10 @@ describe("galleryMatrix — the size, from the declarations", () => {
 
   it("each cell kind carries exactly its own fields", () => {
     const cells = galleryCells(designFor, VARIANTS);
-    const kinds = { plain: 0, moment: 0, variant: 0, sponsor: 0, carousel: 0 };
+    const kinds = { plain: 0, moment: 0, variant: 0, sponsor: 0, carousel: 0, card: 0, lockup: 0 };
     const cardIds = GALLERY_SPONSOR_CARDS.map((c) => c.id);
     for (const c of cells) {
-      const own = [c.momentSampleId !== null, c.resultStatus !== null, c.sponsorSlot !== null, c.carousel].filter(Boolean);
+      const own = [c.momentSampleId !== null, c.resultStatus !== null, c.sponsorSlot !== null, c.carousel, c.cardSampleId !== null, c.lockup].filter(Boolean);
       expect(own.length, `${c.key}: at most one kind`).toBeLessThanOrEqual(1);
       expect(c.sponsorCard === null, `${c.key}: a card id exactly on sponsor cells`).toBe(c.sponsorSlot === null);
       if (c.sponsorSlot !== null) {
@@ -146,6 +156,17 @@ describe("galleryMatrix — the size, from the declarations", () => {
         expect(GALLERY_CAROUSEL_SPORTS as readonly string[], c.key).toContain(c.sportKey);
         // Starting soon is before the match: the warming snapshot (its match card shows the start); otherwise live.
         expect(c.snapshot, c.key).toBe(c.scene === "starting" ? "warming" : "live");
+      } else if (c.cardSampleId !== null) {
+        kinds.card++;
+        expect(c.scene, c.key).toBe("live");
+        expect(c.snapshot, c.key).toBe("live");
+        const sample = GALLERY_CARD_SAMPLES.find((x) => x.id === c.cardSampleId);
+        expect(sample?.sportKey, c.key).toBe(c.sportKey);
+        expect(designFor(c.sportKey).draws, `${c.key}: the design draws the card the cell shows`).toContain(sample?.kind);
+      } else if (c.lockup) {
+        kinds.lockup++;
+        expect(c.scene, c.key).toBe("live");
+        expect(c.snapshot, c.key).toBe("live");
       } else if (c.momentSampleId !== null) {
         kinds.moment++;
         expect(c.snapshot, c.key).toBe("live");
@@ -161,7 +182,9 @@ describe("galleryMatrix — the size, from the declarations", () => {
       }
       expect(designsOf(c.sportKey).map((d) => d.id), c.key).toContain(c.designId);
     }
-    console.log(`plain: ${kinds.plain}, moment: ${kinds.moment}, variant: ${kinds.variant}, sponsor: ${kinds.sponsor}, carousel: ${kinds.carousel}`);
+    console.log(`plain: ${kinds.plain}, moment: ${kinds.moment}, variant: ${kinds.variant}, sponsor: ${kinds.sponsor}, carousel: ${kinds.carousel}, card: ${kinds.card}, lockup: ${kinds.lockup}`);
+    expect(kinds.card, "anti-vacuity: cricket's design draws cards").toBeGreaterThan(0);
+    expect(kinds.lockup, "one lockup cell per sport").toBe(OVERLAY_SPORT_KEYS.length);
     expect(kinds.plain).toBeGreaterThan(0);
     expect(kinds.moment).toBeGreaterThan(0);
     expect(kinds.sponsor).toBeGreaterThan(0);
@@ -179,6 +202,7 @@ describe("galleryMatrix — the size, from the declarations", () => {
         VARIANTS,
         GALLERY_CAROUSEL_SPORTS,
         GALLERY_SPONSOR_FACE_SPORTS,
+        GALLERY_CARD_SAMPLES,
       ),
     );
   });
@@ -320,5 +344,113 @@ describe("R4 S7 — the sponsor cells (spec 2026-10-27 §3.5: template × sport 
     expect(plan?.cards.map((c) => c.id)).toEqual(GALLERY_SPONSOR_CARDS.map((c) => c.id));
     expect(GALLERY_SPONSOR_CARDS.every((c) => c.onStream)).toBe(true);
     expect(GALLERY_SPONSOR_CARDS.length, "anti-vacuity: the carousel has two cards to rotate").toBeGreaterThan(1);
+  });
+});
+
+// Per-sport overlay T8 (plan Task 8): the gallery is design × sport × scene × state. Every expected number below is read
+// from a declaration — the engine's sport registry, `OVERLAY_SCENES`, `GALLERY_SNAPSHOT_KINDS`, the design's own `draws`,
+// the tier → look table — never from `galleryCells`' own output.
+describe("T8 — design × sport × scene × state", () => {
+  const isPlain = (c: { momentSampleId: unknown; resultStatus: unknown; sponsorSlot: unknown; carousel: boolean; cardSampleId: unknown; lockup: boolean }) =>
+    c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && !c.carousel && c.cardSampleId === null && !c.lockup;
+
+  it("every sport × its design × every scene × every state has a cell, counted", () => {
+    const cells = galleryCells(designFor, []);
+    let checked = 0;
+    const visited = forEachSport(({ module }) => {
+      const def = designFor(module.key);
+      for (const scene of OVERLAY_SCENES) {
+        for (const snapshot of GALLERY_SNAPSHOT_KINDS) {
+          const hits = cells.filter(
+            (c) => isPlain(c) && c.designId === def.id && c.sportKey === module.key && c.scene === scene.id && c.snapshot === snapshot,
+          );
+          expect(hits, `${module.key} × ${def.id} × ${scene.id} × ${snapshot}`).toHaveLength(1);
+          checked++;
+        }
+      }
+    });
+    console.log(`sports: ${visited}, plain cells checked: ${checked}`);
+    expect(visited, "anti-vacuity: the registry's sports").toBe(builtinModules.length);
+    expect(checked, "count === product").toBe(builtinModules.length * OVERLAY_SCENES.length * GALLERY_SNAPSHOT_KINDS.length);
+    expect(checked).toBeGreaterThan(0);
+    // Nothing else plain: the whole plain family IS the product, so no sport, scene or state is drawn twice.
+    expect(cells.filter(isPlain)).toHaveLength(checked);
+  });
+
+  it("every sport the engine registers is a sport the gallery draws — and the gallery draws no other", () => {
+    expect([...OVERLAY_SPORT_KEYS].sort()).toEqual(builtinModules.map((m) => m.key).sort());
+  });
+
+  it("every look a tier airs in has a sponsor cell for every sport — chip (the partner's) included", () => {
+    const cells = galleryCells(designFor, []);
+    const looks = [...new Set(SPONSOR_TIERS.map((tier) => SPONSOR_STYLE_BY_TIER[tier]))];
+    expect(looks, "premise: the partner tier airs in the chip").toContain("chip");
+    expect([...looks].sort(), "every look is one a tier airs in").toEqual([...SPONSOR_STYLES].sort());
+    let checked = 0;
+    forEachSport(({ module }) => {
+      for (const look of looks) {
+        const hits = cells.filter((c) => c.sportKey === module.key && c.sponsorSlot === look && c.sponsorCard === GALLERY_SPONSOR_CARDS[0]!.id);
+        expect(hits, `${module.key} × ${look}`).toHaveLength(1);
+        checked++;
+      }
+    });
+    expect(checked, "anti-vacuity").toBe(builtinModules.length * looks.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("the lockup: one cell per sport, drawn live, in the sport's own design", () => {
+    const cells = galleryCells(designFor, []).filter((c) => c.lockup);
+    let checked = 0;
+    forEachSport(({ module }) => {
+      const mine = cells.filter((c) => c.sportKey === module.key);
+      expect(mine, module.key).toHaveLength(1);
+      expect(mine[0]!.designId).toBe(designFor(module.key).id);
+      checked++;
+    });
+    expect(checked, "anti-vacuity").toBe(builtinModules.length);
+  });
+
+  it("cricket cells include over card, batter card, innings card, toss, each sponsor style and each match-screen case", () => {
+    const cells = galleryCells(designFor, []).filter((c) => c.sportKey === "cricket");
+    expect(cells.length, "anti-vacuity: cricket has cells").toBeGreaterThan(0);
+    // The cards: one cell per card the cricket design DRAWS (its own declaration), named by the sample's kind.
+    const drawn = GALLERY_CARD_KINDS.filter((kind) => designFor("cricket").draws.includes(kind));
+    expect(drawn, "premise: cricket's design draws every card").toEqual([...GALLERY_CARD_KINDS]);
+    for (const kind of drawn) {
+      const sample = GALLERY_CARD_SAMPLES.find((s) => s.sportKey === "cricket" && s.kind === kind);
+      expect(sample, `a card sample for cricket's ${kind}`).toBeDefined();
+      expect(cells.filter((c) => c.cardSampleId === sample!.id), kind).toHaveLength(1);
+    }
+    // Each sponsor style, in the title's full face.
+    for (const look of SPONSOR_STYLES) {
+      expect(cells.filter((c) => c.sponsorSlot === look && c.sponsorCard === GALLERY_SPONSOR_CARDS[0]!.id), look).toHaveLength(1);
+    }
+    // Each match-screen case: every scene × every state (the Starting soon, Reconnecting and Stream ended screens, each over
+    // the warming, live and ended match), plus the carousel on the scenes that carry it.
+    for (const scene of OVERLAY_SCENES) {
+      for (const snapshot of GALLERY_SNAPSHOT_KINDS) {
+        expect(cells.filter((c) => isPlain(c) && c.scene === scene.id && c.snapshot === snapshot), `${scene.id} × ${snapshot}`).toHaveLength(1);
+      }
+      expect(cells.filter((c) => c.carousel && c.scene === scene.id), `${scene.id} carousel`).toHaveLength(SPONSOR_CAROUSEL_SCENES.includes(scene.id) ? 1 : 0);
+    }
+  });
+
+  it("a design that does not draw a card gets no cell for it (the empty case: draws nothing → no card cells)", () => {
+    const silent = { ...designFor("cricket"), draws: [] };
+    const cells = galleryMatrix(() => silent, ["cricket"], OVERLAY_SCENES, [], [], [], [], GALLERY_CARD_SAMPLES);
+    expect(cells.filter((c) => c.cardSampleId !== null)).toEqual([]);
+    expect(cells.length, "its plain cells are still drawn").toBeGreaterThan(0);
+    // And a design that draws only the over card gets exactly that one.
+    const overOnly = galleryMatrix(() => ({ ...silent, draws: ["over-card"] }), ["cricket"], OVERLAY_SCENES, [], [], [], [], GALLERY_CARD_SAMPLES);
+    expect(overOnly.filter((c) => c.cardSampleId !== null).map((c) => c.cardSampleId)).toEqual(["cricket-over-card"]);
+  });
+
+  it("every card sample names a sport and a kind the gallery can produce, and ids are unique", () => {
+    expect(GALLERY_CARD_SAMPLES.length, "anti-vacuity").toBeGreaterThan(0);
+    expect(new Set(GALLERY_CARD_SAMPLES.map((s) => s.id)).size).toBe(GALLERY_CARD_SAMPLES.length);
+    for (const s of GALLERY_CARD_SAMPLES) {
+      expect(OVERLAY_SPORT_KEYS, s.id).toContain(s.sportKey);
+      expect(GALLERY_CARD_KINDS, s.id).toContain(s.kind);
+    }
   });
 });

@@ -14,7 +14,9 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import {
+  GALLERY_CARD_SAMPLES,
   GALLERY_RESULT_VARIANT_SPORTS,
+  type CardSample,
   type GallerySnapshotKind,
   type ResultVariant,
 } from "@/components/overlay/gallery-matrix";
@@ -230,10 +232,11 @@ function project(
   const folded = foldFrom(FIXTURE_ID, { sportKey, module: sportModule, cfg, lineups, envelopes: events, stageKind });
   const last = events[events.length - 1]!;
   const derivedStatus = nextStatus(last.type, folded.outcome, folded.active, stageKind);
-  const { bySeq } = replayDerived({ sportKey, module: sportModule, cfg, lineups, active: folded.active });
+  const { bySeq, breaks, breaksComplete } = replayDerived({ sportKey, module: sportModule, cfg, lineups, active: folded.active });
   const recent = buildOverlayRecent({ active: folded.active, sides: ["home", "away"], personOf, derived: bySeq });
+  // T5's innings break (`load.ts` does the same): proven only by the replay's COMPLETE break list, never a guessed seq.
   const cricket = nameCricketBundle(
-    overlayCricketBundleIds({ sportKey, module: sportModule, cfg, lineups }, folded.active),
+    overlayCricketBundleIds({ sportKey, module: sportModule, cfg, lineups }, folded.active, breaksComplete ? breaks : null),
     personOf,
   );
   const data = projectOverlayLiveData({
@@ -251,6 +254,7 @@ function project(
     lastClosedOver: cricket.lastClosedOver,
     scoringStarted: cricket.scoringStarted,
     highlights: cricket.highlights,
+    cricketInningsBreak: cricket.inningsBreak,
   });
   return { data, folded, derivedStatus };
 }
@@ -297,6 +301,48 @@ export function gallerySnapshots(now: number = Date.now(), sportKeys: readonly s
     refuseUnless(live.derivedStatus === "in_play", `${sportKey} live prefix folds to ${live.derivedStatus}`);
     refuseUnless(ended.derivedStatus === "decided", `${sportKey} full play folds to ${ended.derivedStatus}`);
     out[sportKey] = { warming: warming.data, live: live.data, ended: ended.data };
+  }
+  return out;
+}
+
+/**
+ * Per-sport overlay T8 — the states a gallery CARD cell is drawn from: the over and batter cards read the live sample, the
+ * innings card the interval between innings, the toss card a match with its toss recorded and no ball bowled. One snapshot
+ * per sample id, each folded through the same `project` as the three kinds above.
+ *
+ * The two states no kind names are the FIRST prefix of the seeded walk that shows them — the earliest the real fold, replay
+ * and cricket bundle say it is a toss with no scoring / an innings break — never a hand-set field. A walk that never reaches
+ * the state is refused by name (the guard, with its test): a card drawn from the wrong state would read as a design defect.
+ */
+export function galleryCardSnapshots(
+  now: number = Date.now(),
+  samples: readonly CardSample[] = GALLERY_CARD_SAMPLES,
+): Record<string, OverlayLiveData> {
+  const out: Record<string, OverlayLiveData> = {};
+  const walked = new Map<string, Sample>();
+  for (const card of samples) {
+    if (!OVERLAY_SPORT_KEYS.includes(card.sportKey)) throw new Error(`overlay gallery: ${card.sportKey} is not an overlay sport`);
+    let sample = walked.get(card.sportKey);
+    if (sample === undefined) {
+      sample = sampleFor(card.sportKey);
+      walked.set(card.sportKey, sample);
+    }
+    if (card.state === "live") {
+      out[card.id] = project(sample, stamp(withHeldClock(sample, livePrefix(sample)), now)).data;
+      continue;
+    }
+    // A toss card airs over a match that has STARTED (a scheduled fixture shows the warming card, which owns the canvas and
+    // stages no toss), so both states require the write path's own `in_play`.
+    const reached = (data: OverlayLiveData, status: string) =>
+      status === "in_play" && (card.state === "toss" ? data.cricketToss != null && data.scoringStarted === false : data.cricketInningsBreak != null);
+    let found: OverlayLiveData | null = null;
+    for (let n = 1; n < sample.played.length && found === null; n++) {
+      const prefix = sample.played.slice(0, n).map(({ type, payload }) => ({ type, payload }));
+      const made = project(sample, stamp(prefix, now));
+      if (reached(made.data, made.derivedStatus)) found = made.data;
+    }
+    if (found === null) throw new Error(`overlay gallery: ${card.sportKey}'s walk never reaches the ${card.state} state for ${card.id}`);
+    out[card.id] = found;
   }
   return out;
 }
