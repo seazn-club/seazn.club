@@ -80,7 +80,7 @@ const court = (stream_link: MatchDayCourtStream | null, o: Partial<MatchDayCourt
   sport_noun: "court",
   state: "free",
   current: null,
-  in_use_by: null,
+  in_use_by: null, in_use_blockers: [],
   free_since: null,
   queue: [],
   closure: null,

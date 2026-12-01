@@ -21,8 +21,42 @@ export const SCORER_ATTENTIONS = ["no_scorer", "not_recording"] as const satisfi
  *  - called: one of this competition's matches is called onto it and the call still holds (unstarted, still on that court at
  *    the called time — match-day-call.ts's `liveCallSql`);
  *  - in_use_elsewhere: another competition of the organisation has a match playing or called on it (courts are org-level);
- *  - free: none of those. */
+ *  - free: none of those.
+ *  A match of an archived division or competition holds no court (nor any player): it makes no court any of the first three. */
 export type MatchDayCourtState = "playing" | "called" | "free" | "in_use_elsewhere";
+
+/** What last happened on a blocking match (spec 2026-12-01-match-day-blockers-design.md): `scored`, its latest score event
+ *  (a kick-off, and the taking back of one, are not one); with none, `called` (a called match's call time) or `started` (the
+ *  kick-off of a match in play). `at` is an ISO instant. */
+export interface MatchDayBlockerActivity {
+  kind: "scored" | "called" | "started";
+  at: string;
+}
+
+/** One match that keeps a waiting match's people, or a court, taken: in play, or called with the call still holding, from
+ *  any competition of the organisation whose division and competition are not archived. An EDITOR's fact — it names other
+ *  competitions and their matches — so any other reader gets an empty list (view.ts `matchDayForReader`,
+ *  `candidatesForReader`), and a Match Day code's answers never carry one. Lists come oldest activity first, a match with
+ *  none last, then by `fixture_id`. */
+export interface MatchDayBlocker {
+  fixture_id: string;
+  competition_name: string;
+  division_name: string;
+  /** The match's per-division number. */
+  fixture_no: number;
+  /** The court it holds (venue-qualified only when two venues share a court name); null when it has none. */
+  court_name: string | null;
+  /** Its console page (`routes.fixture`), where it is finished or abandoned. */
+  path: string;
+  held: "playing" | "called";
+  /** Null when it has no score event, no call time and no kick-off: no date is shown for it. */
+  activity: MatchDayBlockerActivity | null;
+  home: string | null;
+  away: string | null;
+  /** The waiting match's people held here, each with the side of THIS match they play for; empty on a court's list. An
+   *  entrant-only side (no roster): both names are the entrant's. */
+  people: { person_name: string; entrant_name: string }[];
+}
 
 /** `match_states.summary` as stored: the same shape the public live scoreboard reads (`LiveFixtureData.summary`). */
 export interface MatchDaySummary {
@@ -151,6 +185,9 @@ export interface MatchDayCourt {
   current: MatchDayFixture | null;
   /** The other competition's name when `in_use_elsewhere`; null otherwise. */
   in_use_by: string | null;
+  /** Every match holding the court while it is `in_use_elsewhere`; empty in every other state, and for a reader without an
+   *  editor's role. */
+  in_use_blockers: MatchDayBlocker[];
   /** When the court's last match today finished, when it is free and one has; null otherwise. */
   free_since: string | null;
   /** This competition's matches planned on the court today, unstarted and not called, in planned order. Their estimates
@@ -185,8 +222,10 @@ export interface MatchDayCandidate {
    *  prints it ("18:00 · no court"); "Not scheduled" is the row of a match with no time at all. */
   planned_at: string | null;
   /** A hard stop (§7.2): a player of the match — a doubles partner counts; for a side with no roster, the side itself — is
-   *  in a match playing, or called, elsewhere. `court_name` is null when that match has no court. */
-  blocked: null | { kind: "player_busy"; person_name: string; court_name: string | null };
+   *  in a match playing, or called, elsewhere (never an archived division's or competition's match). `court_name` is null
+   *  when that match has no court. `person_name` and `court_name` name ONE of them; `blockers` lists every match that
+   *  blocks this one — empty for a reader without an editor's role. */
+  blocked: null | { kind: "player_busy"; person_name: string; court_name: string | null; blockers: MatchDayBlocker[] };
 }
 
 /** Needs you's "Find a court" for one division (B4 fix round 1, R2): present only when the division has a ready match with no

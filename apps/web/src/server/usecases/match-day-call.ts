@@ -446,7 +446,7 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
  *  (`liveCallSql`), anywhere in the org (RLS), in a division and competition not archived (`notArchivedSql`). rank 0 =
  *  playing, 1 = called; a called match holds its call's court. In the order the busy questions name them: playing before
  *  called, then by id. */
-interface HeldMatch {
+export interface HeldMatch {
   id: string;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
@@ -454,7 +454,7 @@ interface HeldMatch {
   rank: number;
 }
 
-async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
+export async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
   return tx<HeldMatch[]>`
     select g.id, g.home_entrant_id, g.away_entrant_id, g.court_id, 0 as rank
       from fixtures g
@@ -472,12 +472,59 @@ export interface BusyHolder {
   court_id: string | null;
 }
 
-const sidesOf = (f: { home_entrant_id: string | null; away_entrant_id: string | null }): string[] =>
+/** A match's entrants, home then away; a side still to be decided is none. */
+export const sidesOf = (f: { home_entrant_id: string | null; away_entrant_id: string | null }): string[] =>
   [f.home_entrant_id, f.away_entrant_id].filter((e): e is string => e !== null);
+
+/** What one held match keeps of a waiting match: those of the waiting match's people who are in it too (the scheduler's own
+ *  `peopleOf`: person-level), and those of its entrants that are sides of it too (the entrant itself is all a side with no
+ *  roster has). At least one of the two is not empty. */
+export interface Hold {
+  match: HeldMatch;
+  personIds: readonly string[];
+  entrantIds: readonly string[];
+}
+
+export interface Holds {
+  /** The rosters of every side read (`peopleByEntrant`). A side with no roster is absent. */
+  rosters: ReadonlyMap<string, readonly string[]>;
+  /** Waiting match id -> its holds, in the held matches' own order. A match nothing holds is absent. */
+  of: ReadonlyMap<string, readonly Hold[]>;
+}
+
+/**
+ * The ONE reading of which held matches block which waiting matches: a held match blocks when it is NOT the waiting match
+ * itself and shares a PERSON or an ENTRANT with it. Both readers of "why can this match not start" are built on this: the
+ * judge (`whoIsBusy`, below: who PLAYER_BUSY names) and the list of every blocker (match-day-blockers.ts
+ * `candidateBlockers`). So a match is blocked exactly when its list has a match in it.
+ */
+export async function readHolds(
+  tx: Tx,
+  fixtures: readonly { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[],
+): Promise<Holds> {
+  const of = new Map<string, Hold[]>();
+  if (fixtures.length === 0) return { rosters: new Map(), of };
+  const held = await heldMatches(tx);
+  if (held.length === 0) return { rosters: new Map(), of };
+  const rosters = await peopleByEntrant(tx, [...new Set([...fixtures.flatMap(sidesOf), ...held.flatMap(sidesOf)])]);
+  const heldPeople = held.map((g) => new Set(peopleOf(g, rosters)));
+  for (const f of fixtures) {
+    const mine = peopleOf(f, rosters);
+    const holds: Hold[] = [];
+    held.forEach((g, i) => {
+      if (g.id === f.id) return;
+      const personIds = mine.filter((p) => heldPeople[i]!.has(p));
+      const entrantIds = sidesOf(f).filter((e) => e === g.home_entrant_id || e === g.away_entrant_id);
+      if (personIds.length > 0 || entrantIds.length > 0) holds.push({ match: g, personIds, entrantIds });
+    });
+    if (holds.length > 0) of.set(f.id, holds);
+  }
+  return { rosters, of };
+}
 
 /**
  * PLAYER_BUSY's ONE judge (§7.2), for one match (a call, its preview) or many (Match Day's candidates): for each match, who
- * is in a match playing, or called, elsewhere — never the match itself. Two arms, the person arm first:
+ * is in a match playing, or called, elsewhere — never the match itself (`readHolds`). Two arms, the person arm first:
  *  - by PERSON, through the scheduler's own `peopleByEntrant` + `peopleOf`: a doubles partner on another court is a person of
  *    this match even when the two matches share no entrant. Several busy: the first by `full_name` (in the database's own
  *    order, so the answer never depends on the order roster rows come back in), on the first of their matches in held order;
@@ -491,21 +538,17 @@ export async function whoIsBusy(
   fixtures: readonly { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[],
 ): Promise<Map<string, BusyHolder>> {
   const out = new Map<string, BusyHolder>();
-  if (fixtures.length === 0) return out;
-  const held = await heldMatches(tx);
-  if (held.length === 0) return out;
-  const people = await peopleByEntrant(tx, [...new Set([...fixtures.flatMap(sidesOf), ...held.flatMap(sidesOf)])]);
-  const heldPeople = held.map((g) => new Set(peopleOf(g, people)));
+  const { of } = await readHolds(tx, fixtures);
+  if (of.size === 0) return out;
 
   // The person arm: per match, each busy person and the court of the first held match they are in.
   const busyPeople = new Map<string, Map<string, string | null>>();
-  for (const f of fixtures) {
+  for (const [fixtureId, holds] of of) {
     const where = new Map<string, string | null>();
-    for (const personId of peopleOf(f, people)) {
-      const i = held.findIndex((g, k) => g.id !== f.id && heldPeople[k]!.has(personId));
-      if (i >= 0) where.set(personId, held[i]!.court_id);
+    for (const { match, personIds } of holds) {
+      for (const personId of personIds) if (!where.has(personId)) where.set(personId, match.court_id);
     }
-    if (where.size > 0) busyPeople.set(f.id, where);
+    if (where.size > 0) busyPeople.set(fixtureId, where);
   }
   if (busyPeople.size > 0) {
     const ids = [...new Set([...busyPeople.values()].flatMap((m) => [...m.keys()]))];
@@ -519,18 +562,16 @@ export async function whoIsBusy(
   }
 
   // The entrant arm, for every match the person arm left free.
-  const rest = fixtures.filter((f) => !out.has(f.id));
-  const restSides = [...new Set(rest.flatMap(sidesOf))];
+  const rest = [...of].filter(([fixtureId]) => !out.has(fixtureId));
+  const restSides = [...new Set(rest.flatMap(([, holds]) => holds.flatMap((h) => h.entrantIds)))];
   if (restSides.length === 0) return out;
   const entrants = await tx<{ id: string; display_name: string }[]>`
     select id, display_name from entrants where id in ${tx(restSides)} order by display_name, id`;
   const nameOrder = new Map(entrants.map((e, i) => [e.id, i]));
-  for (const f of rest) {
+  for (const [fixtureId, holds] of rest) {
     let best: { rank: number; order: number; name: string; court_id: string | null } | null = null;
-    for (const g of held) {
-      if (g.id === f.id) continue;
-      for (const e of sidesOf(f)) {
-        if (e !== g.home_entrant_id && e !== g.away_entrant_id) continue;
+    for (const { match: g, entrantIds } of holds) {
+      for (const e of entrantIds) {
         const order = nameOrder.get(e);
         if (order === undefined) throw new Error("match-day: a busy side has no entrants row");
         if (best === null || g.rank < best.rank || (g.rank === best.rank && order < best.order)) {
@@ -538,7 +579,7 @@ export async function whoIsBusy(
         }
       }
     }
-    if (best !== null) out.set(f.id, { name: best.name, court_id: best.court_id });
+    if (best !== null) out.set(fixtureId, { name: best.name, court_id: best.court_id });
   }
   return out;
 }

@@ -64,7 +64,7 @@ const court = (id: string, name: string, venue: { id: string; name: string }, o:
   sport_noun: "court",
   state: "free",
   current: null,
-  in_use_by: null,
+  in_use_by: null, in_use_blockers: [],
   free_since: null,
   queue: [],
   closure: null,

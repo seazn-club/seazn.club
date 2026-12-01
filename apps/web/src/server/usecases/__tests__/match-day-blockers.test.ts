@@ -15,16 +15,27 @@
 // NOT_CALLABLE (`status: "archived"`), through both doors (desk and Match Day code), and no list offers it. Undo stays open:
 // a call made before the archive can still be taken back.
 //
-// single-sport: who is held is judged from fixtures, calls and rosters, never a sport column; one doubles rig is a person held.
+// Task 2: EVERY match that blocks is on the wire (match-day-blockers.ts): a blocked candidate's `blocked.blockers`, and
+// `in_use_blockers` on a court another competition has in use. One row per match, oldest activity first; who of the waiting match
+// is in it; and the Match Day code's answers carry none of it. Who may read a list is the doors' own test
+// (lib/match-day/__tests__/reader-strip.test.ts, and app/api/v1/competitions/[id]/match-day/__tests__/blockers-by-role.test.ts
+// over HTTP).
 //
-// Real Postgres required; skipped without DATABASE_URL (CI runs them).
+// single-sport: who is held is judged from fixtures, calls and rosters, never a sport column; one doubles rig is a person held.
+// (The team rigs of Task 2 are football only because that is the seed's door to NAMED teams, with or without a roster.)
+//
+// The DB suites need real Postgres; skipped without DATABASE_URL (CI runs them).
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
-import { sql } from "@/lib/db";
+import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import type { MatchDayBlocker, MatchDayCandidate } from "@/lib/match-day/types";
+import { routes } from "@/lib/routes";
+import { CaptureMatchdayCandidates } from "@/server/api-v1/capture-schemas";
 import { patchCompetition } from "../competitions";
 import { archiveDivision, restoreDivision } from "../divisions";
-import { callFixtureToCourt, previewCall, undoCall } from "../match-day-call";
+import { byOldestActivity, candidateBlockers, heldPeople } from "../match-day-blockers";
+import { callFixtureToCourt, previewCall, undoCall, whoIsBusy, type Hold } from "../match-day-call";
 import { getMatchDay, matchDayCandidates } from "../match-day";
 import { callForCode, candidatesForCode, previewCallForCode } from "../match-day-code-call";
 import { mintMatchDayCode, type MatchDayCodeRow } from "../match-day-codes";
@@ -177,7 +188,15 @@ describe.skipIf(!HAS_DB).each(MODES)("who is held — the other competition %s",
 
   it.each(ARMS)("candidates: the waiting match sharing a player with the match $arm elsewhere", async (a) => {
     const found = await candidateOf(rig, rig.waiting[a.waiting]);
-    expect(found.blocked).toEqual(holds ? { kind: "player_busy", person_name: a.person, court_name: a.courtName } : null);
+    expect(found.blocked).toEqual(
+      holds
+        ? { kind: "player_busy", person_name: a.person, court_name: a.courtName, blockers: expect.any(Array) }
+        : null,
+    );
+    // The list names the other competition's one match that holds this arm's person, and nothing else.
+    expect(found.blocked?.blockers.map((b) => [b.competition_name, b.court_name]) ?? []).toEqual(
+      holds ? [[rig.other.name, a.courtName]] : [],
+    );
     // The negative control: nobody in it is in either hold, so it is never blocked.
     expect((await candidateOf(rig, rig.waiting.nobodysMatch)).blocked).toBeNull();
   });
@@ -217,6 +236,7 @@ describe.skipIf(!HAS_DB)("who is held — a restore brings the hold back", () =>
       kind: "player_busy",
       person_name: a.person,
       court_name: a.courtName,
+      blockers: [expect.objectContaining({ competition_name: rig.other.name, court_name: a.courtName })],
     });
     expect((await courtOn(rig, rig.day.courts.c1)).state).toBe("in_use_elsewhere");
   });
@@ -233,22 +253,27 @@ async function outcome(run: () => Promise<unknown>): Promise<"ok" | { status: nu
   return "ok";
 }
 
-/** The day's OWN competition: Ann & Bob v Cat & Dan planned on Court 1 today, the other five with no court yet, and a Match
- *  Day code of the whole competition that may call, minted on the seed's day, before anything is archived. */
-async function seedOwnDay(): Promise<{ day: Day; match: string; code: MatchDayCodeRow }> {
-  const day = await seedDay();
-  const [p1, p2] = day.comp.pairs;
-  const match = between(day.comp, p1!, p2!).id;
-  await place(day, match, 0, day.courts.c1);
+/** A Match Day code of the day's whole competition that may call, minted on the seed's day. */
+async function mintCallCode(day: Day): Promise<MatchDayCodeRow> {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(T0) });
   try {
     const { row } = await mintMatchDayCode(day.auth, day.comp.id, {
       scope: { kind: "competition" }, day: "2026-11-07", canApprove: false, canCall: true,
     });
-    return { day, match, code: row };
+    return row;
   } finally {
     vi.useRealTimers();
   }
+}
+
+/** The day's OWN competition: Ann & Bob v Cat & Dan planned on Court 1 today, the other five with no court yet, and a Match
+ *  Day code of the whole competition that may call, minted before anything is archived. */
+async function seedOwnDay(): Promise<{ day: Day; match: string; code: MatchDayCodeRow }> {
+  const day = await seedDay();
+  const [p1, p2] = day.comp.pairs;
+  const match = between(day.comp, p1!, p2!).id;
+  await place(day, match, 0, day.courts.c1);
+  return { day, match, code: await mintCallCode(day) };
 }
 
 /** R5's refusal, on the desk's wire. */
@@ -319,5 +344,437 @@ describe.skipIf(!HAS_DB).each(ARCHIVED_MODES)("Undo of a call made before the ar
       court_id: day.courts.c2, venue_id: day.venues.hallA, scheduled_at: iso(120), status: "scheduled",
     });
     expect(await callRows(match)).toEqual([]);
+  });
+});
+
+// ---- Task 2: every blocking match is listed ------------------------------------------------------------------------------
+
+/** A match's own facts as the database holds them: its address (`routes.fixture`, from the slugs), its names and its number.
+ *  The expected values of a blocker come from here, never from the module under test. */
+async function factsOf(fixtureId: string) {
+  const [r] = await sql<
+    {
+      org_slug: string; comp_slug: string; competition_name: string; div_slug: string; division_name: string;
+      fixture_no: number; home: string | null; away: string | null;
+    }[]
+  >`
+    select o.slug as org_slug, c.slug as comp_slug, c.name as competition_name, d.slug as div_slug, d.name as division_name,
+           f.fixture_no, h.display_name as home, a.display_name as away
+      from fixtures f join divisions d on d.id = f.division_id join competitions c on c.id = d.competition_id
+      join organizations o on o.id = c.org_id
+      left join entrants h on h.id = f.home_entrant_id left join entrants a on a.id = f.away_entrant_id
+     where f.id = ${fixtureId}`;
+  if (!r) throw new Error(`factsOf: no fixture ${fixtureId}`);
+  return {
+    fixture_id: fixtureId,
+    competition_name: r.competition_name,
+    division_name: r.division_name,
+    fixture_no: r.fixture_no,
+    path: routes.fixture(r.org_slug, r.comp_slug, r.div_slug, r.fixture_no),
+    home: r.home,
+    away: r.away,
+  };
+}
+
+/** One score event as the ledger stores it: `recorded_at` is minute `m`; `voids` names the event it takes back. */
+async function scoreEvent(day: Day, fixtureId: string, seq: number, type: string, m: number, voids?: string): Promise<string> {
+  const [r] = await sql<{ id: string }[]>`
+    insert into score_events (fixture_id, org_id, seq, type, payload, recorded_at, voids_event_id)
+    values (${fixtureId}, ${day.orgId}, ${seq}, ${type}, '{}', ${at(m)}, ${voids ?? null}) returning id`;
+  return r!.id;
+}
+
+const idOrder = (ids: readonly string[]): string[] => [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+/** Matches by id, as the busy readers take them. */
+async function heldRows(ids: string[]) {
+  const rows = await sql<{ id: string; home_entrant_id: string | null; away_entrant_id: string | null }[]>`
+    select id, home_entrant_id, away_entrant_id from fixtures where id in ${sql(ids)}`;
+  if (rows.length !== ids.length) throw new Error(`heldRows: ${rows.length} rows for ${ids.length} ids`);
+  return [...rows];
+}
+
+async function candidatesOf(day: Day, compId: string): Promise<MatchDayCandidate[]> {
+  return matchDayCandidates(day.auth, compId, day.courts.c3, at(0));
+}
+
+function blockersOf(list: readonly MatchDayCandidate[], fixtureId: string): MatchDayBlocker[] {
+  const found = list.find((c) => c.fixture.id === fixtureId);
+  if (found === undefined) throw new Error(`candidate ${fixtureId} is not offered (${list.length} offered)`);
+  if (found.blocked === null) throw new Error(`candidate ${fixtureId} is not blocked`);
+  return found.blocked.blockers;
+}
+
+describe("byOldestActivity — the order never moves between polls", () => {
+  const blocker = (fixture_id: string, minute: number | null): MatchDayBlocker =>
+    ({ fixture_id, activity: minute === null ? null : { kind: "scored", at: iso(minute) } }) as MatchDayBlocker;
+
+  it("oldest activity first, a match with none last, ties by match id — whatever order the rows arrive in", () => {
+    const rows = [blocker("e", -50), blocker("c", -10), blocker("d", -10), blocker("a", null), blocker("b", null)];
+    const want = ["e", "c", "d", "a", "b"];
+    const permutations = <T,>(xs: T[]): T[][] =>
+      xs.length === 0 ? [[]] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]));
+    let checked = 0;
+    for (const order of permutations(rows)) {
+      expect([...order].sort(byOldestActivity).map((b) => b.fixture_id)).toEqual(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every arrival order of five rows").toBe(120);
+  });
+});
+
+describe("heldPeople — who of the waiting match one held match keeps", () => {
+  const hold = (personIds: string[], entrantIds: string[]): Hold => ({
+    match: { id: "m", home_entrant_id: "h", away_entrant_id: "a", court_id: null, rank: 0 },
+    personIds,
+    entrantIds,
+  });
+  const persons = [{ id: "p2", full_name: "Ann Archer" }, { id: "p1", full_name: "Bob Bell" }, { id: "p9", full_name: "Zed" }];
+  const entrantName = (id: string): string => ({ h: "Home Side", a: "Away Side" })[id as "h" | "a"];
+
+  it("one person on BOTH sides of the held match (a roster mistake) is named once, with the home side", () => {
+    const rosters = new Map([["h", ["p1", "p2"]], ["a", ["p2"]]]);
+    expect(heldPeople(hold(["p1", "p2"], []), rosters, persons, entrantName)).toEqual([
+      { person_name: "Ann Archer", entrant_name: "Home Side" },
+      { person_name: "Bob Bell", entrant_name: "Home Side" },
+    ]);
+  });
+
+  it("a shared side with no roster is the entrant itself; a shared side WITH a roster is only its people", () => {
+    const rosters = new Map([["h", ["p1"]]]);
+    expect(heldPeople(hold(["p1"], ["h", "a"]), rosters, persons, entrantName)).toEqual([
+      { person_name: "Bob Bell", entrant_name: "Home Side" },
+      { person_name: "Away Side", entrant_name: "Away Side" },
+    ]);
+  });
+
+  it("a held person on neither side's roster is refused loudly, never shown under a side they do not play for", () => {
+    expect(() => heldPeople(hold(["p9"], []), new Map([["h", ["p1"]]]), persons, entrantName)).toThrow(/p9 is on neither side/);
+  });
+});
+
+/** The day's competition is NAMED teams, one with a roster (Anns: Ann and Bob) and four name-only. Three matches in play hold
+ *  "Solo Stars v Anns": Solo Stars' own other match (the ENTRANT: it has no roster), and one team match each of two other
+ *  competitions, where Ann plays for "B Side" and Bob for "C Side". */
+async function seedThreeHolds() {
+  const day = await seedDay();
+  const [ann, bob] = day.people;
+  const ivo = await person(day.orgId, "Ivo Ince");
+  const jo = await person(day.orgId, "Jo Judd");
+  const courts = [day.courts.c1, day.courts.c2, day.courts.c3];
+  const own = await seedCompetition(day.auth, "Own Teams", [[], [ann!, bob!], [], [], []], {
+    courts, teams: ["Solo Stars", "Anns", "Guests", "Free A", "Free B"],
+  });
+  const [solo, anns, guests, freeA, freeB] = own.pairs;
+  const beta = await seedCompetition(day.auth, "Beta League", [[ann!, ivo], []], { courts, teams: ["B Side", "B Other"] });
+  const gamma = await seedCompetition(day.auth, "Gamma League", [[bob!, jo], []], { courts, teams: ["C Side", "C Other"] });
+  const holds = {
+    entrant: between(own, solo!, guests!).id,
+    beta: beta.fixtures[0]!.id,
+    gamma: gamma.fixtures[0]!.id,
+  };
+  await place(day, holds.beta, -60, day.courts.c1);
+  await place(day, holds.gamma, -60, day.courts.c2);
+  for (const id of Object.values(holds)) await setStatus(id, "in_play");
+  return {
+    day,
+    own,
+    holds,
+    candidate: between(own, solo!, anns!).id,
+    nobodysMatch: between(own, freeA!, freeB!).id,
+  };
+}
+
+describe.skipIf(!HAS_DB)("every blocking match is listed — three matches in play hold one waiting match", () => {
+  let rig: Awaited<ReturnType<typeof seedThreeHolds>>;
+  beforeAll(async () => {
+    rig = await seedThreeHolds();
+  });
+
+  it("one row per match: whose it is, where to open it, its court and sides, and who of the waiting match is in it", async () => {
+    const blockers = blockersOf(await candidatesOf(rig.day, rig.own.id), rig.candidate);
+    expect(blockers).toHaveLength(3);
+    const want: Record<string, Pick<MatchDayBlocker, "court_name" | "people">> = {
+      // The entrant itself: no roster, so both names are the entrant's.
+      [rig.holds.entrant]: { court_name: null, people: [{ person_name: "Solo Stars", entrant_name: "Solo Stars" }] },
+      [rig.holds.beta]: { court_name: "Court 1", people: [{ person_name: "Ann Archer", entrant_name: "B Side" }] },
+      [rig.holds.gamma]: { court_name: "Court 2", people: [{ person_name: "Bob Bell", entrant_name: "C Side" }] },
+    };
+    // No match has a score event or a kick-off: no date on any, so the order is by match id.
+    expect(blockers.map((b) => b.fixture_id)).toEqual(idOrder(Object.values(rig.holds)));
+    let checked = 0;
+    for (const b of blockers) {
+      expect(b).toEqual({ ...(await factsOf(b.fixture_id)), held: "playing", activity: null, ...want[b.fixture_id] });
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every blocker compared whole").toBe(3);
+  });
+
+  it("parity with the judge: a candidate is blocked exactly when the list and `whoIsBusy` both have it — and the name the judge gives is one the list names, on that row's court", async () => {
+    const offered = await candidatesOf(rig.day, rig.own.id);
+    const rows = offered.map((c) => ({
+      id: c.fixture.id, home_entrant_id: c.fixture.home_entrant_id, away_entrant_id: c.fixture.away_entrant_id,
+    }));
+    const { lists, judged } = await withTenant(rig.day.orgId, async (tx) => ({
+      lists: await candidateBlockers(tx, rows),
+      judged: await whoIsBusy(tx, rows),
+    }));
+    const kinds = { blocked: 0, free: 0 };
+    for (const c of offered) {
+      const listed = lists.get(c.fixture.id) ?? [];
+      expect(c.blocked !== null, c.fixture.id).toBe(listed.length > 0);
+      expect(judged.has(c.fixture.id), c.fixture.id).toBe(listed.length > 0);
+      expect(c.blocked?.blockers ?? [], c.fixture.id).toEqual(listed);
+      if (c.blocked === null) {
+        kinds.free++;
+        continue;
+      }
+      kinds.blocked++;
+      const { person_name, court_name } = c.blocked;
+      expect(
+        listed.some((b) => b.court_name === court_name && b.people.some((p) => p.person_name === person_name)),
+        `${c.fixture.id}: ${person_name} on ${court_name}`,
+      ).toBe(true);
+    }
+    // Five teams: ten matches, one of them held. Nine candidates, and only "Free A v Free B" shares nobody.
+    expect(kinds, "anti-vacuity: both kinds, every candidate").toEqual({ blocked: 8, free: 1 });
+    expect(offered.find((c) => c.fixture.id === rig.nobodysMatch)!.blocked).toBeNull();
+  });
+
+  it("a held match that nothing ELSE holds is free: asked about, none of the three blocks itself — for the list and the judge", async () => {
+    const held = await heldRows(Object.values(rig.holds));
+    expect(held, "anti-vacuity: held matches asked about").toHaveLength(3);
+    const { lists, judged } = await withTenant(rig.day.orgId, async (tx) => ({
+      lists: await candidateBlockers(tx, held),
+      judged: await whoIsBusy(tx, held),
+    }));
+    expect(lists).toEqual(new Map());
+    expect(judged).toEqual(new Map());
+  });
+
+  it("no match asked about, no list: an empty call reads nothing and answers nothing", async () => {
+    expect(await withTenant(rig.day.orgId, (tx) => candidateBlockers(tx, []))).toEqual(new Map());
+  });
+});
+
+describe.skipIf(!HAS_DB)("every blocking match is listed — one match holding two of the waiting match's people", () => {
+  it("one row, both people, each with the side they play for in it", async () => {
+    const day = await seedDay();
+    const [ann, , cat] = day.people;
+    const mixed = await seedCompetition(
+      day.auth,
+      "Mixed Cup",
+      [[ann!, cat!], [await person(day.orgId, "Ivo Ince"), await person(day.orgId, "Jo Judd")]],
+      { courts: [day.courts.c1] },
+    );
+    const held = mixed.fixtures[0]!.id;
+    await setStatus(held, "in_play");
+    const [p1, p2] = day.comp.pairs;
+    const blockers = blockersOf(await candidatesOf(day, day.comp.id), between(day.comp, p1!, p2!).id);
+    expect(blockers).toHaveLength(1);
+    expect(blockers[0]).toEqual({
+      ...(await factsOf(held)),
+      court_name: null,
+      held: "playing",
+      activity: null,
+      people: [
+        { person_name: "Ann Archer", entrant_name: "Ann & Cat" },
+        { person_name: "Cat Cole", entrant_name: "Ann & Cat" },
+      ],
+    });
+  });
+});
+
+/** Six matches of one other competition hold the day's waiting match through Ann ("Anns Club" plays six), each with its own
+ *  kind of activity. The times are handed out AGAINST the held read's own order (the called one oldest, though called sorts
+ *  after playing; the playing ones newest-first by id), so a list left in read order cannot pass. */
+async function seedActivity() {
+  const day = await seedDay();
+  const [ann] = day.people;
+  const club = await seedCompetition(day.auth, "Hold Cup", [[ann!], [], [], [], [], [], []], {
+    courts: [day.courts.c1, day.courts.c2, day.courts.c3],
+    teams: ["Anns Club", "T1", "T2", "T3", "T4", "T5", "T6"],
+  });
+  const anns = club.pairs[0]!.id;
+  const hers = idOrder(club.fixtures.filter((f) => f.home === anns || f.away === anns).map((f) => f.id));
+  if (hers.length !== 6) throw new Error(`seedActivity: Anns Club plays ${hers.length} matches, expected 6`);
+  const [called, none, voided, scored, restarted, started] = hers as [string, string, string, string, string, string];
+  // The called one first, through the real producer: once another of Ann's matches is in play, a call would be refused.
+  await callFixtureToCourt(day.auth, called, day.courts.c2, at(-90));
+
+  await scoreEvent(day, started, 1, "core.start", -45);
+
+  const falseStart = await scoreEvent(day, restarted, 1, "core.start", -50);
+  await scoreEvent(day, restarted, 2, "core.void", -49, falseStart);
+  await scoreEvent(day, restarted, 3, "core.start", -40);
+
+  await scoreEvent(day, scored, 1, "core.start", -60);
+  await scoreEvent(day, scored, 2, "generic.point", -20);
+  await scoreEvent(day, scored, 3, "generic.point", -30); // recorded earlier, filed later (a queued tap): the LATEST time wins
+
+  await scoreEvent(day, voided, 1, "core.start", -60);
+  const point = await scoreEvent(day, voided, 2, "generic.point", -25);
+  await scoreEvent(day, voided, 3, "core.void", -15, point); // taking a score back IS scoring: only a Start's void is not
+
+  for (const id of [none, voided, scored, restarted, started]) await setStatus(id, "in_play");
+
+  const [p1, , p3] = day.comp.pairs;
+  return { day, waiting: between(day.comp, p1!, p3!).id, ids: { called, none, voided, scored, restarted, started } };
+}
+
+describe.skipIf(!HAS_DB)("a blocker's activity — the latest score event, else the call or the kick-off, else none; oldest first", () => {
+  let rig: Awaited<ReturnType<typeof seedActivity>>;
+  beforeAll(async () => {
+    rig = await seedActivity();
+  });
+
+  const read = async () =>
+    blockersOf(await candidatesOf(rig.day, rig.day.comp.id), rig.waiting).map((b) => [b.fixture_id, b.held, b.activity]);
+
+  // One sequence: each step adds to the same ledgers, as a day does.
+  it("each kind, ordered; then a tie broken by match id; then a score on a called match", async () => {
+    const { called, none, voided, scored, restarted, started } = rig.ids;
+    const first = [
+      [called, "called", { kind: "called", at: iso(-90) }],
+      [started, "playing", { kind: "started", at: iso(-45) }],
+      [restarted, "playing", { kind: "started", at: iso(-40) }],
+      [scored, "playing", { kind: "scored", at: iso(-20) }],
+      [voided, "playing", { kind: "scored", at: iso(-15) }],
+      [none, "playing", null],
+    ];
+    expect(await read()).toEqual(first);
+
+    // The match with nothing scores at the very instant the oldest kick-off was recorded: no longer last, and tied.
+    await scoreEvent(rig.day, none, 1, "generic.point", -45);
+    expect(none < started, "premise: the tie's ids are in this order").toBe(true);
+    expect(await read()).toEqual([
+      first[0],
+      [none, "playing", { kind: "scored", at: iso(-45) }],
+      ...first.slice(1, 5),
+    ]);
+
+    // A score on the called match outranks its call time.
+    await scoreEvent(rig.day, called, 1, "generic.point", -10);
+    const last = await read();
+    expect(last.at(-1)).toEqual([called, "called", { kind: "scored", at: iso(-10) }]);
+    expect(last.map((r) => r[0])).toEqual([none, started, restarted, scored, voided, called]);
+  });
+
+  // The held matches asked about themselves (a called match is still a candidate on another free court, and its preview asks
+  // about it): all six of Anns Club's hold Ann, so each is held by the other five.
+  it("a held match is never its own blocker, called or playing: each of the six lists the other five", async () => {
+    const all = Object.values(rig.ids);
+    const rows = await heldRows(all);
+    const lists = await withTenant(rig.day.orgId, (tx) => candidateBlockers(tx, rows));
+    let checked = 0;
+    for (const id of all) {
+      expect(idOrder((lists.get(id) ?? []).map((b) => b.fixture_id)), id).toEqual(idOrder(all.filter((other) => other !== id)));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: held matches asked about").toBe(6);
+  });
+});
+
+describe.skipIf(!HAS_DB)("a court another competition has in use — every match holding it", () => {
+  it("both holders, oldest first, with their sides and nobody named; every other court's list is empty", async () => {
+    const day = await seedDay();
+    const four = async (labels: string[]) => Promise.all(labels.map((n) => person(day.orgId, n)));
+    const [ivo, jo, kai, lia] = await four(["Ivo Ince", "Jo Judd", "Kai Kerr", "Lia Lowe"]);
+    const [max, nia, oto, pia] = await four(["Max Moss", "Nia Nash", "Oto Orr", "Pia Park"]);
+    const courts = [day.courts.c1, day.courts.c2, day.courts.c3];
+    const north = await seedCompetition(day.auth, "North Cup", [[ivo!], [jo!], [kai!], [lia!]], { courts });
+    const south = await seedCompetition(day.auth, "South Cup", [[max!], [nia!], [oto!], [pia!]], { courts });
+    const [n1, n2, n3, n4] = north.pairs;
+    const calledOn1 = between(north, n1!, n2!).id;
+    // Court 1: a call (through its producer, older), then a second competition's match put in play on it too, as stg had.
+    await callFixtureToCourt(day.auth, calledOn1, day.courts.c1, at(-50));
+    const playingOn1 = south.fixtures[0]!.id;
+    await place(day, playingOn1, -30, day.courts.c1);
+    await scoreEvent(day, playingOn1, 1, "core.start", -30);
+    await setStatus(playingOn1, "in_play");
+    // Court 2: this competition's own match in play, and another's in play beside it: the court reads `playing`.
+    const [p1, p2] = day.comp.pairs;
+    const ownOn2 = between(day.comp, p1!, p2!).id;
+    await place(day, ownOn2, -20, day.courts.c2);
+    await setStatus(ownOn2, "in_play");
+    const besideOn2 = between(north, n3!, n4!).id;
+    await place(day, besideOn2, -20, day.courts.c2);
+    await setStatus(besideOn2, "in_play");
+
+    const view = await getMatchDay(day.auth, day.comp.id, at(0));
+    const byCourt = new Map(view.courts.map((c) => [c.court_id, c]));
+    const one = byCourt.get(day.courts.c1)!;
+    expect(one.state).toBe("in_use_elsewhere");
+    expect(one.in_use_blockers).toHaveLength(2);
+    expect(one.in_use_blockers).toEqual([
+      { ...(await factsOf(calledOn1)), court_name: "Court 1", held: "called", activity: { kind: "called", at: iso(-50) }, people: [] },
+      { ...(await factsOf(playingOn1)), court_name: "Court 1", held: "playing", activity: { kind: "started", at: iso(-30) }, people: [] },
+    ]);
+    expect(one.in_use_blockers.every((b) => b.home !== null && b.away !== null), "both sides are named").toBe(true);
+
+    expect(byCourt.get(day.courts.c2)!.state).toBe("playing");
+    expect(byCourt.get(day.courts.c3)!.state).toBe("free");
+    let checked = 0;
+    for (const courtId of [day.courts.c2, day.courts.c3]) {
+      expect(byCourt.get(courtId)!.in_use_blockers, courtId).toEqual([]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+});
+
+// Task 1's rule, on the lists themselves: a candidate and a court each held by TWO other competitions list both, and lose
+// exactly the archived one — its match in play AND its call, one arm of the held read each. The competition that stays is the
+// positive pair on the same rig.
+describe.skipIf(!HAS_DB).each(ARCHIVED_MODES)("the lists leave an archived match out — %s", (mode) => {
+  it("every holder listed; after the archive only the live one's, on the candidate and on the court — the archived call too", async () => {
+    const day = await seedDay();
+    const [ann] = day.people;
+    const names = ["Ivo Ince", "Jo Judd", "Kai Kerr", "Lia Lowe", "Max Moss", "Nia Nash", "Ora Orr", "Pim Pike"];
+    const [ivo, jo, kai, lia, max, nia, ora, pim] = await Promise.all(names.map((n) => person(day.orgId, n)));
+    const courts = [day.courts.c1];
+    const live = await seedCompetition(day.auth, "Live Cup", [[ann!, ivo!], [jo!, kai!]], { courts });
+    const stuck = await seedCompetition(day.auth, "Stuck Cup", [[ann!, lia!], [max!, nia!], [ora!, pim!]], { courts });
+    const [hers, second, third] = stuck.pairs;
+    // The call first, through the real producer: once another of Ann's matches is in play it would be refused.
+    await callFixtureToCourt(day.auth, between(stuck, hers!, second!).id, day.courts.c1, at(-70));
+    for (const id of [live.fixtures[0]!.id, between(stuck, hers!, third!).id]) {
+      await place(day, id, -60, day.courts.c1);
+      await setStatus(id, "in_play");
+    }
+    const [p1, , p3] = day.comp.pairs;
+    const waiting = between(day.comp, p1!, p3!).id;
+    const rowsOf = (blockers: readonly MatchDayBlocker[]) => blockers.map((b) => `${b.competition_name} ${b.held}`).sort();
+    const listed = async () => ({
+      candidate: rowsOf(blockersOf(await candidatesOf(day, day.comp.id), waiting)),
+      court: rowsOf((await getMatchDay(day.auth, day.comp.id, at(0))).courts.find((c) => c.court_id === day.courts.c1)!.in_use_blockers),
+    });
+    const every = [`${live.name} playing`, `${stuck.name} called`, `${stuck.name} playing`].sort();
+    const liveOnly = [`${live.name} playing`];
+    expect(await listed()).toEqual({ candidate: every, court: every });
+
+    await archive(day, stuck, mode);
+    await expectArchiveState(mode, stuck.divisionId);
+    expect(await listed()).toEqual({ candidate: liveOnly, court: liveOnly });
+
+    if (mode === "division archived") {
+      await restoreDivision(day.auth, stuck.divisionId);
+      expect(await listed()).toEqual({ candidate: every, court: every });
+    }
+  });
+});
+
+describe.skipIf(!HAS_DB)("a Match Day code's candidates carry no blocker list", () => {
+  it("the strict capture shape holds on a blocked day, and no other competition's name is in the answer", async () => {
+    const rig = await seedHeldDay("unarchived");
+    const code = await mintCallCode(rig.day);
+    const answer = await candidatesForCode(code, rig.day.courts.c3, at(0));
+    // Strict at every level: a `blockers` key on `blocked` would be refused here.
+    const parsed = CaptureMatchdayCandidates.parse(answer);
+    // Ann's pair and Cat's pair play three matches each, one of them against each other: five of the six are blocked.
+    expect(parsed.candidates.filter((c) => c.blocked !== null).length, "anti-vacuity: blocked candidates in the answer").toBe(5);
+    expect(JSON.stringify(answer)).not.toContain(rig.other.name);
+    // The positive pair: the desk's list for the same court DOES name it, so there was something to keep out.
+    expect(JSON.stringify(await candidatesOf(rig.day, rig.day.comp.id))).toContain(rig.other.name);
   });
 });

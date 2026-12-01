@@ -20,6 +20,10 @@ import "server-only";
 //    none of its matches (`unarchivedMatches`, the question a call refuses by; controller ruling R5).
 //  - Candidates for a free court (§7) are ranked by `rankCandidates`; a player busy elsewhere is judged by A1's `whoIsBusy`,
 //    the same judge a call refuses PLAYER_BUSY by.
+//  - Every match that blocks a candidate (`blocked.blockers`), or holds a court another competition has in use
+//    (`in_use_blockers`), is listed by match-day-blockers.ts. Only the desk's two reads add the lists, here in `getMatchDay`
+//    and `matchDayCandidates`, never in `readBoard` or `candidatesIn`, which the Match Day code's reads share: the lists name
+//    other competitions' matches, and are an editor's (the routes and the page strip them: lib/match-day/view.ts).
 import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -31,6 +35,7 @@ import { routes } from "@/lib/routes";
 import { closedNow, closureOf } from "@/lib/match-day/closure";
 import type {
   CourtClosure,
+  MatchDayBlocker,
   MatchDayCandidate,
   MatchDayCourt,
   MatchDayCourtState,
@@ -51,6 +56,7 @@ import { frozenCompetitionIds } from "./entitlement-freeze";
 import { resolveCandidateCourts } from "./court-candidates";
 import { listDivisions } from "./divisions";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
+import { candidateBlockers, courtBlockers } from "./match-day-blockers";
 import {
   callableCourtsByFixture,
   dayTable,
@@ -840,6 +846,7 @@ function courtView(
   extras: (fixtureId: string) => PlayingExtras,
   switches: Switches,
   streamLink: MatchDayCourt["stream_link"],
+  inUseBlockers: MatchDayBlocker[],
 ): MatchDayCourt {
   const queue: MatchDayQueued[] = c.queue.map((q) => ({
     ...fixtureView(q.row, rounds, streams, NO_EXTRAS, switches),
@@ -855,6 +862,7 @@ function courtView(
     state: c.state,
     current: c.current === null ? null : fixtureView(c.current, rounds, streams, extras(c.current.id), switches),
     in_use_by: c.in_use_by,
+    in_use_blockers: inUseBlockers,
     free_since: iso(c.free_since),
     queue,
     closure: c.closure,
@@ -876,9 +884,13 @@ export async function getMatchDay(
   const locale = opts.locale ?? DEFAULT_LOCALE;
   // Read before the tenant transaction (a file, not a connection): the round codes named inside it are in the reader's language.
   const dict = await getDictionary(locale, "ui");
-  const { board, serving, findCourts, rounds } = await withTenant(auth.orgId, async (tx) => {
+  const { board, serving, findCourts, rounds, inUse } = await withTenant(auth.orgId, async (tx) => {
     // The "no court yet" arm too: Needs you's "Find a court" is offered only for a division with such a match (R2).
     const board = await readBoard(tx, competitionId, now, { noCourt: true });
+    // Every match holding each court another competition has in use. Here and not in `readBoard`, which the Match Day code's
+    // day read shares. A second statement after the board's holders (READ COMMITTED): a holder that ends in between leaves
+    // the list shorter than the state says for this one poll.
+    const inUse = await courtBlockers(tx, board.courts.filter((c) => c.state === "in_use_elsewhere").map((c) => c.court_id));
     const findCourts = await findCourtsOf(tx, board);
     // Who serves, on this competition's playing matches only — on a court, or on none (B4: the same scoreboard either way) —
     // for a sport whose engine reads a serve (S1). One match whose fold throws (a side whose entrant went: `loadFoldInputs`'
@@ -907,7 +919,7 @@ export async function getMatchDay(
       ...board.playingNoCourt,
     ];
     const rounds = await readRounds(tx, shown, dict);
-    return { board, serving, findCourts, rounds };
+    return { board, serving, findCourts, rounds, inUse };
   });
   // Each reads through its own connection: none may run inside the tenant transaction above (pool nesting).
   const ids = [
@@ -1008,7 +1020,9 @@ export async function getMatchDay(
     date: board.day,
     tz: board.tz,
     now: now.toISOString(),
-    courts: board.courts.map((c) => courtView(c, rounds, streams, extras, switches, courtStreams.links.get(c.court_id) ?? null)),
+    courts: board.courts.map((c) =>
+      courtView(c, rounds, streams, extras, switches, courtStreams.links.get(c.court_id) ?? null, inUse.get(c.court_id) ?? []),
+    ),
     playing_no_court: playingNoCourt.map((r) => fixtureView(r, rounds, streams, extras(r.id), switches)),
     needs_you: withFindCourt(dict, atHome, findCourts, routes.competitionMatchDay(board.comp.org_slug, board.comp.slug)),
     results_owed: needsYouHome(fixturesToday) === "match_day" ? resultsOwedOf(desk) : 0,
@@ -1039,7 +1053,8 @@ const ready = (r: FixtureRow): boolean => r.home_entrant_id !== null && r.away_e
  * 1, R1: the scheduler's own candidate set, `callableCourtsByFixture` — the set a call refuses NOT_CANDIDATE_COURT by), whichever
  * arm it came by. Each carries how long it would wait where it is and how far behind its plan
  * that is, and a hard stop when a player — a doubles partner counts; for a side with no roster, the side — is in a match playing
- * or called elsewhere (A1's `whoIsBusy`, the judge a call refuses by). 404 for a court that is not the org's, or is archived.
+ * or called elsewhere (A1's `whoIsBusy`, the judge a call refuses by), with every match that blocks it (`candidateBlockers`,
+ * over the same held matches). 404 for a court that is not the org's, or is archived.
  */
 export async function matchDayCandidates(
   auth: AuthCtx,
@@ -1049,7 +1064,14 @@ export async function matchDayCandidates(
   opts: { locale?: Locale } = {},
 ): Promise<MatchDayCandidate[]> {
   const dict = await getDictionary(opts.locale ?? DEFAULT_LOCALE, "ui");
-  const ranked = await withTenant(auth.orgId, (tx) => candidatesIn(tx, competitionId, courtId, now, dict));
+  const { ranked, blockers } = await withTenant(auth.orgId, async (tx) => {
+    const ranked = await candidatesIn(tx, competitionId, courtId, now, dict);
+    // The blocked ones' lists, read here and never in `candidatesIn`: the Match Day code's candidates share that, and must
+    // never read another competition's matches' names. The held matches are read a second time (READ COMMITTED): if the one
+    // that blocked a candidate has ended in between, it is blocked with an empty list for this one answer.
+    const blockers = await candidateBlockers(tx, ranked.filter((r) => r.candidate.blocked !== null).map((r) => r.row));
+    return { ranked, blockers };
+  });
   const ids = ranked.map((c) => c.row.id);
   // Ruling O14 (2026-11-16, superseding R11): a candidate carries the match's REAL Stream switch and own-code flag, so the day's first
   // match can be switched on before it is called. One statement however many candidates (no court ids: the links are the board's).
@@ -1058,6 +1080,7 @@ export async function matchDayCandidates(
     const sw = courtStreams.switches.get(candidate.fixture.id);
     return {
       ...candidate,
+      blocked: candidate.blocked === null ? null : { ...candidate.blocked, blockers: blockers.get(candidate.fixture.id) ?? [] },
       fixture: {
         ...candidate.fixture, stream: streams[candidate.fixture.id] ?? null,
         court_stream: sw?.on ?? false, own_stream_code: sw?.ownCode ?? false,
@@ -1066,8 +1089,9 @@ export async function matchDayCandidates(
   });
 }
 
-/** One candidate as `candidatesIn` ranks it: the desk's row (its `fixture.stream` not yet read: null), and the board row it
- *  came from, for a reader that shapes it otherwise (the Match Day code's candidates, match-day-code-call.ts). */
+/** One candidate as `candidatesIn` ranks it: the desk's row (its `fixture.stream` not yet read: null, and `blocked.blockers`
+ *  not listed: empty), and the board row it came from, for a reader that shapes it otherwise (the Match Day code's
+ *  candidates, match-day-code-call.ts). */
 export interface RankedCandidate {
   candidate: MatchDayCandidate;
   row: FixtureRow;
@@ -1165,6 +1189,7 @@ export async function candidatesIn(
                 kind: "player_busy" as const,
                 person_name: holder.name,
                 court_name: holder.court_id === null ? null : (board.courtNames.get(holder.court_id) ?? null),
+                blockers: [], // the desk's alone: `matchDayCandidates` fills it
               },
       };
     }),

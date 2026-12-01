@@ -605,9 +605,17 @@ export function freezeSeenAfterPoll(seenAt: number | null, frozen: boolean | nul
   return frozen === false && startedAt > seenAt ? null : seenAt;
 }
 
-/** The same guard for a candidates answer. */
+/** The same guard for a candidates answer: a list whose every blocked row carries its `blockers`. A server older than the page
+ *  sends none, and a row that renders them cannot read such an answer, so it is refused here. */
 export function isCandidateList(v: unknown): v is MatchDayCandidate[] {
-  return Array.isArray(v);
+  return (
+    Array.isArray(v) &&
+    v.every((c: unknown) => {
+      if (typeof c !== "object" || c === null) return false;
+      const { blocked } = c as Partial<MatchDayCandidate>;
+      return blocked === null || Array.isArray(blocked?.blockers);
+    })
+  );
 }
 
 /** The same filter on a free court's candidates. */
@@ -776,16 +784,26 @@ function boardForReader(b: MatchDayBoardRow, canEdit: boolean): MatchDayBoardRow
 
 /** Match Day as THIS reader may receive it (task G5; PB2 item 3): an organiser (`canEdit`, an editor's role) gets the view
  *  whole; anyone else — a view-only member, an API key — gets no Needs-you rows and no owed-result count, the organiser's
- *  to-do list, and no WHY on a held online board (MD-R21: `hold_reason`, on each round's boards and on `needs_decision`, is
- *  null - the board is still listed, still held; the reason names the players' conduct, as a flag's evidence does, MD-R13).
- *  The ONE strip both doors use: the page's first paint (which is serialised into the response) and the poll that
- *  follows it every few seconds. The rest of the board is the organiser's. */
-export function matchDayForReader<V extends Pick<MatchDayView, "needs_you" | "results_owed"> & { online_rounds?: MatchDayView["online_rounds"] }>(
-  view: V,
-  canEdit: boolean,
-): V {
+ *  to-do list, no list of the matches holding a court (`in_use_blockers`: they name other competitions' matches; the court
+ *  still says who has it, `in_use_by`), and no WHY on a held online board (MD-R21: `hold_reason`, on each round's boards and
+ *  on `needs_decision`, is null - the board is still listed, still held; the reason names the players' conduct, as a flag's
+ *  evidence does, MD-R13).
+ *  The ONE strip both doors of the view use: the page's first paint (which is serialised into the response) and the poll that
+ *  follows it every few seconds. A free court's candidates are the other read with a list to strip (`candidatesForReader`).
+ *  The rest of the board is the organiser's. */
+export function matchDayForReader<
+  V extends Pick<MatchDayView, "needs_you" | "results_owed"> & {
+    courts?: MatchDayView["courts"];
+    online_rounds?: MatchDayView["online_rounds"];
+  },
+>(view: V, canEdit: boolean): V {
   if (canEdit) return view;
-  const stripped = { ...view, needs_you: [], results_owed: 0 };
+  const stripped: V = {
+    ...view,
+    needs_you: [],
+    results_owed: 0,
+    ...(view.courts === undefined ? {} : { courts: view.courts.map((c) => ({ ...c, in_use_blockers: [] })) }),
+  };
   if (view.online_rounds === undefined) return stripped;
   return {
     ...stripped,
@@ -795,6 +813,14 @@ export function matchDayForReader<V extends Pick<MatchDayView, "needs_you" | "re
       needs_decision: r.needs_decision.map((b) => boardForReader(b, false)),
     })),
   };
+}
+
+/** A free court's candidates as THIS reader may receive them: an organiser gets the list whole; anyone else gets every
+ *  blocked row with no `blockers` (they name other competitions' matches). Who is busy and on which court (`person_name`,
+ *  `court_name`) is every reader's. Beside `matchDayForReader`, the strip of the view. */
+export function candidatesForReader(list: MatchDayCandidate[], canEdit: boolean): MatchDayCandidate[] {
+  if (canEdit) return list;
+  return list.map((c) => (c.blocked === null ? c : { ...c, blocked: { ...c.blocked, blockers: [] } }));
 }
 
 /** How many things need the organiser, by the header's own count (fix round 1, m1): every list row that is NOT an owed result,

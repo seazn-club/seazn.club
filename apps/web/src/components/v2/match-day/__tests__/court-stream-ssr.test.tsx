@@ -100,7 +100,7 @@ const court = (o: Partial<MatchDayCourt> = {}): MatchDayCourt => ({
   sport_noun: "court",
   state: "playing",
   current: fx(),
-  in_use_by: null,
+  in_use_by: null, in_use_blockers: [],
   free_since: null,
   queue: [queued()],
   closure: null,
@@ -310,7 +310,7 @@ describe("the Stream switch on a waiting-to-be-called (candidate) row", () => {
   });
 
   it("a blocked candidate (a player busy elsewhere) keeps its switch: the intent is the match's, not the call's", () => {
-    const html = rows(free({ stream_link: link() }), [cand({ blocked: { kind: "player_busy", person_name: "Zara", court_name: "Court 4" } })]);
+    const html = rows(free({ stream_link: link() }), [cand({ blocked: { kind: "player_busy", person_name: "Zara", court_name: "Court 4", blockers: [] } })]);
     expect(sw(html)).toHaveLength(1);
   });
 });

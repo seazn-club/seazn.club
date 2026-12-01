@@ -164,7 +164,7 @@ const court = (o: Partial<MatchDayCourt> = {}): MatchDayCourt => ({
   sport_noun: "court",
   state: "playing",
   current: fx(),
-  in_use_by: null,
+  in_use_by: null, in_use_blockers: [],
   free_since: null,
   queue: [],
   closure: null,
@@ -415,7 +415,7 @@ describe("focused court: called, free, in use elsewhere", () => {
 
   it("I2 — the count is of matches that could start NOW: a blocked candidate is listed but not counted", () => {
     const c = court({ court_name: "Court 5", state: "free", current: null });
-    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3" };
+    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers: [] };
     const candidates = [cand({}, { id: "ok-1" }), cand({ blocked: busy }, { id: "busy-1" }), cand({}, { id: "ok-2" }), cand({ blocked: busy }, { id: "busy-2" })];
     expect(callableCount(candidates)).toBe(2);
     const html = renderToStaticMarkup(
@@ -428,7 +428,7 @@ describe("focused court: called, free, in use elsewhere", () => {
 
   it("I2 — every candidate blocked: says they are waiting but none can start, and the blocked rows still say why", () => {
     const c = court({ court_name: "Court 5", state: "free", current: null });
-    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3" };
+    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers: [] };
     const candidates = [cand({ blocked: busy }, { id: "busy-1" }), cand({ blocked: busy }, { id: "busy-2" })];
     expect(callableCount(candidates)).toBe(0);
     const html = renderToStaticMarkup(
@@ -462,7 +462,7 @@ describe("candidates", () => {
   it("a blocked candidate has no enabled call button and names the person and the court; a free one has its call button", () => {
     const ok = cand({}, { id: "x-ok", home: "Ravi Iyer", away: "Leo Park" });
     const blocked = cand(
-      { blocked: { kind: "player_busy", person_name: "Zara Khan", court_name: "Court 3" } },
+      { blocked: { kind: "player_busy", person_name: "Zara Khan", court_name: "Court 3", blockers: [] } },
       { id: "x-busy", home: "Isha Rao", away: "Zara Khan" },
     );
     const html = renderToStaticMarkup(<CandidateRows ctx={ctx} court={court({ court_name: "Court 5" })} candidates={[ok, blocked]} onCall={() => {}} />);
@@ -476,7 +476,7 @@ describe("candidates", () => {
   });
 
   it("a blocked candidate whose busy match has no court says the person is in another match", () => {
-    const blocked = cand({ blocked: { kind: "player_busy", person_name: "Omar Ali", court_name: null } });
+    const blocked = cand({ blocked: { kind: "player_busy", person_name: "Omar Ali", court_name: null, blockers: [] } });
     const html = renderToStaticMarkup(<CandidateRows ctx={ctx} court={court()} candidates={[blocked]} onCall={() => {}} />);
     expect(html).toContain(t(dict, "matchDay.candidate.blockedNoCourt", { person: "Omar Ali" }));
   });
@@ -577,7 +577,7 @@ describe("candidates", () => {
 });
 
 describe("V2 — one primary action per list", () => {
-  const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3" };
+  const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers: [] };
   const primaries = (html: string) => (html.match(/<button[^>]*class="[^"]*\bbtn-primary\b[^"]*"[^>]*>/g) ?? []).length;
 
   it("only the top-ranked callable candidate is primary, even when a blocked one is drawn above it; the rest are secondary, 44px", () => {
@@ -2672,7 +2672,7 @@ describe("E2-3 — a court's closure", () => {
   });
 
   it("a blocked candidate keeps its own reason and has no Call button, whatever the court's hours", () => {
-    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3" };
+    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers: [] };
     const html = body(free5(NOW_UNTIL), [cand({ blocked: busy }, { id: "b-1" }), cand({}, { id: "x-2" })]);
     expect(html).toContain(t(dict, "matchDay.candidate.blocked", { person: "Zara Khan", court: "Court 3" }));
     expect(callButtons(html)).toHaveLength(1);
@@ -2695,7 +2695,7 @@ describe("E2-3 — a court's closure", () => {
   });
 
   it("I1: shut now with nothing callable falls back to the empty-case words, behind the closure; an open court and a break still to come read as before", () => {
-    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3" };
+    const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers: [] };
     expect(body(free5(NOW_REST), [])).toContain("Closed for the rest of today. Nothing is waiting to be played here today.");
     expect(body(free5(NOW_UNTIL), [cand({ blocked: busy }, { id: "b-1" }), cand({ blocked: busy }, { id: "b-2" })])).toContain(
       "Closed until 15:00. 2 matches are waiting, but none can start yet. Each one shows why below.",
@@ -2746,7 +2746,7 @@ describe("E2-3 — a court's closure", () => {
   // Task F9 (2) (E2 re-review; ruling "{callable} of {total} waiting can be called here"): the closed court's list holds the
   // blocked matches too, so its count is the callable ones OF the whole list — never the callable count alone, as if it were all.
   it("F9 (2) — the closed court's count reads 'callable of total waiting', in every locale, plural on the callable (counted)", () => {
-    const busy = { kind: "player_busy" as const, person_name: "Omar Ali", court_name: "Court 1" };
+    const busy = { kind: "player_busy" as const, person_name: "Omar Ali", court_name: "Court 1", blockers: [] };
     const list = (callable: number, total: number) =>
       Array.from({ length: total }, (_, i) => cand(i < callable ? {} : { blocked: busy }, { id: `c-${i}` }));
     const shapes: [number, number][] = [[1, 1], [1, 3], [2, 3], [3, 3]];
@@ -2836,7 +2836,7 @@ describe("E2-3 — a court's closure", () => {
 // ---- E2 item 4: "no match can start here" says WHY ------------------------------------------------------------------------
 describe("E2-4 — the free court's empty line is two different truths", () => {
   const free5 = court({ court_name: "Court 5", state: "free", current: null });
-  const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3" };
+  const busy = { kind: "player_busy" as const, person_name: "Zara Khan", court_name: "Court 3", blockers: [] };
   const bodyOf = (candidates: MatchDayCandidate[], d: Dict = dict, locale: "en" | "es" | "fr" | "nl" = "en") =>
     renderToStaticMarkup(
       <FreeCourtBody ctx={{ ...ctx, dict: d, locale }} court={free5} load={{ status: "ready", candidates }} onCall={() => {}} onRetry={() => {}} />,

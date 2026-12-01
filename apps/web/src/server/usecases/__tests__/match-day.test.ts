@@ -1540,6 +1540,23 @@ const seen = (c: MatchDayCandidate) => ({
   blocked: c.blocked,
 });
 
+/** One entry of `blocked.blockers`, by the facts a case here set up itself (match-day-blockers.test.ts pins a whole row): the
+ *  match's id, how it is held, its court, its last activity, and exactly whom of the waiting match it keeps. */
+const blocker = (
+  fixtureId: string,
+  held: "playing" | "called",
+  courtName: string,
+  activity: { kind: string; at: string } | null,
+  people: [person: string, entrant: string][],
+): unknown =>
+  expect.objectContaining({
+    fixture_id: fixtureId,
+    held,
+    court_name: courtName,
+    activity,
+    people: people.map(([person_name, entrant_name]) => ({ person_name, entrant_name })),
+  });
+
 describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
   it("ranks this court's next match, other courts' next READY matches and ready no-court matches; leaves out a TBD side and a court's later matches; blocks on a busy doubles PARTNER by person", async () => {
     const day = await seedDay();
@@ -1567,7 +1584,13 @@ describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
 
     const ranked = await matchDayCandidates(day.auth, day.comp.id, day.courts.c3, at(20));
 
-    const bobOnCourt2 = { kind: "player_busy", person_name: "Bob Bell", court_name: "Court 2" };
+    const bobOnCourt2 = {
+      kind: "player_busy",
+      person_name: "Bob Bell",
+      court_name: "Court 2",
+      // Marked in play by hand, with no start event: no activity to date it by.
+      blockers: [blocker(mixed.fixtures[0]!.id, "playing", "Court 2", null, [["Bob Bell", "Bob & Xan"]])],
+    };
     // Court 1 is free from 20: the TBD f12 max(5, 20) = 20, ends 50; f23 max(10, 50) = 50: 30 to wait, 40 behind.
     // f14 on Court 3: max(30, 20) = 30, 10 to wait.
     expect(ranked.map(seen)).toEqual([
@@ -1593,9 +1616,15 @@ describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
     const ranked = await matchDayCandidates(day.auth, football.id, day.courts.c3, at(20));
 
     expect(ranked.map((c) => c.source)).toEqual(["no_court", "no_court"]);
+    const byTeam = (team: string) => ({
+      kind: "player_busy",
+      person_name: team,
+      court_name: "Court 1",
+      blockers: [blocker(ab.id, "playing", "Court 1", null, [[team, team]])],
+    });
     expect(Object.fromEntries(ranked.map((c) => [c.fixture.id, c.blocked]))).toEqual({
-      [between(football, ajax!, celtic!).id]: { kind: "player_busy", person_name: "Ajax", court_name: "Court 1" },
-      [between(football, benfica!, celtic!).id]: { kind: "player_busy", person_name: "Benfica", court_name: "Court 1" },
+      [between(football, ajax!, celtic!).id]: byTeam("Ajax"),
+      [between(football, benfica!, celtic!).id]: byTeam("Benfica"),
     });
   });
 
@@ -1612,7 +1641,17 @@ describe.skipIf(!HAS_DB)("matchDayCandidates", () => {
     expect(mine!.fixture.called_at).toBe(iso(10));
     // Eve (P3) is called onto Court 1: first by name of the busy P3 and P4 people in f13.
     const f13 = ranked.find((c) => c.fixture.id === between(day.comp, p1, p3).id);
-    expect(f13?.blocked).toEqual({ kind: "player_busy", person_name: "Eve Ellis", court_name: "Court 1" });
+    expect(f13?.blocked).toEqual({
+      kind: "player_busy",
+      person_name: "Eve Ellis",
+      court_name: "Court 1",
+      blockers: [
+        blocker(f34.id, "called", "Court 1", { kind: "called", at: iso(10) }, [
+          ["Eve Ellis", "Eve & Fay"],
+          ["Fay Fox", "Eve & Fay"],
+        ]),
+      ],
+    });
   });
 
   // Match Day E2 item 1. The planned time each source prints is the match's OWN plan (its queue slot on its court, or its

@@ -7,8 +7,10 @@ import type { MatchDayRound } from "./types";
  *  as `error.code`, with its details as sibling fields of `error`:
  *  - PLAYER_BUSY  `{ person_name, court_name }`: a player of the match (person-level: a doubles partner counts) is in a match
  *                 that is playing, or called, on another court. For a side with no roster (a name-only team or player)
- *                 the side itself counts, and `person_name` is the entrant's name;
- *  - COURT_BUSY   `{ court_name, competition_name }`: the target court has a match playing or called, from any competition;
+ *                 the side itself counts, and `person_name` is the entrant's name. A match of an archived division or
+ *                 competition holds nobody and no court, so it causes neither this nor COURT_BUSY;
+ *  - COURT_BUSY   `{ court_name, competition_name }`: the target court has a match playing or called, from any competition
+ *                 that is not archived (nor the match's division);
  *  - NOT_CALLABLE `{ status }`: the match is not unstarted (`status` is its fixture status), its division or competition is
  *                 archived (`status` is `"archived"`), or a side is still to be decided (`status` is `"tbd_entrant"`);
  *  - NOT_CALLED   no details: Undo call on a match that is not called, or whose call no longer holds (the board has moved

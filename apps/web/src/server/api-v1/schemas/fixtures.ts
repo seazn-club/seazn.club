@@ -176,6 +176,28 @@ export const MatchDayCourtStream = z.object({
   tail_ends_at: z.iso.datetime({ offset: true }).nullable(),
 });
 
+/** One match that blocks a waiting match, or holds a court (types.ts `MatchDayBlocker`): in play, or called with the call still
+ *  holding, from any competition of the organisation whose division and competition are not archived. An editor's role only: any
+ *  other reader gets an empty list in its place. */
+export const MatchDayBlocker = z.object({
+  fixture_id: Uuid,
+  competition_name: z.string(),
+  division_name: z.string(),
+  fixture_no: z.number().int().positive(),
+  court_name: z.string().nullable(),
+  // The match's console page, where it is finished or abandoned.
+  path: z.string(),
+  held: z.enum(["playing", "called"]),
+  // `scored`: its latest score event (a kick-off is not one). With none: `called` (a called match's call time) or `started`
+  // (a playing match's kick-off). Null when it has none of these.
+  activity: z.object({ kind: z.enum(["scored", "called", "started"]), at: z.iso.datetime({ offset: true }) }).nullable(),
+  home: z.string().nullable(),
+  away: z.string().nullable(),
+  // The waiting match's people held here, each with the side of this match they play for (an entrant-only side: both names are
+  // the entrant's). Empty on a court's list.
+  people: z.array(z.object({ person_name: z.string(), entrant_name: z.string() })),
+});
+
 export const MatchDayCourt = z.object({
   court_id: Uuid,
   court_name: z.string(),
@@ -187,6 +209,9 @@ export const MatchDayCourt = z.object({
   state: z.enum(["playing", "called", "free", "in_use_elsewhere"]),
   current: MatchDayFixture.nullable(),
   in_use_by: z.string().nullable(),
+  // Every match holding the court while it is `in_use_elsewhere`, oldest activity first; empty in every other state, and for a
+  // reader without an editor's role.
+  in_use_blockers: z.array(MatchDayBlocker),
   free_since: z.iso.datetime({ offset: true }).nullable(),
   queue: z.array(
     MatchDayFixture.extend({ planned_at: z.iso.datetime({ offset: true }), estimated_at: z.iso.datetime({ offset: true }) }),
@@ -331,7 +356,13 @@ export const MatchDayCandidate = z.object({
   // The match's planned time, when it has one (a match called elsewhere has none: the call replaced it).
   planned_at: z.iso.datetime({ offset: true }).nullable(),
   blocked: z
-    .object({ kind: z.literal("player_busy"), person_name: z.string(), court_name: z.string().nullable() })
+    .object({
+      kind: z.literal("player_busy"),
+      person_name: z.string(),
+      court_name: z.string().nullable(),
+      // Every match that blocks this one, oldest activity first; empty for a reader without an editor's role.
+      blockers: z.array(MatchDayBlocker),
+    })
     .nullable(),
 });
 
