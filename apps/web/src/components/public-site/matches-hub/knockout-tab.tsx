@@ -108,7 +108,7 @@ function winnerOf(match: HubMatchT | undefined) {
  *     final was decided);
  *  2. the round holding the CHAMPION's fixture — a finished bracket opens on
  *     the round the title was won in, even when a later round never settles
- *     (a double-elimination reset nobody owes reads `scheduled` for ever);
+ *     (a bronze match nobody plays);
  *  3. the first round holding a fixture that is not finished — the round due
  *     next;
  *  4. the LAST round.

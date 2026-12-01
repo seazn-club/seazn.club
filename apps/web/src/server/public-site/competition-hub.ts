@@ -102,7 +102,7 @@ import { compressEntry, inflateEntry } from "./cache-entry";
 import { divisionQualification, qualificationFixtures } from "./division-qualification";
 import { buildLeaderBoards, type LeaderDivisionConsent } from "./leaders";
 import { readLeaderRows } from "./public-leaders";
-import { BRACKET_KINDS, BRACKET_SETTLED, bracketTitleOf, divisionTitle, poolWinnersOf, titleEntrantIds, type BracketTitleRead } from "./champion";
+import { BRACKET_KINDS, bracketTitleOf, divisionTitle, poolWinnersOf, titleEntrantIds, type BracketTitleRead } from "./champion";
 import { poolWinnerLines } from "./pool-winners";
 import { describeFormat } from "./describe-format";
 import { stageFormatLines } from "./stage-format-lines";
@@ -624,31 +624,9 @@ function buildKnockoutView(a: {
 
   const titled = bracketTitleOf(a.fixtures);
 
-  // THE RESET NOBODY OWES leaves the rail (Task 2 fix round 1, ruling 2). Once
-  // a champion is crowned, a round made only of CONDITIONAL fixtures that never
-  // settled is a double-elimination reset the result made unnecessary: the
-  // winners' champion took the first grand final, and nothing in production
-  // voids the reset row, so it reads `scheduled` for ever. Left on the rail it
-  // is a "Grand final (reset)" chip nobody will play — the one unfinished round
-  // of a finished bracket. Its MATCH stays in `doc.matches` (a fixture in no
-  // round is valid), so its own page still resolves.
-  //
-  // "The crowning fixture is not the reset" needs no clause of its own:
-  // `bracketChampion` only crowns a SETTLED final, so a reset that crowned is
-  // settled and the settled test below already keeps its round. A separate
-  // clause could never change an answer, and a guard no test can kill is
-  // decoration (AGENTS.md 3).
-  //
-  // A reset that has STARTED stays (Task 2 fix round 2): unowed or not, a live
-  // match dropped from the rail cannot be reached from it, and the tab opens
-  // on a live round first. Liveness is `hubLiveness`'s, the one derivation.
-  const shownRounds = titled
-    ? rounds.filter(
-        (g) =>
-          g.fixtures.some((f) => hubLiveness(f.status).live) ||
-          !g.fixtures.every((f) => f.conditional === true && !BRACKET_SETTLED.has(f.status)),
-      )
-    : rounds;
+  // The reset nobody owes is not on this rail: it is the stored void line (`settleReset`: abandoned, no outcome, no seats) and the caller hands this view the
+  // stage's fixtures `withoutVoidLines`. Every other form of the reset stays: an owed or an "if needed" one is the round still to play (and withholds the title,
+  // X-CH-9), a played one is the round the title was won in. The rail needs no rule of its own for it.
 
   return {
     id: `${a.division.slug}-${a.stage.id}`,
@@ -660,7 +638,7 @@ function buildKnockoutView(a: {
     // `BRACKET_KINDS` chose this stage, and `KnockoutKind` restates that set
     // exactly (pinned by the schema suite).
     kind: a.stage.kind as KnockoutViewT["kind"],
-    rounds: shownRounds.map((g) => ({
+    rounds: rounds.map((g) => ({
       key: g.key,
       // Unreachable fallback: a view only exists for a stage the division
       // read returned, and every fixture of a known stage got a label.

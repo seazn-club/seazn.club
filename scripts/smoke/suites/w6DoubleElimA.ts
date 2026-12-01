@@ -58,6 +58,10 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * played and its winner is the public champion); the winners' champion wins GF1 and the reset is NOT owed (the stored void line - abandoned, no
  * outcome, no seat - and Complete ends the stage on GF1's winner).
  *
+ * T6 of app PR B (X-CH-9, X-DE-11): the PUBLIC HUB crowns off the stored reset row, never GF1's seat order. The same two fours: the hub's knockout view
+ * (`GET .../competitions/:slug/hub`) holds no champion while the earned reset is still to be played, crowns the reset's own fixture once it is played, and
+ * crowns GF1 where the reset is the stored void line. The expected fixture ids are the stored finals' own ids (found by ext_key), never a reading of GF1.
+ *
  * Badminton only, on purpose: a bracket's dead seats, reconcile and late entry read no sport field (the generator and the reference are keyed on
  * the field size), and the one sport-dependent write, the scorer's result, is the same `core.start` + game summaries for every line here. The
  * second-sport halves live where a database runs both: `double-elim-start-reconcile.test.ts` ("repeats the placement in a second sport") and
@@ -67,8 +71,8 @@ import { placesRB6 } from "../../../packages/reference/src/families/bracket-fini
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2.
-  const EXPECTED_CHECKS = 18;
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. App B T3: 1. App B T4: 1. App B T5: 2. App B T6: 1.
+  const EXPECTED_CHECKS = 19;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
     checked++;
@@ -777,6 +781,20 @@ export async function w6DoubleElimASuite(): Promise<void> {
     return pub?.standings?.find((s) => s.stage_id === r.stageId)?.rows ?? [];
   };
 
+  /** The hub's knockout champion fixture id for the run's stage: undefined when the hub has no such view, null while nobody is crowned. */
+  const hubChampion = async (r: Awaited<ReturnType<typeof resetRun>>): Promise<string | null | undefined> => {
+    const hub = v1data<{ knockouts?: { stageId: string; championFixtureId: string | null }[] } | undefined>(
+      await v1(newSession(), `/api/v1/public/orgs/${r.org?.slug}/competitions/${r.comp?.slug}/hub`),
+    );
+    return hub?.knockouts?.find((k) => k.stageId === r.stageId)?.championFixtureId;
+  };
+  // App B T6: what the hub read at each moment, judged in check 19 against the stored finals' ids.
+  let hubOwedBefore: string | null | undefined;
+  let hubOwedAfter: string | null | undefined;
+  let owedResetId = "";
+  let hubVoid: string | null | undefined;
+  let voidGfId = "";
+
   // Check 17: the losers' champion wins GF1. Expected: the reset is owed - scheduled, both finalists seated (the two champions), the stage still
   // active, and Complete answered not-completed; the reset is played (home wins), Complete then completes, and the public standings rank its winner 1st.
   {
@@ -785,7 +803,10 @@ export async function w6DoubleElimASuite(): Promise<void> {
     const owedOk =
       r.started.status === 200 && r.gfScored && r.reset?.status === "scheduled" && JSON.stringify(seated) === JSON.stringify([r.lbChampion, r.wbChampion].sort()) &&
       r.completeAsk?.completed === false;
+    hubOwedBefore = await hubChampion(r);
+    owedResetId = r.reset?.id ?? "";
     const played = r.reset === undefined ? false : await homeWins(r.reset.id);
+    hubOwedAfter = await hubChampion(r);
     const done = await v1(owner, `/api/v1/stages/${r.stageId}/complete`, "POST");
     const resetAfter = (await r.lines()).find((f) => f.ext_key === "gf-reset");
     const champion = (resetAfter?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
@@ -806,6 +827,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
     const r = await resetRun("Reset not earned", false);
     const table = await publicRows(r);
     const gf = (await r.lines()).find((f) => f.ext_key === "gf");
+    voidGfId = gf?.id ?? "";
+    hubVoid = await hubChampion(r);
     const gfWinner = (gf?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
     const ok =
       r.started.status === 200 && r.gfScored && gfWinner === r.wbChampion && r.reset?.status === "abandoned" && r.reset.outcome == null &&
@@ -817,6 +840,16 @@ export async function w6DoubleElimASuite(): Promise<void> {
       ok,
     );
   }
+
+  // Check 19 (app B T6; X-CH-9, X-DE-11): the public hub reads the stored reset row. Where the losers' champion took GF1 the hub crowns nobody until the earned
+  // reset is played, then crowns the RESET's fixture; where the winners' champion took it the reset is the void line and the hub crowns GF1's fixture.
+  w6Check(
+    "w6 X-CH-9: the public hub crowns nobody while the earned reset is unplayed, the reset's fixture once it is played, and GF1's fixture behind a void reset" +
+      (hubOwedBefore === null && hubOwedAfter === owedResetId && hubVoid === voidGfId && owedResetId !== "" && voidGfId !== ""
+        ? ""
+        : ` — owed before ${JSON.stringify(hubOwedBefore)}, owed after ${JSON.stringify(hubOwedAfter)} (reset ${owedResetId}), void ${JSON.stringify(hubVoid)} (gf ${voidGfId})`),
+    hubOwedBefore === null && hubOwedAfter === owedResetId && hubVoid === voidGfId && owedResetId !== "" && voidGfId !== "",
+  );
 
   check(`w6a: the W6 double elimination app-A suite ran its ${EXPECTED_CHECKS} checks (ran ${checked})`, checked > 0 && checked === EXPECTED_CHECKS);
 }

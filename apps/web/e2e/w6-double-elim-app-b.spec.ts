@@ -339,3 +339,126 @@ test.describe("X-CH-9 both finalists withdraw: the title is vacant, and Reinstat
     expect(await de.stageStatus(), "the stage is running again").toBe("active");
   });
 });
+
+// W6 double elimination, app PR B, Task 6 (X-CH-9, X-DE-11; RB6-G6, G7, G11; owner ruling 293). The PUBLIC champion reads the reset row the product STORED
+// (`settleReset`: owed = both finalists seated, void line = abandoned with no seat, "if needed" = unseated), never GF1's seat order. Driven over the real
+// HTTP API of a signed-in organiser, read back from the two public surfaces that crown a bracket: the hub's knockout view (`.../hub`, its
+// `championFixtureId` and `title`) and the live division page (`division-title-champion` / `division-title-vacant`, the same `divisionTitle`).
+//
+// EXPECTED VALUES. Who crowned is read off the stored finals' own rows (the lanes' last lines name the two finalists; the fixture ids are found by `ext_key`),
+// never by which seat is home; the vacant title is the case the live page withheld on the old product (its reader saw the stored void line as an unplayed
+// reset). The swapped-seat grand final and the joint ruling cannot be reached from the API (the generator seats the winners' champion home; the joint
+// door is Task 8), so they are pinned where a database runs them: `champion-double-elim.test.ts` and `champion.test.ts`.
+//
+// NOT RUN LOCALLY (AGENTS.md: e2e is CI's job); its covering specs are e2e/hub-knockout.spec.ts, e2e/public-dashboards.spec.ts, e2e/bracket-finish.spec.ts,
+// e2e/mobile/public-pages.spec.ts and e2e/walkthrough/w6-double-elim-organiser.spec.ts. Visual: deferred to PR B's screen batch (no screenshots here).
+test.describe("X-CH-9 the public page crowns off the stored reset, not off GF1's seats", () => {
+  type HubKnockout = { stageId: string; championFixtureId: string | null; title: { kind: string; champion?: string } | null; rounds: { fixtureIds: string[] }[] };
+
+  async function publicRun(request: Parameters<typeof newCompetition>[0], label: string) {
+    const comp = await newCompetition(request, `W6 B public ${label}`, "public");
+    const de = await deDivision(request, comp.id, label, 4, { start: true, stageConfig: { bracketReset: true } });
+    const isFinalOrReset = (l: Fx) => l.ext_key === "gf" || l.ext_key === "gf-reset";
+    for (let pass = 0; pass < 20; pass++) {
+      const next = (await de.rows()).find((l) => playable(l) && !isFinalOrReset(l));
+      if (next === undefined) break;
+      await homeWins(request, next.id);
+    }
+    const rows = await de.rows();
+    const winnerOf = (l: Fx | undefined) => (l?.outcome as { winner?: string } | null | undefined)?.winner;
+    const laneFinal = (prefix: string) =>
+      rows.filter((l) => l.ext_key?.startsWith(prefix)).sort((a, b) => b.round_no - a.round_no || b.seq_in_round - a.seq_in_round)[0];
+    const wb = winnerOf(laneFinal("wb-"));
+    const lb = winnerOf(laneFinal("lb-"));
+    expect([typeof wb, typeof lb], "premise: both lanes' last lines are decided").toEqual(["string", "string"]);
+    expect(wb, "premise: two different finalists").not.toBe(lb);
+    const gf = rows.find((l) => l.ext_key === "gf")!;
+    expect(playable(gf), "premise: the grand final is seated and waiting").toBe(true);
+    const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(await divisionPath(request, de.divisionId))!;
+    const hub = async (): Promise<HubKnockout | undefined> => {
+      const res = await apiJson<{ knockouts?: HubKnockout[] }>(request, `/api/v1/public/orgs/${orgSlug}/competitions/${compSlug}/hub`);
+      expect(res.status, JSON.stringify(res.error)).toBe(200);
+      return res.data?.knockouts?.find((k) => k.stageId === de.stageId);
+    };
+    const nameOf = async (entrantId: string) => (await de.entrants()).find((e) => e.id === entrantId)!.display_name;
+    return { de, wb: wb!, lb: lb!, gf, orgSlug, compSlug, divSlug, hub, nameOf };
+  }
+
+  test("earned: the losers' champion wins GF1 - no champion on the hub or the live page until the reset is played, then the reset's winner", async ({ page, request }) => {
+    test.setTimeout(budget(3, 200));
+    const r = await publicRun(request, "PubEarned");
+    await homeWins(request, r.gf.id, r.gf.home_entrant_id === r.lb);
+    const reset = (await r.de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, [reset.home_entrant_id, reset.away_entrant_id].sort()], "premise: the reset is owed and seated").toEqual(["scheduled", [r.lb, r.wb].sort()]);
+
+    const before = await r.hub();
+    expect(before, "the hub draws this bracket").toBeDefined();
+    expect([before!.championFixtureId, before!.title], "nobody is crowned while the earned reset is unplayed").toEqual([null, null]);
+    expect(before!.rounds.some((rd) => rd.fixtureIds.includes(reset.id)), "and the reset is on the rail, the round still to play").toBe(true);
+    await page.goto(`/live/${r.orgSlug}/${r.compSlug}/${r.divSlug}`);
+    await expect(page.getByTestId("division-title-champion")).toHaveCount(0);
+    await expect(page.getByTestId("division-title-vacant")).toHaveCount(0);
+
+    await homeWins(request, reset.id);
+    expect((await apiJson<{ completed: boolean }>(request, `/api/v1/stages/${r.de.stageId}/complete`, "POST")).data?.completed).toBe(true);
+    const played = (await r.de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    const champion = (played.outcome as { winner?: string }).winner!;
+    await expect
+      .poll(async () => (await r.hub())?.championFixtureId, { timeout: 30_000, message: "the hub crowns the reset's own fixture" })
+      .toBe(reset.id);
+    expect((await r.hub())!.title).toEqual({ kind: "champion", champion });
+    await expect
+      .poll(async () => {
+        await page.goto(`/live/${r.orgSlug}/${r.compSlug}/${r.divSlug}`);
+        return page.getByTestId("division-title-champion").count();
+      }, { timeout: 30_000, message: "the champion banner on the live page" })
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion")).toContainText(await r.nameOf(champion));
+  });
+
+  test("not needed: the winners' champion wins GF1 - the hub and the live page crown GF1's winner and the void reset is not on the rail", async ({ page, request }) => {
+    test.setTimeout(budget(2, 160));
+    const r = await publicRun(request, "PubNotNeeded");
+    await homeWins(request, r.gf.id, r.gf.home_entrant_id === r.wb);
+    const reset = (await r.de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the stored void line").toEqual(["abandoned", null, null, null]);
+    expect((await apiJson<{ completed: boolean }>(request, `/api/v1/stages/${r.de.stageId}/complete`, "POST")).data?.completed).toBe(true);
+
+    await expect
+      .poll(async () => (await r.hub())?.championFixtureId, { timeout: 30_000, message: "the hub crowns GF1's own fixture" })
+      .toBe(r.gf.id);
+    const crowned = (await r.hub())!;
+    expect(crowned.title).toEqual({ kind: "champion", champion: r.wb });
+    expect(crowned.rounds.some((rd) => rd.fixtureIds.includes(reset.id)), "the void reset is no round of the rail").toBe(false);
+    await expect
+      .poll(async () => {
+        await page.goto(`/live/${r.orgSlug}/${r.compSlug}/${r.divSlug}`);
+        return page.getByTestId("division-title-champion").count();
+      }, { timeout: 30_000, message: "the champion banner on the live page" })
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion")).toContainText(await r.nameOf(r.wb));
+  });
+
+  test("vacant: both finalists withdraw before the grand final - the live page says the title is vacant (it withheld it behind the stored void reset) and the hub agrees", async ({ page, request }) => {
+    test.setTimeout(budget(2, 200));
+    const r = await publicRun(request, "PubVacant");
+    for (const id of [r.wb, r.lb]) {
+      const out = await apiJson(request, `/api/v1/entrants/${id}/withdraw`, "POST");
+      expect(out.status, JSON.stringify(out.error)).toBe(200);
+    }
+    const rows = await r.de.rows();
+    expect([rows.find((l) => l.ext_key === "gf")!.status, rows.find((l) => l.ext_key === "gf-reset")!.status], "premise: the stored double walkover and the void reset").toEqual(["forfeited", "abandoned"]);
+    expect((await apiJson<{ completed: boolean }>(request, `/api/v1/stages/${r.de.stageId}/complete`, "POST")).data?.completed).toBe(true);
+
+    await expect
+      .poll(async () => (await r.hub())?.title?.kind, { timeout: 30_000, message: "the hub reads the title as vacant" })
+      .toBe("vacant");
+    await expect
+      .poll(async () => {
+        await page.goto(`/live/${r.orgSlug}/${r.compSlug}/${r.divSlug}`);
+        return page.getByTestId("division-title-vacant").count();
+      }, { timeout: 30_000, message: "the vacant banner on the live page" })
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion")).toHaveCount(0);
+  });
+});

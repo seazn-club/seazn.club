@@ -19,6 +19,13 @@
 //   npx vitest run --reporter=json --outputFile=<tmp>.json src/server/usecases/__tests__/double-elim-reset-row.test.ts
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
+
+// The sixth reader of the shapes table (Task 6) is the public champion, which reads through `getPublicDivision`'s data cache.
+vi.mock("next/cache", () => ({
+  unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
+  revalidateTag: vi.fn(),
+}));
+
 import { builtinModules } from "@seazn/engine/sports";
 import { appendEvent } from "@/server/engine-db";
 import { forEachSportAsync } from "@seazn/engine/testkit";
@@ -27,6 +34,8 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { RESET_EXT_KEY, resetRowForm, type ResetRowForm } from "@/lib/reset-row";
 import { bracketStageIsDecided } from "@/server/engine-db/competition";
 import { settleReset } from "@/server/engine-db/competition/reset-row";
+import { divisionTitle, type DivisionTitle } from "@/server/public-site/champion";
+import { getPublicDivision } from "@/server/public-site/data";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { bracketAwaitsCompletion, openStageState, unsettledCount, type OpenStageFixtureRow, type StageFinalsRow } from "@/server/engine-db/stage-finals";
@@ -248,6 +257,46 @@ async function expectState(s: Scene, setting: ResetSetting, state: Gf1State, lab
   return 4;
 }
 
+/** W6 app PR B, Task 6 (X-CH-9): the SIXTH reader of a state - the public champion, read the way the live page, its OG card and the hub's Table tab read it
+ *  (`divisionTitle` over `getPublicDivision`). Its expected title is the rulebook's (RB6-C2, C4, C5, G11) for the state, never the product's: withheld while GF1 is
+ *  unsettled or the reset it earned is owed (`expectedFor(...).owed`, from `resetOwedRB6`); otherwise the title the state wears - the WB champion, the LB
+ *  champion, both finalists (joint) or nobody (vacant) - with who the finalists are read off the stored outcomes of the two lanes' last lines BEFORE the read. */
+async function expectedTitleFor(s: Scene, setting: ResetSetting, state: Gf1State): Promise<DivisionTitle | null> {
+  if (state === "unsettled" || expectedFor(setting, state).owed) return null;
+  if (state === "bye_no_wb_champion") {
+    const gf = byKey(await rowsOf(s.stageId), "gf");
+    const sole = [gf.home_entrant_id, gf.away_entrant_id].filter((x): x is string => x !== null);
+    expect(sole.length, "rig: a bye GF1 holds ONE seat").toBe(1);
+    return { kind: "champion", champion: sole[0]! };
+  }
+  const { wb, lb } = await champions(s.stageId);
+  switch (state) {
+    case "wb_won":
+      return { kind: "champion", champion: wb };
+    case "lb_won": // reaches here only with the reset setting off (no reset to play): the LB champion won the one grand final
+    case "walkover_over_out_finalist": // the WB champion is out: GF1 went to the finalist still in
+      return { kind: "champion", champion: lb };
+    case "joint":
+      return { kind: "joint", winners: [wb, lb].sort() as [string, string] };
+    case "vacant":
+      return { kind: "vacant" };
+  }
+}
+/** The public champion of the stage as the live page's input reads it (the surface that withheld every not-owed shape before Task 6). Returns readers asserted. */
+async function expectPublicTitle(s: Scene, setting: ResetSetting, state: Gf1State, label: string): Promise<number> {
+  const want = await expectedTitleFor(s, setting, state);
+  const [slugs] = await sql<{ org: string; comp: string; div: string }[]>`
+    select o.slug as org, c.slug as comp, d.slug as div from divisions d
+      join competitions c on c.id = d.competition_id join organizations o on o.id = d.org_id where d.id = ${s.divisionId}`;
+  await sql`update competitions set visibility = 'public' where id = ${s.competitionId}`;
+  const data = await getPublicDivision(slugs!.org, slugs!.comp, slugs!.div);
+  expect(data, `${label}: the public division reads`).not.toBeNull();
+  const got = divisionTitle(data!.stages, data!.fixtures, data!.standings, data!.pools);
+  const sortedJoint = (t: DivisionTitle | null) => (t?.kind === "joint" ? { kind: "joint", winners: [...t.winners].sort() } : t);
+  expect(sortedJoint(got), `${label}: the public champion`).toEqual(sortedJoint(want));
+  return 1;
+}
+
 // ─── X-DE-11: the reset's sequence ─────────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T5: the reset row is written once and seated only when owed", () => {
@@ -467,6 +516,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     let rows = 0;
     let readersChecked = 0;
     let advanced = 0;
+    let titlesCrowned = 0;
     for (const setting of RESET_SETTINGS) {
       for (const shape of SHAPES) {
         const label = `${setting} x ${shape.state}${shape.mark ? ` [${shape.mark}]` : ""}`;
@@ -488,6 +538,9 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
           expect([none.resetFixtureId, none.form, none.changed], `${label}: no reset row, nothing to settle`).toEqual([null, null, false]);
         }
         readersChecked += await expectState(s, setting, shape.state, label);
+        // the sixth reader (Task 6, X-CH-9): the public champion, from the stored reset
+        readersChecked += await expectPublicTitle(s, setting, shape.state, label);
+        titlesCrowned += (await expectedTitleFor(s, setting, shape.state)) === null ? 0 : 1;
         // auto-advance, the fifth reader: with auto-progress on, one ask advances the stage iff the rulebook says it is complete.
         await sql`update divisions set auto_progress = true where id = ${s.divisionId}`;
         await maybeAutoAdvance(s.auth, s.stageId, s.divisionId);
@@ -506,10 +559,15 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
       await playToGf1(s);
       await decideGf1(s, "wb");
       readersChecked += await expectState(s, setting, "wb_won", `n=5 ${setting}`);
+      readersChecked += await expectPublicTitle(s, setting, "wb_won", `n=5 ${setting}`);
       rows++;
     }
     expect(rows, "rows asserted: 7 states x 2 settings + 2 void-line rows").toBe(16);
-    expect(readersChecked, "readers asserted").toBeGreaterThan(0);
+    // 6 readers per state row (the completion read, the open count, unsettledCount, Complete's guard, auto-advance, the public champion: Task 6 adds the sixth),
+    // 5 per void-line row (no auto-advance question there)
+    expect(readersChecked, "readers asserted: 6 x 14 state rows + 5 x 2 void-line rows").toBe(14 * 6 + 2 * 5);
+    // the rulebook withholds the public title in exactly three of the 14 state rows: GF1 unsettled (both settings) and the reset the LB champion earned (reset on)
+    expect(titlesCrowned, "titles crowned: 14 state rows less the 3 the rulebook withholds (anti-vacuity: some crown, some withhold)").toBe(14 - 3);
     expect(advanced, "anti-vacuity: some rows advanced and some did not").toBeGreaterThan(0);
     expect(advanced, "anti-vacuity: and some did not").toBeLessThan(14);
   }, 1_800_000);

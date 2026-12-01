@@ -133,13 +133,11 @@ describe("bracketTitleOf equals the engine's bracketTitle on every generated bra
 // B2a m4: the other bracket kinds. Generic play over ANY generated bracket: every game is decided (alternating
 // winners) except the deciding final(s), which `plan` settles. Compared against the engine's `bracketTitle` as above.
 //
-// Double elimination is where the app deliberately diverges, and the sweep says exactly where: the app never sees the
-// reset VOIDED (nothing in production writes that void), so a reset the grand final made unnecessary is read off the
-// RESULT (winners' champion = the grand final's home side), where the engine reads it off the row (`void`). The cases
-// below hand each side the row it would hold — `cancelled` for the app, `void` for the engine — and a scheduled reset
-// behind a vacant/joint grand final, where both withhold the title. DE with a voided reset behind a vacant or joint
-// grand final is NOT compared: the engine titles it, the app withholds it (the reset is never voided in production;
-// a vacant DE grand final is stranded until T12 voids it — review m3).
+// Double elimination was where the app deliberately diverged, and no longer is (W6 app PR B, Task 6): the engine reads a reset the grand final made
+// unnecessary off the ROW (`void`), and since `settleReset` (Task 5) the product STORES that void - `abandoned`, no outcome, no seats - which the app now reads
+// as the row it is (`resetRowFormOrNull` -> `not_owed`), never off GF1's result and its home seat. The cases hand each side the row it holds: the stored void line for
+// the app, `void` for the engine; a scheduled reset (unseated: "if needed") behind a vacant/joint grand final, where both withhold the title; and, since the
+// app can finally tell, a VOID reset behind a vacant or joint grand final, where the engine titles it and so does the app (it withheld it before: review m3).
 type Mode = "champion" | "joint" | "vacant";
 interface Plan {
   /** The settled state of each isFinal fixture, by id; absent = a plain decided game. */
@@ -174,7 +172,8 @@ function playAny(gen: readonly BracketFixtureGen[], plan: Plan, flip: (id: strin
     } else if (state === "scheduled") {
       row.status = "scheduled"; eng.status = "scheduled";
     } else if (state === "void") {
-      row.status = "cancelled"; eng.status = "void";
+      // the stored void line (lib/reset-row.ts `not_owed`): abandoned, no outcome, no seats - the engine reads the same row as `void`
+      row.status = "abandoned"; row.home_entrant_id = null; row.away_entrant_id = null; eng.status = "void";
     } else if (home !== undefined) {
       const w = away === undefined ? home : flip(g.id) ? away : home;
       const l = away === undefined ? undefined : w === home ? away : home;
@@ -239,8 +238,8 @@ describe("parity on stepladder and page playoff (single deciding final)", () => 
   });
 });
 
-describe("parity on double elimination (the reset is where the app reads the result, not the row)", () => {
-  it("n = 3…16: WB champion takes GF1 (reset unneeded), LB champion takes GF1 (reset played), and the reset ends champion / joint / vacant", () => {
+describe("parity on double elimination (the app reads the reset row as the engine does: the stored void)", () => {
+  it("n = 3…16: WB champion takes GF1 (reset void), LB champion takes GF1 (reset played), a vacant or joint GF1 (reset void or scheduled), and the reset ends champion / joint / vacant", () => {
     let checked = 0;
     let skipped = 0;
     let unseatedChecked = 0;
@@ -256,12 +255,14 @@ describe("parity on double elimination (the reset is where the app reads the res
       const probe = playAny(fixtures, { finals: {} }, () => false).rows.find((r) => r.id === gf.id)!;
       const seated = probe.home_entrant_id !== null && probe.away_entrant_id !== null;
       const cases: [string, Plan, (id: string) => boolean][] = [
-        // (1) WB champion (home) wins GF1; the reset is unneeded: cancelled in the app's rows, void in the engine's.
+        // (1) WB champion (home) wins GF1; the reset is unneeded: the stored void line in the app's rows, void in the engine's.
         ["wb-wins reset void", { finals: { [reset.id]: "void" } }, (id) => id !== gf.id],
         // (2) LB champion (away) wins GF1; the reset is played and decided / joint / vacant.
         ...OUTCOMES.map((m): [string, Plan, (id: string) => boolean] => [`lb-wins reset ${m}`, { finals: { [reset.id]: m } }, (id) => id === gf.id]),
         // (3) The reset still SCHEDULED behind a joint or vacant GF1: both withhold the title.
         ...(["joint", "vacant"] as const).map((m): [string, Plan, (id: string) => boolean] => [`gf ${m} reset scheduled`, { finals: { [gf.id]: m, [reset.id]: "scheduled" } }, () => false]),
+        // (4) The reset VOID behind a joint or vacant GF1: neither owes one (RB6-G6), the engine titles GF1 and so does the app (Task 6).
+        ...(["joint", "vacant"] as const).map((m): [string, Plan, (id: string) => boolean] => [`gf ${m} reset void`, { finals: { [gf.id]: m, [reset.id]: "void" } }, () => false]),
       ];
       for (const [name, plan, flip] of cases) {
         // Only a JOINT or VACANT ruling needs two seated finalists (the engine refuses one over an empty seat); the champion
@@ -274,15 +275,17 @@ describe("parity on double elimination (the reset is where the app reads the res
         const got = compare(`DE n=${n} ${name}`, playAny(fixtures, plan, flip));
         seen.add(got);
         if (name.endsWith("reset scheduled")) expect(got, `n=${n} ${name}`).toBe("none");
+        // differential: before Task 6 the app withheld a vacant or joint GF1's title behind a stored void reset, where the engine titled it
+        if (name.startsWith("gf ") && name.endsWith("reset void")) expect(got, `n=${n} ${name}: the case is the title it was built to be`).toBe(name.split(" ")[1]);
         if (!seated) unseatedChecked++;
         checked++;
       }
     }
     console.log(`double-elimination parity: checked ${checked}, skipped ${skipped}`);
     expect(checked).toBeGreaterThan(0);
-    expect(checked + skipped).toBe(14 * 6);
-    // An unseated grand final skips its 4 joint/vacant cases and still checks its 2 champion cases (B2a carried minor).
-    expect(unseatedChecked * 2, "the champion cases of an unseated grand final were compared, not skipped").toBe(skipped);
+    expect(checked + skipped).toBe(14 * 8);
+    // An unseated grand final skips its 6 joint/vacant cases and still checks its 2 champion cases (B2a carried minor).
+    expect(unseatedChecked * 3, "the champion cases of an unseated grand final were compared, not skipped").toBe(skipped);
     expect([...seen].sort(), "every title kind and the withheld case were really compared").toEqual(["champion", "joint", "none", "vacant"]);
   });
 });
