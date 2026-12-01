@@ -571,10 +571,15 @@
   color: #b7aede;
 }
 
-/* Reduced motion (`frame.reducedMotion`): the same DOM, every animation stopped at rest — the banner, the word and the
-   out line stand in their hold state; the travelling ball, which has no hold state, is not drawn mid-flight. */
+/* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
+   its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
+   the out line in) — with no motion on the way (T6a review I7: `animation: none` froze it at REST, stumps upright). The
+   travelling ball, which has no hold state, is not drawn mid-flight. */
 .cx-frozen * {
-  animation: none !important;
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
   transition: none !important;
 }
 .cx-frozen .cx-racer,

@@ -828,8 +828,11 @@ describe("reduced motion", () => {
     expect(classesOf(oneByTestId(moving, "cricket-design"))).not.toContain("cx-frozen");
     expect(classesOf(oneByTestId(frozen, "cricket-design"))).toContain("cx-frozen");
     expect(frozen.replace(" cx-frozen", ""), "the same content, frozen — never removed").toBe(moving);
-    // The freeze is CSS's: every animation stops on the frozen root.
-    expect(cssValue(".cx-frozen *", "animation"), "the frozen rule").toBe("none !important");
+    // The freeze is CSS's, and it draws every animation at its END (spec §6.3 "freezes to the hold state"; T6a review I7:
+    // `animation: none` froze it at REST, stumps upright). The browser row I7 reads the frozen transforms themselves.
+    expect(cssValue(".cx-frozen *", "animation"), "never `animation: none` (that is the rest state)").toBeUndefined();
+    expect(cssValue(".cx-frozen *", "animation-duration")).toBe("0s !important");
+    expect(cssValue(".cx-frozen *", "animation-fill-mode")).toBe("both !important");
   });
 });
 
