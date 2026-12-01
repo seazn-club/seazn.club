@@ -96,8 +96,8 @@
   text-transform: uppercase;
   color: #cfc7ea;
 }
-.cx-brow--on .cx-nm,
-.cx-bowl .cx-nm {
+/* The striker reads 700 cream; the non-striker and the bowler keep the mock's 600 #cfc7ea (`.bowl .nm`, T6a review m3). */
+.cx-brow--on .cx-nm {
   font-weight: 700;
   color: #f5f0e8;
 }
@@ -186,7 +186,9 @@
   font-weight: 700;
   letter-spacing: calc(1.2em / 23.04);
 }
+/* All caps, whatever the template's case ("Need", "Revised" — T6a review m4). */
 .cx-note {
+  text-transform: uppercase;
   height: 42px;
   padding: 0 24px;
   line-height: 42px;
@@ -291,8 +293,9 @@
 .cx-lockup .ovl-lockup::before {
   display: none;
 }
+/* PRESENTED BY is a D9 exemption pinned at the mock's 21.6px: it never shrinks with the name beside it (T6a review m1). */
 .cx-lockup .ovl-lockup-label {
-  font-size: calc(21.6px * var(--cx-fit, 1));
+  font-size: 21.6px;
   letter-spacing: 2.4px;
   color: #b7aede;
 }

@@ -158,11 +158,13 @@ export function CricketMoment({ frame }: { frame: OverlayFrame }): ReactNode {
       // The fold's length crosses into CSS from `moment-timing.ts`, so the paint and the queue agree on it.
       style={{ "--cx-fold": `${OVERLAY_MOMENT_FOLD_MS}ms` } as CSSProperties}
     >
-      {Effect !== null ? <Effect /> : null}
+      {/* The mock's `.event` order — band, word, effect (T6a review m2): the knocked stump and the SIX ball paint OVER the
+          band, never behind it; the out panel last, over the stumps. */}
       <div className="cx-ev-band" />
       <div data-testid="cricket-moment-word" className="cx-ev-word">
         {word}
       </div>
+      {Effect !== null ? <Effect /> : null}
       {known === "wicket" && m.out !== undefined ? <OutPanel out={m.out} tag={m.headline} msg={msg} /> : null}
     </div>
   );

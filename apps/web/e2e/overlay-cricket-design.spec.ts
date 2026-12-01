@@ -674,3 +674,50 @@ test("m1 — the title lockup's PRESENTED BY label keeps its declared size while
   expect(checked, "anti-vacuity").toBeGreaterThan(1);
   expect(bad).toEqual([]);
 });
+
+// =====================================================================================================================
+// m3 + m4 — the mock's type on the strip
+test("m3/m4 — the bowler's name is the mock's 600 #cfc7ea, and the plate's note is all caps in every case", async ({ page }) => {
+  await open(page);
+  const read = () =>
+    page.evaluate(() => {
+      const style = (id: string) => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+        if (el === null) return null;
+        const cs = getComputedStyle(el);
+        return { weight: cs.fontWeight, color: cs.color, text: el.innerText, raw: el.textContent ?? "" };
+      };
+      return { bowler: style("cricket-bowler-name"), note: style("cricket-note") };
+    });
+  // The mock's `.bowl .nm` (v4.html): weight 600, colour #cfc7ea — the off-strike batter's, not the striker's 700 cream.
+  const l = new LEDGER.CricketLedger(F.T4);
+  l.ball({ bat: 1 });
+  await draw(page, quiet(() => F.cricketFrame(l)), "en", { fresh: true });
+  const first = await read();
+  report("m3", `bowler ${JSON.stringify(first.bowler)}`);
+  expect(first.bowler, "premise: a bowler is named").not.toBeNull();
+  expect([first.bowler!.weight, first.bowler!.color]).toEqual(["600", "rgb(207, 199, 234)"]);
+  // m4: the note's mixed-case template words ("Need", "Revised") are drawn upper case, as the rest of the note is.
+  const chase = new LEDGER.CricketLedger(F.T4);
+  for (let i = 0; i < 3; i++) chase.ball({ bat: 6, boundary: 6 });
+  chase.closeInnings();
+  chase.ball({ bat: 2 });
+  const base = quiet(() => F.cricketFrame(chase));
+  const face = base.faces.cricket!;
+  const detail = (base.live.summary as { detail: Record<string, unknown> }).detail;
+  const cases: [string, OverlayFrame][] = [
+    ["need without balls", { ...base, faces: { ...base.faces, cricket: { ...face, cricketLive: { ...face.cricketLive!, ballsLeft: null } } } }],
+    ["revised", { ...base, live: { ...base.live, summary: { ...(base.live.summary as object), detail: { ...detail, targetSource: "manual" } } as never } }],
+  ];
+  let checked = 0;
+  for (const [label, frame] of cases) {
+    await draw(page, frame, "en", { fresh: true });
+    const note = (await read()).note;
+    report("m4", `${label}: ${JSON.stringify(note?.text)}`);
+    expect(note, `${label}: premise — a note`).not.toBeNull();
+    expect(note!.raw, `${label}: premise — the template itself has lower case`).toMatch(/[a-z]/);
+    expect(note!.text, `${label}: drawn all caps`).toBe(note!.text.toUpperCase());
+    checked++;
+  }
+  expect(checked).toBe(cases.length);
+});

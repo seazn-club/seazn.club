@@ -5,7 +5,7 @@
 // ENGINE's: the scorecard of the same ledger (`ledger.scorecard()`), never the design's output (TEST-STRATEGY rule 2).
 // Words come from the dictionary; colours from the plan's Batch 3 table; boxes from T6b's pinned placements. Single
 // sport: this is cricket's own design (R22, the strip and the cricket moments are cricket's alone).
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -564,6 +564,9 @@ describe("FIT — every name in a fixed box", () => {
       expect(gap, `${box}: the gap scales`).toMatch(/var\(--cx-fit, 1\)/);
     }
     expect(cssValue(".cx-overs small", "letter-spacing"), "the OV suffix's spacing scales").not.toMatch(/\dpx/);
+    // T6a review m1: the lockup's PRESENTED BY label is a D9 exemption pinned at the mock's 21.6px — it never shrinks
+    // with the sponsor name it sits beside (it fell to 16.4px at the stress sponsor).
+    expect(cssValue(".cx-lockup .ovl-lockup-label", "font-size"), "the label, at the mock's size").toBe("21.6px");
     let checked = 0;
     for (const selector of fitted.keys()) {
       const size = cssValue(selector, "font-size");
@@ -630,6 +633,23 @@ describe("moments — FOUR, SIX, WICKET", () => {
     return { l, frame, moments: { four: momentsAt(frame, four), six: momentsAt(frame, six), wicket: momentsAt(frame, wicket) } };
   }
   const WORD_KEY = { four: "overlay.moment.four", six: "overlay.moment.six", wicket: "overlay.moment.wicket" } as const;
+
+  // T6a review m2: the mock's `.event` is band, word, fx — the effect paints OVER the band (the knocked stump, the SIX
+  // ball), never behind it.
+  it("the effect is drawn after the band and the word, so it paints over them (counted)", () => {
+    const { frame, moments } = momentLedger();
+    let checked = 0;
+    for (const kind of ["four", "six", "wicket"] as const) {
+      const banner = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment: moments[kind][0]! } }), "cricket-moment");
+      const band = banner.indexOf('class="cx-ev-band"');
+      const word = banner.indexOf('data-testid="cricket-moment-word"');
+      const fx = banner.indexOf('class="cx-fx"');
+      expect(Math.min(band, word, fx), `${kind}: premise — all three drawn`).toBeGreaterThan(0);
+      expect([band < word, word < fx], `${kind}: band, word, fx`).toEqual([true, true]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
 
   it('FOUR/SIX/WICKET banner only for onAir.kind "moment" of that kind', () => {
     const { frame, moments } = momentLedger();
@@ -818,6 +838,81 @@ describe("the title lockup (R10, §6.5: always on)", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
+// T6a review t2: a key whose value is the same in every locale ("RRR", "OV", "FOUR", "WICKET", the dismissal words) has
+// no teeth in a per-locale sweep — "RRR" typed as a literal, or the banner word taken from the moment kind, passed. Every
+// key the design's source reads is given a PROBE value (its `{vars}` kept), and each probe must be drawn somewhere across
+// the states below. The key list is read off the design's own source, never typed here.
+describe("every dictionary key the design reads is drawn from the dictionary (probe)", () => {
+  it("each key the source names draws its probe value in some state (counted)", () => {
+    const src = readdirSync(join(HERE, ".."))
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => readFileSync(join(HERE, "..", f), "utf8"))
+      .join("\n");
+    const keys = [...new Set([...src.matchAll(/"(overlay\.[A-Za-z0-9_.]+)"/g)].map((m) => m[1]!))].sort();
+    // Pinned: a key that leaves the source (a literal replaced its `msg` call) must not silently leave this list too.
+    // A card that adds keys raises it in the same commit.
+    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(24);
+    const probe: Record<string, string> = { ...EN };
+    keys.forEach((k, i) => {
+      expect(EN[k], `${k} exists in en`).toBeDefined();
+      const vars = [...EN[k]!.matchAll(/\{\w+\}/g)].map((m) => m[0]).join(" ");
+      probe[k] = `PRB${i}X ${vars}`.trim();
+    });
+    const msg: typeof en = (key, vars) => {
+      let out = probe[key] ?? key;
+      for (const [name, value] of Object.entries(vars ?? {})) out = out.replaceAll(`{${name}}`, String(value));
+      return out;
+    };
+    const html: string[] = [];
+    // Batting first (CRR, OV); the chase (NEED n FROM b, RRR); a revised and a DLS chase; a chase with no balls left to
+    // state (NEED n); the innings break with a target.
+    const { l, four } = firstInnings();
+    const six = l.ball({ bat: 6, boundary: 6 });
+    const wicket = l.ball({ out: true });
+    const first = cricketFrame(l, { msg });
+    html.push(draw(first));
+    for (const [seq, n] of [[four, 0], [six, 0], [wicket, 0]] as const) {
+      html.push(draw({ ...first, onAir: { kind: "moment", moment: momentsAt(first, seq)[n]! } }));
+    }
+    // Every dismissal kind the engine declares, through the out panel; and a caught with a fielder.
+    const out = momentsAt(first, wicket)[0]!;
+    const person = { name: "Ravi Okafor", masked: false };
+    for (const how of CricketWicket.shape.kind.options) {
+      const moment = { ...out, out: { how, batter: person, bowler: { name: "Jonah Cole", masked: false } } };
+      html.push(draw({ ...first, onAir: { kind: "moment", moment } }));
+    }
+    html.push(draw({ ...first, onAir: { kind: "moment", moment: { ...out, out: { how: "caught", batter: person, bowler: person, fielder: person } } } }));
+    const brk = chase();
+    const brkL = new CricketLedger(T4);
+    brkL.ball({ bat: 1 });
+    brkL.closeInnings();
+    html.push(draw(cricketFrame(brkL, { msg })));
+    const chasing = cricketFrame(brk, { msg });
+    html.push(draw(chasing));
+    const detail = (chasing.live.summary as { detail: Record<string, unknown> }).detail;
+    for (const source of ["dls", "manual"]) {
+      const summary = { ...(chasing.live.summary as object), detail: { ...detail, targetSource: source } };
+      html.push(draw({ ...chasing, live: { ...chasing.live, summary: summary as never } }));
+    }
+    const face = chasing.faces.cricket!;
+    html.push(draw({ ...chasing, faces: { ...chasing.faces, cricket: { ...face, cricketLive: { ...face.cricketLive!, ballsLeft: null } } } }));
+    const all = html.join("");
+    const missing = keys.filter((k, i) => !all.includes(`PRB${i}X`));
+    console.log(`[T6b t2] keys the design reads: ${keys.length}, drawn as probes: ${keys.length - missing.length}`);
+    expect(missing, "every key the source names is drawn from the dictionary").toEqual([]);
+    // And no word is drawn from anywhere else: the English value of a probed all-caps key is no whole word of any probe
+    // render's text.
+    const text = all.replace(/<[^>]+>/g, " ");
+    let words = 0;
+    for (const k of keys.filter((k) => /^[A-Z][A-Z ]+$/.test(EN[k]!))) {
+      expect(new RegExp(`\\b${EN[k]}\\b`).test(text), `${k}: "${EN[k]}" drawn as a literal`).toBe(false);
+      words++;
+    }
+    expect(words, "anti-vacuity: all-caps words checked").toBeGreaterThanOrEqual(10);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
 describe("reduced motion", () => {
   it("reduced motion: same DOM, frozen class (both flag values)", () => {
     const { l, four } = firstInnings();
@@ -875,6 +970,19 @@ describe("sequences", () => {
     const stale: OverlayFrame = { ...next, live: fellBackSnapshot(next.live, ["cricket"]), faces: { plan: null, cricket: good.live } };
     expect(stale.live.cricketLive, "premise: the stale read carries no crease").toBeNull();
     expect(byTestId(draw(stale), "cricket-batter").map(textOf), "the last good face").toEqual(goodRows);
+    // T6a review t3: the chips and the bowler panel are the face's too (R40 round 12), never `live`'s — the mutant that
+    // read the chips off `frame.live` survived a row that pinned the batter rows only.
+    const panel = (html: string) => ({
+      chips: byTestId(html, "cricket-chip").map(textOf),
+      bowler: byTestId(html, "cricket-bowler-name").map(textOf),
+      figures: byTestId(html, "cricket-figures").map(textOf),
+    });
+    const goodPanel = panel(draw(good));
+    expect(goodPanel.chips.length, "premise: the good read has chips").toBeGreaterThan(0);
+    expect(goodPanel.bowler.length, "premise: and a bowler").toBe(1);
+    expect(panel(draw(stale)), "the stale read keeps the good face's chips, bowler and figures").toEqual(goodPanel);
+    expect(panel(draw(next)), "the fresh read moved them").not.toEqual(goodPanel);
+    expect(panel(draw(next)).chips).toEqual(l.scorecard().live!.thisOver.map(ballGlyphText));
     const freshRows = byTestId(draw(next), "cricket-batter").map(textOf);
     expect(freshRows, "the fresh read moved the crease").not.toEqual(goodRows);
     const sc = l.scorecard();
