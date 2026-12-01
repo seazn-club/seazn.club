@@ -116,7 +116,7 @@ function parse(file: string): Workflow {
   if (starts.length === 0) throw new Error(`${file}: \`jobs:\` holds no job`);
   const jobs = starts.map((at, n): Job => {
     const end = starts[n + 1] ?? jobsEnd;
-    const stepsAt = lines.slice(at, end).findIndex((l) => /^ {4}steps:\s*$/.test(code(l)));
+    const stepsAt = lines.slice(at, end).findIndex((l) => /^ {4}steps:(?: &[\w-]+)?\s*$/.test(code(l)));
     const usesLine = lines.slice(at, end).map(code).find((l) => /^ {4}uses:/.test(l));
     return {
       name: lines[at]!.trim().replace(/:.*$/, ""),

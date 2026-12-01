@@ -372,6 +372,9 @@ or `fixture-console.tsx` at a phone width. Not derivable from the code:
   An edit to that file's CONTENTS affects live CI rather than being dead
   weight. Verifying locally as well is still useful (prod build +
   `E2E_PROD_TARGET`) — CI is the arbiter, not the only signal.
+  `workflow_dispatch` `specs` input runs only the named files on one Linux leg
+  — use it to prove a Linux-only fix; it is not a sweep and never replaces the
+  full run before a merge.
 - Smoke CI runs on **PRs only** — merging locally and pushing to `main`
   skips it. Behavior changes need a PR or a local full-smoke first.
 - Every change ships a test that fails without it.

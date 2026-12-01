@@ -418,7 +418,8 @@ function stepsOf(j: Job): Step[] {
   };
   let inSteps = false;
   for (const line of lines) {
-    if (/^ {4}steps:\s*$/.test(line)) {
+    // `steps: &e2e_steps` is e2e-parallel's anchored list (e2e.yml's e2e-specs job aliases it): the same list, one more token.
+    if (/^ {4}steps:(?: &[\w-]+)?\s*$/.test(line)) {
       inSteps = true;
       continue;
     }

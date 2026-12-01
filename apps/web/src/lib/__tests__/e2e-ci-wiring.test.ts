@@ -1184,7 +1184,10 @@ describe("e2e CI wiring", () => {
     };
     const jobIds = [...yml.slice(yml.indexOf("\njobs:\n")).matchAll(/\n {2}([a-z][\w-]*):\n/g)].map((m) => m[1]!);
     // A fifth job would be invisible to the arithmetic below: name it here and say how its specs are counted.
-    expect(jobIds, "e2e.yml's jobs: a new one must be counted by this guard").toEqual(["e2e-parallel", "e2e-serial", "e2e-seazn", "e2e-mobile"]);
+    // `e2e-specs` is the specs-only dispatch: e2e-parallel's own services, env and steps by alias, ONE leg, and it runs
+    // only when the `specs` input is set (every job above it is skipped then, so no spec runs twice in one run). It selects
+    // whatever files the dispatcher names and so has no slice to count; its own guard is the describe at the end of this file.
+    expect(jobIds, "e2e.yml's jobs: a new one must be counted by this guard").toEqual(["e2e-parallel", "e2e-serial", "e2e-seazn", "e2e-mobile", "e2e-specs"]);
 
     interface Leg { name: string; project: string; slice: string; wslice: string; shard: string | null }
     const field = (block: string, key: string) => (new RegExp(`\\n\\s*${key}: *(.*)`).exec(block)?.[1] ?? "").trim().replace(/^""$/, "");
@@ -1533,7 +1536,7 @@ describe("sitemap.spec.ts's cache window", () => {
     expect(start, "no e2e-parallel job").toBeGreaterThan(-1);
     expect(end, "no e2e-serial job after it").toBeGreaterThan(start);
     // The JOB-level env: four spaces in, as opposed to a service's or a step's.
-    const env = /\n {4}env:\n((?: {6}.*\n|\s*\n)*)/.exec(yml.slice(start, end))?.[1] ?? "";
+    const env = /\n {4}env:(?: &e2e_env)?\n((?: {6}.*\n|\s*\n)*)/.exec(yml.slice(start, end))?.[1] ?? "";
     return /^ {6}SITEMAP_REVALIDATE_SECONDS: *"?([^"\s]*)"?\s*$/m.exec(env)?.[1];
   }
 
@@ -1580,7 +1583,7 @@ describe("player-stats-stale-version.spec.ts's ISR window", () => {
     expect(start, "no e2e-parallel job").toBeGreaterThan(-1);
     expect(end, "no e2e-serial job after it").toBeGreaterThan(start);
     // The JOB-level env: four spaces in, as opposed to a service's or a step's.
-    const env = /\n {4}env:\n((?: {6}.*\n|\s*\n)*)/.exec(yml.slice(start, end))?.[1] ?? "";
+    const env = /\n {4}env:(?: &e2e_env)?\n((?: {6}.*\n|\s*\n)*)/.exec(yml.slice(start, end))?.[1] ?? "";
     return /^ {6}PLAYER_CARD_REVALIDATE_SECONDS: *"?([^"\s]*)"?\s*$/m.exec(env)?.[1];
   }
 
@@ -2251,7 +2254,7 @@ describe("the online-chess fixture servers' wiring", () => {
   }
   /** A job's JOB-level env: four spaces in, as opposed to a service's or a step's. */
   function jobEnv(body: string): Map<string, string> {
-    const env = /\n {4}env:\n((?: {6}.*\n|\s*\n)*)/.exec(body)?.[1] ?? "";
+    const env = /\n {4}env:(?: &e2e_env)?\n((?: {6}.*\n|\s*\n)*)/.exec(body)?.[1] ?? "";
     return new Map([...env.matchAll(/^ {6}([A-Z0-9_]+): *"?([^"\s]*)"?\s*$/gm)].map((m) => [m[1]!, m[2]!]));
   }
 
@@ -2339,7 +2342,7 @@ describe("the online-chess fixture servers' wiring", () => {
     expect(load, "the harness's report records the passes that saw an open window").toMatch(/windowsOpenPasses: sweepPasses\.filter\(\(s\) => s\.report\.windowsOpen === 1\)\.length/);
     // The two legs that run no chess walkthrough do not carry it: the deferral stays ON for them, as in production.
     let checked = 0;
-    for (const [name, next] of [["e2e-serial", "e2e-mobile"], ["e2e-mobile", null]] as const) {
+    for (const [name, next] of [["e2e-serial", "e2e-mobile"], ["e2e-mobile", "e2e-specs"]] as const) {
       expect(jobEnv(job(name, next)).has("EXTERNAL_PLAY_WINDOW_DEFER"), `${name} leaves the deferral on`).toBe(false);
       checked++;
     }
@@ -2367,7 +2370,7 @@ describe("the online-chess fixture servers' wiring", () => {
     }
     expect(checked, "flags checked").toBe(2);
     let legs = 0;
-    for (const [name, next] of [["e2e-serial", "e2e-mobile"], ["e2e-mobile", null]] as const) {
+    for (const [name, next] of [["e2e-serial", "e2e-mobile"], ["e2e-mobile", "e2e-specs"]] as const) {
       for (const k of FLAGS) expect(jobEnv(job(name, next)).has(k), `${name} leaves ${k} off`).toBe(false);
       legs++;
     }
@@ -2410,7 +2413,7 @@ describe("the online-chess fixture servers' wiring", () => {
     expect(runbook, "the var table names COURT_MIN_APP_VERSION").toMatch(/^\| `COURT_MIN_APP_VERSION=/m);
     // e2e.yml: the three legs that start a server for the online specs all set the override (e2e-parallel also the build floor).
     let on = 0;
-    for (const [name, next] of [["e2e-parallel", "e2e-serial"], ["e2e-serial", "e2e-mobile"], ["e2e-mobile", null]] as const) {
+    for (const [name, next] of [["e2e-parallel", "e2e-serial"], ["e2e-serial", "e2e-mobile"], ["e2e-mobile", "e2e-specs"]] as const) {
       expect(job(name, next), `${name} starts its server with ONLINE_CHESS_ALWAYS`).toMatch(/^\s+ONLINE_CHESS_ALWAYS: "1"\s*$/m);
       on++;
     }
@@ -2424,7 +2427,7 @@ describe("the online-chess fixture servers' wiring", () => {
   // is the configuration mobile.spec.ts's match-room block is run under.
   it("e2e-serial and e2e-mobile point LICHESS_BASE_URL at the fixture's port too, and leave video unconfigured", () => {
     let checked = 0;
-    for (const [name, next] of [["e2e-serial", "e2e-mobile"], ["e2e-mobile", null]] as const) {
+    for (const [name, next] of [["e2e-serial", "e2e-mobile"], ["e2e-mobile", "e2e-specs"]] as const) {
       const env = jobEnv(job(name, next));
       expect(env.get("LICHESS_BASE_URL"), `${name}'s job-level env: LICHESS_BASE_URL`).toBe(LICHESS_FIXTURE_URL);
       for (const k of Object.keys(REALTIMEKIT_FIXTURE_ENV)) expect(env.has(k), `${name}: ${k} would configure video`).toBe(false);
@@ -2710,5 +2713,104 @@ describe("e2e-seazn: the one LIVE-on job runs its two files, and proves they RAN
       timeouts[0]! * 60_000,
       `${retries! + 1} attempts × (${WALK_MS} ms walk + ${CASE_13_MS} ms case 13) + ${SETUP_ALLOWANCE_MS} ms setup = ${needMs} ms must fit the ${timeouts[0]}-minute job, or it cancels the retry and loses its trace`,
     ).toBeGreaterThanOrEqual(needMs);
+  });
+});
+
+// 2026-12-01. e2e.yml's specs-only dispatch: `specs` runs ONLY the named files on ONE Linux leg (the e2e-specs job, which is
+// e2e-parallel's services, env and steps by YAML alias), and every other job is skipped. Three things must hold or it is a
+// seam nothing drives: the empty input leaves the four full jobs running (their guard is true on a push, where `inputs` is
+// empty), the job really is e2e-parallel's and not a copy that drifts, and the guards that stop a typo reading as a green
+// run of nothing are IN the shared steps, in order, ahead of the build. The script itself is
+// scripts/__tests__/e2e-specs-check.test.ts's.
+describe("e2e.yml's specs-only dispatch (the `specs` input and the e2e-specs job)", () => {
+  const raw = () => readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8");
+  const strip = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => line.replace(/(^|\s)#.*$/, ""))
+      .join("\n");
+  const jobIdsOf = (yml: string) => [...yml.slice(yml.indexOf("\njobs:\n")).matchAll(/\n {2}([a-z][\w-]*):\n/g)].map((m) => m[1]!);
+  const jobText = (yml: string, id: string): string => {
+    const start = yml.indexOf(`\n  ${id}:\n`);
+    expect(start, `no ${id} job`).toBeGreaterThan(-1);
+    const rest = yml.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 2);
+  };
+
+  it("takes `specs` (a string, empty by default) and a `project` that is one of the config's real projects, parallel by default", async () => {
+    const yml = strip(raw());
+    const inputs = yml.slice(yml.indexOf("\n    inputs:\n"), yml.indexOf("\nconcurrency:\n"));
+    expect(inputs).toMatch(/\n {6}specs:\n(?: {8}.*\n)*? {8}type: string\n(?: {8}.*\n)*? {8}default: ""\n/);
+    const project = /\n {6}project:\n((?: {8}.*\n| {10}.*\n)+)/.exec(inputs)?.[1] ?? "";
+    expect(project, "project is a choice, not free text (it is interpolated into a shell line)").toMatch(/ {8}type: choice\n/);
+    expect(project).toMatch(/ {8}default: parallel\n/);
+    const options = [...project.matchAll(/\n? {10}- (\S+)\n/g)].map((m) => m[1]!);
+    expect(options.length, "anti-vacuity: project options read").toBeGreaterThan(5);
+    const known = (await configFor(undefined)).projects.map((p) => p.name ?? "");
+    expect(options.filter((o) => !known.includes(o)), "every option is a project playwright.config.ts declares").toEqual([]);
+    expect(options).toContain("parallel");
+  });
+
+  it("skips every full job when `specs` is set and runs only e2e-specs then, so an empty input changes nothing", () => {
+    const yml = strip(raw());
+    const ids = jobIdsOf(yml);
+    const full = ids.filter((id) => id !== "e2e-specs");
+    expect(full.length, "anti-vacuity: the full jobs").toBe(4);
+    for (const id of full) {
+      expect(jobText(yml, id), `${id} must be skipped by a specs-only dispatch`).toMatch(/\n {4}if: \$\{\{ !inputs\.specs \}\}\n/);
+    }
+    expect(jobText(yml, "e2e-specs")).toMatch(/\n {4}if: \$\{\{ !!inputs\.specs \}\}\n/);
+    // A specs run is its own concurrency group: dispatching one never cancels the full run on the same ref.
+    expect(yml).toMatch(/\n {2}group: e2e\$\{\{ inputs\.specs && '-specs' \|\| '' \}\}-\$\{\{ inputs\.pr \|\| github\.ref \}\}\n/);
+  });
+
+  it("is e2e-parallel's own services, env and steps by alias, declared before use, with one leg and positional files", () => {
+    const yml = strip(raw());
+    const parallel = jobText(yml, "e2e-parallel");
+    const specs = jobText(yml, "e2e-specs");
+    expect(yml.indexOf("\n  e2e-specs:\n"), "an alias must come after its anchor").toBeGreaterThan(yml.indexOf("\n  e2e-parallel:\n"));
+    for (const [key, anchor] of [["services", "e2e_services"], ["env", "e2e_env"], ["steps", "e2e_steps"]] as const) {
+      expect(parallel.split(`\n    ${key}: &${anchor}\n`).length, `e2e-parallel declares &${anchor} once`).toBe(2);
+      expect(specs, `e2e-specs aliases ${key}`).toContain(`\n    ${key}: *${anchor}\n`);
+    }
+    // Nothing else of its own: a steps list or env block here would shadow the alias and drift.
+    expect(specs.match(/\n {4}(?:services|env|steps):/g)?.length, "services, env and steps are each one alias line").toBe(3);
+    expect(specs.match(/\n {10}- group: /g)?.length, "exactly one leg").toBe(1);
+    // The files are positional args after the project's worker flag. `-g` is a filename sweep wearing a costume (AGENTS.md
+    // class 21), and no job may pass one.
+    expect(specs).toMatch(/\n {12}args: ".*\$\{\{ inputs\.specs \}\}"\n/);
+    expect(specs).toMatch(/\n {12}slug: specs\n/);
+    expect(yml, "no Playwright step may filter by -g/--grep").not.toMatch(/playwright test[^\n]*(?:\s-g\b|--grep)/);
+  });
+
+  it("guards the run in the shared steps, in order: files before the install, the list before the build, the report after Playwright", () => {
+    const yml = strip(raw());
+    const parallel = jobText(yml, "e2e-parallel");
+    const steps = parallel.slice(parallel.indexOf("\n    steps: &e2e_steps\n")).split(/\n {6}- /).slice(1);
+    const at = (needle: string) => steps.findIndex((s) => s.includes(needle));
+    const files = at("Specs run — the named files must exist");
+    const list = at("Specs run — Playwright must select a test from every named file");
+    const report = at("Specs run — every named file must have RUN a test");
+    const install = at("pnpm install --frozen-lockfile");
+    const build = at("name: Build (production)");
+    const play = at("name: Run Playwright e2e");
+    expect([files, list, report, install, build, play].every((i) => i >= 0), "every step is found").toBe(true);
+    expect(files, "the files check is before the install").toBeLessThan(install);
+    expect(install).toBeLessThan(list);
+    expect(list, "the list check is before the build").toBeLessThan(build);
+    expect(report, "the report check is after the Playwright step").toBeGreaterThan(play);
+    // Every one of them keys on the specs leg, so no leg of e2e-parallel runs one, and reads the input through env, not a shell line.
+    for (const i of [files, list, report]) {
+      expect(steps[i], "runs only on the specs leg").toMatch(/\bmatrix\.slug == 'specs'/);
+      expect(steps[i], "reads the input through env").toMatch(/\n {10}SPECS: \$\{\{ inputs\.specs \}\}\n/);
+      expect(steps[i], "never interpolates the input into a shell line").not.toMatch(/run:[^\n]*\$\{\{ inputs\.specs/);
+    }
+    expect(steps[list], "the list is the SAME selection the run makes: same project, args and slices").toMatch(
+      /--list --reporter=json --project=\$\{\{ matrix\.project \}\} \$\{\{ matrix\.args \}\}/,
+    );
+    expect(steps[list]).toContain("E2E_PARALLEL_SLICE: ${{ matrix.slice }}");
+    expect(steps[list]).toContain("E2E_WALKTHROUGH_SLICE: ${{ matrix.walkthrough_slice }}");
+    expect(steps[play]).toContain("run: npx playwright test --project=${{ matrix.project }} ${{ matrix.args }}\n");
   });
 });

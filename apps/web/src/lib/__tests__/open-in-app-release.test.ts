@@ -81,7 +81,7 @@ describe("the release hold-back", () => {
     expect(playwrightJobs.length).toBeGreaterThan(0);
     let checked = 0;
     for (const job of playwrightJobs) {
-      const envAt = job.body.findIndex((l) => l === "    env:");
+      const envAt = job.body.findIndex((l) => l === "    env:" || l === "    env: &e2e_env");
       expect(envAt, `${job.name}: a job-level env block`).toBeGreaterThanOrEqual(0);
       const env: string[] = [];
       for (const l of job.body.slice(envAt + 1)) {

@@ -4,7 +4,10 @@ name: E2E
 # Runs automatically on push to main ONLY (2026-08-26) — a PR sitting on a
 # feature branch gets no e2e signal until it merges. workflow_dispatch is the
 # escape hatch for a feature branch that needs a run before then; its `pr`
-# input lets you target a specific PR number instead of main.
+# input lets you target a specific PR number instead of main. Its `specs` input
+# (2026-12-01) runs ONLY the named files on one Linux leg instead of the whole
+# thing, to prove a fix in minutes; see the `specs` input and the e2e-specs job
+# at the end of this file. It is not a sweep and never replaces a full run.
 #
 # Split into independent jobs — e2e-parallel / e2e-serial / e2e-mobile (and
 # e2e-seazn, below) — instead of one job chaining `playwright test --project=X && ... && ...`.
@@ -171,9 +174,42 @@ on:
         required: false
         type: boolean
         default: false
+      # Specs-only run (owner, 2026-12-01): prove ONE fix on Linux in minutes instead of waiting out the ~23-job run. With
+      # `specs` set, ONLY the e2e-specs job runs (the same DB, build, server and env as an e2e-parallel leg, one leg) and
+      # every other job is skipped by its `if:`. Empty (the default, and always on a `push`): e2e-specs is skipped and the
+      # four jobs above it run exactly as before. Files are space-separated paths relative to apps/web, passed to Playwright
+      # as POSITIONAL args, never `-g` (AGENTS.md class 21), and `scripts/e2e-specs-check.mjs` refuses a missing file, a
+      # flag or glob, a project that selects none of them, and a run in which a named file ran no test. A specs run is not a
+      # sweep and never replaces the full run before a merge: it is one leg of one project. Read the e2e-specs job's comment.
+      specs:
+        description: "ONLY these spec files, one Linux leg (space-separated, relative to apps/web, e.g. e2e/overlay-gallery.spec.ts)"
+        required: false
+        type: string
+        default: ""
+      # The Playwright project a specs-only run uses (ignored when `specs` is empty). `parallel` is the default and what most
+      # specs live in; a spec under e2e/mobile/ needs a width project (it runs at that ONE width only), e2e/walkthrough/ needs
+      # `walkthrough`, and the serial specs need `serial`. A name the file does not belong to fails the run (no test selected).
+      project:
+        description: "Playwright project for a specs-only run (parallel; serial; walkthrough; or one width for e2e/mobile/ specs)"
+        required: false
+        type: choice
+        default: parallel
+        options:
+          - parallel
+          - serial
+          - walkthrough
+          - mobile-se
+          - mobile-14
+          - mobile-320
+          - mobile-360
+          - mobile-430
+          - tablet-768
+          - tablet-834
 
 concurrency:
-  group: e2e-${{ inputs.pr || github.ref }}
+  # A specs-only run is its own group, so dispatching one never cancels a full run in flight on the same ref (and the
+  # other way round). With `specs` empty the added part is the empty string and the group is `e2e-<pr or ref>`, as before.
+  group: e2e${{ inputs.specs && '-specs' || '' }}-${{ inputs.pr || github.ref }}
   cancel-in-progress: true
 
 # Least privilege for GITHUB_TOKEN (CodeQL actions/missing-workflow-permissions).
@@ -196,6 +232,8 @@ jobs:
   # ---------------------------------------------------------------------
   e2e-parallel:
     name: Playwright e2e — ${{ matrix.group }} (Postgres container)
+    # Skipped whole by a specs-only dispatch (see the `specs` input); true on every push and on a dispatch with no specs.
+    if: ${{ !inputs.specs }}
     runs-on: ${{ vars.E2E_RUNNER || 'ubuntu-latest' }}
     # No job here had a timeout, so GitHub's 360-minute default applied. Over
     # the 100 runs to 2026-08-19, 15 e2e jobs ran past 30 minutes and burned
@@ -805,7 +843,10 @@ jobs:
             walkthrough_slice: sponsor
             args: --workers=3
 
-    services:
+    # `&e2e_services`, `&e2e_env` and `&e2e_steps` below are YAML anchors (supported by Actions since 2025-09-18): the
+    # e2e-specs job at the end of this file aliases all three, so a specs-only run is THIS job's database, env and steps
+    # on one leg, with nothing copied that could drift. An edit here edits both; read that job's comment first.
+    services: &e2e_services
       postgres:
         image: postgres:17
         env:
@@ -823,7 +864,7 @@ jobs:
       # (lib/rate-limit.ts), so the suite's magic-link logins can't trip the
       # fail-closed 5-per-5-min email budget.
 
-    env:
+    env: &e2e_env
       # Superuser connection so the app can `set role app_user` (RLS). Local =>
       # no SSL. Port 5432 keeps prepared statements on (not the Supabase pooler).
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -1000,7 +1041,7 @@ jobs:
       EXTERNAL_PLAY_PREMINT: "1"
       EXTERNAL_PLAY_PRESENCE_PROOF: "1"
 
-    steps:
+    steps: &e2e_steps
       - uses: actions/checkout@v5
         with:
           # Manual runs can target a PR by number; otherwise the pushed ref.
@@ -1014,9 +1055,34 @@ jobs:
           cache: pnpm
           registry-url: https://npm.pkg.github.com
           scope: '@seazn-club'
+
+      # The three `Specs run` steps (here, after the install, and after the Playwright step) exist for the e2e-specs job,
+      # which aliases this whole list; on every leg of THIS job `matrix.slug == 'specs'` is false and they are skipped.
+      # They come first so a typo costs seconds, not the ~5 minutes of build: a named file must exist, then Playwright's own
+      # list must select a test from every one of them. `inputs.specs` reaches the script through `env`, never interpolated
+      # into a shell line.
+      - name: Specs run — the named files must exist
+        if: matrix.slug == 'specs'
+        run: node scripts/e2e-specs-check.mjs files
+        env:
+          SPECS: ${{ inputs.specs }}
+
       - run: pnpm install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
+
+      # `--list` exits 1 and prints no report when the project selects none of the files (a width-only spec under
+      # `parallel`, say); that is the failure, and the check below says it in words, so the exit code is not fatal here.
+      - name: Specs run — Playwright must select a test from every named file
+        if: matrix.slug == 'specs'
+        run: |
+          npx playwright test --list --reporter=json --project=${{ matrix.project }} ${{ matrix.args }} > "$RUNNER_TEMP/specs-list.json" || echo "playwright --list exited $?"
+          node ../../scripts/e2e-specs-check.mjs list "$RUNNER_TEMP/specs-list.json"
+        working-directory: apps/web
+        env:
+          SPECS: ${{ inputs.specs }}
+          E2E_PARALLEL_SLICE: ${{ matrix.slice }}
+          E2E_WALKTHROUGH_SLICE: ${{ matrix.walkthrough_slice }}
 
       # Flyway CLI is downloaded by scripts/flyway.sh on first use; cache it
       # per pinned version so CI doesn't re-download every run.
@@ -1427,6 +1493,15 @@ jobs:
           COURT_AUTO_STOP_AFTER_RESULT_SECONDS: "10"
           AUTO_START_RETRY_SECONDS: "5"
 
+      # A specs-only run's proof that it proved something: every named file has a test in THIS run's report that was not
+      # skipped, and nothing but the named files (and the auth setup) was selected. `!cancelled()`, so a red Playwright
+      # step still prints the per-file table. Skipped on every leg of e2e-parallel (`matrix.slug` is never `specs` there).
+      - name: Specs run — every named file must have RUN a test
+        if: ${{ !cancelled() && matrix.slug == 'specs' }}
+        run: node scripts/e2e-specs-check.mjs report apps/web/playwright-report/results.json
+        env:
+          SPECS: ${{ inputs.specs }}
+
       # Distinct from "Connect walkthrough not configured" above: that one
       # keys on STRIPE_CONNECT_TEST_ACCOUNT and covers the REGISTRATION money
       # path (settings-sponsor-monetize.spec.ts). This one covers the Event
@@ -1739,6 +1814,8 @@ jobs:
   # ---------------------------------------------------------------------
   e2e-serial:
     name: Playwright e2e — serial (Postgres container)
+    # Skipped whole by a specs-only dispatch (see the `specs` input); true on every push and on a dispatch with no specs.
+    if: ${{ !inputs.specs }}
     runs-on: ${{ vars.E2E_RUNNER || 'ubuntu-latest' }}
     # See e2e-parallel's timeout note: no job here had one, so a hung
     # Playwright run burned GitHub's 360-minute default. p95 is ~7 minutes.
@@ -2111,6 +2188,8 @@ jobs:
   # ---------------------------------------------------------------------
   e2e-seazn:
     name: Playwright e2e — Seazn-hosted, LIVE on (Postgres container)
+    # Skipped whole by a specs-only dispatch (see the `specs` input); true on every push and on a dispatch with no specs.
+    if: ${{ !inputs.specs }}
     runs-on: ${{ vars.E2E_RUNNER || 'ubuntu-latest' }}
     # See e2e-parallel's timeout note: no job here had one, so a hung
     # Playwright run burned GitHub's 360-minute default. DERIVED, not picked:
@@ -2562,6 +2641,8 @@ jobs:
   # ---------------------------------------------------------------------
   e2e-mobile:
     name: Playwright e2e — ${{ matrix.group }} (Postgres container)
+    # Skipped whole by a specs-only dispatch (see the `specs` input); true on every push and on a dispatch with no specs.
+    if: ${{ !inputs.specs }}
     runs-on: ${{ vars.E2E_RUNNER || 'ubuntu-latest' }}
     # See e2e-parallel's timeout note: no job here had one, so a hung
     # Playwright run burned GitHub's 360-minute default. p95 is ~7 minutes.
@@ -3002,3 +3083,54 @@ jobs:
         run: |
           docker logs placement-e2e || true
           docker rm -f placement-e2e >/dev/null 2>&1 || true
+
+  # ---------------------------------------------------------------------
+  # SPECS-ONLY RUN (owner, 2026-12-01). Dispatch with `specs="e2e/a.spec.ts e2e/b.spec.ts"` (and `project=<name>` for a spec
+  # that is not in `parallel`) and ONLY those files run, on ONE Linux leg, in minutes instead of the full run's ~23 jobs.
+  # It exists to prove a fix on Linux that a Mac cannot reproduce; it is NOT a sweep and never replaces the full run before
+  # a merge (AGENTS.md).
+  #
+  # HOW. This job is e2e-parallel's database, env and steps, by YAML ANCHOR: `services`, `env` and `steps` below are aliases
+  # of the `&e2e_services` / `&e2e_env` / `&e2e_steps` that e2e-parallel declares, so there is nothing to keep in step by
+  # hand, and the build, the DB, the placement service, the server and the Playwright step are the ones a normal leg runs.
+  # Only the matrix leg is its own: one leg, slug `specs`, whose `args` are the files as POSITIONAL arguments (never `-g`:
+  # AGENTS.md class 21) behind the worker count the project wants (what the walkthrough legs and e2e-mobile use: 3 for
+  # walkthrough, 1 for serial and the widths; `parallel` keeps the config's CI default). The three `Specs run` steps in
+  # the shared list are the guards, and they run only here (`matrix.slug == 'specs'`).
+  #
+  # WHAT IS SKIPPED. Every other job carries `if: ${{ !inputs.specs }}` and this one `if: ${{ !!inputs.specs }}`: on a push
+  # `inputs` is empty, so `inputs.specs` is null, the four full jobs run exactly as before and this one is skipped; with
+  # `specs` set it is the reverse. The concurrency group at the top gives a specs run its own name, so it never cancels a
+  # full run in flight on the same ref.
+  #
+  # FAILS LOUDLY, at three points. Before the install: a name that is not `e2e/...spec.ts`, or not on disk at this
+  # checkout (for a PR dispatch, the PR's head). After the install and before the build: Playwright's own `--list` must
+  # select a test from EVERY named file and from no file that was not named, so a width-only spec under `parallel` (or the
+  # reverse) dies in about a minute. After the run: the report must hold a test from every named file that did not skip.
+  # `scripts/e2e-specs-check.mjs` is all three, and prints the per-file table into the run summary.
+  #
+  # NOT COVERED. A walkthrough spec here gets the walkthrough leg's real Stripe key and webhook forwarder (they key on
+  # `matrix.project`), but the whole file runs once, not a slice or a shard. e2e-seazn's two files need a LIVE-on server,
+  # which is a different job, and are not reachable from here.
+  # ---------------------------------------------------------------------
+  e2e-specs:
+    name: Playwright e2e — specs only (${{ matrix.project }}, Postgres container)
+    if: ${{ !!inputs.specs }}
+    runs-on: ${{ vars.E2E_RUNNER || 'ubuntu-latest' }}
+    # As e2e-parallel's: a cost guard against a hung job. A specs run is a handful of files, well inside it.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: specs
+            slug: specs
+            project: ${{ inputs.project }}
+            # Empty, as on every project that has no slice: the config then selects the whole project and the positional
+            # files narrow it.
+            slice: ""
+            walkthrough_slice: ""
+            args: "${{ inputs.project == 'walkthrough' && '--workers=3 ' || (inputs.project != 'parallel' && '--workers=1 ' || '') }}${{ inputs.specs }}"
+    services: *e2e_services
+    env: *e2e_env
+    steps: *e2e_steps
