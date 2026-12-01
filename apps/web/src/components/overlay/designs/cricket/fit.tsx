@@ -3,7 +3,9 @@
 // size, and past that it is one line with an ellipsis (CSS `text-overflow`). Nothing ever pushes the layout.
 //
 // The one stateful piece of the cricket design, so it is a CHILD the hookless top component renders (T1 review m1). It
-// measures after layout and again once the web fonts are ready (a promise, not a timer): no timer, no fetch, no log.
+// measures after layout, again once the web fonts are ready (a promise), and again whenever its box changes width
+// (a ResizeObserver — a neighbour's figures grow under an unchanged name, T6a review I4): events, never a timer; no fetch,
+// no log.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 /** The smallest a fitted text may be drawn, as a share of its normal size (Batch 3: "a floor of 75 %"). */
@@ -66,6 +68,8 @@ export function Fit({
     const el = ref.current;
     if (el === null) return;
     let live = true;
+    /** The box's width at the last fit: a resize that leaves it (our own scale never moves it) changes nothing. */
+    let fittedAt = -1;
     const apply = (scale: number) => {
       if (scale < 1) el.style.setProperty("--cx-fit", String(scale));
       else el.style.removeProperty("--cx-fit");
@@ -79,11 +83,18 @@ export function Fit({
           return { client: box.clientWidth, scroll: box.scrollWidth };
         }),
       );
+      fittedAt = el.clientWidth;
     };
     measure();
     void document.fonts?.ready.then(measure);
+    // T6a review I4: the box narrows under an unchanged name when a neighbour grows (a batter's figures, all innings).
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (el.clientWidth !== fittedAt) measure();
+    });
+    resized?.observe(el);
     return () => {
       live = false;
+      resized?.disconnect();
     };
   }, [children, target]);
   return (
