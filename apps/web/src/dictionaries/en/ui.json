@@ -7387,7 +7387,7 @@
   "stream.title": "Stream this match",
   "stream.button": "Stream",
   "stream.buttonLive": "Live",
-  "stream.line": "Put a live scorebug on your broadcast, then paste your stream link back here.",
+  "stream.line": "Put live score graphics on your broadcast, then paste your stream link back here.",
   "stream.tabs.label": "Streaming setup",
   "stream.tab.obs": "OBS overlay",
   "stream.tab.phone": "Phone",

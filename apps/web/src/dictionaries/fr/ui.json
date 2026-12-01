@@ -7387,7 +7387,7 @@
   "stream.title": "Diffuser ce match",
   "stream.button": "Diffuser",
   "stream.buttonLive": "En direct",
-  "stream.line": "Ajoutez un score en direct à votre diffusion, puis collez ici le lien de votre direct.",
+  "stream.line": "Ajoutez des graphiques de score en direct à votre diffusion, puis collez ici le lien de votre direct.",
   "stream.tabs.label": "Configuration de la diffusion",
   "stream.tab.obs": "Incrustation OBS",
   "stream.tab.phone": "Téléphone",

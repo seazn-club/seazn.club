@@ -521,6 +521,8 @@ describe("R2006 P3: the OBS tab's picker is built from the registry and opens on
     expect(off.find((el) => el.type === PhoneTab), "the phone container").toBeUndefined();
     // The OBS tab's own content, without a tap.
     expect(textAt(off, "stream-lead")).toBe(m("stream.line"));
+    // Not a "scorebug": cricket's design draws more than a score bug (R81 retired the word on the marketing pages too).
+    expect(m("stream.line")).toMatch(/score graphics/);
     expect(pickerOf(off), "the OBS tab's picker").toBeDefined();
     // The routes are not gated: a stream a phone already started keeps its way out.
     const probe = off.find((el) => el.type === PhoneStopProbe);

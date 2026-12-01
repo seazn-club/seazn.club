@@ -7387,7 +7387,7 @@
   "stream.title": "Emitir este partido",
   "stream.button": "Emitir",
   "stream.buttonLive": "En directo",
-  "stream.line": "Añade un marcador en directo a tu emisión y pega aquí el enlace de tu directo.",
+  "stream.line": "Añade gráficos de marcador en directo a tu emisión y pega aquí el enlace de tu directo.",
   "stream.tabs.label": "Configuración de la emisión",
   "stream.tab.obs": "Superposición OBS",
   "stream.tab.phone": "Teléfono",
