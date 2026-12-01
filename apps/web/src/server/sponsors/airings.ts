@@ -260,8 +260,14 @@ export function breakSizeByKind(modules: readonly DeclaresBreaks[]): ReadonlyMap
   return sizes;
 }
 /** The kinds a shipped sport declares MAJOR: an airing at one holds the major hold; any other (minor, a kind no sport
- *  declares, a scene's null) the minor hold — the shorter, so an estimate never claims airtime it may not have had. */
-const MAJOR_BREAK_KINDS: readonly string[] = [...breakSizeByKind(builtinModules)].filter(([, size]) => size === "major").map(([kind]) => kind);
+ *  declares, a scene's null) the minor hold — the shorter, so an estimate never claims airtime it may not have had.
+ *  Resolved on first use and kept, never at import (PR 1 whole-branch review M4): a bad engine bump (one kind declared with
+ *  two sizes) must fail the call that needs the table, with `breakSizeByKind`'s named error, not 500 every route and report
+ *  that merely imports this module. A failed resolution is not kept: the next call fails the same way. */
+let majorBreakKindsMemo: readonly string[] | null = null;
+function majorBreakKinds(): readonly string[] {
+  return (majorBreakKindsMemo ??= [...breakSizeByKind(builtinModules)].filter(([, size]) => size === "major").map(([kind]) => kind));
+}
 
 /** The holds a row is stamped with (V566), keyed by what decides them since per-sport overlay T4: a scene showing's
  *  SCENE_CAROUSEL_MS, a break card's by its break's declared SIZE (`SPONSOR_HOLD_MS_BY_SIZE`) — never its look, which
@@ -272,9 +278,9 @@ export const AIRING_HOLD_MS: Readonly<{ scene: number } & Record<BreakSize, numb
   major: SPONSOR_HOLD_MS_BY_SIZE.major,
 };
 
-/** A break kind's size for its hold: major only when a shipped sport declares it so, else minor (see MAJOR_BREAK_KINDS). */
+/** A break kind's size for its hold: major only when a shipped sport declares it so, else minor (see majorBreakKinds). */
 export const airingBreakSize = (breakKind: string | null): BreakSize =>
-  breakKind !== null && MAJOR_BREAK_KINDS.includes(breakKind) ? "major" : "minor";
+  breakKind !== null && majorBreakKinds().includes(breakKind) ? "major" : "minor";
 
 /** A new row's `hold_ms` (V566): the hold of the slot it fills, from the row's own facts — a scene showing's
  *  SCENE_CAROUSEL_MS, else its break kind's size's hold. */
@@ -297,7 +303,7 @@ export async function closeOpenAirings(tx: Tx, sessionId: string, sessionEndAt: 
     update sponsor_airings
        set ended_at = greatest(started_at, least(${sessionEndAt}::timestamptz, started_at + make_interval(secs => coalesce(hold_ms,
              case when source = 'scene' then ${AIRING_HOLD_MS.scene}::int
-                  when break_kind = any(${MAJOR_BREAK_KINDS as string[]}::text[]) then ${AIRING_HOLD_MS.major}::int
+                  when break_kind = any(${majorBreakKinds() as string[]}::text[]) then ${AIRING_HOLD_MS.major}::int
                   else ${AIRING_HOLD_MS.minor}::int end) / 1000.0))),
            ended_estimated = true, cut_short = true
      where session_id = ${sessionId} and ended_at is null
