@@ -95,9 +95,9 @@ export function CricketSponsor({ frame }: { frame: OverlayFrame }): ReactNode {
               {msg("overlay.sponsor.titleSponsor")}
             </small>
           ) : null}
-          {/* The title, silver and chip boxes are a FIXED width, where the browser's fractions decide the ellipsis, so FIT measures them
-              exactly (see `Fit`'s `exact`). The gold banner is sized by its name: its box IS its text, nothing to round. */}
-          <Fit className={`cx-sp-name-${look}`} testId="cricket-sponsor-name" exact={look !== "gold"}>
+          {/* FIT measures the fractional widths (`Fit`'s `exact`): the rounded `scrollWidth` lets a line up to a pixel over its box read as
+              fitting, and the browser then ellipsises its last letters with room left to shrink. */}
+          <Fit className={`cx-sp-name-${look}`} testId="cricket-sponsor-name" exact>
             {card.name}
           </Fit>
           {link !== null ? (

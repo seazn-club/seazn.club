@@ -1369,11 +1369,14 @@ test("T6b-11 scene cards paint on their own plate only — the video shows throu
 type SponsorCardT = ReturnType<Sponsors["fullCard"]>;
 type Tier = "title" | "gold" | "silver" | "partner";
 const TITLE_BANNER = { left: 0, width: 1920, bottom: 185, height: 180 };
-const LOOK_AT: readonly { look: Tier; size: "major" | "minor" }[] = [
-  { look: "title", size: "major" },
-  { look: "gold", size: "minor" },
-  { look: "silver", size: "minor" },
-  { look: "partner", size: "minor" },
+/** The tier of the card and the break's size, and the look §6.5 says it draws: a title card at a MINOR break takes the gold banner look
+ *  (the mock is silent there; the recorded decision), so the fifth row is the title tier drawn in the gold box. */
+const LOOK_AT: readonly { look: Tier; tier: Tier; size: "major" | "minor" }[] = [
+  { look: "title", tier: "title", size: "major" },
+  { look: "gold", tier: "title", size: "minor" },
+  { look: "gold", tier: "gold", size: "minor" },
+  { look: "silver", tier: "silver", size: "minor" },
+  { look: "partner", tier: "partner", size: "minor" },
 ];
 const sponsorFrame = (card: SponsorCardT, size: "major" | "minor", locale: string): OverlayFrame =>
   quiet(() => SP.sponsorOn(SP.sponsorLedger(), card, { msg: F.msgOf(locale), breakKind: SP.cricketBreakOf(size) }));
@@ -1450,16 +1453,16 @@ test("T6b-12 sponsor looks — 1920: each look in its measured box (title banner
   let monos = 0;
   let links = 0;
   const bad: string[] = [];
-  for (const { look, size } of LOOK_AT) {
+  for (const { look, tier, size } of LOOK_AT) {
     for (const locale of LOCALES) {
       const cards: [string, SponsorCardT][] = [
-        ["gallery card", full(look)],
-        ["no logo, no link", plain(look)],
-        ["stress name", SP.fullCard(look, { name: SP.KESTREL })],
-        ["80 characters", SP.fullCard(look, { name: SP.WITNESS_NAME })],
+        ["gallery card", full(tier)],
+        ["no logo, no link", plain(tier)],
+        ["stress name", SP.fullCard(tier, { name: SP.KESTREL })],
+        ["80 characters", SP.fullCard(tier, { name: SP.WITNESS_NAME })],
       ];
       for (const [what, card] of cards) {
-        const label = `${look} · ${what} · ${locale}`;
+        const label = `${tier} card at a ${size} break (${look} look) · ${what} · ${locale}`;
         const at =
           look === "title" ? { left: TITLE_BANNER.left, bottom: TITLE_BANNER.bottom, width: TITLE_BANNER.width } : look === "gold" ? { left: slots.banner.x, bottom: CANVAS_H - (slots.banner.y + slots.banner.height) } : look === "silver" ? { left: slots.lower_third.x, bottom: CANVAS_H - (slots.lower_third.y + slots.lower_third.height), width: slots.lower_third.width } : { left: slots.chip.x, bottom: CANVAS_H - (slots.chip.y + slots.chip.height), width: slots.chip.width };
         await checkCard(page, "T6b-12", label, sponsorFrame(card, size, locale), locale, "ovl-sponsor-slot", at, t);
@@ -1502,7 +1505,7 @@ test("T6b-12 sponsor looks — 1920: each look in its measured box (title banner
     }
   }
   report("T6b-12", `${looks} looks measured; ${kickers} kickers, ${logos} logos, ${monos} first letters, ${links} links`);
-  expect(looks, "anti-vacuity: four looks x four locales x four cards").toBe(4 * LOCALES.length * 4);
+  expect(looks, "anti-vacuity: five tier/break rows x four locales x four cards").toBe(LOOK_AT.length * LOCALES.length * 4);
   expect(kickers, "the title banner's kicker, in every locale and card").toBe(LOCALES.length * 4);
   expect(logos + monos, "every look drew a face").toBe(looks);
   expect(links, "links where there was a code").toBeGreaterThan(0);
