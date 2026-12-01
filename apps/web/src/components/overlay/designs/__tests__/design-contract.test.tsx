@@ -11,7 +11,8 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../index";
 import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame, type SportDesign } from "../types";
-import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf, sponsorOnAir } from "./_frame";
+import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf } from "./_frame";
+import { idleOf, sampleFrameFor, sponsorFrameFor } from "./_samples";
 import { OVERLAY_SCENES } from "../../overlay-scenes";
 import { phaseForScene, sceneFor } from "../../overlay-scene";
 
@@ -24,7 +25,13 @@ function isPermutation(order: readonly string[], of: readonly string[]): boolean
   return seen.size === of.length && of.every((k) => seen.has(k));
 }
 
-const CSS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../app/globals.css"), "utf8");
+const GLOBALS = join(dirname(fileURLToPath(import.meta.url)), "../../../../app/globals.css");
+const CSS = readFileSync(GLOBALS, "utf8");
+/** globals.css and every local sheet it `@import`s (each design's own, T6b Step 5): the CSS a page actually gets. */
+const STYLESHEETS = [
+  CSS,
+  ...[...CSS.matchAll(/^@import\s+["'](\.[^"']+)["']\s*;/gm)].map((m) => readFileSync(join(dirname(GLOBALS), m[1]!), "utf8")),
+].join("\n");
 
 const draw = (d: SportDesign, frame: OverlayFrame): string => renderToStaticMarkup(createElement(d.Component, { frame }));
 
@@ -76,20 +83,22 @@ describe("the design contract", () => {
 
   it("every design draws every SponsorStyle and every kind in its own draws, and draws contains moment, toss, over-card, sponsor", () => {
     expect(SPONSOR_STYLES.length, "PREMISE: the planner airs at least one style").toBeGreaterThan(0);
+    // T6b Step 5: each sample is a whole FRAME (`_samples.ts`: the cricket cards draw from the cricket face, a sponsor look
+    // only a card the plan holds), and "draws something" is its markup against the SAME frame with nothing on air.
     let checked = 0;
     for (const d of DESIGNS) {
       for (const k of ["moment", "toss", "over-card", "sponsor"] as const) expect(d.draws, `${d.id}: draws ${k}`).toContain(k);
-      const idle = draw(d, frameOf());
       for (const kind of d.draws) {
         if (kind === "sponsor") continue;
-        const item = ON_AIR_SAMPLES[kind];
-        expect(item, `${d.id}: no on-air sample for "${kind}" — add one to _frame.ts`).toBeDefined();
-        expect(draw(d, frameOf({ onAir: item! })), `${d.id}: "${kind}" on air draws something`).not.toBe(idle);
+        const frame = sampleFrameFor(kind);
+        expect(frame, `${d.id}: no on-air sample for "${kind}" — add one to _frame.ts or _samples.ts`).toBeDefined();
+        expect(draw(d, frame!), `${d.id}: "${kind}" on air draws something`).not.toBe(draw(d, idleOf(frame!)));
         checked++;
       }
       for (const style of SPONSOR_STYLES) {
         expect(d.sponsorSlots[style], `${d.id}: declares a ${style} slot`).toBeDefined();
-        expect(draw(d, frameOf({ onAir: sponsorOnAir(style) })), `${d.id}: a ${style} sponsor draws something`).not.toBe(idle);
+        const frame = sponsorFrameFor(style);
+        expect(draw(d, frame), `${d.id}: a ${style} sponsor draws something`).not.toBe(draw(d, idleOf(frame)));
         checked++;
       }
     }
@@ -101,13 +110,14 @@ describe("the design contract", () => {
   it("no design emits <a>, <audio>, <video>, <iframe> or an on* navigation", () => {
     let checked = 0;
     for (const d of DESIGNS) {
-      const items: (OnAirItem | null)[] = [
-        null,
-        ...d.draws.filter((k) => k !== "sponsor").map((k) => ON_AIR_SAMPLES[k] ?? null),
-        ...SPONSOR_STYLES.map(sponsorOnAir),
+      const samples: OverlayFrame[] = [
+        frameOf(),
+        ...d.draws.filter((k) => k !== "sponsor").flatMap((k) => sampleFrameFor(k) ?? []),
+        ...SPONSOR_STYLES.map(sponsorFrameFor),
       ];
-      for (const onAir of items) {
-        const frame = frameOf({ onAir, scene: { scene: null, card: "upcoming" } });
+      for (const sample of samples) {
+        const onAir: OnAirItem | null = sample.onAir;
+        const frame: OverlayFrame = { ...sample, scene: { scene: null, card: "upcoming" } };
         const html = draw(d, frame);
         expect(html, `${d.id} ${onAir?.kind ?? "idle"}`).not.toMatch(/<(a|audio|video|iframe)[\s>]/i);
         for (const el of elementsOf(d.Component({ frame }))) {
@@ -120,21 +130,28 @@ describe("the design contract", () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it("every slab and moment-slot modifier a design draws is one the stylesheet defines (no unstyled slab)", () => {
+  // T6b Step 5: a design's moment is not always the bug's slab — cricket draws its own banner (`cx-event--<look>`), styled
+  // by its own sheet, which reaches the page through `globals.css`'s `@import` (`import-boundary.test.ts`). So every
+  // modifier class (`block--modifier`) a design's moment draws must be defined in the app's stylesheets: globals.css and
+  // every sheet it imports. The legacy bug keeps its own floor: a placed slab AND its slot.
+  it("every modifier class a design's moment draws is one the app's stylesheets define (no unstyled moment)", () => {
     const moment = ON_AIR_SAMPLES.moment;
     expect(moment, "PREMISE: a moment sample").toBeDefined();
     let checked = 0;
     for (const d of DESIGNS) {
       const html = draw(d, frameOf({ onAir: moment! }));
-      const mods = [...html.matchAll(/\b(ovl-slab|ovl-moment-slot)--([a-z-]+)/g)]
-        .map((m) => `${m[1]}--${m[2]}`)
-        .filter((c) => !/--(in|hold|out)$/.test(c));
-      expect(mods.length, `${d.id}: draws a placed slab and slot`).toBeGreaterThanOrEqual(2);
+      const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1]!.split(/\s+/));
+      const mods = [...new Set(classes.filter((c) => /^[a-z][a-z0-9-]*--[a-z0-9-]+$/.test(c) && !/--(in|hold|out)$/.test(c)))];
+      expect(mods.length, `${d.id}: its moment draws a modifier class`).toBeGreaterThanOrEqual(1);
+      if (d === LEGACY_BUG_DESIGN) {
+        expect(mods.filter((c) => /^(ovl-slab|ovl-moment-slot)--/.test(c)).length, `${d.id}: draws a placed slab and slot`).toBeGreaterThanOrEqual(2);
+      }
       for (const cls of mods) {
-        expect(CSS, `${d.id}: .${cls} is defined`).toMatch(new RegExp(`\\.${cls}\\s*\\{`));
+        expect(STYLESHEETS, `${d.id}: .${cls} is defined`).toMatch(new RegExp(`\\.${cls}[\\s,{:.]`));
         checked++;
       }
     }
+    console.log(`moment modifier classes checked: ${checked}`);
     expect(checked).toBeGreaterThan(0);
   });
 });

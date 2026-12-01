@@ -354,6 +354,11 @@
   letter-spacing: 16.5px;
   color: #f5f0e8;
 }
+/* A kind the moments table does not name (a rule the engine grows) airs on the plate's own colours — named here, so its
+   look is a declared one and not whatever the base rule happens to hold. */
+.cx-event--other .cx-ev-band {
+  background: #2c1a68;
+}
 .cx-event--four .cx-ev-band {
   background: #9ae600;
 }
