@@ -60,7 +60,13 @@ export type W4bScenarioKey = (typeof W4B_SCENARIO_KEYS)[number];
 export const W5A_SCENARIO_KEYS = ["W5A_R2", "W5A_R4C", "W5A_Q2", "W5A_P7", "W5A_C6A", "W5A_SURF", "W5A_F4", "W5A_C5"] as const;
 export type W5aScenarioKey = (typeof W5A_SCENARIO_KEYS)[number];
 
-export type ScenarioKey = "LIFECYCLE" | "M1" | "R4" | "F1" | "DENIED" | "PADPROOF" | "VOIDPROOF" | W2aScenarioKey | W2bScenarioKey | W2eScenarioKey | W4aScenarioKey | W4bScenarioKey | W5aScenarioKey;
+/** W6 app PR B (Task 12, T6-a): the opt-in single-match script - the double elimination row posted with its reset setting OFF ("single match", RB6-G1),
+ *  the variant row beside the template row's "reset if needed". Planned ONLY by `--set w1-driving --scenario W6B_SINGLE_MATCH`, as W2a's ... W5A's are;
+ *  w6b-single-match.ts holds it and w6b-cells.ts its rows. */
+export const W6B_SCENARIO_KEYS = ["W6B_SINGLE_MATCH"] as const;
+export type W6bScenarioKey = (typeof W6B_SCENARIO_KEYS)[number];
+
+export type ScenarioKey = "LIFECYCLE" | "M1" | "R4" | "F1" | "DENIED" | "PADPROOF" | "VOIDPROOF" | W2aScenarioKey | W2bScenarioKey | W2eScenarioKey | W4aScenarioKey | W4bScenarioKey | W5aScenarioKey | W6bScenarioKey;
 
 /** W2c Task 12 fix round 1 (R-T12-3): the scenarios whose premise is "a level knockout is HELD for the organiser"
  *  (BRACKET_SETTLE_LEVEL's level settle, WD-CASC's held line). Since Task 12 a new bracket stage plays its sport's

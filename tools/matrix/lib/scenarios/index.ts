@@ -11,6 +11,7 @@ import { w5aC6aScenarios } from "./c6a-correction-after-complete.ts";
 import { w5aSurfScenarios } from "./surfaces-table.ts";
 import { w5aF4Scenarios } from "./f4-unequal-pools.ts";
 import { w5aC5Scenarios } from "./c5-adjust-points.ts";
+import { w6bScenarios } from "./w6b-single-match.ts";
 import { q3Scenarios } from "./q3-third-place.ts";
 import { q4aScenarios } from "./q4a-joint-winners.ts";
 import { q5Scenarios } from "./q5-plate.ts";
@@ -22,4 +23,4 @@ import { w2aScenarios } from "./w2a-bracket-finish.ts";
 import { w2bScenarios } from "./w2b-forfeit-credit.ts";
 import { w2eScenarios } from "./w2e-deciding-paths.ts";
 
-export const SCENARIOS: Readonly<Record<ScenarioKey, Scenario>> = Object.freeze({ LIFECYCLE: lifecycle, M1: m1Walkover, R4: r4Withdrawal, F1: f1OddField, DENIED: denied, PADPROOF: padProof, VOIDPROOF: voidProof, ...w2aScenarios, ...w2bScenarios, ...w2eScenarios, ...w4aScenarios, ...q3Scenarios, ...q4aScenarios, ...q5Scenarios, ...w5aR2Scenarios, ...w5aR4cScenarios, ...w5aQ2Scenarios, ...w5aP7Scenarios, ...w5aC6aScenarios, ...w5aSurfScenarios, ...w5aF4Scenarios, ...w5aC5Scenarios } as Record<ScenarioKey, Scenario>);
+export const SCENARIOS: Readonly<Record<ScenarioKey, Scenario>> = Object.freeze({ LIFECYCLE: lifecycle, M1: m1Walkover, R4: r4Withdrawal, F1: f1OddField, DENIED: denied, PADPROOF: padProof, VOIDPROOF: voidProof, ...w2aScenarios, ...w2bScenarios, ...w2eScenarios, ...w4aScenarios, ...q3Scenarios, ...q4aScenarios, ...q5Scenarios, ...w5aR2Scenarios, ...w5aR4cScenarios, ...w5aQ2Scenarios, ...w5aP7Scenarios, ...w5aC6aScenarios, ...w5aSurfScenarios, ...w5aF4Scenarios, ...w5aC5Scenarios, ...w6bScenarios } as Record<ScenarioKey, Scenario>);
