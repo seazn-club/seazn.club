@@ -862,7 +862,7 @@
   "sponsors.overview.notesLabel": "À propos de ces chiffres",
   "sponsors.overview.clicksFootnote": "Les aperçus automatiques et les clics répétés en moins de 30 s sont exclus.",
   "sponsors.overview.airingsTerm": "Affichages et temps à l'écran",
-  "sponsors.overview.airingsFootnote": "Comptés sur les directs composés par Seazn. Une carte encore à l'écran compte comme affichée et ajoute son temps quand elle se termine.",
+  "sponsors.overview.airingsFootnote": "Comptés sur les directs composés par Seazn. Une carte encore à l'écran compte comme affichée, et son temps à l'écran jusqu'ici est déjà inclus.",
   "sponsors.overview.viewersFootnote": "Pas encore mesurées. Elles arrivent bientôt.",
   "sponsors.overview.deletedFootnote": "Un sponsor supprimé garde ses affichages. Ses clics ont été supprimés avec lui, d'où le tiret.",
   "sponsors.overview.notAvailable": "non disponible",

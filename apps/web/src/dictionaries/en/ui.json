@@ -862,7 +862,7 @@
   "sponsors.overview.notesLabel": "About these numbers",
   "sponsors.overview.clicksFootnote": "Automated previews and repeat taps within 30 s are excluded.",
   "sponsors.overview.airingsTerm": "Times shown and on screen",
-  "sponsors.overview.airingsFootnote": "Counted on streams Seazn composes. A card still on screen counts as shown and adds its time once it ends.",
+  "sponsors.overview.airingsFootnote": "Counted on streams Seazn composes. A card still on screen counts as shown, and its time on screen so far is included.",
   "sponsors.overview.viewersFootnote": "Not measured yet. They are coming soon.",
   "sponsors.overview.deletedFootnote": "A deleted sponsor keeps its airings. Its link clicks were removed with it, so they show a dash.",
   "sponsors.overview.notAvailable": "not available",

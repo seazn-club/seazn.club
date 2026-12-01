@@ -862,7 +862,7 @@
   "sponsors.overview.notesLabel": "Sobre estas cifras",
   "sponsors.overview.clicksFootnote": "Se excluyen las vistas previas automáticas y los toques repetidos en menos de 30 s.",
   "sponsors.overview.airingsTerm": "Veces mostrado y en pantalla",
-  "sponsors.overview.airingsFootnote": "Se cuentan en las retransmisiones que compone Seazn. Una tarjeta aún en pantalla cuenta como mostrada y suma su tiempo cuando termina.",
+  "sponsors.overview.airingsFootnote": "Se cuentan en las retransmisiones que compone Seazn. Una tarjeta aún en pantalla cuenta como mostrada, y su tiempo en pantalla hasta ahora ya está incluido.",
   "sponsors.overview.viewersFootnote": "Aún no se miden. Llegarán pronto.",
   "sponsors.overview.deletedFootnote": "Un patrocinador eliminado conserva sus apariciones. Sus clics se eliminaron con él, por eso aparece un guion.",
   "sponsors.overview.notAvailable": "no disponible",
