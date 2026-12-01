@@ -64,23 +64,62 @@ async function walkPage(page: Page) {
 test.describe("product pages: the working demo", () => {
   test("cricket: a tap moves the pad, the match page tile and the stream tile; undo puts all three back", async ({ page }) => {
     await visit(page, "/sports/cricket");
-    for (const id of ["chase-score", "chase-mc-score", "chase-stream-score"] as const) await expect(score(page, id)).toHaveText("27/2");
+    // The pad and the match page write the score "27/2"; the stream's strip draws it as the broadcast design does, "27-2".
+    const everywhere = async (runs: number, wkts: number) => {
+      for (const id of ["chase-score", "chase-mc-score"] as const) await expect(score(page, id)).toHaveText(`${runs}/${wkts}`);
+      await expect(score(page, "chase-stream-score")).toHaveText(`${runs}-${wkts}`);
+    };
+    await everywhere(27, 2);
     await expect(page.getByTestId("chase-need")).toContainText("22");
+    await expect(page.getByTestId("chase-stream-need")).toContainText("22");
 
     await tapKey(page, "4");
-    for (const id of ["chase-score", "chase-mc-score", "chase-stream-score"] as const) await expect(score(page, id)).toHaveText("31/2");
+    await everywhere(31, 2);
     await expect(page.getByTestId("chase-need")).toContainText("18");
+    await expect(page.getByTestId("chase-stream-need")).toContainText("18");
 
     await tapKey(page, "out");
     await expect(score(page, "chase-mc-score")).toHaveText("31/3");
     await tapKey(page, "wide");
-    await expect(score(page, "chase-stream-score")).toHaveText("32/3");
+    await expect(score(page, "chase-stream-score")).toHaveText("32-3");
 
     for (let i = 0; i < 3; i++) await page.getByTestId("chase-undo").click();
-    for (const id of ["chase-score", "chase-mc-score", "chase-stream-score"] as const) await expect(score(page, id)).toHaveText("27/2");
+    await everywhere(27, 2);
     // Nothing left to take back: a fourth press changes nothing.
     await page.getByTestId("chase-undo").click();
     await expect(score(page, "chase-score")).toHaveText("27/2");
+  });
+
+  // The strip's crease and bowler move with the pad as the real strip's do: a four goes to the facing batter and the bowler,
+  // a single crosses the batters, a wicket brings the next batter in. Worked by hand from the opening (14 (11) and 9 (7) at the
+  // crease, the bowler 0 for 1 after one ball of the over).
+  test("cricket: the strip's batters and bowler follow the pad", async ({ page }) => {
+    await visit(page, "/sports/cricket");
+    const batters = page.getByTestId("chase-batter");
+    const strikerRuns = () => batters.first().locator(".mkp-cx-sc b").innerText();
+    await expect(batters).toHaveCount(2);
+    await expect(batters.first()).toHaveAttribute("data-on-strike", "1");
+    await expect(batters.first().locator(".mkp-cx-sc")).toHaveText("14 (11)");
+    await expect(page.getByTestId("chase-figures")).toHaveText("0-1 (0.1)");
+
+    await tapKey(page, "4");
+    await expect.poll(strikerRuns).toBe("18");
+    await expect(page.getByTestId("chase-figures")).toHaveText("0-5 (0.2)");
+    await expect(page.getByTestId("chase-chip")).toHaveCount(2);
+
+    // a single: the batter who was not facing now is, and keeps his own 9
+    await tapKey(page, "1");
+    await expect.poll(strikerRuns).toBe("9");
+    await expect(batters.first()).toHaveAttribute("data-on-strike", "1");
+
+    // a wicket: the new batter comes in on nought, off no balls
+    await tapKey(page, "out");
+    await expect.poll(strikerRuns).toBe("0");
+    await expect(batters.first().locator(".mkp-cx-sc em")).toHaveText("(0)");
+
+    for (let i = 0; i < 3; i++) await page.getByTestId("chase-undo").click();
+    await expect.poll(strikerRuns).toBe("14");
+    await expect(page.getByTestId("chase-figures")).toHaveText("0-1 (0.1)");
   });
 
   for (const path of RALLY_PAGES) {
@@ -349,25 +388,45 @@ test.describe("product pages: the working demo", () => {
     await visit(page, "/sports/cricket");
     const moment = page.getByTestId("chase-moment");
     await expect(moment).toHaveCount(0);
-    for (const [key, kind, word] of [["6", "six", "SIX"], ["4", "four", "FOUR"], ["out", "out", "OUT"]] as const) {
+    const picture = page.getByTestId("chase-stream");
+    const out = page.getByTestId("chase-out");
+    await expect(out).toHaveCount(0);
+    for (const [key, kind, word] of [["6", "six", "SIX"], ["4", "four", "FOUR"], ["out", "out", "WICKET"]] as const) {
       await tapKey(page, key);
       await expect(moment).toHaveAttribute("data-moment", kind);
       await expect(moment).toHaveText(word);
     }
-    // An ordinary ball clears it; the demo opened one ball into the over, so two more legal balls finish it.
+    // The wicket brings the out panel: who went (the opening striker: 14 (11) at the start, a six and a four more, and the wicket ball
+    // faced, so 24 (14)), how, and by whom.
+    await expect(out).toContainText("Calloway");
+    await expect(out).toContainText("24 (14)");
+    await expect(out).toContainText("BOWLED");
+    await expect(out).toContainText("OUT");
+    // Banner and panel sit inside the picture, the banner on the strip and the panel above the banner.
+    const [m, v, plate, panel] = await Promise.all([moment.boundingBox(), picture.boundingBox(), page.getByTestId("chase-plate").boundingBox(), out.boundingBox()]);
+    expect(m!.x).toBeGreaterThanOrEqual(v!.x - 1);
+    expect(m!.x + m!.width).toBeLessThanOrEqual(v!.x + v!.width + 1);
+    expect(m!.y + m!.height, "the banner stands on the strip").toBeLessThanOrEqual(plate!.y + plate!.height + 1);
+    expect(panel!.y + panel!.height, "the out panel is above the banner").toBeLessThanOrEqual(m!.y + 1);
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(v!.x + v!.width + 1);
+    // An ordinary ball clears them; the demo opened one ball into the over, so two more legal balls finish it.
     await tapKey(page, "1");
     await expect(moment).toHaveCount(0);
+    await expect(out).toHaveCount(0);
+    const card = page.getByTestId("chase-over-card");
+    await expect(card).toHaveCount(0);
     await tapKey(page, "2");
-    await expect(moment).toHaveAttribute("data-moment", "over");
-    const score = await page.getByTestId("chase-stream-score").innerText();
-    await expect(page.getByTestId("chase-moment-over")).toContainText(score);
-    await expect(page.getByTestId("chase-moment-over")).toContainText("End of over 4");
-    // It sits inside the picture and clear of the score bar.
-    const [m, v, bar] = await Promise.all([moment.boundingBox(), page.getByTestId("chase-stream").boundingBox(), page.locator('[data-testid="chase-stream"] .mkp-ov').boundingBox()]);
-    expect(m!.x + m!.width).toBeLessThanOrEqual(v!.x + v!.width + 1);
-    expect(m!.y + m!.height).toBeLessThanOrEqual(bar!.y + 1);
+    await expect(card).toHaveAttribute("data-over", "4");
+    await expect(card).toContainText("END OF OVER");
+    await expect(card).toContainText("OVER 4");
+    // Every run in the over, worked by hand: the ball on the strip at the start (1), then 6, 4, 0 (the wicket), 1 and 2.
+    await expect(page.getByTestId("chase-over-runs")).toHaveText(String(1 + 6 + 4 + 0 + 1 + 2));
+    const [c, v2, plate2] = await Promise.all([card.boundingBox(), picture.boundingBox(), page.getByTestId("chase-plate").boundingBox()]);
+    expect(c!.x).toBeGreaterThanOrEqual(v2!.x - 1);
+    expect(c!.x + c!.width).toBeLessThanOrEqual(v2!.x + v2!.width + 1);
+    expect(c!.y + c!.height, "the card is clear of the score plate").toBeLessThanOrEqual(plate2!.y + 1);
     await page.getByTestId("chase-undo").click();
-    await expect(moment).toHaveCount(0);
+    await expect(card).toHaveCount(0);
   });
 
   test("cricket: finishing the chase updates the table, and the keys then stop changing the score", async ({ page }) => {
@@ -394,53 +453,120 @@ test.describe("product pages: the working demo", () => {
     const stream = page.getByTestId("chase-stream");
     await expect(page.getByTestId("chase-tile-table")).toHaveCount(0);
     await tapKey(page, "2");
-    await expect(score(page, "chase-stream-score")).toHaveText("29/2");
-    for (const [state, word] of [["recon", "Reconnecting"], ["final", "Final"], ["soon", "Starting soon"], ["live", "Live"]] as const) {
+    await expect(score(page, "chase-stream-score")).toHaveText("29-2");
+    // Each state's card is the cricket design's own, in the overlay's words; Live has none, and Starting soon empties the strip.
+    const scene = page.getByTestId("chase-scene");
+    await expect(scene).toHaveCount(0);
+    for (const [state, word, sceneKind, sceneText] of [
+      ["recon", "Reconnecting", "reconnecting", "Live score reconnecting"],
+      ["final", "Final", "ended", "Match not finished"],
+      ["soon", "Starting soon", "upcoming", "STARTS IN"],
+      ["live", "Live", null, null],
+    ] as const) {
       await page.getByTestId(`chase-seg-state-${state}`).click();
       await expect(stream).toHaveAttribute("data-stream-state", state);
       await expect(page.getByTestId("chase-stream-state")).toHaveText(word);
+      if (sceneKind === null) {
+        await expect(scene).toHaveCount(0);
+      } else {
+        await expect(scene).toHaveAttribute("data-scene", sceneKind);
+        await expect(scene).toContainText(sceneText!);
+      }
+      // Starting soon has no match to show yet: the strip is a shell. Every other state keeps the crease and the score.
+      await expect(page.getByTestId("chase-batter")).toHaveCount(state === "soon" ? 0 : 2);
+      await expect(page.getByTestId("chase-stream-score")).toHaveCount(state === "soon" ? 0 : 1);
     }
     // The score survived every switch.
-    await expect(score(page, "chase-stream-score")).toHaveText("29/2");
+    await expect(score(page, "chase-stream-score")).toHaveText("29-2");
   });
 
-  // PR 1 whole-branch review M6: the strip's font floors at 8px, so on a phone its one row was wider than the strip and the overs
-  // figure ("(3.1)") was cut at the tile's edge. Every box of the strip must lie inside it, in every state's word (the longest
-  // is "Reconnecting"), at the three narrowest phone widths — and the strip must stay inside the picture it is drawn on.
-  test("streaming: the score strip clips nothing on a phone, in every state (320, 360, 375)", async ({ page }) => {
+  // The stream tile is the cricket design at marketing scale, and its type floors out on a phone (the one-row strip of PR 1 review M6 cut the
+  // overs figure there). So at the three narrowest phone widths, in every state and in each moment the strip announces: every box of the
+  // strip, its plate, the scene cards, the banner and the cards lies inside the picture; no box that CAN clip (overflow hidden) clips text;
+  // and at phone width the cards that float over the picture stay clear of the two chips at its top and above the raised plate.
+  // Anti-vacuity: every case measures a minimum number of boxes and the loop counts its cases.
+  test("streaming: the cricket strip clips nothing on a phone, in every state and moment (320, 360, 375)", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await visit(page, "/product/streaming");
+    // [label, state, pad keys, boxes that must exist, a selector that must be on screen (or null)]
+    const CASES = [
+      ["live", "live", [], 12, null],
+      ["a six", "live", ["6"], 12, '[data-testid="chase-moment"]'],
+      ["a wicket", "live", ["out"], 13, '[data-testid="chase-out"]'],
+      ["the over ends", "live", ["2", "0", "0", "1", "2"], 14, '[data-testid="chase-over-card"]'],
+      ["starting soon", "soon", [], 4, '[data-scene="upcoming"]'],
+      ["reconnecting", "recon", [], 14, '[data-scene="reconnecting"]'],
+      ["final", "final", [], 14, '[data-scene="ended"]'],
+    ] as const;
     let checked = 0;
     for (const width of [320, 360, 375] as const) {
       await page.setViewportSize({ width, height: 800 });
-      for (const state of ["live", "recon", "soon", "final"] as const) {
+      for (const [label, state, keys, minBoxes, must] of CASES) {
+        for (const k of keys) await tapKey(page, k);
         await page.getByTestId(`chase-seg-state-${state}`).click();
         await expect(page.getByTestId("chase-stream")).toHaveAttribute("data-stream-state", state);
-        const { shown, out } = await page.evaluate(() => {
-          const vid = document.querySelector('[data-testid="chase-stream"]') as HTMLElement;
-          const strip = vid.querySelector(".mkp-ov") as HTMLElement;
-          const frame = vid.getBoundingClientRect();
-          const box = strip.getBoundingClientRect();
+        if (must !== null) await expect(page.locator(must)).toBeVisible();
+        const { shown, clippers, out } = await page.evaluate(() => {
+          const pic = document.querySelector('[data-testid="chase-stream"]') as HTMLElement;
+          const frame = pic.getBoundingClientRect();
           const out: string[] = [];
           let shown = 0;
-          const name = (el: Element) => el.className || el.tagName;
-          for (const el of strip.querySelectorAll<HTMLElement>(".mkp-ov-a, .mkp-ov-a > *, .mkp-ov-b")) {
+          let clippers = 0;
+          const tag = (el: Element) => el.getAttribute("data-testid") ?? (typeof el.className === "string" ? el.className : el.tagName);
+          const drawn = (el: Element) => {
             const r = el.getBoundingClientRect();
-            if (r.width === 0 && r.height === 0) continue; // display:none: not drawn, nothing to clip
+            return r.width > 0 || r.height > 0 ? r : null;
+          };
+          const within = (el: Element, box: DOMRect, what: string) => {
+            const r = drawn(el);
+            if (!r) return;
             shown++;
-            if (r.left < box.left - 0.5 || r.right > box.right + 0.5) out.push(`${name(el)} spans ${Math.round(r.left - box.left)}..${Math.round(r.right - box.left)} of a ${Math.round(box.width)}px strip`);
-            if (el.scrollWidth > el.clientWidth + 1) out.push(`${name(el)} holds ${el.scrollWidth}px in ${el.clientWidth}px`);
+            if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`${tag(el)} (${Math.round(r.left - box.left)}..${Math.round(r.right - box.left)}, ${Math.round(r.top - box.top)}..${Math.round(r.bottom - box.top)}) leaves ${what} (${Math.round(box.width)}x${Math.round(box.height)})`);
+          };
+          // everything the design draws stays inside the picture, and the picture itself holds nothing that leaves it
+          for (const el of pic.querySelectorAll(".mkp-cx-strip, .mkp-cx-plate, .mkp-cx-sn, .mkp-cx-event, .mkp-cx-out, .mkp-cx-card")) within(el, frame, "the picture");
+          // each panel holds its own parts
+          for (const panel of pic.querySelectorAll<HTMLElement>(".mkp-cx-bat, .mkp-cx-bowl, .mkp-cx-plate, .mkp-cx-sn, .mkp-cx-out, .mkp-cx-card")) {
+            const box = drawn(panel);
+            if (!box) continue;
+            for (const el of panel.querySelectorAll("*")) within(el, box, tag(panel));
           }
-          if (box.top < frame.top - 0.5 || box.bottom > frame.bottom + 0.5) out.push(`the strip (${Math.round(box.top - frame.top)}..${Math.round(box.bottom - frame.top)}) leaves the ${Math.round(frame.height)}px picture`);
-          return { shown, out };
+          // a box that can clip (overflow hidden) clips nothing: no ellipsis, no cut chip
+          for (const el of pic.querySelectorAll<HTMLElement>("*")) {
+            if (!drawn(el) || getComputedStyle(el).overflowX !== "hidden") continue;
+            clippers++;
+            if (el.scrollWidth > el.clientWidth + 1) out.push(`${tag(el)} holds ${el.scrollWidth}px in ${el.clientWidth}px`);
+          }
+          // the cards that float over the picture keep clear of the two chips at its top, and end above the raised plate
+          const chips = [...pic.querySelectorAll(".mkp-yt, .mkp-cx-badge")].map((c) => c.getBoundingClientRect());
+          const plate = pic.querySelector(".mkp-cx-plate")!.getBoundingClientRect();
+          for (const el of pic.querySelectorAll(".mkp-cx-sn, .mkp-cx-out, .mkp-cx-card")) {
+            const r = drawn(el);
+            if (!r) continue;
+            for (const c of chips) if (r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top) out.push(`${tag(el)} covers a chip at the top of the picture`);
+            if (r.bottom > plate.top + 0.5) out.push(`${tag(el)} reaches down into the score plate (${Math.round(r.bottom - plate.top)}px)`);
+          }
+          const band = pic.querySelector(".mkp-cx-event");
+          if (band) {
+            const b = band.getBoundingClientRect();
+            const bottom = pic.querySelector(".mkp-cx-out")?.getBoundingClientRect().bottom;
+            if (bottom !== undefined && bottom > b.top + 0.5) out.push("the out panel sits on the banner");
+            if (b.bottom > plate.top + 0.5) out.push("the banner reaches into the score plate");
+          }
+          return { shown, clippers, out };
         });
-        expect(out, `${width}px, ${state}: nothing in the strip is cut`).toEqual([]);
-        // Anti-vacuity: a drawn strip has its row, state, target and name (4), and all but "Starting soon" add the score, the overs and the need line (7).
-        expect(shown, `${width}px, ${state}: boxes measured`).toBeGreaterThanOrEqual(state === "soon" ? 4 : 7);
+        expect(out, `${width}px, ${label}: nothing is cut or covered`).toEqual([]);
+        expect(shown, `${width}px, ${label}: boxes measured`).toBeGreaterThanOrEqual(minBoxes);
+        // The strip's name and chip boxes clip (overflow hidden) and are all measured above; Starting soon draws none of them, only its
+        // scene card, whose boxes the `shown` floor already counts.
+        expect(clippers, `${width}px, ${label}: clipping boxes examined`).toBeGreaterThanOrEqual(state === "soon" ? 0 : 4);
         checked++;
+        // put the pad and the state back for the next case
+        for (let i = 0; i < keys.length; i++) await page.getByTestId("chase-undo").click();
+        await page.getByTestId("chase-seg-state-live").click();
       }
     }
-    expect(checked, "widths x states").toBe(12);
+    expect(checked, "widths x cases").toBe(3 * CASES.length);
   });
 
   test("a tap flashes the screens it changed, and never under reduced motion", async ({ browser }) => {
@@ -765,7 +891,8 @@ test.describe("product pages: layout", () => {
       ["/product/registration", 7, []],
     ] as const) {
       await page.goto(path);
-      for (const id of scores) await expect(page.getByTestId(id)).toHaveText("27/2");
+      // The pad writes "27/2"; the stream's strip draws the same score as the cricket design does, "27-2".
+      for (const id of scores) await expect(page.getByTestId(id)).toHaveText(id === "chase-stream-score" ? "27-2" : "27/2");
       await expect(page.locator("[data-section]")).toHaveCount(sections);
       await expect(page.locator(".mkp h2")).toHaveCount(sections - 2);
       // The questions are readable without script: the first is open, the rest are native disclosures.
