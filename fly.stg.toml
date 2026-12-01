@@ -45,8 +45,8 @@ primary_region = "lhr"
 
 [[vm]]
     cpu_kind = "shared"
-    cpus = 4
+    cpus = 2
     memory = "1gb"
     memory_mb = 1_024
     processes = [ "app" ]
-    size = "shared-cpu-4x"
+    size = "shared-cpu-2x"
