@@ -27,6 +27,7 @@
 // The DB suites need real Postgres; skipped without DATABASE_URL (CI runs them).
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
+import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import type { MatchDayBlocker, MatchDayCandidate } from "@/lib/match-day/types";
@@ -34,7 +35,7 @@ import { routes } from "@/lib/routes";
 import { CaptureMatchdayCandidates } from "@/server/api-v1/capture-schemas";
 import { patchCompetition } from "../competitions";
 import { archiveDivision, restoreDivision } from "../divisions";
-import { byOldestActivity, candidateBlockers, heldPeople } from "../match-day-blockers";
+import { byOldestActivity, candidateBlockers, courtBlockers, heldPeople } from "../match-day-blockers";
 import { callFixtureToCourt, previewCall, undoCall, whoIsBusy, type Hold } from "../match-day-call";
 import { getMatchDay, matchDayCandidates } from "../match-day";
 import { callForCode, candidatesForCode, previewCallForCode } from "../match-day-code-call";
@@ -59,6 +60,7 @@ vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex"));
 vi.stubEnv("OAUTH_BASE_URL", "https://md.test.seazn.club");
 
 const HAS_DB = !!process.env.DATABASE_URL;
+type Tx = postgres.TransactionSql;
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -761,6 +763,69 @@ describe.skipIf(!HAS_DB).each(ARCHIVED_MODES)("the lists leave an archived match
       await restoreDivision(day.auth, stuck.divisionId);
       expect(await listed()).toEqual({ candidate: every, court: every });
     }
+  });
+});
+
+/** The tenant transaction, with `during` committed on another connection just before the ONE statement that reads the held
+ *  matches' entrant names: a write in the READ COMMITTED gap between the held read and the names. `ran` counts how often. */
+function writingBeforeTheNames(tx: Tx, during: () => Promise<unknown>, ran: { count: number }): Tx {
+  return new Proxy(tx, {
+    apply(target, self, args: unknown[]) {
+      const [strings] = args;
+      const isStatement = Array.isArray(strings) && "raw" in strings;
+      if (!isStatement || !strings.join("?").includes("select id, display_name from entrants")) {
+        return Reflect.apply(target, self, args) as unknown;
+      }
+      return (async () => {
+        ran.count++;
+        await during();
+        return (await Reflect.apply(target, self, args)) as unknown;
+      })();
+    },
+  });
+}
+
+// One stale side must cost that one row, as a vanished match does, never the whole polled answer. An entrant's delete sets
+// its matches' side to null (`on delete set null`), so the match is still there and still holds, with a side the held read
+// named and the names read cannot find. The board's read hook (`__setBoardReadHookForTests`) fires inside `readBoard`, before
+// either list sends its first statement, so it cannot reach this gap: the transaction is wrapped instead.
+describe.skipIf(!HAS_DB).each(["candidate", "court"] as const)("an entrant deleted between two statements — the %s list", (list) => {
+  it("costs the one match that had it as a side: the other holder is still listed, and the next read lists both again", async () => {
+    const day = await seedDay();
+    const [ann, bob] = day.people;
+    const names = ["Ivo Ince", "Jo Judd", "Kai Kerr", "Lia Lowe", "Max Moss", "Nia Nash"];
+    const [ivo, jo, kai, lia, max, nia] = await Promise.all(names.map((n) => person(day.orgId, n)));
+    const courts = [day.courts.c1];
+    const live = await seedCompetition(day.auth, "Live Cup", [[ann!, ivo!], [jo!, kai!]], { courts });
+    const shrinking = await seedCompetition(day.auth, "Shrinking Cup", [[bob!, lia!], [max!, nia!]], { courts });
+    for (const other of [live, shrinking]) {
+      await place(day, other.fixtures[0]!.id, -60, day.courts.c1);
+      await setStatus(other.fixtures[0]!.id, "in_play");
+    }
+    const [p1, , p3] = day.comp.pairs;
+    const [waiting] = await heldRows([between(day.comp, p1!, p3!).id]);
+    const key = list === "court" ? day.courts.c1 : waiting!.id;
+    const read = (tx: Tx) => (list === "court" ? courtBlockers(tx, [day.courts.c1]) : candidateBlockers(tx, [waiting!]));
+    const sidesListed = (rows: readonly MatchDayBlocker[]) =>
+      rows.map((b) => `${b.competition_name}: ${[b.home, b.away].map((side) => side ?? "-").sort().join(" / ")}`).sort();
+    const before = await withTenant(day.orgId, read);
+    const whole = [`${live.name}: Ann & Ivo / Jo & Kai`, `${shrinking.name}: Bob & Lia / Max & Nia`].sort();
+    expect(sidesListed(before.get(key) ?? []), "premise: both holders listed, whole").toEqual(whole);
+
+    // The opponents of the pair that holds Bob leave, mid-read.
+    const leaving = shrinking.pairs.find((p) => p.name === "Max & Nia")!.id;
+    const ran = { count: 0 };
+    const during = await withTenant(day.orgId, (tx) =>
+      read(writingBeforeTheNames(tx, () => sql`delete from entrants where id = ${leaving}`, ran)),
+    );
+    expect(ran.count, "anti-vacuity: the delete ran inside the read, before the names statement").toBe(1);
+    expect(sidesListed(during.get(key) ?? [])).toEqual([`${live.name}: Ann & Ivo / Jo & Kai`]);
+
+    // The next poll reads the match as it now is: still holding, its other side open.
+    const after = await withTenant(day.orgId, read);
+    expect(sidesListed(after.get(key) ?? [])).toEqual(
+      [`${live.name}: Ann & Ivo / Jo & Kai`, `${shrinking.name}: - / Bob & Lia`].sort(),
+    );
   });
 });
 

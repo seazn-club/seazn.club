@@ -74,9 +74,12 @@ export function heldPeople(
 
 /** The held matches `held`, each as a blocker's row and its sides' names. Their facts, and each one's latest score event
  *  and call time, are ONE statement; the kick-offs of those in play with nothing scored are the shared kick-off reader's one
- *  (`kickoffsOf`). A match gone since the held read (READ COMMITTED: deleted in the gap) has no row and holds nothing. */
+ *  (`kickoffsOf`). A match gone since the held read, or with a side whose entrant is gone (READ COMMITTED: deleted in the
+ *  gap, which also nulls that side of its matches), has no row and holds nothing for this one answer. */
 async function readRows(tx: Tx, held: readonly HeldMatch[]): Promise<{ rows: Map<string, Row>; entrantName: (id: string) => string }> {
   const names = new Map<string, string>();
+  // Only ever asked for a side of a match that has a row (its own two, and what `heldPeople` takes from them), and those are
+  // all named: a deletion cannot reach this. It refuses a caller asking for some other id, never showing a blank name.
   const entrantName = (id: string): string => {
     const name = names.get(id);
     if (name === undefined) throw new Error(`match-day: held side ${id} has no entrants row`);
@@ -84,8 +87,9 @@ async function readRows(tx: Tx, held: readonly HeldMatch[]): Promise<{ rows: Map
   };
   const rows = new Map<string, Row>();
   if (held.length === 0) return { rows, entrantName };
-  // `scored_at`: a Start, and the taking back of a Start, are the kick-off's own business (`kickoffsOf`), not scoring —
-  // the desk's rule too ("kicking off is not recording"). Any other event, a score taken back included, is.
+  // `scored_at`: a Start, and the taking back of a Start, are the kick-off's own business (`kickoffsOf`), not scoring; any
+  // other event, a score taken back included, is. Not the competition desk's count, which leaves out `core.start` rows only
+  // (competition-desk.ts): there a Start taken back is still counted.
   const facts = await tx<
     {
       id: string; fixture_no: number; org_slug: string; competition_slug: string; competition_name: string;
@@ -119,7 +123,7 @@ async function readRows(tx: Tx, held: readonly HeldMatch[]): Promise<{ rows: Map
   const courtNames = await courtNamesById(tx);
   for (const h of held) {
     const f = factsOf.get(h.id);
-    if (f === undefined) continue;
+    if (f === undefined || sidesOf(h).some((e) => !names.has(e))) continue;
     const kind = h.rank === 0 ? "playing" : "called";
     rows.set(h.id, {
       fixture_id: h.id,

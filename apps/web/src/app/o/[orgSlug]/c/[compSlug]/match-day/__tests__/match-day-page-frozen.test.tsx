@@ -2,14 +2,15 @@
 // `getCompetition(…).frozen` — so a frozen competition's Match Day offers no Call and no Undo call and says why. The shell's half
 // (the fact reaching every panel) is match-day-ssr.test.tsx's "F1"; the server's refusal is match-day-call.test.ts's. This is the
 // seam between them: the page itself is rendered (an async server component, called directly), its reads mocked.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MatchDayView } from "@/lib/match-day/types";
+import type { MatchDayCourt, MatchDayView } from "@/lib/match-day/types";
 
 const h = vi.hoisted(() => ({
   frozen: false as boolean | undefined,
   canEdit: true,
   needs: [] as MatchDayView["needs_you"],
+  courts: [] as MatchDayView["courts"],
   /** What `listFrozenCompetitions` answers (a database read, so doubled here; its own suite holds it to the persisted set). */
   frozenRows: [] as { id: string; name: string; slug: string }[],
   frozenReadFails: false,
@@ -38,7 +39,7 @@ vi.mock("@/server/usecases/match-day", () => ({
     date: "2026-11-07",
     tz: "Europe/London",
     now: "2026-11-07T11:00:00.000Z",
-    courts: [],
+    courts: h.courts,
     playing_no_court: [],
     needs_you: h.needs,
     results_owed: 0,
@@ -275,6 +276,57 @@ describe("G5 — a viewer's Match Day payload has no Needs-you rows", () => {
     expect(html).toContain('data-testid="md-read-only"');
     // The rest of the view is untouched: only the rows are withheld.
     expect(shell.props.initial.competition_id).toBe("comp-1");
+  });
+
+  // Match Day blockers: the first paint is the other door to a court's blocker list (it names another competition's match), and
+  // it serialises the same way. The poll's route is blockers-by-role.test.ts's; this is the page's own strip.
+  describe("a court another competition has in use - its blocker list, on the first paint", () => {
+    const heldCourt = (): MatchDayCourt => ({
+      court_id: "court-1", court_name: "Court 1", venue_id: "hall-a", venue_name: "Hall A", sport_noun: "court",
+      state: "in_use_elsewhere", current: null, in_use_by: "Winter Open", free_since: null, queue: [], closure: null, stream_link: null,
+      in_use_blockers: [
+        {
+          fixture_id: "fx-stuck", competition_name: "Winter Open", division_name: "Stuck Division", fixture_no: 4, court_name: "Court 1",
+          path: "/o/riverside/c/winter-open/d/stuck-division/f/4", held: "playing",
+          activity: { kind: "started", at: "2026-10-01T09:00:00.000Z" }, home: "Zed Zane", away: "Yul Yates", people: [],
+        },
+      ],
+    });
+    /** Text only the blocker carries (never the court, whose `in_use_by` is every reader's). */
+    const ONLY_THE_BLOCKERS = ["fx-stuck", "Stuck Division", "/o/riverside/c/winter-open/d/stuck-division/f/4", "Zed Zane"];
+
+    beforeEach(() => {
+      h.needs = rows();
+      h.courts = [heldCourt()];
+    });
+    afterEach(() => {
+      h.courts = [];
+      h.needs = [];
+    });
+
+    it("an organiser's payload keeps the court's list and the desk's rows (so a strip that always empties cannot pass)", async () => {
+      expect(h.courts[0]!.in_use_blockers.length, "premise: the view read answers a list to keep").toBeGreaterThan(0);
+      const { props } = await shellOf();
+      expect(props.initial.courts.map((c) => c.in_use_blockers)).toEqual([heldCourt().in_use_blockers]);
+      expect(props.initial.needs_you).toEqual(h.needs);
+      for (const text of ONLY_THE_BLOCKERS) expect(JSON.stringify(props), text).toContain(text);
+    });
+
+    it("a viewer's payload has neither: both empty, nothing of the other match serialises, and the court still says who has it", async () => {
+      h.canEdit = false;
+      expect(h.courts[0]!.in_use_blockers.length, "premise: the view read answers a list to strip").toBeGreaterThan(0);
+      expect(h.needs.length, "premise: and rows to strip").toBeGreaterThan(0);
+      const { props } = await shellOf();
+      expect(props.initial.courts.map((c) => c.in_use_blockers)).toEqual([[]]);
+      expect(props.initial.needs_you).toEqual([]);
+      let checked = 0;
+      for (const text of ONLY_THE_BLOCKERS) {
+        expect(JSON.stringify(props), text).not.toContain(text);
+        checked++;
+      }
+      expect(checked, "anti-vacuity: every blocker-only text looked for").toBe(4);
+      expect(props.initial.courts[0]).toMatchObject({ court_name: "Court 1", state: "in_use_elsewhere", in_use_by: "Winter Open" });
+    });
   });
 });
 
