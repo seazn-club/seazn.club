@@ -434,9 +434,10 @@ class SwissPreviewRollback extends Error {
 }
 
 /** The material version `swissInputHash` hashes under. A bump refuses every preview hashed before it as stale (MD_STALE), as
- *  a change to how the Pair reads the same inputs must: v3 (2026-11-23) is the float history (`swissFloatHistory`), with which
- *  a round previewed before the deploy can pair differently after it. Only the version moved: the material is v2's. */
-const SWISS_INPUT_HASH_VERSION = 3;
+ *  a change to how the Pair reads the same inputs must: v3 (2026-11-23) is the float history (a count of earlier floats), v4 is
+ *  the per-round facts (engine 11.1 X-SW-32: `loadSwissHistory`), with which a round previewed before the deploy can pair
+ *  differently after it. Only the version moved: the material is v2's. */
+const SWISS_INPUT_HASH_VERSION = 4;
 
 /**
  * The INPUTS of the next Swiss round, as one sha256 (hex) over (v: `SWISS_INPUT_HASH_VERSION`):

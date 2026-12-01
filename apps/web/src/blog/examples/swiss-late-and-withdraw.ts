@@ -10,7 +10,7 @@
 // Chess only, with the reason: neither rule reads the sport (the round's field and the withdrawal rule take none), and the
 // example-wide claim sweeps the registry for the Swiss format being offered to every sport.
 import { forEachSport } from "@seazn/engine/testkit";
-import { BYE_CELL, captionClaim, col, floatRuleProblem, guarded, offeredInEverySportClaim, parseSeededLabel, scoreOf, seededLabel, seedReader, type PairedRound, type Seeded } from "./swiss-claims";
+import { BYE_CELL, captionClaim, col, floatRuleProblem, guarded, key, offeredInEverySportClaim, parseSeededLabel, scoreOf, seededLabel, seedReader, type PairedRound, type Seeded, FLOAT_RULE_SAYS, FLOAT_RULE_SOURCE } from "./swiss-claims";
 import { declaredBestWin } from "./swiss-bye";
 import { roundDiagram, runSwiss, swissRules, walkover, type BoardResult } from "./swiss-run";
 import type { BlogExample, Claim, ExampleResult } from "./types";
@@ -172,6 +172,7 @@ function roundsOf(r: ExampleResult): PairedRound[] {
   for (let i = 0; i < ROUNDS; i++) {
     const score = new Map<string, number>();
     const pairs = new Map<string, [string, string]>();
+    const walkovers = new Map<string, string>();
     let bye: string | null = null;
     for (const [p, row] of g) {
       const cell = row.rounds[i]!;
@@ -182,9 +183,11 @@ function roundsOf(r: ExampleResult): PairedRound[] {
       );
       if (cell === BYE_CELL) bye = p;
       const other = opponentIn(cell) ?? /^Won without playing \((.+) left\)$/.exec(cell)?.[1] ?? /^Left: (.+) wins without playing$/.exec(cell)?.[1] ?? null;
-      if (other !== null) pairs.set([p, other].sort().join("|"), [p, other]);
+      if (other !== null) pairs.set(key(p, other), [p, other]);
+      // The player whose cell says they won without playing is the board's winner: nobody played it (X-SW-15), and it floats them down.
+      if (/^Won without playing/.test(cell) && other !== null) walkovers.set(key(p, other), p);
     }
-    out.push({ round: i + 1, score, pairs: [...pairs.values()], bye });
+    out.push({ round: i + 1, score, pairs: [...pairs.values()], bye, walkovers });
   }
   return out;
 }
@@ -277,8 +280,8 @@ const claims: Claim[] = [
     }),
   },
   {
-    says: "each round from round 2 floats as few players out of each score group as any rematch-free pairing can, taking the groups from the top, and among the same number floats those who have floated down least often (the round a late player joins and a leaver is gone, and the last round, are where this differs from the fewest floats over the whole round)",
-    source: "the engine's own statement of the rule (scheduling/swiss.js header: each score group is paired in turn from the top and moves the fewest players to the next, the least-floated first) under FIDE Handbook C.04.3 [C1] no rematch and [C14] (avoid a repeat downfloat); brute force over every rematch-free pairing, never the engine, the float history read off the printed boards",
+    says: FLOAT_RULE_SAYS + " (the round a late player joins and a leaver is gone, and the last round, are where this differs from the fewest floats over the whole round)",
+    source: FLOAT_RULE_SOURCE,
     check: guarded((r) => {
       const { problem, checked } = floatRuleProblem(roundsOf(r));
       return problem ?? (checked >= ROUNDS - 1 || `${checked} rounds checked, the example plays ${ROUNDS - 1} after the first`);

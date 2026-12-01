@@ -11,10 +11,10 @@ import { blogExample } from "@/blog/examples";
 import { BLOG_GOLDENS } from "@/blog/examples/goldens";
 import { KNOCKOUT_FIXTURE, buildKnockoutSeeds } from "@/blog/examples/knockout-seeds";
 import { SWISS_BYE_ROUNDS_FIXTURE, buildSwissByeRounds } from "@/blog/examples/swiss-bye";
-import { floatRuleProblem, seededLabel, seedsIndistinguishable, type PairedRound, type Seeded } from "@/blog/examples/swiss-claims";
+import { floatRuleProblem, floatsOfRound, seededLabel, seedsIndistinguishable, type PairedRound, type Seeded } from "@/blog/examples/swiss-claims";
 import { SWISS_LATE_FIXTURE, buildSwissLate } from "@/blog/examples/swiss-late-and-withdraw";
 import { SWISS_PAIRING_FIXTURE, buildSwissPairing } from "@/blog/examples/swiss-pairing";
-import { runSwiss } from "@/blog/examples/swiss-run";
+import { runSwiss, type SwissRun } from "@/blog/examples/swiss-run";
 import type { ExampleResult } from "@/blog/examples/types";
 import { sportLabel } from "@/blog/labels";
 
@@ -341,7 +341,7 @@ describe("the float oracle takes the score groups from the top and refuses a rem
   it("refuses the arrangement with the fewest mixed boards, because it floats the leader and the next group too", () => {
     const result = floatRuleProblem([...history(), { round: 3, score: score3, pairs: fewestMixed, bye: null }]);
     expect(result.problem).toContain("round 3");
-    expect(result.problem).toContain("the fewest possible are");
+    expect(result.problem).toContain("the best possible are");
   });
 
   it("refuses a pairing that meets someone for the second time, and a round that seats the wrong players", () => {
@@ -362,32 +362,52 @@ describe("the float oracle takes the score groups from the top and refuses a rem
     expect(compared).toBe(3);
     const late = golden("swiss-late-and-withdraw");
     const cell = (name: string, round: number) => String(rowOf(late, name)[round]);
-    // Round 3 of the committed grid is the round of the unit case above: Cy v Eve, Gil v Dev, Ana v Ben.
+    // Round 3 of the committed grid is the round of the unit case above: the same three boards (the engine seats them in another order
+    // since X-SW-32, and the example's results are scripted by board number, so the games' outcomes follow the boards).
     expect(cell("Cy", 3)).toBe("Lost to Eve");
-    expect(cell("Dev", 3)).toBe("Lost to Gil");
-    expect(cell("Ana", 3)).toBe("Drew with Ben");
+    expect(cell("Dev", 3)).toBe("Drew with Gil");
+    expect(cell("Ana", 3)).toBe("Lost to Ben");
   });
 
-  it("a repeat float is avoided before a lower group's floats are counted: round 4 of the late example floats one more board than the fewest", () => {
-    const score4 = new Map([["eve", 2.5], ["cy", 2], ["dev", 1], ["gil", 1], ["ana", 1], ["ben", 0.5]]);
-    const earlier: PairedRound[] = [...history(), { round: 3, score: score3, pairs: topDown, bye: null }];
-    // What the app seats (committed): Gil, who has never floated down, goes down to Ben. The other arrangement sends Cy down to Ben, whom
-    // round 3 already floated down, and leaves Gil and Ana level: one board fewer between different scores.
-    const seated: [string, string][] = [["eve", "dev"], ["cy", "ana"], ["gil", "ben"]];
-    const fewerBoards: [string, string][] = [["eve", "dev"], ["cy", "ben"], ["gil", "ana"]];
-    const mixed4 = (pairs: [string, string][]) => pairs.filter(([a, b]) => score4.get(a) !== score4.get(b)).length;
-    expect(mixed4(seated), "mixed boards seated").toBe(3);
-    expect(mixed4(fewerBoards), "mixed boards in the other arrangement").toBe(2);
-    const ok = floatRuleProblem([...earlier, { round: 4, score: score4, pairs: seated, bye: null }]);
+  it("a bye is a move down, so round 2 of the bye example moves down the player who did NOT have round 1's bye", () => {
+    const round1: PairedRound = { round: 1, score: new Map(ids("eve ben cy dev ana").map((p) => [p, 0])), pairs: [["eve", "ben"], ["cy", "dev"]], bye: "ana" };
+    const score2 = new Map([["eve", 1], ["cy", 1], ["ana", 1], ["dev", 0], ["ben", 0]]);
+    // The committed round 2: Ben has the bye (lowest score, lowest seed); Eve is moved down to Dev; Ana, who had round 1's bye (a
+    // downfloat, FIDE C.04.3 Art. 1.4.3), plays Cy on their own score. Cy v Dev is a rematch, so the move-down is Eve's or Ana's.
+    const seated: [string, string][] = [["ana", "cy"], ["dev", "eve"]];
+    // differential: today (the float COUNT, which did not count a bye) moved Ana down to Dev: Cy v Eve, Dev v Ana.
+    const beforeX_SW_32: [string, string][] = [["cy", "eve"], ["dev", "ana"]];
+    const ok = floatRuleProblem([round1, { round: 2, score: score2, pairs: seated, bye: "ben" }]);
     expect(ok.problem).toBeNull();
-    expect(ok.checked, "rounds compared").toBe(3);
-    const refused = floatRuleProblem([...earlier, { round: 4, score: score4, pairs: fewerBoards, bye: null }]);
-    expect(refused.problem).toContain("round 4");
-    expect(refused.problem).toContain("floated before");
-    // The committed grid seats exactly the first arrangement in round 4.
-    const late = golden("swiss-late-and-withdraw");
-    const cell = (name: string) => String(rowOf(late, name)[4]);
-    expect([cell("Eve"), cell("Dev"), cell("Cy"), cell("Ana"), cell("Gil"), cell("Ben")]).toEqual(["Drew with Dev", "Drew with Eve", "Lost to Ana", "Beat Cy", "Lost to Ben", "Beat Gil"]);
+    expect(ok.checked, "rounds compared").toBe(1);
+    expect(ok.weighed, "rounds where a previous-round float told two pairings apart").toBe(1);
+    const refused = floatRuleProblem([round1, { round: 2, score: score2, pairs: beforeX_SW_32, bye: "ben" }]);
+    expect(refused.problem).toContain("round 2");
+    expect(refused.problem).toContain("the best possible are");
+    // The committed grid seats the first arrangement in round 2, and not the pre-X-SW-32 one.
+    const boards = String(rows(golden("swiss-bye-rounds"))[1]![2]);
+    expect(boards).toBe("Ana v Cy, Dev v Eve");
+    expect(boards).not.toBe("Cy v Eve, Dev v Ana");
+  });
+
+  it("a win without playing is a move down too, and a board nobody played is no meeting", () => {
+    const players = ids("a b c d");
+    // Round 1: a v b is a walkover that a wins (b left); c v d is played, on equal scores.
+    const r1: PairedRound = { round: 1, score: new Map(players.map((p) => [p, 0])), pairs: [["a", "b"], ["c", "d"]], bye: null, walkovers: new Map([["a|b", "a"]]) };
+    expect(floatsOfRound(r1).get("a"), "a forfeit win floats its winner down, whatever the scores").toBe("down");
+    expect(floatsOfRound(r1).has("b"), "a forfeit loss floats nobody").toBe(false);
+    expect(floatsOfRound(r1).size, "and an equal-score board floats nobody").toBe(1);
+    // A board between different scores: the higher side down, the lower up; a bye down.
+    const r = floatsOfRound({ round: 2, score: new Map([["x", 2], ["y", 1], ["z", 0]]), pairs: [["x", "y"]], bye: "z" });
+    expect([r.get("x"), r.get("y"), r.get("z")]).toEqual(["down", "up", "down"]);
+    // Two players, one board: a v b after a WALKOVER is no rematch (X-SW-15), and after a PLAYED a v b it is.
+    const walked: PairedRound = { round: 1, score: new Map([["a", 0], ["b", 0]]), pairs: [["a", "b"]], bye: null, walkovers: new Map([["a|b", "a"]]) };
+    const second: PairedRound = { round: 2, score: new Map([["a", 1], ["b", 0]]), pairs: [["a", "b"]], bye: null };
+    const again = floatRuleProblem([walked, second]);
+    expect(again.problem, "a v b again after a walkover is no rematch").toBeNull();
+    expect(again.checked, "rounds compared").toBe(1);
+    const rematch = floatRuleProblem([{ ...walked, walkovers: undefined }, second]);
+    expect(rematch.problem, "a v b again after a PLAYED a v b has no rematch-free pairing").toContain("no rematch-free pairing exists");
   });
 });
 
@@ -502,26 +522,49 @@ describe("a corrupted fact, cell or diagram label is caught by some claim", () =
 // ---- a player who wins a board without playing cannot take a later bye ----
 
 describe("a walkover win bars the bye later, through the app's history and the engine's pairing", () => {
-  it("round 3 of a Swiss where the leaver's opponent would otherwise take the bye gives it to the next player", () => {
-    const ents = ["p1", "p2", "p3", "p4", "p5", "p6"].map((id, i) => ({ id, name: id.toUpperCase(), seed: i + 1 }));
-    // The fixture: the player named first wins every board; p6 leaves once round 1 is paired, so p3 wins that board without playing.
-    const run = runSwiss({ stageId: "blog-example:walkover-then-bye", sportKey: "boardgame", rounds: 3, entrants: ents, result: () => "home", withdrawnAfterPairing: { entrant: "p6", round: 1 } });
+  /** Who the printed boards of a round moved down (the higher side of a board between different scores, a forfeit's winner, the bye). */
+  const movedDown = (run: SwissRun, round: number): Set<string> => {
+    const r = run.rounds.find((x) => x.round === round)!;
+    const out = new Set<string>();
+    for (const b of r.boards) {
+      if (b.walkoverTo !== undefined) out.add(b.walkoverTo);
+      else if (b.before[0] !== b.before[1]) out.add(b.before[0] > b.before[1] ? b.home : b.away);
+    }
+    if (r.bye !== null) out.add(r.bye.entrant);
+    return out;
+  };
+  // The fixture's script, board by board ("home" = the player named first wins). Round 4's results are never read: the bye is paired before them.
+  const SCRIPT: Record<number, ("home" | "away")[]> = { 1: ["away", "away", "away", "home"], 2: ["home", "home", "away", "away"], 3: ["away", "away", "home", "away"] };
+
+  it("round 4 of a Swiss where the leaver's opponent would otherwise take the bye gives it to the next player", () => {
+    const ents = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"].map((id, i) => ({ id, name: id.toUpperCase(), seed: i + 1 }));
+    // p8 leaves once round 1 is paired, so p8's opponent wins that board without playing. Round 4 is the round that tests the bar: the
+    // forfeit win is three rounds back, outside the two-round window the float criteria read (X-SW-32), so only the bar keeps the winner
+    // from the bye (a nearer forfeit win would be put behind the others by the float criteria, and the bar would not be what decided it).
+    const run = runSwiss({ stageId: "blog-example:walkover-then-bye", sportKey: "boardgame", rounds: 4, entrants: ents, result: (r, b) => SCRIPT[r]?.[b - 1] ?? "home", withdrawnAfterPairing: { entrant: "p8", round: 1 } });
     const walked = run.rounds[0]!.boards.find((b) => b.walkoverTo !== undefined);
     expect(walked, "round 1 has a walked-over board").toBeDefined();
     const winner = walked!.walkoverTo!;
-    const [two, three] = [run.rounds[1]!, run.rounds[2]!];
-    expect(three.field.length % 2, "round 3 has an odd field, so one player sits out").toBe(1);
-    // The rule, from FIDE C.04.3: the bye goes to the lowest score among those who have not had one, the lowest seed among those level.
-    const had = new Set([two.bye!.entrant]);
-    const eligible = three.field.filter((id) => !had.has(id));
-    const low = Math.min(...eligible.map((id) => two.after.get(id) ?? 0));
-    const unbarred = eligible.filter((id) => (two.after.get(id) ?? 0) === low).sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))[0]!;
-    expect(unbarred, "but for the bar, the walkover winner is the one the rule would pick").toBe(winner);
-    expect(three.bye!.entrant, "the bye goes to the next player").not.toBe(winner);
+    const [three, four] = [run.rounds[2]!, run.rounds[3]!];
+    expect(four.field.length % 2, "round 4 has an odd field, so one player sits out").toBe(1);
+    // The rule, from FIDE C.04.3 Art. 1.9.1 and the engine's X-SW-32 row: the bye goes to the lowest score among those who have not had one;
+    // among those level, to one who did not move down the round before, then not two rounds before, then the lowest seed.
+    const had = new Set(run.rounds.slice(1, 3).map((r) => r.bye!.entrant));
+    const eligible = four.field.filter((id) => !had.has(id));
+    const [last, twoBefore] = [movedDown(run, 3), movedDown(run, 2)];
+    const rank = [...eligible].sort(
+      (a, b) =>
+        (three.after.get(a) ?? 0) - (three.after.get(b) ?? 0) ||
+        Number(last.has(a)) - Number(last.has(b)) ||
+        Number(twoBefore.has(a)) - Number(twoBefore.has(b)) ||
+        Number(b.slice(1)) - Number(a.slice(1)),
+    );
+    expect(rank[0], "but for the bar, the walkover winner is the one the rule would pick").toBe(winner);
+    expect(four.bye!.entrant, "the bye goes to the next player").not.toBe(winner);
     // The control: the same round, paired by the engine from the same history with the winner NOT barred, gives the bye to the winner.
-    expect(three.paired.history.byes?.has(winner), "the app's history bars the winner").toBe(true);
-    const unbarredHistory = { ...three.paired.history, byes: new Set([...(three.paired.history.byes ?? [])].filter((x) => x !== winner)) };
-    const control = pairRound(three.paired.standings, unbarredHistory, { chess: true });
+    expect(four.paired.history.byes?.has(winner), "the app's history bars the winner").toBe(true);
+    const unbarredHistory = { ...four.paired.history, byes: new Set([...(four.paired.history.byes ?? [])].filter((x) => x !== winner)) };
+    const control = pairRound(four.paired.standings, unbarredHistory, { chess: true });
     expect(control.ok && control.bye, "the same round without the bar").toBe(winner);
   });
 });

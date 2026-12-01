@@ -1,35 +1,31 @@
-// Swiss float history reaches the pairer, on Postgres, through the REAL Generate / Pair next (`generateStageFixtures` →
-// `swissGen` → the engine's `pairRound`).
+// Swiss per-round facts reach the pairer, on Postgres, through the REAL Generate / Pair next (`generateStageFixtures` ->
+// `swissGen` -> the engine's `pairRound`). Engine 11.1 X-SW-32; FIDE C.04.3 (1 Feb 2026) Art. 1.4.2-1.4.4, [C7], [C14]-[C21].
 //
-// The defect on the tree before this fix: `swissGen` handed `pairRound` a `SwissHistory` of `played`, `colours` and `byes`
-// only. The engine reads `history.floats?.get(id) ?? 0` (scheduling/swiss.ts, `floatCountOf`), so every player always read
-// as never having floated, and the pairer could float the same player down round after round - FIDE C.04.3 (1 Feb 2026)
-// C14 "Minimise the number of resident downfloaters who received a downfloat the previous round" never applied.
+// What this replaces: PR #1291 handed `pairRound` a downfloat COUNT per entrant (`history.floats`, deprecated by the engine
+// since 11.1). A count cannot say WHICH round an entrant floated in, so [C14]/[C16] (the previous round, the one before) and
+// the up/down split could not apply, and it never counted what FIDE Art. 1.4.3 does: a pairing-allocated bye and a forfeit
+// win are downfloats. The pairer now takes the facts of every earlier round (`history.rounds`: each board with both sides'
+// score before it, who won a board nobody played, the round's bye) and derives the floats itself.
 //
-// The engine's contract for the field (seazn.club.engine src/scheduling/swiss.ts:61, `floats?: ReadonlyMap<EntrantId,
-// number>; // downfloat count`; :121, `floated: EntrantId[]; // entrants that downfloated this round (merge into
-// history.floats)`; its own producer, src/testkit/simulation.ts:658, adds 1 per `floated` id per round): a COUNT of the
-// rounds in which the entrant floated DOWN, over every earlier round of the stage. A round's downfloater is the stronger side
-// of a board whose two sides came into that round on different scores (swiss.ts `seat`: "a is the stronger side ⇒ it
-// floated down"); its opponent upfloated, which the engine has no field for. A bye is never in `floated`, and a walkover
-// board was paired like any other, so its stronger side floated when it was paired.
-//
-// Every expected value here is derived by hand from those rules and the FIDE criterion, over scores taken from the sport's
-// DECLARED points rule applied to the recorded results (`earned`) - never from `swissGen`, `stageTablePoints` or a run of
-// the engine. The history the engine was handed is read through a spy on `pairRound` (precedent: swiss-score-groups.test.ts).
+// Every expected value is derived by hand from the FIDE criterion and the engine's rule row X-SW-32, over scores taken from
+// the sport's DECLARED points rule applied to the recorded results (`earned`) - never from `swissGen`, `stageTablePoints` or a
+// run of the new engine path. The history the engine was handed is read through a spy on `pairRound` (precedent:
+// swiss-score-groups.test.ts). The OLD producer ("today") is replayed over the same stored stage: the same `played`,
+// `colours` and `byes` plus the float COUNT as PR #1291 defined it, handed to the same engine with the same constraints.
 //
 // Sports: badminton (a set sport, win 2), chess (boardgame: half-points, draws, colours on) and ice hockey (IIHF, win 3).
 //
 // A points adjustment is in a round's score only when it was written before that round was paired: its ledger row's
-// `division_events.seq` below the round's newest pairing row's (both rows of one per-division counter, taken under the division
-// lock). An adjustment written later moved the table AFTER those boards were seated, so it cannot have made them unequal.
+// `division_events.seq` below the round's newest pairing row's (both rows of one per-division counter, taken under the
+// division lock). An adjustment written later moved the table AFTER those boards were seated, so it cannot have made them
+// unequal - the facts carry the score each round was PAIRED on.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { swissDrawFactsOf, type PointsRule } from "@seazn/engine/competition";
-import { pairKey, type SwissHistory, type SwissStanding } from "@seazn/engine/scheduling";
+import { pairKey, pairRound, type SwissConstraints, type SwissHistory, type SwissRoundFacts, type SwissStanding } from "@seazn/engine/scheduling";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { post } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { createCompetition } from "../competitions";
@@ -38,7 +34,7 @@ import { createEntrants } from "../entrants";
 import { adjustPoints } from "../points-adjustments";
 import { startDivision } from "../schedule";
 import { putStageRules } from "../stage-rules";
-import { createStages, generateStageFixtures, swissFloatHistory, swissFloatRounds, unpairSwissRound } from "../stages";
+import { createStages, generateStageFixtures, unpairSwissRound } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { seedOrg } from "./_seed";
 
@@ -50,54 +46,6 @@ afterAll(async () => {
   const client = globalForDb._sql;
   globalForDb._sql = undefined;
   await client?.end();
-});
-
-// ─── The derivation, pure ───────────────────────────────────────────────────────────────────────────────────────────
-
-describe("swissFloatHistory: the engine's downfloat count, off the stage's earlier boards", () => {
-  type Row = { round_no: number; home_entrant_id: string | null; away_entrant_id: string | null };
-  const board = (round_no: number, home: string, away: string | null): Row => ({ round_no, home_entrant_id: home, away_entrant_id: away });
-  const cut = (rounds: Record<number, Record<string, number>>) =>
-    new Map(Object.entries(rounds).map(([r, pts]) => [Number(r), new Map(Object.entries(pts))]));
-
-  it("the empty case first: no earlier board, no float - and no table read asked for", () => {
-    expect([...swissFloatHistory([], 1, new Map())], "no rows").toEqual([]);
-    // Round 3's own seats and later rows are not history (a re-Pair of round 3 reads rounds 1 and 2 only).
-    const later = [board(3, "a", "b"), board(4, "c", "d")];
-    expect(swissFloatRounds(later, 3), "no round before the target").toEqual([]);
-    expect([...swissFloatHistory(later, 3, new Map())], "nothing counted").toEqual([]);
-  });
-
-  it("the side that came into the round on MORE points floated down once - home or away", () => {
-    const rows = [board(1, "a", "b"), board(1, "c", "d")];
-    const got = swissFloatHistory(rows, 2, cut({ 1: { a: 2, b: 0, c: 0, d: 2 } }));
-    expect([...got].sort(), "a (home) and d (away), the stronger sides").toEqual([["a", 1], ["d", 1]]);
-  });
-
-  it("a board between level scores floats nobody, and a bye (one seat) is never a board", () => {
-    const rows = [board(1, "a", "b"), board(1, "c", null)];
-    expect(swissFloatRounds(rows, 2), "the bye's round is read only for its board").toEqual([1]);
-    expect([...swissFloatHistory(rows, 2, cut({ 1: { a: 2, b: 2, c: 0 } }))], "nobody").toEqual([]);
-    // A round holding only a bye needs no table read at all.
-    expect(swissFloatRounds([board(1, "c", null)], 2), "a bye-only round is not read").toEqual([]);
-  });
-
-  it("counts every earlier round (the engine merges each round's `floated` into the history)", () => {
-    const rows = [board(1, "a", "b"), board(2, "a", "c"), board(3, "a", "d")];
-    expect(swissFloatRounds(rows, 4), "rounds 1-3, each once").toEqual([1, 2, 3]);
-    const got = swissFloatHistory(rows, 4, cut({ 1: { a: 2, b: 0 }, 2: { a: 4, c: 2 }, 3: { a: 4, d: 4 } }));
-    expect([...got], "a floated down in rounds 1 and 2, not in round 3 (level)").toEqual([["a", 2]]);
-  });
-
-  it("an entrant the cut does not list came in on 0 (a latecomer's first round)", () => {
-    expect([...swissFloatHistory([board(2, "late", "b")], 3, cut({ 2: { b: 2 } }))], "b floated down to the newcomer").toEqual([["b", 1]]);
-  });
-
-  it("refuses by name when a board's round has no points read (never guessed as level)", () => {
-    expect(() => swissFloatHistory([board(1, "a", "b"), board(2, "a", "c")], 3, cut({ 1: { a: 0, b: 0 } }))).toThrow(
-      /no table points before round 2/,
-    );
-  });
 });
 
 // ─── The rig ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -185,10 +133,13 @@ function byePoints(sport: Sport, rule: PointsRule): number {
 interface Rig {
   sport: Sport;
   auth: AuthCtx;
+  divisionId: string;
   stageId: string;
   /** "P1".."Pn" -> entrant id. */
   id: (name: string) => string;
   nameOf: (id: string | null | undefined) => string;
+  /** The organiser's Add after Start (a late player): registers `name` at `seed` and remembers its id. */
+  addPlayer: (name: string, seed: number) => Promise<void>;
 }
 
 /** Players P1..Pn seeded 1..n, one Swiss stage of `rounds` rounds (extra stage config and table rules when given), started. */
@@ -199,7 +150,7 @@ async function startedSwiss(
   const { auth } = await seedOrg("pro");
   const comp = await createCompetition(auth, {
     ends_on: "2030-12-31",
-    name: "Swiss floats " + randomUUID().slice(0, 6),
+    name: "Swiss facts " + randomUUID().slice(0, 6),
     visibility: "private",
     branding: {},
   });
@@ -229,6 +180,7 @@ async function startedSwiss(
   return {
     sport,
     auth,
+    divisionId: division.id,
     stageId: stage!.id,
     id: (name) => {
       const v = idOf.get(name);
@@ -239,6 +191,10 @@ async function startedSwiss(
       if (!v) return "-";
       for (const [name, x] of idOf) if (x === v) return name;
       return v;
+    },
+    addPlayer: async (name, seed) => {
+      const [added] = await createEntrants(auth, division.id, [{ kind, display_name: name, seed, members: [] }]);
+      idOf.set(name, added!.id);
     },
   };
 }
@@ -271,15 +227,21 @@ async function boardOf(r: Rig, round: number, a: string, b: string): Promise<Boa
   return board;
 }
 
+interface Spied {
+  standings: SwissStanding[];
+  history: SwissHistory;
+  constraints: SwissConstraints;
+}
+
 /** Pair the next round, reading what the engine was handed. */
-async function pairSpied(r: Rig): Promise<{ standings: SwissStanding[]; history: SwissHistory }> {
+async function pairSpied(r: Rig): Promise<Spied> {
   const engine = await import("@seazn/engine/scheduling");
   const spy = vi.spyOn(engine, "pairRound");
   try {
     await generateStageFixtures(r.auth, r.stageId);
     expect(spy.mock.calls.length, "anti-vacuity: the Pair called the engine once").toBe(1);
-    const [standings, history] = spy.mock.calls[0]!;
-    return { standings: [...standings], history };
+    const [standings, history, constraints] = spy.mock.calls[0]!;
+    return { standings: [...standings], history, constraints: constraints ?? {} };
   } finally {
     spy.mockRestore();
   }
@@ -304,43 +266,107 @@ async function earned(r: Rig, through: number): Promise<Map<string, number>> {
   return out;
 }
 
-/** The ORACLE for the history the engine is owed before round `target`, by the engine's definition (header): for every
- *  two-seated board of an earlier round, the side that came into that round on MORE points (`earned` through the round
- *  before) floated down once. A bye row has one seat and is never a board. Returns the counts and how many boards it read. */
-async function oracleFloats(r: Rig, target: number): Promise<{ floats: Map<string, number>; boards: number }> {
-  const floats = new Map<string, number>();
+type Side = "home" | "away" | "none";
+
+interface Oracle {
+  /** The facts the engine is owed before round `target`, one entry per earlier round, oldest first. */
+  rounds: SwissRoundFacts[];
+  /** How many boards it read (anti-vacuity). */
+  boards: number;
+}
+
+/**
+ * The ORACLE for `history.rounds` before round `target`, by the engine's declaration (SwissRoundFacts): for every earlier round,
+ * every two-seated board with each side's score going INTO that round - `earned` through the round before, plus any points
+ * adjustment named in `adjustments` (by hand, from the round it is in force) - the side that won a board the rig walked over
+ * (`forfeits`: fixture id -> the side), and the round's bye. Nothing here calls the builder or the engine.
+ */
+async function oracleRounds(
+  r: Rig,
+  target: number,
+  opts: { forfeits?: ReadonlyMap<string, Side>; adjustments?: { round: number; name: string; delta: number }[] } = {},
+): Promise<Oracle> {
+  const rows = await allRows(r.stageId);
+  const rounds: SwissRoundFacts[] = [];
   let boards = 0;
   for (let round = 1; round < target; round++) {
     const before = await earned(r, round - 1);
+    const score = (id: string): number =>
+      (before.get(id) ?? 0) + (opts.adjustments ?? []).filter((a) => r.id(a.name) === id && a.round <= round).reduce((s, a) => s + a.delta, 0);
+    const mine = rows.filter((f) => f.round_no === round);
+    const facts: SwissRoundFacts = {
+      boards: mine.filter(twoSeated).map((f) => {
+        boards++;
+        const forfeit = opts.forfeits?.get(f.id);
+        return {
+          home: f.home_entrant_id!,
+          away: f.away_entrant_id!,
+          homeScore: score(f.home_entrant_id!),
+          awayScore: score(f.away_entrant_id!),
+          ...(forfeit === undefined ? {} : { forfeit }),
+        };
+      }),
+    };
+    const bye = mine.find((f) => f.home_entrant_id !== null && f.away_entrant_id === null);
+    rounds.push(bye === undefined ? facts : { ...facts, bye: bye.home_entrant_id! });
+  }
+  return { rounds, boards };
+}
+
+/** Facts as readable, order-free rows: "P1-P3 (2:0)" - the two names in seed order with their scores going in, a forfeit named by
+ *  the side that WON it ("forfeit P4", or "forfeit none" for a double forfeit) - and the round's bye. */
+const readable = (r: Rig, rounds: readonly SwissRoundFacts[] | undefined) =>
+  (rounds ?? []).map((round) => ({
+    boards: round.boards
+      .map((b) => {
+        const [first, second] = [r.nameOf(b.home), r.nameOf(b.away)].map((n, i) => ({ n, score: i === 0 ? b.homeScore : b.awayScore }));
+        const [x, y] = Number(first!.n.slice(1)) <= Number(second!.n.slice(1)) ? [first!, second!] : [second!, first!];
+        const won = b.forfeit === undefined ? "" : ` forfeit ${b.forfeit === "none" ? "none" : b.forfeit === "home" ? r.nameOf(b.home) : r.nameOf(b.away)}`;
+        return `${x.n}-${y.n} (${x.score}:${y.score})${won}`;
+      })
+      .sort(),
+    bye: round.bye === undefined ? null : r.nameOf(round.bye),
+  }));
+
+/** The OLD producer's float COUNT (PR #1291, `swissFloatHistory`): per entrant, how many earlier rounds it was the higher side of a
+ *  two-seated board whose sides came in on different scores. A bye is no board; a forfeit is whatever its scores say. */
+async function todaysFloatCounts(r: Rig, target: number): Promise<Map<string, number>> {
+  const floats = new Map<string, number>();
+  for (let round = 1; round < target; round++) {
+    const before = await earned(r, round - 1);
     for (const f of (await allRows(r.stageId)).filter((row) => row.round_no === round && twoSeated(row))) {
-      boards++;
       const [h, a] = [before.get(f.home_entrant_id!) ?? 0, before.get(f.away_entrant_id!) ?? 0];
       if (h === a) continue;
       const down = h > a ? f.home_entrant_id! : f.away_entrant_id!;
       floats.set(down, (floats.get(down) ?? 0) + 1);
     }
   }
-  return { floats, boards };
+  return floats;
 }
 
-/** A history's floats as sorted [name, count] rows, for a readable diff. */
-const named = (r: Rig, floats: ReadonlyMap<string, number> | undefined): [string, number][] =>
-  [...(floats ?? new Map<string, number>())].map(([k, v]): [string, number] => [r.nameOf(k), v]).sort((x, y) => x[0].localeCompare(y[0]));
+/** The SAME engine, constraints and stored stage, handed `history` instead: what it seats, as `seatsOf` reads a stored round. */
+function replay(r: Rig, spied: Spied, history: SwissHistory): { boards: string[]; bye: string | null } {
+  const res = pairRound(spied.standings, history, spied.constraints);
+  if (!res.ok) throw new Error(`rig: the replay was refused: ${res.reason}`);
+  const key = (a: string, b: string) => [r.nameOf(a), r.nameOf(b)].sort((x, y) => Number(x.slice(1)) - Number(y.slice(1))).join("-");
+  return { boards: res.pairings.map((p) => key(p.home, p.away)).sort(), bye: res.bye === undefined ? null : r.nameOf(res.bye) };
+}
 
-/** Who floated DOWN in `round` by the oracle's definition: the stronger side of each board between unequal scores. */
-async function downfloatersOf(r: Rig, round: number): Promise<string[]> {
-  const before = await earned(r, round - 1);
-  const out: string[] = [];
-  for (const f of (await allRows(r.stageId)).filter((row) => row.round_no === round && twoSeated(row))) {
-    const [h, a] = [before.get(f.home_entrant_id!) ?? 0, before.get(f.away_entrant_id!) ?? 0];
-    if (h !== a) out.push(r.nameOf(h > a ? f.home_entrant_id : f.away_entrant_id));
-  }
-  return out.sort();
+/** What today's producer (PR #1291: the float COUNT, no per-round facts) makes the same engine seat for the same stored stage. */
+async function pairedAsToday(r: Rig, spied: Spied, target: number) {
+  const { played, colours, byes } = spied.history;
+  return replay(r, spied, { played, colours, byes, floats: await todaysFloatCounts(r, target) });
+}
+
+/** What a pairer handed no float history at all seats - the defect before #1291. */
+function pairedWithoutFloats(r: Rig, spied: Spied) {
+  const { played, colours, byes } = spied.history;
+  return replay(r, spied, { played, colours, byes });
 }
 
 // The base rig - six seeded players, three rounds, no draws. Every pairing below is hand-derived from the engine's declared
 // rules (scheduling/swiss.ts header: order by score then seed; a score group pairs by fold; an odd group floats ONE down, the
-// least-floated first and the lowest-ranked among them, P-Q1; a floater meets the top of the group below that it has not met)
+// lowest-ranked among those the float criteria leave, P-Q1; a floater meets the top of the group below that it has not met)
 // and from FIDE C.04.3 C14.
 //   Round 1 (everyone on 0, fold): P1-P4, P2-P5, P3-P6. Results: P1, P2 and P6 win.
 //   Round 2: the winners' group {P1, P2, P6} is odd and nobody has floated, so its lowest-ranked, P6, floats down; P6 has met
@@ -350,15 +376,15 @@ async function downfloatersOf(r: Rig, round: number): Promise<string[]> {
 //            the engine's rule takes the lowest-ranked of the rest - P4. P4 meets P5; P1 has met P2, so P1 meets P3; P2 meets
 //            P6. Round 3 is P1-P3, P2-P6, P4-P5.
 //            Without the history every resident reads as never floated and P6, the group's lowest-ranked, floats down a
-//            second round running: P1-P3, P2-P4, P5-P6. That is the defect.
+//            second round running: P1-P3, P2-P4, P5-P6.
 const ROUND_ONE = ["P1-P4", "P2-P5", "P3-P6"];
 const ROUND_TWO = ["P1-P2", "P3-P5", "P4-P6"];
 const ROUND_THREE = ["P1-P3", "P2-P6", "P4-P5"];
 const ROUND_THREE_WITHOUT_HISTORY = ["P1-P3", "P2-P4", "P5-P6"];
 
 /** Rounds 1 and 2 of the base rig, with the results above, asserting each round's seats on the way. `walkover` decides the
- *  round-2 P4-P6 board as a walkover (P6 does not show) instead of a played win. Returns round 2's spied history. */
-async function playBaseRoundsOneAndTwo(r: Rig, opts: { walkover?: boolean } = {}): Promise<SwissHistory> {
+ *  round-2 P4-P6 board as a walkover (P6 does not show) instead of a played win. Returns round 2's spied Pair. */
+async function playBaseRoundsOneAndTwo(r: Rig, opts: { walkover?: boolean } = {}): Promise<Spied> {
   await generateStageFixtures(r.auth, r.stageId); // Pair round 1
   expect((await seatsOf(r, 1)).boards, "premise: round 1 folds the seeds").toEqual(ROUND_ONE);
   await r.sport.win(r.auth, await boardOf(r, 1, "P1", "P4"), r.id("P1"));
@@ -372,43 +398,78 @@ async function playBaseRoundsOneAndTwo(r: Rig, opts: { walkover?: boolean } = {}
   if (opts.walkover) await post(r.auth, p4p6.id, "core.forfeit", { by: r.id("P6"), reason: "walkover" });
   else await r.sport.win(r.auth, p4p6, r.id("P4"));
   await r.sport.win(r.auth, await boardOf(r, 2, "P3", "P5"), r.id("P3"));
-  return two.history;
+  return two;
 }
 
-// ─── Float history ──────────────────────────────────────────────────────────────────────────────────────────────────
+/** The side of `board` that `winner` holds - what a forfeit's marker must name. */
+const sideOf = (board: Board, winner: string): Side => (board.home_entrant_id === winner ? "home" : "away");
 
-describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHistory.floats; FIDE C.04.3 C14)", () => {
+// ─── Per-round facts ────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe.runIf(HAS_DB)("Swiss per-round facts reach the pairer (engine SwissHistory.rounds; X-SW-32, FIDE C.04.3 C14-C21)", () => {
   for (const sport of SPORTS) {
-    it(`round 2 is the empty case and round 3 floats a fresh player, not round 2's downfloater (${sport.key})`, async () => {
-      // A sweep of the three sports the Swiss rigs score for real: the floats are read off the stage's own table points, so
-      // what moves between sports is the points unit (a set-score map, half-points, IIHF's 3) - the shape stays the same.
-      const r = await startedSwiss(sport, { players: 6, rounds: 3 });
+    it(`a bye is a downfloat: round 2 does not float the player who had round 1's bye again (${sport.key})`, async () => {
+      // Five players, three rounds. Hand derivation:
+      //   Round 1 (all on 0): the odd field gives the bye to the lowest eligible whose removal leaves a pairable rest - P5 - and
+      //            the rest folds: P1-P3, P2-P4. Results: P1 beats P3, P2 beats P4. P5's bye pays the win, so P1, P2, P5 lead.
+      //   Round 2: bye candidates, lowest score first: P4 (rank 4), then P3 - P4 sits out (P5 may not: P-A4). The leaders
+      //            {P1, P2, P5} are odd, so one floats down to P3. FIDE Art. 1.4.3: the bye P5 had in round 1 WAS a downfloat, so
+      //            C14 (minimise the resident downfloaters who downfloated the previous round) floats P1 or P2, not P5; the
+      //            engine's order takes the lowest-ranked of the two: P2 floats to P3, P1 meets P5.
+      //            Round 2 is P1-P5, P2-P3, bye P4.
+      //   Today's producer sends no float for a bye (it counts played boards only), so every leader reads as never floated and
+      //            the group's lowest-ranked, P5, floats down again: P1-P2, P3-P5, bye P4.
+      const r = await startedSwiss(sport, { players: 5, rounds: 3 });
+      // The empty case first: round 1 has no earlier round, and the pairer is told so (an empty list, not no list).
+      const one = await pairSpied(r);
+      expect(one.history.rounds, "round 1 is handed an EMPTY list of rounds").toEqual([]);
+      expect([...one.history.played], "and nothing has met").toEqual([]);
+      const seats1 = await seatsOf(r, 1);
+      expect(seats1, "premise: P5 takes round 1's bye and the rest fold").toEqual({ boards: ["P1-P3", "P2-P4"], bye: "P5" });
 
-      // The empty case first: round 1 was paired with everyone on 0, so no board of it was between different scores.
-      const two = await playBaseRoundsOneAndTwo(r);
-      const twoOracle = await oracleFloats(r, 2);
-      expect(twoOracle.boards, "anti-vacuity: the oracle read round 1's three boards").toBe(3);
-      expect(twoOracle.floats.size, "premise: round 1 floated nobody (all level)").toBe(0);
-      expect.soft(two.floats, "round 2 is handed a float history, not none").toBeInstanceOf(Map);
-      expect.soft(named(r, two.floats), "and it is empty").toEqual([]);
+      await r.sport.win(r.auth, await boardOf(r, 1, "P1", "P3"), r.id("P1"));
+      await r.sport.win(r.auth, await boardOf(r, 1, "P2", "P4"), r.id("P2"));
+      const level = await earned(r, 1);
+      expect([level.get(r.id("P1")), level.get(r.id("P2"))], "premise: the bye pays the win, so P5 stands level with the winners").toEqual([
+        level.get(r.id("P5")),
+        level.get(r.id("P5")),
+      ]);
+      expect(level.get(r.id("P5")), "and that is more than nothing").toBeGreaterThan(0);
 
-      const three = await pairSpied(r); // Pair round 3
-      const oracle = await oracleFloats(r, 3);
-      expect(oracle.boards, "anti-vacuity: the oracle read rounds 1 and 2, three boards each").toBe(6);
-      expect(named(r, oracle.floats), "premise: P6 floated down in round 2, and only P6").toEqual([["P6", 1]]);
-      expect.soft(named(r, three.history.floats), "round 3 is handed the float history the definition gives").toEqual(named(r, oracle.floats));
-
-      const seats = await seatsOf(r, 3);
-      expect(seats.boards, "round 3 floats P4, not P6 a second round running (C14)").toEqual(ROUND_THREE);
-      expect(seats.boards, "differential: what the pairer seated without the history").not.toEqual(ROUND_THREE_WITHOUT_HISTORY);
-      const down = await downfloatersOf(r, 3);
-      expect(down.length, "anti-vacuity: round 3 has its two downfloats (P1 into the group, one resident out)").toBe(2);
-      expect(down, "nobody who floated down in round 2 floats down again").not.toContain("P6");
-    }, 180_000);
+      const two = await pairSpied(r);
+      const oracle = await oracleRounds(r, 2);
+      expect(oracle.boards, "anti-vacuity: the oracle read round 1's two boards").toBe(2);
+      expect(readable(r, two.history.rounds), "round 2 is handed round 1's facts, with P5's bye in them").toEqual(readable(r, oracle.rounds));
+      expect(readable(r, two.history.rounds)[0]!.bye, "premise: the bye is named").toBe("P5");
+      const seats2 = await seatsOf(r, 2);
+      expect(seats2, "round 2 floats P2, not P5 a second round running (C14)").toEqual({ boards: ["P1-P5", "P2-P3"], bye: "P4" });
+      // differential: today P1-P2, P3-P5 (bye P4)
+      const today = await pairedAsToday(r, two, 2);
+      expect(today, "today's producer, replayed over the same stored stage").toEqual({ boards: ["P1-P2", "P3-P5"], bye: "P4" });
+      expect(seats2.boards, "the pairings CHANGED").not.toEqual(today.boards);
+    }, 240_000);
   }
 
-  it("a second Pair of round 3 (Unpair, then Pair) is handed the same history and seats the same boards", async () => {
-    // single-sport: Unpair/Pair is sport-blind; the sweep above already moves the points unit.
+  for (const sport of SPORTS) {
+    it(`a stage where nothing changes: the previous round's float was a PLAYED board's, so the facts seat what the count did (${sport.key})`, async () => {
+      // The base rig (header): round 2 floated P6 down on a PLAYED board, which the old count already carried, so the new facts
+      // must agree with it and the pairing must not move.
+      const r = await startedSwiss(sport, { players: 6, rounds: 3 });
+      await playBaseRoundsOneAndTwo(r);
+      const three = await pairSpied(r);
+      const oracle = await oracleRounds(r, 3);
+      expect(oracle.boards, "anti-vacuity: the oracle read rounds 1 and 2, three boards each").toBe(6);
+      expect(readable(r, three.history.rounds), "round 3 is handed rounds 1 and 2").toEqual(readable(r, oracle.rounds));
+      const seats = await seatsOf(r, 3);
+      expect(seats.boards, "round 3 floats P4, not P6 a second round running (C14)").toEqual(ROUND_THREE);
+      // differential: today the same boards - nothing changes for this stage
+      expect((await pairedAsToday(r, three, 3)).boards, "today's producer seats the same round").toEqual(ROUND_THREE);
+      expect(pairedWithoutFloats(r, three).boards, "and the history-less pairer would not").toEqual(ROUND_THREE_WITHOUT_HISTORY);
+    }, 240_000);
+  }
+
+  it("a second Pair of round 3 (Unpair, then Pair) is handed the same facts and seats the same boards", async () => {
+    // single-sport: Unpair/Pair is sport-blind; the sweeps above already move the points unit.
     const r = await startedSwiss(sportOf("badminton"), { players: 6, rounds: 3 });
     await playBaseRoundsOneAndTwo(r);
     const first = await pairSpied(r);
@@ -416,15 +477,23 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     expect((await unpairSwissRound(r.auth, r.stageId)).round, "rig: Unpair cleared round 3").toBe(3);
     expect((await seatsOf(r, 3)).boards, "rig: round 3 holds no board after the Unpair").toEqual([]);
     const second = await pairSpied(r);
-    expect(named(r, second.history.floats), "the same float history on the second Pair").toEqual(named(r, first.history.floats));
-    expect(named(r, second.history.floats).length, "anti-vacuity: and it is not empty").toBe(1);
+    expect(readable(r, second.history.rounds), "the same facts on the second Pair").toEqual(readable(r, first.history.rounds));
+    expect(second.history.rounds!.length, "anti-vacuity: and they hold rounds 1 and 2").toBe(2);
+    expect([...second.history.played].sort(), "and the same meetings").toEqual([...first.history.played].sort());
     expect((await seatsOf(r, 3)).boards, "and the same round 3").toEqual(ROUND_THREE);
   }, 180_000);
 
-  it("a walkover board's float counts: it was paired between different scores (engine contract), though not played", async () => {
+  it("a forfeit WIN is a downfloat, a forfeit LOSS floats nobody, and the pair has not met (round 3 floats P6, not P4)", async () => {
     // single-sport: what a walkover pays is the sport's forfeit rule; badminton's declares none, so the walkover pays the
-    // win and every score - and so every score group - is the played rig's. The board under test is round 2's P4-P6, the
-    // one that carries round 2's float: P6 (on one win) was paired down to P4 (on none), then did not show.
+    // win and every score - and so every score group - is the played rig's.
+    // Hand derivation: the base rig, but round 2's P4-P6 board is a walkover to P4 (P6 does not show).
+    //   Round 3: scores P1 4; P2, P3, P4, P6 2; P5 0. P1 floats into the middle group, which then holds five, so one resident
+    //            floats down to P5. FIDE Art. 1.4.3: P4's forfeit WIN was a downfloat, and P6's forfeit loss was none. C14 floats a
+    //            resident who did NOT downfloat in round 2. P5 has met P2 and P3, so the floater is P4 or P6 - P6. P1 has met P4 and
+    //            P2, so it meets P3; P2 takes P4 (P2 has not met P4: round 1 was P2-P5). P5 meets P6.
+    //            Round 3 is P1-P3, P2-P4, P5-P6.
+    //   Today's producer counted the walkover as a float for P6 (paired on 2 against 0) and for nobody else, so it floats P4:
+    //            P1-P3, P2-P6, P4-P5.
     const r = await startedSwiss(sportOf("badminton"), { players: 6, rounds: 3 });
     expect(declaredRule(r.sport).forfeit, "premise: no forfeit row, so the walkover pays the win").toBeUndefined();
     await playBaseRoundsOneAndTwo(r, { walkover: true });
@@ -433,15 +502,21 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
 
     const three = await pairSpied(r);
     expect(three.history.played.has(pairKey(r.id("P4"), r.id("P6"))), "premise: an unplayed pair has not met (X-SW-15)").toBe(false);
-    const oracle = await oracleFloats(r, 3);
+    const oracle = await oracleRounds(r, 3, { forfeits: new Map([[p4p6.id, sideOf(p4p6, r.id("P4"))]]) });
     expect(oracle.boards, "anti-vacuity: six boards read").toBe(6);
-    expect(named(r, three.history.floats), "P6 floated when the board was paired, whatever came of it").toEqual([["P6", 1]]);
-    expect(named(r, three.history.floats), "the oracle agrees").toEqual(named(r, oracle.floats));
-    // P4-P6 may meet again now, but the hand derivation above never pairs them in round 3, so round 3 is the played rig's.
-    expect((await seatsOf(r, 3)).boards, "round 3 floats P4, not P6").toEqual(ROUND_THREE);
+    expect(readable(r, three.history.rounds), "the facts name the walkover's WINNER's side").toEqual(readable(r, oracle.rounds));
+    expect(
+      three.history.rounds![1]!.boards.filter((b) => b.forfeit !== undefined).length,
+      "positive pair: exactly one board of round 2 carries a forfeit marker",
+    ).toBe(1);
+    const seats = await seatsOf(r, 3);
+    expect(seats.boards, "round 3 floats P6, not P4: P4's forfeit win was last round's downfloat").toEqual(["P1-P3", "P2-P4", "P5-P6"]);
+    // differential: today P1-P3, P2-P6, P4-P5
+    expect((await pairedAsToday(r, three, 3)).boards, "today's producer, replayed over the same stored stage").toEqual(ROUND_THREE);
+    expect(seats.boards, "the pairings CHANGED").not.toEqual(ROUND_THREE);
   }, 180_000);
 
-  it("rank_adjacent (the Swiss stage of Swiss Playoff and Swiss Knockout) reads the float history too", async () => {
+  it("rank_adjacent (the Swiss stage of Swiss Playoff and Swiss Knockout) reads the facts too", async () => {
     // single-sport: rank_adjacent changes only the partner order inside a score group (engine `orderCandidates`); who floats
     // out of an odd group is the same score-group pass, so badminton's rig is enough. The stage's order is `points` alone,
     // so a tie on points falls to the seed (engine tiebreakers, "seed then id") and the rank order is the seed order the
@@ -462,7 +537,9 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
       [...group].sort((a, b) => a.rank - b.rank).map((s) => r.nameOf(s.entrantId)),
       "premise: the group's rank order is the seed order (a points-only table falls to the seed)",
     ).toEqual(["P2", "P3", "P4", "P6"]);
-    expect(named(r, three.history.floats), "the float history reaches a rank_adjacent Pair").toEqual([["P6", 1]]);
+    expect(three.constraints.pairing, "premise: this Pair ran rank_adjacent").toBe("rank_adjacent");
+    expect(readable(r, three.history.rounds), "the facts reach a rank_adjacent Pair").toEqual(readable(r, (await oracleRounds(r, 3)).rounds));
+    expect(three.history.rounds!.length, "anti-vacuity: rounds 1 and 2").toBe(2);
     expect((await seatsOf(r, 3)).boards, "round 3 floats P4, not P6").toEqual(ROUND_THREE);
   }, 180_000);
 
@@ -470,9 +547,8 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     // single-sport: the cut is by ledger order, sport-blind; badminton's base rig is enough.
     // Hand derivation: the base rig (above) through round 2, then P3 is adjusted -1 BEFORE round 3 is paired. Rounds 1 and 2
     // were paired before the adjustment was written, so neither round's boards could have been unequal because of it: round
-    // 1 was all level, and round 2 floated only P6 (on one win against P4's none). The history is P6 once.
-    // Counting the adjustment in every earlier round's score instead puts P3 below 0 going into round 1 (P6 "floats" on
-    // P3-P6) and below P5 going into round 2 (P5 "floats" on P3-P5): P5 once, P6 twice.
+    // 1 was all level, and round 2's P3-P5 board was level on 0:0 (P3 is not at -1 going into it).
+    // Counting the adjustment in every earlier round's score instead puts P3 at -1 going into round 2: the board reads -1:0.
     const r = await startedSwiss(sportOf("badminton"), { players: 6, rounds: 3 });
     await playBaseRoundsOneAndTwo(r);
     await adjustPoints(r.auth, r.stageId, { entrant_id: r.id("P3"), delta: -1, reason: "Late to court" });
@@ -481,8 +557,9 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     const p3 = three.standings.find((s) => s.entrantId === r.id("P3"))?.score;
     const p3Earned = (await earned(r, 2)).get(r.id("P3")) ?? 0;
     expect(p3, "positive pair: the adjustment IS on the table round 3 is paired on").toBeLessThan(p3Earned);
-    expect(named(r, three.history.floats), "P6 once: the adjustment came after both earlier rounds were paired").toEqual([["P6", 1]]);
-    expect(named(r, three.history.floats), "differential: not every adjustment in every earlier score").not.toEqual([["P5", 1], ["P6", 2]]);
+    const oracle = await oracleRounds(r, 3);
+    expect(readable(r, three.history.rounds), "round 1 and round 2's scores carry no adjustment").toEqual(readable(r, oracle.rounds));
+    expect(readable(r, three.history.rounds)[1]!.boards.filter((b) => b.includes("P3-P5")), "P3-P5 was level when paired").toEqual(["P3-P5 (0:0)"]);
   }, 180_000);
 
   it("a points adjustment written before round 2 was paired is in round 2's score, never round 1's", async () => {
@@ -490,10 +567,10 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     // Hand derivation: round 1 of the base rig (P1, P2 and P6 win), then P1 is adjusted +1 BEFORE round 2 is paired.
     //   Round 2 (P1 one win and 1; P2, P6 one win; P3, P4, P5 none): P1 alone floats down to the top of the group below it
     //            has not met, P2; {P6} is left odd and floats down to P4 (it has met P3); P3-P5 - the base rig's round 2. Its
-    //            history is empty: the adjustment was written AFTER round 1 was paired, so round 1 stays all level.
+    //            facts are round 1 alone: the adjustment was written AFTER round 1 was paired, so round 1 stays all level.
     //   Results: P1 beats P2, P4 beats P6, P3 beats P5. Round 2's boards were paired with the adjustment already written,
-    //            so P1-P2 was unequal (P1 floated down) and P4-P6 was too (P6 floated). The history is P1 once, P6 once.
-    // Counting the adjustment in round 1 too adds a float for P1 on P1-P4 (P1 twice); counting it nowhere loses P1's.
+    //            so P1-P2 reads (W+1):W. Round 3's facts: round 1 level, round 2 with P1 at W+1.
+    // Counting the adjustment in round 1 too puts P1-P4 at 1:0; counting it nowhere loses P1's +1 in round 2.
     const r = await startedSwiss(sportOf("badminton"), { players: 6, rounds: 3 });
     await generateStageFixtures(r.auth, r.stageId); // Pair round 1
     expect((await seatsOf(r, 1)).boards, "premise: round 1 folds the seeds").toEqual(ROUND_ONE);
@@ -504,13 +581,18 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
 
     const two = await pairSpied(r); // Pair round 2
     expect((await seatsOf(r, 2)).boards, "round 2 as derived").toEqual(ROUND_TWO);
-    expect(named(r, two.history.floats), "round 1 stays level: the adjustment came after it was paired").toEqual([]);
+    expect(readable(r, two.history.rounds), "round 1 stays level: the adjustment came after it was paired").toEqual(
+      readable(r, (await oracleRounds(r, 2)).rounds),
+    );
     await r.sport.win(r.auth, await boardOf(r, 2, "P1", "P2"), r.id("P1"));
     await r.sport.win(r.auth, await boardOf(r, 2, "P4", "P6"), r.id("P4"));
     await r.sport.win(r.auth, await boardOf(r, 2, "P3", "P5"), r.id("P3"));
 
     const three = await pairSpied(r); // Pair round 3
-    expect(named(r, three.history.floats), "P1 floated in round 2 on the adjustment, and P6").toEqual([["P1", 1], ["P6", 1]]);
+    const oracle = await oracleRounds(r, 3, { adjustments: [{ round: 2, name: "P1", delta: 1 }] });
+    expect(readable(r, three.history.rounds), "P1 went into round 2 on the adjustment").toEqual(readable(r, oracle.rounds));
+    const w = declaredRule(r.sport).win.regulation;
+    expect(readable(r, three.history.rounds)[1]!.boards.filter((b) => b.includes("P1-P2")), "positive pair: P1-P2 is unequal").toEqual([`P1-P2 (${w + 1}:${w})`]);
   }, 180_000);
 
   it("a round paired twice is cut at its NEWEST pairing row: an adjustment between the two Pairs is in its score", async () => {
@@ -518,9 +600,8 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     // Hand derivation: round 1 of the base rig (P1, P2 and P6 win); round 2 is paired (its first row), THEN P1 is adjusted +1,
     // then round 2 is Unpaired and paired again (its second row). The boards round 2 holds were seated by the second Pair,
     // with the adjustment already written: P1 (one win and 1) alone floats down to P2, P6 floats down to P4, P3-P5 - the base
-    // round 2, as in the test above. Results: P1 beats P2, P4 beats P6, P3 beats P5. Round 3's history is P1 once (P1-P2 was
-    // unequal on the adjustment) and P6 once.
-    // Cut at round 2's OLDEST row instead, the adjustment comes after it, P1-P2 reads level, and the history is P6 alone.
+    // round 2, as in the test above. Results: P1 beats P2, P4 beats P6, P3 beats P5. Round 3's facts: P1-P2 reads (W+1):W.
+    // Cut at round 2's OLDEST row instead, the adjustment comes after it, and P1-P2 reads W:W.
     const r = await startedSwiss(sportOf("badminton"), { players: 6, rounds: 3 });
     await generateStageFixtures(r.auth, r.stageId); // Pair round 1
     expect((await seatsOf(r, 1)).boards, "premise: round 1 folds the seeds").toEqual(ROUND_ONE);
@@ -533,7 +614,9 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     expect((await unpairSwissRound(r.auth, r.stageId)).round, "rig: Unpair cleared round 2").toBe(2);
     const two = await pairSpied(r); // Pair round 2, the second time
     expect((await seatsOf(r, 2)).boards, "round 2 as derived, on the adjustment").toEqual(ROUND_TWO);
-    expect(named(r, two.history.floats), "round 1 stays level: the adjustment came after it was paired").toEqual([]);
+    expect(readable(r, two.history.rounds), "round 1 stays level: the adjustment came after it was paired").toEqual(
+      readable(r, (await oracleRounds(r, 2)).rounds),
+    );
 
     const pairRows = await sql<{ seq: number }[]>`
       select seq::int as seq from division_events
@@ -546,15 +629,18 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     await r.sport.win(r.auth, await boardOf(r, 2, "P4", "P6"), r.id("P4"));
     await r.sport.win(r.auth, await boardOf(r, 2, "P3", "P5"), r.id("P3"));
     const three = await pairSpied(r); // Pair round 3
-    expect(named(r, three.history.floats), "cut at the newest Pair: P1 floated on the adjustment, and P6").toEqual([["P1", 1], ["P6", 1]]);
-    expect(named(r, three.history.floats), "differential: not the oldest Pair's cut").not.toEqual([["P6", 1]]);
+    const w = declaredRule(r.sport).win.regulation;
+    expect(readable(r, three.history.rounds), "cut at the newest Pair: P1 went into round 2 on the adjustment").toEqual(
+      readable(r, (await oracleRounds(r, 3, { adjustments: [{ round: 2, name: "P1", delta: 1 }] })).rounds),
+    );
+    expect(readable(r, three.history.rounds)[1]!.boards.filter((b) => b.includes("P1-P2")), "differential: not the oldest Pair's cut (W:W)").toEqual([`P1-P2 (${w + 1}:${w})`]);
   }, 180_000);
 
   it("a round whose pairing row names no round (a stage paired before rows carried one) reads every adjustment in force", async () => {
     // single-sport: as above. The legacy reading is the table as it stands now, the reading before rounds were cut by the ledger.
     // Hand derivation: the first adjustment test's rig, with round 2's pairing row stripped of its `round`. Round 1's row
     // still bounds round 1 (no adjustment in it, all level); round 2 has no bound, so P3's -1 is in round 2's score and P3-P5
-    // reads P5 floating down; P4-P6 floats P6. The history is P5 once, P6 once.
+    // reads (-1):0.
     const r = await startedSwiss(sportOf("badminton"), { players: 6, rounds: 3 });
     await playBaseRoundsOneAndTwo(r);
     await adjustPoints(r.auth, r.stageId, { entrant_id: r.id("P3"), delta: -1, reason: "Late to court" });
@@ -565,25 +651,27 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     expect(stripped.length, "rig: round 2's one pairing row now names no round").toBe(1);
 
     const three = await pairSpied(r);
-    expect(named(r, three.history.floats), "round 2 reads the adjustment; round 1, still bounded, does not").toEqual([["P5", 1], ["P6", 1]]);
+    const oracle = await oracleRounds(r, 3, { adjustments: [{ round: 2, name: "P3", delta: -1 }] });
+    expect(readable(r, three.history.rounds), "round 2 reads the adjustment; round 1, still bounded, does not").toEqual(readable(r, oracle.rounds));
+    expect(readable(r, three.history.rounds)[1]!.boards.filter((b) => b.includes("P3-P5")), "positive pair: P3-P5 reads -1:0").toEqual(["P3-P5 (-1:0)"]);
   }, 180_000);
 
-  it("after a withdrawal the departed player's boards still count on the points he held, and a bye is not a float (chess)", async () => {
+  it("after a withdrawal the departed player's boards still count on the points he held, and his opponent's bye is a downfloat (chess)", async () => {
     // single-sport: chess - draws make the odd score groups this sequence needs on six players, and its colours must not
     // stand in the way (the seats below hold under either round-1 colour lot).
     // Hand derivation (chess pays 2 / 1 / 0):
     //   Round 1 P1-P4, P2-P5, P3-P6: P1-P4 drawn, P2 wins, P3-P6 drawn.
     //   Round 2 (P2 2; P1, P3, P4, P6 1; P5 0): P2 alone floats down to the top of the 1-point group it has not met, P1;
     //            {P3, P4, P6} is odd and nobody has floated, so its lowest-ranked, P6, floats down to P5; P3-P4. Downfloats:
-    //            P2 and P6. P3-P4 is LEVEL only on the point P4 drew in round 1. Results: P1 beats P2, P3 beats P4, P6 beats P5.
+    //            P2 and P6. P3-P4 is LEVEL, on the point P4 drew in round 1. Results: P1 beats P2, P3 beats P4, P6 beats P5.
     //   P4 withdraws, holding that 1 point.
     //   Round 3 (P1, P3, P6 3; P2 2; P5 0): five players, so the lowest, P5, takes the bye. {P1, P3, P6} is odd and P6
     //            floated down in round 2: C14 floats the lowest-ranked of the rest, P3, down to P2; P1-P6.
     //            Without the history P6 floats again: P1-P3, P2-P6. And a table that dropped the departed P4 to 0 would read
     //            P3-P4 as P3 floating down, so P3 and P6 would both have floated, P1 (who has met P2) could not go, and P6
     //            would float again - the same P1-P3, P2-P6.
-    //   Results: P1 beats P6, P3 beats P2. Before round 4 the history is P2, P6 (round 2) and P3 (round 3: 3 against P2's 2);
-    //   P1-P6 was level. P5's round-3 bye is not a downfloat: the engine never lists a bye in `floated`.
+    //   Results: P1 beats P6, P3 beats P2. Before round 4 the facts are round 1, round 2 (P4's board still there, on 1:1) and
+    //            round 3 with P5's BYE in it - a downfloat, FIDE Art. 1.4.3, which the old count never held.
     const r = await startedSwiss(sportOf("boardgame"), { players: 6, rounds: 4 });
     await generateStageFixtures(r.auth, r.stageId); // Pair round 1
     expect((await seatsOf(r, 1)).boards, "premise: round 1 folds the seeds").toEqual(ROUND_ONE);
@@ -592,7 +680,7 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     await drawChess(r.auth, await boardOf(r, 1, "P3", "P6"));
 
     const two = await pairSpied(r); // Pair round 2
-    expect(named(r, two.history.floats), "round 2: the empty case").toEqual([]);
+    expect(readable(r, two.history.rounds).length, "round 2 is handed round 1").toBe(1);
     expect((await seatsOf(r, 2)).boards, "round 2 as derived").toEqual(["P1-P2", "P3-P4", "P5-P6"]);
     await r.sport.win(r.auth, await boardOf(r, 2, "P1", "P2"), r.id("P1"));
     await r.sport.win(r.auth, await boardOf(r, 2, "P3", "P4"), r.id("P3"));
@@ -604,23 +692,62 @@ describe.runIf(HAS_DB)("Swiss float history reaches the pairer (engine SwissHist
     await withdrawEntrantCascade(r.auth, r.id("P4"));
     const three = await pairSpied(r); // Pair round 3
     expect(three.standings.map((s) => r.nameOf(s.entrantId)), "premise: P4 is out of round 3's field").not.toContain("P4");
-    const oracle3 = await oracleFloats(r, 3);
+    const oracle3 = await oracleRounds(r, 3);
     expect(oracle3.boards, "anti-vacuity: six boards read, two of them P4's").toBe(6);
-    expect(named(r, oracle3.floats), "premise: P2 and P6 floated down in round 2, P3-P4 was level").toEqual([["P2", 1], ["P6", 1]]);
-    expect(named(r, three.history.floats), "the departed P4 keeps his point in round 2's cut: P3-P4 floats nobody").toEqual(named(r, oracle3.floats));
+    expect(readable(r, three.history.rounds), "the departed P4's boards are still facts, on the points he held").toEqual(readable(r, oracle3.rounds));
+    expect(
+      readable(r, three.history.rounds)[1]!.boards.filter((b) => b.includes("P4")),
+      "P3-P4 is level on the point P4 holds: read as 0 it would be unequal",
+    ).toEqual([`P3-P4 (${held}:${held})`]);
+    expect([...three.history.played].some((k) => k.includes(r.id("P4"))), "and P4's meetings stand").toBe(true);
     const seats3 = await seatsOf(r, 3);
     expect(seats3.bye, "premise: P5, the lowest, sits out").toBe("P5");
     expect(seats3.boards, "round 3 floats P3, not P6 a second round running").toEqual(["P1-P6", "P2-P3"]);
-    expect(seats3.boards, "differential: without the history, or with P4 read as 0").not.toEqual(["P1-P3", "P2-P6"]);
+    // differential: today the same boards (P6's float was on a played board, which the count carried) - nothing changes here
+    expect((await pairedAsToday(r, three, 3)).boards, "today's producer, on the table that keeps P4, seats the same round").toEqual(["P1-P6", "P2-P3"]);
+    expect(pairedWithoutFloats(r, three).boards, "and the history-less pairer would float P6 again").toEqual(["P1-P3", "P2-P6"]);
 
     await r.sport.win(r.auth, await boardOf(r, 3, "P1", "P6"), r.id("P1"));
     await r.sport.win(r.auth, await boardOf(r, 3, "P2", "P3"), r.id("P3"));
     const four = await pairSpied(r); // Pair round 4
-    const oracle4 = await oracleFloats(r, 4);
+    const oracle4 = await oracleRounds(r, 4);
     expect(oracle4.boards, "anti-vacuity: eight boards read").toBe(8);
-    expect(named(r, oracle4.floats), "premise: P2, P3 and P6 have floated down once each").toEqual([["P2", 1], ["P3", 1], ["P6", 1]]);
-    expect(named(r, four.history.floats), "round 4 is handed the counts, P5's bye not among them").toEqual(named(r, oracle4.floats));
-    expect(four.history.byes?.has(r.id("P5")), "positive pair: P5's bye IS in the history, as a bye").toBe(true);
-    expect(four.history.floats?.has(r.id("P5")), "and is not a float").toBe(false);
+    expect(readable(r, four.history.rounds), "round 4 is handed rounds 1-3, P5's bye in round 3").toEqual(readable(r, oracle4.rounds));
+    expect(readable(r, four.history.rounds)[2]!.bye, "positive pair: P5's round-3 bye IS in the facts").toBe("P5");
+    expect(readable(r, four.history.rounds)[0]!.bye, "and rounds 1 and 2 had none").toBeNull();
+    expect(four.history.byes?.has(r.id("P5")), "and P5 is barred from a second bye").toBe(true);
+  }, 240_000);
+
+  it("a late entrant has no earlier rounds: the facts hold nothing of P5 before the round P5 joins", async () => {
+    // single-sport: the late-entry door is sport-blind (swiss-late-entry.test.ts sweeps badminton and chess); badminton is enough.
+    // Hand derivation: four players, round 1 P1-P3, P2-P4 (fold); P1 and P2 win. The organiser Adds P5 once round 1 is
+    // decided: every seated round is decided, so P5 joins the NEXT Pair (X-SW-12 case (c)), from round 2.
+    //   Round 2 (P1, P2 on W; P3, P4, P5 on 0): five players, so the lowest eligible, P5, takes the bye (a late entrant stays
+    //            bye-eligible), and the rest pair by score group: P1-P2, P3-P4. P5's facts: round 1 holds no P5 at all.
+    //   Results: P1 beats P2, P3 beats P4. Round 3's facts are round 1 (four players, no bye) and round 2 with P5's bye - and
+    //            P5 on a board in neither.
+    const r = await startedSwiss(sportOf("badminton"), { players: 4, rounds: 3 });
+    await generateStageFixtures(r.auth, r.stageId); // Pair round 1
+    expect((await seatsOf(r, 1)).boards, "premise: round 1 folds the seeds").toEqual(["P1-P3", "P2-P4"]);
+    await r.sport.win(r.auth, await boardOf(r, 1, "P1", "P3"), r.id("P1"));
+    await r.sport.win(r.auth, await boardOf(r, 1, "P2", "P4"), r.id("P2"));
+    await r.addPlayer("P5", 5);
+
+    const two = await pairSpied(r); // Pair round 2
+    expect(two.standings.map((s) => r.nameOf(s.entrantId)).sort(), "premise: P5 is in round 2's field").toEqual(["P1", "P2", "P3", "P4", "P5"]);
+    const oracle2 = await oracleRounds(r, 2);
+    expect(readable(r, two.history.rounds), "round 2 is handed round 1 alone").toEqual(readable(r, oracle2.rounds));
+    expect(JSON.stringify(readable(r, two.history.rounds)), "round 1's facts do not mention P5").not.toContain("P5");
+    const seats2 = await seatsOf(r, 2);
+    expect(seats2, "premise: P5 takes the bye, the rest pair by score").toEqual({ boards: ["P1-P2", "P3-P4"], bye: "P5" });
+    await r.sport.win(r.auth, await boardOf(r, 2, "P1", "P2"), r.id("P1"));
+    await r.sport.win(r.auth, await boardOf(r, 2, "P3", "P4"), r.id("P3"));
+
+    const three = await pairSpied(r); // Pair round 3
+    const oracle3 = await oracleRounds(r, 3);
+    expect(oracle3.boards, "anti-vacuity: four boards read").toBe(4);
+    expect(readable(r, three.history.rounds), "round 3 is handed rounds 1 and 2").toEqual(readable(r, oracle3.rounds));
+    expect(readable(r, three.history.rounds)[1]!.bye, "positive pair: P5's round-2 bye IS in the facts").toBe("P5");
+    expect(JSON.stringify(readable(r, three.history.rounds)[0]), "and round 1 still holds nothing of P5").not.toContain("P5");
   }, 240_000);
 });

@@ -11,7 +11,7 @@ related: how-swiss-pairing-works, joining-or-leaving-a-swiss, how-standings-poin
 examples: swiss-bye-rounds, swiss-bye
 ---
 
-With an odd number of players, one player sits out each round. That is the bye. It goes to the lowest-placed player who has not had one yet, as long as everyone else can still be paired. Nobody gets it twice, and it scores what a win scores: in chess, {{fact:swiss-bye.chessBye}} point. A player who has already won a game without playing, because the opponent did not turn up, cannot get it either.
+With an odd number of players, one player sits out each round. That is the bye. It goes to the lowest-placed player who has not had one yet, as long as everyone else can still be paired. Among players level on the lowest score, one who did not move down in the previous round is picked first, then one who did not two rounds before, and only then the lowest-placed. Nobody gets it twice, and it scores what a win scores: in chess, {{fact:swiss-bye.chessBye}} point. A player who has already won a game without playing, because the opponent did not turn up, cannot get it either.
 
 ## Why the bottom of the table gets it
 

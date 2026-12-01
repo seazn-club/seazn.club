@@ -229,6 +229,23 @@ describe.skipIf(!HAS_DB)("MD-1 Task 5: Swiss next-round preview and stale-checke
     expect(await pairSwissNextRound(r.auth, r.stageId, preview.inputHash, preview.round)).toEqual({ round: 2 });
   }, 180_000);
 
+  it("a preview hashed before the per-round facts (input hash v3) is MD_STALE after them: the round may pair differently now", async () => {
+    // Engine 11.1 X-SW-32: the Pair sends the earlier rounds' facts (who floated which way, a bye and a forfeit win as downfloats)
+    // instead of a float count, so a proposal shown before the deploy may not be what the approve seats after it. The v3 hash is
+    // the very one a pre-deploy preview carried: the material did not change, only its version.
+    const r = await chessSwiss({ players: 6, seeded: true });
+    expect(await decideRoundOne(r, (b) => chessWin(r.auth, b, b.home_entrant_id!)), "rig: round 1 decided").toBe(3);
+    const v3 = await withTenant(r.auth.orgId, (tx) => swissInputHash(tx, r.stageId, 3));
+    const preview = await previewSwissNextRound(r.auth, r.stageId);
+    expect(v3, "premise: a v3 hash is a hash").toMatch(/^[0-9a-f]{64}$/);
+    expect(v3, "premise: the version is what makes it differ from today's").not.toBe(preview.inputHash);
+
+    expect(await refusalOf(pairSwissNextRound(r.auth, r.stageId, v3, preview.round))).toEqual({ status: 409, code: "MD_STALE" });
+    expect(await seatedIn(r.stageId, 2), "nothing was seated").toBe(0);
+    // Positive pair: today's preview, over the same inputs, pairs.
+    expect(await pairSwissNextRound(r.auth, r.stageId, preview.inputHash, preview.round)).toEqual({ round: 2 });
+  }, 180_000);
+
   it("pair twice: the second is MD_ALREADY", async () => {
     const r = await chessSwiss({ players: 4, seeded: true });
     expect(await decideRoundOne(r, (b) => chessWin(r.auth, b, b.home_entrant_id!)), "rig: round 1 decided").toBe(2);

@@ -21,21 +21,24 @@
 //   1. rank_adjacent, seed 6 walks over to seed 3 — the production shape; the
 //      old fold re-paired A v H here on H's phantom point.
 //   2. fold, same walkover — only the winner's +1 for the award puts A in the
-//      winners' group and so on seed 4 (not seed 5) when A floats down.
-//   3. fold + chess, seed 3 walks over to seed 6 — H is then the first
-//      candidate for A. Until W3 T7 the `played` entry stopped that rematch;
-//      under P-A2 the walkover is not a meeting, so the fold now seats A v H
-//      again. And a forfeited game assigns no colour (the engine's own rule:
-//      tiebreakers.ts colour history skips byes/forfeits, boardgame DOMAIN.md
-//      "A forfeited game is excluded from colour history"), read off the
-//      engine's input.
+//      winners' group, and a forfeit WIN is a downfloat (X-SW-32, FIDE C.04.3
+//      [C14]): A is not moved down again, the lower of S1 and S2 is.
+//   3. fold + chess, seed 3 walks over to seed 6 — H is at the top of the 0
+//      group. Until W3 T7 the `played` entry stopped A meeting H; under P-A2
+//      the walkover is not a meeting (asserted on the engine's input), which
+//      `swiss-unplayed-rematch.test.ts` drives to a re-seated pair. Since
+//      X-SW-32 A (a forfeit win is a downfloat) is not the one moved down, so
+//      here S2 meets H. And a forfeited game assigns no colour (the engine's
+//      own rule: tiebreakers.ts colour history skips byes/forfeits, boardgame
+//      DOMAIN.md "A forfeited game is excluded from colour history"), read off
+//      the engine's input.
 //
 // The walkover winner is also ineligible for a LATER pairing-allocated bye
 // (FIDE C.04.1(d), owner-approved 2026-09-24; rulebook P-A4): eligibility
 // only — no bye score. See the last describe.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import type { SwissHistory } from "@seazn/engine/scheduling";
+import { pairKey, type SwissHistory } from "@seazn/engine/scheduling";
 import type { TiebreakerKey } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
@@ -254,25 +257,28 @@ describe.runIf(HAS_DB)("swiss Pair next — a two-sided walkover is a board, not
     expect(r2.every((f) => f.outcome === null), "an even field: no bye row in round 2").toBe(true);
   });
 
-  it("fold: the walkover winner scores +1, so A floats down onto seed 4 — not seed 5 as a 0-point A would fold", async () => {
+  it("fold: the walkover winner scores +1, so A is in the winners' group — and a forfeit win being a downfloat, S2 is moved down onto seed 4, not A", async () => {
     const rig = await pairedRoundOne({});
     const { A, H } = await playRoundOne(rig, "S6");
     expect([rig.name(A), rig.name(H)]).toEqual(["S3", "S6"]);
 
     const r2 = await pairRoundTwo(rig);
-    // A on 1 floats as the top of the 0 group and takes its first candidate,
-    // S4. Had the award scored nothing, A would sit INSIDE the 0 group
-    // [A, S4, S5, H] and fold onto S5 (then S4 v H). Had the award been a bye,
-    // H's phantom point would put H into the winners' group (S2 v H).
-    // W3 (X-SW-4, engine 2.0.0): who is at home follows the played games' home/away record, as above. S1 and S2 were both home
-    // once (both want away): the engine's declared tie — the stronger claim, a larger imbalance and then the UPPER board, gets
-    // its preference — gives S1 away, so S2 is home ("S2 v S1"; before W3 the upper seed was home). A (S3, forfeit: no
-    // record) v S4 (away once, wants home) → S4 home. S5 (away once, wants home) v S6 (no record) → S5 home. WHO meets whom is
-    // unchanged — the +1 the award scored is what keeps A out of the 0 group's fold.
-    expect(shape(rig, r2)).toEqual(["S2 v S1", "S4 v S3", "S5 v S6"]);
+    // differential: today (the float COUNT, which did not read a forfeit win) moved A down again: S2 v S1, S4 v S3, S5 v S6.
+    // Round 2, by FIDE C.04.3 as X-SW-32 reads it. Round 1 floated one player down: A, whose forfeit win is a downfloat
+    // (Art. 1.4.2), and nobody up (the two played boards were between equal scores, and a forfeit loss floats nobody).
+    // The 1-group [A, S1, S2] is odd, so one of them moves down. After the fewest floaters and their lowest scores [C7]
+    // (one, on 1, whoever it is), [C14] puts the floater who downfloated the previous round LAST in line: not A. S1 and S2
+    // tie on every criterion, and the engine's order takes the bottom one first, S2. So A meets S1 on their own score and
+    // S2 is moved down onto the first candidate of the 0 group [S4, S5, S6], S4; S5 v S6 is what is left.
+    // Had the award scored nothing, S1 v S2 would be the 1-group's board and A would sit inside the 0 group; had the award
+    // been a bye, H's phantom point would put H into the winners' group (S2 v H) — neither is this shape.
+    // W3 (X-SW-4, engine 2.0.0): who is at home follows the played games' home/away record, as above. A (S3, forfeit: no
+    // record) v S1 (home once, wants away) → S3 home. S2 (home once, wants away) v S4 (away once, wants home) → both
+    // satisfied, S4 home. S5 (away once, wants home) v S6 (no record) → S5 home.
+    expect(shape(rig, r2)).toEqual(["S3 v S1", "S4 v S2", "S5 v S6"]);
   });
 
-  it.each(["white", "black"] as const)("fold + chess (lot %s): H is A's first candidate and the walkover is not a meeting (P-A2), so A meets H again; the forfeit gives neither side a colour", async (lot) => {
+  it.each(["white", "black"] as const)("fold + chess (lot %s): the walkover is not a meeting (P-A2) and is a downfloat for A (X-SW-32), so S2 is moved down onto H; the forfeit gives neither side a colour", async (lot) => {
     const rig = await pairedRoundOne({ chess: true }, 6, lot);
     expect(rig.lot, "premise: the requested lot").toBe(lot);
     // Seed 3 no-shows against seed 6, so the no-show H sits at the TOP of the
@@ -291,10 +297,15 @@ describe.runIf(HAS_DB)("swiss Pair next — a two-sided walkover is a board, not
     } finally {
       spy.mockRestore();
     }
-    // W3 T7 (X-SW-15, P-A2): the pair has not met. Until T7 this asserted the opposite ("A meets H once only").
+    // W3 T7 (X-SW-15, P-A2): the pair has not met. Until T7 this asserted the opposite ("A meets H once only"); the engine is
+    // handed it on its input, and `swiss-unplayed-rematch.test.ts` drives an unplayed pair to a re-seated board.
+    expect(history.played.has(pairKey(A, H)), "the walkover is not a meeting").toBe(false);
+    expect(history.played.size, "the two played boards are the only meetings").toBe(2);
+    // X-SW-32: round 1 floated A down (a forfeit win) and nobody up, so [C14] keeps A out of the move-down and the lower of S1
+    // and S2, S2, takes H, the top of the 0 group. differential: today (the float COUNT) moved A down onto H: A v H.
     const hBoard = boardOf(r2, 2, H);
-    expect([rig.name(hBoard.home_entrant_id), rig.name(hBoard.away_entrant_id)].sort(), "A and H meet again").toEqual(
-      [rig.name(A), rig.name(H)].sort(),
+    expect([rig.name(hBoard.home_entrant_id), rig.name(hBoard.away_entrant_id)].sort(), "S2, not A, is moved down onto H").toEqual(
+      ["S2", rig.name(H)].sort(),
     );
     // The forfeit holds no colour: the engine is handed none for either side, and White for the two played games' hosts.
     expect([history.colours?.get(A), history.colours?.get(H)], "a forfeited game assigns no colour").toEqual([undefined, undefined]);
@@ -304,14 +315,15 @@ describe.runIf(HAS_DB)("swiss Pair next — a two-sided walkover is a board, not
       [s1],
       [s1 === "W" ? "B" : "W"],
     ]);
-    // Home is White. Groups: S1, S2, A on 1; H, S4, S5 on 0. The 1-group is odd, so its lowest, A, floats down. Round 1 by
-    // lot: board 1 S1 has the lot's colour, board 2 S2 the other (S5 the lot's), board 3 the walkover (no colour).
-    //   S1 v S2 — opposite colours, so each takes the one it lacks: S2 is White after a white lot, S1 after a black one.
-    //   S6 v S3 — A takes the top of the 0 group, H (seed 3), now legal: neither holds a colour, so the upper board
-    //             (A, on 1) takes White.
-    //   S4 v S5 — opposite colours again: S4 (board 1's other colour) is White after a white lot, S5 after a black one.
+    // Home is White. Groups: S1, S2, A on 1; H, S4, S5 on 0. The 1-group is odd, so one of them is moved down: not A (its
+    // forfeit win is a downfloat, [C14]), and of S1 and S2 the bottom one, S2. Round 1 by lot: board 1 S1 has the lot's
+    // colour (S4 the other), board 2 S2 the other (S5 the lot's), board 3 the walkover (no colour).
+    //   A v S1  — A holds no colour, S1 lacks the one it did not have: S1 is Black after a white lot, White after a black one.
+    //   S2 v H  — H holds no colour, S2 lacks the one it did not have: S2 is White after a white lot, Black after a black one.
+    //   S4 v S5 — opposite colours: S4 (board 1's other colour) is White after a white lot, S5 after a black one.
+    // differential: today (the float COUNT): S2 v S1, S6 v S3, S4 v S5 (white lot) / S1 v S2, S6 v S3, S5 v S4 (black lot).
     expect(shape(rig, r2)).toEqual(
-      rig.lot === "white" ? ["S2 v S1", "S6 v S3", "S4 v S5"] : ["S1 v S2", "S6 v S3", "S5 v S4"],
+      rig.lot === "white" ? ["S6 v S1", "S2 v S3", "S4 v S5"] : ["S1 v S6", "S3 v S2", "S5 v S4"],
     );
   });
 });
@@ -321,7 +333,7 @@ describe.runIf(HAS_DB)("swiss Pair next — a two-sided walkover is a board, not
 // to an opponent not appearing in time, shall not receive the pairing-allocated
 // bye." The two-sided award's winner joins the bye-ELIGIBILITY set only.
 describe.runIf(HAS_DB)("swiss Pair next — a walkover winner is not eligible for a later bye", () => {
-  it("5 players, fold: the round-3 bye skips S4 (won by walkover) and goes to S2; S4 scores nothing extra", async () => {
+  it("5 players, fold: round 3 pairs S1 v S4 and S3 v S5 with the bye to S2, the lowest score; the engine is told S4 (won by walkover) is bye-ineligible", async () => {
     const rig = await pairedRoundOne({}, 5);
     const [S1, S2, S4] = ["S1", "S2", "S4"].map(rig.id) as [string, string, string];
 
@@ -331,25 +343,38 @@ describe.runIf(HAS_DB)("swiss Pair next — a walkover winner is not eligible fo
     await forfeitBy(rig.auth, boardOf(r1, 1, S4).id, S2);
     await wins(rig.auth, boardOf(r1, 1, S1), S1);
 
-    // Round 2: S3 (bottom, never byed) sits out; S5 floats onto S2.
+    // Round 2 (X-SW-32, FIDE C.04.3): S5 (a bye) and S4 (a forfeit win) downfloated round 1, nobody upfloated. The bye goes to
+    // the lowest score among those eligible — S4 is barred (P-A4), S5 has had one — so S2 or S3 (both 0, neither downfloated);
+    // by rank as before, S3. The 1-group [S1, S4, S5] is odd and moves one down onto S2: [C14] puts S5 and S4, who
+    // downfloated the previous round, last in line, so S1 does. S1 v S2, then S4 v S5: neither pair has met.
+    // differential: today (the float COUNT) S5 floated: S4 v S1, S5 v S2, bye S3.
     const r2 = await pairRoundTwo(rig);
-    // W3 (X-SW-4, engine 2.0.0): S1 played round 1 at home (wants away); S4 won by walkover, which holds no record, so S4 is
-    // home ("S4 v S1"; before W3 the stronger side was home). S5 had the bye and S2 forfeited: neither has a record, so the
-    // upper board (S5, who scored the bye's win) is home.
-    expect(shape(rig, r2)).toEqual(["S4 v S1", "S5 v S2", "S3 v -"]);
+    // W3 (X-SW-4, engine 2.0.0): S2 forfeited and S1 played round 1 at home (wants away): S2 is home ("S2 v S1"). S4 won by
+    // walkover and S5 had the bye: neither has a record, so the upper board (S4, who scored the walkover's credited win) is home.
+    expect(shape(rig, r2)).toEqual(["S4 v S5", "S2 v S1", "S3 v -"]);
+    await wins(rig.auth, boardOf(r2, 2, S4), S4);
     await wins(rig.auth, boardOf(r2, 2, S1), S1);
-    await wins(rig.auth, boardOf(r2, 2, S2), S2);
 
-    // Round 3 order: S1 2 | S2, S3, S4, S5 on 1 (seed order). Bottom-up, S5
-    // and S3 have had a bye, so the pick reaches S4 — whose only point is the
-    // walkover, so FIDE skips S4 and the bye goes to S2. (Without the rule:
-    // S4 bye, S1 v S2, S3 v S5.) S4 stays on 1, not 2: S1 cannot meet S4
-    // again, so a phantom bye point on S4 would reshape this round.
-    await generateStageFixtures(rig.auth, rig.stageId);
+    // Round 3: S1 2, S4 2 | S3 1 (the bye), S5 1 | S2 0. The bye goes to the lowest score who has not had one: S1 and S2
+    // are the only two eligible (S3 and S5 have had theirs, S4 is barred, P-A4 / FIDE C.04.1(d)), and S2 has 0. (The bar is
+    // not what decides it here — S2 is the lowest anyway; `swiss-unplayed-rematch.test.ts` has the rig where only the bar
+    // keeps S4 from the bye.) The 2-group S1 v S4 and the 1-group S3 v S5 have not met; S4 scores its walkover's point and its
+    // win, 2, and no bye point (a phantom bye point on S4 would put it on 3, above S1).
+    const engine = await import("@seazn/engine/scheduling");
+    const spy = vi.spyOn(engine, "pairRound");
+    let history: SwissHistory;
+    try {
+      await generateStageFixtures(rig.auth, rig.stageId);
+      expect(spy.mock.calls.length, "anti-vacuity: the Pair called the engine once").toBe(1);
+      history = spy.mock.calls[0]![1];
+    } finally {
+      spy.mockRestore();
+    }
+    expect(history.byes?.has(S4), "the engine is told the walkover winner is bye-ineligible").toBe(true);
     const r3 = (await fixturesOf(rig.stageId)).filter((f) => f.round_no === 3);
     const bye = r3.find((f) => f.away_entrant_id === null)!;
     expect(rig.name(bye.home_entrant_id), "the walkover winner is not the bye").not.toBe("S4");
     expect(bye).toMatchObject({ home_entrant_id: S2, status: "forfeited", outcome: { kind: "award", winner: S2 } });
-    expect(shape(rig, r3)).toEqual(["S1 v S5", "S3 v S4", "S2 v -"]);
+    expect(shape(rig, r3)).toEqual(["S1 v S4", "S3 v S5", "S2 v -"]);
   });
 });

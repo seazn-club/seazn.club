@@ -2,9 +2,9 @@
 // (#13 how-swiss-pairing-works, #14 swiss-chess-bye, #15 joining-or-leaving-a-swiss). Every step is the app's or the
 // engine's own code, never a copy of it:
 //   - the field of each round: `swissFieldForRound` (a late entrant is in the field from its first round only);
-//   - the history (who met, colours, who may no longer take the bye): `buildSwissHistory`, over rows shaped as stored, and
-//     the float history the Pair has sent since #1291 (how many earlier rounds each entrant floated DOWN in):
-//     `swissFloatHistory`, the app's own derivation, over the same rows. The one thing the harness cannot call is
+//   - the history (who met, colours, who may no longer take the bye) and the facts of every earlier round the Pair has sent since
+//     engine 11.1 (X-SW-32: each board with both sides' score before it, the winner of a board nobody played, the round's bye):
+//     `buildSwissHistory` asked for its `rounds`, over rows shaped as stored. The one thing the harness cannot call is
 //     `stageTablePointsBefore`, which reads the table each earlier round started from out of the database: the run holds that table
 //     itself (its running points, paid by `payout` and `awardByeDelta` as `stageTablePoints` folds them) and snapshots it as each
 //     round begins. blog-swiss-floats.test.ts holds the result to the printed boards and to the engine's own `floated` lists;
@@ -31,7 +31,7 @@ import { tableRulesOf, type LoadedTableRules } from "@/server/engine-db/table-ru
 import { liveCfg } from "@/server/engine-db/fixture-cfg";
 import { maxRoundPoints } from "@/server/engine-db/swiss-max-round-points";
 import { awardByeDelta } from "@/server/engine-db/competition";
-import { buildSwissHistory, swissFieldForRound, swissFloatHistory } from "@/server/usecases/stages/swiss-gen";
+import { buildSwissHistory, swissFieldForRound } from "@/server/usecases/stages/swiss-gen";
 import type { ActiveEntrant, SwissExistingFixture } from "@/server/usecases/stages/types";
 import type { DiagramModel } from "./types";
 import { moduleOf, startingCfg } from "./kit";
@@ -82,10 +82,10 @@ export interface SwissRunRound {
   bye: { entrant: string; before: number; paid: number } | null;
   /** Table points after the round, every entrant who has been in a field so far. */
   after: Map<string, number>;
-  /** What the round was paired from: the app's history (who met, colours, who may no longer take the bye, and the float history) and
-   *  the standings the engine saw. A test re-pairs the round from them with one thing changed, to show what that thing did.
-   *  `floated` is the engine's own list of who floated down on THIS round (`SwissRound.floated`), the declaration the float history
-   *  of the rounds after it is checked against (blog-swiss-floats.test.ts). */
+  /** What the round was paired from: the app's history (who met, colours, who may no longer take the bye, and the facts of every
+   *  earlier round) and the standings the engine saw. A test re-pairs the round from them with one thing changed, to show what that
+   *  thing did. `floated` is the engine's own list of who floated down on a played board of THIS round (`SwissRound.floated`), the
+   *  declaration the facts of the rounds after it are checked against (blog-swiss-floats.test.ts). */
   paired: { standings: SwissStanding[]; history: Parameters<typeof pairRound>[1]; floated: string[] };
 }
 
@@ -176,8 +176,8 @@ export function runSwiss(input: SwissRunInput): SwissRun {
   const results = new Map<string, FixtureResult>();
   let withdrawal: SwissRun["withdrawal"] = null;
   const merged = liveCfg(cfg, { kind: "swiss", config: { rounds: input.rounds } }, sportModule);
-  // The table each round STARTED from (round -> points going in): what `stageTablePointsBefore` hands `swissFloatHistory` for each earlier
-  // round the Pair reads. The run's running `total` is that table (every game paid by `payout`, the bye by `awardByeDelta`, as
+  // The table each round STARTED from (round -> points going in): what `stageTablePointsBefore` hands `buildSwissHistory` for each
+  // earlier round the Pair reads. The run's running `total` is that table (every game paid by `payout`, the bye by `awardByeDelta`, as
   // `stageTablePoints` folds them), so a snapshot taken as each round begins is the cut the app reads from the database.
   const pointsBefore = new Map<number, ReadonlyMap<string, number>>();
 
@@ -188,13 +188,10 @@ export function runSwiss(input: SwissRunInput): SwissRun {
       .sort((a, b) => a.seed - b.seed)
       .map((e) => ({ id: e.id, seed: e.seed, swiss_first_round: e.firstRound ?? null }));
     const field = swissFieldForRound(active, r);
-    const { played, colours, byes } = buildSwissHistory(existing, field, playedFacts);
     pointsBefore.set(r, new Map(total));
-    // The app's own derivation, over the rows paired so far: one float for the stronger side of every earlier two-seated board whose
-    // sides came in on different points (a bye is no board, a walked-over board was one when it was paired).
-    const floats = swissFloatHistory(existing, r, pointsBefore);
-    // One object: the history the engine pairs from is the history the run records (a test re-pairs from it).
-    const history: Parameters<typeof pairRound>[1] = { played, colours, byes, floats };
+    // One object: the history the engine pairs from is the history the run records (a test re-pairs from it). The app's own fold,
+    // over the rows paired so far, asked for the facts of the rounds before this one.
+    const history: Parameters<typeof pairRound>[1] = buildSwissHistory(existing, field, playedFacts, { target: r, pointsBefore });
     const standings: SwissStanding[] = field.map((e) => ({ entrantId: e.id, score: total.get(e.id) ?? 0, rank: e.seed ?? 0 }));
     const lookAhead = r < input.rounds && input.rounds > swissRoundsGuidance(field.length).safeMax;
     const most = maxRoundPoints(rules.points, sportModule, merged);

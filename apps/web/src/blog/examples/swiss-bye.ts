@@ -16,7 +16,7 @@ import { forEachSport } from "@seazn/engine/testkit";
 import { sportLabel, variantLabel } from "@/blog/labels";
 import { liveCfg } from "@/server/engine-db/fixture-cfg";
 import { maxRoundPoints } from "@/server/engine-db/swiss-max-round-points";
-import { capitalised, captionClaim, col, floatRuleProblem, guarded, numberWord, offeredInEverySportClaim, parseSeededLabel, scoreOf, seededLabel, seedReader, type PairedRound, type Seeded } from "./swiss-claims";
+import { capitalised, captionClaim, col, floatRuleProblem, guarded, numberWord, offeredInEverySportClaim, parseSeededLabel, scoreOf, seededLabel, seedReader, type PairedRound, type Seeded, FLOAT_RULE_SAYS, FLOAT_RULE_SOURCE } from "./swiss-claims";
 import { byeDelta, roundDiagram, runSwiss, swissRules } from "./swiss-run";
 import { startingVariantKey } from "./starting-variant";
 import type { BlogExample, Claim, ExampleResult } from "./types";
@@ -210,6 +210,22 @@ const ROUNDS_COLUMNS = ["Round", "Bye goes to", "Boards", "Points before the rou
 /** "Ana, Ben and Cy": names in the order given, the last joined by "and". */
 const nameList = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
+/**
+ * Who wins each board of `swiss-bye-rounds`, scripted: the player listed first wins, except board 1 of round 2, an upset (the player
+ * listed second wins). Without the upset the example no longer shows its point: since engine 11.1 (X-SW-32) a bye counts as a downfloat,
+ * so the player who had round 1's bye is not the one moved down in round 2, the boards change, and round 3's lowest score is then not
+ * shared by the two earlier bye holders. The claims read the same script, so a table that disagrees with it fails.
+ */
+export function byeRoundsWinner(round: number, board: number): "home" | "away" {
+  return round === 2 && board === 1 ? "away" : "home";
+}
+
+/** One printed board as [winner, loser], by the script: `boards[i]` is board `i + 1` of `round`, home side first. */
+const decidedBy = (round: number, boards: readonly [string, string][], i: number): [string, string] => {
+  const [home, away] = boards[i]!;
+  return byeRoundsWinner(round, i + 1) === "home" ? [home, away] : [away, home];
+};
+
 /** `fixture` is a parameter so a test can build the same example on other seeds and see the table move. */
 export function buildSwissByeRounds(fixture: readonly Seeded[] = SWISS_BYE_ROUNDS_FIXTURE): ExampleResult {
   const seed = seedReader(fixture);
@@ -219,8 +235,8 @@ export function buildSwissByeRounds(fixture: readonly Seeded[] = SWISS_BYE_ROUND
     sportKey: "boardgame",
     rounds: ROUNDS,
     entrants: fixture.map((p) => ({ id: p.name.toLowerCase(), name: p.name, seed: p.seed })),
-    // The fixture: the player listed first on each board wins.
-    result: () => "home",
+    // The fixture: who wins each board is scripted (`byeRoundsWinner`).
+    result: (round, board) => byeRoundsWinner(round, board),
   });
   const label = (id: string) => seededLabel(run.name(id), seed(run.name(id)));
   const rows: (string | number)[][] = [];
@@ -387,8 +403,8 @@ const roundsClaims: Claim[] = [
           const gained = s - (prev.before.get(p) ?? Number.NaN);
           if (!(gained === 0 || gained === 1)) return `round ${cur.round}: ${p} moved by ${gained}`;
           if (p === prev.holder && gained !== 1) return `round ${cur.round}: ${p} had the bye and gained ${gained}`;
-          // The first player named on a board is White and wins it in this example's fixture: the winner gains the point.
-          const won = prev.boards.some(([w]) => w === p);
+          // The winner of a board is the fixture's script (`byeRoundsWinner`): the winner gains the point.
+          const won = prev.boards.some((_, i) => decidedBy(prev.round, prev.boards, i)[0] === p);
           if (p !== prev.holder && won !== (gained === 1)) return `round ${cur.round}: ${p} ${won ? "won" : "lost"} round ${prev.round} but moved by ${gained}`;
         }
       }
@@ -415,11 +431,13 @@ const roundsClaims: Claim[] = [
     }),
   },
   {
-    says: "each round from round 2 floats as few players out of each score group as any rematch-free pairing can, taking the groups from the top, and among the same number floats those who have floated down least often",
-    source: "the engine's own statement of the rule (scheduling/swiss.js header: each score group is paired in turn from the top and moves the fewest players to the next, the least-floated first) under FIDE Handbook C.04.3 [C1] no rematch and [C14] (avoid a repeat downfloat), with the round's bye already given; brute force over every rematch-free pairing, never the engine, the float history read off the printed boards",
+    says: FLOAT_RULE_SAYS,
+    source: FLOAT_RULE_SOURCE + ", with the round's bye already given",
     check: guarded((r) => {
-      const { problem, checked } = floatRuleProblem(pairedRoundsOf(r));
-      return problem ?? (checked > 0 || "no round after the first");
+      const { problem, checked, weighed } = floatRuleProblem(pairedRoundsOf(r));
+      if (problem !== null) return problem;
+      if (checked === 0) return "no round after the first";
+      return weighed > 0 || "no round where an earlier round's float could tell two pairings apart, so the previous-round criteria went unweighed";
     }),
   },
   {
@@ -430,14 +448,14 @@ const roundsClaims: Claim[] = [
       if (rows.length !== ROUNDS) return `${rows.length} rounds, the fixture plays ${ROUNDS}`;
       const last = rows[rows.length - 1]!;
       // Each player's final score: the last round's points going in, plus a point for the bye or for winning the board
-      // (the player named first on a board wins it in this example's fixture).
+      // (who wins a board is the fixture's script, `byeRoundsWinner`).
       const final = new Map<string, number>();
-      for (const [p, s] of last.before) final.set(p, s + (p === last.holder || last.boards.some(([w]) => w === p) ? 1 : 0));
+      for (const [p, s] of last.before) final.set(p, s + (p === last.holder || last.boards.some((_, i) => decidedBy(last.round, last.boards, i)[0] === p) ? 1 : 0));
       const cap = 0.5 * rows.length;
       if (scoreOf(r.facts.byeBuchholzCap!) !== cap) return `the post says the cap is ${String(r.facts.byeBuchholzCap)}, ${rows.length} rounds of draws give ${cap}`;
-      // The example as the engine reads it: every board a win for the player named first, every bye a win for its holder.
+      // The example as the engine reads it: every board a win for the script's winner, every bye a win for its holder.
       const delta = (entrantId: string, won: 0 | 1) => ({ entrantId, played: 1, won, drawn: 0, lost: 1 - won, points: won, metrics: {} });
-      const fixtures: SwissLedgerFixture[] = rows.flatMap((x) => [...x.boards.map(([w, b]) => ({ round: x.round, result: [delta(w, 1), delta(b, 0)] as const })), { round: x.round, award: delta(x.holder, 1) }]);
+      const fixtures: SwissLedgerFixture[] = rows.flatMap((x) => [...x.boards.map((_, i) => { const [w, b] = decidedBy(x.round, x.boards, i); return { round: x.round, result: [delta(w, 1), delta(b, 0)] as const }; }), { round: x.round, award: delta(x.holder, 1) }]);
       const table = buildSwissLedger([...final.keys()], fixtures, { rounds: ROUNDS, drawPoints: 0.5 });
       let bitten = 0;
       for (const x of rows) {
@@ -519,8 +537,9 @@ const roundsClaims: Claim[] = [
       for (const [i, [w, b]] of row.boards.entries()) {
         const p = d.pairings[i]!;
         if (p.board !== i + 1) return `the ${i + 1}th board is drawn as board ${p.board}`;
-        // The player named first wins every board in this example's fixture: 1 to 0.
-        if (p.result !== "1 — 0") return `board ${i + 1}: drawn result '${String(p.result)}', the first player wins it`;
+        // Who wins a board is the fixture's script (`byeRoundsWinner`): the first player 1 to 0, the second 0 to 1.
+        const wanted = byeRoundsWinner(row.round, i + 1) === "home" ? "1 — 0" : "0 — 1";
+        if (p.result !== wanted) return `board ${i + 1}: drawn result '${String(p.result)}', the script gives '${wanted}'`;
         if (p.first !== label(w) || p.second !== label(b)) return `board ${i + 1}: drawn ${p.first} v ${String(p.second)}, the table has ${label(w)} v ${label(b)}`;
         if (p.firstWhite !== true) return `board ${i + 1}: the first player is White in the table`;
         if (scoreOf(p.firstScore!) !== row.before.get(w) || scoreOf(p.secondScore!) !== row.before.get(b)) return `board ${i + 1}: points drawn ${String(p.firstScore)} and ${String(p.secondScore)}, the table has ${row.before.get(w)} and ${row.before.get(b)}`;

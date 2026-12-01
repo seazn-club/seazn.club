@@ -362,8 +362,8 @@ export async function admitSwissLateEntrant(
           { entrantId: holder, score: 0, rank: 1 },
           { entrantId, score: 0, rank: 2 },
         ],
-        // No `floats`: two entrants on one score are one even group, which floats nobody, so the engine never reads them
-        // here. The round's real Pair (`swissGen`) sends them.
+        // No `rounds` (X-SW-32): two entrants on one score are one even group, which floats nobody, so the engine never reads
+        // the earlier rounds' facts here. The round's real Pair (`swissGen`, `loadSwissHistory`) sends them.
         { played: hist.played, colours: hist.colours, byes: hist.byes },
         { chess },
       );
