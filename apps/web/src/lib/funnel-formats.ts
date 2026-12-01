@@ -166,9 +166,7 @@ export function funnelFormatSlots(f: FunnelFormat, n: number, courts: number): n
     case "swiss":
       return k.swissRounds * Math.ceil(Math.floor(n / 2) / courts);
     case "double_elim":
-      // The engine's double elimination stands its matches 1, 1, 2, 2 … steps from the final: each winners' round's
-      // count, twice, the two farthest steps holding round one's.
-      return bracketSlots(fromTheFinal(bracketRounds(n)).flatMap((m) => [m, m]), courts);
+      return bracketSlots(doubleElimStepsOut(n), courts);
   }
 }
 
@@ -176,6 +174,32 @@ function roundRobinSlots(n: number, pools: number, legs: number, courts: number)
   const sizes = poolSizes(n, pools);
   const matches = legs * sizes.reduce((sum, s) => sum + (s * (s - 1)) / 2, 0);
   return Math.max(legs * Math.max(...sizes.map(roundsOf)), Math.ceil(matches / courts));
+}
+
+/** The matches a double elimination over `n` stands `l` steps from its final (the grand final is step 0), for the
+ *  critical-path bound `bracketSlots` takes: the engine's graph stands them 1, 1, 2, 2 … — each winners' round's count,
+ *  twice, the two farthest steps holding round one's `r1` — except in one family of fields, which the engine's crossed
+ *  drops (RB6-X2, engine 11) make.
+ *
+ *  While round one plays fewer boards than a losers' round-one line has places (`r1 < B/4`) it plays at most one in each
+ *  of B/4 families (the pair of round-one boards that feed one winners' round-two board), and the drop sends family j's
+ *  round-two loser to the losers' line B/4 − 1 − j: a pairing with no fixed point. When `r1` is even the populated
+ *  families pair off under it and every round-one board's chain runs the full length; when `r1` is odd one cannot, its
+ *  round-two loser lands on a line nobody dropped into and walks through, and that board's chain is a step shorter. The
+ *  farthest step then holds `r1 − 1` and the next `r1 + 1` (an `r1` of 1 leaves the farthest step empty, so it is
+ *  dropped: a trailing zero would count a step nothing stands on). The counts are the engine's, not the reasoning: the
+ *  test reads them off the engine's own graph, n 2..256, and the placer's days, n 2..64. */
+function doubleElimStepsOut(n: number): number[] {
+  const size = 2 ** Math.ceil(Math.log2(n));
+  const winners = bracketRounds(n);
+  const r1 = winners[0]!;
+  const out = fromTheFinal(winners).flatMap((m) => [m, m]);
+  if (r1 % 2 === 1 && r1 < size / 4) {
+    out[out.length - 2] = r1 + 1;
+    out[out.length - 1] = r1 - 1;
+    if (out[out.length - 1] === 0) out.pop();
+  }
+  return out;
 }
 
 /** A bracket's rounds counted from its final outward. */

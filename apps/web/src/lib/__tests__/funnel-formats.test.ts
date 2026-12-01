@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import {
+  generateDoubleElim,
   pairKey,
   pairRound,
   slotFixtures,
@@ -399,6 +400,50 @@ function listRoundRobin(
   return { end: slot, assignments };
 }
 
+/** Each PLAYED board of the engine's double elimination over `n`, as the steps from the grand final its longest chain of
+ *  played boards runs (the final is 0). Read off the engine's raw fixtures: a bye's `award` is not a board, and a board
+ *  with an empty seat (the loser of a walkover) passes its other side through, so a chain runs through it unbroken. */
+function doubleElimBoardDepths(n: number): number[] {
+  const { fixtures } = generateDoubleElim({ entrants: Array.from({ length: n }, (_, i) => `e${i + 1}`) });
+  const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const result = new Map<string, { winner: string | null; loser: string | null; played: boolean }>();
+  const solve = (id: string): { winner: string | null; loser: string | null; played: boolean } => {
+    const known = result.get(id);
+    if (known !== undefined) return known;
+    const f = byId.get(id)!;
+    const seat = (direct: string | undefined, from: { fixtureId: string; side: string } | undefined): string | null => {
+      if (direct !== undefined) return direct;
+      if (from === undefined) return null;
+      const source = solve(from.fixtureId);
+      return from.side === "winner" ? source.winner : source.loser;
+    };
+    const home = seat(f.home, f.homeFrom);
+    const away = seat(f.away, f.awayFrom);
+    const made =
+      f.award !== undefined
+        ? { winner: f.award, loser: null, played: false }
+        : home !== null && away !== null
+          ? { winner: home < away ? home : away, loser: home < away ? away : home, played: true }
+          : { winner: home ?? away, loser: null, played: false };
+    result.set(id, made);
+    return made;
+  };
+  for (const f of fixtures) solve(f.id);
+  const feeders = (id: string): string[] =>
+    [byId.get(id)!.homeFrom, byId.get(id)!.awayFrom].flatMap((feed) =>
+      feed === undefined ? [] : result.get(feed.fixtureId)!.played ? [feed.fixtureId] : feeders(feed.fixtureId),
+    );
+  const boards = fixtures.filter((f) => result.get(f.id)!.played).map((f) => f.id);
+  const into = new Map<string, string[]>();
+  for (const id of boards) for (const from of feeders(id)) into.set(from, [...(into.get(from) ?? []), id]);
+  const depth = new Map<string, number>();
+  const stepsOut = (id: string): number => {
+    if (!depth.has(id)) depth.set(id, Math.max(0, ...(into.get(id) ?? []).map((to) => 1 + stepsOut(to))));
+    return depth.get(id)!;
+  };
+  return boards.map(stepsOut);
+}
+
 const SLOTS = new Map<string, number>();
 /** The fewest slots the engine's placer packs format `f` at `n` into on `courts` courts (`placeStage`). A
  *  Swiss carries the engine's END barrier (`roundBarrier: "end"`: round r + 1 is paired from round r's results), on the
@@ -665,6 +710,31 @@ describe("the funnel's format layer", () => {
       if (f === "groups-knockout") expect(LISTED_SHORTER.get(f) ?? 0).toBeGreaterThan(0);
     });
   }
+
+  // The placer sweep above stops at 64 (a placement is quadratic in its boards, and `previewStageDraw` clamps there). The
+  // card is asked for fields to 256, so past 64 it is held to the engine's own graph: the day any schedule on `courts`
+  // courts needs is at least `l + ⌈boards l or more steps from the final / courts⌉` for every l (each such board has l
+  // more slots of play after it), and the placer reaches that bound at every field it is run at (the sweep above). The
+  // graph is the engine's raw `generateDoubleElim` — its played boards, the feeds a walkover passes through — never the
+  // layer's own step counts.
+  it("double_elim: each card's slots are the engine's graph's critical-path bound (n 2..256, courts 1..32)", () => {
+    let checked = 0;
+    let past64 = 0;
+    for (let n = 2; n <= 256; n++) {
+      const depths = doubleElimBoardDepths(n);
+      for (const courts of COURTS) {
+        let bound = 0;
+        for (let l = 0; l <= Math.max(...depths) + 1; l++) {
+          bound = Math.max(bound, l + Math.ceil(depths.filter((d) => d >= l).length / courts));
+        }
+        expect(funnelFormatSlots("double_elim", n, courts), `n=${n} c=${courts}`).toBe(bound);
+        checked++;
+        if (n > PREVIEW_MAX) past64++;
+      }
+    }
+    expect(checked).toBe(255 * COURTS.length);
+    expect(past64).toBe((256 - PREVIEW_MAX) * COURTS.length);
+  });
 
   it("the oracle's verifier is live: it refuses a player twice in a slot, a shared court and a round before the last", () => {
     const board = (id: string, court: string, slot: number, a: number, b: number, roundNo: number): Assignment => ({

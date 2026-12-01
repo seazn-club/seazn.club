@@ -894,17 +894,32 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     const lbAId = m0.loser_to_fixture;
     const wbR2Id = m0.winner_to_fixture;
     const lbA = byId.get(lbAId)!;
-    const wbR2 = byId.get(wbR2Id)!;
-    if (lbA.winner_to_fixture === null || lbA.winner_to_fixture !== wbR2.loser_to_fixture) {
-      throw new Error("rig: the first-round losers' line and the winners' second round both drop into one losers' second-round line");
-    }
+    if (lbA.winner_to_fixture === null) throw new Error("rig: the first-round losers' line feeds a losers' second-round line");
     const lbBId = lbA.winner_to_fixture;
+    // Engine 11's drops are crossed (RB6-X2, the reversed first step): the winners' second round that feeds lbA's pair does
+    // NOT drop its loser into lbA's winner's line — another winners' second round does (`wbDrop`), read off the stored
+    // edges, never named. The losers' second-round line is void only when BOTH its feeds are dead, so `wbDrop` must be a
+    // walkover too (its loser edge dead): its own first-round pair is settled the way m0/m1 are (a walkover beside a
+    // recorded double walkover), which leaves everything the scenario asserts about lbA, the winners' second round and lbB.
+    const wbDrop = rows.find((r) => r.loser_to_fixture === lbBId && r.id !== lbAId);
+    if (wbDrop === undefined || wbDrop.round_no === first) throw new Error("rig: a winners' second round drops its loser into the losers' second-round line lbA's winner feeds");
+    const n0 = r1.find((x) => x.winner_to_fixture === wbDrop.id);
+    const n1 = r1.find((y) => n0 !== undefined && y.id !== n0.id && y.winner_to_fixture === wbDrop.id);
+    if (!n0 || !n1) throw new Error("rig: two winners' first-round lines feeding the winners' second round that drops into lbB");
+    if (n0.id === m0.id || n0.id === m1.id) throw new Error("rig: the dropping winners' second round is fed by a different pair than m0/m1 (crossed drops)");
     const drawnLbB = slotLabel(byId.get(lbBId)!, lbA.winner_to_slot);
     expect(drawnLbB, "rig: the generator labelled the seat").not.toBeNull();
 
     // m0 walks over (an award: its loser edge is dead, X-DE-1); m1 is a recorded double walkover (advances nobody).
     await post(s.auth, m0.id, "core.forfeit", { by: m0.away_entrant_id, reason: "walkover" });
     await post(s.auth, m1.id, "core.forfeit", { by: "both", reason: "walkover" });
+    await post(s.auth, n0.id, "core.forfeit", { by: n0.away_entrant_id, reason: "walkover" });
+    await post(s.auth, n1.id, "core.forfeit", { by: "both", reason: "walkover" });
+    const dropSettled = await fixtureRow(wbDrop.id);
+    expect([dropSettled.status, dropSettled.outcome], "rig: the winners' second round that drops into lbB is a walkover too (its loser edge dead)").toEqual([
+      "forfeited",
+      seatWalkover(n0.home_entrant_id!),
+    ]);
     const settled = await Promise.all([lbAId, wbR2Id, lbBId].map(fixtureRow));
     expect(
       settled.map((r) => [r.status, r.outcome]),
