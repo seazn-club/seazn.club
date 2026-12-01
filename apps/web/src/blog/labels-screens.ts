@@ -13,7 +13,7 @@
 import { builtinModules } from "@seazn/engine/sports";
 import ui from "@/dictionaries/en/ui.json";
 import { localizedTieBreakLabel } from "@/lib/tiebreak-label";
-import { unitLabelKey } from "@/lib/stage-card/summaries";
+import { unitExplainKey, unitLabelKey } from "@/lib/stage-card/summaries";
 import { sportLedgerFamily } from "@/server/public-site/standings-view";
 
 const UI = ui as Record<string, string>;
@@ -39,4 +39,9 @@ export function standingsLabel(key: string, sportKey: string): string {
 /** A step's name as the stage Tie-breaks editor, the stage card and the division builder print it, for one sport. */
 export function editorLabel(key: string, sportKey: string): string {
   return need(unitLabelKey(key, sportKey), "editor tie-break", `${sportKey}/${key}`);
+}
+
+/** A step's one-line explainer as the stage Tie-breaks editor prints it under the step's label (`unitExplainKey`, the label's own path), for one sport. */
+export function editorExplainer(key: string, sportKey: string): string {
+  return need(unitExplainKey(key, sportKey), "editor tie-break explainer", `${sportKey}/${key}`);
 }

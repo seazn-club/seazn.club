@@ -97,6 +97,9 @@ function linesOfShape(shape: StartShape, n: number): number | null {
     case "knockout":
       return generateSingleElim({ entrants: entrantIds(field), thirdPlace: shape.thirdPlace === true }).fixtures.length;
     case "double_elim":
+      // W6 (X-DE-16; engine 11): the generator refuses a field below 2 (`double_elim_needs_two`) where 10.x drew an empty bracket.
+      // A field of 0 or 1 is a division not yet filled, and the estimate is asked for it: 0 lines, and the engine is never reached.
+      if (field < 2) return 0;
       return generateDoubleElim({ entrants: entrantIds(field), bracketReset: shape.bracketReset === true }).fixtures.length;
     case "stepladder":
       return generateStepladder({ entrants: entrantIds(field) }).fixtures.length;

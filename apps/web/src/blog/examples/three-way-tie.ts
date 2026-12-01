@@ -3,14 +3,15 @@
 // THE TABLE, football: four teams play a real round robin (seeded walks, refolded by the app's read fold) in which Hawks,
 // Rockets and Comets all finish on the same points and beat each other in a circle. Among the three, Comets score the
 // fewest goals, so the head-to-head steps put them third of the three, and leave Hawks and Rockets level on every
-// head-to-head count. What happens next is where football's two orders part:
-//   - football's own order (a new division's, and the one the editor's "FIFA 2026" entry sets) runs the head-to-head
-//     steps ONCE, then goes to overall goal difference;
-//   - the UEFA order it also offers RE-APPLIES the head-to-head steps to the two still level: their own match decides.
-// The same results are ranked under both, through the app's ranking path, and the two orders put a different team top.
-// FIFA's own 2026 rule re-applies too (World Cup 26 Regulations art. 13, step 2), so the UEFA column is also what FIFA's
-// rule gives; football's own order is NOT FIFA's (the engine's preset runs the block once: football.js:1586-1592). The
-// engine is not changed here; the mismatch is recorded in the report. No claim below rests on a code comment about FIFA.
+// head-to-head count. What happens next is where the two columns part:
+//   - football's own order (a new division's; it is also what the editor's "FIFA 2026" and "UEFA" entries set) RE-APPLIES the
+//     head-to-head steps to the two still level: their own match decides (UEFA art. 20.01(d); FIFA World Cup 26 Regulations
+//     art. 13, step 2; engine 11.0.0 put that step into football's own order, where it had run the block once before);
+//   - the SAME order with that one step taken out, which the editor lets an organiser do (the row has a remove control), runs
+//     the head-to-head steps ONCE, then goes to overall goal difference.
+// The same results are ranked under both, through the app's ranking path, and the two columns put a different team top. The
+// second order is the declared one minus its `h2h_reapply` step, never a list typed here. No claim below rests on a code
+// comment about FIFA.
 //
 // THE FACTS, every sport: what its declared league order does with a tie of three (the per-sport block of the post).
 //
@@ -21,11 +22,12 @@
 // WHAT CHECKS IT. The claims recompute the places from the table's own cells by the rulebook reading of each order
 // (head-to-head once, then overall goal difference; and UEFA art. 20.01(d) / FIFA art. 13 step 2, re-application), and the
 // per-sport facts from each module's DECLARED order (`defaultOrderOf`), never from the loader `build()` reads.
-import { foldResults, resultsAmong } from "@seazn/engine/competition";
+import { foldResults, resultsAmong, validateCascade } from "@seazn/engine/competition";
 import { builtinModules } from "@seazn/engine/sports";
 import type { AnySportModule, TiebreakerKey } from "@seazn/engine/sport";
 import { defaultOrderOf, forEachSport } from "@seazn/engine/testkit";
 import { sportLabel } from "@/blog/labels";
+import { removeStep, tiebreakRows } from "@/components/v2/stage-rules/stage-tiebreaks-model";
 import publicDict from "@/dictionaries/en/public.json";
 import ui from "@/dictionaries/en/ui.json";
 import { standingsLabel } from "@/blog/labels-screens";
@@ -37,8 +39,8 @@ import { startingCfg } from "./kit";
 
 export const THREE_WAY_TIE_ID = "three-way-tie";
 
-export const COLUMNS = ["Team", "Points", "Goal difference", "Points in the games between the three", "Goals in the games between the three", "Place, football's own order", "Place, UEFA order"];
-export const C = { team: 0, points: 1, gd: 2, miniPoints: 3, miniGoals: 4, own: 5, uefa: 6 } as const;
+export const COLUMNS = ["Team", "Points", "Goal difference", "Points in the games between the three", "Goals in the games between the three", "Place, football's own order", "Place, head-to-head run once"];
+export const C = { team: 0, points: 1, gd: 2, miniPoints: 3, miniGoals: 4, own: 5, once: 6 } as const;
 
 const TEAMS = [
   { id: "hawks", name: "Hawks" },
@@ -64,10 +66,11 @@ const MEETINGS: Meeting[] = [
 ];
 const THREE = ["hawks", "rockets", "comets"];
 
-function footballPreset(id: string): readonly TiebreakerKey[] {
-  const preset = builtinModules.find((m) => m.key === "football")?.tablePresets?.("league").tiebreakers.find((p) => p.id === id);
-  if (preset === undefined) throw new Error(`football offers no '${id}' order`);
-  return preset.keys;
+/** Football's own order with its head-to-head re-application taken out: what an organiser gets by deleting that row. */
+function runOnceOrder(own: readonly TiebreakerKey[]): readonly TiebreakerKey[] {
+  const once = own.filter((k) => k !== "h2h_reapply");
+  if (once.length !== own.length - 1) throw new Error(`three-way-tie: football's own order [${own.join(", ")}] does not carry exactly one 'h2h_reapply' step`);
+  return once;
 }
 
 // ---- what a sport's order does with three level (shared words; the claims feed it the DECLARED order) ----
@@ -97,9 +100,9 @@ function build(): ExampleResult {
   const football = builtinModules.find((m) => m.key === "football")!;
   const cfg = startingCfg(football);
   const own = playAndRank({ module: football, cfg, kind: "league", entrants: TEAMS, meetings: MEETINGS });
-  const uefa = playAndRank({ module: football, cfg, kind: "league", entrants: TEAMS, meetings: MEETINGS, stageOrder: footballPreset("uefa") });
+  const once = playAndRank({ module: football, cfg, kind: "league", entrants: TEAMS, meetings: MEETINGS, stageOrder: runOnceOrder(defaultOrderOf(football, "league")) });
   const lines = (r: typeof own) => r.played.map((p) => `${nameOf(p.meeting.home)} ${p.view.headline} ${nameOf(p.meeting.away)}`);
-  if (JSON.stringify(lines(own)) !== JSON.stringify(lines(uefa))) throw new Error("three-way-tie: the two rankings played different matches");
+  if (JSON.stringify(lines(own)) !== JSON.stringify(lines(once))) throw new Error("three-way-tie: the two rankings played different matches");
 
   // The games among the three, as the head-to-head steps read them: the same results, folded among those three only.
   const mini = foldResults(THREE, resultsAmong(new Set(THREE), own.played.map((p) => p.result)));
@@ -107,7 +110,7 @@ function build(): ExampleResult {
   const rows = TEAMS.map((t) => {
     const r = rowOf(own.rows, t.id);
     const m = miniOf(t.id);
-    return [t.name, r.points, signed(r.metrics.gd ?? 0), m === undefined ? "Not one of the three" : m.points, m === undefined ? "Not one of the three" : (m.metrics.gf ?? 0), placeText(r.rank!), placeText(rowOf(uefa.rows, t.id).rank!)];
+    return [t.name, r.points, signed(r.metrics.gd ?? 0), m === undefined ? "Not one of the three" : m.points, m === undefined ? "Not one of the three" : (m.metrics.gf ?? 0), placeText(r.rank!), placeText(rowOf(once.rows, t.id).rank!)];
   });
   rows.sort((a, b) => Number.parseInt(String(a[C.own]), 10) - Number.parseInt(String(b[C.own]), 10));
 
@@ -115,7 +118,7 @@ function build(): ExampleResult {
   const text: string[] = [];
   for (const t of TEAMS) {
     facts[`${t.id}PlaceOwn`] = placeText(rowOf(own.rows, t.id).rank!);
-    facts[`${t.id}PlaceUefa`] = placeText(rowOf(uefa.rows, t.id).rank!);
+    facts[`${t.id}PlaceOnce`] = placeText(rowOf(once.rows, t.id).rank!);
     facts[`${t.id}Points`] = rowOf(own.rows, t.id).points;
   }
   facts.levelPoints = rowOf(own.rows, "hawks").points;
@@ -127,7 +130,7 @@ function build(): ExampleResult {
   facts.rocketsBeatHawks = headline("rockets", "hawks");
   facts.hawksBeatComets = headline("hawks", "comets");
   facts.cometsBeatRockets = headline("comets", "rockets");
-  facts.uefaSplitBy = standingsLabel(rowOf(uefa.rows, "hawks").tieBreak?.key ?? "points", "football");
+  facts.onceSplitBy = standingsLabel(rowOf(once.rows, "hawks").tieBreak?.key ?? "points", "football");
   facts.ownSplitBy = standingsLabel(rowOf(own.rows, "hawks").tieBreak?.key ?? "points", "football");
   // The three's goal difference among themselves: one number for all three (the case is a circle of one-goal wins).
   const miniGds = THREE.map((id) => miniOf(id)?.metrics.gd ?? Number.NaN);
@@ -163,7 +166,7 @@ export function captionOf(r: Pick<ExampleResult, "facts" | "table">): string {
   const rows = r.table?.rows ?? [];
   const level = rows.filter((x) => typeof x[C.miniPoints] === "number").map((x) => String(x[C.team]));
   const first = (col: number) => String(rows.find((x) => placeOf(x[col]) === 1)?.[C.team]);
-  return `${level.slice(0, -1).join(", ")} and ${level[level.length - 1]} finish level on ${String(r.facts.levelPoints)} points. Football's own order puts ${first(C.own)} first and the UEFA order puts ${first(C.uefa)} first.`;
+  return `${level.slice(0, -1).join(", ")} and ${level[level.length - 1]} finish level on ${String(r.facts.levelPoints)} points. Football's own order puts ${first(C.own)} first, and with head-to-head run once it puts ${first(C.once)} first.`;
 }
 
 /** Part way: all three beat Dynamos (3-0, 2-0, 1-0) and have not met each other. */
@@ -203,9 +206,9 @@ const num = (v: unknown) => Number(String(v).replace("+", ""));
 /**
  * The places the rulebook gives the four, from the table's own cells. Points first; among a group level on points, the
  * head-to-head mini-league's points then goals (the mini goal difference is zero by the case's construction: a circle of
- * one-goal wins); then, for what is still level, either overall goal difference (football's own order, one pass) or the
- * head-to-head again among just those (UEFA art. 20.01(d) and FIFA World Cup 26 Regulations art. 13 step 2, re-application: for
- * two teams, their own match).
+ * one-goal wins); then, for what is still level, either the head-to-head again among just those (football's own order: UEFA
+ * art. 20.01(d) and FIFA World Cup 26 Regulations art. 13 step 2, re-application: for two teams, their own match) or overall
+ * goal difference (the same order with that step taken out, one pass).
  */
 function rulebookPlaces(r: ExampleResult, reapply: boolean, winnerOfPair: (a: string, b: string) => string | null): Map<string, number> | string {
   const rows = r.table?.rows ?? [];
@@ -249,18 +252,24 @@ function caseClaims(): Claim[] {
       },
     },
     {
-      says: "football's own order does not re-apply head-to-head; the UEFA order it offers does",
-      source: "defaultOrderOf(football, \"league\") and football's declared 'uefa' preset (UEFA art. 20.01(d))",
+      says: "football's own order carries one head-to-head re-application step, and so do the FIFA 2026 and UEFA entries it offers",
+      source: "defaultOrderOf(football, \"league\") and football's declared 'fifa2026' and 'uefa' presets (UEFA art. 20.01(d); FIFA World Cup 26 Regulations art. 13 step 2)",
       check() {
         const football = builtinModules.find((m) => m.key === "football")!;
         const own = defaultOrderOf(football, "league");
-        const uefa = football.tablePresets?.("league").tiebreakers.find((p) => p.id === "uefa")?.keys ?? [];
-        if (own.includes("h2h_reapply")) return "football's own order re-applies";
-        return uefa.includes("h2h_reapply") || "the UEFA preset does not re-apply";
+        const presets = football.tablePresets?.("league").tiebreakers ?? [];
+        const reapplies = (keys: readonly TiebreakerKey[]) => keys.filter((k) => k === "h2h_reapply").length;
+        if (reapplies(own) !== 1) return `football's own order [${own.join(", ")}] has ${reapplies(own)} re-application steps`;
+        for (const id of ["fifa2026", "uefa"]) {
+          const keys = presets.find((p) => p.id === id)?.keys;
+          if (keys === undefined) return `football offers no '${id}' entry`;
+          if (reapplies(keys) !== 1) return `the '${id}' entry [${keys.join(", ")}] has ${reapplies(keys)} re-application steps`;
+        }
+        return true;
       },
     },
     {
-      says: "the editor's Reset to menu offers FIFA 2026, UEFA and Classic for football, and the entry named FIFA 2026 is football's own order, which runs head-to-head once (it is the UEFA entry that re-applies it)",
+      says: "the editor's Reset to menu offers FIFA 2026, UEFA and Classic for football; the FIFA 2026 and UEFA entries are both football's own order, which re-applies head-to-head, and the Classic entry checks goal difference and goals scored before head-to-head",
       source: "football's declared table presets (their ids and keys) and the dictionary labels stageTiebreaks.preset.<id>",
       check() {
         const football = builtinModules.find((m) => m.key === "football")!;
@@ -271,15 +280,37 @@ function caseClaims(): Claim[] {
         if (presets.map((p) => p.id).join() !== "fifa2026,uefa,classic") return `football's presets are [${presets.map((p) => p.id).join(", ")}]`;
         if (label("fifa2026") !== "FIFA 2026" || label("uefa") !== "UEFA" || label("classic") !== "Classic") return `preset labels are '${String(label("fifa2026"))}', '${String(label("uefa"))}', '${String(label("classic"))}'`;
         const own = defaultOrderOf(football, "league");
-        const fifa = presets.find((p) => p.id === "fifa2026")!.keys;
-        if (fifa.join() !== own.join()) return `the FIFA 2026 entry is [${fifa.join(", ")}], football's own order is [${own.join(", ")}]`;
-        if (fifa.includes("h2h_reapply")) return "the FIFA 2026 entry re-applies head-to-head";
-        return presets.find((p) => p.id === "uefa")!.keys.includes("h2h_reapply") || "the UEFA entry does not re-apply";
+        for (const id of ["fifa2026", "uefa"]) {
+          const keys = presets.find((p) => p.id === id)!.keys;
+          if (keys.join() !== own.join()) return `the '${id}' entry is [${keys.join(", ")}], football's own order is [${own.join(", ")}]`;
+        }
+        const classic = presets.find((p) => p.id === "classic")!.keys;
+        const at = (k: string) => classic.indexOf(k as TiebreakerKey);
+        if (at("diff") < 0 || at("for") < 0 || at("h2h_points") < 0) return `the Classic entry [${classic.join(", ")}] lacks goal difference, goals scored or head-to-head`;
+        return (at("diff") < at("h2h_points") && at("for") < at("h2h_points")) || `the Classic entry [${classic.join(", ")}] does not check goal difference and goals scored before head-to-head`;
       },
     },
     {
-      says: "every place in both columns is the rulebook's, and the two orders put a different team first (one by goal difference, the other by the match between the two)",
-      source: "football's declared own order (one head-to-head pass, then overall goal difference) and the re-applying rule (UEFA art. 20.01(d); FIFA World Cup 26 Regulations art. 13 step 2: criteria a) to c) applied to the remaining teams only), over the table's cells",
+      says: "the editor lets an organiser delete the re-application row from football's own order, and what is left is a valid order (so running head-to-head once is a rule a division can have)",
+      source: "the stage editor's own row model (`tiebreakRows`: canRemove; `removeStep`) and the engine's `validateCascade`, the check the editor's PUT asks",
+      check() {
+        const football = builtinModules.find((m) => m.key === "football")!;
+        const own = defaultOrderOf(football, "league");
+        const ctx = { module: football, cfg: startingCfg(football), stageKind: "league", crossGroup: false } as const;
+        if (validateCascade(own, ctx).length !== 0) return "football's own order is not itself a valid order";
+        const at = own.indexOf("h2h_reapply");
+        if (at < 0) return "football's own order has no re-application row";
+        const row = tiebreakRows(own, ctx, false)[at]!;
+        if (row.key !== "h2h_reapply" || !row.canRemove) return `the re-application row cannot be removed (canRemove ${String(row.canRemove)})`;
+        const left = removeStep(own, at);
+        if (left.length !== own.length - 1 || left.includes("h2h_reapply")) return `removing the row leaves [${left.join(", ")}]`;
+        const refusals = validateCascade(left, ctx);
+        return refusals.length === 0 || `the order without the row is refused: ${refusals.map((x) => x.reason).join(", ")}`;
+      },
+    },
+    {
+      says: "every place in both columns is the rulebook's, and the two columns put a different team first (by the match between the two when head-to-head is re-applied, by goal difference when it runs once)",
+      source: "football's declared own order (head-to-head, then the re-application: UEFA art. 20.01(d); FIFA World Cup 26 Regulations art. 13 step 2: criteria a) to c) applied to the remaining teams only) and the same order with that step taken out (one pass, then overall goal difference), over the table's cells",
       check(r) {
         // Of the two still level after the three-way games, the winner of their own match (Rockets at home to Hawks).
         const meeting = scoreOf(r.facts.rocketsBeatHawks);
@@ -288,7 +319,7 @@ function caseClaims(): Claim[] {
           if (!(pair.has("Hawks") && pair.has("Rockets")) || meeting === null) return null;
           return meeting[0] > meeting[1] ? "Rockets" : meeting[1] > meeting[0] ? "Hawks" : null;
         };
-        for (const [col, reapply] of [[C.own, false], [C.uefa, true]] as const) {
+        for (const [col, reapply] of [[C.own, true], [C.once, false]] as const) {
           const want = rulebookPlaces(r, reapply, winnerOfPair);
           if (typeof want === "string") return want;
           for (const x of r.table?.rows ?? []) {
@@ -296,8 +327,8 @@ function caseClaims(): Claim[] {
           }
         }
         const firstOwn = (r.table?.rows ?? []).find((x) => placeNum(x[C.own]) === 1)?.[C.team];
-        const firstUefa = (r.table?.rows ?? []).find((x) => placeNum(x[C.uefa]) === 1)?.[C.team];
-        return firstOwn !== firstUefa || `both orders put ${String(firstOwn)} first`;
+        const firstOnce = (r.table?.rows ?? []).find((x) => placeNum(x[C.once]) === 1)?.[C.team];
+        return firstOwn !== firstOnce || `both columns put ${String(firstOwn)} first`;
       },
     },
   ];
@@ -366,7 +397,7 @@ function partWayResultsOf(r: ExampleResult): { home: string; away: string; h: nu
 }
 
 const tableClaims: Claim[] = [
-  factsRepeatTheTable(TEAMS, C.team, { PlaceOwn: C.own, PlaceUefa: C.uefa, Points: C.points }),
+  factsRepeatTheTable(TEAMS, C.team, { PlaceOwn: C.own, PlaceOnce: C.once, Points: C.points }),
   {
     says: "the two games-among-the-three columns say 'Not one of the three' for the team that is in none of the three meetings, and give numbers for the three",
     source: "the three meetings' own result lines: who plays whom among Hawks, Rockets and Comets",
@@ -475,11 +506,11 @@ const tableClaims: Claim[] = [
     },
   },
   {
-    says: "the step that split Hawks and Rockets is goal difference in football's own order and head-to-head in the UEFA order",
-    source: "defaultOrderOf(football, \"league\") (no re-application: overall goal difference next) and the 'uefa' preset (re-applied head-to-head)",
+    says: "the step that split Hawks and Rockets is head-to-head, re-applied, in football's own order and goal difference when head-to-head runs once",
+    source: "defaultOrderOf(football, \"league\") (the re-application: head-to-head again among the two) and the same order with that step removed (overall goal difference next)",
     check(r) {
-      if (r.facts.ownSplitBy !== standingsLabel("diff", "football")) return `ownSplitBy ${String(r.facts.ownSplitBy)}`;
-      return r.facts.uefaSplitBy === standingsLabel("h2h_points", "football") || `uefaSplitBy ${String(r.facts.uefaSplitBy)}`;
+      if (r.facts.ownSplitBy !== standingsLabel("h2h_points", "football")) return `ownSplitBy ${String(r.facts.ownSplitBy)}`;
+      return r.facts.onceSplitBy === standingsLabel("diff", "football") || `onceSplitBy ${String(r.facts.onceSplitBy)}`;
     },
   },
 ];

@@ -147,7 +147,7 @@ const genOf = (n: number): GenFixture[] =>
   generate("double_elim", {}, Array.from({ length: n }, (_, i) => ({ id: `e${i + 1}`, seed: i + 1 })) as never, new Map());
 
 describe("W6 drawLinesOfGen and the guard (pure)", () => {
-  it("W6 drawLinesOfGen reads a structural bye as a bye and the draw's dead lines come out as the reference's", () => {
+  it("X-DE-7 W6 drawLinesOfGen reads a structural bye as a bye and the draw's dead lines come out as the reference's", () => {
     let checked = 0;
     for (const n of [3, 5, 6, 7, 9, 11, 12, 13, 17, 33]) {
       const gen = genOf(n);
@@ -160,7 +160,7 @@ describe("W6 drawLinesOfGen and the guard (pure)", () => {
     expect(checked, "anti-vacuity: lines compared").toBeGreaterThan(0);
   });
 
-  it("W6 a power of two draws no dead seat, and a kind that is not double elimination is never read", () => {
+  it("X-DE-7 W6 a power of two draws no dead seat, and a kind that is not double elimination is never read", () => {
     let checked = 0;
     for (const n of [2, 4, 8, 16, 32]) {
       expect(drawDeadSeatsOfGen("double_elim", genOf(n)).size, `n=${n}`).toBe(0);
@@ -183,7 +183,7 @@ describe("W6 drawLinesOfGen and the guard (pure)", () => {
     expect(drawLinesOfGen(f14).find((l) => l.id === "wb-r0-i1")!.bye, "a two-seated award is no bye").toBe(false);
   });
 
-  it("W6 a departed bye holder at n=5: the draw's dead set is the reference's, read before the departed-qualifier walkover", () => {
+  it("X-DE-7 W6 a departed bye holder at n=5: the draw's dead set is the reference's, read before the departed-qualifier walkover", () => {
     // F14: `walkoverDepartedQualifiers` strips the award from a departed bye holder and voids its line, so a bye read AFTER it would lose
     // that bye. The draw's lines are therefore read from the generator's output BEFORE it (the fed path's order, Task 5).
     const gen = genOf(5);
@@ -195,7 +195,7 @@ describe("W6 drawLinesOfGen and the guard (pure)", () => {
     expect(new Map(drawDeadSeatsOfGen("double_elim", walked.gen).lines), "after F14 the set differs").not.toEqual(ref);
   });
 
-  it("W6 a double elimination with byes that draws no dead seat is refused by name", () => {
+  it("X-DE-7 W6 a double elimination with byes that draws no dead seat is refused by name", () => {
     // The guard (an assumption made an assertion): a double elimination with a structural bye and a losers'-bracket line must give a
     // dead seat. A doctored draw reaches it: the byes are kept, the loser feeds are cut.
     const doctored = genOf(5).map((g) => {
@@ -238,7 +238,7 @@ async function expectDeadLinesUnplaced(n: number, sport: string): Promise<{ chec
 describe("W6 dead seats: scheduling", () => {
   // differential: today lb-r0-i0 and lb-r1-i1 take a court (Task 1 observation 1)
   for (const n of [5, 6, 7, 9]) {
-    dbIt(`W6 dead seats n=${n}: exactly the reference's lines hold no time and no court, and every other unplayed line is placed`, async () => {
+    dbIt(`X-DE-8 W6 dead seats n=${n}: exactly the reference's lines hold no time and no court, and every other unplayed line is placed`, async () => {
       const { checked, ref } = await expectDeadLinesUnplaced(n, "badminton");
       expect(checked, "anti-vacuity: lines checked").toBeGreaterThan(0);
       if (n === 5) expect([...ref.values()].sort(), "n=5: three dead lines, two with one dead seat and one void").toEqual([1, 1, 2]);
@@ -246,12 +246,12 @@ describe("W6 dead seats: scheduling", () => {
     }, 240_000);
   }
 
-  dbIt("W6 dead seats n=5 in a second sport: the same set holds no time and no court", async () => {
+  dbIt("X-DE-8 W6 dead seats n=5 in a second sport: the same set holds no time and no court", async () => {
     const { checked } = await expectDeadLinesUnplaced(5, SECOND_SPORT);
     expect(checked).toBeGreaterThan(0);
   }, 240_000);
 
-  dbIt("W6 dead seats n=8: a power of two marks nothing", async () => {
+  dbIt("X-DE-7 W6 dead seats n=8: a power of two marks nothing", async () => {
     // pin (named): a field that fills its frame has no bye and no dead seat (RB6-B1).
     const r = await rig(8);
     const assigned = await buildAndApply(r.auth, r.stageId);
@@ -268,7 +268,7 @@ describe("W6 dead seats: scheduling", () => {
 
 describe("W6 dead seats: the stored marks", () => {
   for (const sport of ["badminton", SECOND_SPORT]) {
-    dbIt(`W6 dead seats: the stored marks at n=5 (${sport})`, async () => {
+    dbIt(`X-DE-7 W6 dead seats: the stored marks at n=5 (${sport})`, async () => {
       const r = await rig(5, { sport });
       const lines = await linesOf(r.stageId);
       const ref = referenceDead(5);
@@ -296,7 +296,7 @@ describe("W6 dead seats: the stored marks", () => {
     }, 240_000);
   }
 
-  dbIt("W6 n=3: LB 1.1 is marked, the LB final is not", async () => {
+  dbIt("X-DE-7 W6 n=3: LB 1.1 is marked, the LB final is not", async () => {
     // the dead-seat mapping at the smallest frame: marks = 1.
     const r = await rig(3);
     await buildAndApply(r.auth, r.stageId);
@@ -310,7 +310,7 @@ describe("W6 dead seats: the stored marks", () => {
     for (const k of ["lb-r1-i0", "gf"]) expect(placed(lines.find((l) => l.ext_key === k)!), `${k} is placed`).toBe(true);
   }, 240_000);
 
-  dbIt("W6 Generate twice writes nothing the second time", async () => {
+  dbIt("X-DE-7 W6 Generate twice writes nothing the second time", async () => {
     const r = await rig(5);
     const before = await linesOf(r.stageId);
     await generateStageFixtures(r.auth, r.stageId);
@@ -321,7 +321,7 @@ describe("W6 dead seats: the stored marks", () => {
     expect(markSet(after).length, "the marks are still there").toBe(4);
   }, 240_000);
 
-  dbIt("W6 a live entrant reaching a draw bye advances with no win credited", async () => {
+  dbIt("X-DE-7 W6 a live entrant reaching a draw bye advances with no win credited", async () => {
     // n=7: lb-r0-i0 holds one mark; its live seat is fed by wb-r0-i1's loser. The script plays wb-r0-i1 as a HOME win, so the loser is the
     // AWAY seat read before the play (taken from the script, never from the stored outcome).
     const r = await rig(7);
@@ -341,25 +341,33 @@ describe("W6 dead seats: the stored marks", () => {
     expect([next.home_entrant_id, next.away_entrant_id], "the entrant sits in the next losers' line").toContain(scriptedLoser);
   }, 240_000);
 
-  dbIt("W6 a winner-edge dead seat at n=5: lb-r1-i1's mark sits on the seat the void line feeds, and the arriving loser is awarded", async () => {
-    // lb-r1-i1 (LB 2.2) is fed on one seat by the WINNER of the void lb-r0-i1 (a dead seat) and on the other by the LOSER of wb-r1-i1.
-    // Which seat is which comes from the stored feed edges (the generator's own declarations); the script plays wb-r1-i1 as a home win.
+  dbIt("X-DE-7 W6 a winner-edge dead seat at n=5: lb-r1-i1's mark sits on the seat the void line feeds, and the arriving loser is awarded", async () => {
+    // lb-r1-i1 (LB 2.2) is fed on one seat by the WINNER of the void lb-r0-i1 (a dead seat) and on the other by the LOSER of a WB round 2 game.
+    // Which seat is which comes from the stored feed edges (the generator's own declarations). W6 app PR B Task 0 (X-LE-16 family; engine 11,
+    // crossed drops): this test used to TYPE the feeder as `wb-r1-i1` (a straight drop, WB 2.i -> LB 2.i). RB6-X2 reverses WB round 2 on a
+    // frame of 8 (G = 2, c = 0: the loser of WB 2.i lands in LB 2.(G+1-i)), so LB 2.2 takes the loser of WB 2.1 = `wb-r1-i0`, and that game
+    // is not seated until the one real round-1 game (4 v 5, `wb-r0-i1`) is played. The feeder is read off the stored edge and pinned against the
+    // rulebook's own cell (typed from RB6-X2 above, never from the generator); the script plays the 4 v 5 game, then the feeder, as home wins.
     const r = await rig(5);
     await startDivision(r.auth, r.divisionId);
     const rows = await rowsOf(r.stageId);
     const by = (k: string) => rows.find((f) => f.ext_key === k)!;
     const voidFeeder = by("lb-r0-i1");
-    const wb = by("wb-r1-i1");
     const target = by("lb-r1-i1");
+    const feeders = rows.filter((f) => f.loser_to_fixture === target.id);
+    expect(feeders.map((f) => f.ext_key), "premise: exactly one line feeds lb-r1-i1 by its loser, and it is the one RB6-X2 names (WB 2.1)").toEqual(["wb-r1-i0"]);
+    const feeder0 = feeders[0]!;
     expect(voidFeeder.winner_to_fixture, "premise: the void line feeds lb-r1-i1 by its winner").toBe(target.id);
-    expect(wb.loser_to_fixture, "premise: wb-r1-i1 feeds lb-r1-i1 by its loser").toBe(target.id);
     const deadSlot = voidFeeder.winner_to_slot!;
-    const liveSlot = wb.loser_to_slot!;
+    const liveSlot = feeder0.loser_to_slot!;
     expect(deadSlot, "the two edges name different seats").not.toBe(liveSlot);
+    expect(feeder0.home_entrant_id && feeder0.away_entrant_id, "premise: WB 2.1 is NOT seated until the 4 v 5 game is played").toBeFalsy();
+    await playBadminton(r.auth, (await liveFeeder(r)).id, true);
+    const wb = (await rowsOf(r.stageId)).find((f) => f.id === feeder0.id)!;
+    expect(wb.home_entrant_id && wb.away_entrant_id, "premise: WB 2.1 is seated once the 4 v 5 game is decided").toBeTruthy();
     const labelAt = (f: typeof target, slot: number | null) => (slot === 1 ? f.home_slot_label : f.away_slot_label);
     expect(isDrawMark(labelAt(target, deadSlot)), "the mark is on the seat the void line feeds").toBe(true);
     expect(isDrawMark(labelAt(target, liveSlot)), "the live seat carries no mark").toBe(false);
-    expect(wb.home_entrant_id && wb.away_entrant_id, "premise: wb-r1-i1 is seated (two bye winners)").toBeTruthy();
     const scriptedLoser = wb.away_entrant_id!;
     await playBadminton(r.auth, wb.id, true);
     const after = await rowsOf(r.stageId);
@@ -374,7 +382,7 @@ describe("W6 dead seats: the stored marks", () => {
     expect(await scoreEventCount(r.stageId, "lb-r1-i1"), "no score event").toBe(0);
   }, 240_000);
 
-  dbIt("W6 a take-back of the result that fed a one-dead line leaves the draw mark and the line a bye line", async () => {
+  dbIt("X-DE-7 W6 a take-back of the result that fed a one-dead line leaves the draw mark and the line a bye line", async () => {
     // n=7, the arrival case above, then the feeding result is voided (the take-back): the line goes back to waiting, it is no departure.
     const r = await rig(7);
     await startDivision(r.auth, r.divisionId);

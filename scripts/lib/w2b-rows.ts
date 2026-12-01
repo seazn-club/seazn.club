@@ -50,7 +50,7 @@ export const W2B_ROWS: Readonly<Record<string, Readonly<Record<string, string>>>
     "X-WO-1": signed(182, "2026-10-20"), "X-RT-1": signed(118, "2026-10-12"),
     "X-AB-1": signed(120, "2026-10-12"), "X-AB-2": signed(88), "X-AB-3": signed(88), "X-AB-4": signed(89),
     "X-WD-1": signed(90), "X-WD-2": signed(90), "X-WD-3": signed(90), "X-WD-4": signed(90),
-    "X-PS-1": signed(127, "2026-10-13"), "X-PS-2": signed(120, "2026-10-12"), "X-DE-1": signed(93), "X-WD-5": signed(90),
+    "X-PS-1": signed(127, "2026-10-13"), "X-PS-2": signed(120, "2026-10-12"), "X-DE-1": signed(294, "2026-11-23"), "X-WD-5": signed(90),
     "X-BL-1": signed(98, "2026-10-09"), "X-WD-6": signed(113, "2026-10-11"),
   },
   "football.md": { "FB-WO-1": signed(86), "FB-RT-1": signed(87), "FB-AB-1": signed(88) },

@@ -596,7 +596,7 @@ describe("W5 T4: a root league or group keeps the entrant list open after Start"
 });
 
 describe("W6 the Entrants tab's knockout late note names the format it is about", () => {
-  it("W6 a double elimination has its own sentence, every other root knockout the original", () => {
+  it("X-LE-15 W6 a double elimination has its own sentence, every other root knockout the original", () => {
     const rows: { kind: string | undefined; key: string }[] = [
       { kind: "double_elim", key: "entrants.doubleElimLate.note" },
       { kind: "knockout", key: "entrants.knockoutLate.note" },

@@ -71,6 +71,10 @@ const AMENDED_TEXT: Readonly<Record<string, { says: string; by: string }>> = {
     says: "In a badminton group stage BD-WO-1 applies instead of BWF GCR 16.2.5's delete-all-results (a permanent recorded deviation from BWF GCR 16.2.5, ruling 290: badminton follows ruling 277's 50 percent rule, X-WDT-1 and X-WDT-2, like every sport; delete-all is not applied).",
     by: "ruling 290 (2026-11-16, W5 engine 9.1.0): \"until W5\" dropped, a permanent recorded deviation from BWF GCR 16.2.5; ruling 277's 50 percent rule (X-WDT-1, X-WDT-2) applies to badminton like every sport",
   },
+  "X-DE-1": {
+    says: "A withdrawn or disqualified entrant is out of the whole stage and never drops; every later seat walks over.",
+    by: "ruling 294 (W6): a forfeit or retirement is one loss (X-DE-13, X-DE-14, ruling 302), so only a withdrawal or a disqualification is out of the stage at once; the row's seat-by-seat text is now the engine's own",
+  },
   "X-RT-1": {
     says: "In-match disqualification takes the sport's retirement credit for that match (and the entrant leaves the stage: a withdrawal under ruling 259; from a league or group table under X-WDT-1, X-WDT-2 and X-WDT-10, rulings 277 and 289). Amended by ruling 113 (2026-10-11): a retirement is recorded only once something is played (nobody retires from a match never played). Amended by ruling 115 (2026-10-12): a disqualification with nothing played (no Start, or a Start with nothing played) is treated like a walkover: the sport's walkover credit, and no match in players' stats (X-PS-1). Amended by ruling 118 (2026-10-12): in chess the Start is play (Seazn records no moves), so a chess retirement or disqualification after the Start is in-match: it carries the result, and both players' stats count it (X-PS-2).",
     by: "ruling 289 (2026-11-16, W5 engine 9.1.0): an in-match disqualification takes the retirement credit and the entrant leaves the stage; from a league or group table under X-WDT-1, X-WDT-2 and X-WDT-10 (ruling 277)",
@@ -203,14 +207,22 @@ describe("rules reference (ruling 75, spec §6)", () => {
   // had no stale-entry check, so an entry left behind after the engine proved its row failed nothing and silently skipped every
   // proof pair on that row. The expected set is the engine's own declaration — a signed row awaits proof exactly while its
   // `proved by` is empty — never this map; the size and the W5 ids are the controller's pins at engine 10.0.3 (W5 Task 10 close-out).
-  it("AWAITING_PROOF names exactly the signed rows that still name no proving test: 37 at engine 10.0.3, none of them W5", () => {
+  it("AWAITING_PROOF names exactly the signed rows that still name no proving test: 49 at engine 11.2.0 (37 W4 app PR A + 12 W6 app PR B), none of them W5", () => {
     const unproved = allRows().filter((r) => !r.status.startsWith("⬜") && r.provedBy.length === 0).map((r) => r.id);
     expect(unproved.length, "signed rows with no proving test in the installed table (zero checked is a failure)").toBeGreaterThan(0);
     expect([...AWAITING_PROOF.keys()].sort(), "the map is the installed table's unproved signed rows").toEqual([...unproved].sort());
-    expect(AWAITING_PROOF.size, "the 37 W4 app PR A rows; engine 10.0.3 proved W5 app PR B's 3").toBe(37);
+    // W6 app PR B Task 0: the 12 W6 rows are COUNTED from the installed rules/cross-sport.md (every row signed 294-306 whose `proved by` is
+    // empty: X-DE-7, 8, 9, 13, 14, 15, X-RB-2, X-LE-15, 16, 17, X-TP-8, X-CH-10) - the FULL path (12 app rows), not the held path (10): ruling 306(a)
+    // signed the REC rows, and X-DE-14 and X-DE-15 (ruling 294, 302) shipped signed too. The pin moves to 49, never to a range.
+    expect(AWAITING_PROOF.size, "the full path: 37 W4 app PR A rows + 12 W6 app PR B rows (the held path would be 47)").toBe(49);
+    const byPr = (pr: string) => [...AWAITING_PROOF].filter(([, by]) => by.startsWith(pr)).map(([id]) => id);
+    expect(byPr("W4 app PR A").length, "the W4 app PR A rows").toBe(37);
+    expect(byPr("W6 app PR B").sort(), "the W6 app PR B rows awaiting proof, the installed table's own").toEqual(
+      ["X-CH-10", "X-DE-13", "X-DE-14", "X-DE-15", "X-DE-7", "X-DE-8", "X-DE-9", "X-LE-15", "X-LE-16", "X-LE-17", "X-RB-2", "X-TP-8"].sort(),
+    );
     const w5 = [...AWAITING_PROOF].filter(([, by]) => by.startsWith("W5 ")).map(([id]) => id);
     expect(w5.sort(), "the W5 ids still awaiting proof").toEqual([]);
-    expect(new Set([...AWAITING_PROOF.values()].map((by) => by.replace(/ \(.*$/, ""))), "the PRs the map still waits on").toEqual(new Set(["W4 app PR A"]));
+    expect(new Set([...AWAITING_PROOF.values()].map((by) => by.replace(/ \(.*$/, ""))), "the PRs the map still waits on").toEqual(new Set(["W4 app PR A", "W6 app PR B"]));
   });
 });
 

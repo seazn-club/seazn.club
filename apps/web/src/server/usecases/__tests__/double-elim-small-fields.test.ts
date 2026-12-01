@@ -1,8 +1,9 @@
 // W6 double elimination, app PR A, Task 11 (RB6-E1, RB6-E2; design §5.5): a double elimination with 0 or 1 entrants is refused BY NAME.
 //
 // Before this the app already refused (generate-tx.ts `entrants.length < 2`, for every stage kind) but with the generic STAGE_NOT_READY, so the
-// organiser read "This stage isn't ready yet." The refusal now carries `DE_TOO_FEW_ENTRANTS` (422) and is thrown before any generator call, so it
-// holds on the installed engine 10.0.x whatever that engine does below 2 (it returns the winners' fixtures and no grand final, and throws nothing).
+// organiser read "This stage isn't ready yet." The refusal now carries `DE_TOO_FEW_ENTRANTS` (422) and is thrown before any generator call, so
+// the organiser reads the app's own sentence whatever the engine does below 2 (10.x returned the winners' fixtures and no grand final; 11.0.0 on
+// throws CONFIG_INVALID `double_elim_needs_two`, which has no sentence in the reader's language).
 //
 // Every refusal test asserts the CODE, never "refused": the generic STAGE_NOT_READY check still refuses, so a test that only awaited a rejection
 // would stay green with the new throw deleted. Expected values are the rulebook's (the code, its status, "at least 2"); the lines a field of 2 and
@@ -97,7 +98,7 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
   for (const sport of SPORTS) {
     for (const n of [0, 1]) {
       // differential: today STAGE_NOT_READY with the generic sentence ("need at least 2 active entrants to generate")
-      it(`W6 ${n} entrant${n === 1 ? "" : "s"} (${sport}): Generate refuses by name, never "up to date", and writes nothing`, async () => {
+      it(`X-DE-16 W6 ${n} entrant${n === 1 ? "" : "s"} (${sport}): Generate refuses by name, never "up to date", and writes nothing`, async () => {
         const r = await rig(sport, n);
         expect(r.entrants.length, "premise: the field the case names").toBe(n);
         const err = await thrown(generateStageFixtures(r.auth, r.stageId));
@@ -110,7 +111,25 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
     }
   }
 
-  it("W6 a second Generate on the same empty stage is refused the same way (the stage stays refused)", async () => {
+  // W6 app PR B Task 0 (X-DE-16; RB6-E1, E2): engine 11 throws CONFIG_INVALID `double_elim_needs_two` below 2 entrants. The app's own refusal is
+  // thrown BEFORE any generator call, so the organiser reads the app's named sentence and the engine's reason never reaches the wire. An
+  // expected-green pin: it goes red the day the Generate gate moves behind the generator call.
+  it("X-DE-16 Generate at 0 and at 1 entrants still answers the app's named refusal, never the engine's", async () => {
+    let checked = 0;
+    for (const n of [0, 1]) {
+      const r = await rig("badminton", n);
+      const err = await thrown(generateStageFixtures(r.auth, r.stageId));
+      expect(err.code, `n=${n}: the app's named code`).toBe(NAME.code);
+      expect(err.status, `n=${n}`).toBe(NAME.status);
+      // the response body is the code, the sentence and the envelope's fields: none of them is the engine's reason
+      expect(JSON.stringify({ code: err.code, message: err.message, extra: err.extra }), `n=${n}: no engine reason in the body`).not.toContain("double_elim_needs_two");
+      expect(await fixtureCount(r.stageId), `n=${n}: nothing written`).toBe(0);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: 0 and 1 entrants").toBe(2);
+  }, 120_000);
+
+  it("X-DE-16 W6 a second Generate on the same empty stage is refused the same way (the stage stays refused)", async () => {
     const r = await rig("badminton", 1);
     const first = await thrown(generateStageFixtures(r.auth, r.stageId));
     const second = await thrown(generateStageFixtures(r.auth, r.stageId));
@@ -119,7 +138,7 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
     expect(await fixtureCount(r.stageId)).toBe(0);
   }, 120_000);
 
-  it("W6 Rebuild on a stage that was never drawn, with 1 entrant, is refused by the same name", async () => {
+  it("X-DE-16 W6 Rebuild on a stage that was never drawn, with 1 entrant, is refused by the same name", async () => {
     const r = await rig("badminton", 1);
     const err = await thrown(rebuildStageFixtures(r.auth, r.stageId));
     expect(err.code).toBe(NAME.code);
@@ -127,7 +146,7 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
   }, 120_000);
 
   for (const n of [0, 1]) {
-    it(`W6 Start with ${n} entrant${n === 1 ? "" : "s"} is refused by the same name`, async () => {
+    it(`X-DE-16 W6 Start with ${n} entrant${n === 1 ? "" : "s"} is refused by the same name`, async () => {
       const r = await rig("badminton", n);
       expect(r.entrants.length, "premise: the field the case names").toBe(n);
       const err = await thrown(startDivision(r.auth, r.divisionId));
@@ -140,7 +159,7 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
   }
 
   for (const sport of SPORTS) {
-    it(`W6 a bracket whose roster fell to 1 before Start refuses by name, never patches to empty (${sport})`, async () => {
+    it(`X-DE-16 W6 a bracket whose roster fell to 1 before Start refuses by name, never patches to empty (${sport})`, async () => {
       const r = await rig(sport, 2);
       await generateStageFixtures(r.auth, r.stageId);
       const before = await extKeys(r.stageId);
@@ -157,7 +176,7 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
 describe.skipIf(!HAS_DB)("W6 the boundary and the other formats are unchanged", () => {
   // The engine's own declaration of the lines (derived from the generator, not from the stored rows); pins, no defect expected (ruling 304).
   for (const n of [2, 3]) {
-    it(`W6 n=${n} still generates the engine's own lines`, async () => {
+    it(`X-DE-16 W6 n=${n} still generates the engine's own lines`, async () => {
       const r = await rig("badminton", n);
       await generateStageFixtures(r.auth, r.stageId);
       const expected = generateDoubleElim({ entrants: r.entrants }).fixtures.map((f) => f.id).sort();

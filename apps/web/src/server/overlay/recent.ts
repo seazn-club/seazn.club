@@ -416,7 +416,7 @@ export interface DerivedReplay {
    * R4 sponsors on stream (spec 2026-10-27 §3.1, §3.2): every natural break the WHOLE fixture's surviving events opened,
    * ascending seq, each sized by the sport's own declaration (`breakSizeOf`). The sponsor planner's `breaks` input: the
    * Normal dial counts every minor of the fixture (plan P2), so this is not limited to the `recent` window. Empty for a
-   * sport that declares none (boardgame, carrom, generic).
+   * sport that declares none (boardgame, generic).
    */
   breaks: BreakOpened[];
   /**

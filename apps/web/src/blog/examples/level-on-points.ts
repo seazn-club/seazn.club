@@ -16,6 +16,10 @@
 // stand above Hawks until the match is played, and Hawks finish above them once it is. The fixture is scheduled, not decided
 // (`Meeting.pending`), exactly the row the app's `scheduledPairsOf` reads.
 //
+// THE RE-APPLICATION STEP. The football row (and ice hockey's) carries a step the post must not leave unexplained: "head-to-head
+// re-applied" (`h2h_reapply`, rule FB-TB-1). The post names the sports that carry it, the step's name on the
+// Standings tab and the stage editor's one-line explainer for it; all three are read from the registry and the screens' dictionaries.
+//
 // WHAT CHECKS IT. The claims read the sport's DECLARED order (`defaultOrderOf`, the testkit's reading of the module's
 // declaration) and football's declared presets, never the loader `build()` reads; the worked case is checked against the
 // rulebook reading of the two orders over the table's own cells.
@@ -24,7 +28,7 @@ import type { AnySportModule, TiebreakerKey } from "@seazn/engine/sport";
 import { declaredCfgs, defaultOrderOf, forEachSport } from "@seazn/engine/testkit";
 import { sportLabel } from "@/blog/labels";
 import publicDict from "@/dictionaries/en/public.json";
-import { editorLabel, standingsLabel } from "@/blog/labels-screens";
+import { editorExplainer, editorLabel, standingsLabel } from "@/blog/labels-screens";
 import { TIE_NOTE_KEYS } from "@/server/public-site/standings-view";
 import { partialScheduleClaim, partialScheduleFacts } from "./partial-schedule";
 import { startingVariantKey } from "./starting-variant";
@@ -139,6 +143,7 @@ function build(): ExampleResult {
   const rows: (string | number)[][] = [];
   const text: string[] = ["Each row is the order a new division of that sport ranks its league table by, step by step."];
   const winsFirst: string[] = [];
+  const reapplying: string[] = [];
   const visited = forEachSport(({ module }) => {
     const orders = loadedOrders(module);
     const start = orders.find((o) => o.variant === startingVariantKey(module));
@@ -151,9 +156,15 @@ function build(): ExampleResult {
     facts[`${module.key}FirstTieBreak`] = standingsLabel(start.order[1]!, module.key);
     facts[`${module.key}Order`] = thenText(start.order, module.key);
     if (module.primaryTableKey === "wins") winsFirst.push(sportLabel(module.key).toLowerCase());
+    if (start.order.includes("h2h_reapply")) reapplying.push(module.key);
   });
   facts.sportCount = visited;
   facts.winsFirstSports = upperFirst(listOf(winsFirst));
+  const firstReapplying = reapplying[0];
+  if (firstReapplying === undefined) throw new Error("level-on-points: no sport's order carries a head-to-head re-application step");
+  facts.reapplySports = upperFirst(listOf(reapplying.map((k) => sportLabel(k).toLowerCase())));
+  facts.reapplyStep = standingsLabel("h2h_reapply", firstReapplying);
+  facts.reapplyExplain = editorExplainer("h2h_reapply", firstReapplying);
   // Two screens, two words for football's steps: the Standings tab and the public table, and the stage Tie-breaks editor.
   facts.standingsGoalDifference = standingsLabel("diff", "football");
   facts.standingsGoalsScored = standingsLabel("for", "football");
@@ -208,6 +219,33 @@ function claimsFor(module: AnySportModule): Claim[] {
   ];
 }
 
+/**
+ * The re-application claim over a split of the registry into the sports whose declared league order carries `h2h_reapply` and the
+ * ones that do not. A function of the split so a test reaches the two refusals no real registry reaches (an empty side).
+ */
+export function reapplyCheck(r: ExampleResult, having: readonly AnySportModule[], lacking: readonly AnySportModule[]): true | string {
+  // Anti-vacuity: the post's sentence is about the sports that carry the step AND the ones that do not.
+  if (having.length === 0) return "no sport's declared order carries h2h_reapply: the post's sentence has nothing to name";
+  if (lacking.length === 0) return "every sport carries h2h_reapply: the post's sentence would name all of them";
+  const want = upperFirst(listOf(having.map((m) => sportLabel(m.key).toLowerCase())));
+  if (r.facts.reapplySports !== want) return `reapplySports is '${String(r.facts.reapplySports)}', the declarations give '${want}'`;
+  for (const m of having) {
+    // One quotation serves every sport that carries the step, so each must word it the same way.
+    const label = standingsLabel("h2h_reapply", m.key);
+    if (label !== r.facts.reapplyStep) return `${m.key}: the Standings tab calls the step '${label}', reapplyStep is '${String(r.facts.reapplyStep)}'`;
+    const explain = editorExplainer("h2h_reapply", m.key);
+    if (explain !== r.facts.reapplyExplain) return `${m.key}: the editor explains the step as '${explain}', reapplyExplain is '${String(r.facts.reapplyExplain)}'`;
+  }
+  const rows = r.table?.rows ?? [];
+  for (const m of [...having, ...lacking]) {
+    const row = rows.find((x) => x[C.sport] === sportLabel(m.key));
+    if (row === undefined) return `no row '${sportLabel(m.key)}'`;
+    const lists = String(row[C.then]).split(", ").includes(String(r.facts.reapplyStep));
+    if (lists !== having.includes(m)) return `${m.key}: the row ${lists ? "lists" : "does not list"} '${String(r.facts.reapplyStep)}', the declaration says it ${having.includes(m) ? "carries" : "lacks"} h2h_reapply`;
+  }
+  return true;
+}
+
 const num = (v: unknown) => Number(String(v).replace("+", ""));
 const placeNum = placeOf;
 
@@ -257,6 +295,18 @@ function acrossSports(): Claim[] {
         if (!(placeNum(f.rocketsPlaceClassic) < placeNum(f.hawksPlaceClassic))) return `classic: Hawks ${String(f.hawksPlaceClassic)}, Rockets ${String(f.rocketsPlaceClassic)}`;
         if (f.ownOrderSplitBy !== standingsLabel("h2h_points", "football")) return `own order split by ${String(f.ownOrderSplitBy)}`;
         return f.classicSplitBy === standingsLabel("diff", "football") || `classic split by ${String(f.classicSplitBy)}`;
+      },
+    },
+    {
+      says: "the sports whose declared order carries the head-to-head re-application step are the ones the facts name, each says the step in the same words on the Standings tab and the same one-line explainer in the editor, and every row lists the step exactly when its sport carries it",
+      source: "every registry module's declared league order (`defaultOrderOf`) for `h2h_reapply`; the Standings tab's label and the stage editor's explainer for the step (`standingsLabel`, `editorExplainer`)",
+      check(r) {
+        const having: AnySportModule[] = [];
+        const lacking: AnySportModule[] = [];
+        forEachSport(({ module }) => {
+          (defaultOrderOf(module, "league").includes("h2h_reapply") ? having : lacking).push(module);
+        });
+        return reapplyCheck(r, having, lacking);
       },
     },
     {

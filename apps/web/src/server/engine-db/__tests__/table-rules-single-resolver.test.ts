@@ -89,6 +89,14 @@ const EXEMPT: readonly { file: string; pattern: RegExp; text: string; reason: st
     reason:
       "the blog example's CLAIMS for post #14 (what a Swiss bye earns): the expected cells recomputed from the sport's own Swiss points declaration, because an expected value is never derived from the code under test - the example's `build()` reads the loader (`tableRulesOf`) and the app's bye credit. Run only by blog-examples.test.ts over the golden; no stage exists, and nothing is ranked, captioned or paid from it",
   },
+  // ---- engine 11.2.0 bump (W6 app B): football's re-applied head-to-head ----
+  {
+    file: "blog/examples/three-way-tie.ts",
+    pattern: READS[1]!,
+    text: 'const presets = football.tablePresets?.("league").tiebreakers ?? [];',
+    reason:
+      "the blog example's CLAIMS for the three-way-tie post: football's declared table-preset catalogue (`tablePresets(\"league\").tiebreakers`, the editor's Reset menu entries, each a `{ id, keys }`), read to check that the FIFA 2026 and UEFA entries each carry the one `h2h_reapply` step, because an expected value is never derived from the code under test - the example's `build()` reads the loader (`tableRulesOf`). The preset catalogue, not a stage's or a division's order (the same read `stage-tiebreaks-model.ts` is exempt for above); `?? []` is an absent catalogue, which the check next to it refuses by name ('football offers no ... entry'). No stage exists, and nothing is ranked, captioned or paid from it",
+  },
   // ---- end blog batch 3 ----
 ];
 

@@ -20,6 +20,7 @@ import { KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
 import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { SWISS_REFUSALS } from "@/lib/swiss-refusals";
 import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
+import { undoRefusal } from "@/server/usecases/history/barriers";
 
 const LOCALES = { en, es, fr, nl } as unknown as Record<string, Record<string, string>>;
 
@@ -27,6 +28,8 @@ const LOCALES = { en, es, fr, nl } as unknown as Record<string, Record<string, s
 const CODES = [
   // RB6-E1, RB6-E2: Generate (and Start, and Rebuild) of a double elimination on 0 or 1 entrants.
   "DE_TOO_FEW_ENTRANTS",
+  // App PR B Task 0 Step 6c: an Undo (or a save-point restore) whose snapshot holds a double-elimination line with no ext_key, so no lane.
+  "DE_SNAPSHOT_HAS_NO_LANE",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -40,6 +43,14 @@ describe("W6 the double elimination refusal table", () => {
       status: 422,
       en: "A double elimination needs at least 2 entrants.",
       key: "doubleElim.refusal.DE_TOO_FEW_ENTRANTS",
+    });
+  });
+
+  it("W6 DE_SNAPSHOT_HAS_NO_LANE is 422 (the saved copy will not change on a retry) and says what to do instead", () => {
+    expect(DOUBLE_ELIM_REFUSALS.DE_SNAPSHOT_HAS_NO_LANE).toEqual({
+      status: 422,
+      en: "This step can't be undone: the saved copy of this bracket has lines with no place in it. Use Rebuild fixtures to draw the bracket again.",
+      key: "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE",
     });
   });
 
@@ -62,6 +73,7 @@ describe("W6 the double elimination refusal table", () => {
 
   it("W6 a code is this family's by own key only, and no code is shared with a sibling family (the call sites chain the families)", () => {
     expect(isDoubleElimRefusalCode("DE_TOO_FEW_ENTRANTS")).toBe(true);
+    expect(isDoubleElimRefusalCode("DE_SNAPSHOT_HAS_NO_LANE")).toBe(true);
     for (const notCode of ["STAGE_NOT_READY", "constructor", "toString", "__proto__", "", undefined, null, 7]) {
       expect(isDoubleElimRefusalCode(notCode), String(notCode)).toBe(false);
     }
@@ -97,6 +109,14 @@ describe("W6 the server raises the refusal from the table", () => {
       message: "A double elimination needs at least 2 entrants.",
     });
     expect(err.extra).toMatchObject({ entrants: 1, stage_id: "s1" });
+  });
+
+  it("W6 an Undo step's refusal of this family is built from this table, not from a sibling's (undoRefusal routes by family)", () => {
+    for (const code of ["DE_SNAPSHOT_HAS_NO_LANE", "DE_TOO_FEW_ENTRANTS"] as const) {
+      const err = undoRefusal(code);
+      expect(err, code).toBeInstanceOf(HttpError);
+      expect(err, code).toMatchObject({ status: DOUBLE_ELIM_REFUSALS[code].status, code, message: DOUBLE_ELIM_REFUSALS[code].en });
+    }
   });
 
   it("W6 no row's English holds a placeholder, because the thrower fills none (a row that adds one needs the fill first)", () => {

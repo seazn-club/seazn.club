@@ -298,7 +298,7 @@ async function playOut(r: DeRig, write: Writer, homeWinsFor: (extKey: string | n
 const voidKeysFor = (n: number) => doubleElimDeadLines(n).filter((d) => d.dead === 2).map((d) => `lb-r${d.round - 1}-i${d.game - 1}`);
 
 dbDescribe("W6 open count: a double elimination advances over its draw-dead line", () => {
-  it("W6 open count: an n=5 double elimination with its void line advances", async () => {
+  it("X-DE-8 W6 open count: an n=5 double elimination with its void line advances", async () => {
     const r = await deRig(5, "badminton");
     const voidKeys = voidKeysFor(5);
     expect(voidKeys.length, "anti-vacuity: the reference lists a void line at n=5").toBeGreaterThan(0);
@@ -316,7 +316,7 @@ dbDescribe("W6 open count: a double elimination advances over its draw-dead line
     expect(await autoAdvances(r.divisionId), "advanced once").toBe(1);
   }, 240_000);
 
-  it("W6 open count: an n=5 double elimination advances in another sport too", async () => {
+  it("X-DE-8 W6 open count: an n=5 double elimination advances in another sport too", async () => {
     const r = await deRig(5, secondSport());
     const statuses = await playOut(r, WALKOVER);
     expect(statuses.length, "anti-vacuity: lines walked over").toBeGreaterThan(0);
@@ -325,7 +325,7 @@ dbDescribe("W6 open count: a double elimination advances over its draw-dead line
     expect(await autoAdvances(r.divisionId)).toBe(1);
   }, 240_000);
 
-  it("W6 open count: after a withdrawal mid-way the n=5 stage still advances over its void line", async () => {
+  it("X-DE-8 W6 open count: after a withdrawal mid-way the n=5 stage still advances over its void line", async () => {
     const r = await deRig(5, "badminton");
     const first = await nextLine(r.stageId);
     expect(first, "rig: a playable line").toBeDefined();

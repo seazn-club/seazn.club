@@ -6,7 +6,7 @@
 //   - the dial: spec §3.2 "Light = every major; Normal = every major + every 3rd minor; Busy = every break";
 //   - which breaks are major or minor: each sport's OWN `naturalBreaks.kinds` (the engine's declaration), read here;
 //   - the cooldown: spec §3.2 "a 90 s cooldown between sponsor cards" (minors only, R4).
-// The sweep is over EVERY shipped module that declares breaks (spec §3.1: 8 of the 11), and reports how many it checked.
+// The sweep is over EVERY shipped module that declares breaks (spec §3.1's 8, and carrom's two from engine 11.2.0: 9 of the 11), and reports how many it checked.
 import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { SPONSOR_COOLDOWN_MS, SponsorPlanInputError, sponsorMomentId, type BreakOpened, type SponsorCard, type SponsorFrequency } from "@/lib/sponsor-plan";
@@ -58,13 +58,13 @@ describe("previewForSport - the dial over a sport's own declared breaks", () => 
       }
       sports++;
     }
-    expect(sports, "the spec names 8 sports with breaks").toBe(8);
-    expect(cells).toBe(8 * 3);
+    expect(sports, "the spec names 9 sports with breaks").toBe(9);
+    expect(cells).toBe(9 * 3);
   });
 
-  it("a sport that declares no breaks has nothing to preview: generic, boardgame and carrom (counted)", () => {
+  it("a sport that declares no breaks has nothing to preview: generic and boardgame (counted)", () => {
     const without = builtinModules.filter((m) => m.naturalBreaks === undefined).map((m) => m.key).sort();
-    expect(without).toEqual(["boardgame", "carrom", "generic"]);
+    expect(without).toEqual(["boardgame", "generic"]);
     for (const f of FREQUENCIES) expect(previewForSport(f, [], [CARD])).toEqual({ breaks: 0, cards: 0, aired: [] });
   });
 });

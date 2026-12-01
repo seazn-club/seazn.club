@@ -42,8 +42,11 @@ export const CHECKER_FILES: readonly string[] = [
  *  the engine snapshot before W5's own PRs prove them (the standalone W5 rows bump PR, G6, takes the snapshot first). The value
  *  names the PR that proves the row (W5 engine PR 34, W5 app PR A 37, W5 app PR B 3); that PR deletes the entry and fills `proved by`.
  *  Engine 10.0.0 proved the 34 W5 engine PR rows and 10.0.1 the 37 W5 app PR A rows; W5 app PR B Task 0 (the ^10.0.1 bump)
- *  deleted those 71 entries, and the W5 close-out (the ^10.0.3 bump, Task 10) deleted W5 app PR B's last 3. The map now holds the 37
- *  W4 app PR A entries and no W5 one. scripts/__tests__/rules-reference.test.ts holds the map to the installed table's unproved signed rows. */
+ *  deleted those 71 entries, and the W5 close-out (the ^10.0.3 bump, Task 10) deleted W5 app PR B's last 3.
+ *  W6's rows (engine 11.0.0, "W6 double elimination", rulings 294-306): 12 rows reach this repo with the engine snapshot before W6 app PR B's
+ *  own tasks prove them (W6 app PR B Task 0, the ^11.2.0 bump, takes the snapshot first). The value names the PR that proves the row; that PR
+ *  deletes the entry and fills `proved by`. The map now holds the 37 W4 app PR A entries and these 12 W6 app PR B ones, and no W5 one.
+ *  scripts/__tests__/rules-reference.test.ts holds the map to the installed table's unproved signed rows. */
 export const AWAITING_PROOF: ReadonlyMap<string, string> = new Map<string, string>([
   ["X-SD-1", "W4 app PR A (ruling 274; engine c42a4b7)"],
   ["X-SD-2", "W4 app PR A (ruling 274; engine c42a4b7)"],
@@ -82,6 +85,18 @@ export const AWAITING_PROOF: ReadonlyMap<string, string> = new Map<string, strin
   ["X-SP-3", "W4 app PR A (ruling 274; engine c42a4b7)"],
   ["X-SP-6", "W4 app PR A (ruling 269; engine c42a4b7)"],
   ["X-SP-7", "W4 app PR A (ruling 269; engine c42a4b7)"],
+  ["X-DE-7", "W6 app PR B (ruling 306; engine 11.0.0 rows)"],
+  ["X-DE-8", "W6 app PR B (ruling 299; engine 11.0.0 rows)"],
+  ["X-DE-9", "W6 app PR B (ruling 306; engine 11.0.0 rows)"],
+  ["X-DE-13", "W6 app PR B (ruling 294; engine 11.0.0 rows)"],
+  ["X-DE-14", "W6 app PR B (ruling 302; engine 11.0.0 rows)"],
+  ["X-DE-15", "W6 app PR B (ruling 294; engine 11.0.0 rows)"],
+  ["X-RB-2", "W6 app PR B (ruling 306; engine 11.0.0 rows)"],
+  ["X-LE-15", "W6 app PR B (ruling 296; engine 11.0.0 rows)"],
+  ["X-LE-16", "W6 app PR B (ruling 304; engine 11.0.0 rows)"],
+  ["X-LE-17", "W6 app PR B (ruling 306; engine 11.0.0 rows)"],
+  ["X-TP-8", "W6 app PR B (ruling 306; engine 11.0.0 rows)"],
+  ["X-CH-10", "W6 app PR B (ruling 305; engine 11.0.0 rows)"],
 ]);
 
 /** Rule rows write every engine path as `packages/engine/...`, in the monorepo and in the engine's own repo alike: the prefix is

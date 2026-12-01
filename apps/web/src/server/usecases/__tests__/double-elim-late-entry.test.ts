@@ -202,7 +202,7 @@ async function againstAScorerInFlight<T>(orgId: string, fixtureId: string, place
 }
 
 describe("W6 late entry into a double elimination", () => {
-  dbIt("W6 late entry n=7: the organiser's add takes the bye", async () => {
+  dbIt("X-LE-15 W6 late entry n=7: the organiser's add takes the bye", async () => {
     // differential: today 422 "the entrant list is locked" (a double elimination is no late-entry kind)
     const r = await rig(7);
     const before = await keyOf(r.stageId);
@@ -223,7 +223,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(n2.home_slot_label?.key === "slot.winner_match" || n2.away_slot_label?.key === "slot.winner_match", "the seat waits on the line's winner").toBe(true);
   }, 240_000);
 
-  dbIt("W6 late entry n=7: the mark on LB 1.1 is gone and its seat waits on a real loser", async () => {
+  dbIt("X-LE-17 W6 late entry n=7: the mark on LB 1.1 is gone and its seat waits on a real loser", async () => {
     const r = await rig(7);
     const pre = await keyOf(r.stageId);
     expect(marksOf(pre.get(lbKey(1, 1))!), "premise: LB 1.1 carries the draw mark").toBe(1);
@@ -242,7 +242,7 @@ describe("W6 late entry into a double elimination", () => {
   }, 240_000);
 
   for (const sport of ["badminton", SECOND_SPORT]) {
-    dbIt(`W6 late entry n=5: LB 1.2 is a bye line again, scheduled, and LB 2.2 is a match again (${sport})`, async () => {
+    dbIt(`X-LE-17 W6 late entry n=5: LB 1.2 is a bye line again, scheduled, and LB 2.2 is a match again (${sport})`, async () => {
       const r = await rig(5, { sport });
       const pre = await keyOf(r.stageId);
       expect(pre.get(lbKey(1, 2))!.status, "premise: LB 1.2 is void").toBe("abandoned");
@@ -262,7 +262,7 @@ describe("W6 late entry into a double elimination", () => {
     }, 240_000);
   }
 
-  dbIt("W6 late entry: a settled LB bye is taken back", async () => {
+  dbIt("X-LE-16 W6 late entry: a settled LB bye is taken back", async () => {
     const r = await rig(7);
     const pre = await keyOf(r.stageId);
     const feeder = pre.get("wb-r0-i1")!;
@@ -289,7 +289,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(openSeat, "the formerly dead seat waits on the reopened line's loser").toMatchObject({ key: "slot.loser_match", params: { round: reopened.round_no, seq: reopened.seq_in_round } });
   }, 240_000);
 
-  dbIt("W6 late entry n=6: a bye that settled for another bye holder is left alone, and the one that must be taken back is", async () => {
+  dbIt("X-LE-15 W6 late entry n=6: a bye that settled for another bye holder is left alone, and the one that must be taken back is", async () => {
     // AGENTS.md class 13: an idempotency guard can skip a legitimate new arrival - check both directions. Seeds 1 and 2 hold the byes; RB6-L3
     // names seed 2's, whose LB line is the one fed by the other game (both settle), while seed 1's LB line stays a settled draw bye.
     const r = await rig(6);
@@ -317,7 +317,7 @@ describe("W6 late entry into a double elimination", () => {
     expect([nextOfLeft.home_entrant_id, nextOfLeft.away_entrant_id], "its holder is still carried on").toContain(leftAlone!.outcome?.winner);
   }, 240_000);
 
-  dbIt("W6 takeBackDrawBye refuses a line that is no settled bye, and a bye whose next line is itself a settled bye", async () => {
+  dbIt("X-LE-16 W6 takeBackDrawBye refuses a line that is no settled bye, and a bye whose next line is itself a settled bye", async () => {
     // Assumptions made guards: the surgery is asked of a settled draw bye only, and the line the holder advanced into is no settled bye.
     const r = await rig(7);
     const k0 = await keyOf(r.stageId);
@@ -335,7 +335,7 @@ describe("W6 late entry into a double elimination", () => {
     expect((await fixtureRow(settled.id)).status, "nothing was written by the refused surgery").toBe("forfeited");
   }, 240_000);
 
-  dbIt("W6 late entry n=3 after 2 v 3 is decided takes the LB final's seat back", async () => {
+  dbIt("X-LE-16 W6 late entry n=3 after 2 v 3 is decided takes the LB final's seat back", async () => {
     const r = await rig(3);
     const pre = await keyOf(r.stageId);
     await playBadminton(r.auth, pre.get("wb-r0-i1")!.id, true);
@@ -352,7 +352,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(marksOf(lb)).toBe(0);
   }, 240_000);
 
-  dbIt("W6 late entry: two late players at n=6 take both byes", async () => {
+  dbIt("X-LE-15 W6 late entry: two late players at n=6 take both byes", async () => {
     const r = await rig(6);
     const first = await addLate(r, "Late 1");
     const second = await addLate(r, "Late 2");
@@ -362,7 +362,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(await lbSignature(r.stageId), "the losers' bracket is a fresh draw of 8's").toEqual(await freshLb(8));
   }, 240_000);
 
-  dbIt("W6 late entry n=7: a second add finds no bye and is refused or offered by name", async () => {
+  dbIt("X-LE-15 W6 late entry n=7: a second add finds no bye and is refused or offered by name", async () => {
     const r = await rig(7);
     const a = await addLate(r, "Late 1");
     expect(a.late_entry).toMatchObject({ case: "bye" });
@@ -372,14 +372,14 @@ describe("W6 late entry into a double elimination", () => {
     expect(await lbSignature(r.stageId), "the second call moved nothing").toEqual(await freshLb(8));
   }, 240_000);
 
-  dbIt("W6 late entry on a stage nobody has generated or started places nothing", async () => {
+  dbIt("X-LE-15 W6 late entry on a stage nobody has generated or started places nothing", async () => {
     const r = await rig(4, { generate: false, start: false });
     const late = await addLate(r);
     expect(late.late_entry ?? null, "before Start the ordinary add: no late entry").toBeNull();
     expect((await rowsOf(r.stageId)).length, "empty stage: no fixtures to place into").toBe(0);
   }, 240_000);
 
-  dbIt("W6 late entry reads winners'-bracket round 1 only", async () => {
+  dbIt("X-LE-15 W6 late entry reads winners'-bracket round 1 only", async () => {
     const r = await rig(5);
     const rows = await sql<{ ext_key: string }[]>`select ext_key from fixtures where stage_id = ${r.stageId} and round_no = 1`;
     expect(rows.length, "round_no = 1 holds the four winners'-bracket lines").toBe(4);
@@ -390,13 +390,13 @@ describe("W6 late entry into a double elimination", () => {
     expect(placed.ext_key!.startsWith("wb-r0-")).toBe(true);
   }, 240_000);
 
-  dbIt("W6 a double elimination shows no draw seed and no cross-pool draw", async () => {
+  dbIt("X-LE-15 W6 a double elimination shows no draw seed and no cross-pool draw", async () => {
     const r = await rig(7);
     expect(await listStageDrawSeeds(r.auth, r.divisionId), "no seed recorded for a double elimination").toEqual({});
     expect(await listCrossPoolDraws(r.auth, r.divisionId), "no cross-pool draw").toEqual({});
   }, 240_000);
 
-  dbIt("W6 late entry after a withdrawal, and after a Reinstate: the add still takes the bye and drops the mark", async () => {
+  dbIt("X-LE-17 W6 late entry after a withdrawal, and after a Reinstate: the add still takes the bye and drops the mark", async () => {
     const r = await rig(7);
     const feeder = (await keyOf(r.stageId)).get("wb-r0-i1")!;
     const leaver = feeder.home_entrant_id!;
@@ -415,7 +415,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(marksOf((await keyOf(r.stageId)).get(lbKey(1, 1))!), "Reinstate moves no mark").toBe(0);
   }, 240_000);
 
-  dbIt("W6 late entry after a void: the take-back of the result that settled a bye, then the add", async () => {
+  dbIt("X-LE-17 W6 late entry after a void: the take-back of the result that settled a bye, then the add", async () => {
     const r = await rig(7);
     const feeder = (await keyOf(r.stageId)).get("wb-r0-i1")!;
     await playBadminton(r.auth, feeder.id, true);
@@ -434,14 +434,14 @@ describe("W6 late entry into a double elimination", () => {
     expect(await lbSignature(r.stageId)).toEqual(await freshLb(8));
   }, 240_000);
 
-  dbIt("W6 late entry: Undo across the add is refused by name", async () => {
+  dbIt("X-LE-15 W6 late entry: Undo across the add is refused by name", async () => {
     const r = await rig(7);
     await addLate(r);
     const err = await refusal(undoDivision(r.auth, r.divisionId));
     expect(err).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NOT_UNDOABLE" });
   }, 240_000);
 
-  dbIt("W6 late entry: a WB next match that starts while the placer waits closes case (1)", async () => {
+  dbIt("X-LE-16 W6 late entry: a WB next match that starts while the placer waits closes case (1)", async () => {
     // Review Focus 3. n=7: seed 1's bye holder's WB round-2 line is seated once the other game is decided; a scorer starts it, holding its
     // append lock, while the add waits on it.
     const r = await rig(7);
@@ -469,7 +469,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(compared, "anti-vacuity: rows compared").toBeGreaterThan(0);
   }, 240_000);
 
-  dbIt("W6 late entry n=6: two taps at once place both on the two byes, and never deadlock", async () => {
+  dbIt("X-LE-15 W6 late entry n=6: two taps at once place both on the two byes, and never deadlock", async () => {
     // Review Focus 3. They serialise on the `division:` lock, so this proves the outcome, not the lock order. Fix round 1 (M7): the exact outcome.
     let runs = 0;
     for (let i = 0; i < 10; i++) {
@@ -494,7 +494,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(runs, "runs counted").toBe(10);
   }, 600_000);
 
-  dbIt("W6 late entry n=7 after a departure: the mark-and-departure line settles by an award to the player who arrives", async () => {
+  dbIt("X-LE-17 W6 late entry n=7 after a departure: the mark-and-departure line settles by an award to the player who arrives", async () => {
     // M4. LB 1.1 holds one draw mark AND a departed seat (the withdrawn WB 1.2 player). The add drops the mark and reopens it to `scheduled`;
     // played to its end, the reopened WB line's loser takes the line by an award for the departed seat, never a double walkover.
     const r = await rig(7);
@@ -517,7 +517,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(lb.outcome?.loser ?? null, "nobody is named the loser of the award").toBeNull();
   }, 240_000);
 
-  dbIt("W6 late entry n=7: withdraw, Reinstate, then the add (the plan's order) takes the bye and drops the mark", async () => {
+  dbIt("X-LE-17 W6 late entry n=7: withdraw, Reinstate, then the add (the plan's order) takes the bye and drops the mark", async () => {
     // M4: the sequence in the order the plan names it; the earlier test reinstates AFTER the add.
     const r = await rig(7);
     const feeder = (await keyOf(r.stageId)).get("wb-r0-i1")!;
@@ -533,7 +533,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(lb.outcome?.kind ?? null, "never a double walkover").not.toBe("double_walkover");
   }, 240_000);
 
-  dbIt("W6 late entry n=7: the same person added twice is refused by name before the late admission and moves nothing", async () => {
+  dbIt("X-LE-15 W6 late entry n=7: the same person added twice is refused by name before the late admission and moves nothing", async () => {
     // M2. For a PERSON-linked add the existing duplicate refusal (409 PERSON_ON_OTHER_TEAM, heldMemberships) runs before the admission, so
     // the same person added twice is refused and the bracket is exactly what the first add left. (A name-only add has no refusal: see the n=7 test.)
     const r = await rig(7);
@@ -550,7 +550,7 @@ describe("W6 late entry into a double elimination", () => {
     expect(await lbSignature(r.stageId), "nothing moved").toEqual(after);
   }, 240_000);
 
-  dbIt("W6 reworkDrawDeadSeats refuses a take-back whose next line has started, and writes nothing (the blocked arm)", async () => {
+  dbIt("X-LE-16 W6 reworkDrawDeadSeats refuses a take-back whose next line has started, and writes nothing (the blocked arm)", async () => {
     // M3. The decision's own guard (`lbMovedOn`) closes this before the re-work runs; this reaches the re-work's second guard by raw SQL
     // (no product path starts LB 2.1 while the holder's WB line is unplayed on 10.0.x - that is why both guards exist).
     const r = await rig(7);
@@ -573,7 +573,7 @@ describe("W6 late entry into a double elimination", () => {
     [5, "LB 1.2 reopened and LB 2.2 unmarked"],
     [6, "a settled bye taken back"],
   ] as const) {
-    dbIt(`W6 late entry n=${n}: the losers' lines the re-work changed are told, with the placed line (${setup})`, async () => {
+    dbIt(`X-LE-17 W6 late entry n=${n}: the losers' lines the re-work changed are told, with the placed line (${setup})`, async () => {
       // M5. The after-commit hook sends `pub:v1:fixture:{id}` and a push per fixture it names; the re-worked losers' lines must be named.
       const r = await rig(n);
       if (n === 6) {
@@ -595,7 +595,7 @@ describe("W6 late entry into a double elimination", () => {
     }, 240_000);
   }
 
-  dbIt("W6 late entry n=7: an add against a scorer on a played losers' line takes no deadlock", async () => {
+  dbIt("X-LE-15 W6 late entry n=7: an add against a scorer on a played losers' line takes no deadlock", async () => {
     // The lock-order case the per-round passes exist for: `lb-r0-i1` (LB 1.2) is a played match at n=7 (L of WB 1.3 vs L of WB 1.4).
     let runs = 0;
     for (let i = 0; i < 10; i++) {
@@ -658,7 +658,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
   }
 
   for (const sport of ["badminton", SECOND_SPORT]) {
-    dbIt(`W6 late entry case (2): a withdrawn player's WB round-1 slot is taken, the walkover reversed (${sport})`, async () => {
+    dbIt(`X-LE-15 W6 late entry case (2): a withdrawn player's WB round-1 slot is taken, the walkover reversed (${sport})`, async () => {
       // n=8: no bye, so a withdrawn slot is the only place. differential: today (Task 9's constant) the same rows already answer; red-first
       // here is the sequence (the LB seat the withdrawal stamped dead is live again), pinned.
       const r = await rig(8, { sport });
@@ -698,7 +698,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     }, 240_000);
   }
 
-  dbIt("W6 late entry case (2) after the line was moved to a later slot before the withdrawal: the reversal still takes the seat and keeps the slot", async () => {
+  dbIt("X-LE-15 W6 late entry case (2) after the line was moved to a later slot before the withdrawal: the reversal still takes the seat and keeps the slot", async () => {
     // A fixture has no 'postponed' status in this product (FIXTURE_STATUSES, held by the check constraint): postponing a round-1 line is moving it
     // to a later slot, which the organiser does through patchFixture. `reverseWithdrawnWalkover` refuses a line that is not 'scheduled' once its
     // walkover is voided, so this is the sequence that would reach that guard if a moved line did not come back 'scheduled'.
@@ -723,7 +723,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(await slotOf(line.id), "the line keeps its later slot").toBe(slot);
   }, 240_000);
 
-  dbIt("W6 late entry case (2) is closed once the LB side has moved on (driven state: the loser line's winner has started)", async () => {
+  dbIt("X-LE-16 W6 late entry case (2) is closed once the LB side has moved on (driven state: the loser line's winner has started)", async () => {
     // The state is raw SQL (no 10.0.x path starts that LB line while the withdrawn line's winner has not started WB round 2). It proves the
     // READER: `roundOneLines` sets `lbMovedOn` for a withdrawn slot, and the decision then skips it. A mutant that drops the reader leaves the
     // decision at `withdrawn_slot`.
@@ -747,7 +747,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(JSON.stringify(await rowsOf(r.stageId)), "nothing moved").toBe(before);
   }, 240_000);
 
-  dbIt("W6 late entry case (3): a full round 1 after play is refused by name, the entrant rolled back", async () => {
+  dbIt("X-LE-15 W6 late entry case (3): a full round 1 after play is refused by name, the entrant rolled back", async () => {
     const r = await rig(8);
     const first = (await keyOf(r.stageId)).get("wb-r0-i0")!;
     await post(r.auth, first.id, "core.start");
@@ -762,7 +762,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(await entrantCount(r.divisionId)).toBe(n);
   }, 240_000);
 
-  dbIt("W6 late entry case (3): with nothing started the add is kept and Rebuild offered; with the schedule frozen it is not", async () => {
+  dbIt("X-LE-15 W6 late entry case (3): with nothing started the add is kept and Rebuild offered; with the schedule frozen it is not", async () => {
     const r = await rig(8);
     const offered = await addLate(r, "Kept");
     expect(offered.late_entry).toMatchObject({ format: "knockout", case: "rebuild_offered", reason: "KO_LATE_ENTRY_NO_SLOT" });
@@ -774,7 +774,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(await waitingOn(frozen.id), "and the player still waits").toBe(r.stageId);
   }, 240_000);
 
-  dbIt("W6 a fed double elimination never takes a late player", async () => {
+  dbIt("X-LE-15 W6 a fed double elimination never takes a late player", async () => {
     // A bracket that holds a stored `qualified` field is fed: it has no roster of its own. The add is refused by name (it reached the wire as
     // the catch-all `ERROR` before Task 10), and nothing is written.
     const r = await rig(8, { generate: false, start: false });
@@ -788,7 +788,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(await entrantCount(r.divisionId)).toBe(n);
   }, 240_000);
 
-  dbIt("W6 a double elimination behind a league is fed: the add is the league's, and a tap on the bracket is refused by name", async () => {
+  dbIt("X-LE-15 W6 a double elimination behind a league is fed: the add is the league's, and a tap on the bracket is refused by name", async () => {
     const { auth } = await seedOrg("pro");
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 fed " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
     const division = await createDivision(auth, comp.id, { name: "Open", slug: "o-" + randomUUID().slice(0, 6), sport_key: "badminton", variant_key: "bwf", config: {} });
@@ -803,7 +803,7 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(await refusal(placeWaitingKnockoutEntrant(auth, bracket!.id, late!.id))).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NOT_WAITING" });
   }, 240_000);
 
-  dbIt("W6 never round 2, never the losers' bracket", async () => {
+  dbIt("X-LE-15 W6 never round 2, never the losers' bracket", async () => {
     // Every placing case: a bye (n = 3, 5, 6, 7) and a withdrawn slot (n = 8): the newcomer's only seat is on a winners'-bracket round-1 line.
     seatsChecked = 0;
     for (const n of [3, 5, 6, 7]) {
@@ -844,7 +844,7 @@ describe("W6 an automatic arrival into a double elimination waits and is never p
     doors++;
   }
 
-  dbIt("W6 door: a confirmed registration waits, and one tap takes the bye", async () => {
+  dbIt("X-LE-15 W6 door: a confirmed registration waits, and one tap takes the bye", async () => {
     doors = 0;
     const r = await rig(7);
     const before = JSON.stringify(await rowsOf(r.stageId));
@@ -855,7 +855,7 @@ describe("W6 an automatic arrival into a double elimination waits and is never p
     await waitsThenTap(r, confirmed.entrant_id!, before, "confirmed registration");
   }, 240_000);
 
-  dbIt("W6 door: a waitlist promotion waits, and one tap takes the bye", async () => {
+  dbIt("X-LE-15 W6 door: a waitlist promotion waits, and one tap takes the bye", async () => {
     const r = await rig(7);
     const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${r.divisionId}`;
     const settings = await putRegistrationSettings(r.auth, r.divisionId, {
@@ -869,7 +869,7 @@ describe("W6 an automatic arrival into a double elimination waits and is never p
     await waitsThenTap(r, promoted!.entrant_id!, before, "waitlist promotion");
   }, 240_000);
 
-  dbIt("W6 door: a Reinstate after a walkover waits, and the tap gives their own seat back (never a second seat)", async () => {
+  dbIt("X-LE-15 W6 door: a Reinstate after a walkover waits, and the tap gives their own seat back (never a second seat)", async () => {
     const r = await rig(8);
     const line = (await keyOf(r.stageId)).get("wb-r0-i1")!;
     const gone = line.home_entrant_id!;
@@ -883,7 +883,7 @@ describe("W6 an automatic arrival into a double elimination waits and is never p
     doors++;
   }, 240_000);
 
-  dbIt("W6 door: an import waits, and one tap takes the bye (football teams)", async () => {
+  dbIt("X-LE-15 W6 door: an import waits, and one tap takes the bye (football teams)", async () => {
     // single-sport: an import's entrant.create makes TEAM entrants only.
     const csv = (rows: string[]) => ({
       filename: "import.csv",
@@ -911,7 +911,7 @@ describe("W6 an automatic arrival into a double elimination waits and is never p
     await waitsThenTap(r, e!.id, before, "import");
   }, 240_000);
 
-  dbIt("W6 door: a card payment's webhook waits the player, and its retry flags them once", async () => {
+  dbIt("X-LE-15 W6 door: a card payment's webhook waits the player, and its retry flags them once", async () => {
     const r = await rig(7);
     const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${r.divisionId}`;
     await sql`update organizations set stripe_charges_enabled = true, stripe_account_id = ${"acct_" + randomUUID().slice(0, 8)} where id = ${r.orgId}`;
@@ -930,7 +930,7 @@ describe("W6 an automatic arrival into a double elimination waits and is never p
     expect(getStripeMock).not.toHaveBeenCalled();
   }, 240_000);
 
-  dbIt("W6 every door was driven: confirmation, waitlist promotion, Reinstate, import, card payment", () => {
+  dbIt("X-LE-15 W6 every door was driven: confirmation, waitlist promotion, Reinstate, import, card payment", () => {
     // Order-dependent counter: this `it` runs after the four door tests above (vitest runs a file's tests in order). Zero is a failure.
     expect(doors, "doors checked (confirm, waitlist, reinstate, import, payment = 5 drives)").toBe(5);
   });

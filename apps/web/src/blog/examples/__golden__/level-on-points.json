@@ -1,7 +1,7 @@
 {
   "facts": {
     "footballFirstTieBreak": "head-to-head",
-    "footballOrder": "head-to-head, head-to-head difference, head-to-head scoring, goal difference, goals scored, fair play, drawing of lots",
+    "footballOrder": "head-to-head, head-to-head difference, head-to-head scoring, head-to-head re-applied, goal difference, goals scored, fair play, drawing of lots",
     "cricketFirstTieBreak": "wins",
     "cricketOrder": "wins, net run rate, head-to-head, seeding, drawing of lots",
     "boardgameFirstTieBreak": "direct encounter",
@@ -24,6 +24,9 @@
     "hockeyOrder": "wins, goal difference, goals scored, head-to-head, head-to-head wins, head-to-head difference, head-to-head scoring, field goals, drawing of lots",
     "sportCount": 11,
     "winsFirstSports": "Volleyball, badminton and tennis",
+    "reapplySports": "Football and ice hockey",
+    "reapplyStep": "head-to-head re-applied",
+    "reapplyExplain": "If head-to-head separates only some, repeat it among those still level.",
     "standingsGoalDifference": "goal difference",
     "standingsGoalsScored": "goals scored",
     "editorGoalDifference": "difference",
@@ -61,7 +64,7 @@
       [
         "Football",
         "Points",
-        "head-to-head, head-to-head difference, head-to-head scoring, goal difference, goals scored, fair play, drawing of lots"
+        "head-to-head, head-to-head difference, head-to-head scoring, head-to-head re-applied, goal difference, goals scored, fair play, drawing of lots"
       ],
       [
         "Cricket",

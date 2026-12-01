@@ -5,22 +5,24 @@
 // family, so a knockout or round-robin code never falls through to the server's English sentence. Client-safe: the three
 // tables it reads have no runtime import of their own.
 import type { MessageKey } from "@/lib/messages";
+import { doubleElimRefusalKey, doubleElimRefusalText, isDoubleElimRefusalCode, type DoubleElimRefusalCode } from "@/lib/double-elim-refusals";
 import { isKnockoutRefusalCode, knockoutRefusalKey, knockoutRefusalText, type KnockoutRefusalCode } from "@/lib/knockout-refusals";
 import { isRoundRobinRefusalCode, roundRobinRefusalKey, roundRobinRefusalText, type RoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { isSwissRefusalCode, swissRefusalKey, type SwissRefusalCode } from "@/lib/swiss-refusals";
 
 /** A refusal code an undo step can answer with, of any family. */
-export type UndoRefusalCode = SwissRefusalCode | KnockoutRefusalCode | RoundRobinRefusalCode;
+export type UndoRefusalCode = SwissRefusalCode | KnockoutRefusalCode | RoundRobinRefusalCode | DoubleElimRefusalCode;
 
 /** Whether a wire code is one of any family's — own keys only (a prototype name is no code). */
 export function isUndoRefusalCode(code: unknown): code is UndoRefusalCode {
-  return isSwissRefusalCode(code) || isKnockoutRefusalCode(code) || isRoundRobinRefusalCode(code);
+  return isSwissRefusalCode(code) || isKnockoutRefusalCode(code) || isRoundRobinRefusalCode(code) || isDoubleElimRefusalCode(code);
 }
 
 /** The `ui.json` key a screen renders for `code`, dispatched by family. */
 export function undoRefusalKey(code: UndoRefusalCode): MessageKey {
   if (isKnockoutRefusalCode(code)) return knockoutRefusalKey(code);
   if (isRoundRobinRefusalCode(code)) return roundRobinRefusalKey(code);
+  if (isDoubleElimRefusalCode(code)) return doubleElimRefusalKey(code);
   return swissRefusalKey(code);
 }
 
@@ -38,5 +40,7 @@ export function undoRefusalText(
   if (isKnockoutRefusalCode(code)) return knockoutRefusalText(code, extra ?? {}, msg);
   // A round-robin sentence names its fields by the same names the server sends in `extra` (`roundRobinRefusal(code, details)`).
   if (isRoundRobinRefusalCode(code)) return roundRobinRefusalText(code, extra, msg, locale);
+  // A double-elimination sentence names nothing today; the envelope's fields still go through, as for the other families.
+  if (isDoubleElimRefusalCode(code)) return doubleElimRefusalText(code, extra ?? {}, msg);
   return msg(swissRefusalKey(code));
 }

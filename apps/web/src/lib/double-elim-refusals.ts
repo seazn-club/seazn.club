@@ -11,7 +11,11 @@ import type { MessageKey } from "@/lib/messages";
 
 export type DoubleElimRefusalCode =
   // RB6-E1, RB6-E2: Generate, Start or Rebuild of a double elimination on 0 or 1 entrants. Thrown by the app before any engine call.
-  "DE_TOO_FEW_ENTRANTS";
+  | "DE_TOO_FEW_ENTRANTS"
+  // App PR B Task 0 Step 6c: an Undo, Redo or save-point restore that would put back a double-elimination line with no `ext_key` (a snapshot
+  // written before 2026-09-23 carried none, or a live row of the stage holds the key since). The lane of a bracket row is read from its key, so
+  // a laneless row would make completion refuse `lane_missing`: the step is refused whole, by name, and nothing is written.
+  | "DE_SNAPSHOT_HAS_NO_LANE";
 
 export interface DoubleElimRefusalRow {
   status: 422;
@@ -25,6 +29,11 @@ export const DOUBLE_ELIM_REFUSALS: Record<DoubleElimRefusalCode, DoubleElimRefus
     status: 422,
     en: "A double elimination needs at least 2 entrants.",
     key: "doubleElim.refusal.DE_TOO_FEW_ENTRANTS",
+  },
+  DE_SNAPSHOT_HAS_NO_LANE: {
+    status: 422,
+    en: "This step can't be undone: the saved copy of this bracket has lines with no place in it. Use Rebuild fixtures to draw the bracket again.",
+    key: "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE",
   },
 };
 

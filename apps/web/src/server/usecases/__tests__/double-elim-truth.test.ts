@@ -232,7 +232,7 @@ function mb009Sweep(): Promise<Mb009Result> {
 }
 
 describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
-  it("W6 n=2: one winners' match, no losers' match, a grand final of the same pair", async () => {
+  it("X-DE-16 W6 n=2: one winners' match, no losers' match, a grand final of the same pair", async () => {
     const r = await rig(2);
     const keys = await extKeys(r.stageId);
     // RB6-E3 (rulebook §5, "Small fields"): two entrants play one winners' match and a grand final. Both lines are real.
@@ -249,7 +249,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     expect(wb.loser_to_fixture, "its loser goes to the grand final too (the grand final's other seat)").toBe(gf.id);
   });
 
-  it("W6 n=3: seed 1 holds the bye; six lines, four of them matches", async () => {
+  it("X-DE-16 W6 n=3: seed 1 holds the bye; six lines, four of them matches", async () => {
     const r = await rig(3);
     const keys = await extKeys(r.stageId);
     // RB6-E4 and the engine's bracket shape: k = 2 winners' rounds, two losers' rounds, so the losers' final `lb-r1-i0` exists.
@@ -294,7 +294,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     expect(checked, "anti-vacuity: four lines checked").toBe(4);
   });
 
-  it("W6 at n=3 the drawn bye and the one-dead LB 1.1 are the bye lines", async () => {
+  it("X-DE-16 W6 at n=3 the drawn bye and the one-dead LB 1.1 are the bye lines", async () => {
     // Flipped by W6 app A Task 4 (it pinned today's defect: only `wb-r0-i0` was a bye line). RB6-E4 / RB6-B1: `lb-r0-i0` (LB 1.1) has one dead
     // seat, so it is a bye line to the one predicate (it carries the draw mark, the bye key with params.from "draw"); the reference
     // (`doubleElimDeadLines(3)`) names it as the one dead line. The expected set is the drawn bye plus the reference's lines.
@@ -318,7 +318,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     expect(res.checked).toBeGreaterThan(0);
   }, rigBudget(MB009_COMBOS));
 
-  it("W6 third place is not offered on a double elimination", () => {
+  it("X-TP-8 W6 third place is not offered on a double elimination", () => {
     // RB6-M4 (rulebook §5): no third-place match is offered on a double elimination. The builder's knob is shown only for a
     // template that draws a `knockout` stage (format-choice.ts `hasKnockoutStage`).
     expect(formatKnobsShown("double_elim").thirdPlace, "RB6-M4: the double_elim template shows no Third place control").toBe(false);
@@ -326,7 +326,7 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
     expect(formatKnobsShown("knockout").thirdPlace, "positive pair: the knockout template shows it").toBe(true);
   });
 
-  it("W6 the stage card mounts Third place for a knockout stage only", async () => {
+  it("X-TP-8 W6 the stage card mounts Third place for a knockout stage only", async () => {
     // The second mount (`components/v2/stages-panel.tsx`) cannot render in this node-environment suite, so this is a SOURCE pin:
     // the one JSX block that mounts <StageThirdPlace> sits directly behind `stage.kind === "knockout" &&`. A mutation that
     // widens it (to `!== "double_elim"`, or drops the guard) turns this red; the screenshot at n=5 is the rendered witness.
