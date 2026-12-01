@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { BRACKET_KINDS, StageKind } from "@seazn/engine/core";
 import { forEachSport } from "@seazn/engine/testkit";
 import {
+  BRACKET_STAGE_KINDS,
   FORFEIT_REASONS,
   LEVEL_KINDS,
   OUT_OF_SCOPE,
@@ -41,7 +42,7 @@ import {
   type RefusalCode,
   type ResetSetting,
   type Side,
-  type Title,
+  type DoubleElimTitle,
 } from "./bracket-finish.ts";
 import { doubleElimDeadLines } from "../draw-dead-seats.ts";
 import { bracketKindsFromRows, drawKindsFromXDR1, levelKindsFromXBR1, readRuleRows, rowById } from "../../test/rule-rows.ts";
@@ -1261,11 +1262,18 @@ function forfeitAnswer(c: BracketCase, a: Extract<Action, { kind: "forfeit" }>, 
   return a.reason === "retired" || a.reason === "disqualified" ? "FORFEIT_REASON_WRONG_PHASE" : "accepted"; // R4; R2/R5 admit
 }
 
+/** RB6-F1, F2, F4, F11; X-DE-1 as amended, X-DE-13, X-DE-14 — typed here, not read off the family: a forfeit's loser is seated on a loser edge only on a
+ *  double elimination's WB fixture that has one, and only for a walkover or a retirement; withdrew and disqualified leave the stage, and every other kind keeps X-DE-1. */
+const SEATED_BY_REASON: Readonly<Record<string, boolean>> = { walkover: true, retired: true, withdrew: false, disqualified: false };
+const forfeitSeatsLoser = (c: BracketCase, reason: string): boolean => c.stageKind === "double_elim" && c.hasLoserLine && SEATED_BY_REASON[reason] === true;
+
+type W2bTally = Tally & { forfeits: number; accepted: number; doubles: number; settledAbandons: number; seated: number; unseated: number };
+
 /** `ledger` is the standing (accepted, unvoided) actions, parallel to `standing`: D4 reads an active abandon from the
  *  ledger, which the observable status hides once a settle decides the fixture. */
-function walkW2b(c: BracketCase, parent: BracketExpect, standing: readonly Snap[], ledger: readonly Action[], t: Tally & { forfeits: number; accepted: number; doubles: number; settledAbandons: number }): void {
-  if (c.actions.length === W2B_DEPTH) return;
-  for (const a of W2B_ALPHABET) {
+function walkW2b(c: BracketCase, parent: BracketExpect, standing: readonly Snap[], ledger: readonly Action[], t: W2bTally, alphabet: readonly Action[] = W2B_ALPHABET, depth: number = W2B_DEPTH): void {
+  if (c.actions.length === depth) return;
+  for (const a of alphabet) {
     const next: BracketCase = { ...c, actions: [...c.actions, a] };
     const i = next.actions.length - 1;
     const abandonActive = ledger.some((x) => x.kind === "abandon");
@@ -1319,9 +1327,12 @@ function walkW2b(c: BracketCase, parent: BracketExpect, standing: readonly Snap[
       if ((code ?? "accepted") !== want) fail(t, next, `a forfeit on ${parent.status} answered ${code ?? "accepted"}, the rows say ${want}`);
       if (want === "accepted") {
         t.accepted++;
-        const expected = a.offender === "both" ? { status: "forfeited", advances: null } : { status: "forfeited", advances: { winner: otherSide(a.offender), loser: null, method: a.reason } };
+        const seats = a.offender !== "both" && forfeitSeatsLoser(next, a.reason);
+        const expected = a.offender === "both" ? { status: "forfeited", advances: null } : { status: "forfeited", advances: { winner: otherSide(a.offender), loser: seats ? a.offender : null, method: a.reason } };
         if (a.offender === "both") t.doubles++;
-        if (!same(snap(n), expected)) fail(t, next, `an accepted forfeit gave ${JSON.stringify(snap(n))}`); // X-DE-1: the loser never seated
+        else if (seats) t.seated++;
+        else t.unseated++;
+        if (!same(snap(n), expected)) fail(t, next, `an accepted forfeit gave ${JSON.stringify(snap(n))}`); // X-DE-1 as amended: the loser is seated only where forfeitSeatsLoser says
       }
     }
     // a forfeited fixture is final: a settle, a tie-break and a finalize answer it as decided
@@ -1337,25 +1348,31 @@ function walkW2b(c: BracketCase, parent: BracketExpect, standing: readonly Snap[
     if (n.status === "forfeited" && n.advances !== null && !byForfeit) fail(t, next, `forfeited with ${JSON.stringify(n.advances)}`);
     if (n.advances !== null && !byForfeit && n.status !== "decided" && n.status !== "finalized") fail(t, next, `${n.status} with ${JSON.stringify(n.advances)}`);
     if (byForfeit && n.status !== "forfeited" && n.status !== "finalized") fail(t, next, `${n.status} with a forfeit's ${JSON.stringify(n.advances)}`);
-    if (byForfeit && n.advances?.loser !== null) fail(t, next, "a forfeit loser was seated (X-DE-1)");
+    if (byForfeit && n.advances !== null && n.advances.loser !== null && !forfeitSeatsLoser(next, n.advances.method)) fail(t, next, "a forfeit loser was seated where the rows seat none (X-DE-1 as amended)");
     t.statuses.add(n.status);
-    walkW2b(next, n, nextStanding, nextLedger, t);
+    walkW2b(next, n, nextStanding, nextLedger, t, alphabet, depth);
   }
+}
+
+/** The W2b root shapes: every play result × loser line × next match, then the dead seats {home, away, both} × the same. */
+function w2bShapes(): Omit<BracketCase, "actions" | "sport" | "stageKind">[] {
+  const shapes: Omit<BracketCase, "actions" | "sport" | "stageKind">[] = [];
+  for (const hasLoserLine of [false, true]) {
+    for (const hasNextMatch of [true, false]) {
+      for (const play of W2B_PLAYS) shapes.push({ play, hasLoserLine, hasNextMatch });
+      for (const deadSeats of [["home"], ["away"], ["home", "away"]] as Side[][]) shapes.push({ play: NONE, hasLoserLine, hasNextMatch, deadSeats });
+    }
+  }
+  return shapes;
 }
 
 describe("bracket-finish W2b, rule 10: every forfeit sequence up to W2B_DEPTH actions, every registered sport, every root shape", () => {
   it(`invariants after every step (X-RS-1, X-RS-3, X-DW-1..3, X-AB-4, X-WD-1..5, X-DE-1, BG-DW-1, BG-WO-2, BG-WO-3; plan D3, D4, D19, PF-1, PF-2) — at most ${W2B_MAX_NODES} nodes`, () => {
-    const t = { nodes: 0, failures: 0, first: [] as string[], statuses: new Set<string>(), codes: new Set<string>(), outOfScope: new Set<string>(), ruledOut: new Set<string>(), sticky: 0, voids: 0, noops: 0, settles: 0, tiebreaks: 0, finalizes: 0, forfeits: 0, accepted: 0, doubles: 0, settledAbandons: 0 };
+    const t = { nodes: 0, failures: 0, first: [] as string[], statuses: new Set<string>(), codes: new Set<string>(), outOfScope: new Set<string>(), ruledOut: new Set<string>(), sticky: 0, voids: 0, noops: 0, settles: 0, tiebreaks: 0, finalizes: 0, forfeits: 0, accepted: 0, doubles: 0, settledAbandons: 0, seated: 0, unseated: 0 };
     let roots = 0;
     const rootThrows: string[] = [];
     const sports = forEachSport(({ key }) => {
-      const shapes: Omit<BracketCase, "actions" | "sport" | "stageKind">[] = [];
-      for (const hasLoserLine of [false, true]) {
-        for (const hasNextMatch of [true, false]) {
-          for (const play of W2B_PLAYS) shapes.push({ play, hasLoserLine, hasNextMatch });
-          for (const deadSeats of [["home"], ["away"], ["home", "away"]] as Side[][]) shapes.push({ play: NONE, hasLoserLine, hasNextMatch, deadSeats });
-        }
-      }
+      const shapes = w2bShapes();
       for (const shape of shapes) {
         const root: BracketCase = { ...shape, stageKind: "knockout", sport: key, actions: [] };
         roots++;
@@ -1382,6 +1399,9 @@ describe("bracket-finish W2b, rule 10: every forfeit sequence up to W2B_DEPTH ac
     expect(t.accepted).toBeLessThan(t.forfeits);
     expect(t.doubles).toBeGreaterThan(0);
     expect(t.settledAbandons).toBeGreaterThan(0); // D4 above guarantee 4: a forfeit over a SETTLED abandon was walked
+    // rooted at a knockout, an accepted forfeit never seats a loser (X-DE-1) — and the accepted ones are not all double walkovers
+    expect(t.seated).toBe(0);
+    expect(t.unseated).toBeGreaterThan(0);
     expect(t.voids).toBeGreaterThan(0);
     // the roots the rows exclude, typed: every non-chess double walkover by play (BG-DW-1), every carrom draw (CA-KO-1),
     // and every vacant title (X-DW-3 / W4): two dead seats, or a chess double forfeit, with no next match and no loser line
@@ -1406,6 +1426,18 @@ const W6_TITLES = (() => {
   const own = (file: string): string[] => [...readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8").matchAll(/\b(?:it|describe)\(\s*(["'`])((?:(?!\1).)*)\1/g)].map((m) => m[2] ?? "");
   return [...own("./bracket-finish.test.ts"), ...own("./bracket-progression.test.ts")];
 })();
+
+/** The `.reason` a W6 call is refused with (M3): the class alone does not say WHICH rulebook row refuses, and a refusal for the wrong
+ *  reason is a different defect. "(did not throw)" is a failing answer, never a pass. */
+function refusedWith(call: () => unknown): string {
+  try {
+    call();
+  } catch (e) {
+    if (e instanceof DoubleElimRuledOut || e instanceof RuledOut) return e.reason;
+    throw e;
+  }
+  return "(did not throw)";
+}
 
 describe("bracket-finish W6: the rows the double-elimination oracle cites (design §6.4)", () => {
   it("the family cites each W6 row: every one a signed row of the installed table and named in a test title of the family's test files", () => {
@@ -1458,6 +1490,7 @@ describe("bracket-finish W6: is the reset owed (RB6-G4..G11; rows X-DE-10, X-DE-
   };
 
   it("X-DE-11 reset owed, every GF1 state × both settings", () => {
+    // differential: reading "reset owed" as "the setting is reset if needed" alone owes it in all 7 GF1 states; RB6-G11's four-clause conjunction owes it in exactly one (lb_won)
     expect([...GF1_STATES].sort()).toEqual(Object.keys(FACTS).sort()); // the state list is the rulebook's seven
     expect(GF1_STATES.length).toBe(7);
     expect([...RESET_SETTINGS]).toEqual(["reset_if_needed", "single_match"]);
@@ -1477,6 +1510,7 @@ describe("bracket-finish W6: is the reset owed (RB6-G4..G11; rows X-DE-10, X-DE-
   });
 
   it("X-DE-10 the LB champion must win twice under reset if needed; a single match is decided by GF1, whoever wins it (no state owes a reset)", () => {
+    // differential: a reading that owes the reset after ANY GF1 result (the WB champion's win included) would answer true for wb_won; the rows answer false
     for (const g of GF1_STATES) expect(resetOwedRB6("single_match", g), `single_match × ${g}`).toBe(false);
     expect(GF1_STATES.filter((g) => resetOwedRB6("reset_if_needed", g))).toEqual(["lb_won"]);
     // before GF1 is decided the reset is "if needed", never owed (RB6-G8)
@@ -1484,6 +1518,7 @@ describe("bracket-finish W6: is the reset owed (RB6-G4..G11; rows X-DE-10, X-DE-
   });
 
   it("X-DE-15 a forfeit in GF1: by the WB champion it earns the reset, by the LB champion it ends the stage, and a forfeit in the reset is the second loss — every side × every reason", () => {
+    // differential: today every GF1 forfeit is a plain "out" (loserDropsRB6's old GF lane), which strands the reset the WB champion's forfeit earns
     // RB6-F9 / RB6-F4: a walkover forfeit, a retirement (RB6-F11) and the legacy forfeit win are one loss and the forfeiter stays in the stage;
     // withdrew and disqualified take the forfeiter out of the stage at once, so GF1 is a walkover over an out finalist (RB6-C2).
     const REASONS: readonly LoserReason[] = ["walkover", "retired", "disqualified", "withdrew", "legacy_forfeit_win"];
@@ -1509,11 +1544,19 @@ describe("bracket-finish W6: is the reset owed (RB6-G4..G11; rows X-DE-10, X-DE-
     expect(cases).toBe(10);
     expect(reset).toBe(3);
     // a forfeit in the reset is the forfeiter's second loss: out, whatever the reason (RB6-F10)
-    for (const reason of [...REASONS, "played"] as const) expect(loserDropsRB6("double_elim", "GF", reason), `reset × ${reason}`).toBe("out");
-    expect(() => gf1AfterForfeitRB6("wb_champion", "played" as never)).toThrow(DoubleElimRuledOut);
+    let resetRows = 0;
+    for (const reason of [...REASONS, "played"] as const) {
+      expect(loserDropsRB6("double_elim", "RESET", reason), `reset × ${reason}`).toBe("out");
+      resetRows++;
+    }
+    expect(resetRows).toBe(6);
+    // M1: GF1 is not a lane of loserDropsRB6 — the answer depends on WHICH finalist forfeits (RB6-F9), so asking by reason alone is refused, and gf1AfterForfeitRB6 answers
+    expect(refusedWith(() => loserDropsRB6("double_elim", "GF1" as never, "walkover"))).toBe("grand-final-lane"); // differential: today every reason answered "out", wrong for the WB champion who stays (RB6-F9)
+    expect(refusedWith(() => gf1AfterForfeitRB6("wb_champion", "played" as never))).toBe("forfeit-reason");
   });
 
   it("X-DE-12 an earned reset cannot be voided: the stage is complete only when it is decided, walked over or settled; a GF1 correction that changes its winner after the reset started is refused", () => {
+    // differential: completing the stage at GF1 alone (ignoring the reset) answers true for lb_won × unplayed; the stage is not complete there
     const RESET_STATES = ["unplayed", "decided", "walked_over", "settled"] as const;
     let rows = 0;
     for (const g of GF1_STATES) {
@@ -1522,7 +1565,7 @@ describe("bracket-finish W6: is the reset owed (RB6-G4..G11; rows X-DE-10, X-DE-
         for (const reset of RESET_STATES) {
           // RB6-G6: a reset that is not owed does not exist, so it is never played, walked over or settled — that position is refused by name
           if (!owed && reset !== "unplayed") {
-            expect(() => stageCompleteRB6(setting, g, reset), `${setting} × ${g} × ${reset}`).toThrow(DoubleElimRuledOut);
+            expect(refusedWith(() => stageCompleteRB6(setting, g, reset)), `${setting} × ${g} × ${reset}`).toBe("reset-not-owed");
           } else {
             // RB6-G10: complete when GF1 is decided and no reset is owed, or when the reset is decided, walked over (RB6-C3) or settled (RB6-C5)
             const want = g === "unsettled" ? false : owed ? reset !== "unplayed" : true;
@@ -1547,8 +1590,8 @@ describe("bracket-finish W6: is the reset owed (RB6-G4..G11; rows X-DE-10, X-DE-
     }
     expect(corrections).toBe(4);
     // a reset that has not been earned cannot have started
-    expect(() => gf1CorrectionRefusedRB6("reset_if_needed", "wb_won", true, true)).toThrow(DoubleElimRuledOut);
-    expect(() => gf1CorrectionRefusedRB6("single_match", "lb_won", true, false)).toThrow(DoubleElimRuledOut);
+    expect(refusedWith(() => gf1CorrectionRefusedRB6("reset_if_needed", "wb_won", true, true))).toBe("reset-not-owed");
+    expect(refusedWith(() => gf1CorrectionRefusedRB6("single_match", "lb_won", true, false))).toBe("reset-not-owed");
   });
 
   it("X-CH-9 one finalist out before GF1 is a walkover with no reset, whichever side is out and whichever setting; a walkover reset completes the stage (RB6-C2, C3)", () => {
@@ -1578,17 +1621,20 @@ describe("bracket-finish W6: forfeit seating by reason (RB6-F1..F11; rows X-DE-1
 
   it("X-DE-13 / X-DE-14 forfeit seating by reason", () => {
     // RB6-F1, F2, F11: a forfeit, a no-show, an organiser's award and a retirement are one loss — in the WB the side drops; RB6-F4: withdrew and disqualified never drop;
-    // RB6-F3: a side already in the LB is out at its second loss; the grand final has no loser edge. X-DE-1 as amended keeps a knockout's third-place edge for "out".
-    const DOUBLE: Readonly<Record<"WB" | "LB" | "GF", Readonly<Record<LoserReason, "drops" | "out">>>> = {
+    // RB6-F3: a side already in the LB is out at its second loss; RB6-F10: so is the reset's loser. X-DE-1 as amended keeps a knockout's third-place edge for "out".
+    // The legacy forfeit win (a forfeit stored before W2b, no reason) drops in the WB like a walkover award: design call 8 (§4.4 lines 587-590, §6.4 line 1069).
+    const DOUBLE: Readonly<Record<"WB" | "LB" | "RESET", Readonly<Record<LoserReason, "drops" | "out">>>> = {
       WB: { walkover: "drops", retired: "drops", legacy_forfeit_win: "drops", withdrew: "out", disqualified: "out", played: "drops" },
       LB: { walkover: "out", retired: "out", legacy_forfeit_win: "out", withdrew: "out", disqualified: "out", played: "out" },
-      GF: { walkover: "out", retired: "out", legacy_forfeit_win: "out", withdrew: "out", disqualified: "out", played: "out" },
+      RESET: { walkover: "out", retired: "out", legacy_forfeit_win: "out", withdrew: "out", disqualified: "out", played: "out" },
     };
     let rows = 0;
     let drops = 0;
-    for (const lane of ["WB", "LB", "GF"] as const) {
+    for (const lane of ["WB", "LB", "RESET"] as const) {
       for (const reason of REASONS) {
-        expect(loserDropsRB6("double_elim", lane, reason), `double_elim × ${lane} × ${reason}`).toBe(DOUBLE[lane][reason]);
+        const got = loserDropsRB6("double_elim", lane, reason);
+        // differential: before W6 every forfeit loser was out in a double elimination too (X-DE-1 as released); a walkover or a retirement now drops
+        expect(got, `double_elim × ${lane} × ${reason}${reason === "legacy_forfeit_win" ? " (design call 8: the legacy chess forfeit is one loss too)" : ""}`).toBe(DOUBLE[lane][reason]);
         if (DOUBLE[lane][reason] === "drops") drops++;
         rows++;
       }
@@ -1596,47 +1642,62 @@ describe("bracket-finish W6: forfeit seating by reason (RB6-F1..F11; rows X-DE-1
     expect(rows).toBe(3 * 6);
     expect(drops).toBe(4); // WB × {walkover, retired, legacy_forfeit_win, played}
     // a knockout's (or stepladder's, page playoff's, ladder's) third-place edge: a loss from play is seated, every forfeit reason stays out
-    const others = ["knockout", "stepladder", "page_playoff", "ladder"] as const;
+    const others = BRACKET_STAGE_KINDS.filter((k) => k !== "double_elim");
+    expect(others.length).toBe(BRACKET_STAGE_KINDS.length - 1);
+    expect(others).toContain("knockout"); // a vacuous filter would loop over nothing
     for (const kind of others) {
       for (const reason of REASONS) {
         expect(loserDropsRB6(kind, "WB", reason), `${kind} × WB × ${reason}`).toBe(reason === "played" ? "drops" : "out");
         rows++;
       }
     }
-    expect(rows).toBe(18 + 4 * 6); // the product of the axes: 3 lanes × 6 reasons, and 4 other bracket kinds × 1 lane × 6 reasons
-    // what is not a lane of the kind, and what is not a bracket, is refused by name
-    expect(() => loserDropsRB6("knockout", "LB", "played")).toThrow(DoubleElimRuledOut);
-    expect(() => loserDropsRB6("knockout", "GF", "walkover")).toThrow(DoubleElimRuledOut);
-    expect(() => loserDropsRB6("league", "WB", "played")).toThrow(RuledOut);
+    expect(rows).toBe(3 * 6 + others.length * 6); // the product of the axes: 3 lanes × 6 reasons, and every other bracket kind × its one lane × 6 reasons
+    // what is not a lane of the kind, the grand final, and what is not a bracket, are each refused by NAME (M3)
+    for (const kind of others) {
+      expect(refusedWith(() => loserDropsRB6(kind, "LB", "played")), `${kind} × LB`).toBe("lane-not-in-kind");
+      expect(refusedWith(() => loserDropsRB6(kind, "RESET", "walkover")), `${kind} × RESET`).toBe("lane-not-in-kind");
+      expect(refusedWith(() => loserDropsRB6(kind, "GF1" as never, "walkover")), `${kind} × GF1`).toBe("grand-final-lane");
+    }
+    expect(refusedWith(() => loserDropsRB6("league", "WB", "played"))).toBe("not-bracket");
   });
 
-  it("X-DE-13 / X-DE-14 the family's own fixture answer follows the table, every sport: a walkover or a retirement seats the loser on the WB loser edge, withdrew and disqualified never do, a knockout's edge never does", () => {
-    // [reason, the match it is written on, who is seated?] — a walkover is judged before play, a retirement and a disqualification in play, the cascade's withdrawal any time
-    const WRITES: readonly (readonly [PlayResult, Action, boolean])[] = [
-      [NONE, fo("away", "walkover"), true],
-      [LIVE, fo("away", "retired"), true],
-      [NONE, fo("away", "withdrew", "cascade"), false],
-      [LIVE, fo("away", "disqualified"), false],
+  it("X-DE-13 / X-DE-14 the family's own fixture answer follows the table, every sport and every bracket kind, both offender sides: a walkover or a retirement seats a double elimination's loser on the WB loser edge, withdrew and disqualified never do, and no other kind's edge ever does", () => {
+    // [reason, the match it is written on, is the loser seated in a DOUBLE ELIMINATION?] — a walkover is judged before play, a retirement and a disqualification in play, the cascade's withdrawal any time.
+    // Typed from RB6-F1, F2, F4, F11 and X-DE-1 as amended; the seat is the same for every other bracket kind: never (ruling 294 names the double elimination only).
+    const WRITES: readonly (readonly [PlayResult, "walkover" | "retired" | "withdrew" | "disqualified", boolean])[] = [
+      [NONE, "walkover", true],
+      [LIVE, "retired", true],
+      [NONE, "withdrew", false],
+      [LIVE, "disqualified", false],
     ];
     let checked = 0;
+    let seated = 0;
     const sports = forEachSport(({ key }) => {
-      for (const [play, a, seated] of WRITES) {
-        const reason = a.kind === "forfeit" ? a.reason : "";
-        const dropped = expectBracketFinish({ stageKind: "double_elim", sport: key, play, actions: [a], hasLoserLine: true });
-        expect(dropped, `${key} double_elim WB ${reason}`).toEqual({ status: "forfeited", advances: { winner: "home", loser: seated ? "away" : null, method: reason }, refused: [] });
-        // the LB (no loser line) and a knockout's third-place edge: the loser is out
-        expect(expectBracketFinish({ stageKind: "double_elim", sport: key, play, actions: [a], hasLoserLine: false }).advances, `${key} double_elim LB ${reason}`).toEqual({ winner: "home", loser: null, method: reason });
-        expect(expectBracketFinish({ stageKind: "knockout", sport: key, play, actions: [a], hasLoserLine: true }).advances, `${key} knockout ${reason}`).toEqual({ winner: "home", loser: null, method: reason });
-        checked += 3;
+      for (const kind of BRACKET_STAGE_KINDS) {
+        for (const [play, reason, seatedInDouble] of WRITES) {
+          for (const offender of ["home", "away"] as const) {
+            const a = fo(offender, reason, reason === "withdrew" ? "cascade" : "organiser");
+            const wantSeated = kind === "double_elim" && seatedInDouble;
+            // differential: before W6 `expectBracketFinish` never seated a forfeit's loser, in any kind
+            const got = expectBracketFinish({ stageKind: kind, sport: key, play, actions: [a], hasLoserLine: true });
+            expect(got, `${key} ${kind} WB ${reason} by ${offender}`).toEqual({ status: "forfeited", advances: { winner: otherSide(offender), loser: wantSeated ? offender : null, method: reason }, refused: [] });
+            if (wantSeated) seated++;
+            // the LB (no loser line) has nowhere to seat anyone, in any kind
+            expect(expectBracketFinish({ stageKind: kind, sport: key, play, actions: [a], hasLoserLine: false }).advances, `${key} ${kind} no loser line ${reason} by ${offender}`).toEqual({ winner: otherSide(offender), loser: null, method: reason });
+            checked += 2;
+          }
+        }
       }
-      // a dead seat's walkover is the generator's: the absent side was never an entrant, so nothing is seated whatever the reason (RB6-B5, F6)
+      // a dead seat's walkover is the generator's: the absent side was never an entrant, so nothing is seated whatever the kind (RB6-B5, F6)
       for (const dead of ["home", "away"] as const) {
         expect(expectBracketFinish({ stageKind: "double_elim", sport: key, play: NONE, actions: [], hasLoserLine: true, deadSeats: [dead] }).advances, `${key} dead ${dead}`).toEqual({ winner: otherSide(dead), loser: null, method: "walkover" });
         checked++;
       }
     });
     expect(sports).toBe(11);
-    expect(checked).toBe(11 * (4 * 3 + 2));
+    expect(BRACKET_STAGE_KINDS.length).toBeGreaterThan(1);
+    expect(checked).toBe(11 * (BRACKET_STAGE_KINDS.length * 4 * 2 * 2 + 2));
+    expect(seated).toBe(11 * 2 * 2); // double_elim × {walkover, retired} × both offender sides, every sport — and nothing in any other kind
   });
 
   it("X-DW-2 in double elimination neither side of a double walkover drops: the WB seat and the LB seat it feeds are dead, and the stage kind changes nothing about it", () => {
@@ -1651,14 +1712,93 @@ describe("bracket-finish W6: forfeit seating by reason (RB6-F1..F11; rows X-DE-1
   });
 });
 
+// M4: the W2b walk above is rooted at a knockout; the double elimination's seating differs from it exactly where a forfeit's loser is seated, so the same
+// walk is run again rooted at `double_elim` — a forfeit, then a void, then a different forfeit, then a finalize — with the seating expectation typed per
+// reason (SEATED_BY_REASON), never read off the family. Everything else the W2b walk checks (the refusal order, void restoring the state, a second call
+// answering the same, finalize keeping the forfeit's answer) holds for the new root too.
+describe("bracket-finish W6: the forfeit sweep rooted at a double elimination (X-DE-1 as amended, X-DE-13, X-DE-14, X-DW-2; every sport, every root shape)", () => {
+  const W6_ALPHABET: readonly Action[] = [
+    fo("away", "walkover"),
+    fo("home", "retired"),
+    fo("home", "withdrew", "cascade"),
+    fo("away", "disqualified"),
+    fo("both", "walkover"),
+    { kind: "void-last" },
+    { kind: "finalize" },
+  ];
+  const W6_DEPTH = 3;
+  const W6_NODES_PER_ROOT = Array.from({ length: W6_DEPTH + 1 }, (_, k) => W6_ALPHABET.length ** k).reduce((a, b) => a + b, 0);
+
+  it("invariants after every step, with a forfeit's loser seated only on a WB fixture that has a loser edge, and only for a walkover or a retirement", () => {
+    // differential: today the knockout-rooted walk above expects NO forfeit loser seated; rooted at double_elim that is wrong for a walkover and a retirement
+
+    const t: W2bTally = { nodes: 0, failures: 0, first: [] as string[], statuses: new Set<string>(), codes: new Set<string>(), outOfScope: new Set<string>(), ruledOut: new Set<string>(), sticky: 0, voids: 0, noops: 0, settles: 0, tiebreaks: 0, finalizes: 0, forfeits: 0, accepted: 0, doubles: 0, settledAbandons: 0, seated: 0, unseated: 0 };
+    let roots = 0;
+    let walked = 0;
+    let thrown = 0;
+    const sports = forEachSport(({ key }) => {
+      for (const shape of w2bShapes()) {
+        const root: BracketCase = { ...shape, stageKind: "double_elim", sport: key, actions: [] };
+        roots++;
+        t.nodes++;
+        let e: BracketExpect;
+        try { e = expectBracketFinish(root); } catch (err) {
+          if (err instanceof RuledOut || err instanceof OutOfScope) { thrown++; continue; } // the same roots the knockout walk refuses by name (a chess-only double walkover, a vacant title, a carrom level)
+          throw err;
+        }
+        walked++;
+        t.statuses.add(e.status);
+        walkW2b(root, e, [], [], t, W6_ALPHABET, W6_DEPTH);
+      }
+    });
+    expect(t.failures, `${t.failures} invariant failure(s), the first:\n${t.first.join("\n")}`).toBe(0);
+    expect(sports).toBe(SPORT_COUNT);
+    expect(roots).toBe(SPORT_COUNT * W2B_ROOT_SHAPES);
+    expect(walked + thrown).toBe(roots);
+    expect(walked).toBeGreaterThan(0);
+    // the same roots are refused as under a knockout: the stage kind does not change which roots the rows exclude
+    expect(thrown).toBeGreaterThan(0);
+    expect(t.nodes).toBeGreaterThan(roots);
+    expect(t.nodes).toBeLessThanOrEqual(roots * W6_NODES_PER_ROOT);
+    // anti-vacuity: a forfeit was accepted both ways — a loser seated (walkover, retirement) and not (withdrew, disqualified), and a double walkover seated nobody
+    expect(t.forfeits).toBeGreaterThan(0);
+    expect(t.accepted).toBeGreaterThan(0);
+    expect(t.seated).toBeGreaterThan(0);
+    expect(t.unseated).toBeGreaterThan(0);
+    expect(t.doubles).toBeGreaterThan(0);
+    expect(t.voids).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("a forfeit, then a void, then a different forfeit: each answer is the reason's own, and the void restores the fixture before it (every sport)", () => {
+    let sequences = 0;
+    const sports = forEachSport(({ key }) => {
+      const at = (actions: Action[]): BracketExpect => expectBracketFinish({ stageKind: "double_elim", sport: key, play: NONE, actions, hasLoserLine: true });
+      const root = at([]);
+      expect(root, key).toEqual({ status: "scheduled", advances: null, refused: [] });
+      const walkover = fo("away", "walkover");
+      const withdrew = fo("home", "withdrew", "cascade");
+      // walkover seats the loser (RB6-F1, X-DE-13); void restores the root; the cascade's withdrawal in its place seats nobody (RB6-F4); void; walkover again seats the loser again
+      expect(at([walkover]).advances, `${key} walkover`).toEqual({ winner: "home", loser: "away", method: "walkover" });
+      expect(at([walkover, { kind: "void-last" }]), `${key} walkover, void`).toEqual(root);
+      expect(at([walkover, { kind: "void-last" }, withdrew]).advances, `${key} walkover, void, withdrew`).toEqual({ winner: "away", loser: null, method: "withdrew" });
+      expect(at([walkover, { kind: "void-last" }, withdrew, { kind: "void-last" }]), `${key} ... void`).toEqual(root);
+      expect(at([walkover, { kind: "void-last" }, withdrew, { kind: "void-last" }, walkover]).advances, `${key} ... walkover again`).toEqual({ winner: "home", loser: "away", method: "walkover" });
+      sequences += 5;
+    });
+    expect(sports).toBe(11);
+    expect(sequences).toBe(11 * 5);
+  });
+});
+
 describe("bracket-finish W6: the full order of places (RB6-R1..R10; rows X-FR-6, X-FR-7, X-FR-8, X-FR-9, X-CH-9, X-CH-10)", () => {
   const exitsOf = (byRound: Readonly<Record<number, number>>, tag = "x"): { entrantId: string; lbRound: number }[] =>
     Object.entries(byRound).flatMap(([round, count]) => Array.from({ length: count }, (_, i) => ({ entrantId: `${tag}${round}-${i + 1}`, lbRound: Number(round) })));
-  const CHAMP: Title = { kind: "champion", champion: "champ", runnerUp: "second" };
+  const CHAMP: DoubleElimTitle = { kind: "champion", champion: "champ", runnerUp: "second" };
   const sorted = (m: ReadonlyMap<string, number>): number[] => [...m.values()].sort((a, b) => a - b);
   const placeOf = (m: ReadonlyMap<string, number>, id: string): number | undefined => m.get(id);
 
   it("X-FR-7 places by exit round", () => {
+    // differential: not counting the title's holders as "later" would put the LB final's loser at 1st, level with the champion; with them counted it is 3rd (RB6-R3, X-FR-7)
     // §10's place tables (rulebook lines 306-327), typed: the LB rounds entrants went out in (count each), and the place of each round.
     const CASES: readonly { n: number; byRound: Record<number, number>; byRoundPlace: Record<number, number>; places: number[] }[] = [
       { n: 8, byRound: { 4: 1, 3: 1, 2: 2, 1: 2 }, byRoundPlace: { 4: 3, 3: 4, 2: 5, 1: 7 }, places: [1, 2, 3, 4, 5, 5, 7, 7] },
@@ -1694,12 +1834,17 @@ describe("bracket-finish W6: the full order of places (RB6-R1..R10; rows X-FR-6,
   });
 
   it("X-FR-7 refuses what the rows exclude by name: an entrant ranked twice, an exit round that is not an LB round, a 'deciding' exit for an entrant the title does not name", () => {
-    expect(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "a", lbRound: 1 }, { entrantId: "a", lbRound: 2 }] })).toThrow(DoubleElimRuledOut);
-    expect(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "champ", lbRound: 1 }] })).toThrow(DoubleElimRuledOut);
-    expect(() => placesRB6({ title: { kind: "champion", champion: "a", runnerUp: "a" }, exits: [] })).toThrow(DoubleElimRuledOut);
-    for (const lbRound of [0, -1, 1.5, Number.NaN]) expect(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "a", lbRound }] }), `round ${lbRound}`).toThrow(DoubleElimRuledOut);
-    expect(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "stranger", lbRound: "deciding" }] })).toThrow(DoubleElimRuledOut);
-    expect(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "second", lbRound: "deciding" }, { entrantId: "second", lbRound: "deciding" }] })).toThrow(DoubleElimRuledOut); // the same entrant listed twice, even as the same finalist
+    expect(refusedWith(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "a", lbRound: 1 }, { entrantId: "a", lbRound: 2 }] }))).toBe("entrant-twice");
+    expect(refusedWith(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "champ", lbRound: 1 }] }))).toBe("entrant-twice"); // the title already placed the champion
+    expect(refusedWith(() => placesRB6({ title: { kind: "champion", champion: "a", runnerUp: "a" }, exits: [] }))).toBe("entrant-twice");
+    let badRounds = 0;
+    for (const lbRound of [0, -1, 1.5, Number.NaN]) {
+      expect(refusedWith(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "a", lbRound }] })), `round ${lbRound}`).toBe("exit-round");
+      badRounds++;
+    }
+    expect(badRounds).toBe(4);
+    expect(refusedWith(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "stranger", lbRound: "deciding" }] }))).toBe("deciding-not-finalist");
+    expect(refusedWith(() => placesRB6({ title: CHAMP, exits: [{ entrantId: "second", lbRound: "deciding" }, { entrantId: "second", lbRound: "deciding" }] }))).toBe("entrant-twice"); // the same entrant listed twice, even as the same finalist
     // a 'deciding' exit for an entrant the title names is the same place the title gives, not a second one
     expect([...placesRB6({ title: CHAMP, exits: [{ entrantId: "second", lbRound: "deciding" }, { entrantId: "x", lbRound: 2 }] })]).toEqual([["champ", 1], ["second", 2], ["x", 3]]);
   });
@@ -1722,8 +1867,9 @@ describe("bracket-finish W6: the full order of places (RB6-R1..R10; rows X-FR-6,
   });
 
   it("X-FR-9 a double walkover near the top shares and skips", () => {
+    // differential: a shared place given distinct numbers (by id or seed) would answer 3 and 4 where the n=4 case below has 3= and 3= with nobody 4th
     // RB6-R10 (rulebook line 303), typed. Each case: who went out in which LB round, and the order of places that follows.
-    const CASES: readonly { name: string; title: Title; byRound: Record<number, number>; places: number[]; absent: number[] }[] = [
+    const CASES: readonly { name: string; title: DoubleElimTitle; byRound: Record<number, number>; places: number[]; absent: number[] }[] = [
       // n=4, LB 1.1: both out in LB round 1; the WB final's loser walks over the LB final, nobody loses it: two at 3=, nobody 4th
       { name: "n=4 LB 1.1", title: CHAMP, byRound: { 1: 2 }, places: [1, 2, 3, 3], absent: [4] },
       // n=8, LB 2.1: both out in LB round 2 with the loser of LB 2.2; LB 3.1 is a walkover nobody loses: three at 4=, nobody 5th or 6th, round-1 losers 7=
@@ -1751,13 +1897,15 @@ describe("bracket-finish W6: the full order of places (RB6-R1..R10; rows X-FR-6,
   });
 
   it("X-FR-8 a withdrawn entrant takes the place of the LB round of the seat they vacate; a finalist out is 2nd", () => {
+    // differential: ranking a withdrawn entrant last (below every real loser) would put them at 8th of 8 where the rows share 7=
     // RB6-R7: "their own LB match if they were in the LB, otherwise the LB round their WB match's loser drops to".
     expect(vacatedLbRoundRB6({ lane: "WB", round: 1 })).toBe(1);
     expect(vacatedLbRoundRB6({ lane: "WB", round: 2 })).toBe(2);
     expect(vacatedLbRoundRB6({ lane: "WB", round: 3 })).toBe(4);
     expect(vacatedLbRoundRB6({ lane: "WB", round: 4 })).toBe(6);
     expect(vacatedLbRoundRB6({ lane: "LB", round: 3 })).toBe(3);
-    expect(() => vacatedLbRoundRB6({ lane: "WB", round: 0 })).toThrow(DoubleElimRuledOut);
+    expect(refusedWith(() => vacatedLbRoundRB6({ lane: "WB", round: 0 }))).toBe("round-number");
+    expect(refusedWith(() => vacatedLbRoundRB6({ lane: "LB", round: 1.5 }))).toBe("round-number");
     // n=8, full table [1,2,3,4,5,5,7,7]. A withdrawal from WB round 1 shares LB round 1's place: 7=, with the round's one real loser — never above a player who lost on court later.
     const w1 = placesRB6({ title: CHAMP, exits: [...exitsOf({ 4: 1, 3: 1, 2: 2, 1: 1 }), { entrantId: "w", lbRound: vacatedLbRoundRB6({ lane: "WB", round: 1 }) }] });
     expect(sorted(w1)).toEqual([1, 2, 3, 4, 5, 5, 7, 7]);
@@ -1781,6 +1929,7 @@ describe("bracket-finish W6: the full order of places (RB6-R1..R10; rows X-FR-6,
   });
 
   it("X-CH-9 / X-CH-10 a vacant title is two 2nds and no 1st; joint winners are two 1sts and no 2nd", () => {
+    // differential: a vacant title read as two 1sts would put two entrants at 1st and nobody at 2nd; the rows put two at 2nd and nobody at 1st
     const exits = exitsOf({ 2: 1, 1: 1 }); // n = 4: the LB final's loser and the LB round-1 loser
     // X-CH-9 (RB6-C4, R8): both finalists out — vacant, both rank 2nd, nobody ranks 1st; the next place is 3rd
     const vacant = placesRB6({ title: { kind: "vacant", finalists: ["a", "b"] }, exits });

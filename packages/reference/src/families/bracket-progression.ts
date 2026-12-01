@@ -432,16 +432,16 @@ function dropGame(wbRound: number, games: number, wbGame: number): number {
 
 /**
  * Where the loser of 0-based WB game `wbGame` of rulebook WB round `wbRound` (>= 2) lands on a frame of 2^k: the rulebook's LB
- * round (1-based, 2(r-1)) and the 0-based LB game, against the winner of the LB game before it (RB6-X2). `side` is the seat the
- * worked tables list the dropped loser on; the rulebook does not rule which side is home (RB6-D6), so a consumer compares the
- * pair of entrants, never the side.
+ * round (1-based, 2(r-1)) and the 0-based LB game, against the winner of the LB game before it (RB6-X2). It names no home or away
+ * seat: the rulebook does not rule which side is home (RB6-D6), so a consumer compares the pair of entrants the line holds.
  */
-export function dropSeatRB6(frame: number, wbRound: number, wbGame: number): { lbRound: number; lbGame: number; side: "home" | "away" } {
+export function dropSeatRB6(frame: number, wbRound: number, wbGame: number): { lbRound: number; lbGame: number } {
   const k = frameDepth(frame);
+  if (k < 2) throw new ProgressionRuledOut("de-no-lb", `a drop on a frame of ${frame}`); // RB6-E3
   if (!Number.isInteger(wbRound) || wbRound < 2 || wbRound > k) throw new ProgressionRuledOut("de-drop-round", `WB round ${String(wbRound)} on a frame of ${frame}`);
   const games = frame / 2 ** wbRound;
   if (!Number.isInteger(wbGame) || wbGame < 0 || wbGame >= games) throw new ProgressionRuledOut("de-wb-game", `WB ${wbRound}.${String(wbGame + 1)} on a frame of ${frame} (${games} games)`);
-  return { lbRound: 2 * (wbRound - 1), lbGame: dropGame(wbRound, games, wbGame + 1) - 1, side: "away" };
+  return { lbRound: 2 * (wbRound - 1), lbGame: dropGame(wbRound, games, wbGame + 1) - 1 };
 }
 
 const lbRoundOf = (line: string): number => Number(/^[WL]B (\d+)\./.exec(line)?.[1]);

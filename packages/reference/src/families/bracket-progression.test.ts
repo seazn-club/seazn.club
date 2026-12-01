@@ -502,15 +502,37 @@ const TABLE_CELLS = (WORKED_8.length + WORKED_16.length + WORKED_32.length) * 2;
 const PARSE = /^(WB|LB) (\d+)\.(\d+)$/;
 const lineRound = (label: string): number => Number(PARSE.exec(label)?.[2]);
 const lineGame = (label: string): number => Number(PARSE.exec(label)?.[3]);
+/** The `.reason` a call is refused with (M3): pins WHICH rulebook row refuses, not just that the class threw. */
+function reasonOf(call: () => unknown): string {
+  try {
+    call();
+  } catch (e) {
+    if (e instanceof ProgressionRuledOut) return e.reason;
+    throw e;
+  }
+  return "(did not throw)";
+}
+/** The detail a refusal names (its message), for guards that share a `.reason`: the second guard of a pair (a loser that lands nowhere / two routes that never
+ *  meet, both `de-feeds`) can only be told from its twin by what it says, so a test that pins the reason alone leaves each guard covering for the other. */
+function messageOf(call: () => unknown): string {
+  try {
+    call();
+  } catch (e) {
+    if (e instanceof ProgressionRuledOut) return e.message;
+    throw e;
+  }
+  return "(did not throw)";
+}
 
 describe("W6 double elimination — the losers' bracket's drop table (RB6-D1..D3, X1..X5; X-DE-2, X-DE-3, X-DE-4, X-DE-5)", () => {
   it("empty case first: a frame of 2 (n=2) has no losers' bracket — no line, no drop (RB6-E3); a frame that is not a power of two is refused by name", () => {
     expect(doubleElimFeeds(2)).toEqual([]);
-    expect(() => dropSeatRB6(2, 2, 0)).toThrow(ProgressionRuledOut);
-    for (const bad of [0, 1, 3, 6, 12, -4, 4.5]) expect(() => doubleElimFeeds(bad), `frame ${bad}`).toThrow(ProgressionRuledOut);
+    expect(reasonOf(() => dropSeatRB6(2, 2, 0))).toBe("de-no-lb"); // RB6-E3: there is no losers' bracket to drop to (differential: today "de-drop-round")
+    for (const bad of [0, 1, 3, 6, 12, -4, 4.5]) expect(reasonOf(() => doubleElimFeeds(bad)), `frame ${bad}`).toBe("de-frame");
   });
 
   it("X-DE-4 the drop table reproduces the rulebook's three worked tables — frames 8, 16, 32, cell by cell", () => {
+    // differential: straight drops (every drop round regular) put the loser of WB 2.1 on LB 2.1 at n=16; the worked table has LB 2.4
     expect(TABLE_CELLS).toBe(100); // 12 + 28 + 60: the rulebook's n=8 has 6 lines, n=16 has 14 (4+4+2+2+1+1), n=32 has 30 (8+8+4+4+2+2+1+1)
     let cells = 0;
     for (const [frame, table] of [[8, WORKED_8], [16, WORKED_16], [32, WORKED_32]] as const) {
@@ -541,11 +563,12 @@ describe("W6 double elimination — the losers' bracket's drop table (RB6-D1..D3
     expect(dropSeatRB6(4, 2, 0)).toMatchObject({ lbRound: 2, lbGame: 0 });
   });
 
-  it("X-DE-4 dropSeatRB6 returns the LB round (rulebook, 1-based), the 0-based LB game, and the side the worked tables list the loser on", () => {
+  it("X-DE-4 dropSeatRB6 returns the LB round (rulebook, 1-based) and the 0-based LB game — and no seat side, which RB6-D6 leaves unruled", () => {
     // RB6-X2 at n=16, WB round 2 reversed: the loser of WB 2.1 (0-based game 0) is LB 2.4 (0-based game 3)
-    expect(dropSeatRB6(16, 2, 0)).toEqual({ lbRound: 2, lbGame: 3, side: "away" });
-    expect(dropSeatRB6(16, 4, 0)).toEqual({ lbRound: 6, lbGame: 0, side: "away" });
-    // D6: which side is home is not ruled — the field only agrees with doubleElimFeeds, whose `away` is the dropped loser
+    expect(dropSeatRB6(16, 2, 0)).toEqual({ lbRound: 2, lbGame: 3 });
+    expect(dropSeatRB6(16, 4, 0)).toEqual({ lbRound: 6, lbGame: 0 });
+    expect(Object.keys(dropSeatRB6(8, 2, 1)).sort()).toEqual(["lbGame", "lbRound"]); // M2: the field the rulebook does not rule is not returned; compare the pair of entrants
+    // the loser of WB r.i is one of the two seats of the line it lands on, whichever of home/away that is (D6)
     let drops = 0;
     for (const frame of [4, 8, 16, 32, 64]) {
       const feeds = doubleElimFeeds(frame);
@@ -554,7 +577,7 @@ describe("W6 double elimination — the losers' bracket's drop table (RB6-D1..D3
           const d = dropSeatRB6(frame, r, i);
           const line = feeds.find((l) => l.line === `LB ${d.lbRound}.${d.lbGame + 1}`);
           expect(line, `frame ${frame} WB ${r}.${i + 1}`).toBeDefined();
-          expect(line![d.side], `frame ${frame} WB ${r}.${i + 1}`).toEqual({ line: `WB ${r}.${i + 1}`, side: "loser" });
+          expect([line!.home, line!.away], `frame ${frame} WB ${r}.${i + 1}`).toContainEqual({ line: `WB ${r}.${i + 1}`, side: "loser" });
           drops++;
         }
       }
@@ -600,6 +623,7 @@ describe("W6 double elimination — the losers' bracket's drop table (RB6-D1..D3
   });
 
   it("X-DE-4 the four maps of RB6-X2 agree with A1's column words (regular, reversed, switched), frames 4..256 — the order table of §4 for 8..64, the four-step cycle past it", () => {
+    // differential: a cycle of three maps (instead of four) disagrees with A1's column words from WB round 5, i.e. frame 32 up
     type Word = "regular" | "reversed" | "switched" | "reversed_switched";
     // RB6-X2: c = (r - 2) mod 4 = 0, 1, 2, 3
     const CYCLE: readonly Word[] = ["reversed", "reversed_switched", "switched", "regular"];
@@ -674,11 +698,12 @@ describe("W6 double elimination — the losers' bracket's drop table (RB6-D1..D3
   });
 
   it("refusals are named: a WB round that is not a drop round, a round past the final, a game that does not exist", () => {
-    expect(() => dropSeatRB6(8, 1, 0)).toThrow(ProgressionRuledOut); // WB round 1's losers pair up in LB round 1 (RB6-X1), they do not drop
-    expect(() => dropSeatRB6(8, 4, 0)).toThrow(ProgressionRuledOut); // k = 3
-    expect(() => dropSeatRB6(8, 2, 2)).toThrow(ProgressionRuledOut); // WB round 2 has 2 games
-    expect(() => dropSeatRB6(8, 2, -1)).toThrow(ProgressionRuledOut);
-    expect(() => dropSeatRB6(6, 2, 0)).toThrow(ProgressionRuledOut);
+    expect(reasonOf(() => dropSeatRB6(8, 1, 0))).toBe("de-drop-round"); // WB round 1's losers pair up in LB round 1 (RB6-X1), they do not drop
+    expect(reasonOf(() => dropSeatRB6(8, 4, 0))).toBe("de-drop-round"); // k = 3
+    expect(reasonOf(() => dropSeatRB6(8, 2, 2))).toBe("de-wb-game"); // WB round 2 has 2 games
+    expect(reasonOf(() => dropSeatRB6(8, 2, -1))).toBe("de-wb-game");
+    expect(reasonOf(() => dropSeatRB6(6, 2, 0))).toBe("de-frame");
+    expect(reasonOf(() => dropSeatRB6(8, 2.5, 0))).toBe("de-drop-round");
   });
 });
 
@@ -710,10 +735,11 @@ describe("W6 double elimination — who can meet whom, and the favourite-wins re
     }
     expect(checked).toBe(6);
     // n=2 has no LB match, so the property does not apply and is refused by name (RB6-E3), never answered as an empty pass
-    expect(() => earliestRematchRound(2)).toThrow(ProgressionRuledOut);
+    expect(reasonOf(() => earliestRematchRound(2))).toBe("de-no-lb");
   });
 
   it("X-DE-6 the enumerator reads the rulebook's comparison rows too — straight drops 2 at every frame, A1's alternating 3, 4, 4, 4, 4 — so a wrong table is told from the right one", () => {
+    // differential: straight drops give E = 2 at every frame (a rematch in LB round 2 at n=128); the rulebook's table gives 8
     // §4 "How the sources compare" (lines 170-177): earliest LB round in which any rematch is possible, at 8, 16, 32, 64, 128
     const STRAIGHT = [2, 2, 2, 2, 2];
     const ALTERNATING = [3, 4, 4, 4, 4];
@@ -770,6 +796,7 @@ describe("W6 double elimination — who can meet whom, and the favourite-wins re
   const pairText = (m: { pair: readonly [number, number] }): string => [...m.pair].sort((a, b) => a - b).join("v");
 
   it("X-DE-6 favourite wins on a fully seeded field: exactly one LB rematch, the LB final, seed 3 v seed 2 — n = 8 and n = 16 (n = 4 is not a case: right and wrong agree there)", () => {
+    // differential: straight drops give 3 rematches at n=8 and 7 at n=16 (rulebook RB6-X7's comparison); the rulebook's tables give exactly one
     // The rulebook's own chalk draws (lines 147-149, 166-168): n=8 on 1v8, 4v5, 3v6, 2v7; n=16 on 1v16, 8v9, 5v12, 4v13, 3v14, 6v11, 7v10, 2v15.
     const DRAW_8 = [1, 8, 4, 5, 3, 6, 2, 7];
     const DRAW_16 = [1, 16, 8, 9, 5, 12, 4, 13, 3, 14, 6, 11, 7, 10, 2, 15];
@@ -855,9 +882,45 @@ describe("W6 double elimination — who can meet whom, and the favourite-wins re
   });
 
   it("the simulator refuses what the rulebook excludes: a slot list of the wrong length, a repeated entrant, two empty slots in one game", () => {
-    expect(() => simulateDoubleElim(8, [1, 2, 3], (a, b) => Math.min(a, b))).toThrow(ProgressionRuledOut);
-    expect(() => simulateDoubleElim(4, [1, 1, 2, 3], (a, b) => Math.min(a, b))).toThrow(ProgressionRuledOut);
-    expect(() => simulateDoubleElim(4, [1, 2, null, null], (a, b) => Math.min(a, b))).toThrow(ProgressionRuledOut);
+    const chalk = (a: number, b: number): number => Math.min(a, b);
+    expect(reasonOf(() => simulateDoubleElim(8, [1, 2, 3], chalk))).toBe("de-slots");
+    expect(reasonOf(() => simulateDoubleElim(4, [1, 1, 2, 3], chalk))).toBe("de-slots");
+    expect(reasonOf(() => simulateDoubleElim(4, [1, 2, null, null], chalk))).toBe("de-slots");
+    expect(reasonOf(() => simulateDoubleElim(6, [1, 2, 3, 4, 5, 6], chalk))).toBe("de-frame");
+    // I2 (the guard that answers a stranger): a decider that names somebody who is not in the match is no result — here entrant 99
+    expect(reasonOf(() => simulateDoubleElim(4, [1, 2, 3, 4], () => 99))).toBe("de-slots");
+    expect(messageOf(() => simulateDoubleElim(4, [1, 2, 3, 4], () => 99))).toMatch(/returned 99/); // the other de-slots guards (length, repeat, two empty) say something else
+    // and a decider that names one of the two is no stranger (the positive pair): the same draw plays through
+    expect(simulateDoubleElim(4, [1, 2, 3, 4], chalk).wbMatches).toBe(3);
+  });
+
+  // I2: the three `de-feeds` guards, each reached by a table the rulebook does not allow (RB6-X1..X3). Today (before this test) removing any of the
+  // three left every other test green — each of the three tables below is read only through these guards.
+  it("de-feeds, three ways: a WB loser that lands nowhere, two losers whose LB routes never meet, an LB line that reads a line played after it", () => {
+    const fourFeeds = doubleElimFeeds(4); // LB 1.1 = L WB 1.1 v L WB 1.2; LB 2.1 = W LB 1.1 v L WB 2.1
+    expect(fourFeeds.length).toBe(2);
+    // (1) the line that takes WB 1.1's loser is missing: its loser lands nowhere
+    const missing = doubleElimFeeds(8).filter((l) => l.line !== "LB 1.1");
+    expect(missing.length).toBe(doubleElimFeeds(8).length - 1);
+    expect(reasonOf(() => earliestRematchRoundOf(8, missing))).toBe("de-feeds");
+    expect(messageOf(() => earliestRematchRoundOf(8, missing))).toMatch(/WB 1\.1's loser lands nowhere/); // THIS guard — without it the routes-never-meet guard below fires with the same reason
+    // (2) every loser lands somewhere, but WB 2.1's loser goes to a line nobody feeds on to: the two losers' routes never share a line
+    const apart: readonly FeedLine[] = [
+      { line: "LB 1.1", home: { line: "WB 1.1", side: "loser" }, away: { line: "WB 1.2", side: "loser" } },
+      { line: "LB 2.1", home: { line: "WB 2.1", side: "loser" }, away: { line: "WB 2.1", side: "loser" } },
+    ];
+    expect(reasonOf(() => earliestRematchRoundOf(4, apart))).toBe("de-feeds");
+    expect(messageOf(() => earliestRematchRoundOf(4, apart))).toMatch(/never meet/);
+    // (3) a line that reads the winner of one that is played after it: the table is not in bracket order
+    const backwards: readonly FeedLine[] = [
+      { line: "LB 1.1", home: { line: "LB 2.1", side: "winner" }, away: { line: "WB 1.2", side: "loser" } },
+      { line: "LB 2.1", home: { line: "WB 1.1", side: "loser" }, away: { line: "WB 2.1", side: "loser" } },
+    ];
+    expect(reasonOf(() => simulateDoubleElim(4, [1, 2, 3, 4], (a, b) => Math.min(a, b), backwards))).toBe("de-feeds");
+    expect(messageOf(() => simulateDoubleElim(4, [1, 2, 3, 4], (a, b) => Math.min(a, b), backwards))).toMatch(/LB 1\.1 reads LB 2\.1 before it is played/);
+    // and the real table is accepted by all three (the positive pair of the three refusals)
+    expect(earliestRematchRoundOf(4, fourFeeds)).toBe(2);
+    expect(simulateDoubleElim(4, [1, 2, 3, 4], (a, b) => Math.min(a, b), fourFeeds).lbMatches.length).toBe(2);
   });
 
   /** The same favourite-wins play, run from a typed table of LB lines (rows of the rulebook), not from `doubleElimFeeds`. */

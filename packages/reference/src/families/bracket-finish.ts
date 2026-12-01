@@ -332,7 +332,9 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
   // W6 (RB6-F1, F2, F11; X-DE-13, X-DE-14): in a double elimination a forfeit's loser DROPS to the loser edge unless the reason takes them out of
   // the whole stage (RB6-F4). A dead seat's walkover is the generator's: the absent side was never an entrant, so nothing is ever seated for it.
   const fromDeadSeat = rootForfeit !== null && s.forfeit === rootForfeit;
-  const forfeitDrops = byForfeit && !fromDeadSeat && c.stageKind === "double_elim" && loserDropsRB6("double_elim", "WB", w.method as ForfeitReason) === "drops";
+  // loserDropsRB6 answers for EVERY bracket kind (one authority per fact): a knockout's, stepladder's, page playoff's and ladder's loser edge keeps
+  // X-DE-1's "out" for every forfeit reason, because ruling 294 names the double elimination only.
+  const forfeitDrops = byForfeit && !fromDeadSeat && loserDropsRB6(c.stageKind, "WB", w.method as ForfeitReason) === "drops";
   const advances = w === null ? null : { winner: w.winner, loser: c.hasLoserLine && (!byForfeit || forfeitDrops) ? other(w.winner) : null, method: w.method };
   return { status: statusOf(s), advances, refused };
 }
@@ -376,7 +378,8 @@ export const bracketFinish: BracketFinishFamily = Object.freeze({
 
 /** Inputs the W6 rows exclude, each naming its row. Its own table: the family's `RULED_OUT` above is closed over W2 rows. */
 export const DOUBLE_ELIM_RULED_OUT = {
-  "lane-not-in-kind": "RB6-D3: only a double elimination has a losers' bracket and a grand final; any other bracket kind has the one lane",
+  "lane-not-in-kind": "RB6-D3: only a double elimination has a losers' bracket; any other bracket kind has the one lane (a knockout's third-place edge)",
+  "grand-final-lane": "RB6-F9, G11: the grand final has no loser edge to drop to, and whether a finalist who forfeits it stays depends on WHICH finalist and the setting, not the reason alone — that is gf1AfterForfeitRB6's question",
   "forfeit-reason": "RB6-F1 to F11 / X-RS-1: a forfeit's reason is one of the closed list or the legacy forfeit win; 'played' is not a forfeit",
   "entrant-twice": "RB6-R1: ranks cover every entrant of the stage exactly once",
   "exit-round": "RB6-R3: an exit round is an LB round, a whole number from 1",
@@ -408,7 +411,7 @@ export type LoserReason = ForfeitReason | "legacy_forfeit_win" | "played";
 
 /** What the deciding match declared (RB6-C1, C4, C5). `runnerUp: null`: the deciding match was settled with no loser, because a double
  *  walkover left one of its seats vacant (RB6-F7, R10) — the champion won it unopposed and nobody is its loser. */
-export type Title =
+export type DoubleElimTitle =
   | { kind: "champion"; champion: string; runnerUp: string | null }
   | { kind: "joint"; winners: readonly [string, string] }
   | { kind: "vacant"; finalists: readonly [string, string] };
@@ -419,18 +422,26 @@ const leavesStage = (reason: LoserReason): boolean => reason === "withdrew" || r
 /**
  * Does this decision's loser drop to a loser edge, or are they out (X-DE-13, X-DE-14; RB6-F1..F4, F10, F11)? "drops" means "is seated on
  * a losers'-bracket edge": in a double elimination's WB a walkover forfeit, an award, a retirement, the legacy forfeit win and a loss from
- * play are all one loss, so the loser drops; withdrew and disqualified are out. A side already in the LB is out at its second loss whatever
- * the reason, and the grand final and the reset have no loser edge, so their loser is "out" in the sense of not being seated anywhere
- * (whether the stage goes on is `resetOwedRB6`'s question). Any other bracket kind's one lane keeps the loser edge it has (a knockout's
- * third place): a loss from play is seated and every forfeit reason stays out (X-DE-1 as amended; design call 8).
+ * play are all one loss, so the loser drops; withdrew and disqualified are out (RB6-F4). A side already in the LB is out at its second loss
+ * whatever the reason (RB6-F3), and so is whoever loses the reset (RB6-F10: the reset's loser has lost twice). Any other bracket kind's one
+ * lane keeps the loser edge it has (a knockout's third place): a loss from play is seated and every forfeit reason stays out (X-DE-1 as
+ * amended: ruling 294 names the double elimination only).
+ *
+ * GF1 is NOT a lane here. Whether a finalist who forfeits GF1 stays in the stage depends on which finalist it is and on the setting, not on
+ * the reason alone (RB6-F9: the WB champion's forfeit is its one loss and earns the reset; the LB champion's is its second), so an answer of
+ * "drops" or "out" would be wrong for one side; `gf1AfterForfeitRB6` answers it, and asking for the lane here is refused by name.
+ *
+ * `legacy_forfeit_win` (a forfeit stored before W2b, folded to a win with no reason) drops in the WB like a walkover award: the design's
+ * call 8 (design §4.4 lines 587-590, §6.4 line 1069), not a numbered ruling.
  */
-export function loserDropsRB6(stageKind: StageKind, lane: "WB" | "LB" | "GF", reason: LoserReason): "drops" | "out" {
+export function loserDropsRB6(stageKind: StageKind, lane: "WB" | "LB" | "RESET", reason: LoserReason): "drops" | "out" {
   if (!(BRACKET_STAGE_KINDS as readonly string[]).includes(stageKind)) throw new RuledOut("not-bracket", `${stageKind} is not a bracket kind`);
+  if ((lane as string) === "GF1") throw new DoubleElimRuledOut("grand-final-lane", `a grand final forfeit by ${reason} in a ${stageKind}`);
   if (stageKind !== "double_elim") {
     if (lane !== "WB") throw new DoubleElimRuledOut("lane-not-in-kind", `lane ${lane} in a ${stageKind}`);
     return reason === "played" ? "drops" : "out";
   }
-  if (lane !== "WB") return "out";
+  if (lane !== "WB") return "out"; // the LB's and the reset's loser is out at the second loss
   return leavesStage(reason) ? "out" : "drops";
 }
 
@@ -492,7 +503,7 @@ export function vacatedLbRoundRB6(at: { lane: "WB" | "LB"; round: number }): num
  * X-FR-7); everyone out in the same round shares it and the next place is skipped, whatever the seed or the id (X-FR-9). `lbRound:
  * "deciding"` names a finalist at the deciding match, whose place the title already gives; it is refused for anyone the title does not name.
  */
-export function placesRB6(input: { title: Title; exits: readonly { entrantId: string; lbRound: number | "deciding" }[] }): ReadonlyMap<string, number> {
+export function placesRB6(input: { title: DoubleElimTitle; exits: readonly { entrantId: string; lbRound: number | "deciding" }[] }): ReadonlyMap<string, number> {
   const { title, exits } = input;
   const places = new Map<string, number>();
   const put = (id: string, place: number): void => {

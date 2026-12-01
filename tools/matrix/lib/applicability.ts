@@ -314,7 +314,7 @@ export const RULES: Readonly<Record<string, Rule>> = Object.freeze({
   R12a: rule(entrant("pair"), `${NO_PAIR}: there is no doubles partner`, "league|badminton", "league|football"),
   R12b: rule(entrant("pair"), `${NO_PAIR}: there is no pair to dissolve`, "league|badminton", "league|football"),
   R13: ALWAYS,
-  R14: rule(losersContinue, "every stage is single-loss elimination: a retirement ends the entrant's event", [T, "ko_plate|generic", "double_elim|generic", "page_playoff_only|generic", LADDER], KO),
+  R14: rule(losersContinue, "every stage is single-loss elimination (unlike a double elimination, whose retirement drops the loser to the losers' bracket, X-DE-14): a retirement ends the entrant's event", [T, "ko_plate|generic", "double_elim|generic", "page_playoff_only|generic", LADDER], KO),
   R15: rule(hasKind("swiss", "americano"), "no round-paired stage (swiss, americano/mexicano): a league's fixtures all exist from Generate and a bracket pairs only its winners, so nobody is 'still paired next round' after their last match", ["swiss|generic", "americano|generic"], T),
   R16: rule(entrant("team"), `${NO_TEAM}: no team lineup to substitute into`, "league|football", "league|badminton"),
   M1: ALWAYS, M2: ALWAYS, M3: ALWAYS,

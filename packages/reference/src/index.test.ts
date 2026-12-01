@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { StageKind } from "@seazn/engine/core";
 import { forEachSport } from "@seazn/engine/testkit";
 import * as reference from "./index.ts";
-import { AmbiguousReferenceFamily, FAMILIES, NoReferenceFamily, familiesFor, requireFamily, type ReferenceFamilyScope } from "./index.ts";
+import { AmbiguousReferenceFamily, FAMILIES, NoReferenceFamily, familiesFor, requireFamily, type DoubleElimTitle, type ReferenceFamilyScope } from "./index.ts";
 import { bracketKindsFromRows, readRuleRows } from "../test/rule-rows.ts";
 
 // The bracket kinds come from the rules directory (X-DR-1's draw allow-list, subtracted from the engine's declared
@@ -32,6 +32,9 @@ describe("reference families (design §7.2; W2a adds bracket-finish, rule rows X
       reached++;
     }
     expect(reached).toBe(14);
+    // the title type is exported under a name that does not sit beside the knockout's RankTitle (M7), and a value of it is what placesRB6 takes
+    const title: DoubleElimTitle = { kind: "vacant", finalists: ["a", "b"] };
+    expect([...reference.placesRB6({ title, exits: [] })]).toEqual([["a", 2], ["b", 2]]);
     expect(reference.GF1_STATES.length).toBe(7);
     expect(reference.RESET_SETTINGS.length).toBe(2);
     expect(FAMILIES.map((f) => f.id)).toEqual(["bracket-finish"]); // one oracle per stage kind x sport pair (T15-R5)

@@ -39,6 +39,7 @@ export type {
   BracketExpect,
   BracketFinishFamily,
   DoubleElimRuledOutReason,
+  DoubleElimTitle,
   ForfeitReason,
   Gf1State,
   LevelKind,
@@ -53,7 +54,6 @@ export type {
   SettleMethod,
   Side,
   Status,
-  Title,
   WinMethod,
 } from "./families/bracket-finish.ts";
 
