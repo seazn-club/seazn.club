@@ -174,7 +174,8 @@
 .mkp-mc-r b .mkp-sets{color:#b9b0d8;font-size:17px;margin-right:12px;min-width:1ch;text-align:center}
 .mkp-setchip{border-radius:999px;background:#3b3158;font-size:12.5px;font-weight:700;padding:4px 10px;font-variant-numeric:tabular-nums}
 .mkp-vidwrap{container-type:inline-size}
-.mkp-ov-a{display:flex;align-items:center;gap:1em;padding:.7em 1em;border-bottom:.28em solid var(--mk-lime)}
+/* The strip's font floors at 8px, so in a narrow frame (a phone) the one row is wider than the strip and clipped the overs figure (PR 1 review M6): it wraps instead, whatever the state word or the locale. */
+.mkp-ov-a{display:flex;flex-wrap:wrap;align-items:center;gap:.3em 1em;padding:.7em 1em;border-bottom:.28em solid var(--mk-lime)}
 .mkp-ov-a .mkp-lv{display:flex;gap:.45em;align-items:center;font-weight:600}.mkp-ov-a .mkp-lv i{width:.6em;height:.6em;border-radius:50%;background:var(--mk-live)}
 .mkp-ov-a .mkp-tg{color:#a79dd0;white-space:nowrap}.mkp-ov-a .mkp-nm{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:1.5em;margin-left:auto;white-space:nowrap}
 .mkp-ov-a .mkp-sc{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:2.4em;color:var(--mk-lime);line-height:1}.mkp-ov-a .mkp-ovs{color:#a79dd0}
