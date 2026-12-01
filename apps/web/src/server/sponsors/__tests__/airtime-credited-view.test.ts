@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { AIRING_HOLD_MS, closeOpenAirings } from "@/server/sponsors/airings";
 import { streamRig, type StreamRig } from "@/server/relay/__tests__/_session-rig";
+import { AIRING_VERDICTS, airingVerdictOf } from "@/lib/sponsor-report";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -322,5 +323,30 @@ describe.skipIf(!HAS_DB)("sponsor_airings_credited — the one credited figure (
     expect(new Set(phone.map((r) => r.session)).size, "premise: each phone row its own session").toBe(phone.length);
     expect(calls, "window calls: at least one (a window was read)").toBeGreaterThanOrEqual(1);
     expect(calls, "window calls: at most one per phone row").toBeLessThanOrEqual(phone.length);
+  });
+});
+
+// T6 review m2: a showing's verdict is the credited view's own word, and the report reads it through `airingVerdictOf`, which
+// refuses any other word - so a later migration that redefines the view with a new word would fail the WHOLE report, not one
+// card. The words are therefore pinned against the LIVE view, by its name (`pg_get_viewdef`), never against one migration
+// file: whichever delta last defined `sponsor_airings_credited` is what this reads.
+describe.skipIf(!HAS_DB)("sponsor_airings_credited - its verdict words, read from the live view", () => {
+  it("the view's verdict case names exactly AIRING_VERDICTS, and airingVerdictOf admits each (counted)", async () => {
+    const [row] = await sql<{ def: string }[]>`select pg_get_viewdef('sponsor_airings_credited'::regclass, true) as def`;
+    const def = row!.def;
+    const end = def.search(/\bEND\s+AS\s+verdict\b/i);
+    expect(end, "premise: the live view names a verdict column").toBeGreaterThan(-1);
+    // The verdict's own CASE: from the last CASE that opens before `END AS verdict` (the view's cases do not nest).
+    const head = def.slice(0, end);
+    const verdictCase = head.slice(head.search(/\bCASE\b(?![\s\S]*\bCASE\b)/i));
+    const words = [...verdictCase.matchAll(/\b(?:THEN|ELSE)\s+'([a-z_]+)'/gi)].map((m) => m[1]!);
+    expect(new Set(words).size, "the view names four verdicts").toBe(4);
+    expect([...new Set(words)].sort()).toEqual([...AIRING_VERDICTS].sort());
+    let checked = 0;
+    for (const w of new Set(words)) {
+      expect(airingVerdictOf(w)).toBe(w);
+      checked++;
+    }
+    expect(checked).toBe(AIRING_VERDICTS.length);
   });
 });

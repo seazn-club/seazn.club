@@ -9,10 +9,7 @@
 //   - "One competition" has no time bound at all (null window): it is every airing and click whose fixture is in it.
 // Literal dates below are typed from that rule by hand.
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
 import {
-  AIRING_VERDICTS,
   LAST_DAYS,
   airingVerdictOf,
   fmtIsoDay,
@@ -270,30 +267,11 @@ describe("linkWindow - a report link's inclusive dates as the half-open UTC wind
   });
 });
 
-// Sponsor airtime, web plan T6: a showing's verdict is the credited view's own word (V566), never computed in TypeScript. The
-// report reads it through `airingVerdictOf`, whose list must be EXACTLY the view's words - taken here from the migration's
-// own `case … end as verdict` (found by its suffix, never by a number that moves), never typed from the module - and which
-// refuses any other word by name, so a later migration's new verdict reaches no card as a wrong label.
+// Sponsor airtime, web plan T6: a showing's verdict is the credited view's own word, never computed in TypeScript. The report
+// reads it through `airingVerdictOf`, whose list must be EXACTLY the view's words - pinned against the LIVE view by its name
+// (server/sponsors/__tests__/airtime-credited-view.test.ts, T6 review m2: never one migration file, so a later redefinition is
+// read) - and which refuses any other word by name, so a later migration's new verdict reaches no card as a wrong label.
 describe("airingVerdictOf - the credited view's verdict words, and nothing else", () => {
-  const deltas = resolve(import.meta.dirname, "../../../../../db/migration/deltas");
-  const files = readdirSync(deltas).filter((f) => f.endsWith("__sponsor_airtime_proof.sql"));
-
-  it("the list is the view's own words, read from V566's verdict case (count 4)", () => {
-    expect(files, "premise: one migration carries the view").toHaveLength(1);
-    const sqlText = readFileSync(resolve(deltas, files[0]!), "utf8");
-    const verdictCase = /cross join lateral \(select (case[\s\S]*?end) as verdict\) v/.exec(sqlText)?.[1];
-    expect(verdictCase, "premise: the view's verdict case is found").toBeDefined();
-    const words = [...verdictCase!.matchAll(/then '([a-z_]+)'/g), ...verdictCase!.matchAll(/else '([a-z_]+)'/g)].map((m) => m[1]!);
-    expect(new Set(words).size, "the view names four verdicts").toBe(4);
-    expect([...AIRING_VERDICTS].sort()).toEqual([...new Set(words)].sort());
-    let checked = 0;
-    for (const w of words) {
-      expect(airingVerdictOf(w)).toBe(w);
-      checked++;
-    }
-    expect(checked).toBe(4);
-  });
-
   it("any other word is refused by name - a new verdict, an empty one, a near miss (counted)", () => {
     let checked = 0;
     for (const w of ["made_up", "", "Proven", "not in video", "toString"]) {
