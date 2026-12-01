@@ -1,5 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
 import { appendScoreEvent, call, check, html, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { divWithTestId } from "../title-banner.ts";
 // The reference's dead-seat table, written FROM THE RULEBOOK (RB6-B1..B3, E6) by a separate hand: every expected dead line below is its answer,
 // never what the app stored. `LB a.b` is the stored `ext_key` `lb-r{a-1}-i{b-1}` (plan, "The rules stated once").
 import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-seats.ts";
@@ -848,8 +849,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
       (v1data<{ id: string; display_name: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${r.div?.id}/entrants`)) ?? []).find((e) => e.id === entrantId)?.display_name ?? "";
     const VACANT = 'data-testid="division-title-vacant"';
     const CHAMPION = 'data-testid="division-title-champion"';
-    /** The banner's own markup (its name sits inside it), never a name that happens to appear elsewhere on the page. */
-    const bannerOf = (body: string) => (body.indexOf(CHAMPION) < 0 ? "" : body.slice(body.indexOf(CHAMPION), body.indexOf(CHAMPION) + 1200));
+    /** The banner's own markup, to its own closing tag (the Tabs right after it name the finalists too), never a name that happens to appear elsewhere on the page. */
+    const bannerOf = (body: string) => divWithTestId(body, "division-title-champion");
 
     const both = await toGrandFinal("Title vacant");
     const bothOut = [await v1(owner, `/api/v1/entrants/${both.wbChampion}/withdraw`, "POST"), await v1(owner, `/api/v1/entrants/${both.lbChampion}/withdraw`, "POST")];
