@@ -606,7 +606,8 @@ export function freezeSeenAfterPoll(seenAt: number | null, frozen: boolean | nul
 }
 
 /** The same guard for a candidates answer: a list whose every blocked row carries its `blockers`. A server older than the page
- *  sends none, and a row that renders them cannot read such an answer, so it is refused here. */
+ *  (a rolling deploy) sends none, and that whole answer is refused here, so the free court treats the read as failed: it
+ *  keeps the list it already has, or says it could not load. None of that answer's rows are drawn. */
 export function isCandidateList(v: unknown): v is MatchDayCandidate[] {
   return (
     Array.isArray(v) &&

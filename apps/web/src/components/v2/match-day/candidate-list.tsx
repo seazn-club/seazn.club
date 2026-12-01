@@ -224,7 +224,8 @@ export function CandidateRows({
             </h3>
             <ul className="divide-y divide-purple-50">
               {inGroup.map((c) => {
-                // Read with a fallback: a server older than the page (a rolling deploy) sends no list.
+                // The fallback only keeps a row with no list from throwing. The product never hands one here: `isCandidateList`
+                // (lib/match-day/view.ts) refuses an answer holding such a row before it becomes a list.
                 const blockers = c.blocked?.blockers ?? [];
                 return (
                   <li

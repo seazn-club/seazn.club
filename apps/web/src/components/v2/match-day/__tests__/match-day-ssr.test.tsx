@@ -2970,7 +2970,7 @@ describe("blockers: one summary line that Show expands", () => {
     expect(html).not.toContain('data-testid="md-blockers"');
   });
 
-  it("an older server (a rolling deploy) sends a blocked row with no `blockers` at all: today's reason, no crash", () => {
+  it("handed a blocked row with no `blockers` array (isCandidateList refuses such an answer before the product gets here), the rows do not throw: today's reason, no button", () => {
     const old = { kind: "player_busy", person_name: "Zara Khan", court_name: "Court 3" } as unknown as MatchDayCandidate["blocked"];
     const html = rowsFor([cand({ blocked: old }, { id: "busy-1" })]);
     expect(html).toContain(`>${REASON}<`);
