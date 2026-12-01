@@ -12,7 +12,7 @@ import { knockoutRefusal } from "../knockout-refusal";
 import { judgeSwissRounds, swissRoundsGuidance, type SwissRoundsJudgement, type SwissRoundsShrunk } from "@/lib/swiss-rounds";
 import { isRootSwissStage } from "@/lib/open-entry-stages";
 import { EngineError, type MatchOutcome } from "@seazn/engine/core";
-import { pairRound, pairKey, type SwissStanding, type Colour } from "@seazn/engine/scheduling";
+import { pairRound, pairKey, type SwissStanding, type SwissRoundBoard, type SwissRoundFacts, type Colour } from "@seazn/engine/scheduling";
 import { forfeitShaped, isUnplayedForfeit } from "@seazn/engine/competition";
 import { resolveFixtureCfg, resolveModule } from "@/server/engine-db";
 import { liveCfg } from "@/server/engine-db/fixture-cfg";
@@ -168,7 +168,8 @@ export function refuseSwissFieldUnderTwo(stageId: string, fieldSize: number): vo
 
 /** The round history `pairRound` is handed (scheduling `SwissHistory`), in the shape `swissGen` builds it. It holds no SCORE:
  *  W3 app-B T5 (X-SW-19) moved the pairing score to the stage's own table points (`stageTablePoints`), so the history is
- *  who has met, in which colours, and who may no longer take the bye - never a second count of the points. */
+ *  who has met, in which colours, and who may no longer take the bye - never a second count of the points - and, when the
+ *  caller asks (`SwissRoundFactsAsk`), the facts of each earlier round. */
 export interface SwissHistoryState {
   /** `pairKey`s of every pair that has met. */
   played: Set<string>;
@@ -176,6 +177,34 @@ export interface SwissHistoryState {
   colours: Map<string, Colour[]>;
   /** Who may no longer take the pairing-allocated bye (P-A4). */
   byes: Set<string>;
+  /** Engine 11.1 X-SW-32 (FIDE C.04.3 Art. 1.4.2-1.4.4, [C7], [C14]-[C21]): the facts of every round before the one being
+   *  paired, oldest first, ONE ENTRY PER ROUND - the engine reads the last as "the previous round" and the one before it as "two
+   *  rounds before", so a round with no rows is an empty entry, never a gap. Present only when the caller asked. */
+  rounds?: SwissRoundFacts[];
+}
+
+/** The table points of the stage going INTO each round (round -> entrant -> points; `stageTablePointsBefore`'s shape): the score a
+ *  round's boards were paired on. */
+export type SwissPointsBefore = ReadonlyMap<number, ReadonlyMap<string, number>>;
+
+/** What a caller asks of `buildSwissHistory` to get the per-round facts: the round being paired, and the score each earlier round
+ *  was paired on. Without it the history is the fold it was before X-SW-32 (the late-entry bye check reads it so). */
+export interface SwissRoundFactsAsk {
+  target: number;
+  pointsBefore: SwissPointsBefore;
+}
+
+/** The side of a board that WON it without anybody playing (a forfeit before play, a walkover), as the engine's fact names it:
+ *  "none" for a double walkover. A winner who holds neither seat is refused by name: the standings fold refuses it too
+ *  (`unplayedSidesOf`), so this is a premise made a guard. */
+function forfeitFactOf(f: SwissExistingFixture, o: { kind?: string; winner?: string }): NonNullable<SwissRoundBoard["forfeit"]> {
+  if (o.kind === "double_walkover") return "none";
+  if (o.winner === f.home_entrant_id) return "home";
+  if (o.winner === f.away_entrant_id) return "away";
+  throw new EngineError("CONFIG_INVALID", `swiss round facts: round ${f.round_no}'s forfeit names "${String(o.winner)}", who holds neither seat`, {
+    fixtureId: f.id,
+    round: f.round_no,
+  });
 }
 
 /**
@@ -198,11 +227,33 @@ export interface SwissHistoryState {
  * `entrants` is the field being paired (`swissFieldForRound`). `playedFacts` is fixture id → was anything played, for
  * every two-seated forfeit-decided row (`forfeitPlayedFacts` under the division's module): W3 T7's `played` rule and the
  * P-A4 bye bar read it, and a forfeit-decided row it does not cover is refused (`playedFor`), never guessed.
+ *
+ * Engine 11.1 X-SW-32 (FIDE C.04.3 (1 Feb 2026) Art. 1.4.2-1.4.4; owner-approved 2026-11-23): asked for (`ask`), the history also
+ * carries `rounds`, the facts of every round before `ask.target`: each two-seated board with both sides' score going into its
+ * round (`ask.pointsBefore`), the side that won it when nobody played it ("home" / "away", "none" for a double walkover), and
+ * the round's pairing-allocated bye. The engine then derives who floated which way itself (`swissRoundFloats`): on a played
+ * board between different scores the higher side downfloats and the lower upfloats, a bye and a forfeit win downfloat, and
+ * nobody else floats - and weighs [C7] and [C14]-[C21] over the last two rounds. The facts are the SAME fold as `played`, off
+ * the same `unplayed` reading (X-SW-15), because the engine refuses facts that miss a meeting: a pair is in `played` exactly
+ * when its board is a fact with no forfeit. A legacy implicit bye (no row) is NOT a bye fact: nothing says which round's
+ * pairing gave it, so it keeps barring the bye (P-A4) and floats nobody. Without `ask` the history is the fold it was before.
  */
 export function buildSwissHistory(
   existing: readonly SwissExistingFixture[],
   entrants: readonly ActiveEntrant[],
   playedFacts: ReadonlyMap<string, boolean>,
+  ask: SwissRoundFactsAsk,
+): SwissHistoryState & { rounds: SwissRoundFacts[] };
+export function buildSwissHistory(
+  existing: readonly SwissExistingFixture[],
+  entrants: readonly ActiveEntrant[],
+  playedFacts: ReadonlyMap<string, boolean>,
+): Omit<SwissHistoryState, "rounds">;
+export function buildSwissHistory(
+  existing: readonly SwissExistingFixture[],
+  entrants: readonly ActiveEntrant[],
+  playedFacts: ReadonlyMap<string, boolean>,
+  ask?: SwissRoundFactsAsk,
 ): SwissHistoryState {
   // Round order is this function's own invariant (review m1): a copy, so the caller's array is untouched.
   const rows = [...existing].sort((a, b) => a.round_no - b.round_no || a.seq_in_round - b.seq_in_round);
@@ -210,8 +261,15 @@ export function buildSwissHistory(
   const colours = new Map<string, Colour[]>();
   const byes = new Set<string>();
   const inRound = new Map<number, Set<string>>();
+  // The per-round facts (engine X-SW-32), folded in the SAME pass as `played`, so the two cannot disagree: the engine refuses
+  // facts that miss a meeting in `played`. Only rounds BEFORE the one being paired are history - a seat left in the round being
+  // paired (a pre-Start deletion leaves its neighbours seated, a re-Pair clears them) or in a later one is no earlier board, and
+  // its pair is no meeting once the facts are asked for.
+  const factRounds = new Map<number, { boards: SwissRoundBoard[]; bye?: string }>();
+  const factsOf = (round: number) => factRounds.get(round) ?? factRounds.set(round, { boards: [] }).get(round)!;
   for (const f of rows) {
     const o = f.outcome as { kind?: string; winner?: string } | null;
+    const earlier = ask !== undefined && f.round_no < ask.target;
     // Only a system bye — one seat, won by the seated side — is a bye. Every
     // sport kernel ALSO emits `{kind: "award"}` for a real two-sided walkover
     // or retirement, and that is a board, not a bye: it falls through, so both
@@ -223,6 +281,15 @@ export function buildSwissHistory(
       forRound.add(o.winner);
       inRound.set(f.round_no, forRound);
       byes.add(o.winner);
+      if (earlier) {
+        // FIDE Art. 1.4.3: the pairing-allocated bye is a downfloat. A round seats ONE (`bye?: EntrantId`): a second row is a
+        // stage the engine's fact cannot say, refused by name rather than keeping one of them.
+        const facts = factsOf(f.round_no);
+        if (facts.bye !== undefined) {
+          throw new EngineError("CONFIG_INVALID", `swiss round facts: round ${f.round_no} holds two byes`, { round: f.round_no, byes: [facts.bye, o.winner] });
+        }
+        facts.bye = o.winner;
+      }
       continue;
     }
     if (!f.home_entrant_id || !f.away_entrant_id) continue;
@@ -232,7 +299,23 @@ export function buildSwissHistory(
     // was played, so a retirement after play is a meeting). Everything else seated is a meeting, as before.
     const unplayed =
       o?.kind === "double_walkover" || (o != null && isUnplayedForfeit(o as MatchOutcome, playedFor(f, playedFacts)));
-    if (!unplayed) played.add(pairKey(f.home_entrant_id, f.away_entrant_id));
+    if (!unplayed && (ask === undefined || earlier)) played.add(pairKey(f.home_entrant_id, f.away_entrant_id));
+    if (earlier) {
+      // Each side's score going INTO the round: the score the round was paired on (`pointsBefore`), 0 for an entrant the cut does
+      // not list (a latecomer's first board). A board whose round has no cut is refused by name, never read as level.
+      const before = ask.pointsBefore.get(f.round_no);
+      if (before === undefined) {
+        throw new EngineError("CONFIG_INVALID", `swiss round facts: no table points before round ${f.round_no}`, { round: f.round_no, target: ask.target });
+      }
+      factsOf(f.round_no).boards.push({
+        home: f.home_entrant_id,
+        away: f.away_entrant_id,
+        homeScore: before.get(f.home_entrant_id) ?? 0,
+        awayScore: before.get(f.away_entrant_id) ?? 0,
+        // Nobody played it: the engine reads the winner's side as a downfloat (Art. 1.4.3) and floats nobody else (1.4.4).
+        ...(unplayed ? { forfeit: forfeitFactOf(f, o ?? {}) } : {}),
+      });
+    }
     const forRound = inRound.get(f.round_no) ?? new Set<string>();
     forRound.add(f.home_entrant_id).add(f.away_entrant_id);
     inRound.set(f.round_no, forRound);
@@ -284,19 +367,25 @@ export function buildSwissHistory(
       }
     }
   }
-  return { played, colours, byes };
+  if (ask === undefined) return { played, colours, byes };
+  // One entry per round before the target, in order: the engine reads the LAST as the previous round and the one before it as
+  // two rounds before, so a round with no rows is an empty entry - skipping it would hand round r-2's floats over as r-1's.
+  const rounds: SwissRoundFacts[] = [];
+  for (let r = 1; r < ask.target; r++) {
+    const facts = factRounds.get(r);
+    rounds.push(facts === undefined ? { boards: [] } : facts.bye === undefined ? { boards: facts.boards } : { boards: facts.boards, bye: facts.bye });
+  }
+  return { played, colours, byes, rounds };
 }
 
-/** The columns of a stage row the float history reads. */
-type SwissFloatRow = Pick<SwissExistingFixture, "round_no" | "home_entrant_id" | "away_entrant_id">;
-
-/** A two-seated row of a round before `target`: a board the float history reads. A bye row has one seat and is no board. */
-const isFloatBoard = (f: SwissFloatRow, target: number): boolean =>
-  f.round_no < target && f.home_entrant_id !== null && f.away_entrant_id !== null;
-
-/** The rounds whose boards `swissFloatHistory` reads for a Pair of `target` - the cuts `stageTablePointsBefore` is asked for. */
-export function swissFloatRounds(existing: readonly SwissFloatRow[], target: number): number[] {
-  return [...new Set(existing.filter((f) => isFloatBoard(f, target)).map((f) => f.round_no))].sort((a, b) => a - b);
+/** The rounds before `target` that hold a two-seated board - the rounds `buildSwissHistory` reads a score cut for (a round of one
+ *  bye reads no table), and so the cuts `stageTablePointsBefore` is asked for. */
+export function swissFactRounds(
+  existing: readonly Pick<SwissExistingFixture, "round_no" | "home_entrant_id" | "away_entrant_id">[],
+  target: number,
+): number[] {
+  const boards = existing.filter((f) => f.round_no < target && f.home_entrant_id !== null && f.away_entrant_id !== null);
+  return [...new Set(boards.map((f) => f.round_no))].sort((a, b) => a - b);
 }
 
 /** Each of `rounds`' newest pairing row on the ledger (its `division_events.seq`): the Pair that seated the boards it holds now
@@ -323,43 +412,39 @@ async function swissRoundPairSeqs(
 }
 
 /**
- * The engine's `SwissHistory.floats` for a Pair of round `target` (owner-approved 2026-11-23). Before this the Pair sent no
- * floats, the engine read every player as never floated (`floatCountOf` = 0), and its "avoid repeat floats" ordering never
- * applied: FIDE C.04.3 (1 Feb 2026) C14/C16 ("minimise resident downfloaters who received a downfloat the previous round /
- * two rounds before") could not hold.
+ * The history a Pair of round `target` hands the engine's `pairRound` (engine 11.1 X-SW-32; owner-approved 2026-11-23), read in
+ * the caller's transaction: who has met, the colours, who may no longer take the bye, and the FACTS of every earlier round.
+ * Every Pair reaches it through `swissGen` - Generate, Pair next, the Match Day preview and a late entry's re-Pair.
  *
- * The contract is the engine's own (seazn.club.engine src/scheduling/swiss.ts:61, "downfloat count"; :121, `floated`,
- * "entrants that downfloated this round (merge into history.floats)"; its producer src/testkit/simulation.ts:658 adds 1 per
- * listed id per round): per entrant, how many earlier rounds of the stage it floated DOWN in. The engine lists a round's
- * downfloater when it seats a board (swiss.ts `seat`): the stronger side of a board whose two sides came into the round on
- * different scores. So, from the stage's own rows: every two-seated row of a round before `target` whose sides' points going
- * into that round (`pointsBefore`, the stage table's own fold over the earlier rounds and the points adjustments written
- * before the round was paired: `stageTablePointsBefore`) differ adds one to the side on more. Level boards add nothing; the upfloater has no field. A bye row (one seat) is never in `floated`,
- * so a pairing-allocated bye is no float - FIDE 1.4.3 counts one, the engine does not. A walkover or double walkover was a
- * board when paired, so its stronger side floated then, whatever came of it (FIDE 1.4.3 instead gives the forfeit WINNER the
- * downfloat). An entrant the cut does not list (seated for the first time) came in on 0.
+ * Before this the Pair sent a float COUNT (`history.floats`, PR #1291; deprecated by the engine since 11.1): how many earlier
+ * rounds each entrant floated down in. A count cannot say WHICH round, so FIDE C.04.3's [C14]-[C21] (the previous round, the
+ * one before it, the up/down split) could not apply, and it did not count what Art. 1.4.3 does: a pairing-allocated bye and a
+ * forfeit win are downfloats. Each board's scores are the stage's own table points at the start of its round: its results
+ * before that round, and the points adjustments written before that round's Pair (`swissRoundPairSeqs`) - one authority for the
+ * number (`stageTablePointsBefore`), never a second count of the results. A table kept whole: an entrant who has since left
+ * keeps the points he held, so his boards stay facts on the scores they were paired on.
  *
- * A board whose round has no cut in `pointsBefore` is refused by name, never read as level.
+ * Reads: each two-seated forfeit's "was anything played" (`forfeitPlayedFacts`), the pairing rows of the earlier rounds, the
+ * table before each of them. None of the last two when no earlier round holds a board (round 1: an empty list of rounds).
  */
-export function swissFloatHistory(
-  existing: readonly SwissFloatRow[],
+export async function loadSwissHistory(
+  tx: Tx,
+  stage: { id: string; divisionId: string },
+  existing: readonly SwissExistingFixture[],
+  field: readonly ActiveEntrant[],
   target: number,
-  pointsBefore: ReadonlyMap<number, ReadonlyMap<string, number>>,
-): Map<string, number> {
-  const floats = new Map<string, number>();
-  for (const f of existing) {
-    if (!isFloatBoard(f, target)) continue;
-    const points = pointsBefore.get(f.round_no);
-    if (points === undefined) {
-      throw new EngineError("CONFIG_INVALID", `swiss float history: no table points before round ${f.round_no}`, { round: f.round_no, target });
-    }
-    const home = points.get(f.home_entrant_id!) ?? 0;
-    const away = points.get(f.away_entrant_id!) ?? 0;
-    if (home === away) continue;
-    const down = home > away ? f.home_entrant_id! : f.away_entrant_id!;
-    floats.set(down, (floats.get(down) ?? 0) + 1);
-  }
-  return floats;
+  sportModule: { readonly startIsPlay?: boolean },
+): Promise<SwissHistoryState & { rounds: SwissRoundFacts[] }> {
+  // W3 T7 (X-SW-15): each two-seated forfeit's "was anything played", from its ledger, read in THIS transaction (a history
+  // step's Redo runs here too) - one query for the stage, and none when no board was decided by a forfeit.
+  const playedFacts = await forfeitPlayedFacts(
+    tx,
+    existing.filter((f) => f.home_entrant_id !== null && f.away_entrant_id !== null),
+    sportModule,
+  );
+  const cuts = await swissRoundPairSeqs(tx, stage.id, stage.divisionId, swissFactRounds(existing, target));
+  const pointsBefore = await stageTablePointsBefore(tx, stage.id, cuts);
+  return buildSwissHistory(existing, field, playedFacts, { target, pointsBefore });
 }
 
 /** W3 app-B T7 (X-SW-11, engine T4c re-review): whether an EARLIER round of this stage was paired with `finalRoundMaxScore`.
@@ -614,14 +699,9 @@ export async function swissGen(
     select config, sport_key, module_version from divisions where id = ${divisionId}`;
   if (!division) throw new EngineError("CONFIG_INVALID", "swiss: division missing", { stageId, divisionId });
   const sportModule = resolveModule(division.sport_key, division.module_version);
-  // W3 T7 (X-SW-15): each two-seated forfeit's "was anything played", from its ledger, read in THIS transaction (a
-  // history step's Redo runs here too) — one query for the stage, and none when no board was decided by a forfeit.
-  const playedFacts = await forfeitPlayedFacts(
-    tx,
-    existing.filter((f) => f.home_entrant_id !== null && f.away_entrant_id !== null),
-    sportModule,
-  );
-  const { played, colours, byes } = buildSwissHistory(existing, field, playedFacts);
+  // Engine 11.1 X-SW-32 (loadSwissHistory): who has met, the colours, who may no longer take the bye, and the facts of every
+  // earlier round - each board with both sides' score before it, the side that won a board nobody played, the round's bye.
+  const history = await loadSwissHistory(tx, { id: stageId, divisionId }, existing, field, target, sportModule);
   // W3 app-B T5 (SW-M11; X-SW-19; RB3-9): the pairing score IS the stage's table points - the same inputs and the same
   // engine fold the published table is read from (`stageTablePoints`), so the score groups, the table and the tie-breaks read
   // one number (rulebook §5, last paragraph). Not a count of this loop's own (+1 a win, +½ a draw): that parted from the
@@ -632,13 +712,6 @@ export async function swissGen(
   // (app-B T7) is measured under it, so the topscorer line and the scores it is compared with are in one unit.
   const { points, rule } = await stageTablePoints(tx, stageId);
   const score = new Map(field.map((e) => [e.id, points.get(e.id) ?? 0]));
-  // The float history (engine `SwissHistory.floats`; FIDE C.04.3 C14): who floated down in which earlier round, off the
-  // same table read at each earlier round's start - its results before that round, and the points adjustments written
-  // before that round's Pair (`swissRoundPairSeqs`). Every Pair reaches it here - Generate, Pair next, the Match Day preview
-  // and a late entry's re-Pair all run this function.
-  const floatCuts = await swissRoundPairSeqs(tx, stageId, divisionId, swissFloatRounds(existing, target));
-  const floats = swissFloatHistory(existing, target, await stageTablePointsBefore(tx, stageId, floatCuts));
-
   const cascadeRank = new Map<string, number>();
   if (swissPairRanksTable(pairing, existing)) {
     const rows = await rankedStageStandings(tx, stageId);
@@ -692,7 +765,7 @@ export async function swissGen(
   }
   const paired = pairRound(
     standings,
-    { played, colours, byes, floats },
+    history,
     {
       chess,
       ...(rankAdjacent ? { pairing: "rank_adjacent" as const } : {}),

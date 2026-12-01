@@ -259,9 +259,9 @@ export async function stageTablePoints(
 }
 
 /**
- * Swiss float history (engine `SwissHistory.floats`; FIDE C.04.3 C14): each entrant's points on the stage's own table as they
- * stood going INTO each round of `cuts` - the score that round's boards were paired on, so the Pair can tell which earlier board
- * was between different scores (`swissFloatHistory`, usecases/stages/swiss-gen.ts). The same load and the same fold as
+ * Swiss per-round facts (engine `SwissHistory.rounds`, X-SW-32; FIDE C.04.3 Art. 1.4.2): each entrant's points on the stage's own
+ * table as they stood going INTO each round of `cuts` - the score that round's boards were paired on, which the engine reads to
+ * tell which way each side of an earlier board floated (`loadSwissHistory`, usecases/stages/swiss-gen.ts). The same load and the same fold as
  * `stageTablePoints` (`tablePointsOf`), over the fixtures of the rounds before each one only: one authority for the number,
  * never a second count of the results. Read-only, like `stageTablePoints` (no lots draw is stored).
  *

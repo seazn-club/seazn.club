@@ -7,7 +7,7 @@
     "lateFirstRound": 3,
     "lateMissedRounds": 2,
     "lateScoreBeforeFirst": "0",
-    "lateTotal": "1",
+    "lateTotal": "½",
     "leaverName": "Fay",
     "leaverRound": 2,
     "leaverTotal": "1",
@@ -39,48 +39,48 @@
         "Drew with Ana",
         "Beat Ben",
         "Beat Cy",
-        "Drew with Dev",
-        "3"
+        "Beat Dev",
+        "3½"
       ],
       [
         "Dev (3)",
         "Lost to Cy",
         "Beat Ana",
-        "Lost to Gil",
-        "Drew with Eve",
+        "Drew with Gil",
+        "Lost to Eve",
         "1½"
       ],
       [
         "Gil (4)",
         "Not entered yet",
         "Not entered yet",
-        "Beat Dev",
-        "Lost to Ben",
-        "1"
+        "Drew with Dev",
+        "Lost to Ana",
+        "½"
       ],
       [
         "Ben (5)",
         "Lost to Fay",
         "Lost to Eve",
-        "Drew with Ana",
-        "Beat Gil",
+        "Beat Ana",
+        "Drew with Cy",
         "1½"
       ],
       [
         "Ana (6)",
         "Drew with Eve",
         "Lost to Dev",
-        "Drew with Ben",
-        "Beat Cy",
-        "2"
+        "Lost to Ben",
+        "Beat Gil",
+        "1½"
       ],
       [
         "Cy (7)",
         "Beat Dev",
         "Won without playing (Fay left)",
         "Lost to Eve",
-        "Lost to Ana",
-        "2"
+        "Drew with Ben",
+        "2½"
       ]
     ]
   },
@@ -101,20 +101,20 @@
       },
       {
         "board": 2,
-        "first": "Gil (4)",
-        "second": "Dev (3)",
+        "first": "Ben (5)",
+        "second": "Ana (6)",
         "firstScore": "0",
-        "secondScore": "1",
+        "secondScore": "½",
         "result": "1 — 0",
         "firstWhite": true,
         "float": true
       },
       {
         "board": 3,
-        "first": "Ben (5)",
-        "second": "Ana (6)",
+        "first": "Gil (4)",
+        "second": "Dev (3)",
         "firstScore": "0",
-        "secondScore": "½",
+        "secondScore": "1",
         "result": "½ — ½",
         "firstWhite": true,
         "float": true

@@ -18,7 +18,12 @@
 //   - unplayed (not met): the only met pairs are round 1's, and the score groups (engine `pairRound`: own score group
 //     first, then the nearest group, then rank) re-seat round 2's pairs — S1-S4 and S2-S3 again;
 //   - played (met): every pair but S1-S2 and S3-S4 has met, so round 3 is exactly those two boards.
-// So the right answer and the wrong one differ on every board, both ways.
+// So the right answer and the wrong one differ on every board, both ways. Since X-SW-32 (FIDE C.04.3 [C14]: a forfeit
+// WIN is a downfloat, and a downfloater is not moved down again while another can be) the walkover cases name WHO does
+// not turn up so that the choice stays forced: S1 and S3 are the no-shows, so S4 (2) is moved down alone and can only
+// meet S1 — S2, its round-1 opponent, has met it — and S2 is the one moved down again, forced, whoever downfloated.
+// Had S1 and S2 been the no-shows, S3 (a forfeit winner, so a downfloater) is not the one moved down, S1 is, and the pair
+// that never met takes both answers to the same boards — which proves nothing about P-A2.
 //
 // Every result goes through the real producers — the Forfeit button's `core.forfeit` and the scorer's events through
 // `scoreEvent` — and every round through the real Pair (`generateStageFixtures`); the step path through the real
@@ -287,8 +292,8 @@ const boardsOf = (stageId: string, round: number) =>
     select id, round_no, seq_in_round, status, home_entrant_id, away_entrant_id, outcome from fixtures
     where stage_id = ${stageId} and round_no = ${round} order by seq_in_round`;
 
-/** `count` individuals S1..S<count> (seeds 1..count) in a 3-round Swiss, started (which mints the shells), round 1 paired. */
-async function pairedRoundOne(sport: Sport, count: number): Promise<Rig> {
+/** `count` individuals S1..S<count> (seeds 1..count) in a `rounds`-round Swiss (3 by default), started (which mints the shells), round 1 paired. */
+async function pairedRoundOne(sport: Sport, count: number, rounds = 3): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   const comp = await createCompetition(auth, {
     ends_on: "2030-12-31",
@@ -308,7 +313,7 @@ async function pairedRoundOne(sport: Sport, count: number): Promise<Rig> {
     division.id,
     Array.from({ length: count }, (_, i) => ({ kind: "individual" as const, display_name: `S${i + 1}`, seed: i + 1, members: [] })),
   );
-  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3, ...sport.config }, progression: null });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind: "swiss", name: "Swiss", config: { rounds, ...sport.config }, progression: null });
   await startDivision(auth, division.id);
   await generateStageFixtures(auth, stage!.id); // Pair round 1
   const byName = new Map(entrants.map((e) => [e.display_name, e.id]));
@@ -339,14 +344,14 @@ const boardWith = async (r: Rig, round: number, a: string, b: string) => {
 };
 
 /** Pair the next round, reading what the engine was handed. */
-async function pairSpied(r: Rig): Promise<{ standings: SwissStanding[]; history: SwissHistory }> {
+async function pairSpied(r: Rig) {
   const engine = await import("@seazn/engine/scheduling");
   const spy = vi.spyOn(engine, "pairRound");
   try {
     await generateStageFixtures(r.auth, r.stageId);
     expect(spy.mock.calls.length, "anti-vacuity: the Pair called the engine once").toBe(1);
-    const [standings, history] = spy.mock.calls[0]!;
-    return { standings: [...standings], history };
+    const [standings, history, constraints, budget] = spy.mock.calls[0]!;
+    return { standings: [...standings] as SwissStanding[], history: history as SwissHistory, constraints, budget };
   } finally {
     spy.mockRestore();
   }
@@ -366,39 +371,55 @@ async function toRoundTwo(r: Rig): Promise<{ top: Board; bottom: Board }> {
 }
 
 /**
- * The P-A4 rig: five players. Round 1 is the fold (S1 v S3, S2 v S4, S5 bye): S1 beats S3, and `decide` settles S2 v S4
- * for S4 (S4 1, S2 0 whichever way). Round 2 goes to the better seed on every board. By round 3 S5 and S3 have had byes
- * and S4 is the bottom-most of the rest, so the engine's own bye rule ("the lowest-ranked entrant not yet byed") gives
- * the round-3 bye to S4 unless S4 is marked bye-ineligible. Returns what the round-3 Pair handed the engine, and whom
- * it seated on the bye.
+ * The P-A4 rig: five players in a FOUR-round Swiss. Round 1 is the fold (S1 v S3, S2 v S4, S5 bye): S1 beats S3, and
+ * `decide` settles S2 v S4 for S4 (S4 1, S2 0 whichever way). Rounds 2 and 3 go to the better seed on every board. The
+ * byes then run S5 (round 1), S3 (round 2) and S2 (round 3): each round gives it to the lowest score among those who
+ * have not had one (and, in the walkover case, are not barred), and the two on 0 are S2 and S3. So at round 4 the only
+ * players who have not had a bye are S1 (3 points: won rounds 1-3) and S4 (2: round 1's point, round 2's win, round 3's
+ * loss to S1) — and the lowest score takes the bye, S4, unless S4 is marked bye-ineligible.
+ *
+ * Why FOUR rounds (X-SW-32): the engine also reads FLOATS now, and a forfeit win is a downfloat, so for the two rounds
+ * after it the bye already goes to someone who did not downfloat, bar or no bar. Round 1's walkover is three rounds back
+ * at round 4 — "a float three or more rounds back counts for nothing" — so what keeps S4 from the bye is the bar alone,
+ * and the witness below proves it from the engine itself: the same round, the same history, S4 un-barred, gives S4 the bye.
+ * Returns what the round-4 Pair handed the engine, and whom it seated on the bye.
  */
 async function byeRig(sport: Sport, decide: (r: Rig, board: Board) => Promise<void>) {
-  const r = await pairedRoundOne(sport, 5);
+  const r = await pairedRoundOne(sport, 5, 4);
   expect(await pairsOf(r, 1), "rig: round 1 is the fold").toEqual(["S1-S3", "S2-S4"]);
   await decide(r, await boardWith(r, 1, "S2", "S4"));
   const [decided] = (await boardsOf(r.stageId, 1)).filter((f) => r.nameOf(f.home_entrant_id) === "S2" || r.nameOf(f.away_entrant_id) === "S2");
   expect(decided!.outcome, "rig: S4 won round 1's S2 v S4 by award").toMatchObject({ kind: "award", winner: r.idOf("S4") });
   await sport.win(r.auth, await boardWith(r, 1, "S1", "S3"), r.idOf("S1"));
-  await generateStageFixtures(r.auth, r.stageId); // Pair round 2
-  // Round 2's boards go to the better seed, so the order below is decided by the results, not by the code.
-  for (const b of await boardsOf(r.stageId, 2)) {
-    if (b.home_entrant_id === null || b.away_entrant_id === null) continue;
-    const better = Number(r.nameOf(b.home_entrant_id).slice(1)) < Number(r.nameOf(b.away_entrant_id).slice(1)) ? b.home_entrant_id : b.away_entrant_id;
-    await sport.win(r.auth, b, better);
+  for (const round of [2, 3]) {
+    await generateStageFixtures(r.auth, r.stageId); // Pair rounds 2 and 3
+    // The boards go to the better seed, so the order below is decided by the results, not by the code.
+    for (const b of await boardsOf(r.stageId, round)) {
+      if (b.home_entrant_id === null || b.away_entrant_id === null) continue;
+      const better = Number(r.nameOf(b.home_entrant_id).slice(1)) < Number(r.nameOf(b.away_entrant_id).slice(1)) ? b.home_entrant_id : b.away_entrant_id;
+      await sport.win(r.auth, b, better);
+    }
   }
 
-  const { standings, history } = await pairSpied(r); // Pair round 3
+  const { standings, history, constraints, budget } = await pairSpied(r); // Pair round 4
   const byeRows = (await sql<Board[]>`
     select id, round_no, seq_in_round, status, home_entrant_id, away_entrant_id, outcome from fixtures
-    where stage_id = ${r.stageId} and round_no < 3`).filter((f) => isOneSidedAwardBye(f));
-  const realByes = new Set(byeRows.map((f) => f.home_entrant_id));
-  expect(realByes.size, "rig: rounds 1 and 2 each gave a bye").toBe(2);
-  // The engine's pairing order (score, then rank), bottom up: the first entrant without a REAL bye.
-  const order = [...standings].sort((a, b) => b.score - a.score || a.rank - b.rank);
-  const naive = [...order].reverse().find((s) => !realByes.has(s.entrantId));
-  expect(r.nameOf(naive?.entrantId), "witness: with nothing barring it, the bye goes to S4").toBe("S4");
-  const bye = (await boardsOf(r.stageId, 3)).find((f) => f.away_entrant_id === null && f.home_entrant_id !== null);
-  expect(bye, "round 3 has a bye").toBeDefined();
+    where stage_id = ${r.stageId} and round_no < 4`).filter((f) => isOneSidedAwardBye(f));
+  const had = byeRows.map((f) => r.nameOf(f.home_entrant_id)).sort();
+  expect(had, "rig: rounds 1-3 gave their byes to S5, S3 and S2 (the lowest score each time)").toEqual(["S2", "S3", "S5"]);
+  // The standings the engine was handed, against hand arithmetic from the results above: whatever the stage pays a win (a walkover
+  // and a bye are paid as one), S1 won three rounds and S4 won round 1 and round 2 and lost round 3 to S1 - three wins to two.
+  const points = (n: string) => standings.find((x) => x.entrantId === r.idOf(n))!.score;
+  const perWin = points("S1") / 3;
+  expect(perWin, "rig: a win is worth something").toBeGreaterThan(0);
+  expect([points("S1"), points("S4")], "rig: S1 won three rounds, S4 two").toEqual([3 * perWin, 2 * perWin]);
+  // The witness: with nothing barring it, the engine gives the round-4 bye to S4 — the lowest score of the two who have not had one.
+  const engine = await import("@seazn/engine/scheduling");
+  const unbarred: SwissHistory = { ...history, byes: new Set([...(history.byes ?? [])].filter((x) => x !== r.idOf("S4"))) };
+  const control = engine.pairRound(standings, unbarred, constraints, budget);
+  expect(control.ok && control.bye, "witness: with nothing barring it, the bye goes to S4").toBe(r.idOf("S4"));
+  const bye = (await boardsOf(r.stageId, 4)).find((f) => f.away_entrant_id === null && f.home_entrant_id !== null);
+  expect(bye, "round 4 has a bye").toBeDefined();
   return { r, history, byeName: r.nameOf(bye!.home_entrant_id) };
 }
 
@@ -432,16 +453,21 @@ for (const sport of SPORTS) {
     it(`X-SW-15 a pre-play walkover (reason walkover) pair may meet again — and a Redo of the Pair seats it again (${sport.key})`, async () => {
       const r = await pairedRoundOne(sport, 4);
       const { top, bottom } = await toRoundTwo(r);
-      // S1 and S2 do not turn up: S4 and S3 win by walkover, nothing played. S4 2, S1 1, S3 1, S2 0: S4 floats onto the
-      // better-ranked of the 1-group, S1 — a pair that has not met — and S3 then meets S2.
-      for (const [b, noShow] of [[top, "S1"], [bottom, "S2"]] as const) {
+      // S1 and S3 do not turn up: S4 and S2 win by walkover, nothing played. S4 2, S1 1, S2 1, S3 0. S4 is moved down alone
+      // into the 1-group [S1, S2] and cannot meet S2 (round 1, played), so S4 meets S1 — a pair that has not met — and S2,
+      // the walkover winner, is moved down again, to S3: a pair that has not met either. (X-SW-32 [C7] comes first: S4
+      // leaves nobody unpaired, and a moved-down player who downfloated is never cheaper to leave in the Limbo.)
+      // differential: today (the float COUNT) the same boards, from S1 and S2 as the no-shows; with S1 and S3 the count
+      // and the facts agree, and the played-pair answer differs on every board.
+      for (const [b, noShow] of [[top, "S1"], [bottom, "S3"]] as const) {
         const res = await emit(r.auth, b.id, "core.forfeit", { by: r.idOf(noShow), reason: "walkover" });
         expect(res.outcome, "rig: a recorded walkover").toMatchObject({ kind: "award", reason: "walkover" });
       }
 
       const { history } = await pairSpied(r); // Pair round 3
       expect(history.played.has(pairKey(r.idOf("S1"), r.idOf("S4"))), "a walkover is not a meeting").toBe(false);
-      expect([history.byes?.has(r.idOf("S4")), history.byes?.has(r.idOf("S3"))], "both walkover winners are bye-ineligible (P-A4)").toEqual([true, true]);
+      expect(history.played.has(pairKey(r.idOf("S2"), r.idOf("S3"))), "nor the other walkover").toBe(false);
+      expect([history.byes?.has(r.idOf("S4")), history.byes?.has(r.idOf("S2"))], "both walkover winners are bye-ineligible (P-A4)").toEqual([true, true]);
       const paired = await pairsOf(r, 3);
       expect(paired, "round 3 re-seats both walkover pairs").toEqual(REMATCH);
 
@@ -498,7 +524,8 @@ for (const sport of SPORTS) {
       it("X-SW-15 after a void: a game taken back is not play — a disqualification then is a forfeit before play, so the pair may meet again (badminton)", async () => {
         const r = await pairedRoundOne(sport, 4);
         const { top, bottom } = await toRoundTwo(r);
-        for (const [b, by] of [[top, "S1"], [bottom, "S2"]] as const) {
+        // S1 and S3 are the disqualified (see the header: with S1 and S2 the forfeit win is a downfloat that moves S1, not S3, down).
+        for (const [b, by] of [[top, "S1"], [bottom, "S3"]] as const) {
           await emit(r.auth, b.id, "core.start", {});
           const game = await emit(r.auth, b.id, "badminton.game.summary", { home: 21, away: 19 });
           await emit(r.auth, b.id, "core.void", { event_id: game.event_id });
@@ -540,7 +567,7 @@ for (const sport of SPORTS) {
         // walkover"). The one case where reading the fact alone would answer "met".
         const r = await pairedRoundOne(sport, 4);
         const { top, bottom } = await toRoundTwo(r);
-        for (const [b, noShow] of [[top, "S1"], [bottom, "S2"]] as const) {
+        for (const [b, noShow] of [[top, "S1"], [bottom, "S3"]] as const) {
           await emit(r.auth, b.id, "core.start", {});
           const res = await emit(r.auth, b.id, "core.forfeit", { by: r.idOf(noShow), reason: "walkover" });
           expect(res.outcome, "rig: a walkover recorded after the Start").toMatchObject({ kind: "award", reason: "walkover" });
@@ -558,11 +585,13 @@ for (const sport of SPORTS) {
       expect(history.played.has(pairKey(r.idOf("S2"), r.idOf("S4"))), "the walkover is not a meeting (P-A2)").toBe(false);
       expect(history.byes?.has(r.idOf("S4")), "and its winner is bye-ineligible (P-A4)").toBe(true);
       expect(byeName, "the walkover winner is not the bye").not.toBe("S4");
+      // S1 is the only player left who has had no bye: S5, S3 and S2 have (the rig's premise), and S4 is barred.
+      expect(byeName, "the bye goes to the one player the bar leaves").toBe("S1");
     }, 180_000);
 
     it(`X-SW-15 a retirement winner after play keeps the bye: the game was played (P-A4) (${sport.key})`, async () => {
       // The same rig, but S2 retires AFTER play: S4's point is a played game's, not "a win due to an opponent not
-      // appearing" (FIDE C.04.1(d)), so nothing bars S4 and the engine's own pick stands.
+      // appearing" (FIDE C.04.1(d)), so nothing bars S4 and the lowest score of the two left, S4 (2 against S1's 3), takes it.
       const { r, history, byeName } = await byeRig(sport, async (r, board) => {
         await sport.retireAfterPlay(r.auth, board, r.idOf("S2"));
       });

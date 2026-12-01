@@ -115,9 +115,13 @@ export interface PairedRound {
   score: Map<string, number>;
   pairs: [string, string][];
   bye: string | null;
+  /** Boards nobody played (a player left, the other won without playing): the board's pair (`key`, the two names sorted, joined by
+   *  `|`) to the winner. A board here is no meeting (X-SW-15) and floats its winner down whatever the scores (FIDE C.04.3 Art. 1.4.3). */
+  walkovers?: ReadonlyMap<string, string>;
 }
 
-const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+/** The pair key a `PairedRound.walkovers` map is keyed by (also the rematch key). Exported so a post builds it the one way. */
+export const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /** Every perfect matching of `players` that repeats no pair in `met`, as a generator (a field of eight has 105 at most). */
 function* matchings(players: string[], met: ReadonlySet<string>): Generator<[string, string][]> {
@@ -136,20 +140,47 @@ function* matchings(players: string[], met: ReadonlySet<string>): Generator<[str
   }
 }
 
-/** What one score group sent down in a pairing: how many of its players (carried-in ones too) were paired below it, and how many
- *  rounds each of them had floated down before, fewest first. */
-interface GroupFloats {
-  out: number;
-  before: number[];
+/** Which way each player floated in one printed round, by FIDE C.04.3 Art. 1.4.2-1.4.4 (the rule the engine documents as X-SW-32): on a
+ *  played board between different scores the higher side floats down and the lower up; a bye and a forfeit win float down; an
+ *  equal-score board and a forfeit loss float nobody. */
+export function floatsOfRound(r: PairedRound): Map<string, "down" | "up"> {
+  const out = new Map<string, "down" | "up">();
+  for (const [a, b] of r.pairs) {
+    const winner = r.walkovers?.get(key(a, b));
+    if (winner !== undefined) {
+      out.set(winner, "down");
+      continue;
+    }
+    const [x, y] = [r.score.get(a), r.score.get(b)];
+    if (x === undefined || y === undefined || x === y) continue;
+    out.set(x > y ? a : b, "down");
+    out.set(x > y ? b : a, "up");
+  }
+  if (r.bye !== null) out.set(r.bye, "down");
+  return out;
 }
 
-/**
- * Per score group, highest score first: who the group floats down. A player is carried down every group between their own and
- * their opponent's, so a leader paired with the lowest score floats out of each group on the way (the engine's score-group pass
- * carries a floater into the next group, where it can float again). `floatedBefore` is each player's count of earlier rounds they
- * floated down in.
- */
-function floatProfile(seated: readonly string[], score: ReadonlyMap<string, number>, pairs: readonly [string, string][], floatedBefore: ReadonlyMap<string, number>): GroupFloats[] {
+/** What the three Swiss posts' float claim says and cites, one declaration: the rule is the engine's X-SW-32 row, read over the printed boards. */
+export const FLOAT_RULE_SAYS =
+  "each round from round 2 floats as few players out of each score group as any rematch-free pairing can, taking the groups from the top, and among the same number floats the lowest scores, then avoids a player who floated down in the previous round (and one the mover is paired against who floated up), then the round before that";
+export const FLOAT_RULE_SOURCE =
+  "the engine's own rule row (rules/cross-sport.md X-SW-32; scheduling/swiss.js header) under FIDE C.04.3 (1 Feb 2026) Art. 1.4.2-1.4.4 (a bye and a win without playing are downfloats), [C7] and [C14]-[C17], with [C1] no rematch (a board nobody played is no meeting, X-SW-15); brute force over every rematch-free pairing, never the engine, the floats read off the printed boards";
+
+/** What one score group did in a pairing, in the order FIDE C.04.3 weighs it (the engine's X-SW-32 row): how many of its players
+ *  (carried-in ones too) were paired below it, those players' scores ([C7]), the resident ones among them who floated down the
+ *  previous round ([C14]), the lower sides of the boards the carried-in ones took who floated up the previous round ([C15]), and the
+ *  same two for the round before ([C16], [C17]). Smaller is better in every place. The score differences ([C18]-[C21]) are not
+ *  compared: they only order pairings that tie on all of these, and no post says anything about them. */
+type GroupFloats = number[];
+
+/** Scores of each player, which group (0 = highest score) each is in, and the opponents of a candidate matching: the pieces every group's profile reads. */
+function floatProfile(
+  seated: readonly string[],
+  score: ReadonlyMap<string, number>,
+  pairs: readonly [string, string][],
+  previous: ReadonlyMap<string, "down" | "up">,
+  twoBefore: ReadonlyMap<string, "down" | "up">,
+): GroupFloats[] {
   const scores = [...new Set(seated.map((p) => score.get(p)!))].sort((a, b) => b - a);
   const groupOf = (p: string) => scores.indexOf(score.get(p)!);
   const opponent = new Map<string, string>();
@@ -158,65 +189,86 @@ function floatProfile(seated: readonly string[], score: ReadonlyMap<string, numb
     opponent.set(b, a);
   }
   return scores.map((_, g) => {
-    const out = [...opponent].filter(([p, o]) => groupOf(p) <= g && g < groupOf(o)).map(([p]) => floatedBefore.get(p) ?? 0);
-    return { out: out.length, before: out.sort((a, b) => a - b) };
+    // The players the group floats out: its own and the ones it carried in from above, paired below it.
+    const floaters = [...opponent].filter(([p, o]) => groupOf(p) <= g && g < groupOf(o)).map(([p]) => p);
+    const residentFloaters = floaters.filter((p) => groupOf(p) === g);
+    // The boards the carried-in players take in this group: the lower side of each is the carried player's opponent.
+    const carriedBoards = pairs.filter(([a, b]) => Math.max(groupOf(a), groupOf(b)) === g && Math.min(groupOf(a), groupOf(b)) < g);
+    const lowerSides = carriedBoards.map(([a, b]) => (score.get(a)! > score.get(b)! ? b : a)).filter((p) => score.get(p) !== undefined);
+    const count = (ps: readonly string[], way: "down" | "up", round: ReadonlyMap<string, "down" | "up">) => ps.filter((p) => round.get(p) === way).length;
+    return [
+      floaters.length,
+      // [C7]: the floaters' scores, highest first (a lexicographic compare of equal-length lists).
+      ...floaters.map((p) => score.get(p)!).sort((a, b) => b - a),
+      count(residentFloaters, "down", previous),
+      count(lowerSides, "up", previous),
+      count(residentFloaters, "down", twoBefore),
+      count(lowerSides, "up", twoBefore),
+    ];
   });
 }
 
-/**
- * Compares two profiles from the top group down: the group that floats fewer is better; with the same number, the group that floats
- * players who have floated down less often is better (a repeat float is avoided before a lower group's floats are counted); only then
- * is the next group looked at. Negative when `a` is the better.
- */
-function compareProfiles(a: GroupFloats[], b: GroupFloats[]): number {
+/** Where two profiles first differ, from the top group down and within a group in the order above: the sign (negative when `a` is the
+ *  better), and whether that place is one of the previous-round / two-rounds-before criteria ([C14]-[C17]) rather than the count or the scores. */
+function comparePlaces(a: GroupFloats[], b: GroupFloats[]): { order: number; inWindow: boolean } {
   for (let i = 0; i < a.length; i++) {
-    if (a[i]!.out !== b[i]!.out) return a[i]!.out - b[i]!.out;
-    for (let j = 0; j < a[i]!.before.length; j++) if (a[i]!.before[j] !== b[i]!.before[j]) return a[i]!.before[j]! - b[i]!.before[j]!;
+    const [x, y] = [a[i]!, b[i]!];
+    // The first place is the count of floaters: lists of different length only ever compare there.
+    if (x[0] !== y[0]) return { order: x[0]! - y[0]!, inWindow: false };
+    for (let j = 1; j < x.length; j++) if (x[j] !== y[j]) return { order: x[j]! - y[j]!, inWindow: j >= x.length - WINDOW_PLACES };
   }
-  return 0;
+  return { order: 0, inWindow: false };
 }
+const compareProfiles = (a: GroupFloats[], b: GroupFloats[]): number => comparePlaces(a, b).order;
+/** The last places of a group's profile are the four window criteria ([C14], [C15], [C16], [C17]). */
+const WINDOW_PLACES = 4;
 
-const showProfile = (p: GroupFloats[]): string => p.map((g) => (g.before.some((n) => n > 0) ? `${g.out} (floated before: ${g.before.join(", ")})` : String(g.out))).join("; ");
+const showProfile = (p: GroupFloats[]): string => p.map((g) => `${g[0]} out (window: ${g.slice(g.length - 4).join(", ")})`).join("; ");
 
 /**
- * The float rule, the way the engine words it (swiss.js header: it pairs each score group top-down, moves the fewest players to the
- * next, and among those the least-floated: FIDE C.04.3 ranks avoiding a repeat float above rank): over every rematch-free way to seat
- * the round's players, the one this round has floats the fewest out of the highest score group, and among the same number the players
- * who have floated down least, then does the same for the next group, and so on down. It is NOT the fewest mixed boards over the
- * whole round: a lower group can end up with more floats because the group above is settled first, and with a repeat float avoided
- * above.
+ * The float rule, the way the engine words it (X-SW-32; FIDE C.04.3 (1 Feb 2026) Art. 1.4.2-1.4.4, [C6]/[C7], [C14]-[C17]): over every
+ * rematch-free way to seat the round's players, the one this round has floats the fewest out of the highest score group, and among
+ * the same number the lowest scores ([C7]), then the fewest of the group's own players who floated down the previous round, the
+ * fewest of the players they meet who floated up the previous round, the same two for the round before, and only then does the next
+ * group down get the same. It is NOT the fewest mixed boards over the whole round: a lower group can end up with more floats
+ * because the group above is settled first. A float three or more rounds back counts for nothing, and a bye and a forfeit win count
+ * as downfloats (Art. 1.4.3).
  *
- * `rounds` is every round in order; a round's pairs join the rematch history for the next, and its mixed boards (the side that came in
- * on more points floated down) the float history. Returns null when each round after the first pairs that way, else why not. `checked`
- * counts the rounds the oracle compared (zero is a failure for the caller).
+ * `rounds` is every round in order; a round's boards join the rematch history for the next unless nobody played them, and its floats
+ * (`floatsOfRound`) the window for the next two. Returns null when each round after the first pairs that way, else why not. `checked`
+ * counts the rounds the oracle compared (zero is a failure for the caller); `weighed` counts those where the window criteria
+ * were live: some earlier-round float was in play, so a pairing that ignored it could have been told apart.
  */
-export function floatRuleProblem(rounds: readonly PairedRound[]): { problem: string | null; checked: number } {
+export function floatRuleProblem(rounds: readonly PairedRound[]): { problem: string | null; checked: number; weighed: number } {
   const met = new Set<string>();
-  const floatedBefore = new Map<string, number>();
+  const floated = new Map<number, Map<string, "down" | "up">>();
   let checked = 0;
+  let weighed = 0;
+  const none = new Map<string, "down" | "up">();
   for (const r of [...rounds].sort((a, b) => a.round - b.round)) {
     if (r.round > 1) {
       const seated = [...r.score.keys()].filter((p) => p !== r.bye).sort();
       const seatedHere = new Set(r.pairs.flat());
-      if (seated.length !== seatedHere.size || seated.some((p) => !seatedHere.has(p))) return { problem: `round ${r.round}: the boards seat ${[...seatedHere].sort().join(", ")}, the field minus the bye is ${seated.join(", ")}`, checked };
-      const mine = floatProfile(seated, r.score, r.pairs, floatedBefore);
-      let best: GroupFloats[] | null = null;
-      for (const m of matchings(seated, met)) {
-        const p = floatProfile(seated, r.score, m, floatedBefore);
-        if (best === null || compareProfiles(p, best) < 0) best = p;
-      }
-      if (best === null) return { problem: `round ${r.round}: no rematch-free pairing exists`, checked };
-      if (compareProfiles(mine, best) !== 0) return { problem: `round ${r.round}: floats out of each score group, top down, are ${showProfile(mine)}; the fewest possible are ${showProfile(best)}`, checked };
+      if (seated.length !== seatedHere.size || seated.some((p) => !seatedHere.has(p))) return { problem: `round ${r.round}: the boards seat ${[...seatedHere].sort().join(", ")}, the field minus the bye is ${seated.join(", ")}`, checked, weighed };
+      const previous = floated.get(r.round - 1) ?? none;
+      const twoBefore = floated.get(r.round - 2) ?? none;
+      const mine = floatProfile(seated, r.score, r.pairs, previous, twoBefore);
+      const profiles = [...matchings(seated, met)].map((m) => floatProfile(seated, r.score, m, previous, twoBefore));
+      if (profiles.length === 0) return { problem: `round ${r.round}: no rematch-free pairing exists`, checked, weighed };
+      const best = profiles.reduce((a, b) => (compareProfiles(b, a) < 0 ? b : a));
+      if (compareProfiles(mine, best) !== 0) return { problem: `round ${r.round}: floats out of each score group, top down, are ${showProfile(mine)}; the best possible are ${showProfile(best)}`, checked, weighed };
       checked++;
+      // Live window: some rematch-free pairing ties the best on the count and the scores of every group above its first difference and is told apart from it by a previous-round or two-rounds-before place.
+      if (profiles.some((p) => comparePlaces(p, best).order !== 0 && comparePlaces(p, best).inWindow)) weighed++;
     }
+    floated.set(r.round, floatsOfRound(r));
     for (const [a, b] of r.pairs) {
-      if (met.has(key(a, b))) return { problem: `round ${r.round}: ${a} and ${b} have met before`, checked };
+      if (r.walkovers?.has(key(a, b))) continue;
+      if (met.has(key(a, b))) return { problem: `round ${r.round}: ${a} and ${b} have met before`, checked, weighed };
       met.add(key(a, b));
-      const [x, y] = [r.score.get(a), r.score.get(b)];
-      if (x !== undefined && y !== undefined && x !== y) floatedBefore.set(x > y ? a : b, (floatedBefore.get(x > y ? a : b) ?? 0) + 1);
     }
   }
-  return { problem: null, checked };
+  return { problem: null, checked, weighed };
 }
 
 // ---- captions ----

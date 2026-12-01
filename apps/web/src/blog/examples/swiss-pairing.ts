@@ -7,7 +7,7 @@
 // Chess only: colours are paired in chess alone. The pairing rules themselves are the same in every sport, and the
 // example-wide claim sweeps the registry for the format being offered to each.
 import { forEachSport } from "@seazn/engine/testkit";
-import { capitalised, captionClaim, col, floatRuleProblem, guarded, numberWord, offeredInEverySportClaim, parseSeededLabel, scoreOf, seededLabel, seedReader, type PairedRound, type Seeded } from "./swiss-claims";
+import { capitalised, captionClaim, col, floatRuleProblem, guarded, numberWord, offeredInEverySportClaim, parseSeededLabel, scoreOf, seededLabel, seedReader, type PairedRound, type Seeded, FLOAT_RULE_SAYS, FLOAT_RULE_SOURCE } from "./swiss-claims";
 import { roundDiagram, runSwiss, type BoardResult } from "./swiss-run";
 import type { BlogExample, Claim, ExampleResult } from "./types";
 
@@ -247,8 +247,8 @@ const claims: Claim[] = [
     }),
   },
   {
-    says: "each round from round 2 floats as few players out of each score group as any rematch-free pairing can, taking the groups from the top, and among the same number floats those who have floated down least often",
-    source: "the engine's own statement of the rule (scheduling/swiss.js header: each score group is paired in turn from the top and moves the fewest players to the next, the least-floated first) under FIDE Handbook C.04.3 [C1] no rematch and [C14] (avoid a repeat downfloat); brute force over every rematch-free pairing, never the engine, the float history read off the printed boards",
+    says: FLOAT_RULE_SAYS,
+    source: FLOAT_RULE_SOURCE,
     check: guarded((r) => {
       const { problem, checked } = floatRuleProblem(roundsOf(r));
       return problem ?? (checked > 0 || "no round after the first");

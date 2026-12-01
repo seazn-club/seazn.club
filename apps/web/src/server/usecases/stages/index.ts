@@ -11,7 +11,7 @@ import "server-only";
 //   generators.ts      americano rotation, bracket/round-robin generators, `generate`, pool/draw helpers
 //   stage-graph.ts     list, create, replace (format-change preview and lock) and delete stages
 //   swiss-reconcile.ts Swiss reshape counters and the round-shell reconcile
-//   swiss-gen.ts       Swiss pairing: rounds judgement, refusals, history fold, `swissGen`
+//   swiss-gen.ts       Swiss pairing: rounds judgement, refusals, history fold (+ the engine's per-round facts), `swissGen`
 //   swiss-boards.ts    Swiss board seat locks, clearing, unseating, and un-pairing a round
 //   preview.ts         the builder's example preview (`generate()` over synthetic entrants), and the draw as structure (previewStageDraw)
 //   roster-drift.ts    roster drift, sealed-setup and attachment counts
@@ -78,12 +78,12 @@ export {
   swissActiveEntrants,
   refuseSwissFieldUnderTwo,
   buildSwissHistory,
-  swissFloatHistory,
-  swissFloatRounds,
+  loadSwissHistory,
+  swissFactRounds,
   swissPairsInColour,
   swissGen,
 } from "./swiss-gen";
-export type { SwissHistoryState } from "./swiss-gen";
+export type { SwissHistoryState, SwissPointsBefore, SwissRoundFactsAsk } from "./swiss-gen";
 export {
   lockSwissBoardAppends,
   clearSwissFixtureSeats,
