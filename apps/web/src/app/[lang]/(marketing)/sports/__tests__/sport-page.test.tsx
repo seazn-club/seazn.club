@@ -71,6 +71,28 @@ describe("/sports/cricket", () => {
     for (const tile of ["pad", "matchCentre", "table", "stream"]) expect(html, tile).toContain(`data-testid="chase-tile-${tile}"`);
     expect(textOf(html)).not.toMatch(/[$£€]\s?\d/);
   });
+
+  it("the stream tile is the cricket broadcast design: batters, plate and bowler on one strip", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "cricket" });
+    const tile = html.slice(html.indexOf('data-testid="chase-tile-stream"'));
+    expect(tile.match(/data-testid="chase-batter"/g)).toHaveLength(2);
+    for (const id of ["chase-strip", "chase-plate", "chase-bowler", "chase-stream-score", "chase-chips"]) expect(tile, id).toContain(`data-testid="${id}"`);
+  });
+
+  it("the stream upsell names the cricket broadcast design, in every locale", async () => {
+    // Cricket is the one sport with a full broadcast design; the stub says so in the locale's own words.
+    const DESIGN = { en: /cricket broadcast design/, nl: /cricketontwerp/, fr: /habillage cricket/, es: /diseño de críquet/ } as const;
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = DICTS[lang]!;
+      const html = await renderPage(Page, { lang, sport: "cricket" });
+      const ticket = html.slice(html.indexOf('data-section="ticket"'), html.indexOf('data-section="club"'));
+      expect(textOf(ticket), lang).toContain(d["sport.cricket.ticket.stubBottom"]!);
+      expect(d["sport.cricket.ticket.stubBottom"]!, lang).toMatch(DESIGN[lang as keyof typeof DESIGN]);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
 });
 
 // The rally sports (badminton, table tennis, volleyball): same page shape, their own demo, pictures and words.
