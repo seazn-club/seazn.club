@@ -813,6 +813,15 @@ jobs:
   # longest file), so the floor moves to [e-h] and DB + Redis. Cost: one more
   # install + migrate + placement pull (~1.7 runner-minutes).
   #
+  # R80, 2026-12-01: the 367s above is stream-auto-model's OLD 200-run default.
+  # Its default is now 90 runs (the measured minimum with the fixed seed, 60,
+  # plus 50%; the file's own anti-vacuity asserts prove every counter and action
+  # is reached), about 45% of the work. The full 200 is `CAPTURE_AUTO_MODEL_RUNS=200`
+  # with a rotating `CAPTURE_AUTO_MODEL_SEED`, run by hand when stream code
+  # changes; no workflow here schedules it (none of the scheduled workflows,
+  # help-shots and matrix-truth, runs vitest). The per-file times above are
+  # historical, from before this change.
+  #
   # WHY A SEVENTH, 2026-11-30. After the [st] cut, smoke-db-app was the PR
   # critical path: 875s on PR run 46445393123, two test steps in series, the
   # usecases [e-h] step 433s and the src/app step 375s (the other ~67s is setup
@@ -2297,7 +2306,8 @@ jobs:
   # -------------------------------------------------------------------------
   # usecases [st] — the 58 `st*` files (stream-*, stage-*, standings-*, ...) that
   # ran in smoke-db-usecases until 2026-11-30: 913s of that job's 2205s of
-  # per-file time, stream-auto-model.test.ts alone 367s ("WHY A SIXTH", in the
+  # per-file time, stream-auto-model.test.ts alone 367s at its old 200-run
+  # default (90 since R80, 2026-12-01; "WHY A SIXTH" and the R80 note, in the
   # header above smoke-db). A COPY of that job's setup, on purpose: same Postgres
   # image and time zone, same job env, same step env, same placement service.
   # The file set is the one thing that differs, and scripts/__tests__/

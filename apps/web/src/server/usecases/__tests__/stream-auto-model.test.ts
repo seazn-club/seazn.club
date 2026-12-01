@@ -56,7 +56,8 @@
 // Anti-vacuity: every command and every outcome is counted over the DRAWN runs, and a zero fails — including, for each declared
 // conjunct of both predicates, the number of steps where it was the ONLY one failing (the witness that falsifying that conjunct
 // alone is what withheld the start or stop). `phone_present` cannot fail on a beat (the arriving beat is present) and is the one
-// named exemption. The seed comes from CAPTURE_AUTO_MODEL_SEED (default fixed) and is written, with the tally, to
+// named exemption. CAPTURE_AUTO_MODEL_RUNS sets how many sequences are drawn (default 90, R80: the measured minimum 60 plus 50 %;
+// CAPTURE_AUTO_MODEL_RUNS=200 is the full run — see the note at `DEFAULT_RUNS` below). The seed comes from CAPTURE_AUTO_MODEL_SEED (default fixed) and is written, with the tally, to
 // CAPTURE_AUTO_MODEL_REPORT (default: the OS tmpdir), into the test's title, and to stdout (pass or fail: a failing property's
 // report is printed before fast-check's own error, which names the seed and the path again). CAPTURE_AUTO_MODEL_SHRINK=0 reports the first
 // failing sequence unshrunk (a mutation sweep needs the kill, not the minimal case). CAPTURE_AUTO_MODEL_TRACE=<file> writes one line
@@ -121,7 +122,17 @@ afterAll(async () => {
 
 const SEC = 1000;
 const MIN = 60 * SEC;
-const RUNS = Number(process.env.CAPTURE_AUTO_MODEL_RUNS ?? 200);
+/** R80 (owner, 2026-12-01): the default is the FEWEST drawn runs that still reach every counter and every action with the fixed seed,
+ *  plus 50 % margin — measured, not guessed. Seed 20261008, a fresh DB, `CAPTURE_AUTO_MODEL_RUNS` bisected: 20, 40, 50, 55, 58 and 59
+ *  runs fail this file's own anti-vacuity asserts (`storedRefusalHiddenAfterStop`, the last counter drawn, is still 0), 60 passes. If the
+ *  generator or the model changes so that 60 no longer suffices, that assert fails BY NAME and this number is re-measured, not raised
+ *  by feel. The full 200 (the old default, ~367 s of CI's smoke `[st]` job) is one env var away: run
+ *  `CAPTURE_AUTO_MODEL_RUNS=200 CAPTURE_AUTO_MODEL_SEED=$(date +%Y%m%d)` (a rotating seed explores new sequences; the seed is printed
+ *  with the tally and named in the title, so a failure replays with `CAPTURE_AUTO_MODEL_SEED=<it>`) whenever stream code changes. No
+ *  workflow runs that on a schedule today. */
+const MIN_RUNS_REACHING_EVERYTHING = 60;
+const DEFAULT_RUNS = Math.ceil(MIN_RUNS_REACHING_EVERYTHING * 1.5);
+const RUNS = Number(process.env.CAPTURE_AUTO_MODEL_RUNS ?? DEFAULT_RUNS);
 const SEED = Number(process.env.CAPTURE_AUTO_MODEL_SEED ?? 20261008);
 const MAX_COMMANDS = 40;
 /** CAPTURE_AUTO_MODEL_TRACE=<file>: one line per settled step (the command, the rig clock since the run began, the model's sessions). */
