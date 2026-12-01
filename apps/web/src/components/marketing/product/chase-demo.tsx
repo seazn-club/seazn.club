@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import type { ChaseDemoLabels } from "./chase-demo-labels";
+import { ChaseStream, FIRST_INNINGS_WICKETS, initials, type StreamState } from "./chase-stream";
 import {
   CHASE,
   ballsLeft,
-  chaseMoment,
   chaseOver,
   needText,
   openingChase,
@@ -26,7 +26,6 @@ import {
  */
 
 export type ChaseTile = "pad" | "matchCentre" | "table" | "stream";
-type StreamState = "soon" | "live" | "recon" | "final";
 
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 
@@ -38,7 +37,6 @@ const KEYS: { key: ChaseKey; cls: string }[] = [
 /** The other three sides of the demo's group, played one, so the table has something to move against. */
 const TABLE_OTHERS = [["Hadleigh Hawks", 1, 2], ["Leigh Lions", 0, 0]] as const;
 const POINTS_FOR_WIN = 2;
-const FIRST_INNINGS_WICKETS = 3;
 
 export function ChaseDemo({
   tiles,
@@ -72,7 +70,6 @@ export function ChaseDemo({
   const winner = end === "won" ? teams.batting : end === "allOut" ? teams.bowling : null;
   const need = { team: teams.batting, runs: needText(s).runs, balls: ballsLeft(s, ballsPerOver) };
   const ballWord = (m: string) => (m === "wd" ? l["pad.wide"] : m === "W" ? l["pad.out"] : m);
-  const moment = chaseMoment(s, ballsPerOver);
   const firstInnings = `${CHASE.target - 1}/${FIRST_INNINGS_WICKETS}`;
   // A changing `key` restarts the CSS flash on every accepted tap; the class is absent until the first one and under
   // reduced motion (`pulse` never moves).
@@ -204,41 +201,7 @@ export function ChaseDemo({
             <b>{n("stream")}</b>
             {streamControls ? l["stream.labelStreaming"] : l["stream.labelSport"]}
           </small>
-          <div className="mkp-vidwrap">
-            <div key={`vid-${pulse}`} className={`mkp-vid${state === "recon" ? " mkp-recon" : ""}${pulse ? " mkp-flash" : ""}`} data-testid="chase-stream" data-stream-state={state}>
-              <span className="mkp-yt">{l["stream.channel"]}</span>
-              {state === "live" && (moment.ball || moment.endOfOver) ? (
-                <div className={`mkp-mom${moment.ball === "out" ? " mkp-mom-out" : ""}`} data-testid="chase-moment" data-moment={moment.ball ?? "over"} aria-live="polite">
-                  {moment.ball ? <b>{l[`moment.${moment.ball}`]}</b> : null}
-                  {moment.endOfOver ? (
-                    <span data-testid="chase-moment-over">
-                      <u>{fill(l["moment.endOfOver"], { over: moment.endOfOver.over })}</u>
-                      {fill(l["moment.runsScore"], { runs: moment.endOfOver.runs, score })}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-              <div className={`mkp-ov${state === "soon" ? " mkp-soon" : ""}`}>
-                <div className="mkp-ov-a">
-                  <span className="mkp-lv">
-                    <i />
-                    <span data-testid="chase-stream-state">{l[`stream.${state}`]}</span>
-                  </span>
-                  <span className="mkp-tg">
-                    {initials(teams.bowling, 3)} {firstInnings} · {fill(l["stream.target"], { n: CHASE.target })}
-                  </span>
-                  <span className="mkp-nm">{teams.batting}</span>
-                  <span className="mkp-sc" data-testid="chase-stream-score">{score}</span>
-                  <span className="mkp-ovs">
-                    (<span>{overs}</span>)
-                  </span>
-                </div>
-                <div className="mkp-ov-b">
-                  <b>{winner ? fill(l["mc.won"], { team: winner }) : fill(l["stream.need"], need)}</b>
-                </div>
-              </div>
-            </div>
-          </div>
+          <ChaseStream state={state} s={s} l={l} teams={teams} ballsPerOver={ballsPerOver} pulse={pulse} winner={winner} />
           {streamControls ? (
             <div className="mkp-segs" role="group" aria-label={l["stream.state"]}>
               <span>{l["stream.state"]}</span>
@@ -255,7 +218,3 @@ export function ChaseDemo({
   );
 }
 
-function initials(name: string, max = 2): string {
-  const words = name.split(/\s+/).filter(Boolean);
-  return (max === 3 ? name.replace(/\s+/g, "").slice(0, 3) : words.map((w) => w[0]).slice(0, max).join("")).toUpperCase();
-}
