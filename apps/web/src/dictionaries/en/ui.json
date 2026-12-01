@@ -6538,6 +6538,8 @@
   "scorepad.refusal.undoWicketNotLatest": "Not recorded — a wicket can be undone only while it is the latest ball. Use “Void back to here” on its row.",
   "scorepad.refusal.nextMatchStarted": "Not recorded — the next match has already started. Void that one first.",
   "scorepad.refusal.nextMatchStartedRef": "Not recorded — the next match ({ref}) has already started. Void that one first.",
+  "scorepad.refusal.resetOwedNeedsAResult": "Not recorded — the grand final reset was earned, so it has to be decided. Record its result or a walkover instead.",
+  "scorepad.refusal.grandFinalWinnerLocked": "Not recorded — the reset has started, so the winner of the first grand final can't change. Void the reset first.",
   "scorepad.refusal.queueStalled": "Not recorded — this entry could not be saved after several tries. Check the ledger, then retake it.",
   "scorepad.refusal.alreadyDecidedDevice": "This match already has a result. If your last entry decided it, void it with “{control}” to score again; if someone else's did, ask the organiser. A finalised result can't be changed.",
   "scorepad.refusal.alreadyDecidedGuest": "This match already has a result. If your last entry decided it, void it with “{control}” to score again. A finalised result can't be changed.",

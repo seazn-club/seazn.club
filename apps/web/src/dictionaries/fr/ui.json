@@ -6538,6 +6538,8 @@
   "scorepad.refusal.undoWicketNotLatest": "Non enregistré : un guichet ne peut être annulé que tant qu’il est la dernière balle. Utilisez « Annuler jusqu’ici » sur sa ligne.",
   "scorepad.refusal.nextMatchStarted": "Non enregistré : le match suivant a déjà commencé. Annulez d'abord celui-là.",
   "scorepad.refusal.nextMatchStartedRef": "Non enregistré : le match suivant ({ref}) a déjà commencé. Annulez d'abord celui-là.",
+  "scorepad.refusal.resetOwedNeedsAResult": "Non enregistré : la grande finale (revanche) a été méritée, elle doit donc être décidée. Enregistrez son résultat ou un forfait.",
+  "scorepad.refusal.grandFinalWinnerLocked": "Non enregistré : la revanche a déjà commencé, le vainqueur de la première grande finale ne peut plus changer. Annulez d'abord la revanche.",
   "scorepad.refusal.queueStalled": "Non enregistré : cette entrée n'a pas pu être enregistrée après plusieurs tentatives. Vérifiez le journal, puis ressaisissez-la.",
   "scorepad.refusal.alreadyDecidedDevice": "Ce match a déjà un résultat. Si votre dernière entrée l'a décidé, annulez-la avec « {control} » pour marquer à nouveau ; si c'est celle de quelqu'un d'autre, demandez à l'organisateur. Un résultat validé ne peut pas être modifié.",
   "scorepad.refusal.alreadyDecidedGuest": "Ce match a déjà un résultat. Si votre dernière entrée l'a décidé, annulez-la avec « {control} » pour marquer à nouveau. Un résultat validé ne peut pas être modifié.",

@@ -6538,6 +6538,8 @@
   "scorepad.refusal.undoWicketNotLatest": "Niet vastgelegd — een wicket kan alleen worden teruggenomen zolang het de laatste bal is. Gebruik “Terug tot hier ongeldig maken” bij de rij.",
   "scorepad.refusal.nextMatchStarted": "Niet vastgelegd — de volgende wedstrijd is al begonnen. Vernietig die eerst.",
   "scorepad.refusal.nextMatchStartedRef": "Niet vastgelegd — de volgende wedstrijd ({ref}) is al begonnen. Vernietig die eerst.",
+  "scorepad.refusal.resetOwedNeedsAResult": "Niet vastgelegd — de grote finale (beslisser) is verdiend, dus er moet een uitslag komen. Leg de uitslag of een walk-over vast.",
+  "scorepad.refusal.grandFinalWinnerLocked": "Niet vastgelegd — de beslisser is al begonnen, dus de winnaar van de eerste grote finale kan niet meer veranderen. Vernietig eerst de beslisser.",
   "scorepad.refusal.queueStalled": "Niet vastgelegd — deze invoer kon na meerdere pogingen niet worden opgeslagen. Controleer het logboek en leg hem opnieuw vast.",
   "scorepad.refusal.alreadyDecidedDevice": "Deze wedstrijd heeft al een uitslag. Als jouw laatste invoer hem besliste, vernietig je die met “{control}” om opnieuw te scoren; was het die van iemand anders, vraag het de organisator. Een definitieve uitslag kan niet worden gewijzigd.",
   "scorepad.refusal.alreadyDecidedGuest": "Deze wedstrijd heeft al een uitslag. Als jouw laatste invoer hem besliste, vernietig je die met “{control}” om opnieuw te scoren. Een definitieve uitslag kan niet worden gewijzigd.",

@@ -38,6 +38,7 @@ import { POST as eventsRoute } from "@/app/api/v1/fixtures/[id]/events/route";
 import { POST as importRoute } from "@/app/api/v1/divisions/[id]/events/import/route";
 import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
+import { assertResetNotOwed } from "@/server/engine-db/competition/reset-row";
 import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { playBadminton, post, rowsOf, tip, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { resetOwedRB6, stageCompleteRB6 } from "../../../../../../packages/reference/src/index.ts";
@@ -407,7 +408,7 @@ describe("W6 X-DE-12 the guard answers for the owed reset only", () => {
       await post(s.auth, reset.id, "core.forfeit", { by: ch.wb, reason: "walkover" });
       expect(formOf(await resetNow(s.stageId)), "premise: played").toBe("played");
       const answer = await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON));
-      expect(answer, "played: not accepted, and not this guard's answer").not.toBe("accepted");
+      expect(answer, "played: the engine's own answer stands - a decided match cannot be abandoned (positive pair)").toMatchObject({ code: "ALREADY_DECIDED" });
       expect(answer, "played: not this guard's answer").not.toEqual(refused(OWED));
       cases++;
     }
@@ -422,7 +423,9 @@ describe("W6 X-DE-12 the guard answers for the owed reset only", () => {
         resetRowFormOrNull({ status: stored.status, outcome: stored.outcome, home_entrant_id: stored.home, away_entrant_id: stored.away }),
         "premise: abandoned and seated has no stored form",
       ).toBeNull();
-      expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), "no stored form: not this guard's answer").not.toEqual(refused(OWED));
+      const answer = await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON));
+      expect(answer, "no stored form: the engine's own answer stands - an abandoned match is in the wrong phase for a second abandon (positive pair)").toMatchObject({ code: "WRONG_PHASE" });
+      expect(answer, "no stored form: not this guard's answer").not.toEqual(refused(OWED));
       cases++;
     }
     expect(cases, "states asserted: if needed, not owed, played, no stored form").toBe(4);
@@ -525,6 +528,35 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
     expect(cases, "starts asserted").toBe(STARTS.length);
   }, 1_800_000);
 
+  dbIt("X-DE-12 through API v1 the locked winner is a 422 GRAND_FINAL_WINNER_LOCKED that names the reset as next_match, twice, and writes nothing (what the OpenAPI summary promises)", async () => {
+    // fix round 1 (M3): the scoreEvent-level cases above never saw the wire; the route's envelope is what an API-key client reads.
+    const { s, gf1 } = await startedScene("begun");
+    const key = await manageKey(s);
+    const resetRow = byKey(await rowsOf(s.stageId), RESET_EXT_KEY);
+    const before = await stageSnapshot(s.stageId);
+    let asked = 0;
+    for (const attempt of [1, 2]) {
+      const res = await eventsRoute(
+        new Request(`http://test.local/api/v1/fixtures/${gf1.gfId}/events`, {
+          method: "POST",
+          headers: keyed(key),
+          body: JSON.stringify({ expected_seq: await tip(gf1.gfId), type: "badminton.game.summary", payload: gf1.flipped, replaces_event_id: gf1.thirdGameId }),
+        }),
+        { params: Promise.resolve({ id: gf1.gfId }) },
+      );
+      const body = (await res.json()) as { ok: boolean; error?: { code?: string; next_match?: { fixture_id?: string; round?: number; seq?: number } } };
+      expect([res.status, body.ok, body.error?.code], `attempt ${attempt}: 422, refused, by name`).toEqual([422, false, LOCKED]);
+      expect(body.error?.next_match, `attempt ${attempt}: the reset is named as next_match (its id, round and seq are the row's own)`).toMatchObject({
+        fixture_id: resetRow.id,
+        round: resetRow.round_no,
+        seq: resetRow.seq_in_round,
+      });
+      expect(await stageSnapshot(s.stageId), `attempt ${attempt}: nothing written`).toEqual(before);
+      asked++;
+    }
+    expect(asked, "attempts asserted").toBe(2);
+  }, 900_000);
+
   dbIt("X-DE-12 before the reset starts, a GF1 correction is allowed in both directions and the reset follows the rulebook", async () => {
     const s = await scene(4);
     await playToGf1(s);
@@ -574,25 +606,37 @@ describe("W6 X-DW-3 a double walkover on a grand final or its reset is refused a
   }, 600_000);
 });
 
+/** An owed reset in a stage of ANY sport, built sport-blind: every line before GF1 by a walkover of the away side (one loss, so the loser drops), then GF1 by
+ *  the WB champion's forfeit - the LB champion won, so the reset is owed with both finalists seated. `divisionConfig` names the division's rules (an abandon policy). */
+async function owedSceneForSport(key: string, sportModule: (typeof builtinModules)[number], divisionConfig?: Record<string, unknown>) {
+  const variant = Object.keys(sportModule.variants)[0];
+  if (variant === undefined) throw new Error(`${key} declares no variant`);
+  const s = await seedBracket({
+    sport: key,
+    variant: declaredVariant(key, variant),
+    stageKind: "double_elim",
+    entrants: 4,
+    stageConfig: { bracketReset: true },
+    ...(divisionConfig === undefined ? {} : { divisionConfig }),
+  });
+  for (let guard = 0; guard < 40; guard++) {
+    const next = (await rowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null && notGfOrReset(r));
+    if (next === undefined) break;
+    await post(s.auth, next.id, "core.forfeit", { by: next.away_entrant_id!, reason: "walkover" });
+  }
+  const ch = await champions(s.stageId);
+  const gf = byKey(await rowsOf(s.stageId), "gf");
+  await post(s.auth, gf.id, "core.forfeit", { by: ch.wb, reason: "walkover" });
+  const reset = await resetNow(s.stageId);
+  expect([formOf(reset), [reset.home, reset.away].sort()], `${key}: premise - owed, both seated`).toEqual(["owed", [ch.lb, ch.wb].sort()]);
+  return { s, ch, reset };
+}
+
 describe("W6 X-DE-12 every sport: the owed reset's abandon is refused through the sport-blind door", () => {
   dbIt("X-DE-12 every sport: an abandon of the owed reset is refused by name and nothing is written (registry swept, counted)", async () => {
     let refusals = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
-      const variant = Object.keys(sportModule.variants)[0];
-      if (variant === undefined) throw new Error(`${key} declares no variant`);
-      const s = await seedBracket({ sport: key, variant: declaredVariant(key, variant), stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
-      // every line before GF1 by a walkover of the away side (one loss, so the loser drops): sport-blind
-      for (let guard = 0; guard < 40; guard++) {
-        const next = (await rowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null && notGfOrReset(r));
-        if (next === undefined) break;
-        await post(s.auth, next.id, "core.forfeit", { by: next.away_entrant_id!, reason: "walkover" });
-      }
-      const ch = await champions(s.stageId);
-      const gf = byKey(await rowsOf(s.stageId), "gf");
-      // the WB champion forfeits GF1: the LB champion won - the reset is owed, both finalists seated
-      await post(s.auth, gf.id, "core.forfeit", { by: ch.wb, reason: "walkover" });
-      const reset = await resetNow(s.stageId);
-      expect([formOf(reset), [reset.home, reset.away].sort()], `${key}: premise - owed, both seated`).toEqual(["owed", [ch.lb, ch.wb].sort()]);
+      const { s, reset } = await owedSceneForSport(key, sportModule);
       const before = await stageSnapshot(s.stageId);
       expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), `${key}: refused by name`).toEqual(refused(OWED));
       expect(await stageSnapshot(s.stageId), `${key}: nothing written`).toEqual(before);
@@ -601,4 +645,129 @@ describe("W6 X-DE-12 every sport: the owed reset's abandon is refused through th
     expect(sports, "the registry's whole size").toBe(builtinModules.length);
     expect(refusals, "refusals asserted: one per sport").toBe(builtinModules.length);
   }, 3_600_000);
+});
+
+describe("W6 X-DE-12 an abandon the policy DECIDES is a result, so the owed reset takes it (fix round 1, I1)", () => {
+  // "Without a result" (X-DE-12): the guard answers for the RESULTING state. An abandon that decided nobody leaves the fixture `abandoned` and is refused; an
+  // abandon the division's policy turns into a win ("Result stands") is a result and goes through. The sports are the registry's own: the ones whose module
+  // declares `award` among its `abandonOptions`; the leader is the side that scored, so the expected winner is the policy's own rule, never read from the code.
+  const AWARD_SPORTS = builtinModules.filter((m) => m.abandonOptions?.includes("award"));
+  /** A goal for `by`. A sport whose preset requires the goal's type (field hockey: `GOAL_KIND_REQUIRED`, strict on write) refuses the bare event BY NAME, and
+   *  the retry carries `fg`, the open-play kind that sport declares (`goalKinds: fg | pc | stroke | og`; an untyped goal is read as one) - nothing else is asked of it. */
+  async function goal(s: Scene, fixtureId: string, sportKey: string, by: string): Promise<void> {
+    try {
+      await post(s.auth, fixtureId, `${sportKey}.goal`, { by });
+    } catch (err) {
+      if ((err as { code?: string }).code !== "GOAL_KIND_REQUIRED") throw err;
+      await post(s.auth, fixtureId, `${sportKey}.goal`, { by, kind: "fg" });
+    }
+  }
+  const withPolicy = (m: (typeof builtinModules)[number], abandonPolicy: "award" | "replay") => ({
+    ...(m.variants[declaredVariant(m.key, Object.keys(m.variants)[0]!)] as Record<string, unknown>),
+    abandonPolicy,
+  });
+
+  dbIt("X-DE-12 award policy: a leader's abandon of the owed reset decides it for the leader (either side), and the stage completes; the same abandon under the replay policy, and a level one under award, are still refused", async () => {
+    expect(AWARD_SPORTS.length, "the registry's award-policy sports (the module's own abandonOptions) - zero would sweep nothing").toBeGreaterThan(0);
+    let decided = 0;
+    let level = 0;
+    let replay = 0;
+    for (const m of AWARD_SPORTS) {
+      // award + a leader: the abandon is a result, for whichever side leads
+      for (const lead of ["home", "away"] as const) {
+        const { s, reset } = await owedSceneForSport(m.key, m, withPolicy(m, "award"));
+        const leader = (lead === "home" ? reset.home : reset.away)!;
+        const trailer = (lead === "home" ? reset.away : reset.home)!;
+        await post(s.auth, reset.id, "core.start");
+        await goal(s, reset.id, m.key, leader);
+        expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), `${m.key}/${lead}: award policy, a leader - the abandon is a result, accepted`).toBe("accepted");
+        const after = await resetNow(s.stageId);
+        expect(after.status, `${m.key}/${lead}: the reset is decided`).toBe("decided");
+        expect(after.outcome, `${m.key}/${lead}: the side that was ahead wins (the policy's rule)`).toMatchObject({ kind: "win", winner: leader, loser: trailer });
+        expect(formOf(after), `${m.key}/${lead}: a decided reset reads played`).toBe("played");
+        expect((await completeStage(s.auth, s.stageId)).completed, `${m.key}/${lead}: the stage completes`).toBe(true);
+        decided++;
+      }
+      // award + level: no winner to award, so the abandon decides nobody - refused, twice, nothing written
+      {
+        const { s, reset } = await owedSceneForSport(m.key, m, withPolicy(m, "award"));
+        await post(s.auth, reset.id, "core.start");
+        await goal(s, reset.id, m.key, reset.home!);
+        await goal(s, reset.id, m.key, reset.away!);
+        const before = await stageSnapshot(s.stageId);
+        for (const attempt of [1, 2]) {
+          expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), `${m.key}: award policy, level - attempt ${attempt} is refused by name`).toEqual(refused(OWED));
+          expect(await stageSnapshot(s.stageId), `${m.key}: attempt ${attempt} wrote nothing`).toEqual(before);
+        }
+        expect(formOf(await resetNow(s.stageId)), `${m.key}: still owed`).toBe("owed");
+        level++;
+      }
+      // replay + a leader: the SAME events as the first case, only the policy differs - the abandon decides nobody
+      {
+        const { s, reset } = await owedSceneForSport(m.key, m, withPolicy(m, "replay"));
+        await post(s.auth, reset.id, "core.start");
+        await goal(s, reset.id, m.key, reset.home!);
+        const before = await stageSnapshot(s.stageId);
+        expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), `${m.key}: replay policy, a leader - refused by name`).toEqual(refused(OWED));
+        expect(await stageSnapshot(s.stageId), `${m.key}: nothing written`).toEqual(before);
+        replay++;
+      }
+    }
+    expect([decided, level, replay], "cases asserted: leader x2 sides, level, replay - per award sport").toEqual([AWARD_SPORTS.length * 2, AWARD_SPORTS.length, AWARD_SPORTS.length]);
+  }, 3_600_000);
+});
+
+describe("W6 X-DE-12 assertResetNotOwed answers for the stored form `owed` of the stage's reset row, at its own interface (fix round 1)", () => {
+  // The funnel asks it only after the fold, and the fold refuses every non-owed reset first (unseated, decided, abandoned), so the predicate's other
+  // direction cannot be driven through a write. It is driven here, at the module's own interface, in one transaction per ask.
+  const ask = (fixtureId: string) => sql.begin(async (tx) => assertResetNotOwed(tx as never, fixtureId)).then(() => "passes" as const, (e: unknown) => (e as { code?: string }).code ?? "threw");
+
+  dbIt("X-DE-12 it refuses the owed reset only: every other stored form, every other line of the stage and an unknown id pass (each form positively reached)", async () => {
+    const seen: string[] = [];
+    // owed: refused by name (the positive); the same stage's other lines pass (a mutant reading the stage instead of the line's own ext_key reds here)
+    const { s, ch, reset } = await owedScene();
+    expect(await ask(reset.id), "owed: refused by name").toBe(OWED);
+    seen.push("owed");
+    const others = (await rowsOf(s.stageId)).filter((r) => r.id !== reset.id);
+    expect(others.length, "premise: the owed stage has other lines").toBeGreaterThan(1);
+    for (const row of others) expect(await ask(row.id), `${row.ext_key}: an ordinary line of an owed stage passes`).toBe("passes");
+    expect(await ask("00000000-0000-4000-8000-000000000000"), "an unknown id passes (the funnel's own not-found stands)").toBe("passes");
+    // played: a walkover settled it
+    await post(s.auth, reset.id, "core.forfeit", { by: ch.wb, reason: "walkover" });
+    expect(formOf(await resetNow(s.stageId)), "premise: played").toBe("played");
+    expect(await ask(reset.id), "played passes").toBe("passes");
+    seen.push("played");
+    // if needed: GF1 not decided yet
+    {
+      const t = await scene(4);
+      await playToGf1(t);
+      const r = await resetNow(t.stageId);
+      expect(formOf(r), "premise: if needed").toBe("if_needed");
+      expect(await ask(r.id), "if needed passes").toBe("passes");
+      seen.push("if_needed");
+    }
+    // not owed: the WB champion won GF1 (the stored void line)
+    {
+      const t = await scene(4);
+      await playToGf1(t);
+      const gf = byKey(await rowsOf(t.stageId), "gf");
+      const c = await champions(t.stageId);
+      await playBadminton(t.auth, gf.id, gf.home_entrant_id === c.wb);
+      const r = await resetNow(t.stageId);
+      expect(formOf(r), "premise: not owed").toBe("not_owed");
+      expect(await ask(r.id), "not owed passes").toBe("passes");
+      seen.push("not_owed");
+    }
+    // no stored form: the row an older build left (abandoned, both finalists still seated, no outcome)
+    {
+      const { s: t, reset: r } = await owedScene();
+      await post(t.auth, r.id, "core.start");
+      await legacyAbandon(r.id);
+      const stored = await resetNow(t.stageId);
+      expect(resetRowFormOrNull({ status: stored.status, outcome: stored.outcome, home_entrant_id: stored.home, away_entrant_id: stored.away }), "premise: no stored form").toBeNull();
+      expect(await ask(r.id), "no stored form passes").toBe("passes");
+      seen.push("unreadable");
+    }
+    expect(seen, "forms reached, each one by a premise assertion").toEqual(["owed", "played", "if_needed", "not_owed", "unreadable"]);
+  }, 1_800_000);
 });

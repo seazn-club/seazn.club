@@ -36,7 +36,6 @@ import type { MessageKey } from "@/lib/messages";
 import { engineErrorLabel, type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import type { RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
-import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 
 /**
  * Wire code -> the pad's words. Every entry is a PERMANENT refusal the pad can
@@ -79,6 +78,10 @@ export const REFUSAL_KEY: Readonly<Record<string, MessageKey>> = {
   // (`engine-db/append-event.ts`). The pad has reloaded the rules by the time this shows; the scorer retakes the tap
   // under them (`v3/rules-changed-banner.tsx` says what they now are).
   FIXTURE_RULES_CHANGED: "scorepad.refusal.rulesChanged",
+  // App PR B Task 7 (X-DE-12; fix round 1, M1): a double elimination's owed grand-final reset cannot be abandoned without a result; once the reset has started
+  // the first grand final's winner cannot change. Pad copy of their own, so they lead with "Not recorded" like every sibling.
+  RESET_OWED_NEEDS_A_RESULT: "scorepad.refusal.resetOwedNeedsAResult",
+  GRAND_FINAL_WINNER_LOCKED: "scorepad.refusal.grandFinalWinnerLocked",
 };
 
 /** The one sentence that is true of every refusal, known code or not. */
@@ -100,9 +103,6 @@ export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: 
   if (rejection.code === NEXT_MATCH_STARTED_CODE && rejection.nextMatch) {
     return m("scorepad.refusal.nextMatchStartedRef", { ref: nextMatchLabel(rejection.nextMatch, m) });
   }
-  // App PR B Task 7 (X-DE-12): the double-elimination family says its own sentence - an abandon of an owed reset, a GF1 change once the reset started.
-  const doubleElim = doubleElimRefusalText(rejection.code, {}, m);
-  if (doubleElim !== null) return doubleElim;
   const own = REFUSAL_KEY[rejection.code];
   return m(own ?? REFUSAL_FALLBACK);
 }

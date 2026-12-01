@@ -20,7 +20,7 @@ import { KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
 import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { SWISS_REFUSALS } from "@/lib/swiss-refusals";
 import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
-import { refusalText } from "@/components/v2/scorepad/refusal-copy";
+import { REFUSAL_KEY, refusalText } from "@/components/v2/scorepad/refusal-copy";
 import { scoringErrorText } from "@/lib/scoring-vocab";
 import { undoRefusal } from "@/server/usecases/history/barriers";
 
@@ -120,17 +120,43 @@ describe("W6 the double elimination refusal said on the screen", () => {
 });
 
 describe("W6 X-DE-12 the two reset refusals are said by BOTH scoring surfaces, in the reader's language", () => {
-  // The console's Abandon and Take back read `scoringErrorText`; the pad's rejection line reads `refusalText`. Neither may fall through to the server's English
-  // or to a generic fallback for a code of this family - the dictionaries are the expected values (data), the routing is what is under test.
-  it("W6 the console and the pad say the dictionary's sentence for each reset refusal in each locale (counted)", () => {
+  // The console's Abandon and Take back read `scoringErrorText` (the family's own sentence, `doubleElim.refusal.*`); the pad's rejection line reads `refusalText`
+  // (a `scorepad.refusal.*` sentence in the pad's bundle, through `REFUSAL_KEY`, which leads with the locale's "not recorded" like every sibling - fix round 1, M1).
+  // Neither may fall through to the server's English or to a generic fallback for a code of this family - the dictionaries are the expected values (data), the
+  // routing is what is under test.
+  const PAD_KEY = {
+    RESET_OWED_NEEDS_A_RESULT: "scorepad.refusal.resetOwedNeedsAResult",
+    GRAND_FINAL_WINNER_LOCKED: "scorepad.refusal.grandFinalWinnerLocked",
+  } as const;
+
+  it("W6 the console says the family's sentence for each reset refusal in each locale (counted)", () => {
     let checked = 0;
-    for (const code of ["RESET_OWED_NEEDS_A_RESULT", "GRAND_FINAL_WINNER_LOCKED"] as const) {
+    for (const code of Object.keys(PAD_KEY) as (keyof typeof PAD_KEY)[]) {
       for (const [locale, dict] of Object.entries(LOCALES)) {
         const bound = ((key: string) => dict[key] ?? `MISSING:${key}`) as never;
         const want = dict[`doubleElim.refusal.${code}`];
         expect(want, `${code}: ${locale} has the sentence`).toBeTruthy();
         expect(scoringErrorText(code, "the server's English", bound, "score.failed" as never, {}), `${code}: the console in ${locale}`).toBe(want);
-        expect(refusalText({ code, message: "the server's English" }, bound), `${code}: the pad in ${locale}`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked, "(code, locale) pairs checked").toBe(2 * 4);
+  });
+
+  it("W6 the pad says its own sentence for each reset refusal in each locale, and it leads with that locale's 'not recorded' like the sibling refusals (counted)", () => {
+    let checked = 0;
+    for (const code of Object.keys(PAD_KEY) as (keyof typeof PAD_KEY)[]) {
+      expect(REFUSAL_KEY[code], `${code}: routed through REFUSAL_KEY`).toBe(PAD_KEY[code]);
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const bound = ((key: string) => dict[key] ?? `MISSING:${key}`) as never;
+        const want = dict[PAD_KEY[code]];
+        expect(want, `${code}: ${locale} has the pad sentence`).toBeTruthy();
+        const text = refusalText({ code, message: "the server's English" }, bound);
+        expect(text, `${code}: the pad in ${locale}`).toBe(want);
+        // the lead is the locale's own, read off a sibling refusal that already says it (never a list of words typed here)
+        const lead = dict["scorepad.refusal.nextMatchStarted"]!.split(/[—:]/)[0]!.trim();
+        expect(lead.length, `${locale}: the sibling's lead was read`).toBeGreaterThan(3);
+        expect(text!.startsWith(lead), `${code}: the pad in ${locale} leads with "${lead}"`).toBe(true);
         checked++;
       }
     }

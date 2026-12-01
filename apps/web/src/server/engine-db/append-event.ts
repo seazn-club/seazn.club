@@ -569,15 +569,6 @@ export async function appendEventInTx(
   const stageKind = stage?.kind ?? null;
   // W2b — the append guards that need what only the server knows: who is writing, the stored status, the feed graph.
   assertW2bWriteGuards(fixture, stageKind, candidate, input.writer);
-  // App PR B Task 7 (X-DE-12, owner ruling 298): an abandon is how a match leaves with no result, and a double elimination's grand-final reset the
-  // losers-lane finalist EARNED has to be decided. Every door that can settle a fixture without a result writes through THIS funnel (the console and
-  // the pad's Abandon, API v1's events and import routes, the organiser's online No result, the cascade's expunge: reset-doors.md), so the one guard
-  // sits here and each door gets it without a copy. The answer is the stage's STORED reset row (`readResetForm`), asked of an abandon only - the one
-  // write that needs it - and dynamically imported like `settleReset` below (the entrants -> stages -> append-event cycle).
-  if (candidate.type === "core.abandon") {
-    const { assertResetNotOwed } = await import("./competition/reset-row");
-    await assertResetNotOwed(tx, fixtureId);
-  }
   // W2a (spec §5.4.3). The settle and finalize guards read the ledger BEFORE the candidate, so they run ahead of
   // the fold: a sport module refuses a finalize of an undecided fixture itself (WRONG_PHASE) inside the fold, which
   // would otherwise answer first for an abandon with no outcome and for a pending chess tie-break.
@@ -706,6 +697,20 @@ export async function appendEventInTx(
   // W2a finding 1: a settle lives beside module state (outcomeOf).
   const outcome = outcomeOf(sportModule, folded);
   const active = resolveVoids(stream);
+  // The status this write leaves the fixture in, by the one rule every reader shares (`nextStatus`). Computed here, before anything is written, for the guard below.
+  const status = nextStatus(candidate.type, outcome, active, stageKind);
+
+  // App PR B Task 7 (X-DE-12, owner ruling 298): a double elimination's grand-final reset the losers-lane finalist EARNED has to be decided - "without a result"
+  // is what is refused. So the guard asks the RESULTING state, after the fold: an abandon that decided nobody leaves the fixture `abandoned` and is refused; an
+  // abandon the division's policy turns into a win ("Result stands", a cricket DLS result) leaves it decided and is a result like any other (fix round 1, I1).
+  // Every door that can settle a fixture without a result writes through THIS funnel (the console and the pad's Abandon, API v1's events and import routes, the
+  // organiser's online No result, the cascade's expunge: reset-doors.md; `ledger-single-writer-scan.test.ts` pins that no other file inserts into the ledger),
+  // so the one guard sits here and each door gets it without a copy. The answer is the stage's STORED reset row (`readResetForm`), and the import is dynamic like
+  // `settleReset` below (the entrants -> stages -> append-event cycle).
+  if (candidate.type === "core.abandon" && status === "abandoned") {
+    const { assertResetNotOwed } = await import("./competition/reset-row");
+    await assertResetNotOwed(tx, fixtureId);
+  }
 
   // W2a (spec §5.4.3, ruling 79). In a bracket: a GENERIC draw is refused — generic has no decider, so the scorer
   // enters the winner (GN-KO-1); every other level result is ACCEPTED and held as needs_decision (X-BR-2), closed
@@ -783,7 +788,6 @@ export async function appendEventInTx(
       summary = excluded.summary, updated_at = now()
   `;
 
-  const status = nextStatus(candidate.type, outcome, active, stageKind);
   // Fire once, on the transition from no-result to a decided result. F9
   // (R3.5 review) — this used to be the trigger for a "fixture decided"
   // `log.info` call right here, before the fixtures update, the pg_notify,
