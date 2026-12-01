@@ -182,22 +182,35 @@ async function spend(orgId: string, n: number): Promise<void> {
   }
 }
 
-/** The `created_at` Postgres stamped on a purchase row — the attribution
- *  boundary the claw-back reads. Needed to force the EXACT-TIE case, which is
- *  otherwise unreachable (two transactions never take the same `now()`). */
-async function purchasedAt(intent: string): Promise<Date> {
-  const [row] = await sql<{ created_at: Date }[]>`
-    select created_at from org_stream_credits
+/** Pin a purchase row to a KNOWN sub-millisecond instant (xxx.500 ms into some millisecond). The boundary
+ *  cases need the purchase's microsecond part to be a value the test chose, not whatever `now()` stamped:
+ *  a purchase that happened to land on a whole millisecond has no sub-millisecond part to lose. */
+async function pinPurchaseInstant(intent: string): Promise<void> {
+  const res = await sql`
+    update org_stream_credits
+       set created_at = date_trunc('milliseconds', created_at) + interval '500 microseconds'
      where reason = 'purchase' and stripe_payment_intent_id = ${intent}`;
-  return new Date(row!.created_at);
+  expect(res.count, "exactly one purchase row pinned").toBe(1);
 }
 
-/** One `consume` row stamped at an EXPLICIT instant, for the boundary cases. */
-async function spendAt(orgId: string, at: Date): Promise<void> {
+/** One `consume` row stamped `offsetMicros` microseconds from a purchase's own instant, computed INSIDE
+ *  Postgres — never through a JS `Date`. A `Date` holds milliseconds and the ledger holds microseconds, so a
+ *  fixture built from one reproduces the very truncation the boundary cases exist to catch (the old
+ *  `spendAt(purchasedAt())` pair "tied" only because both were floored together). Returns the offset
+ *  Postgres actually stored, read back, so a caller asserts the shape it asked for is the shape it got. */
+async function spendNearPurchase(orgId: string, intent: string, offsetMicros: number): Promise<number> {
   const bal = await creditBalance(sql, orgId);
-  await sql`
+  const [row] = await sql<{ id: string }[]>`
     insert into org_stream_credits (org_id, delta, reason, balance_after, created_at)
-    values (${orgId}, -1, 'consume', ${bal - 1}, ${at})`;
+    select ${orgId}, -1, 'consume', ${bal - 1}, p.created_at + ${offsetMicros}::int * interval '1 microsecond'
+      from org_stream_credits p
+     where p.reason = 'purchase' and p.stripe_payment_intent_id = ${intent}
+    returning id`;
+  const [stored] = await sql<{ micros: string }[]>`
+    select round(extract(epoch from (c.created_at - p.created_at)) * 1000000)::text as micros
+      from org_stream_credits c, org_stream_credits p
+     where c.id = ${row!.id} and p.reason = 'purchase' and p.stripe_payment_intent_id = ${intent}`;
+  return Number(stored!.micros);
 }
 
 interface LedgerRow {
@@ -400,7 +413,7 @@ describe.skipIf(!HAS_DB)("charge.refunded → match-credit claw-back", () => {
     // flipping `>=` to `>` is otherwise invisible.
     const { auth } = await seedOrg();
     const { intent: a } = await buyPack(auth.orgId, 5);
-    await spendAt(auth.orgId, await purchasedAt(a)); // the exact same instant
+    expect(await spendNearPurchase(auth.orgId, a, 0)).toBe(0); // the exact same instant, 0 µs apart
     await buyPack(auth.orgId, 5); // a second pack, so the balance cannot bind
     expect(await creditBalance(sql, auth.orgId)).toBe(9);
 
@@ -411,6 +424,53 @@ describe.skipIf(!HAS_DB)("charge.refunded → match-credit claw-back", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.delta).toBe(-4);
     expect(await creditBalance(sql, auth.orgId)).toBe(5);
+  });
+
+  // The ledger holds MICROSECONDS; a JS `Date` holds milliseconds. The attribution boundary used to travel
+  // through a `Date`, which floored it, so a consume up to 999 µs BEFORE the purchase (same millisecond,
+  // strictly earlier) read as spent FROM it and the refund clawed back one credit too few. That reds the
+  // `[st]` smoke job about one run in seven (CI 2026-12-01, "credits spent BEFORE a purchase are not charged
+  // against it": expected 1 to be +0): a consume and the next purchase land ~1 ms apart, so they share a
+  // millisecond tick by chance. Pinned with the purchase fixed at xxx.500 ms so the sub-millisecond part is a
+  // value the test chose. Expected values come from the ruling, not the code: consumption "from this
+  // purchase's own instant onward is what it has spent", so an offset below 0 is NOT spent from it and an
+  // offset of 0 or more is. The table straddles the boundary on both sides AND in both millisecond
+  // neighbourhoods (-501 is the previous millisecond; -400 and -1 share the purchase's; +1 and +400 do too).
+  const BOUNDARY_CASES = [
+    { offset: -501, clawed: 5, why: "previous millisecond, before: not spent from A" },
+    { offset: -400, clawed: 5, why: "same millisecond, 400 µs before: not spent from A" },
+    { offset: -1, clawed: 5, why: "same millisecond, 1 µs before: not spent from A" },
+    { offset: 0, clawed: 4, why: "the exact tie: spent from A, the conservative direction" },
+    { offset: 1, clawed: 4, why: "same millisecond, 1 µs after: spent from A" },
+    { offset: 400, clawed: 4, why: "same millisecond, 400 µs after: spent from A" },
+  ] as const;
+
+  it("the boundary table covers both sides of the purchase's instant (anti-vacuity)", () => {
+    expect(BOUNDARY_CASES.filter((c) => c.offset < 0).length).toBeGreaterThanOrEqual(2);
+    expect(BOUNDARY_CASES.filter((c) => c.offset >= 0).length).toBeGreaterThanOrEqual(2);
+    expect(new Set(BOUNDARY_CASES.map((c) => c.clawed)).size, "the right answer differs across the table").toBe(2);
+  });
+
+  it.each(BOUNDARY_CASES)("a consume $offset µs from the purchase claws back $clawed ($why)", async ({ offset, clawed }) => {
+    const { auth } = await seedOrg();
+    const { intent: a } = await buyPack(auth.orgId, 5);
+    await pinPurchaseInstant(a);
+    // Anti-vacuity: the row really sits `offset` µs from the purchase, and the purchase really has a
+    // sub-millisecond part (500 µs) for a floor-to-millisecond bound to lose.
+    expect(await spendNearPurchase(auth.orgId, a, offset)).toBe(offset);
+    const [purchase] = await sql<{ frac: string }[]>`
+      select (extract(microseconds from created_at)::bigint % 1000)::text as frac
+        from org_stream_credits where reason = 'purchase' and stripe_payment_intent_id = ${a}`;
+    expect(purchase!.frac).toBe("500");
+    await buyPack(auth.orgId, 5); // pack B, so the balance (9) is never what limits the claw-back
+    expect(await creditBalance(sql, auth.orgId)).toBe(9);
+
+    await processStripeEvent(refundEvent({ paymentIntent: a }));
+
+    const rows = await revokeRows(auth.orgId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.delta).toBe(-clawed);
+    expect(await creditBalance(sql, auth.orgId)).toBe(9 - clawed);
   });
 
   it("the balance is still a floor: credits expired after purchase cannot be over-clawed", async () => {

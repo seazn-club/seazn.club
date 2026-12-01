@@ -305,9 +305,14 @@ export interface StreamPurchaseMatch {
   orgId: string;
   /** The credits that purchase row granted. */
   purchased: number;
-  /** When the ledger recorded it — the ATTRIBUTION BOUNDARY: consumption from
-   *  this instant onward is what this purchase has spent. */
-  purchasedAt: Date;
+  /** The purchase ROW — the ATTRIBUTION BOUNDARY: consumption from this row's
+   *  own `created_at` onward is what this purchase has spent. A row id and not
+   *  a timestamp on purpose: the ledger stamps MICROSECONDS and a JS `Date`
+   *  holds milliseconds, so a boundary carried through one is floored, and a
+   *  consume up to 999 µs BEFORE the purchase then reads as spent from it (the
+   *  `[st]` smoke flake of 2026-12-01). `netPackSpendSince` reads the instant
+   *  inside Postgres, from this id, so no timestamp ever passes through JS. */
+  purchaseId: string;
 }
 
 /** THE PAYMENT-INTENT GATE — one authority for it, because the refund arm, the
@@ -340,17 +345,19 @@ export interface StreamPurchaseMatch {
  *
  *  One checkout session mints one payment intent and writes one purchase row
  *  (`stripe_event_id` is the session id and is unique table-wide), so at most
- *  one row can match; `order by created_at limit 1` makes that assumption
- *  explicit rather than depending on an unordered scan. */
+ *  one row can match; `order by created_at, id limit 1` makes that assumption
+ *  explicit rather than depending on an unordered scan, and the `id` makes the
+ *  order TOTAL (ids are random, so it picks arbitrarily, but the same row every
+ *  time, which is what `netPackSpendSince` and the settle step need to agree). */
 export async function findStreamPurchase(
   exec: Executor,
   paymentIntentId: string,
 ): Promise<StreamPurchaseMatch | null> {
-  const [row] = await exec<{ org_id: string; delta: number; created_at: Date }[]>`
-    select org_id, delta, created_at from org_stream_credits
+  const [row] = await exec<{ id: string; org_id: string; delta: number }[]>`
+    select id, org_id, delta from org_stream_credits
      where reason = 'purchase' and stripe_payment_intent_id = ${paymentIntentId}
-     order by created_at limit 1`;
-  return row ? { orgId: row.org_id, purchased: row.delta, purchasedAt: new Date(row.created_at) } : null;
+     order by created_at, id limit 1`;
+  return row ? { orgId: row.org_id, purchased: row.delta, purchaseId: row.id } : null;
 }
 
 /** The Stripe object that caused a claw-back. Note copy only — deliberately NOT
@@ -511,7 +518,10 @@ export async function recordStreamPackRefund(args: {
     // THIS purchase, i.e. more counted spent, less clawed back — the
     // conservative direction on a money path, and the one that cannot take a
     // credit the customer still holds. The purchase row cannot count itself:
-    // `reason = 'consume'` excludes it.
+    // `reason = 'consume'` excludes it. A tie means the SAME MICROSECOND: the
+    // boundary is the purchase row's own `created_at`, read inside Postgres
+    // (`netPackSpendSince` takes the row's id), never a JS `Date`, whose
+    // millisecond floor made a consume up to 999 µs EARLIER count as a tie.
     //
     // V426: PACK consumes only. A match paid from the free monthly credits did
     // not spend this purchase, and counting it would shield a refunded pack
@@ -522,7 +532,7 @@ export async function recordStreamPackRefund(args: {
     // credits. A package refunded or moved down is not spent, so its returned
     // credits are taken back, whichever came first, the card refund or the
     // package refund (`netPackSpendSince`, online-package/reversals.ts).
-    const spent = await netPackSpendSince(tx, match.orgId, match.purchasedAt);
+    const spent = await netPackSpendSince(tx, match.orgId, match.purchaseId);
     // May go NEGATIVE when later packs' credits were also spent (consumedSince
     // counts every pack consume after this purchase, not just this pack's). The
     // `clawback <= 0` guard below is the single place that answers that, so
