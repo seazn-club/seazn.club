@@ -128,3 +128,101 @@ describe("cricketInningsBreak — the interval between innings, from the engine'
     expect(unknown.fellBack, "a missing break list is not a fallen-back scorecard").toBeUndefined();
   });
 });
+
+// T5 review I1 (orchestrator decision, 2026-12-01): the engine computes a DLS target only when the chase OPENS
+// (`createInnings` sets `r2`, then `maybeComputeDlsTarget`), so at the break `chaseTarget` falls back to total + 1. The
+// break states a target ONLY where the engine has stated the real figure; where it has yet to compute its DLS figure the
+// target is null, and the chase's own `live.target` states it once the chase opens. The expected value is always the
+// engine's own `live.target` at chase-open, never an arithmetic of ours.
+describe("cricketInningsBreak.target under DLS — never a number the engine has not stated", () => {
+  const T20_DLS = { ballsPerInnings: 120, dls: { enabled: true, edition: "standard" } };
+  /** The chase's target as the engine states it once the chase opens on a dot. */
+  const chaseOpenTarget = (l: CricketLedger) => {
+    const opened = l.fork();
+    opened.ball();
+    const target = opened.scorecard().live?.target;
+    expect(target, "premise: the open chase states a target").toEqual(expect.any(Number));
+    return { target: target as number, opened };
+  };
+  const firstInningsRuns = (l: CricketLedger) => {
+    const runs = l.scorecard().innings[0]?.total.runs;
+    expect(runs, "premise: innings 1 has a total").toEqual(expect.any(Number));
+    return runs as number;
+  };
+
+  it("innings 1 cut short mid-innings (rain revise): no target at the break — the engine's DLS figure differs from total + 1 — and the chase states it", () => {
+    const l = new CricketLedger(T20_DLS);
+    for (let i = 0; i < 40; i++) l.ball({ bat: 2 });
+    l.push("cricket.revise", { oversPerSide: 15 });
+    const closing = l.closeInnings();
+    const state = l.state();
+    expect(state.cfg.dls.enabled, "premise: DLS is on").toBe(true);
+    expect(state.r2, "premise: the engine has not computed the chase's resources at the break").toBeNull();
+    const { target, opened } = chaseOpenTarget(l);
+    // The differential: the wrong answer (total + 1) is not the engine's, so a fallback would be caught.
+    expect(target, "premise: the engine's DLS target is not total + 1").not.toBe(firstInningsRuns(l) + 1);
+    const { bundle } = bundleOf(l);
+    expect(bundle.inningsBreak, "the break is still named (the card airs, with no target line)").toEqual({
+      seq: closing,
+      inningsIndex: 0,
+      target: null,
+    });
+    expect(bundleOf(opened).bundle.live?.target, "the chase states the engine's figure once it opens").toBe(target);
+  });
+
+  it("DLS on and no interruption: still no target at the break (the engine states its figure only at chase-open), then the chase's", () => {
+    const l = new CricketLedger({ ...T20_DLS, ballsPerInnings: 12, minOversForResult: 1 });
+    l.ball({ bat: 4, boundary: 4 });
+    l.closeInnings();
+    expect(l.state().r2, "premise: not computed yet").toBeNull();
+    const { target, opened } = chaseOpenTarget(l);
+    expect(bundleOf(l).bundle.inningsBreak?.target, "no figure the engine has not stated").toBeNull();
+    expect(bundleOf(opened).bundle.live?.target).toBe(target);
+  });
+
+  it("a revise DURING the break: the engine states its DLS figure at the break, and the break carries exactly it", () => {
+    const l = new CricketLedger(T20_DLS);
+    for (let i = 0; i < 20; i++) l.ball({ bat: 3 });
+    l.closeInnings();
+    l.push("cricket.revise", { oversPerSide: 10 });
+    expect(l.state().r2, "premise: the revise set the chase's resources").not.toBeNull();
+    const { target } = chaseOpenTarget(l);
+    expect(target, "premise: a real revision (the differential)").not.toBe(firstInningsRuns(l) + 1);
+    expect(bundleOf(l).bundle.inningsBreak?.target).toBe(target);
+  });
+
+  it("a manual target (umpire-confirmed) wins at the break, as it does in the chase", () => {
+    const l = new CricketLedger(T20_DLS);
+    for (let i = 0; i < 10; i++) l.ball({ bat: 1 });
+    l.push("cricket.revise", { oversPerSide: 12 });
+    l.closeInnings();
+    const manual = firstInningsRuns(l) + 7;
+    l.push("cricket.revise", { target: manual });
+    const { target } = chaseOpenTarget(l);
+    expect(target, "premise: the engine's chase target is the manual one").toBe(manual);
+    expect(bundleOf(l).bundle.inningsBreak?.target).toBe(target);
+  });
+
+  it("two innings a side with DLS configured: the engine runs no DLS there, so innings 3's break states its aggregate target", () => {
+    const l = new CricketLedger({ inningsPerSide: 2, ballsPerInnings: 12, minOversForResult: 1, dls: { enabled: true, edition: "standard" } });
+    expect(l.cfg.dls.enabled, "premise: the config accepts DLS on a two-innings match").toBe(true);
+    for (let k = 0; k < 3; k++) {
+      l.ball({ bat: 2 + k });
+      l.closeInnings();
+    }
+    expect(l.state().r2, "premise: the engine never sets the chase's resources here").toBeNull();
+    const { target } = chaseOpenTarget(l);
+    expect(bundleOf(l).bundle.inningsBreak?.target, "innings 3's break: the engine's chase target").toBe(target);
+  });
+
+  it("DLS off: the break states the engine's target, which is the Laws' total + 1 (a normal match is unchanged)", () => {
+    const l = new CricketLedger(T2);
+    l.ball({ bat: 6, boundary: 6 });
+    l.push("cricket.revise", { oversPerSide: 1 });
+    l.closeInnings();
+    const { target } = chaseOpenTarget(l);
+    // Law 21 / the engine's single-innings rule with no revision: one more than the first innings.
+    expect(target, "premise: the Laws' figure").toBe(firstInningsRuns(l) + 1);
+    expect(bundleOf(l).bundle.inningsBreak?.target).toBe(target);
+  });
+});

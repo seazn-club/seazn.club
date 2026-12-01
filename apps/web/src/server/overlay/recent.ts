@@ -754,7 +754,8 @@ const INNINGS_BREAK_KIND = "innings_break";
  *
  * The TARGET (round 12): the scorecard states none at the break (`live` is null there), so it is read from the engine's
  * own authority, `chaseTarget` (DLS revisions and two-innings aggregates included — the value the scorecard's `live.target`
- * states once the chase opens), over a fold with the PARSED config (the raw one leaves `cfg.inningsPerSide` unset). Only
+ * states once the chase opens), over a fold with the PARSED config (the raw one leaves `cfg.inningsPerSide` unset), and
+ * null while the engine's DLS figure is still pending (`dlsTargetPending`, T5 review I1). Only
  * when the NEXT innings is the chase: the engine's own rule (`inningsPerSide * 2 - 1`, no super over), which the
  * scorecard mirrors for the same reason. The fold runs only here, at a break, once per cached ledger position.
  */
@@ -770,7 +771,22 @@ function inningsBreakOf(
   if (brk === undefined) return null;
   const state = stateOf();
   const chaseIsNext = state.superOver === null && state.innings.length === state.cfg.inningsPerSide * 2 - 1;
-  return { seq: brk.seq, inningsIndex, target: chaseIsNext ? chaseTarget(state) : null };
+  return { seq: brk.seq, inningsIndex, target: chaseIsNext && !dlsTargetPending(state) ? chaseTarget(state) : null };
+}
+
+/**
+ * T5 review I1 (orchestrator decision 2026-12-01, app side, no engine release): true while the engine has yet to state
+ * its DLS figure for the chase. It computes one only when the chase OPENS (`createInnings` index 1 sets `r2`, then
+ * `maybeComputeDlsTarget`) or on a revise between innings, so until then `chaseTarget` answers total + 1, which a
+ * shortened first innings makes wrong (83 against the engine's 88). The conditions are the engine's own preconditions for
+ * computing it, read off its state: DLS on, no manual target (which always wins), one innings a side (the engine runs
+ * DLS for no other shape), the chase's resources not yet set. Its `r1 !== null` precondition is not mirrored: the config
+ * refuses DLS without a quota, so `r1` is always set, and were it not, null is the safe answer. The card then airs with
+ * no target, and the chase's `live.target` states the figure once it opens. An engine-stated "target at the break"
+ * would retire this.
+ */
+function dlsTargetPending(state: CricketState): boolean {
+  return state.cfg.dls.enabled && state.targetSource !== "manual" && state.cfg.inningsPerSide === 1 && state.r2 === null;
 }
 
 /**
