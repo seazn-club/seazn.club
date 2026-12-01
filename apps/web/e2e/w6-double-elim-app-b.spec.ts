@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
-import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, fixturePath, pickBuilderSport, showAllFormats } from "./helpers";
+import { TAG, activeOrg, activeOrgIdFromRequest, apiJson, divisionPath, expectNoHorizontalScroll, fixturePath, pickBuilderSport, seedVenueWithCourts, showAllFormats, stageCardOf } from "./helpers";
 import { openMatchActions } from "./helpers/match-actions";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { deDivision, homeWins, newCompetition, playable, playOut, say, type Fx } from "./support/w6-double-elim-kit";
+import { showAllFixtures } from "./support/swiss-app-a-kit";
+import { addEntrant, byeRowsOf, deDivision, deadOf, frameOf, homeWins, marksOn, newCompetition, playable, playOut, say, type Fx } from "./support/w6-double-elim-kit";
 import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
 
 // W6 double elimination, app PR B, Task 3 (ST-G33; X-FR-7, X-FR-9; rulebook-W6-double-elim.md section 10, RB6-R3). A finished double elimination
@@ -26,6 +27,26 @@ const STEP_MS = 20_000;
 const REACH_MS = 2_500;
 /** Test budget from its own counts (AGENTS.md class 20): page loads plus the reaches (API calls) it makes. */
 const budget = (navs: number, reaches = 0) => Math.max(120_000, navs * STEP_MS + reaches * REACH_MS);
+
+// THE EIGHT ROWS (design 2026-11-23-format-matrix-w6-double-elim-design.md section 6.3, "Full e2e on the row"; Task 15). Each row is owned by one or more describes below,
+// which register themselves while Playwright COLLECTS the file (a describe callback runs once per worker, whatever `-g` or a shard then filters), so the closing test
+// counts what the file really holds, never what a comment says it holds. The older describes (one per task) carry a `row(...)` call each; Task 15's own describes carry the rest.
+const ROWS = {
+  earned: "the reset earned and played",
+  notNeeded: "the reset not needed",
+  forfeitDrops: "a forfeit that drops",
+  lateEntry: "a late entry in each case",
+  oddField: "an odd field (n = 5): the dead line holds no court",
+  rebuild: "a Rebuild across a size change (4 to 5, 8 to 5)",
+  settingChanged: "the setting changed after Generate",
+  bothOut: "both finalists out: a vacant title, then Reinstate",
+} as const;
+type RowKey = keyof typeof ROWS;
+const homes = new Map<RowKey, string[]>();
+/** Register the describe being collected as a home of `key`. */
+const row = (key: RowKey, describe: string): void => {
+  homes.set(key, [...(homes.get(key) ?? []), describe]);
+};
 
 const publicDict = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/public.json", import.meta.url)), "utf8")) as Record<string, string>;
 const sharedWords = (rank: number): string => {
@@ -130,6 +151,7 @@ test.describe("X-FR-7 the finished bracket shows shared places", () => {
 // DIFFERENTIAL. On the old product LB 1.1 held a dead seat after the walkover and settled by an award, so the absent side held no seat in the losers'
 // bracket and the table placed them where they left WB round 1; the two assertions below that name the seat and the place go red there.
 test.describe("X-DE-13 a no-show drops to the losers' bracket", () => {
+  row("forfeitDrops", "X-DE-13 a no-show drops to the losers' bracket");
   test("a walkover on WB 1.1 seats the absent side in LB 1.1, the opponent advances, and the finished four's places are the rulebook's", async ({ request }) => {
     test.setTimeout(budget(0, 120));
     const comp = await newCompetition(request, "W6 B no-show", "public");
@@ -214,6 +236,8 @@ const complete = (request: Parameters<typeof newCompetition>[0], stageId: string
   apiJson<{ completed: boolean }>(request, `/api/v1/stages/${stageId}/complete`, "POST");
 
 test.describe("X-DE-11 the reset is played only when the losers' champion wins the first final", () => {
+  row("earned", "X-DE-11 the reset is played only when the losers' champion wins the first final");
+  row("notNeeded", "X-DE-11 the reset is played only when the losers' champion wins the first final");
   test("earned: the losers' champion wins GF1 - the reset is seated and held open, played, and its winner is the champion", async ({ request }) => {
     test.setTimeout(budget(0, 160));
     const { de, wb, lb, gf } = await toGrandFinal(request, "Earned");
@@ -270,6 +294,7 @@ test.describe("X-DE-11 the reset is played only when the losers' champion wins t
 // NOT RUN LOCALLY (AGENTS.md: e2e is CI's job); its covering specs are e2e/walkthrough/withdrawn-entrant-organiser.spec.ts, e2e/bracket-finish.spec.ts,
 // e2e/hub-knockout.spec.ts and e2e/mobile/public-pages.spec.ts. The hub banner and the live page's vacant title are Task 15's walkthrough and the visual batch.
 test.describe("X-CH-9 both finalists withdraw: the title is vacant, and Reinstate brings the final back", () => {
+  row("bothOut", "X-CH-9 both finalists withdraw: the title is vacant, and Reinstate brings the final back");
   test("both out before the grand final: a stored double walkover, Complete ends the stage, nobody is first and both finalists are 2nd; Reinstate reopens the final", async ({
     request,
   }) => {
@@ -650,6 +675,7 @@ test.describe("X-CH-10 rain stops the grand final: joint winners", () => {
 // EXPECTED VALUES. Every sentence is the dictionary's (`say`); what the stage holds is read back from the API (`config.bracketReset`, the reset row's presence); the
 // grand final's result is played through the real event route. The builder's half runs at desktop width; the phone widths are e2e/mobile/organiser-console.spec.ts.
 test.describe("X-DE-9 the reset control opens at reset if needed and locks once the grand final is played", () => {
+  row("settingChanged", "X-DE-9 the reset control opens at reset if needed and locks once the grand final is played");
   type Req = Parameters<typeof newCompetition>[0];
   const storedReset = async (request: Req, divisionId: string, stageId: string) => {
     const all = await apiJson<{ id: string; config: { bracketReset?: boolean } }[]>(request, `/api/v1/divisions/${divisionId}/stages`);
@@ -789,6 +815,8 @@ test.describe("X-DE-9 the reset control opens at reset if needed and locks once 
 // NOT RUN LOCALLY BY DEFAULT (AGENTS.md: e2e is CI's job); the covering specs are e2e/run-sheet.spec.ts, e2e/hub-knockout.spec.ts, e2e/mobile/organiser-console.spec.ts and
 // e2e/mobile/public-pages.spec.ts. The 320/768/1280 screen batch is the PR's, not this task's.
 test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\"", () => {
+  row("notNeeded", "X-DE-11 the unneeded reset is on the run sheet as \"Not needed\"");
+  row("earned", "X-DE-11 the unneeded reset is on the run sheet as \"Not needed\"");
   type Req = Parameters<typeof newCompetition>[0];
   const surfaces = async (page: Page, request: Req, divisionId: string) => {
     const path = await divisionPath(request, divisionId);
@@ -929,4 +957,655 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([owed.hub.card, owed.hub.cardIfNeeded, owed.rail.chip, owed.comingUp], "the hub's card is ordinary and no chip or 'Coming up' row reads the word").toEqual([1, 0, 0, 0]);
     expect([owed.matchPage.status, owed.matchPage.ifNeeded, owed.matchPage.scheduledChip], "the match page is an ordinary scheduled match").toEqual([200, 0, 1]);
   });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// W6 double elimination, app PR B, Task 15 - the design's eight e2e rows, made whole (design section 6.3 "Full e2e on the row"; owner rulings 293, 294, 296, 299, 301, 305, 306).
+// Everything below runs with the grand-final reset ON (the product's default for a new double elimination): the kit's `bracketReset: false` pin belongs to the single match's older
+// journeys. Each row is driven through the desk (the run sheet, the stage card's controls, the console's dialogs, the entrants form) and read back from the rows the product STORED; every
+// sentence is the dictionary's (`say`) and every dead line, bye and mark is the REFERENCE's (`deadOf`, `frameOf`, `byeRowsOf`), never typed.
+//
+// SERIAL OR NOT. No describe shares state: each test builds its own competition over the v1 API (REACHES), so the file stays in the default parallel project and NO describe is serial.
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+type Req15 = Parameters<typeof newCompetition>[0];
+const byKey = (rows: Fx[], key: string): Fx => {
+  const f = rows.find((r) => r.ext_key === key);
+  expect(f, `premise: the stage holds ${key}`).toBeDefined();
+  return f!;
+};
+const seatsOf = (f: Fx | undefined): string[] => [f?.home_entrant_id, f?.away_entrant_id].filter((x): x is string => typeof x === "string").sort();
+const slotOf = (f: Fx | undefined) => ({ at: f?.scheduled_at ? new Date(f.scheduled_at).toISOString() : null, court: f?.court_id ?? null });
+const nameById = async (de: { entrants: () => Promise<{ id: string; display_name: string }[]> }, id: string) => (await de.entrants()).find((e) => e.id === id)!.display_name;
+const slugsOf = async (request: Req15, divisionId: string) => {
+  const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(await divisionPath(request, divisionId))!;
+  return { orgSlug, compSlug, divSlug, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, hub: `/live/${orgSlug}/${compSlug}` };
+};
+const runSheetRow = (page: Page, f: Fx) => page.locator(`li[data-fixture-no="${f.fixture_no}"]`);
+const roundBarOf = (page: Page, round: string) => page.getByTestId("run-sheet-round-bar").filter({ hasText: round });
+/** The organiser's Rebuild, from the roster-drift banner and its confirmation. */
+async function rebuildOnTheDesk(page: Page): Promise<void> {
+  const banner = page.getByTestId("roster-drift-banner");
+  await expect(banner, "the desk says the fixtures no longer match the roster").toBeVisible({ timeout: STEP_MS });
+  await banner.getByTestId("roster-drift-rebuild").click();
+  const dialog = page.getByRole("alertdialog", { name: say("progression.rosterDrift.confirmTitle") });
+  await expect(dialog).toBeVisible({ timeout: STEP_MS });
+  await dialog.getByRole("button", { name: say("progression.rosterDrift.confirmLabel") }).click();
+}
+/** The Rebuild notice's three counts, as the desk printed them. */
+async function rebuildSlotsNotice(page: Page): Promise<{ kept: number; freed: number; unscheduled: number }> {
+  const template = say("progression.rosterDrift.rebuiltSlots", { kept: "\u0001", freed: "\u0002", unscheduled: "\u0003" });
+  const pattern = new RegExp(template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("\u0001", "(\\d+)").replace("\u0002", "(\\d+)").replace("\u0003", "(\\d+)"));
+  const text = (await page.getByText(pattern).first().innerText({ timeout: STEP_MS })).replace(/\s+/g, " ");
+  const m = pattern.exec(text);
+  expect(m, `the desk's Rebuild notice (${text})`).not.toBeNull();
+  return { kept: Number(m![1]), freed: Number(m![2]), unscheduled: Number(m![3]) };
+}
+
+// ── Row 1: the reset earned and played ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// T5 proves the stored rows over the API and T11 reads the owed reset on every surface BEFORE it is played; this is the rest of the row, through the desk: the owed reset is one ordinary
+// round bar and row, it is played, the organiser's own Complete ends the stage, and ONE champion - the reset's winner, never GF1's - stands on the desk, the hub's rail and the live page.
+test.describe("W6 B row 1: the reset earned and played, through the desk", () => {
+  row("earned", "W6 B row 1: the reset earned and played, through the desk");
+
+  test("the losers' champion wins GF1: the reset is an ordinary row naming both finalists, it is played, Complete ends the stage, and one champion stands on the desk, the hub and the live page", async ({ page, request }) => {
+    test.setTimeout(budget(10, 60));
+    const { de, wb, lb, gf } = await toGrandFinal(request, "Row1 Earned");
+    const s = await slugsOf(request, de.divisionId);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // The hub's Knockout rail (the Task 9 journey owed here): before GF1 has a result the reset's round chip reads "If needed"; once the reset is owed it is an ordinary count; once played, "1/1".
+    const resetTab = async () => {
+      await page.goto(`${s.hub}?tab=knockout`);
+      await dismissCookieBanner(page);
+      await expect(page.getByTestId("mh-tab-panel-knockout"), "the hub's Knockout tab").toBeVisible({ timeout: STEP_MS });
+      const tab = page.locator('[data-testid^="mh-knockout-round-"]').filter({ hasText: say("bracket.round.grandFinalReset") });
+      await expect(tab, "the reset is a round tab of its own").toHaveCount(1, { timeout: 30_000 });
+      return tab;
+    };
+    const ifNeededWord = publicDict["matchCentre.status.ifNeeded"]!;
+    const beforeGf = await resetTab();
+    await expect(beforeGf.getByTestId("knockout-round-if-needed"), "before GF1 has a result the chip reads 'If needed'").toHaveText(ifNeededWord);
+    await expect(beforeGf, "and it is not a count").not.toContainText("0/1");
+    await homeWins(request, gf.id, gf.home_entrant_id === lb);
+    const owedTab = await resetTab();
+    await expect(owedTab.getByTestId("knockout-round-if-needed"), "once the reset is owed the chip is gone").toHaveCount(0);
+    await expect(owedTab, "and the round reads as an ordinary count: nothing played yet").toContainText("0/1");
+    const reset = byKey(await de.rows(), "gf-reset");
+    expect([reset.status, seatsOf(reset)], "premise: the reset is owed and seated").toEqual(["scheduled", [lb, wb].sort()]);
+    const names = { wb: await nameById(de, wb), lb: await nameById(de, lb) };
+
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const resetRow = runSheetRow(page, reset);
+    await expect(resetRow, "the reset has its row").toBeAttached({ timeout: STEP_MS });
+    await expect(resetRow, "it names the losers' champion").toContainText(names.lb);
+    await expect(resetRow, "and the winners' champion").toContainText(names.wb);
+    const bar = roundBarOf(page, say("bracket.round.grandFinalReset"));
+    await expect(bar, "the reset is a round of its own on the run sheet").toHaveCount(1);
+    await expect(bar, "with nothing played in it yet").toContainText(say("runsheet.round.done.one", { done: 0, total: 1 }));
+    await expect(bar, "it is a round with a match, not 'Not needed'").not.toContainText(say("fixture.status.notNeeded"));
+
+    // played through the scorer's own route, then read back: one stored result
+    await homeWins(request, reset.id, true);
+    const played = byKey(await de.rows(), "gf-reset");
+    expect(played.status, "the reset is decided").toBe("decided");
+    const champion = (played.outcome as { winner?: string }).winner!;
+    expect([wb, lb], "the champion is one of the two finalists").toContain(champion);
+    await page.reload();
+    await expect(roundBarOf(page, say("bracket.round.grandFinalReset")), "the round bar counts the played reset").toContainText(say("runsheet.round.done.one", { done: 1, total: 1 }), { timeout: STEP_MS });
+
+    // the organiser's Complete, pressed on the stage card (the button is the desk's, not the API's)
+    const done = page.getByTestId("stage-complete");
+    await expect(done, "nothing is owed any more: Complete is offered").toBeEnabled({ timeout: STEP_MS });
+    await done.click();
+    await expect.poll(() => de.stageStatus(), { timeout: STEP_MS, message: "the desk's Complete ended the stage" }).toBe("complete");
+    await page.reload();
+    await expect(page.getByTestId("stage-locked"), "the stage reads as finished").toBeAttached({ timeout: STEP_MS });
+    const consoleBracket = page.getByTestId("bracket-panel-de");
+    await expect(consoleBracket, "the organiser's bracket still draws the reset, as an ordinary tile").toBeAttached({ timeout: STEP_MS });
+    await expect(consoleBracket.getByTestId("bracket-reset-if-needed"), "no dashed 'If needed' tile once it was played").toHaveCount(0);
+    await expect(consoleBracket.getByText(say("bracket.reset"), { exact: true }), "under its Reset caption").toHaveCount(1);
+    await expect(consoleBracket, "and the played reset names the finalists").toContainText(names.lb);
+
+    // the live page and the hub: ONE champion, the reset's winner
+    const championName = await nameById(de, champion);
+    await expect
+      .poll(async () => {
+        await page.goto(s.live);
+        return page.getByTestId("division-title-champion").count();
+      }, { timeout: 30_000, message: "exactly one champion banner on the live page" })
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion")).toContainText(championName);
+    await expect(page.getByTestId("division-title-vacant")).toHaveCount(0);
+    await page.goto(`${s.hub}?tab=knockout`);
+    await dismissCookieBanner(page);
+    await expect(page.getByTestId("mh-tab-panel-knockout"), "the hub's Knockout tab").toBeVisible({ timeout: STEP_MS });
+    await expect(page.locator('[data-testid^="mh-knockout-champion-"]'), "one crowned champion on the hub").toHaveCount(1, { timeout: 30_000 });
+    await expect(page.locator('[data-testid^="mh-knockout-champion-"]')).toContainText(championName);
+    await expect(page.getByTestId("knockout-round-if-needed"), "the reset's rail chip is an ordinary count once it was owed and played").toHaveCount(0);
+    await expect(page.locator('[data-testid^="mh-knockout-round-"]').filter({ hasText: say("bracket.round.grandFinalReset") }), "and it counts the played reset").toContainText("1/1");
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ── Row 3: a forfeit that drops, through the console ───────────────────────────────────────────────────────────────────────────────────────────────
+// X-DE-13 above drives the walkover over the API on a four; this is the organiser's own hands on an eight with the reset on: the forfeit dialog (who, why, the credited score), then what the desk
+// says. The absent side is SEATED in LB 1.1 (one loss, not out), the opponent is in WB 2.1 and the absent side is not, and the absent side plays on - it wins LB 1.1 and stands in LB round 2.
+test.describe("W6 B row 3: a forfeit that drops, through the console at eight", () => {
+  row("forfeitDrops", "W6 B row 3: a forfeit that drops, through the console at eight");
+
+  test("a walkover on WB 1.1 from the forfeit dialog seats the absent side in LB 1.1 and the opponent in WB 2.1; the absent side plays on and is not out", async ({ page, request }) => {
+    test.setTimeout(budget(5, 70));
+    const comp = await newCompetition(request, "W6 B drop eight", "public");
+    const de = await deDivision(request, comp.id, "Drop8", 8, { start: true, stageConfig: {} });
+    const before = await de.rows();
+    const wb11 = byKey(before, "wb-r0-i0");
+    const absent = wb11.away_entrant_id!;
+    const present = wb11.home_entrant_id!;
+    expect([typeof absent, typeof present], "premise: WB 1.1 is seated on both sides").toEqual(["string", "string"]);
+    const names = { absent: await nameById(de, absent), present: await nameById(de, present) };
+    expect(byKey(before, "lb-r0-i0").home_entrant_id ?? byKey(before, "lb-r0-i0").away_entrant_id, "premise: nobody is in LB 1.1 before the walkover").toBeNull();
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await fixturePath(request, wb11.id));
+    await dismissCookieBanner(page);
+    await openMatchActions(page);
+    await page.getByTestId("score-forfeit").click({ timeout: STEP_MS });
+    const dialog = page.getByTestId("forfeit-dialog");
+    await expect(dialog).toBeVisible({ timeout: STEP_MS });
+    await dialog.getByTestId("forfeit-who-away").click();
+    await dialog.getByTestId("forfeit-why-walkover").check();
+    await expect(dialog.getByTestId("forfeit-preview"), "the credited score names both sides").toContainText(names.absent);
+    await expect(dialog.getByTestId("forfeit-preview")).toContainText(names.present);
+    await expect(dialog.getByTestId("forfeit-confirm")).toHaveText(say("forfeitDialog.confirm.walkover"));
+    await dialog.getByTestId("forfeit-confirm").click();
+    await expect(page.getByTestId("score-forfeit"), "decided: no Forfeit offered").toHaveCount(0, { timeout: STEP_MS });
+
+    const mid = await de.rows();
+    const lb11 = byKey(mid, "lb-r0-i0");
+    const wb21 = byKey(mid, "wb-r1-i0");
+    expect(seatsOf(lb11), "the absent side holds LB 1.1's seat: one loss, not out").toContain(absent);
+    expect(seatsOf(wb21), "the opponent advanced to WB 2.1").toContain(present);
+    expect(seatsOf(wb21), "and the absent side is not there").not.toContain(absent);
+
+    // what the desk says
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await showAllFixtures(page);
+    await expect(runSheetRow(page, lb11), "the run sheet's LB 1.1 names the absent side").toContainText(names.absent, { timeout: STEP_MS });
+    await expect(runSheetRow(page, wb21), "WB 2.1 names the opponent").toContainText(names.present);
+    await expect(runSheetRow(page, wb21), "and not the absent side").not.toContainText(names.absent);
+
+    // the absent side plays on: WB 1.2 is played so LB 1.1 is seated on both sides, and the absent side wins it
+    await homeWins(request, byKey(mid, "wb-r0-i1").id);
+    const lb11Now = byKey(await de.rows(), "lb-r0-i0");
+    expect(playable(lb11Now), "LB 1.1 is playable once both WB round-1 losers are in").toBe(true);
+    await homeWins(request, lb11Now.id, lb11Now.home_entrant_id === absent);
+    const after = await de.rows();
+    expect(
+      after.filter((f) => /^lb-r1-/.test(f.ext_key ?? "")).some((f) => seatsOf(f).includes(absent)),
+      "the absent side won LB 1.1 and stands in LB round 2: it was never out",
+    ).toBe(true);
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=entrants"));
+    const statusOf = async (name: string) => page.locator("tbody tr").filter({ hasText: name }).locator("[data-entrant-status]").first().getAttribute("data-entrant-status", { timeout: STEP_MS });
+    const present_ = await statusOf(names.present);
+    expect(present_, "premise: the opponent's status is readable").not.toBeNull();
+    expect(await statusOf(names.absent), "the no-show's entrants row is an ordinary one, not withdrawn or disqualified").toBe(present_);
+  });
+});
+
+// ── Row 4: a late entry in each case, on crossed drops ───────────────────────────────────────────────────────────────────────────────────────────────
+// PR A's late-entry journeys were written on the single match and on the old drop order. Engine 11 draws the CROSSED drops, so WHICH winners'-bracket game an LB seat hears from changed (design
+// 5.2: the test reads the pulled-back entrant from the stored rows, never names a WB game). Case (1) takes a bye whose losers'-bracket line has ALREADY settled (the take-back), case (2) takes a
+// withdrawn slot (the walkover reversed), case (3) is refused by name; the reset is untouched by all three.
+test.describe("W6 B row 4: a late entry in each case, on crossed drops with the reset on", () => {
+  row("lateEntry", "W6 B row 4: a late entry in each case, on crossed drops with the reset on");
+  const isMarkFree = (f: Fx) => marksOn(f) === 0;
+
+  test("case 1, take a bye: LB 1.1's settled bye is taken back - the entrant who advanced through it is on LB 1.1 again, LB round 2's seat is open, and the reset is still 'if needed'", async ({ page, request }) => {
+    test.setTimeout(budget(4, 40));
+    const comp = await newCompetition(request, "W6 B late bye");
+    const de = await deDivision(request, comp.id, "Late7", 7, { start: true, stageConfig: {} });
+    const holder = await de.seeded(frameOf(7) - 7); // the lowest-seeded bye holder (RB4-L4)
+    // play every seated WB round-1 line: the loser of the line that feeds LB 1.1 arrives, and LB 1.1 (one dead seat at seven) settles as a bye
+    for (const f of (await de.rows()).filter((r) => /^wb-r0-/.test(r.ext_key ?? "") && playable(r))) await homeWins(request, f.id);
+    const settled = await de.rows();
+    const lb11Before = byKey(settled, "lb-r0-i0");
+    const advancedFrom = seatsOf(lb11Before);
+    expect(advancedFrom.length, "premise: exactly one real entrant is on LB 1.1 (its other seat is dead)").toBe(1);
+    const pulled = advancedFrom[0]!;
+    const inRoundTwo = (rows: Fx[]) => rows.filter((f) => /^lb-r1-/.test(f.ext_key ?? "") && seatsOf(f).includes(pulled));
+    expect(inRoundTwo(settled).length, "premise: that entrant already advanced to LB round 2 by the bye (read from the stored rows)").toBe(1);
+    const resetBefore = byKey(settled, "gf-reset");
+    expect([resetBefore.status, seatsOf(resetBefore).length], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", 0]);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=entrants"));
+    await dismissCookieBanner(page);
+    const form = page.locator("#add-entrant");
+    await expect(form.getByTestId("entrants-knockout-late-note"), "the page names the double-elimination variant").toHaveText(say("entrants.doubleElimLate.note"), { timeout: STEP_MS });
+    const newcomer = `Row4 Late ${TAG}`;
+    await form.getByLabel(say("entrants.add.name"), { exact: true }).fill(newcomer);
+    const answered = page.waitForResponse((r) => r.url().endsWith(`/api/v1/divisions/${de.divisionId}/entrants`) && r.request().method() === "POST");
+    await form.getByRole("button", { name: say("entrants.add.submit") }).click();
+    const body = (await (await answered).json()) as { data?: { id: string; late_entry?: { case: string; opponent_id: string } } };
+    expect(body.data?.late_entry, "case (1): the lowest-seeded bye holder's bye").toMatchObject({ case: "bye", opponent_id: holder.id });
+    await expect(page.getByTestId("entrants-late-entry-line").first()).toHaveText(say("knockout.lateEntry.tookBye", { name: newcomer, holder: holder.display_name }), { timeout: STEP_MS });
+
+    const rows = await de.rows();
+    const lb11 = byKey(rows, "lb-r0-i0");
+    expect(lb11.status, "nothing is settled on LB 1.1 any more").toBe("scheduled");
+    expect(seatsOf(lb11), "the entrant who advanced through the bye is back on LB 1.1").toEqual([pulled]);
+    expect(marksOn(lb11), "and its other seat is a live seat now (waiting for the new WB 1.1's loser), not a dead mark").toBe(0);
+    expect(inRoundTwo(rows), "LB round 2's seat is open again").toHaveLength(0);
+    const newWb = rows.find((f) => /^wb-r0-/.test(f.ext_key ?? "") && seatsOf(f).includes(body.data!.id));
+    expect(newWb, "the newcomer has a WB round-1 line").toBeDefined();
+    expect(seatsOf(newWb), "against the bye holder").toEqual([body.data!.id, holder.id].sort());
+    expect(deadOf(8).size, "premise: the reference lists no dead line for a field of eight").toBe(0);
+    for (const f of rows.filter((r) => /^lb-/.test(r.ext_key ?? ""))) expect(marksOn(f), `${f.ext_key}: no draw mark remains at eight`).toBe(0);
+    const resetAfter = byKey(rows, "gf-reset");
+    expect([resetAfter.status, seatsOf(resetAfter).length, resetAfter.id], "the reset is untouched: the same row, 'if needed'").toEqual(["scheduled", 0, resetBefore.id]);
+    // the desk reads it: the pulled-back entrant's name is on LB 1.1's row, and the run sheet no longer lists a bye for that line
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await showAllFixtures(page);
+    await expect(runSheetRow(page, lb11), "the run sheet's LB 1.1 names the entrant who is back on it").toContainText(await nameById(de, pulled), { timeout: STEP_MS });
+    await expect(page.getByTestId("run-sheet-bye"), "no bye row at eight").toHaveCount(byeRowsOf(8));
+    await expectNoHorizontalScroll(page);
+    expect(isMarkFree(lb11), "anti-vacuity: the helper reads marks").toBe(true);
+  });
+
+  test("case 2, take a withdrawn slot: a withdrawn WB round-1 entrant's place goes to the newcomer, the walkover is reversed, and the reset is untouched", async ({ page, request }) => {
+    test.setTimeout(budget(3, 40));
+    const comp = await newCompetition(request, "W6 B late slot");
+    const de = await deDivision(request, comp.id, "Late8", 8, { start: true, stageConfig: {} });
+    const wb11 = byKey(await de.rows(), "wb-r0-i0");
+    const leaver = wb11.away_entrant_id!;
+    const opponent = wb11.home_entrant_id!;
+    const leaverName = await nameById(de, leaver);
+    const opponentName = await nameById(de, opponent);
+    expect((await apiJson(request, `/api/v1/entrants/${leaver}/withdraw`, "POST")).status, "the organiser's Withdraw").toBe(200);
+    const walked = await de.rows();
+    expect(seatsOf(byKey(walked, "wb-r1-i0")), "premise: the withdrawal walked the opponent over into WB 2.1").toContain(opponent);
+    const resetBefore = byKey(walked, "gf-reset");
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=entrants"));
+    await dismissCookieBanner(page);
+    const form = page.locator("#add-entrant");
+    const newcomer = `Row4 Slot ${TAG}`;
+    await form.getByLabel(say("entrants.add.name"), { exact: true }).fill(newcomer);
+    const answered = page.waitForResponse((r) => r.url().endsWith(`/api/v1/divisions/${de.divisionId}/entrants`) && r.request().method() === "POST");
+    await form.getByRole("button", { name: say("entrants.add.submit") }).click();
+    const body = (await (await answered).json()) as { data?: { id: string; late_entry?: { case: string; opponent_id?: string } } };
+    expect(body.data?.late_entry?.case, "case (2): a withdrawn slot, not a bye").toBe("withdrawn_slot");
+    await expect(page.getByTestId("entrants-late-entry-line").first()).toHaveText(say("knockout.lateEntry.tookWithdrawnSlot", { name: newcomer, withdrawn: leaverName, opponent: opponentName }), { timeout: STEP_MS });
+
+    const rows = await de.rows();
+    const line = byKey(rows, "wb-r0-i0");
+    expect(seatsOf(line), "the newcomer plays the opponent in the leaver's line").toEqual([body.data!.id, opponent].sort());
+    expect(line.status, "the line is to be played again: the walkover was reversed").toBe("scheduled");
+    expect(seatsOf(byKey(rows, "wb-r1-i0")), "so the opponent is no longer walked over into WB 2.1").not.toContain(opponent);
+    const resetAfter = byKey(rows, "gf-reset");
+    expect([resetAfter.status, seatsOf(resetAfter).length, resetAfter.id], "the reset is untouched").toEqual(["scheduled", 0, resetBefore.id]);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("case 3, refused: with a round-1 match started and no slot left, the add is refused by name (409) and the form says so; nothing moves - not the field, not the lines, not the reset", async ({ page, request }) => {
+    test.setTimeout(budget(2, 40));
+    const comp = await newCompetition(request, "W6 B late refused");
+    const de = await deDivision(request, comp.id, "LateFull", 4, { start: true, stageConfig: {} });
+    const first = (await de.rows()).find((f) => f.round_no === 1 && playable(f))!;
+    const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${first.id}/state`);
+    expect((await apiJson(request, `/api/v1/fixtures/${first.id}/events`, "POST", { expected_seq: state.data!.last_seq, type: "core.start", payload: {} })).status).toBeLessThan(300);
+    const snapshot = async () => JSON.stringify((await de.rows()).map((f) => [f.id, f.home_entrant_id, f.away_entrant_id, f.status]));
+    const rowsBefore = await snapshot();
+    const entrantsBefore = (await de.entrants()).length;
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=entrants"));
+    await dismissCookieBanner(page);
+    const form = page.locator("#add-entrant");
+    await form.getByLabel(say("entrants.add.name"), { exact: true }).fill(`Row4 Refused ${TAG}`);
+    const answered = page.waitForResponse((r) => r.url().endsWith(`/api/v1/divisions/${de.divisionId}/entrants`) && r.request().method() === "POST");
+    await form.getByRole("button", { name: say("entrants.add.submit") }).click();
+    const response = await answered;
+    const body = (await response.json()) as { error?: { code?: string } };
+    expect([response.status(), body.error?.code], "refused by name").toEqual([409, "KO_LATE_ENTRY_NO_SLOT"]);
+    await expect(page.getByTestId("entrants-error"), "the form says so in the product's own sentence").toHaveText(say("knockout.refusal.KO_LATE_ENTRY_NO_SLOT"), { timeout: STEP_MS });
+    expect(await snapshot(), "no line moved").toBe(rowsBefore);
+    expect((await de.entrants()).length, "nobody was added").toBe(entrantsBefore);
+    expect(byKey(await de.rows(), "gf-reset").status, "the reset is still 'if needed'").toBe("scheduled");
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ── Row 5: an odd field (n = 5) with the reset on ───────────────────────────────────────────────────────────────────────────────────────────────────
+// PR A proved that a dead line takes no court on the single match. With the reset on, a five holds TWO lines that are not matches and that read differently: the draw's own void line (LB 1.2: "No
+// match: both places are empty in the draw") and, once the winners' champion wins GF1, the unneeded reset ("Not needed"). The dead lines hold no time and no court, the "if needed" reset is no void row,
+// and Complete ends the stage over BOTH void lines. Dead lines and byes are the reference's.
+test.describe("W6 B row 5: an odd field of five with the reset on - the dead line holds no court", () => {
+  row("oddField", "W6 B row 5: an odd field of five with the reset on - the dead line holds no court");
+
+  test("the dead lines hold no time and no court after BUILD, the 'if needed' reset is no void row; after the winners' champion wins GF1 the sheet shows two void rows that say different things, and Complete ends the stage", async ({ page, request }) => {
+    test.setTimeout(budget(4, 110));
+    const orgId = await activeOrgIdFromRequest(request);
+    const { courts } = await seedVenueWithCourts(request, [`Odd Court A ${TAG}`, `Odd Court B ${TAG}`], { orgId });
+    const comp = await newCompetition(request, "W6 B odd five");
+    const de = await deDivision(request, comp.id, "Odd5", 5, { stageConfig: {} }); // no setting sent: the reset is the default
+    const ref = deadOf(5);
+    const voidKeys = [...ref].filter(([, v]) => v === 2).map(([k]) => k);
+    expect([ref.size, voidKeys.length], "anti-vacuity: the reference lists three dead lines, one of them void, at five (RB6-B2)").toEqual([3, 1]);
+    const drawn = await de.rows();
+    expect(drawn.length, "a five draws fourteen lines and the reset").toBe(14 + 1);
+    const reset = byKey(drawn, "gf-reset");
+    expect([reset.status, seatsOf(reset).length, reset.outcome ?? null], "the reset is 'if needed': scheduled, nobody seated, no result").toEqual(["scheduled", 0, null]);
+    const voided = byKey(drawn, voidKeys[0]!);
+    expect([voided.status, seatsOf(voided).length], "the draw's void line: abandoned, nobody seated").toEqual(["abandoned", 0]);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await showAllFixtures(page);
+    const sheet = page.getByTestId("stage-run-sheet");
+    await expect(sheet.getByTestId("run-sheet-bye"), "the byes the reference lists").toHaveCount(byeRowsOf(5), { timeout: STEP_MS });
+    await expect(sheet.getByTestId("run-sheet-void"), "one void row: the draw's. The 'if needed' reset is not a void row").toHaveCount(1);
+    await expect(runSheetRow(page, voided), "the void row says the draw's sentence").toHaveText(say("schedule.voidLine"));
+    await expect(runSheetRow(page, reset), "the reset reads 'If needed'").toContainText(say("fixture.status.ifNeeded"));
+    await expect(runSheetRow(page, reset), "and is not the void row").not.toHaveAttribute("data-testid", "run-sheet-void");
+
+    // BUILD + apply, as the Schedule tab's Build does
+    const put = await apiJson(request, `/api/v1/divisions/${de.divisionId}/schedule-settings`, "PUT", {
+      tz: "UTC",
+      config: { startAt: "2030-08-01T09:00:00.000Z", matchMinutes: 30, gapMinutes: 0, courts: courts.map((c) => c.id), perEntrantMinRest: 0, blackouts: [], sessionWindows: [] },
+    });
+    expect(put.status, JSON.stringify(put.error)).toBeLessThan(300);
+    const build = await apiJson<{ assignments: { fixture_id: string; scheduled_at: string; court_id: string }[] }>(request, `/api/v1/stages/${de.stageId}/schedule/auto`, "POST", { only_unlocked: false });
+    expect(build.status, JSON.stringify(build.error)).toBe(200);
+    const applied = await apiJson(request, `/api/v1/stages/${de.stageId}/schedule/apply`, "POST", { assignments: build.data!.assignments.map((a) => ({ fixture_id: a.fixture_id, scheduled_at: a.scheduled_at, court_id: a.court_id })), source: "auto" });
+    expect(applied.status, JSON.stringify(applied.error)).toBe(200);
+    const placed = await de.rows();
+    const dead = placed.filter((f) => ref.has(f.ext_key ?? ""));
+    expect(dead.length, "the three dead lines, read back").toBe(ref.size);
+    for (const f of dead) expect(slotOf(f), `${f.ext_key} holds no time and no court`).toEqual({ at: null, court: null });
+    expect(placed.filter((f) => f.scheduled_at !== null && f.court_id !== null).length, "the positive pair: BUILD did place real lines").toBeGreaterThan(0);
+    expect(placed.filter((f) => ref.has(f.ext_key ?? "") && f.court_id !== null), "no dead line holds a court").toEqual([]);
+
+    // played out (the home side wins every line, so the winners' champion wins GF1 and the reset is not needed), then the sheet and Complete
+    expect((await apiJson(request, `/api/v1/divisions/${de.divisionId}/start`, "POST")).status).toBe(200);
+    expect(await playOut(request, de.rows), "anti-vacuity: lines were played").toBeGreaterThan(5);
+    const end = await de.rows();
+    const resetEnd = byKey(end, "gf-reset");
+    expect([resetEnd.status, resetEnd.outcome ?? null, seatsOf(resetEnd).length], "the winners' champion won GF1: the reset is the stored void line").toEqual(["abandoned", null, 0]);
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await showAllFixtures(page);
+    await expect(sheet.getByTestId("run-sheet-void"), "two void rows now: the draw's and the unneeded reset").toHaveCount(2, { timeout: STEP_MS });
+    await expect(runSheetRow(page, voided), "the draw's void row keeps its own sentence").toHaveText(say("schedule.voidLine"));
+    await expect(runSheetRow(page, resetEnd), "the reset's row says 'Not needed'").toContainText(say("fixture.status.notNeeded"));
+    await expect(runSheetRow(page, resetEnd), "and not the draw's sentence").not.toContainText(say("schedule.voidLine"));
+    const complete = page.getByTestId("stage-complete");
+    await expect(complete, "Complete is offered over both void lines").toBeEnabled({ timeout: STEP_MS });
+    await complete.click();
+    await expect.poll(() => de.stageStatus(), { timeout: STEP_MS, message: "the stage completed over the two void lines" }).toBe("complete");
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ── Row 6: a Rebuild across a size change ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A slot stays with the match's ROLE (RB6-P1, P2): GF1 keeps GF1's, the reset keeps the reset's; a role that is now a bye or a dead line holds none (RB6-P3). 4 -> 5 grows the frame (every old
+// role survives, two new real lines start unscheduled); 8 -> 5 keeps the frame and turns three real lines into byes and dead lines, so their slots are RELEASED. The notice's three counts are
+// read off the desk and compared with the stored rows.
+test.describe("W6 B row 6: a Rebuild across a size change, the reset on", () => {
+  row("rebuild", "W6 B row 6: a Rebuild across a size change, the reset on");
+
+  /** Lay every line of a drawn stage out hour by hour; GF1 and the reset each take their own court and time. */
+  async function layOut(request: Req15, de: Awaited<ReturnType<typeof deDivision>>, venueId: string, courts: { id: string; name: string }[]) {
+    const lines = await de.rows();
+    const slots = new Map<string, { at: string; court: string }>();
+    for (const [i, f] of lines.entries()) {
+      const at = `2030-06-15T${String(6 + i).padStart(2, "0")}:00:00.000Z`;
+      const court = f.ext_key === "gf" ? courts[1]!.id : f.ext_key === "gf-reset" ? courts[2]!.id : courts[0]!.id;
+      const put = await apiJson(request, `/api/v1/fixtures/${f.id}`, "PATCH", { scheduled_at: at, venue_id: venueId, court_id: court });
+      expect(put.status, `${f.ext_key}: ${JSON.stringify(put.error)}`).toBe(200);
+      slots.set(f.ext_key!, { at, court });
+    }
+    return { lines, slots };
+  }
+
+  test("a four with the reset laid out, a fifth entrant, Rebuild: every one of the seven slots is carried by role (GF1 and the reset keep their own), the two new real lines start unscheduled, no dead line holds a slot", async ({ page, request }) => {
+    test.setTimeout(budget(3, 40));
+    const orgId = await activeOrgIdFromRequest(request);
+    const { venueId, courts } = await seedVenueWithCourts(request, [`R6 Court A ${TAG}`, `R6 Court B ${TAG}`, `R6 Court C ${TAG}`], { orgId });
+    const comp = await newCompetition(request, "W6 B rebuild four");
+    const de = await deDivision(request, comp.id, "Rebuild4", 4, { stageConfig: {} });
+    const { lines: before, slots } = await layOut(request, de, venueId, courts);
+    expect(before.length, "premise: a four with the reset draws seven lines (the six and the reset)").toBe(7);
+    expect((await addEntrant(request, de.divisionId, `Rebuild4 P5 ${TAG}`, 5)).status).toBe(201);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await rebuildOnTheDesk(page);
+    const oldIds = new Set(before.map((f) => f.id));
+    await expect.poll(async () => (await de.rows()).filter((f) => oldIds.has(f.id)).length, { message: "Rebuild replaced every old line", timeout: STEP_MS }).toBe(0);
+    const after = await de.rows();
+    expect(after.length, "the fresh draw of five, with the reset").toBe(14 + 1);
+    const reset = byKey(after, "gf-reset");
+    expect([reset.status, seatsOf(reset).length], "the reset survives the Rebuild as 'if needed'").toEqual(["scheduled", 0]);
+    expect(slotOf(byKey(after, "gf")), "GF1 keeps GF1's court and time").toEqual({ at: slots.get("gf")!.at, court: slots.get("gf")!.court });
+    expect(slotOf(reset), "the reset keeps the reset's court and time (RB6-P2)").toEqual({ at: slots.get("gf-reset")!.at, court: slots.get("gf-reset")!.court });
+    const marked = after.filter((f) => marksOn(f) > 0);
+    expect(marked.length, "anti-vacuity: the draw of five has mark-carrying lines").toBeGreaterThan(0);
+    for (const f of marked) expect(slotOf(f), `${f.ext_key} carries a draw mark and holds no slot (RB6-P3)`).toEqual({ at: null, court: null });
+
+    // the notice: the three counts the desk printed are the stored rows' own
+    const notice = await rebuildSlotsNotice(page);
+    const kept = after.filter((f) => f.scheduled_at !== null).length;
+    const unscheduled = after.filter((f) => f.status === "scheduled" && marksOn(f) === 0 && f.scheduled_at === null).length;
+    expect(notice, "kept = the slots the new rows hold; freed = the old slots they no longer hold; unscheduled = new real lines without one").toEqual({ kept, freed: before.length - kept, unscheduled });
+    expect(notice.kept, "every role of the four exists in the five: all seven slots are kept").toBe(before.length);
+    expect(notice.unscheduled, "and the new real lines (the larger frame's) start unscheduled").toBeGreaterThan(0);
+    await expect(page.getByText(say("progression.rosterDrift.rebuiltNotice", { removed: before.length })), "the notice counts the lines replaced").toBeVisible();
+    await expect(page.getByText(say("progression.rosterDrift.rebuiltCreated", { created: after.length })), "and the lines drawn in their place").toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("an eight with the reset laid out, three entrants leave, Rebuild at five: the slots of the lines that became byes and dead lines are RELEASED, the others, GF1 and the reset among them, are kept", async ({ page, request }) => {
+    test.setTimeout(budget(3, 50));
+    const orgId = await activeOrgIdFromRequest(request);
+    const { venueId, courts } = await seedVenueWithCourts(request, [`R6b Court A ${TAG}`, `R6b Court B ${TAG}`, `R6b Court C ${TAG}`], { orgId });
+    const comp = await newCompetition(request, "W6 B rebuild eight");
+    const de = await deDivision(request, comp.id, "Rebuild8", 8, { stageConfig: {} });
+    const { lines: before, slots } = await layOut(request, de, venueId, courts);
+    expect(before.length, "premise: an eight with the reset draws fifteen lines").toBe(14 + 1);
+    expect(frameOf(5), "premise: five and eight share a frame, so the role set does not change").toBe(frameOf(8));
+    for (const seed of [6, 7, 8]) {
+      const leaver = await de.seeded(seed);
+      expect((await apiJson(request, `/api/v1/entrants/${leaver.id}/withdraw`, "POST")).status, `seed ${seed} leaves`).toBe(200);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await rebuildOnTheDesk(page);
+    const oldIds = new Set(before.map((f) => f.id));
+    await expect.poll(async () => (await de.rows()).filter((f) => oldIds.has(f.id)).length, { message: "Rebuild replaced every old line", timeout: STEP_MS }).toBe(0);
+    const after = await de.rows();
+    expect(after.length, "the fresh draw of the five who are left, with the reset").toBe(14 + 1);
+    const reset = byKey(after, "gf-reset");
+    expect(slotOf(byKey(after, "gf")), "GF1 keeps GF1's court and time").toEqual({ at: slots.get("gf")!.at, court: slots.get("gf")!.court });
+    expect(slotOf(reset), "the reset keeps the reset's").toEqual({ at: slots.get("gf-reset")!.at, court: slots.get("gf-reset")!.court });
+    // The roles that hold no match any more at five: the REFERENCE's dead losers'-bracket lines, and the winners' round-1 lines that are byes (the frame's own: frame - n of them, RB4-D2). The
+    // bye lines are read off the stored rows by their slot label, and their count is the reference's.
+    const isByeLabel = (l: Fx["home_slot_label"]) => l?.key === "bracket.slot.bye";
+    const byeLines = after.filter((f) => /^wb-r0-/.test(f.ext_key ?? "") && (isByeLabel(f.home_slot_label) || isByeLabel(f.away_slot_label)));
+    expect(byeLines.length, "premise: the winners' round 1 holds the frame's byes, and as many as the reference says").toBe(frameOf(5) - 5);
+    expect(deadOf(5).size, "anti-vacuity: the reference lists dead losers'-bracket lines at five").toBeGreaterThan(0);
+    const becameNothing = [...deadOf(5).keys(), ...byeLines.map((f) => f.ext_key!)];
+    for (const key of becameNothing) {
+      const f = byKey(after, key);
+      expect(slotOf(f), `${key} is a bye or a dead line now and its slot is released (RB6-P3)`).toEqual({ at: null, court: null });
+    }
+    const releasedKeys = becameNothing.filter((k) => slots.has(k));
+    expect(releasedKeys.length, "every one of them held a slot at eight").toBe(becameNothing.length);
+    const notice = await rebuildSlotsNotice(page);
+    expect(notice, "the roles are the same set: what is freed is exactly the old slots of the lines that became byes or dead lines; nothing new to schedule").toEqual({
+      kept: before.length - releasedKeys.length,
+      freed: releasedKeys.length,
+      unscheduled: 0,
+    });
+    expect(after.filter((f) => f.scheduled_at !== null).length, "the stored rows hold the kept slots").toBe(notice.kept);
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ── Row 7: the setting changed after Generate ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// X-DE-9 proves the control, the stored value and the server's refusal. This is what a person SEES change: the tree the stage card's Bracket button jumps to, and the run sheet. A division is
+// generated with the reset on (the default): the dashed "If needed" tile stands under its Reset caption and the run sheet lists the reset. "Single match" before GF1 has a result removes the tile,
+// the caption and the row; "Reset if needed" puts them back. Once GF1 has a result the control is read-only and says why, and the tree keeps what was chosen.
+test.describe("W6 B row 7: the setting changed after Generate, before and after the first grand final", () => {
+  row("settingChanged", "W6 B row 7: the setting changed after Generate, before and after the first grand final");
+
+  test("Generate with the reset on, flip to Single match: the tree and the run sheet lose the reset; flip back: they get it; the stage card's Bracket button lands on the tree that shows it", async ({ page, request }) => {
+    test.setTimeout(budget(4, 30));
+    const comp = await newCompetition(request, "W6 B setting flip");
+    const de = await deDivision(request, comp.id, "Flip8", 8, { stageConfig: {} }); // generated, not started: the setting after Generate
+    const reset = byKey(await de.rows(), "gf-reset");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const tree = page.locator(`#bracket-${de.stageId}`);
+    await expect(tree.getByTestId("bracket-panel-de"), "the stage card's anchor holds the two-lane tree").toBeAttached({ timeout: STEP_MS });
+    const control = page.getByTestId("stage-grand-final-choice");
+    await expect(control).toHaveAttribute("data-grand-final", "reset", { timeout: STEP_MS });
+
+    // the stage card's own Bracket button lands on the tree, and the tree shows the reset as the dashed tile under its caption
+    const link = stageCardOf(page, de.stageId).getByTestId("stage-tool-bracket");
+    await expect(link).toHaveAttribute("href", `#bracket-${de.stageId}`);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`#bracket-${de.stageId}$`));
+    const dashed = tree.getByTestId("bracket-reset-if-needed");
+    await expect(dashed, "the dashed 'If needed' tile is in the tree the Bracket button opens").toBeVisible({ timeout: STEP_MS });
+    await expect(dashed).toContainText(say("fixture.status.ifNeeded"));
+    await expect(tree.getByText(say("bracket.reset"), { exact: true }), "under its Reset caption").toHaveCount(1);
+    await showAllFixtures(page);
+    await expect(runSheetRow(page, reset), "and the run sheet lists the reset as 'If needed'").toContainText(say("fixture.status.ifNeeded"));
+    await expect(roundBarOf(page, say("bracket.round.grandFinalReset")), "in a round of its own").toHaveCount(1);
+
+    // Single match: the tile, the caption and the row go; the stored value is false
+    await control.scrollIntoViewIfNeeded();
+    await control.locator('[data-grand-final-option="single"]').click();
+    await expect(control).toHaveAttribute("data-grand-final", "single", { timeout: STEP_MS });
+    await expect(tree.getByTestId("bracket-reset-if-needed"), "the tile is gone from the tree").toHaveCount(0, { timeout: STEP_MS });
+    await expect(tree.getByText(say("bracket.reset"), { exact: true }), "and its caption").toHaveCount(0);
+    await expect(roundBarOf(page, say("bracket.round.grandFinalReset")), "and the run sheet has no reset round").toHaveCount(0, { timeout: STEP_MS });
+    await expect(page.locator(`li[data-fixture-no="${reset.fixture_no}"]`), "nor its row").toHaveCount(0);
+    expect((await de.rows()).find((f) => f.ext_key === "gf-reset"), "the unplayed reset row is gone").toBeUndefined();
+    await expectNoHorizontalScroll(page);
+
+    // Reset if needed: back again
+    await control.locator('[data-grand-final-option="reset"]').click();
+    await expect(control).toHaveAttribute("data-grand-final", "reset", { timeout: STEP_MS });
+    await expect(tree.getByTestId("bracket-reset-if-needed"), "the tile is back").toBeVisible({ timeout: STEP_MS });
+    await expect(tree.getByText(say("bracket.reset"), { exact: true })).toHaveCount(1);
+    const back = byKey(await de.rows(), "gf-reset");
+    expect([back.status, seatsOf(back).length], "flipping back is the undo: an 'if needed' row").toEqual(["scheduled", 0]);
+    await expect(roundBarOf(page, say("bracket.round.grandFinalReset")), "and the run sheet has its round again").toHaveCount(1, { timeout: STEP_MS });
+  });
+
+  test("after the first grand final has a result the control is read-only with the owner's sentence, the tree keeps the reset the stage had, and the flip is refused by name", async ({ page, request }) => {
+    test.setTimeout(budget(3, 40));
+    const { de, lb, gf } = await toGrandFinal(request, "Row7 Locked");
+    await homeWins(request, gf.id, gf.home_entrant_id === lb); // the losers' champion wins: the reset is owed, GF1 has its result
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const control = page.getByTestId("stage-grand-final-choice");
+    await expect(control, "never hidden: what was chosen is still shown").toHaveAttribute("data-grand-final", "reset", { timeout: STEP_MS });
+    await expect(control).toHaveAttribute("data-read-only", "");
+    await expect(control.getByTestId("stage-grand-final-choice-note")).toHaveText(say("grandFinal.locked"));
+    await expect(control.locator('input[type="radio"]:disabled'), "both segments are inert").toHaveCount(2);
+    await expect(page.getByTestId("bracket-panel-de").getByText(say("bracket.reset"), { exact: true }), "the tree keeps the owed reset under its caption").toHaveCount(1);
+    const flip = await apiJson<unknown>(request, `/api/v1/stages/${de.stageId}`, "PATCH", { bracketReset: false });
+    expect([flip.status, flip.error && (flip.error as { code?: string }).code], "the server refuses the flip by name").toEqual([422, "RESET_SETTING_LOCKED"]);
+    expect((await de.rows()).find((f) => f.ext_key === "gf-reset"), "the owed reset is still there").toBeDefined();
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ── Row 8: both finalists out, then Reinstate ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// The title is VACANT while both finalists are out (X-CH-9; T5b and T6 prove the stored rows and the public readers over the API). Here the organiser's own hands: Reinstate on the Entrants tab.
+// The first finalist back is a walkover to them - the live page crowns THEM and the vacant banner goes; the second back reopens the grand final - nobody is crowned and GF1 is a match again.
+test.describe("W6 B row 8: both finalists out, a vacant title, then Reinstate from the Entrants tab", () => {
+  row("bothOut", "W6 B row 8: both finalists out, a vacant title, then Reinstate from the Entrants tab");
+
+  test("a vacant title on the live page, one finalist reinstated on the desk: the page crowns them, the second reinstated: nobody is crowned and the grand final is playable", async ({ page, request }) => {
+    test.setTimeout(budget(6, 50));
+    const { de, wb, lb, gf } = await toGrandFinal(request, "Row8 Vacant");
+    const names = { wb: await nameById(de, wb), lb: await nameById(de, lb) };
+    for (const id of [wb, lb]) expect((await apiJson(request, `/api/v1/entrants/${id}/withdraw`, "POST")).status, "the organiser's Withdraw").toBe(200);
+    expect((await complete(request, de.stageId)).data?.completed, "Complete ends the stage over the double walkover").toBe(true);
+    const s = await slugsOf(request, de.divisionId);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect
+      .poll(async () => {
+        await page.goto(s.live);
+        return page.getByTestId("division-title-vacant").count();
+      }, { timeout: 30_000, message: "the live page says the title is vacant" })
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion"), "and crowns nobody").toHaveCount(0);
+    await page.goto(`${s.hub}?tab=knockout`);
+    await dismissCookieBanner(page);
+    await expect(page.locator('[data-testid^="mh-knockout-vacant-"]'), "the hub's banner agrees").toHaveCount(1, { timeout: 30_000 });
+    await expect(page.locator('[data-testid^="mh-knockout-champion-"]')).toHaveCount(0);
+
+    // the organiser reinstates the first finalist from the Entrants tab
+    const reinstate = async (name: string) => {
+      await page.goto(await divisionPath(request, de.divisionId, "?tab=entrants"));
+      const row_ = page.locator("tbody tr").filter({ hasText: name });
+      await expect(row_, `${name} is on the list, withdrawn`).toHaveCount(1, { timeout: STEP_MS });
+      await expect(row_.locator("[data-entrant-status]").first()).toHaveAttribute("data-entrant-status", "withdrawn");
+      await row_.getByTestId("entrant-row-reinstate").click();
+      await expect(row_.locator("[data-entrant-status]").first(), `${name} is back on the list`).not.toHaveAttribute("data-entrant-status", "withdrawn", { timeout: STEP_MS });
+    };
+    await reinstate(names.wb);
+    const walkover = byKey(await de.rows(), "gf");
+    expect([walkover.status, (walkover.outcome as { winner?: string } | null)?.winner], "a walkover to the finalist who is back").toEqual(["forfeited", wb]);
+    await expect
+      .poll(async () => {
+        await page.goto(s.live);
+        return page.getByTestId("division-title-champion").count();
+      }, { timeout: 30_000, message: "the live page crowns the reinstated finalist" })
+      .toBe(1);
+    await expect(page.getByTestId("division-title-champion")).toContainText(names.wb);
+    await expect(page.getByTestId("division-title-vacant"), "the vacant banner is gone").toHaveCount(0);
+
+    // the second finalist back: the grand final is open again, nobody is crowned
+    await reinstate(names.lb);
+    const open = byKey(await de.rows(), "gf");
+    expect([open.status, seatsOf(open)], "the grand final is open again, both seated").toEqual(["scheduled", [wb, lb].sort()]);
+    await expect
+      .poll(async () => {
+        await page.goto(s.live);
+        return page.getByTestId("division-title-champion").count();
+      }, { timeout: 30_000, message: "nobody is crowned on the live page" })
+      .toBe(0);
+    await expect(page.getByTestId("division-title-vacant")).toHaveCount(0);
+    expect(playable(open), "the grand final can be played").toBe(true);
+    expect(await de.stageStatus(), "the stage is running again").toBe("active");
+    expect(gf.id, "the same grand final row").toBe(open.id);
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ── The count ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Describes register themselves while the file is COLLECTED, so this counts what the file really holds. A row with no describe, or fewer than eight rows, is a red test: a row cannot be silently dropped.
+test("the file holds all eight rows of the design's e2e line, each owned by a describe", () => {
+  const rows = Object.keys(ROWS) as RowKey[];
+  expect(rows.length, "premise: the design's e2e line names eight rows").toBe(8);
+  const empty = rows.filter((k) => (homes.get(k)?.length ?? 0) === 0).map((k) => ROWS[k]);
+  expect(empty, "every row has a describe that owns it").toEqual([]);
+  expect([...homes.keys()].sort(), "no row outside the eight").toEqual([...rows].sort());
+  const describes = new Set([...homes.values()].flat());
+  expect(describes.size, "the describes that own them (a row may have two homes: the task's own and Task 15's)").toBeGreaterThanOrEqual(rows.length);
+  test.info().annotations.push({ type: "rows", description: rows.map((k) => `${ROWS[k]}: ${homes.get(k)!.length} describe(s)`).join(" | ") });
 });

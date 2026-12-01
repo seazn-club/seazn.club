@@ -488,6 +488,9 @@ const WALKTHROUGH_SPECS: string[] = [
   // W6 double elimination (app PR A) - an organiser builds a double-elimination bracket through the real builder, starts it,
   // adds a late entrant and reads the void line and the waiting banner on the desk; the only test that drives them in a browser.
   "w6-double-elim-organiser.spec.ts",
+  // W6 double elimination (app PR B) - an organiser builds a double elimination with the grand-final reset ON, records a no-show that
+  // drops to the losers' bracket, plays to the first final, plays the earned reset, completes, and reads ONE champion on the public pages.
+  "w6-double-elim.spec.ts",
 
   // Device-link write path W1 — the realtime propagation flows §6b of the
   // design surveyed and found uncovered: a courtside device's goal reaching
