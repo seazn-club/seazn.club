@@ -12,6 +12,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 //     WITHIN the grace plus one sweep period (fix batch 3, B2 - the page used to say "one day after", the grace alone).
 //   - Short links (S10): `/s/` keeps sha256(ip) in a window - CLICK_DEDUPE_WINDOW_SECONDS to count a repeat tap once, and
 //     SPONSOR_LINK_MISS_LIMIT's window for a miss (the 429 budget). The raw IP is in no row and no key.
+// Sponsor airtime web plan T8 (owner ruling R66, "B", 2026-11-30): two writers now make a showing's picture, and both are
+// seen in two places.
+//   - The writers: the compositor's still of the composed stream (above; it alone runs when OUR servers add the overlay,
+//     `scoreSourceOf` "server") and the phone's proof picture (capture spec 2026-11-30 §9: a 320 x 180 copy of the overlay
+//     texture alone - the score page's graphics, names as the stream shows them, never a camera pixel). Its own entry.
+//   - Who sees them: the sponsor, through the report link (`sponsorReport`, signed for REPORT_FRAME_TTL_SEC), and every
+//     member of the organisation in the Sponsors hub's Showings panel (`sponsorShowings`, T7, R19: every member reaches
+//     Overview), signed for the same TTL. A DELETED sponsor's links cascade (V492) and its showings are withheld in the hub
+//     (R66, `presentShowings(..., "withhold")`), so "no longer shown to anyone" holds for both writers.
+//   - Retention: the same rows, triggers and sweep for both kinds (`purgeOrphanFrames` reads no kind). A phone proof may
+//     land up to PROOF_LATE_MS after the stream ends, so its bound is the later of that and the grace, plus a sweep period
+//     (the DB half is pinned in sponsors/__tests__/phone-proofs.test.ts, "privacy (T8)").
 // The page is static English like the rest of /legal (the sibling tests pin its sentences the same way): no dictionary.
 // Every duration is read from its DECLARATION and spoken through the table below, never typed beside the sentence, so
 // moving a constant reds here until the page says the new value.
@@ -22,6 +34,7 @@ import PrivacyPage from "../privacy/page";
 import { CLICK_DEDUPE_WINDOW_SECONDS } from "@/server/sponsors/clicks";
 import { ORPHAN_FRAME_GRACE_MS } from "@/server/sponsors/airings";
 import { REPORT_FRAME_TTL_SEC } from "@/server/sponsors/report";
+import { PROOF_LATE_MS } from "@/server/sponsors/phone-proofs";
 import { SPONSOR_LINK_MISS_LIMIT } from "@/lib/rate-limit";
 
 // The relay sweep's cadence is declared in apps/cron-worker, outside the Fly image's build context, so it is imported with
@@ -54,27 +67,73 @@ function between(from: string, to: string): string {
   return at < 0 || end < 0 ? "" : page.slice(at, end);
 }
 
+/** The sponsor entries' labels, in the page's order, then the heading after them. */
+const STILLS = "Sponsor proof-of-play stills:";
+const PHONE = "Sponsor proof pictures from the Seazn Club phone app:";
+const LINKS = "Sponsor short links:";
+const NEXT_SECTION = "3. Legal basis";
+
+/** One entry: from its label to the nearest OTHER label after it ("" when it is missing), so one entry's sentence can never
+ *  satisfy another's check, and a missing neighbour does not hide this one. */
+function entry(label: string): string {
+  const at = page.indexOf(label);
+  if (at < 0) return "";
+  const ends = [STILLS, PHONE, LINKS, NEXT_SECTION].map((l) => page.indexOf(l, at + label.length)).filter((i) => i > at);
+  return ends.length === 0 ? "" : page.slice(at, Math.min(...ends));
+}
+
+/** Seen by whom, the same for both writers (R66): the sponsor through its link, the organisation's members in the hub. */
+const SEEN_BY = "shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation's members in its Sponsors hub";
+
 describe("privacy - the sponsor features (final review 2, m10)", () => {
-  it("proof-of-play stills: captured when a card airs, can show players, private, shown only through the org's revocable report link, with when they are deleted", () => {
-    const stills = between("Sponsor proof-of-play stills:", "Sponsor short links:");
+  it("proof-of-play stills (the compositor's): captured when OUR servers add the overlay, can show players, private, seen by the sponsor through its link and by the organisation's members in the hub, by no one once the sponsor is deleted, with when they are deleted", () => {
+    const stills = entry(STILLS);
     expect(stills.length, "anti-vacuity: the entry was found").toBeGreaterThan(200);
-    for (const sentence of [
-      "streams a match with the score overlay and one of its sponsors' cards appears on air, we capture one still picture of the stream",
+    const owed = [
+      "streams a match with the score overlay added by our servers and one of its sponsors' cards appears on air, we capture one still picture of the stream",
       "The still can show players.",
       "kept in private storage with the record of that showing",
-      "shown to that sponsor only through a private report link that the organisation creates and can revoke",
+      SEEN_BY,
       `each view uses a web address that expires within ${spoken(REPORT_FRAME_TTL_SEC)}`,
-      "Deleting the sponsor ends its report links, so its stills are no longer shown to anyone, but they stay with the organisation's records of its showings.",
+      "Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation's records of its showings.",
       "They are deleted when the organisation's account is deleted",
       // The upper bound: the grace, then up to one sweep period until the sweep that finds it past the grace.
       `a still whose showing was never recorded is deleted within ${spoken(ORPHAN_FRAME_GRACE_MS / 1000 + SWEEP_PERIOD_SECONDS)} after the stream ends`,
-    ]) {
-      expect(stills, sentence).toContain(sentence);
-    }
+    ];
+    expect(owed.filter((s) => !stills.includes(s))).toEqual([]);
+    expect(owed).toHaveLength(8);
+  });
+
+  it("phone proof pictures: the score graphics alone, nothing from the camera or the phone, private, seen by the sponsor and the organisation's members, by no one once the sponsor is deleted, with when they are deleted", () => {
+    const pictures = entry(PHONE);
+    expect(pictures.length, "anti-vacuity: the entry was found").toBeGreaterThan(200);
+    // A proof may land up to PROOF_LATE_MS after the stream ends and is an orphan from then; it is purged by the first
+    // sweep past the LATER of that and the grace. Today the grace is the later (PROOF_LATE_MS 30 min), so it reads as the
+    // stills' bound - but from the declarations, not by copying the stills' sentence.
+    const lastSweepSeconds = Math.max(ORPHAN_FRAME_GRACE_MS, PROOF_LATE_MS) / 1000 + SWEEP_PERIOD_SECONDS;
+    const owed = [
+      "when a match is streamed from the phone app and a sponsor's card appears on air, the app makes one small picture of the score graphics alone: the score, the sponsor's card, and the team and player names as the stream shows them.",
+      "Nothing from the camera is in it, so no one at the match and no place can be seen,",
+      "and nothing else from the phone is in it: not its screen, notifications, other apps or the app's own controls.",
+      "kept in private storage with the record of that showing",
+      SEEN_BY,
+      `each view uses a web address that expires within ${spoken(REPORT_FRAME_TTL_SEC)}`,
+      "Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation's records of its showings.",
+      "They are deleted when the organisation's account is deleted",
+      `a picture whose showing was never recorded is deleted within ${spoken(lastSweepSeconds)} after the stream ends`,
+    ];
+    expect(owed.filter((s) => !pictures.includes(s))).toEqual([]);
+    expect(owed).toHaveLength(9);
+  });
+
+  it("the two picture entries sit together, the stills first, before the short links", () => {
+    const at = [STILLS, PHONE, LINKS].map((l) => page.indexOf(l));
+    expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
   it("short links: a one-way SHA-256 hash of the IP, held for the dedupe window (and the miss window), the IP itself never stored", () => {
-    const links = between("Sponsor short links:", "3. Legal basis");
+    const links = between(LINKS, NEXT_SECTION);
     expect(links.length, "anti-vacuity: the entry was found").toBeGreaterThan(100);
     for (const sentence of [
       "when someone follows a sponsor's short link (seazn.club/s/…), we count the click.",
