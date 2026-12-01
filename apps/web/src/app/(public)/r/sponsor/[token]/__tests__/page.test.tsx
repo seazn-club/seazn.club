@@ -323,7 +323,7 @@ describe.skipIf(!HAS_DB)("verdicts", () => {
         insert into sponsor_airings (org_id, sponsor_id, sponsor_name, fixture_id, session_id, moment_id, source, break_kind, style,
                                      started_at, ended_at, writer, hold_ms)
         values (${auth.orgId}, ${sponsor!.id}, 'Verdict Co', ${rig.fixtureIds[0]!}, ${session!.id}, ${momentId}, 'rotation', 'over_end',
-                'lower_third', ${start}, ${new Date(start.getTime() + 8_000)}, ${writer}, ${AIRING_HOLD_MS.lower_third})`;
+                'lower_third', ${start}, ${new Date(start.getTime() + 8_000)}, ${writer}, ${AIRING_HOLD_MS.minor})`;
     };
     const proof = async (momentId: string, inVideoMs: number, image: boolean) => sql`
       insert into sponsor_airing_frames (session_id, moment_id, org_id, path, kind, captured_at, in_video_at_capture, on_air_ms, in_video_ms)

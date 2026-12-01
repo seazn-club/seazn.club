@@ -618,7 +618,7 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     ran.push("finished:phone");
   }, T);
 
-  it("R40-finished compositor (dormant path): start and end (not cut short) ingested; the lines re-sent → one row; the ball undone, the lines re-sent again → still one row, cut_short false, the assignment kept; the start re-sent through recordAirings directly answers { written: 0, refused: 0, why: [] }", async () => {
+  it("R40-finished compositor (dormant path): start and end (not cut short) ingested; the lines re-sent → one row; the ball undone, the lines re-sent again → still one row, cut_short false, the assignment kept; the start re-sent through recordAirings directly answers { written: 0, refused: 0, why: [], startsWritten: 0 }", async () => {
     const r = await rig("compositor", 4, [PARTNER]);
     const closing = (await begin(r, BALLS_PER_OVER)).at(-1)!;
     const id = sponsorMomentId(closing.seq, MINOR);
@@ -639,7 +639,8 @@ describe.skipIf(!HAS_DB)("R40: undo and proof of play, phone first, on the real 
     // cannot see the `on conflict` clause (r7-I5), so the writer's own answer is read.
     const scope = { sessionId: r.sessionId!, orgId: r.orgId, fixtureId: r.fixtureId };
     const again = await sql.begin((tx: Tx) => recordAirings(tx, scope, [both[0]!], new Date(r.now())));
-    expect(again, "the re-sent start: neither written nor refused").toEqual({ written: 0, refused: 0, why: [] });
+    // The airtime PR (#1339) added startsWritten (the phone's start budget): a re-sent start spends none.
+    expect(again, "the re-sent start: neither written nor refused").toEqual({ written: 0, refused: 0, why: [], startsWritten: 0 });
     expect(await airingsOf(r)).toHaveLength(1);
     ran.push("finished:compositor");
   }, T);

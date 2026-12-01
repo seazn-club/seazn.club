@@ -136,9 +136,9 @@ describe.skipIf(!HAS_DB)("the sponsor airtime delta — columns, checks, the tom
       values (${a.orgId}, 'Acme', ${a.fixtureIds[0]!}, ${ended}, ${`m-${uniq()}`}, 'rotation', 'over_end', 'lower_third',
               ${new Date("2026-06-01T12:00:05Z")}, ${writer}, ${holdMs})`;
     const rows: { name: string; run: () => Promise<unknown>; refused: string | null }[] = [
-      { name: "writer phone", run: () => insert("phone", AIRING_HOLD_MS.lower_third), refused: null },
-      { name: "writer compositor", run: () => insert("compositor", AIRING_HOLD_MS.banner), refused: null },
-      { name: "writer page", run: () => insert("page", AIRING_HOLD_MS.lower_third), refused: "sponsor_airings_writer_check" },
+      { name: "writer phone", run: () => insert("phone", AIRING_HOLD_MS.minor), refused: null },
+      { name: "writer compositor", run: () => insert("compositor", AIRING_HOLD_MS.major), refused: null },
+      { name: "writer page", run: () => insert("page", AIRING_HOLD_MS.minor), refused: "sponsor_airings_writer_check" },
       { name: "hold_ms 1 (the smallest positive)", run: () => insert("phone", 1), refused: null },
       { name: "hold_ms 0", run: () => insert("phone", 0), refused: "sponsor_airings_hold_ms_check" },
       { name: "hold_ms null (a row written before the delta)", run: () => insert("compositor", null), refused: null },

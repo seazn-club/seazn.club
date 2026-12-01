@@ -448,13 +448,14 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
 
   // ---------------------------------------------------------------------------------------------------------------
   // Sponsor airtime (web plan T4; capture spec §6.1.5): every start stamps the hold of the slot it filled and who wrote it.
-  // Expected holds are read from the DECLARATIONS the page holds by (SCENE_CAROUSEL_MS, SPONSOR_STYLE_BY_SIZE), never from
-  // AIRING_HOLD_MS, the table under test.
+  // Expected holds are read from the DECLARATIONS the page holds by (SCENE_CAROUSEL_MS, SPONSOR_HOLD_MS_BY_SIZE by the break's
+  // declared size), never from AIRING_HOLD_MS, the table under test. Since per-sport overlay T4 a card's look comes from its
+  // tier, so a break's hold is its SIZE's, whatever its look (rebase onto the airtime PR #1339).
   // ---------------------------------------------------------------------------------------------------------------
   const stampsOf = (sessionId: string) => sql<{ moment_id: string; writer: string; hold_ms: number | null; started_at: Date; ended_at: Date | null }[]>`
     select moment_id, writer, hold_ms, started_at, ended_at from sponsor_airings where session_id = ${sessionId} order by moment_id`;
 
-  it("T4: a start stamps hold_ms from the declarations — scene → SCENE_CAROUSEL_MS, lower third and banner → their SPONSOR_STYLE_BY_SIZE holds (3, counted); the break's hold follows the ASSIGNMENT's style, the row's own", async () => {
+  it("T4: a start stamps hold_ms from the declarations — scene → SCENE_CAROUSEL_MS, a minor and a major break → their SPONSOR_HOLD_MS_BY_SIZE holds (3, counted); the break's hold follows its break KIND's size, never the look", async () => {
     const p = await plainSession();
     const sponsorId = await sponsorRow(p.orgId, "Acme");
     const t0 = new Date();
@@ -462,15 +463,20 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
     const sceneId = `scene:${SPONSOR_CAROUSEL_SCENES[0]!}:${Math.floor(t0.getTime() / SCENE_CAROUSEL_MS)}`;
     want.set(sceneId, SCENE_CAROUSEL_MS);
     const items: RelayAiring[] = [startItem({ momentId: sceneId, cardId: sponsorId, style: CAROUSEL_STYLE, source: "scene", breakKind: null, at: t0 })];
-    for (const [seq, size, kind] of [[40, "minor", OVER_END.kind], [41, "major", INNINGS_BREAK.kind]] as const) {
-      const look = SPONSOR_STYLE_BY_SIZE[size];
-      const momentId = sponsorMomentId(seq, kind);
-      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: kind, style: look.style, holdMs: look.holdMs, operatorChoiceAt: null });
-      // The page's item names the OTHER style on purpose: the row's style is the assignment's, and so is its hold.
-      const otherStyle = look.style === "lower_third" ? "banner" : "lower_third";
-      items.push(startItem({ momentId, cardId: sponsorId, style: otherStyle, breakKind: kind, at: t0 }));
-      want.set(momentId, look.holdMs);
+    // Each break's look is the one the OLD style-keyed hold would have got wrong (a minor break in the banner, a major one in
+    // the lower third — a gold and a silver sponsor's tier looks), and the page's item names the other look again: the hold
+    // is the break size's, from neither.
+    for (const [seq, brk, style] of [[40, OVER_END, SPONSOR_STYLE_BY_TIER.gold], [41, INNINGS_BREAK, SPONSOR_STYLE_BY_TIER.silver]] as const) {
+      const holdMs = SPONSOR_HOLD_MS_BY_SIZE[brk.size];
+      const momentId = sponsorMomentId(seq, brk.kind);
+      await persistAssignment(p.orgId, p.fixtureId, { momentId, seq, sponsorId, sponsorName: "Acme", position: seq, source: "rotation", breakKind: brk.kind, style, holdMs, operatorChoiceAt: null });
+      const otherStyle = style === "lower_third" ? "banner" : "lower_third";
+      items.push(startItem({ momentId, cardId: sponsorId, style: otherStyle, breakKind: brk.kind, at: t0 }));
+      want.set(momentId, holdMs);
     }
+    expect([SPONSOR_STYLE_BY_TIER.gold, SPONSOR_STYLE_BY_TIER.silver], "premise: the minor break airs in the banner, the major in the lower third").toEqual(["banner", "lower_third"]);
+    const engineSize = (kind: string) => builtinModules.flatMap((m) => m.naturalBreaks?.kinds ?? []).find((k) => k.kind === kind)?.size;
+    expect([engineSize(OVER_END.kind), engineSize(INNINGS_BREAK.kind)], "premise: the engine declares these sizes").toEqual([OVER_END.size, INNINGS_BREAK.size]);
     expect(await record(p.s, items, t0)).toEqual({ written: 3, refused: 0, why: [], startsWritten: 3 });
     let checked = 0;
     for (const row of await stampsOf(p.sessionId)) {
@@ -499,7 +505,7 @@ describe.skipIf(!HAS_DB)("S8: the heartbeat's airings become sponsor_airings row
   it("T4: closeOpenAirings closes at the ROW's hold — a lower-third row stamped 5 000 by hand closes at start + 5 000, not the declaration's; an UNSTAMPED open row (written before V566) still closes on today's estimate", async () => {
     const p = await plainSession();
     const sponsorId = await sponsorRow(p.orgId, "Acme");
-    const look = SPONSOR_STYLE_BY_SIZE.minor;
+    const look = { style: SPONSOR_STYLE_BY_TIER.silver, holdMs: SPONSOR_HOLD_MS_BY_SIZE[OVER_END.size] };
     const ROW_HOLD = 5_000;
     expect(ROW_HOLD, "premise: the row's hold differs from the declaration's, so the test can tell them apart").not.toBe(look.holdMs);
     const end = new Date();
