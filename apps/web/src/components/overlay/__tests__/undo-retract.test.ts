@@ -8,7 +8,7 @@
 // given (T3's `POSITION_OF.batterCard` answers null until T5 fills it; the plan: "its position given").
 //
 // Holds come from the exported constants; ids from `momentIdOf` over the producers' own moments. Every row is NAMED,
-// carries its pair, and the file pins `checked === 60` (24 + 6 + 6 + 6 + 4 + 1 + 1 + 12) plus P1–P4.
+// carries its pair, and the file pins `checked === 63` (24 + 6 + 6 + 6 + 4 + 1 + 1 + 15) plus P1–P4.
 //
 // Single sport (cricket) except E4 (volleyball, whose `derived.setWon` the corner needs): the over, innings and batter
 // cards are cricket's alone; the queue is sport-free, and the real-path file sweeps every sport.
@@ -69,7 +69,7 @@ let checked = 0;
 const row = () => checked++;
 afterAll(() => {
   // Anti-vacuity: every named row ran (a filtered run fails here by design).
-  expect(checked).toBe(60);
+  expect(checked).toBe(63);
 });
 
 // ── designs ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -221,6 +221,7 @@ class Page {
       scoringStarted: d.scoringStarted === true,
       sponsorPlan: d.sponsorPlan ?? null,
       momentBaseline: this.baselines.moment,
+      sponsorsAtMount: this.baselines.sponsorsAtMount,
       closedOverBaseline: this.baselines.closedOver,
       overCard: this.design.overCard,
       draws: this.design.draws,
@@ -1008,7 +1009,7 @@ describe("H — two position ids on ONE seq (r9-m6), counted 1", () => {
   });
 });
 
-describe("I — a corrected event is the SAME moment (R56; Calls, R40 rule 9), counted 12", () => {
+describe("I — a corrected event is the SAME moment (R56; Calls, R40 rule 9), counted 15", () => {
   // Window entries carry `rootSeq` as the loader sets it (`load-corrected-root.test.ts` proves the loader half).
   const out = (seq: number, kind: string, root?: number) => ball(seq, { wicketKind: kind, person: "Iyer" }, root);
   const listAt = (p: Page, w: W) => p.listOf(w, readOfW(w));
@@ -1261,6 +1262,108 @@ describe("I — a corrected event is the SAME moment (R56; Calls, R40 rule 9), c
     expect(run(OVER_END, INNINGS_BREAK), "minor → MAJOR").toEqual([sponsorMomentId(S, INNINGS_BREAK.kind)]);
     expect(run(OVER_END, OVER_END), "minor → minor").toEqual([]);
     expect(run(INNINGS_BREAK, OVER_END), "major → minor").toEqual([]);
+    row();
+  });
+
+  // T3 review I1 (class 13): a page that MOUNTED between the original event and its Correct. Its baseline is the
+  // original's seq, and the corrected break keeps the ROOT's seq and id, so a card compared by its seq alone never stages
+  // — while the planner writes its row and burns a rotation turn. The loader opens such a break with the replacement's
+  // own seq (`openedSeq`, beside `corrected`); every plan below is the REAL planner's, over the break exactly as the
+  // loader opens it, read after read (the Correct's read, then the read that finds the row the first one wrote).
+  const correctedBreak = (live: BreakDecl, openedSeq: number) => ({ seq: S, at: AT, ...live, corrected: true as const, openedSeq });
+  const realPlan = (breaks: Parameters<typeof planSponsors>[0]["breaks"], assigned: SponsorAssignment[]) =>
+    planSponsors({
+      breaks,
+      windowSeqs: [S],
+      settings: { enabled: true, frequency: "busy" },
+      cards: [TITLE],
+      assignedCards: [TITLE],
+      assigned,
+      operatorLog: [],
+      nextPosition: assigned.filter((a) => a.position !== null).length,
+      titleCursor: assigned.filter((a) => a.source === "title").length,
+      now: Date.parse(AT) + 2_000,
+      complete: true,
+      breakKinds: [OVER_END, INNINGS_BREAK],
+    });
+  /** The plans a page reads after the Correct: the Correct's own read, then the next read over the rows it wrote. */
+  const readsAfterCorrect = (breaks: Parameters<typeof planSponsors>[0]["breaks"], stored: SponsorAssignment[]): SponsorPlan[] => {
+    const first = realPlan(breaks, stored);
+    const second = realPlan(breaks, [...stored, ...first.newAssignments]);
+    expect(second.newAssignments, "premise: the second read writes nothing").toEqual([]);
+    return [first.plan, second.plan];
+  };
+  /** The row an ORIGINAL break left at S before the page mounted (major: the title card's claim). */
+  const storedAt = (d: BreakDecl): SponsorAssignment => ({
+    momentId: sponsorMomentId(S, d.kind),
+    seq: S,
+    sponsorId: TITLE.sponsorId,
+    sponsorName: TITLE.name,
+    position: d.size === "major" ? null : 0,
+    source: d.size === "major" ? "title" : "rotation",
+    breakKind: d.kind,
+    style: SPONSOR_STYLE_BY_TIER[TITLE.tier],
+    holdMs: SPONSOR_HOLD_MS_BY_SIZE[d.size],
+    operatorChoiceAt: null,
+  });
+
+  it("I8c MOUNTED between the original and its Correct (I1): R60's new break airs the over card, then its sponsor, ONCE each across reads; pair: a Correct that opens nothing → nothing", () => {
+    const mount: W = { ...BASE, lastSeq: S, window: [ball(S)] }; // the wide is recorded, then the page loads
+    const p = new Page(CRICKET, mount);
+    p.runOut();
+    expect(p.drive.holds, "premise: the mount airs nothing").toEqual([]);
+    const plans = readsAfterCorrect([correctedBreak(OVER_END, S + 2)], []);
+    expect(plans.map((pl) => pl?.airings.map((a) => a.momentId)), "premise: both reads air the new break at the ROOT's id").toEqual([
+      [sponsorMomentId(S, OVER_END.kind)],
+      [sponsorMomentId(S, OVER_END.kind)],
+    ]);
+    const after: W = { ...mount, lastSeq: S + 2, window: [ball(S + 2, {}, S)], closed: closed(3) };
+    p.poll({ ...after, plan: plans[0]! });
+    p.poll({ ...after, lastSeq: S + 3, plan: plans[1]! });
+    p.runOut();
+    p.poll({ ...after, lastSeq: S + 4, plan: plans[1]! });
+    p.runOut();
+    expect(p.drive.holds, "the card, then the sponsor, once each").toEqual([overIds(CRICKET)[0], sponsorMomentId(S, OVER_END.kind)]);
+
+    const q = new Page(CRICKET, mount);
+    q.poll({ ...mount, lastSeq: S + 2, window: [ball(S + 2, {}, S)] });
+    q.runOut();
+    expect(q.drive.holds, "pair: a Correct that opens no break").toEqual([]);
+    row();
+  });
+
+  it("I8d MOUNTED between the original and its Correct (I1): minor → MAJOR airs the major's sponsor ONCE; pairs: minor → minor and major → minor (frozen) never air", () => {
+    const run = (from: BreakDecl, to: BreakDecl) => {
+      // The original's break aired before the page loaded: its row is stored and its airing is in the mount's plan.
+      const mount: W = { ...BASE, lastSeq: S, closed: closed(3), airings: [{ seq: S, d: from }] };
+      const p = new Page(CRICKET, mount);
+      p.runOut();
+      expect(p.drive.holds, `premise (${from.kind} → ${to.kind}): the mount airs nothing`).toEqual([]);
+      const plans = readsAfterCorrect([correctedBreak(to, S + 2)], [storedAt(from)]);
+      const after: W = { ...mount, lastSeq: S + 2, window: [ball(S + 2, {}, S)] };
+      p.poll({ ...after, plan: plans[0]! });
+      p.poll({ ...after, lastSeq: S + 3, plan: plans[1]! });
+      p.runOut();
+      return p.drive.holds;
+    };
+    expect(run(OVER_END, INNINGS_BREAK), "minor → MAJOR: the major's own card").toEqual([sponsorMomentId(S, INNINGS_BREAK.kind)]);
+    expect(run(OVER_END, OVER_END), "minor → minor: the same break, aired before the mount").toEqual([]);
+    expect(run(INNINGS_BREAK, OVER_END), "major → minor: frozen onto the major, aired before the mount").toEqual([]);
+    row();
+  });
+
+  it("I8e the guard: a mount whose PLAN fell back proves nothing about what aired before it — the corrected break stays behind the baseline (no second airing risked); pair: the same reads on a known mount → the sponsor once", () => {
+    const run = (mountPlan: "fell back" | "known") => {
+      const mount: W = { ...BASE, lastSeq: S, window: [ball(S)], ...(mountPlan === "fell back" ? { fellBack: ["plan"] as OverlaySource[] } : {}) };
+      const p = new Page(CRICKET, mount);
+      const plans = readsAfterCorrect([correctedBreak(OVER_END, S + 2)], []);
+      p.poll({ ...mount, fellBack: undefined, lastSeq: S + 2, window: [ball(S + 2, {}, S)], closed: closed(3), plan: plans[0]! });
+      p.poll({ ...mount, fellBack: undefined, lastSeq: S + 3, window: [ball(S + 2, {}, S)], closed: closed(3), plan: plans[1]! });
+      p.runOut();
+      return p.holds(sponsorMomentId(S, OVER_END.kind));
+    };
+    expect(run("fell back")).toBe(0);
+    expect(run("known")).toBe(1);
     row();
   });
 

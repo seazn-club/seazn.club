@@ -1568,6 +1568,47 @@ async function rp14(host: Host) {
   o.island.unmount();
 }
 
+/** RP15 — T3 review I1 (class 13): the page MOUNTS between the original and its Correct (an OBS scene switch at the over's
+ *  end, or the phone's stream start). Five dots and a wide are bowled with no page; the page loads, its baseline the wide's
+ *  seq; the wide corrected to a legal dot closes the over (R60) → over 1's card, then the break's sponsor, ONCE each, and
+ *  ONE assignment row, at the wide's seq. Pair: a page mounted the same way whose Correct opens nothing (a dot corrected to
+ *  a single mid-over) → nothing holds and nothing is assigned. */
+async function rp15(host: Host) {
+  const mountAfter = async (balls: Ball[]) => {
+    const r = await seedRig("cricket", "t20", { persons: CRICKET_PERSONS, sponsors: true });
+    await score(r, "core.start");
+    let last: BallWrote | null = null;
+    for (const b of balls) last = await ball(r, b);
+    const o = await mountOverlay(r, host);
+    return { r, o, last: last! };
+  };
+  const rowsOf = (r: Rig) => sql<{ moment_id: string }[]>`select moment_id from sponsor_assignments where fixture_id = ${r.fixtureId} order by seq`;
+
+  const { r, o, last: wide } = await mountAfter([...Array<Ball>(BALLS_PER_OVER - 1).fill("dot"), "wide"]);
+  expect(lastData().lastSeq, "premise: the page mounted at the wide").toBe(wide.seq);
+  expect(lastData().lastClosedOver ?? null, "premise: no over has closed").toBeNull();
+  const mark = o.log.length;
+  const fix = await correct(r, wide.event_id, "cricket.ball", ballPayload(wide.coords, "dot"));
+  await o.settled();
+  const over1 = lastClosed(lastData());
+  expect(over1.over, "the corrected ball closes over 1").toBe(1);
+  expect(fix.seq, "premise: the replacement is a new seq").toBeGreaterThan(wide.seq);
+  await o.idle();
+  await o.watch(QUIET_MS);
+  expect(heldIds(o, mark), "the card, then the sponsor, once each").toEqual([...cardIds(over1.seq), sponsorId(wide.seq)]);
+  expect((await rowsOf(r)).map((x) => x.moment_id), "ONE assignment row, at the wide's seq").toEqual([sponsorId(wide.seq)]);
+  o.island.unmount();
+
+  const pair = await mountAfter(["dot", "dot"]);
+  const pMark = pair.o.log.length;
+  await correct(pair.r, pair.last.event_id, "cricket.ball", { ...pair.last.payload, runs: { bat: 1 } });
+  await pair.o.settled();
+  await pair.o.watch(QUIET_MS);
+  expect(heldIds(pair.o, pMark), "pair: a Correct that opens no break holds nothing").toEqual([]);
+  expect(await rowsOf(pair.r), "pair: and assigns nothing").toEqual([]);
+  pair.o.island.unmount();
+}
+
 // =====================================================================================================================
 // The sweep: the window fallback and the mount on a fallback, per sport (P17 (a) is `p17a`, above)
 // =====================================================================================================================
@@ -1683,6 +1724,7 @@ const ROWS: { name: string; run: (host: Host) => Promise<void> }[] = [
   { name: "RP12 a cricket cfg that never parses: every read says cricket fell back, the OUT is pulled and re-held, no over card (pair: the cfg parsing → the card)", run: rp12 },
   { name: "RP13 a wicket corrected through the atomic Correct: the OUT keeps its id, hold and place, the text is the replacement's (pair: undo + re-record → pulled, new OUT once)", run: rp13 },
   { name: "RP14 the over's closing ball corrected: neither the card nor the sponsor holds again, one assignment row (pair: undo + re-bowl → the card once more, then the sponsor)", run: rp14 },
+  { name: "RP15 mounted between a wide and its Correct to a legal ball (T3 review I1, R60): the over card, then its sponsor, once each, one row (pair: a Correct opening nothing → nothing)", run: rp15 },
 ];
 
 describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R40, R56)", () => {
@@ -1718,10 +1760,10 @@ describe.skipIf(!HAS_DB)("the overlay's moments under undo, on the real path (R4
     }
   }
 
-  it("every row ran on both hosts: checked === 2 × (14 + 3 × the swept sports), counted", () => {
+  it("every row ran on both hosts: checked === 2 × (15 + 3 × the swept sports), counted", () => {
     const expected = HOSTS.length * (ROWS.length + 3 * SWEEP.length);
     expect(SWEEP.length, "the swept sports, read from the registry").toBeGreaterThan(0);
-    expect(ROWS.length, "the named rows").toBe(14);
+    expect(ROWS.length, "the named rows").toBe(15);
     expect(ran.length, "rows that ran to their end").toBe(expected);
     expect(new Set(ran).size, "each exactly once").toBe(expected);
     expect(sweepStats, "each sweep row ran for every sport on both hosts").toEqual({

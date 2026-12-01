@@ -294,6 +294,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     scoringStarted: data.scoringStarted === true,
     sponsorPlan,
     momentBaseline: baselines.moment,
+    sponsorsAtMount: baselines.sponsorsAtMount,
     closedOverBaseline: baselines.closedOver,
     overCard: design.overCard,
     draws: design.draws,

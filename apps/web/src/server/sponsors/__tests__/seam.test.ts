@@ -255,6 +255,7 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     scoringStarted: data.scoringStarted === true,
     sponsorPlan: data.sponsorPlan ?? null,
     momentBaseline: mount.moment,
+    sponsorsAtMount: mount.sponsorsAtMount,
     closedOverBaseline: mount.closedOver,
     overCard: LEGACY_BUG_DESIGN.overCard,
     draws: LEGACY_BUG_DESIGN.draws,

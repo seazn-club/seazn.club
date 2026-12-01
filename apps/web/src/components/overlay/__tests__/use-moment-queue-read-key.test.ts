@@ -49,6 +49,7 @@ function Page(p: P) {
     scoringStarted: p.data.scoringStarted === true,
     sponsorPlan: p.data.sponsorPlan ?? null,
     momentBaseline: 0,
+    sponsorsAtMount: new Set<string>(),
     closedOverBaseline: CLOSED_OVER_BASELINE_NONE,
     overCard: LEGACY_BUG_DESIGN.overCard,
     draws: LEGACY_BUG_DESIGN.draws,

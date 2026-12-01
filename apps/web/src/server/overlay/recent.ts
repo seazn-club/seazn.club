@@ -560,7 +560,9 @@ export function replayDerived(args: {
               at: event.recordedAt,
               kind,
               size: breakSizeOf(natural as never, kind),
-              ...(root !== event.seq ? { corrected: true as const } : {}),
+              // T3 review I1: the replacement's OWN seq beside the root's — a page that mounted between the original
+              // and its Correct compares a NEW break's card by it (`sponsorAfterMount`, lib/overlay-incoming.ts).
+              ...(root !== event.seq ? { corrected: true as const, openedSeq: event.seq } : {}),
             });
           }
         } catch (err) {

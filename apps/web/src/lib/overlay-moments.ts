@@ -68,7 +68,7 @@ export interface OverlayMoment extends W1OverlayMoment {
    *  the end-of-over card, the toss) is a score moment without saying so. Only `sponsorMoments` writes "sponsor". */
   priority?: MomentPriority;
   /** Payload for `graphic: "sponsor"` — the plan's card (`SponsorPlan.cards` by id), its style and its break. */
-  sponsor?: { cardId: string; style: SponsorStyle; breakKind: string };
+  sponsor?: { cardId: string; style: SponsorStyle; breakKind: string; openedSeq?: number };
   /** Per-sport overlay T3 (R40 rule 2). PRESENT = position-keyed: `seq` is the producer's synthetic position, and the
    *  queue forgets this id once that producer's live position falls below it (an undo). ABSENT = ledger-keyed (a score
    *  slab, a break sponsor, the innings card): `seq` is the ledger seq that raised it, which a void never returns and a
@@ -122,7 +122,7 @@ export function sponsorMoments(plan: SponsorPlan): OverlayMoment[] {
       headline: card.name,
       tone: "led",
       holdMs: a.holdMs,
-      sponsor: { cardId: a.cardId, style: a.style, breakKind: a.breakKind },
+      sponsor: { cardId: a.cardId, style: a.style, breakKind: a.breakKind, ...(a.openedSeq === undefined ? {} : { openedSeq: a.openedSeq }) },
     });
   }
   return out;

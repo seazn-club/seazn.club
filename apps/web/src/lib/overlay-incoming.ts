@@ -34,7 +34,7 @@ import {
   type ClosedOverBaseline,
 } from "@/lib/overlay-end-of-over";
 import { tossMoment } from "@/lib/overlay-openers";
-import type { SponsorPlan } from "@/lib/sponsor-plan";
+import { sponsorMomentId, type SponsorPlan } from "@/lib/sponsor-plan";
 
 type TossArgs = Parameters<typeof tossMoment>[0];
 
@@ -140,8 +140,11 @@ export function readKey(read: MomentRead): string {
   return `${read.lastSeq ?? 0}|${OVERLAY_SOURCES.filter((s) => !read.known[s]).join(",")}`;
 }
 
-/** The stage's mount baselines (rule 7). `closedOver` null = not taken yet: no over card stages until it is. */
-export type StageBaselines = { moment: number; closedOver: ClosedOverBaseline | null };
+/** The stage's mount baselines (rule 7). `closedOver` null = not taken yet: no over card stages until it is.
+ *  `sponsorsAtMount` (T3 review I1): the sponsor moment ids the MOUNT snapshot's known plan airs — what may have aired
+ *  before this page loaded. Null when the mount's plan fell back: nothing is proven, so no card is let past the baseline
+ *  by its opener (`sponsorAfterMount`). Taken once and never moved. */
+export type StageBaselines = { moment: number; closedOver: ClosedOverBaseline | null; sponsorsAtMount: ReadonlySet<string> | null };
 
 /**
  * Called first with `prev` null on the MOUNT snapshot (the server render), then on each presented snapshot.
@@ -153,13 +156,30 @@ export type StageBaselines = { moment: number; closedOver: ClosedOverBaseline | 
  */
 export function nextBaselines(prev: StageBaselines | null, d: OverlayLiveData, read: MomentRead): StageBaselines {
   const moment = prev === null ? (d.lastSeq ?? 0) : prev.moment;
+  const sponsorsAtMount =
+    prev !== null ? prev.sponsorsAtMount : read.known.plan ? new Set((d.sponsorPlan?.airings ?? []).map((a) => a.momentId)) : null;
   let closedOver = prev?.closedOver ?? null;
   if (read.known.cricket) {
     closedOver =
       closedOver === null ? closedOverBaselineOf(d.lastClosedOver) : lowerClosedOverBaseline(closedOver, read.positions.endOfOver);
   }
   if (prev !== null && prev.moment === moment && prev.closedOver === closedOver) return prev;
-  return { moment, closedOver };
+  return { moment, closedOver, sponsorsAtMount };
+}
+
+/**
+ * T3 review I1 (class 13): whether a sponsor card is NEW to a page that mounted at `baseline`. By its seq, as every
+ * ledger-keyed moment — or, for a break an atomic Correct opened (`sponsor.openedSeq`; its seq and id stay the ROOT's),
+ * by the replacement's own seq, when the mount's plan did not already air that id. A Correct that opens a break the
+ * original never did (R60), or a bigger one (R60a minor → major, its own id), airs once; one the freeze pairs with what
+ * the mount already aired (the same size, major → minor) never airs twice. `atMount` null (the mount's plan fell back)
+ * proves nothing: the opener is not consulted.
+ */
+export function sponsorAfterMount(m: OverlayMoment, baseline: number, atMount: ReadonlySet<string> | null): boolean {
+  if (m.seq > baseline) return true;
+  const opened = m.sponsor?.openedSeq;
+  if (opened === undefined || opened <= baseline || atMount === null) return false;
+  return !atMount.has(sponsorMomentId(m.seq, m.sponsor!.breakKind));
 }
 
 /** Round 12 (r9-I1): the last good data per source — what a kept item's face is drawn from. */
@@ -199,8 +219,10 @@ export interface StageIncomingInput {
   cricketToss: TossArgs["toss"];
   scoringStarted: boolean;
   sponsorPlan: Parameters<typeof sponsorMoments>[0];
-  /** The highest ledger seq the page mounted with: nothing at or below it airs. */
+  /** The highest ledger seq the page mounted with: nothing at or below it airs (a sponsor card: `sponsorAfterMount`). */
   momentBaseline: number;
+  /** `StageBaselines.sponsorsAtMount`: the ids the mount's plan aired, or null (its plan fell back). */
+  sponsorsAtMount: ReadonlySet<string> | null;
   /** The over the page mounted with: only a newer closed over airs its card. Null (rule 7: no cricket-known snapshot
    *  yet) stages no over card. */
   closedOverBaseline: ClosedOverBaseline | null;
@@ -233,7 +255,9 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
     : tossMoment({ toss: i.cricketToss, sideNames: i.sideNames, scoringStarted: i.scoringStarted, msg: i.msg });
   // Rule 3 (round 12): a sponsor ENTERS only from a read whose plan is known. A fold fallback makes the plan unknown
   // while the loader may still answer one, and a card staged from it would be drawn from `faces.plan`, which lacks it.
-  const cards = i.read.known.plan ? sponsorMoments(i.sponsorPlan).filter((m) => m.seq > i.momentBaseline) : EMPTY_MOMENTS;
+  const cards = i.read.known.plan
+    ? sponsorMoments(i.sponsorPlan).filter((m) => sponsorAfterMount(m, i.momentBaseline, i.sponsorsAtMount))
+    : EMPTY_MOMENTS;
   const all = [...moments, ...(eoo ?? []), ...(toss ? [toss] : []), ...cards];
   return all.filter((m) => i.draws.includes(onAirKindOf(m)));
 }

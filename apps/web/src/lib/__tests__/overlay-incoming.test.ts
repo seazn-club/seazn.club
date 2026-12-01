@@ -34,6 +34,7 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   scoringStarted: false,
   sponsorPlan: null,
   momentBaseline: 0,
+  sponsorsAtMount: new Set<string>(),
   closedOverBaseline: CLOSED_OVER_BASELINE_NONE,
   overCard: LEGACY_BUG_DESIGN.overCard,
   draws: LEGACY_BUG_DESIGN.draws,

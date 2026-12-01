@@ -79,6 +79,10 @@ export interface SponsorPlanAiring {
   style: SponsorStyle;
   holdMs: number;
   breakKind: string;
+  /** T3 review I1: present when an atomic Correct's replacement opened this break — its OWN seq (`BreakOpened.openedSeq`),
+   *  copied verbatim. `seq` stays the ROOT's, and so does the id. The page airs the card if the replacement is newer than
+   *  its mount AND the id was not in its mount's plan (`sponsorAfterMount`). */
+  openedSeq?: number;
 }
 /** Spec §3.2, exact. Null: rotation off for this fixture, or no card at all (none ticked, none assigned). `cards` is
  *  the ticked cards plus any unticked card an airing still references. */
@@ -90,6 +94,8 @@ export interface BreakOpened extends BreakDecl {
   /** Per-sport overlay T3 (R58): opened by an atomic Correct's replacement — its `seq` is the corrected event's ROOT
    *  (`correctionRootOf`). The planner freezes such a break onto the stored row at that seq (`freezeCorrected`). */
   corrected?: true;
+  /** T3 review I1: with `corrected`, the replacement's OWN seq (`seq` is its root's). Carried onto the airing. */
+  openedSeq?: number;
 }
 
 /** Who gave a break its card: the P7 rotation, the operator's Play next, or (T4, R10) a title card's claim on a major
@@ -444,7 +450,15 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
     const a = held.get(momentId);
     const c = a?.sponsorId == null ? undefined : shownOfSponsor.get(a.sponsorId);
     if (a === undefined || c === undefined) continue;
-    airings.push({ momentId, seq: b.seq, cardId: c.id, style: a.style, holdMs: a.holdMs, breakKind: b.kind });
+    airings.push({
+      momentId,
+      seq: b.seq,
+      cardId: c.id,
+      style: a.style,
+      holdMs: a.holdMs,
+      breakKind: b.kind,
+      ...(b.openedSeq === undefined ? {} : { openedSeq: b.openedSeq }),
+    });
     if (!cardIds.has(c.id)) {
       cardIds.add(c.id);
       // Fix round 1 (m1): a card that reaches `plan.cards` only through an airing is NOT ticked — whatever its input

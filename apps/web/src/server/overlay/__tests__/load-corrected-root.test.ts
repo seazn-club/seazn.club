@@ -215,6 +215,10 @@ async function openOver(r: Rig, n: number): Promise<Written[]> {
 // ---------------------------------------------------------------------------------------------------------------------
 const poll = (r: Rig) => loadOverlayLiveData(r.fixtureId);
 const airedIds = (plan: SponsorPlan | null | undefined) => (plan?.airings ?? []).map((a) => a.momentId).sort();
+/** T3 review I1: each airing's id and the seq of the event that OPENED its break — the replacement's own seq for a break a
+ *  Correct opened (the page compares it to its mount baseline), null for a break its own event opened. */
+const openedOf = (plan: SponsorPlan | null | undefined) =>
+  (plan?.airings ?? []).map((a) => [a.momentId, a.openedSeq ?? null] as const).sort(([x], [y]) => x.localeCompare(y));
 interface AssignmentRow { seq: number; moment_id: string; break_kind: string; style: string; hold_ms: number }
 const assignmentsOf = (r: Rig) => sql<AssignmentRow[]>`
   select seq, moment_id, break_kind, style, hold_ms from sponsor_assignments where fixture_id = ${r.fixtureId} order by seq, moment_id`;
@@ -337,6 +341,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     const after = await poll(r);
     expect(out.seq).not.toBe(closing.seq);
     expect(airedIds(after.sponsorPlan), "the plan's sponsor moment is the ORIGINAL break's").toEqual([wantId]);
+    expect(openedOf(after.sponsorPlan), "I1: opened by the replacement (the page's mount plan decides whether it is new)").toEqual([[wantId, out.seq]]);
     const rows = await assignmentsOf(r);
     expect(rows, "ONE row for that break, the original's — read from the table").toEqual([
       { seq: closing.seq, moment_id: wantId, break_kind: MINOR, style: SPONSOR_STYLE_BY_TIER[SPONSOR_TIER], hold_ms: SPONSOR_HOLD_MS_BY_SIZE[breakSizeOf(NATURAL, MINOR)] },
@@ -358,6 +363,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     const paired = await poll(p);
     expect(redo.seq).not.toBe(pClosing.seq);
     expect(airedIds(paired.sponsorPlan), "the redo's break is its own").toEqual([sponsorMomentId(redo.seq, MINOR)]);
+    expect(openedOf(paired.sponsorPlan), "pair: a break its own event opened names no opener").toEqual([[sponsorMomentId(redo.seq, MINOR), null]]);
     expect(idsOf(await assignmentsOf(p)), "its own row beside the aired one").toEqual([sponsorMomentId(pClosing.seq, MINOR), sponsorMomentId(redo.seq, MINOR)]);
     expectNoRoots(paired.recent, "no link: no rootSeq anywhere in the window");
     ran.push("LC3");
@@ -504,12 +510,15 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     const wantId = sponsorMomentId(wide.seq, MINOR);
     expect(out.seq).not.toBe(wide.seq);
     expect(airedIds(after.sponsorPlan), "the new break airs at the original's seq").toEqual([wantId]);
+    expect(openedOf(after.sponsorPlan), "I1: opened by the replacement's OWN seq").toEqual([[wantId, out.seq]]);
     const rows = await assignmentsOf(r);
     expect(rows, "ONE new assignment row for that break").toEqual([
       { seq: wide.seq, moment_id: wantId, break_kind: MINOR, style: SPONSOR_STYLE_BY_TIER[SPONSOR_TIER], hold_ms: SPONSOR_HOLD_MS_BY_SIZE[breakSizeOf(NATURAL, MINOR)] },
     ]);
     expect(idsOf(rows)).not.toContain(sponsorMomentId(out.seq, MINOR));
-    expect((await poll(r)).sponsorPlan?.airings, "a second read serves the same airing and writes nothing").toHaveLength(1);
+    const again = await poll(r);
+    expect(again.sponsorPlan?.airings, "a second read serves the same airing and writes nothing").toHaveLength(1);
+    expect(openedOf(again.sponsorPlan), "I1: and still names the replacement once the row is stored").toEqual([[wantId, out.seq]]);
     expect(await assignmentsOf(r)).toHaveLength(1);
 
     // THE PAIR: an undo and a re-record is a new break at its own seq.
@@ -521,6 +530,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     const paired = await poll(p);
     expect(redo.seq).not.toBe(pWide.seq);
     expect(airedIds(paired.sponsorPlan)).toEqual([sponsorMomentId(redo.seq, MINOR)]);
+    expect(openedOf(paired.sponsorPlan), "pair: no opener").toEqual([[sponsorMomentId(redo.seq, MINOR), null]]);
     expect(idsOf(await assignmentsOf(p)), "its own row").toEqual([sponsorMomentId(redo.seq, MINOR)]);
     expectNoRoots(paired.recent, "an undo and a re-record names no link");
     ran.push("LC7");
@@ -544,6 +554,7 @@ describe.skipIf(!HAS_DB)("load-corrected-root: the loader's root, at every serve
     expect(out.seq).not.toBe(closing.seq);
     expect(breakSizeOf(NATURAL, MAJOR), "premise: the replacement's break is the larger").toBe("major");
     expect(airedIds(after.sponsorPlan), "the plan serves the major: it is the break the event opens now").toEqual([majorId]);
+    expect(openedOf(after.sponsorPlan), "I1: the major was opened by the replacement's OWN seq").toEqual([[majorId, out.seq]]);
     const rows = await assignmentsOf(r);
     expect(rows.map((x) => x.seq), "two rows at the original's seq, one per break").toEqual([closing.seq, closing.seq]);
     expect(idsOf(rows)).toEqual(sorted([minorId, majorId]));
