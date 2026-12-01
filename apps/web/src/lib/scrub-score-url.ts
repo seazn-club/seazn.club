@@ -691,18 +691,32 @@ const stampKey = (k: string): string => k.toLowerCase().replace(/_/g, "-");
 export const SIGNATURE_HEADERS = ["stripe-signature", "svix-signature", "rtk-signature", "x-bunnystream-signature", "cf-webhook-auth"] as const;
 const SIGNATURE_ATTRIBUTES = SIGNATURE_HEADERS.map((h) => stampKey(`http.request.header.${h}`));
 
-/** A request header that never reaches Sentry in clear: the origin stamp (any name starting with its prefix) or a signature. */
+/**
+ * Sponsor airtime T5 review G1: the headers that carry a CREDENTIAL in clear, and that the SDK sends with `sendDefaultPii` off
+ * (@sentry/core 10.62 copies the cookie header, its parsed cookies and every other request header onto each event): the
+ * session cookie and the OAuth state and PKCE verifier (`cookie`; `set-cookie` is the header they are set with), the cron
+ * secret (`x-cron-secret`: api/cron/*, the revalidate and funnel routes, sent by lib/peer-revalidate.ts) and the revshare API
+ * key (`x-api-key`, sent by lib/revshare.ts). scrub-sentry-secret-headers.test.ts drives each through the real SDK.
+ */
+export const CREDENTIAL_HEADERS = ["cookie", "set-cookie", "x-cron-secret", "x-api-key"] as const;
+const CREDENTIAL_ATTRIBUTES = CREDENTIAL_HEADERS.map((h) => stampKey(`http.request.header.${h}`));
+
+/** A request header that never reaches Sentry in clear: the origin stamp (any name starting with its prefix), a signature or
+ *  a credential header. */
 const isSecretHeader = (k: string): boolean => {
   const key = stampKey(k);
-  return key.startsWith(stampKey(ORIGIN_STAMP_PREFIX)) || (SIGNATURE_HEADERS as readonly string[]).includes(key);
+  return key.startsWith(stampKey(ORIGIN_STAMP_PREFIX)) || (SIGNATURE_HEADERS as readonly string[]).includes(key)
+    || (CREDENTIAL_HEADERS as readonly string[]).includes(key);
 };
 /** The Authorization header as the SDK writes it into span data (its own deny list masks it — "auth" — and this does not
  *  depend on that: T4 review I1). */
 const AUTHORIZATION_ATTRIBUTE = stampKey("http.request.header.authorization");
-/** The same header as the SDK writes it into span (and breadcrumb) data: `http.request.header.<name, - → _>`. */
+/** The same header as the SDK writes it into span (and breadcrumb) data: `http.request.header.<name, - → _>`, and a cookie
+ *  header one attribute per cookie (`http.request.header.cookie.<cookie name>`). */
 const isSecretHeaderAttribute = (k: string): boolean => {
   const key = stampKey(k);
-  return key.startsWith(stampKey(ORIGIN_STAMP_ATTRIBUTE_PREFIX)) || SIGNATURE_ATTRIBUTES.includes(key) || key === AUTHORIZATION_ATTRIBUTE;
+  return key.startsWith(stampKey(ORIGIN_STAMP_ATTRIBUTE_PREFIX)) || SIGNATURE_ATTRIBUTES.includes(key) || key === AUTHORIZATION_ATTRIBUTE
+    || CREDENTIAL_ATTRIBUTES.some((a) => key === a || key.startsWith(`${a}.`));
 };
 
 /** `record` with every key `secret` names redacted - a copy - or `undefined` when none. */
@@ -715,15 +729,18 @@ function redactKeys<T extends Record<string, unknown>>(record: T, secret: (k: st
 }
 
 /**
- * Any event loses the origin stamp's and every webhook signature's VALUE wherever the SDK puts it: `request.headers`, and its
+ * Any event loses the origin stamp's, every webhook signature's and every credential header's VALUE wherever the SDK puts it:
+ * `request.headers`, the parsed `request.cookies` (each cookie's name stays, its value goes: G1), and its
  * `http.request.header.*` attribute in the trace context's data, in every span's data and in every breadcrumb's data (the SDK's
- * deny list masks the stamp's right name and no signature; this does not depend on it). The key stays, as "[redacted]". A copy:
- * the input is never mutated.
+ * deny list masks some of these and not others; this does not depend on it). The key stays, as "[redacted]". A copy: the input
+ * is never mutated.
  */
 function dropSecretHeaders<E extends Event>(event: E): E {
   let next: E = event;
   const headers = event.request?.headers ? redactKeys(event.request.headers, isSecretHeader) : undefined;
   if (headers) next = { ...next, request: { ...next.request, headers } };
+  const cookies = next.request?.cookies ? redactKeys(next.request.cookies, () => true) : undefined;
+  if (cookies) next = { ...next, request: { ...next.request, cookies } };
   const trace = next.contexts?.trace;
   const traceData = trace && isData(trace.data) ? redactKeys(trace.data, isSecretHeaderAttribute) : undefined;
   if (trace && traceData) next = { ...next, contexts: { ...next.contexts, trace: { ...trace, data: traceData } } };
