@@ -500,7 +500,15 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     await expect(rowOf(focus, courtMatch)).not.toContainText(uiEn["matchDay.blockers.noCourt"]!);
     await expect(rowOf(focus, courtMatch)).not.toContainText(c2.name);
     await markList(focus);
+    // Elsewhere: a scorer taps a point on the court's match. The page's own next poll is what brings it, and a check made right after
+    // that poll was ASKED can pass on the old page (a list that was never refreshed is also "still open"). So wait for the row to read
+    // the new "Last scored" first, as the candidate path does, and only then ask whether the list stayed open.
+    await point(request, courtMatch);
     await nextPoll(page, { candidates: false });
+    const courtScored = await lastScoredAt(courtMatch.id);
+    expect(dayText(courtScored, zone), "premise: the point is today's, so the row and the summary change from the start's date").toBe(dayText(new Date(), zone));
+    await expectRow(focus, courtMatch, [fill("matchDay.match", { home: courtMatch.home, away: courtMatch.away })], fill("matchDay.blockers.scored", { when: timeText(courtScored, zone) }));
+    await expect(summaryOf(focus)).toHaveText(`${fill("matchDay.blockers.court.count.one", { count: 1 })} · ${uiEn["matchDay.blockers.activeToday"]!}`);
     await stillOpen(focus, "the court's list");
     await expect(rowsIn(focus)).toHaveCount(1);
     const courtPath = await fixturePath(request, courtMatch.id);
@@ -698,6 +706,13 @@ test.describe("Match Day - what is blocking a match or a court", () => {
       });
       expect(outside.checked, `${what}: anti-vacuity, boxes of the list measured`).toBeGreaterThan(2);
       expect(outside.out, `${what}: every part of the list is inside the panel and the screen`).toEqual([]);
+      // `clipped` above leaves out two kinds of overhang that the scan reports apart: a box that scrolls sideways, and one that ends
+      // in an ellipsis or a line clamp. Elsewhere in the panel either may be right. Inside a blocker list neither is: a long name
+      // WRAPS there, and a row that scrolled or ended in "..." would hide part of a name or a date from the person reading it.
+      // The same scan, restricted to the lists and everything in them.
+      const inLists = await overflowingIn(page, '[data-testid="md-focus"]', '[data-testid="md-blockers"], [data-testid="md-blockers"] *', "no focus panel");
+      expect(inLists.scrollable, `${what}: nothing in a blocker list scrolls sideways`).toEqual([]);
+      expect(inLists.truncatedByDesign, `${what}: nothing in a blocker list ends in an ellipsis or a line clamp`).toEqual([]);
       await expect(page.locator("body"), what).not.toContainText("Invalid Date");
     };
 
