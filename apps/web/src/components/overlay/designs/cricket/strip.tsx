@@ -42,11 +42,11 @@ export function chipTone(g: BallGlyph): ChipTone {
 }
 
 /** The run rates as the spec draws them: two decimals ("RRR 9.27", "CRR 7.40"). */
-const rate = (n: number): string => n.toFixed(2);
+export const rate = (n: number): string => n.toFixed(2);
 
 /** A dictionary template with each `{var}` drawn bold (mock v4: "NEED <b>34</b> FROM <b>22</b>"). The words stay the
  *  locale's; only the numbers are this file's. */
-function filled(template: string, vars: Record<string, number>): ReactNode[] {
+export function filled(template: string, vars: Record<string, number>): ReactNode[] {
   return template.split(/(\{\w+\})/).map((part, i) => {
     const name = /^\{(\w+)\}$/.exec(part)?.[1];
     return name !== undefined && name in vars ? <b key={i}>{vars[name]}</b> : part;
@@ -55,7 +55,7 @@ function filled(template: string, vars: Record<string, number>): ReactNode[] {
 
 /** "(16.2)" → "16.2": the engine's overs for a one-innings side. Anything else (a two-innings line "& 80/2", none) draws
  *  no pill rather than a guess. */
-function oversOf(sub: string | undefined): string | null {
+export function oversOf(sub: string | undefined): string | null {
   return /^\(([^()\s]+)\)$/.exec(sub ?? "")?.[1] ?? null;
 }
 

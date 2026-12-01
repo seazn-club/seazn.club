@@ -574,6 +574,271 @@
   color: #b7aede;
 }
 
+/* ---- the cards (T6b slice 1): left 48, bottom 192, each its own width (mock v4 `.card` at `scale: .8` × 1.5 = × 1.2;
+   the over card is v5 §5 L3, the four figures in two columns of two). D9: every card text is 30 px or more — the mock's
+   smaller kickers, labels and sub-lines (20–26 px) are drawn at 30 — and a FIT box shrinks to 75 % of its base at most. --- */
+.cx-card {
+  position: absolute;
+  left: 48px;
+  bottom: 192px;
+  z-index: 2;
+}
+.cx-card--over {
+  width: 1008px;
+}
+.cx-card--batter,
+.cx-card--innings {
+  width: 912px;
+}
+.cx-card--toss {
+  width: 1080px;
+}
+/* The entry rides the body, and its fill is `backwards` only: the fold-out's opacity (`.cx-phase-out`, on the shell) is
+   never held up by a `forwards` keyframe. */
+.cx-card-body {
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 7.2px solid #9ae600;
+  filter: drop-shadow(0 9.6px 16.8px rgba(0, 0, 0, 0.35));
+  transform-origin: 0 100%;
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.cx-ch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 16.8px 33.6px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.cx-card--over .cx-ch {
+  padding: 9.6px 28.8px;
+}
+.cx-hd {
+  flex: 1;
+  min-width: 0;
+}
+.cx-kick {
+  display: block;
+  margin-bottom: 4.8px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: calc(4.8em / 30);
+  color: #fb923c;
+}
+.cx-card-h {
+  margin: 0;
+  font-size: 57.6px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 57.6);
+}
+.cx-card-name {
+  font-size: calc(76.8px * var(--cx-fit, 1));
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 76.8);
+  text-transform: uppercase;
+}
+.cx-bigs {
+  flex: none;
+  white-space: nowrap;
+}
+.cx-bigs b {
+  font-size: 86.4px;
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-bigs span {
+  margin-left: 12px;
+  font-size: 43.2px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.cx-runsb {
+  flex: none;
+  white-space: nowrap;
+}
+.cx-runsb b {
+  font-size: 60px;
+  font-weight: 700;
+  color: #fb923c;
+}
+.cx-runsb span {
+  margin-left: 9.6px;
+  font-size: 31.2px;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 31.2);
+  color: #b7aede;
+}
+/* The over's chips: one per delivery, extras included; an over of many extras wraps to a second row rather than cutting
+   the oldest ball. The tone colours are the strip's (`.cx-chip--*`); only the size is the card's. */
+.cx-ochips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10.8px;
+  padding: 12px 24px;
+}
+.cx-ochips .cx-chip {
+  width: 57.6px;
+  height: 57.6px;
+  font-size: 33.6px;
+}
+.cx-ochips .cx-chip--dot {
+  font-size: 50.4px;
+}
+.cx-ochips .cx-chip--extra {
+  width: auto;
+  min-width: 57.6px;
+  padding: 0 14.4px;
+  border-radius: 28.8px;
+  font-size: 31.2px;
+}
+.cx-cells {
+  display: grid;
+}
+.cx-cells--grid {
+  grid-template-columns: 1fr 1fr;
+}
+.cx-cells--row {
+  display: flex;
+}
+.cx-cell {
+  min-width: 0;
+  padding: 9.6px 24px;
+  border-top: 1.2px solid #3a2a6e;
+  border-right: 1.2px solid #3a2a6e;
+  animation: cx-cell-in 0.35s ease-out backwards;
+  animation-delay: calc(var(--cx-i, 0) * 70ms + 120ms);
+}
+.cx-cells--grid .cx-cell:nth-child(2n),
+.cx-cell:last-child {
+  border-right: 0;
+}
+.cx-cells--row .cx-cell {
+  flex: 1 1 0;
+  padding: 16.8px 24px;
+}
+.cx-cells--row .cx-cell[data-cell="strikeRate"] {
+  flex-grow: 1.25;
+}
+.cx-cells--row .cx-cell[data-cell="partnership"] {
+  flex-grow: 1.5;
+}
+.cx-cell-l {
+  font-size: calc(30px * var(--cx-fit, 1));
+  font-weight: 600;
+  letter-spacing: calc(2.4em / 30);
+  color: #b7aede;
+}
+.cx-cell-v {
+  margin-top: 2.4px;
+  font-size: calc(33.6px * var(--cx-fit, 1));
+  line-height: 1.15;
+  font-weight: 700;
+}
+.cx-cells--row .cx-cell-v {
+  margin-top: 4.8px;
+  font-size: calc(52.8px * var(--cx-fit, 1));
+}
+.cx-cell-v b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-cell-s {
+  margin-top: 2.4px;
+  font-size: calc(30px * var(--cx-fit, 1));
+  line-height: 1.15;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* SCORE's sub-line: the team in a FIT box beside a fixed "· 17.0 OV", so the overs stay when the name is cut. */
+.cx-cell-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 2.4px;
+}
+.cx-cell-row > .cx-cell-s {
+  margin-top: 0;
+}
+.cx-cell-team {
+  flex: 0 1 auto;
+}
+.cx-cell-ov {
+  flex: none;
+  white-space: nowrap;
+}
+.cx-cell-team + .cx-cell-ov::before {
+  content: "·";
+  margin-right: 10px;
+  color: #fb923c;
+}
+/* The innings card's target line: only built where the engine states one. */
+.cx-target {
+  padding: 12px 33.6px;
+  border-top: 1.2px solid #3a2a6e;
+  font-size: 45.6px;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 45.6);
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.cx-target b {
+  font-weight: 700;
+  color: #9ae600;
+}
+.cx-ch--toss {
+  justify-content: flex-start;
+  gap: 31.2px;
+  padding: 19.2px 33.6px;
+}
+.cx-coin {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 124.8px;
+  height: 124.8px;
+  border-radius: 50%;
+  border: 7.2px solid #f5d48a;
+  box-shadow: inset 0 0 0 3.6px rgba(21, 11, 54, 0.4);
+  font-size: 76.8px;
+  font-weight: 800;
+  color: #150b36;
+  background: radial-gradient(circle at 35% 30%, #ffe9a8, #e6b422 62%, #b8860b);
+  animation: cx-coin-flip 1s cubic-bezier(0.3, 0.5, 0.4, 1) backwards;
+}
+.cx-toss-line {
+  margin: 0;
+  font-size: 55.2px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: calc(3.6em / 55.2);
+  text-transform: uppercase;
+  color: #9ae600;
+}
+/* The match tag (R9): top-left 48 / 36, content-sized up to 1320; one FIT line, so a long pair of names shrinks to 75 %
+   and then ends in an ellipsis rather than pushing the box. */
+.cx-tag {
+  position: absolute;
+  left: 48px;
+  top: 36px;
+  z-index: 5;
+  max-width: 1320px;
+  padding: 6px 16.8px;
+  background: rgba(21, 11, 54, 0.9);
+  border-left: 7.2px solid #fb923c;
+  animation: cx-tag-in 0.4s ease-out backwards;
+}
+.cx-tag-text {
+  font-size: calc(30px * var(--cx-fit, 1));
+  line-height: 33.6px;
+  font-weight: 700;
+  letter-spacing: calc(2.4em / 30);
+}
+
 /* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
    its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
    the out line in) — with no motion on the way (T6a review I7: `animation: none` froze it at REST, stumps upright). The
@@ -610,3 +875,7 @@
 @keyframes cx-bailLeft { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 12.857% { transform: translate(-90px, -195px) rotate(-250deg); animation-timing-function: ease-out; } 19.286% { transform: translate(-165px, 60px) rotate(-520deg); } 100% { transform: translate(-165px, 60px) rotate(-520deg); } }
 @keyframes cx-bailRight { 0% { transform: none; } 6.429% { transform: none; animation-timing-function: ease-out; } 12.857% { transform: translate(165px, -210px) rotate(300deg); animation-timing-function: ease-out; } 19.286% { transform: translate(345px, 30px) rotate(640deg); } 100% { transform: translate(345px, 30px) rotate(640deg); } }
 @keyframes cx-outIn { 0% { transform: translateX(1050px); } 14.286% { transform: translateX(1050px); animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); } 21.429% { transform: none; } 100% { transform: none; } }
+@keyframes cx-card-in { from { opacity: 0; transform: translateY(40px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes cx-cell-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes cx-tag-in { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+@keyframes cx-coin-flip { from { transform: rotateX(0); } to { transform: rotateX(1440deg); } }

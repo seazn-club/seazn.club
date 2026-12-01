@@ -1,7 +1,7 @@
 // Per-sport overlay T6a — CRICKET_DESIGN, "Broadcast strip" (spec §6.3; mock v4 option A): the strip, the FOUR / SIX /
-// WICKET moments and the always-on title lockup. T6b adds the over, batter and innings cards, the scenes and the sponsor
-// looks to this module, then switches cricket to it in `designs/index.ts` (Sequencing 8) — until then nothing hands it
-// out, and every sport keeps the legacy bug (R65).
+// WICKET moments and the always-on title lockup. T6b slice 1 adds the over, batter, innings and toss cards and the match
+// tag; the scenes and the sponsor looks follow, then cricket is switched to this design in `designs/index.ts`
+// (Sequencing 8) — until then nothing hands it out, and every sport keeps the legacy bug (R65).
 //
 // R14 / R25: the core draws the one Seazn mark (its watermark); this design draws no "SEAZN LIVE", no badge and no match
 // timer, so `frame.matchElapsed` is not read here.
@@ -14,9 +14,14 @@ import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import type { CanvasBox } from "../../canvas-geometry";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
+import { CricketBatterCard } from "./batter-card";
 import { Fit } from "./fit";
+import { CricketInningsCard } from "./innings-card";
+import { CricketMatchTag } from "./match-tag";
 import { CricketMoment } from "./moments";
+import { CricketOverCard } from "./over-card";
 import { CricketStrip } from "./strip";
+import { CricketTossCard } from "./toss-card";
 import "./cricket.css";
 
 const CANVAS_W = 1920;
@@ -47,6 +52,12 @@ function CricketDesign({ frame }: { frame: OverlayFrame }): ReactNode {
   return (
     <div data-testid="cricket-design" className={`cx${frame.reducedMotion ? " cx-frozen" : ""}`}>
       <CricketMoment frame={frame} />
+      {/* The cards: each draws ONLY for its own on-air kind, from the cricket face, all pinned left 48 / bottom 192. */}
+      <CricketOverCard frame={frame} />
+      <CricketBatterCard frame={frame} />
+      <CricketInningsCard frame={frame} />
+      <CricketTossCard frame={frame} />
+      <CricketMatchTag frame={frame} />
       <CricketStrip frame={frame} />
       {/* R10 + §6.5: the title lockup is ALWAYS on — under a match card, beside a break card, through a moment. Draws only:
           not an airing, no proof-of-play line (spec §9 Q1). */}

@@ -229,6 +229,36 @@ describe("R62 — the cricket design (T6a: strip, moments, title lockup)", () =>
       const summary = { ...(chase.live.summary as object), detail: { ...detail, targetSource: source } };
       out.set(`chasing, ${source} target`, draw({ ...chase, live: { ...chase.live, summary: summary as never } }));
     }
+
+    // T6b slice 1 — the cards, each the one its REAL producer raises on a real ledger, in `locale`'s words: the over card
+    // (chasing: TO WIN and RRR; batting first: RUN RATE; one run: RUN; and the DLS / Revised markers), the batter card,
+    // the innings card, the toss card, and the match tag that rides with the over and the innings cards.
+    const c = await import("@/components/overlay/designs/cricket/__tests__/_card-frames");
+    const slateMeta = GALLERY_SLATE_META;
+    const tagged = (frame: Parameters<typeof draw>[0]) => ({ ...frame, matchTag: { text: "", visible: true } });
+    const single = new f.CricketLedger(f.T4);
+    for (const bat of [1, 0, 0, 0, 0, 0]) single.ball({ bat });
+    const arrived = c.arrival().l;
+    arrived.ball({ bat: 4, boundary: 4 });
+    const cards = {
+      "over card, chasing": c.overOn(c.chaseOver(), { msg, slateMeta }),
+      "over card, batting first": c.overOn(c.firstOver(), { msg, slateMeta }),
+      "over card, one run": c.overOn(single, { msg, slateMeta }),
+      "batter card": c.batterOn(arrived, { msg, slateMeta }),
+      "innings card": c.inningsOn(c.breakLedger(), { msg, slateMeta }),
+      "toss card": c.tossOn(new f.CricketLedger(f.T4), { msg, slateMeta }),
+    };
+    for (const [name, frame] of Object.entries(cards)) {
+      for (const phase of ["in", "hold", "out"] as const) out.set(`${name} ${phase}`, draw(tagged({ ...frame, phase })));
+    }
+    const revised = c.overOn(c.chaseOver(), { msg });
+    const revisedDetail = (revised.live.summary as { detail: Record<string, unknown> }).detail;
+    for (const source of ["dls", "manual"]) {
+      const summary = { ...(revised.live.summary as object), detail: { ...revisedDetail, targetSource: source } };
+      const face = { ...revised.faces.cricket!, summary: summary as never };
+      out.set(`over card, chasing, ${source} target`, draw({ ...revised, faces: { ...revised.faces, cricket: face } }));
+    }
+    out.set("over card, long names", draw(tagged(c.overOn(c.chaseOver(), { msg, slateMeta, names: f.STRESS_NAMES, sides: f.STRESS_SIDES }))));
     return out;
   }
 
@@ -236,12 +266,17 @@ describe("R62 — the cricket design (T6a: strip, moments, title lockup)", () =>
     const f = await import("@/components/overlay/designs/cricket/__tests__/_cricket-frame");
     const { initialSurname } = await import("@/components/overlay/designs/cricket/names");
     const people = [...new Set([...Object.values(f.NAMES), ...Object.values(f.STRESS_NAMES)])];
-    const names = [
+    // The match tag draws the slate label and both side names UPPER-CASED (T6b slice 1), so each declared name is lifted
+    // in both its cases: data the gallery declares is no dictionary value in either.
+    const declared = [
       ...people,
       ...people.map(initialSurname),
       ...[...f.SIDES, ...f.STRESS_SIDES].map((s) => s.name),
       ...GALLERY_SPONSOR_CARDS.map((c) => c.name),
-    ].sort((a, b) => b.length - a.length);
+      GALLERY_SLATE_META.competition,
+      GALLERY_SLATE_META.stage,
+    ];
+    const names = [...declared, ...declared.map((n) => n.toUpperCase())].sort((a, b) => b.length - a.length);
     const forbidden = forbiddenIn(locale, en);
     const longest = Math.max(...[...forbidden].map((run) => run.split(" ").length));
     const states = await cricketStates(locale);

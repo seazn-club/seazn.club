@@ -41,6 +41,7 @@ import {
   msgOf,
 } from "./_cricket-frame";
 import { attrOf, byTestId, classesOf, oneByTestId, textOf } from "./_markup";
+import { arrival, batterOn, breakLedger, chaseOver, firstOver, inningsOn, overOn, tossOn } from "./_card-frames";
 
 // The real core resolves a sport's design through `designFor`. Cricket is not in the table until T6b's switch
 // (Sequencing 8), so this file alone routes cricket to CRICKET_DESIGN — the seam proof that the design draws inside the
@@ -538,11 +539,21 @@ describe("FIT — every name in a fixed box", () => {
     const base = cricketFrame(l, { names: STRESS_NAMES, sides: STRESS_SIDES, over: { titleSponsor: card } });
     const wicket = l.ball({ out: true });
     const after = cricketFrame(l);
-    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } })].join("");
+    // T6b slice 1: the cards' and the match tag's FIT boxes are read off their own renders too (stress names, the tag shown).
+    const slateMeta = { competition: "Summer T20 Cup", stage: "Semi-final" };
+    const tagged = (f: OverlayFrame): OverlayFrame => ({ ...f, matchTag: { text: "", visible: true } });
+    const stress = { names: STRESS_NAMES, sides: STRESS_SIDES, slateMeta };
+    const cards = [
+      draw(tagged(overOn(chaseOver(), stress))),
+      draw(batterOn((() => { const b = arrival().l; b.ball({ bat: 4, boundary: 4 }); return b; })(), stress)),
+      draw(inningsOn(breakLedger(), stress)),
+    ].join("");
+    const html = [draw(base), draw({ ...after, onAir: { kind: "moment", moment: momentsAt(after, wicket)[0]! } }), cards].join("");
     const fitted = new Map<string, string>();
     for (const m of html.matchAll(/<span class="cx-fit ([^"]+)"([^>]*)>/g)) {
       const target = /data-fit-target="([^"]+)"/.exec(m[2]!)?.[1];
-      const cls = m[1]!.trim();
+      // A FIT box that carries a second class (the score cell's team: `cx-cell-s cx-cell-team`) is the first one's rule.
+      const cls = m[1]!.trim().split(/\s+/)[0]!;
       fitted.set(target === undefined ? `.${cls}` : `.${cls} ${target}`, cls);
     }
     // T6a review I6: the plate's total row is a CONTAINER fit — the box is the row, and each part it holds (the team chip,
@@ -555,7 +566,7 @@ describe("FIT — every name in a fixed box", () => {
     containers.set(".cx-total", parts.map((c) => `.${c.find((x) => x.startsWith("cx-"))!}`));
     fitted.delete(".cx-total");
     expect([...fitted.keys()].sort()).toEqual(
-      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line"].sort(),
+      [".cx-lockup .ovl-lockup-name", ".cx-nm", ".cx-note-text", ".cx-out-how", ".cx-out-line", ".cx-card-name", ".cx-cell-l", ".cx-cell-s", ".cx-cell-v", ".cx-tag-text"].sort(),
     );
     for (const [box, children] of containers) {
       expect(children, `${box}: its parts`).toEqual([".cx-team", ".cx-score", ".cx-overs"]);
@@ -584,7 +595,7 @@ describe("FIT — every name in a fixed box", () => {
     checked++;
     console.log(`[T6b t1] fitted selectors checked: ${checked}`);
     expect(checked).toBe(fitted.size + 1);
-    expect(fitted.size, "five text fits and the plate's three parts").toBe(8);
+    expect(fitted.size, "ten text fits (five the strip's and the moments', five the cards') and the plate's three parts").toBe(13);
   });
 
   it("every stress string in a fixed box is drawn through FIT (counted)", () => {
@@ -851,7 +862,7 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
     const keys = [...new Set([...src.matchAll(/"(overlay\.[A-Za-z0-9_.]+)"/g)].map((m) => m[1]!))].sort();
     // Pinned: a key that leaves the source (a literal replaced its `msg` call) must not silently leave this list too.
     // A card that adds keys raises it in the same commit.
-    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(24);
+    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(38);
     const probe: Record<string, string> = { ...EN };
     keys.forEach((k, i) => {
       expect(EN[k], `${k} exists in en`).toBeDefined();
@@ -896,6 +907,21 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
     }
     const face = chasing.faces.cricket!;
     html.push(draw({ ...chasing, faces: { ...chasing.faces, cricket: { ...face, cricketLive: { ...face.cricketLive!, ballsLeft: null } } } }));
+    // T6b slice 1, the cards: the over card chasing (TO WIN, RRR, BOWLER, SCORE, P'SHIP, OVER n, RUNS), batting first (RUN
+    // RATE), an over of exactly one run (RUN); the batter card (AT THE CREASE, FOURS, SIXES, STRIKE RATE); the innings card
+    // (INNINGS BREAK, its target); the toss card (TOSS).
+    const single = new CricketLedger(T4);
+    for (const bat of [1, 0, 0, 0, 0, 0]) single.ball({ bat });
+    const arrived = arrival().l;
+    arrived.ball({ bat: 4, boundary: 4 });
+    html.push(
+      draw(overOn(chaseOver(), { msg })),
+      draw(overOn(firstOver(), { msg })),
+      draw(overOn(single, { msg })),
+      draw(batterOn(arrived, { msg })),
+      draw(inningsOn(breakLedger(), { msg })),
+      draw(tossOn(new CricketLedger(T4), { msg })),
+    );
     const all = html.join("");
     const missing = keys.filter((k, i) => !all.includes(`PRB${i}X`));
     console.log(`[T6b t2] keys the design reads: ${keys.length}, drawn as probes: ${keys.length - missing.length}`);

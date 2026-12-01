@@ -72,6 +72,8 @@ export interface CricketFrameOpts {
   masked?: ReadonlySet<string>;
   sides?: typeof SIDES;
   msg?: OverlayMsg;
+  /** The slate's competition / stage (the match tag's label): the page passes it into the model, which carries it. */
+  slateMeta?: { competition?: string; stage?: string };
   over?: Partial<OverlayFrame>;
 }
 
@@ -111,6 +113,7 @@ export function cricketFrame(l: CricketLedger, opts: CricketFrameOpts = {}): Ove
     clockLabel: null,
     msg,
     decidedTemplates: decidedOutcomeTemplates(msg),
+    ...(opts.slateMeta === undefined ? {} : { slateMeta: opts.slateMeta }),
   });
   return frameOf({ sportKey: "cricket", live, model, msg, faces: { plan: null, cricket: live }, ...opts.over });
 }
