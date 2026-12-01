@@ -18,33 +18,89 @@ export function fitScale(client: number, scroll: number): number {
   return Math.max(FIT_FLOOR, client / scroll);
 }
 
-/** The most layouts one fit reads (T6a review I3): the first at full size, then one after each scale it applies. */
-export const FIT_PASSES = 4;
+/** The most layouts one fit reads: the first at full size, then one after each scale it tries. A line that scales with its font
+ *  settles in two or three; the rest is the bisect below, which a staircase of widths can need all of. */
+export const FIT_PASSES = 14;
+
+/** How close to the largest scale that fits `fitTo` closes in, as a share of the normal size. 0.0005 is under a pixel of a
+ *  1440 px line (the widest here), so a name is never drawn visibly smaller than the box needs. */
+export const FIT_TOLERANCE = 0.0005;
+
+/** What `fitTo` stops for besides `FIT_TOLERANCE`: a bracket whose two ends differ by no more than this many px of text width has
+ *  no pixel left to find (the browser's `scrollWidth` is a whole number). `Fit`'s `exact` reads fractions and asks for less. */
+export const FIT_RESOLUTION_PX = 1;
+export const FIT_RESOLUTION_EXACT_PX = 0.25;
 
 /**
- * T6a review I3: the scale that fits, RE-MEASURED after each scale it applies. One ratio assumes the whole line scales
- * with the font; rounding and any part that does not (a border, a glyph's side bearing) leave it a pixel over, and the
- * ellipsis then cut a line that still had room to shrink — the es chase note lost its Revised marker at 0.934. Each pass
- * scales by what is still over, never below `FIT_FLOOR`, and stops when the line fits; at most `FIT_PASSES` layouts.
- * `measureAt(scale)` lays the text out at `scale` and answers its box's client and scroll widths.
+ * The largest scale at which the text fits its box, found by READING layouts, never by trusting a formula.
+ *
+ * Why a search and not a ratio (T6a review I3, then T6b slice 4): a line's width is a straight line in the font size only where
+ * glyph advances are fractional (macOS). Where each advance is a WHOLE pixel (Linux Chromium: the advance of "I" is 5 px from 20
+ * to 23.5 px of font size, then 6) the width is a staircase — steps of up to 10 px, and now and then a width that falls as the
+ * font grows. A ratio then lands on the plateau above the line (1441 in 1440, the last letter cut), a secant creeps down that
+ * plateau a pixel per layout, and the last scale computed was returned without ever being laid out; or the first scale that
+ * fits is a step under the largest one, and the sponsor banner stops short of its cap.
+ *
+ * `measureAt(scale)` lays the text out at `scale` and answers its box's client and scroll widths. This keeps the largest scale
+ * READ as fitting and the smallest READ as overflowing, and answers a scale that was read as fitting (or the floor, where the
+ * ellipsis takes over); it never answers one it has not laid out. Before anything fits it guesses with a secant through the last
+ * two layouts (exact for a line that is part scaling text, part fixed — the es chase note, review I3; the ratio where they read
+ * the same, a plateau). Once a scale fits it interpolates between the two ends of the bracket, aimed half a `resolution` past the box, and bisects
+ * whenever a guess has not halved the bracket. It stops when the bracket is `FIT_TOLERANCE` wide, when its ends' text widths are
+ * within `resolution` px of each other, or when the text that fits is less than `resolution` px short of the box (nothing larger can add
+ * more than that). Nothing is assumed of the widths between two layouts except that what was read as fitting fits. `passes` is the
+ * most layouts it reads (`FIT_PASSES`; no width met so far needs more than 12); when they run out it answers the best scale READ
+ * as fitting, or the floor.
  */
-export function fitTo(measureAt: (scale: number) => { client: number; scroll: number }): number {
-  let { client, scroll } = measureAt(1);
-  if (fitScale(client, scroll) === 1) return 1;
-  let prev = { scale: 1, scroll };
-  let scale = fitScale(client, scroll);
-  for (let pass = 1; pass < FIT_PASSES; pass++) {
-    ({ client, scroll } = measureAt(scale));
-    if (scroll <= client || scale === FIT_FLOOR) return scale;
-    // A secant step through the last two layouts, aimed half a pixel inside the box (`scrollWidth` rounds up): exact for
-    // a line that is part scaling text, part fixed, where the ratio alone only creeps toward it.
-    const slope = (prev.scroll - scroll) / (prev.scale - scale);
-    const ratio = scale * (client / scroll);
-    const secant = slope > 0 ? scale - (scroll - (client - 0.5)) / slope : ratio;
-    prev = { scale, scroll };
-    scale = Math.max(FIT_FLOOR, Math.min(secant, ratio));
+export function fitTo(
+  measureAt: (scale: number) => { client: number; scroll: number },
+  resolution: number = FIT_RESOLUTION_PX,
+  passes: number = FIT_PASSES,
+): number {
+  const first = measureAt(1);
+  let scale = fitScale(first.client, first.scroll);
+  if (scale === 1) return 1;
+  let fits: { scale: number; scroll: number } | null = null; // the largest scale a layout showed fitting
+  let over = { scale: 1, scroll: first.scroll, client: first.client }; // the smallest a layout showed overflowing (1 did)
+  let last = { scale: 1, scroll: first.scroll };
+  let bisecting = false;
+  for (let layouts = 2; layouts <= passes; layouts++) {
+    const { client, scroll } = measureAt(scale);
+    const spanBefore = fits === null ? Number.POSITIVE_INFINITY : over.scale - fits.scale;
+    if (scroll <= client) {
+      if (fits === null || scale > fits.scale) fits = { scale, scroll };
+    } else if (scale <= FIT_FLOOR) {
+      return FIT_FLOOR; // over at the floor: the ellipsis cuts the rest
+    } else {
+      if (scale < over.scale) over = { scale, scroll, client };
+    }
+    if (fits !== null) {
+      const bracket = over.scale - fits.scale;
+      // Closed: the scales are `FIT_TOLERANCE` apart, or the text widths at the two ends are within a pixel of each other, or the
+      // text that fits already sits within a pixel of the box — nothing larger can add more than that.
+      if (bracket <= FIT_TOLERANCE || over.scroll - fits.scroll <= resolution || over.client - fits.scroll < resolution) return fits.scale;
+      // A guess that did not halve a bracket whose two ends are both read has not earned another: bisect from here on.
+      if (bracket > spanBefore / 2) bisecting = true;
+    }
+    let guess: number;
+    if (fits === null) {
+      // Descent: aimed half a pixel inside the box (`scrollWidth` rounds up); the ratio when the last two layouts read the same.
+      const slope = (last.scroll - scroll) / (last.scale - scale);
+      guess = slope > 0 ? scale - (scroll - (client - 0.5)) / slope : scale * (client / scroll);
+      guess = Math.max(FIT_FLOOR, guess);
+    } else {
+      // Ascent: the bracket's ends, interpolated to half a resolution past the box (the capacity is the overflow's own `client`:
+      // a box that grows with its text reads its text as its client whenever the text fits).
+      const t = (over.client + resolution / 2 - fits.scroll) / (over.scroll - fits.scroll);
+      guess = fits.scale + Math.min(Math.max(t, 0), 1) * (over.scale - fits.scale);
+      guess = Math.min(Math.max(guess, fits.scale + FIT_TOLERANCE), over.scale - FIT_TOLERANCE);
+    }
+    last = { scale, scroll };
+    const low = fits === null ? FIT_FLOOR : fits.scale;
+    const usable = (fits === null ? guess >= low : guess > low) && guess < over.scale;
+    scale = bisecting || !usable ? (low + over.scale) / 2 : guess;
   }
-  return scale;
+  return fits === null ? FIT_FLOOR : fits.scale;
 }
 
 /**
@@ -92,7 +148,7 @@ export function Fit({
           const range = document.createRange();
           range.selectNodeContents(box);
           return { client: box.getBoundingClientRect().width, scroll: range.getBoundingClientRect().width };
-        }),
+        }, exact ? FIT_RESOLUTION_EXACT_PX : FIT_RESOLUTION_PX),
       );
       fittedAt = el.clientWidth;
     };

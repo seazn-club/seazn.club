@@ -22,13 +22,18 @@
   box-sizing: border-box;
 }
 
-/* FIT (Batch 3): one line; `fit.tsx` scales the font through `--cx-fit` down to 75 %, then the ellipsis cuts. */
+/* FIT (Batch 3): one line; `fit.tsx` scales the font through `--cx-fit` down to 75 %, then the ellipsis cuts.
+   `geometricPrecision` (T6b slice 4): Linux Chromium hints each glyph to a WHOLE-pixel advance, so a line's width is a staircase in
+   the font size (steps of up to 10 px, measured on CI) and a sponsor banner that grows with its name stops up to 6 px short of its
+   cap; this asks for the fractional advances macOS draws, which the whole design was laid out on (Blink honours it on Linux).
+   `fit.tsx` finds the largest scale that fits either way — a host that ignores this still gets a name that fits. */
 .cx-fit {
   display: block;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  text-rendering: geometricPrecision;
 }
 
 /* ---- the strip ---------------------------------------------------------------------------------------------------- */
