@@ -333,7 +333,7 @@ describe.runIf(HAS_DB)("swiss Pair next — a two-sided walkover is a board, not
 // to an opponent not appearing in time, shall not receive the pairing-allocated
 // bye." The two-sided award's winner joins the bye-ELIGIBILITY set only.
 describe.runIf(HAS_DB)("swiss Pair next — a walkover winner is not eligible for a later bye", () => {
-  it("5 players, fold: the round-3 bye goes to S2, never to S4 (won by walkover, so barred); S4 scores a point, no more", async () => {
+  it("5 players, fold: round 3 pairs S1 v S4 and S3 v S5 with the bye to S2, the lowest score; the engine is told S4 (won by walkover) is bye-ineligible", async () => {
     const rig = await pairedRoundOne({}, 5);
     const [S1, S2, S4] = ["S1", "S2", "S4"].map(rig.id) as [string, string, string];
 

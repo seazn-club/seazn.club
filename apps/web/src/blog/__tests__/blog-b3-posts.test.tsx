@@ -102,7 +102,8 @@ describe("how-swiss-pairing-works: what the pairing counts", () => {
     expect(text.length, "the post rendered (zero would prove nothing)").toBeGreaterThan(500);
     expect(text, "a float COUNT the pairing no longer reads").not.toMatch(/floated least|least[- ]floated|fewest earlier floats|floated before|moved down least often|moved down fewest|least often/i);
     expect(text, "the previous round").toMatch(/avoids a player who moved down in the previous round/);
-    expect(text, "the round before it").toMatch(/one who moved down two rounds before/);
+    expect(text, "the player moved down is not seated against one who moved up last round").toMatch(/against one who moved up in the previous round/);
+    expect(text, "the round before it gets the same two checks").toMatch(/the same two checks for the round before that/);
     expect(text, "a bye is a move down").toMatch(/A bye counts as moving down, and so does a win without playing/);
     expect(text, "an old float counts for nothing").toMatch(/three or more rounds back counts for nothing/);
     expect(text, "the top-down rule is still stated").toMatch(/the group above is settled first/);
