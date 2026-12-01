@@ -173,3 +173,99 @@ describe("R62 — no English dictionary word on a non-English overlay", () => {
     120_000,
   );
 });
+
+// Per-sport overlay T6a (R62, plan Step 5b): the CRICKET design's strip, moments and title lockup, every state × every
+// non-English locale. Cricket is not in the design table until T6b, so the gallery above cannot reach it; this block
+// renders `CRICKET_DESIGN.Component` itself, over frames a REAL ledger produced through the loader's own steps, in the
+// locale's own words (the page's `msg`; the moment rule run in that locale). Same tokenizer, same forbidden runs, the
+// fixture's made-up names lifted (as the gallery's are), count reported, 0 checked = fail.
+describe("R62 — the cricket design (T6a: strip, moments, title lockup)", () => {
+  const en = dictOf("en");
+  const others = LOCALES.filter((l) => l !== "en");
+
+  /** Every state T6a draws, in `locale`'s words. */
+  async function cricketStates(locale: string): Promise<Map<string, string>> {
+    const { CRICKET_DESIGN } = await import("@/components/overlay/designs/cricket/cricket-design");
+    const f = await import("@/components/overlay/designs/cricket/__tests__/_cricket-frame");
+    const msg = f.msgOf(locale);
+    const draw = (frame: Parameters<typeof CRICKET_DESIGN.Component>[0]["frame"]) =>
+      renderToStaticMarkup(<CRICKET_DESIGN.Component frame={frame} />);
+    const out = new Map<string, string>();
+
+    const l = new f.CricketLedger(f.T4);
+    l.ball({ bat: 1 });
+    l.ball({ wide: true });
+    const four = l.ball({ bat: 4, boundary: 4 });
+    const six = l.ball({ bat: 6, boundary: 6 });
+    const wicket = l.ball({ out: true });
+    const first = f.cricketFrame(l, { msg });
+    out.set("steady, batting first", draw(first));
+    for (const [name, seq] of [["four", four], ["six", six], ["wicket", wicket]] as const) {
+      for (const moment of f.momentsAt(first, seq)) {
+        for (const phase of ["in", "hold", "out"] as const) {
+          out.set(`${name} ${moment.kind} ${phase}`, draw({ ...first, onAir: { kind: "moment", moment }, phase }));
+        }
+      }
+    }
+    const title = GALLERY_SPONSOR_CARDS.find((c) => c.tier === "title") ?? GALLERY_SPONSOR_CARDS[0]!;
+    out.set("title lockup", draw({ ...first, titleSponsor: title }));
+    out.set("title lockup under a match card", draw({ ...first, titleSponsor: title, scene: { scene: "reconnecting", card: "reconnecting" } }));
+    out.set("reduced motion", draw({ ...first, reducedMotion: true, onAir: { kind: "moment", moment: f.momentsAt(first, four)[0]! } }));
+    out.set("long names", draw(f.cricketFrame(l, { msg, names: f.STRESS_NAMES, sides: f.STRESS_SIDES })));
+
+    const zero = new f.CricketLedger(f.T4);
+    zero.dots(6);
+    out.set("0 chips", draw(f.cricketFrame(zero, { msg })));
+    for (let i = 0; i < 6; i++) zero.ball({ wide: true });
+    zero.dots(5);
+    out.set("11 chips", draw(f.cricketFrame(zero, { msg })));
+
+    l.closeInnings();
+    l.ball({ bat: 2 });
+    const chase = f.cricketFrame(l, { msg });
+    out.set("steady, chasing", draw(chase));
+    const detail = (chase.live.summary as { detail: Record<string, unknown> }).detail;
+    for (const source of ["dls", "manual"]) {
+      const summary = { ...(chase.live.summary as object), detail: { ...detail, targetSource: source } };
+      out.set(`chasing, ${source} target`, draw({ ...chase, live: { ...chase.live, summary: summary as never } }));
+    }
+    return out;
+  }
+
+  it.each(others)("%s: every cricket state draws none (count reported)", async (locale) => {
+    const f = await import("@/components/overlay/designs/cricket/__tests__/_cricket-frame");
+    const { initialSurname } = await import("@/components/overlay/designs/cricket/names");
+    const people = [...new Set([...Object.values(f.NAMES), ...Object.values(f.STRESS_NAMES)])];
+    const names = [
+      ...people,
+      ...people.map(initialSurname),
+      ...[...f.SIDES, ...f.STRESS_SIDES].map((s) => s.name),
+      ...GALLERY_SPONSOR_CARDS.map((c) => c.name),
+    ].sort((a, b) => b.length - a.length);
+    const forbidden = forbiddenIn(locale, en);
+    const longest = Math.max(...[...forbidden].map((run) => run.split(" ").length));
+    const states = await cricketStates(locale);
+    let texts = 0;
+    const hits: string[] = [];
+    for (const [state, html] of states) {
+      for (const raw of textsOf(html)) {
+        let text = raw;
+        for (const name of names) text = text.split(name).join(" ");
+        const words = wordsOf(text);
+        texts++;
+        for (let i = 0; i < words.length; i++) {
+          for (let j = i + 1; j <= Math.min(words.length, i + longest); j++) {
+            const run = words.slice(i, j).join(" ");
+            if (forbidden.has(run)) hits.push(`${state}: "${run}" in "${raw.slice(0, 80)}"`);
+          }
+        }
+      }
+    }
+    const line = `[R62 cricket] ${locale}: states ${states.size}, texts ${texts}, English runs watched ${forbidden.size}, hits ${hits.length}`;
+    if (process.env.R62_COUNTS_FILE) appendFileSync(process.env.R62_COUNTS_FILE, `${line}\n`);
+    expect(states.size, "anti-vacuity: states rendered").toBeGreaterThan(0);
+    expect(texts, "anti-vacuity: texts scanned").toBeGreaterThan(0);
+    const unique = [...new Set(hits)];
+    expect(unique.length, `${line}\n${unique.slice(0, 40).join("\n")}`).toBe(0);
+  });
+});

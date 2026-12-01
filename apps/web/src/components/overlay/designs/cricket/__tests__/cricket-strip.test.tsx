@@ -429,7 +429,8 @@ describe("moments — FOUR, SIX, WICKET", () => {
       expect(textOf(oneByTestId(out, "cricket-out-tag"))).toBe(EN["overlay.moment.out"]);
       checked++;
     }
-    for (const moment of [...moments.four, ...moments.six]) {
+    // A FOUR or SIX that carries a line (the rule writes the batter's name when the ledger names one) still draws none.
+    for (const moment of [...moments.four, ...moments.six].map((m) => ({ ...m, line: "PROBE-LINE" }))) {
       expect(byTestId(draw({ ...frame, onAir: { kind: "moment", moment } }), "cricket-out"), moment.kind).toEqual([]);
       checked++;
     }
@@ -444,6 +445,7 @@ describe("moments — FOUR, SIX, WICKET", () => {
         const banner = oneByTestId(draw({ ...frame, onAir: { kind: "moment", moment }, phase }), "cricket-moment");
         expect(classesOf(banner), `${moment.kind} ${phase}`).toContain(`cx-phase-${phase}`);
         expect(attrOf(banner, "data-beat"), moment.kind).toBe(String(i + 1));
+        expect(banner.includes('class="cx-fx"'), `${moment.kind}: the effect plays on the first beat only`).toBe(i === 0);
         checked++;
       });
     }
