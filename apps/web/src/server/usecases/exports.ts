@@ -28,6 +28,8 @@ import {
 import { isLevelTable, roundRole, type StandingsRow } from "@seazn/engine/competition";
 import { roundRoleLabel } from "@/lib/round-role-label";
 import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
+import { resetPosterRows } from "@/lib/reset-row";
+import { withoutVoidLines } from "@/lib/bye-line";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { hasFeature, requireFeature } from "@/lib/entitlements";
@@ -297,7 +299,9 @@ async function exportFixtures(
     left join match_states m on m.fixture_id = f.id
     where f.division_id = ${divisionId}
     order by s.seq, f.round_no, f.seq_in_round`;
-  return rows.map((r) => ({
+  // A stored VOID line (`isStoredVoidLine`: a double elimination's reset that is not owed, or a draw-dead line) is a match nobody plays, so no printed list of
+  // matches carries it - the timetable, the match sheets and the competition timetable all read through here (truth run 2026-12-02). The ONE shared filter.
+  return withoutVoidLines(rows).map((r) => ({
     ...r,
     court_name: r.court_id !== null ? (courtNames.get(r.court_id) ?? r.court_id) : null,
   }));
@@ -675,11 +679,14 @@ export async function buildDivisionDocModel(
             home_entrant_id: string | null; away_entrant_id: string | null;
             home_slot_label: SlotLabel | null; away_slot_label: SlotLabel | null;
             outcome: unknown; headline: string | null;
+            // W6 app PR B Task 11: the double-elimination reset is told by its key and read by its stored shape (`resetPosterRows`).
+            ext_key: string | null; status: string;
           }[]
         >`
           select f.id, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id,
                  f.home_slot_label, f.away_slot_label,
-                 f.outcome, ms.summary->>'headline' as headline
+                 f.outcome, ms.summary->>'headline' as headline,
+                 f.ext_key, f.status
           from fixtures f
           left join match_states ms on ms.fixture_id = f.id
           where f.stage_id = ${stage.id}
@@ -690,7 +697,10 @@ export async function buildDivisionDocModel(
         const names = await tx<{ id: string; display_name: string }[]>`
           select id, display_name from entrants where division_id = ${divisionId}`;
         const nameById = new Map(names.map((n) => [n.id, n.display_name]));
-        const exportFixtures = fixtures.map((f) => {
+        // W6 app PR B Task 11 (R24 pick 4): a double elimination's reset nobody owes is not printed (the engine lays the poster out from the rows it is given, so the reset
+        // column goes with it, as in a reset-off division); one that is "if needed" keeps its place and prints the owner's word instead of two slot labels.
+        const posterRows = stage.kind === "double_elim" ? resetPosterRows(fixtures) : fixtures.map((f) => ({ ...f, posterIfNeeded: false }));
+        const exportFixtures = posterRows.map((f) => {
           // R116-3: an empty seat a walkover was won over is HER side (`unseatedForfeitLoser`), as on the live bracket.
           const homeId = f.home_entrant_id ?? unseatedForfeitLoser(f, "home");
           const awayId = f.away_entrant_id ?? unseatedForfeitLoser(f, "away");
@@ -708,12 +718,16 @@ export async function buildDivisionDocModel(
             // a bare null on purpose — that is a data-integrity edge case,
             // not a day-one placeholder, and out of this scope.
             // N-1 (rulings 116/117): a settled bye's unlabelled empty seat prints the bye's word, never "to be decided".
-            home: homeId
-              ? (nameById.get(homeId) ?? null)
-              : resolveSlotLabel(f.home_slot_label, slotLookup, bracketSeatFallbackKey(f, "home")),
-            away: awayId
-              ? (nameById.get(awayId) ?? null)
-              : resolveSlotLabel(f.away_slot_label, slotLookup, bracketSeatFallbackKey(f, "away")),
+            home: f.posterIfNeeded
+              ? slotLookup("fixture.status.ifNeeded")
+              : homeId
+                ? (nameById.get(homeId) ?? null)
+                : resolveSlotLabel(f.home_slot_label, slotLookup, bracketSeatFallbackKey(f, "home")),
+            away: f.posterIfNeeded
+              ? ""
+              : awayId
+                ? (nameById.get(awayId) ?? null)
+                : resolveSlotLabel(f.away_slot_label, slotLookup, bracketSeatFallbackKey(f, "away")),
             // Design review M-1 (audit 3.1): a double walkover credits nobody — its stored "0 — 0" would print as an
             // unplayed match, so the node prints the tag (the live bracket's word) in the score's place.
             headline: creditsNobody(f.outcome) ? slotLookup("forfeit.tag.doubleWalkover") : f.headline,

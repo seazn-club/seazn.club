@@ -80,6 +80,8 @@ export interface UpcomingFixture {
   scheduledAt: string;
   competitionName: string;
   divisionName: string;
+  /** A grand-final reset nobody owes yet (`isIfNeededReset`): the digest prints the org's word and the division in place of the two names. */
+  ifNeeded?: boolean;
 }
 
 export interface UpcomingDayGroup {

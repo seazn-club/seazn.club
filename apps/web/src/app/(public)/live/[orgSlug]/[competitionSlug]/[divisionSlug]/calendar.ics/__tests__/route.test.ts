@@ -627,3 +627,57 @@ describe("GET .../calendar.ics — the SUMMARY's joining word is the org locale'
     });
   }
 });
+
+// W6 app PR B, Task 16 fix wave A2 (T72 / I1b, surface 3): the subscribed calendar named a grand-final reset nobody owes yet by its two slot labels ("Winner of Grand final vs Loser
+// of Grand final") - a match nobody is playing, in somebody's calendar. It reads the one marker every public surface reads (`isIfNeededReset`) and says the org's word. Once the reset
+// is owed (both finalists seated) it is an ordinary event again, named by its two entrants.
+describe("GET .../calendar.ics - a grand-final reset nobody owes yet (I1b)", () => {
+  const UI: Record<string, Record<string, string>> = {
+    en: uiEn as Record<string, string>,
+    es: uiEs as Record<string, string>,
+    fr: uiFr as Record<string, string>,
+    nl: uiNl as Record<string, string>,
+  };
+  /** The reset row in its stored forms (reset-row.ts): `if_needed` = scheduled, no outcome, nobody seated; `owed` = both finalists seated. The slot labels are what the board writes. */
+  const reset = (over: Partial<PublicFixture> = {}): PublicFixture =>
+    F({ id: "gfr", ext_key: "gf-reset", home_slot_label: { key: "slot.winner_group", params: { g: "GF" } }, away_slot_label: { key: "slot.winner_group", params: { g: "GG" } }, ...over } as Partial<PublicFixture>);
+  const words = (l: string) => UI[l]!["fixture.status.ifNeeded"]!;
+
+  it("premise: the four locales have four different words", () => {
+    expect(new Set(Object.keys(UI).map(words)).size).toBe(4);
+  });
+
+  for (const locale of Object.keys(UI)) {
+    it(`${locale}: the unowed reset's SUMMARY is the word and the division, with neither slot label nor the joining word`, async () => {
+      getPublicDivision.mockResolvedValue(baseData(locale, [reset()]));
+      const { text } = await get();
+      expect(text).toContain(`SUMMARY:${words(locale)} — Open`);
+      expect(text, "no slot label").not.toMatch(/Winner of|Loser of|Ganador|Perdedor|Vainqueur|Perdant|Winnaar|Verliezer/);
+      expect(text, "no joining word").not.toContain(` ${UI[locale]!["schedule.vs"]} `);
+    });
+  }
+
+  it("the pair and the sequence: owed (both seated) is named by its entrants again; one seated is not 'if needed' either; a second call after the word still reads it", async () => {
+    getPublicDivision.mockResolvedValue(baseData("en", [reset({ home_entrant_id: "e1", away_entrant_id: "e2" })], {}, [E({ id: "e1", display_name: "Real Team" }), E({ id: "e2", display_name: "Rivals" })]));
+    const owed = (await get()).text;
+    expect(owed).toContain("SUMMARY:Real Team vs Rivals — Open");
+    expect(owed).not.toContain("SUMMARY:If needed");
+    getPublicDivision.mockResolvedValue(baseData("en", [reset()]));
+    expect((await get()).text).toContain("SUMMARY:If needed — Open");
+    expect((await get()).text, "again").toContain("SUMMARY:If needed — Open");
+  });
+
+  it("only the RESET row is 'if needed': an ordinary fixture with no seats still names its slot labels, and a played reset (a result) is not the word", async () => {
+    getPublicDivision.mockResolvedValue(
+      baseData("en", [
+        F({ id: "plain", home_slot_label: { key: "slot.winner_group", params: { g: "A" } }, away_slot_label: { key: "slot.winner_group", params: { g: "B" } } }),
+        reset({ id: "played", status: "decided", outcome: { kind: "win", winner: "e1", loser: "e2" } as never, home_entrant_id: "e1", away_entrant_id: "e2" }),
+      ], {}, [E({ id: "e1", display_name: "Real Team" }), E({ id: "e2", display_name: "Rivals" })]),
+    );
+    const { text } = await get();
+    const summaries = text.split("\r\n").filter((l) => l.startsWith("SUMMARY:"));
+    expect(summaries.length, "anti-vacuity: two events").toBe(2);
+    expect(summaries.filter((l) => l.includes("If needed")), "no event reads the word").toEqual([]);
+    expect(summaries.some((l) => l.includes("Real Team vs Rivals")), "the played reset is named by its entrants").toBe(true);
+  });
+});

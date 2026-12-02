@@ -49,7 +49,7 @@ interface Rig {
 }
 
 /** A pro org, a division of `n` seeded entrants of `sport`, and ONE stage of `kind` (never generated here). */
-async function rig(sport: Sport, n: number, kind: "double_elim" | "knockout" = "double_elim"): Promise<Rig> {
+async function rig(sport: Sport, n: number, kind: "double_elim" | "knockout" = "double_elim", config: Record<string, unknown> = {}): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   const suffix = randomUUID().slice(0, 8);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "W6 small " + suffix, visibility: "private", branding: {} });
@@ -72,7 +72,7 @@ async function rig(sport: Sport, n: number, kind: "double_elim" | "knockout" = "
           division.id,
           Array.from({ length: n }, (_, i) => ({ kind: kindOf, display_name: `E${i + 1}`, seed: i + 1, members: [] })) as never,
         );
-  const [stage] = await createStages(auth, division.id, { seq: 1, kind, name: "Bracket", config: {}, progression: null });
+  const [stage] = await createStages(auth, division.id, { seq: 1, kind, name: "Bracket", config, progression: null });
   return { auth, divisionId: division.id, stageId: stage!.id, entrants: created.map((e) => e.id) };
 }
 
@@ -175,14 +175,19 @@ describe.skipIf(!HAS_DB)("W6 a double elimination below 2 entrants is refused by
 
 describe.skipIf(!HAS_DB)("W6 the boundary and the other formats are unchanged", () => {
   // The engine's own declaration of the lines (derived from the generator, not from the stored rows); pins, no defect expected (ruling 304).
+  // W6 app B Task 9: a stage created with no setting is stored with the reset ON, so both settings are drawn and each is compared to the engine's own call
+  // with the SAME flag (the stage's stored value, never the generator's default).
   for (const n of [2, 3]) {
-    it(`X-DE-16 W6 n=${n} still generates the engine's own lines`, async () => {
-      const r = await rig("badminton", n);
-      await generateStageFixtures(r.auth, r.stageId);
-      const expected = generateDoubleElim({ entrants: r.entrants }).fixtures.map((f) => f.id).sort();
-      expect(expected.length, "premise: the engine draws lines for this field").toBeGreaterThan(0);
-      expect(await extKeys(r.stageId)).toEqual(expected);
-    }, 120_000);
+    for (const bracketReset of [false, true]) {
+      it(`X-DE-16 W6 n=${n}, reset ${bracketReset ? "on" : "off"} still generates the engine's own lines`, async () => {
+        const r = await rig("badminton", n, "double_elim", { bracketReset });
+        await generateStageFixtures(r.auth, r.stageId);
+        const expected = generateDoubleElim({ entrants: r.entrants, bracketReset }).fixtures.map((f) => f.id).sort();
+        expect(expected.length, "premise: the engine draws lines for this field").toBeGreaterThan(0);
+        expect(expected.includes("gf-reset"), "premise: the engine draws the reset exactly when asked").toBe(bracketReset);
+        expect(await extKeys(r.stageId)).toEqual(expected);
+      }, 120_000);
+    }
   }
 
   // another format: unchanged, pin. A knockout with 1 entrant keeps the generic refusal (it is not this family's).

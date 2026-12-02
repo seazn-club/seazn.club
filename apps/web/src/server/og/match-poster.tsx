@@ -159,6 +159,10 @@ export interface MatchPosterModel {
   performers: MatchPosterPerformer[];
   poweredBy: string;
   vs: string;
+  /** W6 app PR B, Task 16 fix wave A2 (T72 / I1b): the org's word for a grand-final reset nobody owes yet ("If needed"), or null for every other fixture. When set, the
+   *  card draws ONE dashed tile with it instead of the two side tiles and the `vs` - the sides of that fixture are slot labels ("Winner of Grand final"), and a match
+   *  nobody is playing is not drawn as two names facing each other. Decided by `header.ifNeeded` (written from `isIfNeededReset`), the marker every surface reads. */
+  ifNeeded: string | null;
 }
 
 export interface MatchPosterInput {
@@ -224,6 +228,8 @@ export interface MatchPosterInput {
     live: string;
     result: string;
     vs: string;
+    /** The word for `header.ifNeeded` ("If needed"), in the org's locale. */
+    ifNeeded: string;
     topBatter: string;
     topBowler: string;
     poweredBy: string;
@@ -397,6 +403,7 @@ export function matchPosterModel(input: MatchPosterInput): MatchPosterModel {
     performers,
     poweredBy: copy.poweredBy,
     vs: copy.vs,
+    ifNeeded: header.ifNeeded === true ? copy.ifNeeded : null,
   };
 }
 
@@ -667,21 +674,46 @@ export function MatchPoster({ model, size }: { model: MatchPosterModel; size: "o
           marginTop: s.rowGap,
         }}
       >
-        <Tile side={model.sides[0]} s={s} />
-        <div
-          style={{
-            display: "flex",
-            marginTop: s.tile / 2 - s.vsFs / 2,
-            fontSize: s.vsFs,
-            fontWeight: 800,
-            color: theme.muted,
-            textTransform: "uppercase",
-            lineHeight: 1,
-          }}
-        >
-          {model.vs}
-        </div>
-        <Tile side={model.sides[1]} s={s} />
+        {model.ifNeeded !== null ? (
+          // One dashed tile as wide as the two tiles and their `vs` would have been: a match nobody is playing yet has no names to show.
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: s.tile * 2 + s.colGap * 2 + s.vsFs,
+              height: s.tile,
+              borderRadius: s.tileRadius,
+              border: `${size === "poster" ? 6 : 4}px dashed ${theme.muted}`,
+              color: theme.muted,
+              fontSize: s.shortFs,
+              fontStyle: "italic",
+              fontWeight: 800,
+              textAlign: "center",
+              lineHeight: 1,
+            }}
+          >
+            {model.ifNeeded}
+          </div>
+        ) : (
+          <>
+            <Tile side={model.sides[0]} s={s} />
+            <div
+              style={{
+                display: "flex",
+                marginTop: s.tile / 2 - s.vsFs / 2,
+                fontSize: s.vsFs,
+                fontWeight: 800,
+                color: theme.muted,
+                textTransform: "uppercase",
+                lineHeight: 1,
+              }}
+            >
+              {model.vs}
+            </div>
+            <Tile side={model.sides[1]} s={s} />
+          </>
+        )}
       </div>
 
       {/* The foot. The portrait carries the board's two performer boxes; the

@@ -2,19 +2,20 @@
 // keyboard focus are CSS (the e2e's), so what is driven here is the half CSS cannot do: a tap/press on the wrapper toggles the bubble,
 // a press inside the bubble does not, Escape spends itself only when a bubble is showing (the phone sheet around it closes on the same
 // key otherwise), and a press outside closes a tapped-open bubble. No DOM (node env): `renderIsland` supplies the hooks, a fake `ref`
-// stands in for the wrapper (`contains` / `matches` are all the component asks of it) and `document` is a recorder.
+// stands in for the wrapper (`contains` / `matches` / `getBoundingClientRect` are all the component asks of it) and `document` is a recorder.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { WithReasonTip } from "../reason-tip";
 
 type Handler = (e: unknown) => void;
 
-function rig() {
+function rig(viewport = 1280) {
   const added: [string, Handler, unknown][] = [];
   const removed: [string, Handler][] = [];
   vi.stubGlobal("document", {
     addEventListener: (type: string, fn: Handler, opts?: unknown) => added.push([type, fn, opts]),
     removeEventListener: (type: string, fn: Handler) => removed.push([type, fn]),
+    documentElement: { clientWidth: viewport },
   });
   const island = renderIsland(WithReasonTip, {
     id: "why",
@@ -27,8 +28,8 @@ function rig() {
   const isOpen = () => propsOf(bubble())["data-open"] === "true";
   const klass = () => String(propsOf(bubble()).className);
   /** The wrapper element the pointer / focus is on (or not): `matches(":hover, :focus-within")` is what the component reads. */
-  const engage = (engaged: boolean, inside = true) => {
-    (propsOf(root()).ref as { current: unknown }).current = { matches: () => engaged, contains: () => inside };
+  const engage = (engaged: boolean, inside = true, rect = { left: 100, right: 230 }) => {
+    (propsOf(root()).ref as { current: unknown }).current = { matches: () => engaged, contains: () => inside, getBoundingClientRect: () => rect };
   };
   /** The newest handler of a type: the effect re-registers on every state change. */
   const latest = (type: string): Handler => [...added].reverse().find(([t]) => t === type)![1];
@@ -181,5 +182,58 @@ describe("WithReasonTip - which edge the floating bubble hangs from (SCF fix rou
     expect(tokens(classOf("start"))).toContain("md:left-0");
     expect(tokens(classOf("end")), "end").toContain("md:right-0");
     expect(tokens(classOf("end")), "end is not the left edge").not.toContain("md:left-0");
+  });
+});
+
+// W6 app PR B, Task 16 fix wave A2 (T73): the bubble hangs from the edge that keeps it on screen, chosen from where the control is WHEN the pointer, focus or a tap
+// reaches it (the wrapper's own rect against the viewport). The locked Format button sits at left 546 / right 676 at 768, where a 256px bubble from its left edge
+// ends at 802. The measure is the DOM half the pure `tipEdge` cannot see, so each way in is driven here, with the wrapper's rect the fake ref reports.
+describe("WithReasonTip - the bubble stays on screen (T73)", () => {
+  const tokens = (c: string) => c.split(/\s+/);
+  const NEAR_RIGHT = { left: 546, right: 676 };
+
+  it("pointer over a control near the right edge: the bubble hangs from the control's right edge instead", () => {
+    const r = rig(768);
+    expect(tokens(r.klass()), "premise: before any measure it hangs from the left, as before").toContain("md:left-0");
+    r.engage(true, true, NEAR_RIGHT);
+    (propsOf(r.root()).onPointerEnter as () => void)();
+    expect(tokens(r.klass())).toContain("md:right-0");
+    expect(tokens(r.klass())).not.toContain("md:left-0");
+  });
+
+  it("keyboard focus and a tap reach the same measure (focus is the other way in; a tap is the only one on touch)", () => {
+    const viaFocus = rig(768);
+    viaFocus.engage(true, true, NEAR_RIGHT);
+    (propsOf(viaFocus.root()).onFocus as () => void)();
+    expect(tokens(viaFocus.klass()), "focus").toContain("md:right-0");
+    const viaTap = rig(768);
+    viaTap.engage(false, true, NEAR_RIGHT);
+    viaTap.tap();
+    expect(tokens(viaTap.klass()), "tap").toContain("md:right-0");
+  });
+
+  it("a control with room keeps its left edge, and the same control measured again on a narrower window flips (the measure is taken on each way in)", () => {
+    const roomy = rig(1280);
+    roomy.engage(true, true, NEAR_RIGHT);
+    (propsOf(roomy.root()).onPointerEnter as () => void)();
+    expect(tokens(roomy.klass()), "546 + 256 fits a 1280 window").toContain("md:left-0");
+    expect(tokens(roomy.klass())).not.toContain("md:right-0");
+    // the window narrows (document.documentElement is read at the moment of the event, never cached)
+    (document as unknown as { documentElement: { clientWidth: number } }).documentElement.clientWidth = 768;
+    (propsOf(roomy.root()).onPointerEnter as () => void)();
+    expect(tokens(roomy.klass())).toContain("md:right-0");
+  });
+
+  it("align=end still means the right edge where it fits (the stage card's Bracket button), and flips to the left only when it would run off the left", () => {
+    vi.stubGlobal("document", { addEventListener: () => undefined, removeEventListener: () => undefined, documentElement: { clientWidth: 768 } });
+    const island = renderIsland(WithReasonTip, { id: "why", reason: "x", reasonTestId: "reason", align: "end", children: <button type="button" /> });
+    const klass = () => String(propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "reason")!).className);
+    const root = () => island.tree()[0]!;
+    (propsOf(root()).ref as { current: unknown }).current = { matches: () => true, contains: () => true, getBoundingClientRect: () => ({ left: 500, right: 630 }) };
+    (propsOf(root()).onPointerEnter as () => void)();
+    expect(tokens(klass()), "room to the left: stays on the right edge").toContain("md:right-0");
+    (propsOf(root()).ref as { current: unknown }).current = { matches: () => true, contains: () => true, getBoundingClientRect: () => ({ left: 16, right: 146 }) };
+    (propsOf(root()).onPointerEnter as () => void)();
+    expect(tokens(klass()), "no room to the left: the left edge").toContain("md:left-0");
   });
 });

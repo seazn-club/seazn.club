@@ -47,6 +47,7 @@ export const ENRICHMENT_DICT_KEYS = [
   "news.digest.leaders.row",
   "news.digest.section.upcoming",
   "news.digest.upcoming.line",
+  "news.digest.upcoming.ifNeeded",
   "news.digest.upcoming.more",
   "news.digest.section.claimed",
   "news.digest.claimed.line",
@@ -371,7 +372,8 @@ export interface DigestLeaderLine {
 export interface DigestUpcomingDay {
   /** "YYYY-MM-DD" in org tz (enrichment.ts's groupUpcomingByDay). */
   dayYmd: string;
-  lines: { homeName: string; awayName: string; timeLabel: string }[];
+  /** `ifNeeded`: the line is a grand-final reset nobody owes yet (`isIfNeededReset`) - it reads the org's word and its division, never its two slot labels. */
+  lines: { homeName: string; awayName: string; timeLabel: string; ifNeeded?: { divisionName: string } }[];
 }
 
 export interface DigestClaimedHighlight {
@@ -483,11 +485,15 @@ export function weeklyDigestDraft(input: WeeklyDigestDraftInput): { title: strin
       lines.push(`_${formatDayHeading(day.dayYmd, input.locale)}_`);
       for (const fx of day.lines) {
         lines.push(
-          `- ${msgFor(input.locale, "news.digest.upcoming.line", {
-            home: fx.homeName,
-            away: fx.awayName,
-            time: fx.timeLabel,
-          })}`,
+          `- ${
+            fx.ifNeeded
+              ? msgFor(input.locale, "news.digest.upcoming.ifNeeded", { division: fx.ifNeeded.divisionName, time: fx.timeLabel })
+              : msgFor(input.locale, "news.digest.upcoming.line", {
+                  home: fx.homeName,
+                  away: fx.awayName,
+                  time: fx.timeLabel,
+                })
+          }`,
         );
       }
     }

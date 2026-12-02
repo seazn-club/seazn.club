@@ -40,12 +40,16 @@ import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { poolNaming } from "@/lib/pool-label";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { isIfNeededReset } from "@/lib/reset-row";
 import type { PublicFixture } from "@/server/public-site/data";
 
 export interface DrawFixtureRow {
   id: string;
   home: string;
   away: string;
+  /** W6 app PR B Task 11 fix round 1 (I1): the row is a double elimination's grand-final reset that is "if needed" (`isIfNeededReset`): `home` holds the word, `away` is empty,
+   *  and the printed line is the word alone - not "Winner of Grand final vs Loser of Grand final". Present only when true. */
+  ifNeeded?: true;
 }
 
 export interface DrawRoundGroup {
@@ -144,7 +148,7 @@ function sideText(
  *  reaches a `DrawRoundGroup`. */
 type BucketRow = DrawFixtureRow & { isFinal: boolean; thirdPlace: boolean };
 
-const toRow = (r: BucketRow): DrawFixtureRow => ({ id: r.id, home: r.home, away: r.away });
+const toRow = (r: BucketRow): DrawFixtureRow => ({ id: r.id, home: r.home, away: r.away, ...(r.ifNeeded === true ? { ifNeeded: true as const } : {}) });
 
 interface RoundBucket {
   roundNo: number;
@@ -190,11 +194,19 @@ export function buildDrawModel(input: BuildDrawModelInput, lookup: SlotLabelLook
       bucket = { roundNo: f.round_no, lane, rows: [] };
       buckets.push(bucket);
     }
+    // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet prints its word alone - never the two slot labels ("Winner of R9·1" / "Loser of R9·1") of a match that
+    // may not be played. Same marker (`isIfNeededReset`) the hub card, the match page and /present read.
+    const ifNeeded = isIfNeededReset(f);
     bucket.rows.push({
       id: f.id,
       // R116-1: an empty seat a walkover was won over (ruling 116's withdrawn winner) names her, never its bye label.
-      home: sideText(f.home_entrant_id ?? unseatedForfeitLoser(f, "home"), f.home_slot_label, entrantNames, lookup, seatText, f.id, "home"),
-      away: sideText(f.away_entrant_id ?? unseatedForfeitLoser(f, "away"), f.away_slot_label, entrantNames, lookup, seatText, f.id, "away"),
+      home: ifNeeded
+        ? lookup("fixture.status.ifNeeded")
+        : sideText(f.home_entrant_id ?? unseatedForfeitLoser(f, "home"), f.home_slot_label, entrantNames, lookup, seatText, f.id, "home"),
+      away: ifNeeded
+        ? ""
+        : sideText(f.away_entrant_id ?? unseatedForfeitLoser(f, "away"), f.away_slot_label, entrantNames, lookup, seatText, f.id, "away"),
+      ...(ifNeeded ? { ifNeeded: true as const } : {}),
       isFinal: f.is_final === true,
       thirdPlace: f.third_place === true,
     });

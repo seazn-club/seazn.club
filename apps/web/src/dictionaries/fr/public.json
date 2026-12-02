@@ -36,6 +36,7 @@
   "matchCentre.runRateShort": "RR {rate}",
   "matchCentre.status.decided": "Terminé",
   "matchCentre.status.scheduled": "Programmé",
+  "matchCentre.status.ifNeeded": "Si nécessaire",
   "matchCentre.status.starting": "Va commencer",
   "matchCentre.status.notStarted": "Pas commencé",
   "matchCentre.status.other": "Non joué",
@@ -561,6 +562,7 @@
   "matchesHub.round": "Tour {round}",
   "matchesHub.timesIn": "horaires en {tz}",
   "matchesHub.card.label": "{home} contre {away}",
+  "matchesHub.card.ifNeeded": "{round}, si nécessaire",
   "matchesHub.stream.live": "Diffusion en direct",
   "matchesHub.stream.replay": "Rediffusion disponible",
   "table.champion": "Champion",
@@ -932,5 +934,13 @@
   "paging.retry": "Réessayer",
   "paging.empty.live": "Aucun match n’est en direct pour le moment.",
   "paging.empty.upcoming": "Il ne reste aucun match à jouer.",
-  "paging.empty.results": "Aucun résultat pour le moment."
+  "paging.empty.results": "Aucun résultat pour le moment.",
+  "division.finalPlaces.title": "Classement final",
+  "division.finalPlaces.titlePlate": "Classement du Plate",
+  "division.finalPlaces.count": "{n} participants",
+  "division.finalPlaces.shared": "{place}, ex æquo",
+  "division.finalPlaces.noteDoubleElim": "Les participants éliminés au même tour partagent une place, et la place suivante est sautée.",
+  "division.finalPlaces.noteKnockoutShared": "Cette phase n’a pas de match pour la troisième place : les deux perdants des demi-finales se partagent la 3e place. Les places sous les demi-finales ne sont pas décidées par un match ; elles ne sont donc pas listées ici.",
+  "division.finalPlaces.noteKnockoutPlayOff": "Les places sous les demi-finales ne sont pas décidées par un match ; elles ne sont donc pas listées ici.",
+  "division.finalPlaces.noteVacant": "Les deux finalistes ont déclaré forfait avant la finale : personne n’a la 1re place. Ils se partagent la 2e."
 }

@@ -1783,7 +1783,7 @@
     {
       "scenario": "R14",
       "kind": "inapplicable",
-      "reason": "every stage is single-loss elimination: a retirement ends the entrant's event",
+      "reason": "every stage is single-loss elimination (unlike a double elimination, whose retirement drops the loser to the losers' bracket, X-DE-14): a retirement ends the entrant's event",
       "count": 33,
       "cells": {
         "knockout": [

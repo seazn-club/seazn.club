@@ -91,6 +91,8 @@ export interface FixtureRow { id: string; stage_id: string; pool_id: string | nu
   /** W4 T12 (Q4a; X-CH-4): set (an ISO instant) only on a final the organiser declared joint winners on - stored `decided` with no outcome
    *  (usecases/joint-winners.ts; the Fixture wire carries it since B5a). Absent from the fakes' rows, which read as "no declaration". */
   joint_winners_at?: string | null }
+/** PATCH /stages/:id `{bracketReset}`'s answer (reset-setting.ts PatchDoubleElimStageResult, less the stage): `changed` false = the stored value already was the request. */
+export interface SetResetOut { changed: boolean; reset_fixture_id: string | null; released_slot: { fixture_id: string } | null }
 /** POST /fixtures/:id/joint-winners's answer (api-v1/schemas/fixtures.ts JointWinnersResult): whether the declaration also completed the stage. */
 export interface JointWinnersOut { fixture_id: string; stage_completed: boolean }
 /** DELETE /fixtures/:id/joint-winners's answer (JointWinnersUndoResult): the status the final holds again. */
@@ -234,6 +236,9 @@ export interface ProbeOutcome { status: number; code: string | null }
 export interface StagesProbe { status: number; code: string | null; featureKey: string | null }
 
 export interface OrganiserDriver {
+  /** True on a driver whose `completeStage` answers the product's own `stage_completed` event (the HTTP driver): a completed bracket's `places`
+   *  and `title` are on the wire there, so a completion without them is a defect. Absent on the fakes and the browser layer, which serve none. */
+  readonly servesPlaces?: boolean;
   createCompetition(input: { name: string; slug: string }): Promise<CompetitionRef>;
   /** W1-driving Task 13 (ruling 47): ONE organiser act builds a catalog
    *  template's competition, division and stages — and no entrant
@@ -339,6 +344,15 @@ export interface OrganiserDriver {
    *  as `reinstate`: the HTTP driver has them, a layer that does not drive the path (and the fakes) does not. A 409 / 422 refusal throws RefusedCall. */
   declareJointWinners?(fixtureId: string): Promise<JointWinnersOut>;
   undoJointWinners?(fixtureId: string): Promise<JointWinnersUndoOut>;
+  /** W6 app PR B, Task 14 (T6-i; X-DE-9): a double elimination's reset setting (PATCH /stages/:id `{bracketReset}`, usecases/stages/reset-setting.ts
+   *  patchDoubleElimStage). The product writes the setting and makes the stored rows agree with it - inserting or removing the unplayed reset - and
+   *  answers whether anything changed; it refuses by name once GF1 has a result (RESET_SETTING_LOCKED). Optional, as `reinstate`: the HTTP driver has it. */
+  setBracketReset?(stageId: string, bracketReset: boolean): Promise<SetResetOut>;
+  /** W6 app PR B, Task 14 fix round 1 (I-4): the division's quick-start rolling times (PUT /divisions/:id/schedule-settings `{config: {roundMinutes}}`,
+   *  usecases/schedule/settings.ts putScheduleSettings). A Start that follows dates every line that is no bye line (`byeLineSql`) and no stored void line
+   *  (`storedVoidLineSql`; publish.ts startDivision, since Task 16 A1 - before it only the bye line was left out, so a void line held a time), which is
+   *  what lets a double-elimination cell find a DEAD line holding a slot. Optional: the HTTP driver has it. */
+  putScheduleSettings?(divisionId: string, config: { roundMinutes: number }): Promise<void>;
   /** W5 T24 (P7, SURF; RB5-P5, RB5-P7): the stage's pools (GET /stages/:id/pools). Optional, as `reinstate`: the HTTP driver has it. */
   stagePools?(stageId: string): Promise<StagePoolsOut>;
   /** W5 T24 (P7; RB5-P5, RB5-P7): pins ranks (POST /stages/:id/standings/override). A refusal (RR_RANK_OVERRIDE_POOL, RR_RANK_OVERRIDE_NOT_TABLE,

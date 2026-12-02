@@ -349,7 +349,11 @@ async function getPublicFixtureBodyBefore(shell: PublicCompetitionShell, divisio
            (select x.winner_to_fixture from fixtures x where x.id = public_fixtures_v.id) as winner_to_fixture,
            (select x.winner_to_slot    from fixtures x where x.id = public_fixtures_v.id) as winner_to_slot,
            (select x.loser_to_fixture  from fixtures x where x.id = public_fixtures_v.id) as loser_to_fixture,
-           (select x.loser_to_slot     from fixtures x where x.id = public_fixtures_v.id) as loser_to_slot
+           (select x.loser_to_slot     from fixtures x where x.id = public_fixtures_v.id) as loser_to_slot,
+           -- W6 app PR B Task 11 fix round 1 (I1), mirrored after the freeze like the joint-winners stamp: the real loader now reads the key that tells the
+           -- grand-final reset (isIfNeededReset), so the match page can say "If needed". The reference reads it the same way, or its document would lack the field.
+           -- (No backticks in here: this is inside a tagged template.)
+           (select x.ext_key           from fixtures x where x.id = public_fixtures_v.id) as ext_key
     from public_fixtures_v
     where id = ${fixtureId} and division_id = ${division.id} limit 1`;
   if (!fixtureRow) return null;
@@ -466,17 +470,22 @@ async function publicFixtureBefore(fixtureId: string): Promise<unknown> {
     select id, division_id, stage_id, pool_id, round_no, seq_in_round, home_entrant_id,
            away_entrant_id, home_slot_label, away_slot_label,
            scheduled_at, venue, court_label, status, outcome,
-           summary, last_seq, stream_url, is_final, third_place, joint_winners_at
+           summary, last_seq, stream_url, is_final, third_place, joint_winners_at,
+           -- W6 app PR B Task 11 fix round 2 (I1), mirrored after the freeze: the real poll reads the key that tells the grand-final reset (isIfNeededReset) so its
+           -- header keeps "If needed"; the reference reads it the same way and, like the real one, keeps it out of the body.
+           -- (No backticks in here: this is inside a tagged template.)
+           (select x.ext_key from fixtures x where x.id = public_fixtures_v.id) as ext_key
     from public_fixtures_v where id = ${fixtureId} limit 1`;
   if (!row) throw new HttpError(404, "fixture not found");
+  const { ext_key, ...rowBody } = row;
   // W4 B5b review I-2: the poll now carries the final's own facts (ISO for the ruling's instant) - the one intended change
   // to this frozen reference.
   const fixture = await withCourtVenueName({
-    ...row,
-    joint_winners_at: row.joint_winners_at == null ? null : new Date(row.joint_winners_at as unknown as string).toISOString(),
+    ...rowBody,
+    joint_winners_at: rowBody.joint_winners_at == null ? null : new Date(rowBody.joint_winners_at as unknown as string).toISOString(),
   });
   const ctx = await loadFixtureMatchCentreCtxBefore(fixture.division_id, fixture.stage_id);
-  const match_centre = await loadMatchCentreBefore(sql, fixture, ctx);
+  const match_centre = await loadMatchCentreBefore(sql, { ...fixture, ext_key }, ctx);
   return { ...fixture, match_centre };
 }
 
@@ -532,6 +541,9 @@ async function loadMatchPosterModelBefore(orgSlug: string, competitionSlug: stri
       live: t(pub, "matchCentre.status.live"),
       result: t(pub, "news.kind.result"),
       vs: t(ui, "schedule.vs"),
+      // W6 app B Task 16 fix wave A2 (T72): a field the poster input gained after this copy was frozen - the loader's own expression (the word is drawn only when the header
+      // carries `ifNeeded`, which the old and the new loader read alike), so the diff below still isolates what T4 changed.
+      ifNeeded: t(pub, "matchCentre.status.ifNeeded"),
       topBatter: t(pub, "matchCentre.topBatter"),
       topBowler: t(pub, "matchCentre.topBowler"),
       poweredBy: t(pub, "layout.poweredBy", { brand: "seazn" }),

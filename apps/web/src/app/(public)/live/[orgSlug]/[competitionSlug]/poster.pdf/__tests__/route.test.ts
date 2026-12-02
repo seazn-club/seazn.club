@@ -915,3 +915,59 @@ describe("GET .../poster.pdf — a draw spanning 3+ physical pages (pdfkit page-
     expect(text).toContain("Final Round Team");
   });
 });
+
+// W6 double elimination, app PR B, Task 11 fix round 1 (I1): an "if needed" grand-final reset (`isIfNeededReset`) is printed as its word alone, not as the two slot labels of a match that may
+// never be played ("Winner of Group A vs Runner-up of Group B" here - the labels the fixture stores). The ordinary grand final beside it keeps its names and its "vs". Sport-free by
+// construction (the row's forms are stored columns; this route reads no sport field to print them), so the one generic division of this file is the whole input space.
+describe("GET .../poster.pdf - an 'if needed' grand-final reset prints its word alone (W6 T11 fix round 1, I1)", () => {
+  const RESET_DRAW = (reset: Partial<PublicFixture> = {}) => ({
+    stages: [{ id: "s1", division_id: "d1", seq: 1, kind: "double_elim" as const, name: "Finals", status: "active" }],
+    pools: [],
+    fixtures: [
+      F({ id: "gf", stage_id: "s1", round_no: 9, seq_in_round: 1, lane: "GF", ext_key: "gf", home_entrant_id: "e1", away_entrant_id: "e2" }),
+      F({
+        id: "gfr", stage_id: "s1", round_no: 10, seq_in_round: 1, lane: "GF", ext_key: "gf-reset",
+        home_slot_label: { key: "slot.winner_group", params: { g: "A" } }, away_slot_label: { key: "slot.runner_up_group", params: { g: "B" } },
+        ...reset,
+      }),
+    ],
+    standings: [],
+    entrants: [E({ id: "e1", display_name: "Lions" }), E({ id: "e2", display_name: "Tigers", seed: 2 })],
+    tz: "UTC",
+  });
+  const printed = async (locale: string, reset: Partial<PublicFixture> = {}) => {
+    getPublicCompetition.mockResolvedValue({ org: ORG(locale), competition: COMPETITION, divisions: [DIVISION()], liveNow: [] });
+    getPublicDivision.mockResolvedValue({ org: ORG(locale), competition: COMPETITION, division: DIVISION(), ...RESET_DRAW(reset) });
+    const { status, buf } = await get();
+    expect(status).toBe(200);
+    return decodePdfText(buf);
+  };
+
+  it("en and es: the word replaces the slot labels, in the org's own locale; the grand final keeps 'Lions vs Tigers'", async () => {
+    const en = await printed("en");
+    expect(en, "premise: the draw page printed the grand final").toContain("Lions");
+    expect(en).toContain("Tigers");
+    expect(en).toContain("If needed");
+    expect(en, "no slot label of the reset").not.toContain("Winner of Group A");
+    expect(en).not.toContain("Runner-up of Group B");
+    // The printed ROW is the word alone: no "vs" glued to it (the separator is the org-locale word, read from the same lookup the route uses). The pair proves the pattern can match:
+    // the grand final beside it is "Lions   vs   Tigers".
+    const vsEn = msgFor("en", "schedule.vs");
+    expect(en, "pair: the grand final's own row keeps its vs").toMatch(new RegExp(`Lions\\s+${vsEn}\\s+Tigers`));
+    expect(en, "the word is not followed by a vs").not.toMatch(new RegExp(`If needed\\s+${vsEn}`));
+    const es = await printed("es");
+    expect(es).toContain("Si hace falta");
+    expect(es).not.toContain("Ganador del Grupo A");
+    expect(es, "never the English word on a Spanish poster").not.toContain("If needed");
+    expect(es, "es: the word is not followed by a vs").not.toMatch(new RegExp(`Si hace falta\\s+${msgFor("es", "schedule.vs")}`));
+  });
+
+  it("the pair: owed (both finalists seated) prints the two names, and the not-needed form prints no row - neither prints the word", async () => {
+    const owed = await printed("en", { home_entrant_id: "e2", away_entrant_id: "e1" });
+    expect(owed).not.toContain("If needed");
+    expect(owed).toContain("Tigers");
+    const notNeeded = await printed("en", { status: "abandoned" });
+    expect(notNeeded).not.toContain("If needed");
+    expect(notNeeded).not.toContain("Winner of Group A");
+  });
+});

@@ -102,6 +102,7 @@ const copy: MatchPosterInput["copy"] = {
   topBatter: "Top batter",
   topBowler: "Top bowler",
   poweredBy: "Powered by seazn",
+  ifNeeded: "If needed",
 };
 
 const input = (over: Partial<MatchPosterInput> = {}): MatchPosterInput => ({
@@ -551,5 +552,52 @@ describe("matchPosterModel — a held fixture (W2a)", () => {
     const m = matchPosterModel(input({ header: header({ status: "decided" }), held: true, copy: { ...copy, statusLine: "Needs a decision" } }));
     expect(m.variant).toBe("held");
     expect(m.chip).not.toContain(copy.result);
+  });
+});
+
+/** Every string satori would be handed to print, in tree order: the same walk as `srcsIn`, invoking the function-typed elements with their real props. */
+function textsIn(node: unknown): string[] {
+  if (typeof node === "string") return [node];
+  if (Array.isArray(node)) return node.flatMap(textsIn);
+  if (node === null || typeof node !== "object") return [];
+  const el = node as { type?: unknown; props?: Record<string, unknown> };
+  const props = el.props ?? {};
+  if (typeof el.type === "function") return textsIn((el.type as (p: Record<string, unknown>) => unknown)(props));
+  return textsIn(props.children);
+}
+
+// W6 app PR B, Task 16 fix wave A2 (T72 / I1b, surface 5): the share card and the downloadable poster of a grand-final reset nobody owes yet drew its two slot labels ("Winner of
+// Grand final" / "Loser of Grand final") on two tiles with a "vs" between them - a match nobody is playing, said as a fixture. They read the one marker every other surface reads
+// (`header.ifNeeded`, written from `isIfNeededReset`): one dashed tile with the org's own word, no names, no "vs". Once the reset is owed (both finalists seated) the marker is gone
+// and it is an ordinary poster again.
+describe("matchPosterModel - a grand-final reset nobody owes yet (I1b)", () => {
+  const slotSides: MatchCentreDocT["header"]["sides"] = [
+    side({ entrantId: "h", name: "Winner of Grand final", short: "WGF", colour: null }),
+    side({ entrantId: "a", name: "Loser of Grand final", short: "LGF", colour: null }),
+  ];
+  const marked = header({ status: "scheduled", ifNeeded: true, sides: slotSides, scoreLines: [null, null], subLines: [null, null], metaLine: "" });
+  const owed = header({ status: "scheduled", sides: slotSides, scoreLines: [null, null], subLines: [null, null], metaLine: "" });
+
+  it("the model carries the word from the copy (the org's locale) when the header is marked, and null when it is not", () => {
+    expect(matchPosterModel(input({ header: marked, copy: { ...copy, ifNeeded: "Si hace falta" } })).ifNeeded).toBe("Si hace falta");
+    expect(matchPosterModel(input({ header: owed })).ifNeeded, "an owed reset is an ordinary poster").toBeNull();
+    expect(matchPosterModel(input({ header: header() })).ifNeeded, "and so is any other match").toBeNull();
+  });
+
+  it("the drawn card, at both sizes, prints the word and none of the two slot labels or the vs; the unmarked one prints both labels and the vs", () => {
+    let checked = 0;
+    for (const size of ["og", "poster"] as const) {
+      const markedTexts = textsIn(MatchPoster({ model: matchPosterModel(input({ header: marked })), size }));
+      expect(markedTexts, `${size}: the word is on the card`).toContain("If needed");
+      expect(markedTexts.join(" "), `${size}: no slot label`).not.toMatch(/Winner of Grand final|Loser of Grand final/);
+      expect(markedTexts, `${size}: no vs`).not.toContain("vs");
+      const owedTexts = textsIn(MatchPoster({ model: matchPosterModel(input({ header: owed })), size }));
+      expect(owedTexts, `${size}: the pair - the unmarked card prints the first label`).toContain("Winner of Grand final");
+      expect(owedTexts, `${size}: and the second`).toContain("Loser of Grand final");
+      expect(owedTexts, `${size}: and the vs`).toContain("vs");
+      expect(owedTexts, `${size}: and no word`).not.toContain("If needed");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both sizes").toBe(2);
   });
 });

@@ -8,7 +8,7 @@ import { THIRD_PLACE_MIN } from "@/lib/third-place";
 
 const KNOCKOUT_FORMATS = ["knockout", "league_ko", "groups_ko", "swiss_knockout", "ko_plate", "qualifying_main"] as const;
 const NO_KNOCKOUT_FORMATS = ["league", "swiss", "round_robin"] as const;
-const BASE = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1, standingsCarry: "none" as const };
+const BASE = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1, standingsCarry: "none" as const, bracketReset: true };
 const knobs = (thirdPlace: FormatKnobValues["thirdPlace"]): FormatKnobValues => ({ ...BASE, thirdPlace });
 const knockoutsOf = (template: string) => buildTemplateStages(template, { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 }).filter((d) => d.kind === "knockout");
 

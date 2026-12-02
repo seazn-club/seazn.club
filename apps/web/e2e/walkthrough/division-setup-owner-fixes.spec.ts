@@ -71,7 +71,8 @@ async function seedLeague(request: APIRequestContext, label: string, entrants: s
     name: kind === "league" ? "League" : "Double elimination",
     // differential: before W6 a plain double elimination was the closed-field example; it is a root bracket now (RB6-L1) and
     // takes a late player. The closed field is a FED one: a stored `qualified` list (the entrants, in seed order).
-    ...(kind === "double_elim" ? { config: { qualified: ents.ids } } : {}),
+    // W6 app B Task 9: a new double elimination stores the reset ON; this walk is about the entrant lock, so the setting is stated as the single match it was written for.
+    ...(kind === "double_elim" ? { config: { qualified: ents.ids, bracketReset: false } } : {}),
   });
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   const gen = await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST");

@@ -22,6 +22,11 @@
 // methods. The guard order is the plan's: the server's pre-fold checks (organiser gate X-RS-3, strict schema D3 R1,
 // cascade-only `withdrew` PF-2, the feed graph D19), then the kernel's (abandon guard D4, guarantee 4 with PF-1's
 // withdrawal admission, phase guard D3 R2-R5).
+//
+// W6 app PR B (Task 1, design §6.4) adds the double elimination's answers — whether a loser drops or is out by the reason of
+// the forfeit (RB6-F1..F11), whether the reset is owed (RB6-G11), and the full order of places by exit round (RB6-R1..R10) —
+// in the last section of this file. Written from rulebook-W6-double-elim.md and the installed rows X-DE-10..15, X-FR-6..9,
+// X-CH-9, X-CH-10 by an agent that read neither the engine's generator nor the app's double-elimination code (R8, R9).
 import type { StageKind } from "@seazn/engine/core";
 
 export type Side = "home" | "away";
@@ -321,9 +326,16 @@ export function expectBracketFinish(c: BracketCase): BracketExpect {
   // double walkover advances nobody (X-DW-1).
   const w = win(s);
   // X-ST-1: a win seats the winner AND the loser, where the bracket has a line for the loser — except a forfeit's
-  // loser, who is never seated on a loser edge (spec §5.3, X-DE-1, X-WD-5).
+  // loser, who is never seated on a loser edge (spec §5.3, X-DE-1, X-WD-5) — until W6: a double elimination's WB loser edge
+  // takes a walkover or retirement loser (X-DE-13, X-DE-14), and only withdrew and disqualified stay out (X-DE-1 as amended).
   const byForfeit = w !== null && (FORFEIT_REASONS as readonly string[]).includes(w.method);
-  const advances = w === null ? null : { winner: w.winner, loser: c.hasLoserLine && !byForfeit ? other(w.winner) : null, method: w.method };
+  // W6 (RB6-F1, F2, F11; X-DE-13, X-DE-14): in a double elimination a forfeit's loser DROPS to the loser edge unless the reason takes them out of
+  // the whole stage (RB6-F4). A dead seat's walkover is the generator's: the absent side was never an entrant, so nothing is ever seated for it.
+  const fromDeadSeat = rootForfeit !== null && s.forfeit === rootForfeit;
+  // loserDropsRB6 answers for EVERY bracket kind (one authority per fact): a knockout's, stepladder's, page playoff's and ladder's loser edge keeps
+  // X-DE-1's "out" for every forfeit reason, because ruling 294 names the double elimination only.
+  const forfeitDrops = byForfeit && !fromDeadSeat && loserDropsRB6(c.stageKind, "WB", w.method as ForfeitReason) === "drops";
+  const advances = w === null ? null : { winner: w.winner, loser: c.hasLoserLine && (!byForfeit || forfeitDrops) ? other(w.winner) : null, method: w.method };
   return { status: statusOf(s), advances, refused };
 }
 
@@ -344,14 +356,186 @@ export interface BracketFinishFamily {
 /** The family record `FAMILIES` holds (preflight C29). */
 export const bracketFinish: BracketFinishFamily = Object.freeze({
   id: "bracket-finish",
-  rulebook: "packages/engine/rules (cross-sport, boardgame, carrom, cricket, generic, icehockey); spec 2026-10-08-format-matrix-w2a-design.md; spec 2026-10-08-format-matrix-w2b-design.md Appendix A",
+  rulebook: "packages/engine/rules (cross-sport, boardgame, carrom, cricket, generic, icehockey); spec 2026-10-08-format-matrix-w2a-design.md; spec 2026-10-08-format-matrix-w2b-design.md Appendix A; docs/superpowers/specs/2026-09-27-format-matrix-prompts/rulebook-W6-double-elim.md (the double elimination)",
   rows: Object.freeze([
     "X-BR-1", "X-BR-2", "X-ST-1", "X-ST-2", "X-DR-1", "BG-KO-1", "BG-KO-2", "CA-KO-1", "GN-KO-1", "CK-KO-1",
     "X-RS-1", "X-RS-3", "X-DW-1", "X-DW-2", "X-DW-3", "X-AB-4", "X-WD-1", "X-WD-2", "X-WD-3", "X-WD-4", "X-WD-5", "X-DE-1", "BG-DW-1", "BG-WO-2", "BG-WO-3",
     "BG-KO-3", "IH-KO-1", // W2c: the two new KO rows, classified in bracket-finish.test.ts (neither answers a level PLAY result)
+    // W6 app PR B (design §6.4): the double elimination — structure and drops (bracket-progression.ts), the dead-seat table (../draw-dead-seats.ts),
+    // the reset, the forfeit seating and the places (below)
+    "X-DE-2", "X-DE-3", "X-DE-4", "X-DE-5", "X-DE-6", "X-DE-7", "X-DE-8", "X-DE-10", "X-DE-11", "X-DE-12", "X-DE-13", "X-DE-14", "X-DE-15",
+    "X-FR-6", "X-FR-7", "X-FR-8", "X-FR-9", "X-CH-9", "X-CH-10",
   ]),
   stageKinds: BRACKET_STAGE_KINDS,
   sports: "any",
   expect: (c: BracketCase): BracketExpect => expectBracketFinish(c),
   expectAll: (cases: readonly BracketCase[]): BracketExpect[] => cases.map((c) => expectBracketFinish(c)),
 } as const);
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// W6 — the double elimination (rulebook-W6-double-elim.md §6, §7, §9, §10; rows X-DE-10..X-DE-15, X-FR-6..X-FR-9, X-CH-9, X-CH-10)
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** Inputs the W6 rows exclude, each naming its row. Its own table: the family's `RULED_OUT` above is closed over W2 rows. */
+export const DOUBLE_ELIM_RULED_OUT = {
+  "lane-not-in-kind": "RB6-D3: only a double elimination has a losers' bracket; any other bracket kind has the one lane (a knockout's third-place edge)",
+  "grand-final-lane": "RB6-F9, G11: the grand final has no loser edge to drop to, and whether a finalist who forfeits it stays depends on WHICH finalist and the setting, not the reason alone — that is gf1AfterForfeitRB6's question",
+  "forfeit-reason": "RB6-F1 to F11 / X-RS-1: a forfeit's reason is one of the closed list or the legacy forfeit win; 'played' is not a forfeit",
+  "entrant-twice": "RB6-R1: ranks cover every entrant of the stage exactly once",
+  "exit-round": "RB6-R3: an exit round is an LB round, a whole number from 1",
+  "deciding-not-finalist": "RB6-R7, R8: only an entrant the title names was a finalist at the deciding match",
+  "reset-not-owed": "RB6-G6, G11: a reset that is not owed does not exist, so it is never played, walked over, settled or started",
+  "round-number": "RB6-D1: rounds count from 1",
+} as const;
+export type DoubleElimRuledOutReason = keyof typeof DOUBLE_ELIM_RULED_OUT;
+
+export class DoubleElimRuledOut extends Error {
+  readonly reason: DoubleElimRuledOutReason;
+  constructor(reason: DoubleElimRuledOutReason, detail: string) {
+    super(`bracket-finish: ${detail} (${DOUBLE_ELIM_RULED_OUT[reason]})`);
+    this.name = "DoubleElimRuledOut";
+    this.reason = reason;
+  }
+}
+
+/** RB6-G1: every double-elimination stage has the one setting. A new stage opens at "reset if needed"; a stage with no stored value is a single match. */
+export const RESET_SETTINGS = ["reset_if_needed", "single_match"] as const;
+export type ResetSetting = (typeof RESET_SETTINGS)[number];
+
+/** RB6-G11's settled states of GF1, plus "unsettled". `gf1` is a rulebook state, not a product row. */
+export const GF1_STATES = ["unsettled", "wb_won", "lb_won", "joint", "vacant", "walkover_over_out_finalist", "bye_no_wb_champion"] as const;
+export type Gf1State = (typeof GF1_STATES)[number];
+
+/** Why a match has a loser, for seating: the closed forfeit reasons (X-RS-1), the pre-W2b forfeit win the product still reads, or an ordinary loss from play. */
+export type LoserReason = ForfeitReason | "legacy_forfeit_win" | "played";
+
+/** What the deciding match declared (RB6-C1, C4, C5). `runnerUp: null`: the deciding match was settled with no loser, because a double
+ *  walkover left one of its seats vacant (RB6-F7, R10) — the champion won it unopposed and nobody is its loser. */
+export type DoubleElimTitle =
+  | { kind: "champion"; champion: string; runnerUp: string | null }
+  | { kind: "joint"; winners: readonly [string, string] }
+  | { kind: "vacant"; finalists: readonly [string, string] };
+
+/** RB6-F4: withdraw and disqualify take the entrant out of the whole stage at once, wherever they stand; every other reason is one loss. */
+const leavesStage = (reason: LoserReason): boolean => reason === "withdrew" || reason === "disqualified";
+
+/**
+ * Does this decision's loser drop to a loser edge, or are they out (X-DE-13, X-DE-14; RB6-F1..F4, F10, F11)? "drops" means "is seated on
+ * a losers'-bracket edge": in a double elimination's WB a walkover forfeit, an award, a retirement, the legacy forfeit win and a loss from
+ * play are all one loss, so the loser drops; withdrew and disqualified are out (RB6-F4). A side already in the LB is out at its second loss
+ * whatever the reason (RB6-F3), and so is whoever loses the reset (RB6-F10: the reset's loser has lost twice). Any other bracket kind's one
+ * lane keeps the loser edge it has (a knockout's third place): a loss from play is seated and every forfeit reason stays out (X-DE-1 as
+ * amended: ruling 294 names the double elimination only).
+ *
+ * GF1 is NOT a lane here. Whether a finalist who forfeits GF1 stays in the stage depends on which finalist it is and on the setting, not on
+ * the reason alone (RB6-F9: the WB champion's forfeit is its one loss and earns the reset; the LB champion's is its second), so an answer of
+ * "drops" or "out" would be wrong for one side; `gf1AfterForfeitRB6` answers it, and asking for the lane here is refused by name.
+ *
+ * `legacy_forfeit_win` (a forfeit stored before W2b, folded to a win with no reason) drops in the WB like a walkover award: the design's
+ * call 8 (design §4.4 lines 587-590, §6.4 line 1069), not a numbered ruling.
+ */
+export function loserDropsRB6(stageKind: StageKind, lane: "WB" | "LB" | "RESET", reason: LoserReason): "drops" | "out" {
+  if (!(BRACKET_STAGE_KINDS as readonly string[]).includes(stageKind)) throw new RuledOut("not-bracket", `${stageKind} is not a bracket kind`);
+  if ((lane as string) === "GF1") throw new DoubleElimRuledOut("grand-final-lane", `a grand final forfeit by ${reason} in a ${stageKind}`);
+  if (stageKind !== "double_elim") {
+    if (lane !== "WB") throw new DoubleElimRuledOut("lane-not-in-kind", `lane ${lane} in a ${stageKind}`);
+    return reason === "played" ? "drops" : "out";
+  }
+  if (lane !== "WB") return "out"; // the LB's and the reset's loser is out at the second loss
+  return leavesStage(reason) ? "out" : "drops";
+}
+
+/**
+ * RB6-G11: the reset is owed exactly when the setting is "reset if needed", GF1 is settled with a winner, that winner is the LB champion, and
+ * GF1 has a loser, the WB champion, who is still in the stage. In every other state it does not exist (RB6-G6). Every screen and every count
+ * reads this one answer.
+ */
+export function resetOwedRB6(setting: ResetSetting, gf1: Gf1State): boolean {
+  return setting === "reset_if_needed" && gf1 === "lb_won";
+}
+
+/** The reset's own state, for a stage in which it exists: decided, walked over (RB6-C3) or settled (RB6-C5), or not yet. */
+export type ResetState = "unplayed" | "decided" | "walked_over" | "settled";
+
+/**
+ * RB6-G10, G7: the stage completes when GF1 is decided and no reset is owed, or when an owed reset is decided, walked over or settled. A reset
+ * that is not owed does not exist, so any state but "unplayed" for it is refused by name (RB6-G6).
+ */
+export function stageCompleteRB6(setting: ResetSetting, gf1: Gf1State, reset: ResetState): boolean {
+  const owed = resetOwedRB6(setting, gf1);
+  if (!owed && reset !== "unplayed") throw new DoubleElimRuledOut("reset-not-owed", `a reset that is ${reset} with GF1 ${gf1} under ${setting}`);
+  if (gf1 === "unsettled") return false;
+  return owed ? reset !== "unplayed" : true;
+}
+
+/** RB6-G9: once the reset has started, a correction that changes GF1's winner is refused; a score fix that keeps the winner is allowed. */
+export function gf1CorrectionRefusedRB6(setting: ResetSetting, gf1: Gf1State, resetStarted: boolean, changesWinner: boolean): boolean {
+  if (resetStarted && !resetOwedRB6(setting, gf1)) throw new DoubleElimRuledOut("reset-not-owed", `a started reset with GF1 ${gf1} under ${setting}`);
+  return resetStarted && changesWinner;
+}
+
+/**
+ * RB6-F9, F4, C2: where GF1 stands after one finalist forfeits it. By the WB champion: one loss — the LB champion won GF1 and the WB champion
+ * is still in the stage, so the reset is owed under "reset if needed". By the LB champion: its second loss — the WB champion won GF1 and no
+ * reset exists. A forfeiter whom the reason takes out of the stage (withdrew, disqualified) leaves GF1 a walkover over an out finalist, with
+ * no reset whichever side it is.
+ */
+export function gf1AfterForfeitRB6(by: "wb_champion" | "lb_champion", reason: Exclude<LoserReason, "played">): Gf1State {
+  if ((reason as LoserReason) === "played") throw new DoubleElimRuledOut("forfeit-reason", `${reason} by the ${by}`);
+  if (leavesStage(reason)) return "walkover_over_out_finalist";
+  return by === "wb_champion" ? "lb_won" : "wb_won";
+}
+
+/**
+ * RB6-R7: the LB round of the seat an entrant vacates — their own LB match if they were in the LB, otherwise the LB round their WB match's
+ * loser drops to (WB round 1 -> LB round 1; WB round r >= 2 -> LB round 2(r - 1), RB6-X1, X2).
+ */
+export function vacatedLbRoundRB6(at: { lane: "WB" | "LB"; round: number }): number {
+  if (!Number.isInteger(at.round) || at.round < 1) throw new DoubleElimRuledOut("round-number", `${at.lane} round ${String(at.round)}`);
+  if (at.lane === "LB") return at.round;
+  return at.round === 1 ? 1 : 2 * (at.round - 1);
+}
+
+/**
+ * RB6-R1 to R10: every entrant's place from who went out where. Input is exits, never a product rank. The title takes the top places
+ * (champion 1st and runner-up 2nd; joint winners both 1st; a vacant title both 2nd, nobody 1st). An entrant who went out in LB round t
+ * takes the place 1 plus the number of entrants who went out later, the title's holders counting as later than every LB exit (RB6-R3,
+ * X-FR-7); everyone out in the same round shares it and the next place is skipped, whatever the seed or the id (X-FR-9). `lbRound:
+ * "deciding"` names a finalist at the deciding match, whose place the title already gives; it is refused for anyone the title does not name.
+ */
+export function placesRB6(input: { title: DoubleElimTitle; exits: readonly { entrantId: string; lbRound: number | "deciding" }[] }): ReadonlyMap<string, number> {
+  const { title, exits } = input;
+  const places = new Map<string, number>();
+  const put = (id: string, place: number): void => {
+    if (places.has(id)) throw new DoubleElimRuledOut("entrant-twice", `${id} is ranked twice`);
+    places.set(id, place);
+  };
+  if (title.kind === "champion") {
+    put(title.champion, 1);
+    if (title.runnerUp !== null) put(title.runnerUp, 2);
+  } else if (title.kind === "joint") {
+    for (const id of title.winners) put(id, 1);
+  } else {
+    for (const id of title.finalists) put(id, 2);
+  }
+  const named = new Set(places.keys());
+  const seen = new Set<string>();
+  const byRound = new Map<number, string[]>();
+  for (const e of exits) {
+    if (seen.has(e.entrantId)) throw new DoubleElimRuledOut("entrant-twice", `${e.entrantId} has two exits`);
+    seen.add(e.entrantId);
+    if (e.lbRound === "deciding") {
+      if (!named.has(e.entrantId)) throw new DoubleElimRuledOut("deciding-not-finalist", `${e.entrantId} is not named by the title`);
+      continue;
+    }
+    if (!Number.isInteger(e.lbRound) || e.lbRound < 1) throw new DoubleElimRuledOut("exit-round", `${e.entrantId} went out in round ${String(e.lbRound)}`);
+    byRound.set(e.lbRound, [...(byRound.get(e.lbRound) ?? []), e.entrantId]);
+  }
+  let above = places.size;
+  for (const round of [...byRound.keys()].sort((a, b) => b - a)) {
+    const ids = byRound.get(round)!;
+    for (const id of ids) put(id, 1 + above);
+    above += ids.length;
+  }
+  return places;
+}

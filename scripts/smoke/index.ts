@@ -25,6 +25,8 @@ import { publicQualificationStandingsSuite } from "./suites/publicQualificationS
 import { w3SwissBSuite } from "./suites/w3SwissB.ts";
 import { w4KnockoutASuite } from "./suites/w4KnockoutA.ts";
 import { w6DoubleElimASuite } from "./suites/w6DoubleElimA.ts";
+import { w6DoubleElimBSuite } from "./suites/w6DoubleElimB.ts";
+import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { divisionSettingsSuite } from "./suites/divisionSettings.ts";
 import { funnelReminderSuite } from "./suites/funnelReminder.ts";
@@ -83,6 +85,9 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   w5RoundRobinA: () => w5RoundRobinASuite(),
   w5RoundRobinB: () => w5RoundRobinBSuite(),
   w6DoubleElimA: () => w6DoubleElimASuite(),
+  w6DoubleElimB: () => w6DoubleElimBSuite(),
+  // Final places (Option A, 2026-12-02): the card above a bracket, over real HTTP; its own org and sign-in, nothing from SubsetCtx.
+  finalPlaces: () => finalPlacesSuite(),
   // W5 app PR B Task 6: the frozen-cut checks live here (X-QS-1)
   publicQualificationStandings: () => publicQualificationStandingsSuite(),
   youtubeConnect: () => youtubeConnectSuite(),

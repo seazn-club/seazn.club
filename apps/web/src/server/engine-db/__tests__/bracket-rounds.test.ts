@@ -7,7 +7,8 @@ import { generate } from "@/server/usecases/stages/generators";
 import { parseExtKey } from "../competition";
 import { attachFeedRefs, engineRoundOf, laneDepthOf, type BracketLane } from "../bracket-rounds";
 import { bracketRosterOf, drawSeedsOf } from "../bracket-roster";
-import { knockoutDrawOrder, rootBracketOrder } from "../knockout-draw";
+import { RECONCILING_BRACKET_KINDS } from "@/lib/reconciling-bracket-kinds";
+import { drawsRootField, knockoutDrawOrder, rootBracketOrder } from "../knockout-draw";
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
 const active = (n: number) => ids(n).map((id, i) => ({ id, seed: i + 1, swiss_first_round: null }));
@@ -109,27 +110,43 @@ describe("attachFeedRefs inverts the forward edges into homeFrom / awayFrom (C6/
   });
 });
 
-describe("rootBracketOrder: only a knockout is rebuilt in DRAW order; every other bracket kind keeps the order Generate placed it in (review M2)", () => {
+describe("rootBracketOrder: a knockout and a double elimination are rebuilt in DRAW order (RB6-D2); every other bracket kind keeps the order Generate placed it in (review M2)", () => {
   const unseeded = ids(8).map((id) => ({ id, seed: null, swiss_first_round: null }));
   const stageIds = Array.from({ length: 12 }, (_, i) => `00000000-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`);
-  it("double_elim, stepladder and page_playoff: the active order, whatever the stage id", () => {
+  // Review m2: the kinds that draw are the rulebook's (RB4-D3, RB6-D2: a knockout and a double elimination), typed here, and they are the SAME set as the kinds whose
+  // root bracket reconciles (`RECONCILING_BRACKET_KINDS`, "the ONE list") - the two must not drift, or a drawn kind would be laid out one way and read back another.
+  it("drawsRootField: exactly a knockout and a double elimination, the same set as RECONCILING_BRACKET_KINDS, and no other stage kind", () => {
+    const DRAWN = ["knockout", "double_elim"];
+    const OTHERS = ["league", "group", "swiss", "stepladder", "page_playoff", "americano", "mexicano", "ladder", "toString", ""];
+    for (const kind of DRAWN) expect(drawsRootField(kind), kind).toBe(true);
+    for (const kind of OTHERS) expect(drawsRootField(kind), kind).toBe(false);
+    expect([...RECONCILING_BRACKET_KINDS].sort(), "the reconciling list is the drawn list").toEqual([...DRAWN].sort());
+    expect(DRAWN.length + OTHERS.length, "anti-vacuity: kinds checked").toBe(12);
+  });
+  it("stepladder and page_playoff: the active order, whatever the stage id", () => {
     let checked = 0;
-    for (const kind of ["double_elim", "stepladder", "page_playoff"]) {
+    for (const kind of ["stepladder", "page_playoff"]) {
       for (const stageId of stageIds) {
         expect(rootBracketOrder(kind, stageId, unseeded, {})).toEqual(ids(8));
         checked++;
       }
     }
-    expect(checked, "anti-vacuity").toBe(36);
+    expect(checked, "anti-vacuity").toBe(24);
   });
-  it("knockout: the engine-side draw (knockoutDrawOrder), a permutation that is not the registration order for some stage", () => {
-    let shuffled = 0;
-    for (const stageId of stageIds) {
-      const got = rootBracketOrder("knockout", stageId, unseeded, {});
-      expect(got).toEqual(knockoutDrawOrder(stageId, unseeded, {}).map((e) => e.id));
-      expect([...got].sort()).toEqual(ids(8));
-      if (JSON.stringify(got) !== JSON.stringify(ids(8))) shuffled++;
-    }
-    expect(shuffled, "the draw really shuffles an unseeded field (else this test cannot tell knockout from the rest)").toBeGreaterThan(0);
+  for (const kind of ["knockout", "double_elim"]) {
+    it(`${kind}: the engine-side draw (knockoutDrawOrder), a permutation that is not the registration order for some stage`, () => {
+      let shuffled = 0;
+      for (const stageId of stageIds) {
+        const got = rootBracketOrder(kind, stageId, unseeded, {});
+        expect(got).toEqual(knockoutDrawOrder(stageId, unseeded, {}).map((e) => e.id));
+        expect([...got].sort()).toEqual(ids(8));
+        if (JSON.stringify(got) !== JSON.stringify(ids(8))) shuffled++;
+      }
+      expect(shuffled, "the draw really shuffles an unseeded field (else this test cannot tell a drawn kind from the rest)").toBeGreaterThan(0);
+    });
+  }
+  it("a double elimination with nobody unseeded is not drawn: the seeded order, and the same for the knockout (the empty case of the draw)", () => {
+    const seeded = ids(8).map((id, i) => ({ id, seed: i + 1, swiss_first_round: null }));
+    for (const kind of ["knockout", "double_elim"]) expect(rootBracketOrder(kind, stageIds[0]!, seeded, {}), kind).toEqual(ids(8));
   });
 });

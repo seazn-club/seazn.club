@@ -77,7 +77,14 @@ const SWISS_SHELL = "apps/web/src/lib/swiss-shell.ts";
 // loads it with no alias; lib/bracket-reconcile.ts, whose own imports a plain node cannot resolve, re-exports it for the product.
 const RECONCILING_BRACKET_KINDS_FILE = "apps/web/src/lib/reconciling-bracket-kinds.ts";
 const FIXTURE_BYE = "apps/web/src/lib/fixture-bye.ts";
-const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE]);
+// W6 app PR B, Task 14 (T6-i): the double-elimination model reads three PRODUCT tables rather than keep typed copies of them -
+// double-elim-refusals.ts (the reset's grand-final codes and the setting's lock, with their statuses and sentences), knockout-refusals.ts
+// (the joint-winners Undo's refusal) and joint-winners.ts (the stored statuses a joint ruling is open on). Each has no RUNTIME import (only
+// `import type { MessageKey }`, pinned below), so plain node loads them with no alias.
+const DOUBLE_ELIM_REFUSALS_FILE = "apps/web/src/lib/double-elim-refusals.ts";
+const KNOCKOUT_REFUSALS_FILE = "apps/web/src/lib/knockout-refusals.ts";
+const JOINT_WINNERS_FILE = "apps/web/src/lib/joint-winners.ts";
+const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
 const FORBIDDEN = ["run-suite", "pack-schema", "seed.ts", "seed-plan", "validate-pack", "scripts/smoke"];
 const TYPE_ONLY = new Set(["lib/invariants.ts", "lib/observed.ts"]);
 // The bench is also the @seazn/bench workspace (2026-10-04). A bare
@@ -216,6 +223,22 @@ describe("tools/matrix import boundary", () => {
     // A value import (not `import type`): Start calls the predicate, so the file really is loaded under plain node.
     const edge = importsOf(join(MATRIX, "lib/model/commands.ts")).filter((i) => i.spec.endsWith("/reconciling-bracket-kinds.ts"));
     expect(edge.map((i) => [i.typeOnly, i.dynamic])).toEqual([[false, false]]);
+  });
+
+  it("the product's double-elimination refusal table, knockout refusal table and joint-winners statuses are files plain node can load: each exists, value-imports nothing (type imports only), and only the model's own modules name them", () => {
+    const named = (file: string) => MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === file)).map((m) => relative(MATRIX, m)).sort();
+    const want: [string, string[]][] = [
+      [DOUBLE_ELIM_REFUSALS_FILE, ["lib/model/commands.ts", "lib/model/double-elim.ts"]],
+      [KNOCKOUT_REFUSALS_FILE, ["lib/model/commands.ts"]],
+      [JOINT_WINNERS_FILE, ["lib/model/commands.ts"]],
+    ];
+    for (const [file, by] of want) {
+      expect(existsSync(join(REPO, file)), file).toBe(true);
+      expect(importsOf(join(REPO, file)).filter((i) => !i.typeOnly), `${file} must have no value import (plain node cannot resolve \`@/\`)`).toEqual([]);
+      expect(named(file), file).toEqual(by);
+      // A value import by the model: it reads the table at run time.
+      for (const m of by) expect(importsOf(join(MATRIX, m)).filter((i) => i.spec.endsWith(`/${file.split("/").at(-1)}`)).map((i) => [i.typeOnly, i.dynamic]), `${m} -> ${file}`).toEqual([[false, false]]);
+    }
   });
 
   it("the product's open-entry-stage predicate is a file plain node can load: it exists and imports nothing, and only the model's state.ts names it", () => {

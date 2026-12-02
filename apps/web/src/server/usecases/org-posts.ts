@@ -21,6 +21,7 @@ import { EVENTS } from "@/lib/analytics-events";
 import { toLocale, type Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
 import { resolveSlotLabel } from "@/lib/slot-label";
+import { isIfNeededReset } from "@/lib/reset-row";
 import { resolveVenueTz } from "@/lib/tz";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -1662,11 +1663,18 @@ export async function assembleDigestUpcoming(
           scheduled_at: Date;
           competition_name: string;
           division_name: string;
+          // The reset's own form is told by these stored columns (`isIfNeededReset`); the query's status filter already leaves a stored void line (abandoned) out.
+          ext_key: string | null;
+          status: string;
+          outcome: unknown;
+          home_entrant_id: string | null;
+          away_entrant_id: string | null;
         }[]
       >`
         select f.id, h.display_name as home_name, a.display_name as away_name,
                f.home_slot_label, f.away_slot_label, f.scheduled_at,
-               c.name as competition_name, d.name as division_name
+               c.name as competition_name, d.name as division_name,
+               f.ext_key, f.status, f.outcome, f.home_entrant_id, f.away_entrant_id
         from fixtures f
         join divisions d on d.id = f.division_id
         join competitions c on c.id = d.competition_id
@@ -1683,6 +1691,8 @@ export async function assembleDigestUpcoming(
         scheduledAt: r.scheduled_at.toISOString(),
         competitionName: r.competition_name,
         divisionName: r.division_name,
+        // W6 app PR B Task 16 fix round 1 (I1b, 6th reader): a grand-final reset nobody owes yet is "If needed", never its two slot labels - the one marker every public surface reads.
+        ...(isIfNeededReset(r) ? { ifNeeded: true } : {}),
       }));
       const { groups, overflow } = groupUpcomingByDay(fixtures, orgTz, 10);
       return {
@@ -1692,6 +1702,7 @@ export async function assembleDigestUpcoming(
             homeName: f.homeName,
             awayName: f.awayName,
             timeLabel: hhmmInTz(Date.parse(f.scheduledAt), orgTz),
+            ...(f.ifNeeded ? { ifNeeded: { divisionName: f.divisionName } } : {}),
           })),
         })),
         overflow,

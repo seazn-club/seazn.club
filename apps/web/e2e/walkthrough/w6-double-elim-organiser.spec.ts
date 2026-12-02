@@ -18,6 +18,10 @@
 // (the pad has its own walkthroughs). The builder, Generate / Update draw, Start, the rail's Add late player + the entrants form, the waiting
 // strip's tap and the finished pages are DRIVEN IN THE BROWSER, and each claim is read back from the record.
 //
+// TWO MORE REACHES, NAMED (W6 app B Task 16, T60): `PATCH /api/v1/stages/{id} { bracketReset: false }` - the builder's template now writes the grand-final reset ON, and this journey's
+// claims (the reference's byes and void line, the in-place reconcile at Start, the late player's seat) are the SINGLE match's, so the journey states that setting before Generate (only the
+// stage's config changes; the reset-on journey is `w6-double-elim.spec.ts`) - and `PATCH /api/v1/divisions/{id}/locks { schedule_locked: true }`, the freeze the waiting strip's division starts under.
+//
 // EXPECTED VALUES are the reference's (`packages/reference` `doubleElimDeadLines`, through the kit's `deadOf`), the rulebook's ranks (RB6-R2,
 // R5: a field of five is ranked 1st, 2nd, 3rd, 4th, 5th, each once) and the dictionaries the product renders (`say`) - never the product's own output.
 import { expect, test } from "@playwright/test";
@@ -75,9 +79,15 @@ test("W6 an organiser builds a double elimination of five, adds a sixth before S
   const divSlug = page.url().match(/\/d\/([^/?]+)/)![1]!;
   const divs = await apiJson<{ id: string; slug: string }[]>(request, `/api/v1/competitions/${comp.data!.id}/divisions`);
   const divisionId = divs.data!.find((d) => d.slug === divSlug)!.id;
-  const stages = (await apiJson<{ id: string; kind: string }[]>(request, `/api/v1/divisions/${divisionId}/stages`)).data!;
+  const stages = (await apiJson<{ id: string; kind: string; config?: { bracketReset?: boolean } }[]>(request, `/api/v1/divisions/${divisionId}/stages`)).data!;
   expect(stages.map((s) => s.kind), "the builder wrote one double-elimination stage").toEqual(["double_elim"]);
   const stageId = stages[0]!.id;
+  // W6 app B Task 9: the builder's template now writes the grand-final reset ON ("Reset if needed"). This journey's claims (the reference's byes and void
+  // line, the in-place reconcile at Start, the late player's seat) were written for the single match, so it states that setting through the new route
+  // before Generate (only the stage's config changes). The reset-on organiser journey is Task 14's walkthrough.
+  expect(stages[0]!.config?.bracketReset, "premise: the builder's template wrote the reset on").toBe(true);
+  const single = await apiJson<{ changed: boolean }>(request, `/api/v1/stages/${stageId}`, "PATCH", { bracketReset: false });
+  expect([single.status, single.data?.changed], JSON.stringify(single.error)).toEqual([200, true]);
 
   // Reach: the five entrants, seeded 1..5.
   const added = await apiJson<{ id: string; seed: number }[]>(

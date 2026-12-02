@@ -11,7 +11,9 @@ import { BLOG_GOLDENS } from "@/blog/examples/goldens";
 import type { ExampleResult } from "@/blog/examples/types";
 import { sportLabel } from "@/blog/labels";
 import { FORFEIT_REASONS } from "@seazn/engine/core";
-import { appDraw, betterSeedWins, forfeitOutClaim, playBracket } from "@/blog/examples/bracket-play-b4";
+import { appDraw, betterSeedWins, DE_ONE_LOSS_REASONS, forfeitOutClaim, placesOf, playBracket } from "@/blog/examples/bracket-play-b4";
+import { advancingSides as advancingSidesApp, killsLoserEdge as killsLoserEdgeApp } from "@/server/engine-db/fed-seats";
+import { loserDropsRB6 } from "../../../../../packages/reference/src/index.ts";
 import { declaredLeagueStages, leagueListsProblem } from "@/blog/examples/knockout-match-ends-level";
 import { boardListProblem } from "@/blog/examples/shootout-points";
 import { tooFewCopyProblem } from "@/blog/examples/third-place-match";
@@ -273,8 +275,8 @@ describe("no batch 4 claim is vacuous: an empty result fails every one of them",
   });
 });
 
-// ---- fix round 1: a forfeit loser is out at once (X-DE-1) ----
-describe("bracket-play-b4: a forfeiter is never seated on a loser edge (the app's advancingSides sends nobody)", () => {
+// ---- fix round 1: a forfeit loser is out at once (X-DE-1), except in a double elimination (X-DE-13) ----
+describe("bracket-play-b4: a forfeiter is seated on a loser edge only where the app sends them (advancingSides, by the stage's kind)", () => {
   const FOUR = ["Ana", "Ben", "Cy", "Dev"] as const;
   const SEEDS4 = new Map<string, number>(FOUR.map((p, i) => [p, i + 1]));
   type Kind = "knockout" | "double_elim" | "page_playoff";
@@ -287,11 +289,10 @@ describe("bracket-play-b4: a forfeiter is never seated on a loser edge (the app'
   const forfeitAt = (lineId: string) => (home: string, away: string, f: Parameters<ReturnType<typeof betterSeedWins>>[2]) =>
     f.id === lineId ? { forfeitedBy: home } : betterSeedWins(SEEDS4)(home, away, f);
 
-  it("a forfeit in a line whose loser edge feeds another line is refused by name, for every format that has loser edges", () => {
-    // Each case forfeits a line that FEEDS a loser edge: a winners' round-one line, a semi-final with a third-place match,
-    // and Qualifier 1 (whose loser meets the Eliminator's winner).
+  it("a forfeit in a line whose loser edge feeds another line is refused by name, for the formats whose forfeit loser is out", () => {
+    // Each case forfeits a line that FEEDS a loser edge: a semi-final with a third-place match, and Qualifier 1 (whose loser meets the
+    // Eliminator's winner). Both read a forfeit loser as out (X-DE-1), so the example would seat a player the product never seats.
     const cases: { kind: Kind; cfg: Record<string, unknown>; line: (d: ReturnType<typeof draw>) => string }[] = [
-      { kind: "double_elim", cfg: {}, line: (d) => d.fixtures.find((f) => f.bracket === "WB" && f.round === 0)!.id },
       { kind: "knockout", cfg: { thirdPlace: true }, line: (d) => d.fixtures.find((f) => f.round === 0)!.id },
       { kind: "page_playoff", cfg: {}, line: (d) => d.fixtures.find((f) => f.id === "pp-q1")!.id },
     ];
@@ -305,37 +306,92 @@ describe("bracket-play-b4: a forfeiter is never seated on a loser edge (the app'
     expect(refused).toBe(cases.length);
   });
 
+  it("a double elimination's walkover is one loss: the forfeiter is seated in the losers' bracket and the row names no walkover (X-DE-13)", () => {
+    const de = draw("double_elim", {});
+    const line = de.fixtures.find((f) => f.bracket === "WB" && f.round === 0)!.id;
+    const lines = playBracket("double_elim", de, forfeitAt(line) as never);
+    const forfeited = lines.find((l) => l.gen.id === line)!;
+    const who = forfeited.row.loser!;
+    expect(forfeited.row.status, "premise: the line was walked over").toBe("walkover");
+    expect(forfeited.row.walkedOver, "the row names no walkover: the engine must not read the loser out at this line").toBeUndefined();
+    const inLosers = lines.filter((l) => l.gen.bracket === "LB" && [l.row.home, l.row.away].includes(who));
+    expect(inLosers.length, "anti-vacuity: the forfeiter is seated in the losers' bracket").toBeGreaterThan(0);
+    expect(placesOf("double_elim", FOUR, SEEDS4, lines).map((p) => p.entrantId).sort(), "every entrant is placed once").toEqual([...FOUR].sort());
+  });
+
   it("the guard does not refuse a forfeit whose loser has no loser edge to fall down (the pair that keeps it from refusing everything)", () => {
-    // A plain knockout has no loser edges; a double elimination's losers' bracket line sends its loser out for good.
+    // A plain knockout has no loser edges: its forfeit loser is out and the row says so. A double elimination's losers' bracket line sends its
+    // loser out for good (the second loss): a walkover there is the same one loss as anywhere, and names no walkover.
     const ko = draw("knockout", {});
     const koLines = playBracket("knockout", ko, forfeitAt(ko.fixtures.find((f) => f.round === 0)!.id) as never);
     expect(koLines.filter((l) => l.row.walkedOver === "loser").length).toBe(1);
     const de = draw("double_elim", {});
     const lb = de.fixtures.find((f) => f.bracket === "LB")!.id;
     const deLines = playBracket("double_elim", de, forfeitAt(lb) as never);
-    expect(deLines.filter((l) => l.row.walkedOver === "loser").length).toBe(1);
+    const row = deLines.find((l) => l.gen.id === lb)!.row;
+    expect({ status: row.status, hasLoser: row.loser !== undefined, walkedOver: row.walkedOver ?? null }).toEqual({ status: "walkover", hasLoser: true, walkedOver: null });
   });
 });
 
-describe("the forfeit claim: a forfeit, withdrawal, retirement or disqualification loser is out, read from the app's own rule", () => {
+describe("the forfeit claim: what a forfeit, withdrawal, retirement or disqualification does to the loser edge, read from the app's own rule", () => {
   const withRows = { facts: {}, text: [], table: { caption: "c", columns: ["a"], rows: [["x"]] } };
-  it("holds on the app's real rule for every reason the engine declares, and fails an empty result", () => {
+  const award = (o: unknown) => o as { winner: string; loser: string; reason: string };
+  it("holds on the app's real rule for every reason the engine declares, in every stage kind it states, and fails an empty result", () => {
     expect(FORFEIT_REASONS.length, "anti-vacuity: declared forfeit reasons").toBeGreaterThan(0);
-    const claim = forfeitOutClaim();
-    expect(claim.check(withRows)).toBe(true);
-    expect(claim.check({ facts: {}, text: [] })).not.toBe(true);
+    let checked = 0;
+    for (const kind of ["knockout", "page_playoff", "double_elim"] as const) {
+      const claim = forfeitOutClaim(kind);
+      expect(claim.check(withRows), kind).toBe(true);
+      expect(claim.check({ facts: {}, text: [] }), `${kind}: no table`).not.toBe(true);
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
-  it("fails a rule that sends the forfeit loser down the loser edge, or does not read the edge as dead", () => {
-    const sends = forfeitOutClaim({ advancingSides: (o) => ({ winner: (o as { winner: string }).winner, loser: (o as { loser: string }).loser }), killsLoserEdge: () => true });
+  it("the double elimination post's sentence is the rulebook's table: the reasons it says drop are the reasons the oracle drops", () => {
+    // Expected values from the rulebook's own oracle (`loserDropsRB6`), never from the app's rule the claim checks.
+    let checked = 0;
+    for (const reason of FORFEIT_REASONS) {
+      const oracleDrops = loserDropsRB6("double_elim", "WB", reason) === "drops";
+      expect(DE_ONE_LOSS_REASONS.includes(reason), `${reason}: the post says it ${oracleDrops ? "drops" : "is out"}`).toBe(oracleDrops);
+      checked++;
+    }
+    expect(checked).toBe(FORFEIT_REASONS.length);
+    expect(DE_ONE_LOSS_REASONS.length, "anti-vacuity: the post names a dropping reason").toBeGreaterThan(0);
+    expect(DE_ONE_LOSS_REASONS.length, "and not every reason drops").toBeLessThan(FORFEIT_REASONS.length);
+  });
+  it("fails a rule that sends the forfeit loser down the loser edge, or does not read the edge as dead (a knockout)", () => {
+    const sends = forfeitOutClaim("knockout", { advancingSides: (o) => ({ winner: award(o).winner, loser: award(o).loser }), killsLoserEdge: () => true });
     expect(sends.check(withRows)).not.toBe(true);
-    const alive = forfeitOutClaim({ advancingSides: (o) => ({ winner: (o as { winner: string }).winner, loser: undefined }), killsLoserEdge: () => false });
+    const alive = forfeitOutClaim("knockout", { advancingSides: (o) => ({ winner: award(o).winner, loser: undefined }), killsLoserEdge: () => false });
     expect(alive.check(withRows)).not.toBe(true);
     // One reason only: a rule that forgets `retired` alone is caught, so the claim sweeps every declared reason.
-    const forgetsRetired = forfeitOutClaim({
-      advancingSides: (o) => ({ winner: (o as { winner: string }).winner, loser: (o as { reason: string }).reason === "retired" ? (o as { loser: string }).loser : undefined }),
+    const forgetsRetired = forfeitOutClaim("knockout", {
+      advancingSides: (o) => ({ winner: award(o).winner, loser: award(o).reason === "retired" ? award(o).loser : undefined }),
       killsLoserEdge: () => true,
     });
     expect(forgetsRetired.check(withRows)).not.toBe(true);
+  });
+  it("fails a double elimination rule that reads every forfeit as out (the old reading), one that drops every reason, or one that forgets a single reason", () => {
+    const real = forfeitOutClaim("double_elim");
+    expect(real.check(withRows), "premise: the real rule passes").toBe(true);
+    const allOut = forfeitOutClaim("double_elim", { advancingSides: (o) => ({ winner: award(o).winner, loser: undefined }), killsLoserEdge: () => true });
+    expect(allOut.check(withRows), "every forfeit out: the walkover that should drop does not").not.toBe(true);
+    const allDrop = forfeitOutClaim("double_elim", { advancingSides: (o) => ({ winner: award(o).winner, loser: award(o).loser }), killsLoserEdge: () => false });
+    expect(allDrop.check(withRows), "every forfeit drops: the withdrawal that should be out drops").not.toBe(true);
+    let single = 0;
+    for (const reason of FORFEIT_REASONS) {
+      // Flip ONE reason's reading and leave the rest as the app reads them: each must be caught.
+      const flipped = forfeitOutClaim("double_elim", {
+        advancingSides: (o, k) => {
+          const base = advancingSidesApp(o, k);
+          return award(o).reason === reason ? { winner: base.winner, loser: base.loser === undefined ? award(o).loser : undefined } : base;
+        },
+        killsLoserEdge: killsLoserEdgeApp,
+      });
+      expect(flipped.check(withRows), `${reason} flipped alone`).not.toBe(true);
+      single++;
+    }
+    expect(single).toBe(FORFEIT_REASONS.length);
   });
 });
 

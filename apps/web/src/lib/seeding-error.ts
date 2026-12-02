@@ -169,6 +169,13 @@ export const PROPOSAL_STALE_SUPERSEDED = "superseded";
  *  edit again (`seeding.proposalRedrawn`). */
 export const PROPOSAL_STALE_REDRAWN = "redrawn";
 
+/** W6 app PR B Task 16 fix wave A2: SEEDING_SOURCE_INCOMPLETE's `reason` when the source is a COMPLETED bracket (a knockout or a double elimination) whose deciding result was
+ *  taken back and not recorded again. Nothing reopens a stage, so it still reads complete and Recompute / Confirm are still offered - and "complete it first" would send the
+ *  organiser to a button that does nothing. The copy says why and what to do (`seeding.sourceMidCorrection`: record the final, the grand final of a double elimination, again);
+ *  the server names the reason in the 409's `extra` (`resolveQualifiers`, server/usecases/stage-seeding.ts). The code stays SEEDING_SOURCE_INCOMPLETE, so every reader that
+ *  takes it as "not ready yet" (the slate-stands reads, the completion path) still does. */
+export const SOURCE_MID_CORRECTION = "mid_correction";
+
 function isSeedingErrorCode(code: string): code is SeedingErrorCode {
   return (SEEDING_ERROR_CODES as readonly string[]).includes(code);
 }
@@ -187,6 +194,7 @@ export function seedingErrorMessage(
   const dict = BY_LOCALE[locale] ?? BY_LOCALE[DEFAULT_LOCALE];
   if (code === "SEEDING_PROPOSAL_STALE" && vars?.reason === PROPOSAL_STALE_SUPERSEDED) return t(dict, "seeding.proposalSuperseded", vars);
   if (code === "SEEDING_PROPOSAL_STALE" && vars?.reason === PROPOSAL_STALE_REDRAWN) return t(dict, "seeding.proposalRedrawn", vars);
+  if (code === "SEEDING_SOURCE_INCOMPLETE" && vars?.reason === SOURCE_MID_CORRECTION) return t(dict, "seeding.sourceMidCorrection", vars);
   // Add stage after groups (owner Option C): a refusal raised AT SAVE by `groupTakeRefusal` carries `phase`, which picks the save copy
   // (`seeding.<CODE>.<phase>`, "Pick one of ...") over the draw-time copy ("Results are in, delete the stage ...") that is not true yet.
   if (typeof vars?.phase === "string" && CODES_WITH_SAVE_COPY.has(code)) return t(dict, `seeding.${code}.${vars.phase}`, vars);

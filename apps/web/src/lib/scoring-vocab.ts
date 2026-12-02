@@ -39,6 +39,7 @@ import { DIVISION_GATE_REASON } from "@/lib/division-phase";
 import { LEVEL_RESULT_REASON } from "@/lib/level-result-reason";
 import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { NEXT_MATCH_STARTED_CODE, ROUND_CODE_KEYS, nextMatchLabel, nextMatchRefOf } from "@/lib/next-match-started";
+import { DOUBLE_ELIM_REFUSALS, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 
 export type WicketKind =
   | "bowled" | "caught" | "lbw" | "runout" | "stumped"
@@ -1729,6 +1730,9 @@ export function scoringErrorText(
   if (engine !== null) return engine;
   if (code === "UNDO_WICKET_NOT_LATEST") return m("scorepad.refusal.undoWicketNotLatest");
   if (code === "UNDO_DQ_USE_REINSTATE") return m("scorepad.refusal.undoDqUseReinstate");
+  // App PR B Task 7 (X-DE-12): an abandon of an owed reset, a GF1 change once the reset has started - the double-elimination family's own words.
+  const doubleElim = doubleElimRefusalText(code, extra ?? {}, m);
+  if (doubleElim !== null) return doubleElim;
   if (code === NEXT_MATCH_STARTED_CODE) {
     const ref = nextMatchRefOf(extra);
     return ref
@@ -1752,6 +1756,8 @@ export const SCORING_VOCAB_KEYS: readonly MessageKey[] = [
   "fixture.decidedBy.shootoutPlain",
   // NEXT_MATCH_STARTED's sentences and the board label they name the match by.
   "score.nextMatchStarted", "scorepad.refusal.nextMatchStarted", "scorepad.refusal.undoWicketNotLatest",
+  // The double-elimination family's sentences, which a scoring surface says for a refused abandon or GF1 change (App PR B Task 7).
+  ...Object.values(DOUBLE_ELIM_REFUSALS).map((row) => row.key),
   "slot.match_ref", "slot.match_ref_code", ...ROUND_CODE_KEYS,
   ...Object.values(ENUM_VOCAB).flatMap((maps) => maps.flatMap((m) => Object.values(m))),
 ];

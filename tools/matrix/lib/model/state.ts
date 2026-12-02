@@ -18,7 +18,7 @@
 // family (ModelUnsupported).
 import { BRACKET_STAGE_KINDS } from "@seazn/engine/competition";
 import { EngineError, forbidsLevelResult, isLevelOutcome, playRecorded, type StageKind } from "@seazn/engine/core";
-import { nextMatchFixtureId, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow, type FixtureStateOut, type OrganiserDriver, type RefusedCall } from "../driver/types.ts";
+import { RefusedCall, nextMatchFixtureId, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow, type FixtureStateOut, type OrganiserDriver } from "../driver/types.ts";
 import { isRootKnockoutStage, isRootTableStage, isRunningRootSwiss } from "../../../../apps/web/src/lib/open-entry-stages.ts";
 import { stagesForRow, type RowKey, type StagePostBody } from "../catalogue.ts";
 import { unplayedBoard } from "../fold.ts";
@@ -31,6 +31,8 @@ import { entrantName, rosterMembers, rosterSize } from "../scenarios/rosters.ts"
 import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
 import { hasNoNextMatch, wireGraph } from "../scenarios/w2b-checks.ts";
 import { decidersOffRulesFor, entrantKindFor, resolveSportCfg, sportModule, stageCfg } from "../sport-cfg.ts";
+import { RESET_LOCK, doubleElimChecks, gf1StateOfView, reachOf, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
+import type { Gf1State } from "@seazn/reference";
 import { foldLedger, ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 
 export const COMMAND_KINDS = ["Start", "AddEntrant", "Withdraw", "Score", "Walkover", "Void", "Correct", "Generate", "Rebuild", "Complete"] as const;
@@ -40,14 +42,23 @@ export type CommandKind = (typeof COMMAND_KINDS)[number];
  *  appends Settle, and W2b's `modelCommands({ forfeit: true })` appends Forfeit (D10), each on its own flag. */
 export const OPT_IN_KINDS = ["Settle", "Forfeit"] as const;
 export type OptInKind = (typeof OPT_IN_KINDS)[number];
-export type AnyCommandKind = CommandKind | OptInKind;
+/** W6 app PR B, Task 14 (T6-i): the kinds a double-elimination cell adds, opt in on their OWN flag - `modelCommands({ doubleElim: true })` - and
+ *  kept out of OPT_IN_KINDS so that list, every default set and every committed seed read as they did (double-elim.ts). */
+export { DOUBLE_ELIM_KINDS, type DoubleElimKind } from "./double-elim.ts";
+export type AnyCommandKind = CommandKind | OptInKind | DoubleElimKind;
 
 /** One fixture as the model knows it. `ledger` is every event the model
  *  posted to it, in order — or null once events the model did not write may
  *  exist (a withdrawal cascade, a refused post, a fixture first seen under
  *  way). Fold parity judges only a known, non-empty ledger. `round` is the
  *  product's round_no, which a bracket's feeds run up (nextMatchMayHaveStarted). */
-export interface FixtureModel { id: string; round: number | null; home: string | null; away: string | null; status: string; ledger: LedgerEntry[] | null }
+export interface FixtureModel {
+  id: string; round: number | null; home: string | null; away: string | null; status: string; ledger: LedgerEntry[] | null;
+  /** The row's ext_key as the product stored it (a double elimination's `gf`, `gf-reset`, `lb-r1-i0`); absent where the source serves none. */
+  extKey?: string | null;
+  /** A joint ruling stands on the row (joint_winners_at): the row is `decided` with no outcome and no events. */
+  jointAt?: boolean;
+}
 
 export class ModelViolation extends Error {
   readonly check: string;
@@ -87,7 +98,8 @@ export interface ModelState {
   readonly cfg: unknown;
   readonly kind: "individual" | "pair" | "team";
   readonly stageKind: string;
-  readonly stageConfig: Readonly<Record<string, unknown>>;
+  /** The stage's config as the model knows it; a SetReset the product accepted replaces it (double elimination's `bracketReset`). */
+  stageConfig: Readonly<Record<string, unknown>>;
   /** The `config.rules` the model POSTED with its stage (R-T12-3; every decider off on a bracket), never the read-back. */
   readonly stageRules: Readonly<Record<string, unknown>> | undefined;
   readonly divisionId: string;
@@ -105,7 +117,7 @@ export interface ModelState {
   posts: number;
   fixtures: Map<string, FixtureModel>;
   generates: GenerateObs[];
-  counts: Record<CommandKind, CommandCounts> & Partial<Record<OptInKind, CommandCounts>>;
+  counts: Record<CommandKind, CommandCounts> & Partial<Record<OptInKind | DoubleElimKind, CommandCounts>>;
   /** W2a: every core.settle the model's Settle command posted, accepted or refused, in order (status 200 when accepted). */
   settles: { status: number; code: string | null }[];
   /** W2b: every core.forfeit the model's Forfeit command posted, accepted or refused, in order (status 200 when accepted). */
@@ -131,6 +143,31 @@ export interface ModelState {
   teamPosts: Map<string, string[]>;
   /** Lineups PUT, summed (ensureLineups' rec.lineupsPut). */
   lineupsPut: number;
+  /** W6 app PR B, Task 14 (T6-i): present only on a double-elimination cell that opted in (newModelState's `doubleElim`). */
+  doubleElim?: DoubleElimModel;
+}
+
+/** What a double-elimination cell remembers beyond the rows: the completion it was served (places and title), the steps whose rows were a stale
+ *  draw (judged by nothing, counted), and what the sequence reached (the reach counts the generator's weights are owed, design §11). */
+export interface DoubleElimModel {
+  completion: DeCompletion | null;
+  /** Steps the shape check stood aside for (a stale draw), and the steps the checks read at all (the denominator that bounds the abstentions). */
+  abstained: number;
+  judgedSteps: number;
+  /** Rows holding a slot, summed over the judged steps: zero over a cell means no dead line could ever be caught holding one. */
+  datedRowSteps: number;
+  /** The cell asked the product to date its lines at Start (the driver's putScheduleSettings door, newModelState); false where the driver has none. */
+  datesAtStart: boolean;
+  /** The reference's GF1 states this sequence's rows reached (RB6-G11). */
+  gf1States: Set<Gf1State>;
+  /** Stages a joint ruling completed (no completion was served to a Complete): read through the standings door, `judged` against the reference
+   *  when it served every entrant a rank, `unserved` when it did not (a refusal, no rows, a level-null rank). */
+  ruling: { completions: number; judged: number; unserved: number };
+  /** The standings were read for the current completion already. */
+  ruledRead: boolean;
+  reached: { gf1: boolean; owedReset: boolean; completed: boolean; joint: boolean; resetOff: boolean };
+  /** Entrants the organiser reinstated: the model keeps them out of the bracket (the product places nobody by itself), and reinstates each once. */
+  reinstated: Set<string>;
 }
 
 /** The fixture statuses the product reads as VOID — not a meeting, dropped
@@ -283,6 +320,15 @@ export const NEXT_MATCH_LOCK: {
   cascade: Object.freeze({ status: "forfeited", outcomeKind: "award" }),
   kinds: Object.freeze([...BRACKET_STAGE_KINDS]),
 });
+
+/** W6 app PR B, Task 14 (carry 2; fed-seats.ts startedRefusal): the refusal a take-back is given when `started` is the next match that has
+ *  started - by that match, never by the kind. The RESET (told by its key, `gf-reset`; never `conditional`) answers its own codes -
+ *  GRAND_FINAL_WINNER_LOCKED, or _JOINT where a joint ruling is what started it - and every other next match NEXT_MATCH_STARTED. A match the
+ *  model does not hold (undefined) is judged as every other. Pinned against the product's text by model-double-elim.test.ts. */
+export function nextMatchLockOf(started: { extKey?: string | null; jointAt?: boolean } | undefined): { readonly status: number; readonly code: string } {
+  if (started?.extKey !== RESET_LOCK.extKey) return NEXT_MATCH_LOCK;
+  return started.jointAt === true ? RESET_LOCK.joint : RESET_LOCK.plain;
+}
 
 /** The fixtures a take-back of `f` could be refused over. The model sees no
  *  feed edges, so it takes the structural superset: on a bracket kind, every
@@ -472,10 +518,13 @@ export async function readRoster(d: OrganiserDriver, m: { sport: string; cfg: un
   return stored;
 }
 
+/** The rolling-times step a double-elimination cell starts with (any positive minutes: the lines are dated, which is all the dead-line check reads). */
+export const QUICK_START_ROUND_MINUTES = 60;
+
 /** A fresh division (not started) with `entrants` entrants on the row's single
  *  stage, built from the builder's own bodies (stagesForRow). A row the model
  *  does not drive is refused by family before any driver call (D6). */
-export async function newModelState(input: { driver: OrganiserDriver; row: RowKey; sport: string; variant: string; entrants: number; tag: string; competitionId?: string; knobs?: Knobs }): Promise<ModelState> {
+export async function newModelState(input: { driver: OrganiserDriver; row: RowKey; sport: string; variant: string; entrants: number; tag: string; competitionId?: string; knobs?: Knobs; doubleElim?: boolean }): Promise<ModelState> {
   // R-T12-3: the model's Settle drives the HOLD path (a level result where the sport builds one, else an abandon), so its
   // bracket stage is posted with every decider off (X-SR-6's held arm); a table stage posts none. `stageRules` keeps
   // what was posted, which `stageCfg` layers over the preset as the product does.
@@ -492,7 +541,16 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
   const division = await d.createDivision(competitionId, { name: `Matrix model ${input.tag}`, slug: slugOf(`d-${input.tag}`), sportKey: input.sport, variantKey: input.variant });
   const [stage] = await d.postStages(division.id, bodies);
   if (stage === undefined) throw new Error("model: postStages answered no stage");
+  if (input.doubleElim === true && stage.kind !== "double_elim") throw new Error(`model: doubleElim asked for ${input.row}, whose stage is a ${stage.kind} - the double-elimination checks read a double_elim stage's rows only`);
   const added = await d.addEntrants(division.id, Array.from({ length: input.entrants }, (_, i) => entrantInput(who, i + 1)));
+  // A double-elimination cell has the product DATE its lines when the division starts (quick-start rolling times, publish.ts: one slot per round, none
+  // for a bye line or a stored void line), so the dead-line check has a dated line to find on a dead one. Absent the door nothing is ever dated, and
+  // the cell says so (datesAtStart false; run-cell's vacuity line).
+  let datesAtStart = false;
+  if (input.doubleElim === true && d.putScheduleSettings !== undefined) {
+    await d.putScheduleSettings(division.id, { roundMinutes: QUICK_START_ROUND_MINUTES });
+    datesAtStart = true;
+  }
   const rosters = new Map<string, readonly EntrantMember[]>();
   if (kind === "team") for (const e of added) rosters.set(e.id, await readRoster(d, who, e));
   const zero = (): CommandCounts => ({ ran: 0, accepted: 0, refused: 0, expected: 0, unexpected: 0 });
@@ -504,6 +562,7 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
     counts: Object.fromEntries(COMMAND_KINDS.map((k) => [k, zero()])) as ModelState["counts"],
     stepChecks: new Map(), foldParity: 0, fenced: new Map(), history: [], steps: [], unknowns: [], findings: new Map(),
     rosters, lineupSides: new Map(), teamPosts: new Map(), lineupsPut: 0,
+    ...(input.doubleElim === true ? { doubleElim: { completion: null, abstained: 0, judgedSteps: 0, datedRowSteps: 0, datesAtStart, gf1States: new Set<Gf1State>(), ruling: { completions: 0, judged: 0, unserved: 0 }, ruledRead: false, reached: { gf1: false, owedReset: false, completed: false, joint: false, resetOff: false }, reinstated: new Set<string>() } } : {}),
   };
 }
 
@@ -545,12 +604,14 @@ export function absorbFixtures(m: ModelState, rows: readonly FixtureRow[]): void
     const f = m.fixtures.get(r.id);
     if (f === undefined) {
       const known = r.status === "scheduled" && r.outcome === null;
-      m.fixtures.set(r.id, { id: r.id, round: r.round_no, home: r.home_entrant_id, away: r.away_entrant_id, status: r.status, ledger: known ? [] : null });
+      m.fixtures.set(r.id, { id: r.id, round: r.round_no, home: r.home_entrant_id, away: r.away_entrant_id, status: r.status, ledger: known ? [] : null, extKey: r.ext_key ?? null, jointAt: r.joint_winners_at != null });
     } else {
       f.round = r.round_no;
       f.status = r.status;
       f.home = r.home_entrant_id;
       f.away = r.away_entrant_id;
+      f.extKey = r.ext_key ?? null;
+      f.jointAt = r.joint_winners_at != null;
     }
   }
 }
@@ -776,4 +837,66 @@ export async function checkStep(m: ModelState, d: OrganiserDriver): Promise<void
   const table = await forfeitTableCheck(m, d, mine);
   add(m, FORFEIT_TABLE_CHECK, table.checked);
   if (table.fails.length > 0) throw new ModelViolation(FORFEIT_TABLE_CHECK, table.fails.slice(0, 12));
+  if (m.doubleElim !== undefined) await doubleElimStep(m, m.doubleElim, d, mine);
+}
+
+/** W6 app PR B, Task 14 (T6-i): the double-elimination invariants, over the rows the product shows now (double-elim.ts doubleElimChecks). The stage's
+ *  own state is READ here, never remembered: `complete` (a ruling, or a write that reopened the final, moves it under the model) and the reset
+ *  setting. Every check reports what it judged (zero is counted, the cell's R25 says what it owed); the first that failed is the violation. */
+async function doubleElimStep(m: ModelState, de: DoubleElimModel, d: OrganiserDriver, mine: readonly FixtureRow[]): Promise<void> {
+  const stage = (await d.listStages(m.divisionId)).find((s) => s.id === m.stageId);
+  if (stage === undefined) throw new Error(`model: the stage ${m.stageId} is gone from the division's stage list`);
+  m.completed = stage.status === "complete";
+  if (!m.completed) { de.completion = null; de.ruledRead = false; }
+  const resetOn = stage.config.bracketReset === true;
+  const rows: DeRow[] = mine.map((r) => ({
+    id: r.id, extKey: r.ext_key ?? null, status: r.status, home: r.home_entrant_id, away: r.away_entrant_id, outcome: toObservedOutcome(r.outcome),
+    isFinal: r.is_final === true, jointAt: r.joint_winners_at != null, scheduledAt: r.scheduled_at ?? null, roundNo: r.round_no,
+  }));
+  // A stage a joint ruling completed was served no completion (the stage_completed event answers only the Complete that wrote it): read its places
+  // through the standings door and judge them like a Complete's. What the door does not serve is COUNTED, never passed over as judged.
+  if (m.completed && de.completion === null && !de.ruledRead) {
+    de.ruledRead = true;
+    de.ruling.completions++;
+    const places = await readServedPlaces(m, d);
+    if (places === null) de.ruling.unserved++;
+    else { de.completion = { places }; de.ruling.judged++; }
+  }
+  const judged = doubleElimChecks({ rows, entrants: m.entrants, resetOn, completed: m.completed, completion: de.completion, stale: !m.started || m.lateEntry });
+  const { checks, abstained } = judged;
+  if (rows.length > 0) de.judgedSteps++;
+  if (abstained) de.abstained++;
+  de.datedRowSteps += judged.dated;
+  for (const c of checks) add(m, c.id, c.checked);
+  const reach = reachOf(rows);
+  de.reached.gf1 ||= reach.gf1;
+  de.reached.owedReset ||= reach.owedReset;
+  de.reached.completed ||= m.completed;
+  de.reached.joint ||= rows.some((r) => r.jointAt);
+  de.reached.resetOff ||= !resetOn;
+  if (!abstained && rows.length > 0) {
+    const state = gf1StateOfView(rows, m.entrants.length, resetOn);
+    if (state !== null) de.gf1States.add(state);
+  }
+  const failed = checks.find((c) => c.fails.length > 0);
+  if (failed !== undefined) throw new ModelViolation(failed.id, failed.fails.slice(0, 12));
+}
+
+/** The places the product serves for a completed stage through its standings door: one rank per entrant the stage held, every rank a number. Null
+ *  where the door refuses, serves no rows or serves a null rank (a level table is served `rank: null`, level-rank.ts): nothing to judge, counted. */
+async function readServedPlaces(m: ModelState, d: OrganiserDriver): Promise<{ entrantId: string; rank: number }[] | null> {
+  let served: Awaited<ReturnType<OrganiserDriver["standings"]>>;
+  try {
+    served = await d.standings(m.stageId, null);
+  } catch (e) {
+    if (e instanceof RefusedCall) return null;
+    throw e;
+  }
+  if (served.rows.length === 0) return null;
+  const places: { entrantId: string; rank: number }[] = [];
+  for (const r of served.rows) {
+    if (typeof r.rank !== "number") return null;
+    places.push({ entrantId: r.entrantId, rank: r.rank });
+  }
+  return places;
 }

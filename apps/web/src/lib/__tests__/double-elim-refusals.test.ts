@@ -20,6 +20,8 @@ import { KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
 import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { SWISS_REFUSALS } from "@/lib/swiss-refusals";
 import { doubleElimRefusal } from "@/server/usecases/double-elim-refusal";
+import { REFUSAL_KEY, refusalText } from "@/components/v2/scorepad/refusal-copy";
+import { scoringErrorText } from "@/lib/scoring-vocab";
 import { undoRefusal } from "@/server/usecases/history/barriers";
 
 const LOCALES = { en, es, fr, nl } as unknown as Record<string, Record<string, string>>;
@@ -30,6 +32,16 @@ const CODES = [
   "DE_TOO_FEW_ENTRANTS",
   // App PR B Task 0 Step 6c: an Undo (or a save-point restore) whose snapshot holds a double-elimination line with no ext_key, so no lane.
   "DE_SNAPSHOT_HAS_NO_LANE",
+  // App PR B Task 7 (X-DE-12, RB6-G7, G9; ruling 298): an abandon of an owed reset; a GF1 winner change once the reset has started.
+  "RESET_OWED_NEEDS_A_RESULT",
+  "GRAND_FINAL_WINNER_LOCKED",
+  // App PR B Task 8, minor round (X-CH-10): the same lock when the reset was settled by joint winners; the way back is the ruling's Undo, not a void.
+  "GRAND_FINAL_WINNER_LOCKED_JOINT",
+  // App PR B Task 9 (X-DE-9, RB6-G3; ruling 305(a)): the reset setting is locked once GF1 has a result; the setting is a double elimination's only.
+  "RESET_SETTING_LOCKED",
+  "STAGE_NOT_DOUBLE_ELIM",
+  // W6 draw follow-up, review m1 (RB4-D6, RB6-D2): a double elimination takes neither `config.slotOrder` nor `config.byes`, the knockout's API-only draw override.
+  "DE_DRAW_OVERRIDE_NOT_OFFERED",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -54,6 +66,35 @@ describe("W6 the double elimination refusal table", () => {
     });
   });
 
+  it("W6 the three reset refusals are 422 (a re-send changes nothing), say what to do instead, and name the reset in the rulebook's words", () => {
+    expect(DOUBLE_ELIM_REFUSALS.RESET_OWED_NEEDS_A_RESULT).toEqual({
+      status: 422,
+      en: "The grand final reset was earned, so it has to be decided. Record its result or a walkover instead of abandoning or voiding it.",
+      key: "doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT",
+    });
+    expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED).toEqual({
+      status: 422,
+      en: "The grand final reset has started, so the winner of the first grand final can't change. Void the reset first.",
+      key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED",
+    });
+    // the joint case says a different way back: the ruling's Undo (its own button's name), never "void the reset" (a ruled reset holds no event)
+    expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED_JOINT).toEqual({
+      status: 422,
+      en: "Joint winners were declared on the grand final reset, so the winner of the first grand final can't change. Use Undo joint winners first.",
+      key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT",
+    });
+    expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED_JOINT.en).not.toMatch(/void/i);
+  });
+
+  it("W6 DE_DRAW_OVERRIDE_NOT_OFFERED is 422 (a re-send changes nothing) and names both RB4-D6 keys' effect, with no placeholder", () => {
+    expect(DOUBLE_ELIM_REFUSALS.DE_DRAW_OVERRIDE_NOT_OFFERED).toEqual({
+      status: 422,
+      en: "A double elimination's draw can't be set by hand: custom byes and slot order are not offered. Seeded players take their places first and the rest are drawn.",
+      key: "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED",
+    });
+    expect(isDoubleElimRefusalCode("DE_DRAW_OVERRIDE_NOT_OFFERED")).toBe(true);
+  });
+
   it("W6 every code has its key in all four dictionaries, translated, and en says what the server says", () => {
     let checked = 0;
     for (const code of CODES) {
@@ -74,6 +115,11 @@ describe("W6 the double elimination refusal table", () => {
   it("W6 a code is this family's by own key only, and no code is shared with a sibling family (the call sites chain the families)", () => {
     expect(isDoubleElimRefusalCode("DE_TOO_FEW_ENTRANTS")).toBe(true);
     expect(isDoubleElimRefusalCode("DE_SNAPSHOT_HAS_NO_LANE")).toBe(true);
+    expect(isDoubleElimRefusalCode("RESET_OWED_NEEDS_A_RESULT")).toBe(true);
+    expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED")).toBe(true);
+    expect(isDoubleElimRefusalCode("GRAND_FINAL_WINNER_LOCKED_JOINT")).toBe(true);
+    expect(isDoubleElimRefusalCode("RESET_SETTING_LOCKED")).toBe(true);
+    expect(isDoubleElimRefusalCode("STAGE_NOT_DOUBLE_ELIM")).toBe(true);
     for (const notCode of ["STAGE_NOT_READY", "constructor", "toString", "__proto__", "", undefined, null, 7]) {
       expect(isDoubleElimRefusalCode(notCode), String(notCode)).toBe(false);
     }
@@ -96,6 +142,52 @@ describe("W6 the double elimination refusal said on the screen", () => {
       checked++;
     }
     expect(checked, "locales checked").toBe(4);
+  });
+});
+
+describe("W6 X-DE-12 the three reset refusals are said by BOTH scoring surfaces, in the reader's language", () => {
+  // The console's Abandon and Take back read `scoringErrorText` (the family's own sentence, `doubleElim.refusal.*`); the pad's rejection line reads `refusalText`
+  // (a `scorepad.refusal.*` sentence in the pad's bundle, through `REFUSAL_KEY`, which leads with the locale's "not recorded" like every sibling - fix round 1, M1).
+  // Neither may fall through to the server's English or to a generic fallback for a code of this family - the dictionaries are the expected values (data), the
+  // routing is what is under test.
+  const PAD_KEY = {
+    RESET_OWED_NEEDS_A_RESULT: "scorepad.refusal.resetOwedNeedsAResult",
+    GRAND_FINAL_WINNER_LOCKED: "scorepad.refusal.grandFinalWinnerLocked",
+    GRAND_FINAL_WINNER_LOCKED_JOINT: "scorepad.refusal.grandFinalWinnerLockedJoint",
+  } as const;
+
+  it("W6 the console says the family's sentence for each reset refusal in each locale (counted)", () => {
+    let checked = 0;
+    for (const code of Object.keys(PAD_KEY) as (keyof typeof PAD_KEY)[]) {
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const bound = ((key: string) => dict[key] ?? `MISSING:${key}`) as never;
+        const want = dict[`doubleElim.refusal.${code}`];
+        expect(want, `${code}: ${locale} has the sentence`).toBeTruthy();
+        expect(scoringErrorText(code, "the server's English", bound, "score.failed" as never, {}), `${code}: the console in ${locale}`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked, "(code, locale) pairs checked").toBe(3 * 4);
+  });
+
+  it("W6 the pad says its own sentence for each reset refusal in each locale, and it leads with that locale's 'not recorded' like the sibling refusals (counted)", () => {
+    let checked = 0;
+    for (const code of Object.keys(PAD_KEY) as (keyof typeof PAD_KEY)[]) {
+      expect(REFUSAL_KEY[code], `${code}: routed through REFUSAL_KEY`).toBe(PAD_KEY[code]);
+      for (const [locale, dict] of Object.entries(LOCALES)) {
+        const bound = ((key: string) => dict[key] ?? `MISSING:${key}`) as never;
+        const want = dict[PAD_KEY[code]];
+        expect(want, `${code}: ${locale} has the pad sentence`).toBeTruthy();
+        const text = refusalText({ code, message: "the server's English" }, bound);
+        expect(text, `${code}: the pad in ${locale}`).toBe(want);
+        // the lead is the locale's own, read off a sibling refusal that already says it (never a list of words typed here)
+        const lead = dict["scorepad.refusal.nextMatchStarted"]!.split(/[—:]/)[0]!.trim();
+        expect(lead.length, `${locale}: the sibling's lead was read`).toBeGreaterThan(3);
+        expect(text!.startsWith(lead), `${code}: the pad in ${locale} leads with "${lead}"`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked, "(code, locale) pairs checked").toBe(3 * 4);
   });
 });
 

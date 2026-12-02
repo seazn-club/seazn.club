@@ -17,6 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { byeAward } from "@/lib/fixture-bye";
 import { FIXTURE_STATUSES } from "@/lib/fixture-status";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import { CAMERA_POLICIES } from "@/lib/camera-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -479,9 +480,11 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
     // Every field but `onlineStarting` (T17 owner change, 2026-10-13): that one is present ONLY on an online chess
     // board whose round is open with no move yet, read by the match centre alone — the hub keeps its scheduled
     // reading, so its header never carries the key.
-    const ONLY_WHEN_STARTING = "onlineStarting";
-    expect(Object.keys(MatchCentreHeader.shape), "premise: the schema declares it").toContain(ONLY_WHEN_STARTING);
-    expect(Object.keys(header).sort()).toEqual(Object.keys(MatchCentreHeader.shape).filter((k) => k !== ONLY_WHEN_STARTING).sort());
+    // Nor `ifNeeded` (W6 app PR B Task 11 fix round 1, I1): present ONLY on an "if needed" grand-final reset (`isIfNeededReset`) - an ordinary fixture never carries the key
+    // (absent, never false). Its presence on the reset is pinned in if-needed-header.test.ts.
+    const ONLY_WHEN_TRUE = ["onlineStarting", "ifNeeded"];
+    for (const key of ONLY_WHEN_TRUE) expect(Object.keys(MatchCentreHeader.shape), `premise: the schema declares ${key}`).toContain(key);
+    expect(Object.keys(header).sort()).toEqual(Object.keys(MatchCentreHeader.shape).filter((k) => !ONLY_WHEN_TRUE.includes(k)).sort());
   });
 
   it("scoreLines are matched to each side BY ENTRANT ID, not by array position", () => {
@@ -2785,13 +2788,10 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
     expect(doc.knockouts.map((v) => v.id)).toEqual(["open-ko", "open-pl", "reserves-sh"]);
   });
 
-  // A double-elimination bracket. `bracket.ts` marks BOTH grand finals
-  // `isFinal`, the second `conditional`, and seats the winners' champion at
-  // HOME in the first (`homeFrom: winnerOf(wb.finalId)`): the reset is owed
-  // only when the losers' champion — the AWAY side — wins it. Nothing in
-  // production voids a reset nobody owes (the one writer that does is the
-  // engine's test harness, `testkit/simulation.ts`), so such a reset simply
-  // stays `scheduled`; the rule reads "owed" off the first grand final.
+  // A double-elimination bracket. `bracket.ts` marks BOTH grand finals `isFinal` and the second `conditional`. The reset row is STORED in one of four forms
+  // (`lib/reset-row.ts`, written by `settleReset`): the void line when the winners' champion took the first grand final (abandoned, no outcome, no seats), both
+  // finalists seated when the losers' champion did, "if needed" while it is unsettled. The title reads that row and never GF1's home seat (X-CH-9, RB6-D6), so
+  // the first grand final is built in either seat order below.
   const de: PublicStage = { ...STAGE, id: "de", seq: 1, kind: "double_elim", name: "Double" };
   const d = (
     id: string,
@@ -2804,6 +2804,7 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
     d("gf-reset", "GF", 4, 1, {
       is_final: true,
       conditional: true,
+      ext_key: RESET_EXT_KEY,
       home_entrant_id: "e2",
       away_entrant_id: "e1",
       ...reset,
@@ -2815,9 +2816,15 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
     d("wb-1b", "WB", 1, 2),
     d("wb-1a", "WB", 1, 1),
   ];
-  /** e1 is the winners' champion (home in the first grand final). */
+  /** e1 is the winners' champion (home in the first grand final, as the generator seats it). */
   const WINNERS_SIDE_WON: Partial<PublicFixture> = { status: "decided", outcome: win("e1", "e2") };
   const LOSERS_SIDE_WON: Partial<PublicFixture> = { status: "decided", outcome: win("e2", "e1") };
+  /** The same two grand finals with the winners' champion e1 AWAY (a re-seated or hand-edited GF1): the title must not care which seat is home. */
+  const SWAPPED = { home_entrant_id: "e2", away_entrant_id: "e1" } as const;
+  /** The reset the winners' champion's win leaves behind: the stored void line (`not_owed`). The hub's public read strips it. */
+  const VOID_RESET: Partial<PublicFixture> = { status: "abandoned", outcome: null, home_entrant_id: null, away_entrant_id: null };
+  /** The reset the losers' champion's win earned, not yet played: both finalists seated (`owed`). */
+  const OWED_RESET: Partial<PublicFixture> = { status: "scheduled", outcome: null, home_entrant_id: "e2", away_entrant_id: "e1" };
   const deView = async (gf: Partial<PublicFixture>, reset: Partial<PublicFixture>) =>
     (await load({ stages: [de], fixtures: bracket(gf, reset), standings: [] })).knockouts[0]!;
 
@@ -2830,12 +2837,16 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
       expect(view.drawable).toBe(false);
     });
 
-    it("the winners' champion took the first grand final: no reset is owed, so it crowns while the reset row still reads scheduled", async () => {
-      expect((await deView(WINNERS_SIDE_WON, { status: "scheduled" })).championFixtureId).toBe("gf");
+    it("the winners' champion took the first grand final: the reset is the stored void line, so it crowns - from either seat", async () => {
+      // differential: with the winners' champion AWAY the old seat-order reading withheld it ("owed iff GF1's winner is not its home entrant")
+      expect((await deView(WINNERS_SIDE_WON, VOID_RESET)).championFixtureId).toBe("gf");
+      expect((await deView({ ...WINNERS_SIDE_WON, ...SWAPPED }, VOID_RESET)).championFixtureId).toBe("gf");
     });
 
-    it("the losers' champion took it: the reset is OWED, and the crown waits for it", async () => {
-      expect((await deView(LOSERS_SIDE_WON, { status: "scheduled" })).championFixtureId).toBeNull();
+    it("the losers' champion took it: the reset is OWED (both finalists seated), and the crown waits for it - from either seat", async () => {
+      expect((await deView(LOSERS_SIDE_WON, OWED_RESET)).championFixtureId).toBeNull();
+      // differential: with the losers' champion at HOME the old reading called the reset not owed and CROWNED it while the reset was still to be played
+      expect((await deView({ ...LOSERS_SIDE_WON, ...SWAPPED }, OWED_RESET)).championFixtureId).toBeNull();
     });
 
     it("a decided reset crowns — the latest-round settled final", async () => {
@@ -2844,27 +2855,38 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
       ).toBe("gf-reset");
     });
 
-    // THE RESET NOBODY OWES (Task 2 fix round 1, ruling 2). The winners'
-    // champion took the first grand final, so the title is settled — and the
-    // reset row reads `scheduled` for ever, because nothing in production voids
-    // it. Left on the rail it is the one "unfinished" round of a finished
-    // bracket, a Grand final (reset) chip nobody will ever play. It leaves the
-    // ROUNDS only; its match stays in the document, where a fixture in no round
-    // is valid.
-    it("an UNOWED reset still `scheduled` leaves the rail — the rounds end at the first grand final, and its match stays in the document", async () => {
+    // The reset nobody owes is the stored void line: no round on the rail, and no match in the document (a void line is no match, so it is no card).
+    it("the stored VOID reset is not on the rail - the rounds end at the first grand final - and is no match of the document", async () => {
       const doc = await load({
         stages: [de],
-        fixtures: bracket(WINNERS_SIDE_WON, { status: "scheduled" }),
+        fixtures: bracket(WINNERS_SIDE_WON, VOID_RESET),
         standings: [],
       });
       const view = doc.knockouts[0]!;
       expect(view.championFixtureId).toBe("gf");
       expect(view.rounds.map((r) => r.key)).toEqual(["WB-1", "WB-2", "LB-1", "LB-2", "GF-3"]);
-      expect(doc.matches.map((m) => m.fixtureId)).toContain("gf-reset");
+      expect(doc.matches.map((m) => m.fixtureId)).not.toContain("gf-reset");
+      expect(doc.matches.map((m) => m.fixtureId)).toContain("gf");
+    });
+
+    // W6 app PR B Task 11 (X-DE-11, R24 pick 4): the hub's lists treat `abandoned` as a settled status, so the reset nobody owes - stored abandoned - must never surface there as an
+    // "Abandoned" match. It is no card at all; an ordinary abandoned match in the SAME bracket still reads "abandoned" (the negative's positive pair).
+    it("X-DE-11 the unneeded reset is no hub card - never 'Abandoned' - while an ordinary abandoned match beside it still reads abandoned", async () => {
+      const ordinaryAbandoned = (f: PublicFixture): PublicFixture => (f.id === "wb-1a" ? { ...f, status: "abandoned", outcome: null } : f);
+      const doc = await load({ stages: [de], fixtures: bracket(WINNERS_SIDE_WON, VOID_RESET).map(ordinaryAbandoned), standings: [] });
+      const ids = doc.matches.map((m) => m.fixtureId);
+      expect(ids.length, "anti-vacuity: the bracket's other matches are cards").toBeGreaterThan(0);
+      expect(ids, "no card for the unneeded reset").not.toContain("gf-reset");
+      expect(ids, "the ordinary abandoned match is a card").toContain("wb-1a");
+      expect(doc.matches.find((m) => m.fixtureId === "wb-1a")?.header.statusLine?.key, "and it reads abandoned").toBe("matchCentre.status.abandoned");
+      expect(
+        doc.matches.filter((m) => m.header.statusLine?.key === "matchCentre.status.abandoned").map((m) => m.fixtureId),
+        "exactly one abandoned card: the ordinary one",
+      ).toEqual(["wb-1a"]);
     });
 
     it("an OWED reset stays on the rail — no champion yet, and it is the round still to play", async () => {
-      const view = await deView(LOSERS_SIDE_WON, { status: "scheduled" });
+      const view = await deView(LOSERS_SIDE_WON, OWED_RESET);
       expect(view.championFixtureId).toBeNull();
       expect(view.rounds.map((r) => r.key)).toEqual(["WB-1", "WB-2", "LB-1", "LB-2", "GF-3", "GF-4"]);
     });
@@ -2875,25 +2897,23 @@ describe("loadCompetitionHub — knockouts, one view per bracket stage", () => {
       expect(view.rounds.at(-1)!.key).toBe("GF-4");
     });
 
-    it("only an UNSETTLED reset leaves: a settled one with no winner stays beside a first-grand-final crown", async () => {
-      // The one shape that separates "not settled" from "not the champion":
-      // settled, so it stays, yet it crowned nobody.
-      const view = await deView(WINNERS_SIDE_WON, { status: "decided", outcome: { kind: "no_result" } });
-      expect(view.championFixtureId).toBe("gf");
+    it("a reset settled with NO winner is not the stored void: the title is withheld and the round stays on the rail", async () => {
+      // The one shape that separates "not settled" from "not the champion": settled, so it is a result the stored forms call played, yet it crowned nobody -
+      // and a reset the losers' champion earned is not a void line, so GF1's winner cannot crown past it.
+      const view = await deView(LOSERS_SIDE_WON, { ...OWED_RESET, status: "decided", outcome: { kind: "no_result" } });
+      expect(view.championFixtureId).toBeNull();
       expect(view.rounds.at(-1)!.key).toBe("GF-4");
     });
 
-    it("an unowed reset that has STARTED stays on the rail while it is live — the tab's live rung must be able to open on it", async () => {
-      // Task 2 fix round 2. Nobody owed it, but somebody is playing it: a
-      // round dropped while `in_play` is a live match the spectator cannot
-      // reach from the rail, and the tab opens on a live round first.
+    it("an OWED reset that has STARTED stays on the rail while it is live — the tab's live rung must be able to open on it", async () => {
+      // Task 2 fix round 2: a round dropped while `in_play` is a live match the spectator cannot reach from the rail, and the tab opens on a live round first.
       const doc = await load({
         stages: [de],
-        fixtures: bracket(WINNERS_SIDE_WON, { status: "in_play" }),
+        fixtures: bracket(LOSERS_SIDE_WON, { ...OWED_RESET, status: "in_play" }),
         standings: [],
       });
       const view = doc.knockouts[0]!;
-      expect(view.championFixtureId).toBe("gf"); // the premise: still crowned off the first grand final
+      expect(view.championFixtureId, "the premise: the reset it earned is in play, so nobody is crowned").toBeNull();
       expect(doc.matches.find((m) => m.fixtureId === "gf-reset")?.bucket).toBe("live");
       expect(view.rounds.map((r) => r.key)).toEqual(["WB-1", "WB-2", "LB-1", "LB-2", "GF-3", "GF-4"]);
     });

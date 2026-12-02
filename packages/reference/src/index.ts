@@ -12,26 +12,43 @@ import { bracketFinish, type BracketFinishFamily } from "./families/bracket-fini
 
 export {
   BRACKET_STAGE_KINDS,
+  DOUBLE_ELIM_RULED_OUT,
+  DoubleElimRuledOut,
   FORFEIT_REASONS,
+  GF1_STATES,
   LEVEL_KINDS,
   OUT_OF_SCOPE,
   OutOfScope,
+  RESET_SETTINGS,
   RULED_OUT,
   RULED_SPORTS,
   RuledOut,
   bracketFinish,
   expectBracketFinish,
+  gf1AfterForfeitRB6,
+  gf1CorrectionRefusedRB6,
+  loserDropsRB6,
+  placesRB6,
+  resetOwedRB6,
+  stageCompleteRB6,
+  vacatedLbRoundRB6,
 } from "./families/bracket-finish.ts";
 export type {
   Action,
   BracketCase,
   BracketExpect,
   BracketFinishFamily,
+  DoubleElimRuledOutReason,
+  DoubleElimTitle,
   ForfeitReason,
+  Gf1State,
   LevelKind,
+  LoserReason,
   OutOfScopeReason,
   PlayResult,
   RefusalCode,
+  ResetSetting,
+  ResetState,
   Rung,
   RuledOutReason,
   SettleMethod,
@@ -70,11 +87,25 @@ export {
 // W4 app B (Task 14) adds the knockout progression family (rulebook-W4-knockout.md): draw, late entry, plate field, lucky loser,
 // final ranks and ladder seats. Exported here, not held in FAMILIES: its domain is a bracket's progression and places, not a
 // stage kind x sport pair's finish (T15-R5 keeps one oracle per pair, and bracket-finish owns knockout).
-export { PROGRESSION_OUT_OF_SCOPE, PROGRESSION_RULED_OUT, ProgressionOutOfScope, ProgressionRuledOut, bracketProgression } from "./families/bracket-progression.ts";
+export {
+  PROGRESSION_OUT_OF_SCOPE,
+  PROGRESSION_RULED_OUT,
+  ProgressionOutOfScope,
+  ProgressionRuledOut,
+  bracketProgression,
+  doubleElimFeeds,
+  dropSeatRB6,
+  earliestRematchRound,
+  earliestRematchRoundOf,
+  favouriteWinsRematches,
+  simulateDoubleElim,
+} from "./families/bracket-progression.ts";
 export type {
   BracketProgressionFamily,
   DrawAnswer,
   EntrantKey,
+  Feed,
+  FeedLine,
   FirstMatch,
   LadderAnswer,
   LadderDecision,
@@ -82,6 +113,7 @@ export type {
   LadderMatch,
   LateEntryCase,
   LateLine,
+  LbMatch,
   LuckyAnswer,
   LuckyCandidate,
   Place,
@@ -91,8 +123,12 @@ export type {
   ProgressionRuledOutReason,
   RankInput,
   RankTitle,
+  Simulation,
 } from "./families/bracket-progression.ts";
 
+// W6 app PR B (Task 1) extends the two modules above for the double elimination (rulebook-W6-double-elim.md; rows X-DE-2..X-DE-15, X-FR-6..X-FR-9,
+// X-CH-9, X-CH-10): the drop table and who can meet whom (bracket-progression), the reset, the forfeit seating and the places (bracket-finish).
+// bracket-finish's `rows` cite those rows; the registered list stays ["bracket-finish"] (T15-R5: one oracle per stage kind x sport pair).
 // W6 app PR A (Task 2) adds the double-elimination dead-seat table (rulebook-W6-double-elim.md §3 to §5): exported here, not held in
 // FAMILIES. It is an unregistered module with no rule id; its domain is a draw's dead losers'-bracket seats, not a stage kind x sport pair.
 export { NoDoubleElimBracket, doubleElimDeadLines } from "./draw-dead-seats.ts";

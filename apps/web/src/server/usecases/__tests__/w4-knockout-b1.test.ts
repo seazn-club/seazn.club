@@ -92,7 +92,7 @@ describe.runIf(HAS_DB)("X-CH-1 (C2/C17): a double elimination decided in its gra
   const RESET = new Set(["gf-reset"]);
   let swept = 0;
   for (const sport of SPORTS) {
-    it(`${sport}: the winners' champion wins GF1 - the reset stays unplayed and reads void; Complete finishes the stage, the champion is the GF1 winner`, async () => {
+    it(`${sport}: the winners' champion wins GF1 - the reset is the stored void; Complete finishes the stage, the champion is the GF1 winner`, async () => {
       const s = await seedBracket({ sport, variant: variantOf(sport), stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
       const rows0 = await rowsOf(s.stageId);
       const reset = rows0.find((r) => r.ext_key === "gf-reset");
@@ -104,7 +104,10 @@ describe.runIf(HAS_DB)("X-CH-1 (C2/C17): a double elimination decided in its gra
       expect(played, "every line but the reset was played (4 entrants: 6 lines + GF1)").toBeGreaterThanOrEqual(6);
       const gf = (await rowsOf(s.stageId)).find((r) => r.ext_key === "gf")!;
       expect(gf.outcome?.winner, "rig: the home side - the winners' champion - won GF1").toBe(gf.home_entrant_id);
-      expect((await fixtureRow(reset!.id)).status, "the reset is still a scheduled line").toBe("scheduled");
+      // W6 (X-DE-11, ruling 293): the reset the grand final did not earn is the STORED void line (abandoned, no outcome, no seats), not a scheduled
+      // line the readers hide with a derivation - the row every reader of "is anything left" reads.
+      const voided = await fixtureRow(reset!.id);
+      expect([voided.status, voided.outcome, voided.home_entrant_id, voided.away_entrant_id], "the unneeded reset is the stored void line").toEqual(["abandoned", null, null, null]);
       expect(await stageStatus(s.stageId), "not completed behind the organiser's back with auto-advance off").toBe("active");
       expect(await sql.begin((tx) => bracketStageIsDecided(tx as never, s.stageId)), "decided: an un-owed reset reads void").toBe(true);
       const done = await completeStage(s.auth, s.stageId);

@@ -19,7 +19,9 @@
 // and `rest-floor.ts` already carry this same leaf-export pattern for exactly
 // this reason ("so the schedule page does not ship the solvers");
 // `bracket-layout.ts` has zero imports of its own, so it is safe the same way.
+import { useId } from "react";
 import Link from "@/components/ui/console-link";
+import { ScrollHintX } from "@/components/ui/scroll-hint-x";
 import { routes } from "@/lib/routes";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -27,6 +29,7 @@ import { creditsNobody, unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { finalTitleTag } from "@/lib/final-title-tag";
 import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { resetDrawing } from "@/lib/reset-row";
 // `seatLabel` is SHARED with the draw list's `RunSheetRow`: both panels sit on
 // ?tab=fixtures and must answer the same way about the same seat, so the
 // precedence lives in one place rather than once per surface.
@@ -70,6 +73,9 @@ interface FixtureLike {
   loser_to_slot?: number | null;
   status: string;
   outcome: unknown;
+  /** W6 app PR B Task 11: the line's durable key - the grand-final reset is told by it (`lib/reset-row.ts`), never by `conditional`. Optional for the reason the fields
+   *  above are: this suite builds FixtureLike by hand, and absent reads as no key. */
+  ext_key?: string | null;
   /** W4 B5b (pick 3A): the deciding final's role flag and the organiser's joint ruling, which the tile's footer reads
    *  (`finalTitleTag`). Optional for the reason the fields above are: this suite builds FixtureLike by hand. */
   is_final?: boolean;
@@ -443,6 +449,7 @@ function DoubleElimPanel({
   divSlug: string;
 }) {
   const msg = useMsg();
+  const headingId = useId();
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const LANE_GAP = 44;
   const LABEL_H = 22;
@@ -456,7 +463,11 @@ function DoubleElimPanel({
   const wbTop = LABEL_H + ROUND_LABEL_H;
   const lbTop = wbTop + wbH + LANE_GAP + (lbH > 0 ? LABEL_H + ROUND_LABEL_H : 0);
   const gfX = Math.max(layout.k, layout.lbCols) * COL_W;
-  const totalW = gfX + COL_W * (layout.resetId !== undefined ? 2 : 1);
+  // W6 app PR B Task 11 (R24 pick 4): once GF1 settles without earning a rematch the reset is not needed, and its place is REMOVED - no tile, no "Reset" caption, no
+  // reserved column - not drawn as an empty "No match" tile. Before then the reset is an "If needed" tile (`node` below).
+  const resetFixture = layout.resetId === undefined ? undefined : byId.get(layout.resetId);
+  const resetOmitted = resetFixture !== undefined && resetDrawing(resetFixture) === "omit";
+  const totalW = gfX + COL_W * (layout.resetId !== undefined && !resetOmitted ? 2 : 1);
   const totalH = lbTop + lbH;
   const wbY = (col: number, row: number) => wbTop + rowCenter(col, row) * SLOT_H;
   const lbY = (col: number, row: number) => lbTop + rowCenter(lbRowUnit(col), row) * SLOT_H;
@@ -523,6 +534,22 @@ function DoubleElimPanel({
         </span>
       );
     };
+    // W6 app PR B Task 11 (R24 pick 4, RB6-G8): the grand-final reset before GF1 is settled is a dashed "If needed" tile - no names, no promise of a match. It stays a link:
+    // the match page is where the organiser gives it a time and a court.
+    if (resetDrawing(f) === "if_needed") {
+      return (
+        <Link
+          key={key}
+          href={routes.fixture(orgSlug, compSlug, divSlug, f.fixture_no)}
+          data-testid="bracket-reset-if-needed"
+          className="absolute flex items-center justify-center rounded-lg border border-dashed border-[color:var(--app-hairline,#334155)] px-2.5 text-xs italic text-[color:var(--app-fg-muted,#94a3b8)] transition hover:-translate-y-0.5"
+          style={{ left, top, width: NODE_W, height: NODE_H }}
+        >
+          {/* No `truncate`: its overflow clip cut the italic final "d" (M2, the /present tile). `pr-1` is the italic overhang's room. */}
+          <span className="min-w-0 break-words pr-1 text-center">{msg("fixture.status.ifNeeded")}</span>
+        </Link>
+      );
+    }
     // W6 Task 14c (owner option C): a stored VOID line is no match - a dashed, empty tile in its own place (the lanes keep their geometry), saying so.
     // No names, no status, no link: there is nothing to open. The public bracket leaves the same place blank instead.
     if (isStoredVoidLine(f)) {
@@ -556,9 +583,10 @@ function DoubleElimPanel({
   return (
     <section className="card overflow-hidden" data-testid="bracket-panel-de">
       <header className="border-b border-slate-100 px-4 py-3">
-        <h3 className="text-sm font-semibold text-slate-800">{msg("bracket.title")}</h3>
+        <h3 id={headingId} className="text-sm font-semibold text-slate-800">{msg("bracket.title")}</h3>
       </header>
-      <div className="overflow-x-auto bg-[color:var(--app-surface,#0f172a)] p-4">
+      {/* A2 (T86): the tree is wider than this card at every width up to 1280 and past it (its reset column is the last), so the scroller says it scrolls - the edge with more behind it fades - and a keyboard reaches it. */}
+      <ScrollHintX labelledBy={headingId} className="overflow-x-auto bg-[color:var(--app-surface,#0f172a)] p-4">
         <div className="relative" style={{ width: totalW, height: totalH }}>
           <span className={laneLabel} style={{ left: 0, top: 0 }}>
             {msg("bracket.winners")}
@@ -609,6 +637,8 @@ function DoubleElimPanel({
           {layout.nodes.map((n) => {
             const f = byId.get(n.fixtureId);
             if (!f) return null;
+            // The reset nobody owes: no tile and no "Reset" caption (its column is not reserved either, above).
+            if (n.fixtureId === layout.resetId && resetOmitted) return null;
             const top =
               n.lane === "WB"
                 ? wbY(n.col, n.row) - NODE_H / 2
@@ -635,7 +665,7 @@ function DoubleElimPanel({
             );
           })}
         </div>
-      </div>
+      </ScrollHintX>
     </section>
   );
 }

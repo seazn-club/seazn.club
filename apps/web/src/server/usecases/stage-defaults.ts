@@ -63,6 +63,15 @@ const withSwissChessDefault = (sportKey: string, kind: StageKind, config: Record
   return config.chess === undefined ? { ...config, chess: true } : config;
 };
 
+/** W6 app PR B Task 9 (X-DE-9, RB6-G1, G2; owner ruling 293; R24: "Reset if needed | Single match", a new stage opens at "Reset if needed") — a NEW
+ *  double elimination is stored with `bracketReset: true` when the create sends no `bracketReset`; an explicit `false` ("Single match") is kept. The
+ *  default is written HERE, at create, never applied when a stage is read: every reader keeps `bracketReset === true`, so a stage stored before this
+ *  default with no key stays a single match and no migration rewrites it (RB6-G2). Beside `withSwissChessDefault`, for the same reason: this is the
+ *  one door every create path shares (`createStages` and `replaceStages` through `stageConfigsAtCreate`, the builder's draft and a template's stages
+ *  through `instantiateTemplate`), so there is one default, never a second at each door. No other kind gains the key. */
+const withDoubleElimResetDefault = (kind: StageKind, config: Record<string, unknown>): Record<string, unknown> =>
+  kind === "double_elim" && config.bracketReset === undefined ? { ...config, bracketReset: true } : config;
+
 /** W2c Task 13b (R-13b-1; D3) — every whole decider any sport declares, refused at a stage config's TOP level. The
  *  engine-derived set lives in `lib/top-level-stage-deciders.ts`, shared with the API schema's named refusals, so the
  *  door and the zod layer refuse the same keys. */
@@ -137,5 +146,5 @@ export function validatedStageConfig(
   }
   const points = sentPoints(config);
   if (points !== undefined) refuseStagePoints(module, kind, PointsRule.parse(points));
-  return withSwissChessDefault(sportKey, kind, withRngSeed(out));
+  return withDoubleElimResetDefault(kind, withSwissChessDefault(sportKey, kind, withRngSeed(out)));
 }

@@ -305,9 +305,12 @@ function standingsGrid(doc: PDFKit.PDFDocument, table: DocTable): TableGrid | nu
     const cells = Math.max(0, ...table.rows.map((r) => doc.widthOfString(String(r[i] ?? ""))));
     return Math.max(CELL_PAD + headers[i]!, COUNT_MIN, Math.min(CELL_PAD + COUNT_ROOM + Math.max(headers[i]!, cells), COUNT_CAP));
   });
-  const team = width - RANK_W - counts.reduce((a, b) => a + b, 0);
+  // `#` is RANK_W wide unless a cell needs more: a bracket's shared place prints in words ("5 (shared)", `table.sharedRank`, longer in es / fr / nl),
+  // and a 28pt column ellipsised it to "5 (…" (truth run 2026-12-02). Plain places keep the fixed width, so `#` still stands at one x in every pool.
+  const rankW = Math.max(RANK_W, CELL_PAD + Math.max(0, ...table.rows.map((r) => doc.widthOfString(String(r[0] ?? "")))));
+  const team = width - rankW - counts.reduce((a, b) => a + b, 0);
   if (team < Math.max(TEAM_MIN, CELL_PAD + headers[1]!)) return null;
-  return { colW: [RANK_W, team, ...counts.slice(2)], numeric: table.columns.map((_, i) => i !== 1) };
+  return { colW: [rankW, team, ...counts.slice(2)], numeric: table.columns.map((_, i) => i !== 1) };
 }
 
 /**

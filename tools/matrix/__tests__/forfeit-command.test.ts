@@ -12,7 +12,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ROW_KEYS, stagesForRow, type RowKey } from "../lib/catalogue.ts";
 import { RefusedCall } from "../lib/driver/types.ts";
-import { COMMAND_KINDS, MAX_ENTRANTS, MODEL_ENTRANTS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, checkStep, commandOf, modelCommands, newModelState, type ModelState } from "../lib/model/commands.ts";
+import { COMMAND_KINDS, MAX_ENTRANTS, MODEL_ENTRANTS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, checkStep, commandOf, modelCommands, newModelState, undeclaredDivergences, type ModelState } from "../lib/model/commands.ts";
+import { declaredDivergences } from "../lib/model/double-elim.ts";
 import { biasFor } from "../lib/model/run-cell.ts";
 import { DW_ADVANCES_NOBODY_CHECK, FORFEIT_ONE_RESULT_CHECK, FORFEIT_REFUSAL_CHECK, FORFEIT_TABLE_CHECK, NEXT_MATCH_LOCK, lastRoundReadDiverges, modelRowRefusal } from "../lib/model/state.ts";
 import { BRACKET_OF } from "../lib/scenarios/terminal-finals.ts";
@@ -271,6 +272,7 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
     let rows = 0;
     let laidOut = 0;
     let fixtures = 0;
+    let resetShapes = 0;
     for (const r of ROW_KEYS) {
       if (modelRowRefusal(r) !== null) continue;
       const [body, ...rest] = stagesForRow(r);
@@ -290,7 +292,13 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
           }
         })();
         const read = lastRoundReadDiverges(body!.kind, body!.config, n);
-        expect(read.diverges, `${r} (${body!.kind} ${JSON.stringify(body!.config)}) of ${n}`).toEqual([]);
+        // Where the two read parts is the engine's own declaration, not a list typed here: a reset's non-conditional grand final (its winner AND loser
+        // feed the reset row). Every other fixture agrees. (The two-entrant opener is the second test's: the model's first field is above two.)
+        const laid = engineLaysOut ? BRACKET_OF[body!.kind]!(Array.from({ length: n }, (_, i) => `e${i + 1}`), body!.config).fixtures : [];
+        const hasReset = laid.some((g) => g.conditional === true);
+        const declared = laid.filter((g) => hasReset && g.isFinal === true && g.conditional !== true).map((g) => g.id);
+        expect(read.diverges, `${r} (${body!.kind} ${JSON.stringify(body!.config)}) of ${n}`).toEqual(declared);
+        if (hasReset) resetShapes++;
         expect(read.checked > 0, `${r} of ${n}: fixtures read exactly when the engine lays the field out`).toBe(engineLaysOut);
         if (engineLaysOut) laidOut++;
         fixtures += read.checked;
@@ -300,9 +308,10 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
     expect(kinds, "the kind I-5 bites on is among them").toContain("double_elim");
     expect(laidOut, "shapes read").toBeGreaterThanOrEqual(rows);
     expect(fixtures).toBeGreaterThan(laidOut);
+    expect(resetShapes, "the sweep reaches a bracket with a reset, where the divergence is declared").toBeGreaterThan(0);
   });
 
-  it("loop F I-5 on the model: where the two part — a bracket reset's grand final, a two-entrant double elim's winners' match — the read names each, and Start refuses the shape by name before the product is asked", async () => {
+  it("loop F I-5 on the model: where the two part — a bracket reset's grand final, a two-entrant double elim's winners' match — the read names each; Start STARTS a shape whose divergence the engine declares (W6 app PR B T14, carry 1) and still refuses an undeclared one by name before the product is asked", async () => {
     const field = (n: number) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
     // The engine's own declarations: the reset's first grand final is its non-conditional final; a two-entrant double
     // elim's winners' match is the one fixture fed nothing.
@@ -317,13 +326,19 @@ describe("Forfeit's contract per state (D3 rule table, D4, PF-2, X-DW-3)", () =>
     expect(() => lastRoundReadDiverges("double_elim", {}, 4, {})).toThrow(/feeds next matches, but BRACKET_OF lays out no bracket/);
     expect(NEXT_MATCH_LOCK.kinds.filter((k) => BRACKET_OF[k] === undefined), "feeding kinds with no generator").toEqual([]);
     expect(lastRoundReadDiverges("ladder", {}, 4), "a kind with no feed edges reads nothing").toEqual({ checked: 0, diverges: [] });
-    // Through the real producer: a started double elim with a reset is refused at Start, the division never started.
+    // Carry 1: the reset's GF1 split is the ENGINE'S declaration (its conditional line), so Start starts the reset-ON shape - the model reads the product's
+    // next-match rule for it (commands.ts noNextMatch) instead of refusing it. Through the real producer: the division starts.
+    expect(declaredDivergences("double_elim", { bracketReset: true }, MODEL_ENTRANTS)).toEqual([resetGf]);
     const d = new ModelFakeDriver({});
     const base = await newModelState({ driver: d, row: "league", sport: "generic", variant: offlineBuilderDefault("generic"), entrants: MODEL_ENTRANTS, tag: "t" });
     const m: ModelState = { ...base, stageKind: "double_elim", stageConfig: { bracketReset: true } };
-    await expect(commandOf("Start", 0, 0, false).run(m, d)).rejects.toThrow(new RegExp(`lays out ${resetGf}, .*X-DW-3.*loop F I-5`));
-    expect(m.started).toBe(false);
-    expect(d.fixtures, "the product was never asked to start").toEqual([]);
+    await commandOf("Start", 0, 0, false).run(m, d);
+    expect(m.started, "the reset shape starts").toBe(true);
+    // A divergence the engine does NOT declare is a shape the model cannot judge: still refused by name, before the product is asked (loop F I-5).
+    // The seam is the generators: the engine's bracket with its conditional marker removed splits GF1 the same way and declares nothing.
+    const unmarked: typeof BRACKET_OF = { ...BRACKET_OF, double_elim: (f, c) => { const b = BRACKET_OF.double_elim!(f, c); return { ...b, fixtures: b.fixtures.map(({ conditional: _c, ...g }) => g) } as typeof b; } };
+    expect(undeclaredDivergences("double_elim", { bracketReset: true }, MODEL_ENTRANTS, unmarked)).toEqual([resetGf]);
+    expect(undeclaredDivergences("double_elim", { bracketReset: true }, MODEL_ENTRANTS), "the engine's own shape: nothing undeclared").toEqual([]);
   });
 
   it("a refusal with ANY OTHER code than the table's is a defect (model-forfeit-refused-by-name)", async () => {

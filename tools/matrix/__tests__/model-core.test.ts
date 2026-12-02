@@ -31,7 +31,7 @@ import { foldLedger, liveEntries, type LedgerEntry } from "../lib/model/ledger-f
 import {
   LINEUP_LOCKED_FINDING, LINEUP_SIDE_SIZE_FINDING, LINEUP_WARNED_CHECK, LINEUPS_CHECK, MODEL_FAMILY_ROUTE, ModelUnsupported,
   NEXT_MATCH_CHECK, NEXT_MATCH_LOCK, NEXT_MATCH_UNHELD_FINDING, ORIENTATION_CHECK, ORIENTATION_STAGE_KINDS, REFUSAL_NAMED, ROSTER_LOCK, ROSTER_LOCK_CHECK, ROSTER_LOCK_FINDING, UNEXPECTED_REFUSAL, VACUITY_CHECK, VOID_STATUSES,
-  absorbFixtures, ensureModelLineups, fedCandidates, fedMatchStarted, informativeSteps, modelHoldsRootKnockout, modelHoldsRootTable, modelRowRefusal, orientationBound, rosterLocked, type FixtureModel,
+  absorbFixtures, ensureModelLineups, fedCandidates, fedMatchStarted, informativeSteps, modelHoldsRootKnockout, modelHoldsRootTable, modelRowRefusal, nextMatchLockOf, orientationBound, rosterLocked, type FixtureModel,
 } from "../lib/model/state.ts";
 import { PENDING_STATUSES, TERMINAL_STATUSES, isNamedRefusal, sameOutcome, toObservedOutcome } from "../lib/observed.ts";
 import { NotAWave } from "../lib/routing.ts";
@@ -49,7 +49,8 @@ import { loadRegressions, type RegressionCase } from "../lib/scenario-catalogue.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bracketRoundNoText, bracketWalkoverKindsText, nextMatchStartedText, rosterLockText, roundRobinKindsText, wireCodeFor, withdrawalPendingText, withdrawalReason } from "./product-text.ts";
+import { bracketRoundNoText, bracketWalkoverKindsText, nextMatchStartedText, rosterLockText, roundRobinKindsText, startedRefusalResetText, wireCodeFor, withdrawalPendingText, withdrawalReason } from "./product-text.ts";
+import { DOUBLE_ELIM_REFUSALS } from "../../../apps/web/src/lib/double-elim-refusals.ts";
 
 const I7 = "I7-rr-no-pair-over-legs";
 const I8 = "I8-generate-named";
@@ -1158,11 +1159,29 @@ describe("RR-1: a knockout take-back whose next match has started is refused BY 
     expect(NEXT_MATCH_LOCK.cascade, "isCascadeWalkover: the walkover the system awarded is reset, never refused").toEqual(next.cascade);
     expect(next.resetExempt, "planRelease refuses only `!reset && hasStarted(t)`; reset = the cascade walkover, or (B5a n-2) a departure double walkover that feeds nothing").toBe(true);
     expect(next.everyAppend, "append-event.ts runs releaseFedSeats on every append, a void included").toBe(true);
+    // Task 8: every gate refuses through startedRefusal (the reader throws on any other shape); a third gate reds here and is read
+    expect(next.startedSites, "fed-seats.ts: the hasStarted gates, each `throw await startedRefusal(tx, t)`").toBe(2);
     expect(isNamedRefusal(next.status, next.code), "a named refusal: the model can tell it apart").toBe(true);
     expect([...NEXT_MATCH_LOCK.kinds].sort()).toEqual([...BRACKET_STAGE_KINDS].sort());
     const rr = roundRobinKindsText();
     expect(rr.length).toBeGreaterThan(0);
     for (const k of rr) expect(NEXT_MATCH_LOCK.kinds, `${k} keeps must-accept`).not.toContain(k);
+  });
+
+  it("W6 app PR B T14 (carry 2): NEXT_MATCH_LOCK stays the plain next-match refusal for EVERY bracket kind; a started RESET is told apart by its key, per match (nextMatchLockOf), with the product's two grand-final codes", () => {
+    const reset = startedRefusalResetText();
+    // The kind never decides the code: every bracket kind keeps NEXT_MATCH_STARTED as the lock's own.
+    for (const kind of NEXT_MATCH_LOCK.kinds) expect(nextMatchLockOf({ extKey: "wb-r1-i0" }), `a started ${kind} line`).toBe(NEXT_MATCH_LOCK);
+    expect(NEXT_MATCH_LOCK.code).toBe(next.code);
+    expect(NEXT_MATCH_LOCK.kinds.length, "the kinds the lock reads").toBeGreaterThan(0);
+    // The reset, by the product's own key and codes (fed-seats.ts startedRefusal), with the statuses the refusal table gives them.
+    const row = (code: string) => DOUBLE_ELIM_REFUSALS[code as keyof typeof DOUBLE_ELIM_REFUSALS];
+    expect(nextMatchLockOf({ extKey: reset.extKey })).toEqual({ status: row(reset.plain).status, code: reset.plain });
+    expect(nextMatchLockOf({ extKey: reset.extKey, jointAt: true })).toEqual({ status: row(reset.joint).status, code: reset.joint });
+    expect(reset.plain).not.toBe(next.code);
+    expect(reset.joint).not.toBe(next.code);
+    expect(isNamedRefusal(row(reset.plain).status, reset.plain), "named: the model can tell it apart").toBe(true);
+    expect(isNamedRefusal(row(reset.joint).status, reset.joint)).toBe(true);
   });
 
   it("every engine bracket feed runs to a LATER product round_no — the direction the model's rule reads (engine bracket.ts through stages.ts bracketToGen)", () => {

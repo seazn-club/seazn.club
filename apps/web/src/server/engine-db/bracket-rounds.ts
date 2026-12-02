@@ -5,6 +5,11 @@
 // opening round is 0 on every lane (`firstLossField` refuses a field with no round-0 row, `first_loss_no_opening_round`),
 // and a stepladder rung is read from the round it is due in (X-SP-4).
 //
+// CAVEAT (found closing W6 app PR B; measured through final-places-db.test.ts and the generator's own rows for n = 3..40): that holds for the winners'
+// lane and a knockout. A double elimination's generator emits its LOSERS' lane rounds already global (the lane opens at the winners' round count), and
+// `bracketToGen` still adds the lane offset, so after this inverse the losers' lane opens at that count, not at 0. A reader that needs the round WITHIN
+// the lane subtracts the lane's first round (final-places.ts `exitOf`); do not read "0-based per lane" above as true of an LB row.
+//
 // Lanes come from the ext_key (`parseExtKey`, engine-db/competition.ts) - never re-derived from round numbers, which number
 // sparsely across lanes. A bracket with no lane prefix (knockout rows written as `wb-`, stepladder, page playoff) has offset 0.
 

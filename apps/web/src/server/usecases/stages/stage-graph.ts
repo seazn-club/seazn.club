@@ -12,6 +12,7 @@ import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../form
 import { validatedStageConfig } from "../stage-defaults";
 import { refuseNewStageTable } from "../table-rule-guards";
 import { knockoutRefusal } from "../knockout-refusal";
+import { doubleElimRefusal } from "../double-elim-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { POOL_COUNT_MAX } from "@/lib/format-bounds";
@@ -167,6 +168,9 @@ export interface StageCarry {
   /** W3 T12 (T8 review m6): a Swiss slot's chess colours switch (`PATCH /stages/{id}`, BG-SW-1) — the organiser's
    *  choice, so a re-Apply of the template (which names no `chess`) keeps it instead of re-seeding the boardgame default. */
   chess?: boolean;
+  /** W6 app B Task 9 (review M2): a double-elimination slot's grand-final reset setting - the organiser's choice, so a PUT that names none keeps it
+   *  (a "Single match" stage re-sent with no key stays a single match, instead of taking the create default). The body's own value replaces it. */
+  bracketReset?: boolean;
 }
 
 /** W2c Task 12 — the config each stage of a batch is inserted with: its rules validated on the stage PUT's terms and
@@ -190,7 +194,7 @@ function stageConfigsAtCreate(
     const sent = (s.config ?? {}) as Record<string, unknown>;
     // Each own table value the body does not send is the slot's carry (a body's own replaces it whole; null drops it).
     const config: Record<string, unknown> = { ...sent };
-    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess"] as const) {
+    for (const key of ["points", "tiebreakers", "crossGroupTiebreakers", "chess", "bracketReset"] as const) {
       if (carry?.[key] !== undefined && sent[key] === undefined) config[key] = carry[key];
     }
     // UI5 fix round 1 (ruling Q2): the old desk switch's off is not carried onto a chess Swiss. The door below refuses
@@ -208,6 +212,9 @@ function stageConfigsAtCreate(
     );
   });
 }
+
+/** RB4-D6's two API-only draw-override keys, in the order a refusal names them. A knockout reads both; a double elimination reads neither. */
+const DRAW_OVERRIDE_KEYS = ["slotOrder", "byes"] as const;
 
 /**
  * W2c Task 13 fix round 1 (R-T13-2) — every refusal a stage BATCH earns from its input alone, before anything is written:
@@ -240,6 +247,14 @@ export async function assertStageBatchGates(
   for (const s of inputs) {
     const refusal = standaloneStageRefusal({ kind: s.kind, progression: s.progression ?? null });
     if (refusal !== null) throw knockoutRefusal(refusal, { seq: s.seq, kind: s.kind });
+  }
+  // W6 draw follow-up (review m1; RB4-D6, RB6-D2): `byes` and `slotOrder` are the knockout's API-only draw override. A double elimination reads
+  // neither, yet `slotOrder` would still switch its draw off (`knockoutDraws`), so the field was laid out in sign-up order with no seed; refused
+  // by name, the whole batch, at both writers. A knockout keeps both keys. A set key counts, whatever its value: `[]` switches the draw off too.
+  for (const s of inputs) {
+    if (s.kind !== "double_elim") continue;
+    const keys = DRAW_OVERRIDE_KEYS.filter((k) => (s.config as Record<string, unknown> | undefined)?.[k] !== undefined);
+    if (keys.length > 0) throw doubleElimRefusal("DE_DRAW_OVERRIDE_NOT_OFFERED", { seq: s.seq, kind: s.kind, keys });
   }
   // W5 stress fix F7: one pool per key letter, A to Z (`POOL_COUNT_MAX`). A stage of more pools is refused by NAME, the whole
   // batch, before any plan gate - at both writers, as above - and Start refuses one stored before this gate the same way
@@ -690,12 +705,16 @@ async function runReplaceStages(
         // W3 T12 (T8 review m6): a Swiss slot's chess switch, the organiser's (the default is re-seeded only for a slot
         // that stores none — `withSwissChessDefault`).
         const chess = r.config?.chess;
+        // W6 app B Task 9 (review M2): and a double elimination's reset setting. Only a stored boolean rides (a stage stored before the setting has no key
+        // and takes the create default when it is recreated, as a new stage does).
+        const bracketReset = r.config?.bracketReset;
         keep.set(`${r.seq}:${r.kind}`, {
           rules: cleared ? {} : (rules as Record<string, unknown>),
           ...(points !== undefined && points !== null ? { points } : {}),
           ...(tiebreakers !== undefined && tiebreakers !== null ? { tiebreakers } : {}),
           ...(crossGroupTiebreakers !== undefined && crossGroupTiebreakers !== null ? { crossGroupTiebreakers } : {}),
           ...(typeof chess === "boolean" ? { chess } : {}),
+          ...(r.kind === "double_elim" && typeof bracketReset === "boolean" ? { bracketReset } : {}),
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;

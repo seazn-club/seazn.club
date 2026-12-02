@@ -883,12 +883,17 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
         | "is_final"
         | "third_place"
         | "joint_winners_at"
+        | "ext_key"
       >[]
     >`
       select id, division_id, stage_id, pool_id, round_no, seq_in_round, home_entrant_id,
              away_entrant_id, home_slot_label, away_slot_label,
              scheduled_at, venue, court_label, status, outcome,
-             summary, last_seq, stream_url, is_final, third_place, joint_winners_at
+             summary, last_seq, stream_url, is_final, third_place, joint_winners_at,
+             -- W6 T11 fix round 2 (I1): the key that tells the grand-final reset (isIfNeededReset), which puts "If needed" on the match page's header. Not a column
+             -- of the view, so it rides a fenced probe; without it every 15 s poll replaces the first paint with a header that has no marker.
+             -- (No backticks in here: this is inside a tagged template.)
+             (select x.ext_key from fixtures x where x.id = public_fixtures_v.id) as ext_key
       from public_fixtures_v where id = ${fixtureId} limit 1`;
     // W6 Task 14c fix round 1 (I1): a stored void line has no public match - the same 404 an unknown id gets, as the page's own loader answers.
     if (!row || isStoredVoidLine(row)) throw new HttpError(404, "fixture not found");
@@ -897,15 +902,17 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // needs only the row's own ids, so it reads alongside (T4).
     // W4 B5b (review I-2): the poll carries the final's own facts (`is_final`, `third_place`, `joint_winners_at`), or its
     // `match_centre` has no "Joint winners" line and the first settled poll wipes the one the page was served with.
+    // `ext_key` feeds the match centre's header only; it is not part of the poll's documented body (`PublicFixtureSummary`), so it is taken off before the body is built.
+    const { ext_key, ...rowBody } = row;
     const [fixture, ctx] = await Promise.all([
-      withCourtVenueName({ ...row, joint_winners_at: row.joint_winners_at == null ? null : isoDateTime(row.joint_winners_at) }),
+      withCourtVenueName({ ...rowBody, joint_winners_at: rowBody.joint_winners_at == null ? null : isoDateTime(rowBody.joint_winners_at) }),
       loadFixtureMatchCentreCtx(row.division_id, row.stage_id),
     ]);
     // Task 9 — the match-centre view model, built by the SAME loader
     // `getPublicFixture` (public-site/data.ts) uses. venue_name/court_name
     // must already be resolved on `fixture` before this call: the Info
     // tab's venue row reads them straight off the fixture object.
-    const match_centre = await loadMatchCentre(sql, fixture, ctx);
+    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key }, ctx);
     return { ...fixture, match_centre };
   });
 }

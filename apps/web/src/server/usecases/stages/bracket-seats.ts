@@ -5,8 +5,11 @@ import "server-only";
 // Cycle (entrants.ts imports this file): read only inside function bodies, never at module evaluation.
 import { DEPARTED_STATUSES } from "../entrants";
 import { feedsNextMatch } from "@/lib/bracket-next-match";
-import { advancesNobody, type MatchOutcome } from "@seazn/engine/core";
+import { advancesNobody, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import { killsLoserEdge, lockDivisionConfigShared, lockStageSeats } from "@/server/engine-db/fed-seats";
+import { parseStageKind } from "@/server/engine-db/competition/kinds";
+import { settleReset } from "@/server/engine-db/competition/reset-row";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { deadSeatLeaverSql } from "@/server/engine-db/system-bye-sql";
 import { writeAwardedMatchState } from "@/server/engine-db/awarded-state";
@@ -109,6 +112,9 @@ async function awardSeededByes(tx: Tx, stageId: string): Promise<string[]> {
        where f.stage_id = ${stageId}
          and f.status = 'scheduled'
          and f.outcome is null
+         -- W6 (X-DE-11, ruling 293): never the grand-final reset. It is settleReset's row alone; an open seat there waits for a finalist
+         -- or belongs to a reset that is not owed, never a bye, and a walkover credited on it would crown a title the reset does not decide.
+         and f.ext_key is distinct from ${RESET_EXT_KEY}
          and (
            (f.away_entrant_id is null and f.home_entrant_id is not null
               and f.away_slot_label->>'key' = ${BYE_SLOT_LABEL.key})
@@ -203,12 +209,18 @@ function feederIsDead(f: {
  *      predicates must not drift, and a future change to what "settled and
  *      produced nobody" means then flows through both by construction.
  *
- *  (b) THE MATCH SETTLED AND PRODUCED A WINNER BUT NO LOSER — precisely an
- *      `award`, i.e. a walkover. `onDecided` takes `loser` only from
- *      `kind: "win"` (scoring.ts), while `winner` comes from `"win"` OR
- *      `"award"`. So a bye line is ALIVE as a winner feeder and DEAD as a
- *      loser feeder: the one row on which the two predicates deliberately
- *      disagree.
+ *  (b) THE MATCH SETTLED AND PRODUCED A WINNER BUT NO LOSER TO SEND — an
+ *      `award` (or a legacy forfeit win) whose loser is OUT of the stage.
+ *      `advancingSides` (fed-seats.ts, the fill `onDecided` makes) sends a
+ *      loser down the loser edge from a `win`, and from a forfeit only where
+ *      the forfeit is ONE loss in this kind of stage (`isOneLossForfeit`,
+ *      X-DE-13: a double elimination's walkover, retirement and legacy
+ *      forfeit win DROP their loser, so that edge is NOT dead). Every other
+ *      forfeit - every reason in a knockout, a double elimination's
+ *      withdrawal and disqualification - sends no loser (`killsLoserEdge`
+ *      is the one reading, by `stageKind`), and a bye never names one. So a
+ *      bye line is ALIVE as a winner feeder and DEAD as a loser feeder: the
+ *      row on which the two predicates deliberately disagree.
  *
  *  `draw`, `tie` and `no_result` produce no loser either, and are deliberately
  *  NOT dead here. Under the 2026-09-21 ruling a match that was played and
@@ -220,20 +232,24 @@ function feederIsDead(f: {
  *  A feeder still on its way (`scheduled`/`in_play`, outcome null) is NOT dead
  *  either; that is the "cascade late" rule, and treating it as dead would
  *  pre-stamp the whole losers bracket at generation. */
-function loserFeederIsDead(f: {
-  status: string;
-  outcome: { kind?: string; winner?: string; method?: string } | null;
-  has_active_abandon: boolean;
-  loser_withdrawn: boolean;
-}): boolean {
+function loserFeederIsDead(
+  f: {
+    status: string;
+    outcome: { kind?: string; winner?: string; method?: string } | null;
+    has_active_abandon: boolean;
+    loser_withdrawn: boolean;
+  },
+  stageKind: StageKind,
+): boolean {
   if (feederIsDead(f)) return true;
   // W2b X-WD-5: a withdrawn entrant is never seated on a loser edge — a settle on a LEGACY held line (plan PF-8a)
   // names her as its loser; `onDecided` does not seat her, and her seat is dead here so the opponent walks over it.
   if (f.loser_withdrawn) return true;
-  // W2b X-DE-1: a forfeit loser is out of the tournament — an `award` names no loser to send on, and neither does a
+  // W2b X-DE-1: a forfeit loser is out of the tournament, with ONE exception - an `award` sends no loser on, and neither does a
   // legacy chess forfeit win — fed-seats.ts `killsLoserEdge`, the one reading the un-fill releases the edge from too
-  // (loop-F tidy 2), beside `advancingSides`, which fills from it.
-  return killsLoserEdge(f.outcome);
+  // (loop-F tidy 2), beside `advancingSides`, which fills from it. X-DE-13: in a DOUBLE ELIMINATION a walkover or a retirement is one
+  // loss, so its loser DROPPED down this edge and the seat is not dead (the stage kind is the reading's, `isOneLossForfeit`).
+  return killsLoserEdge(f.outcome, stageKind);
 }
 
 /** Which of the two predicates applies depends on WHICH EDGE seated the feeder,
@@ -252,9 +268,9 @@ interface FeederEdge {
   via: "winner" | "loser";
 }
 
-function seatFeederIsDead(e: FeederEdge | undefined): boolean {
+function seatFeederIsDead(e: FeederEdge | undefined, stageKind: StageKind): boolean {
   if (!e) return false;
-  return e.via === "winner" ? feederIsDead(e.row) : loserFeederIsDead(e.row);
+  return e.via === "winner" ? feederIsDead(e.row) : loserFeederIsDead(e.row, stageKind);
 }
 
 /** W2b X-WD-4 — an open seat dead THROUGH DEPARTURE, as opposed to a void: the seat its withdrawn entrant left (the
@@ -263,18 +279,22 @@ function seatFeederIsDead(e: FeederEdge | undefined): boolean {
  *  A line whose two seats are both dead this way had every side withdraw, which is a double walkover (X-WD-4), not a
  *  void. Any other dead feeder — a void, a cancelled line, a forfeit loser (but a third-place line's: ruling A, below), and a RECORDED double walkover (its
  *  `core.forfeit{by:"both"}` behind it: nobody withdrew, the plan's Review Focus 1 voids that line) — keeps the void. */
-function seatDeparted(bye: boolean, e: FeederEdge | undefined, thirdPlace = false): boolean {
+function seatDeparted(bye: boolean, e: FeederEdge | undefined, stageKind: StageKind, thirdPlace = false): boolean {
   if (bye || (e !== undefined && e.via === "winner" && e.row.departed_walkover)) return true;
   // B4 M-1 (X-TP-7): a third-place line's seat is fed by a semi-final's LOSER. When that loser withdrew (the semi was a walkover
   // for her opponent), the seat is dead through departure too - the line is a double walkover, not a void.
   // Owner ruling A (2026-11-11): a semi-final loser by an organiser-RECORDED walkover is out for the third-place line exactly like
   // a withdrawal - the loser of an award is out of the tournament (X-DE-1), so any killed loser edge is a departure here (the
   // award's own reason no longer matters). Only the third-place line reads it: the main draw and the plate keep their meaning.
-  return thirdPlace && e !== undefined && e.via === "loser" && (e.row.loser_withdrawn || killsLoserEdge(e.row.outcome));
+  return thirdPlace && e !== undefined && e.via === "loser" && (e.row.loser_withdrawn || killsLoserEdge(e.row.outcome, stageKind));
 }
 
 interface SeatRow {
   id: string;
+  /** X-DE-13: the stage's kind, read in the same statement as the rows (same value on every row). */
+  stage_kind: string;
+  /** W6 (X-DE-11): the reset's key - the resolver never writes that row, `settleReset` does (the stored fact, one writer). */
+  ext_key: string | null;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
   home_slot_label: { key?: string; params?: unknown } | null;
@@ -468,7 +488,7 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
   const touched = new Set<string>();
   for (let pass = 0; pass < MAX_CASCADE_PASSES; pass++) {
     const rows = await tx<SeatRow[]>`
-      select id, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
+      select id, ext_key, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label,
              status, outcome, winner_to_fixture, winner_to_slot,
              loser_to_fixture, loser_to_slot, third_place,
              ${hasActiveAbandonSql(tx, "fixtures")} as has_active_abandon,
@@ -480,8 +500,15 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
                               where ev.fixture_id = fixtures.id and ev.type <> 'core.void'
                                 and not exists (select 1 from score_events v
                                                 where v.fixture_id = ev.fixture_id and v.voids_event_id = ev.id)))
-               as departed_walkover
+               as departed_walkover,
+             -- X-DE-13: the stage's kind rides on the rows read this pass (an uncorrelated scalar, evaluated once), NOT a statement of its own:
+             -- this resolver runs inside every Generate, whatever the kind, and generate-roundtrips.test.ts pins that budget.
+             (select kind from stages where id = ${stageId}) as stage_kind
       from fixtures where stage_id = ${stageId}`;
+    // X-DE-13: whether a forfeit's loser dropped down the loser edge is the STAGE KIND's reading (`killsLoserEdge`), so every judgement below
+    // is made in the kind of stage it is about. A stage with no fixtures (or none at all) has nothing to seat, settle or award.
+    if (rows[0] === undefined) return [...touched];
+    const stageKind = parseStageKind(rows[0].stage_kind, stageId);
     const feederOf = new Map<string, FeederEdge>();
     for (const r of rows) {
       if (r.winner_to_fixture !== null && (r.winner_to_slot === 1 || r.winner_to_slot === 2)) {
@@ -494,6 +521,9 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
     let wrote = 0;
     for (const f of rows) {
       if (f.status !== "scheduled" || f.outcome !== null) continue;
+      // W6 (X-DE-11, ruling 293): the grand-final reset is not the resolver's. An open seat there is a finalist it is not owed - a stamp or a
+      // void written here would award or hide a rematch the reset's own stored form (`settleReset`, after this loop) already decides.
+      if (f.ext_key === RESET_EXT_KEY) continue;
       const openHome = f.home_entrant_id === null;
       const openAway = f.away_entrant_id === null;
       if (!openHome && !openAway) continue;
@@ -503,8 +533,8 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
       const byeAway = openAway && f.away_slot_label?.key === BYE_SLOT_LABEL.key;
       const feedHome = feederOf.get(`${f.id}:1`);
       const feedAway = feederOf.get(`${f.id}:2`);
-      const deadHome = openHome && (byeHome || seatFeederIsDead(feedHome));
-      const deadAway = openAway && (byeAway || seatFeederIsDead(feedAway));
+      const deadHome = openHome && (byeHome || seatFeederIsDead(feedHome, stageKind));
+      const deadAway = openAway && (byeAway || seatFeederIsDead(feedAway, stageKind));
       if (openHome && openAway) {
         // Nobody is here and nobody is coming: the line is void, and it becomes
         // a dead feeder itself on the next pass. A single dead feeder is NOT
@@ -516,7 +546,7 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
         // departed, is void. Only the stamp a departure writes (the plain bye label) is a departure.
         const departedHome = byeHome && !isDrawMark(f.home_slot_label);
         const departedAway = byeAway && !isDrawMark(f.away_slot_label);
-        if (seatDeparted(departedHome, feedHome, f.third_place) && seatDeparted(departedAway, feedAway, f.third_place)) {
+        if (seatDeparted(departedHome, feedHome, stageKind, f.third_place) && seatDeparted(departedAway, feedAway, stageKind, f.third_place)) {
           // W2b X-WD-4: both sides of this line have departed — a double walkover, written as a bye is (no event),
           // which seats nobody and is a dead feeder for the next pass (X-DW-2). A FINAL feeds nothing, and a double
           // walkover needs a next match (D19, X-DW-3): it stays open for W4's vacant title, and nothing is written.
@@ -579,6 +609,13 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
     const settled = await awardSeededByes(tx, stageId);
     for (const id of settled) touched.add(id);
     for (const id of await advanceSettledByes(tx, settled)) touched.add(id);
+    // W6 (X-DE-11, ruling 293): once the seats of this pass are filled and settled, the reset row is made what GF1's stored state says it
+    // is - seated iff owed, else the stored void. AFTER the fill (a fill is what seats a finalist) and in every pass, so a pass that
+    // settles GF1 as a bye (RB6-F7) leaves the reset void in the SAME call. Idempotent: a pass that changes nothing writes nothing.
+    if (stageKind === "double_elim") {
+      const reset = await settleReset(tx, stageId);
+      if (reset.changed && reset.resetFixtureId !== null) touched.add(reset.resetFixtureId);
+    }
     if (wrote === 0 && settled.length === 0) return [...touched];
   }
   // Deliberately not a typed, localised refusal. This is a runaway guard for a

@@ -1,9 +1,10 @@
 import "server-only";
 import { withTenant } from "@/lib/db";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "../level-seat";
-import { isLegacyForfeitWin } from "../fed-seats";
+import { isLegacyForfeitWin, isOneLossForfeit } from "../fed-seats";
 import { completionEngineStatus } from "../recorded-abandon";
-import { EngineError, type MatchOutcome } from "@seazn/engine/core";
+import { RESET_EXT_KEY } from "@/lib/reset-row";
+import { EngineError, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import {
   SETTLED_FIXTURE_STATUSES,
   completeBracketStage,
@@ -21,9 +22,8 @@ import { loadStageInputs } from "./stage-inputs";
 import { isBracketKind } from "./kinds";
 import { writeSnapshot } from "./standings";
 
-/** The double-elimination grand final's and bracket reset's ext_keys (`generateDoubleElim`: `gf`, `gf-reset`). */
+/** The double-elimination grand final's ext_key (`generateDoubleElim`: `gf`; the reset is `RESET_EXT_KEY`, lib/reset-row.ts). */
 const GRAND_FINAL_KEY = "gf";
-const BRACKET_RESET_KEY = "gf-reset";
 
 // L3/#414 pass 2 — `ext_key` is the ONE place a bracket fixture's lane
 // (WB/LB/GF, double-elim only) and thirdPlace status can be recovered by
@@ -57,7 +57,7 @@ export function parseExtKey(extKey: string | null): { bracket?: "WB" | "LB" | "G
 // `bracketRanks` reads to pin an entrant's elimination to this fixture the way
 // seating already does (`BracketFixture.walkedOver`, engine stage.ts):
 //  - `win` names both directly; a LEGACY forfeit win (pre-W2b chess,
-//    `isLegacyForfeitWin`) is a forfeit — walked over, "loser";
+//    `isLegacyForfeitWin`) is a forfeit — walked over, "loser" — unless it is ONE LOSS in this kind of stage (below);
 //  - `award` names its loser since W2b (`loser`, null for a bye). A row stored
 //    before W2b names only the winner, and the loser is whichever side isn't
 //    them (testkit/simulation.ts's own derivation). A loser means a forfeit —
@@ -69,6 +69,11 @@ export function parseExtKey(extKey: string | null): { bracket?: "WB" | "LB" | "G
 //    field entrant). Named as the loser of a walked-over FINAL, she would
 //    otherwise rank runner-up;
 //  - `double_walkover` names nobody — walked over, "both" (X-DW-2);
+//  - X-DE-13 (owner rulings 294, 301, 302): in a DOUBLE ELIMINATION a forfeit that is ONE LOSS — a walkover or a retirement award, a
+//    legacy forfeit win — names its loser and NO `walkedOver`: the loser dropped to the losers' bracket like any loser, so the ranks must
+//    not read them out at this line. Only an award whose reason takes the entrant out of the stage (`withdrew`, `disqualified`) is
+//    walked over, "loser". Read from the AWARD's own reason (`isOneLossForfeit`, the reading `advancingSides` seats by), never from
+//    the loser's current status: an entrant who forfeited once and withdrew later still dropped once. Every other kind: as above;
 //  - draw/tie/no_result: a bracket fixture holding one is needs_decision (W2a
 //    X-BR-2) and seats nobody, so neither side; a level outcome under a SEATING
 //    status is the bug shape, asserted by the callers that know the stage kind
@@ -77,15 +82,20 @@ export function bracketWinnerLoser(
   outcome: unknown,
   home: string | null,
   away: string | null,
+  /** Required: a caller that omits it would read a double elimination's one-loss forfeit as a knockout's walkover. */
+  stageKind: StageKind,
 ): { winner?: string; loser?: string; walkedOver?: "loser" | "both" } {
   if (!outcome) return {};
   const o = outcome as MatchOutcome;
   switch (o.kind) {
     case "win":
-      return isLegacyForfeitWin(o) ? { winner: o.winner, loser: o.loser, walkedOver: "loser" } : { winner: o.winner, loser: o.loser };
+      return isLegacyForfeitWin(o) && !isOneLossForfeit(o, stageKind)
+        ? { winner: o.winner, loser: o.loser, walkedOver: "loser" }
+        : { winner: o.winner, loser: o.loser };
     case "award": {
       const loser = o.loser !== undefined ? o.loser : o.winner === home ? away : home;
-      return loser === null || (loser !== home && loser !== away) ? { winner: o.winner } : { winner: o.winner, loser, walkedOver: "loser" };
+      if (loser === null || (loser !== home && loser !== away)) return { winner: o.winner };
+      return isOneLossForfeit(o, stageKind) ? { winner: o.winner, loser } : { winner: o.winner, loser, walkedOver: "loser" };
     }
     case "double_walkover":
       return { walkedOver: "both" };
@@ -114,8 +124,8 @@ export function bracketWinnerLoser(
 // (parsed from ext_key, never guessed) and settles it unconditionally: a
 // thirdPlace fixture is never the decider, full stop.
 function toBracketFixture(
-  f: FixtureRow,
-  stageKind: string,
+  f: BracketFixtureRow,
+  stageKind: StageKind,
   seatsOf: (fixtureId: string) => readonly [string | null, string | null] | null,
   /** The stage's winners'-side round count (`laneDepthOf`): the engine's round is 0-based per lane (C5/C9). */
   laneDepth: number,
@@ -124,7 +134,7 @@ function toBracketFixture(
   // W2b D20: a double walkover seated nobody in the seats it feeds.
   assertAdvancingSeat({ fixtureId: f.id, stageKind, status: f.status, outcome: f.outcome, seatedEntrant: fedSeatOccupant(f, seatsOf) });
   const { bracket, thirdPlace } = parseExtKey(f.ext_key);
-  const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id);
+  const { winner, loser, walkedOver } = bracketWinnerLoser(f.outcome, f.home_entrant_id, f.away_entrant_id, stageKind);
   // W4 T12 (X-CH-4): joint winners are a column, not an outcome kind (the engine's kinds are closed): the final reads decided,
   // naming no winner and no loser, and the engine's `jointWinners` flag crowns both seats. The shape is guarded in the
   // engine (`jointWinnersOf`: a final, both seats, decided, no winner/loser/walkover) and in V499's check.
@@ -138,12 +148,70 @@ function toBracketFixture(
     ...(joint ? { jointWinners: true } : {}),
     ...(bracket !== undefined ? { bracket } : {}),
     ...(thirdPlace ? { thirdPlace: true } : {}),
+    // W6 (X-DE-11; ruling 298): the reset is told by its KEY, never by the `conditional` column (a row written before the column holds false).
+    // The engine's `resetOwed` reads it, with the feeds `attachFeedRefs` stamps, and `isBracketStageComplete` refuses an owed reset that reads void.
+    ...(f.ext_key === RESET_EXT_KEY ? { conditional: true } : {}),
     ...(f.home_entrant_id !== null ? { home: f.home_entrant_id } : {}),
     ...(f.away_entrant_id !== null ? { away: f.away_entrant_id } : {}),
     ...(winner !== undefined ? { winner } : {}),
     ...(loser !== undefined ? { loser } : {}),
     ...(walkedOver !== undefined ? { walkedOver } : {}),
   };
+}
+
+/** The columns a bracket row is rebuilt into the engine's shape from (`bracketFixturesOf`): the stage's own rows, or the narrower read `settleReset` makes. */
+export type BracketFixtureRow = Pick<
+  FixtureRow,
+  | "id"
+  | "status"
+  | "round_no"
+  | "home_entrant_id"
+  | "away_entrant_id"
+  | "outcome"
+  | "ext_key"
+  | "joint_winners_at"
+  | "has_active_abandon"
+  | "expunged"
+  | "no_result"
+  | "winner_to_fixture"
+  | "winner_to_slot"
+  | "loser_to_fixture"
+  | "loser_to_slot"
+>;
+
+/** A stage's stored rows as the engine's `BracketFixture`s: every fixture, `isFinal` refined, the feeds attached, the one third-place void read.
+ *  Pure - the rows carry their own edges - so the completion read (`readBracketStage`) and the reset's writer (`settleReset`) rebuild a bracket
+ *  the SAME way. Nothing here decides whether the reset is owed: the engine's `resetOwed` reads that from these rows (W6, X-DE-11). */
+export function bracketFixturesOf(rows: readonly BracketFixtureRow[], stageKind: StageKind): BracketFixture[] {
+  const seats = new Map(rows.map((f) => [f.id, [f.home_entrant_id, f.away_entrant_id] as const]));
+  const laneDepth = laneDepthOf(rows.map((f) => ({ lane: parseExtKey(f.ext_key).bracket, roundNo: f.round_no })));
+  const bracketFixtures: BracketFixture[] = rows.map((f) => toBracketFixture(f, stageKind, (id) => seats.get(id) ?? null, laneDepth));
+  // Refine: only fixtures with no onward winner feed are finals (a
+  // fixture whose winner feeds nowhere is the bracket's deciding game).
+  const feederIds = new Set(rows.filter((f) => f.winner_to_fixture !== null).map((f) => f.id));
+  const rowOf = new Map(rows.map((f) => [f.id, f]));
+  // C2/C17 (double elimination): the grand final feeds the bracket reset, but it is a FINAL all the same - the winners'
+  // champion's win there decides the title and the reset is then never played (spec 05 §2.4). Keyed on the grand final's own
+  // ext_key, never on `winner_to_fixture`, which is exactly what made it a feeder.
+  for (const bf of bracketFixtures) if (feederIds.has(bf.id) && rowOf.get(bf.id)!.ext_key !== GRAND_FINAL_KEY) bf.isFinal = false;
+  // engine 5.0.0 (`resolveDeadSeats`): which fixture's winner or loser fills each seat. Without it a seat emptied by a
+  // withdrawal cannot be attributed, so the walkover over it names no loser and the departed entrant ranks nowhere.
+  const byFixture = new Map(bracketFixtures.map((bf) => [bf.id, bf]));
+  attachFeedRefs(byFixture, rows);
+  // R-1: a THIRD-PLACE line that holds nobody and whose every feeder is already settled can never be
+  // filled or played - and the app owes no result for it (`undecidedBracketFixtures`: a bye line). Engine 5.0.0 holds
+  // completion for every unsettled fixture (X-CH-7), so it is read as the void it is, or the stage would wait on it
+  // forever. A voided third place shares 3rd (never a seed split).
+  for (const bf of bracketFixtures) {
+    const row = rowOf.get(bf.id)!;
+    if (bf.thirdPlace !== true || bf.status !== "scheduled" || row.outcome !== null || row.home_entrant_id !== null || row.away_entrant_id !== null) continue;
+    const feeders = [bf.homeFrom, bf.awayFrom].filter((r): r is NonNullable<typeof r> => r !== undefined);
+    if (feeders.length > 0 && feeders.every((r) => SETTLED_FIXTURE_STATUSES.has(byFixture.get(r.fixtureId)!.status))) bf.status = "void";
+  }
+  // W6 (X-DE-11, ruling 293): there is no read-time void for the reset any more. A reset the grand final did not earn is the STORED void
+  // line `settleReset` wrote (abandoned, no outcome, no seats), which `completionEngineStatus` already reads void; one it earned is seated
+  // and unsettled; one still not knowable (GF1 open) is scheduled and holds completion. This read derives nothing about the reset.
+  return bracketFixtures;
 }
 
 /** engine 5.0.0 (`BracketStage.entrants`, `seeds`): the entrants the stage DREW, in the order it was drawn, so the ranks
@@ -224,48 +292,7 @@ export async function readBracketStage(
     entrants: roster.entrants,
     ...(roster.seeds.size > 0 ? { seeds: roster.seeds } : {}),
   };
-  const seats = new Map(inputs.fixtures.map((f) => [f.id, [f.home_entrant_id, f.away_entrant_id] as const]));
-  const laneDepth = laneDepthOf(inputs.fixtures.map((f) => ({ lane: parseExtKey(f.ext_key).bracket, roundNo: f.round_no })));
-  const bracketFixtures: BracketFixture[] = inputs.fixtures.map((f) => toBracketFixture(f, inputs.kind, (id) => seats.get(id) ?? null, laneDepth));
-  // Refine: only fixtures with no onward winner feed are finals (a
-  // fixture whose winner feeds nowhere is the bracket's deciding game).
-  const feeders = await tx<{ id: string }[]>`
-    select id from fixtures where stage_id = ${stageId} and winner_to_fixture is not null
-  `;
-  const feederIds = new Set(feeders.map((r) => r.id));
-  const rowOf = new Map(inputs.fixtures.map((f) => [f.id, f]));
-  // C2/C17 (double elimination): the grand final feeds the bracket reset, but it is a FINAL all the same - the winners'
-  // champion's win there decides the title and the reset is then never played (spec 05 §2.4). Keyed on the grand final's own
-  // ext_key, never on `winner_to_fixture`, which is exactly what made it a feeder.
-  for (const bf of bracketFixtures) if (feederIds.has(bf.id) && rowOf.get(bf.id)!.ext_key !== GRAND_FINAL_KEY) bf.isFinal = false;
-  // engine 5.0.0 (`resolveDeadSeats`): which fixture's winner or loser fills each seat. Without it a seat emptied by a
-  // withdrawal cannot be attributed, so the walkover over it names no loser and the departed entrant ranks nowhere.
-  const feedEdges = await tx<
-    { id: string; winner_to_fixture: string | null; winner_to_slot: number | null; loser_to_fixture: string | null; loser_to_slot: number | null }[]
-  >`select id, winner_to_fixture, winner_to_slot, loser_to_fixture, loser_to_slot from fixtures where stage_id = ${stageId}`;
-  const byFixture = new Map(bracketFixtures.map((bf) => [bf.id, bf]));
-  attachFeedRefs(byFixture, feedEdges);
-  // R-1: a THIRD-PLACE line that holds nobody and whose every feeder is already settled can never be
-  // filled or played - and the app owes no result for it (`undecidedBracketFixtures`: a bye line). Engine 5.0.0 holds
-  // completion for every unsettled fixture (X-CH-7), so it is read as the void it is, or the stage would wait on it
-  // forever. A voided third place shares 3rd (never a seed split).
-  for (const bf of bracketFixtures) {
-    const row = rowOf.get(bf.id)!;
-    if (bf.thirdPlace !== true || bf.status !== "scheduled" || row.outcome !== null || row.home_entrant_id !== null || row.away_entrant_id !== null) continue;
-    const feeders = [bf.homeFrom, bf.awayFrom].filter((r): r is NonNullable<typeof r> => r !== undefined);
-    if (feeders.length > 0 && feeders.every((r) => SETTLED_FIXTURE_STATUSES.has(byFixture.get(r.fixtureId)!.status))) bf.status = "void";
-  }
-  // C2/C17: a bracket reset the grand final did not trigger can never be played - the winners' champion (the grand final's
-  // HOME entrant, as `undecidedBracketFixtures` reads it) won, so the title is decided. It reads as the void it is, keyed on
-  // the reset's ext_key (a row written before the `conditional` flag holds conditional=false). Owed - the other side won the
-  // grand final - or not yet knowable (the grand final still open): it stays what it is, and holds completion.
-  const grandFinal = bracketFixtures.find((bf) => rowOf.get(bf.id)!.ext_key === GRAND_FINAL_KEY);
-  if (grandFinal !== undefined && SETTLED_FIXTURE_STATUSES.has(grandFinal.status) && grandFinal.winner !== undefined && grandFinal.winner === rowOf.get(grandFinal.id)!.home_entrant_id) {
-    for (const bf of bracketFixtures) {
-      const row = rowOf.get(bf.id)!;
-      if (row.ext_key === BRACKET_RESET_KEY && row.outcome === null && bf.status === "scheduled") bf.status = "void";
-    }
-  }
+  const bracketFixtures = bracketFixturesOf(inputs.fixtures, inputs.kind);
   return { bracketStage, bracketFixtures };
 }
 
@@ -297,6 +324,12 @@ export async function bracketStageIsDecided(tx: Tx, stageId: string): Promise<bo
   return isBracketStageComplete(bracketStage, bracketFixtures);
 }
 
+/** The bracket kinds whose stored placement snapshot a correction after completion rewrites (`refreshCompletedBracketPlacementTx`), and
+ *  whose dependent seed proposals it then marks stale (usecases/scoring.ts). One list for both call sites. Deliberately NOT
+ *  `RECONCILING_BRACKET_KINDS` (a reconcile-only list with four other gates) and not every bracket kind: a stepladder's and a page
+ *  playoff's stored placements are not rewritten by a correction today, and widening that is no part of this list's reason. */
+export const PLACEMENT_REFRESH_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim"]);
+
 /**
  * W4 T14 (FX-G16, X-QM-4): a correction inside a COMPLETED knockout rewrites its stored ranks. A table stage re-folds on
  * every decision (`recomputeStandings`, usecases/scoring.ts); a bracket wrote its placement snapshot once, at completion,
@@ -305,8 +338,10 @@ export async function bracketStageIsDecided(tx: Tx, stageId: string): Promise<bo
  *
  * Writes only when the bracket is decided again (mid-correction its old ranks stand until the replay ends, and the seeding
  * path refuses to read them, `bracketStageIsDecided`) and only when the ranks moved. The same computation as Complete's, and
- * the same D-G1 refusal: never a snapshot with a champion last. Knockout only — the kinds W4 owns; `stage_completed` in the
- * division's events stays what it was, the fact of that completion. Returns whether the stored ranks moved.
+ * the same D-G1 refusal: never a snapshot with a champion last. Knockout (W4) and double elimination (W6, X-FR-6: a corrected
+ * grand final swaps 1st and 2nd; RB6-G9 refuses a winner-changing correction once the reset has started) - the kinds that
+ * write a placement snapshot at completion and that `PLACEMENT_REFRESH_KINDS` names; `stage_completed` in the division's events
+ * stays what it was, the fact of that completion. Returns whether the stored ranks moved.
  */
 export async function refreshCompletedBracketPlacement(orgId: string, stageId: string): Promise<boolean> {
   return withTenant(orgId, async (tx) => {
@@ -321,7 +356,7 @@ export async function refreshCompletedBracketPlacement(orgId: string, stageId: s
  *  (B5a T11: a Reinstate that reverses a vacant title rewrites the snapshot in the SAME transaction as the reversal). */
 export async function refreshCompletedBracketPlacementTx(tx: Tx, stageId: string): Promise<boolean> {
   const inputs = await loadStageInputs(tx, stageId);
-  if (inputs.stage.status !== "complete" || inputs.kind !== "knockout") return false;
+  if (inputs.stage.status !== "complete" || !PLACEMENT_REFRESH_KINDS.has(inputs.kind)) return false;
   const { bracketStage, bracketFixtures } = await readBracketStage(tx, inputs, stageId);
   if (!isBracketStageComplete(bracketStage, bracketFixtures)) return false;
   if (unbeatenWithNoTitle(inputs, bracketFixtures).length > 0) return false;

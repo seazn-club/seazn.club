@@ -8,6 +8,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { ReactElement } from "react";
+import enErrorsJson from "@/dictionaries/en/errors.json";
 
 const net = vi.hoisted(() => ({
   calls: [] as { url: string; method?: string; json?: unknown }[],
@@ -350,6 +351,40 @@ describe("ProgressionPanel — API errors resolve through seedingErrorMessage, n
     const text = island.text();
     expect(text).toContain("Resolve every tied slot before confirming");
     expect(text).not.toContain("SEEDING_TIE_UNRESOLVED");
+  });
+});
+
+describe("ProgressionPanel - a source mid-correction says why and what to do (Task 16 A2)", () => {
+  // The source is a completed double elimination whose grand final was taken back: the panel is still offered (the stage reads complete), and the 409 it answers
+  // carries `reason: "mid_correction"` in `extra` - the panel hands `err.extra` to the resolver, so the organiser reads the remedy, not "complete it".
+  const enErrors = enErrorsJson as Record<string, string>;
+  const draft = {
+    id: "p9",
+    stageId: "ko1",
+    status: "draft" as const,
+    computed: { qualifiers: [{ rank: 1, source: { stageId: "grp", rank: 1 }, entrantId: "e1", destinationSlot: "f1:home" }], ties: [], standingsHash: "h9" },
+  };
+
+  it("Confirm AND Recompute show the correction copy when the 409 names the reason, and the unfinished-source copy when it does not", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    let checked = 0;
+    // Confirm is on a draft, Recompute on a stale proposal: the two doors the server's gate refuses (`resolveQualifiers`)
+    for (const [button, label, proposal] of [["Confirm proposal", "confirm", draft], ["Recompute", "recompute", { ...draft, id: "p10", status: "stale" as const }]] as const) {
+      for (const extra of [{ sourceStageId: "s1", reason: "mid_correction" }, { sourceStageId: "s1" }]) {
+        net.handler = async () => {
+          throw new ApiV1Error("the source stage isn't complete yet", 409, "SEEDING_SOURCE_INCOMPLETE", extra);
+        };
+        const island = renderIsland(ProgressionPanel, baseProps({ proposal }));
+        const btn = findButtonByText(island.tree(), button);
+        expect(btn, `${label}: the button is on the panel`).toBeDefined();
+        await (propsOf(btn!).onClick as () => Promise<void> | void)();
+        await new Promise((r) => setTimeout(r, 0));
+        const want = enErrors[extra.reason === undefined ? "seeding.SEEDING_SOURCE_INCOMPLETE" : "seeding.sourceMidCorrection"]!;
+        expect(island.text(), `${label} ${JSON.stringify(extra)}`).toContain(want);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: two buttons x two answers").toBe(4);
   });
 });
 

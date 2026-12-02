@@ -19,7 +19,7 @@ import { epochFloorOverrideOrOff, judgeEngineEpoch } from "./engine-epoch-overri
 import { appendEvent, replayOutcomeFor, resolveModule, rulesVersionNow } from "@/server/engine-db";
 import type { CascadeWriter } from "@/server/engine-db/append-event";
 import { recomputeStandings, type SnapshotCause } from "@/server/engine-db";
-import { refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
+import { PLACEMENT_REFRESH_KINDS, parseStageKind, refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
 import { advancingSides, lockStageSeats } from "@/server/engine-db/fed-seats";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { assertAdvancingSeat, assertNoLevelSeat, fedSeatOccupant } from "@/server/engine-db/level-seat";
@@ -1186,7 +1186,7 @@ export async function onDecided(
     });
     // One reading of who advances, shared with the un-fill (fed-seats.ts), so
     // the two can never disagree about which name a decision put where.
-    const { winner, loser } = advancingSides(fixture.outcome);
+    const { winner, loser } = advancingSides(fixture.outcome, parseStageKind(fixture.kind, fixture.stage_id));
     // Loop-F I-1: a DEPARTED winner (a void re-opened her line after she left, and she won it again) is never seated;
     // her seat is stamped dead as her withdrawal stamped it, and the cascade below walks her opponent over it.
     const winnerDeparted =
@@ -1258,7 +1258,7 @@ export async function onDecided(
         where id = ${fixture.stage_id}`;
     }
     // Ladder (Jul3/08 §6): the challenger taking the game takes the position — a walkover too. `advancingSides`
-    // sends no loser on for an `award` (a forfeit loser is out of a BRACKET, X-DE-1), but a ladder moves nobody to a
+    // sends no loser on for an `award` in a ladder (X-DE-1; only a double elimination's one-loss forfeit drops, X-DE-13), but a ladder moves nobody to a
     // seat: it swaps the two positions the award names. W2b X-WD-2: a holder who withdraws from a pending challenge
     // is walked over, and without this she kept the top of the ladder — a withdrawn champion. A bye names no loser.
     const ladderLoser =
@@ -1337,12 +1337,13 @@ export async function onDecided(
   // completion. They are rewritten once it is decided again, and the proposals it seeds answer for it, a confirmed one too:
   // the seats go back before the destination starts, and the lines they empty ride this score's DEL and push. Best-effort
   // like the table path above: the score already committed, and a failure here must not read as its failure.
-  if (context?.kind === "knockout" && context.stage_status === "complete") {
+  // W6 (X-FR-6): a COMPLETED double elimination is the same: a corrected grand final swaps its 1st and 2nd in the stored places.
+  if (context && PLACEMENT_REFRESH_KINDS.has(context.kind) && context.stage_status === "complete") {
     try {
       await refreshCompletedBracketPlacement(auth.orgId, context.stage_id);
       advanced.push(...(await markDependentSeedProposalsStale(auth, context.stage_id, { includeConfirmed: true })));
     } catch (err) {
-      log.error({ err, stageId: context.stage_id }, "scoring: a corrected knockout's proposals did not update (score write unaffected)");
+      log.error({ err, stageId: context.stage_id }, "scoring: a corrected bracket's proposals did not update (score write unaffected)");
     }
   }
   // W4 T8 (X-PL-5, X-PL-7): a decided or corrected main-draw result may complete the plate's field (every first match played, round

@@ -108,7 +108,7 @@ function winnerOf(match: HubMatchT | undefined) {
  *     final was decided);
  *  2. the round holding the CHAMPION's fixture — a finished bracket opens on
  *     the round the title was won in, even when a later round never settles
- *     (a double-elimination reset nobody owes reads `scheduled` for ever);
+ *     (a bronze match nobody plays);
  *  3. the first round holding a fixture that is not finished — the round due
  *     next;
  *  4. the LAST round.
@@ -405,6 +405,15 @@ function roundBadge(
         ></span>
         <span className="sr-only">{t(dict, "knockout.liveRound")}</span>
       </>
+    );
+  }
+  // W6 app PR B Task 11 fix round 1 (I1): a round that holds only the "if needed" grand-final reset reads "If needed" where "0/1" said a match was still to be played.
+  // Every fixture of the round must carry the marker (`header.ifNeeded`, `isIfNeededReset`): a round holding anything else keeps its count.
+  if (fixtures.length > 0 && fixtures.every((match) => match?.header.ifNeeded === true)) {
+    return (
+      <span data-testid="knockout-round-if-needed" className="ml-2 text-xs italic opacity-80">
+        {t(dict, "matchCentre.status.ifNeeded")}
+      </span>
     );
   }
   const done = fixtures.filter((match) => match?.bucket === "completed").length;

@@ -186,3 +186,13 @@ export async function insertLegacyEvents(fixtureId: string, events: readonly { t
               values (${randomUUID()}, ${fixtureId}, ${seq}, ${e.type}, ${sql.json(e.payload as never)}, now())`;
   }
 }
+
+/** App PR B Task 7 (X-DE-12): the row an OLDER build left when an organiser abandoned a grand-final reset the losers-lane finalist had earned - status
+ *  `abandoned`, a recorded abandon at the ledger's tip, both finalists still seated. The funnel refuses that write now (`RESET_OWED_NEEDS_A_RESULT`), so a test of
+ *  the readers that must stay total over such a row rigs it by SQL, as `insertLegacyEvents` rigs the pre-V347 shape. */
+export async function legacyAbandon(fixtureId: string, reason = "rain"): Promise<void> {
+  const [{ tip }] = await sql<{ tip: number }[]>`select coalesce(max(seq), 0)::int as tip from score_events where fixture_id = ${fixtureId}`;
+  await sql`insert into score_events (id, fixture_id, seq, type, payload, recorded_at)
+            values (${randomUUID()}, ${fixtureId}, ${tip + 1}, 'core.abandon', ${sql.json({ reason })}, now())`;
+  await sql`update fixtures set status = 'abandoned' where id = ${fixtureId}`;
+}

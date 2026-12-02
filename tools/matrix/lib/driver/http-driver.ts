@@ -18,7 +18,7 @@ import { errorOf, is2xx, unwrapEnvelope } from "./envelope.ts";
 import {
   DESK_PHASES, DriverMisuse, LineupUnchecked, OrgMismatch, RefusedCall, RequestTimedOut, SEEDING_FAILED_AFTER_COMMIT, VOID_EVENT, VisibilityDegraded, idempotencyKey, inSquadOrder, requireVoidTarget, retryKey,
   type AmericanoViewOut, type ChallengeOut, type CompetitionRef, type CompleteOut, type DivisionRef, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow,
-  type FinishSwissOut, type FixtureStateOut, type FromTemplateAnswer, type FromTemplateOut, type TemplateCreateInput, type GenerateOut, type JointWinnersOut, type JointWinnersUndoOut, type LateEntryWire, type LineupChecked, type LineupSlotWire, type MemberInput, type OrganiserDriver, type PostedEvent, type ProbeOutcome,
+  type FinishSwissOut, type FixtureStateOut, type FromTemplateAnswer, type FromTemplateOut, type TemplateCreateInput, type GenerateOut, type JointWinnersOut, type JointWinnersUndoOut, type LateEntryWire, type LineupChecked, type LineupSlotWire, type MemberInput, type OrganiserDriver, type PostedEvent, type ProbeOutcome, type SetResetOut,
   type PublicStandingsOut, type RankOverrideRow, type ReinstateOut, type ScheduledOut, type SeedConfirmOut, type SeedProposalOut, type StagePoolsOut, type StageRef, type StagesProbe, type StandingsOut, type StartOut, type VoidedOut, type WithdrawOut,
 } from "./types.ts";
 
@@ -56,6 +56,8 @@ const toDivisionRef = (d: { id: string; slug: string; sport_key: string; variant
   ({ id: d.id, slug: d.slug, sportKey: d.sport_key, variantKey: d.variant_key, config: d.config ?? {} });
 
 export class HttpDriver implements OrganiserDriver {
+  /** completeStage answers the product's own stage_completed event: `places` and `title` are on the wire (the reference place check requires them). */
+  readonly servesPlaces = true;
   readonly #base: string;
   readonly #session: Session;
   readonly #expectedOrgId: string;
@@ -334,6 +336,17 @@ export class HttpDriver implements OrganiserDriver {
 
   async undoJointWinners(fixtureId: string): Promise<JointWinnersUndoOut> {
     return this.#call<JointWinnersUndoOut>(`/api/v1/fixtures/${fixtureId}/joint-winners`, "DELETE");
+  }
+
+  /** W6 app PR B, Task 14 (T6-i; X-DE-9): the reset setting of a double elimination (PATCH /stages/:id `{bracketReset}`). */
+  async setBracketReset(stageId: string, bracketReset: boolean): Promise<SetResetOut> {
+    return this.#call<SetResetOut>(`/api/v1/stages/${stageId}`, "PATCH", { bracketReset });
+  }
+
+  /** W6 app PR B, Task 14 fix round 1 (I-4): the division's quick-start rolling times - the one config key the matrix sets; every other key takes the
+   *  product's own default (PutScheduleSettings parses `{config: {roundMinutes}}`). */
+  async putScheduleSettings(divisionId: string, config: { roundMinutes: number }): Promise<void> {
+    await this.#call<unknown>(`/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", { config: { roundMinutes: config.roundMinutes } });
   }
 
   /** W1d Task 14 (item 15c): dates the fixture at this instant — which is today in every venue time zone, so the

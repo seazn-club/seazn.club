@@ -1410,3 +1410,30 @@ describe("I10 americano", () => {
     expect(evaluateInvariant(I10, run([am([fx({ roundNo: 1, home: "P12", away: "P13", outcome: win("P12") })])], { facts: facts("cut_short") })).verdict).toBe("abstain");
   });
 });
+
+// W6 app B Task 12 (T6-b): the full order of places of a double elimination is checked in the REFERENCE-comparison layer
+// (reference-bracket.ts doubleElimPlacesCheck), NOT here. I2 stays generic and type-only (boundary PF7): rank 1 and a permutation.
+describe("T6-b I2 is unchanged (design 6.4: the place comparison is reference-bracket.ts's, I2 stays generic)", () => {
+  const I2 = spec("I2-bracket-one-champion-ranks-permutation");
+  const F = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"];
+  const done = (finalRanks: string[]): CompleteObs => ({ status: 200, code: null, completed: true, finalRanks, seedProposal: null });
+  const de = (finalRanks: string[]): ObservedStage => {
+    const keys = terminalFinalKeys("double_elim", F, {});
+    return stage({ kind: "double_elim", field: F, terminalFinals: keys, fixtures: [fx({ roundNo: 9, home: "e1", away: "e2", outcome: win("e1"), extKey: keys.at(-1)!, isFinal: true })], complete: done(finalRanks) });
+  };
+  it("over the shared-place observation I2 still abstains (shared_place_declared); with no such fact it judges rank 1 and the permutation only, so the strict and the shared order both pass", () => {
+    const order = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"];
+    expect(evaluateInvariant(I2, run([de(order)], { facts: facts("shared_place_declared") })).verdict).toBe("abstain");
+    // I2 compares no place beyond the champion: it cannot tell a strict 1..8 from [1,2,3,4,5,5,7,7] - doubleElimPlacesCheck is what can
+    expect(evaluateInvariant(I2, run([de(order)]))).toMatchObject({ verdict: "pass", checked: F.length + 1 });
+    expect(evaluateInvariant(I2, run([de(["e2", "e1", ...order.slice(2)])])).verdict).toBe("fail"); // rank 1 moved: the one place I2 does compare
+  });
+  it("invariants.ts imports no value from @seazn/reference or the reference-comparison layer (the type-only rule the place check was put in reference-bracket.ts to keep)", () => {
+    const text = readFileSync(resolve(REPO, "tools", "matrix", "lib", "invariants.ts"), "utf8");
+    const imports = [...text.matchAll(/^import\s+(type\s+)?[^;]*?from\s+"([^"]+)";/gms)].map((m) => ({ typeOnly: m[1] !== undefined, from: m[2]! }));
+    expect(imports.length, "invariants.ts has imports").toBeGreaterThan(0);
+    const values = imports.filter((i) => !i.typeOnly).map((i) => i.from);
+    expect(values.filter((from) => /@seazn\/reference|reference-bracket/.test(from))).toEqual([]);
+    expect(values.every((from) => from === "./observed.ts"), `invariants.ts value-imports only observed.ts (PF7): ${values.join(", ")}`).toBe(true);
+  });
+});

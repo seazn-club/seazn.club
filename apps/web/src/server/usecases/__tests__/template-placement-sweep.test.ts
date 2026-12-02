@@ -119,7 +119,7 @@ function topNFor(template: string, n: number): number {
 /** The stage drafts the builder posts for `template` at a field of `n`, optionally with a third-place match on every
  *  knockout stage (the knob exists on the knockout kind only). */
 function draftsFor(template: string, n: number, third: boolean): StageDraft[] {
-  const drafts = formatStagesFor(template, { ...openingKnobs(n), qualified: topNFor(template, n), standingsCarry: "none", thirdPlace: "shared" });
+  const drafts = formatStagesFor(template, { ...openingKnobs(n), qualified: topNFor(template, n), standingsCarry: "none", thirdPlace: "shared", bracketReset: true });
   return third ? drafts.map((d) => (d.kind === "knockout" ? { ...d, config: { ...d.config, thirdPlace: true } } : d)) : drafts;
 }
 

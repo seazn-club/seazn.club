@@ -1236,6 +1236,8 @@ export async function snapshot(ctx: ScenarioContext, rec: Recorder, setup: Divis
     stages,
     withdrawal: extra.withdrawal,
     configEdit: extra.configEdit,
+    // W6 app B T12: a driver that answers the product's own completion event serves a bracket's places (the place check names their absence).
+    ...(ctx.driver.servesPlaces === true ? { placesServed: true } : {}),
     // Ruling R16-5: who the product holds as departed, from the entrants' stored status (I2 reads it).
     departed: (await ctx.driver.listEntrants(setup.division.id)).filter((e) => DEPARTED_STATUSES.includes(e.status)).map((e) => e.id),
   };

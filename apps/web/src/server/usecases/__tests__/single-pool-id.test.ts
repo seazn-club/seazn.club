@@ -12,11 +12,13 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { sql, withTenant } from "@/lib/db";
 import { assembleDigestStandings, assembleRecapEnrichment, draftPostsForDecidedFixture, type FixtureCtx } from "../org-posts";
-import { generateStageFixtures, getStandings } from "../stages";
+import { completeStage, generateStageFixtures, getStandings } from "../stages";
 import { addFixture } from "../stages";
 import { createEntrants } from "../entrants";
 import { listDivisionFixturesForBoard } from "../fixtures";
-import { listNamedPools } from "../stage-table-snapshot";
+import { listNamedPools, readPoolTables, readSingleTableSnapshot } from "../stage-table-snapshot";
+import { seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { playBadminton as rigPlayBadminton, rowsOf as rigRowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { captureStageOf } from "../capture-stage";
 import { startDivision } from "../schedule";
 import { playToDecided } from "./_quick-match-probe";
@@ -261,4 +263,29 @@ describe.skipIf(!HAS_DB)("X-BD-7 the desk's pool list and the capture stage labe
     }
     expect(checked).toBe(3);
   });
+});
+
+// W6 app PR B, Task 3 (P18; X-FR-7): a finished double elimination's placement snapshot (`pool_id is null`, no pool row) is the stage's
+// ONE table to every reader that asks for "the stage's table" - the news drafts, the digest, the recap - and comes back whole, its
+// shared places and all. The stage has no pool, so the pool readers find none (the negative pair).
+describe.skipIf(!HAS_DB)("W6 X-FR-7 a finished double elimination's placement snapshot is read whole as the stage's single table", () => {
+  it("readSingleTableSnapshot returns all eight rows with the places 5 and 7 twice; readPoolTables returns none; a second read is the same", async () => {
+    // single-sport: badminton drives the real scorer; the stored places are sport-blind.
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8 });
+    for (let guard = 0; guard < 40; guard++) {
+      const next = (await rigRowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null);
+      if (next === undefined) break;
+      await rigPlayBadminton(s.auth, next.id, true);
+    }
+    expect((await completeStage(s.auth, s.stageId)).completed, "rig: completed").toBe(true);
+    expect(await poolsOf(s.stageId), "premise: a bracket has no pool row").toEqual([]);
+    const read = () => withTenant(s.auth.orgId, (tx) => readSingleTableSnapshot<{ entrantId: string; rank: number }[]>(tx, s.stageId));
+    const snap = await read();
+    expect(snap, "the placement snapshot is the stage's single table").toBeDefined();
+    // Rulebook RB6 section 10, an 8-draw: 1, 2, 3, 4, then the two who went out in LB round 2, then the two out in round 1.
+    expect(snap!.rows.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5, 5, 7, 7]);
+    expect(snap!.previous_rows, "written once at completion: no previous table").toBeNull();
+    expect(await withTenant(s.auth.orgId, (tx) => readPoolTables(tx, s.stageId)), "no pool, so no pool table").toEqual([]);
+    expect(await read(), "a second read is the same table").toEqual(snap);
+  }, 300_000);
 });

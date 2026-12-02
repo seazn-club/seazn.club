@@ -21,12 +21,14 @@ import "server-only";
 // the same four, nobody is named, the Swiss reading.
 import type postgres from "postgres";
 import { type ProgressionSpec } from "@seazn/engine/competition";
+import type { StageKind } from "@seazn/engine/core";
+import { GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, resetRowFormOrNull } from "@/lib/reset-row";
 import { resolveStoredProgression } from "./stored-progression";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { knockoutCutDrift, type KnockoutCutDrift } from "@/lib/knockout-cut-drift";
-import { bracketStageIsDecided, bracketWinnerLoser } from "@/server/engine-db/competition";
+import { bracketStageIsDecided, bracketWinnerLoser, parseStageKind } from "@/server/engine-db/competition";
 import { log } from "@/server/logger";
 import { stageHasStarted } from "./fixture-started-sql";
 import { resolveProgressionSource, sourcesToTables } from "./stage-seeding";
@@ -36,6 +38,16 @@ import { isFirstLossProgression, reseedPlateQualifiers } from "./plate-field";
 export type { KnockoutCutDrift };
 
 type Tx = postgres.TransactionSql;
+
+// A KNOCKOUT's UNDECIDED reading is arithmetic on its rounds (a cut at a whole round is that round's seats), which a double elimination
+// does not have: its lanes number their rounds separately and a loser drops instead of leaving. `seed-stale.ts` `correctBracketDependent`
+// asks `provenBy` / `slateStands` about any bracket source, so a double elimination has its own reading (`provenByDoubleElim`, W6 app PR B
+// Task 16 A1): places 1 and 2 are the two FINALISTS, the champion is told by the stored reset row. The DESK WARNING (`getKnockoutCutDrift`)
+// is knockout-only (a double elimination's cut gets no drift warning - a follow-up named in W6 app B Task 3).
+// X-DE-13: `bracketWinnerLoser` reads a forfeit by the stage's kind. `provenBy`'s knockout reading passes "knockout" (its own branch) and
+// `provenCut` the source's kind; the choice is value-neutral for this module, which reads only the row's `winner` and `loser` (the kind
+// changes one field of the answer, `walkedOver`: double-walkover-seating.test.ts "every bracket kind x every forfeit reason" pins winner
+// and loser in every cell).
 
 /** A `timing: "setup"` stage drawing from a knockout: what these reads need of it. */
 export interface BracketDependent {
@@ -83,6 +95,47 @@ interface BracketLine {
   outcome: unknown;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
+  /** A double elimination tells its grand final (`gf`) and reset (`gf-reset`) by key. */
+  ext_key: string | null;
+  /** The reset's stored form is read from the row alone (lib/reset-row.ts): status, outcome and seats. */
+  status: string;
+}
+
+/** A DOUBLE ELIMINATION's reading of `provenBy` (W6 app PR B Task 16 A1). Not the knockout's arithmetic: its places 1 and 2 are the
+ *  two FINALISTS - the winners' champion and the losers' champion, whoever wins the grand final - so they are proven once the grand
+ *  final holds them. Its champion is proven only when the title is settled, told by the reset row's STORED form (ruling 298, never by
+ *  GF1's winner or which seat is home): no reset at all (a "Single match" stage) or one GF1 did not earn (`not_owed`) - GF1's winner;
+ *  one that was played - its winner; one still owed or not yet knowable - nobody (the reset can still change the champion). Any other
+ *  take, or a reset row whose shape is none of the four forms, cannot be told (null: the slate stands until the stage is decided again).
+ *  No `cutLines`: they name the seats a LUCKY LOSER would fill after a departure, and a double elimination's cut has none
+ *  (`LUCKY_LOSER_SOURCE_KINDS` is the knockout alone; a departed finalist keeps her place and her seat walks over, RB4-E7). */
+function provenByDoubleElim(
+  lines: readonly BracketLine[],
+  take: readonly { kind: string; from?: unknown; to?: unknown }[],
+): { proven: Set<string>; cutLines: BracketLine[] } | null {
+  const proven = new Set<string>();
+  const gf = lines.find((l) => l.ext_key === GRAND_FINAL_EXT_KEY);
+  const reset = lines.find((l) => l.ext_key === RESET_EXT_KEY);
+  if (gf === undefined) return null;
+  const add = (id: string | null | undefined) => {
+    if (id !== null && id !== undefined) proven.add(id);
+  };
+  for (const t of take) {
+    if (t.kind !== "rankRange" || t.from !== 1 || (t.to !== 1 && t.to !== 2)) return null;
+    if (t.to === 2) {
+      add(gf.home_entrant_id);
+      add(gf.away_entrant_id);
+      continue;
+    }
+    const form = reset === undefined ? "not_owed" : resetRowFormOrNull(reset);
+    if (form === null) return null;
+    if (form === "not_owed") {
+      add(bracketWinnerLoser(gf.outcome, gf.home_entrant_id, gf.away_entrant_id, "double_elim").winner);
+    } else if (form === "played" && reset !== undefined) {
+      add(bracketWinnerLoser(reset.outcome, reset.home_entrant_id, reset.away_entrant_id, "double_elim").winner);
+    }
+  }
+  return { proven, cutLines: [] };
 }
 
 /** Who `take` is proven to name while the source is undecided, with the lines of its rank cuts' round (where a lucky loser's
@@ -90,7 +143,10 @@ interface BracketLine {
 export function provenBy(
   lines: readonly BracketLine[],
   take: readonly { kind: string; from?: unknown; to?: unknown; round?: unknown }[],
+  /** Required: a caller that omits it would read a double elimination as a knockout (the defect this parameter closes). */
+  stageKind: StageKind,
 ): { proven: Set<string>; cutLines: BracketLine[] } | null {
+  if (stageKind === "double_elim") return provenByDoubleElim(lines, take);
   const proven = new Set<string>();
   const cutLines: BracketLine[] = [];
   const add = (id: string | null | undefined) => {
@@ -99,11 +155,11 @@ export function provenBy(
   const main = lines.filter((l) => !l.third_place);
   for (const t of take) {
     if (t.kind === "roundLosers") {
-      for (const l of main.filter((x) => x.round_no === t.round)) add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id).loser);
+      for (const l of main.filter((x) => x.round_no === t.round)) add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id, "knockout").loser);
     } else if (t.kind === "rankRange" && t.from === 1 && typeof t.to === "number") {
       if (t.to === 1) {
         for (const l of main.filter((x) => x.is_final)) {
-          add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id).winner);
+          add(bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id, "knockout").winner);
           cutLines.push(l);
         }
         continue;
@@ -130,23 +186,33 @@ export function provenBy(
 
 async function provenCut(tx: Tx, dependent: BracketDependent, sourceStageId: string, departed: ReadonlySet<string>): Promise<Set<string> | null> {
   const takes: { kind: string }[] = [];
+  // The source's kind is the one `resolveProgressionSource` already read for the take: no second statement, and null when this dependent
+  // names no such source (nothing to judge: the caller lets the slate stand).
+  let kind: StageKind | null = null;
   for (const s of dependent.progression.sources) {
     const source = await resolveProgressionSource(tx, { division_id: dependent.division_id, seq: dependent.seq }, s.stage);
-    if (source.id === sourceStageId) takes.push(...s.take);
+    if (source.id === sourceStageId) {
+      takes.push(...s.take);
+      kind = parseStageKind(source.kind, source.id);
+    }
   }
+  if (kind === null) return null;
   const lines = await tx<BracketLine[]>`
-    select round_no, coalesce(is_final, false) as is_final, coalesce(third_place, false) as third_place, outcome, home_entrant_id, away_entrant_id
+    select round_no, coalesce(is_final, false) as is_final, coalesce(third_place, false) as third_place, outcome, home_entrant_id, away_entrant_id, ext_key, status
       from fixtures where stage_id = ${sourceStageId}`;
-  const read = provenBy(lines, takes);
+  const read = provenBy(lines, takes, kind);
   if (read === null) return null;
   const { proven, cutLines } = read;
   // A lucky loser on a slate holds a place no seat in the cut's round proves. Her own defeat does, while it stands, and only
   // where she has a vacancy to fill: someone who has left still seated in that round. Without one a defeat proves nothing but
   // the defeat, as with a finalist whose line flipped (a void that never passes through undecided) and now holds no place.
+  // Only a kind whose cut a lucky loser fills has one (`LUCKY_LOSER_SOURCE_KINDS`, the knockout): `provenBy` hands back no `cutLines` for any
+  // other, so a double elimination's departed finalist (who keeps her place) proves nobody else's. ONE guard, the data: a second one on the
+  // kind would only cover for it.
   const gone = (id: string | null) => id !== null && departed.has(id);
   if (!cutLines.some((l) => gone(l.home_entrant_id) || gone(l.away_entrant_id))) return proven;
   for (const l of lines) {
-    const { loser } = bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id);
+    const { loser } = bracketWinnerLoser(l.outcome, l.home_entrant_id, l.away_entrant_id, kind);
     if (loser !== null && loser !== undefined) proven.add(loser);
   }
   return proven;

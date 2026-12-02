@@ -22,6 +22,7 @@ import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
 import type { BracketSlideFixture, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
+import { FitToWidth } from "@/components/v2/fit-to-width";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
 // Type-only: every string on the board arrives resolved in ONE locale as the
 // `labels` prop (R10e u1). The page builds it on the server
@@ -531,44 +532,53 @@ export function Slideshow({
                       >
                         {f.roundName ?? fill(labels.round, "round", f.round)}
                       </span>
-                      <span className="flex min-w-0 items-center justify-end gap-3 text-right font-display text-4xl font-semibold">
-                        {/* OWNER RULING A (2026-09-15): a name too long for its
-                            track WRAPS to a second line rather than being cut.
-                            The final between two unplayed semi-finals ("Winner
-                            of Semi-finals, match 1/2") needs ~390px against a
-                            358px track at 1280, and the room to widen the track
-                            is locked in the fixed round/status columns. Two
-                            lines cost row height, which the board has. */}
-                        <span className="line-clamp-2 min-w-0 break-words">{f.home}</span>
-                        {f.homeLogo && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={f.homeLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-                        )}
-                      </span>
-                      <span
-                        className={`shrink-0 px-2 text-center font-display tabular-nums ${
-                          f.line
-                            ? "text-5xl font-bold text-accent-line"
-                            : "text-2xl font-semibold text-court-muted"
-                        }`}
-                      >
-                        {/* Review I-1: a double walkover has no score — its tag, in the "vs" voice. */}
-                        {f.line ?? f.tag ?? labels.vs}
-                      </span>
-                      <span className="flex min-w-0 items-center gap-3 font-display text-4xl font-semibold">
-                        {f.awayLogo && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={f.awayLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-                        )}
-                        <span className="line-clamp-2 min-w-0 break-words">{f.away}</span>
-                      </span>
+                      {f.ifNeeded === true ? (
+                        // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet - its word where the two slot labels and the "vs" were, across their three tracks.
+                        <span data-testid="slide-row-if-needed" className="col-span-3 min-w-0 px-1 font-display text-3xl font-semibold italic text-court-muted">
+                          {labels.ifNeeded}
+                        </span>
+                      ) : (
+                        <>
+                        <span className="flex min-w-0 items-center justify-end gap-3 text-right font-display text-4xl font-semibold">
+                          {/* OWNER RULING A (2026-09-15): a name too long for its
+                              track WRAPS to a second line rather than being cut.
+                              The final between two unplayed semi-finals ("Winner
+                              of Semi-finals, match 1/2") needs ~390px against a
+                              358px track at 1280, and the room to widen the track
+                              is locked in the fixed round/status columns. Two
+                              lines cost row height, which the board has. */}
+                          <span className="line-clamp-2 min-w-0 break-words">{f.home}</span>
+                          {f.homeLogo && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={f.homeLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
+                          )}
+                        </span>
+                        <span
+                          className={`shrink-0 px-2 text-center font-display tabular-nums ${
+                            f.line
+                              ? "text-5xl font-bold text-accent-line"
+                              : "text-2xl font-semibold text-court-muted"
+                          }`}
+                        >
+                          {/* Review I-1: a double walkover has no score — its tag, in the "vs" voice. */}
+                          {f.line ?? f.tag ?? labels.vs}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-3 font-display text-4xl font-semibold">
+                          {f.awayLogo && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={f.awayLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
+                          )}
+                          <span className="line-clamp-2 min-w-0 break-words">{f.away}</span>
+                        </span>
+                        </>
+                      )}
                       <span className="flex items-center justify-end gap-2 font-display text-lg font-semibold uppercase tracking-wide">
                         {live ? (
                           <>
                             <span className="animate-live-pulse h-2 w-2 rounded-full bg-emerald-400" />
                             <span className="text-emerald-300">{labels.live}</span>
                           </>
-                        ) : (
+                        ) : f.ifNeeded === true ? null : (
                           <span className="text-court-muted">
                             {/* Loop R M-11: a credited result's house tag in place of the status word ("Forfeit" for
                                 every reason, "Ended" for a DLS abandon), as the organiser's result line draws it — a
@@ -788,7 +798,10 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   const wbTop = LABEL_H;
   const lbTop = wbTop + wbH + LANE_GAP + (lbH > 0 ? LABEL_H : 0);
   const gfX = Math.max(layout.k, layout.lbCols) * COL_W;
-  const totalW = gfX + COL_W * (layout.resetId !== undefined ? 2 : 1);
+  // W6 app PR B Task 11 (R24 pick 4): a reset that is not needed is REMOVED - no tile, no "Reset" caption, no reserved column (the slide is as wide as a reset-less bracket's).
+  // Before GF1 settles it is a dashed "If needed" tile. The wire says which (`BracketSlideFixture.reset`, written from the stored row by the slide builders).
+  const resetOmitted = layout.resetId !== undefined && byId.get(layout.resetId)?.reset === "not_owed";
+  const totalW = gfX + COL_W * (layout.resetId !== undefined && !resetOmitted ? 2 : 1);
   const totalH = lbTop + lbH;
   const wbY = (col: number, row: number) => wbTop + rowCenter(col, row) * SLOT_H;
   const lbY = (col: number, row: number) => lbTop + rowCenter(lbRowUnit(col), row) * SLOT_H;
@@ -796,6 +809,19 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   const label = "absolute font-display text-sm font-semibold uppercase tracking-[0.18em] text-white/50";
   const node = (f: BracketSlideFixture, left: number, top: number) => {
     const live = f.status === "in_play";
+    if (f.reset === "if_needed") {
+      return (
+        <div
+          key={f.id}
+          data-testid="slide-reset-if-needed"
+          className="absolute flex items-center justify-center rounded-lg border border-dashed border-white/25 px-4 py-2 font-display text-xl font-semibold italic leading-tight text-white/50"
+          style={{ left, top, width: NODE_W, height: NODE_H }}
+        >
+          {/* No `truncate`: its overflow clip cut the italic final "d" of "If needed" (M2). The word is short, so it wraps if a locale's is long; `pr-1` is the italic overhang's room. */}
+          <span className="min-w-0 break-words pr-1 text-center">{labels.ifNeeded}</span>
+        </div>
+      );
+    }
     return (
       <div
         key={f.id}
@@ -816,7 +842,8 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
     );
   };
   return (
-    <div className="overflow-x-auto">
+    // A2 (T74): a kiosk cannot be scrolled and the tree is 1392px for a bracket of eight, so the slide SCALES to the width it has (the reset column is the last, and a scroller cut it).
+    <FitToWidth width={totalW} height={totalH}>
       <div className="relative mx-auto" style={{ width: totalW, height: totalH }}>
         <span className={label} style={{ left: 0, top: 0 }}>{labels.winnersBracket}</span>
         {lbH > 0 && <span className={label} style={{ left: 0, top: wbTop + wbH + LANE_GAP }}>{labels.losersBracket}</span>}
@@ -853,7 +880,7 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
           );
         })}
       </div>
-    </div>
+    </FitToWidth>
   );
 }
 

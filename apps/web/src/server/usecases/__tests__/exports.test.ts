@@ -925,6 +925,59 @@ describe.skipIf(!HAS_DB)("rich exports (Jul3/06)", () => {
     expect(text).not.toContain("Winners bracket");
   });
 
+  // W6 app PR B Task 11 (X-DE-11, R24 pick 4): the printed double-elimination bracket draws the grand-final reset by the form its stored row is in (`lib/reset-row.ts`).
+  // The engine lays the poster out from the rows it is handed and has no word for a reset nobody owes, so `exports.ts` hands it none (no reset column, no tile) and prints
+  // the owner's word on an "if needed" one instead of two slot labels. Each form is written as the STORED row (the shapes `settleReset` writes - tested in
+  // `double-elim-reset-row.test.ts`), then the real `buildDivisionDocModel` is read: the SQL selecting `ext_key`/`status`, the filter and the word are one path.
+  // Differential: before, every form printed a reset tile ("Winner of R9·1 / Loser of R9·1") and the reset column.
+  it("X-DE-11 the printed bracket: an unneeded reset is not printed (no reset column), an 'if needed' one prints the owner's word in the org's locale, an owed one is an ordinary tile", async () => {
+    const cases: { locale: "en" | "fr"; word: string }[] = [
+      { locale: "en", word: "If needed" },
+      { locale: "fr", word: "Si nécessaire" },
+    ];
+    let checked = 0;
+    for (const { locale, word } of cases) {
+      const { auth } = await seedOrg("pro"); // formats.double_elim is Pro-gated
+      await sql`update organizations set default_locale = ${locale} where id = ${auth.orgId}`;
+      const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Reset Poster " + locale, visibility: "private", branding: {} });
+      const division = await createDivision(auth, comp.id, { name: "Open", slug: "open", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
+      const entrants = await createEntrants(
+        auth,
+        division.id,
+        Array.from({ length: 4 }, (_, i) => ({ kind: "individual" as const, display_name: `E${i + 1}`, seed: i + 1, members: [] })),
+      );
+      const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: { bracketReset: true } });
+      await generateStageFixtures(auth, stage!.id);
+      const [reset] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${stage!.id} and ext_key = 'gf-reset'`;
+      expect(reset, `${locale}: premise: the generated bracket holds the reset row`).toBeDefined();
+      const model = () => buildDivisionDocModel(auth, division.id, "bracket", { printedAt: PRINTED }).then((m) => m.bracketDe!);
+      const resetNode = (b: Awaited<ReturnType<typeof model>>) => b.nodes.find((n) => n.fixtureId === reset!.id);
+
+      // if needed: as generated - scheduled, nobody seated
+      const ifNeeded = await model();
+      expect(ifNeeded.resetId, `${locale}: the reset keeps its place`).toBe(reset!.id);
+      expect([resetNode(ifNeeded)?.home, resetNode(ifNeeded)?.away], `${locale}: the owner's word in the org's locale, no slot labels`).toEqual([word, ""]);
+      const columnsIfNeeded = ifNeeded.nodes.length;
+
+      // owed: both finalists seated
+      const [a, b] = entrants;
+      await sql`update fixtures set home_entrant_id = ${a!.id}, away_entrant_id = ${b!.id} where id = ${reset!.id}`;
+      const owed = await model();
+      expect(owed.resetId, `${locale}: an owed reset is drawn`).toBe(reset!.id);
+      expect([resetNode(owed)?.home, resetNode(owed)?.away], `${locale}: its two finalists, never the word`).toEqual(["E1", "E2"]);
+
+      // not owed: the stored void line
+      await sql`update fixtures set status = 'abandoned', outcome = null, home_entrant_id = null, away_entrant_id = null where id = ${reset!.id}`;
+      const notOwed = await model();
+      expect(notOwed.resetId, `${locale}: no reset is printed`).toBeUndefined();
+      expect(resetNode(notOwed), `${locale}: no node for it`).toBeUndefined();
+      expect(notOwed.nodes.length, `${locale}: every other line is still printed`).toBe(columnsIfNeeded - 1);
+      expect(JSON.stringify(notOwed), `${locale}: neither the word nor a reset caption`).not.toContain(word);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both locales ran").toBe(2);
+  });
+
   // F4 wave-A re-review, Gap 1 (exports.ts:569): the knockout round-name
   // callback moved from the client-safe English-default `msg` (@/lib/messages)
   // onto the org-locale `slotLookup`. Every existing buildBracket-reaching

@@ -26,6 +26,7 @@ import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
 import type { ThirdPlaceMode } from "@/lib/third-place";
 import { ThirdPlaceChoice } from "@/components/v2/third-place-choice";
+import { GrandFinalChoice } from "@/components/v2/grand-final-choice";
 import type { MessageKey } from "@/lib/messages";
 import { swissRoundsGuidanceLine } from "@/lib/swiss-rounds";
 import type { ViewerPlan } from "@/lib/viewer-plan";
@@ -69,6 +70,10 @@ export interface FormatKnobsState {
   /** B4 T10 (X-TP-2): Shared by default (`thirdPlaceModeOf`'s one default), the division's stored choice in the dialog. */
   thirdPlace: ThirdPlaceMode;
   setThirdPlace: Dispatch<SetStateAction<ThirdPlaceMode>>;
+  /** W6 app B T10 (X-DE-9): the Grand final - "Reset if needed" (true, a new double elimination's default) or "Single match" (false); the division's
+   *  stored setting in the dialog (`formatChoiceFromStages`: a stored stage with no key is a Single match). */
+  bracketReset: boolean;
+  setBracketReset: Dispatch<SetStateAction<boolean>>;
   showAll: boolean;
   setShowAll: Dispatch<SetStateAction<boolean>>;
 }
@@ -81,6 +86,7 @@ export interface FormatKnobsInit {
   legs?: number;
   standingsCarry?: StandingsCarry;
   thirdPlace?: ThirdPlaceMode;
+  bracketReset?: boolean;
 }
 
 /** The picker's state, opening at `init` (the builder: the templates' defaults; the dialog: the division's stages as
@@ -93,6 +99,7 @@ export function useFormatKnobs(init: FormatKnobsInit = {}): FormatKnobsState {
   const [legs, setLegs] = useState(init.legs ?? 1);
   const [standingsCarry, setStandingsCarry] = useState<StandingsCarry>(init.standingsCarry ?? "none");
   const [thirdPlace, setThirdPlace] = useState<ThirdPlaceMode>(init.thirdPlace ?? "shared");
+  const [bracketReset, setBracketReset] = useState(init.bracketReset ?? true);
   const [showAll, setShowAll] = useState(false);
   return {
     templatePicked,
@@ -109,6 +116,8 @@ export function useFormatKnobs(init: FormatKnobsInit = {}): FormatKnobsState {
     setStandingsCarry,
     thirdPlace,
     setThirdPlace,
+    bracketReset,
+    setBracketReset,
     showAll,
     setShowAll,
   };
@@ -321,6 +330,11 @@ export function formatPickerFields({
               onChange={knobs.setThirdPlace}
               offer={thirdPlaceOffer(template, knobs, thirdPlaceEntrants)}
             />
+          </div>
+        )}
+        {shown.grandFinal && (
+          <div className="sm:col-span-2">
+            <GrandFinalChoice value={knobs.bracketReset} onChange={knobs.setBracketReset} />
           </div>
         )}
         {shown.carry && (

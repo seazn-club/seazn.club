@@ -78,12 +78,12 @@ describe("X-SD-9 byes and slotOrder stay API-only", () => {
     // pickers read), legs both ways, and every standings carry.
     const span = (b: { min: number; max: number }) => [...new Set([b.min, Math.round((b.min + b.max) / 2), b.max])];
     const CARRIES: StandingsCarry[] = ["none", "points", "full"];
-    const combos: { qualified: number; swissRounds: number; poolCount: number; legs: number; standingsCarry: StandingsCarry; thirdPlace: ThirdPlaceMode }[] = [];
+    const combos: { qualified: number; swissRounds: number; poolCount: number; legs: number; standingsCarry: StandingsCarry; thirdPlace: ThirdPlaceMode; bracketReset: boolean }[] = [];
     for (const qualified of span(FORMAT_BOUNDS.qualify))
       for (const swissRounds of span(FORMAT_BOUNDS.swissRounds))
         for (const poolCount of span(FORMAT_BOUNDS.pools))
           for (const legs of span(FORMAT_BOUNDS.legs))
-            for (const standingsCarry of CARRIES) for (const thirdPlace of ["shared", "playoff"] as const) combos.push({ qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace });
+            for (const standingsCarry of CARRIES) for (const thirdPlace of ["shared", "playoff"] as const) combos.push({ qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset: true });
 
     let bodies = 0;
     let stages = 0;

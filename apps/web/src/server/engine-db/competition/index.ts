@@ -6,6 +6,8 @@ import "server-only";
 //   standings.ts     snapshot writes, recompute, ranked/points reads, best-Nth source, Adjust points target
 //   bracket-stage.ts ext_key parse, a bracket's engine shape, decided/placement reads and refresh
 //   complete.ts      completeStageIfReady, the stage_completed wire event, appendDivisionEvent
+//   final-places.ts       a knockout's / double elimination's places that are FINAL right now (the "Final places" card's one reader; pure)
+//   final-places-read.ts  the same, read for a stage (or a division's stages) from its stored rows
 export {
   TABLE_KINDS,
   BRACKET_KINDS,
@@ -35,6 +37,7 @@ export {
   bracketStageIsDecided,
   refreshCompletedBracketPlacement,
   refreshCompletedBracketPlacementTx,
+  PLACEMENT_REFRESH_KINDS,
 } from "./bracket-stage";
 export {
   appendDivisionEvent,
@@ -44,3 +47,12 @@ export {
   type CompleteResult,
   completeStageIfReady,
 } from "./complete";
+export {
+  finalPlacesOf,
+  withoutExits,
+  type FinalPlacesRead,
+  type PlaceExit,
+  type PlaceGroup,
+  type PlaceHolder,
+} from "./final-places";
+export { readDivisionFinalPlaces, readStageFinalPlaces } from "./final-places-read";

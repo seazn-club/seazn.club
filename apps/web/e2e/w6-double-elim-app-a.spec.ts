@@ -212,7 +212,7 @@ test.describe("W6 a fed double elimination: the draw row clears at the confirm",
       seq: 2,
       kind: "double_elim",
       name: "Finals",
-      config: {},
+      config: { bracketReset: false }, // W6 app B Task 9: the reset is the default now; this fed-finals journey was written for the single match
       progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 5 }] }], placement: "rank_order", timing: "setup" },
     });
     expect(league.status, JSON.stringify(league.error)).toBe(201);
@@ -518,7 +518,7 @@ test.describe("W6 a waiting arrival is placed by one tap", () => {
       seq: 1,
       kind: "double_elim",
       name: "Finals",
-      config: { qualified: ents.data!.map((e) => e.id) },
+      config: { qualified: ents.data!.map((e) => e.id), bracketReset: false }, // W6 app B Task 9: single match, stated (the reset is the default now)
     });
     expect(stage.status, JSON.stringify(stage.error)).toBe(201);
     expect((await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST")).status).toBe(200);

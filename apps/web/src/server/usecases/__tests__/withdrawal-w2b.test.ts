@@ -807,10 +807,13 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     expect(checked).toBe(SHAPES.length);
   }, 120_000);
 
-  it("tidy-2: double elimination — taking back a winners'-bracket FORFEIT (a W2b award, a legacy chess forfeit win) resets the losers' line it walked over and takes back the name that walkover advanced; the replayed loser drops into a live line", async () => {
-    // Two sports, the two outcome shapes a forfeit takes (`killsLoserEdge`): badminton's `award` through core.forfeit,
-    // and chess's LEGACY `win{method:"forfeit"}` a pre-W2b stream still folds to (raw SQL — the method is retired on
-    // write, D15 — then a note so the next append folds it, as double-walkover-seating's X-DE-1 rig does).
+  it("tidy-2: double elimination — taking back a winners'-bracket FORFEIT (a W2b award, a legacy chess forfeit win) takes the loser it dropped back out of the losers' line, which waits for it again; the replayed loser drops into the same live line", async () => {
+    // W6 app B T4 (X-DE-13, owner rulings 294, 301, 302): a forfeit is ONE loss in a double elimination, so the forfeit's loser DROPS to the losers'
+    // bracket like any loser instead of leaving a dead loser edge (the old reading walked m2's loser over it; this test pinned that). What the
+    // take-back must undo is therefore the SEAT the drop filled. Two sports, the two outcome shapes a forfeit takes (`isOneLossForfeit`): badminton's
+    // `award` through core.forfeit, and chess's LEGACY `win{method:"forfeit"}` a pre-W2b stream still folds to (raw SQL — the method is retired on
+    // write, D15 — then a note so the next append folds it, as double-walkover-seating's X-DE-13 rig does).
+    // differential: on the old reading the losers' line was walked over (["forfeited", seatWalkover(m2's loser)]) and the name it advanced sat in the next line.
     const SHAPES = [
       { label: "badminton award", ...badminton },
       { label: "chess legacy forfeit win", ...chess },
@@ -847,11 +850,10 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
       expect(forfeited.outcome, `${shape.label}: rig — the forfeit shape`).toMatchObject(isChess ? { kind: "win", method: "forfeit" } : { kind: "award" }); // legacy chess fold
       await win(m2.id);
       const lb = await fixtureRow(lbId);
-      expect([lb.status, lb.outcome], `${shape.label}: rig — the losers' line walked m2's loser over m1's dead loser edge`).toEqual(["forfeited", seatWalkover(m2.away_entrant_id!)]);
-      if (lb.winner_to_fixture === null) throw new Error(`${shape.label}: rig — the losers' first round feeds the losers' final`);
-      const nextId = lb.winner_to_fixture;
-      const nextDrawn = slotLabel(rows.find((r) => r.id === nextId)!, lb.winner_to_slot);
-      expect(seatOf(await fixtureRow(nextId), lb.winner_to_slot), `${shape.label}: rig — that walkover advanced m2's loser`).toBe(m2.away_entrant_id);
+      expect(
+        [lb.status, lb.outcome, seatOf(lb, m1.loser_to_slot), seatOf(lb, m2.loser_to_slot)],
+        `${shape.label}: rig — the forfeit loser DROPPED: the losers' line is live, seated with both losers, walked over by nobody`,
+      ).toEqual(["scheduled", null, m1.away_entrant_id, m2.away_entrant_id]);
 
       // Take back the forfeit (chess: the note first, then the legacy result).
       if (isChess) await voidLatest(s.auth, m1.id);
@@ -860,13 +862,11 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
       const reset = await fixtureRow(lbId);
       expect(
         [reset.status, reset.outcome, seatOf(reset, m1.loser_to_slot), slotLabel(reset, m1.loser_to_slot), seatOf(reset, m2.loser_to_slot)],
-        `${shape.label}: the losers' line waits for m1 again`,
+        `${shape.label}: the losers' line waits for m1 again (the dropped loser is taken back out; m2's stays)`,
       ).toEqual(["scheduled", null, null, drawn, m2.away_entrant_id]);
-      const next = await fixtureRow(nextId);
-      expect([seatOf(next, lb.winner_to_slot), slotLabel(next, lb.winner_to_slot)], `${shape.label}: the name the walkover advanced is taken back`).toEqual([null, nextDrawn]);
       await win(m1.id);
       const live = await fixtureRow(lbId);
-      expect([live.status, live.outcome, seatOf(live, m1.loser_to_slot), seatOf(live, m2.loser_to_slot)], `${shape.label}: m1's loser drops into a live losers' line`).toEqual([
+      expect([live.status, live.outcome, seatOf(live, m1.loser_to_slot), seatOf(live, m2.loser_to_slot)], `${shape.label}: m1's loser drops into the same live losers' line`).toEqual([
         "scheduled",
         null,
         m1.away_entrant_id,
@@ -877,11 +877,14 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     expect(checked).toBe(SHAPES.length);
   }, 120_000);
 
-  it("tidy-3: double elimination of 8 — a winners' walkover beside a recorded DOUBLE walkover, taken back, revives the losers' second-round void TWO edges away (through the first-round void its dead loser edge made); replayed, its loser walks into a live line, never the abandoned row", async () => {
+  it("tidy-3: double elimination of 8 — a winners' walkover beside a recorded DOUBLE walkover, taken back, revives the losers' second-round line TWO edges away (through the first-round line its dropped loser settled); replayed, its loser walks into a live line, never the abandoned row", async () => {
     // single-sport: badminton; the un-fill reads the outcome kind and the feed graph, not the sport. The loop-F tidy-3
-    // reviewer's identity-control rig: the first-round losers' void is reached only through m0's DEAD loser edge — its
-    // seat carries no stamp (a void stamps nothing) — so the plan must lock it, and the void it killed beyond it, up front
-    // (fed-seats.ts `reachable`); a revive whose target is not locked is skipped as if it were cross-stage.
+    // reviewer's identity-control rig. W6 app B T4 (X-DE-13): m0's walkover is ONE loss in a double elimination, so its loser DROPS into the
+    // first-round losers' line (it used to be a dead loser edge that made that line a void), where the double walkover's dead seat settles it by a
+    // bye that carries the dropped loser on into the second-round line, and that line is settled by a bye too. Taking m0's walkover back must
+    // reach BOTH lines: the first through the loser edge it dropped down, the second only through the first's winner edge (fed-seats.ts
+    // `reachable`): a revive whose target is not locked is skipped as if it were cross-stage.
+    // differential: on the old reading both lines were `abandoned` voids (m0's edge dead, both feeds dead) and the plan reached them through a DEAD edge.
     const s = await seedBracket({ ...badminton, stageKind: "double_elim", entrants: 8 });
     const rows = await rowsOf(s.stageId);
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -910,7 +913,7 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     const drawnLbB = slotLabel(byId.get(lbBId)!, lbA.winner_to_slot);
     expect(drawnLbB, "rig: the generator labelled the seat").not.toBeNull();
 
-    // m0 walks over (an award: its loser edge is dead, X-DE-1); m1 is a recorded double walkover (advances nobody).
+    // m0 walks over (an award: its loser DROPS, X-DE-13); m1 is a recorded double walkover (advances nobody).
     await post(s.auth, m0.id, "core.forfeit", { by: m0.away_entrant_id, reason: "walkover" });
     await post(s.auth, m1.id, "core.forfeit", { by: "both", reason: "walkover" });
     await post(s.auth, n0.id, "core.forfeit", { by: n0.away_entrant_id, reason: "walkover" });
@@ -923,20 +926,20 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     const settled = await Promise.all([lbAId, wbR2Id, lbBId].map(fixtureRow));
     expect(
       settled.map((r) => [r.status, r.outcome]),
-      "rig: the losers' first round void (both loser feeds dead), the winners' second round a walkover (an award, its loser edge dead too), so the losers' second round void",
+      "rig: the losers' first round is settled by a bye for the DROPPED loser (m1's seat is dead), the winners' second round walks m0's winner over, and the losers' second round is a bye for the same dropped loser (wbDrop has no loser to send)",
     ).toEqual([
-      ["abandoned", null],
+      ["forfeited", seatWalkover(m0.away_entrant_id!)],
       ["forfeited", seatWalkover(m0.home_entrant_id!)],
-      ["abandoned", null],
+      ["forfeited", seatWalkover(m0.away_entrant_id!)],
     ]);
 
-    // Take back m0's walkover: both voids it made wait again — the second-round one only through the first's revive.
+    // Take back m0's walkover: both lines it settled wait again — the second-round one only through the first's winner edge.
     await voidLatest(s.auth, m0.id);
     expect((await fixtureRow(m0.id)).status, "rig: m0 is open again").toBe("scheduled");
     const back = await Promise.all([lbAId, lbBId].map(fixtureRow));
     expect(
       back.map((r) => [r.status, r.outcome, r.home_entrant_id, r.away_entrant_id]),
-      "the losers' first round AND the second-round void two edges away both wait again",
+      "the losers' first round AND the second-round line two edges away both wait again",
     ).toEqual([
       ["scheduled", null, null, null],
       ["scheduled", null, null, null],
@@ -1030,13 +1033,11 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     ]);
   }, 120_000);
 
-  it("tidy-2: the release through a dead loser edge REFUSES when the match beyond it has started (NEXT_MATCH_STARTED, naming that match), and writes nothing", async () => {
-    // single-sport: badminton. Double elimination: the losers' line walked m2's loser over m1's dead edge into the
-    // losers' final, which is then not waiting. Its other seat is the winners' final's loser, so it cannot be played
-    // without m1's OWN winner edge (the winners' final) starting too; the not-waiting state is therefore the import-only
-    // `cancelled`, by raw SQL — the precedent knockout-void-unfill's "refuses when the next match is 'cancelled'" set
-    // (`hasStarted`: the status alone). The winners' final has NOT started, so the refusal can only come through the
-    // loser edge.
+  it("tidy-2: the release through a forfeit's loser edge REFUSES when the match beyond it has started (NEXT_MATCH_STARTED, naming that match), and writes nothing", async () => {
+    // single-sport: badminton. W6 app B T4 (X-DE-13): in a double elimination a forfeit is one loss, so m1's loser DROPPED into the losers' line (it used
+    // to be a dead loser edge the line was walked over). The losers' line is seated with both first-round losers, and once it has STARTED the take-back
+    // of m1's forfeit would pull a player out of a match in play. The winners' final has NOT started, so the refusal can only come through the loser
+    // edge. The state is reached by real doors (no raw SQL): the losers' line is simply started.
     const s = await seedBracket({ ...badminton, stageKind: "double_elim", entrants: 4 });
     const rows = await rowsOf(s.stageId);
     const first = Math.min(...rows.map((r) => r.round_no));
@@ -1045,8 +1046,9 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     await post(s.auth, m1.id, "core.forfeit", { by: m1.away_entrant_id, reason: "walkover" });
     await playBadminton(s.auth, m2.id, true);
     const lb = await fixtureRow(m1.loser_to_fixture);
-    if (lb.winner_to_fixture === null) throw new Error("rig: the losers' line feeds the losers' final");
-    await sql`update fixtures set status = 'cancelled' where id = ${lb.winner_to_fixture}`;
+    expect([seatOf(lb, m1.loser_to_slot), seatOf(lb, m2.loser_to_slot)], "rig: both first-round losers sit in the losers' line").toEqual([m1.away_entrant_id, m2.away_entrant_id]);
+    await post(s.auth, lb.id, "core.start");
+    expect((await fixtureRow(lb.id)).status, "rig: the losers' line has started").not.toBe("scheduled");
     const wbFinal = await fixtureRow(m1.winner_to_fixture!);
     expect([wbFinal.status, wbFinal.outcome, await liveEvents(wbFinal.id)], "rig: the winners' final has not started").toEqual(["scheduled", null, 0]);
     const before = await rowsOf(s.stageId);
@@ -1055,7 +1057,7 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
       (e: unknown) => e,
     );
     expect(err, "refused").toMatchObject({ status: 409, code: "NEXT_MATCH_STARTED" });
-    expect(nextMatchRefOf((err as { extra?: Record<string, unknown> }).extra)?.fixture_id, "it names the losers' final").toBe(lb.winner_to_fixture);
+    expect(nextMatchRefOf((err as { extra?: Record<string, unknown> }).extra)?.fixture_id, "it names the losers' line the forfeit's loser sits in").toBe(lb.id);
     expect(await rowsOf(s.stageId), "nothing written").toEqual(before);
   }, 120_000);
 
@@ -1187,7 +1189,7 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     expect(places, "place-deciding lines checked").toBeGreaterThanOrEqual(SHAPES.length);
   }, 120_000);
 
-  it("I-5: a double-elimination grand final WITH a bracket reset is a final — a double walkover on it is refused, a withdrawal leaves it open, and the resolver never writes one", async () => {
+  it("I-5: a double-elimination grand final WITH a bracket reset is a final — a double walkover on it is refused, both finalists leaving makes the title vacant (X-CH-9), and the resolver never writes one on dead seats", async () => {
     // single-sport: badminton; the rule reads the feed graph (both edges into the reset), never the sport.
     const reset = { stageKind: "double_elim" as const, stageConfig: { bracketReset: true } };
     // (1) The append guard (D19), on a real reset grand final: a two-entrant field, the winners' match played.
@@ -1199,11 +1201,15 @@ describe.skipIf(!HAS_DB)("W2b withdrawal cascade, per fixture state (spec §5.4)
     expect([gf.home_entrant_id, gf.away_entrant_id], "rig: seated").toEqual([wb.home_entrant_id, wb.away_entrant_id]);
     await expect(post(two.auth, gf.id, "core.forfeit", { by: "both", reason: "walkover" })).rejects.toMatchObject({ code: "DOUBLE_WALKOVER_NO_NEXT_MATCH" });
     expect([(await fixtureRow(gf.id)).status, await activeTypes(gf.id)], "nothing written").toEqual(["scheduled", []]);
-    // (2) The withdrawal cascade: both finalists gone (one by a bare status write) — the grand final stays open.
+    // (2) The withdrawal cascade: both finalists gone (one by a bare status write). W6 Task 5b (X-CH-9, RB6-C4): the title is VACANT - the grand final is
+    // the departure double walkover, both seats held, and its reset behind it is the stored void (it used to stay open: "a vacant grand final would
+    // leave the reset owed for good", C32 - Task 5's stored void answers that).
     await sql`update entrants set status = 'disqualified' where id = ${gf.home_entrant_id}`;
-    expect(await withdrawEntrantCascade(two.auth, gf.away_entrant_id!)).toMatchObject({ walkovers: 0, voided: 0 });
-    const open = await fixtureRow(gf.id);
-    expect([open.status, open.outcome, open.home_entrant_id, open.away_entrant_id]).toEqual(["scheduled", null, gf.home_entrant_id, gf.away_entrant_id]);
+    expect(await withdrawEntrantCascade(two.auth, gf.away_entrant_id!)).toMatchObject({ walkovers: 1, voided: 0 });
+    const vacant = await fixtureRow(gf.id);
+    expect([vacant.status, vacant.outcome, vacant.home_entrant_id, vacant.away_entrant_id]).toEqual(["forfeited", { kind: "double_walkover" }, gf.home_entrant_id, gf.away_entrant_id]);
+    const voidReset = await fixtureRow(gf.winner_to_fixture!);
+    expect([voidReset.status, voidReset.outcome, voidReset.home_entrant_id, voidReset.away_entrant_id], "the reset behind a vacant grand final is the stored void").toEqual(["abandoned", null, null, null]);
     // (3) The resolver (X-WD-4's departure double walkover): every seat of the grand final dies through departure.
     const four = await seedBracket({ ...badminton, ...reset, entrants: 4 });
     const rows = await rowsOf(four.stageId);

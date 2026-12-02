@@ -221,14 +221,19 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
   // every locale; both are now whole-string templates (`fixture.meta.*`,
   // `ui.json`), mirroring the `fixture.share.*` templates `share-text.ts`
   // already uses for the identical "vs"→"contre"/"tegen" word choice.
-  const title = scoreAndResult
-    ? t(ui, "fixture.meta.titleDecided", { home, away, division: data.division.name, result: scoreAndResult })
-    : t(ui, "fixture.meta.title", { home, away, division: data.division.name });
+  // W6 app PR B Task 11 fix round 1 (I1): a grand-final reset nobody owes yet is titled "If needed", not by its two slot labels (`header.ifNeeded`, `isIfNeededReset`).
+  const ifNeeded = data.matchCentre.header.ifNeeded === true;
+  const title = ifNeeded
+    ? t(ui, "fixture.meta.titleIfNeeded", { division: data.division.name })
+    : scoreAndResult
+      ? t(ui, "fixture.meta.titleDecided", { home, away, division: data.division.name, result: scoreAndResult })
+      : t(ui, "fixture.meta.title", { home, away, division: data.division.name });
   return {
     title,
-    description:
-      withDecidedLine(headline, decidedLine) ??
-      t(ui, "fixture.meta.description", { home, away, competition: data.competition.name }),
+    description: ifNeeded
+      ? t(ui, "fixture.meta.titleIfNeeded", { division: data.competition.name })
+      : (withDecidedLine(headline, decidedLine) ??
+        t(ui, "fixture.meta.description", { home, away, competition: data.competition.name })),
     // Doc 09 §1: link-only = crawlers out, page up. Unlisted, and — owner
     // decision 2026-09-27 — a DRAFT, which is unlisted until published.
     ...linkOnlyRobots(data.competition),
@@ -261,6 +266,8 @@ export default async function FixturePage({ params }: Props) {
   const ui = await getDictionary(locale, "ui");
 
   const [home, away] = sideNamesFor(data, msgFn);
+  // W6 app PR B Task 11 fix round 1 (I1): a grand-final reset nobody owes yet (`header.ifNeeded`) is headed by its word, not by "Winner of Grand final vs Loser of Grand final".
+  const ifNeededWord = data.matchCentre.header.ifNeeded === true ? t(dict, "matchCentre.status.ifNeeded") : null;
   const onlineBoard = supportsOnlinePlay(division.sport_key) && readOnlinePlay(division.config) === "lichess";
   const watchDoc: PublicWatchDoc = { roundOpened: data.roundOpened, roundOpenedAt: data.roundOpenedAt, externalPlay: data.externalPlay };
   const basePath = routes.publicHub(org.slug, competition.slug, division.slug);
@@ -279,15 +286,17 @@ export default async function FixturePage({ params }: Props) {
   const tiered = await hasFeature(org.id, "sponsors.tiers", competition.id);
   const sponsors = await resolveSponsors(org.id, competition.id, { tiered });
 
+  // W6 app PR B Task 16 fix wave A2 (T72 / I1b): a crawler reads the word for a reset nobody owes yet, and no team - its two sides are slot labels, not teams (`header.ifNeeded`).
   const jsonLd = sportsEventJsonLd({
-    name: t(ui, "fixture.meta.jsonLdName", { home, away, division: division.name, competition: competition.name }),
+    name: ifNeededWord !== null
+      ? t(ui, "fixture.meta.jsonLdNameIfNeeded", { division: division.name, competition: competition.name })
+      : t(ui, "fixture.meta.jsonLdName", { home, away, division: division.name, competition: competition.name }),
     ...(fixture.scheduled_at ? { startDate: fixture.scheduled_at } : {}),
     // P9 cutover: venue_name is DERIVED (fixtures.venue_id via data.ts's
     // withCourtVenueNames) — venue is frozen, no writer touches it any more.
     ...(fixture.venue_name ? { location: fixture.venue_name } : {}),
     url: `https://seazn.club${basePath}/fixtures/${fixture.id}`,
-    homeTeam: home,
-    awayTeam: away,
+    ...(ifNeededWord === null ? { homeTeam: home, awayTeam: away } : {}),
     eventStatus:
       fixture.status === "cancelled"
         ? "EventCancelled"
@@ -350,7 +359,11 @@ export default async function FixturePage({ params }: Props) {
 
         <div className="mb-1 flex flex-wrap items-start justify-between gap-3">
           <h1 className="font-display text-2xl font-semibold text-ink">
-            {home} <span className="text-ink-muted">{msgFn("schedule.vs")}</span> {away}
+            {ifNeededWord ?? (
+              <>
+                {home} <span className="text-ink-muted">{msgFn("schedule.vs")}</span> {away}
+              </>
+            )}
           </h1>
           {/* One-tap share (v3/10 #2) — the message reads like a human wrote it.
               Task 14b — both `title` and `text` now go through the request
@@ -378,16 +391,20 @@ export default async function FixturePage({ params }: Props) {
             variant={statusOf(fixture.status)}
           />
           <ShareButton
-            title={`${home} ${msgFn("schedule.vs")} ${away}`}
-            text={shareTextFor(
-              RESULT_STATUSES.has(fixture.status),
-              home,
-              away,
-              division.name,
-              competition.name,
-              withDecidedLine(creditsNobody(fixture) ? undefined : fixture.summary?.headline, decidedLine),
-              ui,
-            )}
+            title={ifNeededWord ?? `${home} ${msgFn("schedule.vs")} ${away}`}
+            text={
+              ifNeededWord !== null
+                ? t(ui, "fixture.meta.titleIfNeeded", { division: `${division.name}, ${competition.name}` })
+                : shareTextFor(
+                    RESULT_STATUSES.has(fixture.status),
+                    home,
+                    away,
+                    division.name,
+                    competition.name,
+                    withDecidedLine(creditsNobody(fixture) ? undefined : fixture.summary?.headline, decidedLine),
+                    ui,
+                  )
+            }
             url={`${basePath}/fixtures/${fixture.id}`}
           />
           </div>

@@ -27,6 +27,7 @@ import { DivisionRulesStrip } from "@/components/v2/rules/division-rules-strip";
 import { ApiV1Error } from "@/lib/client-v1";
 import { OPENING_PLAN } from "@/lib/division-builder/model";
 import { ThirdPlaceChoice } from "@/components/v2/third-place-choice";
+import { GrandFinalChoice } from "@/components/v2/grand-final-choice";
 import { THIRD_PLACE_MIN } from "@/lib/third-place";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { FORMAT_CHANGE_REFUSALS, type FormatChangePreview } from "@/lib/format-change";
@@ -618,6 +619,54 @@ describe("a stored format is kept as it is, never clamped (ported from Settings 
     click(h, "division-format-save");
     await flush();
     expect(calls()[1]!.json!.map((s) => [s.kind, (s.config as { legs?: number }).legs])).toEqual([["league", 3]]);
+  });
+});
+
+describe("X-DE-9: a re-Apply of the Format dialog carries the LIVE Grand final setting (Task 9's carry)", () => {
+  // `replaceStages` keeps a stored `bracketReset` only when the incoming key is ABSENT; the double_elim template's own draft carries an explicit true.
+  // So the dialog must open on what is STORED and send it back - or a re-Apply over a Single match would silently turn the reset on.
+  const storedDe = (config: Record<string, unknown> | null): DivisionFormatStage[] => [{ kind: "double_elim", name: "Double elimination", config, progression: null }];
+  const sentReset = async (config: Record<string, unknown> | null, choose?: boolean) => {
+    apiV1Mock.mockReset();
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages: storedDe(config), offer: OFFER });
+    const control = h.tree().find((e) => e.type === GrandFinalChoice);
+    expect(control, "the Grand final control is drawn for a stored double elimination").toBeTruthy();
+    const opened = (propsOf(control!) as { value: boolean }).value;
+    if (choose !== undefined) (propsOf(control!) as { onChange: (v: boolean) => void }).onChange(choose);
+    click(h, "division-format-save");
+    await flush();
+    expect(calls(), "the dry run, then the save").toHaveLength(2);
+    return { opened, sent: (calls()[1]!.json![0]!.config as { bracketReset?: boolean }).bracketReset };
+  };
+
+  it("the dialog opens on the stored setting and an untouched Save sends it back: Single match stays false, Reset if needed stays true (counts)", async () => {
+    let checked = 0;
+    for (const [config, want] of [[{ bracketReset: false }, false], [{ bracketReset: true }, true], [{}, false], [null, false]] as const) {
+      const { opened, sent } = await sentReset(config as Record<string, unknown> | null);
+      expect(opened, JSON.stringify(config)).toBe(want);
+      expect(sent, `${JSON.stringify(config)} re-applied`).toBe(want);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("a choice made in the dialog is what the Save sends, both ways", async () => {
+    expect((await sentReset({ bracketReset: true }, false)).sent).toBe(false);
+    expect((await sentReset({ bracketReset: false }, true)).sent).toBe(true);
+  });
+
+  it("a division on another format opens at the default a new double elimination is created with, and switching to one sends it", async () => {
+    apiV1Mock.mockReset();
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages: stagesOf("league"), offer: OFFER });
+    expect(h.tree().find((e) => e.type === GrandFinalChoice), "no double elimination picked: no control").toBeUndefined();
+    pickTemplate(h, "double_elim");
+    const control = h.tree().find((e) => e.type === GrandFinalChoice);
+    expect((propsOf(control!) as { value: boolean }).value).toBe(true);
+    click(h, "division-format-save");
+    await flush();
+    expect((calls()[1]!.json![0]!.config as { bracketReset?: boolean }).bracketReset).toBe(true);
   });
 });
 

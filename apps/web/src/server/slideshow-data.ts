@@ -17,6 +17,7 @@ import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
 import { creditsNobody, forfeitLedgerOfReason, unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { outcomeTagWords } from "@/lib/outcome-text";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { isIfNeededReset, resetFormOf, type ResetRowShape } from "@/lib/reset-row";
 import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { getDictionary, t } from "@/lib/i18n";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
@@ -227,6 +228,9 @@ export interface FixtureSlideItem {
    *  "Ended" for an abandon decided by DLS or the award policy. Read through the one reader (`statusTagOf`). Absent on
    *  a played result, a bye, and a double walkover, whose tag already stands in the score's place (`tag`). */
   statusTag?: { word: string; full: string };
+  /** W6 app PR B Task 11 fix round 1 (I1): the row is a double elimination's grand-final reset that is "if needed" (`isIfNeededReset`) - the slide draws the word where the two
+   *  slot labels were. Present only when true; every other row is exactly what it was. */
+  ifNeeded?: true;
   status: string;
   round: number;
   /** N1d d4 — the fixture's round NAME in the org's locale ("Losers' round 1"),
@@ -235,6 +239,12 @@ export interface FixtureSlideItem {
    *  (`slideshow.round`, "R5"). Empty for a fixture whose stage the namer does
    *  not know, so a public row never falls back to the code. */
   roundName?: string;
+}
+
+/** The wire marker `BracketSlideFixture.reset` for a fixture: set for a grand-final reset that is "if needed" or not needed, otherwise nothing. Never throws (a public reader). */
+function resetMark(f: ResetRowShape & { ext_key?: string | null }): { reset: "if_needed" | "not_owed" } | Record<string, never> {
+  const form = resetFormOf(f);
+  return form === "if_needed" || form === "not_owed" ? { reset: form } : {};
 }
 
 /** v13 (PROMPT-64): bracket-slide node — the geometry is computed client-side
@@ -261,6 +271,10 @@ export interface BracketSlideFixture {
   /** W6 Task 14c fix round 1 (I1): a stored void line (`isStoredVoidLine`) is no match. It stays on the wire so the client's bracket layout, which
    *  is computed from this list, keeps every other node where it is; the node itself is drawn as a blank slot. */
   noMatch?: true;
+  /** W6 app PR B Task 11 (X-DE-11, R24 picks 3 and 4): which of its stored forms the grand-final RESET is in, for the two forms the big-screen slide draws differently
+   *  (`lib/reset-row.ts`, told by the line's `ext_key` and never by `conditional`): `if_needed` - a dashed "If needed" tile before GF1 is settled; `not_owed` - the reset is
+   *  not needed, so its tile, its "Reset" caption and its reserved column are removed. Absent on every other line, and on an owed or a played reset (an ordinary node). */
+  reset?: "if_needed" | "not_owed";
 }
 
 export type Slide =
@@ -494,6 +508,7 @@ export async function buildDivisionSlides(
     homeLogo: logos[f.home_entrant_id ?? ""] ?? null,
     awayLogo: logos[f.away_entrant_id ?? ""] ?? null,
     ...scoreOf(f),
+    ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
     status: f.status,
     round: f.round_no,
   });
@@ -548,6 +563,7 @@ export async function buildDivisionSlides(
           ...scoreOf(f),
           status: f.status,
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
+          ...resetMark(f),
         })),
       });
     }
@@ -790,6 +806,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     homeLogo: null,
     awayLogo: null,
     ...publicScoreOf(f),
+    ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
     status: f.status,
     round: f.round_no,
     // N1d d4 — the row's round as the hub's rail names it, never the board's
@@ -836,6 +853,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
           ...publicScoreOf(f),
           status: f.status,
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
+          ...resetMark(f),
         })),
       });
     }

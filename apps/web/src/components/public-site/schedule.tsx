@@ -20,6 +20,7 @@ import { ForfeitTagChip } from "./forfeit-tag-chip";
 import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import { withoutVoidLines } from "@/lib/bye-line";
+import { isIfNeededReset } from "@/lib/reset-row";
 import { scheduleRoundGroups, sharedRoundNames } from "@/lib/schedule-round-groups";
 // Every word here arrives finished, in the ORG's locale (P6 fix round 1 #2,
 // N1d d5, N1e e5). This is a Client Component ("use client" above) with no
@@ -150,6 +151,10 @@ export interface ScheduleCopy {
   /** W2b Task 13 (review I-2) — the forfeit tags and sentences (`forfeitCopyOf` over the caller's public dictionary),
    *  read by this tab's rows and by the bracket. Optional: a caller that hands none shows no tag, exactly as before. */
   forfeit?: ForfeitCopy;
+  /** W6 app PR B, Task 16 fix wave A2 (T72 / I1b): a grand-final reset nobody owes yet reads this word ("If needed") where its first name would, and its second line is left
+   *  empty - the public dictionary's `matchCentre.status.ifNeeded`, the match page's own word, from `publicScheduleCopy`. Optional: a caller that hands none shows the slot labels,
+   *  exactly as before. */
+  ifNeeded?: string;
 }
 
 // Day bucket key as the venue-local calendar date (YYYY-MM-DD) so a 23:30 venue
@@ -329,8 +334,11 @@ export function ScorebugRow({
     const named = id ?? unseatedForfeitLoser(f, seat);
     return named !== null ? (entrantNames[named] ?? "?") : (slotLabels[`${f.id}:${seat}`] ?? msg("schedule.tbd"));
   };
-  const homeName = sideName(f.home_entrant_id, "home");
-  const awayName = sideName(f.away_entrant_id, "away");
+  // W6 app PR B, Task 16 fix wave A2 (T72 / I1b): a grand-final reset nobody owes yet is "If needed" (the one marker, `isIfNeededReset`), not "Winner of Grand final" over "Loser of
+  // Grand final" - a match nobody is playing, listed as a fixture. Its second line is empty; the row still links to the match page, which reads the same word.
+  const ifNeededWord = copy.ifNeeded !== undefined && isIfNeededReset(f) ? copy.ifNeeded : null;
+  const homeName = ifNeededWord ?? sideName(f.home_entrant_id, "home");
+  const awayName = ifNeededWord !== null ? "" : sideName(f.away_entrant_id, "away");
 
   const nameCls = (id: string | null) =>
     expunged
@@ -396,7 +404,13 @@ export function ScorebugRow({
         )}
       </span>
 
-      <span title={homeName} className={nameCls(f.home_entrant_id)}>{homeName}</span>
+      <span
+        title={homeName}
+        className={ifNeededWord !== null ? "truncate text-[15px] font-medium italic leading-6 text-ink-muted" : nameCls(f.home_entrant_id)}
+        data-testid={ifNeededWord !== null ? "schedule-if-needed" : undefined}
+      >
+        {homeName}
+      </span>
       {lines ? (
         <span data-testid="schedule-score" className={scoreCls(f.home_entrant_id)}>{lines[0]}</span>
       ) : jointFinal && copy.jointWinners !== undefined ? (

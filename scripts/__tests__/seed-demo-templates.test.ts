@@ -23,6 +23,14 @@ describe("seed-demo stage templates track the shipped builder templates", () => 
     }
   });
 
+  it("double_elim seeds the shipped template's own config, the grand-final reset on (W6 app B Task 9, ruling 293)", () => {
+    const demo = TEMPLATES.double_elim!(4);
+    const shipped = buildTemplateStages("double_elim", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1 });
+    expect(shipped.length, "anti-vacuity: the shipped template draws a stage").toBe(1);
+    expect(demo.map((s) => [s.kind, s.config])).toEqual(shipped.map((s) => [s.kind, s.config]));
+    expect(demo[0]!.config, "the reset is ON, not merely absent").toEqual({ bracketReset: true });
+  });
+
   it("groups_ko seeds the cross-pool draw, never the pools-A/B picks interleave", () => {
     const [, ko] = TEMPLATES.groups_ko!(4);
     const take = (ko!.progression as { sources: { take: { kind: string }[] }[] }).sources[0]!.take;

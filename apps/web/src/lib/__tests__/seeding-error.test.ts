@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PROPOSAL_STALE_REDRAWN, PROPOSAL_STALE_SUPERSEDED, seedingErrorMessage, SEEDING_ERROR_CODES, type SeedingErrorCode } from "@/lib/seeding-error";
+import { PROPOSAL_STALE_REDRAWN, PROPOSAL_STALE_SUPERSEDED, SOURCE_MID_CORRECTION, seedingErrorMessage, SEEDING_ERROR_CODES, type SeedingErrorCode } from "@/lib/seeding-error";
 import { LOCALES } from "@/lib/i18n-constants";
 
 describe("seedingErrorMessage — mechanics", () => {
@@ -163,5 +163,33 @@ describe("seedingErrorMessage — a re-drawn draft (I-1)", () => {
   it("anti-vacuity: every locale was checked, and the copies differ across locales", () => {
     expect(checked).toBe(LOCALES.length);
     expect(new Set(LOCALES.map((l) => files[l]!["seeding.proposalRedrawn"])).size).toBe(LOCALES.length);
+  });
+});
+
+// W6 app PR B Task 16 fix wave A2: SEEDING_SOURCE_INCOMPLETE with `reason: "mid_correction"` (a completed bracket source whose deciding result was taken back and not
+// recorded again - nothing reopens the stage, so Recompute and Confirm are still offered) says WHY and WHAT to do, never "the source isn't finished yet. Complete it":
+// the stage IS complete, and completing it again is not the remedy. Expected values are the dictionary files' own entries, read here.
+describe("seedingErrorMessage - a source mid-correction (A2)", () => {
+  const files = Object.fromEntries(
+    LOCALES.map((l) => [l, JSON.parse(readFileSync(resolve(__dirname, `../../dictionaries/${l}/errors.json`), "utf8")) as Record<string, string>]),
+  );
+  let checked = 0;
+  for (const locale of LOCALES) {
+    it(`${locale}: reason mid_correction -> the correction copy; no reason -> the unfinished-source copy; another code is not re-routed`, () => {
+      const correcting = files[locale]!["seeding.sourceMidCorrection"];
+      const unfinished = files[locale]!["seeding.SEEDING_SOURCE_INCOMPLETE"];
+      expect(correcting, `${locale} has the copy`).toBeTypeOf("string");
+      expect(correcting).not.toBe(unfinished);
+      expect(seedingErrorMessage(locale, "SEEDING_SOURCE_INCOMPLETE", "x", { sourceStageId: "s1", reason: SOURCE_MID_CORRECTION })).toBe(correcting);
+      expect(seedingErrorMessage(locale, "SEEDING_SOURCE_INCOMPLETE", "x", { sourceStageId: "s1" })).toBe(unfinished);
+      expect(seedingErrorMessage(locale, "SEEDING_ALREADY_CONFIRMED", "x", { reason: SOURCE_MID_CORRECTION })).toBe(files[locale]!["seeding.SEEDING_ALREADY_CONFIRMED"]);
+      checked++;
+    });
+  }
+  it("anti-vacuity: every locale was checked, the copies differ across locales, and the English one names the remedy (record it again)", () => {
+    expect(checked).toBe(LOCALES.length);
+    expect(new Set(LOCALES.map((l) => files[l]!["seeding.sourceMidCorrection"])).size).toBe(LOCALES.length);
+    expect(files.en!["seeding.sourceMidCorrection"]).toMatch(/grand final/i);
+    expect(files.en!["seeding.sourceMidCorrection"]).toMatch(/again/i);
   });
 });

@@ -78,6 +78,12 @@ export const REFUSAL_KEY: Readonly<Record<string, MessageKey>> = {
   // (`engine-db/append-event.ts`). The pad has reloaded the rules by the time this shows; the scorer retakes the tap
   // under them (`v3/rules-changed-banner.tsx` says what they now are).
   FIXTURE_RULES_CHANGED: "scorepad.refusal.rulesChanged",
+  // App PR B Task 7 (X-DE-12; fix round 1, M1): a double elimination's owed grand-final reset cannot be abandoned without a result; once the reset has started
+  // the first grand final's winner cannot change. Pad copy of their own, so they lead with "Not recorded" like every sibling.
+  RESET_OWED_NEEDS_A_RESULT: "scorepad.refusal.resetOwedNeedsAResult",
+  GRAND_FINAL_WINNER_LOCKED: "scorepad.refusal.grandFinalWinnerLocked",
+  // App PR B Task 8, minor round: the same lock when the reset was settled by a joint ruling - its way back is "Undo joint winners", not a void.
+  GRAND_FINAL_WINNER_LOCKED_JOINT: "scorepad.refusal.grandFinalWinnerLockedJoint",
 };
 
 /** The one sentence that is true of every refusal, known code or not. */

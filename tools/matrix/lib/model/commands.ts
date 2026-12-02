@@ -20,21 +20,26 @@ import fc from "fast-check";
 import { SETTLE_METHODS, forbidsLevelResult, foldMatchWithStoppage, type StageKind } from "@seazn/engine/core";
 import { isReconcilingBracketKind } from "../../../../apps/web/src/lib/reconciling-bracket-kinds.ts";
 import { RefusedCall, type OrganiserDriver, type PostedEvent } from "../driver/types.ts";
-import { isNamedRefusal, isTerminal } from "../observed.ts";
+import { isNamedRefusal, isTerminal, placesAndTitle } from "../observed.ts";
+import { JOINT_WINNERS_OPEN_STATUSES } from "../../../../apps/web/src/lib/joint-winners.ts";
+import { KNOCKOUT_REFUSALS } from "../../../../apps/web/src/lib/knockout-refusals.ts";
+import { DOUBLE_ELIM_REFUSALS } from "../../../../apps/web/src/lib/double-elim-refusals.ts";
 import { FOLD_OPTIONS, lineupsFor } from "../fold.ts";
 import { sportModule, stageCfg } from "../sport-cfg.ts";
 import { generateStream, levelReachable } from "../streams/index.ts";
 import { FORFEIT_REASONS, type ForfeitReason, type StreamEvent } from "../streams/types.ts";
 import { postedTeamSides } from "../scenarios/lineup-plan.ts";
+import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
+import { DOUBLE_ELIM_KINDS, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, RESET_LOCK, declaredDivergences, grandFinalSettled, unexplainedDivergences, type DoubleElimKind } from "./double-elim.ts";
 import { fenceBlocking } from "./fences.ts";
 import { ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 import {
   COMMAND_KINDS, FORFEIT_REFUSAL_CHECK, OPT_IN_KINDS, SETTLE_REFUSAL_CHECK, ModelViolation, NEXT_MATCH_CHECK, NEXT_MATCH_LOCK, REFUSAL_NAMED, ROSTER_LOCK, ROSTER_LOCK_CHECK, ROSTER_LOCK_FINDING, UNEXPECTED_REFUSAL,
-  absorbFixtures, checkStep, ensureModelLineups, entrantInput, fedCandidates, fedMatchStarted, inLastRound, lastRoundReadDiverges, markUnknown, modelHoldsRootKnockout, modelHoldsRootTable, readRoster, recordFinding, rosterLocked,
+  absorbFixtures, checkStep, ensureModelLineups, entrantInput, fedCandidates, fedMatchStarted, inLastRound, lastRoundReadDiverges, markUnknown, modelHoldsRootKnockout, modelHoldsRootTable, nextMatchLockOf, readRoster, recordFinding, rosterLocked,
   type AnyCommandKind, type CommandCounts, type CommandKind, type FixtureModel, type ModelState, type OptInKind, type StepVerdict,
 } from "./state.ts";
 
-export { COMMAND_KINDS, OPT_IN_KINDS, ModelViolation, checkStep, newModelState, type AnyCommandKind, type CommandKind, type FixtureModel, type ModelState, type OptInKind } from "./state.ts";
+export { COMMAND_KINDS, OPT_IN_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, checkStep, newModelState, type AnyCommandKind, type CommandKind, type DoubleElimKind, type FixtureModel, type ModelState, type OptInKind } from "./state.ts";
 
 /** The field a model run opens with (model.ts); AddEntrant grows it before Start. */
 export const MODEL_ENTRANTS = 4;
@@ -59,13 +64,20 @@ const seated = (f: FixtureModel) => f.home !== null && f.away !== null;
 /** Scorable from a clean slate: seated, nothing posted by the model, not finished. */
 const open = (m: ModelState) => [...m.fixtures.values()].filter((f) => seated(f) && f.ledger !== null && f.ledger.length === 0 && !isTerminal(f.status));
 const withLive = (m: ModelState) => [...m.fixtures.values()].filter((f) => f.ledger !== null && liveEntries(f.ledger).length > 0);
-const decided = (m: ModelState) => [...m.fixtures.values()].filter((f) => seated(f) && f.ledger !== null && f.status === "decided");
+const decided = (m: ModelState) => [...m.fixtures.values()].filter((f) => seated(f) && f.ledger !== null && f.status === "decided" && f.jointAt !== true);
 
 /** A named refusal the product MAY give, for a reason the model cannot see
  *  whole: matched on status AND code, `judge` then decides it on what the
  *  driver says now — expected, unexpected (with why), or unverified. */
 type Judged = { kind: "expected" } | { kind: "unverified" } | { kind: "unexpected"; detail: string };
-interface PermittedRefusal { status: number; code: string; judge: (d: OrganiserDriver, refusal: RefusedCall) => Promise<Judged> }
+interface PermittedRefusal {
+  status: number;
+  code: string;
+  /** Other (status, code) pairs the same refusal may answer with: a take-back over a double elimination's reset is refused with the reset's own codes. */
+  also?: readonly { readonly status: number; readonly code: string }[];
+  judge: (d: OrganiserDriver, refusal: RefusedCall) => Promise<Judged>;
+}
+const permits = (p: PermittedRefusal, e: RefusedCall): boolean => [{ status: p.status, code: p.code }, ...(p.also ?? [])].some((x) => x.status === e.status && x.code === e.code);
 
 /** Ruling RR-1 (fix rounds 2 and 3): a take-back of `f` on a bracket may be
  *  refused under NEXT_MATCH_LOCK (fed-seats.ts). Judged in two parts:
@@ -83,11 +95,15 @@ interface PermittedRefusal { status: number; code: string; judge: (d: OrganiserD
  *  names, when the model holds it — else the structural superset, which also
  *  decides whether the refusal is permitted at all. */
 function takeBackLock(m: ModelState, f: FixtureModel): PermittedRefusal | null {
-  if (fedCandidates(m, f).length === 0) return null;
+  const structural = fedCandidates(m, f);
+  if (structural.length === 0) return null;
   const known = [...knownLedger(f)];
+  // Carry 2 (fed-seats.ts startedRefusal): where the reset is among the fed matches, its own codes are as permitted as NEXT_MATCH_STARTED.
+  const resetAmong = structural.some((g) => g.extKey === RESET_LOCK.extKey);
   return {
     status: NEXT_MATCH_LOCK.status,
     code: NEXT_MATCH_LOCK.code,
+    ...(resetAmong ? { also: [RESET_LOCK.plain, RESET_LOCK.joint] } : {}),
     judge: async (d, refusal) => {
       const tip = await d.fixtureState(f.id);
       if (tip.last_seq !== known.length) {
@@ -96,12 +112,21 @@ function takeBackLock(m: ModelState, f: FixtureModel): PermittedRefusal | null {
       f.ledger = known;
       const candidates = fedCandidates(m, f, refusal);
       const read: { g: FixtureModel; line: string; verdict: ReturnType<typeof fedMatchStarted> }[] = [];
+      const wrong: string[] = [];
       for (const g of candidates) {
         const st = await d.fixtureState(g.id);
         const verdict = fedMatchStarted(st, g.ledger);
-        if (verdict === "started") return { kind: "expected" };
+        if (verdict === "started") {
+          // Carry 2: WHICH refusal a started next match gets is the match's to say - the reset its grand-final codes (_JOINT for a joint
+          // ruling), every other NEXT_MATCH_STARTED - never the stage kind's. A started match that was refused with the other's code is a defect.
+          const want = nextMatchLockOf(g);
+          if (refusal.status === want.status && refusal.code === want.code) return { kind: "expected" };
+          wrong.push(`${g.id} (${g.extKey ?? "no key"}${g.jointAt === true ? ", joint ruled" : ""}) has started: refused ${refusal.status} ${refusal.code ?? "(no code)"}, where a started ${g.extKey === RESET_LOCK.extKey ? "reset" : "next match"} is refused ${want.status} ${want.code} (fed-seats.ts startedRefusal)`);
+          continue;
+        }
         read.push({ g, verdict, line: `${g.id} (${st.status}, outcome ${JSON.stringify(st.outcome ?? null)}, ${st.last_seq} events): ${verdict}` });
       }
+      if (wrong.length > 0) return { kind: "unexpected", detail: wrong.join("; ") };
       const unseen = read.filter((r) => r.verdict === "unverified");
       for (const r of unseen) markUnknown(m, r.g, "next-match-unverified", `${f.id}'s take-back refused ${NEXT_MATCH_LOCK.code} over ${r.line}`);
       if (unseen.length > 0) return { kind: "unverified" };
@@ -115,7 +140,7 @@ function countsOf(m: ModelState, kind: AnyCommandKind): CommandCounts {
   const had = m.counts[kind];
   if (had !== undefined) return had;
   const fresh: CommandCounts = { ran: 0, accepted: 0, refused: 0, expected: 0, unexpected: 0 };
-  m.counts[kind as OptInKind] = fresh;
+  m.counts[kind as OptInKind | DoubleElimKind] = fresh;
   return fresh;
 }
 
@@ -186,7 +211,7 @@ abstract class Cmd implements fc.AsyncCommand<ModelState, OrganiserDriver> {
         c.expected++;
         verdict = "expected-refusal";
         await this.afterExpectedRefusal(m, d);
-      } else if (permitted !== null && e.status === permitted.status && e.code === permitted.code) {
+      } else if (permitted !== null && permits(permitted, e)) {
         const j = await permitted.judge(d, e);
         if (j.kind === "unexpected") {
           c.unexpected++;
@@ -272,6 +297,12 @@ function knockoutStartNeedsRedraw(m: ModelState): boolean {
   const newcomers = m.entrants.filter((id) => !seated.has(id) && !m.withdrawn.has(id)).length;
   return newcomers > byes;
 }
+/** Carry 1 (W6 app PR B, Task 14): the fixtures of the field's layout where the model's last-round read of X-DW-3 parts from the product's next-match
+ *  rule AND the engine does not declare the parting (double-elim.ts declaredDivergences). Empty on every bracket the model starts today; what is left is
+ *  a shape the model cannot judge, which Start refuses by name. `generators` is the test seam, as lastRoundReadDiverges's. */
+export function undeclaredDivergences(kind: string, config: Readonly<Record<string, unknown>>, entrants: number, generators: typeof BRACKET_OF = BRACKET_OF): string[] {
+  return unexplainedDivergences(lastRoundReadDiverges(kind, config, entrants, generators), declaredDivergences(kind, config, entrants, generators));
+}
 class Start extends Cmd {
   readonly kind = "Start" as const;
   protected ready(m: ModelState) { return !m.started; }
@@ -291,9 +322,12 @@ class Start extends Cmd {
   }
   protected async act(m: ModelState, d: OrganiserDriver) {
     // The field is laid out here, once (Withdraw waits for Start; a later entrant meets the roster lock).
-    const read = lastRoundReadDiverges(m.stageKind, m.stageConfig, m.entrants.length);
-    if (read.diverges.length > 0) {
-      throw new Error(`model: a ${m.stageKind} of ${m.entrants.length} (${JSON.stringify(m.stageConfig)}) lays out ${read.diverges.join(", ")}, where the model's last-round read of X-DW-3 is not the product's next-match rule (loop F I-5: both lines into one fixture) — the model holds no feed edges, so it cannot judge this shape`);
+    // Carry 1 (W6 app PR B, Task 14): where the two reads part by the ENGINE'S OWN declaration - the grand final of a bracket with a reset, whose
+    // winner line and loser line feed ONE fixture - the model reads the product's rule for it (noNextMatch), so the reset-ON template row starts.
+    // A divergence the engine does not declare is still a shape the model cannot judge: refused by name, before the product is asked.
+    const unexplained = undeclaredDivergences(m.stageKind, m.stageConfig, m.entrants.length);
+    if (unexplained.length > 0) {
+      throw new Error(`model: a ${m.stageKind} of ${m.entrants.length} (${JSON.stringify(m.stageConfig)}) lays out ${unexplained.join(", ")}, where the model's last-round read of X-DW-3 is not the product's next-match rule (loop F I-5: both lines into one fixture) — the model holds no feed edges, so it cannot judge this shape`);
     }
     const hadLines = m.fixtures.size > 0;
     await d.start(m.divisionId).catch((e: unknown) => {
@@ -482,6 +516,11 @@ class Complete extends Cmd {
     // run as a violation before HttpDriver's never-repeat guard could matter.
     const out = await d.completeStage(m.stageId);
     m.completed = out.completed;
+    // A double-elimination cell keeps the completion it was served (places and title): its checks read them against the rows (double-elim.ts).
+    if (m.doubleElim !== undefined && out.completed) {
+      const ev = out.events.find((e) => e.type === "stage_completed");
+      m.doubleElim.completion = ev === undefined ? null : placesAndTitle(ev);
+    }
   }
 }
 
@@ -597,6 +636,8 @@ function forfeitPhaseOf(m: ModelState, f: FixtureModel, ledger: readonly LedgerE
 function noNextMatch(m: ModelState, f: FixtureModel): boolean {
   const round = f.round;
   if (!NEXT_MATCH_LOCK.kinds.includes(m.stageKind) || round === null) return false;
+  // Carry 1: the fixtures the engine DECLARES the two reads part on (declaredDivergences) have no next match by the product's rule, last round or not.
+  if (f.extKey != null && declaredDivergences(m.stageKind, m.stageConfig, m.entrants.length).includes(f.extKey)) return true;
   return inLastRound(round, [...m.fixtures.values()].map((g) => g.round));
 }
 
@@ -681,14 +722,123 @@ class Forfeit extends Cmd {
   }
 }
 
+/** W6 app PR B, Task 14 (T6-i), OPT-IN on `doubleElim`: the four actions of a double elimination the default set cannot make - the organiser's
+ *  Reinstate of a withdrawn entrant, the joint-winners ruling on an unplayed final and its Undo, and the reset setting. Each goes through an
+ *  OPTIONAL driver door (reinstate, declareJointWinners, undoJointWinners, setBracketReset); a driver without it is a model defect, named. */
+const door = <T>(d: OrganiserDriver, name: string, fn: T | undefined): T => {
+  if (fn === undefined) throw new Error(`model: the driver has no ${name} door - a double-elimination cell cannot drive it`);
+  return fn;
+};
+
+class Reinstate extends Cmd {
+  readonly kind = "Reinstate" as const;
+  /** A withdrawn entrant not yet reinstated: the model makes the one withdrawal (Withdraw.ready), and reinstating them is the organiser's undo of it. */
+  private pool(m: ModelState): string[] {
+    if (m.doubleElim === undefined || !m.started) return [];
+    return [...m.withdrawn].filter((id) => !m.doubleElim!.reinstated.has(id));
+  }
+  protected ready(m: ModelState) { return this.pool(m).length > 0; }
+  protected override subject(m: ModelState): string { return pick(this.pool(m), this.k, "withdrawn entrant"); }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const id = this.subject(m);
+    await door(d, "reinstate", d.reinstate?.bind(d))(id);
+    // The product answers `late_entry: waiting` for a started bracket and places nobody by itself: the seat the player left stays empty, so
+    // the model keeps them out (m.withdrawn) and only remembers the reinstatement, which is what makes it a one-off.
+    m.doubleElim!.reinstated.add(id);
+  }
+}
+
+/** The unplayed finals a joint ruling can be declared on: GF1 and the reset, both finalists seated, nothing played, no ruling yet
+ *  (lib/joint-winners.ts jointWinnersOffered, read off the model's rows). */
+const jointCandidates = (m: ModelState): FixtureModel[] => (m.doubleElim === undefined || !m.started ? [] : [...m.fixtures.values()].filter((f) =>
+  (f.extKey === GRAND_FINAL_EXT_KEY || f.extKey === RESET_EXT_KEY) && f.jointAt !== true && seated(f) && f.ledger !== null && f.ledger.length === 0 && JOINT_WINNERS_OPEN_STATUSES.has(f.status)));
+
+class DeclareJoint extends Cmd {
+  readonly kind = "DeclareJoint" as const;
+  protected ready(m: ModelState) { return jointCandidates(m).length > 0; }
+  /** An unplayed final with both finalists seated is the organiser's to rule on (X-CH-4); only two departed finalists or a played result refuse. */
+  protected override mustAccept() { return true; }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const f = pick(jointCandidates(m), this.k, "unplayed final");
+    await door(d, "declareJointWinners", d.declareJointWinners?.bind(d))(f.id);
+    f.jointAt = true;
+  }
+}
+
+/** The joint-winners Undo's own refusal: a finalist who left AFTER the ruling is refused by name until they are reinstated (usecases/joint-winners.ts). */
+export const JOINT_UNDO_REFUSAL_CHECK = "model-joint-undo-refused-by-name";
+class UndoJoint extends Cmd {
+  readonly kind = "UndoJoint" as const;
+  private pool(m: ModelState): FixtureModel[] { return m.doubleElim === undefined || !m.started ? [] : [...m.fixtures.values()].filter((f) => f.jointAt === true); }
+  private target(m: ModelState) { return pick(this.pool(m), this.k, "joint-ruled final"); }
+  /** Departed: withdrawn and not reinstated since. */
+  private finalistOut(m: ModelState, f: FixtureModel): boolean {
+    return [f.home, f.away].some((id) => id !== null && m.withdrawn.has(id) && !m.doubleElim!.reinstated.has(id));
+  }
+  protected ready(m: ModelState) { return this.pool(m).length > 0; }
+  protected override mustAccept(m: ModelState) { return !this.finalistOut(m, this.target(m)); }
+  protected override expectsRefusal(m: ModelState) { return this.finalistOut(m, this.target(m)); }
+  protected override expectedCheck() { return JOINT_UNDO_REFUSAL_CHECK; }
+  #refused: { status: number; code: string | null } | null = null;
+  protected override afterExpectedRefusal(): Promise<void> {
+    const row = KNOCKOUT_REFUSALS.JOINT_WINNERS_UNDO_FINALIST_OUT;
+    if (this.#refused !== null && this.#refused.code === "JOINT_WINNERS_UNDO_FINALIST_OUT" && this.#refused.status === row.status) return Promise.resolve();
+    return Promise.reject(new ModelViolation(JOINT_UNDO_REFUSAL_CHECK, [`${this.toString()}: the Undo of a ruling whose finalist left was refused with ${this.#refused?.status ?? "no status"} ${this.#refused?.code ?? "(no code)"}, not ${row.status} JOINT_WINNERS_UNDO_FINALIST_OUT`]));
+  }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const f = this.target(m);
+    try {
+      await door(d, "undoJointWinners", d.undoJointWinners?.bind(d))(f.id);
+    } catch (e) {
+      if (e instanceof RefusedCall) this.#refused = { status: e.status, code: e.code };
+      throw e;
+    }
+    f.jointAt = false;
+  }
+}
+
+/** The reset setting's lock: once GF1 has any settled state the setting is refused by name (RESET_SETTING_LOCKED, X-DE-9). */
+export const RESET_SETTING_CHECK = "model-reset-setting-lock";
+class SetReset extends Cmd {
+  readonly kind = "SetReset" as const;
+  private locked(m: ModelState): boolean { return grandFinalSettled([...m.fixtures.values()].map((f) => ({ extKey: f.extKey ?? null, status: f.status }))); }
+  /** w: 0 and 1 flip the setting, 2 sets it to what it already is (the product's idempotent answer, `changed: false`). */
+  private value(m: ModelState): boolean { const now = m.stageConfig.bracketReset === true; return this.w === 2 ? now : !now; }
+  protected ready(m: ModelState) { return m.doubleElim !== undefined; }
+  protected override mustAccept(m: ModelState) { return !this.locked(m); }
+  protected override expectsRefusal(m: ModelState) { return this.locked(m); }
+  protected override expectedCheck() { return RESET_SETTING_CHECK; }
+  #refused: { status: number; code: string | null } | null = null;
+  protected override afterExpectedRefusal(): Promise<void> {
+    const row = DOUBLE_ELIM_REFUSALS.RESET_SETTING_LOCKED;
+    if (this.#refused !== null && this.#refused.code === "RESET_SETTING_LOCKED" && this.#refused.status === row.status) return Promise.resolve();
+    return Promise.reject(new ModelViolation(RESET_SETTING_CHECK, [`${this.toString()}: the reset setting changed after GF1 settled was refused with ${this.#refused?.status ?? "no status"} ${this.#refused?.code ?? "(no code)"}, not ${row.status} RESET_SETTING_LOCKED`]));
+  }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const value = this.value(m);
+    try {
+      await door(d, "setBracketReset", d.setBracketReset?.bind(d))(m.stageId, value);
+    } catch (e) {
+      if (e instanceof RefusedCall) this.#refused = { status: e.status, code: e.code };
+      throw e;
+    }
+    m.stageConfig = { ...m.stageConfig, bracketReset: value };
+    absorbFixtures(m, await d.listFixtures(m.divisionId));
+  }
+}
+
 const CTORS: Readonly<Record<CommandKind, new (k: number, w: number, fences: boolean) => Cmd>> = {
   Start, AddEntrant, Withdraw, Score, Walkover, Void, Correct, Generate, Rebuild, Complete,
 };
 
 const OPT_IN_CTORS: Readonly<Record<OptInKind, new (k: number, w: number, fences: boolean) => Cmd>> = { Settle, Forfeit };
 
+const DOUBLE_ELIM_CTORS: Readonly<Record<DoubleElimKind, new (k: number, w: number, fences: boolean) => Cmd>> = { Reinstate, DeclareJoint, UndoJoint, SetReset };
+const isDoubleElimKind = (kind: AnyCommandKind): kind is DoubleElimKind => (DOUBLE_ELIM_KINDS as readonly string[]).includes(kind);
+
 export function commandOf(kind: AnyCommandKind, k: number, w: number, fences: boolean): fc.AsyncCommand<ModelState, OrganiserDriver> {
-  return kind === "Settle" || kind === "Forfeit" ? new OPT_IN_CTORS[kind](k, w, fences) : new CTORS[kind](k, w, fences);
+  if (kind === "Settle" || kind === "Forfeit") return new OPT_IN_CTORS[kind](k, w, fences);
+  return isDoubleElimKind(kind) ? new DOUBLE_ELIM_CTORS[kind](k, w, fences) : new CTORS[kind](k, w, fences);
 }
 
 /** Ruling 49: a swiss cell's weights. A swiss seats one round per Generate,
@@ -701,10 +851,10 @@ export const SWISS_BIAS: Readonly<Partial<Record<CommandKind, number>>> = Object
  *  it (never fewer than one, so no kind is dropped). No bias is the uniform
  *  set every cell drew before Task 14, so a non-swiss cell, and every case
  *  found on one, generates exactly what it did. */
-export function modelCommands(opts: { fences: boolean; bias?: Readonly<Partial<Record<CommandKind, number>>>; settle?: boolean; forfeit?: boolean }): fc.Arbitrary<fc.AsyncCommand<ModelState, OrganiserDriver>>[] {
-  // Each opt-in kind on its own flag, appended in OPT_IN_KINDS order after the default ten (D10).
+export function modelCommands(opts: { fences: boolean; bias?: Readonly<Partial<Record<AnyCommandKind, number>>>; settle?: boolean; forfeit?: boolean; doubleElim?: boolean }): fc.Arbitrary<fc.AsyncCommand<ModelState, OrganiserDriver>>[] {
+  // Each opt-in kind on its own flag, appended in OPT_IN_KINDS order after the default ten (D10); a double-elimination cell's four (T6-i) follow them.
   const optIn = OPT_IN_KINDS.filter((k) => (k === "Settle" ? opts.settle : opts.forfeit) === true);
-  const kinds: readonly AnyCommandKind[] = [...COMMAND_KINDS, ...optIn];
-  const wMax = (kind: AnyCommandKind) => (kind === "Settle" ? 3 : kind === "Forfeit" ? FORFEIT_W_MAX : 1);
+  const kinds: readonly AnyCommandKind[] = [...COMMAND_KINDS, ...optIn, ...(opts.doubleElim === true ? DOUBLE_ELIM_KINDS : [])];
+  const wMax = (kind: AnyCommandKind) => (kind === "Settle" ? 3 : kind === "Forfeit" ? FORFEIT_W_MAX : kind === "SetReset" ? 2 : 1);
   return kinds.flatMap((kind) => Array.from({ length: Math.max(1, kind === "Settle" || kind === "Forfeit" ? 1 : (opts.bias?.[kind] ?? 1)) }, () => fc.tuple(fc.nat({ max: 63 }), fc.nat({ max: wMax(kind) })).map(([k, w]) => commandOf(kind, k, w, opts.fences))));
 }

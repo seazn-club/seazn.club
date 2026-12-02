@@ -36,7 +36,8 @@ import { t } from "@/lib/i18n-runtime";
 import { Schedule } from "@/components/public-site/schedule";
 import type { PublicFixture, PublicEntrant } from "@/server/public-site/data";
 import type { EmbedPayload } from "@/server/embed-data";
-import EmbedWidgetPage from "../page";
+import EmbedWidgetPage, { revalidate } from "../page";
+import { EMBED_REVALIDATE_S, EMBED_SETTLE_MS } from "../../../../../../../e2e/embed-isr";
 
 const F = (over: Partial<PublicFixture>): PublicFixture => ({
   id: "f1",
@@ -369,5 +370,75 @@ describe("embed schedule widget — a round robin's bye reads 'Sits out' under i
 
   it("the empty case: a stage with no recorded byes prints no line", async () => {
     expect(linesOf((await scheduleOf("en", league(null), fixtures)).html)).toEqual([]);
+  });
+});
+
+// W6 app PR B, Task 16 fix wave A2 (T72 / I1b, surface 2): the embed schedule widget paints the same row as the division page's Schedule tab, so a grand-final reset nobody owes yet
+// reads the org's word there too - from the SAME copy list (`publicScheduleCopy`), in the org's locale - and not "Winner of ... / Loser of ...". Owed, it is an ordinary row again.
+describe("embed schedule widget - a grand-final reset nobody owes yet reads 'If needed' (I1b)", () => {
+  const resetRow = (over: Partial<PublicFixture> = {}) =>
+    F({
+      id: "gfr", round_no: 10, ext_key: "gf-reset", home_slot_label: winnerOf(9, 1), away_slot_label: winnerOf(9, 1), ...over,
+    } as Partial<PublicFixture>);
+
+  it("the word in each of the four locales is the public dictionary's own, shown once for the reset's row; the slot labels are gone", async () => {
+    const words = new Set<string>();
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const word = t(await getDictionary(locale, "public"), "matchCentre.status.ifNeeded");
+      const { props, html } = await scheduleOf(locale, "double_elim", [resetRow()]);
+      expect(props.copy, `${locale}: the copy list carries the word`).toMatchObject({ ifNeeded: word });
+      expect(count(html, word), `${locale}: shown once`).toBe(1);
+      if (locale === "en") expect(html, "en: no slot label").not.toMatch(/Winner of/);
+      words.add(word);
+    }
+    expect(words.size, "four locales, four words").toBe(4);
+  });
+
+  it("the pair: owed (both finalists seated) is named by its entrants and carries no word", async () => {
+    const word = t(await getDictionary("en", "public"), "matchCentre.status.ifNeeded");
+    const { html } = await scheduleOf("en", "double_elim", [resetRow({ home_entrant_id: "e1", away_entrant_id: "e2" })]);
+    expect(shows(html, "Side 1")).toBe(true);
+    expect(shows(html, "Side 2")).toBe(true);
+    expect(shows(html, word), "no word once owed").toBe(false);
+  });
+});
+
+describe("embed schedule widget - a grand-final reset nobody needs is no row (Task 16 A2 T27; fix round 2)", () => {
+  // The widget draws its rows through the one `Schedule`, whose `withoutVoidLines` is the filter every public surface shares. The stored void is the reset's ONE row form
+  // that is neither "if needed" (scheduled, nobody seated) nor owed (seated): abandoned, no outcome, nobody seated (`isStoredVoidLine`).
+  const row = (over: Partial<PublicFixture>) => F({ round_no: 9, ext_key: "gf", ...over } as Partial<PublicFixture>);
+  const gf1 = row({ id: "gf1", seq_in_round: 1, home_entrant_id: "e1", away_entrant_id: "e2", status: "completed" });
+  const reset = (over: Partial<PublicFixture>) =>
+    F({ id: "gfr", round_no: 10, ext_key: "gf-reset", home_slot_label: winnerOf(9, 1), away_slot_label: winnerOf(9, 1), ...over } as Partial<PublicFixture>);
+  const listed = (html: string, id: string) => html.split(`/fixtures/${id}"`).length - 1;
+
+  it("the stored void line is not listed; the other rows are (the empty page would also list nothing)", async () => {
+    const { html } = await scheduleOf("en", "double_elim", [gf1, reset({ status: "abandoned" })]);
+    expect(listed(html, "gf1"), "anti-vacuity: GF1's row is on the page").toBe(1);
+    expect(listed(html, "gfr"), "the void reset has no row").toBe(0);
+  });
+
+  it("the three forms of the same row: if needed and owed are listed, the void is not", async () => {
+    const forms = [
+      ["if needed", reset({}), 1],
+      ["owed", reset({ home_entrant_id: "e1", away_entrant_id: "e2" }), 1],
+      ["not needed", reset({ status: "abandoned" }), 0],
+    ] as const;
+    let checked = 0;
+    for (const [name, fx, want] of forms) {
+      const { html } = await scheduleOf("en", "double_elim", [gf1, fx]);
+      expect(listed(html, "gfr"), `${name}: rows for the reset`).toBe(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every form was read").toBe(forms.length);
+  });
+});
+
+describe("embed route - ISR window (fix round 2)", () => {
+  // The widget's data is not behind a tag a write busts (the /live pages' is), so a page that reads the embed twice around a write waits out `revalidate` (e2e/embed-isr.ts).
+  // The wait is derived from this constant, so the page moving its window must move the wait: this is the pin.
+  it("the page's `revalidate` is the window the e2e waits for, and the wait is longer than it", () => {
+    expect(revalidate, "the page's declared window").toBe(EMBED_REVALIDATE_S);
+    expect(EMBED_SETTLE_MS, "the wait covers the window and then some").toBeGreaterThan(revalidate * 1_000);
   });
 });

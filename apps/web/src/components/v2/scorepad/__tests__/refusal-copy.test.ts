@@ -258,6 +258,10 @@ describe("the wire-code list tracks the server's own statusCode() map", () => {
     const appendEvent = read("src/server/engine-db/append-event.ts");
     // W5 T8b review I1: scoring's void path runs withdrawal.ts's disqualification guard, which throws under its own constant.
     const withdrawal = read("src/server/usecases/withdrawal.ts");
+    // App PR B Task 7 (X-DE-12): the double-elimination family's two reset refusals are table rows (`lib/double-elim-refusals.ts`) thrown by name at their
+    // two sites - the owed-reset guard (reset-row.ts, run by the append funnel) and the started-reset refusal (fed-seats.ts).
+    const deTable = read("src/lib/double-elim-refusals.ts");
+    const resetRow = read("src/server/engine-db/competition/reset-row.ts");
 
     for (const code of Object.keys(REFUSAL_KEY)) {
       const producer = http.includes(`return "${code}"`)
@@ -276,7 +280,9 @@ describe("the wire-code list tracks the server's own statusCode() map", () => {
                     new RegExp(`new HttpError\\(409, [^;]*${code}\\)`).test(withdrawal) &&
                     scoring.includes("assertDisqualificationUndoable(")
                   ? "withdrawal.ts disqualification-undo refusal, run by scoring's void path"
-                  : null;
+                  : new RegExp(`^  ${code}: \\{`, "m").test(deTable) && (resetRow.includes(`doubleElimRefusal("${code}"`) || fedSeats.includes(`doubleElimRefusal("${code}"`))
+                    ? "double-elim-refusals.ts row thrown by name (reset-row.ts / fed-seats.ts)"
+                    : null;
       expect(producer, `${code} is minted by nothing: no status map, no usecase throw, no client path`).not.toBeNull();
     }
   });

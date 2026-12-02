@@ -1256,10 +1256,14 @@ export async function getPublicFixture(
                -- type error. One fenced LATERAL probe, as in
                -- readPublicDivisionDetail. (No backticks in here: inside a
                -- tagged template.)
-               e.winner_to_fixture, e.winner_to_slot, e.loser_to_fixture, e.loser_to_slot
+               e.winner_to_fixture, e.winner_to_slot, e.loser_to_fixture, e.loser_to_slot,
+               -- W6 T11 fix round 1 (I1): the key that tells the grand-final reset (isIfNeededReset reads it off this row to put "If needed" on the
+               -- match page). Not a column of the view, so it rides the same fenced probe - without it the marker reads undefined here and the page
+               -- keeps its "Scheduled" chip while every other surface says "If needed".
+               e.ext_key
         from public_fixtures_v v
         left join lateral (
-          select x.winner_to_fixture, x.winner_to_slot, x.loser_to_fixture, x.loser_to_slot
+          select x.winner_to_fixture, x.winner_to_slot, x.loser_to_fixture, x.loser_to_slot, x.ext_key
           from fixtures x where x.id = v.id
           offset 0
         ) e on true

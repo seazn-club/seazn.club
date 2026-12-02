@@ -55,6 +55,8 @@ export interface SlideshowLabels {
   losersBracket: string;
   grandFinal: string;
   reset: string;
+  /** W6 app PR B Task 11 (R24 pick 4): the word on the dashed tile of a grand-final reset that may still be owed. */
+  ifNeeded: string;
   qualifier1: string;
   eliminator: string;
   qualifier2: string;
@@ -99,6 +101,7 @@ export function slideshowLabels(locale: string | null | undefined): SlideshowLab
     losersBracket: m("bracket.losers"),
     grandFinal: m("bracket.grandFinal"),
     reset: m("bracket.reset"),
+    ifNeeded: m("fixture.status.ifNeeded"),
     qualifier1: m("bracket.round.qualifier1"),
     eliminator: m("bracket.round.eliminator"),
     qualifier2: m("bracket.round.qualifier2"),

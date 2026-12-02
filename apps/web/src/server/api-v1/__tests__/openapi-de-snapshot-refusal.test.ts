@@ -41,3 +41,26 @@ describe("OpenAPI - the history steps document the double-elimination snapshot r
     expect(checked, "anti-vacuity: (document, route) pairs checked").toBeGreaterThan(0);
   });
 });
+
+// W6 app PR B Task 7 (X-DE-12): the events route DOCUMENTS the two refusals of an owed grand-final reset, by the names and the status the table throws.
+describe("OpenAPI - the events route documents the owed-reset refusals", () => {
+  const CODES: readonly DoubleElimRefusalCode[] = ["RESET_OWED_NEEDS_A_RESULT", "GRAND_FINAL_WINNER_LOCKED", "GRAND_FINAL_WINNER_LOCKED_JOINT"];
+
+  it("the route declares each code's status and names it in the summary, in both documents", () => {
+    const route = ROUTES.find((r) => r.path === "/fixtures/{id}/events" && r.method === "post");
+    expect(route, "rig: the events route is registered").toBeDefined();
+    let checked = 0;
+    for (const code of CODES) {
+      expect(route!.errors, `${code}: its status is declared`).toContain(DOUBLE_ELIM_REFUSALS[code].status);
+      expect(route!.summary, `${code}: named in the summary`).toContain(code);
+      for (const doc of [buildOpenApiDocument(), buildOpenApiDocument({ published: true })]) {
+        const op = (doc.paths as Record<string, Record<string, Op>>)["/api/v1/fixtures/{id}/events"]?.post;
+        if (op === undefined) continue; // a route the published document leaves out
+        expect(op.summary, `${code}: named in the built document`).toContain(code);
+        expect(Object.keys(op.responses), `${code}: the response is declared`).toContain(String(DOUBLE_ELIM_REFUSALS[code].status));
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: (code, document) pairs checked").toBeGreaterThan(0);
+  });
+});

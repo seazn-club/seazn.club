@@ -275,8 +275,8 @@ describe.runIf(HAS_DB)("W4 T6 undecidedBracketFixtures — the lines of a bracke
   }, 120_000);
 
   it("double elimination: the bracket reset is owed only when the losers' champion won the grand final", async () => {
-    // single-sport: badminton — the reset rule is the engine's harness rule (champion.ts): owed iff the grand final's
-    // winner is not its home entrant (the winners' champion sits at home).
+    // single-sport: badminton — the reset rule is the engine's (`resetOwed`, W6 X-DE-11), told by the grand final's two feeds, never its
+    // home seat. This list reads the reset's STORED row (`settleReset`'s void line, or the seated owed row), not a derivation of the grand final.
     // B1b review M5: that last clause is the code's own assumption, so the expected value is NOT read from it. It is the
     // rulebook's: the winners' champion is the grand finalist who has lost no match, and the reset is owed iff the other
     // one won. A premise then pins that the generator seats that unbeaten finalist at home — the seat `resetOwed` reads —
@@ -312,6 +312,12 @@ describe.runIf(HAS_DB)("W4 T6 undecidedBracketFixtures — the lines of a bracke
       expect(await undecided(s.stageId), resetOwed ? "owed: the losers' champion won" : "not owed: the winners' champion won").toEqual(
         resetOwed ? [reset!.id] : [],
       );
+      // W6 (X-DE-11): the list answers from the stored row. Owed = both finalists seated; not owed = the stored void (abandoned, no seats).
+      const stored = (await linesOf(s.stageId)).find((l) => l.conditional)!;
+      expect(
+        [stored.status, stored.outcome, stored.home_entrant_id !== null, stored.away_entrant_id !== null],
+        resetOwed ? "owed: seated and scheduled" : "not owed: the stored void",
+      ).toEqual(resetOwed ? ["scheduled", null, true, true] : ["abandoned", null, false, false]);
       judged++;
     }
     expect(judged).toBe(2);

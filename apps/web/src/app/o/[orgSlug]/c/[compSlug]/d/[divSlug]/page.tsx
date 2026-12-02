@@ -28,7 +28,7 @@ import { divisionQualification, qualificationFixtures } from "@/server/public-si
 import { formatLockedStageIds } from "@/server/usecases/stage-rules";
 import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
-import { listCrossPoolDraws, listKnockoutWaiting, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
+import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
@@ -45,6 +45,10 @@ import { isRosterDriftEligible } from "@/lib/roster-drift-eligibility";
 import { listDivisionFixtures, listFixtureHeadlines } from "@/server/usecases/fixtures";
 import { listFixtureKickoffs } from "@/server/usecases/fixture-kickoffs";
 import { BracketPanel } from "@/components/v2/bracket-panel";
+import { FinalPlacesCard } from "@/components/final-places-card";
+import { consoleFinalPlacesCopy, finalPlacesView, type FinalPlacesView } from "@/lib/final-places-view";
+import { finalPlacesOfDivision } from "@/server/usecases/final-places";
+import { msgFor } from "@/lib/messages-i18n";
 import { bracketPlacement } from "@/lib/bracket-view";
 import { listEntrants, listLichessLinkGaps, DEPARTED_STATUSES } from "@/server/usecases/entrants";
 import { summariseLinkGaps } from "@/lib/online-link-gaps";
@@ -510,6 +514,25 @@ export default async function DivisionPage({
   // B4 M-7: the knockout stages that have started by the server's rule - the card's Third place control is read-only there.
   const startedKnockoutStageIds =
     tab === "fixtures" && editable && stages.some((s) => s.kind === "knockout") ? await listStartedKnockoutStageIds(auth, id) : [];
+  // W6 app B T10 (X-DE-9): the double eliminations whose first grand final has a result by the server's own rule - the card's Grand final control is
+  // read-only there. Read for an organiser only (a viewer is handed no control), this tab only, where a double elimination exists.
+  const resetLockedStageIds =
+    tab === "fixtures" && editable && stages.some((s) => s.kind === "double_elim") ? await listResetLockedStageIds(auth, id) : [];
+  // Final places (Option A, owner 2026-12-02): the card above each knockout / double elimination, a place shown as soon as it is final.
+  // The CONSOLE read: each place carries where the entrant went out ("Out in losers' round 2") - a staff line the public page never gets.
+  // This tab only, where a bracket exists; a read that fails leaves the cards off and the page up.
+  const finalPlacesViews: Record<string, FinalPlacesView> = {};
+  if (tab === "fixtures" && stages.some((s) => s.kind === "knockout" || s.kind === "double_elim")) {
+    const reads: Awaited<ReturnType<typeof finalPlacesOfDivision>> = await finalPlacesOfDivision(auth.orgId, id, "staff").catch((err: unknown) => {
+      log.warn({ divisionId: id, err }, "final-places: the read failed; the cards are left off");
+      return {};
+    });
+    const copy = consoleFinalPlacesCopy((k, v) => msgFor(locale, k, v), locale);
+    for (const [stageId, read] of Object.entries(reads)) {
+      const view = finalPlacesView(read, (entrantId) => entrantNames[entrantId] ?? "—", copy);
+      if (view !== null) finalPlacesViews[stageId] = view;
+    }
+  }
   // W2d final review I1: the points each PINNED table stage pays - its pin's, which a division points save after generate
   // never reaches (`rule-locks.ts` lets that save through). The stage points card says these, never `division.config`.
   // Read for the stages the card is mounted on (`stageTakesPoints`), for an organiser and a viewer alike (both see it).
@@ -1122,6 +1145,11 @@ export default async function DivisionPage({
                 // margin for an anchor under the sticky app nav (an h-14 = 56px bar, `nav.tsx`; `#add-entrant` uses the same): with less,
                 // the panel's heading lands behind the bar (fix round 2, review m1).
                 <div key={st.id} id={`bracket-${st.id}`} className="mb-6 scroll-mt-20">
+                  {finalPlacesViews[st.id] ? (
+                    <div className="mb-4 min-w-0">
+                      <FinalPlacesCard view={finalPlacesViews[st.id]!} />
+                    </div>
+                  ) : null}
                   <BracketPanel
                     kind={st.kind}
                     fixtures={fixtures.filter((f) => f.stage_id === st.id)}
@@ -1254,6 +1282,8 @@ export default async function DivisionPage({
               crossPoolDraws={crossPoolDraws}
               thirdPlaceDropped={thirdPlaceDropped}
               startedKnockoutStageIds={startedKnockoutStageIds}
+              resetLockedStageIds={resetLockedStageIds}
+              finalPlaces={finalPlacesViews}
               knockoutCutDrift={knockoutCutDrift}
               tableCutDrift={tableCutDrift}
               // Match Day PB1 x W3 T17: a COMPLETED stage's card starts as one line, and the cut-drift warning lives on a completed

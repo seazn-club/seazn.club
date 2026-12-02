@@ -26867,12 +26867,14 @@
                             "type": "boolean"
                           },
                           "byes": {
+                            "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "type": "string"
                             }
                           },
                           "slotOrder": {
+                            "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -26888,6 +26890,7 @@
                             }
                           },
                           "bracketReset": {
+                            "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                             "type": "boolean"
                           },
                           "countrySeparation": {
@@ -27352,12 +27355,14 @@
                               "type": "boolean"
                             },
                             "byes": {
+                              "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "type": "string"
                               }
                             },
                             "slotOrder": {
+                              "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "anyOf": [
@@ -27373,6 +27378,7 @@
                               }
                             },
                             "bracketReset": {
+                              "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
                             },
                             "countrySeparation": {
@@ -28373,12 +28379,14 @@
                             "type": "boolean"
                           },
                           "byes": {
+                            "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "type": "string"
                             }
                           },
                           "slotOrder": {
+                            "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -28394,6 +28402,7 @@
                             }
                           },
                           "bracketReset": {
+                            "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                             "type": "boolean"
                           },
                           "countrySeparation": {
@@ -28858,12 +28867,14 @@
                               "type": "boolean"
                             },
                             "byes": {
+                              "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "type": "string"
                               }
                             },
                             "slotOrder": {
+                              "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "anyOf": [
@@ -28879,6 +28890,7 @@
                               }
                             },
                             "bracketReset": {
+                              "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
                             },
                             "countrySeparation": {
@@ -36680,7 +36692,7 @@
         ]
       },
       "patch": {
-        "summary": "W4 B4 T9 (X-TP-1/2/6/7): `{ thirdPlace: \"shared\" | \"playoff\" }` sets a KNOCKOUT stage's third place (Shared: the two semi-final losers share 3rd; Play-off match: they play a third-place match). Editable until the stage STARTS (a result, a decided line, a Match Day call; a division Start alone is not one); a stage already holding lines is drawn again (a root bracket) or has its third-place line added or removed in place (a fed stage whose lines are seated keeps its draw) (`regenerated`), the same field twice writes nothing. Refused: 422 STAGE_NOT_KNOCKOUT (a Swiss body on a knockout is 422 STAGE_NOT_SWISS); 409 THIRD_PLACE_LOCKED once play in the stage has started; 422 KO_THIRD_PLACE_TOO_FEW `{entrants, stageId?}` for a play-off on a field under 4 (use Shared); 422 KO_CUT_NOT_WHOLE_ROUND when a later stage's rank cut from this one would stop being a whole round; 409 KO_REDRAW_WOULD_CLEAR_SETUP when redrawing for a play-off would clear match setup (Shared never refuses over setup: before play starts it removes the third-place line in place, freeing its slot, and keeps every other line). The Swiss edit: W3 T12 (SW-M10, #838; X-SW-17, BG-SW-1) — a Swiss stage's round count (`rounds`) and chess colours (`chess`), editable until the stage's FIRST START (a result or any recorded data, an online game, a decided board other than the bye; a bye alone and a device link are not a start). At least one key; unknown keys 400, and `requestedByes` (a requested half-point or zero-point bye, deferred — RB3-7(c)) is 400 SWISS_REQUESTED_BYES_DEFERRED with the way out: record a walkover on the player's board. Before that start: rounds above the new count lose their shells (`shells.removed`, and `slots_freed` of them held a laid-out slot), rounds added are minted for each round's own field once the stage holds shells (`shells.added`), and a moved count appends `swiss_rounds_changed` (an undo barrier: Undo across it is 422 SWISS_ROUNDS_CHANGE_NOT_UNDOABLE); the same count again writes nothing. `swiss_rounds` judges the count against the field its next Pair seats (verdict ok or warn above the safe maximum ⌊n/2⌋; null when `rounds` is not sent or there is no pairable field). Refused, nothing written: 422 STAGE_NOT_SWISS; 422 SCHEDULE_LOCKED (frozen timetable); 422 SWISS_CHESS_ALWAYS_ON for `chess: false` on a chess (boardgame) division, before or after the first start (a chess Swiss always balances colours: a stage stored off earlier still pairs in colour until its round 1 is paired, keeps what round 1 was paired with after that, and `chess: true` still switches it on); 409 SWISS_ROUNDS_LOCKED `{canFinish, canAddRound}` after the first start when `rounds` is sent (Finish the Swiss, or `POST /stages/{id}/swiss/add-round`), and 422 SWISS_OVER `{canFinish: false, canAddRound: false}` instead once the stage is complete or a later stage is under way; 422 SWISS_CHESS_LOCKED after the first start for a body that sends `chess` alone (the colours never move once play starts); 422 SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish: false}` above the field's hard maximum (n − 1 even, n odd); 409 SWISS_ROUNDS_BELOW_SEATED below a paired round (Unpair it first); 409 FIXTURE_HAS_OWN_FORMAT for a removed shell carrying its own format; in an Online Chess division, a rounds change that takes the division's declared Swiss rounds over the package's size is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX until a round has opened (a re-send of the same count is never asked)",
+        "summary": "W6 app PR B T9 (X-DE-9; rulings 293, 305(a), 306(a)): `{ bracketReset: boolean }` sets a DOUBLE ELIMINATION stage's grand-final reset — `true` \"Reset if needed\" (a second grand final is played when the losers' champion wins the first), `false` \"Single match\" (whoever wins the grand final is champion). A double elimination created with no value is stored `true`; a stage stored before that default has no value and stays a single match (the default is written on create, never applied on read). One transaction under the division lock: before Generate only the config changes (`reset_fixture_id: null`); on a drawn stage a flip ON inserts the unplayed `gf-reset` row (scheduled, unscheduled, unseated) and wires the grand final's two edges to it (`reset_fixture_id`), and a flip OFF deletes it, clears the edges and releases the time or court it held, reported once (`released_slot: {fixture_id}`) — turning it back on does not restore that slot. The same value again writes nothing (`changed: false`). It writes no ledger row and is no Undo step: flipping back is the undo; every Undo, Redo and save-point restore afterwards keeps the stored rows in agreement with the setting. Refused, nothing written: 422 STAGE_NOT_DOUBLE_ELIM (any other kind of stage); 422 RESET_SETTING_LOCKED once the FIRST grand final has a result (played, a walkover, joint winners, a vacant title; the stage complete), whatever value is sent; 422 SCHEDULE_LOCKED when the division's timetable is frozen and the flip would add or remove a line. A `{ thirdPlace }` body on a double elimination is 422 STAGE_NOT_KNOCKOUT; a body mixing keys, an unknown key or a non-boolean value is 400. The other edits of this route follow. W4 B4 T9 (X-TP-1/2/6/7): `{ thirdPlace: \"shared\" | \"playoff\" }` sets a KNOCKOUT stage's third place (Shared: the two semi-final losers share 3rd; Play-off match: they play a third-place match). Editable until the stage STARTS (a result, a decided line, a Match Day call; a division Start alone is not one); a stage already holding lines is drawn again (a root bracket) or has its third-place line added or removed in place (a fed stage whose lines are seated keeps its draw) (`regenerated`), the same field twice writes nothing. Refused: 422 STAGE_NOT_KNOCKOUT (a Swiss body on a knockout is 422 STAGE_NOT_SWISS); 409 THIRD_PLACE_LOCKED once play in the stage has started; 422 KO_THIRD_PLACE_TOO_FEW `{entrants, stageId?}` for a play-off on a field under 4 (use Shared); 422 KO_CUT_NOT_WHOLE_ROUND when a later stage's rank cut from this one would stop being a whole round; 409 KO_REDRAW_WOULD_CLEAR_SETUP when redrawing for a play-off would clear match setup (Shared never refuses over setup: before play starts it removes the third-place line in place, freeing its slot, and keeps every other line). The Swiss edit: W3 T12 (SW-M10, #838; X-SW-17, BG-SW-1) — a Swiss stage's round count (`rounds`) and chess colours (`chess`), editable until the stage's FIRST START (a result or any recorded data, an online game, a decided board other than the bye; a bye alone and a device link are not a start). At least one key; unknown keys 400, and `requestedByes` (a requested half-point or zero-point bye, deferred — RB3-7(c)) is 400 SWISS_REQUESTED_BYES_DEFERRED with the way out: record a walkover on the player's board. Before that start: rounds above the new count lose their shells (`shells.removed`, and `slots_freed` of them held a laid-out slot), rounds added are minted for each round's own field once the stage holds shells (`shells.added`), and a moved count appends `swiss_rounds_changed` (an undo barrier: Undo across it is 422 SWISS_ROUNDS_CHANGE_NOT_UNDOABLE); the same count again writes nothing. `swiss_rounds` judges the count against the field its next Pair seats (verdict ok or warn above the safe maximum ⌊n/2⌋; null when `rounds` is not sent or there is no pairable field). Refused, nothing written: 422 STAGE_NOT_SWISS; 422 SCHEDULE_LOCKED (frozen timetable); 422 SWISS_CHESS_ALWAYS_ON for `chess: false` on a chess (boardgame) division, before or after the first start (a chess Swiss always balances colours: a stage stored off earlier still pairs in colour until its round 1 is paired, keeps what round 1 was paired with after that, and `chess: true` still switches it on); 409 SWISS_ROUNDS_LOCKED `{canFinish, canAddRound}` after the first start when `rounds` is sent (Finish the Swiss, or `POST /stages/{id}/swiss/add-round`), and 422 SWISS_OVER `{canFinish: false, canAddRound: false}` instead once the stage is complete or a later stage is under way; 422 SWISS_CHESS_LOCKED after the first start for a body that sends `chess` alone (the colours never move once play starts); 422 SWISS_ROUNDS_ABOVE_MAX `{rounds, field, hardMax, canFinish: false}` above the field's hard maximum (n − 1 even, n odd); 409 SWISS_ROUNDS_BELOW_SEATED below a paired round (Unpair it first); 409 FIXTURE_HAS_OWN_FORMAT for a removed shell carrying its own format; in an Online Chess division, a rounds change that takes the division's declared Swiss rounds over the package's size is 422 ONLINE_ROUNDS_NEED_SIZE (`nextSize`) or 422 ONLINE_ROUNDS_ABOVE_MAX until a round has opened (a re-send of the same count is never asked)",
         "tags": [
           "stages"
         ],
@@ -36732,6 +36744,18 @@
                     },
                     "required": [
                       "thirdPlace"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "bracketReset": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "bracketReset"
                     ],
                     "additionalProperties": false
                   }
@@ -36870,6 +36894,131 @@
                             "stage_id",
                             "thirdPlace",
                             "regenerated"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "stage": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "division_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "seq": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "league",
+                                    "group",
+                                    "swiss",
+                                    "knockout",
+                                    "double_elim",
+                                    "stepladder",
+                                    "page_playoff",
+                                    "americano",
+                                    "ladder"
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "config": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                },
+                                "progression": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {}
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pending",
+                                    "active",
+                                    "complete"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "division_id",
+                                "seq",
+                                "kind",
+                                "name",
+                                "config",
+                                "progression",
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "changed": {
+                              "type": "boolean"
+                            },
+                            "reset_fixture_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "released_slot": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "fixture_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "fixture_id"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "stage",
+                            "changed",
+                            "reset_fixture_id",
+                            "released_slot"
                           ],
                           "additionalProperties": false
                         }
@@ -39028,7 +39177,7 @@
     },
     "/api/v1/stages/{id}/seed-proposal": {
       "post": {
-        "summary": "Compute (or recompute) a draft seed proposal for a stage whose `progression.timing` is `setup`. 409 SEEDING_SOURCE_INCOMPLETE, 409 SEEDING_ALREADY_CONFIRMED, 422 SEEDING_RULES_MISSING, 422 SEEDING_CARRY_SOURCE_INVALID (`progression.carry` set against a source that offers a downstream stage a finishing order rather than a points table — every kind except `league`/`group`/`swiss`, i.e. the four bracket kinds plus `ladder` and `americano`)",
+        "summary": "Compute (or recompute) a draft seed proposal for a stage whose `progression.timing` is `setup`. 409 SEEDING_SOURCE_INCOMPLETE (a source is not complete, or a completed knockout or double-elimination source has a decision taken back that is not recorded again yet), 409 SEEDING_ALREADY_CONFIRMED, 422 SEEDING_RULES_MISSING, 422 SEEDING_CARRY_SOURCE_INVALID (`progression.carry` set against a source that offers a downstream stage a finishing order rather than a points table — every kind except `league`/`group`/`swiss`, i.e. the four bracket kinds plus `ladder` and `americano`)",
         "tags": [
           "stages"
         ],
@@ -39525,7 +39674,7 @@
     },
     "/api/v1/stages/{id}/seed-proposal/confirm": {
       "post": {
-        "summary": "Confirm a draft proposal: fills the stage's TBD fixtures via the same slot-fill pathway as intra-bracket advancement, never regenerates. 409 SEEDING_PROPOSAL_STALE/SEEDING_ALREADY_CONFIRMED/SEEDING_FIXTURES_ALREADY_FILLED/SEEDING_SOURCE_INCOMPLETE (a correction has a knockout source undecided again), 422 SEEDING_EDIT_UNKNOWN_SLOT/SEEDING_SLOT_DOUBLE_ASSIGNED/SEEDING_SLOT_FOREIGN_FIXTURE/SEEDING_ENTRANT_FOREIGN/SEEDING_ENTRANT_WITHDRAWN (an entrant about to be filled has withdrawn or been disqualified — recompute the proposal: from a Swiss, league or group source the next-ranked entrant takes her place, from a knockout source the lucky loser does (W4, RB4-V2/V6); only when nobody is left below the cut is her seat left empty)/SEEDING_TIE_UNRESOLVED. A 409 SEEDING_PROPOSAL_STALE names the newer draft when there is one: `{reason: 'superseded', newer}` when another proposal replaced this one; `{reproposed}` when this confirm stored a new draft itself and seated nothing - `reason: 'redrawn'` when `tiePicks` came with `edits` to a seat outside the answered tie (the pick re-draws round one across the pools, so make those edits again on the new draft; a pick alone re-draws and confirms in one call), and no reason when the draft predates the unequal-pool comparison. A confirm appends a `seed_confirmed` ledger row (W4 T5, K1): an undo barrier — Undo, Redo and Restore across it are 409 SEED_CONFIRM_NOT_UNDOABLE, and Recompute is 409 SEEDING_ALREADY_CONFIRMED from then on. A confirmed draw stands once it starts; before that, a correction that moves a completed knockout source's qualifiers or their seed order stales it, empties its seats and proposes again",
+        "summary": "Confirm a draft proposal: fills the stage's TBD fixtures via the same slot-fill pathway as intra-bracket advancement, never regenerates. 409 SEEDING_PROPOSAL_STALE/SEEDING_ALREADY_CONFIRMED/SEEDING_FIXTURES_ALREADY_FILLED/SEEDING_SOURCE_INCOMPLETE (a correction has a knockout or double-elimination source undecided again: a decision taken back and not yet recorded), 422 SEEDING_EDIT_UNKNOWN_SLOT/SEEDING_SLOT_DOUBLE_ASSIGNED/SEEDING_SLOT_FOREIGN_FIXTURE/SEEDING_ENTRANT_FOREIGN/SEEDING_ENTRANT_WITHDRAWN (an entrant about to be filled has withdrawn or been disqualified — recompute the proposal: from a Swiss, league or group source the next-ranked entrant takes her place, from a knockout source the lucky loser does (W4, RB4-V2/V6); only when nobody is left below the cut is her seat left empty)/SEEDING_TIE_UNRESOLVED. A 409 SEEDING_PROPOSAL_STALE names the newer draft when there is one: `{reason: 'superseded', newer}` when another proposal replaced this one; `{reproposed}` when this confirm stored a new draft itself and seated nothing - `reason: 'redrawn'` when `tiePicks` came with `edits` to a seat outside the answered tie (the pick re-draws round one across the pools, so make those edits again on the new draft; a pick alone re-draws and confirms in one call), and no reason when the draft predates the unequal-pool comparison. A confirm appends a `seed_confirmed` ledger row (W4 T5, K1): an undo barrier — Undo, Redo and Restore across it are 409 SEED_CONFIRM_NOT_UNDOABLE, and Recompute is 409 SEEDING_ALREADY_CONFIRMED from then on. A confirmed draw stands once it starts; before that, a correction that moves a completed knockout source's qualifiers or their seed order stales it, empties its seats and proposes again",
         "tags": [
           "stages"
         ],
@@ -52146,7 +52295,7 @@
     },
     "/api/v1/fixtures/{id}/joint-winners": {
       "post": {
-        "summary": "W4 T12 (X-CH-4, X-CH-6; Q4) — declare JOINT WINNERS on an unplayed final: both finalists rank 1st, nobody 2nd, and the bracket reads 'Joint winners'. No body. Offered on a deciding final (not a third-place match, not a double-elimination bracket) with both finalists seated and no result: scheduled, in play, abandoned awaiting its settle, or held level (`needs_decision`, a cricket final held under CK-KO-1 included); the settle stays available beside it. The final is stored decided with no outcome (`joint_winners_at`), the state it held is kept for the Undo, and the stage completes with it when every other line is settled (`stage_completed`). Organiser-only (a `manage` key). 422 JOINT_WINNERS_NOT_A_FINAL (a semi-final, a third-place match, a final with a seat still to be decided, a double-elimination bracket); 409 JOINT_WINNERS_FINAL_DECIDED (it already has a result or a declaration)",
+        "summary": "W4 T12 (X-CH-4, X-CH-6; Q4) — declare JOINT WINNERS on an unplayed final: both finalists rank 1st, nobody 2nd, and the bracket reads 'Joint winners'. No body. Offered on a deciding final (not a third-place match) with both finalists seated and no result: scheduled, in play, abandoned awaiting its settle, or held level (`needs_decision`, a cricket final held under CK-KO-1 included); the settle stays available beside it. In a double elimination the deciding match is the grand final while its reset is not owed, or the reset once it is owed (W6 X-CH-10): ruling on the grand final writes its reset void, ruling on the owed reset settles it, and either completes the stage when every other line is settled. The final is stored decided with no outcome (`joint_winners_at`), the state it held is kept for the Undo, and the stage completes with it when every other line is settled (`stage_completed`). Organiser-only (a `manage` key). 422 JOINT_WINNERS_NOT_A_FINAL (a semi-final, a third-place match, a final with a seat still to be decided, a double-elimination reset nobody is seated on because it is not owed yet or not owed at all); 409 JOINT_WINNERS_FINAL_DECIDED (it already has a result or a declaration)",
         "tags": [
           "fixtures"
         ],
@@ -52444,7 +52593,7 @@
         ]
       },
       "delete": {
-        "summary": "W4 T12 (X-CH-4) — undo 'Declare joint winners': the final returns to the status and outcome it held, the stage it completed re-opens (its placement snapshot is removed) and the title is vacated again. 409 JOINT_WINNERS_NOT_DECLARED when there is none; 409 VACANT_TITLE_ALREADY_SEEDED when that stage's completion already filled another stage's draw. Organiser-only (a `manage` key)",
+        "summary": "W4 T12 (X-CH-4) — undo 'Declare joint winners': the final returns to the status and outcome it held, the stage it completed re-opens (its placement snapshot is removed) and the title is vacated again; in a double elimination the reset returns to 'if needed' (undone on the grand final) or owed and open (undone on the reset). 409 JOINT_WINNERS_NOT_DECLARED when there is none; 409 VACANT_TITLE_ALREADY_SEEDED when that stage's completion already filled another stage's draw. Organiser-only (a `manage` key)",
         "tags": [
           "fixtures"
         ],
@@ -75190,7 +75339,7 @@
     },
     "/api/v1/fixtures/{id}/events": {
       "post": {
-        "summary": "Append a score event (THE scoring endpoint). 403 RESULT_CARRIED_FORWARD: a device link writing to a fixture whose settled result has already moved the competition on (its winner or loser feed seated, the next Swiss round paired, or its stage complete), or an API key below `manage` voiding an event there — corrections are then the organiser's. A keyed retry of a write the ledger already holds still gets its original answer. 403 FORBIDDEN for an API key whose scope is below the EVENT's: core.finalize, core.settle, core.forfeit and core.abandon need the `manage` scope (a `score` key may still record the forfeit that ends a side's match-ending sanction, recorded right after it), and a core.void needs the scope of the event it undoes; nothing was written. 409 FIXTURE_RULES_CHANGED (W2c X-SR-7): the request sent a `rules_version` that is not the match's — its format was corrected since; nothing was written, and the error carries the match's `rules_version` and `format` (its rules line, en: the format, how a tied match ends, an abandon policy the stage changed; null when none). Checked only when sent, and before `expected_seq`. Every 201 carries the match's `rules_version`. 426 ENGINE_OUTDATED: the request carries an engine_epoch lower than the minimum epoch the server accepts for the fixture's sport now (normally its fold epoch) — update the client; nothing was written and the idempotency key is not consumed (an absent or higher engine_epoch is accepted; a retry of an already-accepted key answers its original event even after the epoch has moved). This 426 carries no Upgrade header (it is not a protocol upgrade): key on error.code ENGINE_OUTDATED, never on the status alone",
+        "summary": "Append a score event (THE scoring endpoint). 403 RESULT_CARRIED_FORWARD: a device link writing to a fixture whose settled result has already moved the competition on (its winner or loser feed seated, the next Swiss round paired, or its stage complete), or an API key below `manage` voiding an event there — corrections are then the organiser's. A keyed retry of a write the ledger already holds still gets its original answer. 403 FORBIDDEN for an API key whose scope is below the EVENT's: core.finalize, core.settle, core.forfeit and core.abandon need the `manage` scope (a `score` key may still record the forfeit that ends a side's match-ending sanction, recorded right after it), and a core.void needs the scope of the event it undoes; nothing was written. 409 FIXTURE_RULES_CHANGED (W2c X-SR-7): the request sent a `rules_version` that is not the match's — its format was corrected since; nothing was written, and the error carries the match's `rules_version` and `format` (its rules line, en: the format, how a tied match ends, an abandon policy the stage changed; null when none). Checked only when sent, and before `expected_seq`. Every 201 carries the match's `rules_version`. 422 RESET_OWED_NEEDS_A_RESULT (W6, ruling 298): a `core.abandon` of a double elimination's grand-final reset the losers-lane finalist earned (the first grand final won from the losers' lane) that would leave it abandoned with no result — it has to be decided: record its result or a walkover instead; nothing was written. (An abandon the match rules turn into a result, such as a leader's win under the 'Result stands' policy, is accepted: it decides the reset.) 422 GRAND_FINAL_WINNER_LOCKED (W6, RB6-G9): a correction or a void that would change the winner of the first grand final once its reset has started — void the reset first (a same-winner score fix is accepted); nothing was written, and the error carries the reset as `next_match`. 422 GRAND_FINAL_WINNER_LOCKED_JOINT (W6, X-CH-10): the same lock when the reset was settled by joint winners - a ruled reset holds no event to void, so the way back is Undo joint winners (DELETE /fixtures/{id}/joint-winners); nothing was written, and the error carries the reset as `next_match`. 426 ENGINE_OUTDATED: the request carries an engine_epoch lower than the minimum epoch the server accepts for the fixture's sport now (normally its fold epoch) — update the client; nothing was written and the idempotency key is not consumed (an absent or higher engine_epoch is accepted; a retry of an already-accepted key answers its original event even after the epoch has moved). This 426 carries no Upgrade header (it is not a protocol upgrade): key on error.code ENGINE_OUTDATED, never on the status alone",
         "tags": [
           "scoring"
         ],
@@ -108549,6 +108698,10 @@
                                   "onlineStarting": {
                                     "type": "boolean",
                                     "const": true
+                                  },
+                                  "ifNeeded": {
+                                    "type": "boolean",
+                                    "const": true
                                   }
                                 },
                                 "required": [
@@ -111721,6 +111874,10 @@
                                   "type": "string"
                                 },
                                 "onlineStarting": {
+                                  "type": "boolean",
+                                  "const": true
+                                },
+                                "ifNeeded": {
                                   "type": "boolean",
                                   "const": true
                                 }

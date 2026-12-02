@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { DIVISION_CAP_KEY, MODEL_DEFAULTS, MODEL_USAGE, fnv1a32, runModel, seedFor, type ModelDeps } from "../model.ts";
+import { DIVISION_CAP_KEY, MODEL_DEFAULTS, MODEL_USAGE, doubleElimFor, doubleElimReachLine, fnv1a32, runModel, seedFor, type ModelDeps } from "../model.ts";
 import { REQUEST_TIMEOUT_MS } from "../lib/driver/http-driver.ts";
 import { LOCAL_BASE } from "../lib/redact.ts";
 import { RUN_ID_MAX, slugRunId } from "../lib/run-id.ts";
@@ -41,6 +41,7 @@ import { baseLiteralsIn } from "./loopback-literals.ts";
 import { divisionsSource } from "./divisions-source.ts";
 import { offlineVariantOrder } from "../lib/variants.ts";
 import { ModelFakeDriver, StaleBracketDriver } from "./model-fake-driver.ts";
+import { FakeDoubleElimDriver } from "./model-fake-double-elim.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const MODEL = resolve(REPO, "tools/matrix/model.ts");
@@ -1163,5 +1164,93 @@ describe("model.ts: a run id the database already holds (W1d items 12, 25)", () 
     expect(io.err()).toMatch(/refused — DataDirMismatch/);
     expect(await runModel(probing(() => { throw new Error("connection refused"); }).d, ["--run-id", "mm2", "--report-dir", reportDir(), ...ONE])).toBe(3);
     expect(io.err()).toMatch(/aborted — Error: connection refused/);
+  });
+});
+
+// Task 14 fix round 1 (I-1): the double-elimination flag is passed by the CLI. Before this the sequence model was complete, tested, and unreachable: model.ts
+// handed neither runCell nor newModelState the flag, so `matrix:model --cell "double_elim|generic"` ran the default ten commands and none of the four added.
+describe("model.ts - a double-elimination cell runs the double-elimination model (T6-i)", () => {
+  const DE_CELL = "double_elim|generic";
+  const reportOf = (dir: string, id: string) => (JSON.parse(readFileSync(join(dir, id, "model-report.json"), "utf8")) as {
+    cells: { cell: string; verdict: string; vacuous: string[]; failure: unknown; optInCounts?: Record<string, { ran: number }>; doubleElim?: { runs: number; gf1: number; owedReset: number; datedRowSteps: number; datedRuns: number; states: Record<string, number> } }[];
+  }).cells;
+
+  it("the CLI passes `doubleElim` to the cell and to every model state: the four added kinds RAN, the reach was counted, and the cell is non-vacuous", async () => {
+    const io = capture();
+    const dir = reportDir();
+    expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver() }), ["--run-id", "mde", "--report-dir", dir, "--cell", DE_CELL, "--runs", "300"])).toBe(0);
+    const [c] = reportOf(dir, "mde");
+    expect(c?.cell).toBe(DE_CELL);
+    expect(c?.failure).toBeNull();
+    expect(c?.vacuous, "every action, check, state and reach is owed").toEqual([]);
+    expect(c?.verdict).toBe("ok");
+    // The flag reached runCell: its report carries the double-elimination counts at all.
+    expect(c?.doubleElim?.runs, "sequences counted").toBeGreaterThanOrEqual(300);
+    // ...and newModelState: the model states were built double-elimination ones (a state with no `doubleElim` would count none of this).
+    expect(c?.doubleElim?.gf1, "sequences that reached GF1").toBeGreaterThan(0);
+    expect(c?.doubleElim?.datedRuns, "the model asked the product to date its lines at Start (the driver's door)").toBe(c?.doubleElim?.runs);
+    for (const kind of ["Reinstate", "DeclareJoint", "UndoJoint", "SetReset"]) expect(c?.optInCounts?.[kind]?.ran, `${kind} ran through the CLI`).toBeGreaterThan(0);
+    // The reach is printed, so a live run says whether it judged what it exists to judge.
+    expect(io.out()).toContain("double elimination over ");
+    expect(io.out()).toMatch(/GF1 states \[unsettled \d+, wb_won \d+, lb_won \d+, joint \d+, vacant 0, walkover_over_out_finalist \d+, bye_no_wb_champion 0\]/);
+    expect(doubleElimReachLine(c!.doubleElim as Parameters<typeof doubleElimReachLine>[0])).toContain("dated line-steps");
+  }, 120_000);
+
+  it("only a double-elimination EXPLORING job takes the flag: another row and a committed regression's replay do not (their paths index the default ten commands)", async () => {
+    const reg: RegressionCase = { ...openReg("MB-901", "model-fold-parity"), cell: DE_CELL };
+    expect(doubleElimFor({ row: "double_elim", replay: null }), "an exploring job on the double_elim row").toBe(true);
+    expect(doubleElimFor({ row: "double_elim", replay: reg }), "a replay on the same row: the default set, as it was found").toBe(false);
+    for (const row of ["league", "knockout", "swiss", "round_robin", "single_elim"] as const) expect(doubleElimFor({ row: row as never, replay: null }), `${row}`).toBe(false);
+    // Through the CLI: a non-double-elimination cell would THROW if the flag reached it (newModelState refuses `doubleElim` on another stage kind).
+    const io = capture();
+    expect(await runModel(deps({ driverFor: () => new ModelFakeDriver({ fedTable: true, rosterLock: "unnamed" }) }), ["--run-id", "mnd", "--report-dir", reportDir(), ...ONE])).toBe(0);
+    expect(io.out()).not.toContain("double elimination over ");
+  }, 120_000);
+
+  // Task 16 A1 (item 3): the other half of the line above. A failure FOUND under the flag has a path indexing the double-elimination arbitraries, so the stub
+  // that records it records the flag, and its replay runs under it. Driven through the real producer (a flagged exploring run's printed stub) and the real
+  // consumer (that stub, completed as a person would, replayed with --regressions), never a hand-built case on either side.
+  describe("a failure found under the flag is stubbed with it and replayed under it", () => {
+    const FAULT = { seatsVoidReset: true } as const;
+    const stubFrom = (printed: string): Record<string, unknown> => {
+      const stub = stubOf(printed);
+      expect(stub.check, "premise: the printed stub names a failure").toBeTypeOf("string");
+      return stub;
+    };
+    const complete = (stub: Record<string, unknown>): RegressionCase => {
+      const [done] = parseRegressions({ schemaVersion: 1, regressions: [{ ...stub, id: "MB-901", title: "the reset is left seated after the winners' champion wins GF1", found: "2026-12-02" }] });
+      if (done === undefined) throw new Error("unreachable");
+      return done;
+    };
+
+    it("the stub of a double_elim failure carries `doubleElim: true`; a stub of any other cell does not", async () => {
+      const io = capture();
+      const dir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(FAULT) }), ["--run-id", "mds", "--report-dir", dir, "--cell", DE_CELL, "--runs", "400"])).toBe(1);
+      const stub = stubFrom(io.out());
+      expect(stub.cell).toBe(DE_CELL);
+      expect(stub.doubleElim, "the finding was made under the flag, so the stub says so").toBe(true);
+      // the positive pair on another row: the stub of a league failure names no flag (its shape is what it was)
+      const other = capture();
+      expect(await runModel(deps({ fault879: true }), ["--run-id", "mls", "--report-dir", reportDir(), ...ONE])).toBe(1);
+      const league = stubFrom(other.out());
+      expect(league.cell).toBe(CELL);
+      expect("doubleElim" in league, "a non-double-elimination stub carries no flag").toBe(false);
+    }, 240_000);
+
+    it("the stub, completed and replayed with --regressions, runs under the flag and reproduces the failure it was found as", async () => {
+      const first = capture();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(FAULT) }), ["--run-id", "mdf", "--report-dir", reportDir(), "--cell", DE_CELL, "--runs", "400"])).toBe(1);
+      const reg = complete(stubFrom(first.out()));
+      expect(reg.doubleElim, "the completed case keeps the flag (the schema carries it)").toBe(true);
+      expect(doubleElimFor({ row: "double_elim", replay: reg }), "a replay of a flagged case takes the flag").toBe(true);
+      vi.restoreAllMocks();
+      capture();
+      const dir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(FAULT), regs: [reg] }), ["--run-id", "mdr", "--report-dir", dir, "--cell", DE_CELL, "--regressions"])).toBe(0);
+      const [c] = reportOf(dir, "mdr") as unknown as { replayOf: string; verdict: string; doubleElim?: { runs: number } }[];
+      expect([c?.replayOf, c?.verdict], "the replay reproduced the committed case").toEqual(["MB-901", "known-failure"]);
+      expect(c?.doubleElim, "and ran under the flag: the report carries the double-elimination counts").toBeDefined();
+    }, 240_000);
   });
 });

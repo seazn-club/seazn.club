@@ -100,6 +100,10 @@ export function MatchCard({
   // presentation (27eddf373f), never a third.
   const expunged = m.expunged === true;
   const s1 = m.header.sides[1];
+  // W6 app PR B Task 11 fix round 1 (I1): a grand-final reset nobody owes yet (`header.ifNeeded`, `isIfNeededReset`): the card reads "If needed" where the two slot labels
+  // ("Winner of Grand final", "Loser of Grand final") were. It keeps its time or "Time TBD" (the organiser may give it a slot, RB6-G8) and its court, and stays an upcoming match.
+  const ifNeeded = m.header.ifNeeded === true;
+  const roundText = m.roundLabel ?? t(dict, "matchesHub.round", { round: m.roundNo });
 
   // `Δ = scheduledAt - now`. Within 24h either side: a relative sentence
   // ("Starts in 2 hours"/"Starts in 40 minutes") via `Intl.RelativeTimeFormat`
@@ -257,7 +261,7 @@ export function MatchCard({
       // another. The key now carries both names in every locale, and
       // `match-card.test.tsx` asserts the RENDERED attribute rather than the
       // call, because the call was already right.
-      aria-label={t(dict, "matchesHub.card.label", { home: s0.name, away: s1.name })}
+      aria-label={ifNeeded ? t(dict, "matchesHub.card.ifNeeded", { round: roundText }) : t(dict, "matchesHub.card.label", { home: s0.name, away: s1.name })}
       // W2b Task 13: the label above REPLACES the card's content for a screen reader, so a credited result's sentence
       // is attached as the link's description — the tag below is its visible abbreviation.
       aria-describedby={describedBy}
@@ -283,7 +287,7 @@ export function MatchCard({
         ) : null}
         {showRound ? (
           <span className="min-w-0 truncate">
-            {[m.stageName, m.roundLabel ?? t(dict, "matchesHub.round", { round: m.roundNo })]
+            {[m.stageName, roundText]
               .filter(Boolean)
               .join(" · ")}
           </span>
@@ -314,7 +318,16 @@ export function MatchCard({
           )}
         </span>
       </div>
-      <div className="mt-2 space-y-1">{[0, 1].map((i) => sideRow(i as 0 | 1))}</div>
+      <div className="mt-2 space-y-1">
+        {ifNeeded ? (
+          <div data-testid="mh-match-if-needed" className="flex items-center gap-2 text-ink-muted">
+            <PendingCrest size={crestSize} />
+            <span className="min-w-0 flex-1 break-words text-[15px] italic">{t(dict, "matchCentre.status.ifNeeded")}</span>
+          </div>
+        ) : (
+          [0, 1].map((i) => sideRow(i as 0 | 1))
+        )}
+      </div>
       {/* `flex-wrap` (visual pass, 320): a decided card has to fit the venue
           AND the result line, and at 320 that is 288px of content in 264px of
           box — so the venue truncated to "Garon Park · …", with the ellipsis

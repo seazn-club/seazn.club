@@ -36,6 +36,7 @@
   "matchCentre.runRateShort": "RR {rate}",
   "matchCentre.status.decided": "Ended",
   "matchCentre.status.scheduled": "Scheduled",
+  "matchCentre.status.ifNeeded": "If needed",
   "matchCentre.status.starting": "Starting",
   "matchCentre.status.notStarted": "Not started",
   "matchCentre.status.other": "Not played",
@@ -561,6 +562,7 @@
   "matchesHub.round": "Round {round}",
   "matchesHub.timesIn": "times in {tz}",
   "matchesHub.card.label": "{home} v {away}",
+  "matchesHub.card.ifNeeded": "{round}, if needed",
   "matchesHub.stream.live": "Live stream",
   "matchesHub.stream.replay": "Replay available",
   "table.champion": "Champion",
@@ -932,5 +934,13 @@
   "paging.retry": "Try again",
   "paging.empty.live": "No match is live right now.",
   "paging.empty.upcoming": "No matches left to play.",
-  "paging.empty.results": "No results yet."
+  "paging.empty.results": "No results yet.",
+  "division.finalPlaces.title": "Final places",
+  "division.finalPlaces.titlePlate": "Plate places",
+  "division.finalPlaces.count": "{n} entrants",
+  "division.finalPlaces.shared": "{place}, shared",
+  "division.finalPlaces.noteDoubleElim": "Entrants who went out in the same round share a place, and the next place is skipped.",
+  "division.finalPlaces.noteKnockoutShared": "This stage has no third-place match, so the two semi-final losers share 3rd. Places below the semi-finals aren't decided by a match, so they aren't listed here.",
+  "division.finalPlaces.noteKnockoutPlayOff": "Places below the semi-finals aren't decided by a match, so they aren't listed here.",
+  "division.finalPlaces.noteVacant": "Both finalists withdrew before the final, so nobody holds 1st. They share 2nd."
 }

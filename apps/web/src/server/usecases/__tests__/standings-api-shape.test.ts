@@ -77,6 +77,10 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { playToDecided } from "./_quick-match-probe";
 import { levelLeague } from "@/server/engine-db/__tests__/helpers/stored-table-rows";
 import { BADMINTON, FOOTBALL, rig, type Rig, type SportPick } from "./_w5-t3-rig";
+import { seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { playBadminton, rowsOf as rigRowsOf } from "@/server/engine-db/__tests__/helpers/w2b-rig";
+import { completeStage } from "../stages";
+import { getStageStandings } from "../stage-standings-api";
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -438,4 +442,35 @@ describe.runIf(HAS_DB)("X-SF-6 a withdrawn row keeps its name and status", () =>
     expect(rows).toHaveLength(4);
     expect(rows.every((x) => x.rank === null && x.level === true && x.pool === null && x.status === "active" && typeof x.name === "string")).toBe(true);
   }, 120_000);
+});
+
+// W6 app PR B, Task 3 (P21; X-FR-7): `inStageThenPoolOrder` / `byPoolOrder` order POOLS and stages, never the rows inside one table.
+// Two rows sharing 5th in a finished double elimination's placement table keep the order they were STORED in on every read of it -
+// the private API's list, the public API's - so the share is never silently reshuffled between two reads of the same table.
+describe.runIf(HAS_DB)("W6 X-FR-7 two rows sharing 5th keep their stored order on every read", () => {
+  it("the private and the public API list the placement table in its stored row order, the two 5ths where they were stored", async () => {
+    // single-sport: badminton drives the real scorer; row order is sport-blind.
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8 });
+    for (let guard = 0; guard < 40; guard++) {
+      const next = (await rigRowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null);
+      if (next === undefined) break;
+      await playBadminton(s.auth, next.id, true);
+    }
+    expect((await completeStage(s.auth, s.stageId)).completed, "rig: completed").toBe(true);
+    const [stored] = await sql<{ rows: { entrantId: string; rank: number }[] }[]>`select rows from standings_snapshots where stage_id = ${s.stageId} and pool_id is null`;
+    const storedOrder = stored!.rows.map((r) => r.entrantId);
+    const fifth = stored!.rows.filter((r) => r.rank === 5).map((r) => r.entrantId);
+    expect(fifth.length, "premise: two rows share 5th").toBe(2);
+    const [meta] = await sql<{ org: string; comp: string; div: string }[]>`
+      select o.slug as org, c.slug as comp, d.slug as div
+        from divisions d join competitions c on c.id = d.competition_id join organizations o on o.id = d.org_id where d.id = ${s.divisionId}`;
+    await sql`update competitions set visibility = 'public' where id = ${s.competitionId}`;
+    const priv = (await getStageStandings(s.auth, s.stageId)).rows.map((r) => r.entrantId);
+    const pub = (await publicDoc([meta!.org, meta!.comp, meta!.div])).standings.find((t) => t.stage_id === s.stageId)!.rows.map((r) => r.entrantId);
+    expect(priv, "the private read").toEqual(storedOrder);
+    expect(pub, "the public read").toEqual(storedOrder);
+    expect(priv.filter((id) => fifth.includes(id)), "the two 5ths, in the order stored").toEqual(fifth);
+    // a second read of each is the same list
+    expect((await getStageStandings(s.auth, s.stageId)).rows.map((r) => r.entrantId)).toEqual(priv);
+  }, 300_000);
 });

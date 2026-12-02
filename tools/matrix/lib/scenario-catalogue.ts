@@ -288,6 +288,11 @@ const RegressionSchema = z.strictObject({
    *  check and match name it alone. Two open cases that share all three must each carry a distinct one
    *  (parseRegressions), or a failure would be named by whichever the file lists first. */
   trigger: z.enum(ROSTER_TRIGGERS).optional(),
+  /** The case was FOUND under the double-elimination model (model.ts `doubleElimFor`: the double-elimination commands, weights and checks). Its `path` and
+   *  `replayPath` index THOSE arbitraries, so its replay runs under them too: without this a replay walks the default ten commands and a different
+   *  sequence. Absent on every case found under the default set (the committed ones, and every other row); true only on a double_elim case, whose stub
+   *  records it (W6 app PR B, Task 16 A1). */
+  doubleElim: z.literal(true).optional(),
   /** The programme wave that owns closing the case (W6 app PR A, T6-f). Optional: the cases the first waves found carry none
    *  (MB-002, MB-003 and MB-008 are open with no wave today), and a wave sets it when it takes the case on. */
   wave: z.string().regex(/^W\d+$/).optional(),
@@ -316,6 +321,11 @@ const RegressionSchema = z.strictObject({
   const trivial = r.match === null ? null : trivialMatch(r.match);
   if (trivial !== null) {
     ctx.addIssue({ code: "custom", path: ["match"], message: `${r.id}: match ${JSON.stringify(r.match)} is trivial (${trivial}) — quote the product's own words` });
+  }
+  // W6 app PR B, Task 16 A1 fix round 1 (M6): the flag is the double-elimination model's, so it names a double_elim cell; on any other it is a flag
+  // nothing reads (model.ts `doubleElimFor` runs the default set off that row).
+  if (r.doubleElim === true && r.cell.split("|")[0] !== "double_elim") {
+    ctx.addIssue({ code: "custom", path: ["doubleElim"], message: `${r.id}: doubleElim is only for a double_elim cell (found under the double-elimination model), and ${r.cell} is not one` });
   }
   // F-2: a fence is one the model has, or the case claims a fence nothing applies.
   if (r.fence !== null && !FENCE_IDS.has(r.fence)) {

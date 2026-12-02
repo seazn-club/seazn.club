@@ -412,10 +412,10 @@ interface Props {
     /** W4 B5b (X-CH-6): the bracket-role flags and the ruling the organiser's "Declare joint winners" reads
      *  (`jointWinnersOffered`, lib/joint-winners.ts - the same predicate the server's declare asks). Optional: a page
      *  that cannot say reads "not a final", which offers nothing (fail closed). `joint_winners_at` is an ISO instant
-     *  when the final was ruled joint winners, else null/absent. */
+     *  when the final was ruled joint winners, else null/absent. A double-elimination reset needs no flag of its own
+     *  (W6 Task 8): it is offered exactly when it is seated, and it is seated exactly when it is owed. */
     is_final?: boolean;
     third_place?: boolean;
-    conditional?: boolean;
     joint_winners_at?: string | null;
   };
   sport: SportInfo;
@@ -1153,8 +1153,6 @@ export function FixtureConsole({
     jointWinnersOffered({
       is_final: fixture.is_final === true,
       third_place: fixture.third_place === true,
-      conditional: fixture.conditional === true,
-      stage_kind: stageKind,
       status: live.status,
       home_entrant_id: home.id,
       away_entrant_id: away.id,

@@ -21,7 +21,7 @@ import { isDrawMark } from "@/lib/draw-dead-seats";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { appendEventInTx } from "@/server/engine-db/append-event";
 import { fixtureRow, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
-import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
+import { doubleElimDeadLines, doubleElimFeeds } from "../../../../../../packages/reference/src/index.ts";
 import { ByeLineSurgeryError, takeBackDrawBye } from "../bracket-lines";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -390,9 +390,10 @@ describe("W6 late entry into a double elimination", () => {
     expect(placed.ext_key!.startsWith("wb-r0-")).toBe(true);
   }, 240_000);
 
-  dbIt("X-LE-15 W6 a double elimination shows no draw seed and no cross-pool draw", async () => {
+  dbIt("X-LE-15 W6 a fully seeded double elimination shows no draw seed and no cross-pool draw", async () => {
+    // `rig` seeds every entrant, so nobody is drawn (RB6-D2: only the unseeded are; `double-elim-draw.test.ts` pins the drawn field's seed)
     const r = await rig(7);
-    expect(await listStageDrawSeeds(r.auth, r.divisionId), "no seed recorded for a double elimination").toEqual({});
+    expect(await listStageDrawSeeds(r.auth, r.divisionId), "no seed recorded: nobody was unseeded").toEqual({});
     expect(await listCrossPoolDraws(r.auth, r.divisionId), "no cross-pool draw").toEqual({});
   }, 240_000);
 
@@ -746,6 +747,107 @@ describe("W6 late entry into a double elimination II: the withdrawn slot, the na
     expect(await entrantCount(r.divisionId), "the refused entrant is rolled back").toBe(n);
     expect(JSON.stringify(await rowsOf(r.stageId)), "nothing moved").toBe(before);
   }, 240_000);
+
+  /** The stored key of the rulebook's line label ("WB 2.2" -> wb-r1-i1, "LB 2.1" -> lb-r1-i0). */
+  const keyOfLabel = (label: string): string => {
+    const m = /^([WL]B) (\d+)\.(\d+)$/.exec(label);
+    if (m === null) throw new Error(`rig: ${label} is not a line label`);
+    return `${m[1]!.toLowerCase()}-r${Number(m[2]) - 1}-i${Number(m[3]) - 1}`;
+  };
+  /** The LB line the rulebook sends the LOSER of `wb` to (RB6-X1, X2), from the reference's own feed table, never from a generator. */
+  const loserLineOf = (frame: number, wb: string): string => {
+    const hit = doubleElimFeeds(frame).find((l) => [l.home, l.away].some((f) => f.line === wb && f.side === "loser"));
+    if (hit === undefined) throw new Error(`rig: ${wb}'s loser lands nowhere`);
+    return hit.line;
+  };
+
+  dbIt("X-LE-16 a reopened bye is refused once the LB side has moved on", async () => {
+    // The driven twin of PR A's pure pin (`lbMovedOn`, `DrawReworkBlockedError`), which PR A recorded three driven mutants EQUIVALENT-UNTIL-PR-B:
+    // on 10.0.x no door started the losers' line a reopened bye would empty while the holder's own winners'-bracket line was unplayed. On 11.x the
+    // crossed drop (RB6-X2) makes it reachable with nothing but play: n = 7 (a frame of 8, the smallest n with a bye that feeds a losers' line a
+    // crossed drop can fill). Seed 1's bye is WB 1.1; its holder's next line is WB 2.1; WB 1.2's loser meets the bye's dead seat in LB 1.1, which
+    // settles as an LB bye and carries its holder into LB 2.1, whose other seat takes the loser of WB 2.2 (NOT of WB 2.1: the crossed drop).
+    // differential: on straight drops LB 2.1 waits on WB 2.1, which closes the bye by `nextStarted` first, so no other guard is ever the one asked.
+    const r = await rig(7);
+    const frame = 8;
+    expect(loserLineOf(frame, "WB 2.2"), "premise (the reference's table): WB 2.2's loser is the one LB 2.1 takes, not WB 2.1's").toBe("LB 2.1");
+    expect(loserLineOf(frame, "WB 2.1")).not.toBe("LB 2.1");
+    const k = await keyOf(r.stageId);
+    const bye = k.get(keyOfLabel("WB 1.1"))!;
+    const wb21 = k.get(keyOfLabel("WB 2.1"))!;
+    const wb22 = k.get(keyOfLabel("WB 2.2"))!;
+    const lb21 = k.get(keyOfLabel("LB 2.1"))!;
+    expect(wb22.loser_to_fixture, "premise: the stored edge is the crossed drop").toBe(lb21.id);
+    expect(wb21.loser_to_fixture, "premise: and WB 2.1's loser goes elsewhere").not.toBe(lb21.id);
+    expect(bye.winner_to_fixture, "premise: the bye's holder plays WB 2.1").toBe(wb21.id);
+
+    // WB 1.2, then both quarter-finals of the other half and WB 2.2: the loser of WB 2.2 drops into LB 2.1 beside LB 1.1's holder.
+    await playBadminton(r.auth, k.get(keyOfLabel("WB 1.2"))!.id, true);
+    await playBadminton(r.auth, k.get(keyOfLabel("WB 1.3"))!.id, true);
+    await playBadminton(r.auth, k.get(keyOfLabel("WB 1.4"))!.id, true);
+    await playBadminton(r.auth, wb22.id, true);
+    const lb11 = await fixtureRow(k.get(keyOfLabel("LB 1.1"))!.id);
+    expect({ status: lb11.status, reason: (lb11.outcome as { reason?: string } | null)?.reason }, "premise: LB 1.1 settled as a draw bye").toEqual({ status: "forfeited", reason: "bye" });
+    const moved = await fixtureRow(lb21.id);
+    expect(moved.home_entrant_id !== null && moved.away_entrant_id !== null, "premise: LB 2.1 is seated on both sides").toBe(true);
+    await post(r.auth, lb21.id, "core.start");
+    expect((await fixtureRow(lb21.id)).status, "premise: LB 2.1 has started").not.toBe("scheduled");
+    expect((await fixtureRow(wb21.id)).status, "premise: the bye holder's own WB 2.1 is unplayed").toBe("scheduled");
+    expect(await fixtureRow(bye.id).then((f) => f.winner_to_fixture), "premise: the bye is still the one the holder advanced from").toBe(wb21.id);
+
+    // (1) `openByes`: the add is not offered that bye. It is refused, and Rebuild is not offered (a match has started).
+    const decision = await withTenant(r.orgId, async (tx) => decideForStage(tx, (await rootKnockoutStage(tx, r.divisionId))!, r.divisionId));
+    expect(decision, "no bye is offered: the only bye empties a started losers' line").toEqual({ case: "refused", canRebuild: false });
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const n = await entrantCount(r.divisionId);
+    expect(await refusal(addLate(r)), "the add is refused by name through the real door").toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NO_SLOT", extra: { can_rebuild: false } });
+    expect(await entrantCount(r.divisionId), "the refused entrant is rolled back").toBe(n);
+    expect(JSON.stringify(await rowsOf(r.stageId)), "nothing moved").toBe(before);
+    // The second call answers the same (never a placement on the retry).
+    expect(await refusal(addLate(r, "Late again")), "the second add answers the same").toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NO_SLOT" });
+
+    // (3) `DrawReworkBlockedError`: the re-work itself, asked directly (the decision above is the first guard; this is the second), refuses by
+    // name, names the started line the take-back would have emptied, and writes nothing.
+    const err = await sql.begin((tx) => reworkDrawDeadSeats(tx as never, r.stageId, bye.id)).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err, "the re-work refuses by name").toBeInstanceOf(DrawReworkBlockedError);
+    expect((err as DrawReworkBlockedError).lineId, "it names LB 2.1, read from the stored edge").toBe(lb21.id);
+    expect(JSON.stringify(await rowsOf(r.stageId)), "the refused re-work wrote nothing").toBe(before);
+  }, 300_000);
+
+  dbIt("X-LE-16 a reopened bye is refused once the LB side has moved on: the withdrawn slot is skipped too (reached by play, no raw SQL)", async () => {
+    // (2) `withdrawnSlot`. n = 7: the entrant on WB 1.3 withdraws (walkover for the opponent, the loser edge dead); WB 1.2 and WB 1.4 are
+    // played, then WB 2.1 (the bye holder's line: it closes case (1) by `nextStarted`, so the withdrawn slot is the only candidate left).
+    // WB 2.1's loser drops into LB 2.2 (the crossed drop) beside LB 1.2's holder (WB 1.4's loser: the other seat is the withdrawal's dead
+    // seat), and LB 2.2 starts while WB 2.2 - the line the walkover winner advanced into - is unplayed.
+    const r = await rig(7);
+    const frame = 8;
+    expect(loserLineOf(frame, "WB 2.1"), "premise (the reference's table): WB 2.1's loser lands in LB 2.2").toBe("LB 2.2");
+    const k = await keyOf(r.stageId);
+    const line = k.get(keyOfLabel("WB 1.3"))!;
+    await withdrawEntrantCascade(r.auth, line.home_entrant_id!, {});
+    expect((await fixtureRow(line.id)).outcome, "premise: the withdrawal walked WB 1.3 over").toMatchObject({ kind: "award", reason: "withdrew" });
+    await playBadminton(r.auth, k.get(keyOfLabel("WB 1.2"))!.id, true);
+    await playBadminton(r.auth, k.get(keyOfLabel("WB 1.4"))!.id, true);
+    await playBadminton(r.auth, k.get(keyOfLabel("WB 2.1"))!.id, true);
+    const lb22 = await fixtureRow(k.get(keyOfLabel("LB 2.2"))!.id);
+    expect(lb22.home_entrant_id !== null && lb22.away_entrant_id !== null, "premise: LB 2.2 is seated on both sides").toBe(true);
+    await post(r.auth, lb22.id, "core.start");
+    expect((await fixtureRow(lb22.id)).status, "premise: LB 2.2 has started").not.toBe("scheduled");
+    expect((await fixtureRow(k.get(keyOfLabel("WB 2.2"))!.id)).status, "premise: the walkover winner's own WB 2.2 is unplayed").toBe("scheduled");
+    expect((await fixtureRow(line.id)).loser_to_fixture, "premise: WB 1.3's loser edge is LB 1.2, whose winner went to LB 2.2").toBe(k.get(keyOfLabel("LB 1.2"))!.id);
+    expect(k.get(keyOfLabel("LB 1.2"))!.winner_to_fixture, "premise: stored edge LB 1.2 -> LB 2.2").toBe(lb22.id);
+
+    const decision = await withTenant(r.orgId, async (tx) => decideForStage(tx, (await rootKnockoutStage(tx, r.divisionId))!, r.divisionId));
+    expect(decision, "the withdrawn slot is skipped: reversing its walkover would empty the started LB 2.2").toEqual({ case: "refused", canRebuild: false });
+    const before = JSON.stringify(await rowsOf(r.stageId));
+    const n = await entrantCount(r.divisionId);
+    expect(await refusal(addLate(r)), "the add is refused by name through the real door").toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NO_SLOT", extra: { can_rebuild: false } });
+    expect(await entrantCount(r.divisionId), "the refused entrant is rolled back").toBe(n);
+    expect(JSON.stringify(await rowsOf(r.stageId)), "nothing moved").toBe(before);
+  }, 300_000);
 
   dbIt("X-LE-15 W6 late entry case (3): a full round 1 after play is refused by name, the entrant rolled back", async () => {
     const r = await rig(8);

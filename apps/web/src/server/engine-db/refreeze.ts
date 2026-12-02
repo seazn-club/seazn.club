@@ -56,15 +56,15 @@ export async function freezeCfg(
   tx: Tx,
   fixtureId: string,
   cfg: unknown,
-): Promise<{ rules_version: number; outcome: unknown; stage_kind: string | null }> {
+): Promise<{ rules_version: number; outcome: unknown; stage_id: string; stage_kind: string | null }> {
   // `outcome` is not written by this statement, so `returning` hands back the one the OLD cfg decided.
-  const [row] = await tx<{ rules_version: number; outcome: unknown; stage_kind: string | null }[]>`
+  const [row] = await tx<{ rules_version: number; outcome: unknown; stage_id: string; stage_kind: string | null }[]>`
     update fixtures f
        set config_snapshot = ${tx.json(cfg as never)}, config_snapshot_at = now(),
            rules_version = rules_version + 1
       from stages s
      where f.id = ${fixtureId} and s.id = f.stage_id
-    returning f.rules_version, f.outcome, s.kind as stage_kind`;
+    returning f.rules_version, f.outcome, f.stage_id, s.kind as stage_kind`;
   if (!row) throw new Error(`refreezeFixture: fixture ${fixtureId} (with its stage) not found`);
   return row;
 }
@@ -91,5 +91,12 @@ export async function refreezeFixture(tx: Tx, fixtureId: string, cfg: unknown): 
       outcome = ${folded.outcome === null ? null : tx.json(folded.outcome as never)},
       status = ${fixtureStatusFromFold(folded.outcome, folded.active, row.stage_kind)}
     where id = ${fixtureId}`;
+  // W6 (X-DE-11, ruling 293): a re-freeze that moved a double elimination's stored decision moved the grand final's settled state too, so the reset
+  // row is settled here as `appendEventInTx` settles it - after the release, once this row holds its new outcome. No stored decision before = no query.
+  if (row.stage_kind === "double_elim" && row.outcome !== null) {
+    const { settleReset } = await import("./competition/reset-row");
+    const reset = await settleReset(tx, row.stage_id);
+    if (reset.changed && reset.resetFixtureId !== null && !released.includes(reset.resetFixtureId)) released.push(reset.resetFixtureId);
+  }
   return { rules_version: row.rules_version, released };
 }

@@ -141,7 +141,8 @@ test("double-elim division renders the two-lane bracket on the fixtures tab (con
   );
   const divisionId = div.data!.id;
   await addEntrantsViaApi(request, divisionId, ["A", "B", "C", "D"]);
-  await createStageAndGenerate(request, divisionId, { kind: "double_elim", name: "DE" });
+  // W6 app B Task 9: a new double elimination is stored with the grand-final reset ON; this spec was written for the single match and says so.
+  await createStageAndGenerate(request, divisionId, { kind: "double_elim", name: "DE", config: { bracketReset: false } });
 
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"));
   await expect(page.getByTestId("bracket-panel-de")).toBeVisible({ timeout: 20_000 });

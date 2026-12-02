@@ -15,6 +15,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { appendEvent, completeStageIfReady } from "../index";
+import { seedBracket } from "./helpers/seed-bracket";
+import { playBadminton, rowsOf } from "./helpers/w2b-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -488,4 +490,31 @@ describe.skipIf(!HAS_DB)("L3/#414 pass 2 — placement snapshot per stage kind",
     expect(result.completed).toBe(false);
     expect(await snapshotRanks(stageId)).toBeNull();
   });
+});
+
+// W6 app PR B, Task 3 (X-FR-7, RB6-R3, P13: the writer): a double elimination's placement snapshot shares by exit round. Played through
+// the real doors (the generator's own rows, the scorer, then Complete), not the hand-seeded shapes above: the shared places are
+// the rulebook's section-10 table for an 8-draw (1, 2, 3, 4, 5, 5, 7, 7), the four sharing being the losers of LB rounds 2 and 1.
+describe.skipIf(!HAS_DB)("W6 X-FR-7 a finished double elimination's placement snapshot", () => {
+  it("an 8-draw stores 1, 2, 3, 4, 5, 5, 7, 7 - the 5ths the losers of LB round 2, the 7ths the losers of LB round 1 (differential: 5, 6, 7, 8 by seed)", async () => {
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 8 });
+    for (let guard = 0; guard < 40; guard++) {
+      const next = (await rowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null);
+      if (next === undefined) break;
+      await playBadminton(s.auth, next.id, true);
+    }
+    const result = await completeStageIfReady(s.auth.orgId, s.stageId);
+    expect(result.completed).toBe(true);
+    const [snap] = await sql<{ rows: { entrantId: string; rank: number }[] }[]>`select rows from standings_snapshots where stage_id = ${s.stageId} and pool_id is null`;
+    expect(snap!.rows.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5, 5, 7, 7]);
+    const rows = await rowsOf(s.stageId);
+    const lostIn = (entrantId: string) => rows.filter((r) => r.ext_key?.startsWith("lb-") && r.outcome?.loser === entrantId).map((r) => /^lb-r(\d+)-/.exec(r.ext_key!)![1]);
+    expect(snap!.rows.filter((r) => r.rank === 5).flatMap((r) => lostIn(r.entrantId)), "rank 5: LB round 2 (the generator's lb-r1)").toEqual(["1", "1"]);
+    expect(snap!.rows.filter((r) => r.rank === 7).flatMap((r) => lostIn(r.entrantId)), "rank 7: LB round 1 (lb-r0)").toEqual(["0", "0"]);
+    // the sequence: a second Complete changes nothing
+    const again = await completeStageIfReady(s.auth.orgId, s.stageId);
+    expect(again.completed).toBe(true);
+    const [second] = await sql<{ rows: unknown }[]>`select rows from standings_snapshots where stage_id = ${s.stageId} and pool_id is null`;
+    expect(second!.rows).toEqual(snap!.rows);
+  }, 300_000);
 });

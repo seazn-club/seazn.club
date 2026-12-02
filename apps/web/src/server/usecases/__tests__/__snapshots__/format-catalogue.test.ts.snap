@@ -153,6 +153,7 @@ exports[`format catalogue — shape regression (F1 Task 5) > every shipped forma
         "Losers' round 3",
         "Losers' final",
         "Grand final",
+        "Grand final (reset)",
       ],
     ],
     "stages": "double_elim:-",

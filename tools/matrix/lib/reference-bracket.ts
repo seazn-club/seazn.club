@@ -35,10 +35,10 @@
 // named exclusions, and a double walkover whose next-match line cannot be read is the harness's. Not judged is
 // COUNTED and named, never silent, and a run that judged nothing fails (zero is a failure, R25).
 import { EngineError, type StageKind } from "@seazn/engine/core";
-import { FORFEIT_REASONS, LEVEL_KINDS, OutOfScope, RuledOut, requireFamily, type Action, type BracketCase, type BracketExpect, type LevelKind, type PlayResult, type WinMethod } from "@seazn/reference";
+import { DoubleElimRuledOut, FORFEIT_REASONS, LEVEL_KINDS, OutOfScope, ProgressionRuledOut, RuledOut, doubleElimFeeds, loserDropsRB6, placesRB6, requireFamily, vacatedLbRoundRB6, type Action, type BracketCase, type BracketExpect, type DoubleElimTitle, type FeedLine, type LevelKind, type LoserReason, type PlayResult, type WinMethod } from "@seazn/reference";
 import { feedsNextMatch } from "../../../apps/web/src/lib/bracket-next-match.ts";
 import { foldStream } from "./fold.ts";
-import type { ObservedOutcome } from "./observed.ts";
+import { SEATING_STATUSES, type ObservedFixture, type ObservedOutcome, type ObservedStage } from "./observed.ts";
 import { BRACKET_OF } from "./scenarios/terminal-finals.ts";
 import { sportModule } from "./sport-cfg.ts";
 import type { FixtureRow } from "./driver/types.ts";
@@ -52,8 +52,13 @@ export type LoserSeat =
   /** The wiring could not be read for this stage; `why` names it. The loser seat is not judged for the drive. */
   | { readonly line: "unresolved"; readonly why: string }
   /** `target`: the ext_key of the fixture the loser is wired into; `seated`: the entrant in the wired slot after the
-   *  match was driven, or null when it is empty. */
-  | { readonly line: "seat"; readonly target: string; readonly slot: "home" | "away"; readonly seated: string | null };
+   *  match was driven, or null when it is empty.
+   *
+   *  W6 app B T12 (RB6-D6): a double elimination's wiring is the REFERENCE's (`doubleElimFeeds`), which rules who plays whom and never which
+   *  side is home, so its `slot` is `"either"` and `seated` is whichever of THIS match's two entrants sits in either seat of the target (null
+   *  when neither does). `alsoSeated` names the other one when BOTH sit there (a loser line that took the winner too); `elsewhere` lists the
+   *  other losers'-bracket lines that hold one of them when the target holds neither - where the loser went instead. */
+  | { readonly line: "seat"; readonly target: string; readonly slot: "home" | "away" | "either"; readonly seated: string | null; readonly alsoSeated?: string; readonly elsewhere?: readonly string[] };
 
 /** W2b (X-DW-3, plan D19): whether the engine's bracket feeds THIS match into a next match (nextLineOf). */
 export type NextLine =
@@ -284,7 +289,62 @@ function layoutOf(stageKind: string, config: Record<string, unknown>, row: Fixtu
   return { key: row.ext_key, fixtures: bracket.fixtures };
 }
 
+/** A rulebook line's label ("LB 2.2") as the product's key: the engine's fixture id the product stores as ext_key (`lb-r1-i1`). */
+function keyOfLine(label: string): string {
+  const m = /^([WL]B) (\d+)\.(\d+)$/.exec(label);
+  if (m === null) throw new Error(`reference-bracket: '${label}' is no rulebook line label`);
+  return `${m[1].toLowerCase()}-r${Number(m[2]) - 1}-i${Number(m[3]) - 1}`;
+}
+
+/** A product ext_key as the rulebook labels it, for a note a person reads: `lb-r1-i1` is "LB 2.2". A key of no double elimination line stays as is. */
+export function labelOfKey(key: string): string {
+  const m = /^(wb|lb)-r(\d+)-i(\d+)$/.exec(key);
+  if (m !== null) return `${m[1].toUpperCase()} ${Number(m[2]) + 1}.${Number(m[3]) + 1}`;
+  return key === "gf" ? "GF1" : key === "gf-reset" ? "the GF reset" : key;
+}
+
+/** W6 app B T12 (T6-h; design 6.4 "The seam it replaces"): where the loser of the double elimination match `row` belongs, from the REFERENCE's
+ *  feeds (`doubleElimFeeds`, RB6-X1 to X3) - never from the engine's own generator, which is the thing under test. The frame is read off the
+ *  stored keys (the winners' bracket's opening round holds frame / 2 lines, RB6-X5: byes change which seats are live, never where a loser
+ *  lands), and the stage is trusted only when the reference's lines are exactly the keys the product stored. A frame of 2 has no losers'
+ *  bracket (RB6-E3): the WB loser is the LB champion and plays GF1. Seat order is not ruled (RB6-D6), so the seat is "either". */
+function doubleElimLoserSeat(row: FixtureRow, rows: readonly FixtureRow[]): LoserSeat {
+  if (row.ext_key === undefined || row.ext_key === null) return { line: "unresolved", why: `fixture ${row.id} carries no ext_key` };
+  const stored = new Set(rows.flatMap((r) => (r.ext_key === undefined || r.ext_key === null ? [] : [r.ext_key])));
+  const frame = 2 * [...stored].filter((k) => /^wb-r0-i\d+$/.test(k)).length;
+  if (frame === 0) return { line: "unresolved", why: `the product stored no winners' bracket opening round (${stored.size} keyed rows)` };
+  let feeds: readonly FeedLine[];
+  try {
+    feeds = doubleElimFeeds(frame);
+  } catch (e) {
+    if (e instanceof ProgressionRuledOut) return { line: "unresolved", why: `the reference lays out no double elimination for a frame of ${frame} (${e.reason})` };
+    throw e;
+  }
+  const made = new Set<string>(["gf"]);
+  for (let r = 0; frame / 2 ** (r + 1) >= 1; r++) for (let i = 0; i < frame / 2 ** (r + 1); i++) made.add(`wb-r${r}-i${i}`);
+  for (const l of feeds) made.add(keyOfLine(l.line));
+  if (stored.has("gf-reset")) made.add("gf-reset");
+  if (stored.size !== made.size || [...made].some((k) => !stored.has(k))) {
+    return { line: "unresolved", why: `the reference's double elimination for a frame of ${frame} (${made.size} fixtures) is not the stage the product stored (${stored.size} keyed rows)` };
+  }
+  const wb = /^wb-r(\d+)-i(\d+)$/.exec(row.ext_key);
+  if (wb === null) return { line: "none" }; // a losers'-bracket line, the grand final and its reset wire no loser out (a second loss is out)
+  const label = `WB ${Number(wb[1]) + 1}.${Number(wb[2]) + 1}`;
+  const into = frame === 2 ? ["gf"] : feeds.filter((l) => [l.home, l.away].some((f) => f.side === "loser" && f.line === label)).map((l) => keyOfLine(l.line));
+  if (into.length === 0) return { line: "none" };
+  // One loser line per winners'-bracket game (the reference's feeds, RB6-X1 to X3), and a stored line by key: the stage was verified key for key above.
+  const target = into[0];
+  const here = [row.home_entrant_id, row.away_entrant_id].filter((e): e is string => e !== null);
+  const held = rows.filter((r) => r.ext_key === target).flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((e): e is string => e !== null);
+  const found = here.filter((e) => held.includes(e));
+  const elsewhere = found.length > 0 ? [] : rows.filter((r) => r.ext_key !== target && r.ext_key?.startsWith("lb-") === true && [r.home_entrant_id, r.away_entrant_id].some((e) => e !== null && here.includes(e))).map((r) => r.ext_key!);
+  return { line: "seat", target, slot: "either", seated: found[0] ?? null, ...(found[1] === undefined ? {} : { alsoSeated: found[1] }), ...(elsewhere.length === 0 ? {} : { elsewhere }) };
+}
+
 export function loserSeatOf(stageKind: string, config: Record<string, unknown>, row: FixtureRow, rows: readonly FixtureRow[], generators: typeof BRACKET_OF = BRACKET_OF): LoserSeat {
+  // W6 app B T12: a double elimination is judged against the REFERENCE, never the generators table (BRACKET_OF.double_elim is the engine's
+  // own generateDoubleElim - the product's source - so the engine would check itself). The other three kinds read their own layout.
+  if (stageKind === "double_elim") return doubleElimLoserSeat(row, rows);
   const layout = layoutOf(stageKind, config, row, rows, generators);
   if ("why" in layout) return { line: "unresolved", why: layout.why };
   const bracket = layout;
@@ -363,20 +423,169 @@ export function judgeDrive(d: BracketDrive): Judgement {
   // The loser line (X-ST-1: a win seats the winner AND the loser where the bracket has a line; X-BR-2: a held match
   // seats nobody). Judged only where the engine's bracket wires one.
   if (d.loser.line === "seat") {
-    const into = `${d.loser.target} ${d.loser.slot}`;
+    const into = d.loser.slot === "either" ? labelOfKey(d.loser.target) : `${d.loser.target} ${d.loser.slot}`;
+    // RB6-D6: a double elimination's seat is "either"; both of the match's entrants sitting on its loser line is its own defect.
+    const seatedIds = [d.loser.seated, d.loser.alsoSeated].filter((e): e is string => e !== undefined && e !== null);
+    const seatedText = seatedIds.length === 0 ? "nobody" : seatedIds.join(" and ");
+    const where = d.loser.elsewhere === undefined || d.loser.elsewhere.length === 0 ? "" : ` (it sits in ${d.loser.elsewhere.map(labelOfKey).join(", ")})`;
     if (expect.advances === null) {
-      if (d.loser.seated === d.home || d.loser.seated === d.away) bad.push(`loser: oracle says nobody advances, yet the product seated ${d.loser.seated} in ${into}`);
+      if (seatedIds.some((e) => e === d.home || e === d.away)) bad.push(`loser: oracle says nobody advances, yet the product seated ${seatedText} in ${into}`);
     } else if (expect.advances.loser !== null) {
       const want = expect.advances.loser === "home" ? d.home : d.away;
-      if (d.loser.seated !== want) bad.push(`loser: oracle seats ${expect.advances.loser} (${want}) in ${into}, product seated ${d.loser.seated ?? "nobody"}`);
+      if (d.loser.seated !== want || d.loser.alsoSeated !== undefined) bad.push(`loser: oracle seats ${expect.advances.loser} (${want}) in ${into}, product seated ${seatedText}${where}`);
     } else {
       // A loser line the oracle seats nobody on: a forfeit's loser is never seated on one (spec §5.3, X-DE-1, X-WD-5).
       const beaten = expect.advances.winner === "home" ? d.away : d.home;
-      if (d.loser.seated === beaten) bad.push(`loser: oracle seats nobody on ${into} (a forfeit's loser), product seated ${beaten}`);
+      if (seatedIds.includes(beaten)) bad.push(`loser: oracle seats nobody on ${into} (a forfeit's loser), product seated ${beaten}`);
     }
   }
   const loserNotJudged = d.loser.line === "unresolved" ? d.loser.why : null;
   return bad.length === 0
     ? { judged: true, ok: true, note: `${where}: ${show(expect)}`, loserNotJudged }
     : { judged: true, ok: false, note: `${where}: ${bad.join("; ")} (oracle: ${show(expect)})`, loserNotJudged };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// W6 app B T12 (T6-b; RB6-R9; design 6.4, 6.6): the full order of places of a completed double elimination, against the reference.
+// I2 (invariants.ts) stays generic and type-only (boundary PF7): rank 1 and a permutation. This is the reference-comparison layer
+// (it value-imports @seazn/reference), so the comparison of EVERY place lives here and is wired where the loser seat is
+// (assertions.ts referenceBracketFinish). One function is the interface; reading the exits, the title and the expected places is its own.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** One entrant whose observed place is not the one the exit rounds give, or a defect of the observation itself (`entrantId` null). */
+export interface PlaceMismatch {
+  readonly entrantId: string | null;
+  /** The place placesRB6 gives (null: the observation, not an entrant, is at fault). */
+  readonly expected: number | null;
+  /** The place the product ranked them at (null: unranked). */
+  readonly actual: number | null;
+  readonly why: string;
+}
+
+/** `checked`: the entrants compared against placesRB6 (zero is itself a failure, carried as a mismatch so the result alone says so, R25).
+ *  `skipped`: entrants the product ranks that sit in no fixture of the stage, so they have no exit to read - named, never judged. */
+export interface PlacesCheck {
+  readonly checked: number;
+  readonly mismatches: PlaceMismatch[];
+  readonly skipped: string[];
+}
+
+const nth = (n: number): string => `${n}${[11, 12, 13].includes(n % 100) ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+/** A fixture's lane and RULEBOOK round, read off its ext_key (the one place a bracket row's lane is recovered, never from `round_no`, whose numbering
+ *  is the app's per-lane convention and the generator's differs): wb-r{r}-i{i} is WB round r + 1. The grand final and its reset are no lane. */
+function laneOf(extKey: string | null | undefined): { lane: "WB" | "LB"; round: number } | null {
+  const m = extKey === null || extKey === undefined ? null : /^(wb|lb)-r(\d+)-i\d+$/.exec(extKey);
+  return m === null ? null : { lane: m[1] === "wb" ? "WB" : "LB", round: Number(m[2]) + 1 };
+}
+
+/** A fixture whose outcome SEATS someone, by the product's stored status (a DB value: `decided` / `finalized` for a played result, `forfeited` for an
+ *  award or a double walkover - never the engine's `walkover`). `abandoned` (a void line) and the live statuses decide nothing. */
+const settledFixture = (f: ObservedFixture): boolean => SEATING_STATUSES.includes(f.status);
+
+/** Every entrant's EXIT, as the LB round of the seat they vacate (RB6-R3, R6, R7, vacatedLbRoundRB6): the EARLIEST fixture a walkover put them out
+ *  at (a withdrawn or disqualified entrant, or either side of a double walkover - loserDropsRB6 says which reasons take an entrant out of the
+ *  stage), else the LATEST one they lost (a one-loss forfeit is a plain loss, RB6-F1, so it is the second loss). Read from the observed fixtures'
+ *  outcomes, never from the product's own places. */
+function exitsOf(fixtures: readonly ObservedFixture[]): Map<string, number> {
+  const outAt = new Map<string, number>();
+  const lastLoss = new Map<string, number>();
+  const min = (m: Map<string, number>, id: string, round: number) => m.set(id, Math.min(m.get(id) ?? Number.POSITIVE_INFINITY, round));
+  const max = (m: Map<string, number>, id: string, round: number) => m.set(id, Math.max(m.get(id) ?? 0, round));
+  for (const f of fixtures) {
+    const at = laneOf(f.extKey);
+    const o = f.outcome;
+    if (at === null || o === null || !settledFixture(f)) continue;
+    const round = vacatedLbRoundRB6(at);
+    if (o.kind === "double_walkover") {
+      for (const id of [f.home, f.away]) if (id !== null) min(outAt, id, round);
+    } else if (o.kind === "win") {
+      const loser = f.home === o.winner ? f.away : f.away === o.winner ? f.home : null;
+      if (loser !== null) max(lastLoss, loser, round);
+    } else if (o.kind === "award" && o.loser !== null && (o.loser === f.home || o.loser === f.away)) {
+      const reason: LoserReason = (FORFEIT_REASONS as readonly string[]).includes(o.reason) ? (o.reason as LoserReason) : "played";
+      if (loserDropsRB6("double_elim", "WB", reason) === "out") min(outAt, o.loser, round);
+      else max(lastLoss, o.loser, round);
+    }
+  }
+  return new Map([...lastLoss, ...outAt]);
+}
+
+/** The full order of places of a completed double elimination, against `placesRB6` over the exits read off the observed fixtures (RB6-R9): every
+ *  entrant the stage seated is compared, shared places included (a strict 1..n is a mismatch wherever entrants went out in one LB round). The
+ *  champion is the deciding match's winner - the reset's when it was played, else GF1's - and the runner-up its loser (RB6-C1, C4, R10), so the
+ *  product's own title is judged too; joint winners and a vacant title are read from the completion (the outcome kinds carry neither). Zero entrants
+ *  compared - no completion, no places served, an empty list - is a failure by name, never a pass (R25). */
+export function doubleElimPlacesCheck(stage: ObservedStage): PlacesCheck {
+  const failed = (why: string, checked = 0): PlacesCheck => ({ checked, mismatches: [{ entrantId: null, expected: null, actual: null, why }], skipped: [] });
+  const zero = (why: string): PlacesCheck => failed(`zero entrants ranked: ${why} (RB6-R9, R25)`);
+  const complete = stage.complete;
+  if (complete === null) return zero("the stage has no completion");
+  const places = complete.places ?? null;
+  if (places === null) return zero("the completion served no places");
+  if (places.length === 0) return zero("the completion's places are empty");
+  const observed = complete.title ?? null;
+  if (observed === null) return failed("the completion carried no title: the places cannot be read against placesRB6");
+  const mismatches: PlaceMismatch[] = [];
+  const miss = (entrantId: string | null, expected: number | null, actual: number | null, why: string): void => void mismatches.push({ entrantId, expected, actual, why });
+
+  const byKey = new Map(stage.fixtures.flatMap((f) => (f.extKey === null || f.extKey === undefined ? [] : [[f.extKey, f] as const])));
+  const decidesSomething = (f: ObservedFixture | undefined): f is ObservedFixture => f !== undefined && settledFixture(f) && f.outcome !== null && ["win", "award", "double_walkover"].includes(f.outcome.kind);
+  const deciding = decidesSomething(byKey.get("gf-reset")) ? byKey.get("gf-reset")! : byKey.get("gf");
+  let title: DoubleElimTitle;
+  if (observed.kind === "champion") {
+    const o = deciding?.outcome ?? null;
+    const winner = o !== null && (o.kind === "win" || o.kind === "award") ? o.winner : null;
+    if (deciding === undefined || winner === null) return failed(`the product crowned ${observed.champion}, but the stage's deciding match (${deciding === undefined ? "none stored" : labelOfKey(deciding.extKey!)}) decided no winner`);
+    if (winner !== observed.champion) miss(observed.champion, null, null, `the product crowned ${observed.champion}, the deciding match (${labelOfKey(deciding.extKey!)}) was won by ${winner}`);
+    const loser = o!.kind === "award" ? o!.loser : deciding.home === winner ? deciding.away : deciding.home;
+    title = { kind: "champion", champion: winner, runnerUp: loser };
+  } else if (observed.kind === "joint") {
+    title = { kind: "joint", winners: observed.winners };
+  } else {
+    if (observed.finalists.length !== 2) return failed(`the vacant title names ${observed.finalists.length} finalist(s), not two`);
+    title = { kind: "vacant", finalists: [observed.finalists[0], observed.finalists[1]] };
+  }
+  const holders = new Set<string>(title.kind === "champion" ? [title.champion, ...(title.runnerUp === null ? [] : [title.runnerUp])] : title.kind === "joint" ? title.winners : title.finalists);
+
+  const exits = exitsOf(stage.fixtures);
+  const seated = new Set(stage.fixtures.flatMap((f) => [f.home, f.away]).filter((e): e is string => e !== null));
+  const toRank: { entrantId: string; lbRound: number }[] = [];
+  for (const id of seated) {
+    if (holders.has(id)) continue;
+    const round = exits.get(id);
+    if (round === undefined) miss(id, null, places.find((p) => p.entrantId === id)?.rank ?? null, "is in the stage, holds no title and lost nothing: no exit round to place them by");
+    else toRank.push({ entrantId: id, lbRound: round });
+  }
+  let expected: ReadonlyMap<string, number>;
+  try {
+    expected = placesRB6({ title, exits: toRank });
+  } catch (e) {
+    if (e instanceof DoubleElimRuledOut) return failed(e.message);
+    throw e;
+  }
+  const skipped: string[] = [];
+  const seen = new Set<string>();
+  let checked = 0;
+  for (const p of places) {
+    if (seen.has(p.entrantId)) {
+      miss(p.entrantId, expected.get(p.entrantId) ?? null, p.rank, "is ranked twice");
+      continue;
+    }
+    seen.add(p.entrantId);
+    const want = expected.get(p.entrantId);
+    if (want === undefined) {
+      skipped.push(`${p.entrantId} is ranked ${nth(p.rank)} but sits in no fixture of the stage: no exit to read`);
+      continue;
+    }
+    checked++;
+    if (want !== p.rank) miss(p.entrantId, want, p.rank, `is ranked ${nth(p.rank)}, the exit rounds place them ${nth(want)}`);
+  }
+  for (const [id, want] of expected) {
+    if (seen.has(id)) continue;
+    checked++;
+    miss(id, want, null, `is not ranked, the exit rounds place them ${nth(want)}`);
+  }
+  if (checked === 0) return { ...zero("every ranked entrant sits in no fixture of the stage"), skipped };
+  return { checked, mismatches, skipped };
 }

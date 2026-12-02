@@ -20,6 +20,7 @@ import { loadStageInputs, toTableStage } from "./stage-inputs";
 import { TABLE_KINDS, isBracketKind } from "./kinds";
 import { rankWithStoredLots, writeSnapshot } from "./standings";
 import { readBracketStage, unbeatenWithNoTitle } from "./bracket-stage";
+import { settleReset } from "./reset-row";
 
 // Append a division_event under the division lock, assigning a gapless per-
 // division seq (doc 07 note 3). Returns the new seq. Callers that treat the
@@ -119,8 +120,14 @@ export async function completeStageIfReady(
     // correction committed between a completion's load and its lock had its newer table overwritten by the stale snapshot.
     // The one lock order is unchanged (`division:` first; scoring.ts takes stage seats, `fixture:` and `division-config:`
     // after it). `engine-db/__tests__/stage-complete-race.test.ts`.
-    const [owner] = await tx<{ division_id: string }[]>`select division_id from stages where id = ${stageId}`;
+    const [owner] = await tx<{ division_id: string; kind: string; status: string }[]>`select division_id, kind, status from stages where id = ${stageId}`;
     if (owner) await tx`select pg_advisory_xact_lock(hashtext(${"division:" + owner.division_id}))`;
+    // W6 (X-DE-11; ruling 293; review Critical 2): a double elimination's reset row is settled FIRST - before the inputs are read, so the read below
+    // sees the row `settleReset` wrote - because `onDecided` settles it post-commit in its OWN transaction: a lost one (the process died between the
+    // grand final's commit and its cascade) leaves GF1 decided and the reset still "if needed", a stage the organiser could never complete. Complete is
+    // the read the organiser asks for, so it repairs it. Not in `beforeBracketComplete` (read-only, and asked after the read). Idempotent: a settled row
+    // writes nothing. A stage that is not a double elimination, or is already complete, pays nothing.
+    if (owner?.kind === "double_elim" && owner.status !== "complete") await settleReset(tx, stageId);
     const inputs = await loadStageInputs(tx, stageId);
 
     if (inputs.stage.status === "complete") return { completed: true, events: [], already_complete: true };

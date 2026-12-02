@@ -28,6 +28,7 @@
 
 import type { BracketTitle } from "@seazn/engine/competition";
 import { comparePools } from "@/lib/pool-order";
+import { RESET_EXT_KEY, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 
 /** Stage kinds whose rounds are BRACKET POSITIONS — the champion is the last
  *  round's winner rather than a table's rank 1.
@@ -78,7 +79,11 @@ export interface ChampionFixture {
    *  on `PublicFixture`: a real row always carries them. */
   is_final?: boolean;
   third_place?: boolean;
-  conditional?: boolean;
+  /** The generator's stable id (`fixtures.ext_key`): the one fact that tells the double-elimination RESET (`RESET_EXT_KEY`), as `settleReset` tells it. Never the
+   *  `conditional` column - a row written before that column holds false (`lib/reset-row.ts`). Optional for the reason the flags above are. */
+  ext_key?: string | null;
+  /** The seats are read twice: the joint pair is a final's two seated sides, and the reset's STORED FORM (`resetRowFormOrNull`: the void line has
+   *  no seat, an owed reset both finalists) is told by `status`, `outcome` and these two. Never read to tell which finalist is the winners' champion. */
   home_entrant_id?: string | null;
   away_entrant_id?: string | null;
   /** V498 (W4 Task 12): when the organiser ruled the final joint winners. Optional until that column is read by the
@@ -124,6 +129,12 @@ export function titleEntrantIds(title: DivisionTitle | null): readonly string[] 
 
 export type BracketTitleRead = DivisionTitle & { fixtureId: string };
 
+/** The form a reset row is stored in, or null when it is none of the four (`resetRowFormOrNull`, which never throws). The public fixture carries every
+ *  column the forms read; an omitted seat (a hand-built row) reads as empty. */
+function storedResetForm(f: ChampionFixture): ResetRowForm | null {
+  return resetRowFormOrNull({ status: f.status, outcome: f.outcome, home_entrant_id: f.home_entrant_id ?? null, away_entrant_id: f.away_entrant_id ?? null });
+}
+
 /**
  * The title ONE bracket stage's deciding final crowned, and that final's fixture id — the single authority for a
  * bracket's crown. `divisionTitle` (the Table tab's crown, the division page's banner, the OG card) and the hub's
@@ -139,13 +150,18 @@ export type BracketTitleRead = DivisionTitle & { fixtureId: string };
  *     nobody (`vacant`).
  *
  * ONE addition the engine never needs, because it only titles a COMPLETED stage: a later final still to be played
- * withholds the title. The live case is a double-elimination RESET (`is_final` + `conditional`), owed only when the
- * losers' champion wins the first grand final. `bracket.ts` seats the winners' champion at HOME there, so the reset is
- * owed exactly when that grand final's winner is not its home entrant — the same test the engine's own harness voids
- * the reset on (`testkit/simulation.ts`). Nothing in production writes that void, so "owed" is read off the RESULT,
- * never off the reset's row. A later final that is not conditional is always owed. A vacant or joint grand final has no
- * winner, so a scheduled reset behind it cannot be proven unnecessary: the title is WITHHELD while that reset row is
- * unsettled (the engine's rule too — an unsettled final makes `bracketTitle` undefined).
+ * withholds the title. The live case is a double-elimination RESET (`is_final`, told by its `ext_key` - `RESET_EXT_KEY`, as `settleReset` tells it), owed only when the
+ * losers' champion wins the first grand final. Whether it is owed is a STORED fact (X-CH-9, X-DE-11; RB6-G6, G11;
+ * design section 4.2 "The public champion is a reader too"): `settleReset` writes the reset row once - the stored void
+ * (`not_owed`) when GF1 settled and earned no reset, both finalists seated (`owed`) when it did, "if needed" while GF1 is
+ * unsettled - and this read takes that row as it is (`resetRowFormOrNull`, `lib/reset-row.ts`), never a derivation from
+ * GF1 and which of its seats is home (RB6-D6: seat order is a convention, not a rule; the old "owed iff the winner is not
+ * GF1's home entrant" crowned the wrong side whenever the winners' champion sat away). A later final that is
+ * not the reset, or is the reset in any form but the stored void, withholds the title: an owed reset, an "if needed" one behind a settled GF1 (a settle that was lost
+ * - the engine's rule too: an unsettled final makes `bracketTitle` undefined), a begun or held one, and a row outside the
+ * four forms (an owed reset the organiser abandoned on the record: abandoned, no outcome, both seats held), which this
+ * answers by withholding and never by throwing - a public page does not 500 over one bad row. A later final that is not
+ * the reset is always owed.
  */
 export function bracketTitleOf(fixtures: readonly ChampionFixture[]): BracketTitleRead | null {
   const settled = (f: ChampionFixture): boolean => BRACKET_SETTLED.has(f.status);
@@ -173,9 +189,9 @@ export function bracketTitleOf(fixtures: readonly ChampionFixture[]): BracketTit
 
   for (const later of byRound) {
     if (later.round_no <= deciding.round_no) continue;
-    // Only a WINNER can make a later conditional final unnecessary (the winners' champion took the grand final).
-    const owed = later.conditional !== true || winner === null || winner !== deciding.home_entrant_id;
-    if (owed) return null;
+    // A later final is no obstacle only when it is THE reset (its key, as `settleReset` finds it) stored as the void line (`not_owed`): read off the row,
+    // never off GF1 (X-CH-9) and never off the `conditional` column.
+    if (later.ext_key !== RESET_EXT_KEY || storedResetForm(later) !== "not_owed") return null;
   }
   if (winner !== null) return { kind: "champion", champion: winner, fixtureId: deciding.id };
   const joint = jointOf(deciding);
@@ -265,6 +281,21 @@ export function stageFeedsOf(rows: readonly StageProgressionRow[]): Map<string, 
   return out;
 }
 
+/** The stages another stage is seeded from on the WINNERS' side: a feeder, not the end of the road (a group stage feeding a bracket, a qualifying knockout feeding
+ *  the main draw). A stage fed only from the LOSERS' side (a Plate's source, the main draw) is not one. The ONE spelling of "feeds a later stage": the champion rule
+ *  (`decisiveStageOf`) and the Final places card (`readDivisionFinalPlaces`) both read it. */
+export function feederStageIds(stages: readonly ChampionStage[]): Set<string> {
+  const feeder = new Set<string>();
+  for (const s of stages) for (const f of s.feeds_from ?? []) if (f.side === "winners") feeder.add(f.stageId);
+  return feeder;
+}
+
+/** A stage fed ONLY from the losers' side (`roundLosers` / `firstLosses`): a consolation - a Plate - whose winner is never the division's champion. */
+export function isConsolationStage(s: ChampionStage): boolean {
+  const feeds = s.feeds_from ?? [];
+  return feeds.length > 0 && feeds.every((f) => f.side === "losers");
+}
+
 /**
  * The stage whose result titles the division (C16). Not the highest `seq`: a Knockout + Plate division stores the
  * Plate AFTER the main draw, and the Plate's winner is the consolation winner, never the champion.
@@ -276,12 +307,8 @@ export function stageFeedsOf(rows: readonly StageProgressionRow[]): Map<string, 
  */
 export function decisiveStageOf<S extends ChampionStage>(stages: readonly S[]): S | undefined {
   if (stages.length === 0) return undefined;
-  const feeder = new Set<string>();
-  for (const s of stages) for (const f of s.feeds_from ?? []) if (f.side === "winners") feeder.add(f.stageId);
-  const consolation = (s: ChampionStage): boolean => {
-    const feeds = s.feeds_from ?? [];
-    return feeds.length > 0 && feeds.every((f) => f.side === "losers");
-  };
+  const feeder = feederStageIds(stages);
+  const consolation = isConsolationStage;
   const candidates = stages.filter((s) => !feeder.has(s.id) && !consolation(s));
   let pool = candidates.length > 0 ? candidates : stages; // a malformed graph (a cycle) falls back to seq
   // Two winners'-side terminals (a group feeding a Cup and a Bowl): the Cup is the one whose take includes the

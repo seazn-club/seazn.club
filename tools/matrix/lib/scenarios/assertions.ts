@@ -5,7 +5,7 @@ import { forbidsLevelResult, type StageKind } from "@seazn/engine/core";
 import type { PublicStandingsOut, StageRef } from "../driver/types.ts";
 import { cascadeWrote, isBye, isNamedRefusal, isTerminal, sameOutcome, type ConfigEditObs, type ObservedOutcome, type ObservedRun, type ObservedStage } from "../observed.ts";
 import type { CheckResult } from "../results.ts";
-import { judgeDrive } from "../reference-bracket.ts";
+import { doubleElimPlacesCheck, judgeDrive } from "../reference-bracket.ts";
 import { resolveSportCfg } from "../sport-cfg.ts";
 import type { BuiltReadback, DivisionSetup, Recorder } from "./common.ts";
 import { lineupItems } from "./lineup-plan.ts";
@@ -294,10 +294,35 @@ export function referenceBracketFinish(rec: Recorder, observed: ObservedRun, opt
   const forfeitsJudged = judgements.filter((j, i) => j.judged && isForfeit[i]).length;
   const forfeitLine = forfeitsDriven > 0 || opts.forfeitsOwed === true ? `forfeits and double walkovers: ${forfeitsJudged} of ${forfeitsDriven} judged` : null;
   if (forfeitLine !== null && forfeitsJudged === 0) items.push({ ok: false, note: `${forfeitLine} — zero judged is a failure (R25)` });
+  // W6 app B T12 (T6-b, RB6-R9): the FULL order of places of every completed double elimination, against placesRB6 over the exits read off its
+  // fixtures (reference-bracket.ts doubleElimPlacesCheck) - one item per stage, so a strict 1..n where entrants share a place reds here, which
+  // I2 (rank 1 and a permutation, type-only) cannot. A completion that served no places at all (a fake, a model) is named, never judged.
+  const placed = observed.stages.filter((s) => s.kind === "double_elim" && s.complete?.completed === true);
+  const unserved = placed.filter((s) => s.complete?.places === undefined || s.complete.places === null);
+  // A driver that answers the product's own stage_completed event (the HTTP driver) carries the places on the wire: there, no places is a defect.
+  // The fakes and the browser layer serve none, and say "not observed" by name instead.
+  const mustServe = observed.placesServed === true;
+  let placesRanked = 0;
+  const unseated: string[] = [];
+  for (const s of placed) {
+    if (unserved.includes(s)) {
+      if (mustServe) items.push({ ok: false, note: `stage ${s.seq} (double_elim) places: the completion served no places, and this driver answers the product's own stage_completed event, which carries them (RB6-R9)` });
+      continue;
+    }
+    const r = doubleElimPlacesCheck(s);
+    placesRanked += r.checked;
+    unseated.push(...r.skipped);
+    const bad = r.mismatches.length === 0 ? "" : `, ${r.mismatches.length} mismatch(es): ${r.mismatches.map((m) => `${m.entrantId ?? "(stage)"} ${m.why}`).join("; ")}`;
+    const notJudged = r.skipped.length === 0 ? "" : ` (not judged: ${r.skipped.join("; ")})`;
+    items.push({ ok: r.mismatches.length === 0, note: `stage ${s.seq} (double_elim) places: ${r.checked} entrant(s) ranked${bad}${notJudged}` });
+  }
   const verdict = assertion("life-reference-bracket-finish", items);
   if (verdict.verdict !== "pass") return verdict;
   const parts = [
     ...(forfeitLine === null ? [] : [forfeitLine]),
+    ...(placed.length === unserved.length ? [] : [`double_elim places: ${placesRanked} entrant(s) ranked on ${placed.length - unserved.length} stage(s)`]),
+    ...(unserved.length === 0 || mustServe ? [] : [`places not observed on ${unserved.length} completed double_elim stage(s)`]),
+    ...(unseated.length === 0 ? [] : [`${unseated.length} ranked entrant(s) in no fixture of their stage, not judged (${unseated.join("; ")})`]),
     ...(skipped.length === 0 ? [] : [`${skipped.length} drive(s) not judged (${[...new Set(skipped)].join("; ")})`]),
     ...(loserSkipped.length === 0 ? [] : [`loser seat not judged on ${loserSkipped.length} drive(s) (${[...new Set(loserSkipped)].join("; ")})`]),
   ];

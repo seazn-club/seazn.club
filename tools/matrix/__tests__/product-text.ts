@@ -81,7 +81,7 @@ export function catchAllText(http: string = read("apps/web/src/server/api-v1/htt
   // and the INTERNAL 500 that carries exactly that const.
   const arm = /\n {4}if \(err instanceof HttpError\) \{[\s\S]*?\n {4}\}\n {4}Sentry\.captureException\(err\);\n(?:[^\n]*\n)*? {4}const message = ([^\n]+);\n(?:[^\n]*\n)*? {4}return errorResponse\(requestId, 500, "INTERNAL", message\);\n {2}\}\n\}$/.exec(inner);
   if (arm === null) throw new Error("product-text: http.ts v1Inner's catch-all is not in the shape [Sentry; const message = <expr>; return errorResponse(requestId, 500, \"INTERNAL\", message)] after the HttpError arm");
-  const predicate = /\nfunction isDriverError\(err: Error\): boolean \{\n {2}return ([^\n]+);\n\}\n/.exec(http);
+  const predicate = /\n(?:export )?function isDriverError\(err: Error\): boolean \{\n {2}return ([^\n]+);\n\}\n/.exec(http);
   if (predicate === null) throw new Error("product-text: http.ts isDriverError(err: Error): boolean is not a one-line `return <expr>;`");
   // The only TypeScript in either expression is the `(err as { code?: unknown })` cast; any other TS is a SyntaxError here,
   // refused by name (the expression is then no longer one this can execute, so it can no longer vouch for it).
@@ -315,6 +315,10 @@ export interface NextMatchText {
   everyAppend: boolean;
   /** next-match-started.ts nextMatchStartedMessage, for a label. */
   message: (label: string) => string;
+  /** fed-seats.ts: how many `hasStarted(t)` gates there are, each of which refuses through `startedRefusal` (the ONE place that builds the
+   *  NEXT_MATCH_STARTED HttpError, which also answers a reset's own codes - Task 8). A gate that threw its own error would be a second refusal
+   *  this reader does not see, so the count of gates and the count of `throw await startedRefusal` must agree or the reader throws. */
+  startedSites: number;
   /** Where the refusal names the fed match on the wire (W1b carry c): the
    *  HttpError's extra `{ [key]: ref }`, whose `ref` is boardRef's over the fed
    *  node with `[idField]: t.id`, which api-v1 http.ts spreads into `error` —
@@ -323,11 +327,22 @@ export interface NextMatchText {
 }
 
 /** fed-seats.ts planRelease (ruling RR-1): a write that takes back a knockout
- *  decision whose next match has started is refused by name. */
+ *  decision whose next match has started is refused by name. Since W6 app B Task 8 every gate throws `await startedRefusal(tx, t)`, whose
+ *  final `return new HttpError(409, nextMatchStartedMessage(...), CODE, { next_match: ref })` is the NEXT_MATCH_STARTED refusal (its reset
+ *  branch above that return answers the grand-final codes, which the knockout model never reaches). */
 export function nextMatchStartedText(): NextMatchText {
   const fed = read("apps/web/src/server/engine-db/fed-seats.ts");
-  const thrown = /\n\s*if \(!reset && hasStarted\(t\)\) \{\s*const ref = await boardRef\(tx, t\);\s*throw new HttpError\((\d{3}), nextMatchStartedMessage\([^;]*?\), ([A-Z_]+), \{ (\w+): ref \}\);/.exec(fed);
-  if (thrown === null) throw new Error("product-text: fed-seats.ts NEXT_MATCH_STARTED refusal not found in the expected shape — re-read it and update the model's NEXT_MATCH_LOCK");
+  const refusal = /\nasync function startedRefusal\(tx: Tx, started: Node\): Promise<HttpError> \{([\s\S]*?)\n\}\n/.exec(fed)?.[1];
+  const thrown = refusal === undefined ? null : /\n\s*return new HttpError\((\d{3}), nextMatchStartedMessage\([^;]*?\), ([A-Z_]+), \{ (\w+): ref \}\);/.exec(refusal);
+  if (thrown === null) throw new Error("product-text: fed-seats.ts startedRefusal's NEXT_MATCH_STARTED return not found in the expected shape — re-read it and update the model's NEXT_MATCH_LOCK");
+  // Every gate refuses through it: the gates (hasStarted uses, bar its definition) and the throws of startedRefusal agree, and the message
+  // is built nowhere else (one call, the return above).
+  const gates = (fed.match(/\bhasStarted\(/g) ?? []).length - 1;
+  const throwsThrough = (fed.match(/throw await startedRefusal\(tx, t\)/g) ?? []).length;
+  const messageBuilds = (fed.match(/\bnextMatchStartedMessage\(/g) ?? []).length;
+  if (gates < 1 || gates !== throwsThrough || messageBuilds !== 1) {
+    throw new Error(`product-text: fed-seats.ts has ${gates} hasStarted gate(s), ${throwsThrough} \`throw await startedRefusal\`, ${messageBuilds} nextMatchStartedMessage call(s) — every NEXT_MATCH_STARTED site must go through startedRefusal; re-read it`);
+  }
   // The fed match's id inside that ref: boardRef's own field over the node it is given.
   const idField = /\nasync function boardRef\(tx: Tx, t: Node\): Promise<NextMatchRef> \{[\s\S]*?\n\s*const ref: NextMatchRef = \{ (\w+): t\.id,/.exec(fed)?.[1];
   if (idField === undefined) throw new Error("product-text: fed-seats.ts boardRef no longer names the fed fixture's id as `<field>: t.id` — re-read it and update nextMatchFixtureId");
@@ -349,11 +364,11 @@ export function nextMatchStartedText(): NextMatchText {
   const cascade = /\nfunction isCascadeWalkover\(t: Node\): boolean \{\s*return t\.status === "([a-z_]+)" && \(t\.outcome as \{ kind\?: string \} \| null\)\?\.kind === "([a-z_]+)" && t\.live_events === 0;\s*\}/.exec(fed);
   if (cascade === null) throw new Error("product-text: fed-seats.ts isCascadeWalkover is not the three-term exemption the model mirrors — re-read it");
   // W4 B5a n-2 widened `reset` by ONE term (a departure double walkover that feeds nothing: a vacant final, which the model never builds); pinned whole so a third term reds here and is read.
-  const resetExempt = /\n\s*const reset = isCascadeWalkover\(t\) \|\| \(isDepartureDoubleWalkover\(t\) && t\.winner_to_fixture === null && t\.loser_to_fixture === null\);\s*if \(!reset && hasStarted\(t\)\) \{/.test(fed);
+  const resetExempt = /\n\s*const reset = isCascadeWalkover\(t\) \|\| \(isDepartureDoubleWalkover\(t\) && t\.winner_to_fixture === null && t\.loser_to_fixture === null\);\s*if \(!reset && hasStarted\(t\)\) throw await startedRefusal\(tx, t\);/.test(fed);
   const everyAppend = /\n {2}const \w+ = await releaseFedSeats\(tx, fixtureId, fixture\.outcome, outcome\);/.test(read("apps/web/src/server/engine-db/append-event.ts"));
   const template = /\nexport function nextMatchStartedMessage\(label: string\): string \{\s*return `([^`]*)`;\s*\}/.exec(lib)?.[1];
   if (template === undefined) throw new Error(`product-text: ${from[1]}.ts nextMatchStartedMessage not found`);
-  return { status: Number(thrown[1]), code, notStarted: started[1], cascade: { status: cascade[1], outcomeKind: cascade[2] }, resetExempt, everyAppend, message: (label) => template.replace("${label}", label), wire: { key: thrown[3], idField } };
+  return { status: Number(thrown[1]), code, startedSites: gates, notStarted: started[1], cascade: { status: cascade[1], outcomeKind: cascade[2] }, resetExempt, everyAppend, message: (label) => template.replace("${label}", label), wire: { key: thrown[3], idField } };
 }
 
 /** usecases/stages/generators.ts bracketToGen: the round_no the product stores for an engine
@@ -480,4 +495,77 @@ export function ladderText(): LadderText {
   const field = /where division_id = \$\{stage\.division_id\} and status in \(([^)]*)\)\s*order by seed nulls last/.exec(body);
   if (field === null) throw new Error("product-text: issueChallenge's ladder_order initialisation is not the seed-ordered field read the fake mirrors — re-read it");
   return { defaultRange: Number(range[1]), codes, fieldStatuses: [...field[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) };
+}
+
+/** W6 app PR B, Task 14 (carry 2): fed-seats.ts startedRefusal's reset branch - the next match that has started is told by its KEY (`ext_key ===
+ *  RESET_EXT_KEY`, lib/reset-row.ts), and the reset answers the grand-final codes, the joint ruling's first. Every read counts its sites: a second
+ *  `ext_key ===` test, a third code, or a code thrown anywhere but here reds, so the model's `nextMatchLockOf` cannot drift from the text it mirrors. */
+export interface ResetLockText {
+  /** The key startedRefusal compares (`RESET_EXT_KEY`'s value, read from lib/reset-row.ts). */
+  extKey: string;
+  /** The code a started RESET answers, and the one it answers when a joint ruling started it. */
+  plain: string;
+  joint: string;
+  /** The joint test's own field (`started.joint_ruled`): the model's `jointAt` must be what the product's Node reads there. */
+  jointField: string;
+  /** How many `ext_key ===` tests and `doubleElimRefusal(` calls startedRefusal holds, and how many other places in fed-seats.ts throw either code. */
+  keyTests: number;
+  refusalCalls: number;
+  codeSitesElsewhere: number;
+}
+export function startedRefusalResetText(): ResetLockText {
+  const fed = read("apps/web/src/server/engine-db/fed-seats.ts");
+  const body = /\nasync function startedRefusal\(tx: Tx, started: Node\): Promise<HttpError> \{([\s\S]*?)\n\}\n/.exec(fed)?.[1];
+  if (body === undefined) throw new Error("product-text: fed-seats.ts startedRefusal not found in the expected shape — re-read it");
+  const branch = /\n\s*if \(started\.ext_key === (\w+)\) \{([\s\S]*?)\n\s*\}\n/.exec(body);
+  if (branch === null) throw new Error("product-text: startedRefusal has no `if (started.ext_key === <KEY>) { ... }` reset branch — re-read it and update nextMatchLockOf");
+  const joint = /if \(started\.(\w+)\) return doubleElimRefusal\("([A-Z_]+)", \{ next_match: ref \}\);\s*return doubleElimRefusal\("([A-Z_]+)", \{ next_match: ref \}\);/.exec(branch[2]);
+  if (joint === null) throw new Error("product-text: startedRefusal's reset branch is not `if (started.<field>) return doubleElimRefusal(JOINT, ...); return doubleElimRefusal(PLAIN, ...)` — re-read it");
+  const key = new RegExp(`\\bexport const ${branch[1]} = "([^"]+)";`).exec(read("apps/web/src/lib/reset-row.ts"))?.[1];
+  if (key === undefined) throw new Error(`product-text: lib/reset-row.ts exports no string constant ${branch[1]}`);
+  const codes = [joint[2], joint[3]];
+  const elsewhere = fed.replace(body, "");
+  return {
+    extKey: key, plain: joint[3], joint: joint[2], jointField: joint[1],
+    keyTests: (body.match(/\bext_key ===/g) ?? []).length,
+    refusalCalls: (body.match(/\bdoubleElimRefusal\(/g) ?? []).length,
+    codeSitesElsewhere: codes.reduce((n, c) => n + (elsewhere.match(new RegExp(`doubleElimRefusal\\(\\s*"${c}"`, "g")) ?? []).length, 0),
+  };
+}
+
+/** T14 fix round 1 (minor): what the model assumes of the reset setting's lock, read off the product - `grandFinalHasResult` (engine-db/competition/reset-row.ts)
+ *  is the ONE predicate patchDoubleElimStage refuses on (RESET_SETTING_LOCKED), and it is the engine's settled-status set over GF1's engine status. Refused
+ *  by name when the function is not found, or ends on anything but one `return`. */
+export function resetSettingLockText(): { returns: string; callers: number } {
+  const src = read("apps/web/src/server/engine-db/competition/reset-row.ts");
+  const body = /export async function grandFinalHasResult\([^)]*\): Promise<boolean> \{([\s\S]*?)\n\}\n/.exec(src)?.[1];
+  if (body === undefined) throw new Error("product-text: reset-row.ts grandFinalHasResult not found in the expected shape - re-read it and update SetReset's lock");
+  const returns = /\n\s*return ([^;\n]+);\s*$/.exec(body)?.[1];
+  if (returns === undefined) throw new Error("product-text: grandFinalHasResult does not end on a single `return <expr>;` - re-read it");
+  const patch = read("apps/web/src/server/usecases/stages/reset-setting.ts");
+  return { returns, callers: (patch.match(/\bgrandFinalHasResult\(/g) ?? []).length };
+}
+
+/** T14 fix round 1 (minor): the knockout refusals `declareJointWinners` can throw, and the stored statuses it reads as already decided (usecases/joint-winners.ts).
+ *  DeclareJoint is `mustAccept` for an unplayed final with both finalists seated, so the model owes the product exactly these refusals and no other. */
+export function declareJointRefusalsText(): { codes: string[]; decided: string[] } {
+  const src = read("apps/web/src/server/usecases/joint-winners.ts");
+  const body = /export async function declareJointWinners\([\s\S]*?\n\}\n/.exec(src)?.[0];
+  if (body === undefined) throw new Error("product-text: joint-winners.ts declareJointWinners not found in the expected shape - re-read it");
+  const codes = [...new Set([...body.matchAll(/knockoutRefusal\("([A-Z_]+)"\)/g)].map((m) => m[1]))].sort();
+  const decided = /const DECIDED_STATUSES: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)/.exec(src)?.[1];
+  if (decided === undefined) throw new Error("product-text: joint-winners.ts DECIDED_STATUSES not found in the expected shape - re-read it");
+  return { codes, decided: [...decided.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort() };
+}
+
+/** T14 fix round 1 (minor): Reinstate's answer on a started bracket. The model keeps a reinstated entrant OUT of the bracket (the product places nobody by
+ *  itself): that is the knockout late-entry result `waiting` - "an automatic arrival (registration, import, Reinstate) is held for one organiser tap". */
+export function reinstateWaitingText(): { enumHasWaiting: boolean; reinstateNamed: boolean } {
+  const schemas = schemasText();
+  const knockout = /export const KnockoutLateEntryResult = z\.object\(\{[\s\S]*?case: z\.enum\(\[([^\]]*)\]\)/.exec(schemas)?.[1];
+  if (knockout === undefined) throw new Error("product-text: KnockoutLateEntryResult's `case` enum not found in the expected shape - re-read it");
+  return {
+    enumHasWaiting: /"waiting"/.test(knockout),
+    reinstateNamed: /`waiting` — an automatic arrival \(registration, import, Reinstate\) is held for one\s+\*?\s*organiser tap/.test(schemas),
+  };
 }

@@ -36,6 +36,7 @@
   "matchCentre.runRateShort": "RR {rate}",
   "matchCentre.status.decided": "Afgelopen",
   "matchCentre.status.scheduled": "Gepland",
+  "matchCentre.status.ifNeeded": "Indien nodig",
   "matchCentre.status.starting": "Begint zo",
   "matchCentre.status.notStarted": "Niet gestart",
   "matchCentre.status.other": "Niet gespeeld",
@@ -561,6 +562,7 @@
   "matchesHub.round": "Ronde {round}",
   "matchesHub.timesIn": "tijden in {tz}",
   "matchesHub.card.label": "{home} tegen {away}",
+  "matchesHub.card.ifNeeded": "{round}, indien nodig",
   "matchesHub.stream.live": "Livestream",
   "matchesHub.stream.replay": "Terugkijken beschikbaar",
   "table.champion": "Kampioen",
@@ -932,5 +934,13 @@
   "paging.retry": "Opnieuw",
   "paging.empty.live": "Er is nu geen wedstrijd live.",
   "paging.empty.upcoming": "Er zijn geen wedstrijden meer te spelen.",
-  "paging.empty.results": "Nog geen uitslagen."
+  "paging.empty.results": "Nog geen uitslagen.",
+  "division.finalPlaces.title": "Eindplaatsen",
+  "division.finalPlaces.titlePlate": "Plate-eindplaatsen",
+  "division.finalPlaces.count": "{n} deelnemers",
+  "division.finalPlaces.shared": "{place}, gedeeld",
+  "division.finalPlaces.noteDoubleElim": "Deelnemers die in dezelfde ronde afvielen delen een plaats, en de volgende plaats wordt overgeslagen.",
+  "division.finalPlaces.noteKnockoutShared": "Deze fase heeft geen wedstrijd om de derde plaats, dus de twee verliezers van de halve finales delen de 3e plaats. Plaatsen onder de halve finales worden niet door een wedstrijd bepaald, dus ze staan hier niet vermeld.",
+  "division.finalPlaces.noteKnockoutPlayOff": "Plaatsen onder de halve finales worden niet door een wedstrijd bepaald, dus ze staan hier niet vermeld.",
+  "division.finalPlaces.noteVacant": "Beide finalisten trokken zich terug vóór de finale, dus niemand is eerste. Ze delen de 2e plaats."
 }

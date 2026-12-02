@@ -16,6 +16,7 @@ import { fixtureHasResultSql, playedFixtureIds } from "../fixture-results-sql";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import {
   afterGenerateCommit,
+  applyResetSetting,
   clearSwissFixtureSeats,
   generateStageFixtures,
   generateStageFixturesTx,
@@ -257,6 +258,14 @@ export async function stepWrite(
       const restoredStage = result.event.payload.stage_id as string | undefined;
       if (restoredByes !== undefined && restoredStage !== undefined) await writeStageRoundByes(tx, restoredStage, restoredByes);
     }
+    // W6 app PR B Task 9 (X-DE-9; owner ruling 306(a)): the grand-final reset is a stage SETTING (`config.bracketReset`), and a flip of it writes no ledger
+    // row, so no step has an inverse for it. What a step does know is rows, by id: an Undo of a Generate deletes only the ids that Generate wrote (a
+    // reset a flip inserted since survives it, with no bracket), and a step that puts a snapshot back (an Undo of a clear, a save-point restore) re-inserts
+    // the reset the snapshot held over a setting that has since turned it off. So after EVERY step, undo, redo or restore, in this transaction, each double
+    // elimination of the division has its rows made to agree with its stored setting - no step type, no inverse, no barrier. A division with no double
+    // elimination pays this one indexed read; one already in agreement pays the stage's two reads and writes nothing (idempotent).
+    const doubleElims = await tx<{ id: string }[]>`select id from stages where division_id = ${divisionId} and kind = 'double_elim' order by seq`;
+    for (const stage of doubleElims) fixtureIds.push(...(await applyResetSetting(tx, stage.id)).touchedIds);
     return {
       out: {
         watermark: result.newWatermark,

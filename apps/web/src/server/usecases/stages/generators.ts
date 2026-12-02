@@ -16,9 +16,9 @@ import { knockoutRefusal } from "../knockout-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
 import { HttpError } from "@/lib/errors";
 // The draw primitives moved to the engine-db layer (competition.ts reads them; usecases import engine-db, never the reverse).
-import { knockoutDraws, knockoutDrawOrder } from "@/server/engine-db/knockout-draw";
+import { drawsRootField, knockoutDraws, knockoutDrawOrder } from "@/server/engine-db/knockout-draw";
 import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
-export { knockoutDraws, knockoutDrawOrder };
+export { drawsRootField, knockoutDraws, knockoutDrawOrder };
 
 // ---------------------------------------------------------------------------
 // Fixture generation (doc 08 §3 — idempotent, returns diff)

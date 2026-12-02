@@ -66,7 +66,7 @@ export const HUB_DICT_PREFIXES = [
  * `header.statusLine`, and `hubHeader` (`competition-hub.ts`) sets it only for
  * a called-off fixture: `matchCentre.status.<status>` for a member of
  * `STATUS_LINE_KEYS`, `matchCentre.status.other` for anything else. So these
- * seven (W2a: `needs_decision`), and not the `matchCentre.` prefix — that is the match centre's whole
+ * seven (W2a: `needs_decision`) - plus `matchCentre.status.ifNeeded`, a marker's word and not a status - and not the `matchCentre.` prefix — that is the match centre's whole
  * vocabulary, and would put most of it back on the page this slice exists to
  * keep small. Missing, a forfeited final printed `matchCentre.status.forfeited`
  * on the public Matches and Knockout tabs.
@@ -83,6 +83,9 @@ export const HUB_DICT_KEYS = [
   "matchCentre.status.walkover",
   "matchCentre.status.needs_decision",
   "matchCentre.status.other",
+  // The grand-final reset nobody owes yet (W6 app PR B Task 11, I1): `hubHeader` marks it `header.ifNeeded` (not a status, so not in `STATUS_LINE_KEYS`) and `MatchCard` and the Knockout
+  // rail chip print this word for it. Missing, the live hub printed the raw key "matchCentre.status.ifNeeded" on the card and the chip (fix round 3).
+  "matchCentre.status.ifNeeded",
   // `MatchCard` swaps an abandoned-with-a-result fixture's tag for this client-side (match-card.tsx). One key, never
   // the `forfeit.` family: the rest of it arrives server-built in `m.forfeit`.
   "forfeit.tag.abandoned",

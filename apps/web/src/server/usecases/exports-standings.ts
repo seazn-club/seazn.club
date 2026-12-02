@@ -63,7 +63,7 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
   // W2d concern 2 (anti-goal 3, X-TB-6): a LEVEL table — nothing counted — has no places, and `#` would print seed 1 first.
   const level = isLevelTable(input.rows);
   // X-TP-3: a bracket's shared place (two semi-final losers both 3rd) is marked in words - the chip the public table wears, as text.
-  const places = !level && input.stageKind !== undefined && isBracketPlacement(input.stageKind) ? bracketPlaceLabels(input.rows) : null;
+  const places = !level && input.stageKind !== undefined && isBracketPlacement(input.stageKind) ? bracketPlaceLabels(input.rows, input.stageKind) : null;
   const rows: ExportStandingsRow[] = [...input.rows]
     .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
     .map((r) => {

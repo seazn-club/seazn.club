@@ -53,7 +53,7 @@ import { doubleElimDeadLines } from "../../../packages/reference/src/draw-dead-s
  * SMOKE_ONLY=w6DoubleElimA runs it alone (SELECTABLE_SUITES).
  */
 export async function w6DoubleElimASuite(): Promise<void> {
-  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1.
+  // T4: 2. T5: 1. T6: 2. T8: 1. T9: 1. T10: 2. T11: 1. T12: 3 (in place, redrawn, noop twice). T12b: 1. (App PR B's nine checks moved to `w6DoubleElimB.ts`, Task 15.)
   const EXPECTED_CHECKS = 14;
   let checked = 0;
   const w6Check = (label: string, cond: boolean) => {
@@ -130,7 +130,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
     ...extra,
   });
 
-  /** A badminton double elimination of `n` seeded entrants on its own division. `generate` / `start` default true / false. */
+  /** A badminton double elimination of `n` seeded entrants on its own division. `generate` / `start` default true / false. App B Task 9: a new stage stores the reset ON,
+   *  and every check below that uses this helper was written for the single match, so the default here is `bracketReset: false` unless a case sends its own config. */
   async function de(
     label: string,
     n: number,
@@ -148,7 +149,7 @@ export async function w6DoubleElimASuite(): Promise<void> {
         : undefined;
     if (o.autoProgress) await v1(owner, `/api/v1/divisions/${divId}`, "PATCH", { auto_progress: true });
     const stageId = v1data<{ id: string } | undefined>(
-      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "double_elim", name: label, config: o.stageConfig ?? {} }),
+      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "double_elim", name: label, config: o.stageConfig ?? { bracketReset: false } }),
     )?.id;
     if (o.settings) await v1(owner, `/api/v1/divisions/${divId}/schedule-settings`, "PUT", { tz: "UTC", config: settingsOf() });
     const generated = o.generate === false ? undefined : await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
@@ -245,7 +246,8 @@ export async function w6DoubleElimASuite(): Promise<void> {
         seq: 2,
         kind: "double_elim",
         name: "Finals",
-        config: {},
+        // Stated, not defaulted (T9 made a created stage store the reset ON, which adds a 15th line): this check counts the bracket's 14 lines and their marks.
+        config: { bracketReset: false },
         progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 5 }] }], placement: "rank_order", timing: "setup" },
       }),
     )?.id;

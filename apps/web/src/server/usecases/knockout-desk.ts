@@ -9,11 +9,17 @@ import "server-only";
 //   "Open bracket" always lands on a card that lists someone to add.
 // - `listStageDrawSeeds` (T20, K5 "shown"; R24 pick 3A): the seed each stage's newest Generate drew with
 //   (`readStageDrawSeed`, the ONE reader of that ledger field) — shown under the stage header as "Random draw · #…".
+// - `listResetLockedStageIds` (W6 app B T10, X-DE-9): the double eliminations whose first grand final has a result — the stage card's
+//   Grand final control is read-only there, on the very predicate (`grandFinalHasResult`) the PATCH refuses on.
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { withTenant } from "@/lib/db";
 import { DEPARTED_STATUSES } from "./entrants";
 import { readStageDrawSeed } from "./stages";
 import { stageHasStarted } from "./fixture-started-sql";
+import { grandFinalHasResult } from "@/server/engine-db/competition/reset-row";
+import { EngineError } from "@seazn/engine/core";
+import { isDriverError } from "@/server/api-v1/http";
+import { log } from "@/server/logger";
 
 export interface KnockoutWaitingEntrant {
   entrantId: string;
@@ -122,6 +128,37 @@ export async function listStartedKnockoutStageIds(auth: AuthCtx, divisionId: str
     const stages = await tx<{ id: string }[]>`select id from stages where division_id = ${divisionId} and kind = 'knockout' order by seq`;
     const out: string[] = [];
     for (const s of stages) if (await stageHasStarted(tx, s.id)) out.push(s.id);
+    return out;
+  });
+}
+
+/** W6 app B T10 (X-DE-9; owner ruling 305(a)): the double eliminations of the division whose FIRST grand final has a result - any settled state of it (played,
+ *  a walkover, joint winners, the vacant title, the stage complete). The stage card's Grand final control is read-only on exactly these, because this IS the
+ *  predicate `PATCH /stages/{id} { bracketReset }` refuses on (`grandFinalHasResult`): the card cannot offer a flip the server would answer RESET_SETTING_LOCKED,
+ *  and cannot lock one it would accept. A guess made on the page from the lines it holds would miss a vacant title and a joint ruling.
+ *
+ *  A stage whose stored rows cannot be rebuilt into a bracket (the read throws: CONFIG_INVALID, an outcome kind the engine does not know) must not turn the
+ *  organiser's fixtures tab into a 500, so it is left UNLOCKED - the PATCH reads the same rows and refuses on its own account - and the fault is logged ONCE for
+ *  the call, naming every stage. A database or socket error (`isDriverError`: a Postgres refusal, CONNECTION_CLOSED, ECONNREFUSED) is not that: it is
+ *  rethrown (the transaction is already lost). */
+export async function listResetLockedStageIds(auth: AuthCtx, divisionId: string): Promise<string[]> {
+  return withTenant(auth.orgId, async (tx) => {
+    const stages = await tx<{ id: string }[]>`select id from stages where division_id = ${divisionId} and kind = 'double_elim' order by seq`;
+    const out: string[] = [];
+    const unreadable: { stageId: string; err: unknown }[] = [];
+    for (const s of stages) {
+      try {
+        if (await grandFinalHasResult(tx, s.id)) out.push(s.id);
+      } catch (err) {
+        // Only the STAGE's own fault is swallowed. An EngineError carries a string `code` too, so it is told apart first; anything else that the
+        // driver or the socket raised (a Postgres refusal, CONNECTION_CLOSED, ECONNREFUSED) means the transaction is lost.
+        if (!(err instanceof EngineError) && err instanceof Error && isDriverError(err)) throw err;
+        unreadable.push({ stageId: s.id, err });
+      }
+    }
+    if (unreadable.length > 0) {
+      log.warn({ divisionId, stageIds: unreadable.map((u) => u.stageId), err: unreadable[0]!.err }, "reset-lock: a double elimination's rows cannot be read; its Grand final control stays editable and the PATCH decides");
+    }
     return out;
   });
 }

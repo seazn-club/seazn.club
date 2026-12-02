@@ -5,6 +5,7 @@
 // (shared engine geometry, same as the console panel and the PDF poster);
 // double-elim / stepladder / irregular shapes keep the column fallback.
 import Link from "next/link";
+import { ScrollHintX } from "@/components/ui/scroll-hint-x";
 import type { PublicFixture } from "@/server/public-site/data";
 import type { SlotLabelLookup } from "@/lib/slot-label";
 import type { PublicRoundNamer } from "@/server/public-site/feeder-slot-label";
@@ -32,6 +33,7 @@ import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { bracketSeatFallbackKey, isSettledBye } from "@/lib/bracket-bye-seat";
 import { finalTitleTag } from "@/lib/final-title-tag";
 import { isStoredVoidLine } from "@/lib/bye-line";
+import { resetDrawing } from "@/lib/reset-row";
 
 interface Props {
   kind: "knockout" | "double_elim" | "stepladder" | "page_playoff";
@@ -474,7 +476,11 @@ function DoubleElim({
   const wbTop = LABEL_H + ROUND_LABEL_H;
   const lbTop = wbTop + wbH + LANE_GAP + (lbH > 0 ? LABEL_H + ROUND_LABEL_H : 0);
   const gfX = Math.max(layout.k, layout.lbCols) * COL_W;
-  const totalW = gfX + COL_W * (layout.resetId !== undefined ? 2 : 1);
+  // W6 app PR B Task 11 (R24 pick 4): the reset nobody owes is REMOVED, column and all - the tree is as wide as a reset-less bracket's, so no blank scroll width is left at its
+  // right (the card itself was already left out below, as a stored void line). Before GF1 settles it is an "If needed" card (below).
+  const resetFixture = layout.resetId === undefined ? undefined : byId.get(layout.resetId);
+  const resetOmitted = resetFixture !== undefined && resetDrawing(resetFixture) === "omit";
+  const totalW = gfX + COL_W * (layout.resetId !== undefined && !resetOmitted ? 2 : 1);
   const totalH = lbTop + lbH;
   const wbY = (col: number, row: number) => wbTop + rowCenter(col, row) * SLOT_H;
   const lbY = (col: number, row: number) => lbTop + rowCenter(lbRowUnit(col), row) * SLOT_H;
@@ -512,7 +518,8 @@ function DoubleElim({
   };
 
   return (
-    <div className="overflow-x-auto bracket-bleed" data-bracket="double-elim">
+    // A2 (T87): the tree is wider than the page's column at 1280 and below (its reset column is the last one), so the scroller says it scrolls - the edge with more behind it fades - and a keyboard reaches it and a reader hears its name.
+    <ScrollHintX label={lookup("bracket.title")} className="overflow-x-auto bracket-bleed" data-bracket="double-elim">
       <div className="relative" style={{ width: totalW, height: totalH }}>
         <span className={`absolute ${laneLabel}`} style={{ left: 0, top: 0 }}>
           {lookup("bracket.winners")}
@@ -574,6 +581,21 @@ function DoubleElim({
                 ? lbY(node.col, node.row) - NODE_H / 2
                 : gfY - NODE_H / 2;
           const left = node.lane === "GF" ? gfX + node.col * COL_W : node.col * COL_W;
+          // W6 app PR B Task 11 (R24 pick 4, RB6-G8): before GF1 settles the reset is a dashed "If needed" card - no names, no promise of a match. It is deliberately not a link:
+          // the match page behind it exists, but it reads the same word (plus any time or court the organiser set) and names nobody, so a spectator gains nothing from the click.
+          if (resetDrawing(f) === "if_needed") {
+            return (
+              <div key={node.fixtureId} data-lane={node.lane} className="absolute" style={{ left, top, width: NODE_W }}>
+                <p className={`mb-1 ${laneLabel}`}>{lookup("bracket.reset")}</p>
+                <div
+                  data-testid="bracket-reset-if-needed"
+                  className="flex items-center justify-center rounded-lg border border-dashed border-zinc-300 px-2.5 py-6 text-sm italic text-ink-muted"
+                >
+                  {lookup("fixture.status.ifNeeded")}
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={node.fixtureId} data-lane={node.lane} className="absolute" style={{ left, top, width: NODE_W }}>
               {node.lane === "GF" && (
@@ -584,7 +606,7 @@ function DoubleElim({
           );
         })}
       </div>
-    </div>
+    </ScrollHintX>
   );
 }
 

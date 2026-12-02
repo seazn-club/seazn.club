@@ -697,6 +697,20 @@ export async function appendEventInTx(
   // W2a finding 1: a settle lives beside module state (outcomeOf).
   const outcome = outcomeOf(sportModule, folded);
   const active = resolveVoids(stream);
+  // The status this write leaves the fixture in, by the one rule every reader shares (`nextStatus`). Computed here, before anything is written, for the guard below.
+  const status = nextStatus(candidate.type, outcome, active, stageKind);
+
+  // App PR B Task 7 (X-DE-12, owner ruling 298): a double elimination's grand-final reset the losers-lane finalist EARNED has to be decided - "without a result"
+  // is what is refused. So the guard asks the RESULTING state, after the fold: an abandon that decided nobody leaves the fixture `abandoned` and is refused; an
+  // abandon the division's policy turns into a win ("Result stands", a cricket DLS result) leaves it decided and is a result like any other (fix round 1, I1).
+  // Every door that can settle a fixture without a result writes through THIS funnel (the console and the pad's Abandon, API v1's events and import routes, the
+  // organiser's online No result, the cascade's expunge: reset-doors.md; `ledger-single-writer-scan.test.ts` pins that no other file inserts into the ledger),
+  // so the one guard sits here and each door gets it without a copy. The answer is the stage's STORED reset row (`readResetForm`), and the import is dynamic like
+  // `settleReset` below (the entrants -> stages -> append-event cycle).
+  if (candidate.type === "core.abandon" && status === "abandoned") {
+    const { assertResetNotOwed } = await import("./competition/reset-row");
+    await assertResetNotOwed(tx, fixtureId);
+  }
 
   // W2a (spec §5.4.3, ruling 79). In a bracket: a GENERIC draw is refused — generic has no decider, so the scorer
   // enters the winner (GN-KO-1); every other level result is ACCEPTED and held as needs_decision (X-BR-2), closed
@@ -774,7 +788,6 @@ export async function appendEventInTx(
       summary = excluded.summary, updated_at = now()
   `;
 
-  const status = nextStatus(candidate.type, outcome, active, stageKind);
   // Fire once, on the transition from no-result to a decided result. F9
   // (R3.5 review) — this used to be the trigger for a "fixture decided"
   // `log.info` call right here, before the fixtures update, the pg_notify,
@@ -803,6 +816,17 @@ export async function appendEventInTx(
         outcome = ${outcome === null ? null : tx.json(outcome as never)}
       where id = ${fixtureId}
     `;
+  }
+
+  // W6 (X-DE-11, ruling 293): a write that took back or changed a STORED decision of a double elimination may have moved the grand final's
+  // settled state - whether the reset row is owed, void or "if needed" again. Settled here, AFTER the release above gave its seats back and
+  // after this row holds its new outcome, in the same transaction (a first decision is settled by the resolver pass `onDecided` runs). A write
+  // with no stored decision before it pays nothing: not one query. Imported where used, as the entrants edge in fed-seats is - this file sits
+  // on a cycle (entrants -> stages -> ... -> here).
+  if (stageKind === "double_elim" && fixture.outcome !== null) {
+    const { settleReset } = await import("./competition/reset-row");
+    const reset = await settleReset(tx, fixture.stage_id);
+    if (reset.changed && reset.resetFixtureId !== null && !released.includes(reset.resetFixtureId)) released.push(reset.resetFixtureId);
   }
 
   // Delivered to LISTEN'ers on commit (Postgres queues NOTIFY until commit) —

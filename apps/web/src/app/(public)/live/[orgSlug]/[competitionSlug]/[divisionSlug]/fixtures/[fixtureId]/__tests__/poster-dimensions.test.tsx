@@ -122,6 +122,45 @@ describe("the poster and the OG card decode to the sizes the route contracts pro
   });
 });
 
+// W6 app PR B, Task 16 fix wave A2 (T72 / I1b, surface 5): the card of a grand-final reset nobody owes yet is ONE dashed tile with the word. The model test sees the tree; only
+// the real satori can say it accepts it, so the card is rendered for real at both sizes. A differential pair: the owed form of the same fixture (no marker) is a different picture.
+describe("an 'if needed' grand-final reset renders to a real card at both sizes, and is not the picture of an ordinary match", () => {
+  const slotData = (marked: boolean) => {
+    const d = fixtureData();
+    d.matchCentre.header = {
+      ...d.matchCentre.header,
+      status: "scheduled",
+      sides: [side("Winner of Grand final", "WGF"), side("Loser of Grand final", "LGF")],
+      scoreLines: [null, null] as never,
+      subLines: [null, null] as never,
+      metaLine: "",
+      ...(marked ? { ifNeeded: true } : {}),
+    } as never;
+    return d;
+  };
+
+  it("poster.png and the OG card both decode at their sizes, and the marked card differs from the unmarked one", async () => {
+    const sizes: Record<string, [number, number]> = { poster: [1080, 1350], og: [1200, 630] };
+    const out: Record<string, Buffer> = {};
+    for (const marked of [true, false]) {
+      vi.mocked(getPublicFixture).mockImplementation(async () => slotData(marked) as never);
+      const poster = await posterGet(new Request("https://seazn.club/poster.png"), { params });
+      expect(poster.status, `poster marked=${marked}`).toBe(200);
+      out[`poster-${marked}`] = await pngBytes(poster);
+      out[`og-${marked}`] = await pngBytes((await OgImage({ params })) as Response);
+    }
+    for (const [name, bytes] of Object.entries(out)) {
+      const meta = await sharp(bytes).metadata();
+      const [w, h] = sizes[name.startsWith("poster") ? "poster" : "og"]!;
+      expect([meta.width, meta.height], name).toEqual([w, h]);
+      expect(bytes.byteLength, `${name}: a real picture`).toBeGreaterThan(5_000);
+    }
+    expect(Object.keys(out).length, "anti-vacuity: four renders").toBe(4);
+    expect(out["poster-true"]!.equals(out["poster-false"]!), "the poster of the marked reset is not the poster of an ordinary match").toBe(false);
+    expect(out["og-true"]!.equals(out["og-false"]!), "nor is the OG card").toBe(false);
+  });
+});
+
 describe("a private competition's poster 404s like its page — the OG card degrades instead", () => {
   it("poster.png: an unresolvable fixture is a 404, not a picture of nothing", async () => {
     vi.mocked(getPublicFixture).mockImplementation(async () => null as never);

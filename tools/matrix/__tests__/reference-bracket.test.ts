@@ -3,25 +3,34 @@
 // BG-KO-1, CA-KO-1); the products are hand-built or a fake made wrong on purpose. Needs the reference lane merged
 // into this one (the family's exports): red until then.
 import { StageKind } from "@seazn/engine/core";
-import { FORFEIT_REASONS as REFERENCE_FORFEIT_REASONS, LEVEL_KINDS, NoReferenceFamily, type LevelKind, type PlayResult } from "@seazn/reference";
+import { FORFEIT_REASONS as REFERENCE_FORFEIT_REASONS, LEVEL_KINDS, NoReferenceFamily, doubleElimFeeds, loserDropsRB6, type LevelKind, type PlayResult } from "@seazn/reference";
+import { completeBracketStage, type BracketFixture } from "@seazn/engine/competition";
 import { describe, expect, it } from "vitest";
 import { SPORT_KEYS } from "../lib/catalogue.ts";
 import { evaluateInvariants } from "../lib/invariants.ts";
-import type { ObservedFixture, ObservedOutcome, ObservedRun } from "../lib/observed.ts";
+import { SEATING_STATUSES, type ObservedFixture, type ObservedOutcome, type ObservedPlace, type ObservedRun, type ObservedStage, type ObservedTitle } from "../lib/observed.ts";
+import { FIXTURE_STATUSES } from "../../../apps/web/src/lib/fixture-status.ts";
+import { engineFixtureStatus } from "../../../apps/web/src/lib/fixture-engine-status.ts";
 import { Recorder, decideFixture, setUpDivision } from "../lib/scenarios/common.ts";
 import { referenceBracketFinish } from "../lib/scenarios/assertions.ts";
 import { SCENARIOS } from "../lib/scenarios/index.ts";
 import type { CaseSpec } from "../lib/scenarios/types.ts";
-import { ForfeitPlayUnread, LevelKindUnread, SanctionEndUnjudged, bracketCaseOf, forfeitPlayOf, judgeDrive, levelKindOf, loserSeatOf, nextLineOf, oracleMethod, type BracketDrive } from "../lib/reference-bracket.ts";
+import { ForfeitPlayUnread, LevelKindUnread, SanctionEndUnjudged, bracketCaseOf, doubleElimPlacesCheck, forfeitPlayOf, judgeDrive, levelKindOf, loserSeatOf, nextLineOf, oracleMethod, type BracketDrive } from "../lib/reference-bracket.ts";
+import { BRACKET_OF } from "../lib/scenarios/terminal-finals.ts";
 import { decidersOffRulesFor, drawsAllowed, resolveSportCfg, sportModule, stageCfg } from "../lib/sport-cfg.ts";
 import { generateStream, levelReachable } from "../lib/streams/index.ts";
-import { RefusedCall, type FixtureRow } from "../lib/driver/types.ts";
+import { RefusedCall, type FixtureRow, type OrganiserDriver } from "../lib/driver/types.ts";
 import { generateDoubleElim, generatePagePlayoff, generateSingleElim, generateStepladder } from "@seazn/engine/scheduling";
 import { endingReasonOf } from "../lib/streams/sanction.ts";
 import { GeneratorUnsupported, OutcomeUnreachable, type RequestedOutcome } from "../lib/streams/types.ts";
 import { w2bCells } from "../lib/w2b-cells.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FakeKnockoutDriver } from "./fake-driver.ts";
+
+const MATRIX_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The level kind a hand-built drive plays when a test does not say: its request's own, a drawn game for a `level`
  *  request, a tie-break and a settle (a chess game and football both END level as a draw). The cases that depend on
@@ -772,5 +781,506 @@ describe("LIFECYCLE on the knockout fake — the oracle agrees with every sport'
     const check = checks.find((c) => c.id === "life-reference-bracket-finish")!;
     expect(check.verdict).toBe("fail");
     expect(check.evidence.join("\n")).toMatch(/status: oracle decided, product abandoned/);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// W6 app PR B Task 12 (design 6.4 "The seam it replaces", 6.6 T6-b / T6-h; calls 23): a double elimination is judged against the
+// REFERENCE (@seazn/reference: doubleElimFeeds, placesRB6), never against the engine's own generator. Before this, loserSeatOf took
+// its expectation from BRACKET_OF.double_elim = generateDoubleElim, so a wrong drop order agreed with itself.
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+describe("T6-h: a double elimination's loser seat is read from the reference's feeds (RB6-X1 to X3), never from the engine's generator", () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
+  const rowsOf = (gen: { fixtures: readonly { id: string; home?: string; away?: string }[] }, over: Record<string, Partial<FixtureRow>> = {}): FixtureRow[] =>
+    gen.fixtures.map((g, i) => ({ id: `row-${g.id}`, stage_id: "s", pool_id: null, round_no: 1, fixture_no: i + 1, home_entrant_id: g.home ?? null, away_entrant_id: g.away ?? null, status: "scheduled", outcome: null, ext_key: g.id, ...over[g.id] }));
+  const rowOf = (rows: readonly FixtureRow[], extKey: string): FixtureRow => rows.find((r) => r.ext_key === extKey)!;
+  /** The engine's double elimination with its drop rounds wired STRAIGHT (WB round r game i drops into LB game i): wrong from 8 entrants,
+   *  where RB6-X2 reverses WB round 2's drops (c = 0). Built here from the generator's own rows, so only the edges differ. */
+  const straightGen = (field: readonly string[], cfg: Record<string, unknown>) => {
+    const g = generateDoubleElim({ entrants: field, ...(cfg.bracketReset === true ? { bracketReset: true } : {}) });
+    return {
+      rounds: g.rounds,
+      fixtures: g.fixtures.map((f) => {
+        const m = /^lb-r(\d+)-i(\d+)$/.exec(f.id);
+        if (m === null || Number(m[1]) % 2 === 0) return f;
+        return { ...f, awayFrom: { fixtureId: `wb-r${(Number(m[1]) - 1) / 2 + 1}-i${m[2]}`, side: "loser" as const } };
+      }),
+    };
+  };
+  const STRAIGHT = { double_elim: straightGen } as unknown as typeof BRACKET_OF;
+  /** The product's key of a rulebook line: WB 2.1 is wb-r1-i0, LB 2.2 is lb-r1-i1 (the engine's ids, which the product stores as ext_key). */
+  const keyOf = (label: string): string => {
+    const m = /^([WL]B) (\d+)\.(\d+)$/.exec(label)!;
+    return `${m[1]!.toLowerCase()}-r${Number(m[2]) - 1}-i${Number(m[3]) - 1}`;
+  };
+  /** Where the REFERENCE says each winners'-bracket loser is seated: ext_key of the WB game -> ext_key of the LB line (doubleElimFeeds). */
+  const referenceDrops = (frame: number): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const l of doubleElimFeeds(frame)) for (const f of [l.home, l.away]) if (f.side === "loser") out.set(keyOf(f.line), keyOf(l.line));
+    return out;
+  };
+
+  it("T6-h a wrong drop order is a red by name: WB 2.1's loser belongs in LB 2.2 (RB6-X2, c = 0 reversed), and straight rows seat it in LB 2.1", () => {
+    const wb21 = "wb-r1-i0";
+    const seatedStraight = { [wb21]: { home_entrant_id: "e1", away_entrant_id: "e4" }, "lb-r1-i0": { away_entrant_id: "e4" } };
+    const wrong = rowsOf(straightGen(ids(8), {}), seatedStraight);
+    // differential: today the check agrees with whatever generateDoubleElim returns - handed the straight layout, it expects LB 2.1 and passes
+    const seat = loserSeatOf("double_elim", {}, rowOf(wrong, wb21), wrong, STRAIGHT);
+    expect(seat).toEqual({ line: "seat", target: "lb-r1-i1", slot: "either", seated: null, elsewhere: ["lb-r1-i0"] });
+    const d = drive({ stageKind: "double_elim", home: "e1", away: "e4", asked: { kind: "win", winner: "home" }, status: "decided", outcome: win("e1"), loser: seat });
+    const j = judgeDrive(d);
+    expect(j).toMatchObject({ judged: true, ok: false });
+    expect(j.judged ? j.note : "").toMatch(/loser: oracle seats away \(e4\) in LB 2\.2, product seated nobody \(it sits in LB 2\.1\)/);
+    // the crossed rows (the engine's own, which agree with the rulebook) pass
+    const right = rowsOf(generateDoubleElim({ entrants: ids(8) }), { [wb21]: { home_entrant_id: "e1", away_entrant_id: "e4" }, "lb-r1-i1": { away_entrant_id: "e4" } });
+    const ok = loserSeatOf("double_elim", {}, rowOf(right, wb21), right, STRAIGHT);
+    expect(ok).toEqual({ line: "seat", target: "lb-r1-i1", slot: "either", seated: "e4" });
+    expect(judgeDrive({ ...d, loser: ok })).toMatchObject({ judged: true, ok: true, loserNotJudged: null });
+  });
+
+  it("T6-h the reference's drop is the verdict at 4, 8, 16 and 32: every WB loser line is judged (count from doubleElimFeeds), straight rows red exactly where the maps differ, crossed rows never", () => {
+    let judged = 0;
+    let expectedLines = 0;
+    const redsAt = new Map<number, string[]>();
+    const dropsAt = new Map<number, Map<string, string>>();
+    for (const frame of [4, 8, 16, 32]) {
+      const drops = referenceDrops(frame);
+      dropsAt.set(frame, drops);
+      expectedLines += doubleElimFeeds(frame).flatMap((l) => [l.home, l.away]).filter((f) => f.side === "loser").length;
+      for (const [label, gen] of [["crossed", generateDoubleElim({ entrants: ids(frame) })], ["straight", straightGen(ids(frame), {})]] as const) {
+        const over: Record<string, Partial<FixtureRow>> = {};
+        // seat each WB loser where the PRODUCT (this layout) put it: the layout's own loser edge
+        for (const g of gen.fixtures) for (const [slot, ref] of [["home_entrant_id", g.homeFrom], ["away_entrant_id", g.awayFrom]] as const) {
+          if (ref?.side === "loser") over[g.id] = { ...over[g.id], [slot]: `loser-of-${ref.fixtureId}` };
+        }
+        const rows = rowsOf(gen, over);
+        for (const [wb, lb] of drops) {
+          const row = rowOf(rows, wb);
+          const winner = `winner-of-${wb}`;
+          const loser = `loser-of-${wb}`;
+          const seat = loserSeatOf("double_elim", {}, { ...row, home_entrant_id: winner, away_entrant_id: loser }, rows, STRAIGHT);
+          expect(seat, `${label} ${wb}`).toMatchObject({ line: "seat", target: lb });
+          const j = judgeDrive(drive({ stageKind: "double_elim", home: winner, away: loser, asked: { kind: "win", winner: "home" }, status: "decided", outcome: win(winner), loser: seat }));
+          judged++;
+          if (label === "crossed") expect(j, `crossed ${wb}`).toMatchObject({ judged: true, ok: true });
+          else if (j.judged && !j.ok) redsAt.set(frame, [...(redsAt.get(frame) ?? []), wb]);
+        }
+      }
+    }
+    expect(judged).toBe(2 * expectedLines);
+    expect(expectedLines).toBe(3 + 7 + 15 + 31); // frame - 1 WB losers drop, at every frame
+    // straight drops are right at 4 (WB 2.1 is the only WB 2 game) and wrong from 8: RB6-X2's reversal at WB round 2
+    expect(redsAt.get(4) ?? []).toEqual([]);
+    expect([...(redsAt.get(8) ?? [])].sort()).toEqual(["wb-r1-i0", "wb-r1-i1"]);
+    expect([...(redsAt.get(16) ?? [])].sort()).toEqual(["wb-r1-i0", "wb-r1-i1", "wb-r1-i2", "wb-r1-i3"]);
+    // the exact red set at EVERY frame, derived from the reference's own drops: a straight edge sends WB round 1's game i into LB 1.(i/2) and every later
+    // WB round R's game i into LB game i of round 2R-1 (the identity drop); the rows red exactly where the reference's line is another one
+    const straightKey = (wb: string): string => {
+      const m = /^wb-r(\d+)-i(\d+)$/.exec(wb)!;
+      const r = Number(m[1]);
+      const i = Number(m[2]);
+      return r === 0 ? `lb-r0-i${i >> 1}` : `lb-r${2 * r - 1}-i${i}`;
+    };
+    for (const frame of [4, 8, 16, 32]) {
+      const differs = [...dropsAt.get(frame)!].filter(([wb, lb]) => straightKey(wb) !== lb).map(([wb]) => wb).sort();
+      expect([...(redsAt.get(frame) ?? [])].sort(), `frame ${frame}`).toEqual(differs);
+    }
+    expect((redsAt.get(32) ?? []).length).toBeGreaterThanOrEqual(8); // at least WB round 2's eight games
+    expect([...(redsAt.get(32) ?? [])].filter((k) => /^wb-r1-i\d+$/.test(k)).sort()).toEqual(Array.from({ length: 8 }, (_, i) => `wb-r1-i${i}`));
+  });
+
+  it("T6-h a loser line that took the WINNER as well is a red: both of the match's entrants on the loser line reads as 'seated e4 and e1', even when the loser is seated first", () => {
+    // e4 (home) loses to e1 (away): the loser line holds both. seated is the first of the pair on the line (the loser, here), alsoSeated the other.
+    const rows = rowsOf(generateDoubleElim({ entrants: ids(8) }), { "wb-r1-i0": { home_entrant_id: "e4", away_entrant_id: "e1" }, "lb-r1-i1": { home_entrant_id: "e4", away_entrant_id: "e1" } });
+    const seat = loserSeatOf("double_elim", {}, rowOf(rows, "wb-r1-i0"), rows);
+    expect(seat).toEqual({ line: "seat", target: "lb-r1-i1", slot: "either", seated: "e4", alsoSeated: "e1" });
+    const j = judgeDrive(drive({ stageKind: "double_elim", home: "e4", away: "e1", asked: { kind: "win", winner: "away" }, status: "decided", outcome: win("e1"), loser: seat }));
+    expect(j).toMatchObject({ judged: true, ok: false });
+    expect(j.judged ? j.note : "").toMatch(/loser: oracle seats home \(e4\) in LB 2\.2, product seated e4 and e1/);
+    // the same line holding the loser alone passes
+    const alone = loserSeatOf("double_elim", {}, rowOf(rows, "wb-r1-i0"), rows.map((r) => (r.ext_key === "lb-r1-i1" ? { ...r, away_entrant_id: null } : r)));
+    expect(alone).toEqual({ line: "seat", target: "lb-r1-i1", slot: "either", seated: "e4" });
+    expect(judgeDrive(drive({ stageKind: "double_elim", home: "e4", away: "e1", asked: { kind: "win", winner: "away" }, status: "decided", outcome: win("e1"), loser: alone }))).toMatchObject({ judged: true, ok: true });
+  });
+
+  it("T6-h the other three kinds still read their own layout (the generators table), a double elim never does; kinds asserted = 3", () => {
+    let kinds = 0;
+    const page = rowsOf(generatePagePlayoff({ entrants: ids(4) }));
+    expect(loserSeatOf("page_playoff", {}, rowOf(page, "pp-q1"), page)).toEqual({ line: "seat", target: "pp-q2", slot: "home", seated: null });
+    kinds++;
+    const third = rowsOf(generateSingleElim({ entrants: ids(4), thirdPlace: true }));
+    const thirdKey = third.find((r) => r.ext_key!.endsWith("-3p"))!.ext_key!;
+    const semis = third.filter((r) => loserSeatOf("knockout", { thirdPlace: true }, r, third).line === "seat");
+    expect(semis).toHaveLength(2);
+    for (const s of semis) expect(loserSeatOf("knockout", { thirdPlace: true }, s, third)).toMatchObject({ line: "seat", target: thirdKey });
+    kinds++;
+    const step = rowsOf(generateStepladder({ entrants: ids(4) }));
+    expect(step.map((r) => loserSeatOf("stepladder", {}, r, step).line)).toEqual(["none", "none", "none"]);
+    kinds++;
+    expect(kinds).toBe(3);
+    // each of the three still asks the table it is handed (an injected layout moves it), a double elim ignores that table
+    const moved = { page_playoff: () => ({ rounds: 3, fixtures: [
+      { id: "pp-q1", round: 0, home: "e1", away: "e2" }, { id: "pp-elim", round: 0, home: "e3", away: "e4" },
+      { id: "pp-q2", round: 1, homeFrom: { fixtureId: "pp-elim", side: "winner" as const }, awayFrom: { fixtureId: "pp-q1", side: "loser" as const } },
+      { id: "pp-final", round: 2, isFinal: true },
+    ] }) } as unknown as typeof BRACKET_OF;
+    expect(loserSeatOf("page_playoff", {}, rowOf(page, "pp-q1"), page, moved)).toMatchObject({ line: "seat", slot: "away" });
+    const de = rowsOf(generateDoubleElim({ entrants: ids(8) }), { "wb-r1-i0": { home_entrant_id: "e1", away_entrant_id: "e4" } });
+    expect(loserSeatOf("double_elim", {}, rowOf(de, "wb-r1-i0"), de, STRAIGHT)).toMatchObject({ target: "lb-r1-i1" });
+  });
+
+  it("T6-h unresolved, by name, never guessed: a double elim's stored rows that are not the reference's stage; no ext_key; n = 2 reads RB6-E3 (the WB loser plays GF1)", () => {
+    const rows = rowsOf(generateDoubleElim({ entrants: ids(8) }));
+    expect(loserSeatOf("double_elim", {}, rowOf(rows, "wb-r0-i0"), rows.filter((r) => r.ext_key !== "lb-r1-i1"))).toEqual({ line: "unresolved", why: expect.stringMatching(/is not the stage the product stored/) });
+    expect(loserSeatOf("double_elim", {}, { ...rowOf(rows, "wb-r0-i0"), ext_key: undefined }, rows)).toEqual({ line: "unresolved", why: expect.stringMatching(/carries no ext_key/) });
+    const two = rowsOf(generateDoubleElim({ entrants: ids(2) }), { "wb-r0-i0": { home_entrant_id: "e1", away_entrant_id: "e2" }, gf: { away_entrant_id: "e2" } });
+    expect(loserSeatOf("double_elim", {}, rowOf(two, "wb-r0-i0"), two)).toEqual({ line: "seat", target: "gf", slot: "either", seated: "e2" });
+    // a stage's other lines wire no loser: the LB's and the grand finals'
+    expect(loserSeatOf("double_elim", {}, rowOf(rows, "lb-r0-i0"), rows)).toEqual({ line: "none" });
+    expect(loserSeatOf("double_elim", {}, rowOf(rows, "gf"), rows)).toEqual({ line: "none" });
+  });
+});
+
+describe("T6-b: the reference comparison checks the full order of places for double_elim (RB6-R9), against placesRB6 over the exits read off the fixtures", () => {
+  const field = (n: number) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
+  const num = (id: string) => Number(id.slice(1));
+  /** A forfeit the helper plays instead of a result: `by` is the side that forfeits, `reason` the product's (FORFEIT_REASONS). Whether the forfeiter
+   *  DROPS to the losers' bracket or is OUT is the reference's own declaration (loserDropsRB6), never typed here. */
+  interface Forfeit { readonly reason: "walkover" | "retired" | "disqualified" | "withdrew"; readonly by: "home" | "away" }
+  interface Played { readonly reset: boolean; readonly gf1?: "wb" | "lb"; readonly resetWinner?: "wb" | "lb"; readonly rounds?: "generator" | "lane"; readonly doubleWalkovers?: readonly string[]; readonly forfeits?: Readonly<Record<string, Forfeit>> }
+  interface Res { home: string | null; away: string | null; winner: string | null; loser: string | null; kind: "play" | "award" | "void" | "double_walkover"; forfeiter?: string; reason?: string; out?: boolean }
+  /** A finished n-entrant double elimination, played out over the ENGINE's layout (the favourite - the lower number - wins unless a setting says
+   *  otherwise): the observed fixtures, and the PRODUCT's places - the engine's own completeBracketStage over the same rows, the real producer. A bye
+   *  line is an award with no loser, a line with one dead seat is awarded through (RB6-B2), one with two is void, and a reset not owed is void. */
+  function playedOut(n: number, o: Played) {
+    const entrants = field(n);
+    const gen = generateDoubleElim({ entrants, ...(o.reset ? { bracketReset: true } : {}) });
+    const res = new Map<string, Res>();
+    const feed = (ref: { fixtureId: string; side: "winner" | "loser" } | undefined): string | null => {
+      if (ref === undefined) return null;
+      const r = res.get(ref.fixtureId);
+      return (ref.side === "winner" ? r?.winner : r?.loser) ?? null;
+    };
+    const dws = new Set(o.doubleWalkovers ?? []);
+    const forfeits = o.forfeits ?? {};
+    for (const g of gen.fixtures) {
+      const home = g.home ?? feed(g.homeFrom);
+      const away = g.away ?? feed(g.awayFrom);
+      const gf1 = res.get("gf");
+      let r: Res;
+      if (g.award !== undefined) r = { home, away: null, winner: g.award, loser: null, kind: "award" };
+      else if (g.id === "gf-reset" && !(gf1?.winner !== null && gf1?.winner === gf1?.away)) r = { home: null, away: null, winner: null, loser: null, kind: "void" };
+      else if (home === null && away === null) r = { home, away, winner: null, loser: null, kind: "void" };
+      else if (home === null || away === null) r = { home, away, winner: home ?? away, loser: null, kind: "award" };
+      else if (dws.has(g.id)) r = { home, away, winner: null, loser: null, kind: "double_walkover" };
+      else if (forfeits[g.id] !== undefined) {
+        const f = forfeits[g.id]!;
+        const forfeiter = f.by === "home" ? home : away;
+        const winner = f.by === "home" ? away : home;
+        // the reason alone takes an entrant out of the stage (withdrew, disqualified: the product marks the row walkedOver "loser"); a one-loss
+        // forfeit (walkover, retired) is a plain loss. In the winners' bracket a forfeiter who DROPS is seated on the loser edge and one who is OUT
+        // leaves it dead (the line is awarded through); the losers' bracket has no loser edge, a second loss is out whatever the reason.
+        const out = loserDropsRB6("double_elim", "WB", f.reason) === "out";
+        const drops = g.bracket !== "LB" && !out;
+        r = { home, away, winner, loser: drops ? forfeiter : null, kind: "award", forfeiter, reason: f.reason, out };
+      } else {
+        const homeWins = g.id === "gf" ? o.gf1 !== "lb" : g.id === "gf-reset" ? o.resetWinner !== "wb" : num(home) < num(away);
+        r = { home, away, winner: homeWins ? home : away, loser: homeWins ? away : home, kind: "play" };
+      }
+      res.set(g.id, r);
+    }
+    const laneRound = (g: (typeof gen.fixtures)[number]): number => (o.rounds !== "lane" ? g.round : g.bracket === "LB" ? Number(/^lb-r(\d+)/.exec(g.id)![1]) : g.id === "gf-reset" ? 1 : g.bracket === "GF" ? 0 : g.round);
+    /** The product's STORED status (fixtures.status): a played result is finalized, an award or a double walkover is forfeited (append-event.ts,
+     *  fed-seats.ts), a line the cascade voided is abandoned. The engine's words come only from engineFixtureStatus. */
+    const statusOf = (r: Res) => (r.kind === "play" ? "finalized" : r.kind === "void" ? "abandoned" : "forfeited");
+    const rows: BracketFixture[] = gen.fixtures.map((g) => {
+      const r = res.get(g.id)!;
+      return {
+        id: g.id, ...(g.bracket === undefined ? {} : { bracket: g.bracket }), round: laneRound(g), ...(g.isFinal === true ? { isFinal: true } : {}), ...(g.conditional === true ? { conditional: true } : {}),
+        status: engineFixtureStatus(statusOf(r)), ...(r.home === null ? {} : { home: r.home }), ...(r.away === null ? {} : { away: r.away }), ...(r.winner === null ? {} : { winner: r.winner }), ...(r.forfeiter !== undefined ? { loser: r.forfeiter } : r.loser === null ? {} : { loser: r.loser }),
+        ...(r.kind === "double_walkover" ? { walkedOver: "both" as const } : r.out === true ? { walkedOver: "loser" as const } : {}), ...(g.homeFrom === undefined ? {} : { homeFrom: g.homeFrom }), ...(g.awayFrom === undefined ? {} : { awayFrom: g.awayFrom }),
+      };
+    });
+    const done = completeBracketStage({ id: "s", kind: "double_elim", entrants }, rows);
+    if (done.title.kind !== "champion") throw new Error("playedOut: a champion title was expected");
+    const outcomeOf = (r: Res): ObservedOutcome | null =>
+      r.kind === "play" ? win(r.winner!) : r.kind === "award" ? { kind: "award", winner: r.winner!, loser: r.forfeiter ?? null, reason: r.reason ?? "bye" } : r.kind === "double_walkover" ? { kind: "double_walkover" } : null;
+    const fixtures: ObservedFixture[] = gen.fixtures.map((g) => {
+      const r = res.get(g.id)!;
+      return { id: `row-${g.id}`, stageId: "s", poolId: null, roundNo: laneRound(g) + 1, home: r.home, away: r.away, status: statusOf(r), outcome: outcomeOf(r), declared: null, extKey: g.id, ...(g.isFinal === true ? { isFinal: true } : {}) };
+    });
+    const places: ObservedPlace[] = done.finalRanks.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
+    const title: ObservedTitle = { kind: "champion", champion: done.title.champion };
+    const stage: ObservedStage = {
+      id: "s", seq: 1, kind: "double_elim", config: o.reset ? { bracketReset: true } : {}, field: entrants, fieldSource: "division", fixtures, standings: [], generates: [], pairRounds: [],
+      complete: { status: 200, code: null, completed: true, finalRanks: places.map((p) => p.entrantId), places, title },
+    };
+    return { stage, places, title, rows };
+  }
+  const withPlaces = (stage: ObservedStage, places: readonly ObservedPlace[]): ObservedStage => ({ ...stage, complete: { ...stage.complete!, places, finalRanks: places.map((p) => p.entrantId) } });
+  const ranksOf = (places: readonly ObservedPlace[]) => places.map((p) => p.rank).sort((a, b) => a - b);
+
+  it("T6-b a full field of 8: the product's places are the rulebook's [1,2,3,4,5,5,7,7] and pass; the strict order [1..8] is a mismatch by name; three at 4th (RB6-R10) passes", () => {
+    const { stage, places } = playedOut(8, { reset: false, gf1: "wb" });
+    // typed from the rulebook (RB6-R3: LB round 4 and 3 hold one loser each, round 2 two, round 1 two - the ranks shared per round)
+    expect(ranksOf(places)).toEqual([1, 2, 3, 4, 5, 5, 7, 7]);
+    expect(doubleElimPlacesCheck(stage)).toEqual({ checked: 8, mismatches: [], skipped: [] });
+    const strict = places.map((p, i) => ({ entrantId: p.entrantId, rank: i + 1 }));
+    const red = doubleElimPlacesCheck(withPlaces(stage, strict));
+    expect(red.checked).toBe(8);
+    expect(red.mismatches.map((m) => [m.expected, m.actual])).toEqual([[5, 6], [7, 8]]);
+    expect(red.mismatches[0]!.entrantId).toBe(places[5]!.entrantId);
+    expect(red.mismatches[0]!.why).toMatch(/is ranked 6th, the exit rounds place them 5th/);
+    // RB6-R10: a double walkover in LB 2.1 puts both out in LB round 2 with the loser of LB 2.2 - three at 4th, nobody 5th or 6th, 7= below
+    const walked = playedOut(8, { reset: false, gf1: "wb", doubleWalkovers: ["lb-r1-i0"] });
+    expect(ranksOf(walked.places)).toEqual([1, 2, 3, 4, 4, 4, 7, 7]);
+    expect(doubleElimPlacesCheck(walked.stage)).toEqual({ checked: 8, mismatches: [], skipped: [] });
+    expect(doubleElimPlacesCheck(withPlaces(walked.stage, walked.places.map((p, i) => ({ entrantId: p.entrantId, rank: i + 1 })))).mismatches).toHaveLength(3);
+  });
+
+  it("T6-b a place in the middle moved, or one entrant missing or repeated, is a mismatch naming the entrant; an extra entrant is not ranked by the stage", () => {
+    const { stage, places } = playedOut(8, { reset: false, gf1: "wb" });
+    const a = places[2]!;
+    const b = places[3]!;
+    const swapped = places.map((p) => (p === a ? { ...p, rank: b.rank } : p === b ? { ...p, rank: a.rank } : p));
+    const r = doubleElimPlacesCheck(withPlaces(stage, swapped));
+    expect(r.mismatches.map((m) => m.entrantId).sort()).toEqual([a.entrantId, b.entrantId].sort());
+    const missing = doubleElimPlacesCheck(withPlaces(stage, places.slice(0, 7)));
+    expect(missing.mismatches).toHaveLength(1);
+    expect(missing.mismatches[0]).toMatchObject({ entrantId: places[7]!.entrantId, actual: null, why: expect.stringMatching(/not ranked/) });
+    const twice = doubleElimPlacesCheck(withPlaces(stage, [...places, places[0]!]));
+    expect(twice.mismatches.some((m) => /ranked twice/.test(m.why))).toBe(true);
+    const wrongTitle = doubleElimPlacesCheck({ ...stage, complete: { ...stage.complete!, title: { kind: "champion", champion: places[1]!.entrantId } } });
+    expect(wrongTitle.mismatches.some((m) => /crowned/.test(m.why))).toBe(true);
+  });
+
+  it("T6-b zero ranked entrants is a failure, not a pass: an observation with no places, an empty list, or no completion at all", () => {
+    const { stage } = playedOut(8, { reset: false, gf1: "wb" });
+    const bare: ObservedStage = { ...stage, complete: null };
+    const noPlaces: ObservedStage = { ...stage, complete: { ...stage.complete!, places: null } };
+    const empty = withPlaces(stage, []);
+    let failures = 0;
+    for (const s of [bare, noPlaces, empty]) {
+      const r = doubleElimPlacesCheck(s);
+      expect(r.checked).toBe(0);
+      expect(r.mismatches).toHaveLength(1);
+      expect(r.mismatches[0]!.why).toMatch(/zero entrants ranked/);
+      failures++;
+    }
+    expect(failures).toBe(3);
+  });
+
+  it("T6-b sizes 2 to 16 with the reset off and on: 30 observations, every one passes against placesRB6, the top four are unique (RB6-R2), and the strict order reds wherever places are shared", () => {
+    let observations = 0;
+    let ranked = 0;
+    let sharedFields = 0;
+    for (let n = 2; n <= 16; n++) {
+      for (const reset of [false, true]) {
+        // a reset that is OWED and played on the odd fields, the WB champion's GF1 win on the even ones: both reset readings meet every size
+        const { stage, places } = playedOut(n, reset ? { reset, gf1: "lb", resetWinner: n % 2 === 0 ? "wb" : "lb" } : { reset, gf1: n % 2 === 0 ? "wb" : "lb" });
+        const label = `n=${n} reset ${reset ? "on" : "off"}`;
+        const r = doubleElimPlacesCheck(stage);
+        expect(r, label).toEqual({ checked: n, mismatches: [], skipped: [] });
+        const ranks = ranksOf(places);
+        expect(ranks.slice(0, Math.min(n, 4)), label).toEqual([1, 2, 3, 4].slice(0, Math.min(n, 4))); // RB6-R2: 1st to 4th are unique when played
+        if (n === 3) expect(ranks, label).toEqual([1, 2, 3]); // RB6-E4: nobody is 4th
+        observations++;
+        ranked += r.checked;
+        if (new Set(ranks).size < n) {
+          sharedFields++;
+          expect(doubleElimPlacesCheck(withPlaces(stage, places.map((p, i) => ({ entrantId: p.entrantId, rank: i + 1 })))).mismatches.length, `${label} strict`).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(observations).toBe(30);
+    expect(ranked).toBe(2 * (2 + 16) * 15 / 2); // every entrant of every field, twice (2 + ... + 16 = 135)
+    expect(sharedFields).toBeGreaterThan(0);
+  });
+
+  it("T6-b the rounds: places come out the same whether the engine rows carry the generator's rounds (LB = k + L) or the app's per-lane rounds (LB = L), and the check reads neither", () => {
+    let compared = 0;
+    for (const n of [4, 8, 11, 16]) {
+      for (const reset of [false, true]) {
+        // a double walkover at WB 2.1 (n >= 8): the exit it puts the pair out at is read off the line's KEY, so a check that read the round numbers
+        // instead would place the pair by the generator's round on one observation and the lane's on the other
+        const base = { reset, gf1: reset ? ("lb" as const) : ("wb" as const), resetWinner: "lb" as const, doubleWalkovers: n >= 8 ? ["wb-r1-i0"] : [] };
+        const generator = playedOut(n, { ...base, rounds: "generator" });
+        const lane = playedOut(n, { ...base, rounds: "lane" });
+        const label = `n=${n} reset ${reset ? "on" : "off"}`;
+        // the two observations differ in every round they carry ...
+        expect(generator.stage.fixtures.map((f) => f.roundNo), label).not.toEqual(lane.stage.fixtures.map((f) => f.roundNo));
+        expect(generator.rows.map((r) => r.round), label).not.toEqual(lane.rows.map((r) => r.round));
+        // ... and the places are the same, as is the check's verdict
+        expect([...generator.places].sort((a, b) => a.entrantId.localeCompare(b.entrantId)), label).toEqual([...lane.places].sort((a, b) => a.entrantId.localeCompare(b.entrantId)));
+        expect(doubleElimPlacesCheck(generator.stage), label).toEqual(doubleElimPlacesCheck(lane.stage));
+        expect(doubleElimPlacesCheck(lane.stage), label).toMatchObject({ checked: n, mismatches: [] });
+        compared++;
+      }
+    }
+    expect(compared).toBe(8);
+  });
+
+  it("T6-b a vacant title (both finalists walked over) is two 2nds and nobody 1st (RB6-R8), and joint winners are two 1sts; the title kinds are read from the completion", () => {
+    const { stage } = playedOut(2, { reset: false, gf1: "wb" });
+    const gf = (s: ObservedStage) => s.fixtures.find((f) => f.extKey === "gf")!;
+    const vacant: ObservedStage = { ...stage, fixtures: stage.fixtures.map((f) => (f === gf(stage) ? { ...f, status: "forfeited", outcome: { kind: "double_walkover" } } : f)), complete: { ...stage.complete!, title: { kind: "vacant", finalists: ["e1", "e2"] }, places: [{ entrantId: "e1", rank: 2 }, { entrantId: "e2", rank: 2 }] } };
+    expect(doubleElimPlacesCheck(vacant)).toEqual({ checked: 2, mismatches: [], skipped: [] });
+    // the strict reading (a 1st and a 2nd) is wrong on both: nobody is 1st when both finalists walked over
+    expect(doubleElimPlacesCheck(withPlaces(vacant, [{ entrantId: "e1", rank: 1 }, { entrantId: "e2", rank: 1 }])).mismatches).toHaveLength(2);
+    expect(doubleElimPlacesCheck(withPlaces(vacant, [{ entrantId: "e1", rank: 1 }, { entrantId: "e2", rank: 2 }])).mismatches).toHaveLength(1);
+    const joint: ObservedStage = { ...stage, complete: { ...stage.complete!, title: { kind: "joint", winners: ["e1", "e2"] }, places: [{ entrantId: "e1", rank: 1 }, { entrantId: "e2", rank: 1 }] } };
+    expect(doubleElimPlacesCheck(joint)).toEqual({ checked: 2, mismatches: [], skipped: [] });
+    expect(doubleElimPlacesCheck(withPlaces(joint, [{ entrantId: "e1", rank: 1 }, { entrantId: "e2", rank: 2 }])).mismatches).toHaveLength(1);
+  });
+
+  it("T6-b the check is wired where the loser seat is: life-reference-bracket-finish counts the places of a completed double_elim, reds on the strict order, and names a completion that served none", () => {
+    const { stage, places } = playedOut(8, { reset: false, gf1: "wb" });
+    const run = (s: ObservedStage): ObservedRun => ({ caseId: "c", facts: [], withdrawal: null, configEdit: null, stages: [s] });
+    const ok = referenceBracketFinish(new Recorder(), run(stage));
+    expect(ok).toMatchObject({ verdict: "pass", checked: 1 });
+    expect(ok.reason).toMatch(/8 entrant\(s\) ranked/);
+    const red = referenceBracketFinish(new Recorder(), run(withPlaces(stage, places.map((p, i) => ({ entrantId: p.entrantId, rank: i + 1 })))));
+    expect(red.verdict).toBe("fail");
+    expect(red.evidence.join("\n")).toMatch(/\(double_elim\) places: 8 entrant\(s\) ranked, 2 mismatch\(es\)/);
+    // a completion that served no places (a fake, a model) is named in the reason, not judged and not silently skipped
+    const unserved: ObservedStage = { ...stage, id: "s2", seq: 2, complete: { ...stage.complete!, places: null } };
+    const mixed = referenceBracketFinish(new Recorder(), { ...run(stage), stages: [stage, unserved] });
+    expect(mixed).toMatchObject({ verdict: "pass", checked: 1 });
+    expect(mixed.reason).toMatch(/places not observed on 1 completed double_elim stage\(s\)/);
+    // ... but on a driver that answers the product's OWN stage_completed event (the HTTP driver) the places are on the wire, and none is a failure
+    const wire = referenceBracketFinish(new Recorder(), { ...run(stage), placesServed: true, stages: [stage, unserved] });
+    expect(wire.verdict).toBe("fail");
+    expect(wire.evidence.join("\n")).toMatch(/stage 2 \(double_elim\) places: the completion served no places, and this driver answers the product's own stage_completed event/);
+    expect(referenceBracketFinish(new Recorder(), { ...run(stage), placesServed: true }).verdict).toBe("pass"); // the served stage alone is still green
+    // served but EMPTY is a defect of the completion, not "not observed": zero entrants ranked is a failure
+    const empty = referenceBracketFinish(new Recorder(), run(withPlaces(stage, [])));
+    expect(empty.verdict).toBe("fail");
+    expect(empty.evidence.join("\n")).toMatch(/zero entrants ranked/);
+    // a run whose only double elimination served no places has nothing to judge: the assertion's own vacuity failure (R25), never a pass
+    expect(referenceBracketFinish(new Recorder(), run(unserved)).verdict).toBe("fail");
+  });
+
+  it("T6-b the HTTP driver is the one that must serve places: it declares so, the snapshot carries it, and the fakes do not", () => {
+    const http = readFileSync(resolve(MATRIX_DIR, "lib/driver/http-driver.ts"), "utf8");
+    expect(http).toMatch(/export class HttpDriver implements OrganiserDriver \{\s*\/\*\*[^*]*\*\/\s*readonly servesPlaces = true;/);
+    const browser = readFileSync(resolve(MATRIX_DIR, "lib/driver/browser-driver.ts"), "utf8");
+    expect(browser).not.toMatch(/servesPlaces/); // the browser's completion is read off the page, which carries none
+    expect((new FakeKnockoutDriver({ doubleElim: true }) as OrganiserDriver).servesPlaces).toBeUndefined();
+  });
+
+  it("T6-b the gate is the product's STORED status set: SEATING_STATUSES mirrors level-seat.ts and is exactly the DB statuses the engine reads as decided or walkover; the played-out rows carry real DB statuses, three of them", () => {
+    const src = readFileSync(resolve(MATRIX_DIR, "../../apps/web/src/server/engine-db/level-seat.ts"), "utf8");
+    const declared = /export const SEATING_STATUSES: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)/.exec(src)?.[1];
+    expect(declared, "level-seat.ts SEATING_STATUSES").toBeDefined();
+    const product = [...declared!.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]!).sort();
+    expect(product.length).toBeGreaterThan(0);
+    expect([...SEATING_STATUSES].sort()).toEqual(product);
+    // independently: the DB statuses the engine's own mapping reads as a decided or a walked-over match
+    const byEngine = FIXTURE_STATUSES.filter((st) => ["decided", "walkover"].includes(engineFixtureStatus(st))).sort();
+    expect(byEngine.length).toBeGreaterThan(0);
+    expect([...SEATING_STATUSES].sort()).toEqual(byEngine);
+    // "walkover" is the engine's word, never a stored status - the gate that read it matched no row the product writes
+    expect(FIXTURE_STATUSES as readonly string[]).not.toContain("walkover");
+    // a reset not owed (the WB champion won GF1) is the line the cascade voids: abandoned
+    const { stage } = playedOut(8, { reset: true, gf1: "wb", doubleWalkovers: ["lb-r1-i0"] });
+    const stored = new Set(stage.fixtures.map((f) => f.status));
+    for (const st of stored) expect(FIXTURE_STATUSES as readonly string[], st).toContain(st);
+    expect([...stored].sort()).toEqual(["abandoned", "finalized", "forfeited"]);
+    // ... and the same rows stamped with the ENGINE's words (`walkover`, `void`) are no stored status: the double walkover reads as unplayed, so the pair
+    // it put out of LB round 2 are placed by their winners' bracket loss instead, and the check says so
+    const engineWords: ObservedStage = { ...stage, fixtures: stage.fixtures.map((f) => ({ ...f, status: f.status === "finalized" ? "decided" : f.status === "forfeited" ? "walkover" : "void" })) };
+    expect(doubleElimPlacesCheck(stage)).toEqual({ checked: 8, mismatches: [], skipped: [] });
+    expect(doubleElimPlacesCheck(engineWords).mismatches.length).toBeGreaterThan(0);
+  });
+
+  it("T6-b a forfeit is read by what it does to the loser (RB6-F1 to F4): 4 reasons x 3 lines = 12 observations, each placed by the engine's own completeBracketStage and judged against placesRB6 over the stored (forfeited) rows", () => {
+    // WB 1.2 (a forfeit in the winners' bracket's first round), WB 2.1 (its winner would meet the WB champion's side), LB 2.1 (the second loss)
+    const lines = ["wb-r0-i1", "wb-r1-i0", "lb-r1-i0"];
+    let observed = 0;
+    let ranked = 0;
+    let droppers = 0;
+    let leavers = 0;
+    for (const reason of ["walkover", "retired", "disqualified", "withdrew"] as const) {
+      for (const line of lines) {
+        const { stage, places } = playedOut(8, { reset: false, gf1: "wb", forfeits: { [line]: { reason, by: "away" } } });
+        const r = doubleElimPlacesCheck(stage);
+        expect(r, `${reason} at ${line}`).toEqual({ checked: 8, mismatches: [], skipped: [] });
+        const forfeited = stage.fixtures.find((f) => f.extKey === line)!;
+        expect(forfeited.status, `${reason} at ${line}`).toBe("forfeited");
+        expect(forfeited.outcome, `${reason} at ${line}`).toMatchObject({ kind: "award", reason });
+        expect(places.map((p) => p.entrantId).sort(), `${reason} at ${line}`).toEqual(stage.field.slice().sort());
+        observed++;
+        ranked += r.checked;
+        if (line.startsWith("wb-") && loserDropsRB6("double_elim", "WB", reason) === "drops") droppers++;
+        if (line.startsWith("wb-") && loserDropsRB6("double_elim", "WB", reason) === "out") leavers++;
+      }
+    }
+    expect(observed).toBe(12);
+    expect(ranked).toBe(12 * 8);
+    expect(droppers).toBe(4); // walkover and retired (two WB lines each) are one loss
+    expect(leavers).toBe(4); // withdrew and disqualified leave the stage
+  });
+
+  it("T6-b a forfeiter who DROPS keeps playing and is placed by their LAST loss; one who LEAVES is placed where they went out (RB6-F4): the two differ, and each reds when read the other way", () => {
+    // WB 2.1's loser forfeits by walkover (one loss: drops into LB 2.2, plays on, wins there) against withdrew (out at WB 2.1)
+    const drops = playedOut(8, { reset: false, gf1: "wb", forfeits: { "wb-r1-i0": { reason: "walkover", by: "away" } } });
+    const leaves = playedOut(8, { reset: false, gf1: "wb", forfeits: { "wb-r1-i0": { reason: "withdrew", by: "away" } } });
+    const who = (o: { stage: ObservedStage }) => (o.stage.fixtures.find((f) => f.extKey === "wb-r1-i0")!.outcome as { loser: string }).loser;
+    const dropper = who(drops);
+    const leaver = who(leaves);
+    const rank = (o: { places: readonly ObservedPlace[] }, id: string) => o.places.find((p) => p.entrantId === id)!.rank;
+    // the dropper played on in the losers' bracket and finished above the entrant who left at the same line
+    expect(rank(drops, dropper)).toBeLessThan(rank(leaves, leaver));
+    // read as a plain exit at WB 2.1 (the leaver's reading) the dropper's place is wrong, and the check says so by entrant
+    const asLeaver = drops.places.map((p) => (p.entrantId === dropper ? { ...p, rank: rank(leaves, leaver) } : p));
+    expect(doubleElimPlacesCheck(withPlaces(drops.stage, asLeaver)).mismatches.map((m) => m.entrantId)).toContain(dropper);
+    expect(doubleElimPlacesCheck(drops.stage).mismatches).toEqual([]);
+    expect(doubleElimPlacesCheck(leaves.stage).mismatches).toEqual([]);
+  });
+
+  it("T6-b a one-sided WITHDRAWAL in the winners' bracket (a 'withdrew' award, the line awarded through) is placed by the line they vacated: checked on the stored rows, never skipped", () => {
+    const { stage, places } = playedOut(8, { reset: false, gf1: "wb", forfeits: { "wb-r0-i1": { reason: "withdrew", by: "away" } } });
+    const row = stage.fixtures.find((f) => f.extKey === "wb-r0-i1")!;
+    expect(row).toMatchObject({ status: "forfeited", outcome: { kind: "award", reason: "withdrew" } });
+    const leaver = (row.outcome as { loser: string }).loser;
+    expect(doubleElimPlacesCheck(stage)).toEqual({ checked: 8, mismatches: [], skipped: [] });
+    // the leaver took no seat in the losers' bracket, yet holds a place, exactly the LB round-1 exits' share (RB6-R3: nobody else went out at WB 1.2)
+    expect(stage.fixtures.filter((f) => f.extKey!.startsWith("lb-")).some((f) => f.home === leaver || f.away === leaver)).toBe(false);
+    expect(places.find((p) => p.entrantId === leaver)!.rank).toBeGreaterThan(4);
+    // dropped from the exits - read as an award with no loser - the leaver has no exit round, and the check names them
+    const noLoser: ObservedStage = { ...stage, fixtures: stage.fixtures.map((f) => (f === row ? { ...f, outcome: { ...(f.outcome as object), loser: null } as ObservedOutcome } : f)) };
+    expect(doubleElimPlacesCheck(noLoser).mismatches.map((m) => m.entrantId)).toContain(leaver);
+  });
+
+  it("T6-b the places check's own guards are reached: no title, a title that names one entrant twice (the reference's refusal), an entrant who lost nothing, and a ranking with nobody in the stage", () => {
+    const { stage, places } = playedOut(8, { reset: false, gf1: "wb" });
+    // no title on the completion: the places cannot be read, so nothing is checked and it is named
+    expect(doubleElimPlacesCheck({ ...stage, complete: { ...stage.complete!, title: null } })).toMatchObject({ checked: 0, mismatches: [{ entrantId: null, why: expect.stringMatching(/carried no title/) }] });
+    // the reference refuses a title that ranks one entrant twice (DoubleElimRuledOut entrant-twice): reported by name with its own message, not thrown
+    const twice = doubleElimPlacesCheck({ ...stage, complete: { ...stage.complete!, title: { kind: "joint", winners: ["e1", "e1"] } } });
+    expect(twice.checked).toBe(0);
+    expect(twice.mismatches).toHaveLength(1);
+    expect(twice.mismatches[0]!.why).toMatch(/e1 is ranked twice/);
+    // a seated entrant who holds no title and lost nothing (the line that would have put them out was never settled): no exit round to place them by
+    // (an entrant who lost anywhere has an exit: a winners' bracket loss is already LB round 1's, so only one who never lost reaches the guard)
+    const unlucky: ObservedFixture = { id: "row-extra", stageId: "s", poolId: null, roundNo: 1, home: "e9", away: null, status: "scheduled", outcome: null, declared: null, extKey: "wb-r9-i9" };
+    const noExit = doubleElimPlacesCheck({ ...stage, fixtures: [...stage.fixtures, unlucky] });
+    expect(noExit.mismatches).toEqual([expect.objectContaining({ entrantId: "e9", expected: null, actual: null, why: expect.stringMatching(/holds no title and lost nothing: no exit round/) })]);
+    // ranked entrants who sit in no fixture, and nobody expected: zero checked is a failure by name (R25), the skipped named
+    const nobody: ObservedStage = { ...stage, fixtures: [], complete: { ...stage.complete!, title: { kind: "joint", winners: [] } as unknown as ObservedTitle, places: [{ entrantId: "ghost", rank: 1 }] } };
+    const none = doubleElimPlacesCheck(nobody);
+    expect(none.checked).toBe(0);
+    expect(none.skipped).toEqual([expect.stringMatching(/^ghost is ranked 1st but sits in no fixture/)]);
+    expect(none.mismatches).toEqual([expect.objectContaining({ why: expect.stringMatching(/zero entrants ranked: every ranked entrant sits in no fixture of the stage/) })]);
+    // a ranked entrant the stage never seated beside a full order: not judged (skipped), the rest still checked - and referenceBracketFinish SAYS so
+    const ghost = withPlaces(stage, [...places, { entrantId: "ghost", rank: 9 }]);
+    expect(doubleElimPlacesCheck(ghost)).toMatchObject({ checked: 8, mismatches: [], skipped: [expect.stringMatching(/^ghost is ranked 9th/)] });
+    const run: ObservedRun = { caseId: "c", facts: [], withdrawal: null, configEdit: null, stages: [ghost] };
+    const finish = referenceBracketFinish(new Recorder(), run);
+    expect(finish.verdict).toBe("pass");
+    expect(finish.reason).toMatch(/1 ranked entrant\(s\) in no fixture of their stage, not judged \(ghost is ranked 9th/);
+    const bad = referenceBracketFinish(new Recorder(), { ...run, stages: [withPlaces(ghost, [...places.map((p, i) => ({ ...p, rank: i + 1 })), { entrantId: "ghost", rank: 9 }])] });
+    expect(bad.verdict).toBe("fail");
+    expect(bad.evidence.join("\n")).toMatch(/\(not judged: ghost is ranked 9th/);
   });
 });
