@@ -1,0 +1,42 @@
+// `?player=cf` trial (seazn-cf-trial.ts, seazn-cf-player.tsx): which pages take the Cloudflare player, and the address it is given.
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { SeaznCfPlayer } from "../seazn-cf-player";
+import { cfIframeSrc, wantsCfPlayer } from "../seazn-cf-trial";
+
+const SRC = "https://customer-abc123.cloudflarestream.com/TOKEN.part.sig/manifest/video.m3u8?protocol=llhls";
+
+describe("wantsCfPlayer", () => {
+  it.each([
+    ["?player=cf", true],
+    ["player=cf", true],
+    ["?tab=fixtures&player=cf", true],
+    ["", false],
+    ["?player=hls", false],
+    ["?player=cff", false],
+    ["?Player=cf", false],
+    ["?tab=cf", false],
+  ])("%j -> %s", (search, want) => expect(wantsCfPlayer(search)).toBe(want));
+});
+
+describe("cfIframeSrc", () => {
+  it("puts the manifest's own host and token where Cloudflare takes a video id, and drops the manifest tail", () => {
+    expect(cfIframeSrc(SRC)).toBe("https://customer-abc123.cloudflarestream.com/TOKEN.part.sig/iframe");
+  });
+  it("is null for an address that is not signed https", () => {
+    for (const bad of ["", "/manifest/video.m3u8", "http://h/t/manifest", "https://host-only"]) expect(cfIframeSrc(bad), bad).toBeNull();
+  });
+});
+
+describe("SeaznCfPlayer", () => {
+  it("renders one iframe on the iframe address, titled, and no hls <video>", () => {
+    const html = renderToStaticMarkup(<SeaznCfPlayer src={SRC} title="Live" />);
+    expect(html).toContain('src="https://customer-abc123.cloudflarestream.com/TOKEN.part.sig/iframe"');
+    expect(html).toContain('title="Live"');
+    expect(html).toContain('data-testid="seazn-cf-player"');
+    expect(html).not.toContain("<video");
+  });
+  it("renders nothing for an address it cannot read", () => {
+    expect(renderToStaticMarkup(<SeaznCfPlayer src="nope" title="Live" />)).toBe("");
+  });
+});

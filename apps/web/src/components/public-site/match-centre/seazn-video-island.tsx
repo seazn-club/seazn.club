@@ -36,12 +36,14 @@
 // WHEN to ask again is the schedule's (seazn-video-schedule.ts), the loop's is seazn-video-poll.ts, and how an address reaches the
 // element is seazn-playback.ts; this file is the wiring and the markup. `endpoint` picks the route: the public one (the match page) or
 // the organiser's (Match Day's fixture panel, Task 17).
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { api } from "@/lib/client";
 import { interpolate } from "@/lib/i18n-runtime";
 import type { PublicFixtureVideo } from "@/server/api-v1/schemas";
 import { SEAZN_LIVE_DELAY_SECONDS } from "@/server/relay/config";
 import { holdAddresses } from "./seazn-held-address";
+import { SeaznCfPlayer } from "./seazn-cf-player";
+import { wantsCfPlayer } from "./seazn-cf-trial";
 import { SEAZN_PLAYER_FRAME, SeaznPlayer } from "./seazn-player";
 import { SeaznReplayFrame } from "./seazn-replay-frame";
 import { holdWait, parseHold, showsPlayer, waitAfterAnswer, type Wait } from "./seazn-video-hold";
@@ -179,21 +181,28 @@ function HeldBox({ starting, labels, picker, liveNext }: { starting: boolean; la
   );
 }
 
+/** `useSyncExternalStore`'s subscribe for a value that never changes while the page is open (the URL's `?player=`). */
+const noSubscribe = () => () => {};
+
 /** Everything the island draws for one answer. Exported for its test (the wiring of its callbacks). */
-export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[] }) {
+export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean }) {
   if (video !== null && showsPlayer(video)) {
     if (video.live !== null) {
       return (
         <section data-testid="seazn-video" aria-label={labels.live} className={REGION}>
-          <SeaznPlayer
-            key={playerKey("live", epoch, video.live.id)}
-            src={video.live.src}
-            title={labels.live}
-            liveLabel={labels.live}
-            reconnecting={reconnecting ? labels.reconnecting : undefined}
-            unavailable={labels.unavailable}
-            onFatal={(failure, address) => onFatal({ address, source: "live", partNo: null, player: "hls", failure })}
-          />
+          {cfTrial ? (
+            <SeaznCfPlayer key={playerKey("live", epoch, video.live.id)} src={video.live.src} title={labels.live} />
+          ) : (
+            <SeaznPlayer
+              key={playerKey("live", epoch, video.live.id)}
+              src={video.live.src}
+              title={labels.live}
+              liveLabel={labels.live}
+              reconnecting={reconnecting ? labels.reconnecting : undefined}
+              unavailable={labels.unavailable}
+              onFatal={(failure, address) => onFatal({ address, source: "live", partNo: null, player: "hls", failure })}
+            />
+          )}
           {/* Gone with the live answer, and NOT held afterwards: Stop moves the page up by this one line, an accepted trade (T33c
               review m1, see the header). */}
           <p data-testid="seazn-video-delay" className={DELAY_LINE}>
@@ -383,5 +392,7 @@ export function SeaznVideoIsland({
     pollRef.current?.refreshSoon();
   }, [reporter, fixtureId]);
   const readSoon = useCallback(() => pollRef.current?.readSoon(), []);
-  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} />;
+  // `?player=cf` (seazn-cf-trial.ts): read after mount, so the server render and hydration are the default player's, never a mismatch.
+  const cfTrial = useSyncExternalStore(noSubscribe, () => wantsCfPlayer(window.location.search), () => false);
+  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} />;
 }

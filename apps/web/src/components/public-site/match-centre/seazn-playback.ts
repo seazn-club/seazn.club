@@ -39,6 +39,7 @@ import {
   isDesktopBox,
   startLevelFromCap,
 } from "./seazn-player-config";
+import { createRecovery } from "./seazn-recovery";
 import { parseSignedAddress, withToken, type SignedAddress } from "./seazn-signed-address";
 
 export const HLS_MIME = "application/vnd.apple.mpegurl";
@@ -156,8 +157,17 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
           if (started) beginLoad(h);
         });
         if (desktop) h.on(HlsCtor.Events.LEVELS_UPDATED, (_event, data) => capDesktop(data.levels));
+        // A fatal error is first tried again in place (seazn-recovery.ts): a dropped segment or a held-up playlist (the phone's focus
+        // edges make Cloudflare drop segments) must not cost the viewer the picture. Only when the tries are spent, or the error is not
+        // one a retry can mend, does the player give up. A fragment that arrives proves the stream runs and refills the tries.
+        const recovery = createRecovery();
+        h.on(HlsCtor.Events.FRAG_LOADED, () => recovery.reset());
         h.on(HlsCtor.Events.ERROR, (_event, data) => {
-          if (data.fatal) onFatal(hlsFailureOf(data));
+          if (!data.fatal) return;
+          const step = recovery.next(data);
+          if (step === "network") h.startLoad(-1);
+          else if (step === "media") h.recoverMediaError();
+          else onFatal(hlsFailureOf(data));
         });
         hls = h;
         return h;
