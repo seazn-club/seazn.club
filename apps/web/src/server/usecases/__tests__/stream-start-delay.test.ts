@@ -115,7 +115,10 @@ describe.skipIf(!HAS_DB)("a session copies the server's fixed delay for its kind
       const sid = await path.start(r, "composed");
       const facts = await sessionFactsForJob(sid, r.runner.created[0]!.jobToken, r.deps);
       expect(facts.overlayDelayMs, `${path.name}: the job's field`).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-      expect(new URL(facts.overlayUrl!).searchParams.getAll("delay"), `${path.name}: the overlay URL's delay=`).toEqual([String(RELAY_OVERLAY_DELAY_DEFAULT_MS)]);
+      const url = new URL(facts.overlayUrl!);
+      expect(url.searchParams.getAll("delay"), `${path.name}: the overlay URL's delay=`).toEqual([String(RELAY_OVERLAY_DELAY_DEFAULT_MS)]);
+      // The URL names the match's overlay page; the sport's design is chosen THERE (per-sport overlay T7).
+      expect(url.pathname, `${path.name}: the match's overlay page`).toBe(`/overlay/fixtures/${r.fixtureId}`);
       // The wire still carries `themeId`, always null (the phone app's `overlay` reads it): there is no template to name.
       expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay, `${path.name}: currentSession`).toEqual({ themeId: null, delayMs: RELAY_OVERLAY_DELAY_DEFAULT_MS });
       expect(facts.themeId, "relay-job.v1 keeps the field, null").toBeNull();
