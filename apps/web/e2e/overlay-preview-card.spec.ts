@@ -16,8 +16,15 @@ import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, seedRosteredFixture, withDb } from "./helpers";
 import { seedOverlayFixture, signInAs, type OverlayRig } from "./overlay-kit";
+import { designFor } from "../src/components/overlay/designs";
+import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
 
 test.describe.configure({ mode: "serial" });
+
+/** The design a sport's frame DRAWS, from the engine's own table: cricket's own, or the shared bug. Not `data-design`: every design's
+ *  id reads "default" (the registry is keyed by sport), so that attribute cannot tell the two apart (overlay-gallery.spec.ts, same note). */
+type DrawnDesign = "bug" | "cricket";
+const drawnDesignOf = (sport: string): DrawnDesign => (designFor(sport) === CRICKET_DESIGN ? "cricket" : "bug");
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const EN_UI = JSON.parse(read("../src/dictionaries/en/ui.json")) as Record<string, string>;
@@ -238,8 +245,16 @@ test.describe("the Overlay preview card", () => {
         await expect(sport).toHaveAttribute("aria-checked", "true");
         await expect(club.getByTestId("overlay-preview-card"), "a new card per sport").toHaveCount(1);
         await expect(club.getByTestId("overlay-preview-chip-live"), "the new card opens on Live").toHaveAttribute("aria-checked", "true");
-        await expect(club.getByTestId("overlay-preview-frame").getByTestId("ovl-preview")).toHaveCount(1);
-        designs.add((await club.getByTestId("overlay-preview-card").getAttribute("data-design"))!);
+        const frame = club.getByTestId("overlay-preview-frame");
+        await expect(frame.getByTestId("ovl-preview")).toHaveCount(1);
+        // The design that is DRAWN, by its own DOM (cricket's design root, or the bug's template wrapper), against what the engine's
+        // table says this sport draws — never `data-design`, which reads "default" for both.
+        const sportKey = (await sport.getAttribute("data-testid"))!.replace("club-score-sport-", "");
+        const expected = drawnDesignOf(sportKey);
+        const [own, shared] = expected === "cricket" ? (["cricket-design", "ovl-template"] as const) : (["ovl-template", "cricket-design"] as const);
+        await expect(frame.getByTestId(own), `${sportKey}: draws ${expected}'s own design`).toHaveCount(1);
+        await expect(frame.getByTestId(shared), `${sportKey}: and not the other one's`).toHaveCount(0);
+        designs.add(expected);
         walked++;
       }
       expect(walked, "every sport walked").toBe(count);
