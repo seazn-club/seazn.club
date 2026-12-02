@@ -258,8 +258,10 @@ export const StageConfig = z
     // Knockout shape. `byes` are entrant ids; `slotOrder` is a draw order with
     // `null` for an empty slot — the two fields §18.2 was raised about.
     thirdPlace: z.boolean().optional(),
-    byes: z.array(z.string()).optional(),
-    slotOrder: z.array(z.number().int().nullable()).optional(),
+    // RB4-D6: API-only, a knockout's override. A double elimination reads neither (its winners' bracket is drawn by the seeds and the stage's own
+    // draw seed), so a write that names either on one is refused by name in the stage writers' shared gate (DE_DRAW_OVERRIDE_NOT_OFFERED, 422).
+    byes: z.array(z.string()).optional().meta({ description: "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED." }),
+    slotOrder: z.array(z.number().int().nullable()).optional().meta({ description: "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED." }),
     // W6 app PR B Task 9 (X-DE-9, ruling 293): a double elimination's grand-final reset. A NEW stage created with no `bracketReset` is stored
     // `true` ("Reset if needed"); `false` is "Single match". Stages stored before that default carry no key and stay a single match.
     bracketReset: z.boolean().optional().meta({ description: "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result." }),

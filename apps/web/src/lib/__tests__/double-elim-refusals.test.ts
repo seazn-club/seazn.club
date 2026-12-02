@@ -40,6 +40,8 @@ const CODES = [
   // App PR B Task 9 (X-DE-9, RB6-G3; ruling 305(a)): the reset setting is locked once GF1 has a result; the setting is a double elimination's only.
   "RESET_SETTING_LOCKED",
   "STAGE_NOT_DOUBLE_ELIM",
+  // W6 draw follow-up, review m1 (RB4-D6, RB6-D2): a double elimination takes neither `config.slotOrder` nor `config.byes`, the knockout's API-only draw override.
+  "DE_DRAW_OVERRIDE_NOT_OFFERED",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -82,6 +84,15 @@ describe("W6 the double elimination refusal table", () => {
       key: "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT",
     });
     expect(DOUBLE_ELIM_REFUSALS.GRAND_FINAL_WINNER_LOCKED_JOINT.en).not.toMatch(/void/i);
+  });
+
+  it("W6 DE_DRAW_OVERRIDE_NOT_OFFERED is 422 (a re-send changes nothing) and names both RB4-D6 keys' effect, with no placeholder", () => {
+    expect(DOUBLE_ELIM_REFUSALS.DE_DRAW_OVERRIDE_NOT_OFFERED).toEqual({
+      status: 422,
+      en: "A double elimination's draw can't be set by hand: custom byes and slot order are not offered. Seeded players take their places first and the rest are drawn.",
+      key: "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED",
+    });
+    expect(isDoubleElimRefusalCode("DE_DRAW_OVERRIDE_NOT_OFFERED")).toBe(true);
   });
 
   it("W6 every code has its key in all four dictionaries, translated, and en says what the server says", () => {

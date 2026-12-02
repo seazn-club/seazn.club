@@ -30,7 +30,11 @@ export type DoubleElimRefusalCode =
   // result - any settled state of it (played, a walkover, joint winners, the vacant title, the stage complete). 422: re-sending changes nothing.
   | "RESET_SETTING_LOCKED"
   // App PR B Task 9: the same PATCH on a stage that is not a double elimination (a knockout, a league, a Swiss...) has no reset to switch.
-  | "STAGE_NOT_DOUBLE_ELIM";
+  | "STAGE_NOT_DOUBLE_ELIM"
+  // W6 draw follow-up, review m1 (RB4-D6, RB6-D2): `config.slotOrder` and `config.byes` are the knockout's API-only draw override. A double elimination
+  // never reads either (its winners' bracket is drawn by the seeds on the fold and the stage's own draw seed), so a stage write that carries one is
+  // refused by name at create and replace, rather than silently laying the field out in sign-up order. Details: `seq`, `kind`, `keys` (the keys it named).
+  | "DE_DRAW_OVERRIDE_NOT_OFFERED";
 
 export interface DoubleElimRefusalRow {
   status: 422;
@@ -74,6 +78,11 @@ export const DOUBLE_ELIM_REFUSALS: Record<DoubleElimRefusalCode, DoubleElimRefus
     status: 422,
     en: "Only a double elimination has a grand final reset to turn on or off.",
     key: "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM",
+  },
+  DE_DRAW_OVERRIDE_NOT_OFFERED: {
+    status: 422,
+    en: "A double elimination's draw can't be set by hand: custom byes and slot order are not offered. Seeded players take their places first and the rest are drawn.",
+    key: "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED",
   },
 };
 

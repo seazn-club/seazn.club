@@ -26867,12 +26867,14 @@
                             "type": "boolean"
                           },
                           "byes": {
+                            "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "type": "string"
                             }
                           },
                           "slotOrder": {
+                            "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -27353,12 +27355,14 @@
                               "type": "boolean"
                             },
                             "byes": {
+                              "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "type": "string"
                               }
                             },
                             "slotOrder": {
+                              "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "anyOf": [
@@ -28375,12 +28379,14 @@
                             "type": "boolean"
                           },
                           "byes": {
+                            "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "type": "string"
                             }
                           },
                           "slotOrder": {
+                            "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -28861,12 +28867,14 @@
                               "type": "boolean"
                             },
                             "byes": {
+                              "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "type": "string"
                               }
                             },
                             "slotOrder": {
+                              "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
                               "type": "array",
                               "items": {
                                 "anyOf": [

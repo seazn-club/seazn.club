@@ -2987,6 +2987,7 @@
   "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED_JOINT": "Des vainqueurs ex aequo ont été déclarés sur la revanche de la grande finale : le vainqueur de la première grande finale ne peut plus changer. Utilisez d'abord « Annuler les vainqueurs ex aequo ».",
   "doubleElim.refusal.RESET_SETTING_LOCKED": "La première grande finale a déjà un résultat : le réglage de la revanche de la grande finale ne peut plus changer.",
   "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Seule une double élimination a une revanche de la grande finale à activer ou à désactiver.",
+  "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED": "Le tirage d'une double élimination ne peut pas être fixé à la main : les exemptions personnalisées et l'ordre des places ne sont pas proposés. Les têtes de série prennent leur place d'abord et les autres sont tirés au sort.",
   "grandFinal.label": "Grande finale",
   "grandFinal.reset": "Revanche si nécessaire",
   "grandFinal.single": "Match unique",

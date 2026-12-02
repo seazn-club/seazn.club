@@ -2462,6 +2462,7 @@ export type DictionaryKey =
   | "documents.ticketsUnavailable"
   | "documents.title"
   | "documents.xlsx"
+  | "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED"
   | "doubleElim.refusal.DE_SNAPSHOT_HAS_NO_LANE"
   | "doubleElim.refusal.DE_TOO_FEW_ENTRANTS"
   | "doubleElim.refusal.GRAND_FINAL_WINNER_LOCKED"

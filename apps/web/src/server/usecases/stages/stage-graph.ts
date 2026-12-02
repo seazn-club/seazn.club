@@ -12,6 +12,7 @@ import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../form
 import { validatedStageConfig } from "../stage-defaults";
 import { refuseNewStageTable } from "../table-rule-guards";
 import { knockoutRefusal } from "../knockout-refusal";
+import { doubleElimRefusal } from "../double-elim-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { POOL_COUNT_MAX } from "@/lib/format-bounds";
@@ -212,6 +213,9 @@ function stageConfigsAtCreate(
   });
 }
 
+/** RB4-D6's two API-only draw-override keys, in the order a refusal names them. A knockout reads both; a double elimination reads neither. */
+const DRAW_OVERRIDE_KEYS = ["slotOrder", "byes"] as const;
+
 /**
  * W2c Task 13 fix round 1 (R-T13-2) — every refusal a stage BATCH earns from its input alone, before anything is written:
  * the sport's refused stage kinds (chess is individual-only: no americano or mexicano, which mint pair entrants — owner
@@ -243,6 +247,14 @@ export async function assertStageBatchGates(
   for (const s of inputs) {
     const refusal = standaloneStageRefusal({ kind: s.kind, progression: s.progression ?? null });
     if (refusal !== null) throw knockoutRefusal(refusal, { seq: s.seq, kind: s.kind });
+  }
+  // W6 draw follow-up (review m1; RB4-D6, RB6-D2): `byes` and `slotOrder` are the knockout's API-only draw override. A double elimination reads
+  // neither, yet `slotOrder` would still switch its draw off (`knockoutDraws`), so the field was laid out in sign-up order with no seed; refused
+  // by name, the whole batch, at both writers. A knockout keeps both keys. A set key counts, whatever its value: `[]` switches the draw off too.
+  for (const s of inputs) {
+    if (s.kind !== "double_elim") continue;
+    const keys = DRAW_OVERRIDE_KEYS.filter((k) => (s.config as Record<string, unknown> | undefined)?.[k] !== undefined);
+    if (keys.length > 0) throw doubleElimRefusal("DE_DRAW_OVERRIDE_NOT_OFFERED", { seq: s.seq, kind: s.kind, keys });
   }
   // W5 stress fix F7: one pool per key letter, A to Z (`POOL_COUNT_MAX`). A stage of more pools is refused by NAME, the whole
   // batch, before any plan gate - at both writers, as above - and Start refuses one stored before this gate the same way
