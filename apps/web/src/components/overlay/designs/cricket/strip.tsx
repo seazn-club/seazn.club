@@ -59,6 +59,15 @@ export function oversOf(sub: string | undefined): string | null {
   return /^\(([^()\s]+)\)$/.exec(sub ?? "")?.[1] ?? null;
 }
 
+/** The strip pill's overs: `oversOf`, with a WHOLE over written "N.0". The module's summary line writes a whole over bare ("(17)",
+ *  `oversText`: no remainder, no point), while the engine's scorecard (`total.overs`), the END OF OVER card ("17.0 OV"), the bowler's
+ *  figures and mock v4/v5's pill ("17.0 OV", "20.0 OV" at the innings break) all write "N.0". A part over is already "N.r" and is
+ *  left as the engine wrote it. Found by the T9 seam walkthrough (CI run 46857222954); the innings card keeps `oversOf`'s form. */
+export function pillOversOf(sub: string | undefined): string | null {
+  const overs = oversOf(sub);
+  return overs !== null && /^\d+$/.test(overs) ? `${overs}.0` : overs;
+}
+
 function Note({ crease, frame }: { crease: OverlayCricketLive; frame: OverlayFrame }): ReactNode {
   const { msg } = frame;
   const sep = <i className="cx-sep">·</i>;
@@ -157,7 +166,7 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
       : hero === undefined
         ? undefined
         : frame.live.cricket?.innings.at(-1);
-  const overs = side === null ? null : oversOf(side.sub);
+  const overs = side === null ? null : pillOversOf(side.sub);
   // T6b (T6a carry): between overs the engine names no bowler and the over is empty; the panel then keeps the over just
   // bowled's LAST bowler and his figures (the loader's `lastClosedOver`, same innings only) until the next ball names one.
   // The over's chips stay with him (review T6a gap hunt): the over's last ball is never gone before it is seen.
