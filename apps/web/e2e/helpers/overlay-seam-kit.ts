@@ -260,7 +260,20 @@ export function airLife(rec: SeamRecord, match: (id: string) => boolean): { id: 
 
 export const isOverCardId = (id: string): boolean => /:endOfOver$/.test(id);
 export const isSponsorCardId = (id: string): boolean => /:sponsor\.over_end$/.test(id);
-export const isWicketSlabId = (id: string): boolean => /:wicket$/.test(id);
+
+// A wicket's, four's or six's slab on the page: `${seq}:ball`, then `${seq}:ball.bis` - NEVER `:wicket` (R58; the ids and why are in
+// `overlay-slab-ids.ts`, which a vitest pins against the real `momentsFor`). A test names a slab by the LEDGER SEQ of its event.
+export { BALL_SLOT, SLAB_FIRST_BEAT_ID, isSlabIdOf, slabIdOf, slabSecondBeatIdOf } from "./overlay-slab-ids";
+
+/** The ledger seq of an event the scorer's API answered an id for. A seq is the ledger's position: a void never returns it and a redo
+ *  never reuses it, so the re-recorded ball has a LARGER one. */
+export async function seqOfEvent(fixtureId: string, eventId: string): Promise<number> {
+  const rows = await withDb((sql) => sql<{ seq: number | string }[]>`select seq from score_events where fixture_id = ${fixtureId} and id = ${eventId}`);
+  expect(rows, `premise: the ledger holds event ${eventId} of fixture ${fixtureId}`).toHaveLength(1);
+  const seq = Number(rows[0]!.seq);
+  expect(Number.isInteger(seq) && seq > 0, `premise: event ${eventId} has a positive integer seq (${rows[0]!.seq})`).toBe(true);
+  return seq;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // THE SEED.

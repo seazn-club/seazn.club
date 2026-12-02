@@ -20,8 +20,9 @@
 //       airs once); the over's last ball taken back on the REAL pad while its over card is on air (card pulled, the unaired
 //       assignment deleted, no sponsor card, no airing row; the re-bowled ball airs its card once).
 //   P2  BROWSER host (its own fixture, `?key=` as the Stream panel's OBS tab copies it): the same checks, ONE assignment row and
-//       ZERO `sponsor_airings` rows. A second page on the same fixture is the phone's with NO pairing: its airing POSTs are
-//       refused `no_session` (counted, > 0) and still no row.
+//       ZERO `sponsor_airings` rows. A second page on the same fixture is the phone's with NO pairing: it DOES POST its card's
+//       start and end (the page cannot know it is unpaired), each answered 404 and dropped; a replay of its own batch is
+//       `no_session`; still no row.
 //   P3  HEALTH words on the phone: `seazn-overlay:ready`, then (E0, the phone row) the channel cut gives `seazn-overlay:stale` inside
 //       the health rule and not before it, and the restore gives `seazn-overlay:fresh` on the rejoin.
 //   P4  PARTNER only (fixture C), phone: the page draws a CHIP and the assignment and the phone's airing row carry `chip`.
@@ -57,14 +58,17 @@ import {
   foldCricketTotals,
   installSeamRecorder,
   isOverCardId,
+  isSlabIdOf,
   isSponsorCardId,
-  isWicketSlabId,
   overToSponsorHoldMs,
   pairedPhoneSession,
   phoneKeyOf,
   phoneOverlayPath,
   pullSeam,
   seedSeamRig,
+  seqOfEvent,
+  slabIdOf,
+  slabSecondBeatIdOf,
   stripFor,
   stripOf,
   undoPullMs,
@@ -94,7 +98,9 @@ function breakSize(kind: string): "minor" | "major" {
   return declared.size;
 }
 
-type AiringPost = { status: number; body: unknown };
+/** `request` is what the page SENT (its batch); `body` is what it was answered, null when the browser aborted the body (a 4xx the page
+ *  drops without reading). */
+type AiringPost = { status: number; request: unknown; body: unknown };
 
 interface OverlayPage {
   ctx: BrowserContext;
@@ -112,7 +118,13 @@ async function openOverlay(browser: Browser, fixtureId: string, url: string, lab
   const posts: AiringPost[] = [];
   page.on("response", async (res) => {
     if (res.request().method() !== "POST" || !res.url().includes(`/api/v1/public/fixtures/${fixtureId}/overlay/airings`)) return;
-    posts.push({ status: res.status(), body: await res.json().catch(() => null) });
+    let request: unknown = null;
+    try {
+      request = res.request().postDataJSON();
+    } catch {
+      request = null;
+    }
+    posts.push({ status: res.status(), request, body: await res.json().catch(() => null) });
   });
   const opened = await page.goto(url, { waitUntil: "domcontentloaded", timeout: LOAD_MS });
   expect(opened?.status(), `${label}: the door opens the page`).toBe(200);
@@ -202,7 +214,7 @@ test.describe("the cricket overlay seam, phone first", () => {
       SEED_MS + (2 * SPONSOR_TIERS.length + 4) * WRITE_MS + LOAD_MS +
         overToSponsorHoldMs("phone") + SPONSOR_LEAVE_MS + 6 * WRITE_MS +
         (COOLDOWN_PAST_MS + WRITE_MS) +
-        (PUSH_CEILING_MS + 3 * SLAB_LIFE_MS + 6 * WRITE_MS) +
+        (2 * PUSH_CEILING_MS + 6 * SLAB_LIFE_MS + 8 * WRITE_MS) +
         (LOAD_MS + 4 * WRITE_MS + OVER_CARD_LIFE_MS + MINOR_CARD_LIFE_MS) +
         (overToSponsorHoldMs("phone") + SPONSOR_LEAVE_MS) + 60_000,
     );
@@ -298,7 +310,12 @@ test.describe("the cricket overlay seam, phone first", () => {
       await sendBall(over1[0]!, 1, people.striker);
       await expectStripEqualsFold(page, rig.fixtureId, "over 1 ball 1", PUSH_CEILING_MS + WRITE_MS);
       const wicketId = await sendBall(over1[1]!, 2, people.striker);
-      await waitRec(page, (r) => airLife(r, isWicketSlabId).at(0)?.firstAt, "the wicket slab is on air", PUSH_CEILING_MS + SLAB_LIFE_MS);
+      // The slab is named by the LEDGER SEQ of the event that raised it (over 0's four raised a `:ball` slab of its own, and the page's
+      // ids are `${seq}:ball`, `:ball.bis` for the second beat: R58 gave a four, a six and a wicket ONE slot).
+      const wicketSeq = await seqOfEvent(rig.fixtureId, wicketId);
+      const wicketSlab = isSlabIdOf(wicketSeq);
+      await waitRec(page, (r) => airLife(r, wicketSlab).at(0)?.firstAt, "the wicket slab is on air", PUSH_CEILING_MS + SLAB_LIFE_MS);
+      expect(airLife(await pullSeam(page), wicketSlab)[0]!.id, "premise: the slab on air is the wicket's FIRST beat, on the event's own seq").toBe(slabIdOf(wicketSeq));
       const voidSentAtPage = await pageNow(page);
       const voidSentAtNode = Date.now();
       await voidEvent(ownerPage.request, rig.fixtureId, wicketId);
@@ -309,10 +326,11 @@ test.describe("the cricket overlay seam, phone first", () => {
         .toEqual(stripFor(afterVoid));
       lags.push(Date.now() - voidSentAtNode);
       const lagMs = Math.max(...lags);
-      const slabs = airLife(await pullSeam(page), isWicketSlabId);
-      expect(slabs, "the taken-back wicket's slab aired once").toHaveLength(1);
-      await waitRec(page, (r) => (r.onair.at(-1) !== undefined && !isWicketSlabId(r.onair.at(-1)!.id) ? true : null), "the slab is gone", SLAB_LIFE_MS + WRITE_MS);
-      const pulled = airLife(await pullSeam(page), isWicketSlabId)[0]!;
+      // ONE entry across BOTH beats: the voided event's second beat was queued behind its first and was pulled with it (never aired).
+      const slabs = airLife(await pullSeam(page), wicketSlab);
+      expect(slabs, "the taken-back wicket's slab aired once (its first beat; the pending second beat was pulled with it)").toHaveLength(1);
+      await waitRec(page, (r) => (r.onair.at(-1) !== undefined && !wicketSlab(r.onair.at(-1)!.id) ? true : null), "the slab is gone", SLAB_LIFE_MS + WRITE_MS);
+      const pulled = airLife(await pullSeam(page), wicketSlab)[0]!;
       expect(pulled.firstAt, "premise: the slab was on air when the void was sent").toBeLessThan(voidSentAtPage);
       expect(
         pulled.lastAt - voidSentAtPage,
@@ -322,13 +340,25 @@ test.describe("the cricket overlay seam, phone first", () => {
       console.log(`P1 wicket undo: ℓ ${lagMs} ms, pull bound ${undoPullMs("phone", lagMs)} ms, slab life ${pulled.ms.toFixed(0)} of ${SLAB_LIFE_MS} ms`);
       // Never replayed: a whole slab life later, still the one entry.
       await page.waitForTimeout(SLAB_LIFE_MS + PUSH_STEP_MS / 5);
-      expect(airLife(await pullSeam(page), isWicketSlabId), "NEGATIVE: the voided wicket's slab is never replayed").toHaveLength(1);
-      // POSITIVE pair: the same ball re-recorded is a NEW event and airs once, on its own id.
-      await sendBall(wicketBall, 2, people.striker);
-      const redone = await waitRec(page, (r) => (airLife(r, isWicketSlabId).length === 2 ? airLife(r, isWicketSlabId) : null), "the re-recorded wicket airs", PUSH_CEILING_MS + SLAB_LIFE_MS);
-      expect(redone[1]!.id, "the re-recorded wicket is a NEW moment, not the voided one's id").not.toBe(redone[0]!.id);
+      expect(airLife(await pullSeam(page), wicketSlab), "NEGATIVE: the voided wicket's slab is never replayed, and its second beat never aired").toHaveLength(1);
+      // POSITIVE pair: the same ball re-recorded is a NEW event and airs on its own ids - BOTH beats, once each (nothing pulled it).
+      // Without this pair "the voided one's second beat never aired" would hold of a page that never airs a second beat at all.
+      const redoneSeq = await seqOfEvent(rig.fixtureId, await sendBall(wicketBall, 2, people.striker));
+      expect(redoneSeq, "premise: the re-recorded wicket is a NEW ledger event (a void never returns a seq, a redo never reuses it)").toBeGreaterThan(wicketSeq);
+      expect(slabIdOf(redoneSeq), "the re-recorded wicket is a NEW moment, not the voided one's id").not.toBe(slabIdOf(wicketSeq));
+      await waitRec(page, (r) => airLife(r, isSlabIdOf(redoneSeq)).at(0)?.firstAt, "the re-recorded wicket airs", PUSH_CEILING_MS + SLAB_LIFE_MS);
+      await waitRec(
+        page,
+        (r) => airLife(r, (id) => id === slabSecondBeatIdOf(redoneSeq)).at(0)?.firstAt,
+        "the re-recorded wicket's second beat airs behind its first",
+        SLAB_LIFE_MS + 2 * OVERLAY_MOMENT_FOLD_MS + WRITE_MS,
+      );
       await page.waitForTimeout(SLAB_LIFE_MS + OVERLAY_MOMENT_FOLD_MS);
-      expect(airLife(await pullSeam(page), isWicketSlabId), "and airs once").toHaveLength(2);
+      expect(
+        airLife(await pullSeam(page), isSlabIdOf(redoneSeq)).map((l) => l.id),
+        "and airs once: its first beat, then its second, each once",
+      ).toEqual([slabIdOf(redoneSeq), slabSecondBeatIdOf(redoneSeq)]);
+      expect(airLife(await pullSeam(page), wicketSlab), "the voided wicket's slab is still the one entry").toHaveLength(1);
       await expectStripEqualsFold(page, rig.fixtureId, "over 1 after the re-recorded wicket", PUSH_CEILING_MS + WRITE_MS);
 
       // (d2) the over's LAST ball, taken back on the REAL pad while its over card is on air. Balls 3-5 first.
@@ -422,7 +452,8 @@ test.describe("the cricket overlay seam, phone first", () => {
       expect(parsed.searchParams.get("host"), "premise: the OBS URL is the BROWSER host's, not the phone's").not.toBe("phone");
       // Two hosts of one fixture: the OBS browser, and a phone page that has no pairing at all.
       obs = await openOverlay(browser, rig.fixtureId, obsUrl, "P2 browser");
-      phone = await openOverlay(browser, rig.fixtureId, phoneOverlayPath(rig.fixtureId, await phoneKeyOf(rig.fixtureId)), "P2 unpaired phone");
+      const unpairedKey = await phoneKeyOf(rig.fixtureId);
+      phone = await openOverlay(browser, rig.fixtureId, phoneOverlayPath(rig.fixtureId, unpairedKey), "P2 unpaired phone");
       const page = obs.page;
 
       const over0 = await bowlChecked(seed, page, 0, people.bowlerA, BOUNDARY_OVER, "browser over 0");
@@ -449,15 +480,26 @@ test.describe("the cricket overlay seam, phone first", () => {
       // The phone page without a pairing: its card words are written and its airing POSTs are REFUSED, counted - and no row exists.
       const phoneRec = await pullSeam(phone.page);
       expect(phoneRec.titles.map((t) => t.title), "the unpaired phone page wrote its health word too").toContain(`${OVERLAY_TITLE_PREFIX}ready`);
+      // The page DOES report (its key is a real door key; nothing on the page knows it is unpaired): a start when its card holds and
+      // an end when it leaves, each answered 404 by the route and each DROPPED (a 4xx but 429 is never retried). The refusal's BODY
+      // is not read off the page's own request: the page drops a 404 without reading it, so the browser aborts that body
+      // (`net::ERR_ABORTED` in the trace) and `response.json()` is empty. The word is read off a replay of the page's own batch.
       await expect
-        .poll(() => phone!.posts.filter((p) => JSON.stringify(p.body).includes("no_session")).length, { message: "the unpaired phone page's airing POSTs were refused no_session", timeout: SPONSOR_LEAVE_MS + PUSH_CEILING_MS, intervals: [250] })
-        .toBeGreaterThan(0);
-      const refused = phone.posts.filter((p) => JSON.stringify(p.body).includes("no_session"));
-      expect(refused.every((p) => p.status === 404), "every no_session refusal is a 404").toBe(true);
+        .poll(() => phone!.posts.length, { message: "the unpaired phone page POSTed its showing's start and its end", timeout: SPONSOR_LEAVE_MS + PUSH_CEILING_MS, intervals: [250] })
+        .toBeGreaterThanOrEqual(2);
+      const reported = phone.posts.flatMap((p) => (p.request as { items?: { kind: string }[] } | null)?.items ?? []);
+      expect(reported.map((i) => i.kind), "the page reported the ONE card's start, then its end").toEqual(["start", "end"]);
+      expect(phone.posts.map((p) => p.status), "every POST of the unpaired page was refused 404: no phone session of its key's code is streaming").toEqual(phone.posts.map(() => 404));
       expect(phone.posts.filter((p) => p.status === 200), "NEGATIVE: none of the unpaired page's POSTs was accepted").toHaveLength(0);
+      const replay = await phone.page.request.post(`/api/v1/public/fixtures/${rig.fixtureId}/overlay/airings`, {
+        headers: { authorization: `Bearer ${unpairedKey}` },
+        data: { items: reported },
+      });
+      expect(replay.status(), "the page's own batch, sent again with its key, is refused the same way").toBe(404);
+      expect(await replay.json(), "and the word is no_session (the key reads the fixture; no phone session of its code runs)").toMatchObject({ code: "no_session" });
       expect(await airingsFor(rig.fixtureId), "ZERO sponsor_airings rows on a browser host and an unpaired phone").toHaveLength(0);
       expect(await assignmentsFor(rig.fixtureId), "and still ONE assignment").toHaveLength(1);
-      const checked = `strips compared ${over0.compared}, frames ${rec.frames}, no_session refusals ${refused.length}, assignments 1, airing rows 0`;
+      const checked = `strips compared ${over0.compared}, frames ${rec.frames}, unpaired POSTs ${phone.posts.length} (all 404) + 1 replay (no_session), assignments 1, airing rows 0`;
       console.log(`P2 checked: ${checked}`);
       test.info().annotations.push({ type: "checked", description: checked });
     } finally {

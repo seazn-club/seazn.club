@@ -52,11 +52,14 @@ import {
   hostLag,
   installSeamRecorder,
   isOverCardId,
+  isSlabIdOf,
   isSponsorCardId,
-  isWicketSlabId,
   overToSponsorHoldMs,
   pullSeam,
   seedSeamRig,
+  seqOfEvent,
+  slabIdOf,
+  slabSecondBeatIdOf,
   undoPullMs,
   voidEvent,
   type BallSpec,
@@ -80,7 +83,7 @@ const GAP_MS = DRAIN + DETECT_SLACK_MS / 2;
  *  their sum); then over 1's closing ball, its card on air, the undo, the pull and the beat. */
 const STREAM_MS =
   BEAT_MS + 6 * BALL_MS + overToSponsorHoldMs("compositor") + SPONSOR_LEAVE_MS + BEAT_MS +
-  Math.max(COOLDOWN_PAST_MS, GAP_MS + 2 * (D + DRAIN) + 3 * SLAB_LIFE_MS + 4 * WRITE_MS + 4 * BALL_MS) +
+  Math.max(COOLDOWN_PAST_MS, GAP_MS + 4 * (D + DRAIN) + 6 * SLAB_LIFE_MS + 6 * WRITE_MS + 4 * BALL_MS) +
   BALL_MS + overToSponsorHoldMs("compositor") + undoPullMs("compositor", PUSH_CEILING_MS) + SPONSOR_LEAVE_MS + BEAT_MS;
 const POOL_HOLD = { file: "cricket-overlay-seam-compositor.spec.ts", holdMs: cycleMs(FAKE_CONNECT_MS) + STREAM_MS } as const;
 /** What the journey does after the pool is let go: the rows read back. */
@@ -202,23 +205,41 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
       const wicketBall: BallSpec = { bat: 0, wicket: { out: people.striker, incoming: people.incoming } };
       await sendBall({ bat: 0 }, 1, people.striker);
       const wicketId = await sendBall(wicketBall, 2, people.striker);
+      // The slab is named by the LEDGER SEQ of the event that raised it: the page's ids are `${seq}:ball` (R58: a four, a six and a
+      // wicket share the slot `ball`), `:ball.bis` for the second beat. NEVER `:wicket` (that is the moment's kind, not its id).
+      const wicketSeq = await seqOfEvent(rig.fixtureId, wicketId);
+      const wicketSlab = isSlabIdOf(wicketSeq);
       await new Promise((r) => setTimeout(r, GAP_MS));
       await voidEvent(ownerPage.request, rig.fixtureId, wicketId);
       await expectStripEqualsFold(page, rig.fixtureId, "compositor after the wicket was taken back", lagTimeout);
       // The slab aired (the first event's tick came before the void's) and was PULLED: its life is the gap plus a drain tick and a
-      // fold, never a whole slab's. Both bounds come from the declared constants.
-      await waitRec(page, (r) => (r.onair.at(-1) !== undefined && !isWicketSlabId(r.onair.at(-1)!.id) ? true : null), "the slab is gone", D + DRAIN + SLAB_LIFE_MS + WRITE_MS);
-      const slabs = airLife(await pullSeam(page), isWicketSlabId);
+      // fold, never a whole slab's. Both bounds come from the declared constants. (A page that never aired it reads the same
+      // "gone" here, so the slab's own entry is asserted straight after.)
+      await waitRec(page, (r) => (r.onair.at(-1) !== undefined && !wicketSlab(r.onair.at(-1)!.id) ? true : null), "the slab is gone", D + DRAIN + SLAB_LIFE_MS + WRITE_MS);
+      const slabs = airLife(await pullSeam(page), wicketSlab);
+      // ONE entry across BOTH beats: the voided event's second beat was queued behind its first and was pulled with it (never aired).
       expect(slabs, `the taken-back wicket's slab aired once (ticks ${DRAIN} ms apart, events ${GAP_MS} ms apart)`).toHaveLength(1);
+      expect(slabs[0]!.id, "and it was the wicket's FIRST beat, on the event's own seq").toBe(slabIdOf(wicketSeq));
       expect(slabs[0]!.ms, `pulled: the slab's life (${slabs[0]!.ms.toFixed(0)} ms) is under a whole slab's (${SLAB_LIFE_MS} ms)`).toBeLessThan(SLAB_LIFE_MS);
       expect(slabs[0]!.ms, "and no longer than the gap, one drain tick, the fold out and the recorder's resolution").toBeLessThanOrEqual(GAP_MS + DRAIN + OVERLAY_MOMENT_FOLD_MS + DETECT_SLACK_MS);
       await page.waitForTimeout(D + DRAIN + SLAB_LIFE_MS);
-      expect(airLife(await pullSeam(page), isWicketSlabId), "NEGATIVE: the voided wicket's slab is never replayed").toHaveLength(1);
-      // POSITIVE pair: the same ball re-recorded is a NEW event and airs once.
-      await sendBall(wicketBall, 2, people.striker);
-      const redone = await waitRec(page, (r) => (airLife(r, isWicketSlabId).length === 2 ? airLife(r, isWicketSlabId) : null), "the re-recorded wicket airs", PUSH_CEILING_MS + D + DRAIN + SLAB_LIFE_MS);
-      expect(redone[1]!.id, "a NEW moment, not the voided one's id").not.toBe(redone[0]!.id);
-      expect(redone[1]!.ms, "and a whole slab's life (nothing pulled it)").toBeGreaterThanOrEqual(OVERLAY_MOMENT_FOLD_MS + OVERLAY_MOMENT_HOLD_MS);
+      expect(airLife(await pullSeam(page), wicketSlab), "NEGATIVE: the voided wicket's slab is never replayed, and its second beat never aired").toHaveLength(1);
+      // POSITIVE pair: the same ball re-recorded is a NEW event and airs on its own ids - BOTH beats, once each (nothing pulled it).
+      // Without it "the voided one's second beat never aired" would hold of a page that never airs a second beat at all.
+      const redoneSeq = await seqOfEvent(rig.fixtureId, await sendBall(wicketBall, 2, people.striker));
+      expect(redoneSeq, "premise: the re-recorded wicket is a NEW ledger event (a void never returns a seq, a redo never reuses it)").toBeGreaterThan(wicketSeq);
+      expect(slabIdOf(redoneSeq), "a NEW moment, not the voided one's id").not.toBe(slabIdOf(wicketSeq));
+      await waitRec(page, (r) => airLife(r, isSlabIdOf(redoneSeq)).at(0)?.firstAt, "the re-recorded wicket airs", PUSH_CEILING_MS + D + DRAIN + SLAB_LIFE_MS);
+      await waitRec(
+        page,
+        (r) => airLife(r, (id) => id === slabSecondBeatIdOf(redoneSeq)).at(0)?.firstAt,
+        "the re-recorded wicket's second beat airs behind its first",
+        DRAIN + SLAB_LIFE_MS + 2 * OVERLAY_MOMENT_FOLD_MS + WRITE_MS,
+      );
+      await page.waitForTimeout(SLAB_LIFE_MS + OVERLAY_MOMENT_FOLD_MS);
+      const redone = airLife(await pullSeam(page), isSlabIdOf(redoneSeq));
+      expect(redone.map((l) => l.id), "and airs once: its first beat, then its second, each once").toEqual([slabIdOf(redoneSeq), slabSecondBeatIdOf(redoneSeq)]);
+      expect(redone[0]!.ms, "the first beat had a whole slab's life (nothing pulled it)").toBeGreaterThanOrEqual(OVERLAY_MOMENT_FOLD_MS + OVERLAY_MOMENT_HOLD_MS);
       await expectStripEqualsFold(page, rig.fixtureId, "compositor after the re-recorded wicket", lagTimeout);
 
       // ---- (d2) over 1's last ball, taken back while its card is ON AIR. Balls 3-5 now; ball 6 once the cooldown has passed.
@@ -280,7 +301,7 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
       expect(cut!.ended_at, "positive pair: the closed row has an end").not.toBeNull();
       expect((await assignmentsFor(rig.fixtureId)).map((a) => a.moment_id).sort(), "an aired break's assignment is KEPT after the undo").toEqual([assignments[0]!.moment_id, second!.moment_id].sort());
       expect(isSponsorCardId(second!.moment_id), "the id is a break card's").toBe(true);
-      const checked = `frames ${recEnd.frames}, over-card frames ${recEnd.overCardFrames}, sponsor-card frames ${recEnd.sponsorCardFrames}, assignments 2, airing rows ${rows.length}, console lines ${cef.sponsorLines().length}, wicket slabs ${airLife(recEnd, isWicketSlabId).length}`;
+      const checked = `frames ${recEnd.frames}, over-card frames ${recEnd.overCardFrames}, sponsor-card frames ${recEnd.sponsorCardFrames}, assignments 2, airing rows ${rows.length}, console lines ${cef.sponsorLines().length}, wicket beats on air ${airLife(recEnd, isSlabIdOf(wicketSeq)).length} (pulled) + ${airLife(recEnd, isSlabIdOf(redoneSeq)).length} (re-recorded)`;
       console.log(`C1 checked: ${checked}`);
       test.info().annotations.push({ type: "checked", description: checked });
     } finally {
