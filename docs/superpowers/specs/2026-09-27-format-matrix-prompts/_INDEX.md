@@ -5924,7 +5924,7 @@ reading a knockout's provenance for a double elimination's GF1 correction, a fai
 **R24 picks (owner, 2026-11-30, "Ok apply rec").** S1 A: the two-segment control "Reset if needed | Single match" with one helper line. S2 A: the same component in stage settings (editable until GF1 has a result). S3 A, adjusted:
 the unneeded reset is PR A's stored void row (no seats, so no names), muted, labelled **"Not needed"** instead of "No match", hidden on every public reader. S4 A: after the WB champion wins GF1 the "if needed" tile is removed.
 "Single match" means no second match: whoever wins GF1 is champion, even when the WB champion loses it. Owner, 2026-12-02: the Final places screens signed off ("approved"); "apply rec" on the whole-branch review's M4 and M6
-(the card only on bracket stages that feed no later stage, a Plate titled "Plate places"; the knockout note reworded "Places below the semi-finals aren't decided by a match, so they aren't listed here"), queued after this close-out.
+(the card only on bracket stages that feed no later stage, a Plate titled "Plate places"; the knockout note reworded "Places below the semi-finals aren't decided by a match, so they aren't listed here"), done in the final-fix batch (`940b6c1e0d`, see "Fixed after the review" below).
 
 **Truth run (Task 16 Step 1).** `matrix-truth.yml` scope full on `38652d68b6`: run 46908597459, SUCCESS (all shards, merge and judge). `pnpm matrix:judge regression` against the committed baseline
 (`ci-44420793924-1-l3`, the W5 app A L3 results): **806 cases compared, 0 regressions**, 0 good-to-red, 31 red-to-works. Every cell still red is non-double-elimination and was red in the baseline: the mexicano M1 / F1
@@ -5938,11 +5938,11 @@ precondition against commands after Complete. Not a PR B regression; the product
 **What the design could not read, driven (Task 16 Step 2; ledger `truth-b.md`, pictures `~/seazn-artifacts/2026-12-02_w6-app-b-truth_7c3e91a4/`).** Seen as designed: the console list ("Not needed", "If needed"), Match Day (the void line
 absent, the owed reset callable, the unseated one not offered), the public hub, live page and match centre (the void line hidden, 404 on its own link; the "If needed" pill), the four not-owed titles on hub payload and live page
 at 1280 and 320, /present (no reset, no places), the bracket poster, the competition-day scorer sheets, notifications on the void line (422 `VOID_LINE_NOT_A_MATCH`, 0 outbox rows), a drawn boardgame game (in play, tie-break,
-the Black side advances after a drawn armageddon). **Red, found and not fixed:** (1) the scorer pad shows a stored void reset as "ABANDONED" (a device link can be minted for it by API); (2) the printed Timetable and Match sheet list
-the void reset as "Winner of R14·1 vs Loser of R14·1"; (3) the printed Standings clips a shared place to "5 (…".
+the Black side advances after a drawn armageddon). **Red, found here and since fixed (final-fix batch below):** (1) the scorer pad shows a stored void reset as "ABANDONED" (a device link can be minted for it by API); (2) the printed Timetable and Match sheet list
+the void reset as "Winner of R14·1 vs Loser of R14·1"; (3) the printed Standings clips a shared place to "5 (…"; (4) Final places prints a never-seated roster entrant last on a double elimination.
 
 **Design §9 rows (2026-11-23 "read, not driven") after PR B.** FX-G3: false premise 1 (closed by W4), confirmed in PR A Task 1. void-reset, reset readers, joint-GF, reset after Generate, reset API-only: closed (Tasks 5, 6, 7, 8, 9, 10, 11); observed
-in the product by Step 2 above, with the three print/pad reds. FX-G4, FX-G24, ST-G33: closed (the 11.2.0 bump #1337, Tasks 4 and 3, the Final places card). void lines and auto-advance, carried 1, carried 2, S3-late-entry, small fields,
+in the product by Step 2 above, with the print/pad reds (fixed since). FX-G4, FX-G24, ST-G33: closed (the 11.2.0 bump #1337, Tasks 4 and 3, the Final places card). void lines and auto-advance, carried 1, carried 2, S3-late-entry, small fields,
 MB-007/009/010: app PR A; carried 1 reopened and fixed in Task 16 A1 (void-line dating at Start). matrix oracle: closed (Tasks 1, 12, 14). **boardgame draw: observed**, follows the knockout rule. **third place offered: observed**,
 hidden in the UI (0 mentions on a double-elimination stage card); the API accepts and stores `thirdPlace: true` and Generate ignores it. DENIED: not driven; the gate is unchanged (`formats.double_elim` on every plan since V393).
 stage loss on refusal: W9. SH-G17: W8. Rule rows: the engine's.
@@ -5953,7 +5953,7 @@ stage loss on refusal: W9. SH-G17: W8. Rule rows: the engine's.
 
 ### False premises found (W6 app PR B)
 
-- **The design's reader census (§4.2) missed two kinds of reader.** The scorer pad and the print readers (timetable, match sheet) read a stored void reset as a match (Step 2, red 1 and 2); neither calls `isStoredVoidLine`.
+- **The design's reader census (§4.2) missed two kinds of reader.** The scorer pad and the print readers (timetable, match sheet) read a stored void reset as a match (Step 2, red 1 and 2); neither calls `isStoredVoidLine`. Fixed in `4435a219c4` and `dc13feb3a6`.
 - **Task 0:** the plan's `shared_across_exit_rounds` does not exist in engine 11.2.0.
 - **Task 3:** no page mounts `StandingsTable` for a bracket stage, so the shared-place chip was inert for a knockout and a double elimination alike; only the export printed a bracket's places. The Final places card is the answer.
 - **Task 5:** a Rebuild over a walkover-settled double elimination is refused `STAGE_HAS_RESULTS`, so the "takes no slot" branch is unreachable through Rebuild. **Task 5b:** the brief's "drop `settleReset` after the vacant write" was false (the resolver settles every pass);
@@ -5965,11 +5965,23 @@ stage loss on refusal: W9. SH-G17: W8. Rule rows: the engine's.
 - **Task 16 close-out, whole-branch review M2:** "`lbLine.round - first` is dead because lanes start at 0" is false. The generator emits a double elimination's losers' rounds already global, so production rows open at the winners' round count; the unit rig (`final-places-rig.ts`)
   normalises to 0. A stored-numbering test now pins it and `bracket-rounds.ts` carries the caveat; its "0-based per lane" header was wrong for a losers' row.
 
+### Fixed after the review (W6 app PR B final-fix batch, 2026-12-02)
+
+Owner "apply rec" on the whole-branch review's M4/M6, and the truth run's reds, each with a failing-first test (commits on `feat/w6-double-elim-app-b`):
+
+- **Final places card only on a stage that feeds no later stage; a Plate is titled "Plate places"; the knockout note reworded; help `divisions/bracket-view.md` follows** (`940b6c1e0d`). "Feeds a later stage" is the existing winners'-side read of the
+  progression graph (`stageFeedsOf`, now with `feederStageIds` and `isConsolationStage` shared with `decisiveStageOf`), not a new rule. **Interpretation:** the main draw of a Knockout + Plate keeps "Final places", because it feeds the Plate on the
+  losers' side only; a qualifying knockout, and a bracket that feeds a placement league, feed a later stage by winners and carry no card. Follow-ups `0647261711` (a stage fed from both sides is not a Plate) and `8d30872b5d` (help names both ways a Plate is built).
+- **The scorer pad and the device-link mint doors treat a stored void reset as no match** (`4435a219c4`; the guard moved into `linkableStatus`, so every mint door has it, in `79469644ad`): the pad is the "This match no longer exists" screen, the mint answers 422 `VOID_LINE_NOT_A_MATCH`,
+  and the print path leaves the line out of its batch.
+- **The printed Timetable and Match sheet leave a void line out** (`dc13feb3a6`, the shared `withoutVoidLines`). **The printed Standings' `#` column is as wide as its widest cell, so "5 (shared)" prints whole** (`eb1bddebc9`).
+- **A double elimination no longer prints a never-seated roster entrant** (`4836d452d0`; the knockout's "never seated, not printed" rule now covers both kinds).
+
 ### Found, not fixed (W6 app PR B)
 
-The three print/pad reds above. A take-back of a completed stage's final is accepted (double elimination and knockout). A double elimination prints a never-seated roster entrant last with no staff line (the knockout filter does not apply;
-nothing covers it). The competition hub page shows no title banner for any shape (the title is on the division page and in the hub payload). The embed lags a state change by up to 30 seconds (ISR) by design. `knockout.crossPoolDrawSeedHint` has the same
-"Rebuild keeps it" overstatement the draw follow-up fixed for a double elimination (a blog golden pins it).
+A take-back of a completed stage's final is accepted (double elimination and knockout; the model's "complete then void GF1" red, a follow-up with a product question for the owner). The competition hub page shows no title banner for any shape (the title is on the division
+page and in the hub payload). The embed lags a state change by up to 30 seconds (ISR) by design. `knockout.crossPoolDrawSeedHint` has the same "Rebuild keeps it" overstatement the draw follow-up fixed for a double elimination (a blog golden pins it).
+`thirdPlace` on a double-elimination stage is accepted and stored but ignored by Generate (follow-up).
 
 ### Parked (W6 app PR B)
 
