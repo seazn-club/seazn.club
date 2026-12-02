@@ -209,6 +209,21 @@ describe("X-SD-7 the stage card shows its draw seed", () => {
     expect(render({ stages: [stage("k1", 1)], drawSeeds: { k1: SEED } })).toContain('data-testid="stage-draw-seed"');
   });
 
+  // W6 DE draw follow-up (RB6-D2: "a stored and shown draw seed"): a double elimination's winners bracket is drawn with the stage's own seed, so its
+  // card shows the same line and hint. The positive pair of the test above, for the other drawn root kind; the empty case sits beside it.
+  it("a drawn double elimination shows the draw label and its hint exactly as a knockout does, and shows none without a seed", () => {
+    const de = stage("d1", 1, { kind: "double_elim", config: { bracketReset: false } });
+    const html = cardOf(render({ stages: [de], drawSeeds: { d1: SEED } }), "d1");
+    const m = lineOf(html);
+    expect(m, "the line rendered on a double elimination card").not.toBeNull();
+    expect([m![1], m![2]]).toEqual([String(SEED), label(SEED)]);
+    expect(hintOf(html), "the hint is shown with it").toBe(HINT);
+    // the empty case: a fully seeded double elimination records no seed, so its card carries no line
+    const bare = cardOf(render({ stages: [de], drawSeeds: {} }), "d1");
+    expect(bare).not.toContain('data-testid="stage-draw-seed"');
+    expect(bare).not.toContain('data-testid="stage-draw-seed-hint"');
+  });
+
   it("seed 0 is a seed: it shows the label for #0, not nothing (a falsy value is not an absent one)", () => {
     const m = lineOf(cardOf(render({ stages: [stage("k1", 1)], drawSeeds: { k1: 0 } }), "k1"));
     expect(m, "the line rendered").not.toBeNull();
