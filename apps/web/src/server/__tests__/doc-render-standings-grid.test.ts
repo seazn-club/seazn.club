@@ -17,6 +17,12 @@ import { FONT, registerFonts } from "../doc-theme";
 import { COUNT_CAP, MARGIN, docModelToPdf } from "../doc-render";
 import { pdfTextRuns, type PdfTextRun } from "../../../e2e/pdf-uris";
 import { useBrandFonts } from "./_sheet-fixtures";
+import en from "@/dictionaries/en/public.json";
+import es from "@/dictionaries/es/public.json";
+import fr from "@/dictionaries/fr/public.json";
+import nl from "@/dictionaries/nl/public.json";
+import { t } from "@/lib/i18n-runtime";
+import type { Dict } from "@/lib/i18n-constants";
 
 beforeAll(useBrandFonts);
 
@@ -120,6 +126,34 @@ describe("doc-render standings grid (parity item 5)", () => {
     const rows = await headerRows(standings(twelve, four, other));
     expect(rows).toHaveLength(3);
     for (const r of rows) expect(rightEdge(r[0]!), `${r.map((x) => x.text).join(" ")}: # right edge`).toBeCloseTo(rightEdge(rows[0]![0]!), 1);
+  });
+
+  // Truth run 2026-12-02 (RED 3): a double elimination's shared place prints "5 (shared)" in `#`, and `#` was a fixed 28pt, so the printed cell read "5 (…".
+  // The words are the DICTIONARY's (`table.sharedRank`), in every language the org can print in - never a literal typed here.
+  it("a shared place prints WHOLE in `#`: the column is as wide as its widest cell, in en, es, fr and nl; plain places keep the fixed width", async () => {
+    let checked = 0;
+    for (const dict of [en, es, fr, nl] as Dict[]) {
+      const five = t(dict, "table.sharedRank", { rank: 5 });
+      const seven = t(dict, "table.sharedRank", { rank: 7 });
+      const ranks: (string | number)[] = [1, 2, 3, 4, five, five, seven, seven];
+      const model = standings(table(undefined, E, { rows: (n, i) => row(n, i, { rank: ranks[i]! }) }));
+      const [head] = await headerRows(model);
+      const cells = await bodyRuns(model);
+      for (const words of [five, seven]) {
+        const printed = cells.filter((c) => c.text === words);
+        expect(printed.length, `${words}: both sharing rows printed it whole, not ellipsised`).toBe(2);
+        for (const c of printed) {
+          expect(c.x, `${words}: starts inside the page`).toBeGreaterThanOrEqual(MARGIN - 0.01);
+          expect(c.x + measure(words, BODY_SIZE) + CELL_INSET, `${words}: ends inside the # column`).toBeLessThanOrEqual(rightEdge(head![0]!) + 0.01);
+        }
+      }
+      expect(head![1]!.x, `Team still begins right of #`).toBeGreaterThan(rightEdge(head![0]!) - 0.01);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: the four languages were read").toBe(4);
+    // the plain-numbers table keeps `#` exactly as narrow as it was: 28pt wide
+    const [plain] = await headerRows(standings(table(undefined, E)));
+    expect(rightEdge(plain![0]!) - MARGIN, "plain places: # is the fixed 28pt").toBeCloseTo(28, 1);
   });
 
   it("a header is never narrower than itself: a long metric header prints whole, whatever cap the cells are held to", async () => {
