@@ -40,3 +40,34 @@ export function tipEscape(s: TipState, engaged: boolean): { state: TipState; con
 export function tipLeft(s: TipState, engaged: boolean): TipState {
   return engaged || !s.dismissed ? s : { ...s, dismissed: false };
 }
+
+/** The floating bubble's width from `md` (`md:w-64`), and the room it leaves the viewport's edge. */
+export const TIP_WIDTH = 256;
+export const TIP_GUTTER = 16;
+
+/**
+ * W6 app PR B, Task 16 fix wave A2 (T73): which edge of the control the floating bubble hangs from, so it stays on screen. The caller's `align` is the
+ * preference (a control last in a right-aligned group hangs from its right edge); it stands whenever the bubble fits from it. Where it does not - the locked
+ * Format button at 768 sits at left 546, so 546 + 256 ran 34px past the viewport - the other edge is taken, if the bubble fits from THAT. When neither fits (a viewport
+ * narrower than a bubble: the CSS `max-w-[calc(100vw-2rem)]` clamps it there) the preference stands. Rects are viewport coordinates (`getBoundingClientRect`).
+ */
+export function tipEdge({
+  left,
+  right,
+  viewport,
+  align,
+  width = TIP_WIDTH,
+  gutter = TIP_GUTTER,
+}: {
+  left: number;
+  right: number;
+  viewport: number;
+  align: "start" | "end";
+  width?: number;
+  gutter?: number;
+}): "start" | "end" {
+  const fits = { start: left + width <= viewport - gutter, end: right - width >= gutter };
+  const other = align === "start" ? "end" : "start";
+  if (fits[align]) return align;
+  return fits[other] ? other : align;
+}

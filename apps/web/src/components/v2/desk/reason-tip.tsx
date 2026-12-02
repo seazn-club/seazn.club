@@ -17,7 +17,7 @@
 // press then lands on the bubble, which is not a press on the control). Focus and the tap reveal it there; a press's own focus slides the
 // control too, but a click whose press and release land on different elements is dispatched to their common ancestor - the wrapper.
 import { useEffect, useRef, useState } from "react";
-import { TIP_CLOSED, tipEscape, tipLeft, tipOutside, tipToggle, type TipState } from "./reason-tip-state";
+import { TIP_CLOSED, tipEdge, tipEscape, tipLeft, tipOutside, tipToggle, type TipState } from "./reason-tip-state";
 
 /** Below `md` hover reveals nothing (the bubble's `md:group-hover/tip:block`): the same breakpoint, asked of the browser. */
 const BELOW_MD = "(max-width: 767.98px)";
@@ -53,6 +53,15 @@ export function WithReasonTip({
   const [tip, setTip] = useState<TipState>(TIP_CLOSED);
   const { open, dismissed } = tip;
   const rootRef = useRef<HTMLSpanElement>(null);
+  // T73: which edge the floating bubble hangs from, decided from where the control IS when something reaches it (hover is CSS - there is no state to hang this on until the
+  // pointer, focus or a tap arrives, so each of those measures). `align` is the preference; the measure only overrides it where the bubble would run off the screen.
+  const [edge, setEdge] = useState<"start" | "end">(align);
+  const measure = () => {
+    const el = rootRef.current;
+    if (el === null || typeof document === "undefined") return;
+    const rect = el.getBoundingClientRect();
+    setEdge(tipEdge({ left: rect.left, right: rect.right, viewport: document.documentElement.clientWidth, align }));
+  };
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
@@ -85,8 +94,11 @@ export function WithReasonTip({
       ref={rootRef}
       onClick={(e) => {
         if ((e.target as Element).closest('[role="tooltip"]')) return;
+        measure();
         setTip(tipToggle);
       }}
+      onPointerEnter={measure}
+      onFocus={measure}
       onPointerLeave={() => setTip((t) => tipLeft(t, isEngaged(rootRef.current)))}
       onBlur={(e) => {
         // Focus moving to another control INSIDE the wrapper is not leaving it.
@@ -100,7 +112,7 @@ export function WithReasonTip({
         id={id}
         data-testid={reasonTestId}
         data-open={open ? "true" : "false"}
-        className={`${open ? "block" : dismissed ? "hidden" : "hidden md:group-hover/tip:block group-focus-within/tip:block"} min-w-0 text-xs leading-snug text-slate-700 max-md:basis-full max-md:rounded-lg max-md:bg-slate-50 max-md:px-3 max-md:py-2 md:absolute ${align === "end" ? "md:right-0" : "md:left-0"} md:top-full md:z-30 md:mt-1 md:w-64 md:max-w-[calc(100vw-2rem)] md:rounded-xl md:border md:border-purple-100 md:bg-white md:p-3 md:shadow-lg md:before:absolute md:before:inset-x-0 md:before:-top-1.5 md:before:h-1.5`}
+        className={`${open ? "block" : dismissed ? "hidden" : "hidden md:group-hover/tip:block group-focus-within/tip:block"} min-w-0 text-xs leading-snug text-slate-700 max-md:basis-full max-md:rounded-lg max-md:bg-slate-50 max-md:px-3 max-md:py-2 md:absolute ${edge === "end" ? "md:right-0" : "md:left-0"} md:top-full md:z-30 md:mt-1 md:w-64 md:max-w-[calc(100vw-2rem)] md:rounded-xl md:border md:border-purple-100 md:bg-white md:p-3 md:shadow-lg md:before:absolute md:before:inset-x-0 md:before:-top-1.5 md:before:h-1.5`}
       >
         {reason}
       </span>
