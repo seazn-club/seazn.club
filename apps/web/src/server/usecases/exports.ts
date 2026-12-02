@@ -29,6 +29,7 @@ import { isLevelTable, roundRole, type StandingsRow } from "@seazn/engine/compet
 import { roundRoleLabel } from "@/lib/round-role-label";
 import { bracketSeatFallbackKey } from "@/lib/bracket-bye-seat";
 import { resetPosterRows } from "@/lib/reset-row";
+import { withoutVoidLines } from "@/lib/bye-line";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { hasFeature, requireFeature } from "@/lib/entitlements";
@@ -298,7 +299,9 @@ async function exportFixtures(
     left join match_states m on m.fixture_id = f.id
     where f.division_id = ${divisionId}
     order by s.seq, f.round_no, f.seq_in_round`;
-  return rows.map((r) => ({
+  // A stored VOID line (`isStoredVoidLine`: a double elimination's reset that is not owed, or a draw-dead line) is a match nobody plays, so no printed list of
+  // matches carries it - the timetable, the match sheets and the competition timetable all read through here (truth run 2026-12-02). The ONE shared filter.
+  return withoutVoidLines(rows).map((r) => ({
     ...r,
     court_name: r.court_id !== null ? (courtNames.get(r.court_id) ?? r.court_id) : null,
   }));
