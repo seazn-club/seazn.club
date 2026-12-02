@@ -292,7 +292,9 @@ test.describe("X-DE-11 the reset is played only when the losers' champion wins t
 // assertions below (the stored double walkover, Complete) go red there.
 //
 // NOT RUN LOCALLY (AGENTS.md: e2e is CI's job); its covering specs are e2e/walkthrough/withdrawn-entrant-organiser.spec.ts, e2e/bracket-finish.spec.ts,
-// e2e/hub-knockout.spec.ts and e2e/mobile/public-pages.spec.ts. The hub banner and the live page's vacant title are Task 15's walkthrough and the visual batch.
+// e2e/hub-knockout.spec.ts and e2e/mobile/public-pages.spec.ts. The hub banner (`mh-knockout-vacant-*`) and the live page's vacant title (`division-title-vacant`) are asserted where the
+// screens are driven: the "vacant: both finalists withdraw ..." test of the public describe below (live page + hub read), and Task 15's "Row8 Vacant" journey (banner present, then gone on Reinstate); the
+// pictures are the screens batch's (T29, Task 16 fix wave A2: closed by those assertions, nothing owed here).
 test.describe("X-CH-9 both finalists withdraw: the title is vacant, and Reinstate brings the final back", () => {
   row("bothOut", "X-CH-9 both finalists withdraw: the title is vacant, and Reinstate brings the final back");
   test("both out before the grand final: a stored double walkover, Complete ends the stage, nobody is first and both finalists are 2nd; Reinstate reopens the final", async ({
