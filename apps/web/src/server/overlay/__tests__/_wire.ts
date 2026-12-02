@@ -7,9 +7,10 @@
 // (the group 1 / decision facts) and `projectOverlayLiveData` — over a ledger a test built through the engine's own
 // schemas (`newLedger`). `personOf` is the consent stand-in: every id the line-up names reads as a plain name.
 //
-// What it leaves out is what needs a database: the sponsor plan, the cricket bundle's names and the venue zone.
+// What it leaves out is what needs a database: the sponsor plan, the cricket bundle (and with it cricket's `scoringStarted`) and the venue zone.
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
+import { wireScoringStarted } from "@/lib/overlay-toss";
 import { group1WireOf } from "../clock-sport";
 import { foldOverlay } from "../load";
 import { projectOverlayLiveData } from "../project";
@@ -58,5 +59,8 @@ export function wireOf(rig: LedgerRig, opts: WireOpts = {}): OverlayLiveData {
     sportKey: rig.key,
     recent,
     group1: group1WireOf({ fold: bundle.group1, replay: bundle, personOf }),
+    // The loader's own line (`load.ts`: `scoringStarted: wireScoringStarted(sportKey, cricket.scoringStarted, active)`): the toss card
+    // airs only while it is false. Cricket's value is its scorecard's (the bundle this helper leaves out), so cricket is not set here.
+    ...(rig.key === "cricket" ? {} : { scoringStarted: wireScoringStarted(rig.key, false, folded.active) }),
   });
 }
