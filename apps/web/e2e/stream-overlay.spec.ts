@@ -34,8 +34,6 @@ import {
   OVERLAY_MOMENT_HOLD_MS,
   OVERLAY_TOSS_HOLD_MS,
 } from "../src/components/overlay/moment-timing";
-import { OVERLAY_SCENES } from "../src/components/overlay/overlay-scenes";
-import { defaultTemplateFor, templatesForSport } from "../src/components/overlay/template-registry";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
 import { SPONSOR_COOLDOWN_MS, SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
 import { SPONSOR_TIER_WEIGHTS } from "../src/lib/sponsor-tiers";
@@ -852,45 +850,38 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
 });
 
 // ===========================================================================
-// R2006 (owner ruling 2026-10-19, "Option C"; overlay templates spec §4.4 D5–D7): the OBS tab's score STYLE GRID.
-//
-// It replaced §8's style tabs and the one big preview. What only a browser can see, and so what this test owns:
-//  - PAINT: every thumbnail is the real `<OverlayPreview>`, its 1920×1080 canvas scaled to its OWN measured cell at
-//    1280, 768 and 320 — a constant scale satisfies one width only (§8's shipped defect, now per cell). No page scroll.
-//  - TAP: every option and every scene segment is a real 44px target where the finger lands (elementFromPoint).
-//  - SCENES: each segment moves EVERY thumbnail (data-scene), never persisted.
-//  - THE SEAM: a pick is saved (PUT stream-settings), survives a reload, moves the OBS link (`?template=`, never
-//    `?style=`), and the anonymous overlay page opening that link renders the picked template.
-// The expected default is the stored half's own (`defaultTemplateFor`, what a stored pick resolves through), never a
-// value typed here: since per-sport overlay T1 the overlay page carries no template (the sport picks the design,
-// `data-design`), so the page can no longer be asked.
+// The OBS tab's Overlay preview card (per-sport overlay T7, R26; it replaces R2006's score style grid, which T1 left with one
+// template and nothing to pick). What only a browser can see, and so what these two tests own:
+//  - PAINT: the frame is the real `<OverlayPreview>`, its 1920x1080 canvas scaled to its OWN measured box at 1280, 768 and 320 —
+//    a constant scale satisfies one width only. The frame sits inside the card's content box and the page does not scroll sideways.
+//  - TAP: every chip is a real 44px target (36 from 768) where the finger lands (elementFromPoint), and the chips WRAP onto a
+//    second row on a phone instead of scrolling.
+//  - CHIPS: each moves the frame (`data-chip`) and makes no write — the card holds no request.
+//  - KEYBOARD: the chip group is ONE tab stop; the arrows and Home/End move AND select, wrapping; Tab leaves it.
+// Which six pictures differ, and what each one draws, is `e2e/overlay-preview-card.spec.ts`'s. The design the card names is the
+// overlay page's own (`data-design`), read from the page for the same fixture — never typed here.
 //
 // The panel is opened ONCE, at 1280, and the viewport is then narrowed: the Stream control is a desktop button that
 // becomes a strip icon below 768 (spec 2026-09-30 §2), and clicking that is a different test's problem
 // (stream-relay.spec.ts opens it at every width). React state survives a resize.
-//
-// THE PICK STEPS of both tests are `test.fixme`, owed to T7 (per-sport overlay plan; T1 review I2). T1 left the
-// registry ONE template (`bug`) and the overlay page no longer reads `?template=`/`?style=` nor carries `data-style`,
-// so a pick cannot change anything. `test.fixme()` is called AT the pick step — Playwright aborts the test there — so
-// everything above it (paint, tap, scenes, the panel's default and link; the radiogroups' tab stops) stays live until
-// T7 retires the picker and decides what replaces the rest. Neither test sets a `let` a later test reads; the `finally`
-// resets the stored pick to "nothing stored", which is the state it is already in.
 // ===========================================================================
 
-test.describe("R2006: the OBS tab's score style grid", () => {
-  test("the one look's real thumbnail fits its cell at every width and the scenes move it; the OBS link names the sport's default", async ({ browser }) => {
+/** The six chips, in R26's order (the rulebook's: Live, Break, Starting soon, Reconnecting, Result, Stream ended). */
+const PREVIEW_CHIP_IDS = ["live", "break", "starting", "reconnecting", "result", "ended"] as const;
+
+test.describe("the OBS tab's Overlay preview card", () => {
+  test("the frame fits its card at every width, the chips are real targets and wrap on a phone, and a chip moves the frame without a request", async ({ browser }) => {
     test.setTimeout(150_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
     const obs = await anonPage(browser);
     try {
-      // The overlay page renders for this fixture (the positive pair), and the default the picker must agree with is the
-      // stored half's: the shared rig is hockey (`seedOverlayFixture`), and nothing is stored for it.
+      // The overlay page renders for this fixture (the positive pair), and names the design the card must agree with.
       await obs.goto(`/overlay/fixtures/${rig.fixtureId}`);
       const root = obs.locator('[data-testid="ovl-root"]');
       await expect(root).toHaveCount(1, { timeout: 30_000 });
-      await expect(root, "the page names the sport's design").toHaveAttribute("data-design", /.+/);
-      const pageDefault = defaultTemplateFor("hockey");
+      const pageDesign = await root.getAttribute("data-design");
+      expect(pageDesign, "the page names the sport's design").toBeTruthy();
 
       await signInAs(page, rig.ownerEmail);
       await page.setViewportSize({ width: 1280, height: 900 });
@@ -901,122 +892,103 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       await expect(page.locator('[data-testid="stream-tab-phone"]'), "the panel opens on its Phone tab").toHaveAttribute("aria-selected", "true");
       await page.locator('[data-testid="stream-tab-obs"]').click();
       await expect(page.locator('[data-testid="stream-tab-obs"]')).toHaveAttribute("aria-selected", "true");
-      // §8's style tabs and big preview are gone (Option C item 4).
-      await expect(page.locator('[data-testid="stream-preview"]')).toHaveCount(0);
-      await expect(page.locator("[data-stream-style]")).toHaveCount(0);
-      // R81: one template is no choice, so the panel previews the one look (the scene toggle and its thumbnail) and offers no picker.
-      const picker = page.locator('[data-testid="stream-template-preview"]');
-      await expect(picker).toHaveCount(1);
-      // One thumbnail per template the registry offers for this fixture's sport — read from the registry, never typed.
-      const ids = templatesForSport("hockey").map((t) => t.id);
-      expect(ids.length, "anti-vacuity: the sport has a look to preview").toBeGreaterThanOrEqual(1);
-      expect(ids, "the overlay page's default is among them").toContain(pageDefault);
-      await expect(picker.locator('[data-testid="ovl-preview"]'), "one real thumbnail per template").toHaveCount(ids.length);
-      const link = page.locator('[data-testid="stream-link"]');
-      const linkUrl = async () => new URL(await link.inputValue());
-      await expect.poll(async () => (await linkUrl()).searchParams.get("template"), { timeout: 30_000 }).toBe(pageDefault);
-      expect((await linkUrl()).searchParams.has("style"), "the panel writes ?template=, never ?style=").toBe(false);
+      const card = page.getByTestId("overlay-preview-card");
+      await expect(card, "one card on the OBS tab").toHaveCount(1);
+      await expect(card, "the card draws the design the overlay page draws for this fixture").toHaveAttribute("data-design", pageDesign!);
+      const chips = card.getByTestId("overlay-preview-chips").getByRole("radio");
+      await expect(chips, "anti-vacuity: six chips").toHaveCount(PREVIEW_CHIP_IDS.length);
+      const frame = card.getByTestId("overlay-preview-frame");
 
-      // PAINT at every width. The thumbnail is a preview, not a control: nothing to tap, only a canvas that fills its own cell.
+      // No write from the card, whatever is tapped: every request the page makes while the chips are tapped is a read.
+      const writes: string[] = [];
+      page.on("request", (r) => {
+        if (r.method() !== "GET" && r.method() !== "HEAD" && r.url().includes("/api/")) writes.push(`${r.method()} ${r.url()}`);
+      });
+
       const measure = () =>
-        page.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>('[data-testid="stream-template-preview"] [data-testid="ovl-preview"]')].map((thumb, i) => {
-            const cell = thumb.closest<HTMLElement>("span[aria-hidden]")!;
-            const canvas = thumb.querySelector<HTMLElement>('[data-testid="ovl-preview-canvas"]')!;
-            const c = canvas.getBoundingClientRect();
-            // Below md the Stream panel opens BELOW the pad (chrome down, 2026-09-02), so the thumbnail can sit past the first
-            // 900px: measure it scrolled into view, as a thumb scrolls to it.
-            cell.scrollIntoView({ block: "center" });
-            return { index: i, cellW: cell.clientWidth, cellH: cell.clientHeight, canvasW: c.width, canvasH: c.height };
-          }),
-        );
-      let thumbs = 0;
-      const at: Record<number, number> = {};
+        page.evaluate(() => {
+          const c = document.querySelector<HTMLElement>('[data-testid="overlay-preview-card"]')!;
+          const f = c.querySelector<HTMLElement>('[data-testid="overlay-preview-frame"]')!;
+          // Below md the Stream panel opens BELOW the pad (chrome down, 2026-09-02): measure the frame scrolled into view.
+          f.scrollIntoView({ block: "center" });
+          const canvas = f.querySelector<HTMLElement>('[data-testid="ovl-preview-canvas"]')!;
+          const cs = getComputedStyle(c);
+          const cr = c.getBoundingClientRect();
+          const fr = f.getBoundingClientRect();
+          const cv = canvas.getBoundingClientRect();
+          return {
+            cardLeft: cr.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth),
+            cardRight: cr.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
+            frameLeft: fr.left,
+            frameRight: fr.right,
+            frameW: fr.width,
+            frameH: fr.height,
+            canvasW: cv.width,
+            canvasH: cv.height,
+          };
+        });
+      let checked = 0;
+      const frameW: Record<number, number> = {};
       for (const w of [1280, 768, 320]) {
         await page.setViewportSize({ width: w, height: 900 });
         await expect
-          .poll(async () => (await measure()).every((b) => b.cellW > 0 && Math.abs(b.canvasW - b.cellW) <= 1.5), {
-            message: `at ${w}: every thumbnail's canvas must settle to its own cell's width`,
-            timeout: 15_000,
-            intervals: [250],
-          })
+          .poll(async () => {
+            const b = await measure();
+            return b.frameW > 0 && Math.abs(b.canvasW - b.frameW) <= 1.5;
+          }, { message: `at ${w}: the canvas must settle to the frame's own width`, timeout: 15_000, intervals: [250] })
           .toBe(true);
-        const boxes = await measure();
-        expect(boxes.length, `${w}: every thumbnail still there`).toBe(ids.length);
-        for (const b of boxes) {
-          expect(Math.abs(b.canvasW - b.cellW), `${w} #${b.index}: a ${b.canvasW}px canvas in a ${b.cellW}px cell`).toBeLessThanOrEqual(1.5);
-          expect(Math.abs(b.canvasH - b.cellH), `${w} #${b.index}: a ${b.canvasH}px canvas in a ${b.cellH}px cell, vertically`).toBeLessThanOrEqual(1.5);
-          thumbs++;
-        }
-        for (const scene of OVERLAY_SCENES) {
-          const seg = page.locator(`[data-testid="stream-scene-${scene.id}"]`);
-          const box = (await seg.boundingBox())!;
-          expect(box.height, `${w} ${scene.id}: ${w < 768 ? 44 : 36}px segment`).toBeGreaterThanOrEqual(w < 768 ? 44 : 36);
-          const hitOwn = await seg.evaluate((el) => {
+        const b = await measure();
+        expect(Math.abs(b.canvasW - b.frameW), `${w}: a ${b.canvasW}px canvas in a ${b.frameW}px frame`).toBeLessThanOrEqual(1.5);
+        expect(Math.abs(b.canvasH - b.frameH), `${w}: a ${b.canvasH}px canvas in a ${b.frameH}px frame, vertically`).toBeLessThanOrEqual(1.5);
+        expect(b.frameLeft, `${w}: the frame starts inside the card`).toBeGreaterThanOrEqual(b.cardLeft - 0.5);
+        expect(b.frameRight, `${w}: the frame ends inside the card`).toBeLessThanOrEqual(b.cardRight + 0.5);
+        frameW[w] = b.frameW;
+
+        const tops = new Set<number>();
+        for (const id of PREVIEW_CHIP_IDS) {
+          const chip = page.getByTestId(`overlay-preview-chip-${id}`);
+          const box = (await chip.boundingBox())!;
+          expect(box.height, `${w} ${id}: ${w < 768 ? 44 : 36}px chip`).toBeGreaterThanOrEqual(w < 768 ? 44 : 36);
+          expect(box.x + box.width, `${w} ${id}: the chip stays inside the card (wraps, never a sideways rail)`).toBeLessThanOrEqual(b.cardRight + 0.5);
+          const hitOwn = await chip.evaluate((el) => {
             const r = el.getBoundingClientRect();
             const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
             return hit !== null && el.contains(hit);
           });
-          expect(hitOwn, `${w} ${scene.id}: a tap on the segment lands on it`).toBe(true);
+          expect(hitOwn, `${w} ${id}: a tap on the chip lands on it`).toBe(true);
+          tops.add(Math.round(box.y));
+          checked++;
         }
+        if (w < 768) expect(tops.size, `${w}: the chips wrap onto a second row`).toBeGreaterThanOrEqual(2);
         await expectNoHorizontalScroll(page);
-        at[w] = boxes[0]!.canvasW;
       }
-      console.log(`thumbnails checked: ${thumbs}`);
-      expect(thumbs).toBe(ids.length * 3);
+      console.log(`chips checked: ${checked}`);
+      expect(checked, "anti-vacuity: every chip at every width").toBe(PREVIEW_CHIP_IDS.length * 3);
       // The differential: a constant scale would paint the same width everywhere.
-      expect(at[320], `the first thumbnail is ${at[320]}px at 320 and ${at[1280]}px at 1280 — each width measures its own cell`).not.toBe(at[1280]);
+      expect(frameW[320], `the frame is ${frameW[320]}px at 320 and ${frameW[1280]}px at 1280 — each width measures its own box`).not.toBe(frameW[1280]);
 
-      // SCENES: each segment moves every thumbnail; the first declared scene is where it opens.
+      // CHIPS: each moves the frame; the first declared chip is where it opens.
       await page.setViewportSize({ width: 1280, height: 900 });
-      const scenesOf = () => picker.locator('[data-testid="ovl-preview"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-scene")));
-      expect(await scenesOf(), "opens on the first declared scene").toEqual(ids.map(() => OVERLAY_SCENES[0].id));
-      let scenes = 0;
-      for (const scene of [...OVERLAY_SCENES].reverse()) {
-        await page.locator(`[data-testid="stream-scene-${scene.id}"]`).click();
-        await expect(page.locator(`[data-testid="stream-scene-${scene.id}"]`)).toHaveAttribute("aria-checked", "true");
-        await expect.poll(scenesOf, { message: `scene ${scene.id} on every thumbnail` }).toEqual(ids.map(() => scene.id));
-        scenes++;
+      await expect(frame, "opens on the first chip").toHaveAttribute("data-chip", PREVIEW_CHIP_IDS[0]);
+      let moved = 0;
+      for (const id of [...PREVIEW_CHIP_IDS].reverse()) {
+        await page.getByTestId(`overlay-preview-chip-${id}`).click();
+        await expect(page.getByTestId(`overlay-preview-chip-${id}`)).toHaveAttribute("aria-checked", "true");
+        await expect(frame, `chip ${id} on the frame`).toHaveAttribute("data-chip", id);
+        moved++;
       }
-      console.log(`scenes checked: ${scenes}`);
-      expect(scenes).toBe(OVERLAY_SCENES.length);
-
-      // THE SEAM: pick the other template; it is saved, moves the link, survives a reload, and OBS renders it.
-      test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
-      expect(ids.length, "a choice needs at least two templates").toBeGreaterThanOrEqual(2);
-      // With two or more templates the panel renders the picker itself (R81), not the preview.
-      const choice = page.locator('[data-testid="stream-template-picker"]');
-      const checked = () => choice.locator('[role="radio"][data-template][aria-checked="true"]');
-      const other = ids.find((id) => id !== pageDefault)!;
-      const saved = page.waitForResponse(
-        (r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`,
-      );
-      await choice.locator(`[role="radio"][data-template="${other}"]`).click();
-      const res = await saved;
-      expect(res.status(), "the pick is saved").toBe(200);
-      expect(res.request().postDataJSON(), "the body names the template alone").toEqual({ overlayTemplate: other });
-      await expect(checked()).toHaveAttribute("data-template", other);
-      await expect.poll(async () => (await linkUrl()).searchParams.get("template")).toBe(other);
-      await page.reload();
-      await expect(page.locator('[data-role="console-scoring"], [data-role="console-panel-bar"]').first()).toBeAttached({ timeout: 30_000 });
-      await streamControl(page).click();
-      await page.locator('[data-testid="stream-tab-obs"]').click();
-      await expect(checked(), "the stored pick, after a reload").toHaveAttribute("data-template", other);
-      await expect.poll(async () => (await linkUrl()).searchParams.get("template"), { timeout: 30_000 }).toBe(other);
-      expect((await linkUrl()).searchParams.has("style")).toBe(false);
-      await obs.goto((await linkUrl()).toString());
-      await expect(root, "OBS opening the copied link renders the picked template").toHaveAttribute("data-style", other, { timeout: 30_000 });
+      console.log(`chips moved: ${moved}`);
+      expect(moved).toBe(PREVIEW_CHIP_IDS.length);
+      expect(writes, "no chip made a write").toEqual([]);
     } finally {
-      // Back to "nothing stored", so no later test in this serial file inherits the pick.
-      await apiJson(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-settings`, "PUT", { overlayTemplate: null }).catch(() => undefined);
       await obs.context().close();
       await owner.close();
     }
   });
 
   // PR #989 review m6: the WAI-ARIA radio group pattern, in a real browser — focus is what a keyboard user has, and only
-  // a browser moves it. Each group is ONE tab stop (the checked radio); the arrows move AND select, wrapping; Tab leaves.
-  test("the keyboard: the scene group is one tab stop and its arrows move focus and the scene, wrapping; a keyboard pick is saved", async ({ browser }) => {
+  // a browser moves it. The group is ONE tab stop (the checked chip); the arrows move AND select, wrapping; Tab leaves.
+  test("the keyboard: the chip group is one tab stop and its arrows and Home/End move focus and the chip, wrapping", async ({ browser }) => {
     test.setTimeout(90_000);
     const owner = await browser.newContext();
     const page = await owner.newPage();
@@ -1026,60 +998,39 @@ test.describe("R2006: the OBS tab's score style grid", () => {
       await openFixture(page, rig);
       await streamControl(page).click();
       await page.locator('[data-testid="stream-tab-obs"]').click();
-      // R81: with one template the panel previews it and offers no template group, so the keyboard walk is the scene group's.
-      await expect(page.locator('[data-testid="stream-template-preview"]')).toHaveCount(1);
-      const focused = () => page.evaluate(() => {
-        const el = document.activeElement as HTMLElement | null;
-        return el?.getAttribute("data-template") ?? el?.getAttribute("data-testid") ?? el?.tagName ?? null;
-      });
-      const tabStops = (group: string) => page.locator(`[data-testid="${group}"] [role="radio"][tabindex="0"]`);
-      await expect(tabStops("stream-scene-group"), "the scene group: one tab stop").toHaveCount(1);
+      await expect(page.getByTestId("overlay-preview-card")).toHaveCount(1);
+      const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-testid") ?? null);
+      const tabStops = page.locator('[data-testid="overlay-preview-chips"] [role="radio"][tabindex="0"]');
+      const ids = PREVIEW_CHIP_IDS.map((x) => `overlay-preview-chip-${x}`);
+      await expect(tabStops, "the chip group: one tab stop").toHaveCount(1);
 
-      // Scenes: from the checked scene, ArrowRight moves the scene and focus; ArrowLeft wraps back; Tab leaves the group.
-      const scenes = OVERLAY_SCENES.map((x) => `stream-scene-${x.id}`);
-      await page.getByTestId(scenes[0]!).focus();
+      // From the checked chip, ArrowRight moves the chip and focus; ArrowLeft wraps back; Tab leaves the group.
+      await page.getByTestId(ids[0]!).focus();
       await page.keyboard.press("ArrowRight");
-      await expect(page.getByTestId(scenes[1]!)).toHaveAttribute("aria-checked", "true");
-      expect(await focused(), "focus follows the scene").toBe(scenes[1]);
-      await expect(tabStops("stream-scene-group"), "still one tab stop — now the new scene").toHaveCount(1);
+      await expect(page.getByTestId(ids[1]!)).toHaveAttribute("aria-checked", "true");
+      expect(await focused(), "focus follows the chip").toBe(ids[1]);
+      await expect(tabStops, "still one tab stop — now the new chip").toHaveCount(1);
+      await expect(tabStops).toHaveAttribute("data-testid", ids[1]!);
       await page.keyboard.press("ArrowLeft");
-      await expect(page.getByTestId(scenes[0]!)).toHaveAttribute("aria-checked", "true");
+      await expect(page.getByTestId(ids[0]!)).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("ArrowLeft");
-      await expect(page.getByTestId(scenes[scenes.length - 1]!)).toHaveAttribute("aria-checked", "true");
-      expect(await focused(), "ArrowLeft from the first scene wraps to the last").toBe(scenes[scenes.length - 1]);
-      await page.keyboard.press("Tab");
-      expect(scenes, "Tab leaves the scene group").not.toContain(await focused());
-
-      // Templates: ArrowRight picks the next option in order (wrapping), focus follows, and the pick is saved.
-      test.fixme(true, "owed to T7 (per-sport overlay plan): one template left, the pick cannot change");
-      const picker = page.locator('[data-testid="stream-template-picker"]');
-      const ids = await picker.locator('[role="radio"][data-template]').evaluateAll((els) => els.map((el) => el.getAttribute("data-template")!));
-      await expect(tabStops("stream-template-group"), "the template group: one tab stop").toHaveCount(1);
-      const start = (await picker.locator('[role="radio"][data-template][aria-checked="true"]').getAttribute("data-template"))!;
-      expect(ids.length, "premise: at least two templates").toBeGreaterThanOrEqual(2);
-      const next = ids[(ids.indexOf(start) + 1) % ids.length]!;
-      const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-settings`);
+      await expect(page.getByTestId(ids[ids.length - 1]!)).toHaveAttribute("aria-checked", "true");
+      expect(await focused(), "ArrowLeft from the first chip wraps to the last").toBe(ids[ids.length - 1]);
       await page.keyboard.press("ArrowRight");
-      const res = await saved;
-      expect(res.status()).toBe(200);
-      expect(res.request().postDataJSON(), "a keyboard pick is a pick").toEqual({ overlayTemplate: next });
-      await expect(picker.locator(`[role="radio"][data-template="${next}"]`)).toHaveAttribute("aria-checked", "true");
-      expect(await focused(), "focus follows the selection").toBe(next);
-      await expect(tabStops("stream-template-group"), "still one tab stop — now the new selection").toHaveCount(1);
-      await expect(tabStops("stream-template-group")).toHaveAttribute("data-template", next);
-      // Wrap: ArrowLeft from the first option lands on the last.
+      await expect(page.getByTestId(ids[0]!)).toHaveAttribute("aria-checked", "true");
+      expect(await focused(), "ArrowRight from the last chip wraps to the first").toBe(ids[0]);
+      await page.keyboard.press("End");
+      await expect(page.getByTestId(ids[ids.length - 1]!)).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Home");
-      await expect(picker.locator(`[role="radio"][data-template="${ids[0]}"]`)).toHaveAttribute("aria-checked", "true");
-      await page.keyboard.press("ArrowLeft");
-      await expect(picker.locator(`[role="radio"][data-template="${ids[ids.length - 1]}"]`)).toHaveAttribute("aria-checked", "true");
-      expect(await focused()).toBe(ids[ids.length - 1]);
-      // Tab leaves the group: the next stop is not a template; Shift+Tab comes back to the checked one.
+      await expect(page.getByTestId(ids[0]!)).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("End");
+      await expect(page.getByTestId("overlay-preview-frame"), "the frame follows the keyboard").toHaveAttribute("data-chip", PREVIEW_CHIP_IDS[PREVIEW_CHIP_IDS.length - 1]);
+      // Tab leaves the group: the next stop is not a chip; Shift+Tab comes back to the checked one.
       await page.keyboard.press("Tab");
-      expect(ids, "Tab leaves the template group").not.toContain(await focused());
+      expect(ids, "Tab leaves the chip group").not.toContain(await focused());
       await page.keyboard.press("Shift+Tab");
-      expect(await focused(), "Shift+Tab returns to the checked template").toBe(ids[ids.length - 1]);
+      expect(await focused(), "Shift+Tab returns to the checked chip").toBe(ids[ids.length - 1]);
     } finally {
-      await apiJson(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-settings`, "PUT", { overlayTemplate: null }).catch(() => undefined);
       await owner.close();
     }
   });
