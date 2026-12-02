@@ -330,13 +330,15 @@ test("setup: a public competition with a live cricket division, football, tennis
   // === tennis division, colliding names — the badge chip's widest label ======
   // Every entrant this file creates elsewhere abbreviates to three characters
   // ("ONE", "TWO"), and every screenshot the programme has taken is cricket,
-  // whose team codes are three too. So the FOUR-character label — the widest
-  // the abbreviation ladder can produce, and the one the chip has to be able
-  // to hold — had no coverage anywhere: not in a unit test (no layout in
-  // `environment: "node"`), not in a screenshot, not in the width sweep. Two
-  // entrants whose surnames agree for longer than the badge is wide are the
-  // only way to see it in a browser: they exhaust every rung and land on the
-  // positional tie-break, "AND1"/"AND2".
+  // whose team codes are three too. So the WIDEST label — the one the chip has
+  // to be able to hold — had no coverage anywhere: not in a unit test (no
+  // layout in `environment: "node"`), not in a screenshot, not in the width
+  // sweep. R51 (groups 1-2 G2b): a side reads its NAME when it is at most
+  // BOX_NAME_MAX_CHARS (8) code points, so the widest label is now a surname of
+  // exactly that length. These two surnames are eight letters each ("ANDERSEN" /
+  // "ANDERSON"), where the retired four-letter ladder landed them on the
+  // positional tie-break "AND1"/"AND2" (that shape still has its unit row,
+  // `public-site.test.ts`, on the code layer).
   const ndiv = await apiJson<{ id: string; slug: string }>(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
     name: `Tennis names ${TAG}`,
     sport_key: "tennis",
@@ -947,7 +949,7 @@ test("badge chips hold the WIDEST abbreviation the ladder produces, at 320 and 1
   // 60s default. Expressed against those waits rather than as a flat number so
   // that raising one raises the budget with it — a blown budget reports itself
   // as a DATA defect here, printing whichever `expect` was in flight (the
-  // `toHaveText("AND1")`) above the timeout line, which reads as a broken
+  // `toHaveText("ANDERSEN")`) above the timeout line, which reads as a broken
   // abbreviation ladder rather than a wall clock.
   const WIDTHS = [320, 1280];
   test.setTimeout(Math.max(60_000, WIDTHS.length * (COURT_CARD_TIMEOUT_MS + 25_000)));
@@ -963,8 +965,8 @@ test("badge chips hold the WIDEST abbreviation the ladder produces, at 320 and 1
     // The label is what makes this test able to fail. Assert it before the
     // geometry: a three-character code would fit any of these boxes, so a
     // green geometry check on the wrong label proves nothing.
-    await expect(badge).toHaveText("AND1");
-    await expect(anon.getByTestId("mc-sets-badge-1")).toHaveText("AND2");
+    await expect(badge).toHaveText("ANDERSEN");
+    await expect(anon.getByTestId("mc-sets-badge-1")).toHaveText("ANDERSON");
 
     const setsBoxes = [];
     for (const seq of [0, 1]) {
@@ -974,16 +976,16 @@ test("badge chips hold the WIDEST abbreviation the ladder produces, at 320 and 1
         text: el.textContent,
       }));
       expect(box.scroll, `sets badge ${seq} at ${width}px: "${box.text}" needs ${box.scroll}px in ${box.client}px`).toBeLessThanOrEqual(box.client);
-      expect(box.client, `sets badge ${seq} at ${width}px: "${box.text}" is 4 characters and must have widened past the ${BADGE_MIN_PX}px floor, not sat on it`).toBeGreaterThan(BADGE_MIN_PX);
+      expect(box.client, `sets badge ${seq} at ${width}px: "${box.text}" is 8 characters (BOX_NAME_MAX_CHARS) and must have widened past the ${BADGE_MIN_PX}px floor, not sat on it`).toBeGreaterThan(BADGE_MIN_PX);
       setsBoxes.push(box);
     }
 
     // These two chips are STACKED, one per side, and their names are laid out
     // after them — so a width difference between them starts the two entrant
-    // names at different x. `AND1` and `AND2` are the same length and differ by
-    // one digit, so they are only the same width because the chip carries
-    // `tabular-nums`; without it a proportional face renders "2" wider than
-    // "1" and the column goes ragged by ~2px. This is the assertion that
+    // names at different x. `ANDERSEN` and `ANDERSON` are the same length and differ by
+    // one letter, so they are only the same width because the chip carries a
+    // monospace family; in a proportional face "E" and "O" differ by pixels
+    // and the column goes ragged. This is the assertion that
     // notices if that class is dropped — nothing else in the repo would.
     expect(
       setsBoxes[0]!.client,
@@ -1031,7 +1033,7 @@ test("badge chips hold the WIDEST abbreviation the ladder produces, at 320 and 1
         text: el.textContent,
       }));
       expect(box.scroll, `timeline badge ${i} at ${width}px: "${box.text}" needs ${box.scroll}px in ${box.client}px`).toBeLessThanOrEqual(box.client);
-      expect(box.client, `timeline badge ${i} at ${width}px: "${box.text}" is 4 characters and must have widened past the ${BADGE_MIN_PX}px floor, not sat on it`).toBeGreaterThan(BADGE_MIN_PX);
+      expect(box.client, `timeline badge ${i} at ${width}px: "${box.text}" is 8 characters (BOX_NAME_MAX_CHARS) and must have widened past the ${BADGE_MIN_PX}px floor, not sat on it`).toBeGreaterThan(BADGE_MIN_PX);
     }
     await anon.close();
   }

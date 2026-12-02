@@ -9,7 +9,7 @@
 // three rungs whose middle one DIFFERS from the last, so a picker that
 // collapsed the ladder to "full or code" cannot pass.
 import { describe, expect, it } from "vitest";
-import { NAME_RUNG_HYSTERESIS_PX, codeFitScale, pickNameRung } from "../name-ladder";
+import { CODE_TEXT_FLOOR_PX, NAME_RUNG_HYSTERESIS_PX, codeColumnWidth, codeFitScale, pickNameRung } from "../name-ladder";
 
 // "Riverside Athletic Club" / "Riverside" / "RIV" at 45px Barlow Condensed,
 // rounded from the measured frame — the shape of a real ladder, not a scale.
@@ -88,26 +88,61 @@ describe("pickNameRung", () => {
 // applies it, at 1920, 844 and 390.
 describe("codeFitScale", () => {
   const COLUMN = 96;
+  const CODE_PX = 48; // `.ovl-bug-code`'s font size (globals.css), `_THEMES.md` §4
+  // The floor as BugCode derives it at the call: the declared text floor over the code's computed font size.
+  const FLOOR = CODE_TEXT_FLOOR_PX / CODE_PX;
   it("draws a code that fits exactly as before — three letters and a narrow four alike, the boundary included", () => {
-    expect(codeFitScale(86.8, COLUMN)).toBe(1);
-    expect(codeFitScale(95.8, COLUMN)).toBe(1);
-    expect(codeFitScale(COLUMN, COLUMN)).toBe(1);
+    expect(codeFitScale(86.8, COLUMN, FLOOR)).toBe(1);
+    expect(codeFitScale(95.8, COLUMN, FLOOR)).toBe(1);
+    expect(codeFitScale(COLUMN, COLUMN, FLOOR)).toBe(1);
   });
-  it("scales a code wider than the column down to EXACTLY the column, never past it", () => {
+  it("scales a code wider than the column down to EXACTLY the column while that stays above the floor", () => {
     const cases = [99.1, 100.4, 141.1];
     for (const natural of cases) {
-      const scale = codeFitScale(natural, COLUMN);
+      const scale = codeFitScale(natural, COLUMN, FLOOR);
       expect(scale, `${natural}`).toBeLessThan(1);
+      expect(scale, `${natural} is above the floor, so it is the column's scale`).toBeGreaterThan(FLOOR);
       expect(natural * scale, `${natural} drawn at the column's width`).toBeCloseTo(COLUMN, 6);
     }
     expect(cases.length, "anti-vacuity: wide codes checked").toBe(3);
   });
-  it("keeps the worst Latin code (ÆÆÆÆ) above the 30 px text floor (D9) once scaled from 48 px", () => {
-    expect(48 * codeFitScale(141.1, COLUMN)).toBeGreaterThanOrEqual(30);
+  it("never goes below the floor: a code that would need less holds at the floor, and stays at the 30 px text floor (D9, R51)", () => {
+    // An eight-capital label (R51, BOX_NAME_MAX_CHARS) is about 200 px at 48 px: it needs 96/200 = 0.48 of a column, which
+    // is 23 px type. The floor holds and the COLUMN widens (`codeColumnWidth`).
+    const natural = 200;
+    expect(COLUMN / natural, "premise: the column's scale is below the floor").toBeLessThan(FLOOR);
+    expect(codeFitScale(natural, COLUMN, FLOOR)).toBe(FLOOR);
+    expect(CODE_PX * codeFitScale(natural, COLUMN, FLOOR)).toBeGreaterThanOrEqual(CODE_TEXT_FLOOR_PX);
+    expect(CODE_PX * codeFitScale(141.1, COLUMN, FLOOR), "the worst Latin four-letter code (ÆÆÆÆ), unchanged").toBeGreaterThanOrEqual(CODE_TEXT_FLOOR_PX);
+    expect(CODE_TEXT_FLOOR_PX, "premise: the declared floor (spec 2026-10-15 §4.5, D9)").toBe(30);
   });
   it("never shrinks a code whose boxes are not measured (a box not laid out reads 0, or NaN)", () => {
     for (const [natural, room] of [[0, COLUMN], [120, 0], [Number.NaN, COLUMN], [120, Number.NaN], [Number.POSITIVE_INFINITY, COLUMN], [-5, COLUMN]] as const) {
-      expect(codeFitScale(natural, room), `${natural} in ${room}`).toBe(1);
+      expect(codeFitScale(natural, room, FLOOR), `${natural} in ${room}`).toBe(1);
     }
+  });
+  it("a floor that is itself unmeasured (a font size that did not parse) is no floor — today's behaviour", () => {
+    expect(codeFitScale(141.1, COLUMN, Number.NaN)).toBeCloseTo(COLUMN / 141.1, 6);
+    expect(codeFitScale(141.1, COLUMN, 0)).toBeCloseTo(COLUMN / 141.1, 6);
+  });
+});
+
+describe("codeColumnWidth — past the floor the COLUMN widens to the scaled code", () => {
+  const COLUMN = 96;
+  const FLOOR = CODE_TEXT_FLOOR_PX / 48;
+  it("a code that fits, or that scales to the column, leaves the column alone", () => {
+    expect(codeColumnWidth(86.8, COLUMN, codeFitScale(86.8, COLUMN, FLOOR))).toBeNull();
+    expect(codeColumnWidth(141.1, COLUMN, codeFitScale(141.1, COLUMN, FLOOR))).toBeNull();
+  });
+  it("a code held at the floor widens the column to exactly the scaled code, so it never paints into the cells", () => {
+    const natural = 200;
+    const scale = codeFitScale(natural, COLUMN, FLOOR);
+    const width = codeColumnWidth(natural, COLUMN, scale);
+    expect(width).toBeCloseTo(natural * FLOOR, 6);
+    expect(width!, "wider than the declared column").toBeGreaterThan(COLUMN);
+  });
+  it("never widens on an unmeasured box", () => {
+    expect(codeColumnWidth(Number.NaN, COLUMN, 0.625)).toBeNull();
+    expect(codeColumnWidth(200, 0, 0.625)).toBeNull();
   });
 });

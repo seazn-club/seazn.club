@@ -1881,7 +1881,10 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
                  color: var(--sport-led); }
 .ovl-bug-row { position: relative; display: flex; align-items: center; gap: 18px;
                height: var(--ovl-bug-row-h); padding: 0 24px; }
-.ovl-bug-code { width: 96px; font-size: 48px; font-weight: 600; }
+/* The column's DECLARED width is a custom property so `BugCode` can read it back while an inline `width` has widened the column
+   past it (R51: an 8-capital label held at the 30 px text floor, `codeColumnWidth`) — the room must not become the widening.
+   `flex-shrink: 0`: the row is a flex line, and a widened column that the line squeezed back would paint its scaled code into the cells. */
+.ovl-bug-code { --ovl-bug-code-w: 96px; width: var(--ovl-bug-code-w); flex-shrink: 0; font-size: 48px; font-weight: 600; }
 /* #987 confirm pass N2 — the code inside the column, as a box `BugCode` can measure (an inline box has no width) and
    scale. `nowrap` so its natural width is one line; the scale pivots on the left edge, where the column starts the
    code, and on the row's centre line. A code that fits carries no transform: three-letter codes are drawn as before. */

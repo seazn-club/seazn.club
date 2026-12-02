@@ -81,22 +81,44 @@ export function availableNameWidth(el: HTMLElement): number {
 }
 
 /**
+ * The overlay's text floor (spec 2026-10-15 §4.5, D9): no overlay text below this many px at 1920×1080. The code's scale
+ * never takes it under (`codeFitScale`'s `minScale`, as `BugCode` derives it from the code's own computed font size).
+ */
+export const CODE_TEXT_FLOOR_PX = 30;
+
+/**
  * The bug's code column, measured too (#987 confirm pass N2). `_THEMES.md` §4 draws the code at Barlow 48/600 in a
  * 96 px column — a width chosen for three-letter codes. The pair rule (`disambiguatedShorts`) mints four, and the widest
  * of them paint past the column into the gap before the cells: WOME 100.4 px, TOWN 99.1, and four of the face's widest
- * capital (ÆÆÆÆ) 141.1.
+ * capital (ÆÆÆÆ) 141.1. R51 (groups 1-2 G2b) lets the label be the NAME itself up to `BOX_NAME_MAX_CHARS` (8): eight
+ * capitals are about 200 px, which would need a scale of about 0.48 — 23 px type, below the 30 px floor.
  *
  * The column stays, and a code that does not fit it SCALES DOWN to it — a transform on the code alone, so the column,
  * the row and every other box keep their place, and a code that fits (every three-letter code, HARL at 86.8) is drawn
- * exactly as before. Uniform, so the glyphs keep their shape; the worst Latin case lands at 0.68, about 33 px a glyph,
- * above the 30 px text floor (D9).
+ * exactly as before. Uniform, so the glyphs keep their shape. The scale is held at `minScale` (the text floor over the
+ * code's font size); a code that still does not fit there is `codeColumnWidth`'s: the column widens to the scaled code.
  *
  * @param natural  the code's natural (unscaled) width, in layout px
- * @param room  the column's width, in layout px
+ * @param room  the column's declared width, in layout px
+ * @param minScale  the floor as a scale (`CODE_TEXT_FLOOR_PX / the code's computed font-size`); REQUIRED, so a caller
+ *          cannot forget it. NaN or 0 is no floor — the pre-R51 behaviour.
  * @returns 1 when the code fits, or when either box is unmeasured — a box that is not laid out reads 0 (or NaN), and
- *          a code is never shrunk on a measurement that did not happen; else `room / natural`
+ *          a code is never shrunk on a measurement that did not happen; else `room / natural`, but never below the floor
  */
-export function codeFitScale(natural: number, room: number): number {
+export function codeFitScale(natural: number, room: number, minScale: number): number {
   if (!Number.isFinite(natural) || !Number.isFinite(room) || !(natural > 0) || !(room > 0)) return 1;
-  return natural > room ? room / natural : 1;
+  if (natural <= room) return 1;
+  const floor = Number.isFinite(minScale) && minScale > 0 ? minScale : 0;
+  return Math.max(floor, room / natural);
+}
+
+/**
+ * The width the code's column widens to when the floor held the scale above `room / natural` (R51): exactly the scaled
+ * code, `natural * scale`. `null` when the code fits the declared column — the column is then left as the stylesheet has
+ * it — and on a box that was not measured.
+ */
+export function codeColumnWidth(natural: number, room: number, scale: number): number | null {
+  if (!Number.isFinite(natural) || !Number.isFinite(room) || !(natural > 0) || !(room > 0)) return null;
+  const drawn = natural * scale;
+  return drawn > room + 0.01 ? drawn : null;
 }

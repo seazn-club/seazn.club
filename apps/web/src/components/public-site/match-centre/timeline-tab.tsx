@@ -120,9 +120,12 @@ const EMPHASIS_CLASS: Record<string, string> = {
 /**
  * The entrant chip. `min-w-[24px] px-0.5`, never a fixed `w-6`: it stays square for
  * the two- and three-character codes that are the common case, and GROWS for a
- * four-character one rather than spilling its glyphs outside the box. A fixed
+ * eight-character one rather than spilling its glyphs outside the box. R51
+ * (groups 1-2 G2b): the chip now carries the side's LABEL — its name itself up
+ * to `BOX_NAME_MAX_CHARS` (8) code points, else its code — so the widest chip
+ * is eight capitals, about 56px at 10px type. A fixed
  * 24px box is narrower than the widest label the abbreviation ladder can
- * produce (`public-site.ts`'s `BADGE_MAX_CHARS`), and every screenshot this
+ * produce (`public-site.ts`'s `BOX_NAME_MAX_CHARS`), and every screenshot this
  * programme has taken happened to be cricket, whose team codes are three
  * characters — so the overflow was real and invisible at the same time.
  * Sizing to the CONTENT settles it without depending on anyone's measurement
