@@ -10,6 +10,8 @@
 // W6 app B Task 16 fix wave A2 adds the surfaces that CHANGED in that wave, each read at every width: the double-elimination bracket's scroller on the organiser's page and the
 // public page (ledger T86 / T87: a named, focusable group whose far edge fades and whose reset column is reached by scrolling), the big screen's slide (T74: the whole tree
 // fits the screen, nothing to scroll on a kiosk), the Format reason bubble (T73: it stays inside the viewport) and the "If needed" word on the public Schedule tab (T72).
+// One sport (the kit's badminton division) is the whole input space of these five: each reads layout (a scroller, a scale, a bubble's edge) or the stored reset columns (ext_key, status, outcome,
+// seats), and no sport field chooses any of them; the registry sweep of the builders that DO read a sport is server/public-site/__tests__/if-needed-header.test.ts.
 //
 // No describe is serial: each test builds its own competition and division over the API (reaches), tagged with the project name so two width
 // projects that land on the same TAG millisecond never share a row (_shared.ts `projectTag`).
@@ -304,28 +306,46 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
     test.setTimeout(120_000);
     const { live } = await publicEight(request, "Mobile present slide");
     await page.goto(`${live}/present`);
+    // Mounted first (the masthead clock is set by an effect), as w4-knockout-app-a-public.spec.ts does: below lg (every width this file runs at) the board waits behind its "made for a
+    // TV" card (ruling C1, `max-lg:hidden`), and its Show the board anyway has no handler before hydration. A hidden board has no width: the fitter would read 0 and answer scale 1.
+    await expect(page.locator("header span.tabular-nums"), "the board mounted").toBeAttached({ timeout: STEP_MS });
     await dismissCookieBanner(page);
-    const tile = page.getByTestId("slide-reset-if-needed");
-    let onSlide = false;
-    for (let i = 0; i < 14 && !onSlide; i++) {
+    const showBoard = page.getByTestId("kiosk-phone-card-show-board");
+    await expect(showBoard, "premise: below lg the phone card stands in for the board").toBeVisible({ timeout: STEP_MS });
+    await showBoard.click();
+    await expect(page.getByTestId("kiosk-board"), "the viewer chose the board: it is displayed").toBeVisible({ timeout: STEP_MS });
+    // ONE atomic read (the deck rotates its slides on a timer, so two reads could be two slides): null while the reset tile's slide is not the one up.
+    const read = () =>
+      page.evaluate(() => {
+        const tileEl = document.querySelector('[data-testid="slide-reset-if-needed"]');
+        const fitEl = tileEl?.closest('[data-testid="fit-to-width"]');
+        if (!tileEl || !fitEl) return null;
+        const f = fitEl.getBoundingClientRect();
+        const t = tileEl.getBoundingClientRect();
+        return {
+          scale: Number(fitEl.getAttribute("data-scale")),
+          fitLeft: f.left,
+          fitRight: f.right,
+          tileLeft: t.left,
+          tileRight: t.right,
+          vw: document.documentElement.clientWidth,
+          scrolls: fitEl.scrollWidth > fitEl.clientWidth + 1,
+          settled: (document.querySelector(".animate-slide-in")?.getAnimations() ?? []).every((a) => a.playState === "finished"),
+        };
+      });
+    let m: Awaited<ReturnType<typeof read>> = null;
+    for (let i = 0; i < 40; i++) {
+      m = await read();
+      if (m === null) await page.keyboard.press("ArrowRight"); // not on the bracket slide yet
+      else if (m.settled && m.scale < 1) break; // the entrance has finished and the ResizeObserver has read the displayed host
       await page.waitForTimeout(400);
-      onSlide = (await tile.count()) > 0;
-      if (!onSlide) await page.keyboard.press("ArrowRight");
     }
-    expect(onSlide, "premise: the deck has the bracket slide, with the reset drawn").toBe(true);
-    const fit = page.getByTestId("fit-to-width").filter({ has: tile });
-    await expect(fit, "T74: the tree is inside the fit box").toBeAttached({ timeout: STEP_MS });
-    const m = await fit.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return { scale: Number(el.getAttribute("data-scale")), left: r.left, right: r.right, vw: document.documentElement.clientWidth, scrolls: el.scrollWidth > el.clientWidth + 1 };
-    });
-    expect(m.scale, "the 1392px tree is scaled DOWN at every width this file runs at").toBeLessThan(1);
-    expect(m.scale, "and never to nothing").toBeGreaterThan(0.1);
-    expect([m.left >= -1, m.right <= m.vw + 1], `the fit box is inside the ${m.vw}px viewport`).toEqual([true, true]);
-    expect(m.scrolls, "nothing inside it scrolls: a kiosk cannot").toBe(false);
-    const t = await tile.boundingBox();
-    expect(t, "the reset tile is painted").not.toBeNull();
-    expect([t!.x >= -1, t!.x + t!.width <= m.vw + 1], "the reset tile - the LAST column - is on screen").toEqual([true, true]);
+    expect(m, "premise: the deck has the bracket slide, with the reset drawn inside the fitter").not.toBeNull();
+    expect(m!.scale, "T74: the 1392px tree is scaled DOWN once the board is shown, at every width this file runs at").toBeLessThan(1);
+    expect(m!.scale, "and never to nothing").toBeGreaterThan(0.1);
+    expect([m!.fitLeft >= -1, m!.fitRight <= m!.vw + 1], `the fit box is inside the ${m!.vw}px viewport`).toEqual([true, true]);
+    expect(m!.scrolls, "nothing inside it scrolls: a kiosk cannot").toBe(false);
+    expect([m!.tileLeft >= -1, m!.tileRight <= m!.vw + 1], "the reset tile - the LAST column - is on screen").toEqual([true, true]);
     await expectNoHorizontalScroll(page);
   });
 

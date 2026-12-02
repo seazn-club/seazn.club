@@ -877,6 +877,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     };
     // Task 16 fix wave A2 (T27; T72 / I1b): the surfaces that listed the reset as an ordinary match - the public Schedule tab, the embed schedule widget, the calendar feed, the
     // fixture page's JSON-LD and the share card. Read here, beside the others, so ONE division is read as "If needed", then "Not needed" (hidden on every one), then owed.
+    // One sport (this describe's badminton kit) is enough: see the describe header (M6) - the readers choose by stored columns, never by a sport field.
     const listedOn = async (url: string) => {
       await page.goto(url);
       await dismissCookieBanner(page);

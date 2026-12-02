@@ -12,6 +12,12 @@ export function fitScale(available: number, natural: number): number {
   return Math.min(1, available / natural);
 }
 
+/** What the browser asks for: the scale of a host as it is laid out RIGHT NOW. A host that is not displayed (clientWidth 0 - /present's slide sits behind the kiosk phone card
+ *  until "Show the board anyway") answers 1; the ResizeObserver reads it again when it is shown. */
+export function measureScale(host: { clientWidth: number }, natural: number): number {
+  return fitScale(host.clientWidth, natural);
+}
+
 export function FitToWidth({ width, height, children }: { width: number; height: number; children: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -19,7 +25,7 @@ export function FitToWidth({ width, height, children }: { width: number; height:
     const host = hostRef.current;
     if (host === null) return;
     const read = () => setScale((prev) => {
-      const next = fitScale(host.clientWidth, width);
+      const next = measureScale(host, width);
       return next === prev ? prev : next;
     });
     read();
