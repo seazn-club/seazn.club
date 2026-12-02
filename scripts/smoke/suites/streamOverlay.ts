@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { readFileSync } from "node:fs";
 // The overlay's sport palette, from the module `overlay-tokens.ts` re-exports
 // it out of (`paletteFor = resolveSportPalette`). Imported by relative path for
 // the same reason `@seazn/engine` is imported at all and `@/…` is not: this
@@ -88,6 +89,49 @@ async function seedOverlayOrg(label: string, cards: boolean): Promise<{
   check(`overlay smoke (${label}): every seed event was accepted${refused.length ? ` (${refused.join("; ")})` : ""}`, refused.length === 0);
   const orgs = (await call(owner, "/api/orgs")) as { id: string }[];
   return { orgId: orgs[0].id, fixtureId: fx.fixtureId };
+}
+
+/** The design root each shipped design draws, as its markup spells it (anchored on `data-testid="`: a bare probe would pass on
+ *  React's `$undefined`). A design not named here fails BY NAME in `designRootOf`, so a new design owes its row. */
+const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
+  CRICKET_DESIGN: 'data-testid="cricket-design"',
+  LEGACY_BUG_DESIGN: 'data-testid="ovl-template"',
+};
+
+/** The design the sport's page draws, READ THROUGH THE DECLARATION: `designs/index.ts`'s `DESIGN_BY_SPORT` row, parsed as
+ *  text because this script runs under `node --experimental-strip-types` and cannot import the design's JSX. The expected
+ *  root follows the table, so football's switch off the TEMPORARY legacy bug (R65) moves this check with it. */
+function designRootOf(sportKey: string): { constant: string; markup: string } {
+  const src = readFileSync(new URL("../../../apps/web/src/components/overlay/designs/index.ts", import.meta.url), "utf8");
+  const row = new RegExp(`^\\s*${sportKey}:\\s*([A-Z_]+),\\s*$`, "m").exec(src);
+  if (row === null) throw new Error(`designs/index.ts has no DESIGN_BY_SPORT row for "${sportKey}"`);
+  const markup = DESIGN_ROOT_MARKUP[row[1]!];
+  if (markup === undefined) throw new Error(`smoke: ${row[1]} (the ${sportKey} row) has no root markup in DESIGN_ROOT_MARKUP`);
+  return { constant: row[1]!, markup };
+}
+
+/** A started cricket or football fixture in an org of its own (the sport's own design is what the page draws; the HTTP checks
+ *  read no ledger). Seed events are sent best-effort: a refusal leaves the fixture not started, which draws the same design. */
+async function seedDesignFixture(sport: { key: string; variant: string }): Promise<string> {
+  const owner = newSession();
+  await signIn(owner, `delivered+overlay_${sport.key}_${tag}@resend.dev`);
+  const comp = v1data<{ id: string }>(
+    await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Overlay ${sport.key} ${tag}`, visibility: "public" }),
+  );
+  const fx = await timedFixture(owner, comp.id, {
+    name: `Overlay ${sport.key}`,
+    sport_key: sport.key,
+    variant_key: sport.variant,
+    entrants: [
+      { kind: "team", display_name: `Design Home ${tag}`, seed: 1 },
+      { kind: "team", display_name: `Design Away ${tag}`, seed: 2 },
+    ],
+  });
+  const led = ledger(owner, fx.fixtureId);
+  // Cricket's toss must precede its start (the engine's own rule); football starts at once.
+  if (sport.key === "cricket") await led.send("cricket.toss", { wonBy: fx.entrantIds[0], elected: "bat" });
+  await led.send("core.start", {});
+  return fx.fixtureId;
 }
 
 /**
@@ -208,4 +252,34 @@ export async function streamOverlaySuite(): Promise<void> {
     "overlay smoke: ?lang= reaches the design's own copy",
     fr.status === 200 && fr.body.includes("En direct") && plain.body.includes(">Live<"),
   );
+
+  // Per-sport overlay T9 Step 3: a cricket and a football page over HTTP — 200, `data-design="default"` on the root, and the
+  // design root the sport's DECLARED row draws (cricket its own; football the legacy bug until its switch, R65). Two sports
+  // whose rows must differ today, or the loop would pass on one design drawn twice.
+  const drawn = new Set<string>();
+  for (const sport of [
+    { key: "cricket", variant: "t20" },
+    { key: "football", variant: "11-a-side" },
+  ]) {
+    const fixtureId = await seedDesignFixture(sport);
+    const page = await html(anon, `/overlay/fixtures/${fixtureId}`);
+    const want = designRootOf(sport.key);
+    drawn.add(want.constant);
+    check(`overlay smoke (${sport.key}): the page answers 200 (got ${page.status})`, page.status === 200);
+    check(
+      `overlay smoke (${sport.key}): the root says data-design="default" (the id both shipped designs carry)`,
+      page.body.includes('data-testid="ovl-root"') && page.body.includes('data-design="default"'),
+    );
+    check(
+      `overlay smoke (${sport.key}): the page draws ${want.constant}'s root (${want.markup}), read off its DESIGN_BY_SPORT row`,
+      page.body.includes(want.markup),
+    );
+    // The negative half: the OTHER designs' roots are absent, so a page drawing the wrong one (or both) cannot pass.
+    const others = Object.entries(DESIGN_ROOT_MARKUP).filter(([constant]) => constant !== want.constant);
+    check(
+      `overlay smoke (${sport.key}): none of the other designs' roots is drawn (${others.map(([c]) => c).join(", ")})`,
+      others.length > 0 && others.every(([, markup]) => !page.body.includes(markup)),
+    );
+  }
+  check(`overlay smoke: cricket and football resolve to different design rows today (${[...drawn].join(", ")})`, drawn.size === 2);
 }
