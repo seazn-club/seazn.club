@@ -60,6 +60,19 @@ describe("ChaseDemo server render", () => {
     expect(render("en", ALL, false)).not.toContain("chase-seg-");
   });
 
+  // Final is the Result card, drawn only once the chase is decided: on the opening chase its button is off, says why in the
+  // visitor's own language, and Live is the pressed one. (A decided chase enabling it is a tap, proven in the browser.)
+  it.each(LOCALES.map((l) => [l]))("%s: the Final button is off until the chase is decided, with the reason on it", (lang) => {
+    const html = render(lang, ["pad", "stream"], true);
+    const button = (state: string) => new RegExp(`<button[^>]*data-testid="chase-seg-state-${state}"[^>]*>`).exec(html)![0];
+    const final = button("final");
+    expect(final).toMatch(/\sdisabled(=|\s|>)/);
+    expect(final).toContain(`title="${DICTS[lang]!["product.demo.stream.finalHint"]}"`);
+    for (const state of ["soon", "live", "recon"]) expect(button(state), `${lang} ${state}`).not.toMatch(/\sdisabled(=|\s|>)/);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(button("live")).toContain('aria-pressed="true"');
+  });
+
   it("every key has a button, and undo has one", () => {
     const html = render("en", ALL, false);
     let found = 0;

@@ -10,12 +10,12 @@ const L = [
   "mc.label", "mc.live", "mc.ov", "mc.need", "mc.won", "mc.thisOver",
   "table.label", "table.group", "table.p", "table.w", "table.pts",
   "stream.labelSport", "stream.labelStreaming", "stream.channel",
-  "stream.state", "stream.soon", "stream.live", "stream.recon", "stream.final",
+  "stream.state", "stream.soon", "stream.live", "stream.recon", "stream.final", "stream.finalHint",
 ] as const;
 /**
  * The stream tile's words, worded by the REAL overlay's own dictionary (`public`), so the demo says what the stream says:
  * the cricket design's strip, its FOUR / SIX / WICKET banner and out panel, its end-of-over card, and its scene cards
- * (Starting soon, Reconnecting, Stream ended). Each value is a key `cricket-design` itself reads.
+ * (Starting soon, Reconnecting, and the Result card Final draws). Each value is a key `cricket-design` itself reads.
  */
 export const MOMENTS = {
   "moment.six": "overlay.moment.six",
@@ -37,8 +37,7 @@ export const MOMENTS = {
   "cx.mins": "overlay.scene.count.minutes",
   "cx.secs": "overlay.scene.count.seconds",
   "cx.reconnecting": "overlay.scene.reconnecting.scoreLine",
-  "cx.ended": "overlay.scene.ended.title",
-  "cx.notFinished": "overlay.scene.matchNotFinished",
+  "cx.result": "overlay.slate.pillResult",
 } as const;
 export type ChaseDemoLabels = Record<(typeof L)[number] | keyof typeof MOMENTS, string>;
 
