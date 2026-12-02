@@ -18,8 +18,11 @@
 -- 0 on prod; `org_stream_defaults` — 1 row on stg (test data), and the table does not exist on prod yet (V558 is unreleased
 -- there). Nothing is migrated forward, because nothing reads either any more.
 --
--- Applies in BOTH orders of reality: `drop ... if exists` on both statements, so a database that has not run V558 yet
--- (prod runs V558, V568, then this, in sequence) and one that has both go through. No index, constraint, policy, view,
+-- What is guaranteed, and by which file: THIS file is re-runnable and goes through on a database that never ran V558 (`drop ...
+-- if exists` on both statements). The PAIR is safe because V568 says `alter table if exists org_stream_defaults` too: in version
+-- order (prod runs V558, V568, then this) V568 finds the table, and a repair or re-run of V568 after this file finds none and
+-- skips. Before V568 was made table-safe the pair was NOT safe in that second case (V568 errored on the missing table).
+-- No index, constraint, policy, view,
 -- function or trigger names the column (V462 declared it as a bare nullable integer with an inline check, which the drop
 -- takes with it), and the table has no dependants (its only foreign key is outgoing, to `organizations`).
 --

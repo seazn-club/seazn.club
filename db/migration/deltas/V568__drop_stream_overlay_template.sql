@@ -17,10 +17,13 @@
 -- NOT here (T7b, its own migration): `fixture_stream_settings.overlay_delay_ms`, the `org_stream_defaults` table, and
 -- `fixture_stream_sessions.overlay_delay_ms`, which stays — the session's copy of the delay, read by the relay job.
 --
+-- Table-safe as well as column-safe: the `org_stream_defaults` statement says `alter table if exists`, so this file also goes
+-- through on a database where V558's table is already gone (a re-run or repair after V569) or was never created.
+--
 -- `lock_timeout` keeps the ACCESS EXCLUSIVE a drop takes from queueing every stream read behind a long transaction
 -- (V413's reasoning); a drop of a nullable column rewrites no rows.
 set local lock_timeout = '5s';
 
 alter table fixture_stream_settings drop column if exists overlay_template;
-alter table org_stream_defaults drop column if exists overlay_template;
+alter table if exists org_stream_defaults drop column if exists overlay_template;
 alter table fixture_stream_sessions drop column if exists theme_id;
