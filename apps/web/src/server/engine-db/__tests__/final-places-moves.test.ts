@@ -239,4 +239,36 @@ describe("the named cases", () => {
     expect(r.groups.map((g) => g.rank), "1st and 2nd only - nobody is placed 3rd for never playing").toEqual([1, 2]);
     expect(placeOf(r).has(ghost)).toBe(false);
   });
+
+  // Truth run 2026-12-02 (RED 4): the same rule on a DOUBLE ELIMINATION. Its printable filter was knockout-only, so a roster entrant who never held a seat
+  // was printed LAST with no staff line (exit null). A seat held anywhere in the stage - a home or away side, a winner or a loser of a line - is what
+  // "seated" means; the expected set is every entrant the GENERATED bracket seats (the generator's own entrants), never what the reader printed.
+  it("a roster entrant who never held a seat is not printed on a double elimination either, mid-stage and finished, with and without a reset (n = 4 + one)", () => {
+    const ghost = "e9";
+    let reads = 0;
+    let partial = 0;
+    for (const reset of [false, true]) {
+      const gen = doubleElim(4, reset);
+      const stage = { ...stageOf("double_elim", 4), entrants: [...idsOf(4), ghost] };
+      const seatedByGenerator = new Set(gen.fixtures.flatMap((f) => [f.home, f.away]).filter((id): id is string => id !== undefined));
+      expect(seatedByGenerator, "premise: the generator seats exactly the four, never the ghost").toEqual(new Set(idsOf(4)));
+      const total = decisionsToEnd(gen, { choose: STYLES.chalk! });
+      for (let stopAfter = 0; stopAfter <= total; stopAfter++) {
+        const rows = playRows(gen, { choose: STYLES.chalk!, stopAfter }).rows;
+        const r = finalPlacesOf(stage, rows)!;
+        reads++;
+        const printed = r.groups.flatMap((g) => g.holders.map((h) => h.entrantId));
+        expect(printed.includes(ghost), `reset ${reset}, after ${stopAfter} decisions: the ghost is not printed`).toBe(false);
+        for (const id of printed) expect(seatedByGenerator.has(id), `reset ${reset}, after ${stopAfter}: ${id} held a seat`).toBe(true);
+        if (printed.length > 0 && printed.length < 4) partial++;
+        if (stopAfter === total) {
+          expect(r.complete, "the finished stage is complete").toBe(true);
+          expect([...printed].sort(), "positive pair: every entrant who played is printed, once").toEqual(idsOf(4));
+          expect(new Map([...placeOf(r)].map(([id, c]) => [id, c.rank])), "and every place is the rulebook's").toEqual(new Map(placesDoubleElim(rows, idsOf(4))));
+        }
+      }
+    }
+    expect(reads, "anti-vacuity: prefixes read").toBeGreaterThan(8);
+    expect(partial, "anti-vacuity: mid-stage reads that printed some places but not all").toBeGreaterThan(0);
+  });
 });

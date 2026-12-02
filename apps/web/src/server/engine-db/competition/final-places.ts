@@ -199,10 +199,14 @@ function build(
   // RB4-R2: a knockout's places below its semi-finals are seed-ordered, not earned, so the card stops there: it prints the champion and whoever
   // went out in the final or the semi-final round (the third-place match is in the final's round). `fixtures` is never empty here.
   const semiRound = Math.max(...fixtures.filter((f) => f.thirdPlace !== true).map((f) => f.round)) - 1;
-  // KNOCKOUT ONLY: an entrant on the roster who never held a seat (a qualifier who left before the draw) has no exit line, so the filter below does not
-  // print them: the engine ranks them last, and a place never played for is not a place earned. A double elimination has no such filter - every entrant
-  // the engine ranks is printed, so a never-seated one would be listed last with no staff line (exit null); nothing here, or in a test, covers that case.
+  // NEVER SEATED, NOT PRINTED (both kinds): an entrant on the roster who never held a seat in the stage (a qualifier who left before the draw) is ranked
+  // last by the engine, but a place never played for is not a place earned - and with no line behind it the card would list them last with no staff line.
+  // A seat held anywhere - a home or away side, the winner or the loser of a line (a bye's winner included) - is what "seated" means.
+  const seated = new Set<string>();
+  for (const f of fixtures) for (const id of [f.home, f.away, f.winner, f.loser]) if (id !== undefined) seated.add(id);
+  // A knockout also stops below its semi-finals (RB4-R2, above).
   const printable = (id: string, rank: number): boolean => {
+    if (!seated.has(id)) return false;
     if (kind !== "knockout" || rank === 1) return true;
     const line = exitLineOf(id, fixtures);
     return line !== undefined && line.round >= semiRound;
