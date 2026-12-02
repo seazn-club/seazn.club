@@ -63,8 +63,7 @@ import {
   type StreamSessionView,
 } from "@/lib/stream-session-view";
 import { HEALTH_REASONS } from "@/server/relay/domain/health-reasons";
-import { StreamLostCountdown, StreamSessionState, StreamTargetKind, type StreamPhone, type StreamTarget } from "@/server/api-v1/schemas";
-import { ACTIVE_STATES } from "@/server/relay/domain/session";
+import { StreamLostCountdown, StreamTargetKind, type StreamPhone, type StreamTarget } from "@/server/api-v1/schemas";
 import { resolveStreamTarget, type SavedStreamTarget } from "@/lib/stream-destinations";
 import { STREAM_TARGET_TABLE, STREAM_TARGET_TABLE_ROWS, rowName } from "@/lib/__tests__/_stream-target-table";
 import { platformName } from "@/components/v2/stream-platform-mark";
@@ -373,7 +372,6 @@ const cardProps = (tree: ReactElement[]): OverlayPreviewCardProps => {
   expect(all, "exactly one Overlay preview card in the panel").toHaveLength(1);
   return propsOf(all[0]!) as unknown as OverlayPreviewCardProps;
 };
-const linkOf = (tree: ReactElement[]) => new URL(String(propsOf(byTestId(tree, "stream-link")!).value), "http://origin.test");
 
 describe("T7 (R26): the OBS tab draws the Overlay preview card for THIS match's sport; the Phone tab has none", () => {
   it("sweep › every overlay sport: the card is handed that sport, ITS three states, the org's on-stream sponsors, the browser host, and THIS fixture's two sides", () => {
@@ -5720,7 +5718,7 @@ describe("The parked stream-mode prefs (the PUT still works, nothing places the 
 // what these cases pin, so they drive the REAL hook through a probe component (the harness runs its reducer, refs and state exactly as
 // the panel's own render does) and read both fields off it, the mode the way the panel does and the delay the way the old row did.
 type PrefsHook = ReturnType<typeof useStreamPrefs>;
-const PrefsSeen = (_p: { h: PrefsHook }): null => null;
+const PrefsSeen = (p: { h: PrefsHook }) => <span hidden data-has-prefs={String(p.h !== undefined)} />;
 const PrefsProbe = (p: { fixtureId: string; initial: StreamPrefsRead }) => <PrefsSeen h={useStreamPrefs(p.fixtureId, p.initial)} />;
 
 describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer page read re-seeds (m3), reads and answers are ordered by revision (confirm N1/N2)", () => {

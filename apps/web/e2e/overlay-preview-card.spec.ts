@@ -113,6 +113,12 @@ async function pictures(page: Page): Promise<Map<string, string>> {
     await expect(card.getByTestId(`overlay-preview-chip-${chip.id}`)).toHaveAttribute("aria-checked", "true");
     await expect(frame, `the frame holds the ${chip.id} chip`).toHaveAttribute("data-chip", chip.id);
     await expect(frame, "the frame names its scene").toHaveAttribute("aria-label", en("stream.overlayPreview.frame", { scene: en(chip.label) }));
+    if (chip.id === "break") {
+      // The Break steps through its items one at a time: photograph it with one ON the frame (the sponsor's card, or cricket's over
+      // card), never in the instant before the first is drawn — that frame would be Live's picture.
+      await expect(frame, "the Break has an item to draw").not.toHaveAttribute("data-step", "");
+      await expect(frame.locator('[data-testid="ovl-sponsor-card"], [data-testid="cricket-over-card"]').first(), "the Break's item is on the frame").toBeVisible({ timeout: 30_000 });
+    }
     await expect
       .poll(async () => {
         const f = await frame.boundingBox();
