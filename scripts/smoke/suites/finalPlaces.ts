@@ -115,6 +115,14 @@ export async function finalPlacesSuite(): Promise<void> {
   const namesOf = (body: string) => [...body.matchAll(/data-testid="final-places-name"[^>]*>([^<]*)</g)].map((m) => m[1] ?? "");
   const subsOf = (body: string) => [...body.matchAll(/data-testid="final-places-sub"[^>]*>([^<]*)</g)].map((m) => m[1] ?? "");
   const same = (a: readonly string[], b: readonly string[]) => JSON.stringify(a) === JSON.stringify(b);
+  /** The card's OWN markup: its `<section data-testid="final-places">` to the first `</section>` (the card holds no other section). The page around it - a
+   *  champion banner, a table, the bracket's own "Won the ..." lines - is not the card's to answer for. Empty when the card is absent. */
+  const cardOf = (body: string) => {
+    const at = body.indexOf('data-testid="final-places"');
+    if (at < 0) return "";
+    const end = body.indexOf("</section>", at);
+    return end < 0 ? "" : body.slice(at, end);
+  };
 
   /** The page, polled (a read is cached) until `ready(body)`. */
   async function page(session: ReturnType<typeof newSession>, path: string, ready: (body: string) => boolean) {
@@ -154,7 +162,7 @@ export async function finalPlacesSuite(): Promise<void> {
     const ok =
       played === 14 && completed.status === 200 && want !== undefined &&
       same(chipsOf(body), wantChips) && same(chipsOf(body), ["1st", "2nd", "3rd", "4th", "5th, shared", "7th, shared"]) &&
-      same([...namesOf(body)].sort(), [...wantNames].sort()) && subsOf(body).length === 0 && !/Out in|Won the|Lost the/.test(body);
+      same([...namesOf(body)].sort(), [...wantNames].sort()) && subsOf(body).length === 0 && cardOf(body).length > 0 && !/Out in|Won the|Lost the/.test(cardOf(body));
     fpCheck(
       "final places: a finished 8-draw's public card prints the rulebook's six chips (5th and 7th shared) over the right names, and no staff line" +
         (ok ? "" : ` - played ${played}, complete ${completed.status}, chips ${JSON.stringify(chipsOf(body))}, names ${namesOf(body).length}, staff lines ${subsOf(body).length}`),

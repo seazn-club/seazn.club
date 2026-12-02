@@ -39,6 +39,7 @@ import { Bracket } from "@/components/public-site/bracket";
 import { FinalPlacesCard } from "@/components/final-places-card";
 import { finalPlacesView, publicFinalPlacesCopy } from "@/lib/final-places-view";
 import { finalPlacesOfDivision } from "@/server/usecases/final-places";
+import { log } from "@/server/logger";
 import { resultsGridData } from "@/components/public-site/results-matrix";
 import { ResultsGridDisclosure } from "@/components/public-site/results-grid";
 import { SuspensionsStrip } from "@/components/public-site/suspensions-strip";
@@ -262,7 +263,11 @@ export default async function DivisionHomePage({ params }: Props) {
   // Only the document that draws a bracket reads it; a failed read leaves the cards off, never the page.
   const finalPlaces: Awaited<ReturnType<typeof finalPlacesOfDivision>> =
     tab === "standings" && stages.some((s) => s.kind === "knockout" || s.kind === "double_elim")
-      ? await finalPlacesOfDivision(org.id, division.id, "public").catch(() => ({}))
+      ? await finalPlacesOfDivision(org.id, division.id, "public").catch((err: unknown) => {
+          // Like the console: say so, so a card that never appears is findable, and leave the page up.
+          log.warn({ divisionId: division.id, err }, "final-places: the public read failed; the cards are left off");
+          return {};
+        })
       : {};
   const finalPlacesCopy = publicFinalPlacesCopy(dict, orgLocale);
   const finalPlacesCardOf = (stageId: string) => {

@@ -2441,13 +2441,16 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     Bracket button (or the phone sheet's row) opens it. The existing panel, unchanged: it keeps its own horizontal
                     scroller, and `min-w-0` here is what lets that scroller shrink to the card instead of widening the page. The
                     `fixtures` it draws from are this stage's; `divisionFixtures` is the whole division's, for the feeder labels. */}
+                {/* Final places (Option A, review I-3): a knockout's card sits in the stage's body, ABOVE the Bracket panel and not inside it - the same
+                    as a double elimination's, which the page draws over its tree - so the places are read without opening the tree. Same `px-4 py-3` band. */}
+                {bracketInCard && finalPlaces[stage.id] ? (
+                  <div data-testid="stage-final-places" className="min-w-0 border-b border-slate-100 px-4 py-3">
+                    <FinalPlacesCard view={finalPlaces[stage.id]!} />
+                  </div>
+                ) : null}
+
                 {bracketInCard && panelOpen(stage.id, "bracket") && (
                   <div id={`stage-panel-${stage.id}-bracket`} data-testid="stage-bracket" className="min-w-0 border-b border-slate-100 px-4 py-3">
-                    {finalPlaces[stage.id] ? (
-                      <div className="mb-4 min-w-0">
-                        <FinalPlacesCard view={finalPlaces[stage.id]!} />
-                      </div>
-                    ) : null}
                     <BracketPanel
                       kind={stage.kind}
                       fixtures={stageFixtures}

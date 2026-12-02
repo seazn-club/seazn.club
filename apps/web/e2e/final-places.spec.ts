@@ -6,9 +6,10 @@
 // EXPECTED VALUES are the reference's `placesRB6` / the stored final and semi-finals (e2e/support/final-places-kit.ts), never the card's own words.
 // The desktop proofs only: the seven width projects read the same card in e2e/mobile/w6-double-elim.spec.ts ("Final places at this width").
 //
+// Badminton only, on purpose: the card reads stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads; the sport-blind rows are swept in the reader's unit tests.
 // No describe is serial: each test builds its own competition over the API (REACHES), so the file stays in the default parallel project.
 import { test, expect, type Page } from "@playwright/test";
-import { apiJson, divisionPath, expectNoHorizontalScroll, openBracket, stageCardOf } from "./helpers";
+import { apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, openBracket, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import {
   chipWord,
@@ -71,7 +72,7 @@ test.describe("Final places on a double elimination", () => {
     await expect(page.locator(`a[href$="/fixtures/${gf.id}"]`).first(), "the page is drawing this division's bracket").toBeAttached({ timeout: STEP_MS });
     await expect(page.getByTestId("final-places"), "nobody is out: no card").toHaveCount(0);
 
-    // 2. The first losers'-bracket line is decided: its loser is out and holds a place that cannot move - 7th, shared with the other round-1 loser to come.
+    // 2. The first losers'-bracket line is decided: its loser is out and holds a place - 7th, shared with the other round-1 loser to come (only a later double walkover could re-rank it).
     await playUntil(request, de.rows, (all) => settled(all, "lb-r0-").length >= 1);
     const lbFirst = settled(await de.rows(), "lb-r0-")[0]!;
     const loser = (lbFirst.outcome as { loser: string }).loser;
@@ -206,19 +207,34 @@ test.describe("Final places on a single knockout", () => {
     await expect(page.getByTestId("final-places-sub"), "public: no staff line").toHaveCount(0);
     await expectNoHorizontalScroll(page);
 
-    // The console: the card opens with the stage's own Bracket panel; each name carries where the run ended.
+    // The console: the card sits in the stage card's body, OUTSIDE the Bracket panel (review I-3) - so unfolding the finished stage (it starts folded, PB1)
+    // is enough, and the Bracket button stays closed. Each name carries where the run ended.
     await page.goto(await divisionPath(request, ko.divisionId, "?tab=fixtures"));
     await dismissCookieBanner(page);
-    await expect(stageCardOf(page, ko.stageId)).toBeVisible({ timeout: STEP_MS });
-    await openBracket(page); // a finished knockout's card starts folded: this unfolds it and opens its Bracket panel
-    const card = stageCardOf(page, ko.stageId).getByTestId("final-places");
-    await expect(card, "the console's card sits above the stage's bracket").toBeVisible({ timeout: STEP_MS });
+    const stage = stageCardOf(page, ko.stageId);
+    await expect(stage).toBeVisible({ timeout: STEP_MS });
+    await expandStageCard(stage);
+    const card = stage.getByTestId("final-places");
+    await expect(card, "the console's card is read without opening the Bracket panel").toBeVisible({ timeout: STEP_MS });
+    await expect(stage.getByTestId("stage-bracket"), "premise: the Bracket panel is still closed").toHaveCount(0);
     expect(await card.getByTestId("final-places-chip").allTextContents()).toEqual(["1st", "2nd", chipWord(3, true)]);
     expect(await card.getByTestId("final-places-sub").allTextContents()).toEqual([
       say("finalPlaces.exit.wonFinal"),
       say("finalPlaces.exit.lostFinal"),
       ...Array(2).fill(say("finalPlaces.exit.outIn", { round: say("bracket.round.semi").toLowerCase() })),
     ]);
+    // Opening the Bracket panel adds the tree and leaves the one card where it was: above it, and still one.
+    await openBracket(page, ko.stageId);
+    await expect(stage.getByTestId("final-places"), "one card, not a second inside the panel").toHaveCount(1);
+    expect(
+      await stage.evaluate((el) => {
+        const c = el.querySelector('[data-testid="final-places"]');
+        const b = el.querySelector('[data-testid="stage-bracket"]');
+        return c !== null && b !== null && Boolean(c.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }),
+      "the card comes before the Bracket panel in the page",
+    ).toBe(true);
+    await expect(stage.getByTestId("stage-bracket").getByTestId("final-places"), "and is not inside it").toHaveCount(0);
     await expectNoHorizontalScroll(page);
   });
 
