@@ -896,11 +896,18 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     const icsEvents = (await icsRes.text()).split("BEGIN:VEVENT").slice(1);
     const icsMine = icsEvents.find((e) => e.includes(`UID:${resetId}@seazn.club`));
     const calendar = { events: icsEvents.length, present: icsMine !== undefined, summary: /\r?\nSUMMARY:([^\r\n]*)/.exec(icsMine ?? "")?.[1] ?? "" };
-    const card = async (leaf: string) => {
-      const res = await page.request.get(`${s.live}/fixtures/${resetId}/${leaf}`);
+    // The share card is the fixture page's own og:image (Next serves it behind a hashed path, so the URL is READ off the page's meta tag, never typed - the way e2e/seo-meta.spec.ts does);
+    // the poster is a fixed route. A void reset has no page, so both read 404 / null there (and nothing below asserts them).
+    const cardOf = async (url: string | null) => {
+      if (url === null) return null;
+      const res = await page.request.get(url);
       return { status: res.status(), type: res.headers()["content-type"] ?? "", bytes: (await res.body()).length };
     };
-    const share = { og: await card("opengraph-image"), poster: await card("poster.png") };
+    const pageRes = await page.request.get(`${s.live}/fixtures/${resetId}`);
+    const html = pageRes.status() === 200 ? await pageRes.text() : "";
+    const ogUrl = (/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/.exec(html) ?? /<meta[^>]+content="([^"]+)"[^>]+property="og:image"/.exec(html))?.[1];
+    const ogPath = ogUrl === undefined ? null : ((u) => u.pathname + u.search)(new URL(ogUrl.replace(/&amp;/g, "&"), pageRes.url()));
+    const share = { og: await cardOf(ogPath), poster: await cardOf(pageRes.status() === 200 ? `${s.live}/fixtures/${resetId}/poster.png` : null) };
     await page.goto(`${s.live}/fixtures/${resetId}`);
     const jsonLdText = await page.locator('script[type="application/ld+json"]').first().textContent({ timeout: 5_000 }).catch(() => null);
     const jsonLd = jsonLdText === null ? null : (JSON.parse(jsonLdText) as { name: string; homeTeam?: { name: string }; awayTeam?: { name: string } });
@@ -963,8 +970,9 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect(before.jsonLd!.name, "a crawler reads the word").toContain(say("fixture.status.ifNeeded"));
     expect(before.jsonLd!.name).not.toMatch(/Winner of|Loser of/);
     expect([before.jsonLd!.homeTeam, before.jsonLd!.awayTeam], "and no team: the two sides are slot labels").toEqual([undefined, undefined]);
-    for (const [leaf, card] of [["opengraph-image", before.share.og], ["poster.png", before.share.poster]] as const) {
-      expect([card.status, card.type.startsWith("image/png"), card.bytes > 5_000], `${leaf}: a real picture`).toEqual([200, true, true]);
+    for (const [leaf, card] of [["the og:image", before.share.og], ["the poster", before.share.poster]] as const) {
+      expect(card, `${leaf}: the page names it and it answers`).not.toBeNull();
+      expect([card!.status, card!.type.startsWith("image/"), card!.bytes > 5_000], `${leaf}: a real picture`).toEqual([200, true, true]);
     }
 
     await homeWins(request, gf.id, gf.home_entrant_id === wb); // the winners' champion wins GF1: the reset is not needed

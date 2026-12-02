@@ -94,6 +94,31 @@ async function expectHit(target: Locator, label: string): Promise<void> {
   expect(hit.ok, `${label}: its centre hits the control`).toBe(true);
 }
 
+/** `target` is not CUT by any box between it and <body>: it is inside the viewport, and every ancestor whose computed overflow-x is hidden/clip contains it. Unlike `expectWhole`
+ *  this does not read `scrollWidth > clientWidth` on an `overflow: visible` box - the public bracket and the Schedule rows bleed 16px past their column on purpose (a negative
+ *  margin), which raises scrollWidth on boxes that clip nothing and that `expectWhole` would call clips. Returns how many clipping ancestors it checked. */
+async function expectNotCut(page: Page, target: Locator, label: string): Promise<number> {
+  await target.scrollIntoViewIfNeeded();
+  const m = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const cut: string[] = [];
+    let clippers = 0;
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+      const ox = getComputedStyle(n).overflowX;
+      if (ox !== "hidden" && ox !== "clip") continue;
+      clippers++;
+      const b = n.getBoundingClientRect();
+      if (r.left < b.left - 1 || r.right > b.right + 1) cut.push(`${n.tagName.toLowerCase()}[${n.getAttribute("data-testid") ?? ""}] ${Math.round(b.left)}..${Math.round(b.right)} vs ${Math.round(r.left)}..${Math.round(r.right)}`);
+    }
+    return { left: r.left, right: r.right, width: r.width, vw: document.documentElement.clientWidth, cut, clippers };
+  });
+  expect(m.width, `${label}: has a box`).toBeGreaterThan(0);
+  expect([m.left >= -1, m.right <= m.vw + 1], `${label}: inside the ${m.vw}px viewport (${Math.round(m.left)}..${Math.round(m.right)})`).toEqual([true, true]);
+  expect(m.cut, `${label}: no clipping ancestor cuts it`).toEqual([]);
+  await expectNoHorizontalScroll(page);
+  return m.clippers;
+}
+
 test.describe("W6 double elimination at this width", () => {
   test("the long Entrants note of a started double elimination wraps whole, and the add form is reachable", async ({ page, request }) => {
     test.setTimeout(120_000);
@@ -214,11 +239,21 @@ async function publicEight(request: Parameters<typeof newCompetition>[0], label:
  *  reset tile, the LAST column, is inside its box once it is scrolled to the end. Returns the mask at each end so a caller can tell "faded" from "never measured". */
 async function expectBracketScroller(page: Page, scroller: Locator, reset: Locator, label: string): Promise<{ atStart: string; atEnd: string }> {
   await expect(scroller, `${label}: a scroller is on the page`).toBeAttached({ timeout: STEP_MS });
-  const excused = await expectWhole(page, scroller, label);
-  expect(excused, `${label}: the bracket is a real scroller at this width (anti-vacuity: a fitting tree would excuse nothing)`).toBeGreaterThanOrEqual(1);
-  const facts = await scroller.evaluate((el) => ({ role: el.getAttribute("role"), tabIndex: (el as HTMLElement).tabIndex, over: el.scrollWidth - el.clientWidth }));
-  expect([facts.role, facts.tabIndex], `${label}: a focusable group`).toEqual(["group", 0]);
-  expect(facts.over, `${label}: more tree than box`).toBeGreaterThan(1);
+  await expectNotCut(page, scroller, label);
+  const facts = await scroller.evaluate((el) => {
+    const labelledBy = el.getAttribute("aria-labelledby");
+    const fromId = labelledBy ? (document.getElementById(labelledBy)?.textContent ?? "").trim() : "";
+    return {
+      role: el.getAttribute("role"),
+      tabIndex: (el as HTMLElement).tabIndex,
+      ox: getComputedStyle(el).overflowX,
+      name: (el.getAttribute("aria-label") ?? "").trim() || fromId,
+      over: el.scrollWidth - el.clientWidth,
+    };
+  });
+  expect([facts.role, facts.tabIndex, facts.ox], `${label}: a focusable group that scrolls sideways (rule 23)`).toEqual(["group", 0, "auto"]);
+  expect(facts.name, `${label}: named`).not.toBe("");
+  expect(facts.over, `${label}: the bracket is a real scroller at this width (anti-vacuity: a fitting tree would prove nothing)`).toBeGreaterThan(1);
   const maskOf = () => scroller.evaluate((el) => getComputedStyle(el).maskImage);
   await scroller.evaluate((el) => { el.scrollLeft = 0; });
   await expect.poll(maskOf, { message: `${label}: the far edge fades while there is more to the right`, timeout: STEP_MS }).not.toBe("none");
@@ -325,7 +360,7 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
     const word = page.locator(`a[href$="/fixtures/${reset!.id}"]`).getByTestId("schedule-if-needed");
     await expect(word, "T72: the reset's row reads the word").toHaveCount(1, { timeout: STEP_MS });
     await expect(word).toHaveText(EN_PUBLIC["matchCentre.status.ifNeeded"]!);
-    await expectWhole(page, word, "the 'If needed' word");
+    await expectNotCut(page, word, "the 'If needed' word");
     await expectHit(word, "the 'If needed' row");
     await expectNoHorizontalScroll(page);
   });
