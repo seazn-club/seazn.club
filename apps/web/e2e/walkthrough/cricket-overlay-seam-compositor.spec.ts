@@ -20,7 +20,7 @@
 // THE CLOCK (AGENTS.md class 20): `D = overlayDelayDefaultMs(false)`, `DRAIN_MS` (the delayed host presents on a FIXED tick), the
 // slab's and the cards' lives from `OVERLAY_MOMENT_*` and the holds, the MEASURED push lag ℓ - all through the kit's `hostLag`,
 // `undoPullMs` and `overToSponsorHoldMs`, so moving a constant moves the budget.
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { withDb } from "../helpers";
 import { FAKE_CONNECT_MS, POOL_SLOT_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "../helpers/stream-slot-pool";
 import {
@@ -93,6 +93,10 @@ const reserve = async () => {
 };
 
 const sessions: StandInSessionRef[] = [];
+/** The organiser's context OUTLIVES the test body: ending a composed session posts its final beat and stop through that context's
+ *  request (`endStandInSession`), so it is closed in `afterEach`, AFTER the sessions end (found on CI: "the final beat:
+ *  apiRequestContext.post: Target page, context or browser has been closed"). */
+const owners: BrowserContext[] = [];
 
 test.afterEach(async () => {
   try {
@@ -101,7 +105,11 @@ test.afterEach(async () => {
     try {
       await endStandInSessions(sessions);
     } finally {
-      await releaseStreamSlot();
+      try {
+        for (const o of owners.splice(0)) await o.close().catch(() => {});
+      } finally {
+        await releaseStreamSlot();
+      }
     }
   }
 });
@@ -117,6 +125,7 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
   // The streaming clock must be one this host can hold: a pool member declares its longest hold and takeWholePool refuses past it.
   expect(POOL_HOLD.holdMs, "the journey's hold is declared from its own clocks").toBeGreaterThan(cycleMs(FAKE_CONNECT_MS));
   const owner = await browser.newContext({ storageState: EMPTY_JAR, viewport: { width: 1280, height: 900 } });
+  owners.push(owner);
   const ownerPage = await owner.newPage();
   try {
     // The rig: a rostered T20 at toss + start, ONE partner sponsor ticked, Busy, the code minted (the kit's seed).
@@ -278,6 +287,6 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
       await cef.context.close().catch(() => {});
     }
   } finally {
-    await owner.close().catch(() => {});
+    // `owner` is closed by afterEach, after the composed session has ended through it.
   }
 });
