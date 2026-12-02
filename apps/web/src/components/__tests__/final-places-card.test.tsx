@@ -146,6 +146,20 @@ describe("the notes and the vacant title", () => {
     expect(html(shared)).toContain('data-testid="final-places-note"');
   });
 
+  it("a two-entrant knockout is the final alone: 1st and 2nd, and NO note (there are no semi-finals to explain)", () => {
+    const { rows } = playRows(knockout(2, false), { choose: CHALK });
+    const view = finalPlacesView(readOf("knockout", 2, rows), nameOf, publicFinalPlacesCopy(en, "en"))!;
+    expect(parse(html(view)).map((g) => [g.chip, g.names.length])).toEqual([
+      ["1st", 1],
+      ["2nd", 1],
+    ]);
+    expect(view.note).toBeNull();
+    expect(html(view)).not.toContain('data-testid="final-places-note"');
+    // The other side of the same guard: three entrants have a semi-final, so the note IS there.
+    const three = finalPlacesView(readOf("knockout", 3, playRows(knockout(3, false), { choose: CHALK }).rows), nameOf, publicFinalPlacesCopy(en, "en"))!;
+    expect(three.note).not.toBeNull();
+  });
+
   it("double elimination: the same-round note", () => {
     const view = finalPlacesView(readOf("double_elim", 8, playRows(doubleElim(8, true), { choose: CHALK }).rows), nameOf, publicFinalPlacesCopy(en, "en"))!;
     expect(view.note).toBe("Entrants who went out in the same round share a place, and the next place is skipped.");
@@ -254,5 +268,15 @@ describe("a 43-character name never widens the card", () => {
     expect(lists.length).toBeGreaterThanOrEqual(2);
     for (const c of lists) expect(c).toMatch(/(^|\s)min-w-0(\s|$)/);
     expect(markup).toContain(`title="${longName("e1")}"`);
+  });
+
+  it("the card is the container its own width queries read (a viewport or console rail never decides its columns)", () => {
+    const { rows } = playRows(doubleElim(8, true), { choose: CHALK });
+    const markup = html(finalPlacesView(readOf("double_elim", 8, rows), nameOf, publicFinalPlacesCopy(en, "en")));
+    const root = /<section[^>]*?class="([^"]*)"/.exec(markup)![1]!;
+    expect(root).toMatch(/(^|\s)@container(\s|$)/);
+    // Every `@min-[..]:` class in the markup is answered by that one container: no other element declares one.
+    expect([...markup.matchAll(/class="([^"]*)"/g)].filter((m) => /(^|\s)@container(\s|$)/.test(m[1]!))).toHaveLength(1);
+    expect(markup.match(/@min-\[601px\]:/g)?.length ?? 0, "the wide layout is declared").toBeGreaterThan(0);
   });
 });

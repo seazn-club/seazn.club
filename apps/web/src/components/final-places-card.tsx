@@ -87,7 +87,7 @@ export function FinalPlacesCard({ view }: { view: FinalPlacesView }) {
                       {h.name}
                     </span>
                     {h.sub !== null ? (
-                      <span data-testid="final-places-sub" className="block min-w-0 truncate text-xs text-ink-muted">
+                      <span data-testid="final-places-sub" title={h.sub} className="block min-w-0 truncate text-xs text-ink-muted">
                         {h.sub}
                       </span>
                     ) : null}
