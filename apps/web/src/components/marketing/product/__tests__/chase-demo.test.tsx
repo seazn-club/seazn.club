@@ -51,6 +51,10 @@ describe("ChaseDemo server render", () => {
     expect(html).not.toContain('data-testid="chase-tile-matchCentre"');
     expect(html).not.toContain('data-testid="chase-tile-table"');
     expect(html.match(/data-testid="chase-seg-state-[a-z]+"/g)).toHaveLength(4);
+    // The stream has one design and no style choice (T7 retired the score-style picker): its controls are the four states, in order,
+    // and nothing else.
+    const group = html.slice(html.indexOf('role="group"'), html.indexOf("</div>", html.indexOf('role="group"')));
+    expect(group.match(/data-testid="[^"]+"/g)).toEqual(["soon", "live", "recon", "final"].map((v) => `data-testid="chase-seg-state-${v}"`));
     // The stream opens live on the cricket design's strip, with the score it shows.
     expect(html).toContain('data-stream-state="live"');
     expect(html.match(/data-testid="chase-stream-score"/g)).toHaveLength(1);
