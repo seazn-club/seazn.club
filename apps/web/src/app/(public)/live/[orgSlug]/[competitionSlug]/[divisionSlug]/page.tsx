@@ -36,6 +36,9 @@ import { adjustmentNotesFor } from "@/lib/points-adjustment-note";
 import { loadPointsAdjustments } from "@/server/public-site/points-adjustments";
 import { inTheField } from "@/lib/entrant-field";
 import { Bracket } from "@/components/public-site/bracket";
+import { FinalPlacesCard } from "@/components/final-places-card";
+import { finalPlacesView, publicFinalPlacesCopy } from "@/lib/final-places-view";
+import { finalPlacesOfDivision } from "@/server/usecases/final-places";
 import { resultsGridData } from "@/components/public-site/results-matrix";
 import { ResultsGridDisclosure } from "@/components/public-site/results-grid";
 import { SuspensionsStrip } from "@/components/public-site/suspensions-strip";
@@ -254,6 +257,24 @@ export default async function DivisionHomePage({ params }: Props) {
   // where the champion banner sits (`poolWinnersOf` - null for every other shape, so the two never show together).
   const poolWinnersBanner = <PoolWinnersBanner lines={poolWinnerLines(poolWinnersOf(stages, fixtures, standings, pools), dict, nameOf)} dict={dict} />;
 
+  // Final places (Option A, owner 2026-12-02): the card above each bracket on the Standings tab, a place shown as soon as it is final.
+  // The PUBLIC read: no staff line ("Out in losers' round 2") ever leaves the console (`finalPlacesOfDivision` strips it at the door).
+  // Only the document that draws a bracket reads it; a failed read leaves the cards off, never the page.
+  const finalPlaces: Awaited<ReturnType<typeof finalPlacesOfDivision>> =
+    tab === "standings" && stages.some((s) => s.kind === "knockout" || s.kind === "double_elim")
+      ? await finalPlacesOfDivision(org.id, division.id, "public").catch(() => ({}))
+      : {};
+  const finalPlacesCopy = publicFinalPlacesCopy(dict, orgLocale);
+  const finalPlacesCardOf = (stageId: string) => {
+    const read = finalPlaces[stageId];
+    const view = read === undefined ? null : finalPlacesView(read, nameOf, finalPlacesCopy);
+    return view === null ? null : (
+      <div className="mb-4 min-w-0">
+        <FinalPlacesCard view={view} />
+      </div>
+    );
+  };
+
   const standingsPanel = (
     <div className="space-y-8">
       {stagesByRelevance.map((stage) => {
@@ -277,6 +298,7 @@ export default async function DivisionHomePage({ params }: Props) {
           return (
             <section key={stage.id}>
               <h3 className="mb-3 font-display text-lg font-semibold text-ink">{stage.name}</h3>
+              {finalPlacesCardOf(stage.id)}
               <Bracket
                 kind={stage.kind as "knockout" | "double_elim" | "stepladder" | "page_playoff"}
                 fixtures={stageFixtures}

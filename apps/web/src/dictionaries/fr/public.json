@@ -934,5 +934,12 @@
   "paging.retry": "Réessayer",
   "paging.empty.live": "Aucun match n’est en direct pour le moment.",
   "paging.empty.upcoming": "Il ne reste aucun match à jouer.",
-  "paging.empty.results": "Aucun résultat pour le moment."
+  "paging.empty.results": "Aucun résultat pour le moment.",
+  "division.finalPlaces.title": "Classement final",
+  "division.finalPlaces.count": "{n} participants",
+  "division.finalPlaces.shared": "{place}, ex æquo",
+  "division.finalPlaces.noteDoubleElim": "Les participants éliminés au même tour partagent une place, et la place suivante est sautée.",
+  "division.finalPlaces.noteKnockoutShared": "Cette phase n’a pas de match pour la troisième place : les deux perdants des demi-finales se partagent la 3e place. Sous les demi-finales, les places suivent le tour d’élimination, puis la tête de série.",
+  "division.finalPlaces.noteKnockoutPlayOff": "Sous les demi-finales, les places suivent le tour d’élimination, puis la tête de série.",
+  "division.finalPlaces.noteVacant": "Les deux finalistes ont déclaré forfait avant la finale : personne n’a la 1re place. Ils se partagent la 2e."
 }

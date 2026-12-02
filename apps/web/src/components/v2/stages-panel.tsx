@@ -98,6 +98,8 @@ import { pointsDiffer, stageTakesPoints } from "@/components/v2/stage-rules/stag
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
 import { DivisionRulesStrip, TOGGLE_OFF, TOGGLE_ON, type DivisionRulesStripProps, type RulesPanel } from "@/components/v2/rules/division-rules-strip";
 import { BracketPanel } from "@/components/v2/bracket-panel";
+import { FinalPlacesCard } from "@/components/final-places-card";
+import type { FinalPlacesView } from "@/lib/final-places-view";
 import { WithReasonTip } from "@/components/v2/desk/reason-tip";
 import { bracketAccess, bracketPlacement } from "@/lib/bracket-view";
 import { inheritedOrder as inheritedOrderOf, stagePooled, takesBestNthFrom, tiebreaksDiffer } from "@/components/v2/stage-rules/stage-tiebreaks-model";
@@ -567,6 +569,9 @@ interface Props {
   /** W6 app B T10 (X-DE-9): the double eliminations whose FIRST grand final has a result by the server's own rule (`grandFinalHasResult`, the one
    *  predicate `PATCH /stages/{id} { bracketReset }` refuses on); the Grand final control is read-only there. */
   resetLockedStageIds?: readonly string[];
+  /** Final places (Option A, owner 2026-12-02): each knockout stage's "Final places" card, built on the server from the one reader
+   *  (`finalPlacesOfDivision`, staff copy: the "Out in ..." line included). Absent for a stage with no final place yet. */
+  finalPlaces?: Readonly<Record<string, FinalPlacesView>>;
 }
 
 // PROMPT-66: stage kinds that accept an ad-hoc match (standings fold every
@@ -719,7 +724,7 @@ function scrollIntoViewIfHidden(el: HTMLElement) {
   el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
 }
 
-export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [] }: Props) {
+export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {} }: Props) {
   const msg = useMsg();
   // Owner-approved redesign, "Option A" (Task 10 follow-up) — the stage
   // card body's fixtures-progress summary, below. `useMsgPlural`, the
@@ -2438,6 +2443,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     `fixtures` it draws from are this stage's; `divisionFixtures` is the whole division's, for the feeder labels. */}
                 {bracketInCard && panelOpen(stage.id, "bracket") && (
                   <div id={`stage-panel-${stage.id}-bracket`} data-testid="stage-bracket" className="min-w-0 border-b border-slate-100 px-4 py-3">
+                    {finalPlaces[stage.id] ? (
+                      <div className="mb-4 min-w-0">
+                        <FinalPlacesCard view={finalPlaces[stage.id]!} />
+                      </div>
+                    ) : null}
                     <BracketPanel
                       kind={stage.kind}
                       fixtures={stageFixtures}

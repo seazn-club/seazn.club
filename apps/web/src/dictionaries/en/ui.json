@@ -9333,5 +9333,20 @@
   "templates.stageKind.doubleElim": "Double elimination",
   "templates.stageKind.stepladder": "Stepladder",
   "templates.stageKind.ladder": "Ladder",
-  "launch.updateDrawDone": "You can start the tournament now."
+  "launch.updateDrawDone": "You can start the tournament now.",
+  "finalPlaces.title": "Final places",
+  "finalPlaces.count": "{n} entrants",
+  "finalPlaces.shared": "{place}, shared",
+  "finalPlaces.noteDoubleElim": "Entrants who went out in the same round share a place, and the next place is skipped.",
+  "finalPlaces.noteKnockoutShared": "This stage has no third-place match, so the two semi-final losers share 3rd. Below the semi-finals, places follow the elimination round, then the seed.",
+  "finalPlaces.noteKnockoutPlayOff": "Below the semi-finals, places follow the elimination round, then the seed.",
+  "finalPlaces.noteVacant": "Both finalists withdrew before the final, so nobody holds 1st. They share 2nd.",
+  "finalPlaces.vacantReason": "Both finalists withdrew",
+  "finalPlaces.exit.wonGrandFinal": "Won the grand final",
+  "finalPlaces.exit.lostGrandFinal": "Lost the grand final",
+  "finalPlaces.exit.wonFinal": "Won the final",
+  "finalPlaces.exit.lostFinal": "Lost the final",
+  "finalPlaces.exit.wonThird": "Won the third-place match",
+  "finalPlaces.exit.lostThird": "Lost the third-place match",
+  "finalPlaces.exit.outIn": "Out in {round}"
 }

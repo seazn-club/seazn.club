@@ -9333,5 +9333,20 @@
   "templates.stageKind.doubleElim": "Doble eliminación",
   "templates.stageKind.stepladder": "Finales en escalera",
   "templates.stageKind.ladder": "Escalera",
-  "launch.updateDrawDone": "Ya puedes iniciar el torneo."
+  "launch.updateDrawDone": "Ya puedes iniciar el torneo.",
+  "finalPlaces.title": "Clasificación final",
+  "finalPlaces.count": "{n} participantes",
+  "finalPlaces.shared": "{place}, compartido",
+  "finalPlaces.noteDoubleElim": "Los participantes eliminados en la misma ronda comparten puesto, y se salta el siguiente.",
+  "finalPlaces.noteKnockoutShared": "Esta fase no tiene partido por el tercer puesto, así que los dos perdedores de las semifinales comparten el 3.º. Por debajo de las semifinales, los puestos siguen la ronda de eliminación y luego la cabeza de serie.",
+  "finalPlaces.noteKnockoutPlayOff": "Por debajo de las semifinales, los puestos siguen la ronda de eliminación y luego la cabeza de serie.",
+  "finalPlaces.noteVacant": "Los dos finalistas se retiraron antes de la final, así que nadie ocupa el 1.º. Comparten el 2.º.",
+  "finalPlaces.vacantReason": "Los dos finalistas se retiraron",
+  "finalPlaces.exit.wonGrandFinal": "Ganó la gran final",
+  "finalPlaces.exit.lostGrandFinal": "Perdió la gran final",
+  "finalPlaces.exit.wonFinal": "Ganó la final",
+  "finalPlaces.exit.lostFinal": "Perdió la final",
+  "finalPlaces.exit.wonThird": "Ganó el partido por el tercer puesto",
+  "finalPlaces.exit.lostThird": "Perdió el partido por el tercer puesto",
+  "finalPlaces.exit.outIn": "Eliminado en {round}"
 }

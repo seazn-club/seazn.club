@@ -9333,5 +9333,20 @@
   "templates.stageKind.doubleElim": "Dubbele eliminatie",
   "templates.stageKind.stepladder": "Stepladder",
   "templates.stageKind.ladder": "Ladder",
-  "launch.updateDrawDone": "Je kunt het toernooi nu starten."
+  "launch.updateDrawDone": "Je kunt het toernooi nu starten.",
+  "finalPlaces.title": "Eindplaatsen",
+  "finalPlaces.count": "{n} deelnemers",
+  "finalPlaces.shared": "{place}, gedeeld",
+  "finalPlaces.noteDoubleElim": "Deelnemers die in dezelfde ronde afvielen delen een plaats, en de volgende plaats wordt overgeslagen.",
+  "finalPlaces.noteKnockoutShared": "Deze fase heeft geen wedstrijd om de derde plaats, dus de twee verliezers van de halve finales delen de 3e plaats. Onder de halve finales volgen de plaatsen de afvalronde, daarna de reeks.",
+  "finalPlaces.noteKnockoutPlayOff": "Onder de halve finales volgen de plaatsen de afvalronde, daarna de reeks.",
+  "finalPlaces.noteVacant": "Beide finalisten trokken zich terug vóór de finale, dus niemand is eerste. Ze delen de 2e plaats.",
+  "finalPlaces.vacantReason": "Beide finalisten trokken zich terug",
+  "finalPlaces.exit.wonGrandFinal": "Won de grote finale",
+  "finalPlaces.exit.lostGrandFinal": "Verloor de grote finale",
+  "finalPlaces.exit.wonFinal": "Won de finale",
+  "finalPlaces.exit.lostFinal": "Verloor de finale",
+  "finalPlaces.exit.wonThird": "Won de wedstrijd om de derde plaats",
+  "finalPlaces.exit.lostThird": "Verloor de wedstrijd om de derde plaats",
+  "finalPlaces.exit.outIn": "Uitgeschakeld in {round}"
 }
