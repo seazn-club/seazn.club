@@ -18,6 +18,10 @@
 // (the pad has its own walkthroughs). The builder, Generate / Update draw, Start, the rail's Add late player + the entrants form, the waiting
 // strip's tap and the finished pages are DRIVEN IN THE BROWSER, and each claim is read back from the record.
 //
+// TWO MORE REACHES, NAMED (W6 app B Task 16, T60): `PATCH /api/v1/stages/{id} { bracketReset: false }` - the builder's template now writes the grand-final reset ON, and this journey's
+// claims (the reference's byes and void line, the in-place reconcile at Start, the late player's seat) are the SINGLE match's, so the journey states that setting before Generate (only the
+// stage's config changes; the reset-on journey is `w6-double-elim.spec.ts`) - and `PATCH /api/v1/divisions/{id}/locks { schedule_locked: true }`, the freeze the waiting strip's division starts under.
+//
 // EXPECTED VALUES are the reference's (`packages/reference` `doubleElimDeadLines`, through the kit's `deadOf`), the rulebook's ranks (RB6-R2,
 // R5: a field of five is ranked 1st, 2nd, 3rd, 4th, 5th, each once) and the dictionaries the product renders (`say`) - never the product's own output.
 import { expect, test } from "@playwright/test";

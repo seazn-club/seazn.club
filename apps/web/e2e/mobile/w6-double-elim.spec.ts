@@ -7,15 +7,23 @@
 // excused box must also be focusable, with a role and an accessible name: rule 23), and (c) for a control, be hit-testable at its centre (paint boxes lie: rule 2).
 // The desktop proofs of the same states are in e2e/w6-double-elim-app-a.spec.ts; the expected sentences are the dictionaries' (`say`).
 //
+// W6 app B Task 16 fix wave A2 adds the surfaces that CHANGED in that wave, each read at every width: the double-elimination bracket's scroller on the organiser's page and the
+// public page (ledger T86 / T87: a named, focusable group whose far edge fades and whose reset column is reached by scrolling), the big screen's slide (T74: the whole tree
+// fits the screen, nothing to scroll on a kiosk), the Format reason bubble (T73: it stays inside the viewport) and the "If needed" word on the public Schedule tab (T72).
+//
 // No describe is serial: each test builds its own competition and division over the API (reaches), tagged with the project name so two width
 // projects that land on the same TAG millisecond never share a row (_shared.ts `projectTag`).
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
-import { addEntrant, deDivision, frameOf, newCompetition, say } from "../support/w6-double-elim-kit";
+import { addEntrant, deDivision, frameOf, homeWins, newCompetition, playable, say } from "../support/w6-double-elim-kit";
 import { projectTag } from "./_shared";
 
 const STEP_MS = 20_000;
+/** The PUBLIC dictionary (the live pages read it, not ui.json): the word the public Schedule shows for the reset. */
+const EN_PUBLIC = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/public.json", import.meta.url)), "utf8")) as Record<string, string>;
 
 /** The whole of `target`'s sentence is on screen: inside the viewport, and no box from it up to <body> hides overflow. EVERY box on the way whose content
  *  overflows is collected (never only the reachable kind); the ones with computed overflow-x auto/scroll are the excused, REACHABLE scrollers, and each of
@@ -187,6 +195,138 @@ test.describe("W6 double elimination at this width", () => {
     await expectHit(tap, "Add to bracket");
     await tap.click();
     await expect(strip, "one tap, nobody waits").toHaveCount(0, { timeout: STEP_MS });
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// ---- W6 app B Task 16 fix wave A2: the bracket's scroller, the big screen, the Format bubble, the public Schedule ------------------------------------------------------
+/** A public double elimination of eight with the reset ON (a bracket wider than every width this file runs at: the field of eight is 1392px of tree), and the public
+ *  page's path. Eight, never four: a smaller field fits at 834 and would prove nothing about a scroller. */
+async function publicEight(request: Parameters<typeof newCompetition>[0], label: string, o: { start?: boolean } = {}) {
+  const comp = await newCompetition(request, `W6 mobile ${label} ${TAG}-${projectTag()}`, "public");
+  const de = await deDivision(request, comp.id, label, 8, { start: o.start ?? true, stageConfig: { bracketReset: true } });
+  const path = await divisionPath(request, de.divisionId);
+  const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(path)!;
+  return { de, path, live: `/live/${orgSlug}/${compSlug}/${divSlug}` };
+}
+
+/** A sideways scroller says what it is (rule 23, and the wave's own claim): a focusable `group` with a name, a mask on it while there is more behind either edge, and the
+ *  reset tile, the LAST column, is inside its box once it is scrolled to the end. Returns the mask at each end so a caller can tell "faded" from "never measured". */
+async function expectBracketScroller(page: Page, scroller: Locator, reset: Locator, label: string): Promise<{ atStart: string; atEnd: string }> {
+  await expect(scroller, `${label}: a scroller is on the page`).toBeAttached({ timeout: STEP_MS });
+  const excused = await expectWhole(page, scroller, label);
+  expect(excused, `${label}: the bracket is a real scroller at this width (anti-vacuity: a fitting tree would excuse nothing)`).toBeGreaterThanOrEqual(1);
+  const facts = await scroller.evaluate((el) => ({ role: el.getAttribute("role"), tabIndex: (el as HTMLElement).tabIndex, over: el.scrollWidth - el.clientWidth }));
+  expect([facts.role, facts.tabIndex], `${label}: a focusable group`).toEqual(["group", 0]);
+  expect(facts.over, `${label}: more tree than box`).toBeGreaterThan(1);
+  const maskOf = () => scroller.evaluate((el) => getComputedStyle(el).maskImage);
+  await scroller.evaluate((el) => { el.scrollLeft = 0; });
+  await expect.poll(maskOf, { message: `${label}: the far edge fades while there is more to the right`, timeout: STEP_MS }).not.toBe("none");
+  const atStart = await maskOf();
+  await scroller.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect.poll(maskOf, { message: `${label}: the fade moves to the near edge at the end`, timeout: STEP_MS }).not.toBe(atStart);
+  const atEnd = await maskOf();
+  expect(atEnd, `${label}: still faded on the left once scrolled to the end`).not.toBe("none");
+  const [box, tile] = [await scroller.boundingBox(), await reset.boundingBox()];
+  expect(tile, `${label}: the reset tile has a box`).not.toBeNull();
+  expect(tile!.x + tile!.width, `${label}: the reset column is inside the scroller's box at the end (right edge)`).toBeLessThanOrEqual(box!.x + box!.width + 1);
+  expect(tile!.x, `${label}: and its left edge is too`).toBeGreaterThanOrEqual(box!.x - 1);
+  await expectHit(reset, `${label}: the reset tile`);
+  return { atStart, atEnd };
+}
+
+test.describe("W6 double elimination, the A2 surfaces at this width", () => {
+  test("the organiser's bracket says it scrolls, and its reset column is reached by scrolling", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const { path } = await publicEight(request, "Mobile console bracket");
+    await page.goto(`${path}?tab=fixtures`);
+    await dismissCookieBanner(page);
+    const panel = page.getByTestId("bracket-panel-de");
+    await expect(panel).toBeAttached({ timeout: STEP_MS });
+    const scroller = panel.locator('[role="group"][tabindex="0"]').first();
+    const name = await scroller.evaluate((el) => {
+      const id = el.getAttribute("aria-labelledby");
+      return { id, text: id ? (document.getElementById(id)?.textContent ?? "").trim() : "" };
+    });
+    expect(name.id, "T86: named by the card's own heading").not.toBeNull();
+    expect(name.text, "T86: the heading has words").not.toBe("");
+    await expectBracketScroller(page, scroller, panel.getByTestId("bracket-reset-if-needed"), "the organiser's bracket");
+  });
+
+  test("the public bracket says it scrolls, and its reset card is reached by scrolling", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const { live } = await publicEight(request, "Mobile public bracket");
+    await page.goto(`${live}?tab=standings`);
+    await dismissCookieBanner(page);
+    const scroller = page.locator('[data-bracket="double-elim"]');
+    await expect(scroller.first()).toBeAttached({ timeout: STEP_MS });
+    const label = await scroller.first().getAttribute("aria-label");
+    expect(label ?? "", "T87: the public scroller carries its own name").not.toBe("");
+    await expectBracketScroller(page, scroller.first(), scroller.first().getByTestId("bracket-reset-if-needed"), "the public bracket");
+  });
+
+  test("the big screen's bracket slide fits the screen whole: the reset tile is on it, nothing scrolls", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const { live } = await publicEight(request, "Mobile present slide");
+    await page.goto(`${live}/present`);
+    await dismissCookieBanner(page);
+    const tile = page.getByTestId("slide-reset-if-needed");
+    let onSlide = false;
+    for (let i = 0; i < 14 && !onSlide; i++) {
+      await page.waitForTimeout(400);
+      onSlide = (await tile.count()) > 0;
+      if (!onSlide) await page.keyboard.press("ArrowRight");
+    }
+    expect(onSlide, "premise: the deck has the bracket slide, with the reset drawn").toBe(true);
+    const fit = page.getByTestId("fit-to-width").filter({ has: tile });
+    await expect(fit, "T74: the tree is inside the fit box").toBeAttached({ timeout: STEP_MS });
+    const m = await fit.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { scale: Number(el.getAttribute("data-scale")), left: r.left, right: r.right, vw: document.documentElement.clientWidth, scrolls: el.scrollWidth > el.clientWidth + 1 };
+    });
+    expect(m.scale, "the 1392px tree is scaled DOWN at every width this file runs at").toBeLessThan(1);
+    expect(m.scale, "and never to nothing").toBeGreaterThan(0.1);
+    expect([m.left >= -1, m.right <= m.vw + 1], `the fit box is inside the ${m.vw}px viewport`).toEqual([true, true]);
+    expect(m.scrolls, "nothing inside it scrolls: a kiosk cannot").toBe(false);
+    const t = await tile.boundingBox();
+    expect(t, "the reset tile is painted").not.toBeNull();
+    expect([t!.x >= -1, t!.x + t!.width <= m.vw + 1], "the reset tile - the LAST column - is on screen").toEqual([true, true]);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the Format reason bubble stays inside the viewport", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const { de, path } = await publicEight(request, "Mobile format tip");
+    const first = (await de.rows()).find(playable);
+    expect(first, "premise: a line to play").toBeDefined();
+    await homeWins(request, first!.id); // scoring has started, so the Format control is locked and says why
+    await page.goto(`${path}?tab=fixtures`);
+    await dismissCookieBanner(page);
+    const button = page.getByTestId("division-rules-format");
+    await button.scrollIntoViewIfNeeded();
+    const vw = page.viewportSize()!.width;
+    if (vw >= 768) await button.hover();
+    else await button.click({ force: true });
+    const tip = page.getByTestId("division-rules-format-reason");
+    await expect(tip, "T73: the bubble says why").toBeVisible({ timeout: STEP_MS });
+    await expect(tip).toHaveText(say("formatChange.err.FORMAT_LOCKED"));
+    const r = await tip.boundingBox();
+    expect([r!.x >= -1, r!.x + r!.width <= vw + 1], `the bubble sits inside the ${vw}px viewport (left ${r!.x}, right ${r!.x + r!.width})`).toEqual([true, true]);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the public Schedule tab reads the unplayed reset as \"If needed\", whole, and not as two slot labels", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const { de, live } = await publicEight(request, "Mobile schedule word");
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset");
+    expect(reset, "premise: the reset line exists").toBeDefined();
+    await page.goto(`${live}?tab=schedule`);
+    await dismissCookieBanner(page);
+    const word = page.locator(`a[href$="/fixtures/${reset!.id}"]`).getByTestId("schedule-if-needed");
+    await expect(word, "T72: the reset's row reads the word").toHaveCount(1, { timeout: STEP_MS });
+    await expect(word).toHaveText(EN_PUBLIC["matchCentre.status.ifNeeded"]!);
+    await expectWhole(page, word, "the 'If needed' word");
+    await expectHit(word, "the 'If needed' row");
     await expectNoHorizontalScroll(page);
   });
 });

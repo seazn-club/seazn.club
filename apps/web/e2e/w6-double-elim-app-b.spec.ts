@@ -512,7 +512,8 @@ test.describe("X-DE-12 an earned reset cannot be voided", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await dialog.locator('input[name="reason"]').fill("rain");
-    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    // The prompt's own submit, by its testid (`score-prompt-submit`): a button NAMED "Apply" is the dictionary's word and the first thing a copy edit moves.
+    await dialog.getByTestId("score-prompt-submit").click();
 
     // The desk says WHY, in the reader's words (the dictionary's sentence, never the server's code or a generic failure).
     await expect(page.getByText(say("doubleElim.refusal.RESET_OWED_NEEDS_A_RESULT"), { exact: true })).toBeVisible({ timeout: 15_000 });
@@ -821,7 +822,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
   const surfaces = async (page: Page, request: Req, divisionId: string) => {
     const path = await divisionPath(request, divisionId);
     const [, orgSlug, compSlug, divSlug] = /^\/o\/([^/]+)\/c\/([^/]+)\/d\/([^/]+)/.exec(path)!;
-    return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page };
+    return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page, divisionId };
   };
   /** The organiser's run sheet and bracket, then the public bracket, then the big-screen bracket slide: what each one says about the reset right now. */
   async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string) {
@@ -872,6 +873,35 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       scheduledChip: await page.getByTestId("mc-result-chip").count(),
       h1: ((await page.locator("h1").first().innerText().catch(() => "")) ?? "").replace(/\s+/g, " "),
     };
+    // Task 16 fix wave A2 (T27; T72 / I1b): the surfaces that listed the reset as an ordinary match - the public Schedule tab, the embed schedule widget, the calendar feed, the
+    // fixture page's JSON-LD and the share card. Read here, beside the others, so ONE division is read as "If needed", then "Not needed" (hidden on every one), then owed.
+    const listedOn = async (url: string) => {
+      await page.goto(url);
+      await dismissCookieBanner(page);
+      await expect(page.locator('a[href*="/fixtures/"]').first(), `${url}: the schedule lists its fixtures`).toBeAttached({ timeout: STEP_MS });
+      const link = page.locator(`a[href$="/fixtures/${resetId}"]`);
+      const rows = await link.count();
+      return {
+        rows,
+        ifNeeded: rows > 0 ? await link.first().getByTestId("schedule-if-needed").count() : 0,
+        text: rows > 0 ? (await link.first().innerText()).replace(/\s+/g, " ") : "",
+      };
+    };
+    const schedule = await listedOn(`${s.live}?tab=schedule`);
+    const embed = await listedOn(`/embed/divisions/${s.divisionId}/schedule`);
+    const icsRes = await page.request.get(`${s.live}/calendar.ics`);
+    expect(icsRes.status(), "the calendar feed answers").toBe(200);
+    const icsEvents = (await icsRes.text()).split("BEGIN:VEVENT").slice(1);
+    const icsMine = icsEvents.find((e) => e.includes(`UID:${resetId}@seazn.club`));
+    const calendar = { events: icsEvents.length, present: icsMine !== undefined, summary: /\r?\nSUMMARY:([^\r\n]*)/.exec(icsMine ?? "")?.[1] ?? "" };
+    const card = async (leaf: string) => {
+      const res = await page.request.get(`${s.live}/fixtures/${resetId}/${leaf}`);
+      return { status: res.status(), type: res.headers()["content-type"] ?? "", bytes: (await res.body()).length };
+    };
+    const share = { og: await card("opengraph-image"), poster: await card("poster.png") };
+    await page.goto(`${s.live}/fixtures/${resetId}`);
+    const jsonLdText = await page.locator('script[type="application/ld+json"]').first().textContent({ timeout: 5_000 }).catch(() => null);
+    const jsonLd = jsonLdText === null ? null : (JSON.parse(jsonLdText) as { name: string; homeTeam?: { name: string }; awayTeam?: { name: string } });
     await page.goto(`${s.live}/present`);
     await dismissCookieBanner(page);
     let onSlide = false;
@@ -892,11 +922,11 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(300);
     }
-    return { sheet, organiserBracket, publicBracket, slide, hub, rail, matchPage, comingUp };
+    return { sheet, organiserBracket, publicBracket, slide, hub, rail, matchPage, comingUp, schedule, embed, calendar, share, jsonLd };
   }
 
   test("if needed, then not needed: ONE division reads \"If needed\" before GF1 and \"Not needed\" after it, and every bracket removes the reset", async ({ page, request }) => {
-    test.setTimeout(budget(8, 80));
+    test.setTimeout(budget(8 + 2 * 6, 80));
     const { de, wb, gf } = await toGrandFinal(request, "T11 Sequence");
     const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
@@ -917,6 +947,23 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([before.matchPage.status, before.matchPage.ifNeeded, before.matchPage.scheduledChip], "the match page reads 'If needed' and has no 'Scheduled' chip").toEqual([200, 1, 0]);
     expect(before.matchPage.h1, "its title is the word, not the two slot labels").toContain(publicDict["matchCentre.status.ifNeeded"]!);
     expect(before.comingUp, "the big screen's 'Coming up' row reads 'If needed'").toBeGreaterThanOrEqual(1);
+    // Task 16 fix wave A2 (T72 / I1b): the public Schedule tab, the embed widget, the calendar, the JSON-LD and the share card say the word too.
+    for (const [name, listed] of [["the public Schedule tab", before.schedule], ["the embed schedule widget", before.embed]] as const) {
+      expect([listed.rows, listed.ifNeeded], `${name}: the reset is one row reading the word`).toEqual([1, 1]);
+      expect(listed.text, `${name}: the public dictionary's word`).toContain(publicDict["matchCentre.status.ifNeeded"]!);
+      expect(listed.text, `${name}: and no slot label`).not.toMatch(/Winner of|Loser of/);
+    }
+    expect(before.calendar.events, "anti-vacuity: the calendar holds events").toBeGreaterThan(0);
+    expect(before.calendar.present, "the calendar lists the reset").toBe(true);
+    expect(before.calendar.summary, "its SUMMARY is the word, not the two slot labels").toContain(say("fixture.status.ifNeeded"));
+    expect(before.calendar.summary).not.toMatch(/Winner of|Loser of/);
+    expect(before.jsonLd, "the fixture page carries its SportsEvent JSON-LD").not.toBeNull();
+    expect(before.jsonLd!.name, "a crawler reads the word").toContain(say("fixture.status.ifNeeded"));
+    expect(before.jsonLd!.name).not.toMatch(/Winner of|Loser of/);
+    expect([before.jsonLd!.homeTeam, before.jsonLd!.awayTeam], "and no team: the two sides are slot labels").toEqual([undefined, undefined]);
+    for (const [leaf, card] of [["opengraph-image", before.share.og], ["poster.png", before.share.poster]] as const) {
+      expect([card.status, card.type.startsWith("image/png"), card.bytes > 5_000], `${leaf}: a real picture`).toEqual([200, true, true]);
+    }
 
     await homeWins(request, gf.id, gf.home_entrant_id === wb); // the winners' champion wins GF1: the reset is not needed
     const stored = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
@@ -934,10 +981,16 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([after.slide.ifNeeded, after.slide.caption], "the big screen: no tile, no Reset caption").toEqual([0, 0]);
     expect([after.hub.card, after.hub.cardIfNeeded, after.rail.chip, after.comingUp], "no card, no chip, no 'Coming up' row once it is not needed").toEqual([0, 0, 0, 0]);
     expect(after.matchPage.status, "and its direct URL is the void line's 404").toBe(404);
+    // Task 16 fix wave A2 (T27): hidden on the public Schedule tab and the embed widget (the same filter as every other public surface), and no event in the calendar - while the rest of
+    // each is still listed (anti-vacuity: an empty page would also read "no row").
+    expect([after.schedule.rows, after.embed.rows], "no row on the public Schedule tab or the embed widget once it is not needed").toEqual([0, 0]);
+    expect(after.calendar.events, "anti-vacuity: the calendar still holds the real matches").toBeGreaterThan(0);
+    expect(after.calendar.present, "and no event for the void reset").toBe(false);
+    expect(after.jsonLd, "no fixture page, so no JSON-LD").toBeNull();
   });
 
   test("owed: the losers' champion wins GF1 - the reset is an ordinary match on every surface, neither word and no dashed tile", async ({ page, request }) => {
-    test.setTimeout(budget(4, 80));
+    test.setTimeout(budget(4 + 6, 80));
     const { de, lb, gf } = await toGrandFinal(request, "T11 Owed");
     await homeWins(request, gf.id, gf.home_entrant_id === lb);
     const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
@@ -956,6 +1009,14 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([owed.slide.ifNeeded, owed.slide.caption], "the big screen: an ordinary tile under the Reset caption").toEqual([0, 1]);
     expect([owed.hub.card, owed.hub.cardIfNeeded, owed.rail.chip, owed.comingUp], "the hub's card is ordinary and no chip or 'Coming up' row reads the word").toEqual([1, 0, 0, 0]);
     expect([owed.matchPage.status, owed.matchPage.ifNeeded, owed.matchPage.scheduledChip], "the match page is an ordinary scheduled match").toEqual([200, 0, 1]);
+    // Task 16 fix wave A2 (T72 / I1b): an owed reset is an ordinary row, event and page again - neither word, both finalists named.
+    for (const [name, listed] of [["the public Schedule tab", owed.schedule], ["the embed schedule widget", owed.embed]] as const) {
+      expect([listed.rows, listed.ifNeeded], `${name}: one row, and not the word's`).toEqual([1, 0]);
+      expect(listed.text, `${name}: no word`).not.toContain(publicDict["matchCentre.status.ifNeeded"]!);
+    }
+    expect([owed.calendar.present, owed.calendar.summary.includes(say("fixture.status.ifNeeded"))], "the calendar lists it, and not as the word").toEqual([true, false]);
+    expect(owed.jsonLd!.name, "the JSON-LD is named by its two entrants").not.toContain(say("fixture.status.ifNeeded"));
+    expect([typeof owed.jsonLd!.homeTeam?.name, typeof owed.jsonLd!.awayTeam?.name], "and names both teams").toEqual(["string", "string"]);
   });
 });
 
