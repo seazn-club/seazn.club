@@ -17,6 +17,16 @@ import { BATTERS, BOWLERS, CHASE, ballsLeft, chaseMoment, needText, oversText, r
  */
 export type StreamState = "soon" | "live" | "recon" | "final";
 
+/**
+ * The state the tile actually draws. Final is the Result card, which the real overlay draws only once the match is decided
+ * (`sceneFor`: the Stream ended card is the compositor's, and the compositor is dormant; the phone and OBS reach `final`
+ * after the result). So an undecided chase has no Final: asking for it draws Live, which is also where undoing the winning
+ * ball leaves a viewer who was on Final. The demo's Final button and this tile read the same rule.
+ */
+export function shownState(state: StreamState, decided: boolean): StreamState {
+  return state === "final" && !decided ? "live" : state;
+}
+
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 
 /** The tile colours a side gets when its competition names none (`scene-parts.tsx` FALLBACK_TILE): the two scene cards' pair. */
@@ -91,7 +101,7 @@ function BatterRow({ b, on }: { b: Batter; on: boolean }): ReactNode {
 }
 
 export function ChaseStream({
-  state,
+  state: asked,
   s,
   l,
   teams,
@@ -107,6 +117,7 @@ export function ChaseStream({
   pulse: number;
   winner: string | null;
 }): ReactNode {
+  const state = shownState(asked, winner !== null);
   const moment = chaseMoment(s, ballsPerOver);
   const overs = oversText(s.balls, ballsPerOver);
   const need = needText(s).runs;
@@ -144,7 +155,7 @@ export function ChaseStream({
 
   return (
     <div className="mkp-vidwrap">
-      <div key={`vid-${pulse}`} className={`mkp-vid${pulse ? " mkp-flash" : ""}`} data-testid="chase-stream" data-stream-state={state}>
+      <div key={`vid-${pulse}`} className={`mkp-vid mkp-vid--cx${pulse ? " mkp-flash" : ""}`} data-testid="chase-stream" data-stream-state={state}>
         <span className="mkp-yt">{l["stream.channel"]}</span>
         <span className="mkp-cx-badge">
           <i className={`mkp-cx-dot${state === "live" ? " mkp-cx-dot--live" : ""}`} />
@@ -199,10 +210,18 @@ export function ChaseStream({
             </div>
           ) : null}
 
-          {state === "final" ? (
-            <div className="mkp-cx-scene" data-testid="chase-scene" data-scene="ended">
+          {/* Final is the design's Result card: the RESULT word, the result sentence, both totals with the winner's marked lime
+              (`ResultCard` marks the leader; the compositor-only Stream ended card never does). `winner` is set here, since
+              `shownState` draws Final only for a decided chase. */}
+          {state === "final" && winner !== null ? (
+            <div className="mkp-cx-scene" data-testid="chase-scene" data-scene="result">
               <div className="mkp-cx-sn">
-                <small className="mkp-cx-kicker">{l["cx.ended"]}</small>
+                <span className="mkp-cx-ctx" data-testid="chase-result-pill">
+                  {l["cx.result"]}
+                </span>
+                <p className="mkp-cx-head" data-testid="chase-result-headline">
+                  {fill(l["mc.won"], { team: winner })}
+                </p>
                 <div className="mkp-cx-boxes">
                   <div className="mkp-cx-box" data-led={winner === teams.batting ? "true" : "false"}>
                     {teamTile(bat, 0)}
@@ -217,11 +236,12 @@ export function ChaseStream({
                     </span>
                   </div>
                 </div>
-                <p className="mkp-cx-line">{winner ? fill(l["mc.won"], { team: winner }) : l["cx.notFinished"]}</p>
               </div>
             </div>
           ) : null}
 
+          {/* A simplification: the demo draws the banner, the out panel and the over card in Live only. The real design also
+              fires them over the Starting soon and Reconnecting scenes' cards. */}
           {state === "live" && bannerKind ? (
             <div className={`mkp-cx-event mkp-cx-event--${bannerKind}`} data-testid="chase-moment" data-moment={bannerKind} aria-live="polite">
               <span className="mkp-cx-band" />

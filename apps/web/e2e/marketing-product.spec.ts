@@ -459,7 +459,6 @@ test.describe("product pages: the working demo", () => {
     await expect(scene).toHaveCount(0);
     for (const [state, word, sceneKind, sceneText] of [
       ["recon", "Reconnecting", "reconnecting", "Live score reconnecting"],
-      ["final", "Final", "ended", "Match not finished"],
       ["soon", "Starting soon", "upcoming", "STARTS IN"],
       ["live", "Live", null, null],
     ] as const) {
@@ -478,6 +477,36 @@ test.describe("product pages: the working demo", () => {
     }
     // The score survived every switch.
     await expect(score(page, "chase-stream-score")).toHaveText("29-2");
+
+    // Final is the design's Result card, which the real stream draws only once the match is decided. Until the chase is (target
+    // 49), the button is off and says why. From 29, sixes make 35, 41, 47: still open; the fourth makes 53 and decides it.
+    const finalButton = page.getByTestId("chase-seg-state-final");
+    await expect(finalButton).toBeDisabled();
+    await expect(finalButton).toHaveAttribute("title", /\S/);
+    for (let i = 0; i < 3; i++) await tapKey(page, "6");
+    await expect(score(page, "chase-stream-score")).toHaveText("47-2");
+    await expect(finalButton).toBeDisabled();
+    await tapKey(page, "6");
+    await expect(score(page, "chase-stream-score")).toHaveText("53-2");
+    await expect(finalButton).toBeEnabled();
+    await finalButton.click();
+    await expect(stream).toHaveAttribute("data-stream-state", "final");
+    await expect(page.getByTestId("chase-stream-state")).toHaveText("Final");
+    await expect(scene).toHaveAttribute("data-scene", "result");
+    await expect(page.getByTestId("chase-result-pill")).toHaveText("RESULT");
+    await expect(page.getByTestId("chase-result-headline")).toContainText("won");
+    // The chasing side won: its total is the lime one, the first innings' is not. The strip keeps the crease and the score.
+    const boxes = scene.locator(".mkp-cx-box");
+    await expect(boxes).toHaveCount(2);
+    await expect(boxes.nth(0)).toHaveAttribute("data-led", "true");
+    await expect(boxes.nth(1)).toHaveAttribute("data-led", "false");
+    await expect(page.getByTestId("chase-batter")).toHaveCount(2);
+    // Taking the winning ball back reopens the chase: the Result card goes, Live returns, and Final is off again.
+    await page.getByTestId("chase-undo").click();
+    await expect(stream).toHaveAttribute("data-stream-state", "live");
+    await expect(scene).toHaveCount(0);
+    await expect(finalButton).toBeDisabled();
+    await expect(page.getByTestId("chase-seg-state-live")).toHaveAttribute("aria-pressed", "true");
   });
 
   // The stream tile is the cricket design at marketing scale, and its type floors out on a phone (the one-row strip of PR 1 review M6 cut the
@@ -496,7 +525,8 @@ test.describe("product pages: the working demo", () => {
       ["the over ends", "live", ["2", "0", "0", "1", "2"], 14, '[data-testid="chase-over-card"]'],
       ["starting soon", "soon", [], 4, '[data-scene="upcoming"]'],
       ["reconnecting", "recon", [], 14, '[data-scene="reconnecting"]'],
-      ["final", "final", [], 14, '[data-scene="ended"]'],
+      // Final is the Result card and needs a decided chase: from 27, four sixes make 51 against a target of 49
+      ["final", "final", ["6", "6", "6", "6"], 14, '[data-scene="result"]'],
     ] as const;
     let checked = 0;
     for (const width of [320, 360, 375] as const) {
@@ -506,7 +536,7 @@ test.describe("product pages: the working demo", () => {
         await page.getByTestId(`chase-seg-state-${state}`).click();
         await expect(page.getByTestId("chase-stream")).toHaveAttribute("data-stream-state", state);
         if (must !== null) await expect(page.locator(must)).toBeVisible();
-        const { shown, clippers, out } = await page.evaluate(() => {
+        const { shown, clippers, out, fonts } = await page.evaluate(() => {
           const pic = document.querySelector('[data-testid="chase-stream"]') as HTMLElement;
           const frame = pic.getBoundingClientRect();
           const out: string[] = [];
@@ -553,13 +583,22 @@ test.describe("product pages: the working demo", () => {
             if (bottom !== undefined && bottom > b.top + 0.5) out.push("the out panel sits on the banner");
             if (b.bottom > plate.top + 0.5) out.push("the banner reaches into the score plate");
           }
-          return { shown, clippers, out };
+          // the real size of the three small texts a phone reads (PR 2 review M3): the chase note, the ball chips, the names
+          const sizes = (sel: string) => [...pic.querySelectorAll(sel)].filter((el) => drawn(el)).map((el) => parseFloat(getComputedStyle(el).fontSize));
+          const fonts = { note: sizes(".mkp-cx-note"), chip: sizes(".mkp-cx-chip"), nm: sizes(".mkp-cx-nm") };
+          return { shown, clippers, out, fonts };
         });
         expect(out, `${width}px, ${label}: nothing is cut or covered`).toEqual([]);
         expect(shown, `${width}px, ${label}: boxes measured`).toBeGreaterThanOrEqual(minBoxes);
         // The strip's name and chip boxes clip (overflow hidden) and are all measured above; Starting soon draws none of them, only its
         // scene card, whose boxes the `shown` floor already counts.
         expect(clippers, `${width}px, ${label}: clipping boxes examined`).toBeGreaterThanOrEqual(state === "soon" ? 0 : 4);
+        // The type stays readable: the note and the chips at least 9px, the names at least 10px, as drawn (not as written in the CSS).
+        // Starting soon empties the strip, so it has none of the three; every other state must have drawn each, or this proves nothing.
+        for (const [what, floor] of [["note", 9], ["chip", 9], ["nm", 10]] as const) {
+          if (state !== "soon") expect(fonts[what].length, `${width}px, ${label}: ${what} text measured`).toBeGreaterThan(0);
+          for (const size of fonts[what]) expect(size, `${width}px, ${label}: ${what} text is ${size}px`).toBeGreaterThanOrEqual(floor - 0.01);
+        }
         checked++;
         // put the pad and the state back for the next case
         for (let i = 0; i < keys.length; i++) await page.getByTestId("chase-undo").click();

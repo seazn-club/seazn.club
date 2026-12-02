@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { ChaseDemoLabels } from "./chase-demo-labels";
-import { ChaseStream, FIRST_INNINGS_WICKETS, initials, type StreamState } from "./chase-stream";
+import { ChaseStream, FIRST_INNINGS_WICKETS, initials, shownState, type StreamState } from "./chase-stream";
 import {
   CHASE,
   ballsLeft,
@@ -60,6 +60,9 @@ export function ChaseDemo({
   const act = (next: ChaseState) => {
     if (next === s) return;
     setS(next);
+    // Undoing the winning ball takes the Result card away (the real stream leaves `ended` the same way): back to Live, so a
+    // second win does not bring Final back unasked.
+    if (state === "final" && chaseOver(next) === null) setState("live");
     if (calm.current === null) calm.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!calm.current) setPulse((n) => n + 1);
   };
@@ -206,7 +209,18 @@ export function ChaseDemo({
             <div className="mkp-segs" role="group" aria-label={l["stream.state"]}>
               <span>{l["stream.state"]}</span>
               {(["soon", "live", "recon", "final"] as const).map((v) => (
-                <button key={v} type="button" className="mkp-seg" aria-pressed={state === v} data-testid={`chase-seg-state-${v}`} onClick={() => setState(v)}>
+                // Final is the Result card, which the real stream draws only once the match is decided: until the chase is, the
+                // button is off (and says why), and a viewer who was on Final when the winning ball is undone is back on Live.
+                <button
+                  key={v}
+                  type="button"
+                  className="mkp-seg"
+                  aria-pressed={shownState(state, end !== null) === v}
+                  disabled={v === "final" && end === null}
+                  title={v === "final" && end === null ? l["stream.finalHint"] : undefined}
+                  data-testid={`chase-seg-state-${v}`}
+                  onClick={() => setState(v)}
+                >
                   {l[`stream.${v}`]}
                 </button>
               ))}

@@ -267,7 +267,7 @@
 .mkp-cx-tile{flex:none;min-width:calc(288*var(--u));max-width:100%;display:flex;align-items:center;justify-content:center;padding:0 calc(33.6*var(--u));min-height:calc(105.6*var(--u));font-size:calc(84*var(--u));font-weight:700;line-height:1;letter-spacing:.057em;text-transform:uppercase;color:var(--cx-cream)}
 .mkp-cx-tname{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:calc(43.2*var(--u));line-height:1.15;font-weight:700;letter-spacing:.055em;text-transform:uppercase;color:var(--cx-cream)}
 .mkp-cx-count{display:flex;flex-direction:column;align-items:center;gap:calc(4.8*var(--u))}
-.mkp-cx-startsin,.mkp-cx-kicker{display:block;font-size:calc(40.8*var(--u));font-weight:700;letter-spacing:.206em;text-transform:uppercase;color:var(--cx-six)}
+.mkp-cx-startsin{display:block;font-size:calc(40.8*var(--u));font-weight:700;letter-spacing:.206em;text-transform:uppercase;color:var(--cx-six)}
 .mkp-cx-digits{display:flex;align-items:center;gap:calc(14*var(--u));font-size:calc(125*var(--u));line-height:1;font-weight:700;letter-spacing:.08em}
 .mkp-cx-digits i{color:var(--cx-lime)}
 .mkp-cx-units{display:flex;justify-content:center;gap:calc(70*var(--u));font-size:calc(30*var(--u));font-weight:600;letter-spacing:.2em;color:var(--cx-mute)}
@@ -275,7 +275,9 @@
 .mkp-cx-pair{width:100%;display:flex;flex-direction:column;align-items:center;gap:calc(4.8*var(--u))}
 .mkp-cx-tname--big{font-size:calc(76.8*var(--u));letter-spacing:.047em}
 .mkp-cx-line{margin:0;font-size:calc(48*var(--u));font-weight:500;color:var(--cx-cream)}
-.mkp-cx-boxes ~ .mkp-cx-line{font-size:calc(57.6*var(--u));font-weight:600;letter-spacing:.0417em;text-transform:uppercase;color:#b7aede}
+/* the Result card: its context word over the result sentence, then the two totals */
+.mkp-cx-ctx{max-width:100%;font-size:calc(33.6*var(--u));font-weight:700;letter-spacing:.1429em;text-transform:uppercase;color:var(--cx-six)}
+.mkp-cx-head{margin:0;max-width:100%;font-size:calc(76.8*var(--u));line-height:1.1;font-weight:700;letter-spacing:.0469em;text-transform:uppercase;color:var(--cx-cream);text-wrap:balance}
 .mkp-cx-boxes{display:flex;justify-content:center;gap:calc(36*var(--u));width:100%}
 .mkp-cx-box{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:calc(24*var(--u));background:rgba(10,6,30,.55);border-top:calc(4.8*var(--u)) solid #3a2a6e}
 .mkp-cx-box[data-led=true]{border-top-color:var(--cx-lime)}
@@ -289,11 +291,29 @@
 @media (prefers-reduced-motion:reduce){.mkp-cx-band,.mkp-cx-word,.mkp-cx-out,.mkp-cx-card,.mkp-cx-sn{animation:none}}
 /* a narrow frame (a phone): the plate rides on top of the strip, the initials go, and the scene cards keep only what fits */
 @container (max-width:599.98px){
-  .mkp-cx{--cx-stack:calc(115.2*var(--u) + 146.4*var(--u));--cx-floor:calc(var(--cx-stack) + 24*var(--u))}
+  /* a phone frame is 4:3, not 16:9: --u floors at .25px here, so the type below keeps a readable size (the floors are listed in
+     chase-stream.test.tsx) and the extra height is what makes room for it above the strip */
+  .mkp-vid--cx{aspect-ratio:4/3}
+  .mkp-cx{--cx-stack:calc(115.2*var(--u) + 160*var(--u));--cx-floor:calc(var(--cx-stack) + 24*var(--u))}
   .mkp-vid .mkp-yt,.mkp-cx-badge{top:6px;font-size:9.5px;padding:2px 6px}.mkp-cx-badge{left:6px}.mkp-vid .mkp-yt{right:6px}
   .mkp-cx-strip{height:calc(115.2*var(--u))}
   .mkp-cx-inner{padding-bottom:0}
-  .mkp-cx-plate{position:absolute;left:50%;bottom:100%;transform:translateX(-50%)}
+  .mkp-cx-plate{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);width:calc(640*var(--u));height:calc(160*var(--u))}
+  .mkp-cx-note{font-size:calc(36*var(--u))}
+  .mkp-cx-row,.mkp-cx-bowl .mkp-cx-row{height:calc(52*var(--u))}
+  .mkp-cx-nm{font-size:calc(40*var(--u))}
+  .mkp-cx-sc em{font-size:calc(36*var(--u))}
+  .mkp-cx-dots{height:calc(52*var(--u))}
+  .mkp-cx-chip{width:calc(52*var(--u));height:calc(52*var(--u));font-size:calc(36*var(--u))}
+  .mkp-cx-chip--dot{font-size:calc(45*var(--u))}
+  .mkp-cx-chip--extra{width:auto;min-width:calc(52*var(--u))}
+  .mkp-cx-ochips .mkp-cx-chip{font-size:calc(36*var(--u))}
+  .mkp-cx-ochips .mkp-cx-chip--dot{font-size:calc(50.4*var(--u))}
+  .mkp-cx-ochips .mkp-cx-chip--extra{font-size:calc(36*var(--u))}
+  .mkp-cx-kick,.mkp-cx-out-l2{font-size:calc(36*var(--u))}
+  .mkp-cx-runsb span{font-size:calc(36*var(--u))}
+  .mkp-cx-ctx{font-size:calc(36*var(--u))}
+  .mkp-cx-head{font-size:calc(56*var(--u))}
   .mkp-cx-bat{padding-right:calc(14*var(--u))}
   .mkp-cx-bowl{padding-left:calc(14*var(--u))}
   .mkp-cx-in,.mkp-cx-units,.mkp-cx-tname,.mkp-cx-teams .mkp-cx-vs{display:none}
@@ -305,19 +325,20 @@
   .mkp-cx-teams{align-items:center;gap:calc(30*var(--u))}
   .mkp-cx-tile{min-width:calc(200*var(--u));min-height:calc(76*var(--u));font-size:calc(60*var(--u))}
   .mkp-cx-box .mkp-cx-tile{min-height:calc(70*var(--u));font-size:calc(50*var(--u));padding:0 calc(18*var(--u))}
-  .mkp-cx-fig{font-size:calc(56*var(--u))}.mkp-cx-fig span{font-size:calc(34*var(--u))}
+  .mkp-cx-fig{font-size:calc(56*var(--u))}.mkp-cx-fig span{font-size:calc(36*var(--u))}
   .mkp-cx-count{flex-direction:row;gap:calc(30*var(--u))}
-  .mkp-cx-startsin,.mkp-cx-kicker{font-size:calc(34*var(--u))}
+  .mkp-cx-startsin{font-size:calc(36*var(--u))}
   .mkp-cx-digits{font-size:calc(90*var(--u))}
   .mkp-cx-lamp,.mkp-cx-pair .mkp-cx-vs{display:none}
   .mkp-cx-pair{gap:calc(2*var(--u))}
   .mkp-cx-tname--big{display:block;font-size:calc(44*var(--u))}
-  .mkp-cx-line,.mkp-cx-boxes ~ .mkp-cx-line{font-size:calc(36*var(--u))}
+  .mkp-cx-line{font-size:calc(40*var(--u))}
 }
 .mkp-segs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .mkp-segs span{font-size:12px;color:#b9b0d8;align-self:center;margin-right:2px}
 .mkp-seg{font-size:13px;padding:7px 12px;border-radius:8px;border:1px solid #3b2a6e;color:#d9d2f3;min-height:36px}
 .mkp-seg[aria-pressed=true]{background:var(--mk-cream);color:var(--mk-night);font-weight:600;border-color:var(--mk-cream)}
+.mkp-seg:disabled{opacity:.45;cursor:not-allowed}
 /* table tile */
 .mkp-tb{background:#fff;color:#1e1b2e;border-radius:14px;padding:6px 12px;font-size:13.5px}
 .mkp-tb table{width:100%;border-collapse:collapse}.mkp-tb th{font-size:11.5px;color:#5d5873;font-weight:600;text-align:right;padding:6px 4px}.mkp-tb th:first-child,.mkp-tb td:first-child{text-align:left}

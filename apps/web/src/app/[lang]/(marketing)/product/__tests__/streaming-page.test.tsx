@@ -89,11 +89,14 @@ describe("/product/streaming", () => {
   // (`overlay.moment.*`), the same in all four dictionaries.
   it("the look step names the cricket design's parts, and the lede and note name cricket, in every locale", () => {
     const SPONSOR = { en: /sponsor looks by tier/, nl: /sponsorlooks per niveau/, fr: /rendus de sponsor selon le niveau/, es: /aspectos de patrocinador según el nivel/ } as const;
+    // R83 (owner, 2026-12-01): an over-total entry opens no over break, so the design follows scoring ball by ball, and the copy says so
+    const BALL_BY_BALL = { en: /ball by ball/, nl: /bal voor bal/, fr: /balle par balle/, es: /bola a bola/ } as const;
     const CRICKET = /cricket|críquet/i;
     let checked = 0;
     for (const lang of LOCALES) {
       const d = DICTS[lang]!;
       const step = d["product.streaming.road.2.p"]!;
+      expect(step, `${lang} says ball by ball`).toMatch(BALL_BY_BALL[lang as keyof typeof BALL_BY_BALL]);
       for (const word of ["FOUR", "SIX", "WICKET"]) expect(step, `${lang} ${word}`).toContain(word);
       expect(step, `${lang} sponsor looks`).toMatch(SPONSOR[lang as keyof typeof SPONSOR]);
       expect(step, `${lang} says cricket`).toMatch(CRICKET);

@@ -6480,6 +6480,7 @@ export type DictionaryKey =
   | "product.demo.pad.wide"
   | "product.demo.stream.channel"
   | "product.demo.stream.final"
+  | "product.demo.stream.finalHint"
   | "product.demo.stream.labelSport"
   | "product.demo.stream.labelStreaming"
   | "product.demo.stream.live"

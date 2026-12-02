@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import fs from "node:fs";
 import path from "node:path";
-import { ChaseStream, TILE, type StreamState } from "../chase-stream";
+import { ChaseStream, TILE, shownState, type StreamState } from "../chase-stream";
 import { MOMENTS, chaseDemoLabels } from "../chase-demo-labels";
 import { BATTERS, BOWLERS, CHASE, ballsLeft, chaseOver, needText, openingChase, oversText, requiredRate, tap, type ChaseKey, type ChaseState } from "@/lib/marketing/cricket-chase";
 import { BALLS_PER_OVER } from "@/lib/marketing/cricket-chase-rules";
@@ -149,22 +149,69 @@ describe("ChaseStream: the scenes", () => {
     }
   });
 
-  it("Final: not finished says so; a finished chase names the winner and marks that side's total", () => {
+  // Final is the design's RESULT card (ResultCard: the RESULT word, the result sentence, both totals, the winner's marked
+  // lime), drawn only once the chase is decided: the "Stream ended" card is the compositor's and the compositor is dormant.
+  // First innings 48 for 3 in 20 overs: the target is 49 (CHASE.target), the declared opening score.
+  const won = () => play(["6", "6", "6", "6"]); // 27 + 24 = 51 >= 49: the chasing side wins
+  const allOut = () => play(Array<ChaseKey>(8).fill("out")); // 2 down + 8 more = 10: the bowling side wins
+
+  it("Final of a won chase is the Result card: RESULT, the result sentence, both totals, the chasing side's total in lime", () => {
+    let checked = 0;
     for (const lang of LOCALES) {
       const pub = PUBLIC[lang]!;
-      const open = draw("final", openingChase(), lang);
-      expect(open, lang).toContain('data-scene="ended"');
-      expect(plain(open)).toContain(pub["overlay.scene.ended.title"]);
-      expect(plain(open)).toContain(pub["overlay.scene.matchNotFinished"]);
-      expect(open).not.toContain('data-led="true"');
-      let s = openingChase();
-      while (!chaseOver(s)) s = tap(s, "6", BALLS_PER_OVER);
-      const done = draw("final", s, lang);
-      expect(plain(done)).toContain(labels(lang)["mc.won"].replace("{team}", TEAMS.batting));
-      expect(plain(done)).not.toContain(pub["overlay.scene.matchNotFinished"]);
-      expect(count(done, 'data-led="true"')).toBe(1);
-      expect(plain(done)).toContain(`${CHASE.target - 1}-3`);
+      const html = draw("final", won(), lang);
+      expect(html, lang).toContain('data-scene="result"');
+      expect(html).toContain('data-stream-state="final"');
+      expect(plain(html.slice(html.indexOf('data-testid="chase-result-pill"'), html.indexOf('data-testid="chase-strip"')))).toContain(pub["overlay.slate.pillResult"]);
+      expect(html).toContain(`data-testid="chase-result-headline">${labels(lang)["mc.won"].replace("{team}", TEAMS.batting)}<`);
+      // both totals: the chase as it ended (51-2 after four sixes, 3.1 overs plus the four balls) and the first innings
+      expect(plain(html)).toContain(`${CHASE.opening.runs + 24}-${CHASE.opening.wkts}`);
+      expect(plain(html)).toContain(`${CHASE.target - 1}-3`);
+      // the leader is the chasing side, the FIRST box
+      const boxes = html.split('class="mkp-cx-box"').slice(1);
+      expect(boxes, lang).toHaveLength(2);
+      expect(boxes[0]).toContain('data-led="true"');
+      expect(boxes[1]).toContain('data-led="false"');
+      checked++;
     }
+    expect(checked).toBe(LOCALES.length);
+  });
+
+  it("Final of a chase that ran out of wickets names the bowling side and marks its total instead", () => {
+    const s = allOut();
+    expect(chaseOver(s)).toBe("allOut");
+    for (const lang of LOCALES) {
+      const html = draw("final", s, lang);
+      expect(html, lang).toContain('data-scene="result"');
+      expect(html).toContain(`data-testid="chase-result-headline">${labels(lang)["mc.won"].replace("{team}", TEAMS.bowling)}<`);
+      const boxes = html.split('class="mkp-cx-box"').slice(1);
+      expect(boxes[0]).toContain('data-led="false"');
+      expect(boxes[1]).toContain('data-led="true"');
+      expect(plain(html)).toContain(`${CHASE.opening.runs}-10`); // no run came off the eight wickets
+    }
+  });
+
+  it("an undecided chase has no Final: asking for it draws Live, as the phone and OBS would", () => {
+    const open = draw("final", openingChase());
+    expect(open).toContain('data-stream-state="live"');
+    expect(open).toContain('data-testid="chase-batter"');
+    expect(open).not.toContain('data-testid="chase-scene"');
+    expect(open).not.toContain('data-led=');
+    // the badge words Live too, not Final
+    expect(open).toContain(`data-testid="chase-stream-state">${labels("en")["stream.live"]}<`);
+  });
+
+  it("shownState: Final needs a decided chase, every other state stands as asked", () => {
+    let checked = 0;
+    for (const state of ["soon", "live", "recon", "final"] as const) {
+      for (const decided of [false, true]) {
+        // the expected value is the rule as the overlay states it, not a call into the function: only Final-undecided moves
+        const want = state === "final" && !decided ? "live" : state;
+        expect(shownState(state, decided), `${state} decided=${decided}`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked).toBe(8);
   });
 
   it("a scene never brings a banner, an out panel or the over card, even when the last ball was one", () => {
@@ -173,11 +220,18 @@ describe("ChaseStream: the scenes", () => {
     for (const keys of [["2", "4", "0", "1", "6"], ["out"]] as ChaseKey[][]) {
       const live = draw("live", play(keys));
       expect(live, keys.join()).toContain('data-testid="chase-moment"');
-      for (const state of ["soon", "recon", "final"] as const) {
+      for (const state of ["soon", "recon"] as const) {
         const html = draw(state, play(keys));
         for (const gone of ['data-testid="chase-moment"', 'data-testid="chase-out"', 'data-testid="chase-over-card"']) expect(html, `${state} ${keys.join()} ${gone}`).not.toContain(gone);
         checked++;
       }
+    }
+    // Final needs a decided chase: one ended by a six (the winning ball is a boundary) and one ended by a wicket
+    for (const decided of [won(), allOut()]) {
+      expect(draw("live", decided), "the decided chase's last ball is a banner in Live").toContain('data-testid="chase-moment"');
+      const html = draw("final", decided);
+      for (const gone of ['data-testid="chase-moment"', 'data-testid="chase-out"', 'data-testid="chase-over-card"']) expect(html, `final ${gone}`).not.toContain(gone);
+      checked++;
     }
     expect(checked).toBe(6);
   });
@@ -186,11 +240,29 @@ describe("ChaseStream: the scenes", () => {
     for (const lang of LOCALES) {
       const l = labels(lang);
       for (const state of ["soon", "live", "recon", "final"] as const) {
-        const html = draw(state, openingChase(), lang);
+        const html = draw(state, state === "final" ? won() : openingChase(), lang);
         expect(html).toContain(`data-stream-state="${state}"`);
         expect(html).toContain(`data-testid="chase-stream-state">${l[`stream.${state}`]}<`);
       }
     }
+  });
+
+  // Hand-worked from the opening (Calloway 14 (11) on strike, Whitlock 9 (7), 19 balls bowled: the over has one ball), with the
+  // numbers typed here, not asked of the model: five dots finish the over (ball 24) and the batters cross at the end of it.
+  it("the batters cross at the end of an over, and cross back when the over's last ball was a single", () => {
+    const row = (html: string, on: "1" | "0") => plain(html.slice(html.indexOf(`data-on-strike="${on}"`), html.indexOf("</div>", html.indexOf(`data-on-strike="${on}"`))));
+    // five dots: Calloway faces all five (14 off 16 balls) and the over ends, so Whitlock (9 off 7) is now on strike
+    const dots = draw("live", play(["0", "0", "0", "0", "0"]));
+    expect(row(dots, "1")).toContain("Whitlock");
+    expect(row(dots, "1")).toContain("9 (7)");
+    expect(row(dots, "0")).toContain("Calloway");
+    expect(row(dots, "0")).toContain("14 (16)");
+    // four dots then a single: one run off the bat crosses them, the end of the over crosses them back: Calloway 15 (16) stays on strike
+    const single = draw("live", play(["0", "0", "0", "0", "1"]));
+    expect(row(single, "1")).toContain("Calloway");
+    expect(row(single, "1")).toContain("15 (16)");
+    expect(row(single, "0")).toContain("Whitlock");
+    expect(row(single, "0")).toContain("9 (7)");
   });
 });
 
@@ -279,8 +351,11 @@ describe("the marketing strip keeps the cricket design's look (cricket.css is th
     // the Stream-ended scene's score boxes and its one line: the design's own lavender, box ink and rule, the line in capitals
     same(declared(cricket, ".cx-sn-fig", "color"), declared(product, ".mkp-cx-fig", "color"), "scene figure");
     same(declared(cricket, ".cx-sn-fig span", "color"), declared(product, ".mkp-cx-fig span", "color"), "scene figure's overs");
-    same(declared(cricket, ".cx-sn-line", "color"), declared(product, ".mkp-cx-boxes ~ .mkp-cx-line", "color"), "scene line");
-    same(declared(cricket, ".cx-sn-line", "text-transform"), declared(product, ".mkp-cx-boxes ~ .mkp-cx-line", "text-transform"), "scene line in capitals");
+    // the Result card's context word and its headline: the design's orange and cream, both in capitals
+    same(declared(cricket, ".cx-sn-ctx", "color"), token("--cx-six"), "result context word");
+    same(declared(cricket, ".cx-sn-ctx", "text-transform"), declared(product, ".mkp-cx-ctx", "text-transform"), "result context in capitals");
+    same(declared(cricket, ".cx-sn-head", "color"), token("--cx-cream"), "result headline");
+    same(declared(cricket, ".cx-sn-head", "text-transform"), declared(product, ".mkp-cx-head", "text-transform"), "result headline in capitals");
     same(declared(cricket, ".cx-sn-box", "background"), declared(product, ".mkp-cx-box", "background"), "scene box ink");
     same(declared(cricket, ".cx-sn-box", "border-top").split(/\s+/).at(-1)!, declared(product, ".mkp-cx-box", "border-top").split(/\s+/).at(-1)!, "scene box rule");
     same(declared(cricket, ".cx-sn-box[data-led=\"true\"]", "border-top-color"), token("--cx-lime"), "the leading box's rule is the lime");
@@ -290,7 +365,7 @@ describe("the marketing strip keeps the cricket design's look (cricket.css is th
     const pair = /FALLBACK_TILE\s*=\s*\[\s*"(#[0-9a-f]{6})",\s*"(#[0-9a-f]{6})"\s*\]/i.exec(sceneParts)!;
     expect([...TILE]).toEqual([pair[1], pair[2]]);
     checked += 2;
-    expect(checked).toBeGreaterThanOrEqual(25);
+    expect(checked).toBeGreaterThanOrEqual(27);
   });
 
   it("the geometry is the design's canvas px, scaled: the strip, the plate, the rows, the chips, the banner", () => {
@@ -313,6 +388,8 @@ describe("the marketing strip keeps the cricket design's look (cricket.css is th
       [".cx-ev-word", "font-size", ".mkp-cx-word", "font-size"],
       [".cx-out", "width", ".mkp-cx-out", "width"],
       [".cx-card--over", "width", ".mkp-cx-card", "width"],
+      [".cx-sn-ctx", "font-size", ".mkp-cx-ctx", "font-size"],
+      [".cx-sn-head", "font-size", ".mkp-cx-head", "font-size"],
     ];
     let checked = 0;
     for (const [dSel, dProp, oSel, oProp] of pairs) {
@@ -330,5 +407,45 @@ describe("the marketing strip keeps the cricket design's look (cricket.css is th
     // The over card sits at the design's `bottom: 192px`: the strip (144) and 48 more.
     expect(px(declared(cricket, ".cx-card", "bottom"))).toBe(scaled(token("--cx-stack")) + 48);
     expect(scaled(declared(product, ".mkp-cx-card", "bottom").replace(/^calc\(var\(--cx-stack\) \+ ([\d.]+)\*var\(--u\)\)$/, "calc($1*var(--u))"))).toBe(48);
+  });
+
+  // PR 2 review M3: on a phone `--u` sits on its floor, so a size written as N*u is N times that floor in real pixels. The bar is
+  // the reviewer's: the note and the chips at least 9px, the names at least 10px, and the small kickers and figures 9px. The floors
+  // below are those requirements, typed once; the sizes are read from the narrow block, never retyped.
+  it("on a phone frame the type is readable: each size, at the --u floor, meets the floor for what it prints", () => {
+    const floorPx = Number(/,\s*([\d.]+)px\)$/.exec(token("--u"))![1]);
+    expect(floorPx, "the --u floor is read from the stylesheet").toBeGreaterThan(0);
+    const open = product.indexOf("{", product.indexOf("@container (max-width:599.98px)"));
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < product.length && close < 0; i++) {
+      if (product[i] === "{") depth++;
+      else if (product[i] === "}" && --depth === 0) close = i;
+    }
+    expect(close, "the narrow block has a matching close").toBeGreaterThan(open);
+    const narrow = product.slice(open + 1, close);
+    const MIN: [string, number][] = [
+      [".mkp-cx-note", 9],
+      [".mkp-cx-chip", 9],
+      [".mkp-cx-chip--dot", 9],
+      [".mkp-cx-ochips .mkp-cx-chip", 9],
+      [".mkp-cx-ochips .mkp-cx-chip--extra", 9],
+      [".mkp-cx-nm", 10],
+      [".mkp-cx-tname--big", 10],
+      [".mkp-cx-startsin", 9],
+      [".mkp-cx-kick", 9],
+      [".mkp-cx-ctx", 9],
+      [".mkp-cx-out-l2", 9],
+      [".mkp-cx-sc em", 9],
+      [".mkp-cx-fig span", 9],
+      [".mkp-cx-runsb span", 9],
+    ];
+    let checked = 0;
+    for (const [selector, min] of MIN) {
+      const size = scaled(declared(narrow, selector, "font-size")) * floorPx;
+      expect(size, `${selector} is ${size}px on a phone`).toBeGreaterThanOrEqual(min);
+      checked++;
+    }
+    expect(checked).toBe(MIN.length);
   });
 });
