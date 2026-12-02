@@ -36,6 +36,16 @@ The **Open** menu at the top of the division has **View Public Page ↗**. On th
 
 League and group stages have no tree. The **Standings** tab shows a **Results grid** under the table instead.
 
+## Final places
+
+Above the bracket, on the console and on the public page, a **Final places** card names each place as soon as it is settled. An entrant's place is settled the moment they are knocked out, so the card is not there when the stage starts and fills in as it plays.
+
+A double elimination lists every place. Entrants who went out in the same round share a place, worded **5th, shared**, and the next place is skipped. A knockout lists 1st, 2nd and third, and stops there: with a third-place match the card shows **3rd** and **4th**, and without one it shows **3rd, shared** for the two beaten semi-finalists. Below the semi-finals the places follow the elimination round, then the seed, so the card does not print them.
+
+In a double elimination with the grand final reset still to be played, the card holds back 1st and 2nd until the reset is played or ruled not needed. If both finalists withdraw before the final, the card shows **Title vacant**, and both finalists share 2nd.
+
+On the console, each name also says where the entrant went out, for example **Out in losers' round 2**. That line is for you only: the public page shows the places without it.
+
 ## Print a poster
 
 On the **Fixtures** tab, choose **Documents**, then **Bracket poster**. It downloads a one-page landscape PDF for a knockout, a double elimination, a playoff or a stepladder. Branding on the poster follows your plan, as for the other branded documents.
