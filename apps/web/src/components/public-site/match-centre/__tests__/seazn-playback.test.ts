@@ -26,6 +26,8 @@ interface FakeHlsInstance {
     capLevelToPlayerSize?: boolean;
     abrEwmaDefaultEstimate?: number;
     abrBandWidthUpFactor?: number;
+    maxLiveSyncPlaybackRate?: number;
+    liveMaxLatencyDurationCount?: number;
     startPosition: number;
     xhrSetup?: XhrSetup;
   };
@@ -49,7 +51,7 @@ const hls = vi.hoisted(() => ({
 vi.mock("hls.js", async () => {
   hls.capRule = (await vi.importActual<typeof import("hls.js")>("hls.js")).CapLevelController.getMaxLevelByMediaSize as never;
   class FakeHls implements FakeHlsInstance {
-    static Events = { ERROR: "hlsError", MANIFEST_PARSED: "hlsManifestParsed", LEVELS_UPDATED: "hlsLevelsUpdated" };
+    static Events = { ERROR: "hlsError", MANIFEST_PARSED: "hlsManifestParsed", LEVELS_UPDATED: "hlsLevelsUpdated", FRAG_LOADED: "hlsFragLoaded" };
     static isSupported() {
       hls.isSupportedCalls++;
       return hls.supported;
@@ -101,6 +103,9 @@ vi.mock("hls.js", async () => {
     }
     startLoad(position?: number) {
       this.calls.push(`startLoad:${position ?? ""}`);
+    }
+    recoverMediaError() {
+      this.calls.push("recoverMediaError");
     }
     destroy() {
       this.calls.push("destroy");
@@ -396,6 +401,76 @@ describe("createPlayback: hls.js (a browser that does not play HLS itself)", () 
     raise!("hlsError", { fatal: true });
     expect(onFatal).toHaveBeenCalledTimes(1);
     playback.dispose();
+  });
+
+  describe("a fatal error is tried again in place before the player gives up", () => {
+    const net = (code?: number) => ({ fatal: true, type: "networkError", details: "fragLoadError", response: code === undefined ? undefined : { code } });
+    const setup = async () => {
+      const { playback, onFatal } = make();
+      playback.setSource(A);
+      await flush();
+      const h = hls.instances[0]!;
+      return { playback, onFatal, h, raise: h.handlers.get("hlsError")!, frag: h.handlers.get("hlsFragLoaded")! };
+    };
+    const recovered = (h: FakeHlsInstance) => h.calls.filter((c) => c === "startLoad:-1" || c === "recoverMediaError");
+
+    it("network error: startLoad at the live edge, twice; the third in a row is fatal", async () => {
+      const { playback, onFatal, h, raise } = await setup();
+      raise("hlsError", net(404));
+      raise("hlsError", net());
+      expect(h.calls.filter((c) => c === "startLoad:-1")).toHaveLength(2);
+      expect(onFatal).not.toHaveBeenCalled();
+      raise("hlsError", net(404));
+      expect(onFatal).toHaveBeenCalledTimes(1);
+      playback.dispose();
+    });
+
+    it("media error: recoverMediaError, twice; then fatal", async () => {
+      const { playback, onFatal, h, raise } = await setup();
+      raise("hlsError", { fatal: true, type: "mediaError", details: "bufferStalledError" });
+      raise("hlsError", { fatal: true, type: "mediaError", details: "bufferStalledError" });
+      expect(h.calls.filter((c) => c === "recoverMediaError")).toHaveLength(2);
+      expect(onFatal).not.toHaveBeenCalled();
+      raise("hlsError", { fatal: true, type: "mediaError" });
+      expect(onFatal).toHaveBeenCalledTimes(1);
+      playback.dispose();
+    });
+
+    it("a refused token (401/403) and an unknown type are fatal at once, with nothing retried", async () => {
+      const { playback, onFatal, h, raise } = await setup();
+      raise("hlsError", net(403));
+      raise("hlsError", net(401));
+      raise("hlsError", { fatal: true, type: "otherError" });
+      expect(onFatal).toHaveBeenCalledTimes(3);
+      expect(recovered(h)).toEqual([]);
+      playback.dispose();
+    });
+
+    it("a fragment that loads refills the tries", async () => {
+      const { playback, onFatal, h, raise, frag } = await setup();
+      for (let i = 0; i < 3; i++) {
+        raise("hlsError", net(404));
+        raise("hlsError", net(404));
+        frag("hlsFragLoaded", {});
+      }
+      expect(recovered(h)).toHaveLength(6);
+      expect(onFatal).not.toHaveBeenCalled();
+      playback.dispose();
+    });
+
+    it("live catch-up is configured on both box paths", async () => {
+      for (const width of [320, 1280]) {
+        hls.instances.length = 0;
+        const { playback, video } = make();
+        video.clientWidth = width;
+        playback.setSource(A);
+        await flush();
+        const c = hls.instances[0]!.config;
+        expect(c.maxLiveSyncPlaybackRate).toBe(1.1);
+        expect(c.liveMaxLatencyDurationCount).toBe(8);
+        playback.dispose();
+      }
+    });
   });
 
   it("a browser hls.js cannot run in: onFatal, and no instance", async () => {

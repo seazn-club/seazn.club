@@ -43,7 +43,21 @@ export const SEAZN_ABR_EWMA_DEFAULT_ESTIMATE = 2_500_000;
  *  0.9 climbs sooner; hls.js's own `abrBandWidthFactor` (0.95, left as shipped) still applies when stepping down. */
 export const SEAZN_ABR_BANDWIDTH_UP_FACTOR = 0.9;
 
+/** hls.js 1.7.4 `maxLiveSyncPlaybackRate` (default 1: never catch up). 1.1 lets a live picture that stalled drift back toward the edge
+ *  without a visible speed-up (2026-12-02: a tab that stalled once or twice sat ~20 s behind, a fresh one 10-15 s). */
+export const SEAZN_MAX_LIVE_SYNC_PLAYBACK_RATE = 1.1;
+
+/** hls.js 1.7.4 `liveMaxLatencyDurationCount` (default Infinity: never jump forward). With ~3-4 s segments, 8 is ~25-30 s behind the
+ *  edge: past that the player seeks to the live sync position instead of staying late. Live only; a recording has no latency. */
+export const SEAZN_LIVE_MAX_LATENCY_DURATION_COUNT = 8;
+
+const SEAZN_HLS_LIVE_CONFIG = {
+  maxLiveSyncPlaybackRate: SEAZN_MAX_LIVE_SYNC_PLAYBACK_RATE,
+  liveMaxLatencyDurationCount: SEAZN_LIVE_MAX_LATENCY_DURATION_COUNT,
+} as const;
+
 const SEAZN_HLS_ABR_CONFIG = {
+  ...SEAZN_HLS_LIVE_CONFIG,
   abrEwmaDefaultEstimate: SEAZN_ABR_EWMA_DEFAULT_ESTIMATE,
   abrBandWidthUpFactor: SEAZN_ABR_BANDWIDTH_UP_FACTOR,
 } as const;
