@@ -77,6 +77,11 @@ const stageProps = (i: Island): OverlayPreviewProps => {
 const frameHtml = (i: Island): string =>
   renderToStaticMarkup(<DictProvider dict={messages as unknown as Dict} locale="en">{createElement(OverlayPreview, stageProps(i))}</DictProvider>);
 
+/** What a viewer can see of a frame's markup: the scene backdrop (an empty `aria-hidden` div, painting nothing on the see-through
+ *  hosts this card draws) and every `data-scene` label are not pictures, so they go. */
+const pictureOf = (html: string): string =>
+  html.replace(/<div data-testid="ovl-scene"[^>]*><\/div>/g, "").replace(/ data-scene="\w+"/g, "");
+
 // R26, typed from the ruling: the six chips in this order, each with its English label (the mock's strings), its gallery state
 // and the scene it holds the stage in.
 const R26 = [
@@ -85,7 +90,9 @@ const R26 = [
   { id: "starting", label: "Starting soon", state: "warming", scene: "starting" },
   { id: "reconnecting", label: "Reconnecting", state: "live", scene: "reconnecting" },
   { id: "result", label: "Result", state: "ended", scene: "live" },
-  { id: "ended", label: "Stream ended", state: "ended", scene: "final" },
+  // `live`, not `ended`: the Stream ended CARD is what `sceneFor("final", slate)` draws on a match that is not decided; on a decided one
+  // it draws the Result card, so the chip would repeat the Result chip's picture (sweep below, every sport).
+  { id: "ended", label: "Stream ended", state: "live", scene: "final" },
 ] as const;
 
 describe("the six chips", () => {
@@ -195,13 +202,34 @@ describe("what each chip draws", () => {
         const html = frameHtml(i);
         expect(html, `${sport} × ${row.id}: the stage drew`).toContain('data-testid="ovl-root"');
         expect(html, `${sport} × ${row.id}: the preview's scene`).toContain(`data-scene="${row.scene}"`);
-        expect(seen.get(html), `${sport}: ${row.id} draws the same picture as ${seen.get(html)}`).toBeUndefined();
-        seen.set(html, row.id);
+        // The picture, not the markup: a see-through scene backdrop is an empty aria-hidden div and `data-scene` is a label, so
+        // two chips that differ only by those are ONE picture to a viewer (the Result and Stream ended chips were, on a decided
+        // match, for every sport — `e2e/overlay-preview-card.spec.ts` hashes real pixels and caught it on hockey).
+        const picture = pictureOf(html);
+        expect(seen.get(picture), `${sport}: ${row.id} draws the same picture as ${seen.get(picture)}`).toBeUndefined();
+        seen.set(picture, row.id);
         checked++;
       }
     }
     console.log(`sport × chip pictures checked: ${checked}`);
     expect(checked, "anti-vacuity: sports × 6").toBe(OVERLAY_SPORT_KEYS.length * 6);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("the Stream ended chip draws the Stream ended CARD (the dictionary's words) in every sport, and the Result chip does not", () => {
+    const words = PUBLIC["overlay.scene.ended.title"];
+    expect(words, "the overlay dictionary holds the card's title").toBeTruthy();
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      const i = island(sport);
+      pick(i, "ended");
+      expect(frameHtml(i), `${sport}: the Stream ended chip names the stream ended`).toContain(`>${words}<`);
+      pick(i, "result");
+      expect(frameHtml(i), `${sport}: the Result chip is not the Stream ended card`).not.toContain(`>${words}<`);
+      checked++;
+    }
+    console.log(`sports checked for the Stream ended card: ${checked}`);
+    expect(checked, "anti-vacuity: every registry sport").toBe(OVERLAY_SPORT_KEYS.length);
     expect(checked).toBeGreaterThan(0);
   });
 

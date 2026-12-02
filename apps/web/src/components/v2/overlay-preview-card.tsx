@@ -60,15 +60,17 @@ interface PreviewChip {
 
 /** R26's chip → frame table, the ONE declaration: live → state `live`, scene `live`; break → `live` plus the design's break
  *  items; starting → `warming`, scene `starting`; reconnecting → `live`, scene `reconnecting` (the host's line, R28); result →
- *  `ended` (Result A); ended → `ended`, scene `final` (Stream ended A). The scene id `final` stays — it is `data-scene` on
- *  every host — and its LABEL is the chip's name. */
+ *  `ended` (Result A); ended → `live`, scene `final` (Stream ended A: the match is NOT decided, so `sceneFor` draws the Stream
+ *  ended card with the score as it stands — on a DECIDED match the final scene draws the Result card again, and on these
+ *  see-through hosts that is the Result chip's picture to the pixel, for every sport). The scene id `final` stays — it is
+ *  `data-scene` on every host — and its LABEL is the chip's name. */
 export const PREVIEW_CHIPS: readonly PreviewChip[] = [
   { id: "live", labelKey: "stream.scene.live", state: "live", scene: "live" },
   { id: "break", labelKey: "stream.scene.break", state: "live", scene: "live" },
   { id: "starting", labelKey: "stream.scene.starting", state: "warming", scene: "starting" },
   { id: "reconnecting", labelKey: "stream.scene.reconnecting", state: "live", scene: "reconnecting" },
   { id: "result", labelKey: "stream.scene.result", state: "ended", scene: "live" },
-  { id: "ended", labelKey: "stream.scene.ended", state: "ended", scene: "final" },
+  { id: "ended", labelKey: "stream.scene.ended", state: "live", scene: "final" },
 ];
 
 /** A frame's width before it has been measured (a server render, or the first paint). The box clips it, and the first
