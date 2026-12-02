@@ -223,6 +223,18 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
       expect(card.style, "the second card is the chip too").toBe("chip");
       const second = (await assignmentsFor(rig.fixtureId)).find((a) => a.moment_id !== assignments[0]!.moment_id);
       expect(second, "over 1's break was assigned").toBeTruthy();
+      // AIRED, THEN UNDONE (the aired path, not the void race): the START line is captured and POSTed to the real heartbeat route
+      // WHILE the card holds, and the open row is asserted; only then is the closing ball taken back. POSTing both lines after the
+      // undo would let the undo's read find no airing, delete the assignment, and take the start through the `rotation` fallback
+      // (the void race, T4's row), which is a different path.
+      await expect
+        .poll(() => cef.sponsorLines(cursor).filter((l) => l.kind === "start" && l.json.momentId === second!.moment_id).length, { message: "the page printed the START line for over 1's chip", timeout: PUSH_CEILING_MS, intervals: [100] })
+        .toBe(1);
+      const startLines = cef.sponsorLines(cursor).filter((l) => l.kind === "start");
+      await beatOk(s, { state: "playing", programmePhase: "live", airings: startLines.map((l) => l.airing) }, "the heartbeat carrying the chip's START, while it holds");
+      const open = (await airingsFor(rig.fixtureId)).filter((a) => a.moment_id === second!.moment_id);
+      expect(open, "the START wrote ONE open row before the undo").toHaveLength(1);
+      expect(open[0]!.ended_at, "open: the card is still on air").toBeNull();
       const voidAtPage = await page.evaluate(() => performance.now());
       const voidAtNode = Date.now();
       await voidEvent(ownerPage.request, rig.fixtureId, lastId);
@@ -242,8 +254,10 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
       const ends = lines.filter((l) => l.kind === "end");
       expect(ends, "the pulled card wrote ONE end line").toHaveLength(1);
       expect(ends[0]!.json.cutShort, "and it says cutShort: an undo ends the card early").toBe(true);
+      console.log(`C1 undo: ℓ ${lagMs} ms, D ${D} ms, drain ${DRAIN} ms, pull bound ${undoPullMs("compositor", lagMs).toFixed(0)} ms, card life ${lifeMs.toFixed(0)} ms of ${MINOR_CARD_LIFE_MS}`);
       cursor = cef.mark();
-      await beatOk(s, { state: "playing", programmePhase: "live", airings: lines.map((l) => l.airing) }, "the heartbeat carrying the cut-short chip");
+      // The END (and, a second time, the same lines): the row closes cut short, and a repeat adds nothing.
+      await beatOk(s, { state: "playing", programmePhase: "live", airings: ends.map((l) => l.airing) }, "the heartbeat carrying the cut-short END");
       await expect
         .poll(async () => (await airingsFor(rig.fixtureId)).filter((a) => a.ended_at !== null).length, { message: "the heartbeat closed the second airing", timeout: BEAT_MS, intervals: [250] })
         .toBe(2);
@@ -252,6 +266,9 @@ test("C1 the dormant compositor page: the partner's chip airs and rides the hear
       expect(cut, "a row exists for the aired-then-undone break").toBeTruthy();
       expect(cut, "marked cut short, the chip's look, the compositor's").toMatchObject({ cut_short: true, style: "chip", writer: "compositor" });
       expect(rows.filter((a) => a.moment_id === second!.moment_id), "counted ONCE").toHaveLength(1);
+      await beatOk(s, { state: "playing", programmePhase: "live", airings: lines.map((l) => l.airing) }, "the same lines POSTed again");
+      expect((await airingsFor(rig.fixtureId)).filter((a) => a.moment_id === second!.moment_id), "NEGATIVE: the same lines again are still ONE row").toHaveLength(1);
+      expect(cut!.ended_at, "positive pair: the closed row has an end").not.toBeNull();
       expect((await assignmentsFor(rig.fixtureId)).map((a) => a.moment_id).sort(), "an aired break's assignment is KEPT after the undo").toEqual([assignments[0]!.moment_id, second!.moment_id].sort());
       expect(isSponsorCardId(second!.moment_id), "the id is a break card's").toBe(true);
       const checked = `frames ${recEnd.frames}, over-card frames ${recEnd.overCardFrames}, sponsor-card frames ${recEnd.sponsorCardFrames}, assignments 2, airing rows ${rows.length}, console lines ${cef.sponsorLines().length}, wicket slabs ${airLife(recEnd, isWicketSlabId).length}`;

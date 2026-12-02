@@ -319,6 +319,7 @@ test.describe("the cricket overlay seam, phone first", () => {
         `the slab left within the undo's pull of the send (push lag ℓ ${lagMs} ms + one fold ${OVERLAY_MOMENT_FOLD_MS} ms): it was PULLED, not left to ride out its ${SLAB_LIFE_MS} ms`,
       ).toBeLessThanOrEqual(undoPullMs("phone", lagMs));
       expect(pulled.ms, `a pulled slab's life is under a whole slab's (${SLAB_LIFE_MS} ms): ℓ ${lagMs} ms was too slow to witness a pull if this fails`).toBeLessThan(SLAB_LIFE_MS);
+      console.log(`P1 wicket undo: ℓ ${lagMs} ms, pull bound ${undoPullMs("phone", lagMs)} ms, slab life ${pulled.ms.toFixed(0)} of ${SLAB_LIFE_MS} ms`);
       // Never replayed: a whole slab life later, still the one entry.
       await page.waitForTimeout(SLAB_LIFE_MS + PUSH_STEP_MS / 5);
       expect(airLife(await pullSeam(page), isWicketSlabId), "NEGATIVE: the voided wicket's slab is never replayed").toHaveLength(1);
@@ -368,6 +369,7 @@ test.describe("the cricket overlay seam, phone first", () => {
       const gone = airLife(await pullSeam(page), isOverCardId).at(-1)!;
       expect(gone.lastAt - padAtPage, `the card left within the undo's pull of the click (ℓ ${padLagMs} ms)`).toBeLessThanOrEqual(undoPullMs("phone", padLagMs));
       expect(gone.ms, `a pulled card's life is under a whole card's (${OVER_CARD_LIFE_MS} ms)`).toBeLessThan(OVER_CARD_LIFE_MS - DETECT_SLACK_MS / 2);
+      console.log(`P1 pad undo: click-to-fold ℓ ${padLagMs} ms, pull bound ${undoPullMs("phone", padLagMs)} ms, card life ${gone.ms.toFixed(0)} of ${OVER_CARD_LIFE_MS} ms`);
       // The unaired assignment is DELETED; no sponsor card follows; no airing row for the undone break's moment.
       await expect
         .poll(async () => (await assignmentsFor(rig.fixtureId)).map((a) => a.moment_id), { message: "the undone break's unaired assignment is deleted", timeout: PUSH_CEILING_MS + WRITE_MS, intervals: [250] })
