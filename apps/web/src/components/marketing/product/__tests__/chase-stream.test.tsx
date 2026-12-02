@@ -448,4 +448,44 @@ describe("the marketing strip keeps the cricket design's look (cricket.css is th
     }
     expect(checked).toBe(MIN.length);
   });
+
+  // CI (Linux) measured a 10px name's line box at 15px against a 13px row, so every row's text ran 1px over both edges: `normal` is
+  // the platform's metrics, not ours. The phone block sets the line height itself, and these are the sums it must keep: a name's line
+  // box plus half a pixel each side fits the row, two rows and their gap fit the panel, the panel fits the strip.
+  it("on a phone frame the strip's rows hold their text: a set line height, room to spare, and the rows fit their panel and strip", () => {
+    const open = product.indexOf("{", product.indexOf("@container (max-width:599.98px)"));
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < product.length && close < 0; i++) {
+      if (product[i] === "{") depth++;
+      else if (product[i] === "}" && --depth === 0) close = i;
+    }
+    const narrow = product.slice(open + 1, close);
+    const floorPx = Number(/,\s*([\d.]+)px\)$/.exec(token("--u"))![1]);
+    const SPARE = 0.5 / floorPx; // half a pixel on a phone, in canvas units: the sweep's own tolerance
+    const lineHeight = Number(declared(narrow, ".mkp-cx", "line-height"));
+    expect(lineHeight, "the phone block sets a unitless line height").toBeGreaterThan(0);
+    const row = scaled(declared(narrow, ".mkp-cx-row", "height"));
+    const bowlRow = scaled(declared(narrow, ".mkp-cx-bowl .mkp-cx-row", "height"));
+    const dots = scaled(declared(narrow, ".mkp-cx-dots", "height"));
+    const gap = scaled(declared(product, ".mkp-cx-bat", "gap"));
+    const panel = scaled(declared(narrow, ".mkp-cx-bat", "height"));
+    const bowlPanel = scaled(declared(narrow, ".mkp-cx-bowl", "height"));
+    const strip = scaled(declared(narrow, ".mkp-cx-strip", "height")) - scaled(declared(product, ".mkp-cx-strip", "border-top").split(/\s+/)[0]!);
+    let checked = 0;
+    // the texts that sit in a row: the name (set in the phone block), the score and the dots' row (declared at the base size)
+    for (const [what, size, height] of [
+      ["name", scaled(declared(narrow, ".mkp-cx-nm", "font-size")), row],
+      ["score", scaled(declared(product, ".mkp-cx-sc", "font-size")), row],
+      ["bowler's name", scaled(declared(narrow, ".mkp-cx-nm", "font-size")), bowlRow],
+    ] as const) {
+      expect(size * lineHeight + 2 * SPARE, `a ${what} line box plus half a pixel each side fits its ${height}u row`).toBeLessThanOrEqual(height + 1e-9);
+      checked++;
+    }
+    expect(2 * row + gap, "the batters' two rows and their gap fit the panel").toBeLessThanOrEqual(panel);
+    expect(bowlRow + dots + gap, "the bowler's row, the dots and their gap fit the panel").toBeLessThanOrEqual(bowlPanel);
+    expect(Math.max(panel, bowlPanel), "the panels fit inside the strip").toBeLessThanOrEqual(strip);
+    checked += 3;
+    expect(checked).toBe(6);
+  });
 });
