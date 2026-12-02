@@ -22,6 +22,7 @@ import type { BallGlyph } from "@seazn/engine/sports/cricket";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
 import { drawnName } from "./names";
+import { pillOversOf } from "./overs";
 
 /** Each glyph's look (spec §6.3): a dot ball, a run, FOUR lime, SIX orange, W red, and every extra an outlined chip. */
 export type ChipTone = "dot" | "run" | "four" | "six" | "wicket" | "extra";
@@ -51,21 +52,6 @@ export function filled(template: string, vars: Record<string, number>): ReactNod
     const name = /^\{(\w+)\}$/.exec(part)?.[1];
     return name !== undefined && name in vars ? <b key={i}>{vars[name]}</b> : part;
   });
-}
-
-/** "(16.2)" → "16.2": the engine's overs for a one-innings side. Anything else (a two-innings line "& 80/2", none) draws
- *  no pill rather than a guess. */
-export function oversOf(sub: string | undefined): string | null {
-  return /^\(([^()\s]+)\)$/.exec(sub ?? "")?.[1] ?? null;
-}
-
-/** The strip pill's overs: `oversOf`, with a WHOLE over written "N.0". The module's summary line writes a whole over bare ("(17)",
- *  `oversText`: no remainder, no point), while the engine's scorecard (`total.overs`), the END OF OVER card ("17.0 OV"), the bowler's
- *  figures and mock v4/v5's pill ("17.0 OV", "20.0 OV" at the innings break) all write "N.0". A part over is already "N.r" and is
- *  left as the engine wrote it. Found by the T9 seam walkthrough (CI run 46857222954); the innings card keeps `oversOf`'s form. */
-export function pillOversOf(sub: string | undefined): string | null {
-  const overs = oversOf(sub);
-  return overs !== null && /^\d+$/.test(overs) ? `${overs}.0` : overs;
 }
 
 function Note({ crease, frame }: { crease: OverlayCricketLive; frame: OverlayFrame }): ReactNode {

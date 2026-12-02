@@ -10,6 +10,7 @@ import type { CSSProperties, ReactNode, Ref } from "react";
 import type { OverlayModel, OverlaySide } from "@/lib/overlay-model";
 import type { SceneCard } from "../../overlay-scene";
 import { Fit } from "./fit";
+import { wholeOversSub } from "./overs";
 
 /** A side's tile colour when the model carries none (the legacy slate's pair, so the two cards read alike). */
 const FALLBACK_TILE = ["#7f1d1d", "#115e59"] as const;
@@ -81,7 +82,7 @@ export function ScoreBoxes({ model, markWinner }: { model: OverlayModel; markWin
           </div>
           <Fit className="cx-sn-fig" testId="cricket-scene-figure">
             <b data-testid="cricket-scene-score">{dashed(side.big)}</b>
-            {side.sub === undefined ? null : <span data-testid="cricket-scene-overs">{side.sub}</span>}
+            {side.sub === undefined ? null : <span data-testid="cricket-scene-overs">{wholeOversSub(side.sub)}</span>}
           </Fit>
         </div>
       ))}

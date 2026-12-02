@@ -3,15 +3,16 @@
 //
 // Everything is read from the cricket FACE (R40: `frame.faces.cricket`, never `frame.live`, so a read on which the cricket
 // source fell back keeps the card on air): the break (`cricketInningsBreak`, its side and its target), and the closed
-// innings' total (`cricket.innings[brk.inningsIndex]`). The overs are the model's own line for that side — the strip's
-// authority (`pillOversOf(side.sub)`: a whole over reads N.0, as the strip pill and mock v4/v5 do), never re-derived from a ball count. No break on the face, or nothing to say about it
+// innings' total (`cricket.innings[brk.inningsIndex]`). The overs are the model's own line for that side through the design's one
+// overs rule (`overs.ts`, `pillOversOf(side.sub)`: a whole over reads N.0, as the strip pill and mock v4/v5 do), never re-derived from a ball count. No break on the face, or nothing to say about it
 // (no side and no score) — nothing is drawn. A TARGET the engine did not state (a second innings of a two-innings match,
 // a revised break) is a line that is not built: never "TARGET null", never a dash.
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
 import { Kicker, CardShell, momentKeyOf } from "./card-parts";
-import { filled, pillOversOf } from "./strip";
+import { pillOversOf } from "./overs";
+import { filled } from "./strip";
 
 export function CricketInningsCard({ frame }: { frame: OverlayFrame }): ReactNode {
   const { onAir, phase, msg, model } = frame;
