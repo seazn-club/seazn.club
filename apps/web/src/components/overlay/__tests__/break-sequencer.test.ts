@@ -382,6 +382,11 @@ describe("characterisation pins (must stay green)", () => {
       sideNames: SIDES,
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     };
     expect(stageIncoming(input)).toEqual([]);
     // Pair: mounted one ball earlier, the same read stages the six, the over card and the sponsor.
@@ -437,6 +442,11 @@ describe("N6 — a kind outside the design's draws is never staged", () => {
       sideNames: SIDES,
       showMatchCard: false,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
 
   it("a design that does not draw over cards: no over card queued, and the sponsor airs at once", () => {
@@ -484,6 +494,11 @@ describe("M17 — under ?delay=, the sponsor's START line fires no earlier than 
       sideNames: SIDES,
       showMatchCard: false,
       awaitingDelay: presented.awaitingDelay,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
     useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: LEGACY.breakOrder });
     return null;

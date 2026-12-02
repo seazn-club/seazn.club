@@ -50,6 +50,11 @@ const staged = (d: OverlayLiveData, b: StageBaselines) =>
     sideNames: SIDES,
     showMatchCard: false,
     awaitingDelay: false,
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    breakCards: [],
+    outcomeMoments: [],
+    decision: { outcome: null, decidedSeq: null, decidedType: null },
+    departed: false,
   });
 
 describe("nextBaselines (rule 7)", () => {

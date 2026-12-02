@@ -68,6 +68,11 @@ function Page(p: P) {
     sideNames: SIDES,
     showMatchCard: p.showMatchCard,
     awaitingDelay: false,
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    breakCards: [],
+    outcomeMoments: [],
+    decision: { outcome: null, decidedSeq: null, decidedType: null },
+    departed: false,
   });
   incomingKeys.push(incoming.map(momentIdOf).join(","));
   const { current, phase } = useMomentQueue(incoming, read, { reducedMotion: false, sink: CONSOLE, breakOrder: LEGACY_BUG_DESIGN.breakOrder });

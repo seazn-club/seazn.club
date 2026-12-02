@@ -167,12 +167,14 @@ const setPiece: Project = (p, ctx) =>
   });
 
 /** `football.shootout.kick` and `<key>.shootout.attempt` share one projection: who took it, for which side, and whether it
- *  scored. */
+ *  scored. Groups 1-2 G3: and whether it was a RETAKE — the period kernel's `void: true` (a defender's foul; the tally ignores
+ *  it), carried only when true, so the moment layer airs nothing for a kick that did not count. */
 const shootoutKick: Project = (p, ctx) =>
   strip({
     side: ctx.sideOf(p.by),
     person: ctx.personOf(p.person),
     scored: typeof p.scored === "boolean" ? p.scored : undefined,
+    void: p.void === true ? true : undefined,
   });
 
 /** `NestedPoint` — `meta.kind` is the SHOT type ("ace", "double_fault",

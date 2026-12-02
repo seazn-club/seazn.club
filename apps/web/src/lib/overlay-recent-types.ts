@@ -81,6 +81,10 @@ export interface RecentPayload {
   setPiece?: string;
   /** Groups 1-2 G2: a shoot-out kick / attempt: did it score. Absent on every other event. */
   scored?: boolean;
+  /** Groups 1-2 G3: a period sport's shoot-out attempt the scorer recorded as a RETAKE (`void: true`, a defender's foul — the
+   *  kernel's own flag, which its tally ignores). `true` or ABSENT, never `false`: only a retake carries it. The moment layer
+   *  airs nothing for one. */
+  void?: true;
 }
 
 /**

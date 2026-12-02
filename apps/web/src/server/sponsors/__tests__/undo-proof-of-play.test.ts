@@ -369,6 +369,11 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     sideNames: ["Harbour XI", "Ridge XI"],
     showMatchCard: false,
     awaitingDelay: false,
+    // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+    breakCards: [],
+    outcomeMoments: [],
+    decision: { outcome: null, decidedSeq: null, decidedType: null },
+    departed: false,
   });
   return { list, read };
 }

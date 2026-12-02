@@ -242,6 +242,11 @@ class Page {
       sideNames: SIDES,
       showMatchCard: this.showMatchCard,
       awaitingDelay: false,
+      // Groups 1-2 (G3): a design with no break card and no outcome moment (the legacy bug, cricket), nothing decided.
+      breakCards: [],
+      outcomeMoments: [],
+      decision: { outcome: null, decidedSeq: null, decidedType: null },
+      departed: false,
     });
     // T5's two cards, listed while the cricket source is known and only by a design that DRAWS them (`stageIncoming`'s
     // own draws filter, applied the same way).

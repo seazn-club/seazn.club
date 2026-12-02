@@ -104,10 +104,10 @@ describe("the allowlist is held against the modules' own declarations", () => {
     });
   }
 
-  it("football allowlists EXACTLY the goal and the card — not every type it declares", () => {
+  it("football allowlists EXACTLY the goal, the card, the unscored penalty and the shoot-out kick — not every type it declares", () => {
     // The parity check above passes for any DECLARED type, so it cannot see a
-    // rule wired to `football.shot`. This is the membership assertion.
-    expect(Object.keys(MOMENT_RULES.football!).sort()).toEqual(["football.card", "football.goal"]);
+    // rule wired to `football.shot`. This is the membership assertion. (Groups 1-2 G3 added the penalty and the kick.)
+    expect(Object.keys(MOMENT_RULES.football!).sort()).toEqual(["football.card", "football.goal", "football.penalty", "football.shootout.kick"]);
   });
 
   it("board games, carrom and generic raise nothing, by construction", () => {

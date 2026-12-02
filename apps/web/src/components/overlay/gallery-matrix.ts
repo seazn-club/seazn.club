@@ -77,7 +77,8 @@ const person = (name: string) => ({ name, masked: false });
 
 /**
  * Decision 7: at least one sample per `(sport, rule key)` in `MOMENT_RULES`, and three for cricket's `cricket.ball`
- * (six, four, wicket — spec §4.8 names all three): 19 at pin. Each is a `RecentEvent` carrying exactly the fields its
+ * (six, four, wicket — spec §4.8 names all three): 19 at pin, and groups 1-2 G3 added one for each of its six new rules (the
+ * football penalty and shoot-out kick, the hockey and ice hockey shoot-out attempt and set piece) — 25. Each is a `RecentEvent` carrying exactly the fields its
  * rule reads (`server/overlay/recent.ts` is the shape's producer); the gallery derives the slab from it through the real
  * `momentsFor`, never a typed headline. `gallery-matrix.test.ts` holds the coverage exact and proves each one fires
  * through its own rule.
@@ -120,6 +121,18 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     event: ev("football.card", { side: 1, person: person("Callum MacLeod-Brennan"), colour: "yellow" }),
   },
   {
+    id: "football-penalty",
+    sportKey: "football",
+    ruleKey: "football.penalty",
+    event: ev("football.penalty", { side: 1, person: person("Callum MacLeod-Brennan"), outcome: "saved" }),
+  },
+  {
+    id: "football-shootout-kick",
+    sportKey: "football",
+    ruleKey: "football.shootout.kick",
+    event: ev("football.shootout.kick", { side: 0, person: person("Ada Okafor"), scored: true }),
+  },
+  {
     id: "hockey-goal",
     sportKey: "hockey",
     ruleKey: "hockey.goal",
@@ -132,6 +145,18 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     event: ev("hockey.suspension.start", { side: 1, person: person("Priya Raghunathan"), class: "green" }),
   },
   {
+    id: "hockey-shootout-attempt",
+    sportKey: "hockey",
+    ruleKey: "hockey.shootout.attempt",
+    event: ev("hockey.shootout.attempt", { side: 1, person: person("Priya Raghunathan"), scored: false }),
+  },
+  {
+    id: "hockey-set-piece",
+    sportKey: "hockey",
+    ruleKey: "hockey.set_piece",
+    event: ev("hockey.set_piece", { side: 0, person: person("Ines van der Berg"), setPiece: "stroke", outcome: "scored" }),
+  },
+  {
     id: "icehockey-goal",
     sportKey: "icehockey",
     ruleKey: "icehockey.goal",
@@ -142,6 +167,18 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     sportKey: "icehockey",
     ruleKey: "icehockey.suspension.start",
     event: ev("icehockey.suspension.start", { side: 1, person: person("Jean-Sébastien Tremblay"), class: "minor" }),
+  },
+  {
+    id: "icehockey-shootout-attempt",
+    sportKey: "icehockey",
+    ruleKey: "icehockey.shootout.attempt",
+    event: ev("icehockey.shootout.attempt", { side: 0, person: person("Mikko Lehtonen"), scored: true }),
+  },
+  {
+    id: "icehockey-set-piece",
+    sportKey: "icehockey",
+    ruleKey: "icehockey.set_piece",
+    event: ev("icehockey.set_piece", { side: 1, person: person("Jean-Sébastien Tremblay"), setPiece: "ps", outcome: "missed" }),
   },
   {
     id: "tennis-ace",

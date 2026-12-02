@@ -328,7 +328,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // it — the next card, and never a start inside a 10 s bucket a showing on this page already used (one id, one card).
   const [carouselMemory] = useState(carouselMemoryStore);
 
-  // The ONE incoming list — moments, end-of-over, innings and batter cards, toss, sponsor cards, behind the mount's tip and inside the delay gate.
+  // The ONE incoming list — moments, MATCH WON, break cards, end-of-over, innings and batter cards, toss, sponsor cards, behind the mount's tip and inside the delay gate.
   // Its order and filters live in `stageIncoming` (lib/overlay-incoming.ts), which the sponsor seam test runs too.
   const sideShorts: [string, string] = [model.sides[0].short, model.sides[1].short];
   const sideNames: [string, string] = [model.sides[0].name, model.sides[1].name];
@@ -350,6 +350,12 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     batterBaseline: baselines.batter,
     overCard: design.overCard,
     draws: design.draws,
+    // Groups 1-2 (G3): the break card's kinds and MATCH WON's gate are the DESIGN's (`breakCards`, `outcomeMoments`, C14); the
+    // decision is the PRESENTED snapshot's; a departed side (either) airs no MATCH WON (C9).
+    breakCards: design.breakCards,
+    outcomeMoments: design.outcomeMoments,
+    decision: data,
+    departed: props.sides.some((side) => side.departed !== undefined),
     read,
     msg,
     sideShorts,

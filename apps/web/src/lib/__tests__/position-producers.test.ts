@@ -20,6 +20,12 @@ import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer }
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, sponsorMomentId } from "../sponsor-plan";
 import type { OverlayClosedOver, OverlayCricketLive } from "../overlay-cricket";
 import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "../overlay-cricket-cards";
+import { breakCardMoment } from "../overlay-break-card";
+import { matchWonMoment } from "../overlay-match-won";
+import { CLOCK_GOAL_BREAK_CARDS } from "@/components/overlay/designs/clock-goal/break-cards";
+import { walkToDecision } from "@/server/overlay/gallery-snapshots";
+import { newLedger } from "@/server/overlay/__tests__/_ledgers";
+import { wireOf } from "@/server/overlay/__tests__/_wire";
 
 const msg = (key: string) => key;
 const SIDES: [string, string] = ["Hawks", "Royals"];
@@ -150,7 +156,7 @@ describe("the registration sweep (POSITION_OF)", () => {
 });
 
 describe("the moment-source sweep (rule 4): each producer stamps its carrier's source", () => {
-  it("momentsFor → window (absent); endOfOverMoment, inningsCardMoment and batterCardMoment → cricket; tossMoment → its sport's toss source (cricket cricket; tennis and carrom fold); sponsorMoments → plan", () => {
+  it("momentsFor, breakCardMoment and matchWonMoment → window (absent); endOfOverMoment, inningsCardMoment and batterCardMoment → cricket; tossMoment → its sport's toss source (cricket cricket; tennis and carrom fold); sponsorMoments → plan", () => {
     const four = momentsFor("cricket", [{ seq: 9, type: "cricket.ball", at: "2026-11-30T10:00:00.000Z", payload: { boundary: 4, runs: 4 } }], 0, msg, SIDES)[0]!;
     // T4: the look is the card's tier's (gold), the hold the break's size's (over_end is a minor).
     const look = { style: SPONSOR_STYLE_BY_TIER.gold, holdMs: SPONSOR_HOLD_MS_BY_SIZE.minor };
@@ -158,8 +164,27 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       cards: [{ id: "c", sponsorId: "s", name: "S", logoUrl: null, tier: "gold", onStream: true }],
       airings: [{ momentId: sponsorMomentId(30, "over_end"), seq: 30, cardId: "c", style: look.style, holdMs: look.holdMs, breakKind: "over_end" }],
     })[0]!;
+    // Groups 1-2 (G3): the break card and MATCH WON, off the REAL wire — a half-time whistle's window, and a football match the
+    // walk decided (a win: a draw raises none). Both are ledger-keyed and read the window.
+    const ht = newLedger("football");
+    ht.add("core.start", {});
+    ht.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    ht.add("football.period", { phase: "HT" });
+    const breakCard = breakCardMoment({ recent: wireOf(ht).recent, baselineSeq: 0, breakCards: CLOCK_GOAL_BREAK_CARDS.football!, msg })[0]!;
+    const decided = (() => {
+      for (let seed = 1; seed <= 24; seed++) {
+        const probe = newLedger("football");
+        const rig = newLedger("football");
+        for (const ev of walkToDecision("football", probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
+        if ((rig.fold().outcome as { kind?: string } | null)?.kind === "win") return wireOf(rig);
+      }
+      throw new Error("premise: no football walk in 24 seeds decided a win");
+    })();
+    const matchWon = matchWonMoment({ live: decided, baselineSeq: 0, departed: false, msg })!;
     const rows: [string, OverlayMoment | null, string][] = [
       ["momentsFor", four, "window"],
+      ["breakCardMoment", breakCard ?? null, "window"],
+      ["matchWonMoment", matchWon ?? null, "window"],
       ["endOfOverMoment", (PRODUCER.endOfOver as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["tossMoment", (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg }), "cricket"],
@@ -177,8 +202,16 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       checked++;
     }
     expect(four.source, "a slab leaves its source absent (the `priority` precedent)").toBeUndefined();
-    // The six T5 rows plus one per toss sport beyond cricket — derived from the registry, never typed.
-    expect(checked).toBe(6 + (TOSS_SPORTS.length - 1));
+    // Guard v3 rule 1: the two ledger-keyed producers carry NO `retractBy` (a position-keyed stamp would let a redo's re-derived
+    // id be forgotten without proof) and an ABSENT source (a "plan" or "cricket" stamp would pull them on the wrong fallback).
+    for (const [name, m] of [["breakCardMoment", breakCard], ["matchWonMoment", matchWon]] as const) {
+      expect(m, `premise: ${name} raised a moment`).toBeDefined();
+      expect(m, name).not.toHaveProperty("retractBy");
+      expect(m, name).not.toHaveProperty("source");
+    }
+    // The eight producer rows (G3 added the break card and MATCH WON to T5's six) plus one per toss sport beyond cricket —
+    // derived from the registry, never typed.
+    expect(checked).toBe(8 + (TOSS_SPORTS.length - 1));
     // …and the rows' source IS what the page's source reader says for that sport (the arm and the stamp cannot drift apart).
     for (const k of TOSS_SPORTS) expect(tossSourceOf(k), k).toBe(k === "cricket" ? "cricket" : "fold");
   });
