@@ -85,8 +85,13 @@ function positionOf(video: HTMLVideoElement): number | null {
 }
 
 export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: (failure: PlaybackFailure) => void }): Playback {
-  const native = video.canPlayType(HLS_MIME) !== "";
+  // `let`: a native element that errors is handed to hls.js once (`onNativeError`), so from then on this is no longer a native player.
+  let native = video.canPlayType(HLS_MIME) !== "";
   let disposed = false;
+  /** The viewer pressed play on the NATIVE element before it failed: hls.js then starts loading at once, as that press asked. */
+  let nativePressed = false;
+  /** The one hand-over to hls.js has been made: a second native error cannot happen, but a failure after it is final. */
+  let fellBack = false;
   /** The viewer has pressed play at least once: from then on a load starts by itself. */
   let started = false;
   let wanted: string | null = null;
@@ -120,9 +125,42 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
     started = true;
     if (hls && parsed) beginLoad(hls);
   };
-  const onError = () => onFatal(failure("element", { mediaCode: mediaCodeOf(video.error?.code) }));
-  if (native) video.addEventListener("error", onError);
-  else video.addEventListener("play", onPlay);
+  // A browser that says it plays HLS itself is not always right about THIS stream: Sentry SEAZN-CLUB-STG-19 (18 events since 2026-11-25,
+  // the 2026-12-02 device round included) is Chrome 158 on macOS, `MediaError` 4 (source not supported), while hls.js plays the same
+  // address. So a native element that errors is given to hls.js once, before the player gives up: the viewer gets a picture, not the note.
+  // hls.js's own recovery (seazn-recovery.ts) then applies. Only an hls.js that cannot run either, or fails after that, is `onFatal`.
+  const onNativePlay = () => {
+    nativePressed = true;
+  };
+  const onNativeError = () => {
+    if (fellBack || disposed || wanted === null) {
+      onFatal(failure("element", { mediaCode: mediaCodeOf(video.error?.code) }));
+      return;
+    }
+    fellBack = true;
+    native = false;
+    video.removeEventListener("error", onNativeError);
+    video.removeEventListener("play", onNativePlay);
+    if (resume) video.removeEventListener("loadedmetadata", resume.listener);
+    resume = null;
+    video.removeAttribute("src");
+    video.load();
+    video.addEventListener("play", onPlay);
+    started = nativePressed;
+    const signed = parseSignedAddress(wanted);
+    if (signed === null) {
+      onFatal(failure("unsigned"));
+      return;
+    }
+    held = signed;
+    void loadHls().then(() => {
+      if (nativePressed && !disposed) void video.play().catch(() => {});
+    });
+  };
+  if (native) {
+    video.addEventListener("error", onNativeError);
+    video.addEventListener("play", onNativePlay);
+  } else video.addEventListener("play", onPlay);
 
   function ensureHls(): Promise<Hls | null> {
     hlsReady ??= import("hls.js")
@@ -234,7 +272,8 @@ export function createPlayback(video: HTMLVideoElement, { onFatal }: { onFatal: 
     dispose() {
       if (disposed) return;
       disposed = true;
-      video.removeEventListener("error", onError);
+      video.removeEventListener("error", onNativeError);
+      video.removeEventListener("play", onNativePlay);
       video.removeEventListener("play", onPlay);
       if (resume) video.removeEventListener("loadedmetadata", resume.listener);
       resume = null;
