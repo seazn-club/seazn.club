@@ -62,7 +62,7 @@ describe("T72 the public schedule row of an 'if needed' reset", () => {
   });
 
   it("a copy with no word (a caller that hands none) reads as before: the slot labels, never the key or an empty row", () => {
-    const { ifNeeded: _omit, ...without } = COPY;
+    const without = { ...COPY, ifNeeded: undefined };
     const html = schedule([reset()], without);
     expect(html).toContain("(winner of GF)");
     expect(html).toContain("(loser of GF)");
