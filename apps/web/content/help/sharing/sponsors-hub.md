@@ -18,10 +18,15 @@ Adding sponsors, packages and deals have their own pages: [sponsors](/help/shari
 - **Applies to.** Pick **The whole organisation** or one competition. A competition with no setting of its own follows the organisation. Change anything on the tab and it gets its own.
 - **Show sponsors on the stream.** The switch turns the rotation on or off for that scope. Before you set anything the tab reads **The rotation is off. Tick a sponsor below to switch it on at Normal.**
 - **How often.** **Light** shows sponsors at the big breaks only. **Normal** reads **The big breaks, and every third small one.** **Busy** shows them at every break the sport has. In cricket, an over entered in one go (a whole over or part of one) opens no break, so no card shows at its end; score ball by ball for end-of-over cards. The innings break still shows one.
+- **A page opened before the match.** A pre-match OBS or browser overlay page picks up a sponsor change when you reload it.
 - **Where it shows.** **Each sponsor shows in its tier's look: Title and Gold as a banner, Silver as a lower third, Partner as a small chip. Small breaks hold it for 8 seconds, big breaks for 15 seconds. A Title sponsor also stays on screen as “Presented by” and takes the big breaks.** On Community there are no tiers, so every sponsor shows as a Partner chip, at the big breaks too.
 - **Sponsors in the rotation.** Tick the sponsors that should air. On Pro, **Higher tiers take more turns.** A tick applies only to a sponsor with no live deal. A sponsor whose deal is live reads **Set by the live deal** and cannot be ticked here, and one that is not active reads **Not active**.
 
 A package with **Includes On stream** puts its sponsor on the stream when its deal goes live.
+
+### Preview the overlay
+
+A match's stream panel has an **OBS overlay** tab, and on it an **Overlay preview** card: the score graphics as the overlay page draws them, in the design of that match's sport (**Design follows the sport**). Six buttons switch the picture: **Live**, **Break**, **Starting soon**, **Reconnecting**, **Result** and **Stream ended**. **Break** shows your sponsors, and **Sponsors shown at breaks come from Sponsors.** With none ticked on stream it reads **No sponsor at breaks — add one in Sponsors.** On the Streaming page, **Score on stream** shows the same card on a sample match with sample sponsors. The preview changes nothing and sends nothing.
 
 ## Overview
 
