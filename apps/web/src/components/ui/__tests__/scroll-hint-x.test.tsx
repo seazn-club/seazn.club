@@ -72,4 +72,20 @@ describe("ScrollHintX markup: reachable and named before any measure runs", () =
   it("a scroller handed no name is refused by name, never rendered nameless (rule 23: a scroller owes a role and an accessible name)", () => {
     expect(() => render({ label: undefined, labelledBy: undefined })).toThrow(/accessible name/);
   });
+
+  // Fix round 1: an EMPTY name is no name - axe's scrollable-region rule reads `aria-label=""` as unnamed - and a lookup that comes back blank (a missing dictionary word) is exactly how one arrives.
+  it("an empty or blank name is refused like a missing one, by either route - and a real name beside an empty one still renders", () => {
+    let refused = 0;
+    for (const props of [{ label: "" }, { label: "   " }, { label: undefined, labelledBy: "" }, { label: "", labelledBy: " " }] as const) {
+      expect(() => render(props), JSON.stringify(props)).toThrow(/accessible name/);
+      refused++;
+    }
+    expect(refused, "anti-vacuity: all four blank shapes were tried").toBe(4);
+    const byRef = render({ label: "", labelledBy: "bracket-heading" });
+    expect(byRef, "the reference alone names it").toMatch(/\baria-labelledby="bracket-heading"/);
+    expect(byRef, "and no empty aria-label is emitted beside it").not.toMatch(/aria-label=/);
+    const byLiteral = render({ label: "Bracket", labelledBy: "" });
+    expect(byLiteral, "the literal alone names it").toMatch(/\baria-label="Bracket"/);
+    expect(byLiteral, "and no empty aria-labelledby beside it").not.toMatch(/aria-labelledby=/);
+  });
 });

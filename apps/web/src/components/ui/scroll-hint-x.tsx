@@ -52,7 +52,10 @@ export function ScrollHintX({
   "data-bracket"?: string;
   "data-testid"?: string;
 }) {
-  if (label === undefined && labelledBy === undefined) throw new Error("ScrollHintX: a scrolling region owes an accessible name (label or labelledBy)");
+  // An EMPTY name is no name (axe's scrollable-region rule reads `aria-label=""` as unnamed, and a blank dictionary lookup is how one arrives): blank counts as absent, and a blank one is never emitted.
+  const name = label !== undefined && label.trim() !== "" ? label : undefined;
+  const nameRef = labelledBy !== undefined && labelledBy.trim() !== "" ? labelledBy : undefined;
+  if (name === undefined && nameRef === undefined) throw new Error("ScrollHintX: a scrolling region owes an accessible name (label or labelledBy)");
   const ref = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<ScrollEdges>({ left: false, right: false });
   useEffect(() => {
@@ -80,8 +83,8 @@ export function ScrollHintX({
       ref={ref}
       role="group"
       tabIndex={0}
-      aria-label={label}
-      aria-labelledby={labelledBy}
+      aria-label={name}
+      aria-labelledby={nameRef}
       // an INSET outline: a mask clips whatever paints outside the box, and the focus ring would go with it
       className={`${className ?? ""} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-purple-600`.trim()}
       data-scroll-more={edges.right ? (edges.left ? "both" : "right") : edges.left ? "left" : "none"}
