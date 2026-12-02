@@ -51,7 +51,12 @@ export const SEAZN_MAX_LIVE_SYNC_PLAYBACK_RATE = 1.1;
  *  edge: past that the player seeks to the live sync position instead of staying late. Live only; a recording has no latency. */
 export const SEAZN_LIVE_MAX_LATENCY_DURATION_COUNT = 8;
 
+/** hls.js 1.7.4 `liveSyncDurationCount` (default 3, config.ts). Named here because hls.js REFUSES a config that sets
+ *  `liveMaxLatencyDurationCount` without it ("must be greater than liveSyncDurationCount", config.ts mergeConfig): the value is its own default. */
+export const SEAZN_LIVE_SYNC_DURATION_COUNT = 3;
+
 const SEAZN_HLS_LIVE_CONFIG = {
+  liveSyncDurationCount: SEAZN_LIVE_SYNC_DURATION_COUNT,
   maxLiveSyncPlaybackRate: SEAZN_MAX_LIVE_SYNC_PLAYBACK_RATE,
   liveMaxLatencyDurationCount: SEAZN_LIVE_MAX_LATENCY_DURATION_COUNT,
 } as const;

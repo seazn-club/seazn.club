@@ -42,6 +42,8 @@ import { interpolate } from "@/lib/i18n-runtime";
 import type { PublicFixtureVideo } from "@/server/api-v1/schemas";
 import { SEAZN_LIVE_DELAY_SECONDS } from "@/server/relay/config";
 import { holdAddresses } from "./seazn-held-address";
+import { SeaznCfPlayer } from "./seazn-cf-player";
+import { wantsCfPlayer } from "./seazn-cf-trial";
 import { SEAZN_PLAYER_FRAME, SeaznPlayer } from "./seazn-player";
 import { SeaznReplayFrame } from "./seazn-replay-frame";
 import { holdWait, parseHold, showsPlayer, waitAfterAnswer, type Wait } from "./seazn-video-hold";
@@ -180,20 +182,24 @@ function HeldBox({ starting, labels, picker, liveNext }: { starting: boolean; la
 }
 
 /** Everything the island draws for one answer. Exported for its test (the wiring of its callbacks). */
-export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[] }) {
+export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean }) {
   if (video !== null && showsPlayer(video)) {
     if (video.live !== null) {
       return (
         <section data-testid="seazn-video" aria-label={labels.live} className={REGION}>
-          <SeaznPlayer
-            key={playerKey("live", epoch, video.live.id)}
-            src={video.live.src}
-            title={labels.live}
-            liveLabel={labels.live}
-            reconnecting={reconnecting ? labels.reconnecting : undefined}
-            unavailable={labels.unavailable}
-            onFatal={(failure, address) => onFatal({ address, source: "live", partNo: null, player: "hls", failure })}
-          />
+          {cfTrial ? (
+            <SeaznCfPlayer key={playerKey("live", epoch, video.live.id)} src={video.live.src} title={labels.live} />
+          ) : (
+            <SeaznPlayer
+              key={playerKey("live", epoch, video.live.id)}
+              src={video.live.src}
+              title={labels.live}
+              liveLabel={labels.live}
+              reconnecting={reconnecting ? labels.reconnecting : undefined}
+              unavailable={labels.unavailable}
+              onFatal={(failure, address) => onFatal({ address, source: "live", partNo: null, player: "hls", failure })}
+            />
+          )}
           {/* Gone with the live answer, and NOT held afterwards: Stop moves the page up by this one line, an accepted trade (T33c
               review m1, see the header). */}
           <p data-testid="seazn-video-delay" className={DELAY_LINE}>
@@ -383,5 +389,10 @@ export function SeaznVideoIsland({
     pollRef.current?.refreshSoon();
   }, [reporter, fixtureId]);
   const readSoon = useCallback(() => pollRef.current?.readSoon(), []);
-  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} />;
+  // `?player=cf` (seazn-cf-trial.ts): read after mount, so the server render and hydration are the default player's, never a mismatch.
+  const [cfTrial, setCfTrial] = useState(false);
+  useEffect(() => {
+    if (typeof window !== "undefined") setCfTrial(wantsCfPlayer(window.location.search));
+  }, []);
+  return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} />;
 }

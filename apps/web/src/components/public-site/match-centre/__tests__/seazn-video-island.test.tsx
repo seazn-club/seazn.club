@@ -892,6 +892,16 @@ describe("Task 25: the frame's ask reaches the loop as a read, not a rebuild", (
     expect((frames[0]!.props as { onStale: unknown }).onStale).toBe(onStale);
   });
 
+  it("?player=cf: the stage's live is Cloudflare's iframe on the live's own host and token; without it, the hls.js player and no iframe", () => {
+    const base = { video: answer({ live: signed("live") }), epoch: 0, labels, onFatal: () => {}, onStale: () => {}, reserve: false, held: false, picker: [] };
+    const cf = renderToStaticMarkup(<SeaznVideoStage {...base} cfTrial />);
+    expect(cf).toContain('src="https://playback.fake.invalid/tok-live/iframe"');
+    expect(cf).not.toContain("<video");
+    const std = renderToStaticMarkup(<SeaznVideoStage {...base} />);
+    expect(std).toContain("<video");
+    expect(std).not.toContain("<iframe");
+  });
+
   it("Task 25 report: a player's give-up reaches the stage's onFatal as the island knows it — its address, live or replay, the part, hls, and the player's codes", () => {
     const failure = { reason: "element", hlsType: null, hlsDetails: null, httpStatus: null, mediaCode: 3 } as const;
     // The live: the stage's own player. renderIsland's tree is the component's own output, so the replay's player is read off
