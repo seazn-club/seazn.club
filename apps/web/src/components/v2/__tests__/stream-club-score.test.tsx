@@ -149,6 +149,17 @@ describe("the section, driven", () => {
     expect(cardEl(island.tree()).key, "B's card is another one").toBe(SPORT_B);
   });
 
+  it("choosing the sport that is already previewed is no switch: the SAME card stays (its key does not move), so the chip the organiser is on stays too", () => {
+    // The page opens on the first sport, so its radio is already checked; only a different sport remounts the card. An e2e that
+    // clicked the first sport and expected the card to reopen on Live was waiting for a remount that never comes.
+    const island = renderIsland(StreamClubScore, props({ sports: TWO_SPORTS }));
+    expect(propsOf(byTestId(island.tree(), `club-score-sport-${SPORT_A}`)!)["aria-checked"], "premise: A is the sport the page opens on").toBe(true);
+    const before = cardEl(island.tree()).key;
+    (propsOf(byTestId(island.tree(), `club-score-sport-${SPORT_A}`)!).onClick as () => void)();
+    expect(cardEl(island.tree()).key, "the same card").toBe(before);
+    expect(before, "and it is A's").toBe(SPORT_A);
+  });
+
   it("the sports list moving under a chosen sport (it is no longer in the list) falls back to the first, never to an empty card", () => {
     const island = renderIsland(StreamClubScore, props({ sports: TWO_SPORTS }));
     (propsOf(byTestId(island.tree(), `club-score-sport-${SPORT_B}`)!).onClick as () => void)();
