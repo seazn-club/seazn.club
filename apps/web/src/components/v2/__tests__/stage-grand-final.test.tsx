@@ -318,6 +318,28 @@ describe("X-DE-9 fix round 1 (M1): a saved flip holds the control busy until the
     expect(choice(h).busy, "and holds again for its own re-read").toBe(true);
   });
 
+  // Task 16 fix wave A2 (T69): a PATCH that answers `changed: false` (the server already held that value - a second tab, a retried request) writes nothing, but the page is
+  // still read again, and that read hands back a config of the SAME CONTENT in a NEW object. The release is by reference, so it must let go; compared by content it would
+  // hold the control busy forever (the content never differs), which no other test can see, because every other re-read here changes the stored value.
+  it("an answer of changed:false, then a same-content re-read in a new object, releases the control; the same object again does not", async () => {
+    apiV1Mock.mockResolvedValue(answer({ changed: false }));
+    const held = { bracketReset: true };
+    const h = mount({ config: held });
+    await pick(h, false);
+    expect(calls(), "premise: the PATCH was sent").toHaveLength(1);
+    expect(choice(h).busy, "premise: held busy until the page is read again").toBe(true);
+    h.rerender(props(held));
+    expect(choice(h).busy, "the very same object is a re-render, not a read: still busy").toBe(true);
+    const reread = { bracketReset: true };
+    expect(reread, "premise: same content").toEqual(held);
+    expect(reread, "premise: a different object").not.toBe(held);
+    h.rerender(props(reread));
+    expect(choice(h).busy ?? false, "a new object with the same content is the page read again: released").toBe(false);
+    expect(choice(h).value, "and the stored value is unchanged").toBe(true);
+    await pick(h, false);
+    expect(calls(), "and the control is live: the next pick reaches the server").toHaveLength(2);
+  });
+
   it("a refusal and a plain failure release at once: nothing was written, so there is no re-read to wait for", async () => {
     apiV1Mock.mockRejectedValueOnce(new ApiV1Error("x", 422, "RESET_SETTING_LOCKED", {}));
     const refused = mount();
