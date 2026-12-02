@@ -541,6 +541,9 @@ async function loadMatchPosterModelBefore(orgSlug: string, competitionSlug: stri
       live: t(pub, "matchCentre.status.live"),
       result: t(pub, "news.kind.result"),
       vs: t(ui, "schedule.vs"),
+      // W6 app B Task 16 fix wave A2 (T72): a field the poster input gained after this copy was frozen - the loader's own expression (the word is drawn only when the header
+      // carries `ifNeeded`, which the old and the new loader read alike), so the diff below still isolates what T4 changed.
+      ifNeeded: t(pub, "matchCentre.status.ifNeeded"),
       topBatter: t(pub, "matchCentre.topBatter"),
       topBowler: t(pub, "matchCentre.topBowler"),
       poweredBy: t(pub, "layout.poweredBy", { brand: "seazn" }),
