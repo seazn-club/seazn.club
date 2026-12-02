@@ -1,11 +1,11 @@
 "use client";
 
-// R2006 (owner ruling 2026-10-19, "Option C"): the fixture's stored score preferences on the organiser's panel — the
-// stream mode (the score by default, "Camera only" the organiser's opt-out), and — as DATA only, until T7b drops it —
-// the stored delay. Per-sport overlay T7 (R26, R27): the score style is gone (a sport has one design) and so are Score
-// timing's controls and the running session's read-only summary; nothing here edits the delay.
+// R2006 (owner ruling 2026-10-19, "Option C"): the fixture's stored score preference on the organiser's panel — the
+// stream mode (the score by default, "Camera only" the organiser's opt-out). Per-sport overlay T7 and T7b (R26, R27): the
+// score style is gone (a sport has one design) and so is the Score timing (its controls, its running-session summary and,
+// with V569, its stored value: the delay is the server's alone). The mode is all that is stored.
 //
-//  - `useStreamPrefs` holds them as the panel shows them: seeded from the page's read (StreamPanelContext
+//  - `useStreamPrefs` holds it as the panel shows it: seeded from the page's read (StreamPanelContext
 //    `streamPrefs`), each change shown at once and saved through the ONE settings route (PUT …/stream-settings, a body
 //    naming only that field). Every page read and every save's answer is folded in by the settings row's `revision`
 //    (PR #989 confirm N1): a field takes a read only when it is NEWER than the one the field last took. The panel
@@ -19,8 +19,8 @@ import type { StreamPrefs, StreamPrefsRead } from "@/lib/stream-settings";
 
 export type PrefKey = keyof StreamPrefs;
 
-const PREF_KEYS: readonly PrefKey[] = ["streamMode", "overlayDelayMs"];
-const NONE_IN_FLIGHT: Readonly<Record<PrefKey, number>> = { streamMode: 0, overlayDelayMs: 0 };
+const PREF_KEYS: readonly PrefKey[] = ["streamMode"];
+const NONE_IN_FLIGHT: Readonly<Record<PrefKey, number>> = { streamMode: 0 };
 
 /** What the panel knows of the stored preferences, folded from every READ it has seen — the page's reads and each save's
  *  answer (an answer is a read of the whole row) — field by field: a field takes a read's value only when that read is
@@ -41,7 +41,6 @@ const order = (revision: number | null): number => revision ?? Number.NEGATIVE_I
 
 const knownFrom = (read: StreamPrefsRead): PrefsState["known"] => ({
   streamMode: { value: read.streamMode, revision: order(read.revision) },
-  overlayDelayMs: { value: read.overlayDelayMs, revision: order(read.revision) },
 });
 
 /** Fold one read into `known`: each field it is newer for takes its value. */
@@ -94,7 +93,7 @@ function prefsReducer(state: PrefsState, action: PrefsAction): PrefsState {
  *  not land (it shows the stored value again); a later save of any field clears it. */
 export function useStreamPrefs(fixtureId: string, initial: StreamPrefsRead) {
   const [state, dispatch] = useReducer(prefsReducer, initial, (read): PrefsState => ({
-    shown: { streamMode: read.streamMode, overlayDelayMs: read.overlayDelayMs },
+    shown: { streamMode: read.streamMode },
     known: knownFrom(read),
     inFlight: NONE_IN_FLIGHT,
     seen: read,

@@ -73,19 +73,13 @@ export type StreamFailReason = z.infer<typeof StreamFailReason>;
 export const StreamTargetKind = z.enum(["youtube", "facebook", "twitch", "kick", "custom_rtmp", "seazn"]);
 export type StreamTargetKind = z.infer<typeof StreamTargetKind>;
 
-/** A fixture's score timing override, whole ms 0–30000 (V462's `overlay_delay_ms` check; lib/stream-settings.ts
- *  `OVERLAY_DELAY_MAX_MS`, held equal by stream-settings.test.ts). ONE bound for the settings write and the create. */
-const OverlayDelayOverrideMs = z.number().int().min(0).max(30_000);
-
-/** `overlayDelayMs` (PR #989 review m2): the score timing the organiser's panel SHOWED, so Go live never races the
- *  timing's own save. Absent: the fixture's stored timing (the phone's start and the automatic start send none); null:
- *  the server's default, whatever is stored; a number: that delay. Read for a composed session only — a passthrough
- *  session has no compositor to delay. */
+/** The organiser's Go live: the mode its panel showed and the destination. The session's overlay delay is not the caller's to
+ *  name (R27, per-sport overlay T7b): the server copies its own fixed value at the start (`overlayDelayDefaultMs`) — a body
+ *  that still sends `overlayDelayMs` is refused by `strict()`. */
 export const CreateStreamSession = z
   .object({
     mode: StreamMode,
     targetId: z.string().uuid(),
-    overlayDelayMs: OverlayDelayOverrideMs.nullable().optional(),
   })
   .strict();
 export type CreateStreamSession = z.infer<typeof CreateStreamSession>;
@@ -262,57 +256,34 @@ export type CourtStreamSwitch = z.infer<typeof CourtStreamSwitch>;
  *  pick or start Seazn (422 seazn_unavailable); a live Seazn stream, its recordings and its replays are untouched. */
 export const PutSeaznHosted = z.object({ offered: z.boolean() }).strict();
 export type PutSeaznHosted = z.infer<typeof PutSeaznHosted>;
-/** Task 38 (V558): PUT /orgs/{id}/stream-defaults — the club's default Score timing, written only when the body names it
- *  (the default STYLE went with the template choice, per-sport overlay T7). `overlayDelayMs` — whole ms, 0-30000 (V462's check; the
- *  same bound as the match's own); null clears it (the server's default), 0 is a real value. A new stream copies the chain
- *  match ?? club ?? default at its start; a stream already running never moves, and a COURT stream never takes the club's timing. T7b
- *  removes the route. */
-export const PutOrgStreamDefaults = z
-  .object({
-    overlayDelayMs: OverlayDelayOverrideMs.nullable().optional(),
-  })
-  .strict()
-  .refine((b) => b.overlayDelayMs !== undefined, { message: "overlayDelayMs is required" });
-export type PutOrgStreamDefaults = z.infer<typeof PutOrgStreamDefaults>;
-/** The answer: the default as stored (`null` = the club sets none, never the resolved value) and the row's `revision` (null with no row). */
-export const OrgStreamDefaults = z
-  .object({
-    overlayDelayMs: z.number().int().nullable(),
-    revision: z.number().int().nullable(),
-  })
-  .strict();
-export type OrgStreamDefaults = z.infer<typeof OrgStreamDefaults>;
 export const SeaznHosted = z.object({ offered: z.boolean() }).strict();
 export type SeaznHosted = z.infer<typeof SeaznHosted>;
 /** §6.7.3 / §8.1 (plan T3): the fixture's stream settings. `targetId` is the destination pre-pick (PR-1; `null` clears it) and
  *  `autoStream` is the automatic-streaming switch (PR-2, W7). Either or both, at least one: a PUT writes only the fields it
  *  names, so the panel's PR-1 body `{ targetId }` still leaves the switch alone and `{ autoStream }` leaves the pick alone. */
-/** R2006 (owner ruling 2026-10-19, "Option C"): two more preferences, each written only when the body names it.
- *  `streamMode` — null resets to the default (the score whenever the deployment can run it), `passthrough` is "Camera
- *  only", `composed` is "Add the score back"; every start path reads it (V466). `overlayDelayMs` — whole ms, 0–30000
- *  (V462's check; lib/stream-settings.ts `OVERLAY_DELAY_MAX_MS`), null resets to the server's default and 0 is a real
- *  override. (There is no style preference: a sport has one design, per-sport overlay T7.) */
+/** R2006 (owner ruling 2026-10-19, "Option C"): one more preference, written only when the body names it. `streamMode` —
+ *  null resets to the default (the score whenever the deployment can run it), `passthrough` is "Camera only", `composed` is
+ *  "Add the score back"; every start path reads it (V466). (There is no style preference — a sport has one design, per-sport
+ *  overlay T7 — and no stored Score timing: the delay is the server's alone, T7b / R27, V569.) */
 export const PutStreamSettings = z
   .object({
     targetId: z.string().uuid().nullable().optional(),
     autoStream: z.boolean().optional(),
     streamMode: StreamMode.nullable().optional(),
-    overlayDelayMs: OverlayDelayOverrideMs.nullable().optional(),
   })
   .strict()
   .refine(
-    (b) => b.targetId !== undefined || b.autoStream !== undefined || b.streamMode !== undefined || b.overlayDelayMs !== undefined,
-    { message: "targetId, autoStream, streamMode or overlayDelayMs is required" },
+    (b) => b.targetId !== undefined || b.autoStream !== undefined || b.streamMode !== undefined,
+    { message: "targetId, autoStream or streamMode is required" },
   );
 export type PutStreamSettings = z.infer<typeof PutStreamSettings>;
 /** The answer: `targetId` is the SAVED choice (`null` when none was chosen or it was cleared); `autoStream` the switch.
- *  R2006: the two stored preferences as stored — `null` is "the default" for each (never the resolved value). */
+ *  R2006: the stored mode preference as stored — `null` is "the default" (never the resolved value). */
 export const StreamSettings = z
   .object({
     targetId: z.string().uuid().nullable(),
     autoStream: z.boolean(),
     streamMode: StreamMode.nullable(),
-    overlayDelayMs: z.number().int().nullable(),
     // PR #989 confirm N1: the row's revision after this write — a counter every write bumps (V466), so later writes to
     // one fixture's settings always answer higher and a reader orders two answers (or an answer and a page read) by it.
     // null only when no row exists.
