@@ -390,9 +390,10 @@ describe("W6 late entry into a double elimination", () => {
     expect(placed.ext_key!.startsWith("wb-r0-")).toBe(true);
   }, 240_000);
 
-  dbIt("X-LE-15 W6 a double elimination shows no draw seed and no cross-pool draw", async () => {
+  dbIt("X-LE-15 W6 a fully seeded double elimination shows no draw seed and no cross-pool draw", async () => {
+    // `rig` seeds every entrant, so nobody is drawn (RB6-D2: only the unseeded are; `double-elim-draw.test.ts` pins the drawn field's seed)
     const r = await rig(7);
-    expect(await listStageDrawSeeds(r.auth, r.divisionId), "no seed recorded for a double elimination").toEqual({});
+    expect(await listStageDrawSeeds(r.auth, r.divisionId), "no seed recorded: nobody was unseeded").toEqual({});
     expect(await listCrossPoolDraws(r.auth, r.divisionId), "no cross-pool draw").toEqual({});
   }, 240_000);
 

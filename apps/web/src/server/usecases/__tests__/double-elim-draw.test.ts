@@ -22,10 +22,12 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { generateDoubleElim } from "@seazn/engine/scheduling";
-import { sql } from "@/lib/db";
+import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { loadStageInputs } from "@/server/engine-db/competition/stage-inputs";
+import { readBracketStage } from "@/server/engine-db/competition/bracket-stage";
 import { bracketProgression } from "../../../../../../packages/reference/src/index.ts";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -242,6 +244,24 @@ describe("RB6-D2 a double elimination draws its unseeded entrants at random with
     expect(audits[0]!.draw_seed, "nothing was drawn, so no seed is recorded").toBeUndefined();
     expect(await readStageDrawSeed(sql as never, r.stageId)).toBeNull();
     expect(await listStageDrawSeeds(r.auth, r.divisionId)).toEqual({});
+  }, 120_000);
+});
+
+describe("the completion read sees the draw Generate made", () => {
+  dbIt("RB6-D2 the roster the bracket is ranked over is the reference's drawn order, so a rank never rests on a shuffle Generate did not use", async () => {
+    const r = await rig({ seeds: [1, 2, null, null, null, null, null, null, null], premise: drawDiffersFromRegistration });
+    await generateStageFixtures(r.auth, r.stageId);
+    const active = await activeOrder(r.divisionId);
+    const seed = (await readStageDrawSeed(sql as never, r.stageId)) as number;
+    expect(seed, "premise: a drawn field stored its seed").not.toBeNull();
+    const want = refDraw(active, seed);
+    expect(want.order.join(), "premise: the drawn order is not the registration order").not.toBe(active.map((e) => e.id).join());
+    const { bracketStage } = await withTenant(r.auth.orgId, async (tx) => {
+      const inputs = await loadStageInputs(tx as never, r.stageId);
+      return readBracketStage(tx, inputs, r.stageId);
+    });
+    expect(bracketStage.entrants, "the entrants the stage DREW, in the order it drew them (engine 5.0.0 `BracketStage.entrants`)").toEqual(want.order);
+    expect([...(bracketStage.seeds ?? new Map())].map(([id, n]) => `${id}:${n}`), "the draw seeds are the position in that order, 1-based").toEqual(want.order.map((id, i) => `${id}:${i + 1}`));
   }, 120_000);
 });
 

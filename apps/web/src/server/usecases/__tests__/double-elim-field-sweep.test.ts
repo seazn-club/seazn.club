@@ -1,12 +1,12 @@
 // W6 app PR B, Task 13 (T6-c; design 6.6; RB6-X6, X7, B4, R9, C1): THE FIELD SWEEP. Every double-elimination size from 2 to 32 entrants (31 sizes,
 // none cut), with the grand-final reset on and off, three result scripts (the favourite wins, the underdog wins, seeded random), two fields (every
-// entrant seeded; the top four seeded and the rest in sign-up order, a reference-seeded shuffle of the registration whose seed is printed), across
-// all of the engine's sports. FOUND (RB6-D2/P4): the product draws a knockout only; a double elimination places its unseeded entrants in sign-up
-// order, which contradicts the owner's rulings RB6-D2 and RB6-P4 and is fixed in a separate follow-up PR - this sweep pins what the product does
-// today, and its second field becomes a real draw when that lands. Each run goes through the real
+// entrant seeded; the top four seeded and the rest DRAWN - RB6-D2, RB6-P4: the stage's own stored seed shuffles them, as a knockout's does), across
+// all of the engine's sports. Each run goes through the real
 // usecases (create, Generate, BUILD, Start, score every line through the sport's own events, Complete) and is judged by `packages/reference` alone:
 // who plays whom in the winners' and the losers' bracket, the rematches, which lines hold no slot, the grand final and the reset, and the full order
-// of places. The helper (`helpers/double-elim-sweep.ts`) holds the three scripts, the two fields and the play-to-end; this file is the plan and the proof.
+// of places. The drawn field is judged against the reference's own draw over the seed the product STORED on the Generate's ledger row
+// (`readStageDrawSeed`), so the plan cannot name a drawn field's slots before the run: the counters below are taken from the runs, not from the
+// cells. The helper (`helpers/double-elim-sweep.ts`) holds the three scripts, the two fields and the play-to-end; this file is the plan and the proof.
 //
 // WHY A MEASURED PLAN, NOT THE FULL PRODUCT. The full product (31 sizes x 2 x 3 x 2 x 3 scripts and fields and sports) is ~1100 brackets and ~65k lines.
 // The run count per size is DERIVED from a measured cost (AGENTS.md class 20): `PER_LINE_MS` below, measured over 20 real brackets, so moving the
@@ -40,10 +40,13 @@ import {
   declaredLines,
   decideOf,
   drawOf,
+  drawnRound1,
+  drawsUnseeded,
   expectationOf,
   lbKey,
   playToEnd,
   registrySports,
+  signUpRound1,
   type Cell,
   type Decide,
   type Expectation,
@@ -162,6 +165,17 @@ const ledger = {
   resetOff: 0,
   /** Runs at n > 2 whose losers' bracket held no match (must stay empty). */
   lbEmptyRuns: [] as string[],
+  /** The reference's expectation for every run AS RUN (a drawn field's slots depend on the seed the product stored), in run order. */
+  expectations: [] as Expectation[],
+  /** Runs that drew unseeded entrants and read their stored seed back; the sports they covered; and those whose reference draw differs from sign-up order. */
+  drawnRuns: 0,
+  drawnSports: new Set<string>(),
+  drawMoved: 0,
+  /** The drawn runs with four or more unseeded entrants (n >= 8), where a draw that equals sign-up order is a 1-in-24 chance at most, and how many differ. */
+  drawnBig: 0,
+  drawMovedBig: 0,
+  /** Runs nobody was unseeded in: they recorded no seed (checked in both directions). */
+  undrawnRuns: 0,
   /** The named differential's own runs: outside the plan, counted beside it. */
   named: [] as Cell[],
   startedAt: 0,
@@ -199,16 +213,17 @@ const placed = (r: Row): boolean => r.court_id !== null && r.scheduled_at !== nu
 
 /** One run: play it, then compare everything the product holds with the reference. Throws (naming the run) on the first difference. */
 async function runCell(cell: Cell, by: Decide = decideOf(cell), named = false): Promise<{ played: Played; exp: Expectation }> {
-  const key = cellKey(cell);
-  const field = drawOf(cell);
-  const exp = expectationOf(cell, field, by);
   let p: Played;
   try {
     p = await playToEnd(cell, by);
   } catch (err) {
     // a product error inside the run names the run that reproduces it
-    throw new Error(`${key}: the run threw before it could be judged: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    throw new Error(`${cellKey(cell)}: the run threw before it could be judged: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
+  // the draw's seed is the stage's own, stored by Generate: it is part of the run's name, so a red names the draw that reproduces it
+  const key = p.drawSeed === null ? cellKey(cell) : `${cellKey(cell)} drawSeed=${p.drawSeed}`;
+  const field = p.field;
+  const exp = expectationOf(cell, field, by);
   const strength = (id: string | null): number | null => (id === null ? null : (p.strengthOf.get(id) ?? null));
   const rowOf = new Map(p.rows.map((r) => [r.ext_key, r] as const));
   expect(p.completed, `${key}: Complete answered completed`).toBe(true);
@@ -225,6 +240,22 @@ async function runCell(cell: Cell, by: Decide = decideOf(cell), named = false): 
   }
   expect(games, `${key}: every round-1 game was compared`).toBe(field.frame / 2);
   ledger.wbRound1Games += games;
+  // RB6-D2: a field with unseeded entrants was DRAWN (a seed is stored, the helper has checked it); the draw is not sign-up order for a run that
+  // lets the sweep tell them apart. A field with nobody unseeded was not drawn and stored no seed.
+  if (drawsUnseeded(cell)) {
+    expect(p.drawSeed, `${key}: a drawn field stored its seed`).not.toBeNull();
+    ledger.drawnRuns++;
+    ledger.drawnSports.add(cell.sport);
+    const moved = [...drawnRound1(field)].some(([k, v]) => signUpRound1(field).get(k) !== v);
+    if (moved) ledger.drawMoved++;
+    if (cell.n - SEEDED_TOP >= 4) {
+      ledger.drawnBig++;
+      if (moved) ledger.drawMovedBig++;
+    }
+  } else {
+    expect(p.drawSeed, `${key}: nobody was unseeded, so nothing was drawn and no seed was stored`).toBeNull();
+    ledger.undrawnRuns++;
+  }
 
   // who played whom, line by line, in both brackets and the grand final (the reference resolves `doubleElimFeeds` over the results)
   const playedPairs = (prefix: string): Map<string, string> =>
@@ -314,6 +345,7 @@ async function runCell(cell: Cell, by: Decide = decideOf(cell), named = false): 
   ledger.entrantsRanked += got.size;
 
   ledger.runs++;
+  ledger.expectations.push(exp);
   if (named) ledger.named.push(cell);
   ledger.sizes.add(cell.n);
   ledger.sports.add(cell.sport);
@@ -327,7 +359,7 @@ describe("W6 field sweep: the measured plan (pure)", () => {
   it("T6-c the budget is derived from the measured constant: every size runs between the floor and the full product, and the minimum fits the cap", () => {
     const table = SIZES.map((n) => `n=${n}:${runsPerSize(n)}`).join(" ");
     console.info(`PER_LINE_MS=${PER_LINE_MS} CAP_MS=${CAP_MS}\nRUNS_PER_SIZE ${table}\ntotal runs ${PLAN.length}, derived cost ${Math.round(TOTAL_COST_MS / 1000)} s, file timeout ${Math.round(FILE_TIMEOUT_MS / 1000)} s`);
-    // the rotation, one line a size: script/field/reset/sport#seed (the seed of the random script and of the sign-up shuffle)
+    // the rotation, one line a size: script/field/reset/sport#seed (the seed of the random script; a drawn field's draw seed is the stage's own, printed with the run)
     console.info(
       "ROTATION script/field/reset/sport#seed\n" +
         SIZES.map((n) => `n=${String(n).padStart(2, "0")} (${runsPerSize(n)}) ` + cellsOf(n).map((c) => `${c.script.slice(0, 3)}/${c.draw}/${c.reset ? "on" : "off"}/${c.sport}#${c.seed}`).join(" ")).join("\n"),
@@ -380,9 +412,13 @@ describe("W6 field sweep: the measured plan (pure)", () => {
   });
 
   it("T6-c the plan reaches both ends of the reset: some run owes a reset and some run's reset is void (the reference's own reading of the plan)", () => {
-    const owed = PLAN.filter((c) => c.reset && expectationOf(c).resetOwed);
-    const voided = PLAN.filter((c) => c.reset && !expectationOf(c).resetOwed);
-    console.info(`planned runs owing a reset ${owed.length}, with a void reset ${voided.length}`);
+    // a drawn field's slots wait on the seed the product stores, so the plan itself can only be read over the fields that name theirs (every seeded one);
+    // the runs' own counters (`resetOwedPlayed`, `resetVoid`) cover the drawn ones
+    const named = PLAN.filter((c) => c.reset && !drawsUnseeded(c));
+    expect(named.length, "anti-vacuity: seeded runs with the reset on exist").toBeGreaterThan(0);
+    const owed = named.filter((c) => expectationOf(c, drawOf(c)).resetOwed);
+    const voided = named.filter((c) => !expectationOf(c, drawOf(c)).resetOwed);
+    console.info(`planned seeded runs owing a reset ${owed.length}, with a void reset ${voided.length}`);
     expect(owed.length, "a planned run owes a reset").toBeGreaterThan(0);
     expect(voided.length, "a planned run leaves the reset void").toBeGreaterThan(0);
     // only the random script can make the lane champion beat the winners' champion in a pair where the favourite always wins
@@ -401,8 +437,11 @@ describe("W6 field sweep: the measured plan (pure)", () => {
     expect(favouriteWins, "random is neither always the favourite nor never").toBeLessThan(160);
     expect(verdicts(5, "m"), "a seed changes the verdicts").not.toEqual(verdicts(6, "m"));
     expect(pairs.some(([a, b]) => decideOf({ script: "random", seed: 5 })(a, b, "gf") !== decideOf({ script: "random", seed: 5 })(a, b, "reset")), "the reset can differ from the grand final").toBe(true);
-    expect(drawOf({ n: 12, draw: "top4", seed: 21 }).slots).not.toEqual(drawOf({ n: 12, draw: "top4", seed: 22 }).slots);
-    expect(drawOf({ n: 12, draw: "seeded", seed: 21 }).slots, "a fully seeded field ignores the shuffle seed").toEqual(drawOf({ n: 12, draw: "seeded", seed: 22 }).slots);
+    expect(drawOf({ n: 12, draw: "top4" }, 21).slots, "a drawn field's slots follow the draw seed").not.toEqual(drawOf({ n: 12, draw: "top4" }, 22).slots);
+    expect(drawOf({ n: 12, draw: "top4" }, 21).slots, "...and the same seed gives the same slots").toEqual(drawOf({ n: 12, draw: "top4" }, 21).slots);
+    expect(drawOf({ n: 12, draw: "seeded" }, 21).slots, "a fully seeded field ignores the draw seed").toEqual(drawOf({ n: 12, draw: "seeded" }, 22).slots);
+    expect(drawOf({ n: 4, draw: "top4" }).slots, "four or fewer: nobody is unseeded, no seed is asked for").toEqual(drawOf({ n: 4, draw: "seeded" }).slots);
+    expect(() => drawOf({ n: 12, draw: "top4" }), "a drawn field asked for with no stored seed is refused, never given a stand-in").toThrow(/stored seed/);
   });
 });
 
@@ -524,7 +563,8 @@ describe("W6 field sweep: every size, both settings, scripts, fields and sports 
     const elapsed = Date.now() - ledger.startedAt;
     // every sum is over the plan and the named differential's own runs, from the reference's expectations: never a typed literal
     const ran: readonly Cell[] = [...PLAN, ...ledger.named];
-    const exps = ran.map((c) => expectationOf(c));
+    const exps = ledger.expectations;
+    expect(exps.length, "one reference expectation per run, taken as the run was judged").toBe(ran.length);
     const wantLb = exps.reduce((s, e) => s + e.lbMatches.length, 0);
     const wantPairs = exps.reduce((s, e) => s + e.frame / 2 + e.wbMatches.size + e.lbMatches.length + 1, 0);
     console.info(
@@ -542,6 +582,13 @@ describe("W6 field sweep: every size, both settings, scripts, fields and sports 
     expect(ledger.sports.size).toBe(SPORTS.length);
     expect(ledger.pairs.size, "pairs covered").toBeGreaterThan(0);
     expect(ledger.pairs, "pairs covered = pairs that exist").toEqual(pairsThatExist());
+    // RB6-D2: the second field is a real draw, in every sport, and the sweep can tell it from sign-up order
+    expect(ledger.drawnRuns, "runs that drew unseeded entrants").toBeGreaterThan(0);
+    expect(ledger.undrawnRuns, "runs with nobody unseeded").toBeGreaterThan(0);
+    expect(ledger.drawnRuns + ledger.undrawnRuns, "every run is one or the other").toBe(ledger.runs);
+    expect(ledger.drawnSports, "every sport of the registry ran a DRAWN field").toEqual(new Set(SPORTS));
+    expect(ledger.drawnBig, "drawn runs with four or more unseeded entrants").toBeGreaterThan(0);
+    expect(ledger.drawMovedBig, "most of them are told apart from sign-up order by the reference's own draw").toBeGreaterThanOrEqual(Math.ceil(ledger.drawnBig / 2));
     expect(ledger.lbEmptyRuns, "every run at n > 2 checked a losers'-bracket match (n=2 has none, named)").toEqual([]);
     expect(ledger.lbChecked, "LB matches checked").toBeGreaterThan(0);
     expect(ledger.lbChecked, "LB matches checked = the reference's count over every run").toBe(wantLb);
