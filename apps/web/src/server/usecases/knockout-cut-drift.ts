@@ -21,6 +21,8 @@ import "server-only";
 // the same four, nobody is named, the Swiss reading.
 import type postgres from "postgres";
 import { type ProgressionSpec } from "@seazn/engine/competition";
+import type { StageKind } from "@seazn/engine/core";
+import { GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, resetRowFormOrNull } from "@/lib/reset-row";
 import { resolveStoredProgression } from "./stored-progression";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { withTenant } from "@/lib/db";
@@ -37,13 +39,14 @@ export type { KnockoutCutDrift };
 
 type Tx = postgres.TransactionSql;
 
-// X-DE-13: `bracketWinnerLoser` reads a forfeit by the stage's kind, and every call below passes "knockout". The DESK WARNING
-// (`getKnockoutCutDrift`) is knockout-only (a double elimination's cut gets no drift warning - a follow-up named in W6 app B Task 3),
-// but `provenBy` / `slateStands` are NOT: `seed-stale.ts` `correctBracketDependent` asks them about any bracket source, a double
-// elimination included. The literal is value-neutral there: this module reads only the row's `winner` and `loser`, and the kind
-// changes one field of `bracketWinnerLoser`'s answer, `walkedOver` (a forfeit loser's `loser` is named whether it dropped or is out;
-// double-walkover-seating.test.ts "every bracket kind x every forfeit reason" pins winner and loser in every cell), so a double
-// elimination source is proven by the same winners and losers it would be under its own kind.
+// A KNOCKOUT's UNDECIDED reading is arithmetic on its rounds (a cut at a whole round is that round's seats), which a double elimination
+// does not have: its lanes number their rounds separately and a loser drops instead of leaving. `seed-stale.ts` `correctBracketDependent`
+// asks `provenBy` / `slateStands` about any bracket source, so a double elimination has its own reading (`provenByDoubleElim`, W6 app PR B
+// Task 16 A1): places 1 and 2 are the two FINALISTS, the champion is told by the stored reset row. The DESK WARNING (`getKnockoutCutDrift`)
+// is knockout-only (a double elimination's cut gets no drift warning - a follow-up named in W6 app B Task 3).
+// X-DE-13: `bracketWinnerLoser` reads a forfeit by the stage's kind, and the knockout reading below passes "knockout". The literal is
+// value-neutral there: this module reads only the row's `winner` and `loser`, and the kind changes one field of `bracketWinnerLoser`'s
+// answer, `walkedOver` (double-walkover-seating.test.ts "every bracket kind x every forfeit reason" pins winner and loser in every cell).
 
 /** A `timing: "setup"` stage drawing from a knockout: what these reads need of it. */
 export interface BracketDependent {
@@ -91,6 +94,49 @@ interface BracketLine {
   outcome: unknown;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
+  /** A double elimination tells its grand final (`gf`) and reset (`gf-reset`) by key. */
+  ext_key: string | null;
+  /** The reset's stored form is read from the row alone (lib/reset-row.ts): status, outcome and seats. */
+  status: string;
+}
+
+/** A DOUBLE ELIMINATION's reading of `provenBy` (W6 app PR B Task 16 A1). Not the knockout's arithmetic: its places 1 and 2 are the
+ *  two FINALISTS - the winners' champion and the losers' champion, whoever wins the grand final - so they are proven once the grand
+ *  final holds them. Its champion is proven only when the title is settled, told by the reset row's STORED form (ruling 298, never by
+ *  GF1's winner or which seat is home): no reset at all (a "Single match" stage) or one GF1 did not earn (`not_owed`) - GF1's winner;
+ *  one that was played - its winner; one still owed or not yet knowable - nobody (the reset can still change the champion). Any other
+ *  take, or a reset row whose shape is none of the four forms, cannot be told (null: the slate stands until the stage is decided again).
+ *  `cutLines` are the lines whose seats a departure leaves vacant (provenCut reads them). */
+function provenByDoubleElim(
+  lines: readonly BracketLine[],
+  take: readonly { kind: string; from?: unknown; to?: unknown }[],
+): { proven: Set<string>; cutLines: BracketLine[] } | null {
+  const proven = new Set<string>();
+  const cutLines: BracketLine[] = [];
+  const gf = lines.find((l) => l.ext_key === GRAND_FINAL_EXT_KEY);
+  const reset = lines.find((l) => l.ext_key === RESET_EXT_KEY);
+  if (gf === undefined) return null;
+  const add = (id: string | null | undefined) => {
+    if (id !== null && id !== undefined) proven.add(id);
+  };
+  for (const t of take) {
+    if (t.kind !== "rankRange" || t.from !== 1 || (t.to !== 1 && t.to !== 2)) return null;
+    cutLines.push(gf);
+    if (t.to === 2) {
+      add(gf.home_entrant_id);
+      add(gf.away_entrant_id);
+      continue;
+    }
+    const form = reset === undefined ? "not_owed" : resetRowFormOrNull(reset);
+    if (form === null) return null;
+    if (form === "not_owed") {
+      add(bracketWinnerLoser(gf.outcome, gf.home_entrant_id, gf.away_entrant_id, "double_elim").winner);
+    } else if (form === "played" && reset !== undefined) {
+      cutLines.push(reset);
+      add(bracketWinnerLoser(reset.outcome, reset.home_entrant_id, reset.away_entrant_id, "double_elim").winner);
+    }
+  }
+  return { proven, cutLines };
 }
 
 /** Who `take` is proven to name while the source is undecided, with the lines of its rank cuts' round (where a lucky loser's
@@ -98,7 +144,10 @@ interface BracketLine {
 export function provenBy(
   lines: readonly BracketLine[],
   take: readonly { kind: string; from?: unknown; to?: unknown; round?: unknown }[],
+  /** Required: a caller that omits it would read a double elimination as a knockout (the defect this parameter closes). */
+  stageKind: StageKind,
 ): { proven: Set<string>; cutLines: BracketLine[] } | null {
+  if (stageKind === "double_elim") return provenByDoubleElim(lines, take);
   const proven = new Set<string>();
   const cutLines: BracketLine[] = [];
   const add = (id: string | null | undefined) => {
@@ -143,9 +192,10 @@ async function provenCut(tx: Tx, dependent: BracketDependent, sourceStageId: str
     if (source.id === sourceStageId) takes.push(...s.take);
   }
   const lines = await tx<BracketLine[]>`
-    select round_no, coalesce(is_final, false) as is_final, coalesce(third_place, false) as third_place, outcome, home_entrant_id, away_entrant_id
+    select round_no, coalesce(is_final, false) as is_final, coalesce(third_place, false) as third_place, outcome, home_entrant_id, away_entrant_id, ext_key, status
       from fixtures where stage_id = ${sourceStageId}`;
-  const read = provenBy(lines, takes);
+  const [source] = await tx<{ kind: StageKind }[]>`select kind from stages where id = ${sourceStageId}`;
+  const read = provenBy(lines, takes, source!.kind);
   if (read === null) return null;
   const { proven, cutLines } = read;
   // A lucky loser on a slate holds a place no seat in the cut's round proves. Her own defeat does, while it stands, and only
