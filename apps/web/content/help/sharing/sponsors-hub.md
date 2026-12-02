@@ -26,7 +26,7 @@ A package with **Includes On stream** puts its sponsor on the stream when its de
 
 ### Preview the overlay
 
-A match's stream panel has an **OBS overlay** tab, and on it an **Overlay preview** card: the score graphics as the overlay page draws them, in the design of that match's sport (**Design follows the sport**). Six buttons switch the picture: **Live**, **Break**, **Starting soon**, **Reconnecting**, **Result** and **Stream ended**. **Break** shows your sponsors, and **Sponsors shown at breaks come from Sponsors.** With none ticked on stream it reads **No sponsor at breaks — add one in Sponsors.** On the Streaming page, **Score on stream** shows the same card on a sample match with sample sponsors. The preview changes nothing and sends nothing.
+A match's stream panel has an **OBS overlay** tab, and on it an **Overlay preview** card: the score graphics as the overlay page draws them, in the design of that match's sport (**Design follows the sport**). Six buttons switch the picture: **Live**, **Break**, **Starting soon**, **Reconnecting**, **Result** and **Stream ended**. **Stream ended** previews what an abandoned match shows; a match with a result shows the **Result** card. **Break** shows your sponsors, and **Sponsors shown at breaks come from Sponsors.** With none ticked on stream it reads **No sponsor at breaks — add one in Sponsors.** On the Streaming page, **Score on stream** shows the same card on a sample match with sample sponsors. The preview changes nothing and sends nothing.
 
 ## Overview
 
