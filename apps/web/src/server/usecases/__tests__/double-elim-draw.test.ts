@@ -72,7 +72,8 @@ async function activeOrder(divisionId: string): Promise<Active[]> {
  *  registration order" without inventing an id. */
 async function rig(opts: {
   seeds: (number | null)[];
-  premise?: (stageId: string, active: Active[]) => boolean;
+  /** `ids` is the created entrants in creation order, for a test whose field changes before Start (the premise judges the FINAL field). */
+  premise?: (stageId: string, active: Active[], ids: string[]) => boolean;
 }): Promise<Rig> {
   const { auth } = await seedOrg("pro");
   const suffix = randomUUID().slice(0, 8);
@@ -90,7 +91,7 @@ async function rig(opts: {
   let stageId: string | undefined;
   for (let tries = 0; tries < 40; tries++) {
     const [stage] = await createStages(auth, division.id, { seq: 1, kind: "double_elim", name: "DE", config: { bracketReset: false }, progression: null });
-    if (opts.premise === undefined || opts.premise(stage!.id, active)) {
+    if (opts.premise === undefined || opts.premise(stage!.id, active, created.map((e) => e.id))) {
       stageId = stage!.id;
       break;
     }
@@ -295,11 +296,16 @@ describe("RB6-P4 Rebuild reuses the stored draw seed (RB4-D5)", () => {
 
 describe("a field that changes before Start is drawn again with the same seed over the NEW field", () => {
   dbIt("4 -> 5: the frame grows, the stage is drawn again: round 1 is the reference's draw over five, the seed unchanged", async () => {
-    const r = await rig({ seeds: [null, null, null, null] });
+    // The premise judges the field the stage is finally drawn over: the four plus the fifth, who registers last (a later created_at).
+    const r = await rig({ seeds: [null, null, null, null], premise: (id, active) => drawDiffersFromRegistration(id, [...active, { id: "late-fifth", seed: null }]) });
     await generateStageFixtures(r.auth, r.stageId);
     const seedBefore = await readStageDrawSeed(sql as never, r.stageId);
     expect(seedBefore, "four unseeded were drawn").toBe(swissDrawSeed(r.stageId));
     await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "P5", seed: null, members: [] }]);
+    // the rig predicted the final field (a fifth who registers last): the premise is asserted on the REAL one, so a wrong prediction fails here
+    const finalField = await activeOrder(r.divisionId);
+    expect(finalField.length, "premise: five entrants").toBe(5);
+    expect(drawDiffersFromRegistration(r.stageId, finalField), "premise: over the five, the draw differs from registration order").toBe(true);
     await generateStageFixtures(r.auth, r.stageId);
     expect(await readStageDrawSeed(sql as never, r.stageId), "the same seed over the new field").toBe(seedBefore);
     const judged = await expectRound1IsTheDraw(r, "four then five");
@@ -308,7 +314,11 @@ describe("a field that changes before Start is drawn again with the same seed ov
   }, 240_000);
 
   dbIt("8 -> 5: three withdraw before Start and the stage is drawn again over the five who remain, the seed unchanged", async () => {
-    const r = await rig({ seeds: [null, null, null, null, null, null, null, null] });
+    // The premise judges the field the stage is finally drawn over: the eight minus the three who leave (the last three created).
+    const r = await rig({
+      seeds: [null, null, null, null, null, null, null, null],
+      premise: (id, active, ids) => drawDiffersFromRegistration(id, active.filter((e) => !ids.slice(5).includes(e.id))),
+    });
     await generateStageFixtures(r.auth, r.stageId);
     const seedBefore = await readStageDrawSeed(sql as never, r.stageId);
     expect(seedBefore).toBe(swissDrawSeed(r.stageId));
@@ -321,11 +331,53 @@ describe("a field that changes before Start is drawn again with the same seed ov
     const seated = (await storedRound1(r.stageId)).seats;
     const everyone = [...seated.values()].join("|");
     for (const id of leavers) expect(everyone.includes(id), `the withdrawn ${id} holds no round-1 seat`).toBe(false);
-    expect((await activeOrder(r.divisionId)).length, "premise: five remain").toBe(5);
+    const finalField = await activeOrder(r.divisionId);
+    expect(finalField.length, "premise: five remain").toBe(5);
+    expect(drawDiffersFromRegistration(r.stageId, finalField), "premise: over the five who remain, the draw differs from registration order").toBe(true);
     // a Rebuild over the five is the same bracket again (RB6-P4 after a field change)
     const before = await allSeats(r.stageId);
     await rebuildStageFixtures(r.auth, r.stageId);
     expect(await allSeats(r.stageId), "Rebuild over the changed field reuses the seed").toEqual(before);
+  }, 240_000);
+});
+
+// Review m3 (RB6-P4 / RB4-D5 as it really behaves): Rebuild keeps the SEED, not the pairings. A newcomer inside the frame is placed in place into a bye
+// (reconcile, no redraw); a Rebuild after it draws again over the NEW field with the same seed. So the promise is "same seed, same draw for the same
+// field" - never "same pairings" once the field moved. The same case as the knockout's, `knockout-draw.test.ts`.
+describe("Rebuild after an in-frame late add draws the new field again with the same seed", () => {
+  dbIt("six drawn, a seventh added inside the frame and placed in place, then Rebuild: the seed is unchanged and round 1 is the reference's draw over seven", async () => {
+    // a round-1 line holds two entrant ids joined by "|" (`pairOf`); a bye line holds one
+    const realPairs = (seats: Iterable<string>) => new Set([...seats].filter((v) => v.includes("|")));
+    // premise (selected here, asserted on the real field below): over the six the reference draws real pairs the draw over seven does not hold, so a
+    // Rebuild that merely kept the in-place layout would fail. The seventh registers last, hence the placeholder at the end of the field.
+    const r = await rig({
+      seeds: UNSEEDED_6,
+      premise: (stageId, active) => {
+        const six = realPairs(refRound1(refDraw(active, swissDrawSeed(stageId)).slots).values());
+        const seven = realPairs(refRound1(refDraw([...active, { id: "late-seventh", seed: null }], swissDrawSeed(stageId)).slots).values());
+        return [...six].some((pair) => !seven.has(pair));
+      },
+    });
+    await generateStageFixtures(r.auth, r.stageId);
+    const seed = await readStageDrawSeed(sql as never, r.stageId);
+    expect(seed, "premise: the six were drawn with the stage's own seed").toBe(swissDrawSeed(r.stageId));
+    const sixPairs = realPairs((await storedRound1(r.stageId)).seats.values());
+    expect(sixPairs.size, "anti-vacuity: six unseeded in a frame of eight hold two real round-1 lines").toBe(2);
+
+    const [late] = await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "P7", seed: null, members: [] }]);
+    await generateStageFixtures(r.auth, r.stageId);
+    const inPlace = (await storedRound1(r.stageId)).seats;
+    const inPlacePairs = realPairs(inPlace.values());
+    expect([...sixPairs].every((pair) => inPlacePairs.has(pair)), "the newcomer was placed in place: every earlier real pair still stands").toBe(true);
+    expect([...inPlace.values()].some((v) => v.split("|").includes(late!.id)), "the newcomer holds a round-1 seat").toBe(true);
+    expect(inPlacePairs.size, "three real lines now: the newcomer took a bye").toBe(3);
+
+    await rebuildStageFixtures(r.auth, r.stageId);
+    expect((await activeOrder(r.divisionId)).length, "premise: seven entrants").toBe(7);
+    const judged = await expectRound1IsTheDraw(r, "Rebuild over seven");
+    expect(judged.seed, "the seed is unchanged").toBe(seed);
+    expect(judged.lines, "a frame of eight: four round-1 lines").toBe(4);
+    expect((await storedRound1(r.stageId)).seats, "premise held: the pairings are NOT the in-place layout").not.toEqual(inPlace);
   }, 240_000);
 });
 

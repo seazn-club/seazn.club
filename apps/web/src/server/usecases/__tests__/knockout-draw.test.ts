@@ -284,6 +284,52 @@ describe.skipIf(!HAS_DB)("X-SD-7 / X-SD-8 the draw is stored and replays", () =>
     expect(await readStageDrawSeed(sql as never, r.stageId), "the Rebuild's own row records the same seed").toBe(swissDrawSeed(r.stageId));
   });
 
+  // Review m3 (RB4-D5 as it really behaves): the SEED is what Rebuild keeps. A newcomer inside the frame is placed in place into a bye with no redraw
+  // (reconcile); a Rebuild after it draws again over the NEW field with the same seed, and a different field is a different bracket. So the promise
+  // is "same seed, same draw for the same field" - never "same pairings" once the field moved. Expected values: the engine's bracket over the
+  // swiss-draw order of the field as it stands, the seed being the stage's own.
+  it("X-SD-8 Rebuild after an in-frame late add draws the new field again with the SAME seed: the pairings are the draw over seven, not the in-place layout", async () => {
+    // a round-1 line is "home|away" with "-" for an empty side (a bye): a real pair has two entrant ids (ids hold hyphens themselves)
+    const realPairs = (seats: Iterable<string>) =>
+      new Set([...seats].map((v) => v.split("|")).filter((sides) => sides.length === 2 && !sides.includes("-")).map((sides) => sorted(sides).join("|")));
+    const seedless = (): number | null => null;
+    // premise (selected, then asserted on the real field below): over the six the draw holds real pairs that the draw over seven does not, so a
+    // Rebuild that merely kept the in-place layout would fail. The seventh registers last, hence the placeholder at the end of the field.
+    const r = await rig({
+      seeds: UNSEEDED_6,
+      premise: (stageId, active) => {
+        const six = engineSeats(drawn(stageId, active), seedless).seats;
+        const seven = engineSeats(drawn(stageId, [...active, { id: "late-seventh", seed: null }]), seedless).seats;
+        const kept = realPairs(seven.values());
+        return [...realPairs(six.values())].some((pair) => !kept.has(pair));
+      },
+    });
+    await generateStageFixtures(r.auth, r.stageId);
+    const seed = await readStageDrawSeed(sql as never, r.stageId);
+    expect(seed, "premise: the six were drawn with the stage's own seed").toBe(swissDrawSeed(r.stageId));
+    const sixLayout = (await storedSeats(r.stageId)).seats;
+    const sixPairs = realPairs(sixLayout.values());
+    expect(sixPairs.size, "anti-vacuity: six unseeded in a frame of eight hold two real round-1 lines").toBe(2);
+
+    const [late] = await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "P7", seed: null, members: [] }]);
+    await generateStageFixtures(r.auth, r.stageId);
+    const inPlace = (await storedSeats(r.stageId)).seats;
+    const inPlacePairs = realPairs(inPlace.values());
+    expect([...sixPairs].every((pair) => inPlacePairs.has(pair)), "the newcomer was placed in place: every earlier real pair still stands").toBe(true);
+    expect([...inPlace.values()].some((v) => v.split("|").includes(late!.id)), "the newcomer holds a round-1 seat").toBe(true);
+    expect(inPlacePairs.size, "three real lines now: the newcomer took a bye").toBe(3);
+
+    await rebuildStageFixtures(r.auth, r.stageId);
+    const active = await activeOrder(r.divisionId);
+    expect(active.length, "premise: seven entrants").toBe(7);
+    const want = engineSeats(drawn(r.stageId, active), seedless);
+    const got = await storedSeats(r.stageId);
+    expect(got.seats, "the Rebuild is the draw over the SEVEN with the stage's seed").toEqual(want.seats);
+    expect(sorted(got.byes), "and the byes go where that draw puts them").toEqual(sorted(want.byes));
+    expect(await readStageDrawSeed(sql as never, r.stageId), "the seed is unchanged").toBe(seed);
+    expect(got.seats, "premise held: the pairings are NOT the in-place layout").not.toEqual(inPlace);
+  }, 240_000);
+
   it("a wholly seeded field is not drawn: the fold over the seeds, and no draw_seed recorded", async () => {
     const r = await rig({ seeds: [1, 2, 3, 4, 5, 6] });
     const active = await activeOrder(r.divisionId);
