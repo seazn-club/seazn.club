@@ -244,11 +244,11 @@ function checkRegressionVariants(regressions: readonly RegressionCase[]): void {
 interface Job extends SliceCell { seed: number; path?: string; replayPath?: string; runs: number; maxCommands: number; fences: boolean; replay: RegressionCase | null }
 
 /** W6 app PR B, Task 14 fix round 1 (I-1): a double-elimination cell runs the double-elimination command set, weights and checks (modelCommands'
- *  `doubleElim`, runCell's and newModelState's). A committed regression's REPLAY does not: its path and replayPath index the arbitraries it was found
- *  under (the default ten, uniform weights), and the flag changes both, so the three committed double_elim cases would walk a different sequence. A
- *  regression found under the flag needs the flag recorded with it (Task 16, with its first case). */
-export function doubleElimFor(job: Pick<Job, "row" | "replay">): boolean {
-  return job.row === "double_elim" && job.replay === null;
+ *  `doubleElim`, runCell's and newModelState's). A committed regression's REPLAY runs under it only when the case says it was FOUND under it
+ *  (`doubleElim: true`, Task 16 A1; the stub of a flagged finding records it): its path and replayPath index the arbitraries it was found under, and the
+ *  flag changes both, so the three committed double_elim cases, found under the default ten and uniform weights, still replay without it. */
+export function doubleElimFor(job: Pick<Job, "row"> & { replay: Pick<RegressionCase, "doubleElim"> | null }): boolean {
+  return job.row === "double_elim" && (job.replay === null || job.replay.doubleElim === true);
 }
 
 export type Verdict = "ok" | "vacuous" | "known-failure" | "new-failure" | "not-reproduced" | "aborted";
@@ -327,7 +327,8 @@ function printStub(c: ModelCell, runId: string): void {
   if (f.known !== null) return;
   const matchRequired = (MATCH_REQUIRED_CHECKS as readonly string[]).includes(f.check);
   // maxCommands and fencesOn: how this run found it (W1b carry b), from the cell's own settings.
-  say(`regression stub for tools/matrix/catalogue/regressions.json (name it, date it, link its issue):\n${JSON.stringify({ id: "MB-NNN", title: "", issue: null, cell: c.cell, variant: c.variant, check: f.check, seed: f.seed, path: f.path, replayPath: f.replayPath, maxCommands: c.maxCommands, fencesOn: c.fences, fence: null, match: matchRequired ? "" : null, status: "open", found: "YYYY-MM-DD", runId }, null, 2)}`);
+  // doubleElim: a cell that ran under the double-elimination flag reports its reach (`c.doubleElim`), and its path indexes THOSE arbitraries - the case records it, or its replay walks another sequence.
+  say(`regression stub for tools/matrix/catalogue/regressions.json (name it, date it, link its issue):\n${JSON.stringify({ id: "MB-NNN", title: "", issue: null, cell: c.cell, variant: c.variant, check: f.check, seed: f.seed, path: f.path, replayPath: f.replayPath, maxCommands: c.maxCommands, fencesOn: c.fences, fence: null, ...(c.doubleElim !== undefined ? { doubleElim: true } : {}), match: matchRequired ? "" : null, status: "open", found: "YYYY-MM-DD", runId }, null, 2)}`);
   if (matchRequired) {
     // Final batch FB-3: a match reads the product's own words alone, so the
     // owed line quotes those — never RefusedCall's request line around them.

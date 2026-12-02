@@ -1206,4 +1206,51 @@ describe("model.ts - a double-elimination cell runs the double-elimination model
     expect(await runModel(deps({ driverFor: () => new ModelFakeDriver({ fedTable: true, rosterLock: "unnamed" }) }), ["--run-id", "mnd", "--report-dir", reportDir(), ...ONE])).toBe(0);
     expect(io.out()).not.toContain("double elimination over ");
   }, 120_000);
+
+  // Task 16 A1 (item 3): the other half of the line above. A failure FOUND under the flag has a path indexing the double-elimination arbitraries, so the stub
+  // that records it records the flag, and its replay runs under it. Driven through the real producer (a flagged exploring run's printed stub) and the real
+  // consumer (that stub, completed as a person would, replayed with --regressions), never a hand-built case on either side.
+  describe("a failure found under the flag is stubbed with it and replayed under it", () => {
+    const FAULT = { seatsVoidReset: true } as const;
+    const stubFrom = (printed: string): Record<string, unknown> => {
+      const stub = stubOf(printed);
+      expect(stub.check, "premise: the printed stub names a failure").toBeTypeOf("string");
+      return stub;
+    };
+    const complete = (stub: Record<string, unknown>): RegressionCase => {
+      const [done] = parseRegressions({ schemaVersion: 1, regressions: [{ ...stub, id: "MB-901", title: "the reset is left seated after the winners' champion wins GF1", found: "2026-12-02" }] });
+      if (done === undefined) throw new Error("unreachable");
+      return done;
+    };
+
+    it("the stub of a double_elim failure carries `doubleElim: true`; a stub of any other cell does not", async () => {
+      const io = capture();
+      const dir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(FAULT) }), ["--run-id", "mds", "--report-dir", dir, "--cell", DE_CELL, "--runs", "400"])).toBe(1);
+      const stub = stubFrom(io.out());
+      expect(stub.cell).toBe(DE_CELL);
+      expect(stub.doubleElim, "the finding was made under the flag, so the stub says so").toBe(true);
+      // the positive pair on another row: the stub of a league failure names no flag (its shape is what it was)
+      const other = capture();
+      expect(await runModel(deps({ fault879: true }), ["--run-id", "mls", "--report-dir", reportDir(), ...ONE])).toBe(1);
+      const league = stubFrom(other.out());
+      expect(league.cell).toBe(CELL);
+      expect("doubleElim" in league, "a non-double-elimination stub carries no flag").toBe(false);
+    }, 240_000);
+
+    it("the stub, completed and replayed with --regressions, runs under the flag and reproduces the failure it was found as", async () => {
+      const first = capture();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(FAULT) }), ["--run-id", "mdf", "--report-dir", reportDir(), "--cell", DE_CELL, "--runs", "400"])).toBe(1);
+      const reg = complete(stubFrom(first.out()));
+      expect(reg.doubleElim, "the completed case keeps the flag (the schema carries it)").toBe(true);
+      expect(doubleElimFor({ row: "double_elim", replay: reg }), "a replay of a flagged case takes the flag").toBe(true);
+      vi.restoreAllMocks();
+      capture();
+      const dir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(FAULT), regs: [reg] }), ["--run-id", "mdr", "--report-dir", dir, "--cell", DE_CELL, "--regressions"])).toBe(0);
+      const [c] = reportOf(dir, "mdr") as unknown as { replayOf: string; verdict: string; doubleElim?: { runs: number } }[];
+      expect([c?.replayOf, c?.verdict], "the replay reproduced the committed case").toEqual(["MB-901", "known-failure"]);
+      expect(c?.doubleElim, "and ran under the flag: the report carries the double-elimination counts").toBeDefined();
+    }, 240_000);
+  });
 });

@@ -288,6 +288,11 @@ const RegressionSchema = z.strictObject({
    *  check and match name it alone. Two open cases that share all three must each carry a distinct one
    *  (parseRegressions), or a failure would be named by whichever the file lists first. */
   trigger: z.enum(ROSTER_TRIGGERS).optional(),
+  /** The case was FOUND under the double-elimination model (model.ts `doubleElimFor`: the double-elimination commands, weights and checks). Its `path` and
+   *  `replayPath` index THOSE arbitraries, so its replay runs under them too: without this a replay walks the default ten commands and a different
+   *  sequence. Absent on every case found under the default set (the committed ones, and every other row); true only on a double_elim case, whose stub
+   *  records it (W6 app PR B, Task 16 A1). */
+  doubleElim: z.literal(true).optional(),
   /** The programme wave that owns closing the case (W6 app PR A, T6-f). Optional: the cases the first waves found carry none
    *  (MB-002, MB-003 and MB-008 are open with no wave today), and a wave sets it when it takes the case on. */
   wave: z.string().regex(/^W\d+$/).optional(),
