@@ -286,15 +286,17 @@ export default async function FixturePage({ params }: Props) {
   const tiered = await hasFeature(org.id, "sponsors.tiers", competition.id);
   const sponsors = await resolveSponsors(org.id, competition.id, { tiered });
 
+  // W6 app PR B Task 16 fix wave A2 (T72 / I1b): a crawler reads the word for a reset nobody owes yet, and no team - its two sides are slot labels, not teams (`header.ifNeeded`).
   const jsonLd = sportsEventJsonLd({
-    name: t(ui, "fixture.meta.jsonLdName", { home, away, division: division.name, competition: competition.name }),
+    name: ifNeededWord !== null
+      ? t(ui, "fixture.meta.jsonLdNameIfNeeded", { division: division.name, competition: competition.name })
+      : t(ui, "fixture.meta.jsonLdName", { home, away, division: division.name, competition: competition.name }),
     ...(fixture.scheduled_at ? { startDate: fixture.scheduled_at } : {}),
     // P9 cutover: venue_name is DERIVED (fixtures.venue_id via data.ts's
     // withCourtVenueNames) — venue is frozen, no writer touches it any more.
     ...(fixture.venue_name ? { location: fixture.venue_name } : {}),
     url: `https://seazn.club${basePath}/fixtures/${fixture.id}`,
-    homeTeam: home,
-    awayTeam: away,
+    ...(ifNeededWord === null ? { homeTeam: home, awayTeam: away } : {}),
     eventStatus:
       fixture.status === "cancelled"
         ? "EventCancelled"

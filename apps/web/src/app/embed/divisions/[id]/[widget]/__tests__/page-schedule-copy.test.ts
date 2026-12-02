@@ -371,3 +371,33 @@ describe("embed schedule widget — a round robin's bye reads 'Sits out' under i
     expect(linesOf((await scheduleOf("en", league(null), fixtures)).html)).toEqual([]);
   });
 });
+
+// W6 app PR B, Task 16 fix wave A2 (T72 / I1b, surface 2): the embed schedule widget paints the same row as the division page's Schedule tab, so a grand-final reset nobody owes yet
+// reads the org's word there too - from the SAME copy list (`publicScheduleCopy`), in the org's locale - and not "Winner of ... / Loser of ...". Owed, it is an ordinary row again.
+describe("embed schedule widget - a grand-final reset nobody owes yet reads 'If needed' (I1b)", () => {
+  const resetRow = (over: Partial<PublicFixture> = {}) =>
+    F({
+      id: "gfr", round_no: 10, ext_key: "gf-reset", home_slot_label: winnerOf(9, 1), away_slot_label: winnerOf(9, 1), ...over,
+    } as Partial<PublicFixture>);
+
+  it("the word in each of the four locales is the public dictionary's own, shown once for the reset's row; the slot labels are gone", async () => {
+    const words = new Set<string>();
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const word = t(await getDictionary(locale, "public"), "matchCentre.status.ifNeeded");
+      const { props, html } = await scheduleOf(locale, "double_elim", [resetRow()]);
+      expect(props.copy, `${locale}: the copy list carries the word`).toMatchObject({ ifNeeded: word });
+      expect(count(html, word), `${locale}: shown once`).toBe(1);
+      if (locale === "en") expect(html, "en: no slot label").not.toMatch(/Winner of/);
+      words.add(word);
+    }
+    expect(words.size, "four locales, four words").toBe(4);
+  });
+
+  it("the pair: owed (both finalists seated) is named by its entrants and carries no word", async () => {
+    const word = t(await getDictionary("en", "public"), "matchCentre.status.ifNeeded");
+    const { html } = await scheduleOf("en", "double_elim", [resetRow({ home_entrant_id: "e1", away_entrant_id: "e2" })]);
+    expect(shows(html, "Side 1")).toBe(true);
+    expect(shows(html, "Side 2")).toBe(true);
+    expect(shows(html, word), "no word once owed").toBe(false);
+  });
+});

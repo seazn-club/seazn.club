@@ -4978,6 +4978,7 @@
   "fixture.meta.titleDecided": "{home} contre {away} — {division} ({result})",
   "fixture.meta.description": "{home} contre {away} à {competition}",
   "fixture.meta.jsonLdName": "{home} contre {away} — {division}, {competition}",
+  "fixture.meta.jsonLdNameIfNeeded": "Si nécessaire — {division}, {competition}",
   "marks.tiles.aria": "Notez cet officiel de 1 à 5",
   "marks.tiles.set": "Noter {mark} sur 5",
   "marks.failed": "Impossible d'enregistrer la note. Réessayez.",

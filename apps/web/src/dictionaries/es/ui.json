@@ -4925,6 +4925,7 @@
   "fixture.meta.titleDecided": "{home} vs {away} — {division} ({result})",
   "fixture.meta.description": "{home} vs {away} en {competition}",
   "fixture.meta.jsonLdName": "{home} vs {away} — {division}, {competition}",
+  "fixture.meta.jsonLdNameIfNeeded": "Si hace falta — {division}, {competition}",
   "disc.tab": "Disciplina",
   "disc.tab.pending.one": "{count} sanción espera tu revisión",
   "disc.tab.pending.other": "{count} sanciones esperan tu revisión",

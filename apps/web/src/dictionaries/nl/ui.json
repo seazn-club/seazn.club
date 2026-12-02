@@ -4925,6 +4925,7 @@
   "fixture.meta.titleDecided": "{home} tegen {away} — {division} ({result})",
   "fixture.meta.description": "{home} tegen {away} bij {competition}",
   "fixture.meta.jsonLdName": "{home} tegen {away} — {division}, {competition}",
+  "fixture.meta.jsonLdNameIfNeeded": "Indien nodig — {division}, {competition}",
   "disc.tab": "Discipline",
   "disc.tab.pending.one": "{count} schorsing wacht op je beoordeling",
   "disc.tab.pending.other": "{count} schorsingen wachten op je beoordeling",

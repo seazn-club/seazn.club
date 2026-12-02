@@ -74,6 +74,9 @@ function findElement(node: unknown, type: unknown): ReactElement<Record<string, 
   return findElement((node.props as { children?: unknown }).children, type);
 }
 const textOf = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+/** The page's SportsEvent JSON-LD, parsed (what a crawler reads). */
+const jsonLdOf = (html: string): { name: string; homeTeam?: { name: string }; awayTeam?: { name: string } } =>
+  JSON.parse((/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}").replace(/\\u003c/g, "<"));
 const h1Of = (html: string) => textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? "");
 
 describe.skipIf(!HAS_DB)("W6 T11 fix round 1 (I1) - the public match page of an 'if needed' reset", () => {
@@ -96,7 +99,14 @@ describe.skipIf(!HAS_DB)("W6 T11 fix round 1 (I1) - the public match page of an 
       expect(h1Of(html), `${locale}: h1`).toBe(word);
       expect(html, `${locale}: the court card reads the word`).toContain('data-testid="mc-if-needed"');
       expect(html, `${locale}: no 'Scheduled' chip`).not.toContain('data-testid="mc-result-chip"');
-      // What a reader sees: the markup without its <script> blocks (the SportsEvent JSON-LD for crawlers still names the two slot labels - listed in the report, not a spectator surface).
+      // W6 Task 16 fix wave A2 (T72 / I1b): the SportsEvent JSON-LD a crawler reads says the word too - by the dictionary's own template - and names no team (the two sides are slot labels).
+      const ld = jsonLdOf(html);
+      expect(ld.name, `${locale}: JSON-LD name`).toBe(t(ui, "fixture.meta.jsonLdNameIfNeeded", { division: "Open", competition: competitionName }));
+      expect(ld.name, `${locale}: the name carries the word`).toContain(word);
+      expect(ld.homeTeam, `${locale}: no home team`).toBeUndefined();
+      expect(ld.awayTeam, `${locale}: no away team`).toBeUndefined();
+      expect(JSON.stringify(ld), `${locale}: no slot label anywhere in it`).not.toMatch(/Winner of Grand final|Loser of Grand final/);
+      // What a reader sees: the markup without its <script> blocks.
       expect(textOf(html.replace(/<script[\s\S]*?<\/script>/g, "")), `${locale}: no slot label anywhere a reader looks`).not.toMatch(/Winner of Grand final|Loser of Grand final/);
       const share = findElement(tree, ShareButton);
       expect(share, `${locale}: the page mounts its ShareButton`).not.toBeNull();
@@ -117,6 +127,9 @@ describe.skipIf(!HAS_DB)("W6 T11 fix round 1 (I1) - the public match page of an 
     expect(String(meta.title)).toBe(t(ui, "fixture.meta.title", { home, away, division: "Open" }));
     const html = renderToStaticMarkup(await FixturePage({ params }));
     expect(h1Of(html)).toBe(`${home} vs ${away}`);
+    const ld = jsonLdOf(html);
+    expect(ld.name, "the pair: owed, the JSON-LD is named by its two entrants again").toBe(t(ui, "fixture.meta.jsonLdName", { home, away, division: "Open", competition: "T11 Reset Cup en" }));
+    expect([ld.homeTeam?.name, ld.awayTeam?.name], "and names both teams").toEqual([home, away]);
     expect(html).not.toContain('data-testid="mc-if-needed"');
     expect(html, "'Scheduled' is back").toContain('data-testid="mc-result-chip"');
     expect(textOf(html)).not.toContain(t(pub, "matchCentre.status.ifNeeded"));

@@ -3212,6 +3212,7 @@ export type DictionaryKey =
   | "fixture.decidedBy.tiebreakScored.rapid"
   | "fixture.meta.description"
   | "fixture.meta.jsonLdName"
+  | "fixture.meta.jsonLdNameIfNeeded"
   | "fixture.meta.title"
   | "fixture.meta.titleDecided"
   | "fixture.meta.titleIfNeeded"
