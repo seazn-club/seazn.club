@@ -22,11 +22,12 @@ import { MATCH_TAG_ON_LOAD_MS } from "./match-tag";
 import { useMomentQueue } from "../use-moment-queue";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { overlayModel, type OverlayModel, type OverlayMsg } from "@/lib/overlay-model";
-import { useOverlayClock } from "../use-overlay-clock";
+import { useOverlayClockReading } from "../use-overlay-clock";
 import { CLOCK_SPORT_KEYS, useMatchElapsed } from "../use-match-elapsed";
 import { OverlayWatermark } from "./watermark";
 import { overlayServerOffsetMs } from "@/components/public-site/overlay-server-offset";
 import { t } from "@/lib/i18n-runtime";
+import { overlayTossOf } from "@/lib/overlay-toss";
 // Per-sport overlay T1: the core knows the design TABLE, never a design. A new design is one row in `designs/index.ts`
 // and never an edit here.
 import { designFor } from "../designs";
@@ -199,7 +200,16 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // S2-5 ruling 110: a football clock reads the server's time, measured off the overlay's own polls
   // (`fetchOverlayFixture` samples each answer's `Date` header), whatever this machine's clock says. A preview polls
   // nothing itself: it reads through what this page's overlay polls have measured, or this machine's clock before any.
-  const clockLabel = useOverlayClock(data.clock, data.status, presentationNowOffsetMs, overlayServerOffsetMs);
+  // Groups 1-2 (G1): the SAME one timer, now handing out the READING too, and the label in the DESIGN's direction
+  // (`design.clock`: ice hockey counts down). The pure model keeps reading `clockLabel`, always the `up` spelling, so the
+  // legacy bug's header and the match timer's "has a clock" gate are unchanged whichever way a design counts.
+  // The sport's design: the ONE place its component, card box and sponsor slots are read (per-sport overlay T1).
+  const design = designFor(props.sportKey);
+  const {
+    reading: clockReading,
+    label: designClockLabel,
+    modelLabel: clockLabel,
+  } = useOverlayClockReading(data.clock, data.status, presentationNowOffsetMs, overlayServerOffsetMs, design.clock);
   // The match timer (owner, 2026-11-17; in the bug header since R25, T1 Step 9a): time since the match started, for a
   // sport whose scorebug has no clock of its own — one timer per picture. A clock sport never gets it, started or not
   // (`CLOCK_SPORT_KEYS`).
@@ -268,8 +278,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     const id = setTimeout(() => setTagOnLoad(false), MATCH_TAG_ON_LOAD_MS);
     return () => clearTimeout(id);
   }, []);
-  // The sport's design: the ONE place its component, card box and sponsor slots are read (per-sport overlay T1).
-  const design = designFor(props.sportKey);
   // Step 9b (G2): cards are laid out beside the design's DECLARED box. No region big enough ⇒ no card at all — a
   // card squeezed over the scorebug is the defect this replaced.
   const cardRegion = cardRegionFor(design.sceneCardSafeArea);
@@ -328,7 +336,8 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     sportKey: props.sportKey,
     recent: data.recent,
     lastClosedOver: data.lastClosedOver,
-    cricketToss: data.cricketToss,
+    // Groups 1-2 (G1, P21): the generic toss — the wire's own cricket / carrom / tennis field, whichever the sport has.
+    toss: overlayTossOf(data),
     scoringStarted: data.scoringStarted === true,
     sponsorPlan,
     momentBaseline: baselines.moment,
@@ -414,6 +423,7 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     slateMeta: props.slateMeta ?? null,
     sinceMountMs: tagOnLoad ? 0 : MATCH_TAG_ON_LOAD_MS,
     matchElapsed,
+    clock: { label: designClockLabel, reading: clockReading },
     reducedMotion,
     msg,
   });

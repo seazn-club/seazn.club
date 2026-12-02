@@ -171,7 +171,7 @@ export function faceKey(m: OverlayMoment): string {
 /** The break item a moment is, or null for a score moment, the toss and the batter card (they are not break items). */
 function breakItemOf(m: OverlayMoment): BreakItemKind | null {
   const kind = onAirKindOf(m);
-  return kind === "over-card" || kind === "innings-card" || kind === "sponsor" ? kind : null;
+  return kind === "over-card" || kind === "innings-card" || kind === "break-card" || kind === "sponsor" ? kind : null;
 }
 
 /**
@@ -215,11 +215,11 @@ function byRank(queue: readonly OverlayMoment[], breakOrder: readonly BreakItemK
     .map((x) => x.m);
 }
 
-/** C3: a break card (over or innings card) leaving the air opens the slot behind it — each queued sponsor's stale clock
- *  restarts at `now` unless it was queued later. */
+/** C3: a break card (over, innings or — groups 1-2 — break card) leaving the air opens the slot behind it — each queued
+ *  sponsor's stale clock restarts at `now` unless it was queued later. */
 function openSlot(state: MomentQueueState, leaving: OverlayMoment | null, now: number): MomentQueueState {
   const item = leaving === null ? null : breakItemOf(leaving);
-  if (item !== "over-card" && item !== "innings-card") return state;
+  if (item !== "over-card" && item !== "innings-card" && item !== "break-card") return state;
   const queuedAt: Record<string, number> = { ...state.queuedAt };
   for (const id of Object.keys(queuedAt)) queuedAt[id] = Math.max(queuedAt[id]!, now);
   return { ...state, queuedAt };

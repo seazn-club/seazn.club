@@ -35,6 +35,7 @@ import {
   type ClosedOverBaseline,
 } from "@/lib/overlay-end-of-over";
 import { tossMoment } from "@/lib/overlay-openers";
+import { TOSS_ABSENT, overlayTossOf, tossPositionOf, tossSourceOf } from "@/lib/overlay-toss";
 import {
   batterCardBaselineOf,
   batterCardMoment,
@@ -55,9 +56,9 @@ export const OVERLAY_SOURCES = ["fold", "window", "cricket", "plan"] as const sa
 const _ALL_SOURCES_LISTED: Exclude<OverlaySource, (typeof OVERLAY_SOURCES)[number]> extends never ? true : never = true;
 void _ALL_SOURCES_LISTED;
 
-/** The toss's position when the cricket source is KNOWN and carries no toss (it was never taken, or it was undone): below
- *  the toss card's own seq (0), so a toss that aired is forgotten and a re-recorded one airs once (rule 8). */
-export const TOSS_ABSENT = -1;
+/** The toss's position when its source is KNOWN and carries no toss (rule 8). Declared in `overlay-toss.ts` (the position
+ *  reader there needs it); re-exported so every importer of the incoming module keeps its import. */
+export { TOSS_ABSENT };
 
 /** What one presented read proves (R40 rules 2–4). */
 export type MomentRead = {
@@ -102,9 +103,11 @@ export const POSITION_OF: { readonly [P in PositionProducer]: PositionArm } = {
     // innings' floor (pre-match, or a named break), so an undo back past an innings' first ball proves its cards undone.
     of: (d, sportKey) => batterCardPosition(d.cricketLive) ?? nextInningsFloor(d, sportKey),
   },
+  // Groups 1-2 (G1, P21/P26): the toss is generic. Its source is where the SPORT's wire toss is produced (cricket's bundle,
+  // tennis's and carrom's the fold), its position `0` while one stands and `TOSS_ABSENT` once the source knows there is none.
   toss: {
-    sourceOf: () => "cricket",
-    of: (d) => (d.cricketToss ? 0 : TOSS_ABSENT),
+    sourceOf: (_d, sportKey) => tossSourceOf(sportKey),
+    of: (d, sportKey) => tossPositionOf(sportKey, overlayTossOf(d)),
   },
 };
 
@@ -243,6 +246,8 @@ export function onAirKindOf(m: OverlayMoment): OnAirItem["kind"] {
       return "innings-card";
     case "batterCard":
       return "batter-card";
+    case "breakCard":
+      return "break-card";
     default:
       return "moment";
   }
@@ -252,7 +257,8 @@ export interface StageIncomingInput {
   sportKey: string;
   recent: Parameters<typeof momentsFor>[1] | undefined;
   lastClosedOver: OverlayLiveData["lastClosedOver"];
-  cricketToss: TossArgs["toss"];
+  /** The wire's toss for the page's sport (`overlayTossOf(data)`): cricket's, carrom's or tennis's. */
+  toss: TossArgs["toss"];
   scoringStarted: boolean;
   sponsorPlan: Parameters<typeof sponsorMoments>[0];
   /** The highest ledger seq the page mounted with: nothing at or below it airs (a sponsor card: `sponsorAfterMount`). */
@@ -305,7 +311,7 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
     i.batterBaseline === null ? null : batterCardMoment({ live: i.cricketLive, baseline: i.batterBaseline, msg: i.msg });
   const toss = i.showMatchCard
     ? null
-    : tossMoment({ toss: i.cricketToss, sideNames: i.sideNames, scoringStarted: i.scoringStarted, msg: i.msg });
+    : tossMoment({ toss: i.toss, sideNames: i.sideNames, scoringStarted: i.scoringStarted, msg: i.msg });
   // Rule 3 (round 12): a sponsor ENTERS only from a read whose plan is known. A fold fallback makes the plan unknown
   // while the loader may still answer one, and a card staged from it would be drawn from `faces.plan`, which lacks it.
   const cards = i.read.known.plan

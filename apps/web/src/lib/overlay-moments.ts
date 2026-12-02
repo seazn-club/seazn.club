@@ -59,11 +59,17 @@ export interface OverlayMoment extends W1OverlayMoment {
    * How this graphic renders. Default / absent = W2 moment slab.
    * `endOfOver` and `toss` are structured cards (2026-09-12 design).
    */
-  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard";
+  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard" | "breakCard" | "matchWon";
   /** Per-item hold override (toss uses 8s). Absent → queue default (`OVERLAY_MOMENT_HOLD_MS`). */
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */
   endOfOver?: import("@/lib/overlay-cricket").OverlayClosedOver;
+  /** Groups 1-2 (G1): the payload for `graphic: "breakCard"` — the engine's own break (`naturalBreaks` kind and size) the
+   *  card marks; the design words and draws it. The producer is G3's. */
+  breakCard?: { kind: string; size: "minor" | "major" };
+  /** Groups 1-2 (G1): the side a toss names (the one that won it, serves first or breaks first), set by EVERY toss arm. A
+   *  design names that side from `frame.model.sides` (R37), never from the headline string. */
+  tossSide?: 0 | 1;
   /** Per-sport overlay T6b (the out panel, T6a carry): a wicket's facts exactly as the wire carries them — the dismissed
    *  batter's consent-resolved name and figures (the replay's), the ENGINE's dismissal kind, and the bowler (only where
    *  the engine credits one) and fielder the wicket names. The cricket design draws its two lines from these and

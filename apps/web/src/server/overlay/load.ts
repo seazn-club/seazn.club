@@ -35,6 +35,7 @@ import {
   replayDerived,
   type OverlayCricketBundleIds,
 } from "./recent";
+import { wireScoringStarted } from "@/lib/overlay-toss";
 import { projectOverlayLiveData } from "./project";
 import { nameServe, serveIdsOf, servePersonIdsIn, type OverlayServeIds } from "./serve";
 
@@ -408,10 +409,19 @@ export interface OverlayLoadOptions {
   sponsors?: SponsorWrites;
 }
 
+/** The division's sport — the one fact the wire's `scoringStarted` needs beyond the row (groups 1-2 G1, P27): the same
+ *  column `page-facts.ts` reads for the page. Null = no division row (never for a fixture that has one): `wireScoringStarted`
+ *  then fails closed. */
+async function divisionSportKey(divisionId: string): Promise<string | null> {
+  const [row] = await sql<{ sport_key: string }[]>`select sport_key from divisions where id = ${divisionId}`;
+  return row?.sport_key ?? null;
+}
+
 export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOptions = {}): Promise<OverlayLiveData> {
   const ns: FoldNamespace = opts.relay === true ? "relay" : "public";
   const row = ns === "relay" ? await relayFixtureRow(fixtureId) : await publicOverlayRow(fixtureId);
-  const venueTz = await venueTzForDivision(row.division_id);
+  // The venue zone and the sport, resolved together (two one-row reads of the division, no dependence between them).
+  const [venueTz, sportKey] = await Promise.all([venueTzForDivision(row.division_id), divisionSportKey(row.division_id)]);
   const bundle: CachedOverlay = row.last_seq === null ? UNFOLDED : await foldOrNull(fixtureId, row.last_seq, ns);
   const personOf = await overlayPersonOf(row, bundle);
   const window = recentOrEmpty(row, bundle, personOf);
@@ -432,7 +442,10 @@ export async function loadOverlayLiveData(fixtureId: string, opts: OverlayLoadOp
     cricketLive: cricket.live,
     cricketToss: cricket.toss,
     lastClosedOver: cricket.lastClosedOver,
-    scoringStarted: cricket.scoringStarted,
+    // G1 (review-3 I2): cricket's own scorecard rule for cricket; for every other toss sport, "has a `<sport>.*` event other than
+    // the toss been recorded" over the void-resolved fold (`bundle.folded.active`, already read by `tennisTossOf`), so a mount
+    // mid-match stages no toss card. `cricket.scoringStarted` alone is EMPTY_CRICKET's `false` for a non-cricket sport.
+    scoringStarted: wireScoringStarted(sportKey, cricket.scoringStarted, bundle.folded?.active ?? null),
     highlights: cricket.highlights,
     cricketInningsBreak: cricket.inningsBreak,
     serve: nameServe(bundle.serve, personOf),

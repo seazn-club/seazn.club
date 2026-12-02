@@ -1095,7 +1095,7 @@ describe("CRICKET_DESIGN's declarations", () => {
     expect(CRICKET_DESIGN.id).toBe("default");
     expect(CRICKET_DESIGN.sports).toEqual(["cricket"]);
     expect([...CRICKET_DESIGN.draws].sort()).toEqual(["batter-card", "innings-card", "moment", "over-card", "sponsor", "toss"]);
-    expect(CRICKET_DESIGN.breakOrder).toEqual(["over-card", "innings-card", "sponsor"]);
+    expect(CRICKET_DESIGN.breakOrder).toEqual(["over-card", "innings-card", "break-card", "sponsor"]);
     expect([...CRICKET_DESIGN.breakOrder].sort(), "a permutation of BREAK_ITEM_KINDS").toEqual([...BREAK_ITEM_KINDS].sort());
     expect(CRICKET_DESIGN.overCard).toEqual({ holdMs: OVER_CARD_HOLD_MS, beats: 1 });
   });

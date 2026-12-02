@@ -116,7 +116,12 @@ export const CRICKET_DESIGN: SportDesign = {
   sports: ["cricket"],
   Component: CricketDesign,
   draws: ["moment", "toss", "batter-card", "over-card", "innings-card", "sponsor"],
-  breakOrder: ["over-card", "innings-card", "sponsor"],
+  // `break-card` sits ahead of the sponsor, as in BREAK_ITEM_KINDS (R11: a sponsor never airs while a break card of the same
+  // break is queued). Cricket's design draws none, so it only completes the permutation.
+  breakOrder: ["over-card", "innings-card", "break-card", "sponsor"],
+  breakCards: [],
+  clock: "up",
+  outcomeMoments: [],
   overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 },
   sceneCardSafeArea: STRIP,
   sponsorSlots: SPONSOR_SLOTS,

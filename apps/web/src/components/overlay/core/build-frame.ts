@@ -38,6 +38,8 @@ export interface FrameInputs {
   /** The page's age, for the tag's on-load showing (`MATCH_TAG_ON_LOAD_MS`). */
   sinceMountMs: number;
   matchElapsed: string | null;
+  /** The core's ONE clock tick (`useOverlayClockReading`): the reading and the label in the design's direction. */
+  clock: OverlayFrame["clock"];
   reducedMotion: boolean;
   msg: OverlayMsg;
 }
@@ -61,6 +63,7 @@ export function buildFrame(i: FrameInputs): OverlayFrame {
     titleSponsor: titleSponsorOf(i.faces.plan),
     faces: i.faces,
     matchElapsed: i.matchElapsed,
+    clock: i.clock,
     reducedMotion: i.reducedMotion,
     msg: i.msg,
     reconnectingFeed: reconnectingFeedFor(i.host),

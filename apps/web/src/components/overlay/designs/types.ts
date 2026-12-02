@@ -19,7 +19,7 @@ import type { SceneDecision } from "../overlay-scene";
 export type SportKey = string;
 
 /** The items a break can air, in no order of their own — each design states its order (`SportDesign.breakOrder`). */
-export const BREAK_ITEM_KINDS = ["over-card", "innings-card", "sponsor"] as const;
+export const BREAK_ITEM_KINDS = ["over-card", "innings-card", "break-card", "sponsor"] as const;
 export type BreakItemKind = (typeof BREAK_ITEM_KINDS)[number];
 
 /** The ONE item on air, as the core resolved it. A sponsor carries its card, already looked up in the plan: a card the
@@ -30,7 +30,20 @@ export type OnAirItem =
   | { kind: "batter-card"; moment: OverlayMoment } // T3/T5
   | { kind: "over-card"; moment: OverlayMoment } // moment.endOfOver
   | { kind: "innings-card"; moment: OverlayMoment } // T3/T5
+  | { kind: "break-card"; moment: OverlayMoment } // groups 1-2 (G1): a period, half-time, set or game break's card — `moment.breakCard`
   | { kind: "sponsor"; momentId: string; card: SponsorCard; style: SponsorStyle };
+
+/** Which way a design's clock cell counts (groups 1-2 G1, P6): `up` is elapsed time in the period — football, hockey and
+ *  every sport the cell has always read — `down` is the time REMAINING in it (ice hockey). No engine module declares one. */
+export type ClockDirection = "up" | "down";
+
+/** Where the match clock stands: the period it is in and the seconds into it, UNBOUNDED (a clock left running reads past the
+ *  period's length — the label caps, the reading never does). The ONE ticking arithmetic every label derives from
+ *  (`use-overlay-clock.ts`'s `clockReadingAt`). */
+export type ClockReading = { period: string; elapsed: number };
+
+/** The outcome producers a design lets the core stage (C14). Group 3's H1 adds `"matchDrawn"`. */
+export type OutcomeMoment = "matchWon";
 
 export interface OverlayFrame {
   sportKey: SportKey;
@@ -54,6 +67,10 @@ export interface OverlayFrame {
   faces: StageFaces;
   /** Time since the match started, for a sport whose scorebug has no clock of its own; null otherwise. */
   matchElapsed: string | null;
+  /** The match clock (groups 1-2 G1): the reading the core's ONE timer took, and its label in this design's direction
+   *  (`SportDesign.clock`) — `null` where there is no clock (before the first one is started, a status with none) or, for a
+   *  countdown, no declared period length to count down from. The legacy bug and cricket read `model` instead. */
+  clock: { label: string | null; reading: ClockReading | null };
   reducedMotion: boolean;
   msg: OverlayMsg;
   /** Which feed a Reconnecting card names (`reconnectingFeedFor(host)`, Step 8b). */
@@ -68,6 +85,15 @@ export interface SportDesign {
   draws: readonly OnAirItem["kind"][];
   /** A permutation of BREAK_ITEM_KINDS (`design-contract.test.tsx`). */
   breakOrder: readonly BreakItemKind[];
+  /** The engine break kinds this design airs a card for (groups 1-2 G1, §11.4): a subset of the sport's declared
+   *  `naturalBreaks` (`break-mapping.test.ts` holds it to the engine). Every kind the engine declares and this leaves out
+   *  is a named exception (`NO_CARD_BREAKS`), so a new engine kind fails there until a design decides. */
+  breakCards: readonly string[];
+  /** How the core spells `frame.clock.label`: `up` = elapsed, `down` = remaining in the period. */
+  clock: ClockDirection;
+  /** The outcome producers the core stages for this design (C14): the legacy bug and cricket declare none, so MATCH WON
+   *  airs on neither; a group 1/2 design declares `["matchWon"]`. */
+  outcomeMoments: readonly OutcomeMoment[];
   overCard: { holdMs: number; beats: 1 | 2 };
   /** The box scene and match cards keep clear: the core's `cardRegionFor` input. */
   sceneCardSafeArea: CanvasBox;

@@ -30,6 +30,7 @@ const frameFor = (data: OverlayLiveData, faces: StageFaces) =>
     slateMeta: null,
     sinceMountMs: 0,
     matchElapsed: null,
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg: keyMsg,
   } satisfies FrameInputs);

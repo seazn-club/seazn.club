@@ -17,6 +17,14 @@ const PLAN: SponsorPlan = { cards: [CARD], airings: [] };
 
 const goal: OverlayMoment = { seq: 41, kind: "football.goal", headline: "GOAL", tone: "led" };
 const toss: OverlayMoment = { seq: 0, kind: "toss", graphic: "toss", holdMs: 8000, tone: "led", headline: "Rovers won the toss" };
+const breakCard: OverlayMoment = {
+  seq: 88,
+  kind: "breakCard",
+  graphic: "breakCard",
+  tone: "led",
+  headline: "HALF TIME",
+  breakCard: { kind: "half_time", size: "major" },
+};
 const sponsor = (cardId: string | null): OverlayMoment => ({
   seq: 77,
   kind: "sponsor.over_end",
@@ -64,6 +72,7 @@ describe("onAirOf — the one item on air, by the moment's graphic", () => {
       ["a sponsor moment without its look → nothing", sponsor(null), PLAN, null],
       ["an end-of-over with its payload → the over card", over(true), PLAN, { kind: "over-card", moment: over(true) }],
       ["an end-of-over WITHOUT its payload → the slab, as the stage always drew it", over(false), PLAN, { kind: "moment", moment: over(false) }],
+      ["a break card (G1) → the break card, whatever its break", breakCard, PLAN, { kind: "break-card", moment: breakCard }],
     ];
     let checked = 0;
     for (const [why, moment, plan, want] of rows) {
@@ -90,6 +99,7 @@ describe("buildFrame — the region check is folded into scene.card, once", () =
     slateMeta: null,
     sinceMountMs: 0,
     matchElapsed: "47:13",
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg: keyMsg,
     ...over,
@@ -126,6 +136,13 @@ describe("buildFrame — the region check is folded into scene.card, once", () =
       onAir: { kind: "toss", moment: toss },
     });
     expect(f.msg).toBe(keyMsg);
+  });
+
+  it("G1: the clock rides the frame exactly as the core's one timer handed it (the reading and the design's label)", () => {
+    const clock = { label: "12:41", reading: { period: "P1", elapsed: 761 } };
+    expect(buildFrame(inputs({ clock })).clock).toEqual(clock);
+    // The empty case: no clock yet is a null label AND a null reading, never a made-up zero.
+    expect(buildFrame(inputs()).clock).toEqual({ label: null, reading: null });
   });
 
   it("T3 fills the match tag (R9: the stage label, then the side codes; shown on load) and T4 the title sponsor (R10: the plan's ticked title card)", () => {

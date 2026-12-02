@@ -36,6 +36,7 @@ export function frameOf(over: Partial<OverlayFrame> = {}): OverlayFrame {
     titleSponsor: null,
     faces: { plan: null, cricket: null },
     matchElapsed: null,
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg: keyMsg,
     reconnectingFeed: "camera",

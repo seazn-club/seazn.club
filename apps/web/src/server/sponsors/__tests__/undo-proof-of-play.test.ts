@@ -96,6 +96,7 @@ import { createSession, heartbeat, type SessionDeps } from "@/server/usecases/st
 import { createStreamTarget } from "@/server/usecases/stream-targets";
 import { recordAirings } from "../airings";
 import { sponsorOverview } from "../report";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -350,7 +351,7 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     sportKey: "cricket",
     recent: data.recent,
     lastClosedOver: data.lastClosedOver,
-    cricketToss: data.cricketToss,
+    toss: overlayTossOf(data),
     scoringStarted: data.scoringStarted === true,
     sponsorPlan: data.sponsorPlan ?? null,
     momentBaseline: mount.moment,

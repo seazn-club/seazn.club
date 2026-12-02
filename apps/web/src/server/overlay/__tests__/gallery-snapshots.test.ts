@@ -109,6 +109,22 @@ describe("gallerySnapshots — every sport, every kind, each showing the state i
     expect(nameChecked).toBe(11);
   });
 
+  // Groups 1-2, G1: the gallery projects a snapshot exactly as the loader would (`wireScoringStarted`). A live frame is a
+  // match with points on the board — play has begun by definition — so a toss sport that is not cricket (whose bundle answers
+  // for itself) reads `scoringStarted: true` on it; before G1 it read EMPTY_CRICKET's `false`, which would let a widened toss
+  // card air over a live frame. The warming snapshot has nothing folded, so it never says started.
+  it("G1: the live snapshot of every non-cricket toss sport says play has begun; the warming one never does (counted)", () => {
+    const tossSports = OVERLAY_SPORT_KEYS.filter((k) => k !== "cricket" && declaresToss(k));
+    expect(tossSports.length, "premise: the registry has non-cricket toss sports (tennis, carrom)").toBeGreaterThan(0);
+    let checked = 0;
+    for (const sport of tossSports) {
+      expect(snapshots[sport]!.live.scoringStarted, `${sport}: live has points played`).toBe(true);
+      expect(snapshots[sport]!.warming.scoringStarted === true, `${sport}: warming has nothing folded`).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(tossSports.length);
+  });
+
   it("GALLERY_SIDES: the second name is the 43-character one that exposed the truncate defect", () => {
     expect(GALLERY_SIDES.map((s) => s.id)).toEqual(["home", "away"]);
     expect(GALLERY_SIDES[1].name).toHaveLength(43);
@@ -400,7 +416,8 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
         pairs++;
         const state = GALLERY_CARD_SAMPLES.find((s) => s.kind === kind)?.state;
         expect(state, `no sample names the state a "${kind}" card is drawn from`).toBeDefined();
-        const probe: CardSample = { id: `probe-${sport}-${kind}`, sportKey: sport, kind, state: state! };
+        // `kind` is a gallery kind: the `toContain` above refused by name any design that draws a card the gallery has none for.
+        const probe: CardSample = { id: `probe-${sport}-${kind}`, sportKey: sport, kind: kind as CardSample["kind"], state: state! };
         let snapshot: OverlayLiveData;
         try {
           snapshot = galleryCardSnapshots(NOW, [probe])[probe.id]!;

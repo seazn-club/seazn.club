@@ -25,6 +25,9 @@ export function fellBackSnapshot(base: OverlayLiveData, sources: readonly Overla
   if (s.has("fold")) {
     // `{ ...UNFOLDED, fellBack: ["fold"] }`: nothing folded, so every derived field is the empty answer.
     d = { ...d, recent: [], cricketLive: null, cricketToss: null, lastClosedOver: null, highlights: null, scoringStarted: false, cricketInningsBreak: null };
+    // Groups 1-2 (G1): tennis's and carrom's tosses are read OFF the fold, so a fold fallback empties them too.
+    if (d.tennisToss !== undefined) d = { ...d, tennisToss: null };
+    if (d.carromToss !== undefined) d = { ...d, carromToss: null };
   }
   if (s.has("window")) d = { ...d, recent: [] };
   if (s.has("cricket")) d = { ...d, cricketLive: null, cricketToss: null, lastClosedOver: null, highlights: null, scoringStarted: false, cricketInningsBreak: null };

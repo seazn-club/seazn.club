@@ -48,6 +48,7 @@ function reconnectingCard(sportKey: SportKey, host: OverlayHost, dict: Record<st
     // Past the match tag's on-load showing: this card is drawn on its own.
     sinceMountMs: MATCH_TAG_ON_LOAD_MS,
     matchElapsed: null,
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg,
   };

@@ -87,6 +87,7 @@ export function sceneFrame(
     slateMeta: rest.slateMeta ?? null,
     sinceMountMs: 0,
     matchElapsed: null,
+    clock: { label: null, reading: null },
     reducedMotion: false,
     msg: base.msg,
   });

@@ -30,7 +30,7 @@ const base = (over: Partial<StageIncomingInput> = {}): StageIncomingInput => ({
   sportKey: "generic",
   recent: [],
   lastClosedOver: null,
-  cricketToss: null,
+  toss: null,
   scoringStarted: false,
   sponsorPlan: null,
   momentBaseline: 0,
@@ -55,7 +55,7 @@ const sponsorIds = (list: readonly { seq: number; kind: string }[]) => list.filt
 describe("stageIncoming", () => {
   it("EMPTY FIRST: nothing in, nothing out — and an awaited delay empties a list that has content", () => {
     expect(stageIncoming(base())).toEqual([]);
-    const full = base({ sponsorPlan: planAt(6), cricketToss: { wonBySide: 0, elected: "bat" } });
+    const full = base({ sponsorPlan: planAt(6), toss: { sport: "cricket", toss: { wonBySide: 0, elected: "bat" } } });
     expect(stageIncoming(full).length, "premise: the input carries a card and a toss").toBe(2);
     expect(stageIncoming({ ...full, awaitingDelay: true })).toEqual([]);
   });
@@ -67,15 +67,15 @@ describe("stageIncoming", () => {
   });
 
   it("the toss joins only while no match card is up, and goes once scoring has started", () => {
-    const toss = { wonBySide: 1 as const, elected: "bowl" as const };
-    const graphics = (over: Partial<StageIncomingInput>) => stageIncoming(base({ cricketToss: toss, ...over })).map((m) => m.graphic);
+    const toss = { sport: "cricket" as const, toss: { wonBySide: 1 as const, elected: "bowl" as const } };
+    const graphics = (over: Partial<StageIncomingInput>) => stageIncoming(base({ toss, ...over })).map((m) => m.graphic);
     expect(graphics({})).toEqual(["toss"]);
     expect(graphics({ showMatchCard: true })).toEqual([]);
     expect(graphics({ scoringStarted: true })).toEqual([]);
   });
 
   it("the cards come LAST, after the toss (the ONE list's order)", () => {
-    const list = stageIncoming(base({ sponsorPlan: planAt(6), cricketToss: { wonBySide: 0, elected: "bat" } }));
+    const list = stageIncoming(base({ sponsorPlan: planAt(6), toss: { sport: "cricket", toss: { wonBySide: 0, elected: "bat" } } }));
     expect(list.map((m) => m.graphic)).toEqual(["toss", "sponsor"]);
   });
 });

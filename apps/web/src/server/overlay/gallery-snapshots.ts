@@ -26,6 +26,7 @@ import { resolveLatestModule } from "@/server/engine-db/registry";
 import { foldFrom, type FoldedFixture } from "@/server/engine-db/fold";
 import { nextStatus } from "@/server/engine-db/append-event";
 import { buildOverlayRecent, nameCricketBundle, overlayCricketBundleIds, replayDerived } from "./recent";
+import { wireScoringStarted } from "@/lib/overlay-toss";
 import { projectOverlayLiveData } from "./project";
 
 /** The two sides every gallery cell shows. The second name is 43 characters: a realistic long club name is what
@@ -292,7 +293,8 @@ function project(
     cricketLive: cricket.live,
     cricketToss: cricket.toss,
     lastClosedOver: cricket.lastClosedOver,
-    scoringStarted: cricket.scoringStarted,
+    // G1: the loader's own rule (`load.ts`), so the gallery projects a snapshot exactly as a live page would receive it.
+    scoringStarted: wireScoringStarted(sportKey, cricket.scoringStarted, folded.active),
     highlights: cricket.highlights,
     cricketInningsBreak: cricket.inningsBreak,
   });

@@ -53,6 +53,7 @@ import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "@/components/ove
 import { QueueDrive, holdCount } from "@/components/overlay/__tests__/_queue-drive";
 import type { OverlayClosedOver } from "../overlay-cricket";
 import { CricketLedger } from "./_cricket-ledger";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 beforeEach(() => {
   H.throwScorecard = false;
@@ -235,7 +236,7 @@ describe("batterCardMoment (P3, I20, N7)", () => {
       sportKey: "cricket",
       recent: [],
       lastClosedOver: d.lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: null,
       momentBaseline: d.lastSeq!,
@@ -333,7 +334,7 @@ describe("inningsCardMoment (I6)", () => {
       sportKey: "cricket",
       recent: [],
       lastClosedOver: d.lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: null,
       momentBaseline: mountTip,
@@ -653,7 +654,7 @@ class StagePath {
       sportKey: "cricket",
       recent: d.recent,
       lastClosedOver: d.lastClosedOver,
-      cricketToss: d.cricketToss,
+      toss: overlayTossOf(d),
       scoringStarted: d.scoringStarted === true,
       sponsorPlan: d.sponsorPlan ?? null,
       momentBaseline: this.baselines.moment,

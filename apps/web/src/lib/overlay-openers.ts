@@ -1,10 +1,8 @@
 // Match openers — toss center card eligibility (design 2026-09-12 Feature A2).
 // Pure / client-safe. Hold ms is the single source; moment-timing re-exports it.
-import type { OverlayCricketToss } from "@/lib/overlay-cricket";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import type { OverlayMsg } from "@/lib/overlay-model";
-import { EVENT_KEY } from "@/lib/scoring-vocab";
-import type { OverlayToss } from "@/lib/overlay-toss";
+import { declaresToss, tossSourceOf, type OverlayToss } from "@/lib/overlay-toss";
 
 /** Toss opener card — denser copy than a SIX slab (design 2026-09-12). */
 export const OVERLAY_TOSS_HOLD_MS = 8_000;
@@ -13,44 +11,62 @@ export const OVERLAY_TOSS_HOLD_MS = 8_000;
  * A2: toss decided, no scoring yet. Identity is stable (`toss:0`) so reconnect
  * while still pre-scoring shows once; after scoringStarted the builder returns
  * null and the queue never sees it again.
+ *
+ * Groups 1-2 (G1, P21): one arm per `OverlayToss` member — cricket's won-and-elected (byte-identical to before), tennis's
+ * serves-first and carrom's breaks-first (the copy the warming line already uses). Every arm sets `tossSide`, the side
+ * the toss names, so a design names that side from `frame.model.sides` (R37), never from the headline string; and stamps
+ * `source` with where the sport's wire toss is produced (`tossSourceOf`, R40 rule 4). The headline keeps the side's name
+ * as handed (nothing upstream initials it).
  */
 export function tossMoment(args: {
-  toss: OverlayCricketToss | null | undefined;
+  toss: OverlayToss | null | undefined;
   sideNames: readonly [string, string];
   scoringStarted: boolean;
   msg: OverlayMsg;
   seq?: number;
 }): OverlayMoment | null {
   if (args.scoringStarted) return null;
-  if (!args.toss) return null;
-  const team = args.sideNames[args.toss.wonBySide] ?? "";
+  const toss = args.toss;
+  if (!toss) return null;
+  let side: 0 | 1;
+  let headline: (team: string) => string;
+  switch (toss.sport) {
+    case "cricket": {
+      side = toss.toss.wonBySide;
+      const choice = args.msg(toss.toss.elected === "bat" ? "overlay.toss.bat" : "overlay.toss.bowl");
+      headline = (team) => args.msg("overlay.toss.wonAndElected", { team, choice });
+      break;
+    }
+    case "tennis":
+      side = toss.toss.servesFirstSide;
+      headline = (team) => args.msg("overlay.toss.servesFirst", { team });
+      break;
+    case "carrom":
+      side = toss.toss.firstBreakSide;
+      headline = (team) => args.msg("overlay.toss.breaksFirst", { team });
+      break;
+    default: {
+      const unreachable: never = toss;
+      return unreachable;
+    }
+  }
+  const team = args.sideNames[side] ?? "";
   if (team === "") return null;
-  const choice = args.msg(
-    args.toss.elected === "bat" ? "overlay.toss.bat" : "overlay.toss.bowl",
-  );
   return {
     seq: args.seq ?? 0,
     kind: "toss",
     graphic: "toss",
-    // R40 rule 8: position-keyed at 0 while the toss stands; the cricket bundle is its source.
+    // R40 rule 8: position-keyed at 0 while the toss stands; its source is where the sport's wire toss is produced.
     retractBy: "toss",
-    source: "cricket",
+    source: tossSourceOf(toss.sport),
     holdMs: OVERLAY_TOSS_HOLD_MS,
     tone: "led",
-    headline: args.msg("overlay.toss.wonAndElected", { team, choice }),
+    headline: headline(team),
+    tossSide: side,
   };
 }
 
-/**
- * Does this sport have a toss at all — does its engine module declare a `<sport>.toss` event? Read off `EVENT_KEY`,
- * this app's vocabulary of the engine's declared event types (client-safe, so the overlay bundle never imports the
- * engine registry); `overlay-openers-end-of-over.test.ts` sweeps this answer against every overlay sport's own
- * `eventSchemas`. Review d (PR #974, from #782):
- * the warming card promised "Toss pending" on every sport — football, badminton, tennis — that will never have one.
- */
-export function declaresToss(sportKey: string): boolean {
-  return sportKey !== "" && Object.hasOwn(EVENT_KEY, `${sportKey}.toss`);
-}
+export { declaresToss };
 
 /** The warming card's line: the toss (pending, or that sport's own result once known — A1 enrichment while the match
  *  card owns the canvas) for a sport that has one; the start alone for every other sport. R2005 change 11: the toss is

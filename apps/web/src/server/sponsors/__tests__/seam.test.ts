@@ -100,6 +100,7 @@ import { GET as sponsorLinkRoute } from "@/app/s/[key]/route";
 import { loadFixtureSponsorPlan } from "../assign";
 import { putStreamSettings } from "../stream-settings";
 import { createReportLink, sponsorOverview, sponsorReport } from "../report";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -251,7 +252,7 @@ function incomingFor(data: OverlayLiveData, mount: StageBaselines): Staged {
     sportKey: "cricket",
     recent: data.recent,
     lastClosedOver: data.lastClosedOver,
-    cricketToss: data.cricketToss,
+    toss: overlayTossOf(data),
     scoringStarted: data.scoringStarted === true,
     sponsorPlan: data.sponsorPlan ?? null,
     momentBaseline: mount.moment,

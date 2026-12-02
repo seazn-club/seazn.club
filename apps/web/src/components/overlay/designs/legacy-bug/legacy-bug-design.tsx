@@ -108,6 +108,11 @@ export const LEGACY_BUG_DESIGN: SportDesign = {
   Component: LegacyBug,
   draws: ["moment", "toss", "over-card", "sponsor"],
   breakOrder: BREAK_ITEM_KINDS,
+  // Groups 1-2 (G1): the bug airs no break card, counts its clock up through its model's own label, and stages no outcome
+  // moment (C14) — the group designs (G4b/G5b) declare theirs.
+  breakCards: [],
+  clock: "up",
+  outcomeMoments: [],
   overCard: { holdMs: END_OF_OVER_HOLD_MS, beats: 2 },
   sceneCardSafeArea: SCENE_CARD_SAFE_AREA,
   sponsorSlots: SPONSOR_SLOTS,

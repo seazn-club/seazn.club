@@ -15,6 +15,7 @@ import { BATTER_CARD_BASELINE_NONE, batterCardMoment, inningsCardMoment } from "
 import { CLOSED_OVER_BASELINE_NONE, endOfOverMoment } from "@/lib/overlay-end-of-over";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { tossMoment } from "@/lib/overlay-openers";
+import { overlayTossOf } from "@/lib/overlay-toss";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import type { CardSample } from "./gallery-matrix";
 
@@ -37,6 +38,6 @@ export function galleryCardMoment(sample: CardSample, snapshot: OverlayLiveData,
     case "innings-card":
       return inningsCardMoment({ brk: snapshot.cricketInningsBreak, baselineSeq: 0, atMount: null, msg: i.msg });
     case "toss":
-      return tossMoment({ toss: snapshot.cricketToss, sideNames: i.sideNames, scoringStarted: snapshot.scoringStarted === true, msg: i.msg });
+      return tossMoment({ toss: overlayTossOf(snapshot), sideNames: i.sideNames, scoringStarted: snapshot.scoringStarted === true, msg: i.msg });
   }
 }

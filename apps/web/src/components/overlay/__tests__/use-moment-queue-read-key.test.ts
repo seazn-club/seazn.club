@@ -19,6 +19,7 @@ import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
 import { useMomentQueue } from "../use-moment-queue";
 import { consoleSink } from "../sponsor-airing-sink";
 import { fellBackSnapshot, snapshot } from "./_reads";
+import { overlayTossOf } from "@/lib/overlay-toss";
 
 /** The compositor's sink, built once: the hook reads it through its effect, so a fresh one per render would only re-run it. */
 const CONSOLE = consoleSink();
@@ -49,7 +50,7 @@ function Page(p: P) {
     sportKey: "cricket",
     recent: p.data.recent,
     lastClosedOver: p.data.lastClosedOver,
-    cricketToss: p.data.cricketToss,
+    toss: overlayTossOf(p.data),
     scoringStarted: p.data.scoringStarted === true,
     sponsorPlan: p.data.sponsorPlan ?? null,
     momentBaseline: 0,

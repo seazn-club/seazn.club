@@ -190,7 +190,7 @@ function session(
       sportKey: script.sportKey,
       recent,
       lastClosedOver,
-      cricketToss: null,
+      toss: null,
       scoringStarted: true,
       sponsorPlan: result.plan,
       momentBaseline: 0,
