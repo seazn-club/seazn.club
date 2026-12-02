@@ -21,6 +21,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { addEntrant, deDivision, frameOf, homeWins, newCompetition, playable, say } from "../support/w6-double-elim-kit";
+import { chipWord, completeStage, expectedChips, knockoutDivision, playOut, rulebookDoubleElim, rulebookKnockout, slugsOf } from "../support/final-places-kit";
 import { projectTag } from "./_shared";
 
 const STEP_MS = 20_000;
@@ -382,6 +383,107 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
     await expect(word).toHaveText(EN_PUBLIC["matchCentre.status.ifNeeded"]!);
     await expectNotCut(page, word, "the 'If needed' word");
     await expectHit(word, "the 'If needed' row");
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+// Final places (Option A, owner 2026-12-02): the card above a finished bracket, read at every phone and tablet width (AGENTS rules 21-23). The card is the
+// same DOM everywhere (a container query, never a second tree): each place is one row with its chip, the names truncate - a 43-character name must not
+// widen the page - and the console's staff line sits under each name. The desktop proofs (the words, the places, the staff line against the oracle) are in
+// e2e/final-places.spec.ts; here each state must (a) leave the page with no horizontal scroll, (b) keep every chip whole, (c) show each name whole or
+// deliberately ellipsised WITH its full text on `title`, and (d) actually truncate at a phone width (a name that fits proves nothing about the chain).
+const LONG_LABEL = "Wolfeschlegelsteinhausenbergerdorff"; // 35 characters, so the entrant "<label> P1 <tag>" is well over 43
+
+async function cardAfterReload(page: Page, url: string, what: string): Promise<Locator> {
+  let first = true;
+  await expect
+    .poll(
+      async () => {
+        await page.goto(url);
+        if (first) await dismissCookieBanner(page);
+        first = false;
+        return page.getByTestId("final-places").count();
+      },
+      { message: what, timeout: STEP_MS * 3, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(1);
+  return page.getByTestId("final-places");
+}
+
+/** Every name under the card is whole or ellipsised with its full text on `title`; at a phone width at least one really is cut. */
+async function expectNamesReachable(page: Page, card: Locator, testid: string, label: string): Promise<void> {
+  const els = card.getByTestId(testid);
+  const count = await els.count();
+  expect(count, `${label}: the card has some`).toBeGreaterThan(0);
+  let cut = 0;
+  for (let i = 0; i < count; i++) {
+    const el = els.nth(i);
+    const text = ((await el.textContent()) ?? "").trim();
+    await expectNameReachable(el, text, `${label} ${i + 1}`);
+    if (await el.evaluate((node) => node.scrollWidth > node.clientWidth + 1)) cut++;
+  }
+  const vw = page.viewportSize()!.width;
+  if (vw < 600) expect(cut, `${label}: at ${vw}px at least one is really truncated (the chain is exercised)`).toBeGreaterThan(0);
+}
+
+test.describe("Final places at this width", () => {
+  test("a finished double elimination on the public page: every chip whole, long names truncated with their text on title, no staff line, no page scroll", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const tag = `${TAG}-${projectTag()}`;
+    const comp = await newCompetition(request, `FP mobile pub ${tag}`, "public");
+    const de = await deDivision(request, comp.id, LONG_LABEL, 8, { start: true });
+    await playOut(request, de.rows);
+    await completeStage(request, de.stageId);
+    const want = rulebookDoubleElim(await de.rows());
+    const { live } = await slugsOf(request, de.divisionId);
+    const card = await cardAfterReload(page, `${live}?tab=standings`, "the finished card shows");
+    await expect(card).toBeVisible();
+    expect(await page.getByTestId("final-places-chip").allTextContents(), "the rulebook's places, in the card's words").toEqual(expectedChips(want));
+    expect(await page.getByTestId("final-places-chip").allTextContents()).toContain(chipWord(5, true));
+    await expect(card.getByTestId("final-places-sub"), "public: no staff line").toHaveCount(0);
+    const longest = (await de.entrants()).map((e) => e.display_name).sort((a, b) => b.length - a.length)[0]!;
+    expect(longest.length, "premise: a realistic long name").toBeGreaterThanOrEqual(43);
+    await expectWhole(page, card, "the Final places card");
+    for (const chip of await page.getByTestId("final-places-chip").all()) await expectWhole(page, chip, "a place chip");
+    await expectNamesReachable(page, card, "final-places-name", "a name");
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the organiser's console card: the staff line is read whole under each name, and the page does not scroll", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const tag = `${TAG}-${projectTag()}`;
+    const comp = await newCompetition(request, `FP mobile staff ${tag}`);
+    const de = await deDivision(request, comp.id, LONG_LABEL, 8, { start: true });
+    await playOut(request, de.rows);
+    await completeStage(request, de.stageId);
+    await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const card = page.getByTestId("final-places");
+    await expect(card, "the console's card").toBeVisible({ timeout: STEP_MS });
+    await expect(card.getByTestId("final-places-sub")).toHaveCount(8);
+    await expect(card.getByTestId("final-places-sub").first()).toHaveText(say("finalPlaces.exit.wonGrandFinal"));
+    await expectWhole(page, card, "the console card");
+    await expectNamesReachable(page, card, "final-places-name", "a name");
+    await expectNamesReachable(page, card, "final-places-sub", "a staff line");
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("a finished single knockout on the public page: 1st, 2nd and the shared 3rd, whole, with the note", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const tag = `${TAG}-${projectTag()}`;
+    const comp = await newCompetition(request, `FP mobile ko ${tag}`, "public");
+    const ko = await knockoutDivision(request, comp.id, LONG_LABEL, 8, { start: true });
+    await playOut(request, ko.rows);
+    await completeStage(request, ko.stageId);
+    const want = rulebookKnockout(await ko.rows());
+    const { live } = await slugsOf(request, ko.divisionId);
+    const card = await cardAfterReload(page, `${live}?tab=standings`, "the finished card shows");
+    expect(await page.getByTestId("final-places-chip").allTextContents()).toEqual(expectedChips(want, 4));
+    expect(await page.getByTestId("final-places-chip").allTextContents()).toEqual(["1st", "2nd", chipWord(3, true)]);
+    await expect(card.getByTestId("final-places-note")).toBeVisible();
+    await expectWhole(page, card, "the knockout card");
+    await expectWhole(page, card.getByTestId("final-places-note"), "the note");
+    await expectNamesReachable(page, card, "final-places-name", "a name");
     await expectNoHorizontalScroll(page);
   });
 });
