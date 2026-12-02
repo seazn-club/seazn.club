@@ -8,8 +8,8 @@
 //
 // Badminton only, on purpose: the card reads stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads; the sport-blind rows are swept in the reader's unit tests.
 // No describe is serial: each test builds its own competition over the API (REACHES), so the file stays in the default parallel project.
-import { test, expect, type Page } from "@playwright/test";
-import { apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, openBracket, stageCardOf } from "./helpers";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { TAG, apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, openBracket, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import {
   chipWord,
@@ -252,5 +252,113 @@ test.describe("Final places on a single knockout", () => {
     expect(await chipsOf(page)).toEqual(["1st", "2nd", "3rd", "4th"]);
     await expect(page.locator('[data-testid="final-places-group"][data-shared="true"]'), "nobody shares").toHaveCount(0);
     await expect(page.getByTestId("final-places-note")).toHaveText(sayPublic("division.finalPlaces.noteKnockoutPlayOff"));
+  });
+});
+
+// Owner ruling 2026-12-02 (whole-branch review M4/M6): the card is on a bracket stage that feeds NO later stage. A qualifying knockout (its top four go on to a main
+// draw) carries none; the main draw it feeds does. A Plate (fed only by the main draw's first-round losers) has its own card, titled "Plate places", beside the
+// main draw's "Final places". Each is built stage by stage over the v1 API - the stages the two templates write - and read off the public Standings tab and the console.
+/** A badminton division of `n` seeded individuals holding a knockout and a second knockout fed by `take` (setup timing), started; the second stage's lines are generated. */
+async function twoKnockouts(request: APIRequestContext, competitionId: string, label: string, n: number, second: { name: string; take: Record<string, unknown>[] }) {
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competitionId}/divisions`, "POST", { name: label, sport_key: "badminton", variant_key: "bwf", config: {} });
+  expect(div.status, JSON.stringify(div.error)).toBe(201);
+  const divisionId = div.data!.id;
+  const added = await apiJson(
+    request,
+    `/api/v1/divisions/${divisionId}/entrants`,
+    "POST",
+    Array.from({ length: n }, (_, i) => ({ kind: "individual", display_name: `${label} P${i + 1} ${TAG}`, seed: i + 1 })),
+  );
+  expect(added.status, JSON.stringify(added.error)).toBe(201);
+  const first = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "knockout", name: "First", config: {} });
+  expect(first.status, JSON.stringify(first.error)).toBe(201);
+  const next = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", {
+    seq: 2,
+    kind: "knockout",
+    name: second.name,
+    config: {},
+    progression: { sources: [{ stage: "previous", take: second.take }], placement: "rank_order", timing: "setup" },
+  });
+  expect(next.status, JSON.stringify(next.error)).toBe(201);
+  expect((await apiJson(request, `/api/v1/stages/${first.data!.id}/generate`, "POST")).status).toBe(200);
+  const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
+  expect(started.status, JSON.stringify(started.error)).toBe(200);
+  expect((await apiJson(request, `/api/v1/stages/${next.data!.id}/generate`, "POST")).status).toBe(200);
+  const rowsOf = (stageId: string) => async () => {
+    const all = await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`);
+    expect(all.status, JSON.stringify(all.error)).toBe(200);
+    return (all.data ?? []).filter((f) => f.stage_id === stageId);
+  };
+  return { divisionId, firstId: first.data!.id, nextId: next.data!.id, firstRows: rowsOf(first.data!.id), nextRows: rowsOf(next.data!.id) };
+}
+
+test.describe("Final places: only a stage that feeds no later stage carries the card", () => {
+  test("a qualifying knockout has no card, finished; the main draw it feeds has one - public and console", async ({ page, request }) => {
+    test.setTimeout(budget(4, 120));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const comp = await newCompetition(request, "FP QUAL", "public");
+    const rig = await twoKnockouts(request, comp.id, "Qualifying8", 8, { name: "Main draw", take: [{ kind: "rankRange", from: 1, to: 4 }] });
+    const { live } = await slugsOf(request, rig.divisionId);
+    await playOut(request, rig.firstRows);
+    const qualifying = rulebookKnockout(await rig.firstRows());
+    expect(qualifying.size, "premise: the qualifying stage placed its semi-finalists - a card it WOULD show if it were the end of the road").toBe(4);
+    await completeStage(request, rig.firstId);
+    await playOut(request, rig.nextRows);
+    await completeStage(request, rig.nextId);
+    const mainPlaces = rulebookKnockout(await rig.nextRows());
+    expect(mainPlaces.size, "premise: the main draw of four names its places").toBe(4);
+
+    await publicStandings(page, live, async () => (await chipsOf(page)).length === 3, "the finished main draw shows its card");
+    await expect(page.getByTestId("final-places"), "ONE card on the page: the main draw's - the qualifying stage has none").toHaveCount(1);
+    expect(await chipsOf(page)).toEqual(expectedChips(mainPlaces, 4));
+    await expect(page.getByTestId("final-places").getByRole("heading", { level: 4 })).toHaveText(sayPublic("division.finalPlaces.title"));
+    await expectNoHorizontalScroll(page);
+
+    await page.goto(await divisionPath(request, rig.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const qualStage = stageCardOf(page, rig.firstId);
+    const mainStage = stageCardOf(page, rig.nextId);
+    await expect(qualStage).toBeVisible({ timeout: STEP_MS });
+    await expandStageCard(qualStage);
+    await expandStageCard(mainStage);
+    await expect(mainStage.getByTestId("final-places"), "the console's main draw has its card").toBeVisible({ timeout: STEP_MS });
+    await expect(qualStage.getByTestId("final-places"), "and the qualifying stage has none, though it is finished").toHaveCount(0);
+  });
+
+  test("Knockout + Plate: the main draw keeps 'Final places' and the Plate has its own card, 'Plate places', over the first-round losers - public and console", async ({ page, request }) => {
+    test.setTimeout(budget(4, 160));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const comp = await newCompetition(request, "FP PLATE", "public");
+    const rig = await twoKnockouts(request, comp.id, "Plate8", 8, { name: "Plate", take: [{ kind: "firstLosses" }] });
+    const { live } = await slugsOf(request, rig.divisionId);
+    await playUntil(request, rig.firstRows, (all) => all.filter((l) => l.round_no <= 2).every((l) => l.outcome !== null));
+    const proposal = await apiJson<{ id: string }>(request, `/api/v1/stages/${rig.nextId}/seed-proposal`, "POST");
+    expect(proposal.status, JSON.stringify(proposal.error)).toBeLessThan(300);
+    const confirmed = await apiJson(request, `/api/v1/stages/${rig.nextId}/seed-proposal/confirm`, "POST", { proposalId: proposal.data!.id });
+    expect(confirmed.status, JSON.stringify(confirmed.error)).toBeLessThan(300);
+    await playOut(request, rig.firstRows);
+    await playOut(request, rig.nextRows);
+    await completeStage(request, rig.firstId);
+    await completeStage(request, rig.nextId);
+    const mainPlaces = rulebookKnockout(await rig.firstRows());
+    const platePlaces = rulebookKnockout(await rig.nextRows());
+    expect([mainPlaces.size, platePlaces.size], "premise: each bracket names four").toEqual([4, 4]);
+    expect([...platePlaces.keys()].some((id) => mainPlaces.has(id)), "premise: the Plate's names are the first-round losers, none of the main draw's top four").toBe(false);
+
+    await publicStandings(page, live, async () => (await page.getByTestId("final-places").count()) === 2, "both cards show");
+    const headings = await page.getByTestId("final-places").getByRole("heading", { level: 4 }).allTextContents();
+    expect(headings.sort(), "one card per stage: the main draw's and the Plate's").toEqual([sayPublic("division.finalPlaces.titlePlate"), sayPublic("division.finalPlaces.title")].sort());
+    expect((await chipsOf(page)).sort(), "both cards read the rulebook's places (chips, whatever the stage order on the page)").toEqual([...expectedChips(mainPlaces, 4), ...expectedChips(platePlaces, 4)].sort());
+    await expectNoHorizontalScroll(page);
+
+    await page.goto(await divisionPath(request, rig.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const mainStage = stageCardOf(page, rig.firstId);
+    const plateStage = stageCardOf(page, rig.nextId);
+    await expect(mainStage).toBeVisible({ timeout: STEP_MS });
+    await expandStageCard(mainStage);
+    await expandStageCard(plateStage);
+    await expect(mainStage.getByTestId("final-places").getByRole("heading", { level: 4 })).toHaveText(say("finalPlaces.title"), { timeout: STEP_MS });
+    await expect(plateStage.getByTestId("final-places").getByRole("heading", { level: 4 })).toHaveText(say("finalPlaces.titlePlate"), { timeout: STEP_MS });
   });
 });

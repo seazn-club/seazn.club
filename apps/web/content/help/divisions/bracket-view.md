@@ -40,7 +40,9 @@ League and group stages have no tree. The **Standings** tab shows a **Results gr
 
 Above the bracket, on the console and on the public page, a **Final places** card names each place as soon as it is settled. An entrant's place is settled the moment they are knocked out, so the card is not there when the stage starts and fills in as it plays. On the console a knockout's card sits in the stage's card, above the bracket, so you read the places without opening the Bracket button.
 
-A double elimination lists every place. Entrants who went out in the same round share a place, worded **5th, shared**, and the next place is skipped. A knockout lists 1st, 2nd and third, and stops there: with a third-place match the card shows **3rd** and **4th**, and without one it shows **3rd, shared** for the two beaten semi-finalists. Below the semi-finals the places follow the elimination round, then the seed, so the card does not print them.
+The card is on a bracket that does not feed a later stage. A qualifying knockout, whose players go on to another stage, has no card: its places are not the division's final places. A **Plate** stage, the consolation bracket for players who lost their first match, has a card titled **Plate places**. The main draw of a Knockout + Plate keeps its **Final places** card.
+
+A double elimination lists every place. Entrants who went out in the same round share a place, worded **5th, shared**, and the next place is skipped. A knockout lists 1st, 2nd and third, and stops there: with a third-place match the card shows **3rd** and **4th**, and without one it shows **3rd, shared** for the two beaten semi-finalists. Places below the semi-finals are not decided by a match, so the card says so and does not list them.
 
 In a double elimination with the grand final reset still to be played, the card holds back 1st and 2nd until the reset is played or ruled not needed. If both finalists withdraw before the final, the card shows **Title vacant**, and both finalists share 2nd.
 

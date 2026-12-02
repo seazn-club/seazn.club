@@ -141,8 +141,9 @@ describe("the notes and the vacant title", () => {
     const copy = publicFinalPlacesCopy(en, "en");
     const shared = finalPlacesView(readOf("knockout", 8, playRows(knockout(8, false), { choose: CHALK }).rows), nameOf, copy)!;
     const playOff = finalPlacesView(readOf("knockout", 8, playRows(knockout(8, true), { choose: CHALK }).rows), nameOf, copy)!;
-    expect(shared.note).toBe("This stage has no third-place match, so the two semi-final losers share 3rd. Below the semi-finals, places follow the elimination round, then the seed.");
-    expect(playOff.note).toBe("Below the semi-finals, places follow the elimination round, then the seed.");
+    // Owner ruling 2026-12-02: the card lists nothing below the semi-finals, so the note says so (it never promises an order it does not show).
+    expect(shared.note).toBe("This stage has no third-place match, so the two semi-final losers share 3rd. Places below the semi-finals aren't decided by a match, so they aren't listed here.");
+    expect(playOff.note).toBe("Places below the semi-finals aren't decided by a match, so they aren't listed here.");
     expect(html(shared)).toContain('data-testid="final-places-note"');
   });
 
@@ -225,14 +226,35 @@ describe("the console's staff line", () => {
   });
 });
 
+describe("a Plate's card is titled 'Plate places' (owner ruling 2026-12-02); every other stage keeps 'Final places'", () => {
+  it("public and console, English: the Plate read -> 'Plate places' (title, aria-label and heading); a main stage -> 'Final places'; the places are the same either way", () => {
+    const { rows } = playRows(knockout(8, true), { choose: CHALK });
+    const read = readOf("knockout", 8, rows);
+    const plate = { ...read, plate: true };
+    const copies = [publicFinalPlacesCopy(en, "en"), consoleFinalPlacesCopy(msg, "en")];
+    expect(copies.length).toBe(2);
+    for (const copy of copies) {
+      const main = finalPlacesView(read, nameOf, copy)!;
+      const plated = finalPlacesView(plate, nameOf, copy)!;
+      expect(main.title).toBe("Final places");
+      expect(plated.title).toBe("Plate places");
+      const markup = html(plated);
+      expect(markup, "the heading and the region's accessible name both carry it").toContain(">Plate places</h4>");
+      expect(markup).toContain('aria-label="Plate places"');
+      expect(markup).not.toContain("Final places");
+      expect(parse(markup).map((g) => g.chip), "only the title differs").toEqual(parse(html(main)).map((g) => g.chip));
+    }
+  });
+});
+
 describe("the words in every locale", () => {
   it("the shared chip, the title and the count come from each locale's own dictionary", async () => {
     const { rows } = playRows(doubleElim(8, true), { choose: CHALK });
     const read = withoutExits(readOf("double_elim", 8, rows));
-    const want: Record<string, { first: string; shared: string; title: string }> = {
-      fr: { first: "1er", shared: "5e, ex æquo", title: "Classement final" },
-      es: { first: "1.º", shared: "5.º, compartido", title: "Clasificación final" },
-      nl: { first: "1e", shared: "5e, gedeeld", title: "Eindplaatsen" },
+    const want: Record<string, { first: string; shared: string; title: string; plateTitle: string }> = {
+      fr: { first: "1er", shared: "5e, ex æquo", title: "Classement final", plateTitle: "Classement du Plate" },
+      es: { first: "1.º", shared: "5.º, compartido", title: "Clasificación final", plateTitle: "Clasificación del Plate" },
+      nl: { first: "1e", shared: "5e, gedeeld", title: "Eindplaatsen", plateTitle: "Plate-eindplaatsen" },
     };
     for (const [locale, w] of Object.entries(want)) {
       const view = finalPlacesView(read, nameOf, publicFinalPlacesCopy(await getDictionary(locale as "fr", "public"), locale))!;
@@ -240,6 +262,8 @@ describe("the words in every locale", () => {
       expect(chips[0], locale).toBe(w.first);
       expect(chips, locale).toContain(w.shared);
       expect(view.title, locale).toBe(w.title);
+      const plated = finalPlacesView({ ...read, plate: true }, nameOf, publicFinalPlacesCopy(await getDictionary(locale as "fr", "public"), locale))!;
+      expect(plated.title, `${locale}: the Plate's title`).toBe(w.plateTitle);
       expect(chips.every((c) => !/shared/.test(c)), `${locale}: no English word left`).toBe(true);
     }
     // The console copy, in a locale: the staff line is the locale's too.

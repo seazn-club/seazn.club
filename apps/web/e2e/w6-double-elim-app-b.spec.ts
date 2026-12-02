@@ -280,7 +280,34 @@ test.describe("X-DE-11 the reset is played only when the losers' champion wins t
     expect(table.status, JSON.stringify(table.error)).toBe(200);
     expect(table.data!.rows.find((r) => r.rank === 1)?.entrantId, "GF1's winner is first").toBe(wb);
   });
+
+  test("not needed: the scorer pad opened on the void reset's link says the match no longer exists - never 'Abandoned' - and a new link for it is refused by name", async ({ page, request }) => {
+    test.setTimeout(budget(2, 120));
+    const { de, wb, gf } = await toGrandFinal(request, "NotNeededPad");
+    // While the reset is still the unseated "if needed" line a link may be minted for it (a legal, quiet mint: the console offers one on every line).
+    const early = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    const minted = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${early.id}/device-links`, "POST", { label: "W6 void pad" });
+    expect(minted.status, `premise: the owed-or-not reset takes a link before GF1 is played - ${JSON.stringify(minted.error)}`).toBe(201);
+    await homeWins(request, gf.id, gf.home_entrant_id === wb);
+    const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
+    expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is now the stored void line").toEqual(["abandoned", null, null, null]);
+
+    // The pad, as a person with the link opens it: the dead screen, in the product's words - not a pad, not the word Abandoned.
+    await page.goto(`/score/${minted.data!.secret}`);
+    await dismissCookieBanner(page);
+    await expect(page.getByText(say("device.dead.gone")), "the pad says the match is gone").toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByText(/abandoned/i), "and never calls a void reset Abandoned").toHaveCount(0);
+    // The mint door: a new link for a void line is refused, by the table's own name, and writes nothing.
+    const refused = await apiJson<unknown>(request, `/api/v1/fixtures/${reset.id}/device-links`, "POST", { label: "W6 void pad again" });
+    expect([refused.status, refused.error?.code], "refused by name").toEqual([422, "VOID_LINE_NOT_A_MATCH"]);
+    // Positive pair: a real line (GF1) mints and opens a pad.
+    const real = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${gf.id}/device-links`, "POST", { label: "W6 real pad" });
+    expect([200, 201], JSON.stringify(real.error)).toContain(real.status);
+    await page.goto(`/score/${real.data!.secret}`);
+    await expect(page.getByText(say("device.dead.gone")), "a real line's link is not the dead screen").toHaveCount(0);
+  });
 });
+
 
 // W6 double elimination, app PR B, Task 5b (X-CH-9, X-FR-8; RB6-C4, R7; owner ruling 306(c)). When BOTH finalists are out before the deciding match, the title is
 // VACANT: the grand final is stored as a double walkover, Complete finishes the stage, nobody is first and both finalists share 2nd; Reinstate reverses it.

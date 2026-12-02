@@ -281,6 +281,21 @@ export function stageFeedsOf(rows: readonly StageProgressionRow[]): Map<string, 
   return out;
 }
 
+/** The stages another stage is seeded from on the WINNERS' side: a feeder, not the end of the road (a group stage feeding a bracket, a qualifying knockout feeding
+ *  the main draw). A stage fed only from the LOSERS' side (a Plate's source, the main draw) is not one. The ONE spelling of "feeds a later stage": the champion rule
+ *  (`decisiveStageOf`) and the Final places card (`readDivisionFinalPlaces`) both read it. */
+export function feederStageIds(stages: readonly ChampionStage[]): Set<string> {
+  const feeder = new Set<string>();
+  for (const s of stages) for (const f of s.feeds_from ?? []) if (f.side === "winners") feeder.add(f.stageId);
+  return feeder;
+}
+
+/** A stage fed ONLY from the losers' side (`roundLosers` / `firstLosses`): a consolation - a Plate - whose winner is never the division's champion. */
+export function isConsolationStage(s: ChampionStage): boolean {
+  const feeds = s.feeds_from ?? [];
+  return feeds.length > 0 && feeds.every((f) => f.side === "losers");
+}
+
 /**
  * The stage whose result titles the division (C16). Not the highest `seq`: a Knockout + Plate division stores the
  * Plate AFTER the main draw, and the Plate's winner is the consolation winner, never the champion.
@@ -292,12 +307,8 @@ export function stageFeedsOf(rows: readonly StageProgressionRow[]): Map<string, 
  */
 export function decisiveStageOf<S extends ChampionStage>(stages: readonly S[]): S | undefined {
   if (stages.length === 0) return undefined;
-  const feeder = new Set<string>();
-  for (const s of stages) for (const f of s.feeds_from ?? []) if (f.side === "winners") feeder.add(f.stageId);
-  const consolation = (s: ChampionStage): boolean => {
-    const feeds = s.feeds_from ?? [];
-    return feeds.length > 0 && feeds.every((f) => f.side === "losers");
-  };
+  const feeder = feederStageIds(stages);
+  const consolation = isConsolationStage;
   const candidates = stages.filter((s) => !feeder.has(s.id) && !consolation(s));
   let pool = candidates.length > 0 ? candidates : stages; // a malformed graph (a cycle) falls back to seq
   // Two winners'-side terminals (a group feeding a Cup and a Bowl): the Cup is the one whose take includes the

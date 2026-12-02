@@ -14,6 +14,8 @@ import type { FinalPlacesRead, PlaceExit } from "@/server/engine-db/competition/
 
 export interface FinalPlacesCopy {
   title: string;
+  /** The title of a PLATE stage's card (`read.plate`): "Plate places" (owner ruling 2026-12-02). */
+  titlePlate: string;
   count: (entrants: number) => string;
   /** "5th" / "5th, shared": the ONE chip over a place's names. */
   place: (rank: number, shared: boolean) => string;
@@ -74,7 +76,7 @@ export function finalPlacesView(read: FinalPlacesRead, nameOf: (entrantId: strin
   return {
     kind: read.kind,
     complete: read.complete,
-    title: copy.title,
+    title: read.plate ? copy.titlePlate : copy.title,
     count: copy.count(read.entrants),
     vacant: read.vacantTitle ? { label: copy.vacantLabel, reason: copy.vacantReason } : null,
     groups,
@@ -95,6 +97,7 @@ export function publicFinalPlacesCopy(dict: Dict, locale: string): FinalPlacesCo
   const say = (key: TKey, vars?: Record<string, string | number>): string => t(dict, key, vars);
   return {
     title: say("division.finalPlaces.title"),
+    titlePlate: say("division.finalPlaces.titlePlate"),
     count: (n) => say("division.finalPlaces.count", { n }),
     place: (rank, shared) => {
       const ordinal = ordinalText(rank, locale, say, PUBLIC_ORDINALS);
@@ -125,6 +128,7 @@ export function consoleFinalPlacesCopy(msg: Msg, locale: string): FinalPlacesCop
   const say = (key: string, vars?: Record<string, string | number>): string => msg(key as MessageKey, vars);
   return {
     title: msg("finalPlaces.title"),
+    titlePlate: msg("finalPlaces.titlePlate"),
     count: (n) => msg("finalPlaces.count", { n }),
     place: (rank, shared) => {
       const ordinal = ordinalText(rank, locale, say, CONSOLE_ORDINALS);

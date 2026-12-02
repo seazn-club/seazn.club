@@ -31,6 +31,7 @@ import { finalPlacesOfDivision } from "@/server/usecases/final-places";
 import { startDivision } from "@/server/usecases/schedule";
 import { completeStage, createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
+import { plateRig, playRound } from "@/server/usecases/__tests__/_plate-rig";
 import type { FinalPlacesRead } from "@/server/engine-db/competition";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -262,17 +263,23 @@ describe.runIf(HAS_DB)("the card's reader, through the real app: a double elimin
     expect(shown(read), "and every other place is the rulebook's").toEqual(rulebookDE(await rowsOf(s.stageId), s.ids));
   }, 300_000);
 
-  it("a second stage: the read is keyed by the stage it belongs to, and the league stage has none", async () => {
+  it("a double elimination that FEEDS a later stage has no card (owner ruling 2026-12-02); the same bracket with nothing after it has one", async () => {
     const s = await deScene({ n: 8, reset: false, league: true });
     expect(Object.keys(await readOf(s)), "nothing is out yet: no card on any stage").toEqual([]);
     await walk(s, () => true);
     await completeStage(s.auth, s.stageId);
     const all = await readOf(s);
-    expect(Object.keys(all), "exactly the bracket stage").toEqual([s.stageId]);
-    expect(all[s.stageId]!.complete).toBe(true);
     expect(s.destId, "rig: the league exists").not.toBeNull();
+    expect(Object.keys(all), "the bracket feeds the placement league, so it shows no card - and the league has none").toEqual([]);
+    const own = await withTenant(s.auth.orgId, (tx) => readStageFinalPlaces(tx, s.stageId));
+    expect(own?.groups.flatMap((g) => g.holders).length, "anti-vacuity: the stage's own read DOES place all eight - the omission is the division-level rule").toBe(8);
     expect(all[s.destId!]).toBeUndefined();
     expect(await withTenant(s.auth.orgId, (tx) => readStageFinalPlaces(tx, s.destId!)), "asked for directly, a league stage has no card (null, not a throw)").toBeNull();
+    // the positive pair: a finished bracket with nothing after it keeps its card
+    const alone = await deScene({ n: 8, reset: false });
+    await walk(alone, () => true);
+    await completeStage(alone.auth, alone.stageId);
+    expect(Object.keys(await readOf(alone)), "the bracket that feeds nothing shows its card").toEqual([alone.stageId]);
   }, 300_000);
 });
 
@@ -306,5 +313,43 @@ describe.runIf(HAS_DB)("the card's reader, through the real app: a single knocko
     const [row] = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${s.stageId} and status = 'decided' limit 1`;
     await sql`update fixtures set outcome = '{"kind":"nonsense"}'::jsonb where id = ${row!.id}`;
     await expect(readOf(scene), "the read answers; it does not throw").resolves.toBeDefined();
+  }, 300_000);
+});
+
+// Owner ruling 2026-12-02 (whole-branch review M4/M6, "apply rec"): the card renders ONLY on a bracket stage that feeds no later stage. A qualifying knockout feeds the
+// main draw by rank, so it carries no card; a Plate (fed by the main draw's first-round losers) feeds nothing, so it keeps its own, read as the Plate's. The main draw of
+// a Knockout + Plate feeds the Plate only by its LOSERS, which does not make it a feeder - the product's existing "feeds a later stage" read (`decisiveStageOf`'s own
+// feeder rule, `stageFeedsOf`) is winners'-side, so the main draw keeps its card. Real producers: the templates' own stages (`buildTemplateStages`), scored through the
+// scorer's events, the plate drawn by the division's auto-progress. Football (the plate rig's sport): the rule reads the stored progression, no sport field.
+describe.runIf(HAS_DB)("the card's reader: a stage that feeds a later stage shows none; a Plate keeps its own", () => {
+  it("a qualifying knockout (it feeds the main draw by rank) shows no card, played out and completed - though its own read places the field", async () => {
+    const rig = await plateRig(8, { template: "qualifying_main" });
+    await generateStageFixtures(rig.auth, rig.plateId); // the main draw's TBD lines: Complete asks for them (as the league's, above)
+    for (const round of [1, 2, 3]) await playRound(rig, round);
+    await completeStage(rig.auth, rig.mainId);
+    const own = await withTenant(rig.auth.orgId, (tx) => readStageFinalPlaces(tx, rig.mainId));
+    expect(shown(own ?? undefined), "anti-vacuity: the stage's own read places its four, the rulebook's").toEqual(rulebookKnockout(await koRows(rig.mainId)));
+    expect(own!.groups.length, "premise: it has final places to hide").toBeGreaterThan(2);
+    const all = await readOf(rig);
+    expect(Object.keys(all), "the qualifying stage feeds the main draw: no card on either stage").toEqual([]);
+    expect(Object.keys(await readOf(rig, "public")), "and none on the public read").toEqual([]);
+  }, 300_000);
+
+  it("Knockout + Plate: the main draw keeps its card, and the Plate has its own - read as the Plate's, with the rulebook's places", async () => {
+    const rig = await plateRig(8, { autoProgress: true });
+    await playRound(rig, 1);
+    expect((await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${rig.plateId}`)[0]!.n, "premise: the plate is drawn from the first-round losers").toBeGreaterThan(0);
+    for (const round of [2, 3]) await playRound(rig, round);
+    for (const round of [1, 2]) await playRound(rig, round, undefined, rig.plateId);
+    await completeStage(rig.auth, rig.mainId);
+    await completeStage(rig.auth, rig.plateId);
+    for (const audience of ["staff", "public"] as const) {
+      const all = await readOf(rig, audience);
+      expect(Object.keys(all).sort(), `${audience}: the main draw and the Plate each carry a card`).toEqual([rig.mainId, rig.plateId].sort());
+      expect(all[rig.mainId]!.plate, `${audience}: the main draw's card is the main draw's`).toBe(false);
+      expect(all[rig.plateId]!.plate, `${audience}: the Plate's card is the Plate's`).toBe(true);
+      expect(shown(all[rig.mainId]), `${audience}: the main draw's places`).toEqual(rulebookKnockout(await koRows(rig.mainId)));
+      expect(shown(all[rig.plateId]), `${audience}: the Plate's places - its own field, not the main draw's`).toEqual(rulebookKnockout(await koRows(rig.plateId)));
+    }
   }, 300_000);
 });

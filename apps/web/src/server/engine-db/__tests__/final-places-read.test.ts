@@ -28,6 +28,7 @@ vi.mock("@/server/engine-db/competition/bracket-stage", () => ({
 vi.mock("@/server/engine-db/competition/final-places", () => ({
   finalPlacesOf: (stage: { id: string }) => ({
     kind: "knockout",
+    plate: false,
     complete: false,
     entrants: 2,
     vacantTitle: false,
@@ -37,8 +38,8 @@ vi.mock("@/server/engine-db/competition/final-places", () => ({
 
 import { readDivisionFinalPlaces } from "@/server/engine-db/competition/final-places-read";
 
-/** A `tx` whose one query (the division's bracket stages) answers `ids`. */
-const txOf = (ids: string[]) => (async () => ids.map((id) => ({ id }))) as unknown as Parameters<typeof readDivisionFinalPlaces>[0];
+/** A `tx` whose one query (the division's stages, with the progression graph the card's "feeds a later stage" rule reads) answers `ids`: knockouts that feed nothing. */
+const txOf = (ids: string[]) => (async () => ids.map((id, i) => ({ id, seq: i + 1, kind: "knockout", progression: null }))) as unknown as Parameters<typeof readDivisionFinalPlaces>[0];
 const GOOD = () => ({ kind: "knockout", fixtures: [{ status: "decided" }] });
 
 beforeEach(() => {

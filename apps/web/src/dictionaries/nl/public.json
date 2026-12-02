@@ -936,10 +936,11 @@
   "paging.empty.upcoming": "Er zijn geen wedstrijden meer te spelen.",
   "paging.empty.results": "Nog geen uitslagen.",
   "division.finalPlaces.title": "Eindplaatsen",
+  "division.finalPlaces.titlePlate": "Plate-eindplaatsen",
   "division.finalPlaces.count": "{n} deelnemers",
   "division.finalPlaces.shared": "{place}, gedeeld",
   "division.finalPlaces.noteDoubleElim": "Deelnemers die in dezelfde ronde afvielen delen een plaats, en de volgende plaats wordt overgeslagen.",
-  "division.finalPlaces.noteKnockoutShared": "Deze fase heeft geen wedstrijd om de derde plaats, dus de twee verliezers van de halve finales delen de 3e plaats. Onder de halve finales volgen de plaatsen de afvalronde, daarna de reeks.",
-  "division.finalPlaces.noteKnockoutPlayOff": "Onder de halve finales volgen de plaatsen de afvalronde, daarna de reeks.",
+  "division.finalPlaces.noteKnockoutShared": "Deze fase heeft geen wedstrijd om de derde plaats, dus de twee verliezers van de halve finales delen de 3e plaats. Plaatsen onder de halve finales worden niet door een wedstrijd bepaald, dus ze staan hier niet vermeld.",
+  "division.finalPlaces.noteKnockoutPlayOff": "Plaatsen onder de halve finales worden niet door een wedstrijd bepaald, dus ze staan hier niet vermeld.",
   "division.finalPlaces.noteVacant": "Beide finalisten trokken zich terug vóór de finale, dus niemand is eerste. Ze delen de 2e plaats."
 }

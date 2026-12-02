@@ -63,6 +63,9 @@ export interface PlaceGroup {
 
 export interface FinalPlacesRead {
   kind: "knockout" | "double_elim";
+  /** The stage is a PLATE (fed only by another stage's losers): its card is titled "Plate places". Always false from `finalPlacesOf` - a bracket's rows do not
+   *  say whether another stage feeds it; the division-level read (`readDivisionFinalPlaces`) knows the progression graph and sets it. */
+  plate: boolean;
   /** Every line is settled and the engine ranked the stage. */
   complete: boolean;
   /** The entrants the stage ranks ("8 entrants"). */
@@ -227,7 +230,7 @@ function build(
         .map((entrantId) => ({ entrantId, exit: exitOf(entrantId, rank, stage, fixtures, title) })),
     }));
   const vacantTitle = title?.kind === "vacant" && groups.some((g) => g.rank === 2);
-  return { kind, complete, entrants: ranks.size, vacantTitle, groups };
+  return { kind, plate: false, complete, entrants: ranks.size, vacantTitle, groups };
 }
 
 const rankMap = (places: readonly { entrantId: string; rank: number }[]): Map<string, number> => new Map(places.map((p) => [p.entrantId, p.rank]));
@@ -239,7 +242,7 @@ const rankMap = (places: readonly { entrantId: string; rank: number }[]): Map<st
 export function finalPlacesOf(stage: BracketStage, fixtures: readonly BracketFixture[]): FinalPlacesRead | null {
   if (!CARD_KINDS.has(stage.kind)) return null;
   const kind = stage.kind as FinalPlacesRead["kind"];
-  const withheld: FinalPlacesRead = { kind, complete: false, entrants: stage.entrants.length, vacantTitle: false, groups: [] };
+  const withheld: FinalPlacesRead = { kind, plate: false, complete: false, entrants: stage.entrants.length, vacantTitle: false, groups: [] };
   if (fixtures.length === 0) return withheld;
   try {
     if (isBracketStageComplete(stage, fixtures)) {
