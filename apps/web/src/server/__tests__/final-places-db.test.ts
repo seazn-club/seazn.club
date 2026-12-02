@@ -7,6 +7,8 @@
 // or the stored snapshot (the snapshot is a second witness the finished read must AGREE with).
 //
 // Anti-vacuity: every scenario reports how many steps it read and how many of them showed a partial set; zero is a failure.
+// Badminton only, on purpose: the reader looks at stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads, and a division's scoring door is the one
+// sport-dependent part - final-places.test.ts / final-places-moves.test.ts run the sport-blind rows, and the smoke suite names the same reason.
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", () => ({
