@@ -12,11 +12,13 @@
 // Sport-agnostic: the section reads the club's sports from its props; the sweep runs every overlay sport.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { designFor } from "@/components/overlay/designs";
+import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -147,6 +149,29 @@ describe("the section, driven", () => {
     expect(cardEl(island.tree()).key, "A's card").toBe(SPORT_A);
     (propsOf(byTestId(island.tree(), `club-score-sport-${SPORT_B}`)!).onClick as () => void)();
     expect(cardEl(island.tree()).key, "B's card is another one").toBe(SPORT_B);
+  });
+
+  it("the switch changes the DRAWN design, not only the sport the card is told: football draws the shared bug, cricket its own, and back", () => {
+    // The markup a browser receives for the card the section hands over (`data-design` cannot tell the designs apart: every id is "default").
+    const island = renderIsland(StreamClubScore, props({ sports: TWO_SPORTS }));
+    const drawn = (): string =>
+      renderToStaticMarkup(
+        <DictProvider dict={messages as unknown as Dict} locale="en">{createElement(OverlayPreviewCard, cardProps(island.tree()))}</DictProvider>,
+      );
+    const choose = (sport: string) => (propsOf(byTestId(island.tree(), `club-score-sport-${sport}`)!).onClick as () => void)();
+    // What each sport draws comes from the engine's own table, never from the section.
+    const cricketOwn = (sport: string) => designFor(sport) === CRICKET_DESIGN;
+    expect(cricketOwn(SPORT_A), "premise: A draws the shared bug").toBe(false);
+    expect(cricketOwn(SPORT_B), "premise: B draws cricket's own design").toBe(true);
+    let checked = 0;
+    for (const sport of [SPORT_A, SPORT_B, SPORT_A]) {
+      choose(sport);
+      const html = drawn();
+      expect(html.includes('data-testid="cricket-design"'), `${sport}: cricket's design root`).toBe(cricketOwn(sport));
+      expect(html.includes('data-testid="ovl-template"'), `${sport}: the bug's template wrapper`).toBe(!cricketOwn(sport));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: three draws, two switches and a return").toBe(3);
   });
 
   it("choosing the sport that is already previewed is no switch: the SAME card stays (its key does not move), so the chip the organiser is on stays too", () => {
