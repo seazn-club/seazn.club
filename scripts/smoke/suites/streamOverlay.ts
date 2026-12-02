@@ -105,9 +105,9 @@ function designRootOf(sportKey: string): { constant: string; markup: string } {
   const src = readFileSync(new URL("../../../apps/web/src/components/overlay/designs/index.ts", import.meta.url), "utf8");
   const row = new RegExp(`^\\s*${sportKey}:\\s*([A-Z_]+),\\s*$`, "m").exec(src);
   if (row === null) throw new Error(`designs/index.ts has no DESIGN_BY_SPORT row for "${sportKey}"`);
-  const markup = DESIGN_ROOT_MARKUP[row[1]!];
+  const markup = DESIGN_ROOT_MARKUP[row[1]];
   if (markup === undefined) throw new Error(`smoke: ${row[1]} (the ${sportKey} row) has no root markup in DESIGN_ROOT_MARKUP`);
-  return { constant: row[1]!, markup };
+  return { constant: row[1], markup };
 }
 
 /** A started cricket or football fixture in an org of its own (the sport's own design is what the page draws; the HTTP checks
