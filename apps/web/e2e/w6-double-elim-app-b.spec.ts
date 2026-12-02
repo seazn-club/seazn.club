@@ -295,7 +295,9 @@ test.describe("X-DE-11 the reset is played only when the losers' champion wins t
     // The pad, as a person with the link opens it: the dead screen, in the product's words - not a pad, not the word Abandoned.
     await page.goto(`/score/${minted.data!.secret}`);
     await dismissCookieBanner(page);
-    await expect(page.getByText(say("device.dead.gone")), "the pad says the match is gone").toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByTestId("scan-dead-link"), "the dead screen is what rendered").toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByText(say("device.dead.gone")), "the pad says the match is gone").toBeVisible();
+    await expect(page.getByTestId("scan-scorebug-line"), "and no pad's score strip is on it").toHaveCount(0);
     await expect(page.getByText(/abandoned/i), "and never calls a void reset Abandoned").toHaveCount(0);
     // The mint door: a new link for a void line is refused, by the table's own name, and writes nothing.
     const refused = await apiJson<unknown>(request, `/api/v1/fixtures/${reset.id}/device-links`, "POST", { label: "W6 void pad again" });
@@ -304,7 +306,9 @@ test.describe("X-DE-11 the reset is played only when the losers' champion wins t
     const real = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${gf.id}/device-links`, "POST", { label: "W6 real pad" });
     expect([200, 201], JSON.stringify(real.error)).toContain(real.status);
     await page.goto(`/score/${real.data!.secret}`);
-    await expect(page.getByText(say("device.dead.gone")), "a real line's link is not the dead screen").toHaveCount(0);
+    await expect(page.getByTestId("scan-scorebug-line"), "a real line's link renders the pad: its score strip is on the screen").toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByTestId("scan-dead-link"), "and the dead screen is not").toHaveCount(0);
+    await expect(page.getByText(say("device.dead.gone"))).toHaveCount(0);
   });
 });
 
