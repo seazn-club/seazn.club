@@ -3,7 +3,7 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { RECONCILING_BRACKET_KINDS } from "@/lib/bracket-reconcile";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
-import { byeLineSql } from "@/server/engine-db/system-bye-sql";
+import { byeLineSql, storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 import { PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 import { appendDivisionEvent } from "@/server/engine-db";
 import { captureServer } from "@/lib/posthog-server";
@@ -458,10 +458,13 @@ export async function startDivisionInTx(
       : roundToMinute(Date.now());
     const step = settings.config.roundMinutes * MS_PER_MIN;
     // A bye line takes no rolling time: a bye is not played — a Swiss bye shell (W3 T3, X-SW-29) and a bracket's
-    // bye, which a plain knockout bakes `forfeited` at generation (W4 T3, K2, X-SD-5), alike (`byeLineSql`).
+    // bye, which a plain knockout bakes `forfeited` at generation (W4 T3, K2, X-SD-5), alike (`byeLineSql`). Nor does a
+    // stored VOID line (`storedVoidLineSql`: abandoned, no outcome, no seats - a double elimination's draw-dead line, W6
+    // Task 16 A1): it is no match at all, and `byeLineSql` has no arm for it, so the sweep wrote its round's time across it.
+    const unplayed = tx`(${byeLineSql(tx, "fixtures")} or ${storedVoidLineSql(tx, "fixtures")})`;
     const rounds = await tx<{ round_no: number }[]>`
       select distinct round_no from fixtures
-      where stage_id = ${firstStageId} and scheduled_at is null and not ${byeLineSql(tx, "fixtures")}
+      where stage_id = ${firstStageId} and scheduled_at is null and not ${unplayed}
       order by round_no`;
     // The sweep below writes `scheduled_at` across the first stage, which is
     // a schedule edit whatever door it came through — so a frozen board
@@ -477,7 +480,7 @@ export async function startDivisionInTx(
       await tx`
         update fixtures set scheduled_at = ${iso(startAt + i * step)}, schedule_source = 'auto'
         where stage_id = ${firstStageId} and round_no = ${r.round_no}
-          and scheduled_at is null and not ${byeLineSql(tx, "fixtures")}`;
+          and scheduled_at is null and not ${unplayed}`;
     }
   }
 

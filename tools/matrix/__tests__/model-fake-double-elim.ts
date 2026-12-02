@@ -316,8 +316,10 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     }
     if (this.opts.duplicateRow === true && this.fixtures.length > 1) this.fixtures.push({ ...this.fixtures[0], id: `f${++this.minted}`, fixture_no: ++this.minted });
   }
-  /** Start's rolling times (publish.ts startDivision): every line with no slot that waits for a match - no bye line, nothing already settled - gets
-   *  the slot of its round. A no-op unless the division was set to date its lines. */
+  /** Start's rolling times (publish.ts startDivision): every line with no slot that waits for a match - no bye line (`byeLineSql`), no stored void line
+   *  (`storedVoidLineSql`: abandoned, so the status test below is its arm here), nothing already settled - gets the slot of its round. The product
+   *  excluded only the bye line until W6 app PR B Task 16 A1 (a void line was dated at Start); this twin never dated one. A no-op unless the
+   *  division was set to date its lines. */
   #dateLines(): void {
     if (this.#roundMinutes === null || this.#skel === null) return;
     const bye = new Map(derive(this.#world()).map((d) => [d.id, d.byeShaped]));
