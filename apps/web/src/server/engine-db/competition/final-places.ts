@@ -4,11 +4,18 @@
 //
 // WHAT "FINAL" MEANS (owner ruling 2: "an entrant's elimination makes their place final"). The engine ranks a half-played bracket
 // provisionally (B3-3): everyone still in play is counted as going out LATER than everyone already out, which is only true once no
-// unplayed line can still send somebody out earlier. A place NUMBER is structural - 1 plus the entrants who go out later - so it is
-// settled the moment an entrant is out, whatever is played on. The reader asks the engine itself for it: `bracketRanks` over the bracket
-// with every unplayed line completed on paper (the winners fed on through the stored feeds; the home side wins every line - the number
-// does not depend on who). An entrant who is really out - seated, dead seats read through their feeds, in no unsettled line - holds that place. A place that is still shared with a line to come says "shared"
-// already. The tests prove the claim rather than assume it: every prefix of every play, against the rulebook's oracle.
+// unplayed line can still send somebody out earlier. A place NUMBER is structural - 1 plus the entrants who go out later - so it is settled the
+// moment an entrant is out and the rest of the stage is played as a bracket plays: matches decided, withdrawals, byes. The reader asks the engine itself for it: `bracketRanks` over
+// the bracket with every unplayed line completed on paper (the winners fed on through the stored feeds; the home side wins every line - the
+// number does not depend on who). An entrant who is really out - seated, dead seats read through their feeds, in no unsettled line - holds that
+// place. A place that is still shared with a line to come says "shared" already.
+//
+// THE ONE EXCEPTION (review I-1, controller ruling 2026-12-02): a LATER DOUBLE WALKOVER - both sides absent, RB6-F5 / R10, `core.forfeit` by
+// "both" - on a line still open takes two more entrants out at once, so it can re-rank entrants already placed behind them: a losers'-bracket
+// exit that shared its place with a line still to come moves up (RB6-R10's own example), and a knockout's "3rd, shared" becomes a lone "3rd"
+// when the other semi-final is walked by both sides. The card then simply UPDATES to the rulebook's new places. Nothing else moves a shown
+// place: a single withdrawal never does (final-places-moves.test.ts walks every open line x withdraw / double walkover at every prefix, and
+// checks what is shown afterwards against the rulebook's oracle). Never claim more than that.
 // The title needs no rule of its own: an unsettled final seats its sides (through their feeds when the row does not), so they are in play
 // and the champion and runner-up are final exactly when the last final is - a reset still owed included.
 //
@@ -16,7 +23,10 @@
 // A bracket the engine cannot rank, or cannot complete on paper (a dangling feed, a cycle), is WITHHELD - an empty card, never a thrown
 // error on a public page.
 //
-// A single knockout stops at the semi-finals (RB4-R2: below them the places are seed-ordered, not earned): ranks 1 to 4 only.
+// A single knockout stops at the semi-finals (RB4-R2: below them the places are seed-ordered, not earned): the card prints the champion and
+// whoever went out in the final or the semi-final round (the third-place match included), and nobody who went out earlier. That is a rule about
+// WHERE an entrant went out, not a rank cut: a double walkover in a quarter-final leaves fewer than two semi-final losers, so the best of the
+// rest would take 4th - by seed, among a field that may not have finished going out - and a shown place must not depend on that.
 import {
   SETTLED_FIXTURE_STATUSES,
   bracketRanks,
@@ -64,8 +74,6 @@ export interface FinalPlacesRead {
 }
 
 const CARD_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim"]);
-/** RB4-R2: a knockout's places below its semi-finals are seed-ordered, so the card stops at 3rd / 4th. */
-const KNOCKOUT_LAST_PLACE = 4;
 const SETTLED: ReadonlySet<string> = SETTLED_FIXTURE_STATUSES;
 
 /** The same bracket with every unsettled line completed on paper: `side` wins every line with two seats. Null when it cannot be (a feed that
@@ -184,9 +192,19 @@ function build(
   const holdersAt = new Map<number, number>();
   for (const rank of ranks.values()) holdersAt.set(rank, (holdersAt.get(rank) ?? 0) + 1);
   const seed = (id: string): number => stage.seeds?.get(id) ?? Number.MAX_SAFE_INTEGER;
+  // RB4-R2: a knockout's places below its semi-finals are seed-ordered, not earned, so the card stops there: it prints the champion and whoever
+  // went out in the final or the semi-final round (the third-place match is in the final's round). `fixtures` is never empty here.
+  const semiRound = Math.max(...fixtures.filter((f) => f.thirdPlace !== true).map((f) => f.round)) - 1;
+  // An entrant on the roster who never held a seat (a qualifier who left before the draw) has no exit line and is not printed: the engine ranks them last,
+  // and a place never played for is not a place earned.
+  const printable = (id: string, rank: number): boolean => {
+    if (kind !== "knockout" || rank === 1) return true;
+    const line = exitLineOf(id, fixtures);
+    return line !== undefined && line.round >= semiRound;
+  };
   const byRank = new Map<number, string[]>();
   for (const [id, rank] of final) {
-    if (kind === "knockout" && rank > KNOCKOUT_LAST_PLACE) continue;
+    if (!printable(id, rank)) continue;
     byRank.set(rank, [...(byRank.get(rank) ?? []), id]);
   }
   const groups: PlaceGroup[] = [...byRank.keys()]

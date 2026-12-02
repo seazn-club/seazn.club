@@ -140,17 +140,30 @@ export function placesDoubleElim(rows: readonly BracketFixture[], entrants: read
   let title: DoubleElimTitle;
   if (deciding.walkedOver === "both") {
     title = { kind: "vacant", finalists: [deciding.home!, deciding.away!] };
+  } else if (deciding.jointWinners === true) {
+    // X-CH-4 / RB6-R9: a final ruled a joint win crowns both seats; the stored row names no winner and no loser.
+    title = { kind: "joint", winners: [deciding.home!, deciding.away!] };
   } else {
     title = { kind: "champion", champion: deciding.winner!, runnerUp: deciding.loser ?? null };
   }
-  const finalists = title.kind === "vacant" ? [...title.finalists] : [title.kind === "champion" ? title.champion : "", ...(title.kind === "champion" && title.runnerUp !== null ? [title.runnerUp] : [])];
+  const finalists =
+    title.kind === "vacant" ? [...title.finalists] : title.kind === "joint" ? [...title.winners] : [title.champion, ...(title.runnerUp !== null ? [title.runnerUp] : [])];
   const places = placesRB6({ title, exits: [...exits, ...finalists.map((entrantId) => ({ entrantId, lbRound: "deciding" as const }))] });
   if ([...places.keys()].sort().join() !== [...entrants].sort().join()) throw new Error("rig: the rulebook did not place every entrant exactly once");
   return places;
 }
 
-/** RB4-T2/T3/T6, C1/C3/C4 for a knockout played to its end: the places 1 to 4 only (below the semi-finals the rulebook is seed-ordered). */
+/** A knockout's final with ONE finalist: a semi-final both sides walked from leaves the other semi's winner meeting nobody. RB4 names a champion and a
+ *  runner-up (or a vacant title, both finalists out), so the rulebook has no place for the entrants it leaves unplaced here; a caller asks first. */
+export function loneFinalist(rows: readonly BracketFixture[]): boolean {
+  const final = rows.find((r) => r.isFinal === true && r.thirdPlace !== true)!;
+  return final.walkedOver !== "both" && final.jointWinners !== true && final.loser === undefined;
+}
+
+/** RB4-T2/T3/T6, C1/C3/C4 for a knockout played to its end: the places 1 to 4 only (below the semi-finals the rulebook is seed-ordered). The rest of the
+ *  field is handed over as `others` (the round each went out in, and its seed) because with fewer than two semi-final losers the best of them takes 4th. */
 export function placesKnockout(rows: readonly BracketFixture[]): ReadonlyMap<string, number> {
+  const lone = loneFinalist(rows);
   const final = rows.find((r) => r.isFinal === true && r.thirdPlace !== true)!;
   const playOff = rows.find((r) => r.thirdPlace === true);
   const semiLosers = rows
@@ -160,15 +173,40 @@ export function placesKnockout(rows: readonly BracketFixture[]): ReadonlyMap<str
   const title: RankInput["title"] =
     final.walkedOver === "both"
       ? { kind: "vacant", finalists: [final.home!, final.away!] }
-      : { kind: "champion", champion: final.winner!, runnerUp: final.loser! };
+      : final.jointWinners === true
+        ? { kind: "joint", winners: [final.home!, final.away!] }
+        : { kind: "champion", champion: final.winner!, runnerUp: lone ? NO_RUNNER_UP : final.loser! };
+  const finalists = title.kind === "vacant" ? [...title.finalists] : title.kind === "joint" ? [...title.winners] : [title.champion, title.runnerUp];
+  const placed = new Set<string>([...finalists, ...semiLosers]);
+  // The round each remaining entrant went out in: the line it lost, or walked out of (both sides absent), outside the third-place match.
+  const wentOut = new Map<string, number>();
+  for (const r of rows) {
+    if (!SETTLED.has(r.status) || r.thirdPlace === true) continue;
+    for (const id of r.walkedOver === "both" ? [r.home, r.away] : [r.loser]) if (id !== undefined) wentOut.set(id, r.round);
+  }
+  const everyone = new Set<string>(rows.flatMap((r) => [r.home, r.away, r.winner, r.loser]).filter((id): id is string => id !== undefined));
+  // With a lone finalist the rulebook names neither a runner-up nor the place of the pair walked out beside them, so nobody else is asked for.
+  const others = lone ? [] : [...everyone].filter((id) => !placed.has(id)).map((entrant) => ({ entrant, eliminatedRound: wentOut.get(entrant) ?? 0, seed: seedOf(entrant) }));
   const input: RankInput = {
     thirdPlace: playedOff ? "playoff" : "shared",
     title,
     semiLosers,
     ...(playedOff
-      ? { playoff: playOff!.walkedOver === "both" ? { kind: "both_out" as const } : { kind: "decided" as const, winner: playOff!.winner!, loser: playOff!.loser! } }
+      ? {
+          playoff:
+            playOff!.walkedOver === "both"
+              ? { kind: "both_out" as const }
+              : playOff!.loser === undefined
+                ? // A semi-final loser who withdrew never took the play-off seat: the other walks it over (the rulebook's `walkover`, the absent one its loser).
+                  { kind: "walkover" as const, winner: playOff!.winner!, loser: semiLosers.find((id) => id !== playOff!.winner)! }
+                : { kind: "decided" as const, winner: playOff!.winner!, loser: playOff!.loser! },
+        }
       : {}),
-    others: [],
+    others,
   };
-  return new Map(bracketProgression.ranks(input).map((p) => [p.entrant, p.rank]));
+  // The card stops at the semi-finals: the places the rulebook gives below 4th are not printed, so they are not compared.
+  return new Map(bracketProgression.ranks(input).filter((p) => p.rank <= 4 && p.entrant !== NO_RUNNER_UP).map((p) => [p.entrant, p.rank]));
 }
+
+/** The stand-in named as runner-up of a final with one finalist (RB4 has none); dropped from the oracle's answer. */
+const NO_RUNNER_UP = "<no-runner-up>";

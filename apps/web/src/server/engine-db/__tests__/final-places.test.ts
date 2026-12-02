@@ -6,7 +6,8 @@
 // reports how many items it checked, and zero is a failure (TEST-STRATEGY 2).
 //
 // STATES covered: the empty bracket; nothing out yet; mid-stage prefixes (every shown place must be the place the finished bracket
-// gives that entrant - the reader may never show a place that later moves); finished, reset played and reset not needed; a vacant title;
+// gives that entrant - in undisturbed play and after a single withdrawal the reader never shows a place that later moves; the one exception,
+// a later double walkover, is final-places-moves.test.ts's); finished, reset played and reset not needed; a vacant title;
 // a withdrawal; a knockout with and without a play-off, with byes; a second call; a bracket the engine cannot rank (withheld, never thrown).
 import { describe, expect, it } from "vitest";
 import { isBracketStageComplete, type BracketFixture } from "@seazn/engine/competition";
@@ -41,6 +42,9 @@ const deepFreeze = <T>(value: T): T => {
   }
   return value;
 };
+/** The row as the app stores a final ruled a joint win (X-CH-4): decided, naming no winner and no loser, flagged. */
+const asJoint = (row: BracketFixture): BracketFixture =>
+  ({ ...Object.fromEntries(Object.entries(row).filter(([key]) => key !== "winner" && key !== "loser")), status: "decided", jointWinners: true }) as BracketFixture;
 const read = (kind: "knockout" | "double_elim", n: number, rows: readonly BracketFixture[]): FinalPlacesRead => {
   const r = finalPlacesOf(stageOf(kind, n), rows);
   if (r === null) throw new Error("rig: a knockout / double elimination read answered null");
@@ -132,7 +136,62 @@ describe("a double elimination, played to its end", () => {
     expect(r.vacantTitle).toBe(true);
     expect(r.groups.some((g) => g.rank === 1)).toBe(false);
     expect(r.groups.find((g) => g.rank === 2)!.holders).toHaveLength(2);
+    expect(r.groups.find((g) => g.rank === 2)!.holders.map((h) => h.exit), "and no staff line under either: neither finalist's earlier loss is where a vacant title ended").toEqual([null, null]);
     expect(placeOf(r)).toEqual(expected);
+  });
+
+  it("a vacant title in a knockout (the final walked by both sides): nobody is 1st, both finalists are 2nd, with no 'Out in the final' staff line", () => {
+    for (const n of [4, 8]) {
+      const gen = knockout(n, false);
+      const finalId = playRows(gen, { choose: STYLES.chalk }).rows.find((x) => x.isFinal === true && x.thirdPlace !== true)!.id;
+      const { rows } = playRows(gen, { choose: STYLES.chalk, doubleWalkover: new Set([finalId]) });
+      const r = read("knockout", n, rows);
+      expect(r.vacantTitle, `n=${n}`).toBe(true);
+      expect(r.groups.some((g) => g.rank === 1), `n=${n}: nobody is 1st`).toBe(false);
+      const second = r.groups.find((g) => g.rank === 2)!;
+      expect(second.holders, `n=${n}: both finalists are 2nd`).toHaveLength(2);
+      expect(second.holders.map((h) => h.exit), `n=${n}: and neither carries a staff line`).toEqual([null, null]);
+      expect(placeOf(r), `n=${n}: the rulebook's places`).toEqual(placesKnockout(rows));
+    }
+  });
+
+  it("a joint title (the grand final ruled a joint win): both finalists are 1st, shared, with NO staff line - the losers'-bracket finalist's earlier winners'-bracket loss is not where this run ended", () => {
+    // X-CH-4 / RB6-R9. The stored row names no winner and no loser. Before the guard in `exitOf`, the losers' champion - who lost in the winners' bracket
+    // earlier - read as "out in losers' round N" and printed that under a 1st place.
+    for (const n of [4, 8]) {
+      const gen = doubleElim(n, false);
+      const total = decisionsToEnd(gen, { choose: STYLES.upset });
+      const upToGf = playRows(gen, { choose: STYLES.upset, stopAfter: total - 1 }).rows; // everything but the grand final
+      const gf = upToGf.find((x) => x.bracket === "GF" && x.conditional !== true)!;
+      expect(gf.status, `n=${n} premise: the grand final is the one line left`).toBe("scheduled");
+      expect([gf.home, gf.away].every((id) => id !== undefined), `n=${n} premise: both seats are filled`).toBe(true);
+      const joint = upToGf.map((x) => (x.id === gf.id ? asJoint(x) : x));
+      const wb = [...joint.filter((x) => x.bracket === "WB" && x.loser !== undefined)].map((x) => x.loser!);
+      expect(wb.includes(gf.home!) || wb.includes(gf.away!), `n=${n} premise: one finalist lost in the winners' bracket earlier (the losers' champion)`).toBe(true);
+      const r = read("double_elim", n, joint);
+      const first = r.groups.find((g) => g.rank === 1)!;
+      expect(first.holders.map((h) => h.entrantId).sort(), `n=${n}: both finalists hold 1st`).toEqual([gf.home!, gf.away!].sort());
+      expect(first.shared, `n=${n}: and it reads shared`).toBe(true);
+      expect(r.groups.some((g) => g.rank === 2), `n=${n}: nobody is 2nd`).toBe(false);
+      expect(first.holders.map((h) => h.exit), `n=${n}: no staff line under a joint 1st`).toEqual([null, null]);
+      expect(placeOf(r), `n=${n}: every place is the rulebook's (placesRB6, joint title)`).toEqual(placesDoubleElim(joint, idsOf(n)));
+    }
+  });
+
+  it("a joint title in a knockout: both finalists are 1st, shared, nobody is 2nd; 3rd is as the rulebook gives it (n = 4, 8)", () => {
+    for (const [n, thirdPlace] of [[4, false], [8, false], [8, true]] as const) {
+      const gen = knockout(n, thirdPlace);
+      const base = playRows(gen, { choose: STYLES.chalk }).rows; // played to the end (the third-place match included); the final is then ruled a joint win
+      const final = base.find((x) => x.isFinal === true && x.thirdPlace !== true)!;
+      expect(final.status, `n=${n} premise: the final was played`).toBe("decided");
+      const joint = base.map((x) => (x.id === final.id ? asJoint(x) : x));
+      const r = read("knockout", n, joint);
+      const first = r.groups.find((g) => g.rank === 1)!;
+      expect(first.holders.map((h) => h.entrantId).sort(), `n=${n} third=${thirdPlace}: both finalists`).toEqual([final.home!, final.away!].sort());
+      expect(first.shared).toBe(true);
+      expect(r.groups.some((g) => g.rank === 2), "nobody is 2nd").toBe(false);
+      for (const [id, rank] of placeOf(r)) expect(rank, `n=${n} ${id}: the rulebook's place`).toBe(placesKnockout(joint).get(id));
+    }
   });
 
   it("a withdrawal: the withdrawn entrant is placed by the round of the seat they vacate (RB6-R7), shared with that round's other exits", () => {
@@ -148,8 +207,8 @@ describe("a double elimination, played to its end", () => {
   });
 });
 
-describe("a double elimination, mid-stage: a place shows as soon as it is final and never moves", () => {
-  it("every prefix of every play: each shown place is the place the finished bracket gives that entrant, and the shown set only grows", () => {
+describe("a double elimination, mid-stage: a place shows as soon as it is final (a later double walkover is the one thing that moves it - final-places-moves.test.ts)", () => {
+  it("every prefix of every undisturbed play and of every play with one withdrawal: each shown place is the place the finished bracket gives that entrant, and the shown set only grows", () => {
     let prefixes = 0;
     let shownChecked = 0;
     let sawPartial = false;
