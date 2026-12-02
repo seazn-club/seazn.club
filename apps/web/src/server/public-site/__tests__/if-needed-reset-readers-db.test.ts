@@ -12,11 +12,12 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
-import { createElement } from "react";
+import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/cache", () => ({ unstable_cache: (fn: (...args: unknown[]) => unknown) => fn, revalidateTag: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn(async () => undefined) }));
 
 import { sql } from "@/lib/db";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -39,6 +40,8 @@ import { slideshowLabels } from "@/server/slideshow-labels";
 import { CourtCard } from "@/components/public-site/match-centre/court-card";
 import { MatchCard } from "@/components/public-site/matches-hub/match-card";
 import { KnockoutTab } from "@/components/public-site/matches-hub/knockout-tab";
+import { Schedule } from "@/components/public-site/schedule";
+import EmbedWidgetPage from "@/app/embed/divisions/[id]/[widget]/page";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 afterAll(async () => {
@@ -235,5 +238,54 @@ describe.runIf(HAS_DB)("W6 T11 fix round 2 (I1) - the match page's live poll kee
     // The poll and the first paint agree (what the hook swaps in is what the page was served).
     const page = await getPublicFixture(r.orgSlug, r.comp.slug, r.division.slug, r.resetId);
     expect(page!.matchCentre.header.ifNeeded).toBe((await poll(r.resetId)).match_centre.header.ifNeeded);
+  }, 240_000);
+});
+
+// Task 16 fix round 2 (T27; the e2e X-DE-11 red): the EMBED schedule widget - the real page, rendered fresh against Postgres - follows the reset through its forms. A fresh render is
+// what the route makes once its ISR window turns over (the window itself is pinned in embed/.../page-schedule-copy.test.ts and read off a real server by the e2e): the red was a CACHED
+// render served inside that window, never the widget's filter. Driven through the real producer (Generate) and the real loader (`embedDivisionData`), the form written by SQL as above.
+describe.runIf(HAS_DB)("W6 task 16 fix round 2 - the embed schedule widget lists the reset only while it is a match", () => {
+  /** Every element of the page's tree, so the page's own `Schedule` is found whatever wraps it. */
+  function elementsOf(node: unknown, out: ReactElement[] = []): ReactElement[] {
+    if (Array.isArray(node)) {
+      for (const n of node) elementsOf(n, out);
+      return out;
+    }
+    if (!isValidElement(node)) return out;
+    out.push(node);
+    elementsOf((node.props as { children?: unknown }).children, out);
+    return out;
+  }
+  const embedRows = async (r: Rig) => {
+    const root = await EmbedWidgetPage({ params: Promise.resolve({ id: r.division.id, widget: "schedule" }) });
+    const schedules = elementsOf(root).filter((el) => el.type === Schedule);
+    expect(schedules, "the embed draws one Schedule").toHaveLength(1);
+    const html = renderToStaticMarkup(schedules[0]!);
+    const links = (html.match(/href="[^"]*\/fixtures\/[0-9a-f-]{36}"/g) ?? []).length;
+    return { resetRows: html.split(`/fixtures/${r.resetId}"`).length - 1, links, html };
+  };
+
+  it("if needed -> owed -> not needed -> if needed: one row, one row, none, one - and the other matches stay listed throughout", async () => {
+    const r = await rig();
+    const forms = [
+      ["if needed", () => FORMS.ifNeeded(r.resetId), 1],
+      ["owed", () => FORMS.owed(r.resetId, r), 1],
+      ["not needed", () => FORMS.notNeeded(r.resetId), 0],
+      ["back to if needed", () => FORMS.ifNeeded(r.resetId), 1],
+    ] as const;
+    // Every row of the four-draw's double elimination the SQL has not rewritten: the same set on every read, so the void's absence is the reset's alone.
+    const [{ n }] = await sql<{ n: string }[]>`select count(*)::text as n from fixtures where division_id = ${r.division.id}`;
+    const rowsInDivision = Number(n);
+    expect(rowsInDivision, "premise: the division holds a bracket's worth of rows").toBeGreaterThan(4);
+    let checked = 0;
+    for (const [name, write, want] of forms) {
+      await write();
+      const seen = await embedRows(r);
+      expect(seen.resetRows, `${name}: rows for the reset on the embed`).toBe(want);
+      expect(seen.links, `${name}: every other row is listed (the reset is the one that moves)`).toBe(rowsInDivision - 1 + want);
+      if (name === "if needed") expect(seen.html, "the word, never the slot labels").toContain("If needed");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every form was read").toBe(forms.length);
   }, 240_000);
 });

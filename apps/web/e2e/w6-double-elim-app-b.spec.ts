@@ -8,6 +8,7 @@ import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { showAllFixtures } from "./support/swiss-app-a-kit";
 import { addEntrant, byeRowsOf, deDivision, deadOf, frameOf, homeWins, marksOn, newCompetition, playable, playOut, say, type Fx } from "./support/w6-double-elim-kit";
 import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
+import { EMBED_SETTLE_MS } from "./embed-isr";
 
 // W6 double elimination, app PR B, Task 3 (ST-G33; X-FR-7, X-FR-9; rulebook-W6-double-elim.md section 10, RB6-R3). A finished double elimination
 // shares its places by exit round: an 8-draw's four out in the losers' rounds 2 and 1 hold 5th, 5th, 7th, 7th. One describe, driven over the real HTTP
@@ -827,7 +828,8 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page, divisionId };
   };
   /** The organiser's run sheet and bracket, then the public bracket, then the big-screen bracket slide: what each one says about the reset right now. */
-  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string) {
+  /** `embedRows`: how many rows the embed widget must list for the reset before it is read - set by a read that comes AFTER a write to a division whose embed an earlier read already rendered (see `listedOn`). */
+  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string, embedRows?: number) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${s.path}?tab=fixtures`);
     await dismissCookieBanner(page);
@@ -878,10 +880,20 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     // Task 16 fix wave A2 (T27; T72 / I1b): the surfaces that listed the reset as an ordinary match - the public Schedule tab, the embed schedule widget, the calendar feed, the
     // fixture page's JSON-LD and the share card. Read here, beside the others, so ONE division is read as "If needed", then "Not needed" (hidden on every one), then owed.
     // One sport (this describe's badminton kit) is enough: see the describe header (M6) - the readers choose by stored columns, never by a sport field.
-    const listedOn = async (url: string) => {
-      await page.goto(url);
-      await dismissCookieBanner(page);
-      await expect(page.locator('a[href*="/fixtures/"]').first(), `${url}: the schedule lists its fixtures`).toBeAttached({ timeout: STEP_MS });
+    //
+    // THE EMBED IS NOT BUSTED BY A WRITE (fix round 2). The /live pages read through tagged caches a write busts, so the Schedule tab is true the moment after one; the embed route is plain
+    // ISR (`revalidate = 30`, e2e/embed-isr.ts) - a second read of the same division's embed inside the window is the first read's render, and the first read after it is that render once
+    // more while the new one is made. So a read that follows a write to a division already read (`embedRows`) re-opens the widget until it lists that many rows, for at most the window
+    // plus its slack; the assertion on what it lists is unchanged, and a widget that never converges still fails it. Waiting is not weakening: the product's own cap is the wait.
+    const listedOn = async (url: string, settleRows?: number) => {
+      const open = async () => {
+        await page.goto(url);
+        await dismissCookieBanner(page);
+        await expect(page.locator('a[href*="/fixtures/"]').first(), `${url}: the schedule lists its fixtures`).toBeAttached({ timeout: STEP_MS });
+        return page.locator(`a[href$="/fixtures/${resetId}"]`).count();
+      };
+      if (settleRows === undefined) await open();
+      else await expect.poll(open, { message: `${url}: the page converges on ${settleRows} row(s) for the reset within the ISR window`, timeout: EMBED_SETTLE_MS, intervals: [2_000] }).toBe(settleRows);
       const link = page.locator(`a[href$="/fixtures/${resetId}"]`);
       const rows = await link.count();
       return {
@@ -891,7 +903,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       };
     };
     const schedule = await listedOn(`${s.live}?tab=schedule`);
-    const embed = await listedOn(`/embed/divisions/${s.divisionId}/schedule`);
+    const embed = await listedOn(`/embed/divisions/${s.divisionId}/schedule`, embedRows);
     const icsRes = await page.request.get(`${s.live}/calendar.ics`);
     expect(icsRes.status(), "the calendar feed answers").toBe(200);
     const icsEvents = (await icsRes.text()).split("BEGIN:VEVENT").slice(1);
@@ -936,7 +948,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
   }
 
   test("if needed, then not needed: ONE division reads \"If needed\" before GF1 and \"Not needed\" after it, and every bracket removes the reset", async ({ page, request }) => {
-    test.setTimeout(budget(8 + 2 * 6, 80));
+    test.setTimeout(budget(8 + 2 * 6, 80) + EMBED_SETTLE_MS); // + the one wait the embed's ISR window can ask of the `after` read
     const { de, wb, gf } = await toGrandFinal(request, "T11 Sequence");
     const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
@@ -980,7 +992,8 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     const stored = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([stored.status, stored.outcome ?? null, stored.home_entrant_id, stored.away_entrant_id], "premise: the stored void line").toEqual(["abandoned", null, null, null]);
 
-    const after = await read(page, s, reset.fixture_no, reset.id);
+    // The embed was rendered by the `before` read of this same division: it lists no row for the reset only once its ISR window has turned over (`listedOn`).
+    const after = await read(page, s, reset.fixture_no, reset.id, 0);
     expect(after.sheet.voidRow, "the unneeded reset is the muted void row").toBe(1);
     expect(after.sheet.rowText, "it reads 'Not needed'").toContain(say("fixture.status.notNeeded"));
     expect(after.sheet.rowText, "never the draw-dead line's sentence").not.toContain(say("schedule.voidLine"));
