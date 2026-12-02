@@ -136,7 +136,15 @@ export async function foldCricketTotals(fixtureId: string): Promise<CricketTotal
   return { runs: last!.total.runs, wickets: last!.total.wickets, overs: last!.total.overs, legalBalls: last!.total.legalBalls, innings: card.innings.length };
 }
 
-/** The strip's text, as the page draws it: "runs-wickets" and the overs the engine wrote. */
+/** The overs QUANTITY, free of the whole-over notation: "1.0" and "1" are one over, "1.2" is one over and two balls. The engine
+ *  writes a whole over two ways ("1.0" in the scorecard's `total.overs`, "(1)" in the module summary the strip draws), and mock
+ *  v4/v5 draw "N.0"; the product draws the summary's bare "N" (a recorded defect, owned by
+ *  `designs/cricket/__tests__/cricket-strip-whole-overs.test.tsx`). The seam proof is about the QUANTITY reaching the page, so it
+ *  compares in one canonical spelling and does not go red on a notation the unit test already owns; a strip that drew the wrong
+ *  number of balls ("0.4" for three) still fails here. */
+export const oversQuantity = (text: string): string => text.replace(/\.0$/, "");
+
+/** The strip's text, as the page draws it: "runs-wickets" and the overs, as a quantity (`oversQuantity`). */
 export async function stripOf(page: Page): Promise<{ score: string | null; overs: string | null }> {
   const read = async (id: string): Promise<string | null> => {
     const el = page.getByTestId(id);
@@ -144,12 +152,12 @@ export async function stripOf(page: Page): Promise<{ score: string | null; overs
   };
   const score = await read("cricket-score");
   const overs = await read("cricket-overs");
-  // "1.0 OV" -> "1.0": the overs word is the strip's own `<small>`.
-  return { score, overs: overs === null ? null : (overs.split(/\s+/)[0] ?? null) };
+  // "1.0 OV" -> "1": the overs word is the strip's own `<small>`.
+  return { score, overs: overs === null ? null : oversQuantity(overs.split(/\s+/)[0] ?? "") };
 }
 
-/** The expected strip for a fold: what `foldCricketTotals` says, in the strip's two spellings. */
-export const stripFor = (t: CricketTotals): { score: string; overs: string } => ({ score: `${t.runs}-${t.wickets}`, overs: t.overs });
+/** The expected strip for a fold: what `foldCricketTotals` says (the engine's scorecard), in the strip's two spellings. */
+export const stripFor = (t: CricketTotals): { score: string; overs: string } => ({ score: `${t.runs}-${t.wickets}`, overs: oversQuantity(t.overs) });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // THE PAGE'S RECORDER.
