@@ -1,5 +1,13 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { BASE, check, renderedAttr } from "../harness.ts";
+import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
+
+/** The chase demo's opening score, read off the demo's own data module (`CHASE.opening`), never typed. The two separators are the
+ *  two components' own: the stream tile's strip draws `runs-wkts` (the cricket broadcast design's plate, chase-stream.tsx), the
+ *  signal demo's two phones draw `runs/wkts` (signal-demo.tsx). */
+const OPENING = CHASE.opening;
+const OPENING_STREAM_SCORE = `${OPENING.runs}-${OPENING.wkts}`;
+const OPENING_SIGNAL_SCORE = `${OPENING.runs}/${OPENING.wkts}`;
 
 export async function marketingSuite(): Promise<void> {
   const home = await fetch(`${BASE}/`, { redirect: "manual" });
@@ -44,12 +52,12 @@ export async function marketingSuite(): Promise<void> {
   const streamingHtml = await streaming.text();
   check("marketing: /product/streaming 200", streaming.status === 200);
   check("marketing: /product/streaming has its headline", streamingHtml.includes("on your stream."));
-  check("marketing: /product/streaming demo renders its opening score", streamingHtml.includes('data-testid="chase-stream-score">27/2<'));
+  check("marketing: /product/streaming demo renders its opening score", streamingHtml.includes(`data-testid="chase-stream-score">${OPENING_STREAM_SCORE}<`));
   const remote = await fetch(`${BASE}/product/remote-scoring`);
   const remoteHtml = await remote.text();
   check("marketing: /product/remote-scoring 200", remote.status === 200);
   check("marketing: /product/remote-scoring has its headline", remoteHtml.replace(/<[^>]+>/g, "").includes("No signal? Keep scoring."));
-  check("marketing: /product/remote-scoring demo opens online with both screens level", remoteHtml.includes('data-testid="signal-phone-score">27/2<') && remoteHtml.includes('data-testid="signal-server-score">27/2<'));
+  check("marketing: /product/remote-scoring demo opens online with both screens level", remoteHtml.includes(`data-testid="signal-phone-score">${OPENING_SIGNAL_SCORE}<`) && remoteHtml.includes(`data-testid="signal-server-score">${OPENING_SIGNAL_SCORE}<`));
   const format = await fetch(`${BASE}/product/format`);
   const formatHtml = await format.text();
   check("marketing: /product/format 200", format.status === 200);
