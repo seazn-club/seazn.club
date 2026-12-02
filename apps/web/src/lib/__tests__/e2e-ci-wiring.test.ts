@@ -318,6 +318,14 @@ const WALKTHROUGH_SPECS: string[] = [
   // overlay serves, the rotation it follows, the airings a heartbeat records and the Overview's Times shown - and an OBS (no
   // compositor) check (O1) that the card shows and nothing is recorded. Holds the stream-slot pool (its own PoolHolder).
   "sponsor-stream-matrix.spec.ts",
+  // Per-sport overlay PR 2, T9: the cricket overlay SEAM on the hosts a stream really has. cricket-overlay-seam.spec.ts is the PHONE
+  // first (a paired live session, a sponsor at every tier, Busy: strip = the engine's fold, the over card and the break's card, one
+  // assignment and one phone airing; R40 on a wicket and an over's end, the over's end taken back on the real pad), the browser host
+  // (zero airing rows; the unpaired phone's no_session refusals), the health words with the E0 channel cut, and the partner chip.
+  // Needs no stream slot (a passthrough session is seeded, never started). cricket-overlay-seam-compositor.spec.ts is the dormant
+  // compositor half (the chip's heartbeat airing, R40 on that host, an aired-then-undone card); it holds the stream-slot pool.
+  "cricket-overlay-seam.spec.ts",
+  "cricket-overlay-seam-compositor.spec.ts",
   // Title sponsor poster: an organiser picks and saves a poster (the crop warning, the stored url), a visitor sees it in the hero panel
   // and, at 320, the band, taps it and is counted, a second Title sponsor rotates in on the page's driven clock, Remove falls back to the
   // logo card, and a downgrade takes the placement away. Storage is stood in for at the browser's boundary (helpers/poster-art.ts).
