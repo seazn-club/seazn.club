@@ -259,7 +259,14 @@ test.describe("Final places on a single knockout", () => {
 // draw) carries none; the main draw it feeds does. A Plate (fed only by the main draw's first-round losers) has its own card, titled "Plate places", beside the
 // main draw's "Final places". Each is built stage by stage over the v1 API - the stages the two templates write - and read off the public Standings tab and the console.
 /** A badminton division of `n` seeded individuals holding a knockout and a second knockout fed by `take` (setup timing), started; the second stage's lines are generated. */
-async function twoKnockouts(request: APIRequestContext, competitionId: string, label: string, n: number, second: { name: string; take: Record<string, unknown>[] }) {
+async function twoKnockouts(
+  request: APIRequestContext,
+  competitionId: string,
+  label: string,
+  n: number,
+  second: { name: string; take: Record<string, unknown>[] },
+  firstConfig: Record<string, unknown> = {},
+) {
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competitionId}/divisions`, "POST", { name: label, sport_key: "badminton", variant_key: "bwf", config: {} });
   expect(div.status, JSON.stringify(div.error)).toBe(201);
   const divisionId = div.data!.id;
@@ -270,7 +277,7 @@ async function twoKnockouts(request: APIRequestContext, competitionId: string, l
     Array.from({ length: n }, (_, i) => ({ kind: "individual", display_name: `${label} P${i + 1} ${TAG}`, seed: i + 1 })),
   );
   expect(added.status, JSON.stringify(added.error)).toBe(201);
-  const first = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "knockout", name: "First", config: {} });
+  const first = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "knockout", name: "First", config: firstConfig });
   expect(first.status, JSON.stringify(first.error)).toBe(201);
   const next = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", {
     seq: 2,
@@ -297,12 +304,18 @@ test.describe("Final places: only a stage that feeds no later stage carries the 
     test.setTimeout(budget(4, 120));
     await page.setViewportSize({ width: 1280, height: 900 });
     const comp = await newCompetition(request, "FP QUAL", "public");
-    const rig = await twoKnockouts(request, comp.id, "Qualifying8", 8, { name: "Main draw", take: [{ kind: "rankRange", from: 1, to: 4 }] });
+    // A third-place match gives the top four four DISTINCT places: a shared 3rd would be a flagged tie the seed proposal refuses until it is picked.
+    const rig = await twoKnockouts(request, comp.id, "Qualifying8", 8, { name: "Main draw", take: [{ kind: "rankRange", from: 1, to: 4 }] }, { thirdPlace: true });
     const { live } = await slugsOf(request, rig.divisionId);
     await playOut(request, rig.firstRows);
     const qualifying = rulebookKnockout(await rig.firstRows());
     expect(qualifying.size, "premise: the qualifying stage placed its semi-finalists - a card it WOULD show if it were the end of the road").toBe(4);
     await completeStage(request, rig.firstId);
+    // The finished qualifying stage proposes its top four for the main draw; the organiser confirms, and the main draw's lines are seated.
+    const proposal = await apiJson<{ id: string }>(request, `/api/v1/stages/${rig.nextId}/seed-proposal`, "POST");
+    expect(proposal.status, JSON.stringify(proposal.error)).toBeLessThan(300);
+    const confirmed = await apiJson(request, `/api/v1/stages/${rig.nextId}/seed-proposal/confirm`, "POST", { proposalId: proposal.data!.id });
+    expect(confirmed.status, JSON.stringify(confirmed.error)).toBeLessThan(300);
     await playOut(request, rig.nextRows);
     await completeStage(request, rig.nextId);
     const mainPlaces = rulebookKnockout(await rig.nextRows());
