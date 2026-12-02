@@ -10,7 +10,7 @@
 //   C16  two equal labels (or a label equal to the other side's code) fall back to the codes, which never tie.
 // Every length is built from the shared constant; no test types an 8. Each row is counted, and 0 checked is a failure.
 import { afterAll, describe, expect, it } from "vitest";
-import { BADGE_MAX_CHARS, BOX_NAME_MAX_CHARS, disambiguatedCodes, type ShortSide } from "@/lib/public-site";
+import { BADGE_MAX_CHARS, BOX_NAME_MAX_CHARS, disambiguatedCodes, disambiguatedShorts, type ShortSide } from "@/lib/public-site";
 
 const seated = { seated: true, masked: false, pair: false } as const;
 const team = (name: string): ShortSide => ({ name, isPerson: false, ...seated });
@@ -97,5 +97,124 @@ describe("R49 codes — the layer under the label (`disambiguatedCodes`)", () =>
     expect(disambiguatedCodes(person("John Andersen"), person("John Anderson"))).toEqual(["AND1", "AND2"]);
     expect(disambiguatedCodes(team("Harlow"), team("Harrow"))).toEqual(["HARL", "HARR"]);
     checked += 2;
+  });
+});
+
+describe("R51 labels — the name itself when it is at most BOX_NAME_MAX_CHARS code points, else the code (`disambiguatedShorts`)", () => {
+  const whole = (n: number, ch = "A") => ch.repeat(n);
+
+  it("the EMPTY case first: placeholder seats and letterless names never take a label — they read as before", () => {
+    expect(disambiguatedShorts(placeholder("—"), placeholder("—"))).toEqual(["?", "?"]);
+    expect(disambiguatedShorts(team("?"), team("?"))).toEqual(["?", "?"]);
+    expect(disambiguatedShorts(team("—"), team("Hawks"))).toEqual(["?", "HAWKS"]);
+    expect(disambiguatedShorts(person("?"), maskedPerson("🙂"))).toEqual(["?", "?"]);
+    // A placeholder that WOULD fit as a label ("Winner A" is exactly BOX_NAME_MAX_CHARS) reads its code: it is not a seat.
+    const sentence = "Winner A";
+    expect(Array.from(sentence).length, "premise: the placeholder would fit").toBeLessThanOrEqual(BOX_NAME_MAX_CHARS);
+    expect(disambiguatedShorts(placeholder(sentence), team("Hawks"))).toEqual(["WIN", "HAWKS"]);
+    checked += 5;
+  });
+
+  it("a team shows its name when it fits and its code when it does not — the boundary is BOX_NAME_MAX_CHARS, inclusive", () => {
+    expect(disambiguatedShorts(team("Hawks"), team("Ridge Runners FC"))).toEqual(["HAWKS", "RID"]);
+    expect(disambiguatedShorts(team("Hawthorn Athletic Wanderers"), team("Zed"))).toEqual(["HAW", "ZED"]);
+    expect(disambiguatedShorts(team(whole(BOX_NAME_MAX_CHARS)), team("Zed")), "exactly at the bound: whole").toEqual([whole(BOX_NAME_MAX_CHARS), "ZED"]);
+    expect(disambiguatedShorts(team(whole(BOX_NAME_MAX_CHARS + 1)), team("Zed")), "one past: the code").toEqual(["AAA", "ZED"]);
+    // Spaces and dots count, and the label is the name as drawn (upper-cased, whitespace collapsed).
+    expect(disambiguatedShorts(team("  FC  Hawks "), team("Zed"))).toEqual(["FC HAWKS", "ZED"]);
+    checked += 5;
+  });
+
+  it("the label is counted as it is DRAWN — upper-cased, in code points (ß -> SS; an astral glyph is one)", () => {
+    // "Strasse" is 7; "Straße" upper-cases to STRASSE (7): both fit. "Großdorf" is 8 as typed and GROSSDORF (9) as drawn.
+    expect(disambiguatedShorts(team("Straße"), team("Zed"))).toEqual(["STRASSE", "ZED"]);
+    expect(disambiguatedShorts(team("Großdorf"), team("Zed"))).toEqual(["GRO", "ZED"]);
+    // 8 astral glyphs are 16 UTF-16 units and still fit; 9 do not, and the code never splits a glyph.
+    const eight = "𠮷".repeat(BOX_NAME_MAX_CHARS);
+    expect(disambiguatedShorts(person(`Aiko ${eight}`), person("Bela Rao"))).toEqual([eight, "RAO"]);
+    const nine = "𠮷".repeat(BOX_NAME_MAX_CHARS + 1);
+    const [code] = disambiguatedShorts(person(`Aiko ${nine}`), person("Bela Rao"));
+    expect(hasUnpairedSurrogate(code), `the code of a ${nine.length}-unit surname is whole glyphs`).toBe(false);
+    expect(Array.from(code).length).toBeLessThanOrEqual(BADGE_MAX_CHARS);
+    checked += 4;
+  });
+
+  it("an unmasked individual shows the SURNAME ('Nadira Okonkwo' -> OKONKWO), its code when the surname is too long ('...Kowalczyk-Fitzgerald' -> KOW)", () => {
+    expect(disambiguatedShorts(person("Nadira Okonkwo"), person("Bela Rao"))).toEqual(["OKONKWO", "RAO"]);
+    expect(disambiguatedShorts(person("Alexandra Kowalczyk-Fitzgerald"), person("Bela Rao"))).toEqual(["KOW", "RAO"]);
+    expect(disambiguatedShorts(person("Cher"), person("Bela Rao")), "a one-word name is its own surname").toEqual(["CHER", "RAO"]);
+    // The decision, never the string: "Arun K." in a FULL division is not masked, so its surname is the last word "K.".
+    expect(disambiguatedShorts(person("Arun K."), person("Bela Rao"))).toEqual(["K.", "RAO"]);
+    checked += 4;
+  });
+
+  it("a MASKED individual shows the masked name whole ('ARUN K.'), and the code from the FIRST name when it is longer ('Alexandra K.' -> ALE, never K)", () => {
+    expect(disambiguatedShorts(maskedPerson("Arun K."), person("Bela Rao"))).toEqual(["ARUN K.", "RAO"]);
+    expect(disambiguatedShorts(maskedPerson("Alexandra K."), person("Bela Rao"))).toEqual(["ALE", "RAO"]);
+    // Both ends of the bound: seven code points fit, nine do not.
+    expect(Array.from("ARUN K.").length, "premise: 'ARUN K.' fits").toBeLessThanOrEqual(BOX_NAME_MAX_CHARS);
+    expect(Array.from("ALEXANDRA K.").length, "premise: 'ALEXANDRA K.' does not").toBeGreaterThan(BOX_NAME_MAX_CHARS);
+    checked += 4;
+  });
+
+  it("a PAIR never takes a label: 'Nadira Okonkwo / Priya Patel' -> O/P (never PAT), and so does the masked pair", () => {
+    expect(disambiguatedShorts(pairOf("Nadira Okonkwo / Priya Patel"), team("Hawks"))).toEqual(["O/P", "HAWKS"]);
+    expect(disambiguatedShorts(pairOf("Nadira O. / Priya P.", true), team("Hawks"))).toEqual(["O/P", "HAWKS"]);
+    // Even a pair whose whole name would fit reads its initials.
+    const short = "Al / Bo";
+    expect(Array.from(short).length, "premise: the pair's name would fit").toBeLessThanOrEqual(BOX_NAME_MAX_CHARS);
+    expect(disambiguatedShorts(pairOf(short), team("Hawks"))).toEqual(["A/B", "HAWKS"]);
+    checked += 3;
+  });
+
+  it("two equal LABELS fall back to the codes, which differ (C16): 'John Smith' v 'Jane Smith', 'Hawks' v 'Hawks'", () => {
+    expect(distinct("Smith/Smith", disambiguatedShorts(person("John Smith"), person("Jane Smith")))).toEqual(["JOSM", "JASM"]);
+    expect(distinct("Hawks/Hawks", disambiguatedShorts(team("Hawks"), team("Hawks")))).toEqual(["HAW1", "HAW2"]);
+    expect(distinct("case", disambiguatedShorts(team("Hawks"), team("HAWKS")))).toEqual(["HAW1", "HAW2"]);
+    // A masked pair of surnames that read alike: the labels differ, so each side keeps its own.
+    expect(distinct("Arun K./Arun M.", disambiguatedShorts(maskedPerson("Arun K."), maskedPerson("Arun M.")))).toEqual(["ARUN K.", "ARUN M."]);
+    expect(distinct("Alexandra K./M.", disambiguatedShorts(maskedPerson("Alexandra K."), maskedPerson("Alexandra M.")))).toEqual(["ALK", "ALM"]);
+    expect(distinct("pairs", disambiguatedShorts(pairOf("Nadira Okonkwo / Priya Patel"), pairOf("Olu Okoye / Pat Pearce")))).toEqual(["OK/PA", "OK/PE"]);
+  });
+
+  it("a LABEL equal to the OTHER side's code falls back to the codes too (C16, review-3 M3) — judged over the final pair", () => {
+    // A team called "O/P" (label O/P) against the pair whose code is O/P. The codes are OP (the team rule) and O/P.
+    const [home, away] = distinct("O/P label v O/P code", disambiguatedShorts(team("O/P"), pairOf("Nadira Okonkwo / Priya Patel")));
+    expect([home, away]).toEqual(["OP", "O/P"]);
+    // The plan's example: a team "Haw" against a long team whose first code rung is HAW — never two HAWs.
+    expect(distinct("Haw v Hawthorn", disambiguatedShorts(team("Haw"), team("Hawthorn Athletic Wanderers")))).toEqual(["HAW", "HAWT"]);
+  });
+
+  it("what R51 FLIPPED against the code ladders (re-derived from the ruling, listed in the commit): a name that fits is its own label", () => {
+    expect(disambiguatedShorts(team("Harlow"), team("Harrow")), "was HARL / HARR").toEqual(["HARLOW", "HARROW"]);
+    expect(disambiguatedShorts(team("Harlow"), team("Harlow Town")), "was HARL / HTO").toEqual(["HARLOW", "HTO"]);
+    expect(disambiguatedShorts(person("John Andersen"), person("John Anderson")), "was AND1 / AND2").toEqual(["ANDERSEN", "ANDERSON"]);
+    expect(disambiguatedShorts(team("Ab C"), team("Abc Def")), "was ABC / ABCD").toEqual(["AB C", "ABC DEF"]);
+    expect(disambiguatedShorts(team("Harlow"), team("—")), "was HAR / ?").toEqual(["HARLOW", "?"]);
+    // And what did not: long names still read their codes, widening exactly as before.
+    expect(disambiguatedShorts(team("Harlow Borough"), team("Harrow Borough"))).toEqual(["HARL", "HARR"]);
+    expect(disambiguatedShorts(team("Real Madrid"), team("Real Mallorca"))).toEqual(["MADR", "MALL"]);
+    checked += 7;
+  });
+
+  it("every pair below is never equal — swept over teams, persons, masked persons and pairs, counted", () => {
+    const sides: [string, ShortSide][] = [
+      ["team", team("Hawks")], ["team (long)", team("Hawthorn Athletic Wanderers")], ["team (boundary)", team(whole(BOX_NAME_MAX_CHARS))],
+      ["person", person("Nadira Okonkwo")], ["person (long)", person("Alexandra Kowalczyk-Fitzgerald")], ["person (smith)", person("John Smith")],
+      ["masked", maskedPerson("Arun K.")], ["masked (long)", maskedPerson("Alexandra K.")],
+      ["pair", pairOf("Nadira Okonkwo / Priya Patel")], ["masked pair", pairOf("Nadira O. / Priya P.", true)],
+    ];
+    let n = 0;
+    for (const [la, a] of sides) {
+      for (const [lb, b] of sides) {
+        const [home, away] = disambiguatedShorts(a, b);
+        // The same entrant against itself ties the CODES by construction and takes the tie-break; two different shapes never tie.
+        expect(home.toUpperCase(), `${la} v ${lb}`).not.toBe(away.toUpperCase());
+        for (const x of [home, away]) expect(Array.from(x).length, `${la} v ${lb}: ${x}`).toBeLessThanOrEqual(BOX_NAME_MAX_CHARS);
+        n++;
+      }
+    }
+    expect(n, "anti-vacuity: every ordered pair of shapes").toBe(sides.length * sides.length);
+    checked += n;
   });
 });

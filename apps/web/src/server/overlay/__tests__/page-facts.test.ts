@@ -18,6 +18,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { sql } from "@/lib/db";
+import { BOX_NAME_MAX_CHARS } from "@/lib/public-site";
 import { Side } from "@/server/public-site/match-centre-schema";
 import { getPublicFixture } from "@/server/public-site/data";
 import { loadCompetitionHub } from "@/server/public-site/competition-hub";
@@ -214,15 +215,30 @@ describe.skipIf(!HAS_DB)("R49/R51 side labels — the same pair of strings on ev
     expect((await bothDoors(r)).pub.sides.map((x) => x.name), "premise: both names are masked").toEqual(["Alexandra K.", "Bartholomew R."]);
   }, 120_000);
 
-  it("a FULL-mode division with a stored 'Alexandra K.' is NOT masked: the decision, never the string — the surname ladder reads K", async () => {
+  it("a FULL-mode division with a stored 'Alexandra K.' is NOT masked: the decision, never the string — the surname rule reads the last word K.", async () => {
     const r = await seedFixture("badminton", { youth: false, playerNameDisplay: "full", entrantNames: ["Alexandra K.", "Bartholomew R."], homeNames: ["Alexandra K."], awayNames: ["Bartholomew R."] });
     const { pub, relay } = await bothDoors(r);
     expect(pub.sides.map((x) => x.masked), "premise: not masked").toEqual([false, false]);
     expect(relay.sides.map((x) => x.masked)).toEqual([false, false]);
-    await expectEverywhere("full-mode stored mask-shaped names", r, ["K", "R"]);
+    await expectEverywhere("full-mode stored mask-shaped names", r, ["K.", "R."]);
+  }, 120_000);
+
+  it("a team shows its NAME when it fits BOX_NAME_MAX_CHARS and its code when it does not, on every surface", async () => {
+    const fits = await seedFixture("football", {});
+    await expectEverywhere("Harbour / Ridge", fits, ["HARBOUR", "RIDGE"]);
+    const long = await seedFixture("football", { entrantNames: ["Hawthorn Athletic Wanderers", "Ridge"] });
+    expect(Array.from("Hawthorn Athletic Wanderers").length, "premise: past the bound").toBeGreaterThan(BOX_NAME_MAX_CHARS);
+    await expectEverywhere("long team v short team", long, ["HAW", "RIDGE"]);
+  }, 120_000);
+
+  it("a masked individual shows the masked name whole when it fits ('ARUN K.'), an unmasked one the surname ('RAO')", async () => {
+    const youth = await seedFixture("badminton", { youth: true, entrantNames: ["Arun Kumar", "Bela Rao"], homeNames: ["Arun Kumar"], awayNames: ["Bela Rao"] });
+    await expectEverywhere("youth singles", youth, ["ARUN K.", "BELA R."]);
+    const full = await seedFixture("badminton", { youth: false, playerNameDisplay: "full", entrantNames: ["Arun Kumar", "Bela Rao"], homeNames: ["Arun Kumar"], awayNames: ["Bela Rao"] });
+    await expectEverywhere("full-mode singles", full, ["KUMAR", "RAO"]);
   }, 120_000);
 
   it("anti-vacuity: the label rows checked something", () => {
-    expect(checked).toBeGreaterThanOrEqual(8 * 4);
+    expect(checked).toBeGreaterThanOrEqual(8 * 7);
   });
 });

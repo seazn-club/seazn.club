@@ -6,7 +6,7 @@
 // All eleven sports render through this. Board game, carrom and generic come
 // out with `cells: []` and `detail: []` — a designed state, not an error.
 import {
-  BADGE_MAX_CHARS,
+  BOX_NAME_MAX_CHARS,
   battingEntrantId,
   chaseBalls,
   chaseNeed,
@@ -263,7 +263,7 @@ const EM_DASH = "—";
  * algorithm here). A code resolved one side at a time cannot see a collision: three letters per name aired Harlow and
  * Harrow as HAR and HAR, and "HAR won 4–3 on penalties" named nobody.
  *
- * A producer's code (`OverlaySideInput.short`) wins, upper-cased and cut to `BADGE_MAX_CHARS` code points: both page
+ * A producer's label (`OverlaySideInput.short`) wins, upper-cased and cut to `BOX_NAME_MAX_CHARS` code points: both page
  * doors pass the match centre's pair, which knows whether an entrant is a person and whether a seat holds one. Without one, the names are resolved as SEATED
  * TEAMS: every name the model is handed without a code is an entrant's (the staff gallery's, the organiser console's),
  * or the em dash of an empty seat, which has no letters and so never widens. A side with no letters to its name reads
@@ -282,10 +282,11 @@ export function overlaySideCodes(sides: readonly [OverlaySideInput, OverlaySideI
   );
   const codeOf = (side: OverlaySideInput, resolved: string): string => {
     const explicit = side.short?.trim();
-    // Cut ONCE, here, to the badge bound in code points (#987 confirm pass, M5 residue): every template reads this
-    // code, so a long producer short can never air whole on the bug and cut in the bar. Every production short is
-    // within the bound already; the gallery's `?code=` stress is not.
-    if (explicit) return Array.from(explicit.toUpperCase()).slice(0, BADGE_MAX_CHARS).join("");
+    // Cut ONCE, here, to the LABEL bound in code points (#987 confirm pass, M5 residue; P25): every template reads this
+    // label, so a long producer short can never air whole on the bug and cut in the bar. Every production short is
+    // within the bound already — R51's label is the name itself up to `BOX_NAME_MAX_CHARS`, which the old four-letter cut
+    // would have aired as its first four letters; the gallery's `?code=` stress is not.
+    if (explicit) return Array.from(explicit.toUpperCase()).slice(0, BOX_NAME_MAX_CHARS).join("");
     return /[\p{L}\p{N}]/u.test(side.name) ? resolved : EM_DASH;
   };
   return [codeOf(sides[0], a), codeOf(sides[1], b)];
@@ -318,7 +319,7 @@ export function nameLadder(side: OverlaySideInput, code: string): readonly strin
     side.name,
     ...(explicit === undefined || explicit === "" ? [] : [explicit]),
     // The rung that must fit when nothing else does: the code as handed. `overlaySideCodes` has already cut it to
-    // `BADGE_MAX_CHARS` code points — one cut, so the bar's bottom rung is the bug's code (#987 confirm pass, M5).
+    // `BOX_NAME_MAX_CHARS` code points — one cut, so the bar's bottom rung is the bug's code (#987 confirm pass, M5).
     code,
   ];
   return rungs.filter((rung, i) => rungs.indexOf(rung) === i);

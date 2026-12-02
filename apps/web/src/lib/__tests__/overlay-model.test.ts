@@ -36,7 +36,7 @@ import { foldMatch, isLevelOutcome, MatchOutcome, type EventEnvelope } from "@se
 import { defaultLineupPair, makeEnvelope, SIM_CONFIGS } from "@seazn/engine/testkit";
 import { builtinModules } from "@seazn/engine/sports";
 import { V3_SKINS } from "@/components/v2/scorepad/v3/registry";
-import { BADGE_MAX_CHARS, DISCIPLINE_LABEL_KEYS, disambiguatedShorts, teamShortOf } from "@/lib/public-site";
+import { BADGE_MAX_CHARS, BOX_NAME_MAX_CHARS, DISCIPLINE_LABEL_KEYS, disambiguatedShorts, teamShortOf } from "@/lib/public-site";
 import {
   DISCIPLINE_CLASS_TONE,
   disciplineTone,
@@ -125,8 +125,11 @@ describe("overlaySideCodes / splitLine", () => {
     expect(overlaySideCodes(sides)).toEqual(disambiguatedShorts({ name: sides[0].name, isPerson: false, seated: true, masked: false, pair: false }, { name: sides[1].name, isPerson: false, seated: true, masked: false, pair: false }));
   });
 
-  it("with no producer code, two sides sharing three letters read two codes (Harlow / Harrow -> HARL / HARR, by hand)", () => {
-    expect(overlaySideCodes([{ id: "H", name: "Harlow" }, { id: "A", name: "Harrow" }])).toEqual(["HARL", "HARR"]);
+  it("with no producer code, two sides sharing three letters read two labels (Harlow / Harrow -> HARLOW / HARROW, R51: a name of at most BOX_NAME_MAX_CHARS is its own label), and a longer pair its codes", () => {
+    expect(overlaySideCodes([{ id: "H", name: "Harlow" }, { id: "A", name: "Harrow" }])).toEqual(["HARLOW", "HARROW"]);
+    // Past the bound the CODES widen as they did (HARL / HARR): "Harlow Borough" and "Harrow Borough" are 14 code points.
+    expect(Array.from("Harlow Borough").length, "premise: past the bound").toBeGreaterThan(BOX_NAME_MAX_CHARS);
+    expect(overlaySideCodes([{ id: "H", name: "Harlow Borough" }, { id: "A", name: "Harrow Borough" }])).toEqual(["HARL", "HARR"]);
   });
 
   it("two empty seats (the doors' and the console's \"—\") read the em dash twice — never an ordinal (#987 review I1)", () => {
@@ -295,11 +298,15 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
   // tiles and the Result line while the bar's bottom rung cut it — ROVERS on the bug, ROVE in the bar: one side, two
   // codes. The cut is now `overlaySideCodes`' own, so every template reads the one code. The bound is the public site's
   // declaration (`BADGE_MAX_CHARS`), counted in code points (an astral glyph is one character, never half of one).
-  it("a producer short longer than BADGE_MAX_CHARS is cut ONCE, so the bug, the tiles, the bar's last rung and the short Result rung read one code", () => {
-    const shorts = ["r", "ro", "rov", "rove", "rovers", "harrow borough fc", "𠮷田kickers", "ÆØÅÆØÅ"];
+  it("a producer short longer than BOX_NAME_MAX_CHARS is cut ONCE (P25: R51's label is whole up to it), so the bug, the tiles, the bar's last rung and the short Result rung read one label", () => {
+    // Lengths built from the constant: one under, AT, and one over the bound — the boundary is inclusive.
+    const under = "r".repeat(BOX_NAME_MAX_CHARS - 1);
+    const at = "r".repeat(BOX_NAME_MAX_CHARS);
+    const over = "r".repeat(BOX_NAME_MAX_CHARS + 1);
+    const shorts = ["r", "ro", "rovers", under, at, over, "harrow borough fc", "𠮷".repeat(BOX_NAME_MAX_CHARS + 2), "ÆØÅÆØÅÆØÅÆ"];
     let checked = 0;
     for (const short of shorts) {
-      const want = Array.from(short.toUpperCase()).slice(0, BADGE_MAX_CHARS).join("");
+      const want = Array.from(short.toUpperCase()).slice(0, BOX_NAME_MAX_CHARS).join("");
       for (const winner of ["H", "A"] as const) {
         const at = `"${short}" / ${winner} wins`;
         const model = overlayModel({
@@ -318,7 +325,8 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
       }
     }
     expect(checked, "anti-vacuity: every short × both winners").toBe(shorts.length * 2);
-    expect(BADGE_MAX_CHARS, "premise: the ceiling the cut reads").toBe(4);
+    expect(at.toUpperCase(), "the label AT the bound airs whole").toBe(at.toUpperCase().slice(0, BOX_NAME_MAX_CHARS));
+    expect(BOX_NAME_MAX_CHARS, "premise: the ceiling the cut reads is the label's, not the ladder's").toBeGreaterThan(BADGE_MAX_CHARS);
   });
 
   it("a producer's codes (both page doors pass the match centre's pair, persons included) are honoured as given, and the bar steps down to THEM", () => {
