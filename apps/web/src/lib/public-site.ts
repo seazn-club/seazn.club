@@ -755,6 +755,20 @@ function compactWord(word: string): string {
  */
 export const BADGE_MAX_CHARS = 4;
 
+/**
+ * R51: how long a side's NAME may be and still stand as its label (the box, the bug, the slate tile, the match
+ * centre's chips and the hub's `Side.short` — one label per side, from `disambiguatedShorts`). A name of at most this many
+ * CODE POINTS (spaces and dots included, counted on the upper-cased label as it is drawn) is the label itself; a longer
+ * one reads its 3-4 letter code, and a pair its partners' initials (R49). 8 is the owner's "stay at 8" (2026-11-30; 12
+ * considered and declined: 9-12 character names would shrink to 75% and the box width would vary per match).
+ *
+ * A DIFFERENT bound from `BADGE_MAX_CHARS`, which stays the person and team LADDERS' own ceiling (the positional
+ * tie-break's `<3 letters><ordinal>` needs 4, `public-site.test.ts`'s "Ann Smith"/"Anna Smith" case reds at 3, 5 and 6);
+ * a label may run to this, a masked-first-name or surname CODE may not. Every surface and every test imports it —
+ * never a typed 8.
+ */
+export const BOX_NAME_MAX_CHARS = 8;
+
 /** The first `n` CODE POINTS of `s` — never half of a surrogate pair. An astral
  *  letter (CJK Ext-B 𠮷, as in the surname 𠮷田) is two UTF-16 units, and a
  *  `slice` by unit kept its lone high surrogate, which renders as "�" (#987
@@ -890,6 +904,14 @@ export interface ShortSide {
    *  colliding seated pair as HAR / HAR, so every producer now says which it holds. Read only for a pair of two
    *  teams; a person's ladder is unchanged by it. */
   seated: boolean;
+  /** R37/R49: the masking DECISION behind `name` (`isEntrantNameMasked`) — a person shown as "Arun K." is `true`, whatever
+   *  the name's own shape (a one-word name masks to itself; a stored "Arun K." in a `full` division is NOT masked).
+   *  REQUIRED, as `seated` is: an optional flag lets a producer that forgot it compile and read the wrong ladder (#987
+   *  N3). A team and a placeholder are `false`. */
+  masked: boolean;
+  /** R49: the entrant is a PAIR (`entrants.kind === "pair"`) — two partners, which read their initials (`O/P`) and never
+   *  take a name label. REQUIRED for the same reason. A pair is also `isPerson`. */
+  pair: boolean;
 }
 
 /**

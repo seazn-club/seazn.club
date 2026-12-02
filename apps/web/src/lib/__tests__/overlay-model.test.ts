@@ -122,7 +122,7 @@ const CRICKET_BALL = (over: number, ball: number, runs: number) =>
 describe("overlaySideCodes / splitLine", () => {
   it("with no producer code, resolves the PAIR by the public site's rule (`disambiguatedShorts`, team rule)", () => {
     const sides = [{ id: "H", name: "Milton Keynes Rovers" }, { id: "A", name: "ab" }] as const;
-    expect(overlaySideCodes(sides)).toEqual(disambiguatedShorts({ name: sides[0].name, isPerson: false, seated: true }, { name: sides[1].name, isPerson: false, seated: true }));
+    expect(overlaySideCodes(sides)).toEqual(disambiguatedShorts({ name: sides[0].name, isPerson: false, seated: true, masked: false, pair: false }, { name: sides[1].name, isPerson: false, seated: true, masked: false, pair: false }));
   });
 
   it("with no producer code, two sides sharing three letters read two codes (Harlow / Harrow -> HARL / HARR, by hand)", () => {
@@ -262,7 +262,7 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
     let collidedUnderOldRule = 0;
     for (const mod of builtinModules) {
       for (const [shape, a, b] of CODE_CASES) {
-        const expected = disambiguatedShorts({ name: a, isPerson: false, seated: true }, { name: b, isPerson: false, seated: true });
+        const expected = disambiguatedShorts({ name: a, isPerson: false, seated: true, masked: false, pair: false }, { name: b, isPerson: false, seated: true, masked: false, pair: false });
         for (const winner of ["H", "A"] as const) {
           const at = `${mod.key} / ${shape} (${a} v ${b}) / ${winner} wins`;
           const model = overlayModel({
@@ -324,7 +324,7 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
   it("a producer's codes (both page doors pass the match centre's pair, persons included) are honoured as given, and the bar steps down to THEM", () => {
     // Two players: the match centre resolves them by surname (ONE / TWO). Before this fix the bar's bottom rung was
     // three letters off each name — PLA and PLA — while the bug read ONE / TWO.
-    const [one, two] = disambiguatedShorts({ name: "Player One", isPerson: true, seated: true }, { name: "Player Two", isPerson: true, seated: true });
+    const [one, two] = disambiguatedShorts({ name: "Player One", isPerson: true, seated: true, masked: false, pair: false }, { name: "Player Two", isPerson: true, seated: true, masked: false, pair: false });
     const model = overlayModel({
       sportKey: "tennis",
       data: { lastSeq: null, venueTz: "UTC", status: "in_play" } as OverlayLiveData,

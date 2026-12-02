@@ -285,7 +285,7 @@ export interface HubSideCtx {
 
 /** `seated`: the seat holds an entrant the division read returned — a slot sentence or a lost entrant's "?" is a
  *  placeholder, which `disambiguatedShorts` never widens (#987 review I1). */
-type SidePre = SideT & { isPerson: boolean; seated: boolean };
+type SidePre = SideT & { isPerson: boolean; pair: boolean; seated: boolean };
 
 /**
  * Both sides of a fixture, resolved TOGETHER.
@@ -323,6 +323,7 @@ export function hubSides(
         badgeUrl: null,
         masked: false,
         isPerson: false,
+        pair: false,
         seated: false,
       };
     }
@@ -338,6 +339,7 @@ export function hubSides(
       // An entrant the division read no longer returns ("?") is a placeholder: never masked.
       masked: ctx.masked[entrantId] ?? false,
       isPerson: (ctx.kinds[entrantId] ?? "team") !== "team",
+      pair: ctx.kinds[entrantId] === "pair",
       seated: ctx.names[entrantId] !== undefined,
     };
   };

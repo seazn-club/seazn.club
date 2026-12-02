@@ -195,6 +195,8 @@ interface SidePre {
   colour: string | null;
   badgeUrl: string | null;
   isPerson: boolean;
+  /** R49: the entrant is a pair (`entrants.kind === "pair"`) — its label is its partners' initials (`ShortSide.pair`). */
+  pair: boolean;
   /** The seat holds an entrant the read returned; a slot sentence or the lost entrant's "?" is a placeholder, which
    *  `disambiguatedShorts` never widens (#987 review I1). */
   seated: boolean;
@@ -315,14 +317,14 @@ function buildSides(
     seat: "home" | "away",
   ): SidePre => {
     if (entrantId === null) {
-      return { entrantId: "", name: slot(slotLabel, seat), colour: null, badgeUrl: null, isPerson: false, seated: false, masked: false };
+      return { entrantId: "", name: slot(slotLabel, seat), colour: null, badgeUrl: null, isPerson: false, pair: false, seated: false, masked: false };
     }
     const row = byId.get(entrantId);
     // Defensive fallback (contract notes: "never a blank row") — an
     // entrant a stale ledger/lineup reference names but the view no longer
     // returns (deleted, or its division/competition dropped out of
     // public/unlisted visibility since the fixture was scored).
-    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, seated: false, masked: false };
+    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, pair: false, seated: false, masked: false };
     const name = masked.get(entrantId) ?? row.display_name;
     const colors = row.team_display?.colors as { home_primary?: string } | null | undefined;
     return {
@@ -334,6 +336,7 @@ function buildSides(
       colour: colors?.home_primary ?? null,
       badgeUrl: resolveEntrantBadge({ badge_url: row.badge_url, team_logo_path: row.team_display?.logo_path ?? null }),
       isPerson: row.kind !== "team",
+      pair: row.kind === "pair",
       seated: true,
       // Every row `readSides` returned was decided by `maskSideNames` (its flag map holds each), so no default can fire.
       masked: maskedBy.get(entrantId) ?? false,

@@ -148,6 +148,8 @@ export async function relayOverlayPageFacts(fixtureId: string): Promise<OverlayP
       id: entrantId ?? seat,
       name,
       isPerson: r !== undefined && r.kind !== "team",
+      // R49: a pair reads its partners' initials, never a name label (`ShortSide.pair`).
+      pair: r !== undefined && r.kind === "pair",
       seated: r !== undefined,
       colour: colors?.home_primary ?? null,
       departed: departureOf(r?.status),

@@ -277,8 +277,8 @@ const EM_DASH = "—";
  */
 export function overlaySideCodes(sides: readonly [OverlaySideInput, OverlaySideInput]): [string, string] {
   const [a, b] = disambiguatedShorts(
-    { name: sides[0].name, isPerson: false, seated: true },
-    { name: sides[1].name, isPerson: false, seated: true },
+    { name: sides[0].name, isPerson: false, seated: true, masked: false, pair: false },
+    { name: sides[1].name, isPerson: false, seated: true, masked: false, pair: false },
   );
   const codeOf = (side: OverlaySideInput, resolved: string): string => {
     const explicit = side.short?.trim();

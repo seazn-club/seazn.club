@@ -157,6 +157,8 @@ interface SidePreBefore {
   colour: string | null;
   badgeUrl: string | null;
   isPerson: boolean;
+  /** R49, a field the real loader gained after this copy was frozen: the entrant is a pair (`kind === "pair"`). */
+  pair: boolean;
   /** R37, a field the real loader gained after this copy was frozen: the masking decision for the seat. */
   masked: boolean;
   /** #987 confirm pass N3 — `ShortSide.seated` is required, so the frozen copy says what the real loader says: a slot
@@ -196,10 +198,10 @@ async function loadSidesBefore(
   const sideOf = (entrantId: string | null, slotLabel: SlotLabel | null, seat: "home" | "away"): SidePreBefore => {
     if (entrantId === null) {
       const name = slot(slotLabel, seat);
-      return { entrantId: "", name, colour: null, badgeUrl: null, isPerson: false, masked: false, seated: false };
+      return { entrantId: "", name, colour: null, badgeUrl: null, isPerson: false, pair: false, masked: false, seated: false };
     }
     const row = byId.get(entrantId);
-    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, masked: false, seated: false };
+    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, pair: false, masked: false, seated: false };
     const name = maskedNames.get(entrantId) ?? row.display_name;
     const colors = row.team_display?.colors as { home_primary?: string } | null | undefined;
     return {
@@ -208,6 +210,7 @@ async function loadSidesBefore(
       colour: colors?.home_primary ?? null,
       badgeUrl: resolveEntrantBadge({ badge_url: row.badge_url, team_logo_path: row.team_display?.logo_path ?? null }),
       isPerson: row.kind !== "team",
+      pair: row.kind === "pair",
       masked: masking.masked.get(entrantId) ?? false,
       seated: true,
       ...(row.status === "withdrawn" || row.status === "disqualified" ? { departed: row.status } : {}),
