@@ -7,19 +7,22 @@
 // either side of the event; a decision is `module.outcome` (a forfeit by `core.forfeit`); the awarded / class minutes are
 // the cfg's declared classes; the credited side of a goal is the engine's score. Anti-vacuity: every sweep counts.
 import { describe, expect, it, vi } from "vitest";
-import { foldMatch, type EventEnvelope } from "@seazn/engine/core";
+import { AttemptOutcome, foldMatch, type EventEnvelope } from "@seazn/engine/core";
 import { breakSizeOf } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { log } from "@/server/logger";
 import { foldOverlay } from "../load";
-import { correctionRootOf, replayDerived } from "../recent";
+import { buildOverlayRecent, correctionRootOf, personIdsIn, recentWindow, replayDerived } from "../recent";
 import type { FoldEnvelope } from "@/server/engine-db/fold";
 import type { LedgerRig } from "./_ledgers";
-import { newLedger } from "./_ledgers";
+import { AWAY, HOME, moduleOf, newLedger } from "./_ledgers";
 
 type Key = "football" | "hockey" | "icehockey";
 const FIRST: Record<Key, string> = { football: "H1", hockey: "Q1", icehockey: "P1" };
 const VARIANT: Record<Key, string | undefined> = { football: undefined, hockey: "fih-shootout", icehockey: "iihf" };
+
+/** The variant each registered sport's ledger is built under (read from the module's own `variants`; the others take the engine's SIM_CONFIG). */
+const VARIANTS: Record<string, string | undefined> = { cricket: "t20", boardgame: "classical", carrom: "icf", volleyball: "indoor", badminton: "bwf", tabletennis: "bo5", tennis: "tour", hockey: "fih-shootout", icehockey: "iihf" };
 
 const ledgerOf = (key: Key, cfg?: unknown) => newLedger(key, cfg === undefined ? { variant: VARIANT[key] } : { cfg });
 /** A started match with its clock running — the usual way a scorer opens a half. */
@@ -216,6 +219,207 @@ describe("intermission — the period kernels", () => {
   });
 });
 
+describe("intermission — football in QUARTERS (mini-soccer, `halves: 4`): every quarter break is its own interval (review m-h)", () => {
+  it("QT, HT and 3QT each open the engine's break between the right two quarters, and a running clock closes each", () => {
+    // The first quarter is `H1` REUSED, never renamed (football.ts), so the first break reads `H1` -> `Q2`.
+    const rig = newLedger("football", { cfg: { halves: 4 } });
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    let checked = 0;
+    for (const [marker, closed, next] of [["QT", "H1", "Q2"], ["HT", "Q2", "Q3"], ["3QT", "Q3", "Q4"]] as const) {
+      const whistle = rig.add("football.period", { phase: marker });
+      const kinds = engineKinds(rig, whistle.seq).filter((k) => k !== "after_goal");
+      expect(kinds, `${marker}: premise, the engine says the whistle opened exactly one break`).toHaveLength(1);
+      expect((rig.fold().state as { phase: string }).phase, `${marker}: premise, the engine already reads the next quarter`).toBe(next);
+      expect(replayOf(rig).intermission, marker).toEqual({ seq: whistle.seq, kind: kinds[0], closedPhase: closed, nextPhase: next });
+      rig.add("football.clock", { running: true, at: { period: next, elapsed: 0 } });
+      expect(replayOf(rig).intermission, `${marker}: the next quarter's clock closes it`).toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(foldOverlay("fx", rig.inputs(), rig.events.length).group1.periodPlan, "premise: the engine's plan for this fixture is quarters").toContain("Q2");
+  });
+});
+
+describe("intermission — C10 accepted residual: only the pad writes <sport>.clock, so a Correct that starts the clock reads as play", () => {
+  it("a Correct of a paused clock that writes running:true clears an open interval; one that keeps it paused does not", () => {
+    const rig = started("football");
+    const ht = endFirstPeriod(rig);
+    const paused = rig.add("football.clock", { running: false, at: { period: "H2", elapsed: 0 } });
+    expect(replayOf(rig).intermission?.seq, "premise: open, the clock paused").toBe(ht.seq);
+    const stillPaused = correct(rig, paused, "football.clock", { running: false, at: { period: "H2", elapsed: 5 } });
+    expect(replayOf(rig).intermission?.seq, "a Correct that keeps it paused leaves it open").toBe(ht.seq);
+    correct(rig, stillPaused, "football.clock", { running: true, at: { period: "H2", elapsed: 5 } });
+    expect(replayOf(rig).intermission, "a Correct that writes running:true is a clock start (the accepted residual)").toBeNull();
+  });
+});
+
+describe("a Correct (R55/R56) over what the replay reads: scorers and the interval a goal cleared", () => {
+  it("every group 1 sport: a corrected scorer is listed ONCE, as the replacement names them (the original is voided)", () => {
+    let checked = 0;
+    for (const key of ["football", "hockey", "icehockey"] as const) {
+      const rig = started(key);
+      const who = (id: string) => (key === "football" ? { scorer: id } : { person: id, ...(key === "hockey" ? { kind: "fg" } : {}) });
+      const at = { period: FIRST[key], elapsed: 300 };
+      const first = rig.add(`${key}.goal`, { by: "H", ...who("H-p4"), at });
+      expect(replayOf(rig).scorerIds?.map((x) => x.personId), `${key}: premise, listed before the Correct`).toEqual(["H-p4"]);
+      correct(rig, first, `${key}.goal`, { by: "H", ...who("H-p5"), at });
+      const r = replayOf(rig);
+      expect(r.scorerIds?.map((x) => [x.personId, x.side]), key).toEqual([["H-p5", "home"]]);
+      expect((rig.summary().perSide as { line: string }[]).map((x) => x.line), `${key}: premise, the engine still counts one goal`).toEqual(["1", "0"]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("every group 1 sport: a goal that cleared the interval, once Corrected, still clears it — and undone (not corrected) it does not", () => {
+    let checked = 0;
+    for (const key of ["football", "hockey", "icehockey"] as const) {
+      const rig = started(key);
+      endFirstPeriod(rig);
+      const next = (rig.fold().state as { phase: string }).phase;
+      const payload = (id: string) => ({ by: "H", ...(key === "football" ? { scorer: id } : { person: id, ...(key === "hockey" ? { kind: "fg" } : {}) }), at: { period: next, elapsed: 30 } });
+      const goal = rig.add(`${key}.goal`, payload("H-p4"));
+      expect(replayOf(rig).intermission, `${key}: premise, the goal cleared it`).toBeNull();
+      correct(rig, goal, `${key}.goal`, payload("H-p5"));
+      expect(replayOf(rig).intermission, `${key}: the Corrected goal still clears it`).toBeNull();
+      const second = rig.add(`${key}.goal`, payload("H-p6"));
+      rig.voidOf(second);
+      expect(replayOf(rig).intermission, `${key}: an undone goal leaves it cleared by the earlier one`).toBeNull();
+      // The positive pair: with the only clearing goal undone (not corrected), the whistle's interval is back.
+      const lone = started(key);
+      const w2 = endFirstPeriod(lone);
+      const g2 = lone.add(`${key}.goal`, payload("H-p4"));
+      lone.voidOf(g2);
+      expect(replayOf(lone).intermission?.seq, `${key}: the lone clearing goal undone re-opens it`).toBe(w2.seq);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+});
+
+describe("the group 1 projectors (review I-2): outcome, set piece, scored, reason and WHO — each read from the engine's own vocabulary", () => {
+  const who = (id: string) => ({ name: `Name ${id}`, masked: false });
+  const personOf = (id: unknown) => (typeof id === "string" ? who(id) : undefined);
+  const sides: readonly [string, string] = [HOME, AWAY];
+  const project = (rig: LedgerRig, type: string) =>
+    buildOverlayRecent({ active: rig.fold().active, sides, personOf, window: 100 }).filter((e) => e.type === type);
+  const idsOf = (rig: LedgerRig) => personIdsIn(recentWindow(rig.fold().active, 100), sides).sort();
+  /** Drives a period sport to its shoot-out (hockey / ice hockey) by its own `nextAdvance`. */
+  function toShootout(rig: LedgerRig): void {
+    for (let i = 0; i < 8; i++) {
+      const d = rig.summary().detail as { phase: string; nextAdvance: string };
+      if (d.phase === "SHOOTOUT") return;
+      rig.add(`${rig.key}.period.advance`, { to: d.nextAdvance });
+    }
+    throw new Error(`premise: ${rig.key} never reached its shoot-out`);
+  }
+
+  it("football.penalty: every outcome the engine declares (never `scored` - that is a goal) rides the wire with the TAKER, never the goalkeeper", () => {
+    const schemas = moduleOf("football").eventSchemas as unknown as Record<string, { shape: { outcome: { options: string[] } } }>;
+    const options = schemas["football.penalty"]!.shape.outcome.options;
+    expect(options, "premise: the engine's open-play penalty vocabulary is the shared attempt one minus a goal").toEqual(AttemptOutcome.options.filter((o) => o !== "scored"));
+    let checked = 0;
+    for (const outcome of options) {
+      const rig = started("football");
+      rig.add("football.penalty", { by: AWAY, taker: "A-p9", goalkeeper: "H-p1", outcome, at: { period: "H1", elapsed: 120 } });
+      const events = project(rig, "football.penalty");
+      expect(events, outcome).toHaveLength(1);
+      expect(events[0]!.payload, outcome).toStrictEqual({ side: 1, person: who("A-p9"), outcome });
+      expect(idsOf(rig), `${outcome}: the goalkeeper is not a name the slab publishes`).toEqual(["A-p9"]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every declared outcome checked").toBe(options.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("<key>.set_piece: every kind the cfg declares x every attempt outcome the engine declares (and none recorded) - kind, outcome, side and the taker", () => {
+    let checked = 0;
+    let expected = 0;
+    for (const key of ["hockey", "icehockey"] as const) {
+      const kinds = (started(key).fold().state as { cfg: { setPieceKinds: string[] } }).cfg.setPieceKinds;
+      expect(kinds.length, `${key}: premise, the preset declares set pieces`).toBeGreaterThan(0);
+      for (const kind of kinds) {
+        for (const outcome of [...AttemptOutcome.options, undefined]) {
+          expected++;
+          const rig = started(key);
+          rig.add(`${key}.set_piece`, { by: HOME, person: "H-p7", goalkeeper: "A-p1", kind, ...(outcome === undefined ? {} : { outcome }), at: { period: FIRST[key], elapsed: 60 } });
+          const events = project(rig, `${key}.set_piece`);
+          expect(events, `${key} ${kind} ${outcome}`).toHaveLength(1);
+          expect(events[0]!.payload, `${key} ${kind} ${outcome ?? "(none)"}`).toStrictEqual({
+            side: 0,
+            person: who("H-p7"),
+            setPiece: kind,
+            ...(outcome === undefined ? {} : { outcome }),
+          });
+          expect(idsOf(rig), `${key} ${kind}: the keeper is not named`).toEqual(["H-p7"]);
+          checked++;
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: the whole kind x outcome grid ran").toBe(expected);
+    expect(checked).toBeGreaterThan(AttemptOutcome.options.length);
+  });
+
+  it("the shoot-out: a football kick and a hockey / ice hockey attempt carry who took it, for which side, and whether it SCORED (a miss is `false`, not absent)", () => {
+    const football = newLedger("football", { cfg: { shootout: true, extraTime: { enabled: false, halfMinutes: 15 } } });
+    football.add("core.start", {});
+    football.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    football.add("football.period", { phase: "HT" });
+    football.add("football.period", { phase: "FT" });
+    football.add("football.shootout.kick", { by: HOME, person: "H-p9", scored: true });
+    football.add("football.shootout.kick", { by: AWAY, person: "A-p9", scored: false });
+    let checked = 0;
+    const runs: [LedgerRig, string][] = [[football, "football.shootout.kick"]];
+    for (const key of ["hockey", "icehockey"] as const) {
+      const rig = started(key);
+      toShootout(rig);
+      rig.add(`${key}.shootout.attempt`, { by: HOME, person: "H-p9", goalkeeper: "A-p1", scored: true });
+      rig.add(`${key}.shootout.attempt`, { by: AWAY, person: "A-p9", goalkeeper: "H-p1", scored: false });
+      runs.push([rig, `${key}.shootout.attempt`]);
+    }
+    for (const [rig, type] of runs) {
+      const events = project(rig, type);
+      expect(events.map((e) => e.payload), type).toStrictEqual([
+        { side: 0, person: who("H-p9"), scored: true },
+        { side: 1, person: who("A-p9"), scored: false },
+      ]);
+      expect(idsOf(rig), `${type}: the keeper is not named`).toEqual(["A-p9", "H-p9"]);
+      checked += events.length;
+    }
+    expect(checked, "anti-vacuity: three sports x two kicks").toBe(6);
+  });
+
+  it("<key>.suspension.start: the class, the side, the person who is PENALISED (not the one who sits), and the reason as the scorer wrote it", () => {
+    let checked = 0;
+    let expected = 0;
+    for (const key of ["hockey", "icehockey"] as const) {
+      const classes = Object.keys((started(key).fold().state as { cfg: { suspensions: { classes: Record<string, unknown> } } }).cfg.suspensions.classes);
+      expect(classes.length, `${key}: premise, the preset declares suspension classes`).toBeGreaterThan(0);
+      for (const cls of classes) {
+        // A canonical reason, free text the schema also admits, and none at all.
+        for (const reason of ["tripping", "late hit from behind", undefined]) {
+          expected++;
+          const rig = started(key);
+          rig.add(`${key}.suspension.start`, { by: AWAY, person: "A-p3", class: cls, servedBy: "A-p4", ...(reason === undefined ? {} : { reason }), at: { period: FIRST[key], elapsed: 60 } });
+          const events = project(rig, `${key}.suspension.start`);
+          expect(events, `${key} ${cls}`).toHaveLength(1);
+          expect(events[0]!.payload, `${key} ${cls} ${reason ?? "(none)"}`).toStrictEqual({
+            side: 1,
+            person: who("A-p3"),
+            class: cls,
+            ...(reason === undefined ? {} : { reason }),
+          });
+          expect(idsOf(rig), `${key} ${cls}: the bench player who sits is not named`).toEqual(["A-p3"]);
+          checked++;
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: every class x reason ran").toBe(expected);
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
 describe("stopped replay (m3): every whole-stream fact is withheld, nothing stale is claimed", () => {
   it("a module that refuses part-way answers null for intermission, scorers and the decision", () => {
     const rig = started("football");
@@ -249,7 +453,6 @@ describe("stopped replay (m3): every whole-stream fact is withheld, nothing stal
 
 describe("decidedSeq / decidedType — every sport, group 3 reads them", () => {
   it("a walkover decides every registered sport at its own seq, typed core.forfeit — never a sport decision (C9)", () => {
-    const VARIANTS: Record<string, string | undefined> = { cricket: "t20", boardgame: "classical", carrom: "icf", volleyball: "indoor", badminton: "bwf", tabletennis: "bo5", tennis: "tour", hockey: "fih-shootout", icehockey: "iihf" };
     let checked = 0;
     for (const m of builtinModules) {
       const rig = newLedger(m.key, { variant: VARIANTS[m.key] });
@@ -343,6 +546,127 @@ describe("decidedSeq — it tracks the engine's CURRENT decision, not the first 
     expect(replay(), "the second goal un-decides it").toMatchObject({ decidedSeq: null, decidedType: null });
     goal(3);
     expect(replay(), "and it stays undecided").toMatchObject({ decidedSeq: null, decidedType: null });
+  });
+});
+
+describe("decidedSeq — the kernel's own decisions are the fold's outcome too (review I-1)", () => {
+  // `core.settle` and a withdrawal admitted over a level result live BESIDE module state (`outcomeOf` reads them), and the
+  // replay skips both as kernel-owned events. A replay that asked only `module.outcome(state)` read an organiser-settled
+  // abandonment as undecided for ever — the baseline G3's MATCH WON is keyed on.
+  const settle = (rig: LedgerRig, winner: string = HOME) => rig.add("core.settle", { winner, method: "organiser" });
+
+  it("football start, goal, abandon, settle: the settle is the deciding event, typed core.settle", () => {
+    const rig = started("football");
+    rig.add("football.goal", { by: "H", scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+    const abandon = rig.add("core.abandon", { reason: "floodlights failed" });
+    expect(rig.fold().outcome, "premise: an abandonment alone decides nothing").toBeNull();
+    expect(replayOf(rig), "the abandon alone: undecided").toMatchObject({ decidedSeq: null, decidedType: null });
+    const s = settle(rig);
+    expect(rig.fold().outcome, "premise: the engine reads the settle as a win").toMatchObject({ kind: "win", method: "settled_organiser", winner: HOME });
+    expect(s.seq, "premise: the settle is a later row than the abandon").toBeGreaterThan(abandon.seq);
+    expect(replayOf(rig)).toMatchObject({ decidedSeq: s.seq, decidedType: "core.settle" });
+    // Window-independent, like every whole-stream fact (the settle is a core event, so it is never in the window).
+    expect(replayOf(rig, 1)).toMatchObject({ decidedSeq: s.seq, decidedType: "core.settle" });
+    // The cache's own producer reads the same (the loader's bundle, no DB).
+    expect(foldOverlay("fx", rig.inputs(), rig.events.length)).toMatchObject({ decidedSeq: s.seq, decidedType: "core.settle" });
+  });
+
+  it("every registered sport: an abandoned match the organiser settles is decided at the earliest event the ENGINE's outcome is non-null", () => {
+    // Cricket records an abandonment as a level `no_result` (decided at the abandon; the settle then closes it), every other
+    // sport leaves it undecided until the settle. The oracle is the engine's own fold after each event, not a table here.
+    let atSettle = 0;
+    let atAbandon = 0;
+    for (const m of builtinModules) {
+      const rig = newLedger(m.key, { variant: VARIANTS[m.key] });
+      rig.add("core.start", {});
+      const abandon = rig.add("core.abandon", { reason: "rain" });
+      const afterAbandon = rig.fold().outcome;
+      const s = settle(rig);
+      expect(rig.fold().outcome, `${m.key}: premise, the settle leaves it decided`).not.toBeNull();
+      const expected = afterAbandon === null ? { seq: s.seq, type: "core.settle" } : { seq: abandon.seq, type: "core.abandon" };
+      if (afterAbandon === null) atSettle++;
+      else atAbandon++;
+      expect(replayOf(rig), m.key).toMatchObject({ decidedSeq: expected.seq, decidedType: expected.type });
+    }
+    expect(atSettle + atAbandon).toBe(builtinModules.length);
+    expect(atSettle, "anti-vacuity: some sport is decided only BY the settle").toBeGreaterThan(0);
+    expect(atAbandon, "anti-vacuity: and some sport's abandon is already a decision the settle leaves in place").toBeGreaterThan(0);
+  });
+
+  it("every registered sport: an EXPUNGING abandon decides nothing (the match left the table), whatever the module reads", () => {
+    // W2b D5: `outcomeOf` answers null while expunged. Cricket's module still reads a level `no_result` after the abandon, so
+    // a replay that asked the module alone would call it decided at the abandon.
+    let checked = 0;
+    let moduleStillDecided = 0;
+    for (const m of builtinModules) {
+      const rig = newLedger(m.key, { variant: VARIANTS[m.key] });
+      rig.add("core.start", {});
+      rig.add("core.abandon", { reason: "withdrawn from the table", expunge: true });
+      const folded = rig.fold();
+      expect(folded.outcome, `${m.key}: premise, the engine reads an expunged match as undecided`).toBeNull();
+      if (rig.module.outcome(folded.state as never) !== null) moduleStillDecided++;
+      expect(replayOf(rig), m.key).toMatchObject({ decidedSeq: null, decidedType: null });
+      checked++;
+    }
+    expect(checked).toBe(builtinModules.length);
+    expect(moduleStillDecided, "anti-vacuity: a module reads a decision the kernel withholds (cricket's no_result)").toBeGreaterThan(0);
+  });
+
+  it("undo of the settle un-decides it again (the void-resolved stream), and a settle is a decision only once", () => {
+    const rig = started("football");
+    rig.add("core.abandon", { reason: "storm" });
+    const s = settle(rig);
+    expect(replayOf(rig).decidedSeq).toBe(s.seq);
+    rig.voidOf(s);
+    expect(rig.fold().outcome, "premise: the engine is undecided again").toBeNull();
+    expect(replayOf(rig)).toMatchObject({ decidedSeq: null, decidedType: null });
+    const again = settle(rig, AWAY);
+    expect(replayOf(rig)).toMatchObject({ decidedSeq: again.seq, decidedType: "core.settle" });
+  });
+
+  // A settle over a level result and a withdrawal over a level result: the module already read a decision (the draw) at the
+  // full-time whistle, so by the plan's own rule (§R18: the seq after which the fold's outcome FIRST became non-null) the
+  // whistle stays the deciding event. The replay must not move it to the kernel's later answer, and must not lose it.
+  const levelFullTime = () => {
+    const rig = started("football");
+    rig.add("football.goal", { by: "H", scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+    rig.add("football.goal", { by: "A", scorer: "A-p4", at: { period: "H1", elapsed: 200 } });
+    rig.add("football.period", { phase: "HT" });
+    const ft = rig.add("football.period", { phase: "FT" });
+    expect(rig.fold().outcome, "premise: 1-1 at full time is a level result").toMatchObject({ kind: "draw" });
+    return { rig, ft };
+  };
+
+  it("a settle over a level result keeps the whistle that made it level as the deciding event", () => {
+    const { rig, ft } = levelFullTime();
+    expect(replayOf(rig)).toMatchObject({ decidedSeq: ft.seq, decidedType: "football.period" });
+    settle(rig);
+    expect(rig.fold().outcome, "premise: the engine now reads a settled win").toMatchObject({ kind: "win", method: "settled_organiser" });
+    expect(replayOf(rig)).toMatchObject({ decidedSeq: ft.seq, decidedType: "football.period" });
+  });
+
+  it("a withdrawal over a level result keeps the whistle that made it level as the deciding event", () => {
+    const { rig, ft } = levelFullTime();
+    const w = rig.add("core.forfeit", { by: "A", reason: "withdrew" });
+    expect(rig.fold().outcome, "premise: the engine reads the withdrawal as an award to the other side").toMatchObject({ kind: "award", winner: HOME, loser: AWAY, reason: "withdrew" });
+    expect(w.seq, "premise: the withdrawal is a later row").toBeGreaterThan(ft.seq);
+    const r = replayOf(rig);
+    expect(r, "the deciding event is the level result's, not the withdrawal's").toMatchObject({ decidedSeq: ft.seq, decidedType: "football.period" });
+    expect(r.complete, "and the replay read the withdrawal without stopping").toBe(true);
+    // Undo of the withdrawal leaves the draw decided at the same whistle.
+    rig.voidOf(w);
+    expect(replayOf(rig)).toMatchObject({ decidedSeq: ft.seq, decidedType: "football.period" });
+  });
+
+  it("a settle closes an open interval (a decided match is not between halves)", () => {
+    const rig = started("football");
+    rig.add("football.period", { phase: "HT" });
+    expect(replayOf(rig).intermission, "premise: the interval is open").not.toBeNull();
+    rig.add("core.abandon", { reason: "storm" });
+    settle(rig);
+    const r = replayOf(rig);
+    expect(r.decidedType).toBe("core.settle");
+    expect(r.intermission, "decided: no interval").toBeNull();
   });
 });
 

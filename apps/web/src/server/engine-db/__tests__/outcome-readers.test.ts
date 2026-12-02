@@ -131,6 +131,10 @@ describe("finding 1: every fold-outcome reader goes through outcomeOf", () => {
       "apps/web/src/server/engine-db/append-event.ts",
       "apps/web/src/server/engine-db/awarded-state.ts",
       "apps/web/src/server/engine-db/fold.ts",
+      // Groups 1-2 G2 (review I-1): the overlay's replay reads the deciding event through `outcomeOf` with the settlement and the
+      // level withdrawal it tracks itself — a bare `module.outcome(state)` there dropped a settle (its two remaining bare calls are
+      // the point-state probe, allowed above).
+      "apps/web/src/server/overlay/recent.ts",
       "apps/web/src/server/usecases/event-import.ts",
       // (app half) the source's packages/engine/src readers are the engine half's
       "tools/matrix/lib/fold.ts",

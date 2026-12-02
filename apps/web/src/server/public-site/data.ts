@@ -32,8 +32,6 @@ import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import type { z } from "zod";
 import type { StageKind } from "@/server/api-v1/schemas";
 import { anyOptedOut, isEntrantNameMasked, isPersonNameMasked, maskDisplayName, resolvePersonDisplayName } from "@/lib/name-display";
-// R37: the masking DECISION an entrant's name was made by, exported beside `maskPublicEntrantNames` for the relay door.
-export { isEntrantNameMasked };
 import { replayParts, type PublicReplayPart } from "@/server/youtube/parts";
 import { cachedIfFound } from "./cache-found";
 import { loadMatchCentre } from "./match-centre-load";

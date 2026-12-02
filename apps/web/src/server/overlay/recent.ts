@@ -22,10 +22,12 @@
 import "server-only";
 import type postgres from "postgres";
 import {
+  CoreSettle,
   REPLAY_LINEUP_POLICY,
   initSquads,
   isLineupEventType,
   kernelOwnsEvent,
+  outcomeOf,
   reduceLineupEventFor,
   resolveVoids,
   summaryOf,
@@ -33,6 +35,7 @@ import {
   type LevelWithdrawal,
   type LineupPair,
   type ScoreSummary,
+  type Settlement,
   type SquadState,
 } from "@seazn/engine/core";
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
@@ -543,6 +546,21 @@ export interface DerivedReplay {
   scorerIds?: ScorerIds | null;
 }
 
+/**
+ * The settlement a `core.settle` records, derived the way the kernel derives it (the winner as named, the loser the other
+ * side) so `outcomeOf` reads it exactly as the fold does. A winner naming neither side is refused as the kernel refuses
+ * it: the replay stops (its own degrade path) rather than crediting a stranger.
+ */
+function settlementOf(event: Pick<EventEnvelope, "id" | "payload">, lineups: LineupPair): Settlement {
+  const { winner, method } = CoreSettle.parse(event.payload);
+  const home = lineups.home.entrantId;
+  const away = lineups.away.entrantId;
+  if (winner !== home && winner !== away) {
+    throw new Error(`settlementOf: core.settle winner "${winner}" is neither side of this fixture`);
+  }
+  return { winner, loser: winner === home ? away : home, method, eventId: event.id };
+}
+
 export function replayDerived(args: {
   sportKey: string;
   module: AnySportModule;
@@ -604,11 +622,27 @@ export function replayDerived(args: {
     if (module.onLineup !== undefined) state = module.onLineup(state as never, squads);
     periodPlan = periodPlanOf(module, (state as { cfg?: unknown } | null)?.cfg);
     let prevPoint: PointState | undefined;
-    let settled = false;
-    // W2b PF-1: a withdrawal the kernel admitted over a held level result is the RESULT from then on (`summaryOf`).
+    // What the kernel keeps BESIDE module state, and `outcomeOf` reads: an organiser's settle, an expunging abandon, and a
+    // withdrawal admitted over a held level result (W2b PF-1, the RESULT from then on). Tracked the way the fold tracks them.
+    let settlement: Settlement | null = null;
+    let expunged = false;
     let levelWithdrawal: LevelWithdrawal | null = null;
     const summarise = (): ScoreSummary => summaryOf(module, { state: state as never, settlement: null, levelWithdrawal });
     let previous: ScoreSummary = summarise();
+    // Groups 1-2 G2 (R18, review I-1): the deciding event is the one after which the FOLD's outcome (`outcomeOf` — a settle
+    // and a withdrawal included, never the bare module outcome) first became non-null in the void-resolved replay. A Correct
+    // of it answers the ROOT's seq (R56). Asked after every event, so a decision the module later withdraws is none.
+    const noteDecision = (event: EventEnvelope): void => {
+      if (outcomeOf(module, { state: state as never, settlement, expunged, levelWithdrawal }) !== null) {
+        if (decidedSeq === null) {
+          decidedSeq = rootOf(event.seq);
+          decidedType = event.type;
+        }
+      } else {
+        decidedSeq = null;
+        decidedType = null;
+      }
+    };
 
     for (let i = 0; i < active.length; i++) {
       const event = active[i]!;
@@ -617,8 +651,8 @@ export function replayDerived(args: {
       // engine's own predicate (W2a I-1), never a list restated here: suspend,
       // resume, settle, the lineup family, and a settled fixture's finalize.
       // Of those only a lineup change moves anything this replay reads.
-      if (kernelOwnsEvent(module, event, { state, settled })) {
-        if (event.type === "core.settle") settled = true;
+      if (kernelOwnsEvent(module, event, { state, settled: settlement !== null })) {
+        if (event.type === "core.settle") settlement = settlementOf(event, lineups);
         if (isLineupEventType(event.type)) {
           // Judged the way the fold judges it (W2e T32 fix round 2): on the module's own squads, a replay refusal there
           // falling back to these. One authority (`reduceLineupEventFor`), never the reducer restated on these squads.
@@ -636,10 +670,17 @@ export function replayDerived(args: {
           previous = summarise();
           prevPoint = undefined;
         }
+        // The kernel's own decisions are the fold's outcome too (review I-1): a settle decides an abandoned match, and a
+        // decided match is not between halves.
+        if (event.type === "core.settle" || admitted !== null) {
+          noteDecision(event);
+          if (group1 && decidedSeq !== null) intermission = null;
+        }
         continue;
       }
       const before = state;
       state = module.apply(state as never, event as never, { strict: false, squads });
+      if (event.type === "core.abandon") expunged = (event.payload as { expunge?: unknown } | null)?.expunge === true;
       // The breaks THIS event opened, as `opensAt` answered them (groups 1-2 G2: `derived.breaksOpened` and the interval
       // read the same call the sponsor planner's list does).
       const opened: { kind: string; size: "minor" | "major" }[] = [];
@@ -671,17 +712,9 @@ export function replayDerived(args: {
       }
       const summary = summarise();
 
-      // Groups 1-2 G2: the deciding event (a Correct of it is the ROOT's seq, R56) and, for group 1, the interval and the
-      // scorers. After this event: the void-resolved stream is replayed in order, so an undone event never counts.
-      if (module.outcome(state as never) !== null) {
-        if (decidedSeq === null) {
-          decidedSeq = rootOf(event.seq);
-          decidedType = event.type;
-        }
-      } else {
-        decidedSeq = null;
-        decidedType = null;
-      }
+      // Groups 1-2 G2: the deciding event and, for group 1, the interval and the scorers. After this event: the
+      // void-resolved stream is replayed in order, so an undone event never counts.
+      noteDecision(event);
       if (group1) {
         intermission = stepIntermission({
           sportKey,

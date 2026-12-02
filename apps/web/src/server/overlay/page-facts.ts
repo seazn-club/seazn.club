@@ -14,7 +14,8 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { disambiguatedShorts, isoDateTime } from "@/lib/public-site";
 import type { OverlaySideInput } from "@/lib/overlay-model";
-import { getPublicFixture, isEntrantNameMasked, maskPublicEntrantNames, publicFixtureSlugs } from "@/server/public-site/data";
+import { isEntrantNameMasked } from "@/lib/name-display";
+import { getPublicFixture, maskPublicEntrantNames, publicFixtureSlugs } from "@/server/public-site/data";
 import { venueTzForDivision } from "@/server/venue-tz";
 
 export interface OverlayPageFacts {
