@@ -5944,7 +5944,7 @@ the void reset as "Winner of R14·1 vs Loser of R14·1"; (3) the printed Standin
 **Design §9 rows (2026-11-23 "read, not driven") after PR B.** FX-G3: false premise 1 (closed by W4), confirmed in PR A Task 1. void-reset, reset readers, joint-GF, reset after Generate, reset API-only: closed (Tasks 5, 6, 7, 8, 9, 10, 11); observed
 in the product by Step 2 above, with the print/pad reds (fixed since). FX-G4, FX-G24, ST-G33: closed (the 11.2.0 bump #1337, Tasks 4 and 3, the Final places card). void lines and auto-advance, carried 1, carried 2, S3-late-entry, small fields,
 MB-007/009/010: app PR A; carried 1 reopened and fixed in Task 16 A1 (void-line dating at Start). matrix oracle: closed (Tasks 1, 12, 14). **boardgame draw: observed**, follows the knockout rule. **third place offered: observed**,
-hidden in the UI (0 mentions on a double-elimination stage card); the API accepts and stores `thirdPlace: true` and Generate ignores it. DENIED: not driven; the gate is unchanged (`formats.double_elim` on every plan since V393).
+hidden in the UI (0 mentions on a double-elimination stage card); the API accepted and stored `thirdPlace: true` and Generate ignored it (fixed in the W6 follow-ups: both stage writers now refuse it 422 `DE_THIRD_PLACE_NOT_OFFERED`). DENIED: not driven; the gate is unchanged (`formats.double_elim` on every plan since V393).
 stage loss on refusal: W9. SH-G17: W8. Rule rows: the engine's.
 
 **Bench gates.** None lines up after W6 (design §6.7); `tools/bench/packs/` holds `_tiny.json` and `suite11.json` only. No bench gate run.
@@ -5981,7 +5981,7 @@ Owner "apply rec" on the whole-branch review's M4/M6, and the truth run's reds, 
 
 A take-back of a completed stage's final is accepted (double elimination and knockout; the model's "complete then void GF1" red, a follow-up with a product question for the owner). The competition hub page shows no title banner for any shape (the title is on the division
 page and in the hub payload). The embed lags a state change by up to 30 seconds (ISR) by design. `knockout.crossPoolDrawSeedHint` has the same "Rebuild keeps it" overstatement the draw follow-up fixed for a double elimination (a blog golden pins it).
-`thirdPlace` on a double-elimination stage is accepted and stored but ignored by Generate (follow-up).
+**Fixed in the W6 follow-ups:** `thirdPlace` on a double-elimination stage was accepted and stored but ignored by Generate; both stage writers (create, which the funnel's claim also calls, and the Format dialog's replace with its dry-run preview) now refuse it, either value, 422 `DE_THIRD_PLACE_NOT_OFFERED`.
 
 ### Parked (W6 app PR B)
 

@@ -9,7 +9,7 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     date: "2026-12-02",
     title: "A double elimination refuses thirdPlace",
     lines: [
-      "Refused: a double_elim stage written with a thirdPlace key in its config, true or false (POST /divisions/{id}/stages or PUT /divisions/{id}/stages), is now 422 DE_THIRD_PLACE_NOT_OFFERED, and nothing in the batch is written. thirdPlace is a knockout's setting: a double elimination plays no third-place match, because its bracket decides 3rd place, and the key was stored and read nowhere. A knockout keeps it. A stage that carries a byes or slotOrder key as well is refused DE_DRAW_OVERRIDE_NOT_OFFERED first.",
+      "Refused: a double_elim stage written with a thirdPlace key in its config, true or false (POST /divisions/{id}/stages, PUT /divisions/{id}/stages, or its dry run with dry_run=1; the funnel's stage create asks the same gate), is now 422 DE_THIRD_PLACE_NOT_OFFERED, and nothing in the batch is written. thirdPlace is a knockout's setting: a double elimination plays no third-place match, because its bracket decides 3rd place, and the key was stored and read nowhere. A knockout keeps it. A stage that carries a byes or slotOrder key as well is refused DE_DRAW_OVERRIDE_NOT_OFFERED first.",
       "Unchanged: PATCH /stages/{id} with { thirdPlace } on a double elimination was already 422 STAGE_NOT_KNOCKOUT. The web app never sends thirdPlace on a double elimination.",
       "These land in v1 in place: no client outside the web app uses the API yet.",
     ],
