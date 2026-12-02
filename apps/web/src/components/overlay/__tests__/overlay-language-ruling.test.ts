@@ -34,19 +34,27 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
   });
 
-  it("every ruling carries a one-line reason, and the two owed rulings say so in it", () => {
+  // The owner's words (ruling 2026-12-02, "ok" to the recommendation): the 25 overlay words the sweep could not judge stay English.
+  const OWNER_REASON = "owner ruling 2026-12-02: kept English (loanword / the sport's own term)";
+
+  it("every ruling carries a one-line reason; the two rulings the owner made carry his, and none is still flagged owed", () => {
     let checked = 0;
+    let ownerRuled = 0;
     for (const loc of SWEEP_LOCALES) {
       for (const [key, ruling] of Object.entries(RULED[loc])) {
         const reason = RULING_REASON[ruling];
         expect(reason.trim().length, `${loc} ${key}: a reason`).toBeGreaterThan(10);
         expect(reason, `${loc} ${key}: one line`).not.toMatch(/\n/);
         expect(key.startsWith("overlay."), `${loc} ${key}: an overlay key`).toBe(true);
-        expect(reason.includes("OWNER RULING OWED"), `${loc} ${key}: only the owed rulings carry the flag`).toBe(OWNER_RULING_OWED.includes(ruling));
+        expect(reason.includes("OWNER RULING OWED"), `${loc} ${key}: nothing is flagged owed any more`).toBe(false);
+        const owners = ruling === "sibling-translates" || ruling === "dismissal-phrase";
+        expect(reason === OWNER_REASON, `${loc} ${key}: exactly the two owner-ruled rulings carry the owner's reason`).toBe(owners);
+        if (owners) ownerRuled++;
         checked++;
       }
     }
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    expect(ownerRuled, "anti-vacuity: the owner-ruled keys were reached").toBeGreaterThan(0);
   });
 
   // WBR M3: a reason that overclaims is worse than none. The first allow-list called every one of these "cricket vocabulary kept in
@@ -64,19 +72,35 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     );
   });
 
-  it("the owner's list: every owed key, per locale, with the English value and the siblings' words", () => {
-    const list = ownerRulingList(ALL);
-    expect(list.length, "anti-vacuity: the dictionaries do hold words awaiting a ruling").toBeGreaterThan(0);
+  // Owner ruling 2026-12-02: KEEP all 25 words English - 13 sibling-translates rows (fr 5, nl 8) and the 12 dismissal-phrase keys. The
+  // counts are the owner's own list; a ruling the dictionaries do not bear out still fails (`rulingMismatches`, above).
+  it("the owner has ruled: nothing is owed, and the 25 words are filed as kept English - 13 sibling-translates rows and 12 dismissal-phrase keys", () => {
+    expect(OWNER_RULING_OWED, "no ruling is owed any more").toEqual([]);
+    expect(ownerRulingList(ALL), "the owner's list prints nothing owed").toEqual([]);
+    const filed = (ruling: Ruling, loc: (typeof SWEEP_LOCALES)[number]) => Object.entries(RULED[loc]).filter(([, r]) => r === ruling).map(([k]) => k);
+    const siblingRows = SWEEP_LOCALES.flatMap((l) => filed("sibling-translates", l).map((k) => `${l} ${k}`));
+    expect(siblingRows.length, "fr 5 + nl 8").toBe(13);
+    expect([filed("sibling-translates", "es").length, filed("sibling-translates", "fr").length, filed("sibling-translates", "nl").length]).toEqual([0, 5, 8]);
+    const phrases = new Set(SWEEP_LOCALES.flatMap((l) => filed("dismissal-phrase", l)));
+    expect(phrases.size, "the 12 dismissal phrases").toBe(12);
+    for (const l of SWEEP_LOCALES) expect(filed("dismissal-phrase", l).sort(), `${l} files the same 12`).toEqual([...phrases].sort());
+  });
+
+  it("the owner's list still lists a ruling when one is owed: every owed key, per locale, with the English value and the siblings' words", () => {
+    // Driven with a synthetic owed set (the production one is empty), so the list's machinery is not left untested.
+    const list = ownerRulingList(ALL, ["sibling-translates"]);
+    expect(list.length, "anti-vacuity: the 13 sibling-translates rows").toBe(13);
     for (const row of list) {
-      expect(OWNER_RULING_OWED.includes(row.ruling), `${row.locale} ${row.key}`).toBe(true);
+      expect(row.ruling, `${row.locale} ${row.key}`).toBe("sibling-translates");
       expect(row.own, `${row.locale} ${row.key}: the locale keeps the English`).toBe(row.en);
       expect(Object.keys(row.siblings).sort(), `${row.locale} ${row.key}: both siblings are shown`).toEqual(SWEEP_LOCALES.filter((l) => l !== row.locale).sort());
     }
     // The nl words the reviewer named, which es and fr translate (the positive pair for "sibling-translates").
-    const nl = list.filter((r) => r.locale === "nl" && r.ruling === "sibling-translates").map((r) => r.key);
+    const nl = list.filter((r) => r.locale === "nl").map((r) => r.key);
     for (const key of ["overlay.cricket.runs.other", "overlay.cricket.bowler", "overlay.cricket.runRate", "overlay.cricket.strikeRate", "overlay.slate.topBowler"]) {
       expect(nl, `nl ${key}`).toContain(key);
     }
+    expect(ownerRulingList(ALL, ["dismissal-phrase"]).length, "12 phrases in each of es, fr, nl").toBe(36);
   });
 
   it("the sweep's compared keys are exactly the sorted-in ones (the spec reads `sweptKeys`)", () => {

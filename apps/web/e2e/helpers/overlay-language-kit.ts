@@ -14,10 +14,12 @@
 // translates is a failure, so a reason cannot overclaim. Values that are not judged at all, by construction and as before: those with
 // a placeholder, and those under four characters ("OV", "CRR", "RRR", "LBW", "OUT" - codes and abbreviations that stay identical).
 //
-// OWNER RULING OWED (`OWNER_RULING_OWED`): two of the four rulings are NOT settled. "sibling-translates": another sweep locale words the
-// key, this one keeps the English. "dismissal-phrase": the multi-word English dismissal phrases ("obstructing the field", "hit the ball
-// twice", "timed out" ...), English in all four dictionaries. They are listed, never translated here; if the owner rules that one is to
-// be translated, its entry leaves this list and the sweep judges it at once. `ownerRulingList()` prints them with the siblings' values.
+// OWNER RULED (2026-12-02, "ok" to the recommendation): KEEP all 25 words English, so nothing is owed (`OWNER_RULING_OWED` is empty).
+// "sibling-translates" (13 rows: fr 5, nl 8): another sweep locale words the key, this one keeps the English. "dismissal-phrase" (12
+// keys): the multi-word English dismissal phrases ("obstructing the field", "hit the ball twice", "timed out" ...), English in all four
+// dictionaries. Both stay filed here with the owner's reason, never translated; a ruling the dictionaries do not bear out still fails
+// (`rulingMismatches`), and if the owner later rules that one is to be translated, its entry leaves `RULED` and the sweep judges it at
+// once. `ownerRulingList()` prints whatever is owed (nothing now) with the siblings' values.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -30,15 +32,20 @@ export const dict = (loc: Locale): Record<string, string> =>
 
 export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-phrase" | "translated-but-overlapping";
 
+/** The owner's ruling on the two rulings that were owed (a sibling locale words the key but this one keeps English; the multi-word
+ *  dismissal phrases). What each means is the key's own: `rulingMismatches` checks the dictionaries bear it out. */
+const OWNER_KEPT_ENGLISH = "owner ruling 2026-12-02: kept English (loanword / the sport's own term)";
+
 export const RULING_REASON: Record<Ruling, string> = {
   "identical-everywhere": "the brand name or a one-word cricket term, spelt the same in all four dictionaries (no ruling owed)",
-  "sibling-translates": "OWNER RULING OWED: a sibling locale words this key differently from English, this locale keeps the English",
-  "dismissal-phrase": "OWNER RULING OWED: a multi-word English dismissal phrase, English in all four dictionaries",
+  "sibling-translates": OWNER_KEPT_ENGLISH,
+  "dismissal-phrase": OWNER_KEPT_ENGLISH,
   "translated-but-overlapping": "translated here; the locale's word contains or abbreviates the English one, so a substring judge cannot tell them apart in a render (no ruling owed)",
 };
 
-/** The rulings the owner has not made. The other two are facts the dictionaries themselves show. */
-export const OWNER_RULING_OWED: readonly Ruling[] = ["sibling-translates", "dismissal-phrase"];
+/** The rulings the owner has not made: none (he kept all 25 words English on 2026-12-02). The other two are facts the dictionaries
+ *  themselves show. A ruling put back here is listed by `ownerRulingList` again. */
+export const OWNER_RULING_OWED: readonly Ruling[] = [];
 
 /** The multi-word dismissal phrases: the moment table's lower-case ones and the `how` table's upper-case ones (`moments.tsx` `HOW_KEY`). */
 const DISMISSAL_PHRASES = [
@@ -106,11 +113,15 @@ export function rulingMismatches(loc: SweepLocale, all: Dictionaries, ruled: Rea
 
 export interface OwedRow { locale: SweepLocale; key: string; ruling: Ruling; en: string; own: string; siblings: Partial<Record<SweepLocale, string>> }
 
-/** The owner's to-do list: every key whose ruling is owed, per locale, with the English value, this locale's and the siblings'. */
-export function ownerRulingList(all: Dictionaries = { en: dict("en"), es: dict("es"), fr: dict("fr"), nl: dict("nl") }): OwedRow[] {
+/** The owner's to-do list: every key whose ruling is owed, per locale, with the English value, this locale's and the siblings' (empty
+ *  while nothing is owed; `owed` is a parameter so the list's own machinery can be driven with a ruling that is). */
+export function ownerRulingList(
+  all: Dictionaries = { en: dict("en"), es: dict("es"), fr: dict("fr"), nl: dict("nl") },
+  owed: readonly Ruling[] = OWNER_RULING_OWED,
+): OwedRow[] {
   return SWEEP_LOCALES.flatMap((locale) =>
     Object.entries(RULED[locale])
-      .filter(([, ruling]) => OWNER_RULING_OWED.includes(ruling))
+      .filter(([, ruling]) => owed.includes(ruling))
       .map(([key, ruling]) => ({
         locale, key, ruling, en: all.en[key]!, own: all[locale][key]!,
         siblings: Object.fromEntries(SWEEP_LOCALES.filter((l) => l !== locale).map((l) => [l, all[l][key]!])),
