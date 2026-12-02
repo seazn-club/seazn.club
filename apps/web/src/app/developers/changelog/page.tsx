@@ -6,6 +6,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-02",
+    title: "A double elimination refuses byes and slotOrder; the public hub and match headers mark an \"if needed\" grand-final reset",
+    lines: [
+      "Refused: a double_elim stage written with a byes or slotOrder key in its config (POST /divisions/{id}/stages or PUT /divisions/{id}/stages) is now 422 DE_DRAW_OVERRIDE_NOT_OFFERED, and nothing in the batch is written. The two keys are a knockout's draw override: a double elimination draws from its seeds and reads neither, yet a slotOrder set on it, an empty list included, switched that draw off and laid the field out in sign-up order. A knockout keeps both keys.",
+      "New, optional: ifNeeded: true on a match header in GET /public/orgs/{orgSlug}/competitions/{slug}/hub (data.matches[].header) and in GET /public/fixtures/{id} (data.match_centre.header). It is present only when true (never false) and only beside the status \"scheduled\", which it does not change. It marks a double elimination's grand-final reset that may never be played: the first grand final is unsettled, so nobody is seated. A client that does not read the field sees an ordinary scheduled match, as before.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-01",
     title: "A new double elimination is created with its grand-final reset on; PATCH /stages/{id} changes it until the first grand final has a result",
     lines: [
