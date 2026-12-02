@@ -107,6 +107,20 @@ describe("/product/streaming", () => {
     expect(checked).toBe(LOCALES.length);
   });
 
+  // T7 retired the score-style picker: the panel now previews the sport's one design. Step 2 says to look, not to pick.
+  it("step 2's heading invites a look at the preview, in every locale", async () => {
+    const LOOK = { en: /^See how the score looks$/, nl: /^Bekijk hoe de score eruitziet$/, fr: /^Voyez l'apparence du score$/, es: /^Mira cómo se ve el marcador$/ } as const;
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const text = textOf(await renderPage(Page, { lang }));
+      const heading = DICTS[lang]!["product.streaming.road.2.h"]!;
+      expect(heading, `${lang} step 2 heading`).toMatch(LOOK[lang as keyof typeof LOOK]);
+      expect(text, `${lang} prints it`).toContain(heading);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
   it("metadata: canonical and hreflang for all four locales", async () => {
     const meta = await generateMetadata({ params: Promise.resolve({ lang: "fr" }) });
     expect(meta.alternates?.canonical).toBe("/fr/product/streaming");
