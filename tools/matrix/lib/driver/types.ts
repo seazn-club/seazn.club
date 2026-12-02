@@ -348,6 +348,10 @@ export interface OrganiserDriver {
    *  patchDoubleElimStage). The product writes the setting and makes the stored rows agree with it - inserting or removing the unplayed reset - and
    *  answers whether anything changed; it refuses by name once GF1 has a result (RESET_SETTING_LOCKED). Optional, as `reinstate`: the HTTP driver has it. */
   setBracketReset?(stageId: string, bracketReset: boolean): Promise<SetResetOut>;
+  /** W6 app PR B, Task 14 fix round 1 (I-4): the division's quick-start rolling times (PUT /divisions/:id/schedule-settings `{config: {roundMinutes}}`,
+   *  usecases/schedule/settings.ts putScheduleSettings). A Start that follows dates every line that is no bye line and no stored void line
+   *  (publish.ts startDivision), which is what lets a double-elimination cell find a DEAD line holding a slot. Optional: the HTTP driver has it. */
+  putScheduleSettings?(divisionId: string, config: { roundMinutes: number }): Promise<void>;
   /** W5 T24 (P7, SURF; RB5-P5, RB5-P7): the stage's pools (GET /stages/:id/pools). Optional, as `reinstate`: the HTTP driver has it. */
   stagePools?(stageId: string): Promise<StagePoolsOut>;
   /** W5 T24 (P7; RB5-P5, RB5-P7): pins ranks (POST /stages/:id/standings/override). A refusal (RR_RANK_OVERRIDE_POOL, RR_RANK_OVERRIDE_NOT_TABLE,

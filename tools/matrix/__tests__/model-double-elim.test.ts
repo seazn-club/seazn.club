@@ -10,27 +10,31 @@
 // setting before and after GF1 settled, flipped both ways and set to what it is; a withdrawal and its reinstatement; a take-back and a correction
 // across a started next match, the reset's own codes against every other next match's. Another sport: the cell sweeps the registry.
 import { generateDoubleElim } from "@seazn/engine/scheduling";
-import { doubleElimDeadLines } from "@seazn/reference";
+import { SETTLED_FIXTURE_STATUSES } from "@seazn/engine/competition";
+import { GF1_STATES, doubleElimDeadLines, resetOwedRB6, type Gf1State } from "@seazn/reference";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DOUBLE_ELIM_REFUSALS } from "../../../apps/web/src/lib/double-elim-refusals.ts";
 import { GRAND_FINAL_EXT_KEY as PRODUCT_GF_KEY, RESET_EXT_KEY as PRODUCT_RESET_KEY, resetRowFormOrNull } from "../../../apps/web/src/lib/reset-row.ts";
 import { SPORT_KEYS } from "../lib/catalogue.ts";
-import { isTerminal, toObservedOutcome } from "../lib/observed.ts";
+import { TERMINAL_STATUSES, isTerminal, toObservedOutcome } from "../lib/observed.ts";
+import { engineFixtureStatus } from "../../../apps/web/src/lib/fixture-engine-status.ts";
+import { JOINT_WINNERS_OPEN_STATUSES } from "../../../apps/web/src/lib/joint-winners.ts";
+import type { StreamEvent } from "../lib/streams/types.ts";
 import { liveEntries } from "../lib/model/ledger-fold.ts";
 import {
   COMMAND_KINDS, MODEL_ENTRANTS, ModelViolation, OPT_IN_KINDS, RESET_SETTING_CHECK, checkStep, commandOf, forfeitVerdict, modelCommands, newModelState, undeclaredDivergences,
 } from "../lib/model/commands.ts";
 import {
   DE_DEAD_LINE_CHECK, DE_LB_FED_ONCE_CHECK, DE_RANKS_COVER_CHECK, DE_RESET_FORM_CHECK, DE_SEATS_RANKS_CHECK, DE_SHAPE_CHECK, DE_TITLE_CHECK, DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS,
-  DOUBLE_ELIM_CHECKS, DOUBLE_ELIM_KINDS, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, RESET_LOCK, declaredDivergences, doubleElimChecks, layoutOf, resetFormOfRow, unexplainedDivergences, type DeRow, type DeView,
+  DOUBLE_ELIM_CHECKS, DOUBLE_ELIM_KINDS, DOUBLE_ELIM_RARE_STATES, DOUBLE_ELIM_UNREACHABLE_STATES, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, RESET_LOCK, declaredDivergences, doubleElimChecks, gf1StateOfView, layoutOf, resetFormOfRow, unexplainedDivergences, type DeRow, type DeView,
 } from "../lib/model/double-elim.ts";
-import { runCell, vacuityOf, type RunCellInput } from "../lib/model/run-cell.ts";
+import { ABSTAIN_BOUND, runCell, vacuityOf, type RunCellInput } from "../lib/model/run-cell.ts";
 import { NEXT_MATCH_LOCK, UNEXPECTED_REFUSAL, lastRoundReadDiverges, nextMatchLockOf, type AnyCommandKind, type ModelState } from "../lib/model/state.ts";
 import { BRACKET_OF } from "../lib/scenarios/terminal-finals.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
 import { FakeDoubleElimDriver, type DoubleElimFakeOpts } from "./model-fake-double-elim.ts";
-import { startedRefusalResetText } from "./product-text.ts";
+import { declareJointRefusalsText, fixtureStatusesText, reinstateWaitingText, resetSettingLockText, startedRefusalResetText } from "./product-text.ts";
 
 /** MATRIX_FC_SEED replays a CI red locally (model-settle.test.ts and forfeit-command.test.ts read the same variable). */
 const SEED = Number(process.env.MATRIX_FC_SEED ?? 20261201);
@@ -104,6 +108,11 @@ async function reachGf1(c: Cell, winner: "wb" | "lb" | null): Promise<void> {
   if (winner !== null) await score(c, GRAND_FINAL_EXT_KEY, winnerOf(c.d, winner === "wb" ? "wb-r1-i0" : "lb-r1-i0"));
 }
 const judged = (m: ModelState, id: string): number => m.stepChecks.get(id) ?? 0;
+/** A stored row as the model's checks read it (what `doubleElimStep` builds from the wire). */
+const rowOfFixture = (r: FakeDoubleElimDriver["fixtures"][number]): DeRow => ({
+  id: r.id, extKey: r.ext_key ?? null, status: r.status, home: r.home_entrant_id, away: r.away_entrant_id, outcome: toObservedOutcome(r.outcome as Parameters<typeof toObservedOutcome>[0]),
+  isFinal: r.is_final === true, jointAt: r.joint_winners_at != null, scheduledAt: r.scheduled_at ?? null, roundNo: r.round_no,
+});
 const violation = async (p: Promise<unknown>): Promise<ModelViolation> => {
   const e = await p.then(() => null, (x: unknown) => x);
   expect(e, "a ModelViolation").toBeInstanceOf(ModelViolation);
@@ -201,11 +210,15 @@ describe("T6-i the model over a double elimination", () => {
     expect(judged(ok.m, DE_RESET_FORM_CHECK), "the reset's form was judged against the bye").toBeGreaterThan(0);
     expect(rowOf(ok.d, RESET_EXT_KEY).status, "the reset of a bye GF1 is the void line").toBe("abandoned");
 
+    // The state the reference gives it: the WB champion's own solo walkover is `wb_won` (the WB champion won; no reset either way). RB6-F7's
+    // `bye_no_wb_champion` is the OTHER bye - the LB champion unopposed over a vacant WB final - driven in the seven-state test below.
+    expect(gf1StateOfView(ok.d.fixtures.map(rowOfFixture), MODEL_ENTRANTS, true), "the WB champion's solo walkover is not RB6-F7").toBe("wb_won");
+
     const bad = await drive({ awardsResetOnBye: true });
     expect(rowOf(bad.d, RESET_EXT_KEY).status, "the fault awards the reset").toBe("forfeited");
     const v = await violation(checkStep(bad.m, bad.d));
     expect(v.check).toBe(DE_RESET_FORM_CHECK);
-    expect(v.evidence.join(" ")).toMatch(/bye_no_wb_champion/);
+    expect(v.evidence.join(" ")).toMatch(/wb_won/);
   }, 60_000);
 
   it("T6-i sequences and steps are counted, zero is a failure", async () => {
@@ -772,4 +785,545 @@ describe("every sport: the double-elimination cell is clean and owes nothing vac
     expect(cells, "the sport registry is not empty").toBeGreaterThan(0);
     expect(runs).toBeGreaterThanOrEqual(cells * RUNS);
   }, BUDGET_MS);
+});
+
+// =====================================================================================================================================================
+// Fix round 1 (review of 10f9ed02db: "the model has never met the product, and its checks cannot all fail").
+// =====================================================================================================================================================
+
+const DW: StreamEvent[] = [{ type: "core.forfeit", payload: { by: "both", reason: "walkover" } }];
+const viewOfCell = (c: Cell, over: Partial<DeView> = {}): DeView => ({
+  rows: c.d.fixtures.map(rowOfFixture), entrants: c.m.entrants, resetOn: c.d.stage!.config.bracketReset === true, completed: c.m.completed, completion: c.m.doubleElim!.completion, stale: false, ...over,
+});
+const failing = (v: DeView): string[] => doubleElimChecks(v).checks.filter((x) => x.fails.length > 0).map((x) => x.id);
+const evidenceOf = (v: DeView, id: string): string => doubleElimChecks(v).checks.find((x) => x.id === id)!.fails.join(" | ");
+const patchRow = (v: DeView, key: string, patch: Partial<DeRow>): DeView => ({ ...v, rows: v.rows.map((r) => (r.extKey === key ? { ...r, ...patch } : r)) });
+
+/** Each of the reference's seven GF1 states, reached on four entrants. The two the generator cannot reach are driven through the driver (a double walkover is
+ *  a `core.forfeit` by "both", which none of the twelve actions posts); the model judges the rows after them as it does after every step. */
+const GF1_DRIVES: Record<Gf1State, (c: Cell) => Promise<void>> = {
+  unsettled: (c) => step(c, "Start"),
+  wb_won: (c) => reachGf1(c, "wb"),
+  lb_won: (c) => reachGf1(c, "lb"),
+  joint: async (c) => { await reachGf1(c, null); await step(c, "DeclareJoint"); },
+  vacant: async (c) => {
+    await reachGf1(c, null);
+    await c.d.postStream(rowOf(c.d, GRAND_FINAL_EXT_KEY).id, DW);
+    await checkStep(c.m, c.d);
+  },
+  walkover_over_out_finalist: async (c) => {
+    await reachGf1(c, null);
+    await c.d.withdraw(winnerOf(c.d, "wb-r1-i0"));
+    await checkStep(c.m, c.d);
+  },
+  bye_no_wb_champion: async (c) => {
+    // The WB final double-walked-over: no WB champion. Its loser edge delivers nothing, so the LB final's only entrant walks over by bye, and the
+    // LB champion takes GF1 unopposed (RB6-F7: "the champion won it unopposed and nobody is its loser").
+    await step(c, "Start");
+    for (const key of ["wb-r0-i0", "wb-r0-i1", "lb-r0-i0"]) await score(c, key);
+    await c.d.postStream(rowOf(c.d, "wb-r1-i0").id, DW);
+    await checkStep(c.m, c.d);
+  },
+};
+
+describe("fix round 1 / minor - the seven GF1 states, each driven and judged against the reference", () => {
+  it("every state the reference names is reached on the twin, read back as that state, and its reset is the form the reference rules - zero driven is a failure", async () => {
+    // single-sport: the states are the bracket's.
+    expect(Object.keys(GF1_DRIVES).sort(), "one drive per reference state").toEqual([...GF1_STATES].sort());
+    let driven = 0;
+    for (const state of GF1_STATES) {
+      const c = await fresh();
+      await GF1_DRIVES[state](c);
+      const rows = c.d.fixtures.map(rowOfFixture);
+      expect(gf1StateOfView(rows, MODEL_ENTRANTS, true), `${state}: the stored rows read as ${state}`).toBe(state);
+      expect(c.m.doubleElim!.gf1States.has(state), `${state}: the model counted the state it judged`).toBe(true);
+      const form = resetFormOfRow(rowOfFixture(rowOf(c.d, RESET_EXT_KEY)));
+      expect(form, `${state}: the reset's stored form`).toBe(state === "unsettled" ? "if_needed" : resetOwedRB6("reset_if_needed", state) ? "owed" : "not_owed");
+      expect(judged(c.m, DE_RESET_FORM_CHECK), `${state}: the reset check judged the reset`).toBeGreaterThan(0);
+      driven++;
+    }
+    expect(driven, "states driven").toBe(7);
+    // The two shapes the model's own words got wrong: RB6-F7 is the LB champion's walkover of a vacant WB final, never the WB champion's solo walkover.
+    const f7 = await fresh();
+    await GF1_DRIVES.bye_no_wb_champion(f7);
+    const gf = rowOf(f7.d, GRAND_FINAL_EXT_KEY);
+    expect([gf.status, (gf.outcome as { kind: string; loser: string | null }).kind, (gf.outcome as { loser: string | null }).loser], "GF1: the LB champion unopposed").toEqual(["forfeited", "award", null]);
+    expect(rowOf(f7.d, "wb-r1-i0").outcome, "the WB final was double-walked-over").toEqual({ kind: "double_walkover" });
+  }, 120_000);
+
+  it("a product that awards the reset after the LB champion walks over a vacant WB final (RB6-F7) is caught, and by that state's name", async () => {
+    // single-sport: the shape is the bracket's.
+    const bad = await fresh({ awardsResetOnBye: true });
+    const v = await violation(GF1_DRIVES.bye_no_wb_champion(bad));
+    expect(v.check).toBe(DE_RESET_FORM_CHECK);
+    expect(v.evidence.join(" ")).toMatch(/bye_no_wb_champion/);
+  }, 60_000);
+
+  it("the generator reaches five of the seven by itself and neither of the two DOUBLE_ELIM_UNREACHABLE_STATES names - the list is checked in both directions", async () => {
+    // single-sport: the reach is the generator's, not a sport's.
+    const r = (await runCell(deInput({ runs: 250 }))).doubleElim!;
+    let owed = 0;
+    for (const g of GF1_STATES) {
+      if (g in DOUBLE_ELIM_UNREACHABLE_STATES) expect(r.states[g], `${g} is listed as unreachable and a run reached it: take it off the list`).toBe(0);
+      else { expect(r.states[g], `${g} is owed a reach`).toBeGreaterThan(0); owed++; }
+    }
+    expect(owed, "the states the generator is owed over 250 fixed-seed runs").toBe(GF1_STATES.length - Object.keys(DOUBLE_ELIM_UNREACHABLE_STATES).length);
+    expect(Object.keys(DOUBLE_ELIM_RARE_STATES), "the rare one: owed here, not by a cell's vacuity lines").toEqual(["walkover_over_out_finalist"]);
+    for (const g of Object.keys(DOUBLE_ELIM_RARE_STATES)) expect(g in DOUBLE_ELIM_UNREACHABLE_STATES, `${g} is rare, not unreachable`).toBe(false);
+    expect(Object.keys(DOUBLE_ELIM_UNREACHABLE_STATES).sort(), "the two named").toEqual(["bye_no_wb_champion", "vacant"]);
+    for (const [g, why] of Object.entries(DOUBLE_ELIM_UNREACHABLE_STATES)) expect(why.length, `${g} says why`).toBeGreaterThan(20);
+    console.info(`fix round 1 reach by GF1 state over ${r.runs} runs: ${GF1_STATES.map((g) => `${g} ${r.states[g]}`).join(", ")}`);
+  }, 180_000);
+});
+
+describe("fix round 1 / I-2 - the owed direction of the reset invariant fails, both ways", () => {
+  const foundBy = (opts: DoubleElimFakeOpts, runs = 400) => runCell(deInput({ opts, runs }));
+
+  it("an owed reset left as the stored void line is caught (the LB champion won GF1; both finalists went home)", async () => {
+    // single-sport: the reset's form is the bracket's.
+    const ok = await fresh();
+    await reachGf1(ok, "lb");
+    expect(resetFormOfRow(rowOfFixture(rowOf(ok.d, RESET_EXT_KEY))), "the positive pair: the correct twin seats it").toBe("owed");
+    const bad = await fresh({ owedResetLeft: "void" });
+    const v = await violation(reachGf1(bad, "lb"));
+    expect(v.check).toBe(DE_RESET_FORM_CHECK);
+    expect(v.evidence.join(" ")).toMatch(/lb_won/);
+    expect(v.evidence.join(" ")).toMatch(/is owed and its form must be owed or played/);
+    expect(v.evidence.join(" ")).toMatch(/is not_owed/);
+    expect((await foundBy({ owedResetLeft: "void" })).failure?.check, "and the generator finds it by itself").toBe(DE_RESET_FORM_CHECK);
+  }, 120_000);
+
+  it("an owed reset left unseated (still the not-yet-owed `if_needed` row) is caught", async () => {
+    // single-sport: the reset's form is the bracket's.
+    const bad = await fresh({ owedResetLeft: "unseated" });
+    const v = await violation(reachGf1(bad, "lb"));
+    expect(v.check).toBe(DE_RESET_FORM_CHECK);
+    expect(v.evidence.join(" ")).toMatch(/lb_won/);
+    expect(v.evidence.join(" ")).toMatch(/is if_needed/);
+    expect((await foundBy({ owedResetLeft: "unseated" })).failure?.check).toBe(DE_RESET_FORM_CHECK);
+  }, 120_000);
+
+  it("a joint ruling on GF1 that leaves the reset seated is caught (no loser, so no second match)", async () => {
+    // single-sport: the ruling is the stage's.
+    const ok = await fresh();
+    await GF1_DRIVES.joint(ok);
+    expect(rowOf(ok.d, RESET_EXT_KEY).status, "the positive pair: the ruling voids the reset").toBe("abandoned");
+    const bad = await fresh({ jointLeavesResetSeated: true });
+    const v = await violation(GF1_DRIVES.joint(bad));
+    expect(v.check).toBe(DE_RESET_FORM_CHECK);
+    expect(v.evidence.join(" ")).toMatch(/GF1 is joint, so the reset is not owed and its form must be not_owed/);
+    expect((await foundBy({ jointLeavesResetSeated: true }, 600)).failure?.check, "and the generator finds it by itself").toBe(DE_RESET_FORM_CHECK);
+  }, 180_000);
+
+  it("a GF1 that is settled yet reads as none of the seven states is a NAMED failure, never a step that skips the judgment", async () => {
+    // single-sport: the reading is the bracket's.
+    const c = await fresh();
+    await reachGf1(c, "lb");
+    const v = viewOfCell(c);
+    const stranger = patchRow(v, GRAND_FINAL_EXT_KEY, { outcome: { kind: "win", winner: "nobody-the-bracket-fed" } as DeRow["outcome"] });
+    expect(gf1StateOfView(stranger.rows, MODEL_ENTRANTS, true), "premise: the stored GF1 reads as none of the seven").toBeNull();
+    expect(failing(stranger), "terminal GF1, no state: a failure, and the reset check's").toContain(DE_RESET_FORM_CHECK);
+    expect(evidenceOf(stranger, DE_RESET_FORM_CHECK)).toMatch(/reads as none of the reference's seven states/);
+    expect(doubleElimChecks(stranger).checks.find((x) => x.id === DE_RESET_FORM_CHECK)!.checked, "judged, not abstained").toBe(1);
+    // Joint with seats missing is the other way a settled GF1 can fail to read.
+    const jointNoSeats = patchRow(v, GRAND_FINAL_EXT_KEY, { jointAt: true, outcome: null });
+    expect(gf1StateOfView(jointNoSeats.rows, MODEL_ENTRANTS, true)).toBe("joint");
+    // The control: the unbroken view names no such failure.
+    expect(evidenceOf(v, DE_RESET_FORM_CHECK)).toBe("");
+  }, 60_000);
+
+  it("a played reset holds both finalists: a reset forfeited with one seat is a failure, and one played by two is not", async () => {
+    // single-sport: the reset's seating is the bracket's.
+    const c = await fresh();
+    await reachGf1(c, "lb");
+    const v = viewOfCell(c);
+    const reset = v.rows.find((r) => r.extKey === RESET_EXT_KEY)!;
+    expect(resetFormOfRow(reset), "premise: owed, both seated").toBe("owed");
+    const oneSeat = patchRow(v, RESET_EXT_KEY, { status: "forfeited", away: null, outcome: { kind: "award", winner: reset.home!, loser: null, reason: "walkover" } as DeRow["outcome"] });
+    expect(resetFormOfRow(oneSeat.rows.find((r) => r.extKey === RESET_EXT_KEY)!), "premise: stored as played").toBe("played");
+    expect(evidenceOf(oneSeat, DE_RESET_FORM_CHECK)).toMatch(/a played reset holds both finalists/);
+    const twoSeats = patchRow(v, RESET_EXT_KEY, { status: "decided", outcome: { kind: "win", winner: reset.home! } as DeRow["outcome"] });
+    expect(evidenceOf(twoSeats, DE_RESET_FORM_CHECK), "played by two").toBe("");
+    // Each other stored form against the state, one at a time: an unseated reset, a void one, a half-seated one - all wrong for an owed reset.
+    const wrongs: [string, Partial<DeRow>, RegExp][] = [
+      ["void", { status: "abandoned", home: null, away: null, outcome: null }, /is not_owed/],
+      ["unseated", { home: null, away: null }, /is if_needed/],
+      ["one seat only", { away: null }, /none of the four stored forms/],
+    ];
+    for (const [name, patch, re] of wrongs) expect(evidenceOf(patchRow(v, RESET_EXT_KEY, patch), DE_RESET_FORM_CHECK), name).toMatch(re);
+  }, 60_000);
+});
+
+describe("fix round 1 / I-3 - every sub-guard has a view that breaks exactly it, and the abstentions are bounded", () => {
+  const completedWbWon = async () => { const c = await fresh(); await reachGf1(c, "wb"); await step(c, "Complete"); return { c, v: viewOfCell(c) }; };
+
+  it("the losers'-bracket check: one entrant on BOTH sides of a line is its own failure (the feeds alone do not see it)", async () => {
+    // single-sport: the seating is the bracket's.
+    const { c, v } = await completedWbWon();
+    expect(evidenceOf(v, DE_LB_FED_ONCE_CHECK), "the unbroken view").toBe("");
+    const wbLoser = (() => { const f = rowOf(c.d, "wb-r1-i0"); return f.home_entrant_id === winnerOf(c.d, "wb-r1-i0") ? f.away_entrant_id! : f.home_entrant_id!; })();
+    const twice = patchRow(v, "lb-r1-i0", { home: wbLoser, away: wbLoser });
+    const ev = evidenceOf(twice, DE_LB_FED_ONCE_CHECK);
+    expect(ev).toMatch(/lb-r1-i0 seats \S+ on both sides/);
+    expect(ev, "each seat IS fed (the WB final's loser): only the pairing is wrong").not.toMatch(/whom neither of its feeds/);
+    // And the fake: a stored LB line that seats one entrant twice is found by the cell.
+    const bad = await runCell(deInput({ opts: { sameEntrantTwice: true }, runs: 300 }));
+    expect(bad.failure?.check).toBe(DE_LB_FED_ONCE_CHECK);
+  }, 120_000);
+
+  it("the dead-line check: two dead seats must be the stored void line, and a walked-over bye line holds no slot - each term of the guard alone", async () => {
+    // single-sport: dated lines are the bracket's.
+    const five = await fresh({}, { entrants: 5 });
+    await step(five, "Start");
+    const vFive = viewOfCell(five);
+    const twoDead = doubleElimDeadLines(5).filter((l) => l.dead === 2);
+    expect(twoDead.length, "premise: five entrants draw a line with two dead seats").toBeGreaterThan(0);
+    const key = `lb-r${twoDead[0]!.round - 1}-i${twoDead[0]!.game - 1}`;
+    expect(evidenceOf(vFive, DE_DEAD_LINE_CHECK), "the unbroken view").toBe("");
+    expect(evidenceOf(patchRow(vFive, key, { status: "scheduled" }), DE_DEAD_LINE_CHECK)).toMatch(/has two dead seats yet is stored scheduled with 0 seat\(s\), not the stored void line/);
+    // A walked-over bye line (X-WD-5: a departed loser's loser-edge seat): the LB line whose WB loser withdrew.
+    const c = await fresh();
+    await step(c, "Start");
+    await c.d.withdraw("e4");
+    await score(c, "wb-r0-i1");
+    await checkStep(c.m, c.d);
+    const v = viewOfCell(c);
+    const walked = v.rows.find((r) => r.extKey === "lb-r0-i0")!;
+    expect([walked.status, (walked.outcome as { kind: string; loser: unknown }).kind, (walked.outcome as { loser: unknown }).loser, walked.home !== null || walked.away !== null], "premise: walked over by bye, one seat").toEqual(["forfeited", "award", null, true]);
+    expect(walked.scheduledAt, "the product released the slot (the twin's `byeShaped` line was never dated)").toBeNull();
+    const dated = "2026-12-02T10:00:00.000Z";
+    expect(evidenceOf(patchRow(v, "lb-r0-i0", { scheduledAt: dated }), DE_DEAD_LINE_CHECK), "the line holds a slot").toMatch(/lb-r0-i0 \(a line walked over by bye\) holds the slot/);
+    // Each term alone: knocked out, the line is not a walked-over bye line, and holding a slot is no failure.
+    const award = walked.outcome as { kind: "award"; winner: string; loser: string | null; reason: string };
+    const knocked: [string, Partial<DeRow>][] = [
+      ["not forfeited (decided)", { status: "decided" }],
+      ["not an award (a win)", { outcome: { kind: "win", winner: award.winner } as DeRow["outcome"] }],
+      ["a loser is named (a withdrew walkover keeps its slot, ruling 116)", { outcome: { ...award, loser: "e4", reason: "withdrew" } as DeRow["outcome"] }],
+      ["two seats", { home: walked.home ?? walked.away, away: "e9" }],
+    ];
+    for (const [why, patch] of knocked) expect(evidenceOf(patchRow(v, "lb-r0-i0", { scheduledAt: dated, ...patch }), DE_DEAD_LINE_CHECK), `${why}: not judged as a walked-over bye`).not.toMatch(/walked over by bye/);
+    // The scope, said out loud: the check owns the losers' bracket's lines; a winners' bracket draw bye is the generator's `award`, not judged here.
+    const wbBye = await fresh({}, { entrants: 5 });
+    await step(wbBye, "Start");
+    const byeRow = viewOfCell(wbBye).rows.find((r) => r.extKey?.startsWith("wb-") && (r.outcome as { reason?: string } | null)?.reason === "bye")!;
+    expect(byeRow, "premise: five entrants draw a WB bye").toBeDefined();
+    expect(evidenceOf(patchRow(viewOfCell(wbBye), byeRow.extKey!, { scheduledAt: dated }), DE_DEAD_LINE_CHECK), "outside the check's scope").toBe("");
+  }, 120_000);
+
+  it("the title check: a completed stage holds no open line (each open status), and exactly one joint ruling at most", async () => {
+    // single-sport: the completion is the stage's.
+    const { v } = await completedWbWon();
+    expect(evidenceOf(v, DE_TITLE_CHECK), "the unbroken view").toBe("");
+    let judgedOpen = 0;
+    for (const status of ["scheduled", "in_play", "needs_decision"]) {
+      expect(evidenceOf(patchRow(v, "wb-r0-i0", { status }), DE_TITLE_CHECK), `a complete stage with a ${status} line`).toMatch(new RegExp(`wb-r0-i0 is still ${status}`));
+      judgedOpen++;
+    }
+    expect(judgedOpen).toBe(3);
+    for (const status of ["decided", "forfeited", "abandoned", "finalized"]) expect(evidenceOf(patchRow(v, "wb-r0-i0", { status }), DE_TITLE_CHECK), `${status} is no open line`).not.toMatch(/is still/);
+    const two = { ...v, rows: v.rows.map((r) => (r.extKey === "wb-r0-i0" || r.extKey === "wb-r0-i1" ? { ...r, jointAt: true } : r)) };
+    expect(evidenceOf(two, DE_TITLE_CHECK)).toMatch(/2 fixtures hold a joint ruling/);
+    const one = { ...v, rows: v.rows.map((r) => (r.extKey === "wb-r0-i0" ? { ...r, jointAt: true } : r)) };
+    expect(evidenceOf(one, DE_TITLE_CHECK), "one ruling is not this clause").not.toMatch(/fixtures hold a joint ruling/);
+  }, 60_000);
+
+  it("the shape check: a row stored twice, and a row with no ext_key, are each a fault - even with every reference key present", async () => {
+    // single-sport: the shape is the bracket's.
+    const { v } = await completedWbWon();
+    expect(failing(v)).toEqual([]);
+    const twin = { ...v, rows: [...v.rows, { ...v.rows[0]!, id: "copy" }] };
+    expect(evidenceOf(twin, DE_SHAPE_CHECK)).toMatch(new RegExp(`\\(${v.rows.length + 1} rows, ${v.rows.length} keys\\)`));
+    const bare = { ...v, rows: [...v.rows, { ...v.rows[0]!, id: "bare", extKey: null }] };
+    expect(evidenceOf(bare, DE_SHAPE_CHECK)).toMatch(new RegExp(`\\(${v.rows.length + 1} rows, ${v.rows.length} keys\\)`));
+    expect(await runCell(deInput({ opts: { duplicateRow: true }, runs: 100 })).then((r) => r.failure?.check), "the cell finds a duplicated row").toBe(DE_SHAPE_CHECK);
+  }, 120_000);
+
+  it("a stale draw is abstained from ONLY while the roster has grown or Start has not run - a started stage is judged, and the abstentions are counted", async () => {
+    // single-sport: the abstention is the model's.
+    // Started, no late entrant: the model judges the shape (a fake that stores a row twice is caught on the Start itself).
+    const bad = await fresh({ duplicateRow: true });
+    const v = await violation(step(bad, "Start"));
+    expect(v.check).toBe(DE_SHAPE_CHECK);
+    expect(bad.m.doubleElim!.abstained, "judged, not stood aside for").toBe(0);
+    // Generated, not started, a player added: the roster grew since the draw, the shape is not the reference's yet, and the model stands aside - counted.
+    const late = await fresh();
+    await step(late, "Generate");
+    await step(late, "AddEntrant");
+    expect(late.m.entrants.length, "premise: the roster grew").toBe(MODEL_ENTRANTS + 1);
+    expect(late.m.doubleElim!.abstained, "the stale draw was abstained from, and counted").toBeGreaterThan(0);
+    expect(late.m.doubleElim!.judgedSteps, "of the steps read").toBeGreaterThanOrEqual(late.m.doubleElim!.abstained);
+  }, 60_000);
+
+  it("abstentions are bounded: every step abstained, or over the bound, is a named vacuity line; under it, none", async () => {
+    // single-sport: the bound is the model's.
+    const r = await runCell(deInput({ runs: 60 }));
+    expect(r.failure).toBeNull();
+    const reach = r.doubleElim!;
+    expect(reach.steps, "the denominator is counted").toBeGreaterThan(0);
+    expect(reach.abstained, "the correct twin abstains rarely").toBeLessThanOrEqual(reach.steps * ABSTAIN_BOUND);
+    const base: Parameters<typeof vacuityOf>[0] = {
+      counts: r.counts, stepChecks: r.stepChecks, foldParity: r.foldParity, informative: r.informativeSteps, stageKind: "double_elim", entrantKind: null,
+      doubleElim: { optIn: r.optInCounts!, reach: { ...reach, abstained: 0 } },
+    };
+    const lines = (over: Partial<typeof reach>) => vacuityOf({ ...base, doubleElim: { optIn: r.optInCounts!, reach: { ...reach, abstained: 0, ...over } } }).filter((l) => /abstain/.test(l));
+    expect(lines({ abstained: 0 }), "none abstained").toEqual([]);
+    expect(lines({ steps: 100, abstained: 50 }), "exactly at the bound").toEqual([]);
+    expect(lines({ steps: 100, abstained: 51 }).join(" | "), "just over the bound").toMatch(/abstained on 51 of 100 steps, over the 50% bound/);
+    expect(lines({ steps: 100, abstained: 100 }).join(" | "), "every step").toMatch(/every double-elimination step abstained \(100 of 100\)/);
+    expect(lines({ steps: 0, abstained: 0 }), "no steps read is the other lines' business (zero checks), not an abstention").toEqual([]);
+  }, 120_000);
+});
+
+describe("fix round 1 / I-4 - the dead-line check judges lines that really hold a slot", () => {
+  it("Start dates every line that waits for a match, one slot per round; a bye line and a stored void line get none, the void reset gives its slot back, a withdrew walkover keeps its own", async () => {
+    // single-sport: the dating is the product's quick-start, not a sport's.
+    const c = await fresh({}, { entrants: 5 });
+    expect(c.m.doubleElim!.datesAtStart, "the model asked the product to date its lines").toBe(true);
+    await step(c, "Start");
+    const rows = c.d.fixtures;
+    const waiting = rows.filter((f) => f.status === "scheduled");
+    expect(waiting.length, "premise: lines wait for a match").toBeGreaterThan(0);
+    const undated = waiting.filter((f) => f.scheduled_at == null);
+    // The only waiting lines without a slot are bye-shaped (one side dead, the other still to come): never a line two entrants will play.
+    for (const f of undated) expect(f.home_entrant_id === null && f.away_entrant_id === null, `${f.ext_key} undated`).toBe(true);
+    expect(waiting.filter((f) => f.scheduled_at != null).length, "dated lines").toBeGreaterThan(0);
+    expect(rows.filter((f) => f.status === "abandoned").every((f) => f.scheduled_at == null), "a stored void line holds no slot").toBe(true);
+    expect(rows.filter((f) => f.status === "forfeited").every((f) => f.scheduled_at == null), "a draw bye holds no slot").toBe(true);
+    // The reset waits with its slot until GF1 settles, then gives it back.
+    const four = await fresh();
+    await step(four, "Start");
+    expect(rowOf(four.d, RESET_EXT_KEY).scheduled_at, "an `if_needed` reset is dated like any waiting line").not.toBeNull();
+    for (const key of ["wb-r0-i0", "wb-r0-i1", "wb-r1-i0", "lb-r0-i0", "lb-r1-i0"]) await score(four, key);
+    await score(four, GRAND_FINAL_EXT_KEY, winnerOf(four.d, "wb-r1-i0"));
+    expect([rowOf(four.d, RESET_EXT_KEY).status, rowOf(four.d, RESET_EXT_KEY).scheduled_at], "the void reset gives its slot back").toEqual(["abandoned", null]);
+    // A withdrew walkover keeps its slot (ruling 116: it is a match); the bye it hands the next line on does not.
+    const w = await fresh();
+    await step(w, "Start");
+    await w.d.withdraw("e4");
+    const withdrew = rowOf(w.d, "wb-r0-i0");
+    expect([withdrew.status, (withdrew.outcome as { reason: string }).reason], "premise").toEqual(["forfeited", "withdrew"]);
+    expect(withdrew.scheduled_at, "a withdrew walkover keeps the slot").not.toBeNull();
+    await score(w, "wb-r0-i1");
+    expect([rowOf(w.d, "lb-r0-i0").status, rowOf(w.d, "lb-r0-i0").scheduled_at], "a pure-bye walkover releases it").toEqual(["forfeited", null]);
+  }, 120_000);
+
+  it("a void reset that keeps its slot is caught (the lines the check reads are DATED now, not only the draw's)", async () => {
+    // single-sport: the slot is the bracket's.
+    const ok = await fresh();
+    await reachGf1(ok, "wb");
+    expect(judged(ok.m, DE_DEAD_LINE_CHECK), "the correct twin: the void reset was judged").toBeGreaterThan(0);
+    const bad = await fresh({ deadLineHoldsSlot: true });
+    const v = await violation(reachGf1(bad, "wb"));
+    expect(v.check).toBe(DE_DEAD_LINE_CHECK);
+    expect(v.evidence.join(" ")).toMatch(/gf-reset \(a stored void line\) holds the slot/);
+    expect((await runCell(deInput({ opts: { deadLineHoldsSlot: true }, runs: 300 }))).failure?.check).toBe(DE_DEAD_LINE_CHECK);
+  }, 120_000);
+
+  it("dated lines are counted per cell, and none over a whole cell is a NAMED vacuity line - with the door absent, or present and unused", async () => {
+    // single-sport: the dating is the cell's.
+    const r = await runCell(deInput({ runs: 60 }));
+    const reach = r.doubleElim!;
+    expect(reach.datedRuns, "every run asked the product to date its lines").toBe(reach.runs);
+    expect(reach.datedRowSteps, "and lines held slots").toBeGreaterThan(0);
+    const input = (over: Partial<typeof reach>): Parameters<typeof vacuityOf>[0] => ({
+      counts: r.counts, stepChecks: r.stepChecks, foldParity: r.foldParity, informative: r.informativeSteps, stageKind: "double_elim", entrantKind: null,
+      doubleElim: { optIn: r.optInCounts!, reach: { ...reach, ...over } },
+    });
+    expect(vacuityOf(input({})).filter((l) => /dated/.test(l)), "the real counts").toEqual([]);
+    expect(vacuityOf(input({ datedRowSteps: 0, datedRuns: 0 })).join(" | ")).toMatch(/no line was ever dated: the driver has no putScheduleSettings door/);
+    expect(vacuityOf(input({ datedRowSteps: 0 })).join(" | ")).toMatch(/no step saw a dated line though \d+ run\(s\) set the division to date its lines/);
+    // A driver with no schedule-settings door: nothing is dated, and the cell says so instead of reporting a clean dead-line check.
+    const noDoor = await runCell({
+      ...deInput({ runs: 20 }),
+      newDriverState: async (n) => {
+        const real = new FakeDoubleElimDriver();
+        Object.defineProperty(real, "putScheduleSettings", { value: undefined });
+        return { real, model: await newModelState({ driver: real, row: "double_elim", sport: SPORT, variant: offlineBuilderDefault(SPORT), entrants: MODEL_ENTRANTS, tag: `nd${n}`, doubleElim: true }) };
+      },
+    });
+    expect(noDoor.doubleElim!.datedRowSteps).toBe(0);
+    expect(noDoor.vacuous.join(" | ")).toMatch(/no line was ever dated/);
+  }, 120_000);
+});
+
+describe("fix round 1 / I-5 - a stage a joint ruling completed is judged against the places the product served", () => {
+  it("the ruling completes the stage, its places are read through the standings door and judged against the reference, and each re-completion is read afresh", async () => {
+    // single-sport: the places are placesRB6's, not a sport's.
+    const c = await fresh();
+    await reachGf1(c, null);
+    const before = judged(c.m, DE_SEATS_RANKS_CHECK);
+    await step(c, "DeclareJoint");
+    const ruling = c.m.doubleElim!.ruling;
+    expect(c.m.completed, "the ruling completed the stage").toBe(true);
+    expect([ruling.completions, ruling.judged, ruling.unserved], "read once, judged").toEqual([1, 1, 0]);
+    expect(c.m.doubleElim!.completion?.places?.length, "the places the product served").toBe(MODEL_ENTRANTS);
+    expect(c.m.doubleElim!.completion?.title, "the standings door carries no title: the rows' own is judged").toBeUndefined();
+    expect(judged(c.m, DE_SEATS_RANKS_CHECK) - before, "the places check judged the served places (more than the exits alone)").toBeGreaterThan(MODEL_ENTRANTS);
+    expect(judged(c.m, DE_RANKS_COVER_CHECK), "and the cover").toBeGreaterThanOrEqual(MODEL_ENTRANTS);
+    // Undo reopens the stage; declaring again completes it again, and the second completion is read too.
+    await step(c, "UndoJoint");
+    expect(c.m.completed).toBe(false);
+    expect(c.m.doubleElim!.completion, "the reopened stage holds no completion").toBeNull();
+    await step(c, "DeclareJoint");
+    expect([c.m.doubleElim!.ruling.completions, c.m.doubleElim!.ruling.judged], "two completions, both judged").toEqual([2, 2]);
+  }, 60_000);
+
+  it("a ruling whose completion serves a duplicated place is caught - the places the product served, not the ones the model remembers", async () => {
+    // single-sport: the places are placesRB6's.
+    const bad = await fresh({ duplicatePlace: true });
+    await reachGf1(bad, null);
+    const v = await violation(step(bad, "DeclareJoint"));
+    expect([DE_SEATS_RANKS_CHECK, DE_RANKS_COVER_CHECK]).toContain(v.check);
+    expect(bad.m.doubleElim!.ruling.judged, "judged, and it failed").toBe(1);
+  }, 60_000);
+
+  it("a standings door that serves no rank is counted UNSERVED - never counted as judged - and a cell with only those is a named vacuity line", async () => {
+    // single-sport: the door is the product's.
+    class Unserved extends FakeDoubleElimDriver {
+      override standings(stageId: string, poolId: string | null): ReturnType<FakeDoubleElimDriver["standings"]> {
+        return Promise.resolve({ stage_id: stageId, pool_id: poolId, rows: this.entrants.map((e) => ({ entrantId: e.id, rank: null })) });
+      }
+    }
+    const d = new Unserved();
+    const m = await newModelState({ driver: d, row: "double_elim", sport: SPORT, variant: offlineBuilderDefault(SPORT), entrants: MODEL_ENTRANTS, tag: "u", doubleElim: true });
+    const c: Cell = { m, d };
+    await reachGf1(c, null);
+    await step(c, "DeclareJoint");
+    expect([m.doubleElim!.ruling.completions, m.doubleElim!.ruling.judged, m.doubleElim!.ruling.unserved]).toEqual([1, 0, 1]);
+    expect(m.doubleElim!.completion, "nothing served, nothing judged").toBeNull();
+    const r = await runCell(deInput({ runs: 40 }));
+    const reach = r.doubleElim!;
+    const lines = vacuityOf({
+      counts: r.counts, stepChecks: r.stepChecks, foldParity: r.foldParity, informative: r.informativeSteps, stageKind: "double_elim", entrantKind: null,
+      doubleElim: { optIn: r.optInCounts!, reach: { ...reach, rulingCompletions: 3, rulingJudged: 0, rulingUnserved: 3 } },
+    });
+    expect(lines.join(" | ")).toMatch(/3 stage\(s\) were completed by a joint ruling and none had places the product served to judge \(3 unserved\)/);
+  }, 120_000);
+
+  it("the cell's own counts: the ruling completions the sequences met are judged (the correct twin serves every one)", async () => {
+    // single-sport: the reach is the generator's.
+    const r = (await runCell(deInput({ runs: 250 }))).doubleElim!;
+    console.info(`fix round 1 ruling completions over ${r.runs} runs: ${r.rulingCompletions} (${r.rulingJudged} judged, ${r.rulingUnserved} unserved); dated line-steps ${r.datedRowSteps} in ${r.datedRuns} runs; shape abstained ${r.abstained} of ${r.steps} steps`);
+    expect(r.rulingCompletions, "sequences that a joint ruling completed").toBeGreaterThan(0);
+    expect(r.rulingJudged, "judged").toBe(r.rulingCompletions);
+    expect(r.rulingUnserved, "the correct twin serves every one").toBe(0);
+  }, 180_000);
+});
+
+describe("fix round 1 / minor - the twin's own guards, and the model's assumptions pinned to the product's text", () => {
+  it("the twin's Rebuild refuses on a LIVE event only: a result voided away is no result (the started flag reads live entries, not the raw ledger)", async () => {
+    // single-sport: the refusal is the stage's.
+    const c = await fresh();
+    await step(c, "Start");
+    await score(c, "wb-r0-i0");
+    const refused = await c.d.rebuild("s1").then(() => null, (e: unknown) => e);
+    expect(refused, "a live result refuses a Rebuild").toMatchObject({ code: "STAGE_HAS_RESULTS" });
+    while (liveKeys(c.m).includes("wb-r0-i0")) await step(c, "Void", at(liveKeys(c.m), "wb-r0-i0"));
+    expect(c.d.ledgers.get(rowOf(c.d, "wb-r0-i0").id)!.length, "premise: the ledger still holds the voided entries").toBeGreaterThan(0);
+    expect(liveEntries(c.d.ledgers.get(rowOf(c.d, "wb-r0-i0").id)!).length, "premise: none is live").toBe(0);
+    await expect(c.d.rebuild("s1"), "nothing live: the Rebuild is the organiser's").resolves.toBeUndefined();
+  }, 60_000);
+
+  it("SetReset's lock is the product's: the model's settled set is the engine's settled set over the engine status, for every stored status", () => {
+    // single-sport: the lock is the stage's.
+    const lock = resetSettingLockText();
+    expect(lock.returns, "patchDoubleElimStage refuses on exactly this predicate").toBe("SETTLED_FIXTURE_STATUSES.has(grandFinal.status)");
+    expect(lock.callers, "and reads it once").toBeGreaterThan(0);
+    const stored = fixtureStatusesText();
+    expect(stored.length, "stored statuses read off the schemas").toBeGreaterThan(4);
+    let checked = 0;
+    for (const s of stored) {
+      expect(TERMINAL_STATUSES.includes(s), `${s}: settled for the model iff the engine reads it as settled`).toBe(SETTLED_FIXTURE_STATUSES.has(engineFixtureStatus(s)));
+      checked++;
+    }
+    expect(checked).toBe(stored.length);
+  });
+
+  it("Reinstate's answer on a started bracket is `waiting` (the product places nobody by itself) - the knockout late-entry result says so", () => {
+    // single-sport: the answer is the bracket's.
+    const t = reinstateWaitingText();
+    expect(t.enumHasWaiting, "KnockoutLateEntryResult carries `waiting`").toBe(true);
+    expect(t.reinstateNamed, "and its description names Reinstate as an automatic arrival held for one organiser tap").toBe(true);
+  });
+
+  it("DeclareJoint is must-accept on an unplayed final with both finalists seated: the product refuses it with exactly three knockout codes, none of which an open, seated final can meet", () => {
+    // single-sport: the ruling is the stage's.
+    const t = declareJointRefusalsText();
+    expect(t.codes, "every refusal declareJointWinners can throw").toEqual(["JOINT_WINNERS_FINALISTS_OUT", "JOINT_WINNERS_FINAL_DECIDED", "JOINT_WINNERS_NOT_A_FINAL"]);
+    expect(t.decided.length, "statuses it reads as already decided").toBeGreaterThan(0);
+    for (const s of JOINT_WINNERS_OPEN_STATUSES) expect(t.decided, `an open status (${s}) is never decided`).not.toContain(s);
+    // The model offers it only where the product's own predicate does (both finalists seated, an open status): the twin throws the same three, no fourth.
+    expect(t.decided.sort()).toEqual(["decided", "finalized", "forfeited"]);
+  });
+});
+
+describe("fix round 1 / the mutation sweep's survivors, each killed on its own", () => {
+  it("an unsettled GF1 owes the `if_needed` reset and nothing else: a void reset before GF1 settles is a failure (the reset is not yet owed AND not yet void)", async () => {
+    // single-sport: the reset's form is the bracket's.
+    const c = await fresh();
+    await step(c, "Start");
+    const v = viewOfCell(c);
+    expect(evidenceOf(v, DE_RESET_FORM_CHECK), "the unbroken view").toBe("");
+    const early = patchRow(v, RESET_EXT_KEY, { status: "abandoned", home: null, away: null, outcome: null });
+    expect(evidenceOf(early, DE_RESET_FORM_CHECK)).toMatch(/GF1 is unsettled, so the reset is not owed yet and its form must be if_needed - the stored reset \(abandoned, 0 of 2 seats\) is not_owed/);
+    // And a not-owed reset (the WB champion won) may be neither seated nor still `if_needed`: both directions of the same rule.
+    const won = await fresh();
+    await reachGf1(won, "wb");
+    const wv = viewOfCell(won);
+    expect(evidenceOf(patchRow(wv, RESET_EXT_KEY, { status: "scheduled", home: null, away: null, outcome: null }), DE_RESET_FORM_CHECK), "a not-owed reset left `if_needed`").toMatch(/must be not_owed - the stored reset \(scheduled, 0 of 2 seats\) is if_needed/);
+    const gf = wv.rows.find((r) => r.extKey === GRAND_FINAL_EXT_KEY)!;
+    expect(evidenceOf(patchRow(wv, RESET_EXT_KEY, { status: "scheduled", home: gf.home, away: gf.away, outcome: null }), DE_RESET_FORM_CHECK), "a not-owed reset left seated").toMatch(/must be not_owed - the stored reset \(scheduled, 2 of 2 seats\) is owed/);
+  }, 60_000);
+
+  it("a walked-over bye line is an AWARD with no loser: a win that merely carries `loser: null` is not one (each term of the guard stands alone)", async () => {
+    // single-sport: the shape is the bracket's.
+    const c = await fresh();
+    await step(c, "Start");
+    await c.d.withdraw("e4");
+    await score(c, "wb-r0-i1");
+    await checkStep(c.m, c.d);
+    const v = viewOfCell(c);
+    const walked = v.rows.find((r) => r.extKey === "lb-r0-i0")!;
+    const dated = "2026-12-02T10:00:00.000Z";
+    const winner = (walked.outcome as { winner: string }).winner;
+    expect(evidenceOf(patchRow(v, "lb-r0-i0", { scheduledAt: dated }), DE_DEAD_LINE_CHECK), "the award").toMatch(/walked over by bye/);
+    const aWinWithNoLoser = { kind: "win", winner, loser: null } as unknown as DeRow["outcome"];
+    expect(evidenceOf(patchRow(v, "lb-r0-i0", { scheduledAt: dated, outcome: aWinWithNoLoser }), DE_DEAD_LINE_CHECK), "a win is no walked-over bye").not.toMatch(/walked over by bye/);
+  }, 60_000);
+
+  it("the shape check stands aside while the roster has grown since the draw, and before Start; a STARTED stage with no new player is judged", async () => {
+    // single-sport: the abstention is the model's.
+    // The roster grew (a recorded late entrant) and the stored bracket is the old one: abstained, counted, never failed.
+    const grown = await fresh({ duplicateRow: true });
+    grown.m.lateEntry = true;
+    await step(grown, "Start");
+    expect(grown.m.doubleElim!.abstained, "late entrant: stood aside").toBeGreaterThan(0);
+    // Generated, not started: the stage is a draft, the shape is not judged yet - and the first step after Start judges it.
+    const draft = await fresh({ duplicateRow: true });
+    await step(draft, "Generate");
+    expect(draft.m.started, "premise: not started").toBe(false);
+    expect(draft.m.doubleElim!.abstained, "a draft bracket: stood aside").toBeGreaterThan(0);
+    const v = await violation(step(draft, "Start"));
+    expect(v.check, "started: judged").toBe(DE_SHAPE_CHECK);
+  }, 60_000);
+
+  it("the per-state vacuity line names each state the generator is owed, and never one it cannot (or only rarely) reach", async () => {
+    // single-sport: the vacuity lines are the model's.
+    const r = await runCell(deInput({ runs: 60 }));
+    const reach = r.doubleElim!;
+    const allFive = Object.fromEntries(GF1_STATES.map((g) => [g, 5])) as typeof reach.states;
+    const lines = (g: Gf1State | null) => vacuityOf({
+      counts: r.counts, stepChecks: r.stepChecks, foldParity: r.foldParity, informative: r.informativeSteps, stageKind: "double_elim", entrantKind: null,
+      doubleElim: { optIn: r.optInCounts!, reach: { ...reach, states: g === null ? allFive : { ...allFive, [g]: 0 } } },
+    }).filter((l) => /GF1 state/.test(l));
+    expect(lines(null), "every state reached").toEqual([]);
+    let owed = 0;
+    for (const g of GF1_STATES) {
+      const l = lines(g).join(" | ");
+      if (g in DOUBLE_ELIM_UNREACHABLE_STATES || g in DOUBLE_ELIM_RARE_STATES) { expect(l, `${g} is not owed by a cell`).toBe(""); continue; }
+      expect(l, `${g} is owed`).toContain(`no sequence reached GF1 state ${g}`);
+      owed++;
+    }
+    expect(owed, "owed: unsettled, wb_won, lb_won, joint").toBe(4);
+  }, 120_000);
 });

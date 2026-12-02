@@ -42,10 +42,30 @@ export const DOUBLE_ELIM_ACTIONS: readonly { readonly action: string; readonly k
   { action: "complete the stage", kind: "Complete" },
 ]);
 
+/** The two GF1 states (RB6-G11) the generator cannot reach, and why - so a cell owes the other five and names these two. Both are settled by a DOUBLE
+ *  walkover (`core.forfeit` by "both"), and none of the twelve actions posts one: `Walkover` forfeits ONE side, `Forfeit` (which posts a double) is an
+ *  opt-in outside this set, and `Withdraw` runs once per sequence, so it can never empty both seats of a line. `vacant` is GF1 itself double-walked-over
+ *  (or both finalists out); `bye_no_wb_champion` is the WB final double-walked-over, the LB champion then taking GF1 unopposed (RB6-F7). Each is driven
+ *  by hand in model-double-elim.test.ts and judged by the same checks; model-double-elim.test.ts also fails if the generator ever DOES reach one, so this
+ *  list cannot go stale in the other direction. */
+export const DOUBLE_ELIM_UNREACHABLE_STATES: Readonly<Record<string, string>> = Object.freeze({
+  vacant: "GF1 is settled by a double walkover or both finalists are out; no action posts a double walkover and Withdraw runs once per sequence",
+  bye_no_wb_champion: "the WB final must be double-walked-over (no WB champion) while the LB champion lives; no action posts a double walkover",
+});
+
+/** A GF1 state the generator DOES reach, too rarely for a cell to be owed it: the WB champion must leave in the window between GF1's two finalists being
+ *  seated and GF1's first event, and the weight on Score closes that window at once (raising Withdraw did not buy it: 0 to 2 of 150 runs either way). A cell
+ *  PRINTS it (the reach line), model-double-elim.test.ts owes it over 250 fixed-seed runs, and the cell's vacuity lines do not. */
+export const DOUBLE_ELIM_RARE_STATES: Readonly<Record<string, string>> = Object.freeze({
+  walkover_over_out_finalist: "the WB champion has to leave between GF1 being seated and its first event",
+});
+
 /** The generator's weights for a double-elimination cell (modelCommands' `bias`: copies of a kind's arbitrary in the pool). A grand final needs
- *  Start, then a result on every line in feed order, so Start and Score are drawn most; Walkover, Withdraw and the rulings stay at one so a
- *  sequence still meets them. The reach counts (model-double-elim.test.ts) are what the weights are for (design §11). */
-export const DOUBLE_ELIM_BIAS = Object.freeze({ Start: 3, Score: 10, Walkover: 2, Complete: 2 });
+ *  Start, then a result on every line in feed order, so Start and Score are drawn most; Walkover and Complete a little above one. The two rulings are
+ *  raised too (DeclareJoint 4, UndoJoint 3): a ruling is possible only in the window between GF1 being seated and its first event, which the weight on
+ *  Score closes quickly, and at the CLI's own defaults (30 commands, 300 runs) the cell met a ruling in 5 runs of 300 and never an Undo - VACUOUS on the
+ *  first live-shaped run. Raised, a ruling is met in about 18 of 300 and every action runs. Withdraw stays at one (it runs once per sequence). The reach counts (model-double-elim.test.ts) are what the weights are for (design §11). */
+export const DOUBLE_ELIM_BIAS = Object.freeze({ Start: 3, Score: 10, Walkover: 2, Complete: 2, DeclareJoint: 4, UndoJoint: 3 });
 
 // --- The declared divergence (carry 1) ----------------------------------------------------------------------------------------------------------------------------
 
@@ -216,7 +236,9 @@ export const DE_SHAPE_CHECK = "model-de-stored-bracket-is-the-reference";
 /** The six checks the brief names, in its order, then the shape guard they stand on. */
 export const DOUBLE_ELIM_CHECKS: readonly string[] = Object.freeze([DE_SEATS_RANKS_CHECK, DE_LB_FED_ONCE_CHECK, DE_DEAD_LINE_CHECK, DE_RESET_FORM_CHECK, DE_TITLE_CHECK, DE_RANKS_COVER_CHECK, DE_SHAPE_CHECK]);
 
-export interface DeCompletion { places: readonly ObservedPlace[] | null; title: ObservedTitle | null }
+/** What the product served at completion. `title: undefined` is a completion read through a door that carries places and no title (the standings of a
+ *  stage a joint ruling completed: the stage_completed event is answered only to the Complete that wrote it); the title is then the rows' own. */
+export interface DeCompletion { places: readonly ObservedPlace[] | null; title?: ObservedTitle | null }
 export interface DeView {
   rows: readonly DeRow[];
   /** The division's entrants, in draw order (withdrawn ones included). */
@@ -245,8 +267,6 @@ export function gf1StateOf(rows: readonly DeRow[], layout: Layout): Gf1State | n
   if (o === null) return null;
   if (o.kind === "double_walkover") return "vacant";
   if (o.kind !== "win" && o.kind !== "award") return null;
-  if (o.kind === "award" && o.loser === null) return "bye_no_wb_champion";
-  if (o.kind === "award" && leaves(o.reason)) return "walkover_over_out_finalist";
   const feeds = layout.feeds.get(GRAND_FINAL_EXT_KEY)!;
   const champ = (i: 0 | 1): string | null => {
     const src = feeds[i];
@@ -254,9 +274,26 @@ export function gf1StateOf(rows: readonly DeRow[], layout: Layout): Gf1State | n
     const d = row === undefined ? null : deliveryOf(row, src.side);
     return d !== null && d.kind === "entrant" ? d.id : null;
   };
-  if (o.winner === champ(0)) return "wb_won";
-  if (o.winner === champ(1)) return "lb_won";
+  const wbChampion = champ(0);
+  const lbChampion = champ(1);
+  if (o.kind === "award" && o.loser === null) {
+    // Settled with no loser: nobody was beaten. RB6-F7 (`bye_no_wb_champion`) is the LB champion's walk-over of a GF1 whose WB final was a double
+    // walkover - no WB champion. The WB champion's own solo walkover (no LB champion ever arrived) is the WB champion's win: no reset either way,
+    // but it is NOT RB6-F7's shape (reading both as one hid which one a fake had broken).
+    if (o.winner === lbChampion) return "bye_no_wb_champion";
+    if (o.winner === wbChampion) return "wb_won";
+    return null;
+  }
+  if (o.kind === "award" && leaves(o.reason) && o.winner === lbChampion) return "walkover_over_out_finalist";
+  if (o.winner === wbChampion) return "wb_won";
+  if (o.winner === lbChampion) return "lb_won";
   return null;
+}
+
+/** GF1's state over a whole view (the layout built here): null where the rows cannot say, or no layout exists for the field. */
+export function gf1StateOfView(rows: readonly DeRow[], entrants: number, resetOn: boolean): Gf1State | null {
+  const layout = layoutOf(entrants, resetOn);
+  return layout === null ? null : gf1StateOf(rows, layout);
 }
 
 /** The exit of every entrant the rows put OUT of the stage: a loss in the losers' bracket, a walkover over an entrant the reason takes out
@@ -327,38 +364,54 @@ export function reachOf(rows: readonly DeRow[]): { gf1: boolean; owedReset: bool
 
 /** The invariants, over the rows the product shows now. Each reports the items it judged (zero where the cell has not met the case it guards: the
  *  step totals, R25); `abstained` is true when the rows are not the field's bracket YET (a stale draw), where nothing could be judged. */
-export function doubleElimChecks(v: DeView): { checks: DeCheck[]; abstained: boolean } {
+export interface DeJudged {
+  checks: DeCheck[];
+  /** The shape check stood aside: the roster grew since the draw, so the stored bracket is not expected to be the reference's yet. Counted by the caller. */
+  abstained: boolean;
+  /** Rows holding a slot (`scheduledAt`) this step. Zero over a whole cell means the dead-line check never had a dated line to find on a dead one. */
+  dated: number;
+}
+export function doubleElimChecks(v: DeView): DeJudged {
   const checks: DeCheck[] = DOUBLE_ELIM_CHECKS.map((id) => ({ id, checked: 0, fails: [] }));
   const at = (id: string): DeCheck => checks.find((c) => c.id === id)!;
+  const dated = v.rows.filter((r) => r.scheduledAt !== null).length;
   const layout = layoutOf(v.entrants.length, v.resetOn);
-  if (v.rows.length === 0 || layout === null) return { checks, abstained: false };
+  if (v.rows.length === 0 || layout === null) return { checks, abstained: false, dated };
   const keys = new Set(v.rows.flatMap((r) => (r.extKey === null ? [] : [r.extKey])));
   const missing = layout.keys.filter((k) => !keys.has(k));
   const extra = [...keys].filter((k) => !layout.keys.includes(k));
   const shape = at(DE_SHAPE_CHECK);
   if (missing.length > 0 || extra.length > 0 || keys.size !== v.rows.length) {
-    if (v.stale) return { checks, abstained: true };
+    if (v.stale) return { checks, abstained: true, dated };
     shape.checked++;
     shape.fails.push(`the stored bracket (${v.rows.length} rows, ${keys.size} keys) is not the reference's double elimination for ${v.entrants.length} entrants, reset ${v.resetOn ? "on" : "off"}${missing.length > 0 ? `: missing ${missing.join(", ")}` : ""}${extra.length > 0 ? `; unexpected ${extra.join(", ")}` : ""}`);
-    return { checks, abstained: false };
+    return { checks, abstained: false, dated };
   }
   shape.checked++;
   const byKey = new Map(v.rows.map((r) => [r.extKey!, r] as const));
 
-  // 4. The reset row: its stored form agrees with resetOwedRB6 of the stored GF1, and it is seated exactly when owed.
+  // 4. The reset row: its stored form agrees with resetOwedRB6 of the stored GF1, and an owed reset's seats are both there. GF1 settled yet unreadable (no
+  // one of the reference's seven states fits its stored outcome) is a failure BY NAME, never a step that skips the judgment: a state that maps to null
+  // would otherwise switch this whole block off for exactly the states it exists to judge.
   {
     const c = at(DE_RESET_FORM_CHECK);
     const reset = byKey.get(RESET_EXT_KEY);
-    const state = reset === undefined ? null : gf1StateOf(v.rows, layout);
-    if (reset !== undefined && state !== null) {
+    if (reset !== undefined) {
       c.checked++;
-      const owed = resetOwedRB6("reset_if_needed", state);
-      const form = resetFormOfRow(reset);
-      const wanted: readonly ResetRowForm[] = state === "unsettled" ? ["if_needed"] : owed ? ["owed", "played"] : ["not_owed"];
-      const shapeWords = `${reset.status}, ${seatCount(reset)} of 2 seats`;
-      if (form === null) c.fails.push(`the reset row (${shapeWords}) is none of the four stored forms; GF1 is ${state}`);
-      else if (!wanted.includes(form)) c.fails.push(`GF1 is ${state}, so the reset is ${state === "unsettled" ? "not owed yet" : owed ? "owed" : "not owed"} and its form must be ${wanted.join(" or ")} - the stored row is ${form} (${shapeWords})`);
-      if ((seatCount(reset) === 2) !== owed && !(state === "unsettled" && seatCount(reset) === 0)) c.fails.push(`the reset row is ${seatCount(reset) === 2 ? "seated" : seatCount(reset) === 0 ? "unseated" : "half seated"} (${shapeWords}), and GF1 (${state}) ${owed ? "owes" : "does not owe"} it: a reset is seated if and only if it is owed`);
+      const state = gf1StateOf(v.rows, layout);
+      const gf = byKey.get(GRAND_FINAL_EXT_KEY)!;
+      if (state === null) {
+        c.fails.push(`GF1 (${gf.status}${gf.jointAt ? ", joint ruled" : ""}, outcome ${JSON.stringify(gf.outcome)}) reads as none of the reference's seven states, so whether the reset (${reset.status}, ${seatCount(reset)} of 2 seats) is owed cannot be said`);
+      } else {
+        const owed = resetOwedRB6("reset_if_needed", state);
+        const form = resetFormOfRow(reset);
+        const wanted: readonly ResetRowForm[] = state === "unsettled" ? ["if_needed"] : owed ? ["owed", "played"] : ["not_owed"];
+        const shapeWords = `${reset.status}, ${seatCount(reset)} of 2 seats`;
+        if (form === null) c.fails.push(`the reset row (${shapeWords}) is none of the four stored forms; GF1 is ${state}`);
+        else if (!wanted.includes(form)) c.fails.push(`GF1 is ${state}, so the reset is ${state === "unsettled" ? "not owed yet" : owed ? "owed" : "not owed"} and its form must be ${wanted.join(" or ")} - the stored reset (${shapeWords}) is ${form}`);
+        // A played reset was played by two: both finalists are still on its row, whatever the form says (the `played` form is a status, not a seating).
+        else if (form === "played" && seatCount(reset) !== 2) c.fails.push(`the reset is played (${shapeWords}) but a played reset holds both finalists`);
+      }
     }
   }
 
@@ -420,7 +473,7 @@ export function doubleElimChecks(v: DeView): { checks: DeCheck[]; abstained: boo
       const stage: ObservedStage = {
         id: "s", seq: 1, kind: "double_elim", config: { bracketReset: v.resetOn }, field: [...v.entrants], fieldSource: "division",
         fixtures: v.rows.map(toObserved), standings: [], generates: [], pairRounds: [],
-        complete: { status: 200, code: null, completed: true, finalRanks: v.completion.places.map((p) => p.entrantId), places: v.completion.places, title: v.completion.title },
+        complete: { status: 200, code: null, completed: true, finalRanks: v.completion.places.map((p) => p.entrantId), places: v.completion.places, title: v.completion.title === undefined ? titleOfRows(v.rows) : v.completion.title },
       };
       const placed = doubleElimPlacesCheck(stage);
       c.checked += placed.checked;
@@ -439,7 +492,7 @@ export function doubleElimChecks(v: DeView): { checks: DeCheck[]; abstained: boo
       if (jointRows.length > 1) c.fails.push(`${jointRows.length} fixtures hold a joint ruling (${jointRows.map((r) => r.extKey ?? r.id).join(", ")}): one title only`);
       const title = titleOfRows(v.rows);
       if (title === null) c.fails.push("the stage is complete and its rows crown nobody and declare no title");
-      else if (v.completion !== null) {
+      else if (v.completion !== null && v.completion.title !== undefined) {
         const t = v.completion.title;
         if (t === null) c.fails.push("the completion carried no title: a completed double elimination crowns a champion or declares one");
         else if (t.kind !== title.kind) c.fails.push(`the completion's title is ${t.kind}, the rows' is ${title.kind}`);
@@ -466,5 +519,5 @@ export function doubleElimChecks(v: DeView): { checks: DeCheck[]; abstained: boo
       }
     }
   }
-  return { checks, abstained: false };
+  return { checks, abstained: false, dated };
 }

@@ -52,6 +52,15 @@ export interface DoubleElimFakeOpts {
   /** A started next match is refused with the OTHER kind's code: the reset with NEXT_MATCH_STARTED, any other next match with the reset's
    *  grand-final code (carry 2: fed-seats.ts startedRefusal answers by the match, never by the kind). */
   wrongLockCode?: "reset-gets-next-match" | "next-match-gets-reset";
+  /** I-2 (the owed direction): the WB champion LOST GF1 yet the reset is left as the product must never leave an owed one - `void` (the stored void
+   *  line: both finalists go home) or `unseated` (the not-yet-owed `if_needed` row: nobody is seated for the second match). */
+  owedResetLeft?: "void" | "unseated";
+  /** I-2: a JOINT ruling on GF1 (no loser, no second match) leaves the reset seated with both finalists, as if one had lost. */
+  jointLeavesResetSeated?: boolean;
+  /** I-3 (the shape): a stored losers'-bracket line seats ONE entrant on both sides. */
+  sameEntrantTwice?: boolean;
+  /** I-3 (the shape): every write also leaves a COPY of one row (the same ext_key twice), so the rows outnumber the keys. */
+  duplicateRow?: boolean;
 }
 
 const NEXT = nextMatchStartedText();
@@ -78,6 +87,8 @@ interface Derived {
   win: Who; lose: Who;
   /** A line that is stored void, or walked its arrival over by bye (a dead seat). */
   deadSeat: boolean;
+  /** A line still waiting for its award that carries a dead seat: the product's pre-award bye line (byeLineSql), which Start never dates. */
+  byeShaped: boolean;
 }
 interface World {
   skel: readonly Gen[]; ids: ReadonlyMap<string, string>; ledgers: ReadonlyMap<string, readonly LedgerEntry[]>;
@@ -117,7 +128,7 @@ function derive(w: World): Derived[] {
     const ledger = w.ledgers.get(id) ?? [];
     const joint = w.joint.has(id);
     const lane = sk.bracket === "LB" ? "LB" : sk.conditional === true ? "RESET" : "WB";
-    const d: Derived = { ext: sk.id, id, round: sk.round, isFinal: sk.isFinal === true, bracket: sk.bracket ?? "WB", home: null, away: null, status: "scheduled", outcome: null, joint, win: null, lose: null, deadSeat: false };
+    const d: Derived = { ext: sk.id, id, round: sk.round, isFinal: sk.isFinal === true, bracket: sk.bracket ?? "WB", home: null, away: null, status: "scheduled", outcome: null, joint, win: null, lose: null, deadSeat: false, byeShaped: false };
     const seat = (slot: 1 | 2): Who => {
       if (w.departed.has(`${sk.id}:${slot}`)) return "DEAD";
       const drawn = slot === 1 ? sk.home : sk.away;
@@ -142,7 +153,10 @@ function derive(w: World): Derived[] {
       const lbChamp: Who = lbSource === undefined || lbSrcRow === undefined ? null : lbSource.side === "winner" ? lbSrcRow.win : lbSrcRow.lose;
       const owed = !gf.joint && named(gf.win) && named(gf.lose) && gf.win === lbChamp;
       if (gf.win === null) { s1 = null; s2 = null; }
+      else if (owed && w.opts.owedResetLeft === "void") { s1 = "DEAD"; s2 = "DEAD"; resetVoid = true; }
+      else if (owed && w.opts.owedResetLeft === "unseated") { s1 = null; s2 = null; }
       else if (owed) { s1 = gf.win; s2 = gf.lose; }
+      else if (w.opts.jointLeavesResetSeated === true && gf.joint && gf.home !== null && gf.away !== null) { s1 = gf.home; s2 = gf.away; }
       else if (w.opts.seatsVoidReset === true && gf.status === "decided" && named(gf.win) && named(gf.lose)) { s1 = gf.win; s2 = gf.lose; }
       else if (w.opts.awardsResetOnBye === true && gf.status === "forfeited" && named(gf.win) && (gf.outcome as { loser?: unknown } | null)?.loser === null) { s1 = gf.win; s2 = "DEAD"; }
       else { s1 = "DEAD"; s2 = "DEAD"; resetVoid = true; }
@@ -195,6 +209,9 @@ function derive(w: World): Derived[] {
       d.lose = "DEAD";
       d.deadSeat = leaver === null;
     }
+    // A line that waits for its award with one side dead and the other still to come: Start dates no such line (byeLineSql).
+    d.byeShaped = d.status === "scheduled" && d.outcome === null && ((s1 === "DEAD") !== (s2 === "DEAD")) && d.home === null && d.away === null;
+    if (w.opts.sameEntrantTwice === true && sk.bracket === "LB" && d.home !== null && d.away !== null && liveEntries(ledger).length === 0) d.away = d.home;
     by.set(sk.id, d);
     out.push(d);
   }
@@ -219,6 +236,10 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
   /** The seats a withdrawal emptied (`<ext_key>:<slot>`), and who left them: the walkover the arriving side wins names her (ruling 116, X-WD-3). */
   #departed = new Map<string, string>();
   #lateEntrant = false;
+  /** The division's quick-start rolling times (putScheduleSettings): Start dates every line that is no bye line, one slot per round. Null: none. */
+  #roundMinutes: number | null = null;
+  /** The places the stage's completion served, kept for the standings door; null while the stage is open. */
+  #places: { entrantId: string; rank: number }[] | null = null;
   constructor(opts: DoubleElimFakeOpts = {}) {
     super("org-de");
     this.opts = opts;
@@ -244,6 +265,8 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     this.stage = null;
     this.completed = false;
     this.lastCompletion = null;
+    this.#places = null;
+    this.#roundMinutes = null;
     this.members = new Map();
     return super.createDivision(c, i);
   }
@@ -288,8 +311,28 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       f.status = d.status;
       f.outcome = d.outcome;
       f.joint_winners_at = d.joint ? JOINT_AT : null;
-      f.scheduled_at = this.opts.deadLineHoldsSlot === true && d.deadSeat ? SLOT : null;
+      // A dead line holds no slot (the product releases it); the fault keeps one. Every other line keeps the slot Start gave it.
+      f.scheduled_at = d.deadSeat ? (this.opts.deadLineHoldsSlot === true ? SLOT : null) : (f.scheduled_at ?? null);
     }
+    if (this.opts.duplicateRow === true && this.fixtures.length > 1) this.fixtures.push({ ...this.fixtures[0], id: `f${++this.minted}`, fixture_no: ++this.minted });
+  }
+  /** Start's rolling times (publish.ts startDivision): every line with no slot that waits for a match - no bye line, nothing already settled - gets
+   *  the slot of its round. A no-op unless the division was set to date its lines. */
+  #dateLines(): void {
+    if (this.#roundMinutes === null || this.#skel === null) return;
+    const bye = new Map(derive(this.#world()).map((d) => [d.id, d.byeShaped]));
+    const t0 = Date.parse(SLOT);
+    for (const f of this.fixtures) {
+      if (f.scheduled_at != null || f.status !== "scheduled" || bye.get(f.id) === true || f.round_no == null) continue;
+      f.scheduled_at = new Date(t0 + f.round_no * this.#roundMinutes * 60_000).toISOString();
+    }
+  }
+  /** PUT /divisions/:id/schedule-settings: the one key the matrix sets. */
+  putScheduleSettings(_divisionId: string, config: { roundMinutes: number }): Promise<void> {
+    return Promise.resolve().then(() => {
+      this.log("putScheduleSettings");
+      this.#roundMinutes = config.roundMinutes;
+    });
   }
   /** The write's one door: the bracket after it, refused BEFORE anything is written when a seat of a started match would change. */
   #plan(next: readonly Derived[], path: string): RefusedCall | null {
@@ -318,6 +361,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     if (!this.completed) return;
     this.completed = false;
     this.lastCompletion = null;
+    this.#places = null;
     if (this.stage !== null) this.stage.status = "active";
   }
 
@@ -348,6 +392,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       if (empty) this.#draw();
       this.stage.status = "active";
       this.#status = "active";
+      this.#dateLines();
       return { division_id: "d1", status: "active", started: true, generated: empty ? this.fixtures.length : 0 };
     });
   }
@@ -581,6 +626,7 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       : done.title;
     this.completed = true;
     this.stage.status = "complete";
+    this.#places = places.map((p) => ({ ...p }));
     this.lastCompletion = { completed: true, events: [{ type: "stage_completed", finalRanks: ids, places, ...(title === undefined ? {} : { title }) }] };
     return this.lastCompletion;
   }
@@ -590,6 +636,14 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       if (this.completed) return { completed: false, already_complete: true, events: [] };
       return this.#tryComplete();
     });
+  }
+
+  /** The standings door. A completed stage serves the places it completed with (the product's `finalRanks`, which a joint ruling's completion writes too
+   *  and answers to no Complete); an open stage serves the table the base fake folds. */
+  override standings(stageId: string, poolId: string | null): ReturnType<FakeLeagueDriver["standings"]> {
+    if (this.#places === null) return super.standings(stageId, poolId);
+    const rows = this.#places.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
+    return Promise.resolve().then(() => { this.log("standings"); return { stage_id: stageId, pool_id: poolId, rows }; });
   }
 
   /** The ext_keys the stage holds, in the engine's order (for the tests' own reads). */

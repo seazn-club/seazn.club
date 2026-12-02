@@ -343,6 +343,12 @@ export class HttpDriver implements OrganiserDriver {
     return this.#call<SetResetOut>(`/api/v1/stages/${stageId}`, "PATCH", { bracketReset });
   }
 
+  /** W6 app PR B, Task 14 fix round 1 (I-4): the division's quick-start rolling times - the one config key the matrix sets; every other key takes the
+   *  product's own default (PutScheduleSettings parses `{config: {roundMinutes}}`). */
+  async putScheduleSettings(divisionId: string, config: { roundMinutes: number }): Promise<void> {
+    await this.#call<unknown>(`/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", { config: { roundMinutes: config.roundMinutes } });
+  }
+
   /** W1d Task 14 (item 15c): dates the fixture at this instant — which is today in every venue time zone, so the
    *  division reaches its match day whatever zone it resolves to (division override → org → UTC). The PATCH's
    *  own answer is what is returned; one that carries no `scheduled_at` is a date that did not stick. */

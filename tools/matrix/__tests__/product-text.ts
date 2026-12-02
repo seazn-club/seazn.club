@@ -532,3 +532,40 @@ export function startedRefusalResetText(): ResetLockText {
     codeSitesElsewhere: codes.reduce((n, c) => n + (elsewhere.match(new RegExp(`doubleElimRefusal\\(\\s*"${c}"`, "g")) ?? []).length, 0),
   };
 }
+
+/** T14 fix round 1 (minor): what the model assumes of the reset setting's lock, read off the product - `grandFinalHasResult` (engine-db/competition/reset-row.ts)
+ *  is the ONE predicate patchDoubleElimStage refuses on (RESET_SETTING_LOCKED), and it is the engine's settled-status set over GF1's engine status. Refused
+ *  by name when the function is not found, or ends on anything but one `return`. */
+export function resetSettingLockText(): { returns: string; callers: number } {
+  const src = read("apps/web/src/server/engine-db/competition/reset-row.ts");
+  const body = /export async function grandFinalHasResult\([^)]*\): Promise<boolean> \{([\s\S]*?)\n\}\n/.exec(src)?.[1];
+  if (body === undefined) throw new Error("product-text: reset-row.ts grandFinalHasResult not found in the expected shape - re-read it and update SetReset's lock");
+  const returns = /\n\s*return ([^;\n]+);\s*$/.exec(body)?.[1];
+  if (returns === undefined) throw new Error("product-text: grandFinalHasResult does not end on a single `return <expr>;` - re-read it");
+  const patch = read("apps/web/src/server/usecases/stages/reset-setting.ts");
+  return { returns, callers: (patch.match(/\bgrandFinalHasResult\(/g) ?? []).length };
+}
+
+/** T14 fix round 1 (minor): the knockout refusals `declareJointWinners` can throw, and the stored statuses it reads as already decided (usecases/joint-winners.ts).
+ *  DeclareJoint is `mustAccept` for an unplayed final with both finalists seated, so the model owes the product exactly these refusals and no other. */
+export function declareJointRefusalsText(): { codes: string[]; decided: string[] } {
+  const src = read("apps/web/src/server/usecases/joint-winners.ts");
+  const body = /export async function declareJointWinners\([\s\S]*?\n\}\n/.exec(src)?.[0];
+  if (body === undefined) throw new Error("product-text: joint-winners.ts declareJointWinners not found in the expected shape - re-read it");
+  const codes = [...new Set([...body.matchAll(/knockoutRefusal\("([A-Z_]+)"\)/g)].map((m) => m[1]))].sort();
+  const decided = /const DECIDED_STATUSES: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)/.exec(src)?.[1];
+  if (decided === undefined) throw new Error("product-text: joint-winners.ts DECIDED_STATUSES not found in the expected shape - re-read it");
+  return { codes, decided: [...decided.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort() };
+}
+
+/** T14 fix round 1 (minor): Reinstate's answer on a started bracket. The model keeps a reinstated entrant OUT of the bracket (the product places nobody by
+ *  itself): that is the knockout late-entry result `waiting` - "an automatic arrival (registration, import, Reinstate) is held for one organiser tap". */
+export function reinstateWaitingText(): { enumHasWaiting: boolean; reinstateNamed: boolean } {
+  const schemas = schemasText();
+  const knockout = /export const KnockoutLateEntryResult = z\.object\(\{[\s\S]*?case: z\.enum\(\[([^\]]*)\]\)/.exec(schemas)?.[1];
+  if (knockout === undefined) throw new Error("product-text: KnockoutLateEntryResult's `case` enum not found in the expected shape - re-read it");
+  return {
+    enumHasWaiting: /"waiting"/.test(knockout),
+    reinstateNamed: /`waiting` — an automatic arrival \(registration, import, Reinstate\) is held for one\s+\*?\s*organiser tap/.test(schemas),
+  };
+}

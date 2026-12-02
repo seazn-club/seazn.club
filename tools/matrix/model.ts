@@ -243,6 +243,14 @@ function checkRegressionVariants(regressions: readonly RegressionCase[]): void {
 
 interface Job extends SliceCell { seed: number; path?: string; replayPath?: string; runs: number; maxCommands: number; fences: boolean; replay: RegressionCase | null }
 
+/** W6 app PR B, Task 14 fix round 1 (I-1): a double-elimination cell runs the double-elimination command set, weights and checks (modelCommands'
+ *  `doubleElim`, runCell's and newModelState's). A committed regression's REPLAY does not: its path and replayPath index the arbitraries it was found
+ *  under (the default ten, uniform weights), and the flag changes both, so the three committed double_elim cases would walk a different sequence. A
+ *  regression found under the flag needs the flag recorded with it (Task 16, with its first case). */
+export function doubleElimFor(job: Pick<Job, "row" | "replay">): boolean {
+  return job.row === "double_elim" && job.replay === null;
+}
+
 export type Verdict = "ok" | "vacuous" | "known-failure" | "new-failure" | "not-reproduced" | "aborted";
 export type ModelCell = CellReport & { replayOf: string | null; verdict: Verdict };
 const FAILING: readonly Verdict[] = ["vacuous", "new-failure", "not-reproduced"];
@@ -267,6 +275,13 @@ function verdictOf(rep: CellReport, replay: RegressionCase | null): Verdict {
  *  secret-shaped string cannot throw away a whole report. The run's base is
  *  scrubbed only when the report is written, after its secret scan (FB-1). */
 const redactAll = <T>(v: T): T => mapStrings(v, redact);
+
+/** One line: what a double-elimination cell's sequences reached - the weights' reach, the seven GF1 states, the lines that held a slot, the steps the
+ *  shape check stood aside for, and the stages a joint ruling completed (judged where the product served places). */
+export function doubleElimReachLine(r: NonNullable<CellReport["doubleElim"]>): string {
+  const states = Object.entries(r.states).map(([g, n]) => `${g} ${n}`).join(", ");
+  return `double elimination over ${r.runs} runs: GF1 ${r.gf1}, owed reset ${r.owedReset}, completed ${r.completed}, joint ${r.joint}, reset off ${r.resetOff}; GF1 states [${states}]; dated line-steps ${r.datedRowSteps} (${r.datedRuns} runs asked the product to date its lines); shape abstained ${r.abstained}/${r.steps} steps; ruling completions ${r.rulingCompletions} (${r.rulingJudged} judged, ${r.rulingUnserved} unserved)`;
+}
 
 function printCell(c: ModelCell): void {
   const f = c.failure;
@@ -293,6 +308,8 @@ function printCell(c: ModelCell): void {
     const head = c.verdict === "vacuous" ? `VACUOUS: ${c.vacuous.join("; ")}` : c.verdict === "known-failure" ? "known" : c.verdict === "new-failure" ? "NEW" : "ok";
     say(`  ${head} — ${c.numRuns}/${c.runs} runs (${c.executions} executions), ${c.informativeSteps} informative steps, parity ${c.foldParity}, fenced ${JSON.stringify(c.fenced)}, unknowns ${JSON.stringify(c.unknowns)}${c.interrupted ? ", TIME BOX HIT" : ""}`);
   }
+  // A double-elimination cell's reach (T6-i, fix round 1): what its sequences met, so a live run says whether it judged what it exists to judge.
+  if (c.doubleElim !== undefined) say(`  ${doubleElimReachLine(c.doubleElim)}`);
   for (const [id, x] of Object.entries(c.findings)) say(`  finding ${id} ×${x.count}${x.evidence[0] === undefined ? "" : ` — ${x.evidence[0]}`}`);
   if (Object.keys(c.masked).length > 0) say(`  masked while shrinking ${JSON.stringify(c.masked)}`);
 }
@@ -434,10 +451,11 @@ export async function runModel(deps: ModelDeps, argv: string[]): Promise<number>
         const rep = await runCell({
           cell: job.cell, row: job.row, sport: job.sport, variant, runs: job.runs, maxCommands: job.maxCommands, seed: job.seed, fences: job.fences,
           timeLimitMs: cli.timeLimitMs, regressions,
+          ...(doubleElimFor(job) ? { doubleElim: true } : {}),
           ...(deps.now === undefined ? {} : { now: deps.now }),
           ...(job.path === undefined ? {} : { path: job.path }),
           ...(job.replayPath === undefined ? {} : { replayPath: job.replayPath }),
-          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: MODEL_ENTRANTS, tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor() }) }),
+          newDriverState: async (n) => ({ real, model: await newModelState({ driver: real, row: job.row, sport: job.sport, variant, entrants: MODEL_ENTRANTS, tag: `${cli.runId}-${i + 1}-${n}`, competitionId: await competitionFor(), ...(doubleElimFor(job) ? { doubleElim: true } : {}) }) }),
         });
         const cell: ModelCell = redactAll({ ...rep, replayOf: job.replay?.id ?? null, verdict: verdictOf(rep, job.replay) });
         cells.push(cell);

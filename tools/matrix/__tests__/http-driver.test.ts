@@ -1195,3 +1195,44 @@ describe("HttpDriver — the late-entry acts (W4 app PR A, Task 24)", () => {
     expect(rows[0]!.late_entry).toEqual(answer.late_entry);
   });
 });
+
+// W6 app PR B, Task 14 fix round 1 (I-1, I-4): the two doors the double-elimination cell drives through the product's own routes. The path, the
+// method and the body key are each pinned to the route file and the schema they reach, so a rename on the product's side reds here, not on a live run.
+describe("HttpDriver - the double-elimination cell's two doors", () => {
+  const web = (rel: string) => readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "apps/web/src", rel), "utf8");
+  it("setBracketReset PATCHes the stage with `{ bracketReset }` and returns the product's answer as served", async () => {
+    const served = { changed: true, reset_fixture_id: "f9", released_slot: null };
+    const { t, calls } = fake([(c) => (c.method === "PATCH" && c.path === "/api/v1/stages/s1" ? ok(served) : undefined)]);
+    expect(await drv(t).setBracketReset("s1", false)).toEqual(served);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "PATCH", path: "/api/v1/stages/s1", body: { bracketReset: false } });
+    // The route is the product's: a PATCH on stages/[id] that sends a `bracketReset` body to the double-elimination usecase, whose schema names the key.
+    const route = web("app/api/v1/stages/[id]/route.ts");
+    expect(route).toMatch(/export async function PATCH/);
+    expect(route).toMatch(/"bracketReset" in body\) return patchDoubleElimStage/);
+    expect(schemasText()).toMatch(/PatchDoubleElimStage[\s\S]{0,400}bracketReset/);
+  });
+  it("setBracketReset hands a named refusal on (the lock once GF1 holds a result): RefusedCall with its status and code", async () => {
+    const { t } = fake([() => err(409, "RESET_SETTING_LOCKED")]);
+    const refused = await drv(t).setBracketReset("s1", true).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(RefusedCall);
+    expect(refused).toMatchObject({ status: 409, code: "RESET_SETTING_LOCKED" });
+  });
+  it("putScheduleSettings PUTs the division's schedule-settings with `{ config: { roundMinutes } }` and nothing else", async () => {
+    const { t, calls } = fake([(c) => (c.method === "PUT" && c.path === "/api/v1/divisions/d1/schedule-settings" ? ok({ division_id: "d1" }) : undefined)]);
+    await drv(t).putScheduleSettings("d1", { roundMinutes: 60 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "PUT", path: "/api/v1/divisions/d1/schedule-settings", body: { config: { roundMinutes: 60 } } });
+    expect(Object.keys(calls[0]!.body as object), "only `config`").toEqual(["config"]);
+    expect(Object.keys((calls[0]!.body as { config: object }).config), "only `roundMinutes` inside it").toEqual(["roundMinutes"]);
+    // The route and the key are the product's: PUT on divisions/[id]/schedule-settings, and `roundMinutes` is a ScheduleConfig key.
+    expect(web("app/api/v1/divisions/[id]/schedule-settings/route.ts")).toMatch(/export async function PUT/);
+    expect(web("server/api-v1/schemas/scheduling.ts")).toMatch(/roundMinutes: z\.number\(\)/);
+  });
+  it("putScheduleSettings refuses by the product's answer: a 422 is a RefusedCall, not a swallowed no-op", async () => {
+    const { t } = fake([() => err(422, "VALIDATION")]);
+    const refused = await drv(t).putScheduleSettings("d1", { roundMinutes: 60 }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(RefusedCall);
+    expect(refused).toMatchObject({ status: 422, code: "VALIDATION" });
+  });
+});

@@ -43,7 +43,8 @@ import { RefusedCall, RequestTimedOut, productMessageOf, type OrganiserDriver } 
 import { STEP_INVARIANTS } from "../invariants.ts";
 import { MATCH_REQUIRED_CHECKS, type RegressionCase } from "../scenario-catalogue.ts";
 import { COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands } from "./commands.ts";
-import { DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS, DOUBLE_ELIM_CHECKS } from "./double-elim.ts";
+import { GF1_STATES, type Gf1State } from "@seazn/reference";
+import { DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS, DOUBLE_ELIM_CHECKS, DOUBLE_ELIM_RARE_STATES, DOUBLE_ELIM_UNREACHABLE_STATES } from "./double-elim.ts";
 import { triggersOf, type RosterTrigger } from "./fences.ts";
 import { LINEUPS_CHECK, ORIENTATION_CHECK, ORIENTATION_STAGE_KINDS, UNEXPECTED_REFUSAL, VACUITY_CHECK, informativeSteps, modelRowRefusal, type AnyCommandKind, type CommandCounts, type CommandKind, type DoubleElimKind, type ModelState, type OptInKind, type UnknownLedger } from "./state.ts";
 
@@ -143,8 +144,22 @@ export interface CellReport {
 }
 
 /** How many of a double-elimination cell's property runs reached each state (design §11: the weights are owed these, printed, and zero is a failure). */
-export interface DoubleElimReach { runs: number; gf1: number; owedReset: number; completed: number; joint: number; resetOff: number; abstained: number }
-const zeroReach = (): DoubleElimReach => ({ runs: 0, gf1: 0, owedReset: 0, completed: 0, joint: 0, resetOff: 0, abstained: 0 });
+export interface DoubleElimReach {
+  runs: number; gf1: number; owedReset: number; completed: number; joint: number; resetOff: number;
+  /** Steps the shape check stood aside for (a stale draw), of the `steps` the checks read at all: abstentions are bounded (ABSTAIN_BOUND) and printed. */
+  abstained: number; steps: number;
+  /** Rows holding a slot, summed over steps; and the runs whose division was set to date its lines at Start (the driver had the door). */
+  datedRowSteps: number; datedRuns: number;
+  /** Runs that reached each of the reference's seven GF1 states (RB6-G11). */
+  states: Record<Gf1State, number>;
+  /** Stages a joint ruling completed, how many had places the product served (judged against the reference), and how many served none. */
+  rulingCompletions: number; rulingJudged: number; rulingUnserved: number;
+}
+/** The share of a cell's judged steps the shape check may stand aside for before the cell is vacuous: the roster grows after the draw on a handful of
+ *  sequences only (AddEntrant, then Start or Generate), so an abstaining majority means the shape was not judged. */
+export const ABSTAIN_BOUND = 0.5;
+const zeroStates = (): Record<Gf1State, number> => Object.fromEntries(GF1_STATES.map((g) => [g, 0])) as Record<Gf1State, number>;
+const zeroReach = (): DoubleElimReach => ({ runs: 0, gf1: 0, owedReset: 0, completed: 0, joint: 0, resetOff: 0, abstained: 0, steps: 0, datedRowSteps: 0, datedRuns: 0, states: zeroStates(), rulingCompletions: 0, rulingJudged: 0, rulingUnserved: 0 });
 
 /** A failure's identity (T15 fix round 2): its check, and the open case that
  *  names it — null when none does (NEW). */
@@ -268,6 +283,20 @@ export function vacuityOf(v: VacuityInput): string[] {
     for (const id of DOUBLE_ELIM_CHECKS) if ((v.stepChecks[id] ?? 0) === 0) out.push(`step check ${id} checked zero items`);
     if (v.doubleElim.reach.gf1 === 0) out.push(`no sequence reached the grand final (${v.doubleElim.reach.runs} runs)`);
     if (v.doubleElim.reach.owedReset === 0) out.push(`no sequence reached an owed reset (${v.doubleElim.reach.runs} runs)`);
+    // Each of the seven GF1 states the generator reaches OFTEN is owed (the two it cannot reach are named, with why, in DOUBLE_ELIM_UNREACHABLE_STATES; the
+    // one it reaches rarely in DOUBLE_ELIM_RARE_STATES - printed, and owed by the fixed-seed test).
+    for (const g of GF1_STATES) {
+      if (g in DOUBLE_ELIM_UNREACHABLE_STATES || g in DOUBLE_ELIM_RARE_STATES) continue;
+      if (v.doubleElim.reach.states[g] === 0) out.push(`no sequence reached GF1 state ${g} (${v.doubleElim.reach.runs} runs)`);
+    }
+    // Abstentions: the shape check stands aside on a stale draw, so a cell that stood aside on every step - or on most - judged no shape at all.
+    const r = v.doubleElim.reach;
+    if (r.steps > 0 && r.abstained === r.steps) out.push(`every double-elimination step abstained (${r.abstained} of ${r.steps}): the stored shape was never judged`);
+    else if (r.steps > 0 && r.abstained > r.steps * ABSTAIN_BOUND) out.push(`the shape check abstained on ${r.abstained} of ${r.steps} steps, over the ${ABSTAIN_BOUND * 100}% bound`);
+    // The dead-line check reads a slot: with no dated line anywhere it could not fail, however many dead lines it judged.
+    if (r.datedRowSteps === 0) out.push(r.datedRuns === 0 ? "no line was ever dated: the driver has no putScheduleSettings door, so the dead-line check had no slot to find on a dead line" : `no step saw a dated line though ${r.datedRuns} run(s) set the division to date its lines at Start: the dead-line check could not fail`);
+    // A stage a joint ruling completed is judged only where the product serves its places; none served over a whole cell is a gap, said so.
+    if (r.rulingCompletions > 0 && r.rulingJudged === 0) out.push(`${r.rulingCompletions} stage(s) were completed by a joint ruling and none had places the product served to judge (${r.rulingUnserved} unserved)`);
   }
   return out;
 }
@@ -315,6 +344,13 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
         reach.joint += de.reached.joint ? 1 : 0;
         reach.resetOff += de.reached.resetOff ? 1 : 0;
         reach.abstained += de.abstained;
+        reach.steps += de.judgedSteps;
+        reach.datedRowSteps += de.datedRowSteps;
+        reach.datedRuns += de.datesAtStart ? 1 : 0;
+        for (const g of de.gf1States) reach.states[g]++;
+        reach.rulingCompletions += de.ruling.completions;
+        reach.rulingJudged += de.ruling.judged;
+        reach.rulingUnserved += de.ruling.unserved;
       }
     }
     for (const [id, c] of m.stepChecks) stepChecks[id] = (stepChecks[id] ?? 0) + c;
