@@ -910,7 +910,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   dbIt("X-DE-11 n = 2: the WB final's loser goes straight to GF1, and a forfeit in that WB final still leaves a GF1 to play", async () => {
     let cases = 0;
-    for (const how of ["played", "forfeit"] as const) {
+    for (const how of ["played", "walkover"] as const) {
       const s = await scene(2);
       const rows = await rowsOf(s.stageId);
       const wbFinal = byKey(rows, "wb-r0-i0");

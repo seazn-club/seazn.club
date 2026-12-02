@@ -113,7 +113,7 @@ describe("X-DE-13 the stage-kind split: a forfeit's reason decides the loser edg
   // win) and withdrew / disqualified are OUT; every other bracket kind's one lane keeps today's reading, every forfeit reason out.
   const outcomeOf = (reason: LoserReason): unknown =>
     reason === "legacy_forfeit_win"
-      ? { kind: "win", winner: "h", loser: "a", method: "forfeit" }
+      ? { kind: "win", winner: "h", loser: "a", method: "forfeit" } // legacy: the pre-W2b outcome shape, folded here and never written
       : { kind: "award", winner: "h", loser: "a", reason };
   const REASONS: LoserReason[] = [...FORFEIT_REASONS, "legacy_forfeit_win"];
   it("every bracket kind x every forfeit reason answers as the oracle does (advancingSides, killsLoserEdge and bracketWinnerLoser agree)", () => {

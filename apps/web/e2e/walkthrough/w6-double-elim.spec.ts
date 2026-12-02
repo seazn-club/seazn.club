@@ -221,9 +221,12 @@ test("W6 an organiser builds a double elimination of eight with the reset on, re
   await shot(page, testInfo, "08-bracket-tree-reset-owed");
 
   // ---- 5. Play the reset, then Complete --------------------------------------------------------------------------------------------------
-  await winIn(request, owed.id, setTo!);
+  // The WINNERS' champion wins the reset (the side that lost GF1). The reset seats GF1's winner on its home side, so a home win would crown GF1's winner and nothing below could tell
+  // "the reset's winner" from "GF1's winner" (T15 review I2); which seat holds the winners' champion is read off the stored row.
+  await winIn(request, owed.id, setTo!, owed.home_entrant_id === wb);
   const champion = winnerOf((await rows()).find((f) => f.ext_key === "gf-reset"));
-  expect([wb, lb], "the reset has a winner, one of the two finalists").toContain(champion);
+  expect(champion, "the winners' champion won the reset").toBe(wb);
+  expect(champion, "so the champion is NOT the side that won GF1").not.toBe(lb);
   await page.reload();
   await showAllFixtures(page);
   const complete = page.getByTestId("stage-complete");
@@ -244,6 +247,15 @@ test("W6 an organiser builds a double elimination of eight with the reset on, re
   await shot(page, testInfo, "09-stage-complete");
 
   // ---- 6. The public pages: one champion, and the bracket with the played reset ----------------------------------------------------------
+  const places = await apiJson<{ standings: { stage_id: string; rows: { entrantId: string; rank: number | null }[] }[] }>(
+    request,
+    `/api/v1/public/orgs/${org.slug}/competitions/${comp.data!.slug}/divisions/${divSlug}/standings`,
+  );
+  expect(places.status, JSON.stringify(places.error)).toBe(200);
+  const placed = places.data!.standings.find((x) => x.stage_id === stageId)?.rows ?? [];
+  expect(placed.length, "the public document holds one row per entrant").toBe(8);
+  expect(placed.filter((r) => r.rank === 1).map((r) => r.entrantId), "1st is the reset's winner, the winners' champion").toEqual([wb]);
+  expect(placed.filter((r) => r.rank === 2).map((r) => r.entrantId), "2nd is GF1's winner, who lost the reset").toEqual([lb]);
   const live = `/live/${org.slug}/${comp.data!.slug}/${divSlug}`;
   await expect
     .poll(async () => {
@@ -252,6 +264,7 @@ test("W6 an organiser builds a double elimination of eight with the reset on, re
     }, { timeout: 30_000, message: "the champion banner on the public division page" })
     .toBe(1);
   await expect(page.getByTestId("division-title-champion"), "the reset's winner is the champion").toContainText(nameOf(champion!));
+  await expect(page.getByTestId("division-title-champion"), "and not the side that won GF1").not.toContainText(nameOf(lb!));
   await expect(page.getByTestId("division-title-vacant")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   await shot(page, testInfo, "10-public-division-champion");
@@ -267,7 +280,12 @@ test("W6 an organiser builds a double elimination of eight with the reset on, re
   await shot(page, testInfo, "11b-public-bracket-reset-column");
   await page.goto(`/live/${org.slug}/${comp.data!.slug}?tab=knockout`);
   await expect(page.getByTestId("mh-tab-panel-knockout")).toBeVisible({ timeout: STEP_MS });
-  await expect(page.locator('[data-testid^="mh-knockout-champion-"]'), "the hub crowns the same champion").toContainText(nameOf(champion!), { timeout: 30_000 });
+  const hubBanner = page.locator('[data-testid^="mh-knockout-champion-"]');
+  await expect(hubBanner, "the hub crowns the same champion").toContainText(nameOf(champion!), { timeout: 30_000 });
+  // textContent, not innerText: the banner's name paragraph is `uppercase` and innerText applies text-transform, so a mixed-case name would never be found in it
+  const hubText = (await hubBanner.textContent()) ?? "";
+  expect(hubText.indexOf(nameOf(lb!)), "the hub names the side that won GF1 as the one beaten").toBeGreaterThanOrEqual(0);
+  expect(hubText.indexOf(nameOf(wb!)), "the winners' champion is named above it").toBeLessThan(hubText.indexOf(nameOf(lb!)));
   await expectNoHorizontalScroll(page);
   await shot(page, testInfo, "12-hub-knockout-champion");
 });

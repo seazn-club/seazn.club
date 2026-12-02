@@ -965,6 +965,9 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
 // journeys. Each row is driven through the desk (the run sheet, the stage card's controls, the console's dialogs, the entrants form) and read back from the rows the product STORED; every
 // sentence is the dictionary's (`say`) and every dead line, bye and mark is the REFERENCE's (`deadOf`, `frameOf`, `byeRowsOf`), never typed.
 //
+// BADMINTON ONLY, one reason: the drops, byes, dead lines and the reset are the double elimination's own, drawn by the bracket layer whatever the sport, and the sport only supplies the
+// score payload - `homeWins` speaks badminton's (the kit's one scorer), so a single sport proves the format and a sport sweep would re-prove the scorer.
+//
 // SERIAL OR NOT. No describe shares state: each test builds its own competition over the v1 API (REACHES), so the file stays in the default parallel project and NO describe is serial.
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 type Req15 = Parameters<typeof newCompetition>[0];
@@ -1045,12 +1048,18 @@ test.describe("W6 B row 1: the reset earned and played, through the desk", () =>
     await expect(bar, "with nothing played in it yet").toContainText(say("runsheet.round.done.one", { done: 0, total: 1 }));
     await expect(bar, "it is a round with a match, not 'Not needed'").not.toContainText(say("fixture.status.notNeeded"));
 
-    // played through the scorer's own route, then read back: one stored result
-    await homeWins(request, reset.id, true);
+    // Played through the scorer's own route, and WON BY THE WINNERS' CHAMPION: the side that lost GF1. The reset seats GF1's winner on its home side, so a home win would crown GF1's
+    // winner and every "the champion is the reset's winner, never GF1's" assertion below could not tell the two apart (T15 review I2). Which seat holds the winners' champion is read
+    // off the stored row, never assumed. The home-side win is kept by the two X-DE-11 describes above.
+    const gfWinner = ((byKey(await de.rows(), "gf").outcome as Outcome) ?? {}).winner;
+    expect(gfWinner, "premise: GF1's winner is the losers' champion (that is why the reset is owed)").toBe(lb);
+    expect(reset.home_entrant_id === wb || reset.away_entrant_id === wb, "premise: the winners' champion holds a seat in the reset").toBe(true);
+    await homeWins(request, reset.id, reset.home_entrant_id === wb);
     const played = byKey(await de.rows(), "gf-reset");
     expect(played.status, "the reset is decided").toBe("decided");
-    const champion = (played.outcome as { winner?: string }).winner!;
-    expect([wb, lb], "the champion is one of the two finalists").toContain(champion);
+    const champion = (played.outcome as Outcome)!.winner!;
+    expect(champion, "the winners' champion won the reset").toBe(wb);
+    expect(champion, "so the champion is NOT the side that won GF1").not.toBe(gfWinner);
     await page.reload();
     await expect(roundBarOf(page, say("bracket.round.grandFinalReset")), "the round bar counts the played reset").toContainText(say("runsheet.round.done.one", { done: 1, total: 1 }), { timeout: STEP_MS });
 
@@ -1067,8 +1076,26 @@ test.describe("W6 B row 1: the reset earned and played, through the desk", () =>
     await expect(consoleBracket.getByText(say("bracket.reset"), { exact: true }), "under its Reset caption").toHaveCount(1);
     await expect(consoleBracket, "and the played reset names the finalists").toContainText(names.lb);
 
+    // The places: the reset's winner is 1st and the reset's loser (GF1's winner) is 2nd, in the private and the public document alike.
+    const own = await apiJson<{ rows: Row[] }>(request, `/api/v1/stages/${de.stageId}/standings`);
+    expect(own.status, JSON.stringify(own.error)).toBe(200);
+    const pub = await apiJson<{ standings: { stage_id: string; rows: Row[] }[] }>(
+      request,
+      `/api/v1/public/orgs/${s.orgSlug}/competitions/${s.compSlug}/divisions/${s.divSlug}/standings`,
+    );
+    expect(pub.status, JSON.stringify(pub.error)).toBe(200);
+    const pubRows = pub.data!.standings.find((x) => x.stage_id === de.stageId)?.rows;
+    expect(pubRows, "the public document holds the bracket's placement table").toBeDefined();
+    let ranked = 0;
+    for (const [what, rows] of [["private API", own.data!.rows], ["public API", pubRows!]] as const) {
+      expect(rows.filter((r) => r.rank === 1).map((r) => r.entrantId), `${what}: 1st is the reset's winner, the winners' champion`).toEqual([wb]);
+      expect(rows.filter((r) => r.rank === 2).map((r) => r.entrantId), `${what}: 2nd is GF1's winner, who lost the reset`).toEqual([lb]);
+      ranked++;
+    }
+    expect(ranked, "both documents were read").toBe(2);
+
     // the live page and the hub: ONE champion, the reset's winner
-    const championName = await nameById(de, champion);
+    const championName = names.wb;
     await expect
       .poll(async () => {
         await page.goto(s.live);
@@ -1076,12 +1103,20 @@ test.describe("W6 B row 1: the reset earned and played, through the desk", () =>
       }, { timeout: 30_000, message: "exactly one champion banner on the live page" })
       .toBe(1);
     await expect(page.getByTestId("division-title-champion")).toContainText(championName);
+    await expect(page.getByTestId("division-title-champion"), "and it is not the side that won GF1").not.toContainText(names.lb);
     await expect(page.getByTestId("division-title-vacant")).toHaveCount(0);
     await page.goto(`${s.hub}?tab=knockout`);
     await dismissCookieBanner(page);
     await expect(page.getByTestId("mh-tab-panel-knockout"), "the hub's Knockout tab").toBeVisible({ timeout: STEP_MS });
-    await expect(page.locator('[data-testid^="mh-knockout-champion-"]'), "one crowned champion on the hub").toHaveCount(1, { timeout: 30_000 });
-    await expect(page.locator('[data-testid^="mh-knockout-champion-"]')).toContainText(championName);
+    const hubBanner = page.locator('[data-testid^="mh-knockout-champion-"]');
+    await expect(hubBanner, "one crowned champion on the hub").toHaveCount(1, { timeout: 30_000 });
+    await expect(hubBanner).toContainText(championName);
+    // the banner prints the champion's name first and "Beat <runner-up> in the ..." under it: the winners' champion is the name on top, GF1's winner is the one beaten
+    await expect(hubBanner, "the hub's line says whom the champion beat").toContainText(publicDict["knockout.championLine"]!.split("{round}")[0]!.replace("{name}", names.lb).trim());
+    // textContent, not innerText: the banner's name paragraph is `uppercase` and innerText applies text-transform, so a mixed-case name would never be found in it
+    const hubText = (await hubBanner.textContent()) ?? "";
+    expect(hubText.indexOf(names.wb), "the winners' champion is named").toBeGreaterThanOrEqual(0);
+    expect(hubText.indexOf(names.wb), "above the name of the side that won GF1").toBeLessThan(hubText.indexOf(names.lb));
     await expect(page.getByTestId("knockout-round-if-needed"), "the reset's rail chip is an ordinary count once it was owed and played").toHaveCount(0);
     await expect(page.locator('[data-testid^="mh-knockout-round-"]').filter({ hasText: say("bracket.round.grandFinalReset") }), "and it counts the played reset").toContainText("1/1");
     await expectNoHorizontalScroll(page);
@@ -1159,13 +1194,25 @@ test.describe("W6 B row 3: a forfeit that drops, through the console at eight", 
 // withdrawn slot (the walkover reversed), case (3) is refused by name; the reset is untouched by all three.
 test.describe("W6 B row 4: a late entry in each case, on crossed drops with the reset on", () => {
   row("lateEntry", "W6 B row 4: a late entry in each case, on crossed drops with the reset on");
-  const isMarkFree = (f: Fx) => marksOn(f) === 0;
 
   test("case 1, take a bye: LB 1.1's settled bye is taken back - the entrant who advanced through it is on LB 1.1 again, LB round 2's seat is open, and the reset is still 'if needed'", async ({ page, request }) => {
     test.setTimeout(budget(4, 40));
     const comp = await newCompetition(request, "W6 B late bye");
     const de = await deDivision(request, comp.id, "Late7", 7, { start: true, stageConfig: {} });
     const holder = await de.seeded(frameOf(7) - 7); // the lowest-seeded bye holder (RB4-L4)
+    // LB 1.1's FEED, read off its stored slot labels (the crossed drop: which winners'-bracket line this seat hears from is the draw's, never named here), and the draw's marks against the
+    // reference's dead seats: independent counts, so the marks the check below reads at eight are known to be readable at seven.
+    const drawn = await de.rows();
+    const lb11Drawn = byKey(drawn, "lb-r0-i0");
+    const feedLabels = [lb11Drawn.home_slot_label, lb11Drawn.away_slot_label].filter((l) => l?.key === "slot.loser_match") as { params?: { round?: number; seq?: number } }[];
+    expect(feedLabels, "LB 1.1 has exactly one live seat, labelled 'Loser of <winners' line>' (the other is a dead seat at seven)").toHaveLength(1);
+    const feeders = drawn.filter((f) => /^wb-r0-/.test(f.ext_key ?? "") && f.round_no === feedLabels[0]!.params?.round && f.seq_in_round === feedLabels[0]!.params?.seq);
+    expect(feeders, "the label names exactly one winners' round-1 line (by its round and sequence)").toHaveLength(1);
+    const feederKey = feeders[0]!.ext_key!;
+    const marksDrawn = drawn.filter((f) => /^lb-/.test(f.ext_key ?? "")).reduce((n, f) => n + marksOn(f), 0);
+    const deadSeats7 = [...deadOf(7).values()].reduce((n, v) => n + v, 0);
+    expect(deadSeats7, "anti-vacuity: the reference lists dead seats at seven").toBeGreaterThan(0);
+    expect(marksDrawn, "the draw carries exactly the reference's dead seats as marks (the helper reads marks)").toBe(deadSeats7);
     // play every seated WB round-1 line: the loser of the line that feeds LB 1.1 arrives, and LB 1.1 (one dead seat at seven) settles as a bye
     for (const f of (await de.rows()).filter((r) => /^wb-r0-/.test(r.ext_key ?? "") && playable(r))) await homeWins(request, f.id);
     const settled = await de.rows();
@@ -1173,6 +1220,9 @@ test.describe("W6 B row 4: a late entry in each case, on crossed drops with the 
     const advancedFrom = seatsOf(lb11Before);
     expect(advancedFrom.length, "premise: exactly one real entrant is on LB 1.1 (its other seat is dead)").toBe(1);
     const pulled = advancedFrom[0]!;
+    const feeder = byKey(settled, feederKey);
+    expect(feeder.status, "the line LB 1.1 hears from was played").toBe("decided");
+    expect(pulled, "the entrant on LB 1.1 is the LOSER of the line its stored label names").toBe((feeder.outcome as Outcome)!.loser);
     const inRoundTwo = (rows: Fx[]) => rows.filter((f) => /^lb-r1-/.test(f.ext_key ?? "") && seatsOf(f).includes(pulled));
     expect(inRoundTwo(settled).length, "premise: that entrant already advanced to LB round 2 by the bye (read from the stored rows)").toBe(1);
     const resetBefore = byKey(settled, "gf-reset");
@@ -1210,7 +1260,6 @@ test.describe("W6 B row 4: a late entry in each case, on crossed drops with the 
     await expect(runSheetRow(page, lb11), "the run sheet's LB 1.1 names the entrant who is back on it").toContainText(await nameById(de, pulled), { timeout: STEP_MS });
     await expect(page.getByTestId("run-sheet-bye"), "no bye row at eight").toHaveCount(byeRowsOf(8));
     await expectNoHorizontalScroll(page);
-    expect(isMarkFree(lb11), "anti-vacuity: the helper reads marks").toBe(true);
   });
 
   test("case 2, take a withdrawn slot: a withdrawn WB round-1 entrant's place goes to the newcomer, the walkover is reversed, and the reset is untouched", async ({ page, request }) => {
@@ -1565,7 +1614,13 @@ test.describe("W6 B row 8: both finalists out, a vacant title, then Reinstate fr
       await expect(row_, `${name} is on the list, withdrawn`).toHaveCount(1, { timeout: STEP_MS });
       await expect(row_.locator("[data-entrant-status]").first()).toHaveAttribute("data-entrant-status", "withdrawn");
       await row_.getByTestId("entrant-row-reinstate").click();
-      await expect(row_.locator("[data-entrant-status]").first(), `${name} is back on the list`).not.toHaveAttribute("data-entrant-status", "withdrawn", { timeout: STEP_MS });
+      const statusCell = row_.locator("[data-entrant-status]");
+      await expect(statusCell.first(), `${name} is still on the list, with its status cell`).toBeAttached({ timeout: STEP_MS });
+      await expect(statusCell.first(), `${name} is no longer withdrawn`).not.toHaveAttribute("data-entrant-status", "withdrawn", { timeout: STEP_MS });
+      const stored = (await de.entrants()).find((e) => e.display_name === name)?.status;
+      expect(stored, `${name}: the stored status is a real one, not withdrawn`).toEqual(expect.any(String));
+      expect(stored).not.toBe("withdrawn");
+      await expect(statusCell.first(), `${name}: the row shows the stored status`).toHaveAttribute("data-entrant-status", stored!, { timeout: STEP_MS });
     };
     await reinstate(names.wb);
     const walkover = byKey(await de.rows(), "gf");

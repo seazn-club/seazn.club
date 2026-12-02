@@ -41,6 +41,8 @@ const C_GLOBBED = [
   "src/server/public-site/__tests__/cache-entry-size-log.test.ts",
   // W4 app B (champion by title tag / joint winners): both begin with "c", so the `c*` glob removes them.
   "src/server/public-site/__tests__/champion-division-db.test.ts",
+  // W6 app PR B (Task 6): the public champion off the stored reset in a double elimination. Begins with "c", so the `c*` glob removes it.
+  "src/server/public-site/__tests__/champion-double-elim.test.ts",
   "src/server/public-site/__tests__/champion-title-engine-parity.test.ts",
   "src/server/public-site/__tests__/champion.test.ts",
   "src/server/public-site/__tests__/competition-hub-db.test.ts",
@@ -241,6 +243,10 @@ const REST = [
   "src/server/public-site/__tests__/public-fixture-void-line.test.ts",
   "src/server/public-site/__tests__/schedule-paging-void-line.test.ts",
   "src/server/public-site/__tests__/w6-void-line-public-readers-db.test.ts",
+  // W6 app PR B (Task 11): the "if needed" grand-final reset's public header marker and its readers (DB suite). Neither begins
+  // with "c", so both belong here rather than in C_GLOBBED; this gate was red on them from Task 11's review fixes on (listed=90 vs 88).
+  "src/server/public-site/__tests__/if-needed-header.test.ts",
+  "src/server/public-site/__tests__/if-needed-reset-readers-db.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

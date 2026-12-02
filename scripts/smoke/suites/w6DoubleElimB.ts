@@ -119,6 +119,13 @@ export async function w6DoubleElimBSuite(): Promise<void> {
     const last = await appendScoreEvent(owner, fixtureId, "badminton.game.summary", { home: 21, away: 12 });
     return last.status < 300;
   }
+  /** The AWAY side wins two games to love, through the scorer's own route; true when the deciding event landed. */
+  async function awayWins(fixtureId: string): Promise<boolean> {
+    await appendScoreEvent(owner, fixtureId, "core.start", {});
+    await appendScoreEvent(owner, fixtureId, "badminton.game.summary", { home: 10, away: 21 });
+    const last = await appendScoreEvent(owner, fixtureId, "badminton.game.summary", { home: 12, away: 21 });
+    return last.status < 300;
+  }
   const playable = (f: Fx) => f.status === "scheduled" && f.home_entrant_id !== null && f.away_entrant_id !== null;
 
   // ─── Check 1 (T3; RB6-R3, X-FR-7, X-FR-9; ST-G33): an 8-draw's public standings hold two at 5th and two at 7th ───────────────────────────
@@ -306,25 +313,68 @@ export async function w6DoubleElimBSuite(): Promise<void> {
     return pub?.standings?.find((s) => s.stage_id === r.stageId)?.rows ?? [];
   };
 
-  // Check 3: the losers' champion wins GF1. Expected: the reset is owed - scheduled, both finalists seated (the two champions), the stage still
-  // active, and Complete answered not-completed; the reset is played (home wins), Complete then completes, and the public standings rank its winner 1st.
+  // The live division page and the entrants' names, shared by checks 3 and 5. A page read is cached, so a fresh division is read once, in its final state, polled for a bounded
+  // 10 s as `hubKnockout` does.
+  type Where = Pick<Awaited<ReturnType<typeof toGrandFinal>>, "org" | "comp" | "div">;
+  const livePage = async (r: Where, ready: (body: string) => boolean) => {
+    let page = await html(newSession(), `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}`);
+    for (let tries = 0; tries < 20 && page.status === 200 && !ready(page.body); tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      page = await html(newSession(), `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}`);
+    }
+    return page;
+  };
+  const nameOf = async (r: Where, entrantId: string) =>
+    (v1data<{ id: string; display_name: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${r.div?.id}/entrants`)) ?? []).find((e) => e.id === entrantId)?.display_name ?? "";
+  const VACANT = 'data-testid="division-title-vacant"';
+  const CHAMPION = 'data-testid="division-title-champion"';
+  /** The banner's own markup, to its own closing tag (the Tabs right after it name the finalists too), never a name that happens to appear elsewhere on the page. */
+  const bannerOf = (body: string) => divWithTestId(body, "division-title-champion");
+  /** The hub document's knockout whose crowning fixture is `fixtureId`, and the NAME of the side that fixture's winner index points at (null while either is absent). */
+  const hubChampion = async (r: Where, fixtureId: string): Promise<string | null> => {
+    type Hub = { matches?: { fixtureId: string; winnerIndex: 0 | 1 | null; header: { sides: { name: string }[] } }[]; knockouts?: { championFixtureId: string | null }[] };
+    for (let tries = 0; tries < 20; tries++) {
+      const hub = v1data<Hub | undefined>(await v1(newSession(), `/api/v1/public/orgs/${r.org?.slug}/competitions/${r.comp?.slug}/hub`));
+      const crowned = hub?.knockouts?.some((k) => k.championFixtureId === fixtureId) === true;
+      const match = hub?.matches?.find((m) => m.fixtureId === fixtureId);
+      if (crowned && match !== undefined && match.winnerIndex !== null) return match.header.sides[match.winnerIndex]?.name ?? null;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return null;
+  };
+
+  // Check 3: the losers' champion wins GF1. Expected: the reset is owed - scheduled, both finalists seated (the two champions), the stage still active, and Complete
+  // answered not-completed; the reset is then played and WON BY THE WINNERS' CHAMPION - the side that lost GF1. The reset seats GF1's winner on its home side, so a home
+  // win would crown GF1's winner and "the champion is the reset's winner, never GF1's" could not be told from the old reading (T15 review I2); which seat holds the winners'
+  // champion is read off the stored row. Complete then completes, and the winners' champion is crowned on every public surface: ranked 1st (the losers' champion 2nd) in the
+  // public standings, in the LIVE page's banner (GF1's winner is not in it) and as the hub's crowned winner. The home-side win of an earned reset is played by the e2e X-DE-11 describes.
   {
     const r = await resetRun("Reset earned", true);
     const seated = [r.reset?.home_entrant_id, r.reset?.away_entrant_id].filter((x): x is string => typeof x === "string").sort();
     const owedOk =
       r.started.status === 200 && r.gfScored && r.reset?.status === "scheduled" && JSON.stringify(seated) === JSON.stringify([r.lbChampion, r.wbChampion].sort()) &&
       r.completeAsk?.completed === false;
-    const played = r.reset === undefined ? false : await homeWins(r.reset.id);
+    const wbIsHome = r.reset?.home_entrant_id === r.wbChampion;
+    const played = r.reset === undefined ? false : wbIsHome ? await homeWins(r.reset.id) : await awayWins(r.reset.id);
     const done = await v1(owner, `/api/v1/stages/${r.stageId}/complete`, "POST");
     const resetAfter = (await r.lines()).find((f) => f.ext_key === "gf-reset");
+    const gfWinner = ((await r.lines()).find((f) => f.ext_key === "gf")?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
     const champion = (resetAfter?.outcome as { winner?: string } | null | undefined)?.winner ?? "";
     const table = await publicRows(r);
+    const wbName = await nameOf(r, r.wbChampion);
+    const lbName = await nameOf(r, r.lbChampion);
+    const page = await livePage(r, (b) => b.includes(CHAMPION));
+    const hubWinner = resetAfter === undefined ? null : await hubChampion(r, resetAfter.id);
     const ok =
       owedOk && played && done.status === 200 && (v1data<{ completed?: boolean } | undefined>(done))?.completed === true && champion !== "" &&
-      table.find((t) => t.rank === 1)?.entrantId === champion && table.length === 4;
+      gfWinner === r.lbChampion && champion === r.wbChampion && champion !== gfWinner &&
+      table.length === 4 && table.filter((t) => t.rank === 1).map((t) => t.entrantId).join() === r.wbChampion &&
+      table.filter((t) => t.rank === 2).map((t) => t.entrantId).join() === r.lbChampion &&
+      wbName !== "" && lbName !== "" && wbName !== lbName && page.status === 200 && bannerOf(page.body).includes(wbName) && !bannerOf(page.body).includes(lbName) &&
+      hubWinner === wbName;
     w6Check(
-      "w6 X-DE-11 RB6-G11: the losers' champion wins the first final - the reset is owed and seated, Complete waits for it, and its winner is the public champion" +
-        (ok ? "" : ` — start ${r.started.status}, gf ${r.gfScored}, reset ${r.reset?.status} seats ${JSON.stringify(seated)}, ask ${JSON.stringify(r.completeAsk)}, played ${played}, complete ${done.status}, rows ${table.length}`),
+      "w6 X-DE-11 RB6-G11: the losers' champion wins the first final - the reset is owed and seated, Complete waits for it, and the reset's winner (the winners' champion, not GF1's winner) is the public champion: ranked 1st, in the live banner and the hub's crowned winner" +
+        (ok ? "" : ` — start ${r.started.status}, gf ${r.gfScored}, reset ${r.reset?.status} seats ${JSON.stringify(seated)}, ask ${JSON.stringify(r.completeAsk)}, played ${played}, complete ${done.status}, champion is wb ${champion === r.wbChampion}, gf winner is lb ${gfWinner === r.lbChampion}, rows ${table.length}, ranks ${JSON.stringify(table.filter((t) => t.rank === 1 || t.rank === 2).map((t) => [t.rank, t.entrantId === r.wbChampion ? "wb" : t.entrantId === r.lbChampion ? "lb" : "other"]))}, live ${page.status} banner wb ${bannerOf(page.body).includes(wbName)} lb ${bannerOf(page.body).includes(lbName)}, hub ${hubWinner === wbName}`),
       ok,
     );
   }
@@ -355,21 +405,6 @@ export async function w6DoubleElimBSuite(): Promise<void> {
   // expected champion is the losers' champion found by identity before the withdrawal, never read off the page. A fresh division is read once, in its final state
   // (a page read is cached), polled for a bounded 10 s as `hubKnockout` does.
   {
-    const livePage = async (r: Awaited<ReturnType<typeof toGrandFinal>>, ready: (body: string) => boolean) => {
-      let page = await html(newSession(), `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}`);
-      for (let tries = 0; tries < 20 && page.status === 200 && !ready(page.body); tries++) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        page = await html(newSession(), `/live/${r.org?.slug}/${r.comp?.slug}/${r.div?.slug}`);
-      }
-      return page;
-    };
-    const nameOf = async (r: Awaited<ReturnType<typeof toGrandFinal>>, entrantId: string) =>
-      (v1data<{ id: string; display_name: string }[] | undefined>(await v1(owner, `/api/v1/divisions/${r.div?.id}/entrants`)) ?? []).find((e) => e.id === entrantId)?.display_name ?? "";
-    const VACANT = 'data-testid="division-title-vacant"';
-    const CHAMPION = 'data-testid="division-title-champion"';
-    /** The banner's own markup, to its own closing tag (the Tabs right after it name the finalists too), never a name that happens to appear elsewhere on the page. */
-    const bannerOf = (body: string) => divWithTestId(body, "division-title-champion");
-
     const both = await toGrandFinal("Title vacant");
     const bothOut = [await v1(owner, `/api/v1/entrants/${both.wbChampion}/withdraw`, "POST"), await v1(owner, `/api/v1/entrants/${both.lbChampion}/withdraw`, "POST")];
     const gfBoth = (await both.lines()).find((f) => f.ext_key === "gf");
