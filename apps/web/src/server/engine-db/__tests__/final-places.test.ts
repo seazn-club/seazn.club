@@ -430,6 +430,28 @@ describe("the reader's own guards", () => {
     expect(stuck.groups, "a bracket that cannot be completed on paper prints no place it could not prove").toEqual([]);
   });
 
+  it("the losers' lane reads the same however its rows number it: from 0 (the rigs') or from the winners' round count (the rows the app stores, `bracketToGen` + `engineRoundOf`)", () => {
+    // The staff line "Out in losers' round N" is `lbLine.round - first`; a whole-branch review called that subtraction dead because the rigs number the lane from 0.
+    // The real producer (final-places-db.test.ts) hands the lane the generator's global round, so the subtraction is what keeps N right there.
+    let reads = 0;
+    let outLines = 0;
+    for (const n of [4, 8, 11, 16]) {
+      for (const stopAfter of [10, 1000]) {
+        const { rows } = playRows(doubleElim(n, true), { choose: STYLES.chalk, stopAfter });
+        const winnersDepth = Math.max(...rows.filter((x) => x.bracket === "WB").map((x) => x.round)) + 1;
+        const stored = rows.map((x) => (x.bracket === "LB" ? { ...x, round: x.round + winnersDepth } : x));
+        expect(Math.min(...stored.filter((x) => x.bracket === "LB").map((x) => x.round)), `premise: n=${n} the stored lane opens at the winners' round count`).toBe(winnersDepth);
+        const from0 = read("double_elim", n, rows);
+        const fromW = read("double_elim", n, stored);
+        expect(fromW, `n=${n} stopAfter=${stopAfter}: the same places and the same staff lines`).toEqual(from0);
+        outLines += fromW.groups.flatMap((g) => g.holders).filter((h) => h.exit?.kind === "out").length;
+        reads += 1;
+      }
+    }
+    expect(reads, "the sweep checked every field size and both prefixes").toBe(8);
+    expect(outLines, "anti-vacuity: it compared real 'Out in losers' round N' lines").toBeGreaterThan(0);
+  });
+
   it("a dead seat is read through its feed: an entrant who withdrew while their next opponent is unknown is still in until the walkover is written", () => {
     // After the four round-0 lines, the winners' round 1 lines are seated from them. Take the first line's home side out of its seat the way the
     // app does when somebody withdraws before their opponent is known (the seat is emptied; its feed still names them).

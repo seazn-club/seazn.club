@@ -170,6 +170,10 @@ function exitOf(
           ? fixtures.find((f) => f.bracket === "LB" && [f.homeFrom, f.awayFrom].some((r) => r?.fixtureId === line.id && r.side === "loser"))
           : undefined;
     if (lbLine === undefined) return null;
+    // NOT dead (a whole-branch review read it as dead from engine-db/bracket-rounds.ts's header; the real producer, final-places-db.test.ts, proves it live):
+    // on the rows the app stores, the losers' lane carries the generator's GLOBAL round - it opens at the winners' round count, not at 0 (`bracketToGen`
+    // adds the lane offset to it, `engineRoundOf` takes only one back). The lane's own first round is subtracted so `roundInLane` is 0-based in the lane,
+    // whichever way the rows number it. A lane that already opens at 0 (the unit rigs') subtracts nothing.
     const lb = fixtures.filter((f) => f.bracket === "LB").map((f) => f.round);
     const first = Math.min(...lb);
     return { kind: "out", role: roundRole({ stageKind: "double_elim", lane: "LB", roundInLane: lbLine.round - first, lastRoundInLane: Math.max(...lb) - first, isFinal: false, thirdPlace: false, conditional: false, extKey: null }) };
@@ -195,8 +199,9 @@ function build(
   // RB4-R2: a knockout's places below its semi-finals are seed-ordered, not earned, so the card stops there: it prints the champion and whoever
   // went out in the final or the semi-final round (the third-place match is in the final's round). `fixtures` is never empty here.
   const semiRound = Math.max(...fixtures.filter((f) => f.thirdPlace !== true).map((f) => f.round)) - 1;
-  // An entrant on the roster who never held a seat (a qualifier who left before the draw) has no exit line and is not printed: the engine ranks them last,
-  // and a place never played for is not a place earned.
+  // KNOCKOUT ONLY: an entrant on the roster who never held a seat (a qualifier who left before the draw) has no exit line, so the filter below does not
+  // print them: the engine ranks them last, and a place never played for is not a place earned. A double elimination has no such filter - every entrant
+  // the engine ranks is printed, so a never-seated one would be listed last with no staff line (exit null); nothing here, or in a test, covers that case.
   const printable = (id: string, rank: number): boolean => {
     if (kind !== "knockout" || rank === 1) return true;
     const line = exitLineOf(id, fixtures);
