@@ -382,7 +382,7 @@ describe("embed schedule widget - a grand-final reset nobody owes yet reads 'If 
 
   it("the word in each of the four locales is the public dictionary's own, shown once for the reset's row; the slot labels are gone", async () => {
     const words = new Set<string>();
-    for (const locale of ["en", "es", "fr", "nl"]) {
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
       const word = t(await getDictionary(locale, "public"), "matchCentre.status.ifNeeded");
       const { props, html } = await scheduleOf(locale, "double_elim", [resetRow()]);
       expect(props.copy, `${locale}: the copy list carries the word`).toMatchObject({ ifNeeded: word });
