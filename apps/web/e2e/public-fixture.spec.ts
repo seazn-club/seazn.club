@@ -26,6 +26,7 @@ import { SPONSOR_SHORT_CODE_ALPHABET, SPONSOR_SHORT_CODE_MAX_LENGTH } from "../s
 import { routes } from "../src/lib/routes";
 import publicEn from "../src/dictionaries/en/public.json" with { type: "json" };
 import { SEAZN_VIDEO_POLL_FLOOR_MS } from "../src/components/public-site/match-centre/seazn-video-schedule";
+import { DESKTOP_BOX_MIN_WIDTH_PX, DESKTOP_MAX_RUNG_HEIGHT } from "../src/components/public-site/match-centre/seazn-player-config";
 import { SEAZN_LIVE_TOKEN_TTL_SECONDS, SEAZN_TOKEN_REFRESH_BEFORE_SECONDS } from "../src/server/relay/config";
 import { finishSeaznMatch, goLive, lockRecordings, forceHlsJs, playsHlsNatively, recordInputWord, seedSeaznMatch, signedAddressPattern, STUB_LADDER_HEIGHTS, stubFakePlaybackHost, stubRungWidth } from "./helpers/seazn-video-seed";
 
@@ -421,7 +422,7 @@ for (const width of [320, 768, 1280] as const) {
   });
 }
 
-// Task 42: the rung hls.js STARTS on is the cap hls.js computes for the player's box, not the lowest. Three boxes (a 320 phone at 3x, a
+// Task 42: the rung hls.js STARTS on is the cap for the player's box, not the lowest (hls.js's own box cap on a phone; the 720p desktop cap on a box of DESKTOP_BOX_MIN_WIDTH_PX or more). Three boxes (a 320 phone at 3x, a
 // 768 tablet at 1x, a 1280 laptop at 3x), the master playlist a five-rung ladder with CODECS; the page is a real server's, the host the
 // browser's stand-in. The page is FORCED onto hls.js (`forceHlsJs`: the pinned Chromium says "maybe" to HLS and would take the native
 // path, where none of this runs, and a case that took it would pass on nothing). The expected rung is hls.js's documented cap rule
@@ -454,7 +455,13 @@ for (const [width, deviceScaleFactor] of [[320, 3], [768, 1], [1280, 3]] as cons
         expect(dpr, "premise: the page runs at the pixel ratio this case sets").toBe(deviceScaleFactor);
         expect(h, "premise: the box is laid out").toBeGreaterThan(0);
         const square = Math.max(w, h) * dpr;
-        const expected = STUB_LADDER_HEIGHTS.find((rung) => stubRungWidth(rung) >= square || rung >= square) ?? STUB_LADDER_HEIGHTS[STUB_LADDER_HEIGHTS.length - 1]!;
+        // A box narrower than DESKTOP_BOX_MIN_WIDTH_PX keeps hls.js's own cap rule (above). A box of that width or more is NOT capped to the box:
+        // it starts on the highest rung of DESKTOP_MAX_RUNG_HEIGHT lines or under (a laptop or tablet watches 720p, not the box-size 480p, and a
+        // retina laptop is not sent 1080p). Both the threshold and the ceiling are the player's declared constants, read from its config module.
+        const boxCap = STUB_LADDER_HEIGHTS.find((rung) => stubRungWidth(rung) >= square || rung >= square) ?? STUB_LADDER_HEIGHTS[STUB_LADDER_HEIGHTS.length - 1]!;
+        const desktopCap = Math.max(...STUB_LADDER_HEIGHTS.filter((rung) => rung <= DESKTOP_MAX_RUNG_HEIGHT));
+        const expected = w >= DESKTOP_BOX_MIN_WIDTH_PX ? desktopCap : boxCap;
+        if (w >= DESKTOP_BOX_MIN_WIDTH_PX) expect(desktopCap, "premise: the desktop rule and the box rule give a different rung here, or the case cannot tell them apart").not.toBe(boxCap);
         expect(rungs()[0], `box ${w}x${h} at ${dpr}x = ${square} device px: the first rung asked for`).toBe(expected);
       } finally {
         await finishSeaznMatch(m);
