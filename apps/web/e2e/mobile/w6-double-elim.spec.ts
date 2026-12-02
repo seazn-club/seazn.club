@@ -18,26 +18,32 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, stageCardOf } from "../helpers";
+import { TAG, apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { addEntrant, deDivision, frameOf, homeWins, newCompetition, playable, say } from "../support/w6-double-elim-kit";
 import { chipWord, completeStage, expectedChips, knockoutDivision, playOut, rulebookDoubleElim, rulebookKnockout, slugsOf } from "../support/final-places-kit";
 import { projectTag } from "./_shared";
+import { classifyOverflow } from "../support/overflow-kinds";
 
 const STEP_MS = 20_000;
 /** The PUBLIC dictionary (the live pages read it, not ui.json): the word the public Schedule shows for the reset. */
 const EN_PUBLIC = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/public.json", import.meta.url)), "utf8")) as Record<string, string>;
 
 /** The whole of `target`'s sentence is on screen: inside the viewport, and no box from it up to <body> hides overflow. EVERY box on the way whose content
- *  overflows is collected (never only the reachable kind); the ones with computed overflow-x auto/scroll are the excused, REACHABLE scrollers, and each of
- *  those must also be keyboard-reachable and named (rule 23: `tabindex` >= 0, a role, an accessible name - what axe's `scrollable-region-focusable`
- *  asks). Everything else is a clip and fails. Returns how many boxes were excused, so a caller can report it (and a test can tell "nothing overflowed"
- *  from "everything was excused"). */
+ *  overflows is collected, and each is exactly one of three kinds:
+ *   - a REACHABLE scroller (computed overflow-x auto/scroll): excused, and it must also be keyboard-reachable and named (rule 23: `tabindex` >= 0, a role,
+ *     an accessible name - what axe's `scrollable-region-focusable` asks);
+ *   - an EDGE BLEED (overflow-x `visible`, its content ending inside the viewport, spilling no more than the page's 16px gutter; `classifyOverflow`): nothing is hidden by it -
+ *     `visible` clips nothing - it is the public site's sticky tab band's `-mx-4`, on the PARENT of everything under the tabs (found in a real browser at
+ *     768 and 320: the same boxes read the same with the card removed from the page), so it is counted and reported, not a defect of the text under test;
+ *   - everything else is a clip (hidden / clip, or a visible spill that leaves the screen) and fails.
+ *  Returns how many boxes were excused as scrollers, so a caller can tell "nothing overflowed" from "everything was excused". */
 async function expectWhole(page: Page, target: Locator, label: string): Promise<number> {
   await target.scrollIntoViewIfNeeded();
   const m = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const overflowing: { desc: string; ox: string; tabIndex: number; role: string; name: string }[] = [];
+    const vw = document.documentElement.clientWidth;
+    const overflowing: { desc: string; ox: string; tabIndex: number; role: string; name: string; spill: number; reach: number }[] = [];
     const nameOf = (n: HTMLElement): string => {
       const labelledBy = n.getAttribute("aria-labelledby");
       const fromIds = labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? "").join(" ").trim() : "";
@@ -47,24 +53,27 @@ async function expectWhole(page: Page, target: Locator, label: string): Promise<
       if (node.scrollWidth > node.clientWidth + 1) {
         const ox = getComputedStyle(node).overflowX;
         const desc = `${node.tagName.toLowerCase()}[${node.getAttribute("data-testid") ?? ""}] ${node.scrollWidth}>${node.clientWidth} ${ox}`;
-        overflowing.push({ desc, ox, tabIndex: node.tabIndex, role: node.getAttribute("role") ?? "", name: nameOf(node) });
+        const left = node.getBoundingClientRect().left;
+        overflowing.push({ desc, ox, tabIndex: node.tabIndex, role: node.getAttribute("role") ?? "", name: nameOf(node), spill: node.scrollWidth - node.clientWidth, reach: left + node.scrollWidth });
       }
     }
-    return { left: r.left, right: r.right, width: r.width, height: r.height, vw: document.documentElement.clientWidth, overflowing };
+    return { left: r.left, right: r.right, width: r.width, height: r.height, vw, overflowing };
   });
   expect(m.width, `${label}: has a box`).toBeGreaterThan(0);
   expect(m.left, `${label}: starts inside the viewport`).toBeGreaterThanOrEqual(-1);
   expect(m.right, `${label}: ends inside the ${m.vw}px viewport`).toBeLessThanOrEqual(m.vw + 1);
-  const reachable = m.overflowing.filter((b) => b.ox === "auto" || b.ox === "scroll");
-  const clipped = m.overflowing.filter((b) => b.ox !== "auto" && b.ox !== "scroll").map((b) => b.desc);
-  expect(clipped, `${label}: nothing from the text up to the page is clipped`).toEqual([]);
+  const { reachable, bleeds, clipped } = classifyOverflow(m.overflowing, m.vw);
+  expect(clipped.map((b) => b.desc), `${label}: nothing from the text up to the page is clipped`).toEqual([]);
   // Rule 23: never let the exemption go unchecked - every box excused above is a scroller a keyboard can reach and a screen reader can name.
   for (const b of reachable) {
     expect(b.tabIndex, `${label}: the excused scroller ${b.desc} is keyboard-focusable`).toBeGreaterThanOrEqual(0);
     expect(b.role, `${label}: the excused scroller ${b.desc} has a role`).not.toBe("");
     expect(b.name, `${label}: the excused scroller ${b.desc} has an accessible name`).not.toBe("");
   }
-  test.info().annotations.push({ type: "excused-scrollers", description: `${label}: ${reachable.length} of ${m.overflowing.length} overflowing boxes excused` });
+  test.info().annotations.push({
+    type: "excused-scrollers",
+    description: `${label}: ${reachable.length} reachable scroller(s) and ${bleeds.length} edge bleed(s) of ${m.overflowing.length} overflowing boxes (${bleeds.map((b) => b.desc).join("; ")})`,
+  });
   await expectNoHorizontalScroll(page);
   return reachable.length;
 }
@@ -412,8 +421,10 @@ async function cardAfterReload(page: Page, url: string, what: string): Promise<L
   return page.getByTestId("final-places");
 }
 
-/** Every name under the card is whole or ellipsised with its full text on `title`; at a phone width at least one really is cut. */
-async function expectNamesReachable(page: Page, card: Locator, testid: string, label: string): Promise<void> {
+/** Every element under the card carrying `testid` is whole, or ellipsised with its full text on `title` (the name rule). `mustTruncate` is for NAMES only:
+ *  at a phone width at least one really is cut, so the long-name chain is exercised. A staff line ("Out in losers' round 2") is not a name - it is a short
+ *  sentence that wraps and must simply be whole - so it never owes a truncation, only that nothing of it is clipped. */
+async function expectNamesReachable(page: Page, card: Locator, testid: string, label: string, opts: { mustTruncate: boolean }): Promise<void> {
   const els = card.getByTestId(testid);
   const count = await els.count();
   expect(count, `${label}: the card has some`).toBeGreaterThan(0);
@@ -425,7 +436,7 @@ async function expectNamesReachable(page: Page, card: Locator, testid: string, l
     if (await el.evaluate((node) => node.scrollWidth > node.clientWidth + 1)) cut++;
   }
   const vw = page.viewportSize()!.width;
-  if (vw < 600) expect(cut, `${label}: at ${vw}px at least one is really truncated (the chain is exercised)`).toBeGreaterThan(0);
+  if (opts.mustTruncate && vw < 600) expect(cut, `${label}: at ${vw}px at least one is really truncated (the chain is exercised)`).toBeGreaterThan(0);
 }
 
 test.describe("Final places at this width", () => {
@@ -447,7 +458,7 @@ test.describe("Final places at this width", () => {
     expect(longest.length, "premise: a realistic long name").toBeGreaterThanOrEqual(43);
     await expectWhole(page, card, "the Final places card");
     for (const chip of await page.getByTestId("final-places-chip").all()) await expectWhole(page, chip, "a place chip");
-    await expectNamesReachable(page, card, "final-places-name", "a name");
+    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
     await expectNoHorizontalScroll(page);
   });
 
@@ -465,8 +476,40 @@ test.describe("Final places at this width", () => {
     await expect(card.getByTestId("final-places-sub")).toHaveCount(8);
     await expect(card.getByTestId("final-places-sub").first()).toHaveText(say("finalPlaces.exit.wonGrandFinal"));
     await expectWhole(page, card, "the console card");
-    await expectNamesReachable(page, card, "final-places-name", "a name");
-    await expectNamesReachable(page, card, "final-places-sub", "a staff line");
+    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
+    await expectNamesReachable(page, card, "final-places-sub", "a staff line", { mustTruncate: false });
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the organiser's console knockout card: read whole in the stage card with the Bracket panel CLOSED, each staff line whole, and the page does not scroll", async ({ page, request }) => {
+    // Review I-3: the card is not behind the Bracket button - a finished stage starts folded (PB1), so unfolding it is the one tap that reads the places.
+    test.setTimeout(240_000);
+    const tag = `${TAG}-${projectTag()}`;
+    const comp = await newCompetition(request, `FP mobile ko staff ${tag}`);
+    const ko = await knockoutDivision(request, comp.id, LONG_LABEL, 8, { start: true });
+    await playOut(request, ko.rows);
+    await completeStage(request, ko.stageId);
+    const want = rulebookKnockout(await ko.rows());
+    await page.goto(await divisionPath(request, ko.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const stage = stageCardOf(page, ko.stageId);
+    await expect(stage).toBeVisible({ timeout: STEP_MS });
+    await expandStageCard(stage);
+    const card = stage.getByTestId("final-places");
+    await expect(card, "the console's knockout card, read without opening the Bracket panel").toBeVisible({ timeout: STEP_MS });
+    await expect(stage.getByTestId("stage-bracket"), "premise: the Bracket panel is closed").toHaveCount(0);
+    expect(await card.getByTestId("final-places-chip").allTextContents()).toEqual(expectedChips(want, 4));
+    expect(await card.getByTestId("final-places-chip").allTextContents()).toEqual(["1st", "2nd", chipWord(3, true)]);
+    expect(await card.getByTestId("final-places-sub").allTextContents(), "one staff line per name: the final's two, then the two semi-final exits").toEqual([
+      say("finalPlaces.exit.wonFinal"),
+      say("finalPlaces.exit.lostFinal"),
+      ...Array(2).fill(say("finalPlaces.exit.outIn", { round: say("bracket.round.semi").toLowerCase() })),
+    ]);
+    await expectWhole(page, card, "the console knockout card");
+    for (const chip of await card.getByTestId("final-places-chip").all()) await expectWhole(page, chip, "a place chip");
+    for (const sub of await card.getByTestId("final-places-sub").all()) await expectWhole(page, sub, "a staff line");
+    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
+    await expectNamesReachable(page, card, "final-places-sub", "a staff line", { mustTruncate: false });
     await expectNoHorizontalScroll(page);
   });
 
@@ -485,7 +528,7 @@ test.describe("Final places at this width", () => {
     await expect(card.getByTestId("final-places-note")).toBeVisible();
     await expectWhole(page, card, "the knockout card");
     await expectWhole(page, card.getByTestId("final-places-note"), "the note");
-    await expectNamesReachable(page, card, "final-places-name", "a name");
+    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
     await expectNoHorizontalScroll(page);
   });
 });
