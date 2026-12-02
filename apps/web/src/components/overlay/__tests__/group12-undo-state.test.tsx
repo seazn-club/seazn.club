@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { MOMENT_RULES } from "@/lib/overlay-moments";
+import type { FoldEnvelope } from "@/server/engine-db/fold";
 import { TOSS_ABSENT } from "@/lib/overlay-incoming";
 import { moduleOf, newLedger, recordedAtOf, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -83,7 +84,7 @@ interface StateRow {
   make(): LedgerRig;
   /** A neighbour event (stays) recorded before the subject, and one after it. */
   before?(rig: LedgerRig): void;
-  rec(rig: LedgerRig): { seq: number; id: string };
+  rec(rig: LedgerRig): FoldEnvelope;
   /** The wire fields the event moves. */
   effect(w: OverlayLiveData): unknown;
   /** A VALUE pin read off the engine's own fold of the ledger WITH the event (`rig`), on the wire with it. */
@@ -105,7 +106,7 @@ const STATE_ROWS: StateRow[] = [
       expect(w.intermission!.nextPhase).toBe(phaseOf(rig));
       expect(w.intermission!.kind, "the engine's own break kind").toBeTruthy();
       expect(
-        (moduleOf("football").naturalBreaks!.kinds as { kind: string }[]).map((k) => k.kind),
+        (moduleOf("football").naturalBreaks!.kinds as readonly { kind: string }[]).map((k) => k.kind),
         "the kind is one the module declares",
       ).toContain(w.intermission!.kind);
     },
@@ -174,7 +175,7 @@ const STATE_ROWS: StateRow[] = [
     effect: (w) => w.shootout,
     pin: (w, rig, sub) => {
       expect(w.shootout!.kicks.map((k) => k.seq).at(-1), "the newest dot is the subject").toBe(sub.seq);
-      expect(w.shootout!.kicks, "two dots, the engine's own count of surviving kicks").toHaveLength((rig.fold().active as { type: string }[]).filter((e) => e.type === "football.shootout.kick").length);
+      expect(w.shootout!.kicks, "two dots, the engine's own count of surviving kicks").toHaveLength((rig.fold().active as readonly { type: string }[]).filter((e) => e.type === "football.shootout.kick").length);
       expect(w.shootout!.kicks.at(-1)!.scored).toBe(false);
       expect(w.shootout!.next, "the home side kicks next (the engine alternates)").toBe("home");
     },
@@ -194,7 +195,7 @@ const STATE_ROWS: StateRow[] = [
       effect: (w) => w.shootout,
       pin: (w, rig, sub) => {
         expect(w.shootout!.kicks.map((k) => k.seq).at(-1)).toBe(sub.seq);
-        expect(w.shootout!.kicks).toHaveLength((rig.fold().active as { type: string }[]).filter((e) => e.type === `${key}.shootout.attempt`).length);
+        expect(w.shootout!.kicks).toHaveLength((rig.fold().active as readonly { type: string }[]).filter((e) => e.type === `${key}.shootout.attempt`).length);
         expect(w.shootout!.next).toBe("home");
       },
     }),
@@ -525,6 +526,26 @@ describe.each(HOSTS)("R40 G3u tennis toss — host=%s", (host) => {
     TOSS_DRIVEN.set(`${host} fold fallback`, 1);
   });
 
+  it("a FOLD fallback after the toss finished forgets nothing: the next known read does not re-air it", async () => {
+    // The unknown fold reads no position (`stageRead` nulls it), so the toss's id stays seen; a fallback that DID read the empty
+    // fallback fold as "absent" would forget it here and the very next known read would air the toss a second time.
+    const rig = tennisStarted();
+    const page = await mount(rig, host);
+    rig.add("tennis.toss", { serving: rig.away });
+    const known = route(rig);
+    await page.read(known);
+    await page.idle();
+    expect(page.holds(TOSS_ID), "premise: it aired and finished").toBe(1);
+    const fell = fellBackSnapshot(known, ["fold"]);
+    expect(fell.tennisToss ?? null, "premise: the fallback fold carries no toss").toBeNull();
+    await page.read(fell);
+    await page.watch(QUIET_MS);
+    await page.read(known);
+    await page.watch(QUIET_MS);
+    expect(page.holds(TOSS_ID), "the toss was never undone, so it is not aired again").toBe(1);
+    TOSS_DRIVEN.set(`${host} fold fallback after`, 1);
+  });
+
   it("undo and redo of the toss in ONE read → position 0 throughout, not re-aired", async () => {
     const rig = tennisStarted();
     const page = await mount(rig, host);
@@ -577,7 +598,7 @@ describe("anti-vacuity — every state, point-state and toss row ran on both pag
         expect(STATE_DRIVEN.get(`${host} | I4 ${key}`), `${host}: I4 ${key}`).toBe(1);
         expect(STATE_DRIVEN.get(`${host} | clock ${key}`), `${host}: clock ${key}`).toBe(1);
       }
-      for (const name of ["on air", "queued unreachable", "first point", "match card", "window fallback", "fold fallback", "undo+redo", "positions"]) {
+      for (const name of ["on air", "queued unreachable", "first point", "match card", "window fallback", "fold fallback", "fold fallback after", "undo+redo", "positions"]) {
         expect(TOSS_DRIVEN.get(`${host} ${name}`), `${host}: toss ${name}`).toBe(1);
       }
     }

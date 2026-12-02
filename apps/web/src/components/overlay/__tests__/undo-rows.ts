@@ -46,7 +46,7 @@ const A = (n: number) => `A-p${n}`;
 /** Monotone per period, and never past the period's length: a counter off the SURVIVING ledger (so a voided event leaves no gap:
  *  the twin that never had it stamps its events the same elapsed time, and the two answers compare equal). */
 const at = (rig: LedgerRig, period: string) => ({ period, elapsed: 60 + (rig.fold().active as unknown[]).length * 5 });
-const activeCount = (rig: LedgerRig, type: string): number => (rig.fold().active as { type: string }[]).filter((e) => e.type === type).length;
+const activeCount = (rig: LedgerRig, type: string): number => (rig.fold().active as readonly { type: string }[]).filter((e) => e.type === type).length;
 /** The side that kicks next: the shoot-out alternates home, away, home... over the surviving attempts. */
 const nextSide = (rig: LedgerRig, type: string): string => (activeCount(rig, type) % 2 === 0 ? rig.home : rig.away);
 

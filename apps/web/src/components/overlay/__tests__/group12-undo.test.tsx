@@ -77,7 +77,7 @@ const drove = (row: Row, host: Host, name: string): void => {
 /** The generic moment rows: the four timings, out of order, undo+redo in one read, window re-entry, the fallbacks. */
 const ROWS = rows();
 const MOMENT_ROW_NAMES = [
-  "T1 queued", "T2 on air", "T3 after", "T4 re-recorded", "T5 undo+redo in one read", "T6 out of order",
+  "T1 queued", "T2 on air", "T3 after", "T4 re-recorded", "T5 undo+redo in one read", "B mounted after", "T6 out of order",
   "F1 fold fallback", "F2 window fallback keeps", "F3 window fallback then known read pulls", "F4 known read pulls (pair)", "F5 stale read",
   "S1 state: the twin", "S2 state: the re-record",
 ] as const;
@@ -186,6 +186,33 @@ describe.each(HOSTS)("R40 G3u through the real chain — host=%s", (host) => {
       expect(page.holdsOfSeq(sub1.seq), "the old slab held once and was pulled (its later beat never aired)").toBe(1);
       expect(page.holdsOfSeq(sub2.seq), "the new seq airs once").toBe(beats2);
       drove(row, host, "T5 undo+redo in one read");
+    });
+
+    it("B: a page MOUNTED after the event airs nothing for it; its undo and re-record airs the new seq once", async () => {
+      // The mount baseline is the server render's `lastSeq` (inclusive): the G3-pinned limit, kept as it is. The sequence after it
+      // is the row: the voided seq never airs, and a re-record (a NEW seq) airs once.
+      const rig = row.make();
+      const sub1 = row.rec(rig);
+      const wireA = route(rig);
+      const beats1 = beatsOf(row, wireA, sub1.seq);
+      expect(beats1, "premise: the subject raises a moment").toBeGreaterThan(0);
+      const page = await mount(rig, host, wireA);
+      await page.read(wireA);
+      await page.watch(QUIET_MS);
+      expect(page.holdsOfSeq(sub1.seq), "an event that stood at the mount baseline airs nothing").toBe(0);
+      expect(page.heldIds().length, "nothing at all airs on a quiet page").toBe(0);
+      rig.voidOf(sub1);
+      await page.read(route(rig));
+      await page.watch(QUIET_MS);
+      expect(page.holdsOfSeq(sub1.seq), "the undone one never airs").toBe(0);
+      const sub2 = row.rec(rig);
+      const wireC = route(rig);
+      const beats2 = beatsOf(row, wireC, sub2.seq);
+      await page.read(wireC);
+      await page.watch(QUIET_MS);
+      expect(page.holdsOfSeq(sub2.seq), "the re-record airs once").toBe(beats2);
+      expect(page.holdsOfSeq(sub1.seq), "the voided seq still never airs").toBe(0);
+      drove(row, host, "B mounted after");
     });
 
     it("T6: the activity Void of a NON-newest event → the voided slab goes, the later moment airs once", async () => {
