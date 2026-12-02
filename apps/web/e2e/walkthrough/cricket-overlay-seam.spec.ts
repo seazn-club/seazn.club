@@ -215,7 +215,7 @@ test.describe("the cricket overlay seam, phone first", () => {
         overToSponsorHoldMs("phone") + SPONSOR_LEAVE_MS + 6 * WRITE_MS +
         (COOLDOWN_PAST_MS + WRITE_MS) +
         (2 * PUSH_CEILING_MS + 6 * SLAB_LIFE_MS + 8 * WRITE_MS) +
-        (LOAD_MS + 4 * WRITE_MS + OVER_CARD_LIFE_MS + MINOR_CARD_LIFE_MS) +
+        (2 * LOAD_MS + 4 * WRITE_MS + 2 * SLAB_LIFE_MS + OVER_CARD_LIFE_MS + MINOR_CARD_LIFE_MS) +
         (overToSponsorHoldMs("phone") + SPONSOR_LEAVE_MS) + 60_000,
     );
     const owner = await browser.newContext({ storageState: EMPTY_JAR });
@@ -303,7 +303,7 @@ test.describe("the cricket overlay seam, phone first", () => {
       // (d1) a WICKET, taken back by `core.void` through the API while its slab is on air.
       const lags: number[] = [over0.lagMs];
       const wicketBall: BallSpec = { bat: 0, wicket: { out: people.striker, incoming: people.incoming } };
-      const over1: BallSpec[] = [{ bat: 0 }, wicketBall, { bat: 0 }, { bat: 0 }, { bat: 2 }, { bat: 0 }];
+      const over1: BallSpec[] = [{ bat: 0 }, wicketBall, { bat: 0 }, { bat: 0 }, { bat: 2 }, { bat: 4, boundary: 4 }];
       // Ball 1, then the wicket ball by itself, so the slab can be watched.
       const sendBall = (spec: BallSpec, n: number, striker: string): Promise<string> =>
         bowlBall(ownerPage.request, rig.fixtureId, { over: 1, ballInOver: n, striker, nonStriker: people.nonStriker, bowler: people.bowlerB }, spec);
@@ -367,11 +367,20 @@ test.describe("the cricket overlay seam, phone first", () => {
       for (const [i, b] of over1.slice(2, 5).entries()) await sendBall(b, i + 3, striker);
       await expectStripEqualsFold(page, rig.fixtureId, "over 1 ball 5", PUSH_CEILING_MS + WRITE_MS);
       const padRibbon = pad.locator('[data-role="v3-ribbon"]');
-      // The pad's ribbon follows the ledger by a push of its own: a Take back is the LATEST event the pad knows, so the click is
-      // made only on a ribbon that has caught up with ball 5 (and ball 6 differs from ball 5: two runs against a dot).
-      const ribbonBefore = await stableText(() => padRibbon.innerText(), DETECT_SLACK_MS * 2);
-      const lastId = await sendBall(over1[5]!, 6, striker);
-      await expect.poll(() => padRibbon.innerText(), { message: "the pad's ribbon moved to the over's last ball (its ledger is current)", timeout: PUSH_CEILING_MS + WRITE_MS, intervals: [100] }).not.toBe(ribbonBefore);
+      // A Take back voids the LATEST event the pad knows, so the click is made only on a pad whose ledger holds the over's last ball.
+      // On CI the pad hears no other client's write: its realtime channel is the e2e stub host's (the trace shows the websocket
+      // refused, and `events?since_seq=` once per `padPollMs()`), so a pad that follows the API-written ball by its POLL learns of it
+      // up to 15 s late - after the over card (5.5 s) is gone. So the over's last ball is a FOUR, whose slab (two beats, 5 s) the queue
+      // airs AHEAD of the over card, and the pad is re-read the way a scorer's reload reads it (a fresh load takes the ledger as it
+      // stands) while the slab is on air. The ribbon names the ball by its OWN text - "4 runs", from the BallSpec - which no earlier ball
+      // wrote (a dot against a dot cannot tell a current pad from a stale one: the first CI run's red).
+      const lastBall = over1[5]!;
+      expect(lastBall.boundary, "premise: the over's last ball is a boundary (its slab queues ahead of the card; its ribbon text is its own)").toBe(lastBall.bat);
+      const lastRibbon = new RegExp(`\\b${lastBall.bat} runs\\b`);
+      const lastId = await sendBall(lastBall, 6, striker);
+      await pad.reload();
+      await expect(pad.locator('[data-testid="score-pad"]'), "the cricket pad drew again").toBeVisible({ timeout: LOAD_MS });
+      await expect(padRibbon, "the pad's ribbon names the over's last ball (its ledger is current)").toContainText(lastRibbon, { timeout: WRITE_MS });
       const closingMoment = await waitRec(
         page,
         (r) => (airLife(r, isOverCardId).length === 2 ? airLife(r, isOverCardId).at(-1) : null),
@@ -384,6 +393,7 @@ test.describe("the cricket overlay seam, phone first", () => {
       const takeBack = pad.locator('[data-role="v3-ribbon"]').getByRole("button", { name: "Take back", exact: true });
       const padAtPage = await pageNow(page);
       const padAtNode = Date.now();
+      expect((await pullSeam(page)).onair.at(-1)?.id, "premise: over 1's card is ON AIR when the pad's Take back is clicked (a take back after it left proves no pull)").toBe(closingMoment.id);
       await takeBack.click();
       await expect
         .poll(
@@ -607,19 +617,6 @@ test.describe("the cricket overlay seam, phone first", () => {
     }
   });
 });
-
-/** A locator's text once it has held still: the pad's ribbon follows the ledger by a push of its own, and a Take back is the
- *  LATEST event the pad knows - so a click is never made on a ribbon that is still catching up. */
-async function stableText(read: () => Promise<string>, holdMs: number): Promise<string> {
-  let last = await read();
-  for (let i = 0; i < 20; i++) {
-    await new Promise((r) => setTimeout(r, holdMs));
-    const now = await read();
-    if (now === last) return now;
-    last = now;
-  }
-  throw new Error(`the pad's ribbon never held still for ${holdMs} ms: ${last}`);
-}
 
 /** The OBS URL as the organiser copies it: the Stream panel's OBS tab link field, once the panel has filled in its origin. */
 async function obsUrlOf(page: Page, rig: OverlayRig): Promise<string> {
