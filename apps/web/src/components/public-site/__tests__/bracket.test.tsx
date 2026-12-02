@@ -484,6 +484,12 @@ describe("public Bracket", () => {
       }),
     );
     expect(doubleElim).toMatch(/class="[^"]*\bbracket-bleed\b[^"]*"[^>]*data-bracket="double-elim"/);
+    // W6 app PR B, Task 16 fix wave A2 (T87): the double-elimination scroller is a named, focusable group (rule 23), so a keyboard can scroll to the reset column
+    // the page's edge cuts, and a reader hears "Bracket" - the same word the organiser's card carries as its heading.
+    const group = /<div[^>]*role="group"[^>]*>/.exec(doubleElim)?.[0] ?? "";
+    expect(group, "the scroller is a group").toContain('data-bracket="double-elim"');
+    expect(group).toMatch(/\btabindex="0"/);
+    expect(group).toMatch(/\baria-label="Bracket"/);
 
     const pagePlayoff = renderToStaticMarkup(
       createElement(Bracket, {

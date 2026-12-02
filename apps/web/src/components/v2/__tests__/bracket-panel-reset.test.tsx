@@ -130,3 +130,30 @@ describe("X-DE-11 the console bracket: \"If needed\" before the grand final is s
     expect(captions(cancelled, "bracket.reset")).toBe(1);
   });
 });
+
+// W6 app PR B, Task 16 fix wave A2 (T86): the tree outgrows its card at every width up to 1280 (the reset column is the last one), so the scroller is a named,
+// keyboard-reachable group that fades the edge with more behind it. Rule 23: any scrolling region owes a tabindex, a role and an accessible name; the name is the
+// card's OWN heading by reference (no new string), so the id on the `h3` and the `aria-labelledby` on the scroller must be the SAME id.
+describe("T86 the console bracket's sideways scroller is a named, focusable group", () => {
+  it("the scroller is role=group, tabindex=0, labelled by the card's heading, and the heading carries that id", () => {
+    const html = panel(de(RESET.owed));
+    const scroller = /<div[^>]*role="group"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(scroller, "a scroller group inside the double-elimination card").not.toBe("");
+    expect(scroller).toMatch(/\btabindex="0"/);
+    expect(scroller).toMatch(/\bclass="[^"]*\boverflow-x-auto\b/);
+    const labelledBy = /\baria-labelledby="([^"]+)"/.exec(scroller)?.[1] ?? "";
+    expect(labelledBy, "names itself by reference").not.toBe("");
+    const heading = new RegExp(`<h3 id="${labelledBy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>bracket\\.title</h3>`);
+    expect(html, "the id it points at is the card's heading, which reads the card's title key").toMatch(heading);
+    expect(html.indexOf("role=\"group\""), "inside the card, after the heading").toBeGreaterThan(html.indexOf(labelledBy));
+  });
+
+  it("the group wraps the whole tree - the reset column included - not a fragment of it", () => {
+    const html = panel(de(RESET.owed));
+    const open = html.indexOf('role="group"');
+    const close = html.indexOf("</section>", open);
+    const inside = html.slice(open, close);
+    expect(inside, "the grand final's tile is inside the scroller").toContain(hrefOf(6));
+    expect(inside, "and so is the reset's").toContain(hrefOf(RESET_NO));
+  });
+});

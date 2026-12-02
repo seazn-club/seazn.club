@@ -136,3 +136,21 @@ describe("X-DE-11 fix round 1 (I1) /present's \"Coming up\" list reads \"If need
     expect(words.size, "four distinct words").toBe(4);
   });
 });
+
+// W6 app PR B, Task 16 fix wave A2 (T74): /present is a kiosk and nothing on it scrolls, so the double-elimination slide is SCALED to the width it has (FitToWidth)
+// instead of left in a scroller that cut the reset column. The tree keeps its natural size inside the fitter (every position in it is computed in that space);
+// the fitter's box is sized to the scaled tree.
+describe("T74 /present's double-elimination slide scales to fit rather than scrolling", () => {
+  for (const form of ["if_needed", "owed", "not_owed", null] as const) {
+    it(`the tree (reset ${form ?? "absent"}) is inside the fitter at its natural width, with no scroller around it`, () => {
+      const h = board(slide(form));
+      const fitter = h.indexOf('data-testid="fit-to-width"');
+      const tree = h.indexOf('<div class="relative mx-auto"');
+      expect(fitter, "anti-vacuity: the fitter is on the slide").toBeGreaterThan(-1);
+      expect(tree, "anti-vacuity: so is the tree").toBeGreaterThan(-1);
+      expect(fitter, "the tree is INSIDE the fitter").toBeLessThan(tree);
+      expect(h.slice(fitter, tree), "and the fitter's own box is the tree's width (scale 1 on the server, before any measure)").toContain(`width:${treeWidth(h)}px`);
+      expect(h.slice(fitter - 200, tree), "no sideways scroller wraps it").not.toContain("overflow-x-auto");
+    });
+  }
+});

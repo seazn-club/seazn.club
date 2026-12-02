@@ -19,7 +19,9 @@
 // and `rest-floor.ts` already carry this same leaf-export pattern for exactly
 // this reason ("so the schedule page does not ship the solvers");
 // `bracket-layout.ts` has zero imports of its own, so it is safe the same way.
+import { useId } from "react";
 import Link from "@/components/ui/console-link";
+import { ScrollHintX } from "@/components/ui/scroll-hint-x";
 import { routes } from "@/lib/routes";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -447,6 +449,7 @@ function DoubleElimPanel({
   divSlug: string;
 }) {
   const msg = useMsg();
+  const headingId = useId();
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const LANE_GAP = 44;
   const LABEL_H = 22;
@@ -580,9 +583,10 @@ function DoubleElimPanel({
   return (
     <section className="card overflow-hidden" data-testid="bracket-panel-de">
       <header className="border-b border-slate-100 px-4 py-3">
-        <h3 className="text-sm font-semibold text-slate-800">{msg("bracket.title")}</h3>
+        <h3 id={headingId} className="text-sm font-semibold text-slate-800">{msg("bracket.title")}</h3>
       </header>
-      <div className="overflow-x-auto bg-[color:var(--app-surface,#0f172a)] p-4">
+      {/* A2 (T86): the tree is wider than this card at every width up to 1280 and past it (its reset column is the last), so the scroller says it scrolls - the edge with more behind it fades - and a keyboard reaches it. */}
+      <ScrollHintX labelledBy={headingId} className="overflow-x-auto bg-[color:var(--app-surface,#0f172a)] p-4">
         <div className="relative" style={{ width: totalW, height: totalH }}>
           <span className={laneLabel} style={{ left: 0, top: 0 }}>
             {msg("bracket.winners")}
@@ -661,7 +665,7 @@ function DoubleElimPanel({
             );
           })}
         </div>
-      </div>
+      </ScrollHintX>
     </section>
   );
 }

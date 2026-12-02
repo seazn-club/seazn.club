@@ -22,6 +22,7 @@ import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
 import type { BracketSlideFixture, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
+import { FitToWidth } from "@/components/v2/fit-to-width";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
 // Type-only: every string on the board arrives resolved in ONE locale as the
 // `labels` prop (R10e u1). The page builds it on the server
@@ -841,7 +842,8 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
     );
   };
   return (
-    <div className="overflow-x-auto">
+    // A2 (T74): a kiosk cannot be scrolled and the tree is 1392px for a bracket of eight, so the slide SCALES to the width it has (the reset column is the last, and a scroller cut it).
+    <FitToWidth width={totalW} height={totalH}>
       <div className="relative mx-auto" style={{ width: totalW, height: totalH }}>
         <span className={label} style={{ left: 0, top: 0 }}>{labels.winnersBracket}</span>
         {lbH > 0 && <span className={label} style={{ left: 0, top: wbTop + wbH + LANE_GAP }}>{labels.losersBracket}</span>}
@@ -878,7 +880,7 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
           );
         })}
       </div>
-    </div>
+    </FitToWidth>
   );
 }
 

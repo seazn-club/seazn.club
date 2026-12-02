@@ -5,6 +5,7 @@
 // (shared engine geometry, same as the console panel and the PDF poster);
 // double-elim / stepladder / irregular shapes keep the column fallback.
 import Link from "next/link";
+import { ScrollHintX } from "@/components/ui/scroll-hint-x";
 import type { PublicFixture } from "@/server/public-site/data";
 import type { SlotLabelLookup } from "@/lib/slot-label";
 import type { PublicRoundNamer } from "@/server/public-site/feeder-slot-label";
@@ -517,7 +518,8 @@ function DoubleElim({
   };
 
   return (
-    <div className="overflow-x-auto bracket-bleed" data-bracket="double-elim">
+    // A2 (T87): the tree is wider than the page's column at 1280 and below (its reset column is the last one), so the scroller says it scrolls - the edge with more behind it fades - and a keyboard reaches it and a reader hears its name.
+    <ScrollHintX label={lookup("bracket.title")} className="overflow-x-auto bracket-bleed" data-bracket="double-elim">
       <div className="relative" style={{ width: totalW, height: totalH }}>
         <span className={`absolute ${laneLabel}`} style={{ left: 0, top: 0 }}>
           {lookup("bracket.winners")}
@@ -604,7 +606,7 @@ function DoubleElim({
           );
         })}
       </div>
-    </div>
+    </ScrollHintX>
   );
 }
 
