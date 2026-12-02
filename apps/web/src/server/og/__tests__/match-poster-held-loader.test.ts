@@ -4,6 +4,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import publicEn from "@/dictionaries/en/public.json";
+import publicEs from "@/dictionaries/es/public.json";
+import publicFr from "@/dictionaries/fr/public.json";
+import publicNl from "@/dictionaries/nl/public.json";
 
 const getPublicFixture = vi.fn();
 vi.mock("@/server/public-site/data", () => ({ getPublicFixture: (...a: unknown[]) => getPublicFixture(...a) }));
@@ -49,5 +52,33 @@ describe("loadMatchPosterModel — held comes from the raw status (W2a)", () => 
     const { loadMatchPosterModel } = await import("../match-poster-data");
     const m = (await loadMatchPosterModel("o", "c", "d", "f"))!;
     expect(m.variant).toBe("upcoming");
+  });
+});
+
+// W6 app PR B, Task 16 fix wave A2 (T72 / I1b, surface 5): the loader hands the model the org's own word for a marked grand-final reset - read from the org's locale's dictionary,
+// never typed here (and the four words differ, so a loader that hardcoded English would redden three of them).
+describe("loadMatchPosterModel - the 'if needed' word is the org's locale's (I1b)", () => {
+  beforeEach(() => getPublicFixture.mockReset());
+  const DICTS = { en: publicEn, es: publicEs, fr: publicFr, nl: publicNl } as const;
+
+  it("a marked header carries the dictionary's word in each of the four locales; an unmarked one carries none", async () => {
+    const { loadMatchPosterModel } = await import("../match-poster-data");
+    const words = new Set<string>();
+    for (const [locale, dict] of Object.entries(DICTS)) {
+      const marked = data("scheduled", "scheduled");
+      marked.org.default_locale = locale;
+      (marked.matchCentre.header as Record<string, unknown>).ifNeeded = true;
+      getPublicFixture.mockResolvedValue(marked);
+      const m = (await loadMatchPosterModel("o", "c", "d", "f"))!;
+      const want = (dict as Record<string, string>)["matchCentre.status.ifNeeded"]!;
+      expect(want.length, `${locale}: the dictionary has the word`).toBeGreaterThan(0);
+      expect(m.ifNeeded, locale).toBe(want);
+      words.add(want);
+      const plain = data("scheduled", "scheduled");
+      plain.org.default_locale = locale;
+      getPublicFixture.mockResolvedValue(plain);
+      expect((await loadMatchPosterModel("o", "c", "d", "f"))!.ifNeeded, `${locale}: the pair - unmarked`).toBeNull();
+    }
+    expect(words.size, "four locales, four words").toBe(4);
   });
 });

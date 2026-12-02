@@ -110,6 +110,7 @@ export async function loadMatchPosterModel(
       live: t(pub, "matchCentre.status.live"),
       result: t(pub, "news.kind.result"),
       vs: t(ui, "schedule.vs"),
+      ifNeeded: t(pub, "matchCentre.status.ifNeeded"),
       topBatter: t(pub, "matchCentre.topBatter"),
       topBowler: t(pub, "matchCentre.topBowler"),
       poweredBy: t(pub, "layout.poweredBy", { brand: "seazn" }),
