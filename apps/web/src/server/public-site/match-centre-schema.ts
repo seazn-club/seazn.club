@@ -14,6 +14,12 @@ export const Side = z.object({
   short: z.string(),
   colour: z.string().nullable(),
   badgeUrl: z.string().nullable(),
+  /** R37 (per-sport overlay groups 1-2 G2): the masking DECISION behind `name` — `isEntrantNameMasked`, the policy's own
+   *  answer, never inferred from the name's shape (a one-word name masks to itself; a stored "Arun K." in a `full`
+   *  division is not masked). REQUIRED so a producer that forgets it fails `tsc`: the public overlay door reads it, and an
+   *  absent flag would read as unmasked there and re-initial a masked name. A team, a placeholder seat and the "?" row
+   *  carry `false`. */
+  masked: z.boolean(),
   /** W3 T15 review I4: how the side's entrant left, when she has (`public_entrants_v` publishes it, V412) — so a client
    *  re-wording the result (`LiveScoreBody`) never calls a disqualified entrant's walkover a withdrawal. Absent while
    *  she is in the field. */

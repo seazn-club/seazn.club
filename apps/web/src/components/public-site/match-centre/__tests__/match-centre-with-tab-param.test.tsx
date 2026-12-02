@@ -41,8 +41,8 @@ function buildDoc(overrides: Partial<MatchCentreDocT> = {}): MatchCentreDocT {
       live: false,
       status: "scheduled",
       sides: [
-        { entrantId: "home", name: "Home", short: "HOM", colour: null, badgeUrl: null },
-        { entrantId: "away", name: "Away", short: "AWY", colour: null, badgeUrl: null },
+        { masked: false, entrantId: "home", name: "Home", short: "HOM", colour: null, badgeUrl: null },
+        { masked: false, entrantId: "away", name: "Away", short: "AWY", colour: null, badgeUrl: null },
       ],
       scoreLines: [null, null],
       subLines: [null, null],

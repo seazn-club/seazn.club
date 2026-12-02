@@ -152,7 +152,7 @@ const ball = (
 
 describe("projectOverlayLiveData", () => {
   it("carries the row's snapshot fields and the venue zone, and lastSeq from the ROW (one authority: match_states)", () => {
-    const out = projectOverlayLiveData({ row: ROW(7), folded: null, venueTz: "Asia/Kolkata" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(7), folded: null, venueTz: "Asia/Kolkata" });
     expect(out.status).toBe("in_play");
     expect(out.summary).toEqual({ headline: "x" });
     expect(out.outcome).toBeNull();
@@ -169,7 +169,7 @@ describe("projectOverlayLiveData", () => {
     const recent = [
       { seq: 4, type: "football.goal", at: WALL, payload: { side: 0 as const, person: { name: "A. One", masked: true } } },
     ];
-    const out = projectOverlayLiveData({ row: ROW(4), folded: null, venueTz: "UTC", recent });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(4), folded: null, venueTz: "UTC", recent });
     expect(out.recent).toEqual(recent);
   });
 
@@ -181,7 +181,7 @@ describe("projectOverlayLiveData", () => {
       ["core.start", {}],
       ["football.clock", { at: { period: "H1", elapsed: 761 }, running: true }],
     ]);
-    const out = projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" });
     expect(out.clock).toEqual({
       phase: "H1",
       anchorSeconds: 761,
@@ -203,7 +203,7 @@ describe("projectOverlayLiveData", () => {
       ["core.start", {}],
       ["football.goal", { by: "H", at: { period: "H1", elapsed: 761 } }],
     ]);
-    expect(projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" }).clock).toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" }).clock).toBeUndefined();
   });
 
   it("football: a goal after the clock event does not re-anchor a football overlay", () => {
@@ -215,7 +215,7 @@ describe("projectOverlayLiveData", () => {
       ["football.clock", { at: { period: "H1", elapsed: 600 }, running: true }, s0],
       ["football.goal", { by: "H", at: { period: "H1", elapsed: 690 } }, "2026-09-07T14:01:40.000Z"],
     ]);
-    const clock = projectOverlayLiveData({ row: ROW(3), folded: f, venueTz: "UTC" }).clock;
+    const clock = projectOverlayLiveData({ sportKey: null, row: ROW(3), folded: f, venueTz: "UTC" }).clock;
     expect(clock).toMatchObject({ phase: "H1", anchorSeconds: 600, anchorAtWallMs: Date.parse(s0), running: true });
     expect(clockLabelAt(clock!, Date.parse(s0) + 130_000, 0, 0)).toBe("12:10");
   });
@@ -226,7 +226,7 @@ describe("projectOverlayLiveData", () => {
       ["football.clock", { at: { period: "H1", elapsed: 0 }, running: true }, "2026-09-07T14:00:00.000Z"],
       ["football.clock", { at: { period: "H1", elapsed: 761 }, running: false }, "2026-09-07T14:12:41.000Z"],
     ]);
-    const paused = projectOverlayLiveData({ row: ROW(3), folded: f, venueTz: "UTC" }).clock!;
+    const paused = projectOverlayLiveData({ sportKey: null, row: ROW(3), folded: f, venueTz: "UTC" }).clock!;
     expect(paused).toMatchObject({ phase: "H1", anchorSeconds: 761, running: false });
     expect(clockLabelAt(paused, Date.parse("2026-09-07T15:00:00.000Z"), 0, 0), "a paused clock holds").toBe("12:41");
   });
@@ -238,7 +238,7 @@ describe("projectOverlayLiveData", () => {
       ["football.clock", { at: { period: "H1", elapsed: 0 }, running: true }],
       ["football.period", { phase: "HT", at: { period: "H1", elapsed: 2700 } }],
     ]);
-    const clock = projectOverlayLiveData({ row: ROW(3), folded: f, venueTz: "UTC" }).clock!;
+    const clock = projectOverlayLiveData({ sportKey: null, row: ROW(3), folded: f, venueTz: "UTC" }).clock!;
     expect(clock).toMatchObject({ phase: "H2", anchorSeconds: 0, running: false });
     expect(clockLabelAt(clock, Date.parse(WALL) + 600_000, 0, 0)).toBe("45:00");
   });
@@ -255,11 +255,11 @@ describe("projectOverlayLiveData", () => {
       outcome: null,
       active: [clockAt(anchorPeriod)],
     });
-    expect(projectOverlayLiveData({ row: ROW(1), folded: hand("H1", "H2"), venueTz: "UTC" }).clock, "later period").toBeUndefined();
-    expect(projectOverlayLiveData({ row: ROW(1), folded: hand("PSO", "H2"), venueTz: "UTC" }).clock, "a shootout").toBeUndefined();
-    expect(projectOverlayLiveData({ row: ROW(1), folded: hand("PSO", "PSO"), venueTz: "UTC" }).clock, "a stamp in no clock period").toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: hand("H1", "H2"), venueTz: "UTC" }).clock, "later period").toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: hand("PSO", "H2"), venueTz: "UTC" }).clock, "a shootout").toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: hand("PSO", "PSO"), venueTz: "UTC" }).clock, "a stamp in no clock period").toBeUndefined();
     // …and the positive pair: the same hand-made stream in its own period is a clock.
-    expect(projectOverlayLiveData({ row: ROW(1), folded: hand("H2", "H2"), venueTz: "UTC" }).clock).toMatchObject({
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: hand("H2", "H2"), venueTz: "UTC" }).clock).toMatchObject({
       phase: "H2",
       anchorSeconds: 60,
       running: true,
@@ -271,7 +271,7 @@ describe("projectOverlayLiveData", () => {
       ["core.start", {}],
       ["football.clock", { at: { period: "H1", elapsed: 761 }, running: false }],
     ]);
-    const out = projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" });
     expect(out.clock).toMatchObject({
       phase: "H1",
       anchorSeconds: 761,
@@ -290,7 +290,7 @@ describe("projectOverlayLiveData", () => {
       ["football.period", { phase: "HT", at: { period: "H1", elapsed: 2700 } }],
     ] as const;
     const f = folded("football", [...stream]);
-    const out = projectOverlayLiveData({ row: ROW(3), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(3), folded: f, venueTz: "UTC" });
     expect(out.clock, "a goal's stamp is not a clock").toBeUndefined();
     // The positive pair: the same stream with a Start at kick-off put in front of the goal is a clock, standing at
     // the second half's own start — so the absence above is the missing clock event, not the period.
@@ -300,7 +300,7 @@ describe("projectOverlayLiveData", () => {
       stream[1],
       stream[2],
     ]);
-    const clock = projectOverlayLiveData({ row: ROW(4), folded: withStart, venueTz: "UTC" }).clock;
+    const clock = projectOverlayLiveData({ sportKey: null, row: ROW(4), folded: withStart, venueTz: "UTC" }).clock;
     expect(clock).toMatchObject({ phase: "H2", anchorSeconds: 0, running: false });
     expect(clockLabelAt(clock!, Date.parse(WALL) + 600_000, 0, 0)).toBe("45:00");
   });
@@ -316,7 +316,7 @@ describe("projectOverlayLiveData", () => {
       ["football.clock", { at: { period: "H1", elapsed: 761 }, running: true }, clockWall],
       ["football.card", { by: "A", color: "yellow" }, cardWall],
     ]);
-    const out = projectOverlayLiveData({ row: ROW(3), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(3), folded: f, venueTz: "UTC" });
     expect(out.clock).toEqual({
       phase: "H1",
       anchorSeconds: 761,
@@ -335,7 +335,7 @@ describe("projectOverlayLiveData", () => {
       ["core.start", {}],
       ["football.goal", { by: "H" }],
     ]);
-    expect(projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" }).clock).toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" }).clock).toBeUndefined();
   });
 
   // -------------------------------------------------------------------------
@@ -359,7 +359,7 @@ describe("projectOverlayLiveData", () => {
       ["core.start", {}],
       ["football.clock", { at: { period: "H1", elapsed: 761 }, running: true }],
     ]);
-    const out = projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" });
     expect(out.clock!.nominalSeconds).toBe(halfMinutes * 60);
     // The witness that it is READ and not defaulted: fold the SAME stream under
     // a competition that plays 30-minute halves — the module's own schema parses
@@ -368,7 +368,7 @@ describe("projectOverlayLiveData", () => {
     const shortCfg = mod.configSchema.parse({ halfMinutes: 30 }) as { halfMinutes: number };
     expect(shortCfg.halfMinutes, "the schema ignored the override").toBe(30);
     const shortState = { ...(f.state as object), cfg: shortCfg };
-    const short = projectOverlayLiveData({ row: ROW(2), folded: { ...f, state: shortState }, venueTz: "UTC" });
+    const short = projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: { ...f, state: shortState }, venueTz: "UTC" });
     expect(short.clock!.nominalSeconds).toBe(30 * 60);
     expect(short.clock!.nominalSeconds).not.toBe(out.clock!.nominalSeconds);
   });
@@ -382,7 +382,7 @@ describe("projectOverlayLiveData", () => {
         ["core.start", {}],
         [`${key}.clock`, { at: { period: phase, elapsed: 300 }, running: true }],
       ]);
-      const out = projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" });
+      const out = projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" });
       expect(out.clock, `${key} produced no clock at all`).toBeDefined();
       expect(out.clock!.phase).toBe(phase);
       expect(out.clock!.nominalSeconds).toBe(minutes * 60);
@@ -399,7 +399,7 @@ describe("projectOverlayLiveData", () => {
       extraTime: { enabled: true, halfMinutes: 15 },
     }) as { halfMinutes: number; extraTime: { halfMinutes: number } };
     expect(football.extraTime.halfMinutes).not.toBe(football.halfMinutes);
-    const et = projectOverlayLiveData({
+    const et = projectOverlayLiveData({ sportKey: null,
       row: ROW(1),
       folded: handMade({ cfg: football, phase: "ET_H1", asOf: { period: "ET_H1", elapsed: 120 } }),
       venueTz: "UTC",
@@ -413,7 +413,7 @@ describe("projectOverlayLiveData", () => {
     };
     expect(ice.overtime, "icehockey's preset no longer declares an overtime — re-pin this case").not.toBeNull();
     expect(ice.overtime!.minutes).not.toBe(ice.periods.minutes);
-    const ot = projectOverlayLiveData({
+    const ot = projectOverlayLiveData({ sportKey: null,
       row: ROW(1),
       folded: handMade({ cfg: ice, phase: "OT", asOf: { period: "OT", elapsed: 60 } }),
       venueTz: "UTC",
@@ -428,7 +428,7 @@ describe("projectOverlayLiveData", () => {
     // produce a clock today (both carry `state.cfg`, asserted above); it exists
     // so a twelfth sport that grows `phase`/`asOf` without a recognisable cfg
     // cannot silently start counting to 1205:25.
-    const out = projectOverlayLiveData({
+    const out = projectOverlayLiveData({ sportKey: null,
       row: ROW(1),
       folded: handMade({ phase: "H1", asOf: { period: "H1", elapsed: 761 } }),
       venueTz: "UTC",
@@ -456,7 +456,7 @@ describe("projectOverlayLiveData", () => {
       ["cricket.innings.close", {}],
       ball(0, 1, "A-p1", "A-p2", "H-p1", 1),
     ]);
-    const out = projectOverlayLiveData({ row: ROW(f.lastSeq), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(f.lastSeq), folded: f, venueTz: "UTC" });
     expect(out.cricket).toBeDefined();
     expect(out.cricket!.innings).toHaveLength(2);
     expect(out.cricket!.innings[0]).toMatchObject({
@@ -496,7 +496,7 @@ describe("projectOverlayLiveData", () => {
       ["cricket.revise", { oversPerSide: 10, target: 91 }],
     ]);
     const bpo = (cfgFor("cricket") as { ballsPerOver: number }).ballsPerOver;
-    const out = projectOverlayLiveData({ row: ROW(f.lastSeq), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(f.lastSeq), folded: f, venueTz: "UTC" });
     expect(out.cricket!.innings[1]!.ballsLimit).toBe(10 * bpo);
     expect(out.cricket!.innings[1]!.ballsLimit).not.toBe(out.cricket!.innings[0]!.ballsLimit);
   });
@@ -514,7 +514,7 @@ describe("projectOverlayLiveData", () => {
     );
     for (const key of others) {
       const f = folded(key, [["core.start", {}]]);
-      const out = projectOverlayLiveData({ row: ROW(1), folded: f, venueTz: "UTC" });
+      const out = projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: f, venueTz: "UTC" });
       expect(out.clock, key).toBeUndefined();
       expect(out.cricket, key).toBeUndefined();
     }
@@ -525,7 +525,7 @@ describe("projectOverlayLiveData", () => {
       batter: { name: "Kohli", line: "78 (42)", detail: "SR 185.7" },
       bowler: { name: "Bumrah", line: "3/24", detail: "Econ 6.0" },
     };
-    const out = projectOverlayLiveData({
+    const out = projectOverlayLiveData({ sportKey: null,
       row: ROW(1),
       folded: null,
       venueTz: "UTC",
@@ -533,7 +533,7 @@ describe("projectOverlayLiveData", () => {
     });
     expect(out.highlights).toEqual(highlights);
     expect(
-      projectOverlayLiveData({ row: ROW(1), folded: null, venueTz: "UTC", highlights: null }).highlights,
+      projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: null, venueTz: "UTC", highlights: null }).highlights,
     ).toBeUndefined();
   });
 });
@@ -550,26 +550,26 @@ describe("projectOverlayLiveData — matchStartedAtMs", () => {
       ["core.start", {}, START],
       ["football.clock", { at: { period: "H1", elapsed: 0 }, running: true }, LATER],
     ]);
-    const out = projectOverlayLiveData({ row: ROW(2), folded: f, venueTz: "UTC" });
+    const out = projectOverlayLiveData({ sportKey: null, row: ROW(2), folded: f, venueTz: "UTC" });
     expect(out.matchStartedAtMs).toBe(Date.parse(START));
     expect(out.matchStartedAtMs).not.toBe(Date.parse(LATER));
   });
 
   it("another sport: badminton carries it too — the timer is not football's", () => {
     const f = folded("badminton", [["core.start", {}, START]]);
-    expect(projectOverlayLiveData({ row: ROW(1), folded: f, venueTz: "UTC" }).matchStartedAtMs).toBe(Date.parse(START));
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: f, venueTz: "UTC" }).matchStartedAtMs).toBe(Date.parse(START));
   });
 
   it("is ABSENT without a fold, and absent when no core.start survives (a voided start is not a start)", () => {
-    expect(projectOverlayLiveData({ row: ROW(0), folded: null, venueTz: "UTC" })).not.toHaveProperty("matchStartedAtMs");
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(0), folded: null, venueTz: "UTC" })).not.toHaveProperty("matchStartedAtMs");
     const f = folded("badminton", [["core.start", {}, START]]);
     const noStart = { ...f, active: [] };
-    expect(projectOverlayLiveData({ row: ROW(1), folded: noStart, venueTz: "UTC" })).not.toHaveProperty("matchStartedAtMs");
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: noStart, venueTz: "UTC" })).not.toHaveProperty("matchStartedAtMs");
   });
 
   it("an unreadable recordedAt yields no start rather than NaN on the wire", () => {
     const f = folded("badminton", [["core.start", {}, "not-a-date"]]);
-    expect(projectOverlayLiveData({ row: ROW(1), folded: f, venueTz: "UTC" })).not.toHaveProperty("matchStartedAtMs");
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: f, venueTz: "UTC" })).not.toHaveProperty("matchStartedAtMs");
   });
 });
 
@@ -587,7 +587,7 @@ describe.each(["hockey", "icehockey"])("%s: the clock follows its clock events, 
   const goal = (elapsed: number, at: number) => [`${key}.goal`, { by: "H", at: { period: p1, elapsed } }, T(at)] as const;
   const START = ["core.start", {}, T(0)] as const;
   const project = (stream: readonly (readonly [string, unknown, string?])[]) =>
-    projectOverlayLiveData({ row: ROW(stream.length), folded: folded(key, stream), venueTz: "UTC" }).clock;
+    projectOverlayLiveData({ sportKey: null, row: ROW(stream.length), folded: folded(key, stream), venueTz: "UTC" }).clock;
   const mmss = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   const read = (c: NonNullable<ReturnType<typeof project>>, at: number) => clockLabelAt(c, S0 + at * 1000, 0, 0);
 
@@ -646,22 +646,22 @@ describe.each(["hockey", "icehockey"])("%s: the clock follows its clock events, 
       outcome: null,
       active: [{ ...makeEnvelope(0, { type: `${key}.clock`, payload: { at: { period: p2, elapsed: 30 }, running: true } } as never), recordedAt: T(0) }],
     };
-    expect(projectOverlayLiveData({ row: ROW(1), folded: stranded, venueTz: "UTC" }).clock).toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: stranded, venueTz: "UTC" }).clock).toBeUndefined();
     // The positive pair: the same hand-made shape with the anchor in the EARLIER period stands at 0, paused.
     const earlier: FoldedFixture = {
       ...stranded,
       state: { cfg, phase: p2 },
       active: [{ ...makeEnvelope(0, { type: `${key}.clock`, payload: { at: { period: p1, elapsed: 30 }, running: true } } as never), recordedAt: T(0) }],
     };
-    expect(projectOverlayLiveData({ row: ROW(1), folded: earlier, venueTz: "UTC" }).clock).toMatchObject({ phase: p2, anchorSeconds: 0, running: false });
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: earlier, venueTz: "UTC" }).clock).toMatchObject({ phase: p2, anchorSeconds: 0, running: false });
     // Overtime comes after every regulation period, whatever its number.
     const overtime: FoldedFixture = { ...earlier, state: { cfg, phase: "OT" } };
-    expect(projectOverlayLiveData({ row: ROW(1), folded: overtime, venueTz: "UTC" }).clock).toMatchObject({ phase: "OT", anchorSeconds: 0, running: false });
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: overtime, venueTz: "UTC" }).clock).toMatchObject({ phase: "OT", anchorSeconds: 0, running: false });
     const fromOvertime: FoldedFixture = {
       ...stranded,
       active: [{ ...makeEnvelope(0, { type: `${key}.clock`, payload: { at: { period: "OT", elapsed: 30 }, running: true } } as never), recordedAt: T(0) }],
     };
-    expect(projectOverlayLiveData({ row: ROW(1), folded: fromOvertime, venueTz: "UTC" }).clock).toBeUndefined();
+    expect(projectOverlayLiveData({ sportKey: null, row: ROW(1), folded: fromOvertime, venueTz: "UTC" }).clock).toBeUndefined();
   });
 
   it("carries no football match time", () => {

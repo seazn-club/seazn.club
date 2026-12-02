@@ -55,8 +55,8 @@ function baseHeader(bucket: MatchBucket, overrides: Partial<MatchCentreHeaderT> 
     // these three the other way.
     status: bucket === "live" ? "in_play" : bucket === "completed" ? "decided" : "scheduled",
     sides: [
-      { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-      { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
     ],
     scoreLines: [null, null],
     subLines: [null, null],
@@ -312,7 +312,7 @@ export function koSide(
   name: string,
   entrantId: string | null = name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
 ): MatchCentreHeaderT["sides"][number] {
-  return { entrantId: entrantId ?? "", name, short: "", colour: null, badgeUrl: null };
+  return { masked: false, entrantId: entrantId ?? "", name, short: "", colour: null, badgeUrl: null };
 }
 
 /** One knockout round: its stable key, its pre-resolved label, and the fixture

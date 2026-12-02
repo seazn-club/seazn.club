@@ -376,14 +376,15 @@ const F = (over: Partial<PublicFixture> & { id: string }): PublicFixture => ({
 });
 
 const SIDES = (a = "e1", b = "e2"): [SideT, SideT] => [
-  { entrantId: a, name: "Alpha", short: "ALP", colour: null, badgeUrl: null },
-  { entrantId: b, name: "Beta", short: "BET", colour: null, badgeUrl: null },
+  { masked: false, entrantId: a, name: "Alpha", short: "ALP", colour: null, badgeUrl: null },
+  { masked: false, entrantId: b, name: "Beta", short: "BET", colour: null, badgeUrl: null },
 ];
 
 describe("hubSides", () => {
   const ctx = {
     names: { e1: "Blue Blazers", e2: "Red Rockets" },
     kinds: { e1: "team", e2: "team" },
+    masked: { e1: false, e2: false },
     badges: { e1: "https://cdn/x.png", e2: null },
     colours: { e1: "#0044cc", e2: null },
     slot: (label: { key: string; params: Record<string, unknown> } | null) =>
@@ -398,8 +399,10 @@ describe("hubSides", () => {
       short: "BLU",
       colour: "#0044cc",
       badgeUrl: "https://cdn/x.png",
+      // R37: the masking DECISION for this side, read off the ctx's own `masked` map (never off the name's shape).
+      masked: false,
     });
-    expect(away).toMatchObject({ entrantId: "e2", name: "Red Rockets", colour: null });
+    expect(away).toMatchObject({ entrantId: "e2", name: "Red Rockets", colour: null, masked: false });
   });
 
   it("resolves the two shorts TOGETHER — a shared surname still yields two labels", () => {
@@ -503,7 +506,7 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
 
   it("a TBD side has no score line even when the summary carries one for ''", () => {
     const sides: [SideT, SideT] = [
-      { entrantId: "", name: "TBD", short: "?", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "", name: "TBD", short: "?", colour: null, badgeUrl: null },
       SIDES()[1],
     ];
     const fixture = F({
@@ -3243,7 +3246,7 @@ describe("getPublicCompetitionHub — the ISR cache's key and tags", () => {
     // `qualification` and its rows no `qual`). v5 since per-stage format
     // lines (a v4 division has no `stageFormatLines`, and the page would show
     // no stage format for up to a revalidate window after a deploy).
-    expect(cacheCalls[0]!.keyParts).toEqual(["pub-hub-v5", "comp-1"]);
+    expect(cacheCalls[0]!.keyParts).toEqual(["pub-hub-v6", "comp-1"]);
     // Derived from the SAME tag helpers the writers use, so the two halves of
     // the invalidation story cannot drift: `fireDivisionRevalidate` fires
     // `divisionTag` and `competitionTag`, and both are declared here.

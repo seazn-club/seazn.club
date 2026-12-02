@@ -14,8 +14,8 @@ import nl from "@/dictionaries/nl/public.json";
 
 const DICTS = { en, es, fr, nl } as unknown as Record<string, Dict>;
 const SIDES: [SideT, SideT] = [
-  { entrantId: "e1", name: "Riverside FC", short: "RIV", colour: null, badgeUrl: null },
-  { entrantId: "e2", name: "Summit Athletic", short: "SUM", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "e1", name: "Riverside FC", short: "RIV", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "e2", name: "Summit Athletic", short: "SUM", colour: null, badgeUrl: null },
 ];
 
 function line(fixture: Partial<PublicFixture> & Record<string, unknown>) {

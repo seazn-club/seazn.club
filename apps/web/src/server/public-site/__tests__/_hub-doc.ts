@@ -20,8 +20,8 @@ export function validHubDoc(): unknown {
     live: true,
     status: "in_play" as const,
     sides: [
-      { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: "#1d4ed8", badgeUrl: null },
-      { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: "https://x/q.png" },
+      { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: "#1d4ed8", badgeUrl: null, masked: false },
+      { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: "https://x/q.png", masked: false },
     ],
     scoreLines: ["56/6", null],
     subLines: ["(8.0)", null],

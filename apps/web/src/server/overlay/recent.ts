@@ -57,6 +57,20 @@ import { servingSide, setBreakdown } from "@/lib/public-site";
 import { log } from "@/server/logger";
 import { readPublicLineups } from "@/server/public-site/public-lineups";
 import { omit } from "@/lib/omit";
+import type { OverlayIntermission } from "@/components/public-site/live-score-data";
+import {
+  atOf,
+  isGroup1,
+  isOwnGoal,
+  isTimedEvent,
+  minuteOf,
+  periodPlanOf,
+  periodTimeOf,
+  scorerOfGoal,
+  stepIntermission,
+  suspensionMinutesOf,
+  type ScorerIds,
+} from "./clock-sport";
 import {
   OVERLAY_RECENT_WINDOW,
   type RecentDerived,
@@ -110,7 +124,7 @@ const goal: Project = (p, ctx) =>
     side: ctx.sideOf(p.by),
     person: ctx.personOf(p.scorer ?? p.person),
     kind: typeof p.kind === "string" ? p.kind : undefined,
-    ownGoal: p.ownGoal === true || p.kind === "og",
+    ownGoal: isOwnGoal(p),
     penalty: p.penalty === true,
   });
 
@@ -126,6 +140,36 @@ const suspension: Project = (p, ctx) =>
     side: ctx.sideOf(p.by),
     person: ctx.personOf(p.person),
     class: typeof p.class === "string" ? p.class : undefined,
+    // Groups 1-2 G2 (P9): the reason as the scorer wrote it; the awarded minutes ride `derived.suspensionMinutes`.
+    reason: typeof p.reason === "string" ? p.reason : undefined,
+  });
+
+/** `FootballPenalty` (an open-play penalty; its `outcome` excludes `scored` — a scored one is a goal with `penalty: true`).
+ *  The taker is the person named; the goalkeeper is not (the slab is about the taker). */
+const penalty: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.by),
+    person: ctx.personOf(p.taker),
+    outcome: typeof p.outcome === "string" ? p.outcome : undefined,
+  });
+
+/** `<key>.set_piece` (FIH penalty corner / stroke, IIHF penalty shot): the kind and the outcome are both as recorded; the
+ *  outcome is optional on the engine's schema, so it is absent on the wire when the scorer never resolved it. */
+const setPiece: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.by),
+    person: ctx.personOf(p.person),
+    setPiece: typeof p.kind === "string" ? p.kind : undefined,
+    outcome: typeof p.outcome === "string" ? p.outcome : undefined,
+  });
+
+/** `football.shootout.kick` and `<key>.shootout.attempt` share one projection: who took it, for which side, and whether it
+ *  scored. */
+const shootoutKick: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.by),
+    person: ctx.personOf(p.person),
+    scored: typeof p.scored === "boolean" ? p.scored : undefined,
   });
 
 /** `NestedPoint` — `meta.kind` is the SHOT type ("ace", "double_fault",
@@ -158,10 +202,16 @@ export const RECENT_PROJECT: Readonly<Record<string, Project>> = {
   "cricket.superover.ball": ball,
   "football.goal": goal,
   "football.card": card,
+  "football.penalty": penalty,
+  "football.shootout.kick": shootoutKick,
   "hockey.goal": goal,
   "hockey.suspension.start": suspension,
+  "hockey.set_piece": setPiece,
+  "hockey.shootout.attempt": shootoutKick,
   "icehockey.goal": goal,
   "icehockey.suspension.start": suspension,
+  "icehockey.set_piece": setPiece,
+  "icehockey.shootout.attempt": shootoutKick,
   "tennis.point": point,
   "badminton.rally": rally,
   "tabletennis.rally": rally,
@@ -481,6 +531,16 @@ export interface DerivedReplay {
    * An `opensAt` that throws costs the breaks only — never the set-won and point-state annotations above.
    */
   breaksComplete: boolean;
+  /** Groups 1-2 G2 (R18) — the interval that is open, football / hockey / ice hockey only (`undefined` for every other
+   *  sport, `null` when none is open and when the replay stopped, m3). See `stepIntermission`. Loader source `window`. */
+  intermission?: OverlayIntermission | null;
+  /** Groups 1-2 G2 — the seq (its correction ROOT's, R56) and type of the applied event after which the fold's outcome
+   *  became non-null, EVERY sport; `null` while undecided and when the replay stopped. Loader source `window`. */
+  decidedSeq: number | null;
+  decidedType: string | null;
+  /** Groups 1-2 G2 (R59 a) — every applied goal of the whole void-resolved stream that names a person, football / hockey /
+   *  ice hockey (IDS: the cache holds ids). `undefined` for every other sport, `null` when the replay stopped. */
+  scorerIds?: ScorerIds | null;
 }
 
 export function replayDerived(args: {
@@ -504,15 +564,37 @@ export function replayDerived(args: {
   const breaks: BreakOpened[] = [];
   const active = resolveVoids(args.active);
   const inWindow = new Set(recentWindow(active, args.window).map((e) => e.seq));
-  // No module event survives, so none was applied and none opened a break (`opensAt` is asked of applied events only).
-  if (inWindow.size === 0) return { bySeq, complete: true, breaks, breaksComplete: true };
+  const group1 = isGroup1(sportKey);
+  // Nothing survives, so nothing was applied: none opened a break (`opensAt` is asked of applied events only), none decided
+  // the match and none scored. A ledger of CORE events alone (a start, a walkover) is still replayed: `decidedSeq` is read
+  // off it (C9).
+  if (active.length === 0) {
+    return {
+      bySeq,
+      complete: true,
+      breaks,
+      breaksComplete: true,
+      ...(group1 ? { intermission: null, scorerIds: [] } : {}),
+      decidedSeq: null,
+      decidedType: null,
+    };
+  }
   const natural = module.naturalBreaks;
   let breaksFailed = false;
   // The probe is the expensive half (one `apply` per side per event), and it is
   // only needed inside the window — plus ONE event before it, so the window's
   // first entry knows whether its point state is a transition or a continuation.
   const firstWindowIndex = active.findIndex((e) => inWindow.has(e.seq));
-  const probeFrom = Math.max(0, firstWindowIndex - 1);
+  // No window event (a ledger of core events alone): nothing for a probe to annotate.
+  const probeFrom = firstWindowIndex < 0 ? Number.POSITIVE_INFINITY : Math.max(0, firstWindowIndex - 1);
+
+  // Groups 1-2 G2: the whole-stream facts the window cannot answer (an HT whistle ages out of it), accumulated by the loop.
+  let intermission: OverlayIntermission | null = null;
+  let sawClock = false;
+  let decidedSeq: number | null = null;
+  let decidedType: string | null = null;
+  const scorerIds: ScorerIds = [];
+  let periodPlan: string[] | undefined;
 
   let complete = true;
   let failedAt: number | null = null;
@@ -520,6 +602,7 @@ export function replayDerived(args: {
     let state: unknown = module.init(cfg as never, lineups);
     let squads: SquadState = initSquads(lineups);
     if (module.onLineup !== undefined) state = module.onLineup(state as never, squads);
+    periodPlan = periodPlanOf(module, (state as { cfg?: unknown } | null)?.cfg);
     let prevPoint: PointState | undefined;
     let settled = false;
     // W2b PF-1: a withdrawal the kernel admitted over a held level result is the RESULT from then on (`summaryOf`).
@@ -557,17 +640,22 @@ export function replayDerived(args: {
       }
       const before = state;
       state = module.apply(state as never, event as never, { strict: false, squads });
+      // The breaks THIS event opened, as `opensAt` answered them (groups 1-2 G2: `derived.breaksOpened` and the interval
+      // read the same call the sponsor planner's list does).
+      const opened: { kind: string; size: "minor" | "major" }[] = [];
       if (natural !== undefined && !breaksFailed) {
         // The REAL envelope and the states either side of `apply` (cricket reads `ev.type`). Isolated: a throw here (an
         // engine bug, or a kind the sport never declared — `breakSizeOf` refuses it) stops the BREAKS, not the replay.
         try {
           const root = rootOf(event.seq);
           for (const kind of natural.opensAt(event as never, before as never, state as never)) {
+            const size = breakSizeOf(natural as never, kind);
+            opened.push({ kind, size });
             breaks.push({
               seq: root,
               at: event.recordedAt,
               kind,
-              size: breakSizeOf(natural as never, kind),
+              size,
               // T3 review I1: the replacement's OWN seq beside the root's — a page that mounted between the original
               // and its Correct compares a NEW break's card by it (`sponsorAfterMount`, lib/overlay-incoming.ts).
               ...(root !== event.seq ? { corrected: true as const, openedSeq: event.seq } : {}),
@@ -582,6 +670,36 @@ export function replayDerived(args: {
         }
       }
       const summary = summarise();
+
+      // Groups 1-2 G2: the deciding event (a Correct of it is the ROOT's seq, R56) and, for group 1, the interval and the
+      // scorers. After this event: the void-resolved stream is replayed in order, so an undone event never counts.
+      if (module.outcome(state as never) !== null) {
+        if (decidedSeq === null) {
+          decidedSeq = rootOf(event.seq);
+          decidedType = event.type;
+        }
+      } else {
+        decidedSeq = null;
+        decidedType = null;
+      }
+      if (group1) {
+        intermission = stepIntermission({
+          sportKey,
+          current: intermission,
+          event,
+          rootSeq: rootOf(event.seq),
+          before,
+          after: state,
+          opened: opened.map((b) => b.kind),
+          sawClockBefore: sawClock,
+          decided: decidedSeq !== null,
+        });
+        if (event.type.endsWith(".clock")) sawClock = true;
+        if (event.type === `${sportKey}.goal`) {
+          const scorer = scorerOfGoal({ sportKey, state, payload: event.payload, periodPlan });
+          if (scorer !== undefined) scorerIds.push(scorer);
+        }
+      }
 
       const point =
         i >= probeFrom
@@ -598,6 +716,21 @@ export function replayDerived(args: {
           const fresh = !(prevPoint && prevPoint.kind === point.kind && prevPoint.side === point.side);
           derived.pointState = { ...point, fresh };
         }
+        // Groups 1-2 G2 (R33, R39, M4): the event's own time and awarded minutes, football / hockey / ice hockey.
+        if (group1 && isTimedEvent(sportKey, event.type)) {
+          const at = atOf(event.payload);
+          if (at !== undefined) {
+            const minute = minuteOf(sportKey, state, at, periodPlan);
+            if (minute !== null) derived.minute = minute;
+            const periodTime = periodTimeOf(sportKey, at);
+            if (periodTime !== undefined) derived.periodTime = periodTime;
+          }
+          if (event.type === `${sportKey}.suspension.start`) {
+            const minutes = suspensionMinutesOf(state, event.payload);
+            if (minutes !== undefined) derived.suspensionMinutes = minutes;
+          }
+        }
+        if (opened.length > 0) derived.breaksOpened = opened;
         if (Object.keys(derived).length > 0) bySeq.set(event.seq, derived);
       }
       previous = summary;
@@ -614,7 +747,28 @@ export function replayDerived(args: {
   // R56: a corrected break sits at its ROOT's seq, which can be below breaks opened after it — the planner takes them in
   // ascending seq. Stable, so the breaks one event opened keep `opensAt`'s order.
   breaks.sort((a, b) => a.seq - b.seq);
-  return { bySeq, complete, breaks, breaksComplete: complete && !breaksFailed };
+  // Groups 1-2 G2 (m3): a stopped replay answers none of the whole-stream facts — an interval opened before the stop and
+  // cleared after it would stay on air, and a decision past it would be missing, so none is claimed.
+  if (!complete) {
+    return {
+      bySeq,
+      complete,
+      breaks,
+      breaksComplete: false,
+      ...(group1 ? { intermission: null, scorerIds: null } : {}),
+      decidedSeq: null,
+      decidedType: null,
+    };
+  }
+  return {
+    bySeq,
+    complete,
+    breaks,
+    breaksComplete: !breaksFailed,
+    ...(group1 ? { intermission, scorerIds } : {}),
+    decidedSeq,
+    decidedType,
+  };
 }
 
 /**

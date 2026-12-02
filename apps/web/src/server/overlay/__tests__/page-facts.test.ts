@@ -1,0 +1,150 @@
+// Per-sport overlay groups 1-2 G2 (R37, review-3 I3): `OverlaySide.masked` through BOTH page doors, against a real DB.
+//
+// The flag is the masking DECISION — `isEntrantNameMasked`, the policy's own answer over the division's columns and the
+// entrant's consent — never the name's shape. So the rows run where the shape and the decision DISAGREE: a stored "Arun K."
+// in a `full` division is NOT masked though it looks like a mask, and a one-word "Arun" in a `first_initial` division IS
+// masked though it is unchanged. Counted per door (anti-vacuity), the doors compared with each other, and the match
+// centre's own document (`header.sides`) and the hub's carry the same flag — the public door reads the first, the cards of
+// the other two surfaces read the rest.
+//
+// `unstable_cache` is a PASSTHROUGH here (never a memoising double): caching a division read across two policies would
+// hide the very case under test.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/cache", () => ({
+  unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
+
+import { sql } from "@/lib/db";
+import { Side } from "@/server/public-site/match-centre-schema";
+import { getPublicFixture } from "@/server/public-site/data";
+import { loadCompetitionHub } from "@/server/public-site/competition-hub";
+import { publicFixtureSlugs } from "@/server/public-site/data";
+import { publicOverlayPageFacts, relayOverlayPageFacts } from "../page-facts";
+import { seedFixture, type Rig } from "./_db-fixture";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+
+beforeAll(() => {
+  vi.stubEnv("REALTIME_PUBLISH", "off");
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const c = g._sql;
+  g._sql = undefined;
+  await c?.end();
+});
+
+/** The two page doors' sides for one fixture — the public door's, then the relay door's. */
+async function bothDoors(r: Rig) {
+  const pub = await publicOverlayPageFacts(r.fixtureId);
+  const relay = await relayOverlayPageFacts(r.fixtureId);
+  expect(pub, "premise: the public door found the fixture").not.toBeNull();
+  expect(relay, "premise: the relay door found the fixture").not.toBeNull();
+  return { pub: pub!, relay: relay! };
+}
+
+describe.skipIf(!HAS_DB)("`OverlaySide.masked` — the decision, on both doors", () => {
+  let checked = 0;
+
+  /** The assertion every row repeats, counted: both doors answer `expected` for both sides, and equal each other. */
+  const expectMasked = async (why: string, r: Rig, expected: [boolean, boolean]) => {
+    const { pub, relay } = await bothDoors(r);
+    expect(pub.sides.map((s) => s.masked), `${why}: public door`).toEqual(expected);
+    expect(relay.sides.map((s) => s.masked), `${why}: relay door`).toEqual(expected);
+    expect(pub.sides.map((s) => s.masked), `${why}: the two doors agree`).toEqual(relay.sides.map((s) => s.masked));
+    for (const s of [...pub.sides, ...relay.sides]) expect(typeof s.masked, `${why}: never absent`).toBe("boolean");
+    checked += 4;
+    return { pub, relay };
+  };
+
+  it("a team side is never masked — not even in a youth division — on either door", async () => {
+    const r = await seedFixture("football", { youth: true });
+    const { pub, relay } = await expectMasked("youth football teams", r, [false, false]);
+    expect(pub.sides.map((s) => s.name), "the team name is the declared one, whole").toEqual(["Harbour", "Ridge"]);
+    expect(relay.sides.map((s) => s.name)).toEqual(["Harbour", "Ridge"]);
+  }, 120_000);
+
+  it("a youth division masks its individual sides, and the flag is the decision behind the name", async () => {
+    const r = await seedFixture("badminton", { youth: true, entrantNames: ["Arun Kumar", "Bela Rao"], homeNames: ["Arun Kumar"], awayNames: ["Bela Rao"] });
+    const { pub, relay } = await expectMasked("youth badminton singles", r, [true, true]);
+    expect(pub.sides.map((s) => s.name)).toEqual(["Arun K.", "Bela R."]);
+    expect(relay.sides.map((s) => s.name)).toEqual(["Arun K.", "Bela R."]);
+  }, 120_000);
+
+  it("a stored \"Arun K.\" in a FULL-mode division is NOT masked: the decision, never the string's shape", async () => {
+    const r = await seedFixture("badminton", { youth: false, playerNameDisplay: "full", entrantNames: ["Arun K.", "Bela Rao"], homeNames: ["Arun K."], awayNames: ["Bela Rao"] });
+    const { pub, relay } = await expectMasked("full-mode singles", r, [false, false]);
+    expect(pub.sides[0]!.name, "the stored name is carried as it was").toBe("Arun K.");
+    expect(relay.sides[0]!.name).toBe("Arun K.");
+  }, 120_000);
+
+  it("a one-word name in a FIRST-INITIAL division IS masked though the string is unchanged", async () => {
+    const r = await seedFixture("badminton", { youth: false, playerNameDisplay: "first_initial", entrantNames: ["Arun", "Bela Rao"], homeNames: ["Arun"], awayNames: ["Bela Rao"] });
+    const { pub, relay } = await expectMasked("first-initial one-word", r, [true, true]);
+    expect(pub.sides[0]!.name, "the string is unchanged — masking a one-word name returns it").toBe("Arun");
+    expect(relay.sides[0]!.name).toBe("Arun");
+  }, 120_000);
+
+  it("a person who opted out masks their side in a FULL division — and only theirs", async () => {
+    const r = await seedFixture("badminton", { youth: false, playerNameDisplay: "full", entrantNames: ["Arun Kumar", "Bela Rao"], homeNames: ["Arun Kumar"], awayNames: ["Bela Rao"] });
+    await expectMasked("nobody opted out", r, [false, false]);
+    await sql`update persons set consent = ${sql.json({ public_name: false })} where id = ${r.homePeople[0]!.id}`;
+    const { pub, relay } = await expectMasked("the home player opted out", r, [true, false]);
+    expect(pub.sides.map((s) => s.name)).toEqual(["Arun K.", "Bela Rao"]);
+    expect(relay.sides.map((s) => s.name)).toEqual(["Arun K.", "Bela Rao"]);
+  }, 120_000);
+
+  it("a pair masks as a side when any partner opted out (stricter wins), on both doors", async () => {
+    const r = await seedFixture("badminton", {
+      kind: "pair",
+      youth: false,
+      playerNameDisplay: "full",
+      entrantNames: ["Arun Kumar / Cara Nair", "Bela Rao / Dev Shah"],
+      homeNames: ["Arun Kumar", "Cara Nair"],
+      awayNames: ["Bela Rao", "Dev Shah"],
+    });
+    await expectMasked("pair, nobody opted out", r, [false, false]);
+    await sql`update persons set consent = ${sql.json({ public_name: false })} where id = ${r.awayPeople[1]!.id}`;
+    const { pub } = await expectMasked("one away partner opted out", r, [false, true]);
+    expect(pub.sides[1]!.name).toBe("Bela R. / Dev S.");
+  }, 120_000);
+
+  it("the match centre's own document carries the same flag, and the hub's cards do too; a Side without it does not parse", async () => {
+    const r = await seedFixture("badminton", { youth: true, entrantNames: ["Arun Kumar", "Bela Rao"], homeNames: ["Arun Kumar"], awayNames: ["Bela Rao"] });
+    const slugs = await publicFixtureSlugs(r.fixtureId);
+    expect(slugs, "premise: public").not.toBeNull();
+    const doc = await getPublicFixture(slugs!.orgSlug, slugs!.compSlug, slugs!.divSlug, r.fixtureId);
+    expect(doc!.matchCentre.header.sides.map((s) => s.masked)).toEqual([true, true]);
+    const { pub } = await bothDoors(r);
+    expect(pub.sides.map((s) => s.masked), "the overlay door reads the match centre's").toEqual(doc!.matchCentre.header.sides.map((s) => s.masked));
+
+    const hub = await loadCompetitionHub(slugs!.orgSlug, slugs!.compSlug);
+    const cards = hub!.matches.filter((m) => m.fixtureId === r.fixtureId);
+    expect(cards.length, "premise: the fixture is a card on the hub").toBe(1);
+    expect(cards[0]!.header.sides.map((s) => s.masked)).toEqual([true, true]);
+
+    const bare: Record<string, unknown> = { ...doc!.matchCentre.header.sides[0]! };
+    delete bare.masked;
+    expect(Side.safeParse(bare).success, "a Side literal without `masked` is refused").toBe(false);
+    expect(Side.safeParse({ ...bare, masked: false }).success).toBe(true);
+    checked += 3;
+  }, 120_000);
+
+  it("a team division's hub card and match centre carry `false`", async () => {
+    const r = await seedFixture("football", { youth: true });
+    const slugs = await publicFixtureSlugs(r.fixtureId);
+    const doc = await getPublicFixture(slugs!.orgSlug, slugs!.compSlug, slugs!.divSlug, r.fixtureId);
+    expect(doc!.matchCentre.header.sides.map((s) => s.masked)).toEqual([false, false]);
+    const hub = await loadCompetitionHub(slugs!.orgSlug, slugs!.compSlug);
+    expect(hub!.matches.find((m) => m.fixtureId === r.fixtureId)!.header.sides.map((s) => s.masked)).toEqual([false, false]);
+  }, 120_000);
+
+  it("anti-vacuity: the rows above checked something", () => {
+    expect(checked).toBeGreaterThan(20);
+  });
+});

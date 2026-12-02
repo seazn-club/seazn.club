@@ -66,7 +66,7 @@ function foldLedger(sportKey: string, steps: readonly Step[]) {
   return envelopes.length === 0 ? null : foldFrom("fx", { sportKey, module: sportModule, cfg, lineups, envelopes, stageKind: null });
 }
 const project = (folded: ReturnType<typeof foldLedger>) =>
-  projectOverlayLiveData({ row: { status: "in_play", summary: null, outcome: null, last_seq: folded?.lastSeq ?? null }, folded, venueTz: "UTC" });
+  projectOverlayLiveData({ sportKey: null, row: { status: "in_play", summary: null, outcome: null, last_seq: folded?.lastSeq ?? null }, folded, venueTz: "UTC" });
 
 const TENNIS_TOSS: Step = { type: "tennis.toss", payload: (l) => ({ serving: l.away.entrantId }) };
 const START: Step = { type: "core.start", payload: () => ({}) };

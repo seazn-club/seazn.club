@@ -658,8 +658,8 @@ async function renderHub(mode: HubMode, tabs: readonly string[]): Promise<Segmen
 const FIXTURE_ID = "00000000-0000-4000-8000-0000000000f1";
 const CRICKET = resolveLatestModule("cricket").version;
 const SIDES: [SideT, SideT] = [
-  { entrantId: "home", name: "1zqhome 9zqside", short: "1ZQ", colour: null, badgeUrl: null },
-  { entrantId: "away", name: "2zqaway 9zqside", short: "2ZQ", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "home", name: "1zqhome 9zqside", short: "1ZQ", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "away", name: "2zqaway 9zqside", short: "2ZQ", colour: null, badgeUrl: null },
 ];
 const person = (id: string, slot: "starting" | "bench" = "starting"): PublicPerson => ({
   personId: id,

@@ -40,8 +40,8 @@ const F = (over: Partial<PublicFixture> = {}): PublicFixture => ({
   ...over,
 });
 const SIDES: [SideT, SideT] = [
-  { entrantId: "home", name: "Ada Okonkwo", short: "ADA", colour: null, badgeUrl: null },
-  { entrantId: "away", name: "Tomasz Wieczorek", short: "TOM", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "home", name: "Ada Okonkwo", short: "ADA", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "away", name: "Tomasz Wieczorek", short: "TOM", colour: null, badgeUrl: null },
 ];
 const input = (over: Partial<MatchCentreInput> = {}): MatchCentreInput => ({
   fixture: F(),

@@ -128,8 +128,8 @@ function header(over: Partial<MatchCentreHeaderT> = {}): MatchCentreHeaderT {
   return {
     live: false, status: "other",
     sides: [
-      { entrantId: "h", name: "Riverside FC", short: "RIV", colour: null, badgeUrl: null },
-      { entrantId: "a", name: "Harbour United", short: "HAR", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "h", name: "Riverside FC", short: "RIV", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "a", name: "Harbour United", short: "HAR", colour: null, badgeUrl: null },
     ],
     scoreLines: ["3", "0"], subLines: [null, null], battingIndex: null,
     statusLine: { key: "matchCentre.status.forfeited" }, rateLine: null, phase: null, strength: null, pillNote: null,

@@ -19,13 +19,13 @@ describe("M3 a public cache entry near Next's item limit logs its size", () => {
   it("an entry over 1.5 MiB logs one warning naming the entry and its stored size", () => {
     // Random bytes do not compress: their base64 gzips to about three quarters, then base64 grows it back by a third.
     const doc = { blob: randomBytes(1_300_000).toString("base64") };
-    const entry = compressEntry(doc, "pub-hub-v5");
+    const entry = compressEntry(doc, "pub-hub-v6");
     const bytes = JSON.stringify(entry).length;
     expect(bytes, "premise: the stored entry is over 1.5 MiB").toBeGreaterThan(WARN_AT);
     expect(inflateEntry(entry), "still stored losslessly").toEqual(doc);
     expect(logMock.warn).toHaveBeenCalledTimes(1);
     const [fields] = logMock.warn.mock.calls[0]! as [Record<string, unknown>];
-    expect(fields).toMatchObject({ event: "public_cache_entry_large", entry: "pub-hub-v5", bytes, limit: NEXT_CACHE_ITEM_LIMIT_BYTES });
+    expect(fields).toMatchObject({ event: "public_cache_entry_large", entry: "pub-hub-v6", bytes, limit: NEXT_CACHE_ITEM_LIMIT_BYTES });
   });
 
   it("the empty case and an ordinary entry: a small document logs nothing", () => {

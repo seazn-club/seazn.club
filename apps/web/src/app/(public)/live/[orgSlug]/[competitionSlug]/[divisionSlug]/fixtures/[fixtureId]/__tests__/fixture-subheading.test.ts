@@ -109,8 +109,8 @@ describe("fixtureSubheading", () => {
 const LABELS = { timeTbd: "Time TBD", timeNotRecorded: "Time not recorded" };
 
 const SIDES: [SideT, SideT] = [
-  { entrantId: "home", name: "Home Blazers", short: "HOM", colour: null, badgeUrl: null },
-  { entrantId: "away", name: "Southend Queens", short: "SEQ", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "home", name: "Home Blazers", short: "HOM", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "away", name: "Southend Queens", short: "SEQ", colour: null, badgeUrl: null },
 ];
 
 function docFor(over: Partial<PublicFixture> = {}, inputOver: Partial<MatchCentreInput> = {}): MatchCentreDocT {

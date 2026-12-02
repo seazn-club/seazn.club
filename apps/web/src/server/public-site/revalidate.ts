@@ -82,7 +82,7 @@ export function fireStreamPresenceRevalidate(fixtureId: string): Promise<void> {
  *     competition they are not rostered in (`public_players_v` is org-scoped);
  *   - the division tag of every division they are rostered in, deduped,
  *     EXPIRED: the entries that mask their name for others (`pub-div-v5`,
- *     `pub-fixture-v10`, `pub-hub-v5`, and other players' cards through
+ *     `pub-fixture-v11`, `pub-hub-v6`, and other players' cards through
  *     `pub-player-v17`), and the pages built on them. It used to be 'max',
  *     which serves the PREVIOUS render while the rebuild runs (measured after
  *     a consent OFF: 2.8–4.3s, 2–3 loads, in a local prod build at load 16–40).
@@ -237,7 +237,7 @@ export function dropNamedPublicDocuments(
  *  read-your-own-writes (the smoke hub champion check reads a single time; a
  *  realtime push triggers one refresh). Every spectator
  *  entry a score changes carries the division tag: `pub-div-v5`,
- *  `pub-fixture-v10` and `pub-hub-v5` carry their own division's, and the
+ *  `pub-fixture-v11` and `pub-hub-v6` carry their own division's, and the
  *  player card's `pub-player-v17` carries every division of its competition,
  *  because its match lines can come from any of them (final review I1). An
  *  expired tag beats a stale one on an entry carrying both. The competition

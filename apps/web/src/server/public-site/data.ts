@@ -31,7 +31,9 @@ import type { MessageKey } from "@/lib/messages";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import type { z } from "zod";
 import type { StageKind } from "@/server/api-v1/schemas";
-import { anyOptedOut, isPersonNameMasked, resolvePersonDisplayName } from "@/lib/name-display";
+import { anyOptedOut, isEntrantNameMasked, isPersonNameMasked, maskDisplayName, resolvePersonDisplayName } from "@/lib/name-display";
+// R37: the masking DECISION an entrant's name was made by, exported beside `maskPublicEntrantNames` for the relay door.
+export { isEntrantNameMasked };
 import { replayParts, type PublicReplayPart } from "@/server/youtube/parts";
 import { cachedIfFound } from "./cache-found";
 import { loadMatchCentre } from "./match-centre-load";
@@ -928,15 +930,11 @@ export async function maskPublicEntrantNames<
       ...e,
       ...(remaskedMembers ? { members: remaskedMembers } : {}),
       opted_out: optedOut,
-      display_name:
-        e.kind === "team"
-          ? e.display_name
-          : resolvePersonDisplayName(
-              e.display_name,
-              optedOut ? { public_name: false } : null,
-              setting,
-              youth,
-            ),
+      // The decision is `isEntrantNameMasked` (R37: the overlay's `masked` flag reads the SAME predicate, never the
+      // string); the masked form is `resolvePersonDisplayName`'s own (`first_initial`).
+      display_name: isEntrantNameMasked({ kind: e.kind, optedOut }, setting, youth)
+        ? maskDisplayName(e.display_name, "first_initial")
+        : e.display_name,
     };
   });
 }
@@ -1437,7 +1435,11 @@ export async function getPublicFixture(
     // v10 (YouTube Connect, made-for-kids follow-up 2026-10-29): each part gained `madeForKids`. A `-v9` entry's parts have none, and the
     // page reads it to decide link-versus-player: a part without it is shown as a link (the rule fails closed), so a stale entry would
     // show a not-for-kids replay as a link for a revalidate window. Bumping the key makes the first read after deploy a fresh one.
-    ["pub-fixture-v10", fixtureId],
+    //
+    // v11 (per-sport overlay groups 1-2 G2, 2026-12-02): every `Side` of `matchCentre.header.sides` gained `masked` (R37, REQUIRED).
+    // The public overlay door reads it, so a `-v10` entry — which has none — would read as "unmasked" for a revalidate window and
+    // re-initial a masked "Arun K." to "A. K." on every card.
+    ["pub-fixture-v11", fixtureId],
     { tags: [divisionTag(division.id)], revalidate: REVALIDATE_FAST },
   );
   if (!detail) return null;

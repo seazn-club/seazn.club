@@ -1,5 +1,5 @@
 // W5 follow-ups B5 (perf-measure-report P3/P4, "Cross-cutting: the Next data cache is silently disabled at the cap"): the
-// public division doc (`pub-div-v5`) and the hub doc (`pub-hub-v5`) went to `unstable_cache` as raw objects. At the caps
+// public division doc (`pub-div-v5`) and the hub doc (`pub-hub-v6`) went to `unstable_cache` as raw objects. At the caps
 // their JSON is 2.5-6 MB, over Next's 2 MB item limit, so Next logged a refusal and stored nothing: every ISR regeneration
 // rebuilt both from Postgres. Both are now stored compressed (`cache-entry.ts`).
 //
@@ -63,7 +63,7 @@ describe.skipIf(!HAS_DB)("B5 both public docs go to the data cache compressed, u
     const s = await seedLoadersScene();
     const miss = await getPublicCompetitionHub(s.orgSlug, s.compSlug);
     expect(miss?.matches.length, "premise: the hub carries matches").toBeGreaterThan(0);
-    const entry = stored("pub-hub-v5");
+    const entry = stored("pub-hub-v6");
     expect(Object.keys(JSON.parse(entry.json))).toEqual(["gz"]);
     const hit = await getPublicCompetitionHub(s.orgSlug, s.compSlug);
     expect(JSON.parse(JSON.stringify(hit))).toEqual(JSON.parse(JSON.stringify(miss)));

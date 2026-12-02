@@ -22,7 +22,7 @@ export const person = (personId: string, name: string): PersonT => ({
   name,
   masked: false,
 });
-export const side = (entrantId: string, name: string, short: string): SideT => ({
+export const side = (entrantId: string, name: string, short: string): SideT => ({ masked: false,
   entrantId,
   name,
   short,

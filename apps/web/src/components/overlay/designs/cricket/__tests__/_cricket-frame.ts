@@ -110,7 +110,7 @@ export function cricketFrame(l: CricketLedger, opts: CricketFrameOpts = {}): Ove
   const bundle = nameCricketBundle(ids, personOf);
   const folded = foldFrom("fx-t6a", { ...inputs, envelopes, stageKind: null } as never);
   const recent = buildOverlayRecent({ active, sides: [sides[0].id, sides[1].id], personOf, derived: replay.bySeq, rootOf });
-  const live = projectOverlayLiveData({
+  const live = projectOverlayLiveData({ sportKey: "cricket",
     row: {
       status: opts.row?.status ?? "in_play",
       summary: folded.summary as never,

@@ -317,7 +317,7 @@ describe("T5b — `serve` is on the wire only", () => {
     const lineups = { home: lineupFromCatalog(m.positions, "E-home"), away: lineupFromCatalog(m.positions, "E-away") };
     const envelopes = stream.map(([type, payload], i) => makeEnvelope(i + 1, { type, payload } as never));
     const folded = foldFrom("fx-t5b", { sportKey: key, module: m, cfg, lineups, envelopes, stageKind: null });
-    const live = projectOverlayLiveData({
+    const live = projectOverlayLiveData({ sportKey: key,
       row: { status: "in_play", summary: folded.summary as OverlayLiveData["summary"], outcome: null, last_seq: envelopes.length },
       folded,
       venueTz: "UTC",

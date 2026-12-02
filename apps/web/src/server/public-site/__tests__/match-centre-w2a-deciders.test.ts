@@ -25,8 +25,8 @@ const lineups = defaultLineupPair(boardgame.positions);
 const HOME = lineups.home.entrantId;
 const AWAY = lineups.away.entrantId;
 const SIDES: [SideT, SideT] = [
-  { entrantId: HOME, name: "Anand Viswanathan", short: "ANA", colour: null, badgeUrl: null },
-  { entrantId: AWAY, name: "Bela Nakamura", short: "BEL", colour: null, badgeUrl: null },
+  { masked: false, entrantId: HOME, name: "Anand Viswanathan", short: "ANA", colour: null, badgeUrl: null },
+  { masked: false, entrantId: AWAY, name: "Bela Nakamura", short: "BEL", colour: null, badgeUrl: null },
 ];
 const cfg = boardgame.configSchema.parse({ tiebreak: true });
 const DRAWN = [

@@ -33,8 +33,8 @@ const liveHeader: MatchCentreHeaderT = {
   live: true,
   status: "in_play",
   sides: [
-    { entrantId: "home", name: "Riverside", short: "RVS", colour: null, badgeUrl: null },
-    { entrantId: "away", name: "Oakdale", short: "OAK", colour: null, badgeUrl: null },
+    { masked: false, entrantId: "home", name: "Riverside", short: "RVS", colour: null, badgeUrl: null },
+    { masked: false, entrantId: "away", name: "Oakdale", short: "OAK", colour: null, badgeUrl: null },
   ],
   scoreLines: ["56/6", "—"],
   subLines: ["(8.0 ov)", null],
@@ -442,8 +442,8 @@ describe("CourtCard — the crest tile and the side's own colour", () => {
   const coloured: MatchCentreHeaderT = {
     ...liveHeader,
     sides: [
-      { entrantId: "home", name: "Southend Blue Blazers", short: "SBB", colour: "#2563eb", badgeUrl: null },
-      { entrantId: "away", name: "Southend Queens", short: "SQ", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "home", name: "Southend Blue Blazers", short: "SBB", colour: "#2563eb", badgeUrl: null },
+      { masked: false, entrantId: "away", name: "Southend Queens", short: "SQ", colour: null, badgeUrl: null },
     ],
   };
 
@@ -485,8 +485,8 @@ describe("CourtCard — a long entrant name ellipses instead of pushing the scor
   const longHeader: MatchCentreHeaderT = {
     ...liveHeader,
     sides: [
-      { entrantId: "home", name: "Riverside Wanderers Athletic Club", short: "", colour: null, badgeUrl: null },
-      { entrantId: "away", name: "Oakdale Community Sports Association", short: "", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "home", name: "Riverside Wanderers Athletic Club", short: "", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "away", name: "Oakdale Community Sports Association", short: "", colour: null, badgeUrl: null },
     ],
   };
 

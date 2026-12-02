@@ -52,11 +52,19 @@ export interface OverlaySideInput {
   /** W3 T15 review I4: how the side's entrant left, when she has — a withdrawal cascade's walkover over a DISQUALIFIED
    *  entrant is worded on air as a plain walkover, never "withdrew". Absent while she is in the field. */
   departed?: "withdrawn" | "disqualified";
+  /** R37 (groups 1-2 G2): the masking DECISION behind `name` — `isEntrantNameMasked`, set by BOTH page doors from the
+   *  division's own policy (`server/overlay/page-facts.ts`), never inferred from the name's shape: a card initials a person
+   *  ("R. Okafor") but never re-initials a masked "Arun K." (a one-word name masks to itself; a stored "Arun K." in a
+   *  `full` division is not masked). A team is `false`. Absent only where no policy applies — the staff gallery and the
+   *  organiser console's preview, which name no real person. */
+  masked?: boolean;
 }
 
 export interface OverlaySide {
   short: string;
   name: string;
+  /** R37: the entrant's masking decision, carried from `OverlaySideInput.masked`; absent when the producer carried none. */
+  masked?: boolean;
   /** `_THEMES.md` §1's one size step, longest first — see `nameLadder`. The
    *  bar renders the first rung that FITS; every other theme reads `name` or
    *  `short` and ignores this. */
@@ -658,6 +666,7 @@ export function overlayModel(input: OverlayModelInput): OverlayModel {
       led: led !== null && led === input_.id,
       serving: serving !== null && (row === 0 ? "home" : "away") === serving,
       ...(colour ? { colour } : {}),
+      ...(input_.masked === undefined ? {} : { masked: input_.masked }),
     };
   }) as [OverlaySide, OverlaySide];
 

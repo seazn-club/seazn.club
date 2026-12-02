@@ -18,8 +18,8 @@ const dict = en as Dict;
 const sidesOf = (summary: unknown): [SideT, SideT] => {
   const [h, a] = (summary as { perSide: { entrantId: string }[] }).perSide;
   return [
-    { entrantId: h!.entrantId, name: "Riverside", short: "RVS", colour: null, badgeUrl: null },
-    { entrantId: a!.entrantId, name: "Oakdale", short: "OAK", colour: null, badgeUrl: null },
+    { masked: false, entrantId: h!.entrantId, name: "Riverside", short: "RVS", colour: null, badgeUrl: null },
+    { masked: false, entrantId: a!.entrantId, name: "Oakdale", short: "OAK", colour: null, badgeUrl: null },
   ];
 };
 

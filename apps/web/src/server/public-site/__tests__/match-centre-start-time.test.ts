@@ -48,8 +48,8 @@ const F = (over: Partial<PublicFixture> = {}): PublicFixture => ({
 });
 
 const SIDES: [SideT, SideT] = [
-  { entrantId: "home", name: "Home Blazers", short: "HOM", colour: null, badgeUrl: null },
-  { entrantId: "away", name: "Southend Queens", short: "SEQ", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "home", name: "Home Blazers", short: "HOM", colour: null, badgeUrl: null },
+  { masked: false, entrantId: "away", name: "Southend Queens", short: "SEQ", colour: null, badgeUrl: null },
 ];
 
 const lineups: Record<string, PublicPerson[]> = { home: [], away: [] };

@@ -43,6 +43,7 @@ const side = (over: Partial<SideT> = {}): SideT => ({
   short: "SBB",
   colour: null,
   badgeUrl: null,
+  masked: false,
   ...over,
 });
 

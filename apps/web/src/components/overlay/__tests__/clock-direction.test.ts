@@ -50,7 +50,7 @@ function iceHockeyClock(elapsed: number, running: boolean): Clock {
     ["core.start", {}],
     ["icehockey.clock", { at: { period: "P1", elapsed }, running }],
   ]);
-  const out = projectOverlayLiveData({ row: { status: "in_play", summary: null, outcome: null, last_seq: 2 }, folded: f, venueTz: "UTC" });
+  const out = projectOverlayLiveData({ sportKey: null, row: { status: "in_play", summary: null, outcome: null, last_seq: 2 }, folded: f, venueTz: "UTC" });
   if (out.clock === undefined) throw new Error("premise: the ice hockey ledger projects a clock");
   return out.clock;
 }

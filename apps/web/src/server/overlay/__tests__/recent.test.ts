@@ -422,14 +422,20 @@ describe("diffClosedSets", () => {
 });
 
 describe("replayDerived", () => {
-  it("a sport with no sets derives nothing at all — `derived` is ABSENT, never an empty object", () => {
+  it("a sport with no sets derives only what the event produced — `derived` is ABSENT, never an empty object", () => {
     const { events, replay } = derivedOf("football", [
       ["core.start", {}],
       ["football.goal", { by: "H" }],
+      ["football.card", { by: "A", color: "yellow" }],
     ]);
     expect(replay.complete).toBe(true);
-    expect(events.at(-1)!.derived).toBeUndefined();
-    expect("derived" in events.at(-1)!).toBe(false);
+    const goal = events.find((e) => e.type === "football.goal")!;
+    const card = events.find((e) => e.type === "football.card")!;
+    // G2: the goal opened the engine's `after_goal` break, so it carries that and NOTHING else (no set, no batter, no
+    // point state); a card opens none and carries no `derived` at all.
+    expect(Object.keys(goal.derived ?? {}), "premise: the goal's break is the only derived fact").toEqual(["breaksOpened"]);
+    expect(card.derived).toBeUndefined();
+    expect("derived" in card).toBe(false);
   });
 
   it("badminton: the point that closes a game annotates setWon on THAT event", () => {

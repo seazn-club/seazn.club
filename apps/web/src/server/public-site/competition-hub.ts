@@ -37,7 +37,7 @@ import type { MessageKey } from "@/lib/messages";
 import { disambiguatedShorts, matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
-import { playerLinkId, resolvePersonDisplayName } from "@/lib/name-display";
+import { isEntrantNameMasked, playerLinkId, resolvePersonDisplayName } from "@/lib/name-display";
 import { renderProse } from "@/lib/prose";
 import { formatPublicInstant } from "@/lib/public-date-locale";
 import { publicRoundNamer } from "./feeder-slot-label";
@@ -271,6 +271,9 @@ export interface HubSideCtx {
   /** entrant id → `entrants.kind`; `team` abbreviates differently from a
    *  person (`disambiguatedShorts`). */
   kinds: Record<string, string>;
+  /** entrant id → the masking DECISION behind its name (R37, `Side.masked`): `isEntrantNameMasked` over the division's own
+   *  policy, set where the names were masked, never read off the string. */
+  masked: Record<string, boolean>;
   badges: Record<string, string | null>;
   colours: Record<string, string | null>;
   /** `{key,params}` → the org-locale slot sentence for an unfilled side.
@@ -318,6 +321,7 @@ export function hubSides(
         short: "",
         colour: null,
         badgeUrl: null,
+        masked: false,
         isPerson: false,
         seated: false,
       };
@@ -331,6 +335,8 @@ export function hubSides(
       short: "",
       colour: ctx.colours[entrantId] ?? null,
       badgeUrl: ctx.badges[entrantId] ?? null,
+      // An entrant the division read no longer returns ("?") is a placeholder: never masked.
+      masked: ctx.masked[entrantId] ?? false,
       isPerson: (ctx.kinds[entrantId] ?? "team") !== "team",
       seated: ctx.names[entrantId] !== undefined,
     };
@@ -344,6 +350,7 @@ export function hubSides(
     short,
     colour: pre_.colour,
     badgeUrl: pre_.badgeUrl,
+    masked: pre_.masked,
   });
   return [side(home, homeShort), side(away, awayShort)];
 }
@@ -831,6 +838,7 @@ export async function loadCompetitionHub(
     const names: Record<string, string> = {};
     const statuses: Record<string, string> = Object.fromEntries(entrants.map((e) => [e.id, e.status]));
     const kinds: Record<string, string> = {};
+    const maskedBy: Record<string, boolean> = {};
     const badges: Record<string, string | null> = {};
     const colours: Record<string, string | null> = {};
     for (const e of entrants) {
@@ -838,6 +846,8 @@ export async function loadCompetitionHub(
       // (RS008) — never re-masked here, and never read from a second query.
       names[e.id] = e.display_name;
       kinds[e.id] = e.kind;
+      // R37: the decision `maskPublicEntrantNames` made, from its own `opted_out` and the division's policy (R37).
+      maskedBy[e.id] = isEntrantNameMasked({ kind: e.kind, optedOut: e.opted_out === true }, d.player_name_display, d.youth ?? false);
       badges[e.id] = resolveEntrantBadge({
         badge_url: e.badge_url,
         team_logo_path: e.team_display?.logo_path ?? null,
@@ -913,6 +923,7 @@ export async function loadCompetitionHub(
       const sides = hubSides(f, {
         names,
         kinds,
+        masked: maskedBy,
         badges,
         colours,
         slot: (label, seat) => namer.seat(f.id, seat, label),
@@ -1363,7 +1374,8 @@ export async function getPublicCompetitionHub(
   // qualification status (`qualification` on a table, `qual` on its rows,
   // 2026-09-22); v5 since per-stage format lines (`stageFormatLines` on a
   // division, 2026-09-24 — optional, so the Redis layer below needs no bump:
-  // an older hit parses and reads as "no stage overrides" until its TTL).
+  // an older hit parses and reads as "no stage overrides" until its TTL); v6 since every `Side` of a match card's header
+  // gained `masked` (per-sport overlay groups 1-2 G2, 2026-12-02 — REQUIRED, so an older entry has none).
   // The page renders this cached document WITHOUT re-parsing it
   // (unlike `usecases/public.ts`, whose Redis hit goes back through
   // `CompetitionHubDoc.safeParse` — so that key, `pub:v1:hub:{id}`, needs no
@@ -1378,8 +1390,8 @@ export async function getPublicCompetitionHub(
   // was never stored. The entry inflates to the parsed JSON of the document, what a HIT always handed back.
   const entry = await cachedIfFound(async () => {
     const doc = await loadCompetitionHub(orgSlug, compSlug);
-    return doc === null ? null : compressEntry(doc, "pub-hub-v5");
-  }, ["pub-hub-v5", shell.competition.id], {
+    return doc === null ? null : compressEntry(doc, "pub-hub-v6");
+  }, ["pub-hub-v6", shell.competition.id], {
     tags: [
       orgTag(orgSlug),
       competitionTag(shell.competition.id),

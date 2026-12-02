@@ -32,8 +32,8 @@ function baseHeader(status: MatchCentreDocT["header"]["status"] = "in_play") {
     live: status === "in_play",
     status,
     sides: [
-      { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
-      { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+      { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null, masked: false },
+      { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null, masked: false },
     ] as [MatchCentreDocT["header"]["sides"][0], MatchCentreDocT["header"]["sides"][1]],
     scoreLines: ["156/6", "—"] as [string | null, string | null],
     subLines: [null, null] as [string | null, string | null],
@@ -85,7 +85,7 @@ const cricketDoc: MatchCentreDocT = {
     innings: [
       {
         number: 1,
-        side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
         isSuperOver: false,
         total: { runs: 120, wickets: 4, overs: "18.2", runRate: "6.54" },
         extrasLine: null,
@@ -116,7 +116,7 @@ const cricketDoc: MatchCentreDocT = {
         // with or without the guard, since 0/120 is already 0 — this is the
         // one shape that tells the two apart: 0/0 is `NaN` without it).
         number: 2,
-        side: { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
         isSuperOver: false,
         total: { runs: 0, wickets: 0, overs: "0.0", runRate: null },
         extrasLine: null,
@@ -186,7 +186,7 @@ const cricketDoc: MatchCentreDocT = {
       {
         role: "batter",
         person: strikerMasked,
-        side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
         line: "82 (54)",
         detail: "6 fours, 3 sixes",
         innings: 1,
@@ -194,7 +194,7 @@ const cricketDoc: MatchCentreDocT = {
       {
         role: "bowler",
         person: bowlerPerson,
-        side: { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
         line: "3/24",
         detail: "4 overs",
         innings: 1,
@@ -232,7 +232,7 @@ const groupedPerformersDoc: MatchCentreDocT = {
     innings: [
       {
         number: 1,
-        side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
         isSuperOver: false,
         total: { runs: 120, wickets: 4, overs: "18.2", runRate: "6.54" },
         extrasLine: null,
@@ -267,7 +267,7 @@ const groupedPerformersDoc: MatchCentreDocT = {
       },
       {
         number: 2,
-        side: { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
         isSuperOver: false,
         total: { runs: 90, wickets: 5, overs: "17.0", runRate: "5.29" },
         extrasLine: null,
@@ -305,7 +305,7 @@ const groupedPerformersDoc: MatchCentreDocT = {
       {
         role: "batter",
         person: strikerMasked,
-        side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
         line: "82 (54)",
         detail: "6 fours, 3 sixes",
         innings: 1,
@@ -313,7 +313,7 @@ const groupedPerformersDoc: MatchCentreDocT = {
       {
         role: "bowler",
         person: bowlerPerson,
-        side: { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
         line: "3/24",
         detail: "4 overs",
         innings: 1,
@@ -321,7 +321,7 @@ const groupedPerformersDoc: MatchCentreDocT = {
       {
         role: "batter",
         person: nonStriker,
-        side: { entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "away", name: "Away XI", short: "AWY", colour: null, badgeUrl: null },
         line: "40 (30)",
         detail: "2 fours",
         innings: 2,
@@ -329,7 +329,7 @@ const groupedPerformersDoc: MatchCentreDocT = {
       {
         role: "bowler",
         person: homeBowler2,
-        side: { entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
+        side: { masked: false, entrantId: "home", name: "Home XI", short: "HOM", colour: null, badgeUrl: null },
         line: "2/18",
         detail: "3.5 overs",
         innings: 2,

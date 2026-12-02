@@ -53,8 +53,8 @@ function centre(s: Scene, over: Partial<MatchCentreInput> = {}) {
   const outcome = outcomeOf(s.m as never, f);
   const [homeName, awayName] = s.names ?? ["Riverside FC", "Harbour United"];
   const sides: [SideT, SideT] = [
-    { entrantId: l.home.entrantId, name: homeName, short: "HOM", colour: null, badgeUrl: null },
-    { entrantId: l.away.entrantId, name: awayName, short: "AWY", colour: null, badgeUrl: null },
+    { masked: false, entrantId: l.home.entrantId, name: homeName, short: "HOM", colour: null, badgeUrl: null },
+    { masked: false, entrantId: l.away.entrantId, name: awayName, short: "AWY", colour: null, badgeUrl: null },
   ];
   const input: MatchCentreInput = {
     fixture: {

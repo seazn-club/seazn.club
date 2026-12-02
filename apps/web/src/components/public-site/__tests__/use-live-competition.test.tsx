@@ -235,8 +235,8 @@ function baseHeader(overrides: Partial<MatchCentreHeaderT> = {}): MatchCentreHea
     live: true,
     status: "in_play",
     sides: [
-      { entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
-      { entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null },
+      { masked: false, entrantId: "e2", name: "Queens", short: "QNS", colour: null, badgeUrl: null },
     ],
     scoreLines: ["1-0", null],
     subLines: [null, null],

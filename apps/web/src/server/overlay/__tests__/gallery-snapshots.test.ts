@@ -131,6 +131,68 @@ describe("gallerySnapshots — every sport, every kind, each showing the state i
   });
 });
 
+describe("gallerySnapshots — the group 1 data a frame carries is the loader's own shape (G2, R18/R59 a)", () => {
+  type Frame = Record<string, unknown>;
+  const snapshots = gallerySnapshots() as unknown as Record<string, Record<string, Frame>>;
+  /** The group 1 keys by sport, as the wire declares them (the types in `live-score-data.ts`): football adds the card tally,
+   *  the two period sports add PIM and the clock stamp, and all three carry the interval, the shoot-out, the scorers and the
+   *  plan. Everything else carries none of them. */
+  const SHARED = ["intermission", "shootout", "scorers", "periodPlan"] as const;
+  const BY_SPORT: Record<string, readonly string[]> = {
+    football: [...SHARED, "footballCards"],
+    hockey: [...SHARED, "penaltyMinutes", "clockAsOf"],
+    icehockey: [...SHARED, "penaltyMinutes", "clockAsOf"],
+  };
+  const ALL_GROUP1 = ["intermission", "shootout", "scorers", "periodPlan", "footballCards", "penaltyMinutes", "clockAsOf"];
+
+  it("a sport carries exactly its own group 1 keys on a live and an ended frame, and the warming frame none (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      const own = BY_SPORT[sport] ?? [];
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        const frame = snapshots[sport]![kind]!;
+        const present = ALL_GROUP1.filter((k) => k in frame).sort();
+        expect(present, `${sport}/${kind}`).toEqual(kind === "warming" ? [] : [...own].sort());
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every sport x kind").toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+    expect(Object.keys(BY_SPORT).length, "premise: the three group 1 sports are overlay sports").toBe(Object.keys(BY_SPORT).filter((k) => OVERLAY_SPORT_KEYS.includes(k)).length);
+  });
+
+  it("every sport answers `decidedSeq` / `decidedType`: null until decided, then the deciding event's own seq and type", () => {
+    let decided = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        const frame = snapshots[sport]![kind]!;
+        if (kind === "ended") {
+          expect(typeof frame.decidedSeq, `${sport}/ended: decided`).toBe("number");
+          expect(frame.decidedSeq as number, `${sport}/ended: a seq inside the ledger`).toBeLessThanOrEqual(frame.lastSeq as number);
+          expect(typeof frame.decidedType, `${sport}/ended`).toBe("string");
+          decided++;
+        } else if (kind === "live") {
+          expect(frame.decidedSeq, `${sport}/live`).toBeNull();
+          expect(frame.decidedType, `${sport}/live`).toBeNull();
+        }
+      }
+    }
+    expect(decided, "anti-vacuity: one ended frame per sport").toBe(OVERLAY_SPORT_KEYS.length);
+  });
+
+  it("the scorers a frame carries are named and carry no person id (R38, R59 a); the football frame names its scorer", () => {
+    const scorers = (snapshots.football!.ended!.scorers ?? []) as { side: string; person: Record<string, unknown>; minute?: string }[];
+    expect(scorers.length, "premise: the football sample scores").toBeGreaterThan(0);
+    for (const sport of Object.keys(BY_SPORT)) {
+      for (const kind of ["live", "ended"] as const) {
+        for (const row of (snapshots[sport]![kind]!.scorers ?? []) as typeof scorers) {
+          expect(Object.keys(row).sort(), `${sport}/${kind}`).toEqual(expect.arrayContaining(["person", "side"]));
+          expect(Object.keys(row.person).sort(), `${sport}/${kind}: a name and its masked flag, never an id`).toEqual(["masked", "name"]);
+        }
+      }
+    }
+  });
+});
+
 describe("gallerySnapshots — a sport with a clock shows one on its live sample (owner 2026-11-18)", () => {
   // The on-air clock is anchored on the sport's own clock event and on nothing else (`project.ts` `clockOf`), so a
   // sample stream without one drew hockey and ice hockey with no clock at all on the staff gallery.

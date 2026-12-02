@@ -53,7 +53,7 @@ describe.skipIf(!HAS_DB)("an unstarted override write drops the match's public d
     await settle();
     expect(cacheDel).toHaveBeenCalledTimes(1);
     expect(cacheDel.mock.calls.flat()).toEqual(
-      expect.arrayContaining([`pub:v1:fixture:v3:${id}`, `pub:v1:div:${b.divisionId}:schedule`]),
+      expect.arrayContaining([`pub:v1:fixture:v4:${id}`, `pub:v1:div:${b.divisionId}:schedule`]),
     );
     expect(fireScoreRevalidate).toHaveBeenCalledWith(b.divisionId, b.competitionId);
   });
@@ -67,7 +67,7 @@ describe.skipIf(!HAS_DB)("an unstarted override write drops the match's public d
     await writeFixtureRulesOverride(b.auth, [x, y], { bestOf: 1 });
     await settle();
     expect(cacheDel).toHaveBeenCalledTimes(1);
-    expect(cacheDel.mock.calls.flat()).toEqual(expect.arrayContaining([`pub:v1:fixture:v3:${x}`, `pub:v1:fixture:v3:${y}`]));
+    expect(cacheDel.mock.calls.flat()).toEqual(expect.arrayContaining([`pub:v1:fixture:v4:${x}`, `pub:v1:fixture:v4:${y}`]));
   });
 
   it("empty: no fixture ids writes nothing and drops nothing", async () => {

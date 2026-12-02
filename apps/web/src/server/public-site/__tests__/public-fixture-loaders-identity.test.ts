@@ -73,7 +73,7 @@ import { HttpError } from "@/lib/errors";
 import { getDictionary, t, toLocale } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/messages";
 import { msgFor } from "@/lib/messages-i18n";
-import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
+import { anyOptedOut, isPersonNameMasked, resolvePersonDisplayName } from "@/lib/name-display";
 import { disambiguatedShorts, isoDateTime, servingSide } from "@/lib/public-site";
 import { rulesLineText } from "@/lib/rules-line";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -115,7 +115,7 @@ async function maskSideNamesBefore(
   q: Sql,
   entrants: { id: string; kind: string; display_name: string }[],
   division: { youth: boolean; playerNameDisplay: string | null },
-): Promise<Map<string, string>> {
+): Promise<{ names: Map<string, string>; masked: Map<string, boolean> }> {
   const nonTeamIds = entrants.filter((e) => e.kind !== "team").map((e) => e.id);
   const consentRows =
     nonTeamIds.length > 0
@@ -132,9 +132,13 @@ async function maskSideNamesBefore(
     consentsByEntrant.set(r.entrant_id, list);
   }
   const names = new Map<string, string>();
+  // R37 (groups 1-2 G2): a field the real loader gained after this copy was frozen — the side's masking DECISION, read off
+  // the policy's own predicate over the same consent (a team is never masked), mirrored here so the diff stays T4's alone.
+  const masked = new Map<string, boolean>();
   for (const e of entrants) {
     if (e.kind === "team") {
       names.set(e.id, e.display_name);
+      masked.set(e.id, false);
       continue;
     }
     const optedOut = anyOptedOut(consentsByEntrant.get(e.id) ?? []);
@@ -142,8 +146,9 @@ async function maskSideNamesBefore(
       e.id,
       resolvePersonDisplayName(e.display_name, optedOut ? { public_name: false } : null, division.playerNameDisplay, division.youth),
     );
+    masked.set(e.id, isPersonNameMasked(optedOut ? { public_name: false } : null, division.playerNameDisplay, division.youth));
   }
-  return names;
+  return { names, masked };
 }
 
 interface SidePreBefore {
@@ -152,6 +157,8 @@ interface SidePreBefore {
   colour: string | null;
   badgeUrl: string | null;
   isPerson: boolean;
+  /** R37, a field the real loader gained after this copy was frozen: the masking decision for the seat. */
+  masked: boolean;
   /** #987 confirm pass N3 — `ShortSide.seated` is required, so the frozen copy says what the real loader says: a slot
    *  sentence and the "?" of an entrant the read cannot find are placeholders, a found entrant is seated. Without it
    *  every side read as a placeholder here while the real loader widened a colliding seated pair. */
@@ -183,15 +190,16 @@ async function loadSidesBefore(
           select id, kind, status, display_name, badge_url, team_display
           from public_entrants_v where id in ${q(ids)}`
       : [];
-  const maskedNames = rows.length > 0 ? await maskSideNamesBefore(q, rows, division) : new Map<string, string>();
+  const masking = rows.length > 0 ? await maskSideNamesBefore(q, rows, division) : { names: new Map<string, string>(), masked: new Map<string, boolean>() };
+  const maskedNames = masking.names;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const sideOf = (entrantId: string | null, slotLabel: SlotLabel | null, seat: "home" | "away"): SidePreBefore => {
     if (entrantId === null) {
       const name = slot(slotLabel, seat);
-      return { entrantId: "", name, colour: null, badgeUrl: null, isPerson: false, seated: false };
+      return { entrantId: "", name, colour: null, badgeUrl: null, isPerson: false, masked: false, seated: false };
     }
     const row = byId.get(entrantId);
-    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, seated: false };
+    if (!row) return { entrantId, name: "?", colour: null, badgeUrl: null, isPerson: false, masked: false, seated: false };
     const name = maskedNames.get(entrantId) ?? row.display_name;
     const colors = row.team_display?.colors as { home_primary?: string } | null | undefined;
     return {
@@ -200,6 +208,7 @@ async function loadSidesBefore(
       colour: colors?.home_primary ?? null,
       badgeUrl: resolveEntrantBadge({ badge_url: row.badge_url, team_logo_path: row.team_display?.logo_path ?? null }),
       isPerson: row.kind !== "team",
+      masked: masking.masked.get(entrantId) ?? false,
       seated: true,
       ...(row.status === "withdrawn" || row.status === "disqualified" ? { departed: row.status } : {}),
     };
@@ -213,6 +222,7 @@ async function loadSidesBefore(
     short,
     colour: x.colour,
     badgeUrl: x.badgeUrl,
+    masked: x.masked,
     ...(x.departed === undefined ? {} : { departed: x.departed }),
   });
   return {

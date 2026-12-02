@@ -28,6 +28,7 @@ import { nextStatus } from "@/server/engine-db/append-event";
 import { buildOverlayRecent, nameCricketBundle, overlayCricketBundleIds, replayDerived } from "./recent";
 import { wireScoringStarted } from "@/lib/overlay-toss";
 import { projectOverlayLiveData } from "./project";
+import { group1FoldOf, group1WireOf } from "./clock-sport";
 
 /** The two sides every gallery cell shows. The second name is 43 characters: a realistic long club name is what
  *  exposed the `truncate`/`min-w-0` defect (AGENTS.md, the phone composition), so the gallery always carries one. */
@@ -264,6 +265,7 @@ function project(
         row: { status, summary: null, outcome: null, last_seq: null },
         folded: null,
         venueTz: "UTC",
+        sportKey,
       }),
       folded: null,
       derivedStatus: "scheduled",
@@ -273,7 +275,8 @@ function project(
   const folded = foldFrom(FIXTURE_ID, { sportKey, module: sportModule, cfg, lineups, envelopes: events, stageKind });
   const last = events[events.length - 1]!;
   const derivedStatus = nextStatus(last.type, folded.outcome, folded.active, stageKind);
-  const { bySeq, breaks, breaksComplete } = replayDerived({ sportKey, module: sportModule, cfg, lineups, active: folded.active });
+  const replay = replayDerived({ sportKey, module: sportModule, cfg, lineups, active: folded.active });
+  const { bySeq, breaks, breaksComplete } = replay;
   const recent = buildOverlayRecent({ active: folded.active, sides: ["home", "away"], personOf, derived: bySeq });
   // T5's innings break (`load.ts` does the same): proven only by the replay's COMPLETE break list, never a guessed seq.
   const cricket = nameCricketBundle(
@@ -289,6 +292,7 @@ function project(
     },
     folded,
     venueTz: "UTC",
+    sportKey,
     recent,
     cricketLive: cricket.live,
     cricketToss: cricket.toss,
@@ -297,6 +301,9 @@ function project(
     scoringStarted: wireScoringStarted(sportKey, cricket.scoringStarted, folded.active),
     highlights: cricket.highlights,
     cricketInningsBreak: cricket.inningsBreak,
+    // G2: the group 1 facts through the loader's own assembly (`group1FoldOf` + `group1WireOf`), so a gallery frame carries
+    // what a live page would receive — `personOf` here is the gallery's own stand-in for consent.
+    group1: group1WireOf({ fold: group1FoldOf(sportModule, folded), replay, personOf }),
   });
   return { data, folded, derivedStatus };
 }

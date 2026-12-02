@@ -29,8 +29,8 @@ function match(over: Partial<HubMatchT>): HubMatchT {
     header: {
       live: false, status: "other",
       sides: [
-        { entrantId: "h", name: "Westgate Wanderers Badminton Club", short: "WES", colour: null, badgeUrl: null },
-        { entrantId: "a", name: "Ivy", short: "IVY", colour: null, badgeUrl: null },
+        { entrantId: "h", name: "Westgate Wanderers Badminton Club", short: "WES", colour: null, badgeUrl: null, masked: false },
+        { entrantId: "a", name: "Ivy", short: "IVY", colour: null, badgeUrl: null, masked: false },
       ],
       scoreLines: ["21", "15"], subLines: [null, null], battingIndex: null, statusLine: null, rateLine: null, phase: null, strength: null,
       pillNote: null, metaLine: null, updatedAt: "2026-11-18T12:00:00.000Z",

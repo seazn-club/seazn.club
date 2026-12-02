@@ -14,6 +14,8 @@ import type {
   OverlayHighlights,
 } from "@/lib/overlay-cricket";
 import { carromTossOf, tennisTossOf } from "@/lib/overlay-toss";
+import { stripSummaryPersonIds } from "./summary-persons";
+import type { Group1Wire } from "./clock-sport";
 import { latestClockAnchor } from "@/components/v2/scorepad/v3/clock";
 import { clockPeriodsOf, type MatchTimeCfg } from "@/components/v2/scorepad/v3/skins/football-match-time";
 import { matchTimeCfgOf } from "@/components/v2/scorepad/v3/skins/football-match-time-cfg";
@@ -71,7 +73,7 @@ const minutesAt = (holder: unknown, key: string): number | undefined => {
  * `OT`/`OT1..OTk` (period/kernel.ts:631-639). No regulation label either kernel
  * produces (`H1`/`H2`, `Q1..Q4`, `P1..Pn`) begins with those.
  */
-function nominalSecondsOf(state: unknown, phase: string): number | undefined {
+export function nominalSecondsOf(state: unknown, phase: string): number | undefined {
   if (typeof state !== "object" || state === null) return undefined;
   const cfg = (state as { cfg?: unknown }).cfg;
   if (typeof cfg !== "object" || cfg === null) return undefined;
@@ -114,7 +116,7 @@ function periodRank(label: string): number | null {
 }
 
 /** The fields match time reads, copied off the parsed cfg so the wire carries those and nothing else. */
-function matchTimeOf(cfg: unknown): MatchTimeCfg {
+export function matchTimeOf(cfg: unknown): MatchTimeCfg {
   const c = matchTimeCfgOf(cfg);
   return {
     halves: c.halves,
@@ -225,6 +227,11 @@ export function projectOverlayLiveData(input: {
   row: RowSnapshot;
   folded: FoldedFixture | null;
   venueTz: string;
+  /** R38 (groups 1-2 G2, P27): the division's sport, resolved by the LOADER (the projector has no other source: the row
+   *  carries none and the cache entry names no sport). The wire's `summary.detail` goes through the R38 table by it, so
+   *  both doors, every cache read and a fold fallback strip. REQUIRED, so a caller that forgets fails `tsc`; `null` (a
+   *  division the loader could not read) fails closed: the detail is dropped. */
+  sportKey: string | null;
   recent?: readonly RecentEvent[];
   /** W2 Task 3. Passed IN for the same reason `recent` is: naming the people at
    *  the crease needs the line-up, which this projection cannot read. */
@@ -239,11 +246,14 @@ export function projectOverlayLiveData(input: {
   /** Per-sport overlay T5b (R18): who serves (set-based sports), passed IN for the reason `cricketLive` is — its name needs
    *  the line-up. Set on the wire iff non-null. */
   serve?: OverlayLiveData["serve"];
+  /** Groups 1-2 G2 (R18): the group 1 facts, assembled by `group1WireOf` — set on the wire for each key that is present. */
+  group1?: Group1Wire;
 }): OverlayLiveData {
   const { row, folded, venueTz } = input;
   const out: OverlayLiveData = {
     status: row.status,
-    summary: row.summary,
+    // R38: no raw person id on the wire — the engine's `detail` passes through whole otherwise.
+    summary: stripSummaryPersonIds(input.sportKey, row.summary),
     outcome: row.outcome,
     lastSeq: row.last_seq,
     venueTz,
@@ -257,6 +267,7 @@ export function projectOverlayLiveData(input: {
       : {}),
     ...(input.cricketInningsBreak ? { cricketInningsBreak: input.cricketInningsBreak } : {}),
     ...(input.serve ? { serve: input.serve } : {}),
+    ...(input.group1 ?? {}),
   };
   const scheduledAtMs = scheduledAtMsOf(row.scheduled_at);
   if (scheduledAtMs !== undefined) out.scheduledAtMs = scheduledAtMs;
