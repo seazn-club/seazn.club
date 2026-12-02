@@ -1719,3 +1719,173 @@ test("T6b-14 wicket band — the second beat's band wipes in at once under its w
   expect(beat1.firstShown!, "beat 1: the band waits for the stumps' effect").toBeGreaterThanOrEqual(400);
   expect(beat2.fullAt!, "beat 2: the band is whole well before the first beat's").toBeLessThan(beat1.fullAt!);
 });
+
+// =====================================================================================================================
+// T6b-15 — the pre-live Starting soon carousel never paints an EMPTY PLATE (phone tester, stg 2026-12-01 ~22:30Z, host=phone:
+// "a dark, empty rounded bar in the lower left, about a quarter of the frame wide, no text and no monogram", on three logo-less
+// partner sponsors, when the carousel should show each sponsor's initial and name).
+//
+// The carousel's card is the CORE's (`SponsorCardView`, style `banner`) in the banner slot this design declares, restyled by
+// `cricket.css`. The core folds it in from under the slot's left edge (`ovl-sponsor-in`, translateX(-100%) -> 0), so its RIGHT
+// end leads, and the restyled card keeps its initial and name at its LEFT: every instant of that fold before the card's left
+// end arrived painted a dark, rounded bar with nothing on it. A unit test has no layout and no clock, so this row holds the
+// fold-in at each of its instants (`Animation.pause` + `currentTime`) and reads the painted boxes.
+//
+// THE CONTRACT, read off the DOM and never typed: at every instant at which the card's plate paints (its visible share of its
+// own box, times its opacity, reaches PAINTED), the sponsor's initial or its name is at least half inside the slot. The slot is
+// the clip; the fold-in's own length is the animation's (`getComputedTiming().endTime`).
+const PAINTED = 0.05;
+const SHOWN = 0.5;
+const FOLD_SAMPLES = 24;
+const LONG_SPONSOR = "The Harbourside Fish & Chip Company Limited";
+
+/** The core's sponsor slot, card, logo, monogram, text, name and link rules and its fold keyframes, verbatim out of
+ *  `app/globals.css`, with the three root tokens they read — what the harness page lacks. Refuses by name if the file stops
+ *  declaring them, so a refactor cannot leave the row running against an unstyled card. */
+function coreCarouselCss(): string {
+  const css = readFileSync(join(WEB_ROOT, "src/app/globals.css"), "utf8");
+  const from = css.indexOf("\n.ovl-sponsor-slot {");
+  const out = css.indexOf("\n.ovl-sponsor-card--out {");
+  const media = out < 0 ? -1 : css.indexOf("@media (prefers-reduced-motion: reduce) {", out);
+  const end = media < 0 ? -1 : css.indexOf("\n}\n", media);
+  if (from < 0 || out < 0 || media < 0 || end < 0) throw new Error("harness: globals.css no longer declares the core's sponsor slot, card and fold rules in the order this row reads them");
+  const rules = css.slice(from + 1, end + 2);
+  for (const sel of [".ovl-sponsor-slot {", ".ovl-sponsor-card {", ".ovl-sponsor-mono {", ".ovl-sponsor-name {", "@keyframes ovl-sponsor-in", ".ovl-sponsor-card--in {"]) {
+    if (!rules.includes(sel)) throw new Error(`harness: globals.css declares no \`${sel}\` rule — the carousel row would run unstyled`);
+  }
+  const token = (name: string): string => {
+    const m = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{3,8})\\s*;`).exec(css);
+    if (m === null) throw new Error(`harness: globals.css declares no ${name} colour`);
+    return m[1]!;
+  };
+  // `:root { --sport-board: var(--mk-night); --sport-ink: var(--mk-cream); --sport-led: var(--color-lime-400, #9ae600) }`.
+  return `:root { --sport-board: ${token("--mk-night")}; --sport-ink: ${token("--mk-cream")}; --sport-led: #9ae600; }\n${rules}`;
+}
+
+interface FoldSample {
+  /** The animation clock, ms. */
+  at: number;
+  /** The plate's visible share of its own box, times its opacity. */
+  painted: number;
+  /** The larger of the monogram's and the name text's share inside the slot (0 when neither is). */
+  shown: number;
+}
+interface FoldRead {
+  animations: number;
+  samples: FoldSample[];
+  initial: string;
+  name: string;
+  logos: number;
+  endOpacity: number;
+  endShown: number;
+}
+
+/** Hold the carousel card's entry at `FOLD_SAMPLES + 1` instants across its own length and read the painted boxes at each.
+ *  `slideOut` (the CONTROL) cancels the entry and parks the card that share of its width out from under the slot's left edge
+ *  instead. */
+const readFold = (page: Page, slideOut: number | null): Promise<FoldRead> =>
+  page.evaluate(
+    ({ steps, slideOut }) => {
+      const card = document.querySelector<HTMLElement>('[data-testid="ovl-sponsor-card"]')!;
+      const slot = card.closest<HTMLElement>('[data-testid="ovl-sponsor-slot"]')!;
+      const mono = card.querySelector<HTMLElement>(".ovl-sponsor-mono");
+      const name = card.querySelector<HTMLElement>(".ovl-sponsor-name")!;
+      const overlap = (a: DOMRect, b: DOMRect): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+      const share = (r: DOMRect): number => (r.width * r.height === 0 ? 0 : overlap(r, slot.getBoundingClientRect()) / (r.width * r.height));
+      // The name's TEXT, not its (flex-stretched) box: the glyphs are what a viewer reads.
+      const nameText = (): DOMRect => {
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        return range.getBoundingClientRect();
+      };
+      const read = (at: number): FoldSample => {
+        const r = card.getBoundingClientRect();
+        const own = card.offsetWidth * card.offsetHeight;
+        const opacity = Number.parseFloat(getComputedStyle(card).opacity);
+        return {
+          at,
+          painted: own === 0 ? 0 : (overlap(r, slot.getBoundingClientRect()) / own) * opacity,
+          shown: Math.max(mono === null ? 0 : share(mono.getBoundingClientRect()), share(nameText())),
+        };
+      };
+      const anims = card.getAnimations();
+      const samples: FoldSample[] = [];
+      if (slideOut !== null) {
+        for (const a of anims) a.cancel();
+        card.style.transform = `translateX(-${slideOut * 100}%)`;
+        samples.push(read(0));
+      } else if (anims.length === 0) {
+        samples.push(read(0));
+      } else {
+        const end = Math.max(...anims.map((a) => Number(a.effect!.getComputedTiming().endTime)));
+        for (const a of anims) a.pause();
+        for (let i = 0; i <= steps; i++) {
+          const t = (end * i) / steps;
+          for (const a of anims) a.currentTime = t;
+          samples.push(read(t));
+        }
+      }
+      const last = samples.at(-1)!;
+      return {
+        animations: anims.length,
+        samples,
+        initial: mono?.textContent?.trim() ?? "",
+        name: name.textContent?.trim() ?? "",
+        logos: card.querySelectorAll("img").length,
+        endOpacity: Number.parseFloat(getComputedStyle(card).opacity),
+        endShown: last.shown,
+      };
+    },
+    { steps: FOLD_SAMPLES, slideOut },
+  );
+
+/** The instants at which the plate paints with neither the initial nor the name inside the slot: the empty plate. */
+const emptyPlates = (r: FoldRead): FoldSample[] => r.samples.filter((s) => s.painted >= PAINTED && s.shown < SHOWN);
+
+test("T6b-15 the Starting soon carousel's card never paints an empty plate: at every held instant of its fold-in, wherever the plate shows the sponsor's initial or name is inside the slot with it — logo-less partner sponsors, a short name and a 43-character one, motion and reduced motion; the control (the card slid out from under the slot) reads as an empty plate", async ({ page }) => {
+  await openAtT0(page);
+  await page.addStyleTag({ content: coreCarouselCss() });
+  const { SC } = await scenesKit();
+  const carousel = (await sceneRegions()).find((r) => r.name === "carousel");
+  if (carousel === undefined) throw new Error("premise: a scene card region is drawn beside the carousel");
+  const frame = quiet(() => SC.startingFrame(T0 + SCHEDULED_IN_MS, {}));
+  const cardOf = (name: string) => ({ id: `card-${name.length}`, sponsorId: `sponsor-${name.length}`, name, logoUrl: null, tier: "partner" as const, onStream: true });
+  let instants = 0;
+  let paintedInstants = 0;
+  let rows = 0;
+  const bad: string[] = [];
+  for (const reduced of [false, true]) {
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+    for (const name of ["Harbourside Print", LONG_SPONSOR]) {
+      const label = `${name.length}-char name, ${reduced ? "reduced motion" : "motion"}`;
+      await draw(page, frame, "en", { fresh: true, region: carousel.box, carousel: cardOf(name) });
+      const r = await readFold(page, null);
+      rows++;
+      instants += r.samples.length;
+      paintedInstants += r.samples.filter((s) => s.painted >= PAINTED).length;
+      // Premises: the card is the logo-less one (its initial and its name are what stands in), and the entry is what was held.
+      expect(r.logos, `${label}: the sponsor has no logo, so no image`).toBe(0);
+      expect(r.initial, `${label}: the monogram is the name's first letter`).toBe(name.charAt(0).toUpperCase());
+      expect(r.name, `${label}: the card prints the sponsor's name`).toBe(name);
+      if (reduced) expect(r.animations, `${label}: reduced motion draws the card at once`).toBe(0);
+      else expect(r.animations, `${label}: the card has an entry to hold`).toBeGreaterThan(0);
+      bad.push(...emptyPlates(r).map((s) => `${label}: at ${s.at.toFixed(0)} ms the plate paints ${(s.painted * 100).toFixed(0)}% and the initial/name are ${(s.shown * 100).toFixed(0)}% in the slot`));
+      // The settled card: whole, opaque, its content in the slot.
+      expect(r.endOpacity, `${label}: the settled card is opaque`).toBe(1);
+      expect(r.endShown, `${label}: the settled card shows its initial and name`).toBeGreaterThanOrEqual(SHOWN);
+    }
+  }
+  report("T6b-15", `${rows} rows, ${instants} held instants, ${paintedInstants} with the plate painted, ${bad.length} empty plates`);
+  // Anti-vacuity: the rows held a fold-in and saw the plate paint; a row that never painted proves nothing.
+  expect(rows).toBe(4);
+  expect(paintedInstants, "anti-vacuity: the plate painted at some held instants").toBeGreaterThan(rows);
+  expect(bad, "instants at which the plate painted with neither the initial nor the name in the slot").toEqual([]);
+
+  // The control: the same reader on the card slid out from under the slot's left edge — the core's fold-in, caught at the
+  // place the phone tester caught it — must read as an empty plate. A reader that cannot fail proves nothing above.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await draw(page, frame, "en", { fresh: true, region: carousel.box, carousel: cardOf("Harbourside Print") });
+  const slid = await readFold(page, 0.6);
+  report("T6b-15", `control: the card 60% out from under the slot paints ${(slid.samples[0]!.painted * 100).toFixed(0)}% with the initial/name ${(slid.samples[0]!.shown * 100).toFixed(0)}% in the slot`);
+  expect(emptyPlates(slid), "control: a card slid out from under the slot's left edge is an empty plate to this reader").toHaveLength(1);
+});

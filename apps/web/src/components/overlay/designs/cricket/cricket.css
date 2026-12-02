@@ -1530,6 +1530,22 @@
   overflow-wrap: normal;
   text-overflow: ellipsis;
 }
+/* THE ENTRY. The core's fold-in (`ovl-sponsor-in`, globals.css) slides the card in from under the slot's left edge, so its
+   RIGHT end leads. This card fills the 1008 px slot with its plate and name at the LEFT, so every instant of that slide
+   before the plate's own left end arrives paints a dark, rounded bar with nothing on it — the "empty plate" a viewer saw
+   at about a quarter of the frame's width on the phone's Starting soon, whenever the page held a frame mid-fold (a slow
+   or paused WebView) and for the 250 ms of every showing on a fast one. The design's own cards enter as one piece
+   (`cx-card-in`, the break cards' entry above): the plate, the initial and the name rise and fade together, so no
+   instant paints the shell without them. The slot still clips. Reduced motion draws the card at once, as the core's
+   own `animation: none` does; this rule outranks that one, so it is repeated here. */
+.cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in {
+  animation: cx-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in {
+    animation: none;
+  }
+}
 
 /* Reduced motion (`frame.reducedMotion`, spec §6.3 "freezes to the hold state"): the same DOM, every animation drawn at
    its END — each keyframe's 100% is the hold (the banner run in, the word landed, the stumps knocked and the bails off,
