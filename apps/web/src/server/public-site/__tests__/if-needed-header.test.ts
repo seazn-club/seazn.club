@@ -16,8 +16,8 @@ import type { PublicFixture } from "../data";
 import { MatchCentreHeader, type SideT } from "../match-centre-schema";
 
 const SIDES: [SideT, SideT] = [
-  { entrantId: "", name: "Winner of Grand final", short: "", colour: null, badgeUrl: null },
-  { entrantId: "", name: "Loser of Grand final", short: "", colour: null, badgeUrl: null },
+  { entrantId: "", name: "Winner of Grand final", short: "", colour: null, badgeUrl: null, masked: false },
+  { entrantId: "", name: "Loser of Grand final", short: "", colour: null, badgeUrl: null, masked: false },
 ];
 const NOW = "2026-11-10T12:00:00.000Z";
 
