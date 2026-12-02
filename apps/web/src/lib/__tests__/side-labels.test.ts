@@ -148,6 +148,38 @@ describe("R51 labels — the name itself when it is at most BOX_NAME_MAX_CHARS c
     checked += 4;
   });
 
+  it("the surname is the last word that HAS LETTERS — an emoji token is never the label (R51 review M3)", () => {
+    const emoji = "😀".repeat(BOX_NAME_MAX_CHARS);
+    // A trailing emoji is skipped; the label is the last LETTERED word.
+    expect(disambiguatedShorts(person("John 😀"), person("Bela Rao"))).toEqual(["JOHN", "RAO"]);
+    // A run of BOX_NAME_MAX_CHARS emoji after a one-letter name must not air as eight emoji (it fits the bound, so only the
+    // letters guard keeps it off the screen).
+    expect(Array.from(emoji).length, "premise: the emoji run alone would fit the label bound").toBeLessThanOrEqual(BOX_NAME_MAX_CHARS);
+    expect(disambiguatedShorts(person(`A ${emoji}`), person("Bela Rao"))).toEqual(["A", "RAO"]);
+    // A word that carries letters AND an emoji is a lettered word, kept as typed (upper-cased).
+    expect(disambiguatedShorts(person("Kim Lee😀"), person("Bela Rao"))).toEqual(["LEE😀", "RAO"]);
+    // The rule is the unmasked individual's: a team's or a masked person's label is the whole name, as drawn.
+    expect(disambiguatedShorts(team("Hawks 😀"), team("Zed"))).toEqual(["HAWKS 😀", "ZED"]);
+    for (const label of ["JOHN", "A", "LEE😀"]) expect(/\p{L}/u.test(label), `${label} carries a letter`).toBe(true);
+    checked += 6;
+  });
+
+  it("a masked person's code is clamped by CODE POINT: an astral first name never splits a glyph (R51 review M4)", () => {
+    const first = "𠮷".repeat(BADGE_MAX_CHARS + 1);
+    const [a, b] = disambiguatedCodes(maskedPerson(`${first} K.`), maskedPerson("Bela R."));
+    expect(a, "three glyphs, whole").toBe("𠮷".repeat(3));
+    expect(b).toBe("BEL");
+    for (const code of [a, b]) {
+      expect(hasUnpairedSurrogate(code), `${code} carries no lone surrogate`).toBe(false);
+      expect(Array.from(code).length).toBeLessThanOrEqual(BADGE_MAX_CHARS);
+    }
+    // And through the widening: two astral first names that share their first three glyphs reach the fourth.
+    const [c, d] = disambiguatedCodes(maskedPerson(`${"𠮷".repeat(3)}𠮟 K.`), maskedPerson(`${"𠮷".repeat(3)}𠮹 K.`));
+    expect(distinct("astral widen", [c, d])).toEqual([`${"𠮷".repeat(3)}𠮟`, `${"𠮷".repeat(3)}𠮹`]);
+    for (const code of [c, d]) expect(hasUnpairedSurrogate(code)).toBe(false);
+    checked += 3;
+  });
+
   it("a MASKED individual shows the masked name whole ('ARUN K.'), and the code from the FIRST name when it is longer ('Alexandra K.' -> ALE, never K)", () => {
     expect(disambiguatedShorts(maskedPerson("Arun K."), person("Bela Rao"))).toEqual(["ARUN K.", "RAO"]);
     expect(disambiguatedShorts(maskedPerson("Alexandra K."), person("Bela Rao"))).toEqual(["ALE", "RAO"]);

@@ -305,6 +305,7 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
     const over = "r".repeat(BOX_NAME_MAX_CHARS + 1);
     const shorts = ["r", "ro", "rovers", under, at, over, "harrow borough fc", "𠮷".repeat(BOX_NAME_MAX_CHARS + 2), "ÆØÅÆØÅÆØÅÆ"];
     let checked = 0;
+    const aired = new Map<string, string>();
     for (const short of shorts) {
       const want = Array.from(short.toUpperCase()).slice(0, BOX_NAME_MAX_CHARS).join("");
       for (const winner of ["H", "A"] as const) {
@@ -319,13 +320,20 @@ describe("overlayModel — side codes are the public site's pair (owner ruling 2
           decidedTemplates: TEMPLATES,
         });
         expect(model.sides[0].short, `${at}: the bug's and the tiles' code`).toBe(want);
+        aired.set(short, model.sides[0].short);
         expect(model.sides[0].ladder.at(-1), `${at}: the bar's last rung is that code`).toBe(want);
         expect(model.resultShort, `${at}: the short Result rung names the winner by that code`).toBe(`WIN ${winner === "H" ? want : "RIV"} REG`);
         checked++;
       }
     }
     expect(checked, "anti-vacuity: every short × both winners").toBe(shorts.length * 2);
-    expect(at.toUpperCase(), "the label AT the bound airs whole").toBe(at.toUpperCase().slice(0, BOX_NAME_MAX_CHARS));
+    // The boundary, asserted on what the MODEL aired (the loop's `aired`), against the producer's own string: a label UNDER or AT
+    // the bound is the input itself, whole; one past it is cut to exactly the bound. (The cut is read off the input here, never
+    // off the expectation the loop above computed from the same slice.)
+    expect(aired.get(under), "the label UNDER the bound airs whole").toBe(under.toUpperCase());
+    expect(aired.get(at), "the label AT the bound airs whole").toBe(at.toUpperCase());
+    expect(aired.get(over), "one past the bound is cut").not.toBe(over.toUpperCase());
+    expect(Array.from(aired.get(over)!).length, "and is cut to exactly the bound").toBe(BOX_NAME_MAX_CHARS);
     expect(BOX_NAME_MAX_CHARS, "premise: the ceiling the cut reads is the label's, not the ladder's").toBeGreaterThan(BADGE_MAX_CHARS);
   });
 

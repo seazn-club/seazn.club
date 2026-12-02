@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { builtinModules } from "@seazn/engine/sports";
 import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
-import { BOX_NAME_MAX_CHARS } from "../src/lib/public-site";
+import { BOX_NAME_MAX_CHARS, teamShortOf } from "../src/lib/public-site";
 import { CODE_TEXT_FLOOR_PX } from "../src/components/overlay/name-ladder";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
 import { GALLERY_CARD_SAMPLES, GALLERY_SPONSOR_FACE_SPORTS, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
@@ -505,6 +505,20 @@ const WIDE_CODE_PAIRS = [
   { name: `Æ${"æ".repeat(BOX_NAME_MAX_CHARS - 1)}`, away: `Ø${"ø".repeat(BOX_NAME_MAX_CHARS - 1)}`, codes: ["Æ".repeat(BOX_NAME_MAX_CHARS), "Ø".repeat(BOX_NAME_MAX_CHARS)] },
 ] as const;
 const FIT_FRAMES = ["", "844", "390"] as const;
+
+/**
+ * Check 4d's collision pairs (R51, G2b): the three ways two sides can meet on the page. The verdicts are name-agnostic (never one
+ * string for both sides, ONE per side everywhere, every short Result rung names the credited side), so each pair is its own test.
+ * `kind` is checked as a premise, off the real rules, before anything is read.
+ *  - labels: both names fit `BOX_NAME_MAX_CHARS` and differ, so they air whole (HARLOW / HARROW) — no collision, the label layer.
+ *  - tie: two EQUAL labels (C16), which must both fall back to codes, and the codes must differ.
+ *  - collision: two long names whose three-letter team codes collide (#987), so the code ladder must widen them.
+ */
+const COLLISION_PAIRS = [
+  { names: ["Harlow", "Harrow"], kind: "labels", why: "two names that fit the label bound" },
+  { names: ["Hawks", "Hawks"], kind: "tie", why: "two equal labels" },
+  { names: ["Harlow Athletic Club", "Harrow Athletic Club"], kind: "collision", why: "two long names sharing a three-letter prefix" },
+] as const;
 
 interface CodeFit {
   where: string;
@@ -1500,8 +1514,9 @@ test.describe("the staff overlay gallery (R2007)", () => {
     }
   });
 
-  // R51 (G2b): Harlow v Harrow are six-letter names, so they now air as LABELS (HARLOW / HARROW), not codes; the verdicts
-  // below (never one label for both sides, ONE per side everywhere) hold for a label exactly as they did for a code.
+  // R51 (G2b): Harlow v Harrow are six-letter names, so they now air as LABELS (HARLOW / HARROW) and no longer collide at all;
+  // the collision the verdicts below were written for is driven by the other two pairs (`COLLISION_PAIRS`): two equal labels
+  // (C16's fallback to codes) and two long names sharing a three-letter prefix (the code ladder's widening).
   // fix/overlay-team-code-disambiguation (owner ruling 2026-10-19): the overlay's side codes are the public site's
   // `disambiguatedShorts` pair. Three letters per name aired Harlow and Harrow as HAR / HAR — on the bug, at the bar's
   // tightest rung, on the tiles, and in the Result card's short rung ("HAR won 4–3 on penalties"), which named nobody.
@@ -1512,14 +1527,24 @@ test.describe("the staff overlay gallery (R2007)", () => {
   // sport, counted against the engine's own sport registry. T6b step 5: cricket's surfaces are its own — the scene cards'
   // side totals (`cricket-scene-score-box`, the tiles' counterpart: both codes at once) and the strip's plate (one hero
   // code, which must be one of the pair) — read apart from the bug's, and its Result card's short rung the same way.
-  test("check 4d: two sides sharing a three-letter prefix (Harlow v Harrow) read two different codes on every sport's design — bug, tiles, short Result rung — and the widest four-letter codes fit the bug and the tiles at 1920, 844 and 390", async ({
+  for (const { names: NAMES, kind, why } of COLLISION_PAIRS) test(`check 4d: ${why} (${NAMES.join(" v ")}) read two different ${kind === "labels" ? "labels" : "codes"} on every sport's design — bug, tiles, short Result rung`, async ({
     page,
     baseURL,
   }) => {
-    test.setTimeout(900_000);
+    test.setTimeout(300_000);
     await signInStaff(page);
-    const NAMES = ["Harlow", "Harrow"] as const;
-    expect(NAMES[0].slice(0, 3), "premise: three letters per name collide").toBe(NAMES[1].slice(0, 3));
+    // The premise per pair, off the real rules (never the verdict): which of the three things the pair IS.
+    const fitsLabel = NAMES.map((n) => Array.from(n).length <= BOX_NAME_MAX_CHARS);
+    if (kind === "labels") {
+      expect(fitsLabel, "premise: both names fit the label bound, so they air as labels").toEqual([true, true]);
+      expect(NAMES[0].toUpperCase(), "premise: the two labels differ, so no fallback is owed").not.toBe(NAMES[1].toUpperCase());
+    } else if (kind === "tie") {
+      expect(fitsLabel, "premise: both names fit the label bound").toEqual([true, true]);
+      expect(NAMES[0].toUpperCase(), "premise: the two labels are EQUAL, so both sides must fall back to codes (C16)").toBe(NAMES[1].toUpperCase());
+    } else {
+      expect(fitsLabel, "premise: both names exceed the label bound, so they air as codes").toEqual([false, false]);
+      expect(teamShortOf(NAMES[0]), "premise: the naive three-letter team code collides").toBe(teamShortOf(NAMES[1]));
+    }
     const key = "fixture.decidedBy.shootout";
     const ui = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
     const template = ui[key]!;
@@ -1646,9 +1671,18 @@ test.describe("the staff overlay gallery (R2007)", () => {
     expect(read.cricketWinnerBearing, "anti-vacuity: cricket Result cards whose outcome names a winner").toBeGreaterThan(0);
     expect(read.cricketShortRungs, "every cricket short Result rung names the credited side by its own code").toBe(read.cricketWinnerBearing);
 
+  });
+
+  // The fit (#987 confirm pass N2 / M6), its own test since R51: the sweep reads six-plus pairs at three frames and has nothing
+  // to do with which pair the collision tests above drive.
+  test("check 4d (fit): the widest codes and the 8-code-point labels fit the bug and the tiles at 1920, 844 and 390", async ({ page, baseURL }) => {
+    test.setTimeout(900_000);
+    await signInStaff(page);
+    await page.context().addCookies([{ name: "seazn_locale", value: "en", url: baseURL! }]);
     // The fit (#987 confirm pass N2 / M6): the widest four-letter codes the ladder mints, at all three frames, on the
     // bug and the tiles. Harlow / Harrow alone measured HARL / HARR (86.8 / 89.0 px), which fit a column that WOME
     // (100.4) and TOWN (99.1) overflow — one lucky sample, so the sweep carries the widest.
+    const bugWidth = { read: 0, mustWiden: 0, heldAboveFloor: 0, borderline: 0 };
     for (const frame of FIT_FRAMES) {
       for (const { name, away, codes } of WIDE_CODE_PAIRS) {
         const params = new URLSearchParams({ name, away });
@@ -1657,22 +1691,49 @@ test.describe("the staff overlay gallery (R2007)", () => {
         await page.evaluate(() => document.fonts.ready);
         const fit = await page.evaluate(probeCodeFit, CANVAS_W);
         const at = `${frame || "1920"} ${codes.join("/")}`;
-        // R51 (G2b), the seam proof: an 8-code-point label on the bug is held at the D9 text floor and WIDENS the column (`BugCode`,
-        // `codeColumnWidth`) — the DOM must carry the widening (`data-code-widened`), and no code's painted type may sit under the
-        // floor (the computed 48 px × the scale it carries). Read off the rendered page; the floor is the constant the code imports.
-        if (Array.from(name).length === BOX_NAME_MAX_CHARS) {
-          const bugCodes = await page.evaluate(() =>
-            [...document.querySelectorAll<HTMLElement>("[data-gallery-cell] .ovl-bug-code")]
-              .filter((el) => (el.textContent ?? "").trim() !== "")
-              .map((el) => ({ code: (el.textContent ?? "").trim(), scale: el.dataset.codeScale ?? "", widened: el.dataset.codeWidened ?? "", px: parseFloat(getComputedStyle(el).fontSize) })),
-          );
-          const painted = (b: { scale: string; px: number }) => b.px * (b.scale === "" ? 1 : parseFloat(b.scale));
-          const own = bugCodes.filter((b) => (codes as readonly string[]).includes(b.code));
-          console.log(`[4d bug] frame ${at}: ${own.length} bug codes read, widened ${own.filter((b) => b.widened !== "").length}, painted type ${Math.min(...own.map(painted)).toFixed(1)} px at the least`);
-          expect(own.length, `anti-vacuity: the bug drew the 8-code-point labels at ${at}`).toBeGreaterThan(0);
-          expect(own.filter((b) => b.widened !== "").length, `the bug's column widened for the 8-capital labels at ${at} (the seam reached the DOM)`).toBeGreaterThan(0);
-          expect(own.filter((b) => painted(b) < CODE_TEXT_FLOOR_PX - 0.5).map((b) => `${b.code} ${painted(b).toFixed(1)}px`), `bug codes painted under the ${CODE_TEXT_FLOOR_PX}px text floor at ${at}`).toEqual([]);
+        // R51 (G2b), the seam proof, in BOTH directions, off what the page measured. `BugCode` holds a code that overflows
+        // the declared column at the D9 text floor and widens the column only when the code is STILL wider there
+        // (`codeColumnWidth`). So per bug code: the natural width is the ink's LAYOUT width (blind to the scale the code applies),
+        // the room the `--ovl-bug-code-w` custom property, the floor `CODE_TEXT_FLOOR_PX` over the computed font size — and the
+        // column must carry `data-code-widened` IFF natural × floor > room. A code that overflows the room but holds above the
+        // floor ("ST. IVES": 134.8 px × 0.625 = 84 px in 96) must NOT widen; one that cannot ("WWWWWWWW") MUST. A code within
+        // 1 px of the line is not asserted either way (sub-pixel noise), and is counted.
+        const bugCodes = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>("[data-gallery-cell] .ovl-bug-code")]
+            .filter((el) => (el.textContent ?? "").trim() !== "")
+            .map((el) => {
+              const cs = getComputedStyle(el);
+              const ink = el.querySelector<HTMLElement>(".ovl-bug-code-ink");
+              return {
+                code: (el.textContent ?? "").trim(),
+                scale: el.dataset.codeScale ?? "",
+                widened: el.dataset.codeWidened ?? "",
+                px: parseFloat(cs.fontSize),
+                room: parseFloat(cs.getPropertyValue("--ovl-bug-code-w")),
+                natural: ink === null ? Number.NaN : parseFloat(getComputedStyle(ink).width),
+              };
+            }),
+        );
+        const painted = (b: { scale: string; px: number }) => b.px * (b.scale === "" ? 1 : parseFloat(b.scale));
+        const own = bugCodes.filter((b) => (codes as readonly string[]).includes(b.code));
+        expect(own.length, `anti-vacuity: the bug drew ${codes.join("/")} at ${at}`).toBeGreaterThan(0);
+        const unmeasured = own.filter((b) => !(b.natural > 0) || !(b.room > 0) || !(b.px > 0));
+        expect(unmeasured.map((b) => b.code), `premise: every bug code measured (natural, room, font size) at ${at}`).toEqual([]);
+        const wrongWiden: string[] = [];
+        for (const b of own) {
+          const atFloor = b.natural * (CODE_TEXT_FLOOR_PX / b.px);
+          const mustWiden = b.natural > b.room && atFloor > b.room + 1;
+          const mustHold = b.natural <= b.room || atFloor < b.room - 1;
+          if (mustWiden) bugWidth.mustWiden++;
+          else if (mustHold && b.natural > b.room) bugWidth.heldAboveFloor++;
+          else if (!mustHold) bugWidth.borderline++;
+          bugWidth.read++;
+          const widened = b.widened !== "";
+          if (mustWiden && !widened) wrongWiden.push(`${b.code}: ${b.natural.toFixed(1)} px × floor = ${atFloor.toFixed(1)} px > ${b.room} px room, the column did not widen`);
+          if (mustHold && widened) wrongWiden.push(`${b.code}: ${b.natural.toFixed(1)} px × floor = ${atFloor.toFixed(1)} px fits ${b.room} px, but the column widened to ${b.widened}`);
         }
+        expect(wrongWiden, `bug columns that widened wrongly, or failed to, at ${at}`).toEqual([]);
+        expect(own.filter((b) => painted(b) < CODE_TEXT_FLOOR_PX - 0.5).map((b) => `${b.code} ${painted(b).toFixed(1)}px`), `bug codes painted under the ${CODE_TEXT_FLOOR_PX}px text floor at ${at}`).toEqual([]);
         const widest = (xs: CodeFit[]) => xs.reduce((m, x) => (x.ink > m.ink ? x : m), { ink: 0, room: 0, code: "", where: "" });
         const surfaces = ["bug", "tiles", "scene", "strip"] as const;
         const summary = surfaces.map((s) => {
@@ -1694,6 +1755,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
         }
       }
     }
+    // Anti-vacuity for the widening rule, counted off the MEASUREMENTS (never a typed expectation): the sweep read codes that
+    // must widen (the widest capitals, eight of them) AND codes that overflow the column yet hold above the floor, so neither
+    // direction of the rule above was an empty loop.
+    console.log(`[4d bug] bug codes read ${bugWidth.read}: must widen ${bugWidth.mustWiden}, scaled above the floor without widening ${bugWidth.heldAboveFloor}, within 1 px of the line ${bugWidth.borderline}`);
+    expect(bugWidth.mustWiden, "anti-vacuity: no bug code was wide enough to need the column widened").toBeGreaterThan(0);
+    expect(bugWidth.heldAboveFloor, "anti-vacuity: no bug code overflowed the column yet held above the floor").toBeGreaterThan(0);
   });
 
   // 10 — per-sport overlay T8. The gallery's card and lockup cells, read off the rendered page. Every card cell draws EXACTLY

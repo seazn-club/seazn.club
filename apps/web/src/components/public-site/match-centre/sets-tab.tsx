@@ -58,6 +58,7 @@
 import type { ReactNode } from "react";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { lookup, t } from "@/lib/i18n-runtime";
+import { headOf } from "@/lib/public-site";
 import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import type { LiveFixtureData } from "../live-score-data";
 import { autoColour, monogramInk } from "@/components/ui/entity-logo";
@@ -268,7 +269,7 @@ export function SetsTab({ doc, dict }: SetsTabProps): ReactNode {
                       })()}
                       className="inline-flex h-6 min-w-[24px] shrink-0 items-center justify-center rounded-md bg-accent/15 px-0.5 font-mono text-[10px] font-bold uppercase tabular-nums"
                     >
-                      {side.short || side.name.slice(0, 3)}
+                      {side.short || headOf(side.name, 3)}
                     </span>
                     {/* `block truncate`, not `min-w-0` — see the table comment. */}
                     <span className="block truncate">{side.name}</span>

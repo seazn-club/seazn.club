@@ -773,7 +773,7 @@ export const BOX_NAME_MAX_CHARS = 8;
  *  letter (CJK Ext-B 𠮷, as in the surname 𠮷田) is two UTF-16 units, and a
  *  `slice` by unit kept its lone high surrogate, which renders as "�" (#987
  *  review M2). */
-function headOf(s: string, n: number): string {
+export function headOf(s: string, n: number): string {
   return Array.from(s).slice(0, n).join("");
 }
 
@@ -1039,7 +1039,10 @@ export function disambiguatedShorts(a: ShortSide, b: ShortSide): [string, string
 function nameLabelOf(side: ShortSide): string | null {
   if (side.seated !== true || side.pair === true || compactWord(side.name).length === 0) return null;
   const words = side.name.trim().split(/\s+/);
-  const text = side.isPerson && !side.masked ? words[words.length - 1]! : words.join(" ");
+  // An unmasked individual's SURNAME is the last word THAT HAS LETTERS — the ladder's own rule (`personShortCandidates` drops
+  // letterless tokens): "John 😀" is JOHN, never the emoji, and a run of eight emoji after "A" is "A", never eight emoji.
+  const lettered = words.filter((word) => compactWord(word).length > 0);
+  const text = side.isPerson && !side.masked ? lettered[lettered.length - 1]! : words.join(" ");
   const label = text.toUpperCase();
   return Array.from(label).length <= BOX_NAME_MAX_CHARS ? label : null;
 }
