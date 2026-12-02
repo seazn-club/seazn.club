@@ -31,6 +31,7 @@ import {
   bracketTitleOf,
   decisiveStageOf,
   divisionTitle,
+  divisionTitleRead,
   feederStageIds,
   isConsolationStage,
   type DivisionTitle,
@@ -692,6 +693,55 @@ describe("divisionTitle — the title through the division rule", () => {
     const stages = [stage({ id: "s1", seq: 1, status: "complete" })];
     const standings = [snapshot({ stage_id: "s1", rows: [{ entrantId: "a", rank: 1 }, { entrantId: "b", rank: 1 }] })];
     expect(divisionTitle(stages, [], standings, null)).toEqual({ kind: "champion", champion: "a" });
+  });
+});
+
+describe("divisionTitleRead — the same title, and the fixture a bracket's title was decided by (hub Champions panel)", () => {
+  const koStage = (over: Partial<ChampionStage> = {}) => stage({ id: "ko", seq: 1, kind: "knockout", status: "complete", ...over });
+
+  it("EMPTY first: no stages, no fixtures, no standings -> null (and a stage with nothing played is null too)", () => {
+    expect(divisionTitleRead([], [], [], null)).toBeNull();
+    expect(divisionTitleRead([koStage()], [], [], null)).toBeNull();
+  });
+
+  it("a bracket's champion, joint pair and vacant title each carry the deciding final's id - the id bracketTitleOf names", () => {
+    const won = fixture({ stage_id: "ko", round_no: 2, is_final: true, outcome: { winner: "a" } });
+    const joint = fixture({ stage_id: "ko", round_no: 2, is_final: true, home_entrant_id: "a", away_entrant_id: "b", outcome: null, joint_winners_at: "2026-11-10T10:00:00Z" });
+    const vacant = fixture({ stage_id: "ko", round_no: 2, is_final: true, status: "forfeited", outcome: { kind: "double_walkover" } });
+    expect(divisionTitleRead([koStage()], [won], [], null)).toEqual({ kind: "champion", champion: "a", fixtureId: won.id });
+    expect(divisionTitleRead([koStage()], [joint], [], null)).toEqual({ kind: "joint", winners: ["a", "b"], fixtureId: joint.id });
+    expect(divisionTitleRead([koStage()], [vacant], [], null)).toEqual({ kind: "vacant", fixtureId: vacant.id });
+    // not a copy of the rule: the id is the one the bracket's own reader names for the same fixtures
+    for (const f of [won, joint, vacant]) expect(divisionTitleRead([koStage()], [f], [], null)!.fixtureId).toBe(bracketTitleOf([f])!.fixtureId);
+  });
+
+  it("a TABLE stage's champion has no deciding fixture: the id is absent (not null, not the last match)", () => {
+    const stages = [stage({ id: "s1", seq: 1, status: "complete" })];
+    const standings = [snapshot({ stage_id: "s1", rows: [{ entrantId: "a", rank: 1 }, { entrantId: "b", rank: 2 }] })];
+    const read = divisionTitleRead(stages, [fixture({ stage_id: "s1", outcome: { winner: "a" } })], standings, null);
+    expect(read).toEqual({ kind: "champion", champion: "a" });
+    expect("fixtureId" in read!).toBe(false);
+  });
+
+  it("agrees with divisionTitle on every shape - divisionTitle IS the read without the id (one authority)", () => {
+    const won = fixture({ stage_id: "ko", round_no: 2, is_final: true, outcome: { winner: "a" } });
+    const joint = fixture({ stage_id: "ko", round_no: 2, is_final: true, home_entrant_id: "a", away_entrant_id: "b", outcome: null, joint_winners_at: "2026-11-10T10:00:00Z" });
+    const vacant = fixture({ stage_id: "ko", round_no: 2, is_final: true, status: "forfeited", outcome: { kind: "double_walkover" } });
+    const owedReset = [
+      fixture({ stage_id: "ko", round_no: 2, is_final: true, outcome: { winner: "a" }, ext_key: "gf" }),
+      fixture({ stage_id: "ko", round_no: 3, is_final: true, status: "scheduled", ext_key: RESET_EXT_KEY, home_entrant_id: "a", away_entrant_id: "b" }),
+    ];
+    const cases: ChampionFixture[][] = [[won], [joint], [vacant], owedReset, []];
+    let checked = 0;
+    for (const fx of cases) {
+      const read = divisionTitleRead([koStage()], fx, [], null);
+      const plain = divisionTitle([koStage()], fx, [], null);
+      expect(plain, `case ${checked}`).toEqual(read === null ? null : (({ fixtureId: _drop, ...rest }) => rest)(read));
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+    // the owed reset withholds the title for both
+    expect(divisionTitleRead([koStage()], owedReset, [], null)).toBeNull();
   });
 });
 

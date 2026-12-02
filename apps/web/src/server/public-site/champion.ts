@@ -321,7 +321,7 @@ export function decisiveStageOf<S extends ChampionStage>(stages: readonly S[]): 
 }
 
 /**
- * The division's title, or null while there is nobody to crown.
+ * The division's title, or null while there is nobody to crown. The rules below are `divisionTitleRead`'s (this is its plain-shape view).
  *
  * EMPTY CASE FIRST, and stated rather than fallen into: a division with no
  * stages has no decisive stage, and every question below it ("is it complete",
@@ -346,6 +346,33 @@ export function divisionTitle(
   standings: readonly ChampionStandings[],
   pools: readonly ChampionPool[] | null,
 ): DivisionTitle | null {
+  const read = divisionTitleRead(stages, fixtures, standings, pools);
+  if (read === null) return null;
+  // The title without the fixture it was read from: every reader but the hub's Champions panel wants the plain shape.
+  switch (read.kind) {
+    case "champion":
+      return { kind: "champion", champion: read.champion };
+    case "joint":
+      return { kind: "joint", winners: read.winners };
+    case "vacant":
+      return { kind: "vacant" };
+  }
+}
+
+/** A division's title, and - when a BRACKET stage decided it - the final that did (`bracketTitleOf`'s own fixture). A table stage's champion has no
+ *  deciding fixture, so the field is ABSENT there (never null, never "the last match"). */
+export type DivisionTitleRead = DivisionTitle & { fixtureId?: string };
+
+/**
+ * `divisionTitle` with the deciding final kept: THE derivation, of which `divisionTitle` is the plain-shape view. The hub's Champions panel reads
+ * the final (for "Beat X in the Final"); everything else reads `divisionTitle`. One rule, two views - never a second derivation.
+ */
+export function divisionTitleRead(
+  stages: readonly ChampionStage[],
+  fixtures: readonly ChampionFixture[],
+  standings: readonly ChampionStandings[],
+  pools: readonly ChampionPool[] | null,
+): DivisionTitleRead | null {
   const decisive = decisiveStageOf(stages);
   if (!decisive) return null;
 
@@ -354,15 +381,7 @@ export function divisionTitle(
   // BEFORE the stage-done gate, on purpose: a bracket's title is decided by
   // its final, and the gate would make a decided final wait for a bronze match
   // (or trust a stage flag over an unplayed final).
-  if (BRACKET_KINDS.has(decisive.kind)) {
-    const t = bracketTitleOf(stageFixtures);
-    if (t === null) return null;
-    return t.kind === "champion"
-      ? { kind: "champion", champion: t.champion }
-      : t.kind === "joint"
-        ? { kind: "joint", winners: t.winners }
-        : { kind: "vacant" };
-  }
+  if (BRACKET_KINDS.has(decisive.kind)) return bracketTitleOf(stageFixtures);
 
   const mine = tableStageRead(decisive, stageFixtures, standings);
   if (!mine) return null;

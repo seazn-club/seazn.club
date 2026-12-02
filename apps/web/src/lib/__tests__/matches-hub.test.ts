@@ -106,6 +106,7 @@ import {
   sortHubMatches,
   UNSCHEDULED_KEY,
   type MatchBucket,
+  finalUnplayed,
 } from "@/lib/matches-hub";
 import {
   CompetitionHubTabId,
@@ -675,5 +676,21 @@ describe("the client-safe union and the zod enum cannot drift apart", () => {
   });
   it("MATCH_BUCKETS and MatchBucketSchema declare the same buckets in the same order", () => {
     expect([...MATCH_BUCKETS]).toEqual(MatchBucketSchema.options);
+  });
+});
+
+// Hub Champions panel: the Knockout tab's champion banner and the Overview's Champions panel both ask "was the final a walkover with
+// nothing played?" - one predicate, read from the match's forfeit tag (`HubMatch.forfeit.played`, the engine's one reader).
+describe("finalUnplayed - only an explicit `played: false` claims the walkover line", () => {
+  it("false claims it; true, absent, a missing tag and a null tag do not (unknown makes no claim)", () => {
+    const cases: [string, Parameters<typeof finalUnplayed>[0], boolean][] = [
+      ["played: false", { forfeit: { played: false } }, true],
+      ["played: true", { forfeit: { played: true } }, false],
+      ["tag without played", { forfeit: {} }, false],
+      ["forfeit null", { forfeit: null }, false],
+      ["forfeit absent", {}, false],
+    ];
+    for (const [label, m, expected] of cases) expect(finalUnplayed(m), label).toBe(expected);
+    expect(cases.length).toBe(5);
   });
 });
