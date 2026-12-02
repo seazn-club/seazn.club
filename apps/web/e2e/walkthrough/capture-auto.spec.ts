@@ -239,11 +239,11 @@ async function addTargetApi(page: Page, orgId: string, label: string): Promise<{
   return res.data!;
 }
 
-/** R2006: the settings answer carries the score preferences too; a fixture that stored none answers them null (the
- *  defaults). A fixture this file STARTS stores Camera only first (helpers/stream-mode.ts): it follows the camera's
+/** R2006: the settings answer carries the score preference too; a fixture that stored none answers it null (the
+ *  default). A fixture this file STARTS stores Camera only first (helpers/stream-mode.ts): it follows the camera's
  *  lifecycle, and on a server with a compositor image every start is the score by default. */
 // PR #989 confirm N1: every settings answer also carries the row's revision, a number that every write moves.
-const UNSET_PREFS = { streamMode: null, overlayDelayMs: null, revision: expect.any(Number) as unknown as number } as const;
+const UNSET_PREFS = { streamMode: null, revision: expect.any(Number) as unknown as number } as const;
 const CAMERA_ONLY_PREFS = { ...UNSET_PREFS, streamMode: "passthrough" } as const;
 
 /** The organiser's switch, through the real route. Returns the answer, parsed by its schema. */

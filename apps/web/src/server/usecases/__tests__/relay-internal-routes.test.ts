@@ -87,8 +87,8 @@ const ROOMY_STORAGE_MINUTES = 100_000_000;
 type Mode = "composed" | "passthrough";
 
 /** R2004: what a session is created WITH — a sport other than the rig's generic one (a real community division of that
- *  sport) and the fixture's stream settings as the organiser left them before the Go live. */
-type SessionOpts = { sport?: string; settings?: { overlay_delay_ms?: number | null } };
+ *  sport). */
+type SessionOpts = { sport?: string };
 
 async function session(mode: Mode = "composed", opts: SessionOpts = {}) {
   let auth: Awaited<ReturnType<typeof seedOrg>>["auth"];
@@ -125,10 +125,6 @@ async function session(mode: Mode = "composed", opts: SessionOpts = {}) {
   };
   const runner = new FakeRunner();
   setRelayDriversForTest({ ingest, runner });
-  if (opts.settings) {
-    await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_delay_ms)
-              values (${fixtureId}, ${auth.orgId}, ${opts.settings.overlay_delay_ms ?? null})`;
-  }
   await pairPresentPhone(fixtureId);   // A7 (capture QR v2 T6): W5 refuses a Go live with no present phone
   const { sessionId } = await createSession(auth, fixtureId, { mode, targetId: target.id }, defaultDeps("http://app.test"));
   // A passthrough session has no Machine, so no runner ever mints its job token; the 410 case mints one the same way.
@@ -2242,25 +2238,15 @@ describe.skipIf(!HAS_DB)("R2004: a composed session's facts — Input A to read,
     expect(RelayJobSession.parse(data), "a strict contract session").toEqual(data);
   });
 
-  it("test 4: the EFFECTIVE delay is copied at create — no setting → RELAY_OVERLAY_DELAY_DEFAULT_MS; 0 is a real 0, in the body and the URL; 2500 stays 2500 after the setting moves to 4000; a passthrough create stores 0", async () => {
+  it("test 4: a composed session copies RELAY_OVERLAY_DELAY_DEFAULT_MS at create — in the facts' body, the URL and the column; a passthrough create stores 0", async () => {
     expect(RELAY_OVERLAY_DELAY_DEFAULT_MS, "premise: the provisional default the C00 owner session measured (2026-10-15)").toBe(3100);
     const delayIn = (f: Facts) => new URL(f.overlayUrl).searchParams.get("delay");
-    const unset = await session();
-    expect((await factsOf(unset)).overlayDelayMs).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    expect((await columnsOf(unset.sessionId)).overlay_delay_ms).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    const noRow = await session("composed", { settings: { overlay_delay_ms: null } });
-    expect((await factsOf(noRow)).overlayDelayMs, "a settings row with a null delay is the default too").toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    const zero = await session("composed", { settings: { overlay_delay_ms: 0 } });
-    const z = await factsOf(zero);
-    expect(z.overlayDelayMs, "0 is an override, never 'unset'").toBe(0);
-    expect(delayIn(z)).toBe("0");
-    const kept = await session("composed", { settings: { overlay_delay_ms: 2500 } });
-    await sql`update fixture_stream_settings set overlay_delay_ms = 4000 where fixture_id = ${kept.fixtureId}`;
-    const k = await factsOf(kept);
-    expect(k.overlayDelayMs, "a running session never moves").toBe(2500);
-    expect(delayIn(k)).toBe("2500");
-    expect((await columnsOf(kept.sessionId)).overlay_delay_ms).toBe(2500);
-    const pass = await session("passthrough", { settings: { overlay_delay_ms: 2500 } });
+    const composed = await session();
+    const c = await factsOf(composed);
+    expect(c.overlayDelayMs).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
+    expect(delayIn(c), "the URL carries the same number").toBe(String(RELAY_OVERLAY_DELAY_DEFAULT_MS));
+    expect((await columnsOf(composed.sessionId)).overlay_delay_ms).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
+    const pass = await session("passthrough");
     expect((await columnsOf(pass.sessionId)).overlay_delay_ms, "passthrough has no compositor to delay").toBe(0);
     expect((await factsOf(pass)).overlayDelayMs).toBe(0);
   });

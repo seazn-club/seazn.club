@@ -239,7 +239,7 @@ export function OverlayPreviewCard(p: OverlayPreviewCardProps) {
   const titleId = `${p.idPrefix}-title`;
   const chipLabel = msg(def.labelKey as MessageKey);
   return (
-    <div data-testid="overlay-preview-card" data-design={design.id} className="min-w-0">
+    <div role="group" aria-labelledby={titleId} data-testid="overlay-preview-card" data-design={design.id} className="min-w-0">
       <p id={titleId} className="text-sm font-medium text-slate-800">
         {msg("stream.overlayPreview.title")}
       </p>

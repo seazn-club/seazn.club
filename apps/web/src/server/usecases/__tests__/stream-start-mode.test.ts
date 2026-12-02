@@ -17,11 +17,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { randomBytes } from "node:crypto";
 import { sql, type Tx } from "@/lib/db";
 import { CaptureBeat } from "@/server/api-v1/capture-schemas";
-import type { CreateStreamSession, PutStreamSettings, StreamMode } from "@/server/api-v1/schemas";
+import type { PutStreamSettings, StreamMode } from "@/server/api-v1/schemas";
 import { RELAY_OVERLAY_DELAY_DEFAULT_MS } from "@/server/relay/config";
 import { postBeat, postStart } from "../capture-phone";
-import { markAutoStartBlocked, saveStreamSettings, startModeFor, streamPrefsOf, writeOverlayDelay, writeStreamMode } from "../stream-codes";
-import { createSession, currentSession, sessionFactsForJob } from "../stream-sessions";
+import { markAutoStartBlocked, saveStreamSettings, startModeFor, streamPrefsOf, writeStreamMode } from "../stream-codes";
 import { captureRig, phoneId, type CaptureRig } from "./_capture-rig";
 import { startedDivisionWithFixture } from "./_rig";
 
@@ -124,7 +123,9 @@ describe.skipIf(!HAS_DB)("R2006: the phone's own start and the automatic start s
         deployment(available);
         const { r, sid } = await run("generic", choice);
         const [s] = await sessionsOf(r.fixtureId);
-        expect(s, "the start is never blocked").toMatchObject({ id: sid, mode: want, start_cause: cause });
+        // R27 (T7b): the delay is the server's alone: a camera session copies 0, a composed match session the config's default.
+        const wantDelay = want === "composed" ? RELAY_OVERLAY_DELAY_DEFAULT_MS : 0;
+        expect(s, "the start is never blocked").toMatchObject({ id: sid, mode: want, start_cause: cause, overlay_delay_ms: wantDelay });
         checked++;
       });
     }
@@ -166,108 +167,19 @@ describe.skipIf(!HAS_DB)("R2006: startModeFor — the one stored-mode reader the
   });
 });
 
-describe.skipIf(!HAS_DB)("R2006 PE2 at the usecase seam: the stored timing reaches the composed Machine's overlayUrl", () => {
-  it("a 2.5 s override, then the organiser's composed Go live → the session copies it, and the job facts' overlayUrl carries delay=2500", async () => {
-    deployment(true);
-    const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 2500 });
-    await r.pair(phoneId("a"));
-    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
-    const [s] = await sessionsOf(r.fixtureId);
-    expect(s).toMatchObject({ id: sessionId, mode: "composed", overlay_delay_ms: 2500 });
-    const facts = await sessionFactsForJob(sessionId, r.runner.created[0]!.jobToken, r.deps);
-    const url = new URL(facts.overlayUrl!);
-    expect(url.searchParams.getAll("delay")).toEqual(["2500"]);
-    // The job facts' overlayUrl names the match's overlay page and the sport's design is chosen THERE (per-sport overlay T7).
-    expect(url.pathname).toBe(`/overlay/fixtures/${r.fixtureId}`);
-  });
-
-  it("a RESET timing (null) streams the server's default, and 0 streams 0 — the override is never read as 'unset'", async () => {
-    deployment(true);
-    let checked = 0;
-    for (const [delay, want] of [[null, RELAY_OVERLAY_DELAY_DEFAULT_MS], [0, 0]] as const) {
-      const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-      await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 4000 });
-      await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: delay });
-      await r.pair(phoneId("a"));
-      const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
-      expect((await sessionsOf(r.fixtureId))[0]!.overlay_delay_ms, String(delay)).toBe(want);
-      const facts = await sessionFactsForJob(sessionId, r.runner.created[0]!.jobToken, r.deps);
-      expect(new URL(facts.overlayUrl!).searchParams.getAll("delay"), String(delay)).toEqual([String(want)]);
-      checked++;
-    }
-    expect(checked).toBe(2);
-  });
-});
-
-describe.skipIf(!HAS_DB)("PR #989 review m2: the organiser's Go live states the timing its panel showed, so it never races the timing's save", () => {
-  it("the race: the stored timing is still 4 s (the 2.5 s save has not landed) and Go live names 2.5 s → the session streams 2.5 s; the save landing after moves the SETTINGS, never the running session", async () => {
-    deployment(true);
-    const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 4000 });
-    await r.pair(phoneId("a"));
-    const { sessionId } = await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id, overlayDelayMs: 2500 }, r.deps);
-    expect((await sessionsOf(r.fixtureId))[0]!.overlay_delay_ms, "the shown timing, not the stale stored one").toBe(2500);
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 2500 }); // the PUT, landing after the POST
-    expect((await sessionsOf(r.fixtureId))[0]!.overlay_delay_ms).toBe(2500);
-    expect((await streamPrefsOf(r.auth.orgId, [r.fixtureId]))[r.fixtureId]?.overlayDelayMs, "the settings took the save").toBe(2500);
-    const facts = await sessionFactsForJob(sessionId, r.runner.created[0]!.jobToken, r.deps);
-    expect(new URL(facts.overlayUrl!).searchParams.getAll("delay"), "the Machine's overlay page delays by the same").toEqual(["2500"]);
-  });
-
-  it("each shape of the field against a stored 4 s: absent reads the stored, null is the server's default whatever is stored, 0 is a real 0, and passthrough keeps 0 whatever is named", async () => {
-    deployment(true);
-    const rows: [string, CreateStreamSession["mode"], number | null | undefined, number][] = [
-      ["absent: the stored timing (the phone's start and the automatic start send none)", "composed", undefined, 4000],
-      ["null: the server's default, never the stored 4 s", "composed", null, RELAY_OVERLAY_DELAY_DEFAULT_MS],
-      ["0: a real override", "composed", 0, 0],
-      ["passthrough: no compositor to delay", "passthrough", 2500, 0],
-    ];
-    expect(RELAY_OVERLAY_DELAY_DEFAULT_MS, "premise: the default differs from the stored 4 s").not.toBe(4000);
-    let checked = 0;
-    for (const [name, mode, overlayDelayMs, want] of rows) {
-      const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-      await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 4000 });
-      await r.pair(phoneId("a"));
-      const body = { mode, targetId: r.target.id, ...(overlayDelayMs === undefined ? {} : { overlayDelayMs }) };
-      await createSession(r.auth, r.fixtureId, body, r.deps);
-      expect((await sessionsOf(r.fixtureId))[0]!.overlay_delay_ms, name).toBe(want);
-      checked++;
-    }
-    expect(checked).toBe(rows.length);
-  });
-});
-
-describe.skipIf(!HAS_DB)("R2006: the panel reads — the stored preferences (streamPrefsOf) and a running session's own timing", () => {
+describe.skipIf(!HAS_DB)("R2006: the panel reads — the stored preference (streamPrefsOf)", () => {
   it("streamPrefsOf: one row per listed fixture of THIS org, as stored; a fixture with no row, or another org's, is left out; no ids reads nothing", async () => {
     const a = await captureRig();
     const b = await captureRig();
-    const savedA = await saveStreamSettings(a.auth, a.fixtureId, { streamMode: "passthrough", overlayDelayMs: 0 });
+    const savedA = await saveStreamSettings(a.auth, a.fixtureId, { streamMode: "passthrough" });
     const savedB = await saveStreamSettings(b.auth, b.fixtureId, { streamMode: "composed" });
     const { fixtureId: none } = await startedDivisionWithFixture(a.auth);
     const got = await streamPrefsOf(a.auth.orgId, [a.fixtureId, b.fixtureId, none]);
     // Each read carries its row's revision: the same number the row's last answer carried (PR #989 confirm N1).
     expect(typeof savedA.revision, "PREMISE: the answer carries a revision").toBe("number");
-    expect(got).toEqual({ [a.fixtureId]: { streamMode: "passthrough", overlayDelayMs: 0, revision: savedA.revision } });
-    expect(await streamPrefsOf(b.auth.orgId, [b.fixtureId])).toEqual({ [b.fixtureId]: { streamMode: "composed", overlayDelayMs: null, revision: savedB.revision } });
+    expect(got).toEqual({ [a.fixtureId]: { streamMode: "passthrough", revision: savedA.revision } });
+    expect(await streamPrefsOf(b.auth.orgId, [b.fixtureId])).toEqual({ [b.fixtureId]: { streamMode: "composed", revision: savedB.revision } });
     expect(await streamPrefsOf(a.auth.orgId, [])).toEqual({});
-  });
-
-  it("currentSession: a composed session carries ITS OWN copy of the timing (overlay, `themeId` always null) — unmoved by a later settings change; a camera session carries none", async () => {
-    deployment(true);
-    const r = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 2500 });
-    await r.pair(phoneId("a"));
-    await createSession(r.auth, r.fixtureId, { mode: "composed", targetId: r.target.id }, r.deps);
-    expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay).toEqual({ themeId: null, delayMs: 2500 });
-    await saveStreamSettings(r.auth, r.fixtureId, { overlayDelayMs: 0 });
-    expect((await currentSession(r.auth, r.fixtureId, r.deps))?.overlay, "a running session never moves").toEqual({ themeId: null, delayMs: 2500 });
-
-    const cam = await captureRig({ credits: 3, connectAfterMs: 10 * 60_000 });
-    await saveStreamSettings(cam.auth, cam.fixtureId, { overlayDelayMs: 2500 });
-    await cam.pair(phoneId("a"));
-    await createSession(cam.auth, cam.fixtureId, { mode: "passthrough", targetId: cam.target.id }, cam.deps);
-    expect((await currentSession(cam.auth, cam.fixtureId, cam.deps))?.overlay).toBeNull();
   });
 });
 
@@ -277,7 +189,7 @@ describe.skipIf(!HAS_DB)("PR #989: the settings row's revision — a counter eve
     return row?.revision ?? null;
   };
 
-  it("EVERY writer through the settings route answers a strictly higher revision — the pick, the switch, the mode and the timing, an identical write included — and the page's read carries the latest", async () => {
+  it("EVERY writer through the settings route answers a strictly higher revision — the pick, the switch and the mode, an identical write included — and the page's read carries the latest", async () => {
     const r = await captureRig();
     // One body per writer saveStreamSettings drives, each twice (the identical second write is still a write).
     const bodies: { writer: string; body: PutStreamSettings }[] = [
@@ -287,9 +199,6 @@ describe.skipIf(!HAS_DB)("PR #989: the settings row's revision — a counter eve
       { writer: "writeStreamSettings (the pick)", body: { targetId: r.target.id } },
       { writer: "writeStreamMode", body: { streamMode: "passthrough" } },
       { writer: "writeStreamMode", body: { streamMode: "passthrough" } },
-      { writer: "writeOverlayDelay", body: { overlayDelayMs: 3000 } },
-      { writer: "writeOverlayDelay", body: { overlayDelayMs: 1500 } },
-      { writer: "writeOverlayDelay", body: { overlayDelayMs: 1500 } },
       { writer: "writeStreamMode", body: { streamMode: null } },
     ];
     expect(await revisionOf(r.fixtureId), "the empty case first: no row, no revision").toBeNull();
@@ -304,9 +213,9 @@ describe.skipIf(!HAS_DB)("PR #989: the settings row's revision — a counter eve
       covered.add(writer);
     }
     expect([...covered].sort(), "every writer the route drives was driven").toEqual(
-      ["writeAutoStream", "writeOverlayDelay", "writeStreamMode", "writeStreamSettings (the pick)"]);
+      ["writeAutoStream", "writeStreamMode", "writeStreamSettings (the pick)"]);
     expect((await streamPrefsOf(r.auth.orgId, [r.fixtureId]))[r.fixtureId]).toEqual({
-      streamMode: null, overlayDelayMs: 1500, revision: prev,
+      streamMode: null, revision: prev,
     });
   });
 
@@ -328,7 +237,7 @@ describe.skipIf(!HAS_DB)("PR #989: the settings row's revision — a counter eve
   });
 
   // Two writers on ONE row, the second WAITING on the first's row lock: the waiter's bump is taken after the lock, so it
-  // reads the holder's committed revision and lands above it. Swept over every preference writer (mode, timing).
+  // reads the holder's committed revision and lands above it. Swept over every preference writer (the mode; the timing writer went with T7b).
   /** Each preference writer, writing a value of its own — the holder's, then the waiter's (they differ, so both land). */
   const PREFERENCE_WRITERS: readonly {
     name: string;
@@ -336,12 +245,10 @@ describe.skipIf(!HAS_DB)("PR #989: the settings row's revision — a counter eve
   }[] = [
     { name: "writeStreamMode", write: (tx, r, turn) =>
       writeStreamMode(tx, { orgId: r.auth.orgId, fixtureId: r.fixtureId, streamMode: turn === "holder" ? "passthrough" : "composed", updatedBy: r.auth.userId }) },
-    { name: "writeOverlayDelay", write: (tx, r, turn) =>
-      writeOverlayDelay(tx, { orgId: r.auth.orgId, fixtureId: r.fixtureId, overlayDelayMs: turn === "holder" ? 2000 : 3000, updatedBy: r.auth.userId }) },
   ];
 
   it("the lock sweep covers every preference writer (anti-vacuity: an empty table would run no case)", () => {
-    expect(PREFERENCE_WRITERS.map((w) => w.name)).toEqual(["writeStreamMode", "writeOverlayDelay"]);
+    expect(PREFERENCE_WRITERS.map((w) => w.name)).toEqual(["writeStreamMode"]);
   });
 
   it.each(PREFERENCE_WRITERS.map((w) => [w.name, w] as const))("%s: a write that WAITED on another's row lock reads above it (the bump is taken under the lock)", async (_name, w) => {

@@ -773,12 +773,10 @@ describe("slate (§4a) reads on every board, and its values are the sheet's", ()
     expect(SLATE_TOKENS.headlineInk).toBe("ink");
   });
 
-  it("the line and brand alphas are §4a's own numbers", () => {
+  it("the line alpha is §4a's own number, and differs from the headline's full strength", () => {
     expect(SLATE_TOKENS.lineInkAlpha).toBe(slateInkAlpha("line"));
-    expect(SLATE_TOKENS.brandInkAlpha).toBe(slateInkAlpha("brand"));
-    // Differential: the two are DIFFERENT numbers, so a mirror that copied one
-    // into both cannot pass.
-    expect(SLATE_TOKENS.lineInkAlpha).not.toBe(SLATE_TOKENS.brandInkAlpha);
+    // Differential: the line is not the headline's 100 %, so a mirror that copied one into both cannot pass.
+    expect(SLATE_TOKENS.lineInkAlpha).not.toBe(slateInkAlpha("headline"));
   });
 
   it("the indicator is the live dot, and the live dot is what §2 names", () => {
@@ -794,7 +792,7 @@ describe("slate (§4a) reads on every board, and its values are the sheet's", ()
     expect(SLATE_TOKENS.indicator).toBe(OVERLAY_FIXED.liveDot);
   });
 
-  it.each([...OVERLAY_SPORT_KEYS])("%s: headline, line and brand all clear 4.5 on the slate ground", (sport) => {
+  it.each([...OVERLAY_SPORT_KEYS])("%s: headline and line both clear 4.5 on the slate ground", (sport) => {
     // The slate ground IS `--sport-board` (§4a), so every one of these is an
     // ink-on-board pair at the alpha §4a states.
     const p = paletteFor(sport);
@@ -803,10 +801,6 @@ describe("slate (§4a) reads on every board, and its values are the sheet's", ()
     expect(
       contrastRatio(blendOver(p.ink, p.board, SLATE_TOKENS.lineInkAlpha), p.board),
       `${sport} slate line @ ${SLATE_TOKENS.lineInkAlpha}`,
-    ).toBeGreaterThanOrEqual(4.5);
-    expect(
-      contrastRatio(blendOver(p.ink, p.board, SLATE_TOKENS.brandInkAlpha), p.board),
-      `${sport} corner badge @ ${SLATE_TOKENS.brandInkAlpha}`,
     ).toBeGreaterThanOrEqual(4.5);
   });
 });
