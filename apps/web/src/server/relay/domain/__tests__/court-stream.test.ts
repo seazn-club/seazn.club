@@ -1,5 +1,5 @@
 import { autoStartVerdict, autoStopDeadline, autoStopVerdict, type AutoStartFacts } from "../auto-stream";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -192,14 +192,35 @@ describe("court resolver", () => {
   // then the lower match id. The expected ids below are read off the facts typed in each case, never off `courtFocus`.
   describe("scoringFixtureId: in play first, else the next called, else none (O10, 2026-12-01)", () => {
     const scoring = (facts: readonly CourtMatchFacts[]) => courtFocus(facts).scoringFixtureId;
-    // The statuses a fixture can hold (V214's own check), read from the schema file so a new status cannot slip past this sweep.
-    const V214 = readFileSync(fileURLToPath(new URL("../../../../../../../db/migration/v2-engine/tables/V214__fixtures.sql", import.meta.url)), "utf8");
-    const STATUSES = /check \(status in\s*\(([^)]*)\)/.exec(V214)![1]!.split(",").map((s) => s.trim().replace(/'/g, ""));
+    // Sport-blind by construction: a CourtMatchFacts carries no sport, so one fixture shape stands for every sport (the DB tests'
+    // seed one sport for the same reason: the court's facts query and the device-link provider read status, kick-off and court only).
+    //
+    // The statuses a fixture can hold: the LATEST migration that defines `fixtures_status_check` (V214's inline check, replaced by
+    // V432, which added `needs_decision`), so a status a later migration adds is swept by default rather than missed.
+    const MIGRATIONS = fileURLToPath(new URL("../../../../../../../db/migration", import.meta.url));
+    const definitions = readdirSync(MIGRATIONS, { recursive: true, encoding: "utf8" })
+      .filter((f) => /(^|\/)V\d+__[^/]+\.sql$/.test(f))
+      .flatMap((f) => {
+        const text = readFileSync(`${MIGRATIONS}/${f}`, "utf8");
+        const hit = /add constraint fixtures_status_check\s+check \(status in\s*\(([^)]*)\)/.exec(text)
+          ?? (/(^|\/)V214__fixtures\.sql$/.test(f) ? /check \(status in\s*\(([^)]*)\)/.exec(text) : null);
+        return hit === null ? [] : [{ version: Number(/V(\d+)__/.exec(f)![1]), statuses: hit[1]!.split(",").map((x) => x.trim().replace(/'/g, "")) }];
+      })
+      .sort((a, b) => a.version - b.version);
+    const STATUSES = definitions.at(-1)?.statuses ?? [];
     const NOT_PLAYING_OR_UPCOMING = STATUSES.filter((s) => s !== "in_play" && s !== "scheduled");
+    /** A sweep's closing check: it ran over every such status the schema allows, at least one, `needs_decision` (V432) among them. */
+    const assertSwept = (seen: string[]) => {
+      expect(seen.length, "the sweep checked at least one status").toBeGreaterThan(0);
+      expect(seen, "every status the schema allows besides in_play and scheduled").toEqual(NOT_PLAYING_OR_UPCOMING);
+      expect(seen, "V432's held status is swept").toContain("needs_decision");
+    };
 
-    it("the schema's status list is what the sweeps below enumerate (anti-vacuity)", () => {
-      expect(STATUSES).toEqual(["scheduled", "in_play", "decided", "finalized", "abandoned", "forfeited", "cancelled"]);
-      expect(NOT_PLAYING_OR_UPCOMING).toHaveLength(5);
+    it("the status list the sweeps enumerate is the latest definition's, not V214's (anti-vacuity)", () => {
+      expect(definitions.length, "both V214's check and V432's replacement were found").toBeGreaterThanOrEqual(2);
+      expect(STATUSES).toEqual(expect.arrayContaining(["scheduled", "in_play", "decided"]));
+      expect(STATUSES, "V432 replaced V214's list").toContain("needs_decision");
+      expect(NOT_PLAYING_OR_UPCOMING.length).toBeGreaterThan(0);
     });
 
     it("a match in play beats a later called match and an earlier planned one on the same court", () => {
@@ -229,16 +250,16 @@ describe("court resolver", () => {
 
     it("the empty case: no match at all, or only matches that are finished, is no match", () => {
       expect(scoring([])).toBeNull();
-      let checked = 0;
+      const seen: string[] = [];
       for (const status of NOT_PLAYING_OR_UPCOMING) {
         expect(scoring([m("a", { status, kickoffAt: null })]), status).toBeNull();
-        checked++;
+        seen.push(status);
       }
-      expect(checked).toBe(5);
+      assertSwept(seen);
     });
 
-    it("a decided, finalized, abandoned, forfeited or cancelled match is not in play: it never outranks the upcoming one", () => {
-      let checked = 0;
+    it("a match in any finished status (decided, needs_decision, ...) is not in play: it never outranks the upcoming one", () => {
+      const seen: string[] = [];
       for (const status of NOT_PLAYING_OR_UPCOMING) {
         // The finished match has the earliest kick-off, sorts first by id and holds an open session: every tie-break that
         // could favour it does, and the upcoming match still wins.
@@ -247,9 +268,9 @@ describe("court resolver", () => {
           m("z-next", { scheduledAt: T("13:00") }),
         ];
         expect(scoring(facts), status).toBe("z-next");
-        checked++;
+        seen.push(status);
       }
-      expect(checked).toBe(5);
+      assertSwept(seen);
     });
 
     it("two in play on one court: the oldest started first, whatever the match ids or the order they arrive in", () => {

@@ -1030,6 +1030,9 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     const secretOf = (url: string) => url.slice(url.lastIndexOf("/") + 1);
     const labelFor = (i: number) => labelOf(day.comp, day.comp.fixtures[i]!);
 
+    // One sport's seed (seedDay's) stands for all: the court's facts query and `provideDeviceLinkForPhone` read status, kick-off and
+    // court only, never the sport (capture-scoring-link.test.ts's cricket case pins the link half).
+    //
     // O10, amended (owner ruling 2026-12-01, via the phone session): the court's match IN PLAY first; else the upcoming match
     // (the next called, not started — streamed or not); else 409 no_match. Two in play on one court: the oldest started first,
     // then the lower match id. The expected matches below are read off the rows each case seeds, never off the code.
@@ -1043,6 +1046,21 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
       await setStatus(fixtureId, "in_play");
     };
     const linkedIds = async () => (await linkRows()).map((r) => r.fixture_id);
+    /** Every status a fixture may hold besides "scheduled" and "in_play", read from the LIVE check constraint (V214's, replaced by
+     *  V432's, which added needs_decision) so a status a later migration adds is swept by default. */
+    const finishedStatuses = async (): Promise<string[]> => {
+      const [row] = await sql<{ def: string }[]>`
+        select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'fixtures'::regclass and conname = 'fixtures_status_check'`;
+      const all = [...(row?.def ?? "").matchAll(/'([a-z_]+)'/g)].map((x) => x[1]!);
+      expect(all, "premise: the live constraint was read").toEqual(expect.arrayContaining(["scheduled", "in_play", "decided"]));
+      return all.filter((x) => x !== "scheduled" && x !== "in_play");
+    };
+    /** A sweep's closing check: every finished status was run, at least one, V432's `needs_decision` among them. */
+    const assertSwept = (seen: string[], all: string[]) => {
+      expect(seen.length, "the sweep checked at least one status").toBeGreaterThan(0);
+      expect(seen, "every finished status the live constraint allows").toEqual(all);
+      expect(seen, "V432's held status is swept").toContain("needs_decision");
+    };
     const lowerId = (x: string, y: string) => [x, y].sort()[0]!;
 
     it("during A's video the tap gets A's link (the match in play), not the called C's — A's label, one row, for A only", async () => {
@@ -1118,34 +1136,37 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
       expect(await linkedIds(), "one link per match, in the order they were asked").toEqual([A, C, B, D]);
     });
 
-    it("a decided, finalized, abandoned, forfeited or cancelled match is not in play: it never outranks the upcoming one, kick-off on its ledger or not", async () => {
+    it("a match in any finished status (decided, needs_decision, ...) is not in play: it never outranks the upcoming one, kick-off on its ledger or not", async () => {
       await place(day, C, AT_15, day.courts.c2);
       const phone = phoneId("score-over");
       await claimed(phone);
-      let checked = 0;
-      for (const status of ["decided", "finalized", "abandoned", "forfeited", "cancelled"] as const) {
+      const statuses = await finishedStatuses();
+      const seen: string[] = [];
+      for (const status of statuses) {
         await playing(A, AT_14, AT_14 - 20);
         await setStatus(A, status);
         const ok = await tap(phone);
         expect(ok.label, status).toBe(labelFor(2));
         await sql`delete from score_events where fixture_id = ${A}`;
-        checked++;
+        seen.push(status);
       }
-      expect(checked).toBe(5);
+      assertSwept(seen, statuses);
       expect(await linkedIds(), "C's one link, never A's").toEqual([C]);
     });
 
-    it("only finished matches on the court: 409 no_match, nothing written, the mint budget untouched", async () => {
+    it("only finished matches on the court (one per finished status): 409 no_match, nothing written, the mint budget untouched", async () => {
       const phone = phoneId("score-finished");
       await claimed(phone);
-      let checked = 0;
-      for (const [i, status] of (["decided", "finalized", "abandoned", "forfeited", "cancelled"] as const).entries()) {
+      const statuses = await finishedStatuses();
+      expect(statuses.length, "the seed has a match for each finished status (add fixtures if a migration adds a status)").toBeLessThanOrEqual(day.comp.fixtures.length);
+      const seen: string[] = [];
+      for (const [i, status] of statuses.entries()) {
         const f = day.comp.fixtures[i]!.id;
         await playing(f, AT_14 + i, AT_14 - 20 + i);
         await setStatus(f, status);
-        checked++;
+        seen.push(status);
       }
-      expect(checked).toBe(5);
+      assertSwept(seen, statuses);
       expect(await refusal(tap(phone))).toBe("409:no_match");
       expect(await linkRows()).toEqual([]);
       expect(minted).toEqual([]);
