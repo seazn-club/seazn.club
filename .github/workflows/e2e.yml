@@ -1653,6 +1653,26 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
+      # A SPECS-ONLY run exists to look at something (the visual gate's `testInfo.attach` pictures are the owner's sign-off), and
+      # the upload above keeps nothing from a green run: run 46865471665 uploaded 0 artifacts for 33 pictures, so a gate that
+      # printed "33 pictures" proved nothing a person could open (AGENTS.md class 10). On a specs run ONLY, every run that was not
+      # cancelled uploads the HTML report (its `data/` holds every attachment under a hashed name) AND `test-results/` (the same
+      # pictures under the names the spec gave them: `<state>-<size>.png`). The artifact name is never the one above
+      # (`playwright-report-specs`, which a red specs run still uses), so a red run uploads both without a 409. A full run and a
+      # push to main never reach it (`matrix.slug` is `specs` on the e2e-specs job alone), so normal CI storage does not grow.
+      # `if-no-files-found: error`: an empty upload would be the same vacuous gate wearing a green tick.
+      - name: Upload Playwright outputs (specs run, pass or fail)
+        if: ${{ !cancelled() && matrix.slug == 'specs' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-outputs-${{ matrix.slug }}
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
       # Opt-in (the `overlay_gallery_captures` dispatch input; never on a push). One leg only, so the artifact name is
       # unique. `!cancelled()`, not `always()`: a red spec step must not cost the pictures, but a cancelled run owes
       # none. The step's own timeout keeps the job inside its 20-minute cap. The harness writes into GALLERY_DIR and
