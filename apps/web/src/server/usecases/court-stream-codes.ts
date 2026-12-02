@@ -52,6 +52,7 @@ type FactRow = {
   streamed: boolean;
   latched: boolean;
   ready: boolean;
+  holds_court: boolean;
   called_at: Date | null;
   sid: string | null;
   session_created_at: Date | null;
@@ -67,6 +68,9 @@ type FactRow = {
  * match's Stream switch, read as false while the match has its own ACTIVE code (Task 4's guard, again here: a court never
  * streams a match that has a phone of its own). `ready` is Match Day's rule:
  * both entrants known (match-day.ts `qualifies`, its entrant half). `kickoffAt` is read for the in-play ones only.
+ * `holdsCourt` is the first arm of that admission on its own — the match is on the link's court and in no archived division or
+ * competition — so it is false only for the match R8 keeps under an open session after it left the court or was archived:
+ * the camera's, but nobody's to score (`courtFocus`'s `scoringFixtureId`, O10 as amended 2026-12-01).
  */
 export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef): Promise<CourtMatchFacts[]> {
   const rows = await exec<FactRow[]>`
@@ -76,6 +80,9 @@ export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef): P
                 and not exists (select 1 from fixture_stream_codes oc where oc.fixture_id = f.id and oc.ended_at is null)) as streamed,
              st.auto_start_blocked_at is not null as latched,
              (he.id is not null and ae.id is not null) as ready,
+             -- On this court and not archived: the first arm of the admission below, so false only for R8's one stay. A match
+             -- with no court at all is not on it (coalesce: null = x is null, and a null is not the false this must be).
+             (coalesce(f.court_id = ${link.courtId}, false) and ${notArchivedSql(exec, exec`f.division_id`)}) as holds_court,
              lc.called_at,
              os.id as sid, os.created_at as session_created_at, os.start_cause
         from fixtures f
@@ -116,6 +123,7 @@ export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef): P
     kickoffAt: kickoffs.get(r.id)?.at ?? null,
     calledAt: r.called_at,
     ready: r.ready,
+    holdsCourt: r.holds_court,
     scheduledAt: r.scheduled_at,
     roundNo: r.round_no === null ? null : Number(r.round_no),
     seqInRound: r.seq_in_round === null ? null : Number(r.seq_in_round),

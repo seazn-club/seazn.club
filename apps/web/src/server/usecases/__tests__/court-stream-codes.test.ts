@@ -228,6 +228,8 @@ describe.skipIf(!HAS_DB)("court stream codes", () => {
     expect(facts.map((f) => f.fixtureId).sort()).toEqual([fx[0]!, fx[1]!].sort());
     expect(facts.find((f) => f.fixtureId === fx[1])!.calledAt).toEqual(at(-48 * 60));
     expect(facts.find((f) => f.fixtureId === fx[0])!.calledAt).toBeNull();
+    // Both are the court's own, in no archived division: each holds the court (the scoring rule reads this).
+    expect(facts.map((f) => f.holdsCourt)).toEqual([true, true]);
     // The call ends when the board moves the match to another time: then nothing admits it.
     await place(day, fx[1]!, -47 * 60, day.courts.c2);
     expect(await factIds()).toEqual([fx[0]!]);
@@ -294,10 +296,19 @@ describe.skipIf(!HAS_DB)("court stream codes", () => {
     await place(day, fx[0]!, 60, day.courts.c2);
     await setStatus(fx[0]!, "in_play");
     const sid = await courtSession(fx[0]!);
+    expect((await courtFactsOf(sql, court.link))[0], "premise: on the court it holds it").toMatchObject({ fixtureId: fx[0], holdsCourt: true });
     await place(day, fx[0]!, 60, day.courts.c1);
     const facts = await courtFactsOf(sql, court.link);
     expect(facts.map((f) => f.fixtureId)).toEqual([fx[0]!]);
     expect(facts[0]!.openSession).toMatchObject({ sid });
+    // Kept by its open session alone: the camera's, but it holds nothing on this court — and a boolean, never a null.
+    expect(facts[0]!.holdsCourt).toBe(false);
+    // Moved to no court at all: `court_id = x` is null there, which must still read as false.
+    await place(day, fx[0]!, null, null);
+    const unplaced = await courtFactsOf(sql, court.link);
+    expect(unplaced.map((f) => f.fixtureId)).toEqual([fx[0]!]);
+    expect(unplaced[0]!.holdsCourt).toBe(false);
+    await place(day, fx[0]!, 60, day.courts.c1);
     // Only the open session holds it: another match moved off the court with no court session is gone.
     await place(day, fx[1]!, 60, day.courts.c1);
     await setStatus(fx[1]!, "in_play");
@@ -335,20 +346,26 @@ describe.skipIf(!HAS_DB)("court stream codes", () => {
 
       // The positive pair: unarchived, all four are the court's, and the newer kickoff is the camera's match.
       expect((await factIds()).sort()).toEqual([live, playing!, planned!, called!].sort());
-      expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({ start: playing, scoringFixtureId: called });
+      // Scoring (O10, amended 2026-12-01): the match in play first, the oldest kick-off of the two — `live` (-30), not `playing` (-5)
+      // and not the called match.
+      expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({ start: playing, scoringFixtureId: live });
 
       if (mode === "division archived") await archiveDivision(day.auth, stale.divisionId);
       else await patchCompetition(day.auth, stale.id, { status: "archived" });
 
       expect(await factIds()).toEqual([live]);
       expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({
-        start: live, focusFixtureId: live, nextFixtureId: null, scoringFixtureId: null,
+        start: live, focusFixtureId: live, nextFixtureId: null, scoringFixtureId: live,
       });
 
       // R8: a video already running on the archived match keeps it, and only it, until that session ends.
       const sid = await courtSession(playing!);
       expect((await factIds()).sort()).toEqual([live, playing!].sort());
-      expect(courtFocus(await courtFactsOf(sql, court.link))).toMatchObject({ current: { fixtureId: playing, sid }, start: null });
+      const kept = await courtFactsOf(sql, court.link);
+      expect(courtFocus(kept)).toMatchObject({ current: { fixtureId: playing, sid }, start: null });
+      // The video keeps the archived match in the facts; it holds no court, so it is not the scoring match either.
+      expect(kept.map((f) => [f.fixtureId, f.holdsCourt]).sort()).toEqual([[live, true], [playing!, false]].sort());
+      expect(courtFocus(kept).scoringFixtureId).toBe(live);
       await sql`update fixture_stream_sessions set state = 'completed', end_reason = 'stopped', ended_at = now() where id = ${sid}`;
       expect(await factIds()).toEqual([live]);
     },

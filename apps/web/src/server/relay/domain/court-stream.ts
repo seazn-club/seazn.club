@@ -14,6 +14,10 @@ export type CourtMatchFacts = {
   kickoffAt: Date | null; // last active core.start (kickoffsOf); in_play only
   calledAt: Date | null; // set only while the call still holds (liveCallSql)
   ready: boolean; // both entrants known (not a TBD slot)
+  // On this link's court, in a division and competition not archived: the arm of the admission that makes a match the court's
+  // own. False only for the one stay R8 allows — a match moved off the court (or archived) under an open session of this link:
+  // the camera keeps it, but it holds nothing on this court, so it is nobody's scoring match (O10, amended 2026-12-01).
+  holdsCourt: boolean;
   scheduledAt: Date | null;
   roundNo: number | null; // fixtures.round_no
   seqInRound: number | null; // fixtures.seq_in_round
@@ -27,7 +31,7 @@ export type CourtFocus = {
   handover: boolean; // start !== null && current !== null
   focusFixtureId: string | null; // the waiting/live fields' subject: start ?? current ?? next
   nextFixtureId: string | null; // first streamed, unlatched, "scheduled" match in queue order
-  scoringFixtureId: string | null; // first "scheduled" match in queue order, streamed or not (O10)
+  scoringFixtureId: string | null; // the match a scoring link is for: in play first, else the next called, streamed or not (O10)
 };
 
 const at = (d: Date | null): number =>
@@ -69,11 +73,31 @@ function newestKickoff(a: CourtMatchFacts, b: CourtMatchFacts): number {
   return at(b.kickoffAt) - at(a.kickoffAt) || cmpId(b.fixtureId, a.fixtureId);
 }
 
+/** O10 (amended 2026-12-01): two matches in play on one court — the oldest started first. A match with no recorded kick-off is
+ *  never ahead of one that has one (Match Day's own rule: "no recorded kick-off last"); a tie goes to the lower match id. */
+function oldestKickoff(a: CourtMatchFacts, b: CourtMatchFacts): number {
+  const [x, y] = [a.kickoffAt?.getTime() ?? null, b.kickoffAt?.getTime() ?? null];
+  return nullsLast(x, y) || cmpId(a.fixtureId, b.fixtureId);
+}
+
 const isCandidate = (m: CourtMatchFacts): boolean =>
   m.streamed && !m.latched && m.status === "in_play";
 const firstScheduled = (ms: readonly CourtMatchFacts[]): string | null =>
   [...ms].filter((m) => m.status === "scheduled").sort(queueOrder)[0]
     ?.fixtureId ?? null;
+
+/**
+ * O10, amended (owner ruling 2026-12-01, via the phone session): the match a court's scoring link is for. The court's match IN
+ * PLAY first (`oldestKickoff` among several); else the upcoming one — the first unstarted match in queue order, so a held call
+ * first; else none. Streamed or not, latched or not: scoring has nothing to do with the camera. Only a match that holds the
+ * court counts (`holdsCourt`): the facts also carry the one match R8 keeps under a running video after it left the court or
+ * was archived, and a match nobody holds is not the one to score.
+ */
+function scoringOf(matches: readonly CourtMatchFacts[]): string | null {
+  const here = matches.filter((m) => m.holdsCourt);
+  const playing = here.filter((m) => m.status === "in_play").sort(oldestKickoff)[0];
+  return playing?.fixtureId ?? firstScheduled(here);
+}
 
 /** §5.3 start rows: given a candidate with no open session of its own, and the current open session (if any). */
 function startOf(
@@ -113,7 +137,7 @@ export function courtFocus(matches: readonly CourtMatchFacts[]): CourtFocus {
     handover: start !== null && current !== null,
     focusFixtureId: start ?? current?.fixtureId ?? nextFixtureId,
     nextFixtureId,
-    scoringFixtureId: firstScheduled(matches),
+    scoringFixtureId: scoringOf(matches),
   };
 }
 
