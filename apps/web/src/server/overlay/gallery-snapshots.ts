@@ -18,8 +18,10 @@ import {
   GALLERY_RESULT_VARIANT_SPORTS,
   type CardSample,
   type GallerySnapshotKind,
+  type PreviewStateKind,
   type ResultVariant,
 } from "@/components/overlay/gallery-matrix";
+import { deriveCricketScorecard } from "@seazn/engine/sports/cricket";
 import { resolveLatestModule } from "@/server/engine-db/registry";
 import { foldFrom, type FoldedFixture } from "@/server/engine-db/fold";
 import { nextStatus } from "@/server/engine-db/append-event";
@@ -158,6 +160,44 @@ function sampleFor(sportKey: string): Sample {
   return { sportKey, module: sportModule, cfg, lineups, played: walkToDecision(sportKey, sportModule, cfg, lineups) };
 }
 
+/** How many seeds the whole-over search below tries before it refuses by name. The walk is the module's own random generator, so
+ *  an innings ends on an over boundary for roughly one seed in `ballsPerOver`; a bound this far past that is a changed generator. */
+const WHOLE_OVER_SEARCH_SEEDS = 64;
+
+/**
+ * WBR m5 — a cricket sample whose FIRST innings closes on a WHOLE over (the engine scorecard writes "N.0"; the module's summary line
+ * writes it bare, "(N)") and whose chase closes on a part over, so the Result card's overs boxes show the path T9 found and its positive
+ * pair together. The first seed from 1 whose walk decides by play and whose innings' overs the ENGINE's scorecard
+ * (`deriveCricketScorecard`, the same derivation `load.ts` folds) states so — a search, not a hand-typed ledger or a seed typed here,
+ * so an engine whose generator moves finds another and a generator that never produces one is refused by name (the guard, with its
+ * test). Only cricket writes overs, so only cricket asks.
+ */
+export function wholeOverSampleFor(sportKey: string, seeds: number = WHOLE_OVER_SEARCH_SEEDS): Sample {
+  const base = sampleFor(sportKey);
+  let undecided = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    let played: EventEnvelope[];
+    try {
+      played = walkToDecision(sportKey, base.module, base.cfg, base.lineups, seed);
+    } catch {
+      // A walk that does not decide by play (or keeps drawing non-play events) is not a candidate; counted so the refusal says how many.
+      undecided++;
+      continue;
+    }
+    const [first, chase] = deriveCricketScorecard({ events: played as never, cfg: base.cfg as never, lineups: base.lineups }).innings;
+    // The chase must close on a PART over: one card then shows both forms ("(N.0)" beside "(N.r)"), the positive pair.
+    if (
+      first !== undefined && first.total.legalBalls > 0 && /^\d+\.0$/.test(first.total.overs) &&
+      chase !== undefined && /^\d+\.[1-9]$/.test(chase.total.overs)
+    ) {
+      return { ...base, played };
+    }
+  }
+  throw new Error(
+    `overlay gallery: no seed in 1..${seeds} gives ${sportKey} a whole-over first innings and a part-over chase (${undecided} walks did not decide)`,
+  );
+}
+
 /**
  * The seeded walk to a decision BY PLAY: the module's own generated events, applied one at a time until the module
  * decides. Exported for its guard's test.
@@ -293,14 +333,58 @@ export function gallerySnapshots(now: number = Date.now(), sportKeys: readonly s
   const out: GallerySnapshots = {};
   for (const sportKey of sportKeys) {
     if (!OVERLAY_SPORT_KEYS.includes(sportKey)) throw new Error(`overlay gallery: ${sportKey} is not an overlay sport`);
+    out[sportKey] = threeStatesOf(sampleFor(sportKey), now);
+  }
+  return out;
+}
+
+/** One sport's warming / live / ended, each the state it names by the write path's own rule (the guards, not comments). */
+function threeStatesOf(sample: Sample, now: number): Record<GallerySnapshotKind, OverlayLiveData> {
+  const { sportKey } = sample;
+  const warming = project(sample, []);
+  const live = project(sample, stamp(withHeldClock(sample, livePrefix(sample)), now));
+  const ended = project(sample, stamp(fullPlay(sample), now));
+  refuseUnless(live.derivedStatus === "in_play", `${sportKey} live prefix folds to ${live.derivedStatus}`);
+  refuseUnless(ended.derivedStatus === "decided", `${sportKey} full play folds to ${ended.derivedStatus}`);
+  return { warming: warming.data, live: live.data, ended: ended.data };
+}
+
+/** The abandoned state (WBR I2; the Result-card variant's own recipe): the match in play, then `core.abandon`, in a knockout stage —
+ *  a cricket abandon with no result folds to a level no-result (CK-AB-2), which the status rule holds as "abandoned" only where a
+ *  level result is forbidden. An ended fixture with NO verdict: the picture a phone or a browser source shows as its Final screen
+ *  for a match that did not finish (mock cms29c01 §5c). */
+function abandonedOf(sample: Sample, now: number): ReturnType<typeof project> {
+  return project(sample, stamp([...livePrefix(sample), { type: "core.abandon", payload: { reason: "weather" } }], now), {
+    stageKind: "knockout",
+  });
+}
+
+/**
+ * Every overlay sport's states for the Overlay preview card's six chips (WBR I2, m5): the gallery's three, plus ABANDONED — the Stream
+ * ended chip's state, the one `final` picture a phone or a browser source can reach on a match that is not decided (`overlayPhaseFor`
+ * gives `final` only on an ended slate) — and, for cricket, a Result (`ended`) sample whose first innings closes on a whole over, so
+ * the N.0 path is on the card (`wholeOverSampleFor`). Same arguments and refusals as `gallerySnapshots`. The staff gallery keeps its
+ * three kinds: no gallery cell draws an abandoned fixture except the Result variants, which have their own producer.
+ */
+export function galleryPreviewStates(
+  now: number = Date.now(),
+  sportKeys: readonly string[] = OVERLAY_SPORT_KEYS,
+): Record<string, Record<PreviewStateKind, OverlayLiveData>> {
+  const out: Record<string, Record<PreviewStateKind, OverlayLiveData>> = {};
+  for (const sportKey of sportKeys) {
+    if (!OVERLAY_SPORT_KEYS.includes(sportKey)) throw new Error(`overlay gallery: ${sportKey} is not an overlay sport`);
     const sample = sampleFor(sportKey);
-    const warming = project(sample, []);
-    const live = project(sample, stamp(withHeldClock(sample, livePrefix(sample)), now));
-    const ended = project(sample, stamp(fullPlay(sample), now));
-    // Guards, not comments: each kind is the state it names, by the write path's own rule.
-    refuseUnless(live.derivedStatus === "in_play", `${sportKey} live prefix folds to ${live.derivedStatus}`);
-    refuseUnless(ended.derivedStatus === "decided", `${sportKey} full play folds to ${ended.derivedStatus}`);
-    out[sportKey] = { warming: warming.data, live: live.data, ended: ended.data };
+    const three = threeStatesOf(sample, now);
+    const abandoned = abandonedOf(sample, now);
+    refuseUnless(abandoned.derivedStatus === "abandoned", `${sportKey}'s live prefix then core.abandon folds to ${abandoned.derivedStatus}`);
+    let ended = three.ended;
+    if (sportKey === "cricket") {
+      const wholeSample = wholeOverSampleFor(sportKey);
+      const whole = project(wholeSample, stamp(fullPlay(wholeSample), now));
+      refuseUnless(whole.derivedStatus === "decided", `${sportKey}'s whole-over sample folds to ${whole.derivedStatus}`);
+      ended = whole.data;
+    }
+    out[sportKey] = { ...three, ended, abandoned: abandoned.data };
   }
   return out;
 }
@@ -370,12 +454,7 @@ const RECIPES: Readonly<Record<(typeof GALLERY_RESULT_STATUSES)[number], Recipe>
     ...project(s, stamp([{ type: "core.forfeit", payload: { by: "away", reason: "walkover" } }], now)),
     stated: false,
   }),
-  abandoned: (s, now) => ({
-    ...project(s, stamp([...livePrefix(s), { type: "core.abandon", payload: { reason: "weather" } }], now), {
-      stageKind: "knockout",
-    }),
-    stated: false,
-  }),
+  abandoned: (s, now) => ({ ...abandonedOf(s, now), stated: false }),
   cancelled: (s, now) => ({ ...project(s, stamp(livePrefix(s), now), { status: "cancelled" }), stated: true }),
   needs_decision: (s, now) => ({
     ...project(s, stamp(livePrefix(s), now), { status: "needs_decision" }),

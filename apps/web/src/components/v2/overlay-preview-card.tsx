@@ -23,7 +23,7 @@
 //  - ONE footer line, by surface (I5-6), handed in as a prop: the card never decides which surface it is on.
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
-import { gallerySponsorPlan, type GallerySnapshotKind } from "@/components/overlay/gallery-matrix";
+import { gallerySponsorPlan, type PreviewStateKind } from "@/components/overlay/gallery-matrix";
 import { designFor } from "@/components/overlay/designs";
 import type { BreakItemKind } from "@/components/overlay/designs/types";
 import { OverlayPreview } from "@/components/overlay/overlay-preview";
@@ -41,8 +41,9 @@ import { routes } from "@/lib/routes";
 import { decidedOutcomeTemplates, sportLabel } from "@/lib/scoring-vocab";
 import { SPONSOR_STYLE_BY_TIER, type SponsorCard, type SponsorPlan } from "@/lib/sponsor-plan";
 
-/** One sport's three states, as the gallery draws them: before the match, during it, and after it. */
-export type OverlayPreviewStates = Record<GallerySnapshotKind, OverlayLiveData>;
+/** One sport's states, as the gallery draws them — before the match, during it and after it — plus an ABANDONED fixture (WBR I2): the
+ *  Stream ended chip's, the one `final` picture a phone or a browser source can reach on a match that is not decided. */
+export type OverlayPreviewStates = Record<PreviewStateKind, OverlayLiveData>;
 
 /** The chip ids, in R26's order. */
 export const PREVIEW_CHIP_IDS = ["live", "break", "starting", "reconnecting", "result", "ended"] as const;
@@ -52,17 +53,20 @@ interface PreviewChip {
   id: PreviewChipId;
   /** `ui` namespace; 4 locales. */
   labelKey: string;
-  /** Which of the sport's three gallery states the frame draws. */
-  state: GallerySnapshotKind;
+  /** Which of the sport's gallery states the frame draws. */
+  state: PreviewStateKind;
   /** The scene the stage is held in. `live` is NO scene (the card layer); the rest are the compositor's scenes. */
   scene: SceneId;
 }
 
 /** R26's chip → frame table, the ONE declaration: live → state `live`, scene `live`; break → `live` plus the design's break
  *  items; starting → `warming`, scene `starting`; reconnecting → `live`, scene `reconnecting` (the host's line, R28); result →
- *  `ended` (Result A); ended → `live`, scene `final` (Stream ended A: the match is NOT decided, so `sceneFor` draws the Stream
- *  ended card with the score as it stands — on a DECIDED match the final scene draws the Result card again, and on these
- *  see-through hosts that is the Result chip's picture to the pixel, for every sport). The scene id `final` stays — it is
+ *  `ended` (Result A); ended → `abandoned`, scene `final` (Stream ended, mock cms29c01 §5c). The card draws what a viewer on a
+ *  phone or a browser source can actually reach: those hosts cannot tell when the stream stops, so `overlayPhaseFor` gives them
+ *  `final` only on an ENDED slate, 60 s after the Result card (R17) — a match that is decided (the Result chip's own picture, to
+ *  the pixel, in every sport) or one that was abandoned, which `sceneFor("final", "ended")` draws as the Result card with no
+ *  result. The compositor's undecided "Stream ended" card (case b) is never reached on these hosts, so it has no chip here (a
+ *  live match on `final` was this chip's picture before WBR I2, and no viewer ever saw it). The scene id `final` stays — it is
  *  `data-scene` on every host — and its LABEL is the chip's name. */
 export const PREVIEW_CHIPS: readonly PreviewChip[] = [
   { id: "live", labelKey: "stream.scene.live", state: "live", scene: "live" },
@@ -70,7 +74,7 @@ export const PREVIEW_CHIPS: readonly PreviewChip[] = [
   { id: "starting", labelKey: "stream.scene.starting", state: "warming", scene: "starting" },
   { id: "reconnecting", labelKey: "stream.scene.reconnecting", state: "live", scene: "reconnecting" },
   { id: "result", labelKey: "stream.scene.result", state: "ended", scene: "live" },
-  { id: "ended", labelKey: "stream.scene.ended", state: "live", scene: "final" },
+  { id: "ended", labelKey: "stream.scene.ended", state: "abandoned", scene: "final" },
 ];
 
 /** A frame's width before it has been measured (a server render, or the first paint). The box clips it, and the first

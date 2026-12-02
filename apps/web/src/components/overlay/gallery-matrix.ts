@@ -50,6 +50,12 @@ export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
 export type GallerySnapshotKind = "warming" | "live" | "ended";
 export const GALLERY_SNAPSHOT_KINDS: readonly GallerySnapshotKind[] = ["warming", "live", "ended"];
 
+/** The states the Overlay preview card draws (WBR I2): the gallery's three plus an ABANDONED fixture. The gallery's own cells stay
+ *  on `GallerySnapshotKind` — a phone or a browser source reaches `final` only for a match that is decided or abandoned, so the
+ *  card's Stream ended chip needs the second of those, and no gallery cell does. */
+export type PreviewStateKind = GallerySnapshotKind | "abandoned";
+export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAPSHOT_KINDS, "abandoned"];
+
 export interface MomentSample {
   id: string;
   sportKey: string;

@@ -15,15 +15,15 @@ vi.mock("@/server/overlay/gallery-snapshots", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/server/overlay/gallery-snapshots")>();
   return {
     ...real,
-    gallerySnapshots: (now?: number, keys?: readonly string[]) => {
+    galleryPreviewStates: (now?: number, keys?: readonly string[]) => {
       if (hook.failFor !== null && keys?.includes(hook.failFor)) throw new Error(`injected: ${hook.failFor}`);
-      return real.gallerySnapshots(now, keys);
+      return real.galleryPreviewStates(now, keys);
     },
   };
 });
 vi.mock("@/lib/sentry", () => ({ captureError: (...a: unknown[]) => { hook.reported.push(a); } }));
 
-import { clubScorePreview, CLUB_PREVIEW_FALLBACK_SPORT } from "../../stream-club-score";
+import { clubScorePreview, CLUB_PREVIEW_FALLBACK_SPORT, forgetPreviewStatesMemo } from "../../stream-club-score";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 afterAll(async () => {
@@ -33,7 +33,8 @@ afterAll(async () => {
   g._sql = undefined;
   await client?.end();
 });
-beforeEach(() => { hook.failFor = null; hook.reported.length = 0; });
+// The memo (WBR m4) holds a sport's states for the minute: forgotten before each case, or the injected failure never meets the walk.
+beforeEach(() => { hook.failFor = null; hook.reported.length = 0; forgetPreviewStatesMemo(); });
 
 async function withDivision(auth: Awaited<ReturnType<typeof seedOrg>>["auth"], sport: "generic" | "football") {
   const competition = await createCompetition(auth, { ends_on: "2030-12-31", name: "Club Cup " + randomUUID().slice(0, 6), visibility: "public", branding: {} });
@@ -50,8 +51,9 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     expect(p.fallback).toBe(true);
     expect(Object.keys(p.snapshots)).toEqual([CLUB_PREVIEW_FALLBACK_SPORT]);
     const states = p.snapshots[CLUB_PREVIEW_FALLBACK_SPORT]!;
-    // T7: the card's six chips draw on three states of the match, not one.
-    expect(Object.keys(states).sort(), "before, during and after the match").toEqual(["ended", "live", "warming"]);
+    // T7 + WBR I2: the card's six chips draw on four states of the match, not one (an abandoned one is the Stream ended chip's).
+    expect(Object.keys(states).sort(), "before, during and after the match, and abandoned").toEqual(["abandoned", "ended", "live", "warming"]);
+    expect(states.abandoned.status, "the Stream ended chip's state").toBe("abandoned");
     expect(states.live.status, "the overlay's own in-play sample, not a stand-in").toBe("in_play");
     expect(states.live.summary, "folded through the real engine: a summary exists").not.toBeNull();
     expect(states.warming.status, "before the match").toBe("scheduled");
@@ -111,7 +113,7 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     await withDivision(auth, "generic");
     hook.failFor = "football";
     const p = await clubScorePreview(auth.orgId);
-    for (const kind of ["warming", "live", "ended"] as const) {
+    for (const kind of ["warming", "live", "ended", "abandoned"] as const) {
       expect(p.snapshots.football![kind].status, `football ${kind}: the scheduled card in every state`).toBe("scheduled");
       expect(p.snapshots.football![kind].summary).toBeNull();
     }

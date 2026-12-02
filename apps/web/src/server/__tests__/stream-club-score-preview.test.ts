@@ -10,29 +10,70 @@ import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 const reported = vi.hoisted(() => [] as unknown[][]);
 vi.mock("@/lib/sentry", () => ({ captureError: (...a: unknown[]) => { reported.push(a); } }));
 
-import { CLUB_PREVIEW_SPONSORS, previewStatesOf } from "../stream-club-score";
+import { CLUB_PREVIEW_SPONSORS, forgetPreviewStatesMemo, previewStatesOf } from "../stream-club-score";
 
-beforeEach(() => { reported.length = 0; });
+beforeEach(() => { reported.length = 0; forgetPreviewStatesMemo(); });
 
 describe("previewStatesOf", () => {
-  it("every overlay sport yields its three real states, and a sport the overlay cannot render yields the scheduled card in all three — reported, not thrown", () => {
+  it("every overlay sport yields its four real states (the gallery's three and an abandoned one), and a sport the overlay cannot render yields the scheduled card in all four — reported, not thrown", () => {
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const states = previewStatesOf(sport, "org-1");
-      expect(Object.keys(states).sort(), sport).toEqual(["ended", "live", "warming"]);
+      expect(Object.keys(states).sort(), sport).toEqual(["abandoned", "ended", "live", "warming"]);
       expect(states.live.status, sport).toBe("in_play");
       expect(states.warming.status, sport).toBe("scheduled");
       expect(states.ended.status, sport).toBe("decided");
+      expect(states.abandoned.status, sport).toBe("abandoned");
       checked++;
     }
     expect(reported, "no real sport is reported").toHaveLength(0);
     expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
     expect(checked).toBeGreaterThan(0);
     const unknown = previewStatesOf("zz_not_an_overlay_sport", "org-9");
-    expect(Object.values(unknown).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled"]);
+    expect(Object.values(unknown).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled"]);
     expect(unknown.live.summary).toBeNull();
     expect(reported).toHaveLength(1);
     expect(reported[0]![1]).toMatchObject({ orgId: "org-9", route: "streaming.club_score_preview", extra: { sport: "zz_not_an_overlay_sport" } });
+  });
+
+  // WBR m4: a fixture page render asked for the same sport's states again on every editor's visit (69-148 ms for cricket) though the
+  // inputs are module constants (the gallery's samples, the fixed sides). One walk per sport per minute, never a stale instant.
+  describe("memo (m4)", () => {
+    const NOW = Date.UTC(2026, 11, 2, 12, 0, 0);
+    const MINUTE_MS = 60_000;
+
+    it("the second call for a sport returns the SAME object (the walk is not repeated), for every overlay sport", () => {
+      let checked = 0;
+      for (const sport of OVERLAY_SPORT_KEYS) {
+        const first = previewStatesOf(sport, "org-1", NOW);
+        expect(previewStatesOf(sport, "org-2", NOW + 1_000), `${sport}: another org, a second later: the cached object`).toBe(first);
+        checked++;
+      }
+      expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
+    });
+
+    it("the cache is per sport: a different sport is its own entry, never the first sport's states", () => {
+      const football = previewStatesOf("football", "org-1", NOW);
+      const generic = previewStatesOf("generic", "org-1", NOW);
+      expect(generic).not.toBe(football);
+      expect(previewStatesOf("football", "org-1", NOW)).toBe(football);
+    });
+
+    it("a later minute walks again (the events are anchored at the call's own instant, so an old walk is not served for ever)", () => {
+      const first = previewStatesOf("football", "org-1", NOW);
+      const later = previewStatesOf("football", "org-1", NOW + MINUTE_MS);
+      expect(later, "a new object in the next minute").not.toBe(first);
+      expect(later, "the same states, anchored later").not.toEqual(first);
+      expect(previewStatesOf("football", "org-1", NOW + MINUTE_MS + 5_000), "and that one is cached in turn").toBe(later);
+    });
+
+    it("a walk that fails is reported on EVERY call and never cached (the scheduled card is not remembered as the sport's states)", () => {
+      const a = previewStatesOf("zz_not_an_overlay_sport", "org-1", NOW);
+      const b = previewStatesOf("zz_not_an_overlay_sport", "org-1", NOW);
+      expect(reported, "each failing call reports").toHaveLength(2);
+      expect(a.live.status).toBe("scheduled");
+      expect(b.live.status).toBe("scheduled");
+    });
   });
 });
 

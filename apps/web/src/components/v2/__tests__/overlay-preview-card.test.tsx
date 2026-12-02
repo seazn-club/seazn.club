@@ -18,15 +18,21 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 // (`messages` below is the English `ui` catalog; the overlay's own strings come from `public.json`.)
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { designFor } from "@/components/overlay/designs";
+import { overlayPhaseFor, RESULT_TO_FINAL_MS } from "@/components/overlay/core/phase";
 import { OverlayPreview, type OverlayPreviewProps } from "@/components/overlay/overlay-preview";
+import { phaseForScene, sceneFor } from "@/components/overlay/overlay-scene";
 import { OVERLAY_SCENES } from "@/components/overlay/overlay-scenes";
+import { slateStateOf } from "@/components/overlay/overlay-slate";
+import { overlayModel } from "@/lib/overlay-model";
+import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
+import { t } from "@/lib/i18n-runtime";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict } from "@/lib/i18n-constants";
 import { SPONSOR_HOLD_MS_BY_SIZE, SPONSOR_STYLE_BY_TIER, type SponsorCard } from "@/lib/sponsor-plan";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
-import { gallerySnapshots } from "@/server/overlay/gallery-snapshots";
+import { galleryPreviewStates } from "@/server/overlay/gallery-snapshots";
 import { CLUB_PREVIEW_SPONSORS } from "@/server/stream-club-score";
 import {
   breakSponsorOf,
@@ -50,7 +56,7 @@ const m = (k: MessageKey, vars: Record<string, string | number> = {}): string =>
   Object.entries(vars).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), messages[k] as string);
 
 const NOW = Date.UTC(2026, 10, 30, 19, 30);
-const statesOf = (sport: string) => gallerySnapshots(NOW, [sport])[sport]!;
+const statesOf = (sport: string) => galleryPreviewStates(NOW, [sport])[sport]!;
 const SIDES: OverlayPreviewCardProps["sides"] = [{ id: "home", name: "Ashgrove Rovers" }, { id: "away", name: "Northbridge Athletic" }];
 const card = (sport: string, over: Partial<OverlayPreviewCardProps> = {}): OverlayPreviewCardProps => ({
   sportKey: sport, states: statesOf(sport), sides: SIDES, startLabel: null, dict: PUBLIC,
@@ -90,9 +96,10 @@ const R26 = [
   { id: "starting", label: "Starting soon", state: "warming", scene: "starting" },
   { id: "reconnecting", label: "Reconnecting", state: "live", scene: "reconnecting" },
   { id: "result", label: "Result", state: "ended", scene: "live" },
-  // `live`, not `ended`: the Stream ended CARD is what `sceneFor("final", slate)` draws on a match that is not decided; on a decided one
-  // it draws the Result card, so the chip would repeat the Result chip's picture (sweep below, every sport).
-  { id: "ended", label: "Stream ended", state: "live", scene: "final" },
+  // `abandoned` (WBR I2; mock cms29c01 §5c): a phone or a browser source reaches `final` only on an ENDED slate, so the chip draws the
+  // match that ended without a result. `live` here (the compositor's undecided "Stream ended" card) was a picture no viewer of these
+  // hosts ever saw; `ended` would repeat the Result chip's picture to the pixel (sweep below, every sport).
+  { id: "ended", label: "Stream ended", state: "abandoned", scene: "final" },
 ] as const;
 
 describe("the six chips", () => {
@@ -188,8 +195,8 @@ describe("what each chip draws", () => {
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const states = statesOf(sport);
-      // The premise the rows stand on: the three states are different pictures, so a wrong state is visible.
-      expect(new Set(Object.values(states).map((s) => s.status)).size, `${sport}: three states`).toBe(3);
+      // The premise the rows stand on: the four states are different pictures, so a wrong state is visible.
+      expect(new Set(Object.values(states).map((s) => s.status)).size, `${sport}: four states`).toBe(4);
       const i = island(sport);
       for (const row of R26) {
         pick(i, row.id);
@@ -255,21 +262,66 @@ describe("what each chip draws", () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it("the Stream ended chip draws the Stream ended CARD (the dictionary's words) in every sport, and the Result chip does not", () => {
-    const words = PUBLIC["overlay.scene.ended.title"];
-    expect(words, "the overlay dictionary holds the card's title").toBeTruthy();
+  it("the Stream ended chip draws the match that ended WITHOUT a result (the status word, from the dictionary) in every sport, never the compositor's undecided card; the Result chip draws neither", () => {
+    const word = PUBLIC["overlay.status.abandoned"];
+    const compositorOnly = PUBLIC["overlay.scene.ended.title"];
+    expect(word, "the overlay dictionary holds the abandoned status word").toBeTruthy();
+    expect(compositorOnly, "the overlay dictionary holds the undecided card's title").toBeTruthy();
+    expect(word, "premise: the two are different words").not.toBe(compositorOnly);
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const i = island(sport);
       pick(i, "ended");
-      expect(frameHtml(i), `${sport}: the Stream ended chip names the stream ended`).toContain(`>${words}<`);
+      const ended = frameHtml(i);
+      expect(ended, `${sport}: the Stream ended chip says the match was abandoned`).toContain(`>${word}<`);
+      expect(ended, `${sport}: and is not the compositor's undecided Stream ended card, which no phone or browser viewer reaches`).not.toContain(`>${compositorOnly}<`);
       pick(i, "result");
-      expect(frameHtml(i), `${sport}: the Result chip is not the Stream ended card`).not.toContain(`>${words}<`);
+      const result = frameHtml(i);
+      expect(result, `${sport}: the Result chip is a decided match, not an abandoned one`).not.toContain(`>${word}<`);
+      expect(result, `${sport}: nor the undecided card`).not.toContain(`>${compositorOnly}<`);
       checked++;
     }
-    console.log(`sports checked for the Stream ended card: ${checked}`);
+    console.log(`sports checked for the abandoned Stream ended picture: ${checked}`);
     expect(checked, "anti-vacuity: every registry sport").toBe(OVERLAY_SPORT_KEYS.length);
     expect(checked).toBeGreaterThan(0);
+  });
+
+  // WBR I2 (R26: the preview draws scenes as viewers see them on that host). The chip table is the thing under test, so the scene each
+  // chip's picture is reached by is DERIVED here, through the page's own rules: the chip's state gives the slate (`slateStateOf` over
+  // the real model), the host and every health × channel × time-ended the page can be in give the phases `overlayPhaseFor` reaches,
+  // and the chip's scene must be one of them. A chip whose scene the host never reaches on that slate (the old Stream ended chip: a
+  // LIVE match on `final`, which only the compositor reaches) fails here for every sport and both hosts.
+  it("every chip's scene is a phase the page reaches on its host for its state's own slate, and what is then on the card is derived from sceneFor", () => {
+    const HEALTH = ["loading", "ready", "stale"] as const;
+    const CHANNEL = ["none", "joined", "lost"] as const;
+    const ENDED_FOR = [null, 0, RESULT_TO_FINAL_MS - 1, RESULT_TO_FINAL_MS, 5 * RESULT_TO_FINAL_MS] as const;
+    let checked = 0;
+    for (const host of ["phone", "browser"] as const) {
+      for (const sport of OVERLAY_SPORT_KEYS) {
+        const states = statesOf(sport);
+        for (const chip of PREVIEW_CHIPS) {
+          const model = overlayModel({
+            sportKey: sport, data: states[chip.state], sides: SIDES, startLabel: null, clockLabel: null,
+            msg: (k, v) => t(PUBLIC, k, v), decidedTemplates: decidedOutcomeTemplates((k) => k),
+          });
+          const slate = slateStateOf(model);
+          const phases = new Set(
+            HEALTH.flatMap((health) => CHANNEL.flatMap((channel) => ENDED_FOR.map((endedForMs) =>
+              overlayPhaseFor({ host, programmePhase: null, slate, health, channel, endedForMs })))),
+          );
+          const phase = phaseForScene(chip.scene);
+          expect(phases.has(phase), `${sport} × ${host} × ${chip.id}: ${host} can reach ${phase} on a ${slate} slate (reaches ${[...phases].join(", ")})`).toBe(true);
+          if (chip.id === "ended") {
+            // What a viewer sees there: the Result card, on a fixture with no verdict - the no-result picture, not a decided one.
+            expect(sceneFor(phase, slate).card, `${sport} × ${host}: the Result card`).toBe("result");
+            expect(model.voided, `${sport} × ${host}: with no verdict`).toBe(true);
+          }
+          checked++;
+        }
+      }
+    }
+    console.log(`host × sport × chip reachability rows: ${checked}`);
+    expect(checked, "anti-vacuity: hosts × sports × six chips").toBe(2 * OVERLAY_SPORT_KEYS.length * 6);
   });
 
   it("the Stream ended chip is labelled stream.scene.ended and draws data-scene=\"final\" (m5-3)", () => {

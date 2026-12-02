@@ -38,7 +38,7 @@ import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { OverlayPreviewCard, SponsorsHint, type OverlayPreviewCardProps, type OverlayPreviewStates } from "@/components/v2/overlay-preview-card";
 import { useStreamPrefs } from "@/components/v2/stream-score-settings";
 import { NO_STREAM_PREFS_READ, type StreamPrefsRead } from "@/lib/stream-settings";
-import { gallerySnapshots } from "@/server/overlay/gallery-snapshots";
+import { galleryPreviewStates } from "@/server/overlay/gallery-snapshots";
 import { CLUB_PREVIEW_SPONSORS } from "@/server/stream-club-score";
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import { ApiV1Error } from "@/lib/client-v1";
@@ -216,11 +216,11 @@ const FIXTURE: StreamPanelFixture = {
 
 const ENTRANTS = { e1: "Alpha Athletic", e2: "Bravo Rangers" };
 
-/** The gallery's three states of a sport (the engine's own folds), one object per sport for the whole file. */
+/** The preview states of a sport (the engine's own folds), one object per sport for the whole file. */
 const STATES = new Map<string, OverlayPreviewStates>();
 const statesFor = (sport: string): OverlayPreviewStates => {
   let s = STATES.get(sport);
-  if (!s) STATES.set(sport, (s = gallerySnapshots(Date.UTC(2026, 10, 30, 19, 30), [sport])[sport]!));
+  if (!s) STATES.set(sport, (s = galleryPreviewStates(Date.UTC(2026, 10, 30, 19, 30), [sport])[sport]!));
   return s;
 };
 

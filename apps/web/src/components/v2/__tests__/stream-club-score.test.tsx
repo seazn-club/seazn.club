@@ -22,7 +22,7 @@ import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-des
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict, Locale } from "@/lib/i18n-constants";
-import { gallerySnapshots } from "@/server/overlay/gallery-snapshots";
+import { galleryPreviewStates } from "@/server/overlay/gallery-snapshots";
 import { CLUB_PREVIEW_SPONSORS } from "@/server/stream-club-score";
 import { OverlayPreviewCard, PREVIEW_CHIP_IDS, SampleNote, type OverlayPreviewCardProps } from "../overlay-preview-card";
 import { StreamClubScore } from "../stream-club-score";
@@ -38,7 +38,7 @@ const PUBLIC: Record<string, string> = JSON.parse(readFileSync(join(__dirname, "
 const NOW = Date.UTC(2026, 10, 30, 19, 30);
 const SPORT_A = "football";
 const SPORT_B = "cricket";
-const STATES = gallerySnapshots(NOW, [SPORT_A, SPORT_B]);
+const STATES = galleryPreviewStates(NOW, [SPORT_A, SPORT_B]);
 const SIDES: [{ id: string; name: string }, { id: string; name: string }] = [{ id: "home", name: "Ashgrove Rovers" }, { id: "away", name: "Northbridge Athletic" }];
 type Props = Parameters<typeof StreamClubScore>[0];
 const props = (over: Partial<Props> = {}): Props => ({
@@ -104,9 +104,9 @@ describe("what the section shows: the heading, the sub line, the card on a sampl
 });
 
 describe("the section, driven", () => {
-  it("sweep › every overlay sport: the card is handed that sport, ITS three states, the sample sponsors and sides, the phone host, and the sample footer", () => {
+  it("sweep › every overlay sport: the card is handed that sport, ITS states, the sample sponsors and sides, the phone host, and the sample footer", () => {
     let checked = 0;
-    const all = gallerySnapshots(NOW, OVERLAY_SPORT_KEYS);
+    const all = galleryPreviewStates(NOW, OVERLAY_SPORT_KEYS);
     for (const sport of OVERLAY_SPORT_KEYS) {
       const island = renderIsland(StreamClubScore, props({ sports: [{ key: sport, name: sport }], snapshots: all }));
       const card = cardProps(island.tree());

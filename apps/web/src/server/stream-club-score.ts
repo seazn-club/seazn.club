@@ -8,16 +8,17 @@ import "server-only";
 // A preview must never take the page down: if the sample walk of a sport fails, that sport falls back to the plain scheduled card
 // (the panel's own seed) and the failure is reported; the destinations above it still work.
 //
-// Per-sport overlay T7 (R26): each sport carries all THREE states the Overlay preview card's six chips draw on (`warming` for Starting
-// soon, `live` for Live, Break and Reconnecting, `ended` for Result and Stream ended), and the club page's SAMPLE sponsors live here.
+// Per-sport overlay T7 (R26, WBR I2): each sport carries all FOUR states the Overlay preview card's six chips draw on (`warming` for
+// Starting soon, `live` for Live, Break and Reconnecting, `ended` for Result, `abandoned` for Stream ended — the one `final` picture a
+// phone or a browser source reaches on a match that is not decided), and the club page's SAMPLE sponsors live here.
 import { sql } from "@/lib/db";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
-import type { GallerySnapshotKind } from "@/components/overlay/gallery-matrix";
+import type { PreviewStateKind } from "@/components/overlay/gallery-matrix";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import type { SponsorCard } from "@/lib/sponsor-plan";
 import { captureError } from "@/lib/sentry";
-import { gallerySnapshots } from "@/server/overlay/gallery-snapshots";
+import { galleryPreviewStates } from "@/server/overlay/gallery-snapshots";
 
 /** The sport a club with no (renderable) division is previewed as: the overlay's own generic sample. */
 export const CLUB_PREVIEW_FALLBACK_SPORT = "generic";
@@ -39,15 +40,15 @@ export const CLUB_PREVIEW_SPONSORS: readonly SponsorCard[] = [
   { id: "club-preview-orchard", sponsorId: "club-preview-orchard", name: "Orchard Cafe", logoUrl: null, tier: "partner", onStream: true },
 ];
 
-/** One sport's three states, as the overlay draws them before, during and after a match (`gallerySnapshots`). */
-export type ClubPreviewStates = Record<GallerySnapshotKind, OverlayLiveData>;
+/** One sport's states, as the overlay draws them before, during and after a match and for an abandoned one (`galleryPreviewStates`). */
+export type ClubPreviewStates = Record<PreviewStateKind, OverlayLiveData>;
 
 export interface ClubScorePreview {
   /** The sports the previews can switch between, by name. One entry (a club with a single sport, or the generic fallback) draws no switch. */
   sports: { key: string; name: string }[];
   /** True when `sports` is the generic fallback, not the club's own. */
   fallback: boolean;
-  /** Each sport's three states (`warming`, `live`, `ended`), keyed by sport — what every chip of the card draws on. */
+  /** Each sport's four states (`warming`, `live`, `ended`, `abandoned`), keyed by sport — what every chip of the card draws on. */
   snapshots: Record<string, ClubPreviewStates>;
   sides: [OverlaySideInput, OverlaySideInput];
 }
@@ -55,14 +56,32 @@ export interface ClubScorePreview {
 /** The plain scheduled card — the panel's own seed (fixture-stream-panel/panel.tsx), what a preview shows with nothing played. */
 const SCHEDULED: OverlayLiveData = { status: "scheduled", summary: null, outcome: null, lastSeq: null, venueTz: "UTC" };
 /** A sport whose sample walk failed: the plain scheduled card in every state (reported; the page still renders). */
-const SCHEDULED_STATES: ClubPreviewStates = { warming: SCHEDULED, live: SCHEDULED, ended: SCHEDULED };
+const SCHEDULED_STATES: ClubPreviewStates = { warming: SCHEDULED, live: SCHEDULED, ended: SCHEDULED, abandoned: SCHEDULED };
 
-/** One sport's three states for the Overlay preview card, by the gallery's own snapshots (real engine folds, never a typed
- *  payload). A sport the overlay cannot render, or a walk that fails, draws the plain scheduled card in every state and is
- *  reported — a preview must never take a page down (the panel's and the club page's alike). */
+/** WBR m4: a sport's states are folded through the real engine (69-148 ms for cricket) from module constants — the gallery's samples
+ *  and the fixed sides — so they are built ONCE per sport per minute and shared by every render in the process, not once per editor's
+ *  fixture page. The minute is the bucket because the walk anchors its events at the call's own instant (`now`): a states object is
+ *  never older than the bucket, and the same `now` always reads the same entry. Only a successful walk is remembered. */
+const PREVIEW_STATES_BUCKET_MS = 60_000;
+const memo = new Map<string, { bucket: number; states: ClubPreviewStates }>();
+
+/** Forget every remembered walk. For a test that injects a failure into the walk and needs it to run again; production never calls it. */
+export function forgetPreviewStatesMemo(): void {
+  memo.clear();
+}
+
+/** One sport's states for the Overlay preview card, by the gallery's own snapshots (real engine folds, never a typed
+ *  payload) — warming, live, ended and abandoned (`galleryPreviewStates`). A sport the overlay cannot render, or a walk that
+ *  fails, draws the plain scheduled card in every state and is reported — a preview must never take a page down (the panel's and
+ *  the club page's alike). The returned object is shared: callers read it, never change it. */
 export function previewStatesOf(sportKey: string, orgId: string, now: number = Date.now()): ClubPreviewStates {
+  const bucket = Math.floor(now / PREVIEW_STATES_BUCKET_MS);
+  const hit = memo.get(sportKey);
+  if (hit !== undefined && hit.bucket === bucket) return hit.states;
   try {
-    return gallerySnapshots(now, [sportKey])[sportKey]!;
+    const states = galleryPreviewStates(now, [sportKey])[sportKey]!;
+    memo.set(sportKey, { bucket, states });
+    return states;
   } catch (err) {
     captureError(err, { orgId, route: "streaming.club_score_preview", extra: { sport: sportKey } });
     return SCHEDULED_STATES;

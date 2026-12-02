@@ -25,7 +25,7 @@ import { CORE_EVENT_SCHEMAS, isKernelOwnedEventType, kernelOwnsEvent } from "@se
 import { defaultLineupPair } from "@seazn/engine/testkit";
 import { resolvePositions } from "@seazn/engine/sport";
 import { resolveLatestModule } from "@/server/engine-db/registry";
-import { GALLERY_SIDES, galleryCardSnapshots, galleryResultVariants, gallerySnapshots, walkToDecision } from "../gallery-snapshots";
+import { GALLERY_SIDES, galleryCardSnapshots, galleryPreviewStates, galleryResultVariants, gallerySnapshots, walkToDecision, wholeOverSampleFor } from "../gallery-snapshots";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../dictionaries/en/public.json"), "utf8"));
@@ -439,5 +439,73 @@ describe("gallerySnapshots(now, sportKeys): the walk narrows to the named sports
     expect(some.generic).toEqual(all.generic);
     expect(() => gallerySnapshots(NOW, ["chess"])).toThrow(/chess is not an overlay sport/);
     expect(Object.keys(gallerySnapshots(NOW, [])), "an empty list is an empty walk, not 'all'").toEqual([]);
+  });
+});
+
+// WBR I2 + m5: the Overlay preview card's states. The gallery's three plus ABANDONED (the Stream ended chip draws a state every
+// host can reach: on a phone or a browser source `final` is only ever reached once the match is DECIDED or ABANDONED, mock cms29c01
+// section 5), and cricket's Result sample closes its first innings on a WHOLE over so the N.0 path is on the card.
+describe("galleryPreviewStates — the card's four states, in every overlay sport", () => {
+  const NOW = 1_800_000_000_000;
+  const states = galleryPreviewStates(NOW);
+
+  it("every overlay sport carries warming, live, ended AND abandoned, each the state it names (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      const s = states[sport];
+      expect(Object.keys(s ?? {}).sort(), sport).toEqual(["abandoned", "ended", "live", "warming"]);
+      const abandoned = s!.abandoned;
+      const model = modelOf(sport, abandoned);
+      // The model's own reading (the card layer's authority): an ENDED fixture with NO verdict. It is not "decided" - a decided one
+      // draws the Result card with a ladder, which is the Result chip's picture.
+      expect(slateStateOf(model), `${sport}: abandoned is an ended slate`).toBe("ended");
+      expect(model.voided, `${sport}: abandoned is void`).toBe(true);
+      expect(model.decided, `${sport}: abandoned has no verdict`).toBe(false);
+      expect(abandoned.status, sport).toBe("abandoned");
+      checked++;
+    }
+    console.log(`preview states checked: ${checked}`);
+    expect(checked, "anti-vacuity: every overlay sport").toBe(OVERLAY_SPORT_KEYS.length);
+  });
+
+  it("warming and live are the gallery's own; ended is too, except cricket's (m5, below)", () => {
+    const gallery = gallerySnapshots(NOW);
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      expect(states[sport]!.warming, `${sport}: warming`).toEqual(gallery[sport]!.warming);
+      expect(states[sport]!.live, `${sport}: live`).toEqual(gallery[sport]!.live);
+      if (sport !== "cricket") expect(states[sport]!.ended, `${sport}: ended`).toEqual(gallery[sport]!.ended);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
+  });
+
+  it("a named sport walks alone, identical to its entry in the full walk; an unknown key is refused by name; an empty list is an empty walk", () => {
+    expect(galleryPreviewStates(NOW, ["football"]).football).toEqual(states.football);
+    expect(Object.keys(galleryPreviewStates(NOW, ["football"]))).toEqual(["football"]);
+    expect(() => galleryPreviewStates(NOW, ["chess"])).toThrow(/chess is not an overlay sport/);
+    expect(Object.keys(galleryPreviewStates(NOW, []))).toEqual([]);
+  });
+
+  it("m5: cricket's Result sample is decided by play and its first innings closes on a WHOLE over (the engine's own ball count), the chase on a part over", () => {
+    const ended = states.cricket!.ended;
+    expect(ended.status).toBe("decided");
+    expect((ended.outcome as { kind?: string }).kind, "decided by play, never an award").not.toBe("award");
+    expect(modelOf("cricket", ended).decided).toBe(true);
+    // The fold's own ball counts (`live.cricket.innings`), against the format's own balls per over - never read off the line's text.
+    const cricketModule = resolveLatestModule("cricket");
+    const cfg = cricketModule.configSchema.parse(cricketModule.variants["t20"] ?? {}) as { ballsPerOver?: number };
+    const perOver = cfg.ballsPerOver ?? 6;
+    const [first, chase] = ended.cricket!.innings;
+    expect(first!.legalBalls, "premise: the first innings was bowled").toBeGreaterThan(0);
+    expect(first!.legalBalls % perOver, "the first innings ended on an over boundary: its overs are N.0").toBe(0);
+    expect(chase!.legalBalls % perOver, "the chase ended part-way through an over: its overs are N.r").not.toBe(0);
+    // And the module's own line writes the whole over BARE, which is the surface the N.0 rule exists for.
+    expect(modelOf("cricket", ended).sides[0]!.sub, "the model's line is the bare form").toMatch(/^\(\d+\)$/);
+  });
+
+  it("m5 guard: a search allowed no seed is refused by name, never answered with the part-over sample", () => {
+    expect(() => wholeOverSampleFor("cricket", 0)).toThrow(/no seed in 1\.\.0 gives cricket a whole-over first innings and a part-over chase/);
+    expect(wholeOverSampleFor("cricket").played.length, "the default search finds one").toBeGreaterThan(0);
   });
 });
