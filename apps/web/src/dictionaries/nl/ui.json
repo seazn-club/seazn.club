@@ -5089,6 +5089,7 @@
   "news.digest.leaders.row": "{division} — {metric}: {name} ({value})",
   "news.digest.section.upcoming": "Komende 7 dagen",
   "news.digest.upcoming.line": "{home} v {away} ({time})",
+  "news.digest.upcoming.ifNeeded": "Indien nodig — {division} ({time})",
   "news.digest.upcoming.more": "…en nog {count} meer",
   "news.digest.section.claimed": "Jouw speler van de week",
   "news.digest.claimed.line": "{name} — {statLine}",

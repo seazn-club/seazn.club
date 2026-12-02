@@ -14,6 +14,7 @@
 // never a mock that resolves to undefined.
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 // W2a Task 6 — a passthrough spy on the real resolver, for the bracket-overlay case at the end of this file.
 vi.mock("@/server/engine-db/fixture-cfg", async (importOriginal) => {
@@ -40,6 +41,7 @@ import {
   type ActiveDivision,
   type DivisionHeadline,
 } from "../org-posts";
+import { weeklyDigestDraft } from "@/server/news/draft-templates";
 import { scoreEvent } from "../scoring";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 
@@ -403,5 +405,66 @@ describe.skipIf(!HAS_DB)("bracket overlay reaches every resolveFixtureCfg caller
     }));
     expect(calls.length, "the entry never called resolveFixtureCfg").toBeGreaterThan(0);
     expect(calls.some((c) => c.kind === "knockout" && c.out?.tiebreak === true), JSON.stringify(calls)).toBe(true);
+  });
+});
+
+// W6 app PR B, Task 16 fix round 1 (the 6th reader of I1b): the weekly digest's "Next 7 days" listed a grand-final reset nobody owes yet as "Winner of R9·1 v Loser of R9·1". It now reads
+// the org's word and its division (`isIfNeededReset`, the marker the other five readers share), an owed reset is an ordinary line, and a reset nobody owes (the stored void line,
+// status abandoned) is not listed at all. Driven through the real query and rendered through the real template. Sport-free: the reset's form is told by stored columns (ext_key,
+// status, outcome, the two seats) that no sport's rule reads, and the digest line prints names, a division and a time - so one sport (the seed's badminton) is the whole input space.
+describe.skipIf(!HAS_DB)("digestUpcoming - the grand-final reset (I1b, 6th reader)", () => {
+  const WINNER = (g: string) => sql.json({ key: "slot.winner_group", params: { g } } as never);
+  async function resetDigest(form: "if_needed" | "owed" | "not_owed", locale: "en" | "es" | "fr" | "nl" = "en") {
+    const ctx = await seedOrg();
+    const div = await seedDivision(ctx);
+    const at = (days: number) => new Date(Date.now() + days * 24 * 3600_000).toISOString();
+    // The ordinary line the digest must still list: the anti-vacuity half of every "no line" claim below.
+    await sql`
+      insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, home_entrant_id, away_entrant_id, status, scheduled_at)
+      values (${div.stageId}, ${div.divisionId}, ${ctx.orgId}, 1, 1, ${div.entrantA}, ${div.entrantB}, 'scheduled', ${at(1)})`;
+    const seats = form === "owed" ? [div.entrantA, div.entrantB] : [null, null];
+    await sql`
+      insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, ext_key, home_entrant_id, away_entrant_id, home_slot_label, away_slot_label, status, scheduled_at)
+      values (${div.stageId}, ${div.divisionId}, ${ctx.orgId}, 9, 1, 'gf-reset', ${seats[0]}, ${seats[1]}, ${WINNER("R9")}, ${WINNER("R9")},
+        ${form === "not_owed" ? "abandoned" : "scheduled"}, ${at(2)})`;
+    const out = await withTenant(ctx.orgId, (tx) => assembleDigestUpcoming(tx, ctx.orgId, Date.now(), "UTC", locale));
+    const lines = out.upcoming.flatMap((d) => d.lines);
+    return { out, lines, body: weeklyDigestDraft({ locale, orgName: "Src", weekOfYmd: "2026-08-03", standings: [], leaders: [], upcoming: out.upcoming, upcomingOverflow: out.overflow }).bodyMd };
+  }
+
+  it("if needed: one line reading the word and the division - not the two slot labels", async () => {
+    const { lines, body } = await resetDigest("if_needed");
+    expect(lines.length, "the ordinary fixture and the reset are both listed").toBe(2);
+    const marked = lines.filter((l) => l.ifNeeded !== undefined);
+    expect(marked.map((l) => l.ifNeeded), "exactly the reset carries the marker, with its division").toEqual([{ divisionName: "Singles" }]);
+    expect(body).toMatch(/- If needed — Singles \(\d\d:\d\d\)/);
+    expect(body, "never the slot labels").not.toMatch(/Winner of|Loser of|R9/);
+    expect(body, "the ordinary line beside it keeps its two names").toContain("Alice v Bob");
+  });
+
+  it("if needed, in each locale the org may read: the dictionary's own word", async () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = JSON.parse(readFileSync(`src/dictionaries/${locale}/ui.json`, "utf8")) as Record<string, string>;
+      const { body } = await resetDigest("if_needed", locale);
+      expect(body, `${locale}: the word`).toContain(`- ${dict["fixture.status.ifNeeded"]} — Singles (`);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(4);
+  });
+
+  it("owed (both finalists seated): an ordinary line between the two names, no marker", async () => {
+    const { lines, body } = await resetDigest("owed");
+    expect(lines.length).toBe(2);
+    expect(lines.filter((l) => l.ifNeeded !== undefined), "no line carries the marker once it is owed").toEqual([]);
+    expect(body.match(/Alice v Bob/g)?.length, "the reset reads its two finalists, like the match beside it").toBe(2);
+    expect(body).not.toContain("If needed");
+  });
+
+  it("not needed (the stored void line): no line at all - while the ordinary fixture is still listed", async () => {
+    const { lines, body } = await resetDigest("not_owed");
+    expect(lines.length, "anti-vacuity: the digest is not empty, only the void reset is missing").toBe(1);
+    expect(body).toContain("Alice v Bob");
+    expect(body, "nothing of the void reset").not.toMatch(/If needed|Winner of|R9/);
   });
 });

@@ -5089,6 +5089,7 @@
   "news.digest.leaders.row": "{division} — {metric}: {name} ({value})",
   "news.digest.section.upcoming": "Próximos 7 días",
   "news.digest.upcoming.line": "{home} vs {away} ({time})",
+  "news.digest.upcoming.ifNeeded": "Si hace falta — {division} ({time})",
   "news.digest.upcoming.more": "…y {count} más",
   "news.digest.section.claimed": "Tu jugador de la semana",
   "news.digest.claimed.line": "{name} — {statLine}",

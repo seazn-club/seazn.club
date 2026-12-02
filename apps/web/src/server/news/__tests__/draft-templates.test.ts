@@ -1,6 +1,7 @@
 // PROMPT-82 Step 2 — pure draft templates (no DB). Title exactness, body
 // composition (competition line, venue-tz date, conditional scorers/movement),
 // round recap results + standings, and locale switching of static strings.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   resultDraft,
@@ -353,6 +354,28 @@ describe("weeklyDigestDraft", () => {
     expect(bodyMd).toContain("…and 4 more");
     expect(bodyMd).toContain("Your player of the week");
     expect(bodyMd).toContain("A. Smith — 9 goals");
+  });
+
+  // W6 app B Task 16 fix round 1 (the 6th reader of I1b): a grand-final reset nobody owes yet is listed as the org's word and its division - never "Winner of R9·1 v Loser of R9·1".
+  // The words are the dictionaries' own (fixture.status.ifNeeded, which the other five readers print), read from the JSON, never typed here. Sport-free: the digest line carries
+  // names, a division and a time, and no sport field.
+  it("an 'if needed' line reads the word and its division in each of the four locales, and an ordinary line beside it is unchanged", () => {
+    const ordinary = { homeName: "Riverside", awayName: "Northside", timeLabel: "14:30" };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = JSON.parse(readFileSync(`src/dictionaries/${locale}/ui.json`, "utf8")) as Record<string, string>;
+      const word = dict["fixture.status.ifNeeded"]!;
+      const { bodyMd } = weeklyDigestDraft({
+        ...DIGEST_BASE,
+        locale,
+        upcoming: [{ dayYmd: "2026-08-10", lines: [{ homeName: "Winner of R9·1", awayName: "Loser of R9·1", timeLabel: "19:15", ifNeeded: { divisionName: "Premier" } }, ordinary] }],
+      });
+      expect(bodyMd, `${locale}: the word, the division and the time`).toContain(`- ${word} — Premier (19:15)`);
+      expect(bodyMd, `${locale}: never the two slot labels`).not.toMatch(/Winner of|Loser of/);
+      expect(bodyMd, `${locale}: the ordinary line beside it keeps its two names`).toMatch(/Riverside (v|vs) Northside \(14:30\)/);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: all four locales were read").toBe(4);
   });
 
   it("an absent section renders no heading at all — no 'no data' filler line", () => {

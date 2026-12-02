@@ -4812,6 +4812,7 @@ export type DictionaryKey =
   | "news.digest.standings.climber"
   | "news.digest.standings.row"
   | "news.digest.title"
+  | "news.digest.upcoming.ifNeeded"
   | "news.digest.upcoming.line"
   | "news.digest.upcoming.more"
   | "news.digestUpsell"
