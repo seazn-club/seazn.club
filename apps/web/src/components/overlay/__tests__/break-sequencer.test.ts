@@ -33,6 +33,7 @@ import { INITIAL, momentIdOf, momentQueueReducer, queueRank, type MomentQueueSta
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import type { BreakItemKind } from "../designs/types";
 import { LEGACY_BUG_DESIGN } from "../designs/legacy-bug/legacy-bug-design";
+import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { useMomentQueue } from "../use-moment-queue";
 import { consoleSink } from "../sponsor-airing-sink";
 import { usePresentationDelay } from "../core/use-presentation-delay";
@@ -47,14 +48,18 @@ const H = OVERLAY_MOMENT_HOLD_MS;
 const msg = (key: string, vars?: Record<string, string | number>) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 const SIDES: [string, string] = ["HAW", "ROY"];
 
-/** Cricket's declared break (spec §6.4, I3; T6b's design declares exactly this): over card, innings card, sponsor —
- *  and ONE beat of `OVER_CARD_HOLD_MS` (R7). */
-const CRICKET = { breakOrder: ["over-card", "innings-card", "sponsor"] as const, overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 as const } };
+/** Cricket's break as T3 pinned it (spec §6.4, I3): over card, innings card, sponsor — cricket's declared order with the break
+ *  card (G1) taken out, DERIVED from `CRICKET_DESIGN.breakOrder` so a reorder there moves this — and ONE beat of
+ *  `OVER_CARD_HOLD_MS` (R7). */
+const CRICKET = {
+  breakOrder: CRICKET_DESIGN.breakOrder.filter((k) => k !== "break-card"),
+  overCard: { holdMs: OVER_CARD_HOLD_MS, beats: 1 as const },
+};
 const LEGACY = { breakOrder: LEGACY_BUG_DESIGN.breakOrder, overCard: LEGACY_BUG_DESIGN.overCard };
 
-/** The design the R11 property gives cricket's one-beat over card: cricket's order with the break card slotted ahead of the
- *  sponsor, exactly as `BREAK_ITEM_KINDS` orders it (`CRICKET_DESIGN.breakOrder`). */
-const CRICKET_WITH_CARD = { breakOrder: ["over-card", "innings-card", "break-card", "sponsor"] as const, overCard: CRICKET.overCard };
+/** The design the R11 property gives cricket's one-beat over card: cricket's own declared order, break card included
+ *  (`CRICKET_DESIGN.breakOrder`, the break card ahead of the sponsor), never a typed copy. */
+const CRICKET_WITH_CARD = { breakOrder: CRICKET_DESIGN.breakOrder, overCard: CRICKET.overCard };
 /** Groups 1-2 (G1): a design that airs the break card FIRST of a break's items — its sponsor last. */
 const CARD_FIRST = { breakOrder: ["break-card", "over-card", "innings-card", "sponsor"] as const, overCard: CRICKET.overCard };
 
@@ -517,6 +522,9 @@ describe("M17 — under ?delay=, the sponsor's START line fires no earlier than 
 });
 
 // ── the R11 property, model-based: no sponsor airs while a break card of its own or an earlier break is waiting ────────
+// What this property guards is the ORDER INVARIANT over random sequences with break cards in the mix (three designs' orders).
+// It does NOT by itself kill a mutant that ranks `break-card` 0 (`breakItemOf` without it): the example rows do — the `queueRank`
+// row, "airs the card first" and "OPENS the slot" above. Neither claim stands in for the other.
 describe("the R11 property — the break's cards always precede its sponsor", () => {
   type Op =
     | { op: "score"; what: "four" | "six" | "out" }
@@ -617,7 +625,8 @@ describe("the R11 property — the break's cards always precede its sponsor", ()
       { numRuns: 120, seed: 20261130 },
     );
     expect(counts.steps, "≥ 1 000 steps checked").toBeGreaterThanOrEqual(1_000);
-    // G1: the generator really raised break cards, and a card was waiting while a sponsor was on air in at least one run.
+    // G1: a guard on the GENERATOR (anti-vacuity), not on the rank rule: it really raised break cards, and a card was waiting
+    // while a sponsor was on air in at least one run.
     for (const [k, v] of Object.entries(counts)) expect(v, `the property reached no ${k}`).toBeGreaterThan(0);
   });
 

@@ -84,7 +84,10 @@ describe("the group 1 and 2 tables against the engine (counted)", () => {
       expect(sorted(got), `${key}: the design's breakCards equal the data file`).toEqual(sorted(cards));
       switched++;
     }
-    expect(switched).toBeGreaterThanOrEqual(0);
+    // G1 ships NO design on a table: every design's `breakCards` is still empty. G4b (clock-goal) and G5b (set) switch their
+    // designs, and each flips this to its own count (3 clock-goal sports, then 7) — so the loop above never passes vacuously
+    // once a design has switched, and a stray early switch fails here by name.
+    expect(switched, "no design has switched to a break-card table yet (G4b / G5b flip this)").toBe(0);
   });
 });
 

@@ -109,6 +109,10 @@ export function tossSourceOf(sportKey: string): OverlaySource {
  * the toss itself. (Cricket answers from its scorecard, `scoringStartedFromScorecard`; `wireScoringStarted` routes around
  * this for it.) A voided point leaves the void-resolved stream, so the answer falls back to false. Group 3 may override
  * carrom's arm.
+ *
+ * KNOWN, ACCEPTED (G1 review M6): this counts ANY `<sport>.*` event that is not the toss — a tennis sanction or interruption
+ * recorded before the first point also reads as play begun, so a toss not yet aired is suppressed on a mount after it. The
+ * plan allows it (the toss card is a pre-match opener; a ledger with any non-toss sport event is not pre-match).
  */
 export function playStartedOf(sportKey: string, active: ReadonlyArray<{ type: string }>): boolean {
   const prefix = `${sportKey}.`;

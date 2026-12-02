@@ -153,7 +153,9 @@ export interface OverlayLiveData extends LiveFixtureData {
   /** Per-sport overlay T5 — the fixture's raw scheduled start (epoch ms), for the countdown. ABSENT when it has none, and
    *  for a division in setup on BOTH doors (the public view masks it there; the relay door applies the view's rule). */
   scheduledAtMs?: number;
-  /** True once any scoring (ball / over) has been recorded. */
+  /** True once play has begun (groups 1-2 G1): cricket's scorecard rule for cricket; for every other toss sport, a `<sport>.*`
+   *  event other than the toss on the void-resolved ledger (`wireScoringStarted`, `lib/overlay-toss.ts`). A toss card airs only
+   *  while this is false. A read the loader could not fold keeps the cricket bundle's value. */
   scoringStarted?: boolean;
   /** Ended match card — top batter / bowler from the cricket scorecard fold. */
   highlights?: OverlayHighlights | null;

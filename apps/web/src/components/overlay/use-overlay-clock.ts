@@ -203,14 +203,15 @@ function readingOf(clock: Clock, nowMs: number, presentationNowOffsetMs: number,
  * cap) and is NEVER a countdown, whatever the direction asked. Every other sport is elapsed time in the period, capped at
  * its declared length (`formatClockCapped`: `45+`), or — `down` — the time REMAINING in it: `formatClock` of the seconds
  * left, rounded UP (so the full length reads at the whistle and 0.4 s in, and `0:00` only when the time is up), clamped at
- * `00:00`. A countdown with no declared length has nothing to count down from: `null`, never an invented number.
+ * `00:00` (by `formatClock` itself, which never spells a negative). A countdown with no declared length has nothing to
+ * count down from: `null`, never an invented number.
  */
 function labelFromReading(clock: Clock, reading: ClockReading, direction: ClockDirection): string | null {
   if (clock.matchTime !== undefined) return matchClock({ period: reading.period, elapsed: reading.elapsed }, clock.matchTime);
   if (direction === "down") {
     const length = clock.nominalSeconds;
     if (length === undefined || !Number.isFinite(length)) return null;
-    return formatClock(Math.max(0, Math.ceil(length - reading.elapsed)));
+    return formatClock(Math.ceil(length - reading.elapsed));
   }
   return formatClockCapped(reading.elapsed, clock.nominalSeconds);
 }

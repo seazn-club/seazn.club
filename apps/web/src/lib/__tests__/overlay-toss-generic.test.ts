@@ -113,7 +113,6 @@ describe("the declarations sweep (assumption as guard)", () => {
       expect(moment(toss), `${m.key}: tossMoment has an arm`).not.toBeNull();
       checked++;
     }
-    console.log(`toss sports checked: ${checked}`);
     expect(checked).toBe(tossSports.length);
     expect(checked).toBeGreaterThanOrEqual(3);
   });
