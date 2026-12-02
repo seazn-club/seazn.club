@@ -39,7 +39,6 @@ import {
 } from "./overlay-kit";
 import { disposeFakePhones, pairPhoneOnFixture } from "./helpers/fake-capture-phone";
 import { FAKE_CONNECT_MS, POLL_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "./helpers/stream-slot-pool";
-import { STREAM_POLL_MS } from "../src/lib/stream-session-view";
 import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
 import { ALIVE_EVERY_MS, STALE_AFTER_MS } from "../src/components/overlay/live/overlay-health";
 import { E2E_BRIDGE_PATH } from "../src/components/overlay/live/e2e-bridge-transport";
