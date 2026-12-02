@@ -10,6 +10,7 @@ import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { routes } from "@/lib/routes";
 import { withoutVoidLines } from "@/lib/bye-line";
+import { isIfNeededReset } from "@/lib/reset-row";
 
 export async function GET(
   req: Request,
@@ -105,7 +106,10 @@ export async function GET(
       const common = {
         uid: f.id,
         // R116-1: an empty seat a walkover was won over (ruling 116's withdrawn winner) names her, never its bye label.
-        summary: `${nameOrLabel(f.home_entrant_id ?? unseatedForfeitLoser(f, "home"), f.home_slot_label, f.id, "home")} ${lookup("schedule.vs")} ${nameOrLabel(f.away_entrant_id ?? unseatedForfeitLoser(f, "away"), f.away_slot_label, f.id, "away")} — ${data.division.name}`,
+        // W6 app PR B Task 16 fix wave A2 (T72 / I1b): a grand-final reset nobody owes yet is "If needed", not its two slot labels - the one marker (`isIfNeededReset`) every public surface reads.
+        summary: isIfNeededReset(f)
+          ? `${lookup("fixture.status.ifNeeded")} — ${data.division.name}`
+          : `${nameOrLabel(f.home_entrant_id ?? unseatedForfeitLoser(f, "home"), f.home_slot_label, f.id, "home")} ${lookup("schedule.vs")} ${nameOrLabel(f.away_entrant_id ?? unseatedForfeitLoser(f, "away"), f.away_slot_label, f.id, "away")} — ${data.division.name}`,
         // P9 cutover: venue_name/court_name are DERIVED (fixtures.venue_id/
         // court_id via data.ts's withCourtVenueNames) -- venue/court_label
         // are frozen, no writer touches them any more.
