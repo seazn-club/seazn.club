@@ -40,7 +40,7 @@ import { luckyLoserOrder } from "@/lib/lucky-loser";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { CUT_SKIPS_DEPARTED_KINDS } from "@/lib/table-withdrawal";
-import { bracketStageIsDecided } from "@/server/engine-db/competition";
+import { PLACEMENT_REFRESH_KINDS, bracketStageIsDecided } from "@/server/engine-db/competition";
 import { persistLotsDraws } from "@/server/engine-db/table-rules";
 import { knockoutRefusal } from "./knockout-refusal";
 import { LUCKY_LOSER_SOURCE_KINDS, luckyLoserPool, qualifiersOfCut, rankCutOf } from "./lucky-loser";
@@ -491,9 +491,12 @@ export async function sourcesToTables(
       earned.push(undefined);
       continue;
     }
-    // W4 T14 (X-QM-4): a completed knockout with a decision taken back still reads `complete` (nothing reopens a stage), and
+    // W4 T14 (X-QM-4): a completed bracket with a decision taken back still reads `complete` (nothing reopens a stage), and
     // its stored ranks are the ones the correction is about to change: nothing is seeded from them until it is decided again.
-    if (source.status !== "complete" || (source.kind === "knockout" && !(await bracketStageIsDecided(tx, source.id)))) {
+    // The bracket kinds whose stored ranks a correction rewrites are `PLACEMENT_REFRESH_KINDS` (a knockout, and since W6 a double
+    // elimination, whose reset or GF1 correction moves the champion): the gate must follow that list, or Recompute and Confirm read
+    // the old champion from the stale snapshot (W6 app PR B Task 16 A1 fix round 1, I-1).
+    if (source.status !== "complete" || (PLACEMENT_REFRESH_KINDS.has(source.kind) && !(await bracketStageIsDecided(tx, source.id)))) {
       throw new HttpError(409, "the source stage isn't complete yet", "SEEDING_SOURCE_INCOMPLETE", {
         sourceStageId: source.id,
       });

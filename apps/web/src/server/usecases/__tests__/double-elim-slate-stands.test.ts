@@ -10,6 +10,12 @@
 // code's own reading: places 1 and 2 are the grand final's two seats (RB6-R3), the champion is the grand final's winner unless the
 // reset is owed, in which case the reset's winner (X-DE-11).
 //
+// A DE source that is mid-correction is also refused to the proposal readers (Recompute and Confirm: SEEDING_SOURCE_INCOMPLETE), as a knockout's is
+// (X-QM-4), and a departed finalist proves nobody else for a DE slate: its cut has no lucky loser (`LUCKY_LOSER_SOURCE_KINDS` is the knockout alone).
+//
+// The champion-only take (rankRange 1..1) is a shape `createStages` cannot make yet (stage-seeding.ts refuses a cut of fewer than two qualifiers), so the
+// third test hand-builds that dependent: it guards the reading for the day the shape can be saved, not a path an organiser reaches today.
+//
 // One sport (badminton singles): the slate reads seats and proposals, which no sport field reaches.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -22,7 +28,7 @@ import { slateStands, type BracketDependent } from "../knockout-cut-drift";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { startDivision } from "../schedule";
-import { completeStage, createStages, generateStageFixtures, getSeedProposal } from "../stages";
+import { completeStage, computeSeedProposal, confirmSeedProposal, createStages, generateStageFixtures, getSeedProposal } from "../stages";
 import { confirmResolvingTies } from "./_confirm-with-ties";
 import { seedOrg } from "./_seed";
 
@@ -255,5 +261,87 @@ dbDescribe("W6 A1 item 1: slateStands on a double elimination whose reset is ON"
     await recordWinner(r, RESET, b);
     await expectState("the reset played, taken by the losers' champion", false, true);
     expect(checked, "anti-vacuity: every state asked both slates").toBe(14);
+  }, 300_000);
+
+  // The proposal readers' own gate (stage-seeding.ts `sourcesToTables`): nothing is proposed or confirmed from the stored ranks of a stage whose decision is
+  // being taken back - its ranks are the ones about to change. A knockout has been refused since X-QM-4; a double elimination is in the same
+  // PLACEMENT_REFRESH_KINDS and was read from its stale snapshot, naming the OLD champion first.
+
+  it("Recompute is refused while the double elimination is mid-correction, and works again once GF1 is decided: the gate follows the decision, not the stage's status", async () => {
+    const r = await rig();
+    const { wbChampion, lbChampion } = await playToTheGrandFinal(r);
+    await recordWinner(r, GF, wbChampion);
+    expect((await completeStage(r.auth, r.deId)).completed, "rig: the stage completed").toBe(true);
+    const draft = await getSeedProposal(r.auth, r.destId);
+    expect(draft?.status, "premise: completing proposed the league's field").toBe("draft");
+    expect([...draft!.computed.qualifiers].sort((a, b) => a.rank - b.rank).map((q) => q.entrantId), "premise: champion first").toEqual([wbChampion, lbChampion]);
+
+    await undecide(r, (await line(r, GF)).id);
+    expect((await withTenant(r.auth.orgId, (tx) => tx<{ status: string }[]>`select status from stages where id = ${r.deId}`))[0]!.status, "premise: the stage still reads complete (nothing reopens it)").toBe("complete");
+    await expect(computeSeedProposal(r.auth, r.destId), "recompute").rejects.toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE" });
+    expect((await getSeedProposal(r.auth, r.destId))?.id, "the refusal wrote nothing: the draft is the one that was there").toBe(draft!.id);
+
+    // the positive pair: decided again, the same call proposes (a correction that changes the champion names the new order)
+    await recordWinner(r, GF, lbChampion);
+    await recordWinner(r, RESET, lbChampion); // the reset owed: the losers' champion takes it
+    const again = await computeSeedProposal(r.auth, r.destId);
+    expect([...again.computed.qualifiers].sort((a, b) => a.rank - b.rank).map((q) => q.entrantId), "decided again: the new champion first").toEqual([lbChampion, wbChampion]);
+  }, 300_000);
+
+  it("Confirm is refused the same way: a draft left standing through a void is not confirmed from the stale ranks, and nothing is seated", async () => {
+    const r = await rig();
+    const { wbChampion, lbChampion } = await playToTheGrandFinal(r);
+    await recordWinner(r, GF, wbChampion);
+    expect((await completeStage(r.auth, r.deId)).completed).toBe(true);
+    const draft = await getSeedProposal(r.auth, r.destId);
+    expect(draft?.status, "premise: a draft is waiting").toBe("draft");
+    await undecide(r, (await line(r, GF)).id);
+    expect((await getSeedProposal(r.auth, r.destId))?.id, "premise: the draft stood through the void (same two finalists)").toBe(draft!.id);
+
+    await expect(confirmSeedProposal(r.auth, r.destId, { proposalId: draft!.id }), "confirm").rejects.toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE" });
+    expect(await seatsOf(r.destId), "nothing was seated").toEqual([]);
+    expect((await proposalsOf(r.destId)).map((p) => p.status), "and the draft is still a draft").toEqual(["draft"]);
+
+    // the positive pair: the decision is back (GF1 again by the winners' champion), the very same draft confirms and seats both finalists
+    await recordWinner(r, GF, wbChampion);
+    await confirmResolvingTies(r.auth, r.destId, (await getSeedProposal(r.auth, r.destId))!.id);
+    expect(await seatsOf(r.destId), "decided again: both finalists are seated").toEqual([wbChampion, lbChampion].sort());
+  }, 300_000);
+
+  it("a departed finalist proves nobody else: a double elimination's cut has no lucky loser, so the champion-only slate still needs the title SETTLED on that person", async () => {
+    const r = await rig();
+    const { wbChampion: a, lbChampion: b } = await playToTheGrandFinal(r);
+    const dependent: BracketDependent = {
+      id: r.destId,
+      division_id: r.divisionId,
+      seq: 2,
+      kind: "league",
+      progression: { placement: "rank_order", sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 1 }] }] },
+    };
+    const standsOf = (who: string) =>
+      withTenant(r.auth.orgId, (tx) => slateStands(tx, dependent, { qualifiers: [{ rank: 1, entrantId: who, source: { stageId: r.deId } }] }, r.deId, false));
+    const setStatus = async (id: string, status: string) => {
+      const hit = await sql`update entrants set status = ${status} where id = ${id}`;
+      expect(hit.count, "rig: the entrant row was updated").toBe(1);
+    };
+    const statusOf = async (id: string) => (await sql<{ status: string }[]>`select status from entrants where id = ${id}`)[0]!.status;
+    await recordWinner(r, GF, b); // the losers' champion wins GF1: the reset is OWED, nobody is proven champion
+    expect((await line(r, RESET)).home_entrant_id, "premise: the reset is seated, so owed").not.toBeNull();
+    expect([await standsOf(a), await standsOf(b)], "premise: with both in the stage, neither champion-only slate stands").toEqual([false, false]);
+    let checked = 0;
+    for (const [departed, other] of [[b, a], [a, b]] as const) {
+      const before = await statusOf(departed);
+      await setStatus(departed, "withdrawn");
+      try {
+        // the departed one on a slate is no correction (the empty case: stands); the other still waits on the reset, as before the departure
+        expect(await standsOf(departed), "the departed finalist's own slate has nobody left to judge").toBe(true);
+        expect(await standsOf(other), "the remaining finalist is NOT proven champion because the other left (a knockout's lucky loser would prove her)").toBe(false);
+        checked += 2;
+      } finally {
+        await setStatus(departed, before);
+      }
+    }
+    expect(checked, "anti-vacuity: both finalists were departed in turn, both slates asked").toBe(4);
+    expect([await standsOf(a), await standsOf(b)], "restored: the same answers as before the departure").toEqual([false, false]);
   }, 300_000);
 });
