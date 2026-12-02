@@ -81,7 +81,7 @@ export function catchAllText(http: string = read("apps/web/src/server/api-v1/htt
   // and the INTERNAL 500 that carries exactly that const.
   const arm = /\n {4}if \(err instanceof HttpError\) \{[\s\S]*?\n {4}\}\n {4}Sentry\.captureException\(err\);\n(?:[^\n]*\n)*? {4}const message = ([^\n]+);\n(?:[^\n]*\n)*? {4}return errorResponse\(requestId, 500, "INTERNAL", message\);\n {2}\}\n\}$/.exec(inner);
   if (arm === null) throw new Error("product-text: http.ts v1Inner's catch-all is not in the shape [Sentry; const message = <expr>; return errorResponse(requestId, 500, \"INTERNAL\", message)] after the HttpError arm");
-  const predicate = /\nfunction isDriverError\(err: Error\): boolean \{\n {2}return ([^\n]+);\n\}\n/.exec(http);
+  const predicate = /\n(?:export )?function isDriverError\(err: Error\): boolean \{\n {2}return ([^\n]+);\n\}\n/.exec(http);
   if (predicate === null) throw new Error("product-text: http.ts isDriverError(err: Error): boolean is not a one-line `return <expr>;`");
   // The only TypeScript in either expression is the `(err as { code?: unknown })` cast; any other TS is a SyntaxError here,
   // refused by name (the expression is then no longer one this can execute, so it can no longer vouch for it).
