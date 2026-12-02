@@ -340,6 +340,38 @@ describe("the reader's own guards", () => {
     expect(stuck.groups, "a bracket that cannot be completed on paper prints no place it could not prove").toEqual([]);
   });
 
+  it("a dead seat is read through its feed: an entrant who withdrew while their next opponent is unknown is still in until the walkover is written", () => {
+    // After the four round-0 lines, the winners' round 1 lines are seated from them. Take the first line's home side out of its seat the way the
+    // app does when somebody withdraws before their opponent is known (the seat is emptied; its feed still names them).
+    const gen = doubleElim(8, true);
+    const { rows } = playRows(gen, { choose: STYLES.chalk, stopAfter: 4 });
+    const line = rows.find((x) => x.id === "wb-r1-i0")!;
+    const withdrawn = line.home!;
+    expect(line.homeFrom?.fixtureId, "premise: the seat is fed by a settled line").toBeDefined();
+    const dead = rows.map((x) => (x.id === "wb-r1-i0" ? { ...x, home: undefined } : x)) as BracketFixture[];
+    const shown = placeOf(read("double_elim", 8, dead));
+    expect(shown.has(withdrawn), "still in until the walkover over their empty seat is written").toBe(false);
+    expect(shown.size, "and nobody else is out yet").toBe(0);
+  });
+
+  it("an owed reset withholds both finalists whether or not its row seats them", () => {
+    const n = 4;
+    const gfDecision = decisionsToEnd(doubleElim(n, true), { choose: STYLES.chalk }) - 1;
+    const lbWins: PlayOpts["choose"] = (h, a, d) => (d === gfDecision ? "away" : seedOf(a) < seedOf(h) ? "away" : "home");
+    const { rows } = playRows(doubleElim(n, true), { choose: lbWins, stopAfter: gfDecision + 1 });
+    const gf = rows.find((x) => x.id === "gf")!;
+    const reset = rows.find((x) => x.conditional === true)!;
+    expect(gf.status, "premise: the first grand final is decided").toBe("decided");
+    expect(reset.status, "premise: the reset is owed and unplayed").toBe("scheduled");
+    for (const seated of [true, false]) {
+      const probe = rows.map((x) => (x.id === reset.id && !seated ? { ...x, home: undefined, away: undefined } : x)) as BracketFixture[];
+      const shown = placeOf(read("double_elim", n, probe));
+      expect(shown.has(gf.winner!), `seated=${seated}: the first grand final's winner is not yet champion`).toBe(false);
+      expect(shown.has(gf.loser!), `seated=${seated}: and its loser is not yet runner-up`).toBe(false);
+      expect([...shown.values()].filter((p) => p <= 2), `seated=${seated}`).toEqual([]);
+    }
+  });
+
   it("an entrant still seated in an unsettled line never has a place (the mutation that drops the really-out test shows one)", () => {
     const { rows } = playRows(doubleElim(8, true), { choose: STYLES.chalk, stopAfter: 10 });
     const seated = new Set(rows.filter((x) => x.status === "scheduled").flatMap((x) => [x.home, x.away]).filter((id): id is string => id !== undefined));

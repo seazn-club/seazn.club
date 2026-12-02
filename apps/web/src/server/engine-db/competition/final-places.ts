@@ -4,13 +4,13 @@
 //
 // WHAT "FINAL" MEANS (owner ruling 2: "an entrant's elimination makes their place final"). The engine ranks a half-played bracket
 // provisionally (B3-3): everyone still in play is counted as going out LATER than everyone already out, which is only true once no
-// unplayed line can still send somebody out earlier. So a place is final exactly when it would be the same in EVERY way the stage can
-// finish, and the reader asks the engine itself, twice: `bracketRanks` over the bracket with every unplayed line completed on paper
-// (the winners fed on through the stored feeds, the reset settled by the engine's own `resetOwed`) - once with every home side winning,
-// once with every away side - and keeps an entrant who (a) is really out (seated in no unsettled line) and (b) holds the same rank in both.
-// The place NUMBER then never moves later, whatever is played; a place that is still shared with a line to come says "shared" already.
-// The TITLE (1st, 2nd) is not read that way: the two paper completions can crown the same side by coincidence (a reset owed, or not), so
-// it is final only when the engine's `bracketTitle` has one on the real rows.
+// unplayed line can still send somebody out earlier. A place NUMBER is structural - 1 plus the entrants who go out later - so it is
+// settled the moment an entrant is out, whatever is played on. The reader asks the engine itself for it: `bracketRanks` over the bracket
+// with every unplayed line completed on paper (the winners fed on through the stored feeds; the home side wins every line - the number
+// does not depend on who). An entrant who is really out - seated, dead seats read through their feeds, in no unsettled line - holds that place. A place that is still shared with a line to come says "shared"
+// already. The tests prove the claim rather than assume it: every prefix of every play, against the rulebook's oracle.
+// The title needs no rule of its own: an unsettled final seats its sides (through their feeds when the row does not), so they are in play
+// and the champion and runner-up are final exactly when the last final is - a reset still owed included.
 //
 // A finished stage (`isBracketStageComplete`) is the engine's own `completeBracketStage` ranks - the very snapshot the Table tab reads.
 // A bracket the engine cannot rank, or cannot complete on paper (a dangling feed, a cycle), is WITHHELD - an empty card, never a thrown
@@ -23,7 +23,6 @@ import {
   bracketTitle,
   completeBracketStage,
   isBracketStageComplete,
-  resetOwed,
   resolveDeadSeats,
   roundRole,
   type BracketFixture,
@@ -94,8 +93,7 @@ function completion(real: readonly BracketFixture[], side: "home" | "away"): Bra
       const away = f.away ?? seatFrom(f.awayFrom);
       const seated: BracketFixture = { ...f, ...(home === undefined ? {} : { home }), ...(away === undefined ? {} : { away }) };
       let next: BracketFixture;
-      if (f.conditional === true && !resetOwed([...rows.values()].map((r) => (r.id === f.id ? seated : r)))) next = { ...seated, status: "void" };
-      else if (home !== undefined && away !== undefined) {
+      if (home !== undefined && away !== undefined) {
         const [winner, loser] = side === "home" ? [home, away] : [away, home];
         next = { ...seated, status: "decided", winner, loser };
       } else if (home !== undefined || away !== undefined) next = { ...seated, status: "walkover", winner: (home ?? away)! };
@@ -108,19 +106,13 @@ function completion(real: readonly BracketFixture[], side: "home" | "away"): Bra
   return all.every((f) => SETTLED.has(f.status)) ? all : null;
 }
 
-/** Who is still in the stage: seated (dead seats read through their feeds) in a line not yet settled, or a finalist of an owed reset. */
+/** Who is still in the stage: seated (dead seats read through their feeds) in a line not yet settled. */
 function inPlayOf(real: readonly BracketFixture[]): Set<string> {
   const inPlay = new Set<string>();
   for (const f of resolveDeadSeats(real)) {
     if (SETTLED.has(f.status)) continue;
     if (f.home !== undefined) inPlay.add(f.home);
     if (f.away !== undefined) inPlay.add(f.away);
-  }
-  if (resetOwed(real)) {
-    const byId = new Map(real.map((f) => [f.id, f]));
-    const reset = real.find((f) => f.conditional === true);
-    const gf = reset?.homeFrom === undefined ? undefined : byId.get(reset.homeFrom.fixtureId);
-    for (const id of [gf?.winner, gf?.loser]) if (id !== undefined) inPlay.add(id);
   }
   return inPlay;
 }
@@ -227,22 +219,11 @@ export function finalPlacesOf(stage: BracketStage, fixtures: readonly BracketFix
       const ranks = rankMap(completeBracketStage(stage, fixtures).finalRanks);
       return build(stage, fixtures, true, ranks, ranks);
     }
-    const home = completion(fixtures, "home");
-    const away = completion(fixtures, "away");
-    if (home === null || away === null) return withheld;
-    const onHome = rankMap(bracketRanks(stage, home));
-    const onAway = rankMap(bracketRanks(stage, away));
+    const completed = completion(fixtures, "home");
+    if (completed === null) return withheld;
+    const ranks = rankMap(bracketRanks(stage, completed));
     const inPlay = inPlayOf(fixtures);
-    const real = rankMap(bracketRanks(stage, fixtures));
-    const titleDecided = bracketTitle(fixtures) !== undefined;
-    const final = new Map<string, number>();
-    for (const [id, rank] of onHome) {
-      if (inPlay.has(id) || onAway.get(id) !== rank) continue;
-      if (rank <= 2) continue; // the title is read below, from the real rows
-      final.set(id, rank);
-    }
-    if (titleDecided) for (const [id, rank] of real) if (rank <= 2) final.set(id, rank);
-    return { ...build(stage, fixtures, false, onHome, final), entrants: onHome.size };
+    return build(stage, fixtures, false, ranks, new Map([...ranks].filter(([id]) => !inPlay.has(id))));
   } catch {
     return withheld;
   }
