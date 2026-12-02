@@ -1343,7 +1343,7 @@ export async function onDecided(
       await refreshCompletedBracketPlacement(auth.orgId, context.stage_id);
       advanced.push(...(await markDependentSeedProposalsStale(auth, context.stage_id, { includeConfirmed: true })));
     } catch (err) {
-      log.error({ err, stageId: context.stage_id }, "scoring: a corrected knockout's proposals did not update (score write unaffected)");
+      log.error({ err, stageId: context.stage_id }, "scoring: a corrected bracket's proposals did not update (score write unaffected)");
     }
   }
   // W4 T8 (X-PL-5, X-PL-7): a decided or corrected main-draw result may complete the plate's field (every first match played, round

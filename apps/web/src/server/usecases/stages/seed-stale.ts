@@ -217,7 +217,7 @@ export async function setupDependentsOf(tx: Tx, sourceStageId: string, divisionI
 }
 
 /**
- * RB4-Q5, on one dependent of a knockout source that a decision just moved. The question is the same for a draft and a
+ * RB4-Q5, on one dependent of a bracket source (a knockout, or a double elimination: `PLACEMENT_REFRESH_KINDS`) that a decision just moved. The question is the same for a draft and a
  * confirmed proposal: does its slate still stand (`slateStands`)?
  *  - CONFIRMED and it does not, the same people in a new seed order included (a flipped final): the seats go back unless the
  *    destination has started (`unfillProposalSeats`, whose guard that is: then the bracket stands, and the desk warns only if

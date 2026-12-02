@@ -17,6 +17,8 @@ import { DEPARTED_STATUSES } from "./entrants";
 import { readStageDrawSeed } from "./stages";
 import { stageHasStarted } from "./fixture-started-sql";
 import { grandFinalHasResult } from "@/server/engine-db/competition/reset-row";
+import { EngineError } from "@seazn/engine/core";
+import { isDriverError } from "@/server/api-v1/http";
 import { log } from "@/server/logger";
 
 export interface KnockoutWaitingEntrant {
@@ -137,7 +139,8 @@ export async function listStartedKnockoutStageIds(auth: AuthCtx, divisionId: str
  *
  *  A stage whose stored rows cannot be rebuilt into a bracket (the read throws: CONFIG_INVALID, an outcome kind the engine does not know) must not turn the
  *  organiser's fixtures tab into a 500, so it is left UNLOCKED - the PATCH reads the same rows and refuses on its own account - and the fault is logged ONCE for
- *  the call, naming every stage. A database error is not that: it is rethrown (the transaction is already lost). */
+ *  the call, naming every stage. A database or socket error (`isDriverError`: a Postgres refusal, CONNECTION_CLOSED, ECONNREFUSED) is not that: it is
+ *  rethrown (the transaction is already lost). */
 export async function listResetLockedStageIds(auth: AuthCtx, divisionId: string): Promise<string[]> {
   return withTenant(auth.orgId, async (tx) => {
     const stages = await tx<{ id: string }[]>`select id from stages where division_id = ${divisionId} and kind = 'double_elim' order by seq`;
@@ -147,7 +150,9 @@ export async function listResetLockedStageIds(auth: AuthCtx, divisionId: string)
       try {
         if (await grandFinalHasResult(tx, s.id)) out.push(s.id);
       } catch (err) {
-        if (err instanceof Error && err.name === "PostgresError") throw err;
+        // Only the STAGE's own fault is swallowed. An EngineError carries a string `code` too, so it is told apart first; anything else that the
+        // driver or the socket raised (a Postgres refusal, CONNECTION_CLOSED, ECONNREFUSED) means the transaction is lost.
+        if (!(err instanceof EngineError) && err instanceof Error && isDriverError(err)) throw err;
         unreadable.push({ stageId: s.id, err });
       }
     }

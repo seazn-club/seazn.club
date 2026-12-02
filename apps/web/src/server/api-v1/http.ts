@@ -395,7 +395,7 @@ async function v1Inner<T>(
  *  youtube/end-step.ts, youtube/port.ts) and is scrubbed alike - its sentence stays in the log under the request id, never in the
  *  body; an enumerated driver/socket code list would leak whatever code it missed. A plain app `Error` (no code) keeps its message
  *  (fixture-insert-batches.test.ts pins both). HttpError and EngineError are answered above and never reach this. */
-function isDriverError(err: Error): boolean {
+export function isDriverError(err: Error): boolean {
   return err instanceof postgres.PostgresError || typeof (err as { code?: unknown }).code === "string";
 }
 
