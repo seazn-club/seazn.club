@@ -13,6 +13,10 @@
 // One sport (the kit's badminton division) is the whole input space of these five: each reads layout (a scroller, a scale, a bubble's edge) or the stored reset columns (ext_key, status, outcome,
 // seats), and no sport field chooses any of them; the registry sweep of the builders that DO read a sport is server/public-site/__tests__/if-needed-header.test.ts.
 //
+// The "Final places" card (Option A, owner 2026-12-02) is read at every width too, public and console, double elimination and single knockout (the describe at the foot of this file;
+// the desktop proofs are e2e/final-places.spec.ts). ONE rule decides what a box that overflows is, for every test here: `classifyOverflow` (e2e/support/overflow-kinds.ts, unit-tested in
+// src/__tests__/overflow-kinds.test.ts) - a reachable scroller, the public tab band's own edge bleed, or a clip. `expectNotCut` is `expectWhole` plus a geometric clipper check.
+//
 // No describe is serial: each test builds its own competition and division over the API (reaches), tagged with the project name so two width
 // projects that land on the same TAG millisecond never share a row (_shared.ts `projectTag`).
 import { readFileSync } from "node:fs";
@@ -119,11 +123,13 @@ async function expectHit(target: Locator, label: string): Promise<void> {
   expect(hit.ok, `${label}: its centre hits the control`).toBe(true);
 }
 
-/** `target` is not CUT by any box between it and <body>: it is inside the viewport, and every ancestor whose computed overflow-x is hidden/clip contains it. Unlike `expectWhole`
- *  this does not read `scrollWidth > clientWidth` on an `overflow: visible` box - the public bracket and the Schedule rows bleed 16px past their column on purpose (a negative
- *  margin), which raises scrollWidth on boxes that clip nothing and that `expectWhole` would call clips. Returns how many clipping ancestors it checked. */
+/** `target` is whole AND not CUT: everything `expectWhole` asserts (inside the viewport, every overflowing box on the way is a reachable scroller, the public tab band's
+ *  edge bleed or a failure, no page scroll - the ONE bleed rule, `classifyOverflow`), plus a geometric check of its own: every ancestor whose computed overflow-x is
+ *  hidden/clip must CONTAIN the target's box. The public bracket and the Schedule rows sit under the sticky tab band whose `-mx-4` makes its parent and grandparent spill 16px
+ *  while clipping nothing: that spill is `classifyOverflow`'s bleed, so it is no reason to skip the scan (wave A2 once swapped `expectWhole` for a clippers-only check on
+ *  exactly those boxes; this keeps that check and puts the scan back). Returns how many clipping ancestors the geometric check read. */
 async function expectNotCut(page: Page, target: Locator, label: string): Promise<number> {
-  await target.scrollIntoViewIfNeeded();
+  await expectWhole(page, target, label);
   const m = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const cut: string[] = [];
