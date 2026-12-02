@@ -5,8 +5,8 @@
 // override stays)". The sweep opens the SERVED page, on the phone door first (R53) - a fixture's `host=phone` page reads its org off
 // the base tables, uncached, so flipping `default_locale` between loads is read at once - for an org whose `default_locale` is es,
 // then fr, then nl, and once more with `?lang=nl` overriding an es org. For each condition it reads the DOM text of every state the
-// walkthrough reaches on that page - a cricket fixture's steady strip, its END OF OVER card on air, and an unstarted fixture's
-// Starting soon scene - and checks it against THE DICTIONARIES THEMSELVES (`src/dictionaries/*/public.json`, never a table typed
+// walkthrough reaches on that page - a cricket fixture's steady strip, its OUT panel on air (a wicket's), its END OF OVER card on
+// air, and an unstarted fixture's Starting soon scene - and checks it against THE DICTIONARIES THEMSELVES (`src/dictionaries/*/public.json`, never a table typed
 // here): every `overlay.*` value of the English dictionary that the condition's locale words differently must be ABSENT from the
 // DOM once the locale's own strings are taken out of it, and the locale's own words must be PRESENT (the positive pair, and the
 // anti-vacuity gate: a locale for which the page rendered none of its own words, or a sweep that compared no keys, is a failure).
@@ -17,40 +17,24 @@
 // `toLocale(lang ?? org.default_locale)` replaced by `"en"` - renders English on every condition, so for each of the four the
 // positive pair finds none of the locale's words (`found` 0) and the English values survive in the DOM (`leaks` > 0): the sweep
 // dies on its first condition.
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { seedRosteredFixture, setOrgLocaleSql, withDb, apiJson } from "./helpers";
 import { OVERLAY_BRIDGE_BUILD } from "./realtime-propagation-kit";
-import { DOT_OVER, OVER_CARD_LIFE_MS, PUSH_CEILING_MS, QUEUE_AHEAD_MS, SEED_MS, WRITE_MS, bowlOver, phoneKeyOf, phoneOverlayPath, seedSeamRig } from "./helpers/overlay-seam-kit";
+import { dict, sweptKeys, type SweepLocale } from "./helpers/overlay-language-kit";
+import { OVER_CARD_LIFE_MS, PUSH_CEILING_MS, QUEUE_AHEAD_MS, SEED_MS, SLAB_LIFE_MS, WRITE_MS, bowlBall, phoneKeyOf, phoneOverlayPath, seedSeamRig } from "./helpers/overlay-seam-kit";
 
-type Locale = "en" | "es" | "fr" | "nl";
-const dict = (loc: Locale): Record<string, string> =>
-  JSON.parse(readFileSync(fileURLToPath(new URL(`../src/dictionaries/${loc}/public.json`, import.meta.url)), "utf8")) as Record<string, string>;
-
-/** The keys the sweep compares for `loc`: the overlay namespace, English values with no placeholder, at least four characters (a
- *  shorter word is a name or a code waiting to happen), where the locale's wording differs from the English and neither contains
- *  the other (a word shared by both is not a witness). */
-function sweptKeys(loc: Exclude<Locale, "en">): { key: string; en: string; own: string }[] {
-  const en = dict("en");
-  const own = dict(loc);
-  return Object.keys(en)
-    .filter((k) => k.startsWith("overlay."))
-    .flatMap((k) => {
-      const e = en[k]!;
-      const o = own[k];
-      if (o === undefined || e.includes("{") || o.includes("{") || e.length < 4) return [];
-      if (o === e || o.includes(e) || e.includes(o)) return [];
-      return [{ key: k, en: e, own: o }];
-    });
-}
+// The keys the sweep compares are `sweptKeys(loc)` (helpers/overlay-language-kit.ts): the overlay namespace, English values with no
+// placeholder, at least four characters (a shorter word is a name or a code waiting to happen), where the locale's wording differs
+// from the English and neither contains the other. A key the sweep cannot judge for that reason is NOT dropped silently: it is named,
+// with its reason, in the kit's allow-list, and the unit test src/components/overlay/__tests__/overlay-language-ruling.test.ts fails
+// on copied English nobody ruled on (WBR m3 - DICTIONARY RULING OWED: the owner to confirm the list).
 
 /** `needle` as a whole phrase, case-sensitive (the dictionaries' own casing is the contract), not inside a longer word. */
 const asPhrase = (needle: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
 
 /** What one state's DOM text says about its locale: the locale's own words found, and English values left over once every one of the
  *  locale's own strings is taken out (longest first, so a long phrase is not eaten by a short word inside it). */
-function judge(text: string, loc: Exclude<Locale, "en">): { found: string[]; leaks: string[]; compared: number } {
+function judge(text: string, loc: SweepLocale): { found: string[]; leaks: string[]; compared: number } {
   const keys = sweptKeys(loc);
   const found = keys.filter((k) => asPhrase(k.own).test(text)).map((k) => k.key);
   let rest = text;
@@ -86,7 +70,9 @@ async function textOf(page: Page): Promise<string> {
 
 test("R62 the language sweep: the served overlay page speaks the org's language (es, fr, nl) and ?lang= overrides it - no English dictionary value survives where the locale words it differently", async ({ browser }) => {
   test.skip(!OVERLAY_BRIDGE_BUILD, "the live half bowls an over the open page must receive by push: it needs a bridge build (CI's e2e jobs)");
-  test.setTimeout(SEED_MS + CONDITIONS.length * (60_000 + PUSH_CEILING_MS + QUEUE_AHEAD_MS + OVER_CARD_LIFE_MS + 12 * WRITE_MS) + 60_000);
+  // Per condition: the page load, the out panel's wait (push + queue + the slab's own life), the over card's wait, and the writes (the
+  // over's six balls and the rest). Derived from the constants, so moving one moves the budget with it.
+  test.setTimeout(SEED_MS + CONDITIONS.length * (60_000 + 2 * PUSH_CEILING_MS + 2 * QUEUE_AHEAD_MS + SLAB_LIFE_MS + OVER_CARD_LIFE_MS + 12 * WRITE_MS) + 60_000);
   const owner = await browser.newContext({ storageState: EMPTY_JAR });
   const ownerPage = await owner.newPage();
   try {
@@ -109,6 +95,19 @@ test("R62 the language sweep: the served overlay page speaks the org's language 
     const liveKey = await phoneKeyOf(rig.fixtureId);
     const sceneKey = await phoneKeyOf(unstarted.fixtureId);
 
+    // The out panel (WBR m3): each condition's over opens with a wicket, so the page draws the out panel. A wicket ends the dismissed
+    // batter's innings, so each condition needs its own batter in: the seam's third home batter, then the fourth, fifth, sixth.
+    const incomingBatters = [people.incoming];
+    for (let n = 4; incomingBatters.length < CONDITIONS.length; n++) {
+      const [r] = await withDb((sql) => sql<{ id: string }[]>`
+        select p.id from persons p join entrant_members em on em.person_id = p.id
+         where em.entrant_id = ${rig.homeEntrantId} and p.full_name like ${`EOO Bat ${n} %`} order by p.id limit 1`);
+      expect(r, `premise: the rig holds a home batter "EOO Bat ${n}"`).toBeTruthy();
+      incomingBatters.push(r!.id);
+    }
+    expect(incomingBatters.length, "premise: one batter in per condition").toBe(CONDITIONS.length);
+    let striker = people.striker;
+
     let over = 0;
     let totalFound = 0;
     let totalCompared = 0;
@@ -127,19 +126,35 @@ test("R62 the language sweep: the served overlay page speaks the org's language 
         await page.goto(phoneOverlayPath(rig.fixtureId, liveKey) + suffix, { waitUntil: "domcontentloaded" });
         await expect(page.getByTestId("cricket-design"), `${label}: the live page drew cricket's design`).toHaveCount(1, { timeout: 45_000 });
         const steady = await textOf(page);
-        // One over, dots, a different bowler each time (Law 17.6), so the card is on air for the page to be read at.
-        await bowlOver(ownerPage.request, rig.fixtureId, over, { striker: people.striker, nonStriker: people.nonStriker, bowler: over % 2 === 0 ? people.bowlerA : people.bowlerB }, DOT_OVER);
+        // One over, a different bowler each time (Law 17.6). Ball 1 is a wicket (bowled): the out panel is on air for the page to be
+        // read at, then five dots, so the END OF OVER card follows. The striker after the wicket is the batter in, for the rest of the
+        // over and every over after.
+        const bowler = over % 2 === 0 ? people.bowlerA : people.bowlerB;
+        const incoming = incomingBatters[CONDITIONS.indexOf(c)]!;
+        const at = (ballInOver: number) => ({ over, ballInOver, striker, nonStriker: people.nonStriker, bowler });
+        await bowlBall(ownerPage.request, rig.fixtureId, at(1), { bat: 0, wicket: { out: striker, incoming } });
+        striker = incoming;
+        await expect(page.getByTestId("cricket-out"), `${label}: the OUT panel is on air`).toHaveCount(1, { timeout: PUSH_CEILING_MS + QUEUE_AHEAD_MS + SLAB_LIFE_MS });
+        const outPanel = await textOf(page);
+        for (let ball = 2; ball <= 6; ball++) await bowlBall(ownerPage.request, rig.fixtureId, at(ball), { bat: 0 });
         over++;
         await expect(page.getByTestId("cricket-over-card"), `${label}: the END OF OVER card is on air`).toHaveCount(1, { timeout: PUSH_CEILING_MS + QUEUE_AHEAD_MS + OVER_CARD_LIFE_MS });
         const card = await textOf(page);
         const s = judge(steady, c.expects);
         const k = judge(card, c.expects);
+        const o = judge(outPanel, c.expects);
         expect(k.compared, `${label}: anti-vacuity - the sweep compared ${k.compared} overlay keys`).toBeGreaterThan(0);
         expect(k.found.length, `${label}: the END OF OVER card speaks ${c.expects} (none of its words found: ${JSON.stringify(card)})`).toBeGreaterThan(0);
+        // The out panel's dismissal is the dictionary's own word for it (the cricket vocabulary is ruled English in es/fr/nl: the kit's
+        // allow-list), so the positive pair here is that exact value, and no English value is left over beside it.
+        const how = dict(c.expects)["overlay.cricket.how.bowled"]!;
+        expect(outPanel, `${label}: the OUT panel names the dismissal with the locale's own word "${how}"`).toContain(how);
+        expect(o.leaks, `${label}: English values left on the OUT panel (${JSON.stringify(outPanel)})`).toEqual([]);
         expect([...s.leaks, ...k.leaks], `${label}: English values left on the live page`).toEqual([]);
-        totalFound += new Set([...s.found, ...k.found]).size;
+        const foundHere = new Set([...s.found, ...k.found, ...o.found]).size;
+        totalFound += foundHere;
         totalCompared += k.compared;
-        lines.push(`${label} live: ${new Set([...s.found, ...k.found]).size} own words found of ${k.compared} keys`);
+        lines.push(`${label} live: ${foundHere} own words found of ${k.compared} keys (out panel: ${o.found.length})`);
       } finally {
         await ctx.close();
       }
