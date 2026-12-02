@@ -594,7 +594,6 @@ function fixtureBeatScope(resolved: ResolvedCode, code: string, deps: SessionDep
       await maybeAutoStart({ orgId: resolved.orgId, fixtureId: resolved.fixtureId, pairingId, phoneMode }, deps, now);
     },
     answerCommon: async (open, mode) => {
-      const latest = await latestSession(resolved.fixtureId);
       return captureCommon(
         { orgId: resolved.orgId, fixtureId: resolved.fixtureId, code, keyScope: { kind: "code", streamCodeId: resolved.codeId } },
         { open: open?.state ?? null, mode }, deps, now,
