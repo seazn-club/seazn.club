@@ -14,10 +14,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { FoldEnvelope } from "@/server/engine-db/fold";
-import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { frameOf } from "./_design-tree";
 import { FOLD_MS, HOSTS, QUIET_MS, TOLERANCE_MS, idsAt, momentsAt, mountPage, neverAnswering, route, type Host, type LiveBag, type Page } from "./undo-path";
-import { rows, type Row } from "./undo-rows";
+import { SET_SPORTS, at, homePoint, rows, setWinPoints, type Row } from "./undo-rows";
 
 const live = vi.hoisted(() => ({ snapshot: null as unknown as OverlayLiveData | null }));
 vi.mock("@/components/public-site/live-score-data", async () => {
@@ -76,6 +76,9 @@ interface Correction {
   /** "face": same moment, same kind, a different face. "kind": the KIND changes (R58). "gone": no moment is raised any more. */
   effect: "face" | "kind" | "gone";
   replace(old: FoldEnvelope, rig: LedgerRig): { type: string; payload: Record<string, unknown> };
+  /** The event the Correct replaces, when it is NOT the subject (default: the subject). A set slab's face moves when an EARLIER
+   *  point of the set changes; the moment stays the subject's, the corrected event is the target's. */
+  target?(rig: LedgerRig, sub: FoldEnvelope): FoldEnvelope;
   /** A string the corrected face's line must carry (a corrected person), when the face is the person. */
   needle?: string;
 }
@@ -109,16 +112,98 @@ const CORRECTIONS: Correction[] = [
     }),
   ),
   { row: "tennis|ace", name: "ACE corrected to a plain point: no moment there (P31)", effect: "gone", replace: (old, rig) => ({ type: old.type as string, payload: { by: rig.home } }) },
+  // G3u review I-3: the Step 1b rows the first cut left out.
+  { row: "tennis|ace", name: "the scorer named on the ACE (face)", effect: "face", needle: "H-p5", replace: swap({ scorer: "H-p5" }) },
+  { row: "football|goal.penalty", name: "penalty goal → open-play goal (R58, the goal keeps its id)", effect: "face", needle: "A-p4", replace: (old) => ({ type: old.type as string, payload: Object.fromEntries(Object.entries(payloadOf(old)).filter(([k]) => k !== "penalty")) }) },
+  { row: "tennis|pointState.match", name: "MATCH POINT → BREAK POINT (R58, a point-state slab, the point's winner)", effect: "kind", replace: (old, rig) => ({ type: old.type as string, payload: { by: rig.away } }) },
+  ...(["volleyball", "badminton", "tabletennis"] as const).map(
+    (sport): Correction => ({
+      row: `${sport}|setWon.face`,
+      name: "an EARLIER point of the set corrected: the same SET slab, a new score line (same id)",
+      effect: "face",
+      target: (rig) => rig.events.find((e) => e.type === SET_BY_KEY[sport].type && (e.payload as { wonBy?: string }).wonBy === rig.away)!,
+      replace: (old, rig) => ({ type: old.type as string, payload: { wonBy: rig.home } }),
+    }),
+  ),
 ];
 
 /** The atomic Correct, as the console writes it. */
-function correct(rig: LedgerRig, old: FoldEnvelope, c: Correction): FoldEnvelope {
+function correct(rig: LedgerRig, sub: FoldEnvelope, c: Correction): { old: FoldEnvelope; repl: FoldEnvelope } {
+  const old = c.target?.(rig, sub) ?? sub;
   const { type, payload } = c.replace(old, rig);
   rig.voidOf(old);
-  return rig.add(type, payload, { replaces: old.id });
+  return { old, repl: rig.add(type, payload, { replaces: old.id }) };
 }
 
-const ROWS = new Map(rows().map((r) => [`${r.sport}|${r.kind}`, r]));
+const SET_BY_KEY = Object.fromEntries(SET_SPORTS.map((s) => [s.key, s])) as Record<(typeof SET_SPORTS)[number]["key"], (typeof SET_SPORTS)[number]>;
+const setStarted = (key: (typeof SET_SPORTS)[number]["key"]): LedgerRig => {
+  const rig = newLedger(key, { variant: SET_BY_KEY[key].variant });
+  rig.add("core.start", {});
+  return rig;
+};
+
+// Custom rows: the same shape as `rows()`, with the ledger a correction needs.
+const base = new Map(rows().map((r) => [`${r.sport}|${r.kind}`, r]));
+/** A football goal recorded AS a penalty (`football.goal.penalty: true`), so a Correct can make it an open-play goal. */
+const penaltyGoal: Row = {
+  ...base.get("football|goal")!,
+  kind: "goal.penalty",
+  rec: (rig) => rig.add("football.goal", { by: rig.away, scorer: "A-p4", penalty: true, at: at(rig, "H1") }),
+};
+/** Tennis, set 2, the home side one game from the match (5-3) and the game at 30-30 with the server's last point to come: that
+ *  point to home is MATCH POINT, to away is BREAK POINT (searched over the engine's own wire: `probe` in the report). The neighbour is an
+ *  ACE at 30-30 (a moment ahead of the subject); with no `lead` the neighbour is a plain home point. */
+const tennisMatchPoint: Row = (() => {
+  const t = SET_BY_KEY.tennis;
+  const build = (lead: boolean): LedgerRig => {
+    const rig = setStarted("tennis");
+    for (let i = 0; i < setWinPoints(t); i++) homePoint(t)(rig); // set 1, 6-0 to home
+    for (const g of "HHHHHAAA") for (let i = 0; i < 4; i++) rig.add("tennis.point", { by: g === "H" ? rig.home : rig.away }); // set 2, 5-3
+    rig.add("tennis.point", { by: rig.away });
+    rig.add("tennis.point", { by: rig.home });
+    rig.add("tennis.point", { by: rig.away }); // 15-30
+    if (!lead) homePoint(t)(rig); // 30-30 (the neighbour, plain)
+    return rig;
+  };
+  return {
+    group: 2,
+    matrix: "Group 2 tennis | point state: MATCH POINT (derived.pointState)",
+    sport: "tennis",
+    kind: "pointState.match",
+    rule: "derived.pointState",
+    make: (lead) => build(lead === true),
+    neighbour: (rig) => rig.add("tennis.point", { by: rig.home, meta: { kind: "ace" } }),
+    rec: homePoint(t),
+  };
+})();
+/** Volleyball / badminton / table tennis: ONE early away point, then the home side wins the set: the set slab's line carries the away
+ *  point. The neighbour is the set point (a point-state slab ahead of the subject), the subject the point that wins the set. */
+const setFaceRow = (key: "volleyball" | "badminton" | "tabletennis"): Row => {
+  const s = SET_BY_KEY[key];
+  const n = setWinPoints(s);
+  return {
+    group: 2,
+    matrix: `Group 2 ${key} | point that wins a set, one early away point (derived.setWon)`,
+    sport: key,
+    kind: "setWon.face",
+    rule: "derived.setWon",
+    make: (lead) => {
+      const rig = setStarted(key);
+      rig.add(s.type, { wonBy: rig.away });
+      for (let i = 0; i < n - (lead === true ? 2 : 1); i++) homePoint(s)(rig);
+      return rig;
+    },
+    neighbour: homePoint(s),
+    rec: homePoint(s),
+  };
+};
+
+const ROWS = new Map<string, Row>([
+  ...base,
+  [`football|goal.penalty`, penaltyGoal],
+  [`tennis|pointState.match`, tennisMatchPoint],
+  ...(["volleyball", "badminton", "tabletennis"] as const).map((k): [string, Row] => [`${k}|setWon.face`, setFaceRow(k)]),
+]);
 const DRIVEN = new Map<string, number>();
 const key = (host: Host, c: Correction, timing: string) => `${host} | ${c.row} | ${c.name} | ${timing}`;
 const beats = (row: Row, w: OverlayLiveData, seq: number): number => momentsAt(row.sport, w, seq).length;
@@ -139,9 +224,9 @@ describe.each(HOSTS)("R40 G3u Correct (R55/R56/R58) — host=%s", (host) => {
       await page.until("the subject is on hold", () => onHold(page, id));
       const before = faceOf(page);
       expect(before, "premise: a slab is drawn").not.toBeNull();
-      const repl = correct(rig, sub, c);
+      const { old, repl } = correct(rig, sub, c);
       const wireB = route(rig);
-      expect(wireB.recent!.find((e) => e.seq === repl.seq)!.rootSeq, "the loader maps the replacement to its ROOT (R56)").toBe(sub.seq);
+      expect(wireB.recent!.find((e) => e.seq === repl.seq)!.rootSeq, "the loader maps the replacement to its ROOT (R56)").toBe(old.seq);
       await page.read(wireB);
       if (c.effect === "gone") {
         expect(momentsAt(row.sport, wireB, sub.seq), "premise: the corrected event raises no moment").toHaveLength(0);
@@ -177,7 +262,7 @@ describe.each(HOSTS)("R40 G3u Correct (R55/R56/R58) — host=%s", (host) => {
       await page.idle();
       expect(page.holdsOfSeq(sub.seq), "premise: it aired").toBe(n);
       const total = page.heldIds().length;
-      const repl = correct(rig, sub, c);
+      const { repl } = correct(rig, sub, c);
       const wireB = route(rig);
       await page.read(wireB);
       await page.watch(QUIET_MS);
@@ -196,7 +281,7 @@ describe.each(HOSTS)("R40 G3u Correct (R55/R56/R58) — host=%s", (host) => {
       const nbId = idsAt(row.sport, wireA, nb.seq)[0]!;
       await page.read(wireA);
       await page.until("the neighbour is on hold", () => onHold(page, nbId));
-      const repl = correct(rig, sub, c);
+      const { repl } = correct(rig, sub, c);
       const wireB = route(rig);
       await page.read(wireB);
       if (c.effect === "gone") {
@@ -215,6 +300,51 @@ describe.each(HOSTS)("R40 G3u Correct (R55/R56/R58) — host=%s", (host) => {
       expect(seqOfId(nbId)).toBe(nb.seq);
       DRIVEN.set(key(host, c, "queued"), 1);
     });
+  });
+});
+
+describe("tennis set line: a Correct of an earlier point cannot change the line and keep the closing event (named unreachable)", () => {
+  const setLine = (w: OverlayLiveData, closingSeq: number): string | undefined => {
+    const e = w.recent!.find((x) => (x.rootSeq ?? x.seq) === closingSeq && x.derived?.setWon !== undefined);
+    return e === undefined ? undefined : `${e.derived!.setWon!.home}-${e.derived!.setWon!.away}`;
+  };
+  /** Every correction of an AWAY point to a HOME point (appended at the tip): what the set slab's closing event then says. */
+  function sweep(key: "tennis" | "volleyball", early: number): { checked: number; changedKeepingId: number; goneOrMoved: number } {
+    const s = SET_BY_KEY[key];
+    const build = (): LedgerRig => {
+      const rig = setStarted(key);
+      for (let i = 0; i < early; i++) rig.add(s.type, key === "tennis" ? { by: rig.away } : { wonBy: rig.away });
+      for (let i = 0; i < setWinPoints(s); i++) homePoint(s)(rig);
+      return rig;
+    };
+    const probe = build();
+    const closing = probe.events.at(-1)!.seq;
+    const lineBefore = setLine(route(probe), closing);
+    expect(lineBefore, `${key}: premise: the last point closes a set`).toBeDefined();
+    const aways = probe.events.filter((e) => e.type === s.type && ((e.payload as { by?: string; wonBy?: string }).by === probe.away || (e.payload as { wonBy?: string }).wonBy === probe.away));
+    expect(aways.length, `${key}: premise: ${early} away points stand`).toBe(early);
+    let changedKeepingId = 0;
+    let goneOrMoved = 0;
+    for (const target of aways) {
+      const rig = build();
+      const old = rig.events.find((e) => e.seq === target.seq)!;
+      rig.voidOf(old);
+      rig.add(s.type, key === "tennis" ? { by: rig.home } : { wonBy: rig.home }, { replaces: old.id });
+      const after = setLine(route(rig), closing);
+      if (after === undefined) goneOrMoved++;
+      else if (after !== lineBefore) changedKeepingId++;
+    }
+    return { checked: aways.length, changedKeepingId, goneOrMoved };
+  }
+  it("tennis: no single corrected point keeps the closing seq with a different set line, while volleyball's control does", () => {
+    // tennis: the set was 6-1 (the away side won game 1, four points); correcting any of its points re-derives every later game
+    const t = sweep("tennis", 4);
+    expect(t.checked, "anti-vacuity: corrections tried").toBe(4);
+    expect(t.changedKeepingId, "tennis: no correction changes the line and keeps the closing event").toBe(0);
+    // the control: the SAME probe finds the case where the sport allows it (a rally sport: points are independent), so the zero above is a finding
+    const v = sweep("volleyball", 1);
+    expect(v.checked).toBe(1);
+    expect(v.changedKeepingId, "volleyball: the same Correct DOES keep the id and change the line").toBe(1);
   });
 });
 

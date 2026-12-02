@@ -5,7 +5,11 @@
 //
 // A Row is shaped for the four timings: `make()` is the ledger up to the page's mount; `neighbour` and `rec` are two events of the
 // kind (an earlier un-undone one, and THE subject); `after` raises a later moment (queued behind the subject); `other` is an event
-// of ANOTHER kind (the out-of-order neighbour); `filler` is a module event that raises no moment but counts toward the 8-event window.
+// of ANOTHER kind (the out-of-order neighbour); `filler` is a module event that counts toward the 8-event window (a group 1 row
+// MUST have one: the window re-entry rows are owed for every group 1 producer, and a row without one fails by name).
+//
+// The DB-gated half (the write path's envelope, the never-both Correct, `sponsor_assignments`, the out-of-turn shoot-out) is the
+// `server/overlay/__tests__/undo-*.test.ts` / `correct-never-both.test.ts` files; what no test here or there drives is `OWED` below.
 import type { FoldEnvelope } from "@/server/engine-db/fold";
 import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -18,6 +22,9 @@ export interface Row {
   sport: string;
   /** The event KIND the count is kept per (review-2 I-3). */
   kind: string;
+  /** The `MOMENT_RULES` key (`lib/overlay-moments.ts`) this row drives: the registry's own declaration, so the coverage guard can
+   *  derive what is REQUIRED from the engine side and fail on a rule no row (or `RULES_ELSEWHERE`) names. */
+  rule: string;
   group: Group;
   /** The ledger up to the page's mount. `lead` = the tests that record `neighbour` BEFORE `rec` (a slab ahead in the queue): a
    *  set row then mounts one point earlier, so the neighbour is the set point and the subject the point that wins the set. Without
@@ -41,11 +48,39 @@ export interface Row {
   filler?(rig: LedgerRig): FoldEnvelope;
 }
 
+/** A moment rule proven NOT through a `Row` (the generic tests) but in the named file, with what it runs. Keyed `sport|ruleKey`. */
+export const RULES_ELSEWHERE: Readonly<Record<string, string>> = {
+  "tennis|derived.pointState": "group12-undo-state.test.tsx: point state across a void (fresh once, twin equality, the next point airs once)",
+  "volleyball|derived.pointState": "group12-undo-state.test.tsx: point state across a void",
+  "badminton|derived.pointState": "group12-undo-state.test.tsx: point state across a void",
+  "tabletennis|derived.pointState": "group12-undo-state.test.tsx: point state across a void",
+};
+
+/**
+ * What no test drives, each NAMED with why and who owns it (G3u review I-3). `group12-undo.test.tsx` asserts every entry carries a
+ * reason and an owner, and that every "unreachable" entry is proven unreachable by the test it names (`check`).
+ */
+export interface Owed {
+  id: string;
+  why: string;
+  owner: string;
+  /** The test (file: title fragment) that PROVES an "unreachable" entry unreachable; absent for a row that is someone else's. */
+  check?: string;
+}
+export const OWED: readonly Owed[] = [
+  { id: "R60: a Correct that OPENS a break the original never did", why: "the break card and the break's sponsor assignment are G5c's (no design draws a break card until the switches)", owner: "G5c" },
+  { id: "break card, MATCH WON, the match tag", why: "no design draws `break-card` or lists `matchWon` before G5b/G5c's switches", owner: "G5c" },
+  { id: "an AIRED-then-undone break sponsor on the compositor (cut_short)", why: "the compositor is the second host; this suite drives the phone and browser pages", owner: "G8 (c)" },
+  { id: "tennis toss voided while QUEUED", why: "nothing airs ahead of a pre-match toss, so it can never queue behind anything", owner: "unreachable", check: "the QUEUED timing is unreachable on tennis" },
+  { id: "ACE for volleyball, badminton, table tennis", why: "their rally schemas carry no `meta`, so no payload can be an ace", owner: "unreachable", check: "ACE across the group 2 registry" },
+  { id: "tennis SET slab same-id FACE change by a Correct of an earlier point", why: "a tennis game is a sequence and a replacement is appended at the tip, so every later game re-derives and no replacement keeps the closing seq with a changed set line", owner: "unreachable", check: "tennis set line" },
+];
+
 const H = (n: number) => `H-p${n}`;
 const A = (n: number) => `A-p${n}`;
 /** Monotone per period, and never past the period's length: a counter off the SURVIVING ledger (so a voided event leaves no gap:
  *  the twin that never had it stamps its events the same elapsed time, and the two answers compare equal). */
-const at = (rig: LedgerRig, period: string) => ({ period, elapsed: 60 + (rig.fold().active as unknown[]).length * 5 });
+export const at = (rig: LedgerRig, period: string) => ({ period, elapsed: 60 + (rig.fold().active as unknown[]).length * 5 });
 const activeCount = (rig: LedgerRig, type: string): number => (rig.fold().active as readonly { type: string }[]).filter((e) => e.type === type).length;
 /** The side that kicks next: the shoot-out alternates home, away, home... over the surviving attempts. */
 const nextSide = (rig: LedgerRig, type: string): string => (activeCount(rig, type) % 2 === 0 ? rig.home : rig.away);
@@ -150,12 +185,13 @@ export function rows(): Row[] {
   };
 
   // Football
-  g1({ matrix: "Football | goal (football.goal)", sport: "football", kind: "goal", make: () => footballStarted(), rec: fbGoal, after: fbGoal, other: fbCard("yellow"), filler: fbShot });
-  g1({ matrix: "Football | card (football.card)", sport: "football", kind: "card", make: () => footballStarted(), rec: fbCard("yellow"), after: fbCard("yellow"), other: fbGoal, filler: fbShot });
+  g1({ matrix: "Football | goal (football.goal)", sport: "football", kind: "goal", rule: "football.goal", make: () => footballStarted(), rec: fbGoal, after: fbGoal, other: fbCard("yellow"), filler: fbShot });
+  g1({ matrix: "Football | card (football.card)", sport: "football", kind: "card", rule: "football.card", make: () => footballStarted(), rec: fbCard("yellow"), after: fbCard("yellow"), other: fbGoal, filler: fbShot });
   g1({
     matrix: "Football | card, second_yellow (football.card)",
     sport: "football",
     kind: "second_yellow",
+    rule: "football.card",
     // The first yellow is before the mount; the subject is the SECOND yellow to the same player (R34: a yellow AND a red).
     make: () => {
       const rig = footballStarted();
@@ -167,25 +203,26 @@ export function rows(): Row[] {
     other: fbGoal,
     filler: fbShot,
   });
-  g1({ matrix: "Football | open-play penalty (football.penalty)", sport: "football", kind: "penalty", make: () => footballStarted(), rec: fbPenalty, after: fbPenalty, other: fbGoal, filler: fbShot });
-  g1({ matrix: "Football | shoot-out kick (football.shootout.kick)", sport: "football", kind: "shootout.kick", make: () => footballShootout(), rec: fbKick, after: fbKick, outOfOrderVoid: "accepted" });
+  g1({ matrix: "Football | open-play penalty (football.penalty)", sport: "football", kind: "penalty", rule: "football.penalty", make: () => footballStarted(), rec: fbPenalty, after: fbPenalty, other: fbGoal, filler: fbShot });
+  g1({ matrix: "Football | shoot-out kick (football.shootout.kick)", sport: "football", kind: "shootout.kick", rule: "football.shootout.kick", make: () => footballShootout(), rec: fbKick, after: fbKick, outOfOrderVoid: "accepted", filler: fbKick });
 
   // Hockey and ice hockey
   for (const key of ["hockey", "icehockey"] as const) {
     const name = key === "hockey" ? "Hockey" : "Ice hockey";
-    g1({ matrix: `${name} | goal (${key}.goal)`, sport: key, kind: "goal", make: () => periodStarted(key), rec: periodGoal(key), after: periodGoal(key), other: periodSuspension(key), filler: periodShot(key) });
+    g1({ matrix: `${name} | goal (${key}.goal)`, sport: key, kind: "goal", rule: `${key}.goal`, make: () => periodStarted(key), rec: periodGoal(key), after: periodGoal(key), other: periodSuspension(key), filler: periodShot(key) });
     g1({
       matrix: `${name} | suspension start (${key}.suspension.start)`,
       sport: key,
       kind: "suspension.start",
+      rule: `${key}.suspension.start`,
       make: () => periodStarted(key),
       rec: periodSuspension(key),
       after: periodSuspension(key),
       other: periodGoal(key),
       filler: periodShot(key),
     });
-    g1({ matrix: `${name} | shoot-out attempt (${key}.shootout.attempt)`, sport: key, kind: "shootout.attempt", make: () => periodShootout(key), rec: periodAttempt(key), after: periodAttempt(key), outOfOrderVoid: "accepted" });
-    g1({ matrix: `${name} | set piece (${key}.set_piece)`, sport: key, kind: "set_piece", make: () => periodStarted(key), rec: periodSetPiece(key), after: periodSetPiece(key), other: periodGoal(key), filler: periodShot(key) });
+    g1({ matrix: `${name} | shoot-out attempt (${key}.shootout.attempt)`, sport: key, kind: "shootout.attempt", rule: `${key}.shootout.attempt`, make: () => periodShootout(key), rec: periodAttempt(key), after: periodAttempt(key), outOfOrderVoid: "accepted", filler: periodAttempt(key) });
+    g1({ matrix: `${name} | set piece (${key}.set_piece)`, sport: key, kind: "set_piece", rule: `${key}.set_piece`, make: () => periodStarted(key), rec: periodSetPiece(key), after: periodSetPiece(key), other: periodGoal(key), filler: periodShot(key) });
   }
 
   // Group 2: the point that wins a set / game (the SET/GAME slab), with the set point behind it as the neighbour.
@@ -196,6 +233,7 @@ export function rows(): Row[] {
       matrix: `Group 2 ${s.key} | point that wins a game or set (derived.setWon)`,
       sport: s.key,
       kind: "setWon",
+      rule: "derived.setWon",
       // the subject is point n (the point that wins the set); with a `lead` the neighbour is point n-1 (the set point slab).
       make: (lead) => {
         const rig = setStarted(s);
@@ -212,6 +250,6 @@ export function rows(): Row[] {
   // (`MOMENT_RULES`); the others' point schemas are checked in the test's registry sweep.
   const tennis = SET_SPORTS[0];
   const ace = (rig: LedgerRig) => rig.add("tennis.point", { by: rig.home, meta: { kind: "ace" } });
-  out.push({ group: 2, matrix: "Group 2 | ACE (a point whose payload.kind is ace)", sport: "tennis", kind: "ace", make: () => setStarted(tennis), neighbour: ace, rec: ace, after: ace, other: ace });
+  out.push({ group: 2, matrix: "Group 2 | ACE (a point whose payload.kind is ace)", sport: "tennis", kind: "ace", rule: "tennis.point", make: () => setStarted(tennis), neighbour: ace, rec: ace, after: ace, other: ace });
   return out;
 }

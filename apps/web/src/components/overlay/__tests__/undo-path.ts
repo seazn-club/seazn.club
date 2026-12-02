@@ -201,24 +201,53 @@ export function route(rig: LedgerRig, lastSeq?: number): OverlayLiveData {
 }
 
 /**
- * A wire stripped of everything that names a ledger POSITION or a wall instant derived from one: the voided ledger holds the
- * undone event and its void, so every later seq (and the `recordedAt` the clock anchor is read from, and each window event's `at` stamp) is shifted against the
- * twin that never had them. What is left is the STATE the page draws from (score, counts, intermission, the shoot-out,
- * columns, the toss, the window's content). `canon` lists what it drops, so a test can assert that the dropped keys are all it dropped.
+ * A wire stripped of what legitimately differs between a ledger that HAD an undone event and the twin that never did, and nothing
+ * else (G3u review m2: the first cut dropped every `at` / `elapsed` key at any depth, so a wrong `elapsed` anywhere compared equal).
+ *
+ * Two kinds of key differ, and each is dropped only on the PATHS named here (a path is the dotted key chain, `[]` for an array):
+ *   - POSITIONS: a ledger seq or an instant derived from one (`seq`, `rootSeq`, `lastSeq`, `decidedSeq`, `anchorAtWallMs`,
+ *     `openedSeq`, `matchStartedAtMs`). The voided ledger holds the undone event AND its void, so every later seq is shifted against
+ *     its twin, whatever the key's depth: `POSITION_KEYS`.
+ *   - STAMPS: an event's own wall instant (`recent[].at` is T0 + its seq seconds) and the match time a LATER event carries in its
+ *     payload (`at.elapsed`, counted over the surviving ledger when the event was written: the undone event was still active when a
+ *     later one was written on the voided ledger, so it stamps one tick later than its twin's). Each surfaces on the wire in exactly
+ *     the paths of `STAMP_PATHS`; an `at` / `elapsed` anywhere else is COMPARED.
  */
-export const POSITION_KEYS = ["seq", "rootSeq", "lastSeq", "decidedSeq", "anchorAtWallMs", "openedSeq", "matchStartedAtMs", "at", "elapsed"] as const;
+export const POSITION_KEYS = ["seq", "rootSeq", "lastSeq", "decidedSeq", "anchorAtWallMs", "openedSeq", "matchStartedAtMs"] as const;
+export const STAMP_PATHS = [
+  "recent[].at",
+  "recent[].derived.periodTime.elapsed",
+  "scorers[].periodTime.elapsed",
+  "clockAsOf.elapsed",
+  "summary.detail.goalLog[].at.elapsed",
+  "summary.detail.suspensions[].startedAt.elapsed",
+  "summary.detail.suspensions[].expiresAt.elapsed",
+  "summary.detail.discipline[].startedAt.elapsed",
+  "summary.detail.discipline[].expiresAt.elapsed",
+] as const;
+/** How many keys each STAMP path dropped, over every `canon` call (anti-vacuity: a path nothing ever matched is a stale entry). */
+export const STAMP_HITS = new Map<string, number>(STAMP_PATHS.map((p) => [p, 0]));
 export function canon(wire: OverlayLiveData): unknown {
-  const drop = new Set<string>(POSITION_KEYS);
-  const walk = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(walk);
+  const position = new Set<string>(POSITION_KEYS);
+  const stamps = new Set<string>(STAMP_PATHS);
+  const walk = (v: unknown, path: string): unknown => {
+    if (Array.isArray(v)) return v.map((x) => walk(x, `${path}[]`));
     if (v !== null && typeof v === "object") {
       return Object.fromEntries(
         Object.entries(v as Record<string, unknown>)
-          .filter(([k]) => !drop.has(k))
-          .map(([k, x]) => [k, walk(x)]),
+          .filter(([k]) => {
+            const at = path === "" ? k : `${path}.${k}`;
+            if (position.has(k)) return false;
+            if (stamps.has(at)) {
+              STAMP_HITS.set(at, (STAMP_HITS.get(at) ?? 0) + 1);
+              return false;
+            }
+            return true;
+          })
+          .map(([k, x]) => [k, walk(x, path === "" ? k : `${path}.${k}`)]),
       );
     }
     return v;
   };
-  return walk(JSON.parse(JSON.stringify(wire)));
+  return walk(JSON.parse(JSON.stringify(wire)), "");
 }

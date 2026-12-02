@@ -7,7 +7,15 @@
 // (the group 1 / decision facts) and `projectOverlayLiveData` — over a ledger a test built through the engine's own
 // schemas (`newLedger`). `personOf` is the consent stand-in: every id the line-up names reads as a plain name.
 //
-// What it leaves out is what needs a database: the sponsor plan, the cricket bundle (and with it cricket's `scoringStarted`) and the venue zone.
+// WHAT IT LEAVES OUT (everything that needs a database; `wire-parity.test.ts` reads the loader's source and FAILS if the loader
+// passes a key this helper neither passes nor names in its `LEFT_OUT`):
+//   - `sponsorPlan` (the plan planned per poll over `sponsor_assignments` rows), so no sponsor moment is staged through here;
+//   - the cricket bundle (`cricketLive`, `cricketToss`, `lastClosedOver`, `highlights`, `cricketInningsBreak`, and with them
+//     cricket's `scoringStarted`): a scorecard fold plus the line-up;
+//   - `fellBack` (the loader marks a read whose fold, window, cricket bundle or plan fell back; a test sets it with
+//     `fellBackSnapshot`).
+// STAND-INS: `venueTz` is "UTC" (the venue lane is a DB read) and `personOf` names every id as `Player <id>` (consent is a DB read).
+// What it DOES pass, exactly as `load.ts` does: `serve` (`nameServe`), `scoringStarted` (`wireScoringStarted`), `group1`, `recent`.
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
 import { wireScoringStarted } from "@/lib/overlay-toss";
@@ -15,6 +23,7 @@ import { group1WireOf } from "../clock-sport";
 import { foldOverlay } from "../load";
 import { projectOverlayLiveData } from "../project";
 import { buildOverlayRecent } from "../recent";
+import { nameServe } from "../serve";
 import type { LedgerRig } from "./_ledgers";
 
 /** The consent stand-in: an id the line-up holds is named `Player <id>`, unmasked. */
@@ -58,6 +67,8 @@ export function wireOf(rig: LedgerRig, opts: WireOpts = {}): OverlayLiveData {
     venueTz: "UTC",
     sportKey: rig.key,
     recent,
+    // The loader's own line (`load.ts`: `serve: nameServe(bundle.serve, personOf)`): the side that serves, set-based sports.
+    serve: nameServe(bundle.serve, personOf),
     group1: group1WireOf({ fold: bundle.group1, replay: bundle, personOf }),
     // The loader's own line (`load.ts`: `scoringStarted: wireScoringStarted(sportKey, cricket.scoringStarted, active)`): the toss card
     // airs only while it is false. Cricket's value is its scorecard's (the bundle this helper leaves out), so cricket is not set here.

@@ -11,8 +11,12 @@ import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { MOMENT_RULES } from "@/lib/overlay-moments";
 import type { FoldEnvelope } from "@/server/engine-db/fold";
 import { TOSS_ABSENT } from "@/lib/overlay-incoming";
+import { setBasedServeContext, type SetBasedState } from "@seazn/engine/sports/setbased";
+import { readsServe } from "@/server/engine-db/serving";
 import { moduleOf, newLedger, recordedAtOf, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
+import { STALE_AFTER_MS } from "../live/overlay-health";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
+import { sceneCardDrawn } from "./_design-tree";
 import { fellBackSnapshot } from "./_reads";
 import { FOLD_MS, HOSTS, QUIET_MS, TOLERANCE_MS, canon, idsAt, momentsAt, mountPage, neverAnswering, route, type Host, type LiveBag, type Page } from "./undo-path";
 import { SET_SPORTS, homePoint, pointsUntil, setWinPoints } from "./undo-rows";
@@ -74,6 +78,17 @@ const periodStarted = (key: keyof typeof FIRST): LedgerRig => {
 };
 const nextAdvance = (rig: LedgerRig): string => (rig.summary().detail as { nextAdvance: string }).nextAdvance;
 const phaseOf = (rig: LedgerRig): string => (rig.fold().state as { phase: string }).phase;
+/** The serve the wire must carry, read off the ENGINE's own reader over the ledger (`setBasedServeContext`, the call the loader's
+ *  `serveIdsOf` makes): `undefined` for a sport that declares no serve rotation (tennis's server rides `summary.detail.serving`) or when the
+ *  reader names no side. A named person reads as the consent stand-in's `Player <id>`. Never typed. */
+const serveOf = (rig: LedgerRig): { side: "home" | "away"; name?: string } | undefined => {
+  const sportModule = moduleOf(rig.key);
+  if (!readsServe(sportModule)) return undefined;
+  const f = rig.fold();
+  const ctx = setBasedServeContext(sportModule, f.state as SetBasedState, f.active);
+  if (ctx.side === null) return undefined;
+  return { side: ctx.side, ...(ctx.serverPersonId === null ? {} : { name: `Player ${ctx.serverPersonId}` }) };
+};
 
 /** A state row: the effect the event has on ONE wire field, pinned to a value read off the engine. */
 interface StateRow {
@@ -235,11 +250,71 @@ const STATE_ROWS: StateRow[] = [
       effect: (w) => ({ summary: w.summary, serve: w.serve ?? null }),
       pin: (w, rig) => {
         // the cells are the engine's own summary of the ledger WITH the point
-        const engine = JSON.parse(JSON.stringify(rig.summary())) as { headline: string; perSide: unknown };
+        const engine = JSON.parse(JSON.stringify(rig.summary())) as { headline: string; perSide: unknown; detail?: { serving?: unknown } };
         expect({ headline: w.summary!.headline, perSide: w.summary!.perSide }).toEqual({ headline: engine.headline, perSide: engine.perSide });
+        // the server marker: the engine's reader's answer (G3u review I-1), absent where the sport declares none
+        expect(w.serve, "the wire's serve is the engine reader's answer").toEqual(serveOf(rig));
+        if (rig.key === "tennis") {
+          expect(readsServe(moduleOf("tennis")), "tennis declares no serve rotation").toBe(false);
+          expect((w.summary!.detail as { serving?: unknown }).serving, "tennis's server rides the summary, as the engine says it").toBe(engine.detail!.serving);
+          expect(engine.detail!.serving, "premise: the engine names a server").toBeDefined();
+        }
       },
     }),
   ),
+  // The server marker MOVES: a rally won by the receiver (side-out, rally point, or the second serve of a table tennis pair).
+  ...SET_SPORTS.filter((s) => s.key !== "tennis").map((s): StateRow => {
+    const make = (): LedgerRig => {
+      const rig = newLedger(s.key, { variant: s.variant });
+      rig.add("core.start", {});
+      // table tennis declares who serves first on its first rally (`serving`); the others read it off the first point
+      rig.add(s.type, s.key === "tabletennis" ? { wonBy: rig.home, serving: rig.home } : { wonBy: rig.home });
+      return rig;
+    };
+    return {
+      matrix: `Group 2 ${s.key} | point: the server marker (setBasedServeContext)`,
+      sport: s.key,
+      kind: "serve",
+      make,
+      rec: (rig) => rig.add(s.type, { wonBy: rig.away }),
+      effect: (w) => w.serve ?? null,
+      pin: (w, rig) => {
+        const want = serveOf(rig);
+        expect(want, "premise: the engine names a serve").toBeDefined();
+        expect(w.serve, "the wire's serve (side, and the named person where the engine names one) is the engine reader's").toEqual(want);
+        const prior = serveOf(make());
+        expect(prior, "premise: and named one before the point").toBeDefined();
+        expect(want!.side, "the server marker MOVED to the other side").not.toBe(prior!.side);
+      },
+    };
+  }),
+  ...(["hockey", "icehockey"] as const).map((key): StateRow => {
+    const make = (): LedgerRig => {
+      const rig = periodStarted(key);
+      if (key === "hockey") rig.add("hockey.suspension.start", { by: rig.away, person: A(3), class: "green", at: stamp(rig, "Q1") });
+      else rig.add("icehockey.suspension.start", { by: rig.away, person: A(3), class: "minor", at: stamp(rig, "P1") });
+      return rig;
+    };
+    return {
+      matrix: `${key === "hockey" ? "Hockey" : "Ice hockey"} | suspension end, ended early (timer, strength)`,
+      sport: key,
+      kind: "suspension.end",
+      make,
+      rec: (rig) => rig.add(`${key}.suspension.end`, { by: rig.away, person: A(3), class: key === "hockey" ? "green" : "minor" }),
+      effect: (w) => ({ suspensions: (w.summary?.detail as { suspensions?: unknown } | undefined)?.suspensions, strength: (w.summary?.detail as { strength?: unknown } | undefined)?.strength }),
+      pin: (w, rig) => {
+        const detail = w.summary!.detail as { suspensions: unknown[]; strength: unknown };
+        const engine = rig.summary().detail as { suspensions: unknown[]; strength: unknown };
+        expect(detail.suspensions, "the timer list is the engine's, after the end").toHaveLength(engine.suspensions.length);
+        const before = route(make());
+        const timersBefore = (before.summary!.detail as { suspensions: unknown[] }).suspensions;
+        expect(timersBefore.length, "premise: a timer stood before the end").toBeGreaterThan(detail.suspensions.length);
+        expect(detail.strength ?? null, "strength is the engine's").toBe(engine.strength ?? null);
+        expect((before.summary!.detail as { strength?: unknown }).strength, "premise: a short-handed strength before").not.toBe(detail.strength ?? null);
+        expect(w.penaltyMinutes, "an early end does not give back the penalty minutes (only voiding the START does)").toEqual(before.penaltyMinutes);
+      },
+    };
+  }),
 ];
 
 const STATE_DRIVEN = new Map<string, number>();
@@ -487,6 +562,28 @@ describe.each(HOSTS)("R40 G3u tennis toss — host=%s", (host) => {
     TOSS_DRIVEN.set(`${host} match card`, 1);
   });
 
+  it("a Reconnecting scene up (the channel went silent) then down → position 0 throughout: never re-aired", async () => {
+    const rig = tennisStarted();
+    const page = await mount(rig, host);
+    rig.add("tennis.toss", { serving: rig.away });
+    const known = route(rig);
+    await page.read(known);
+    await page.idle();
+    expect(page.holds(TOSS_ID), "premise: it aired").toBe(1);
+    page.channel.mute();
+    await page.watch(STALE_AFTER_MS + 5_000);
+    expect(page.channel.titles, "premise: the page went stale (the phone's contract word)").toContain("seazn-overlay:stale");
+    expect(sceneCardDrawn(page.tree()), "premise: the Reconnecting scene is on the screen").toBe(true);
+    await page.read(known); // a read WHILE stale draws but does not lift it
+    page.channel.unmute();
+    await page.read(known); // a change message: proof of life
+    await page.watch(QUIET_MS);
+    expect(page.channel.titles, "premise: the page recovered").toContain("seazn-overlay:fresh");
+    expect(sceneCardDrawn(page.tree()), "premise: the scene is down").toBe(false);
+    expect(page.holds(TOSS_ID), "the scene hid the toss but never undid it: not aired again").toBe(1);
+    TOSS_DRIVEN.set(`${host} reconnecting`, 1);
+  });
+
   it("source rows: voided on a read whose WINDOW fell back → dropped (the fold is known)", async () => {
     const rig = tennisStarted();
     const page = await mount(rig, host);
@@ -589,6 +686,49 @@ describe("ACE across the group 2 registry (named reach)", () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// m3: the fold-fallback snapshot empties what a fold carries (the real UNFOLDED answer), not just the cricket and toss fields.
+// ---------------------------------------------------------------------------------------------------------------------------------
+describe("fellBackSnapshot(fold) matches the loader's unfolded answer for the group 1/2 fields", () => {
+  it("each field a fold carries is gone, and the row's own fields stay", () => {
+    const football = fbStarted();
+    football.add("football.card", { by: football.away, person: A(2), color: "yellow", at: stamp(football, "H1") });
+    football.add("football.goal", { by: football.home, scorer: H(9), at: stamp(football, "H1") });
+    football.add("football.period", { phase: "HT" });
+    const fb = route(football);
+    const volley = newLedger("volleyball", { variant: "indoor" });
+    volley.add("core.start", {});
+    volley.add("volleyball.rally", { wonBy: volley.home });
+    const vb = route(volley);
+    const hockey = periodStarted("hockey");
+    hockey.add("hockey.goal", { by: hockey.home, person: H(9), kind: "fg", at: stamp(hockey, "Q1") });
+    const hk = route(hockey);
+    const so = fbStarted({ shootout: true, extraTime: { enabled: false, halfMinutes: 15 } });
+    so.add("football.period", { phase: "HT" });
+    so.add("football.period", { phase: "FT" });
+    so.add("football.shootout.kick", { by: so.home, scored: true });
+    const sh = route(so);
+    let checked = 0;
+    for (const [what, wire, fields] of [
+      ["football HT", fb, ["intermission", "footballCards", "periodPlan", "scorers", "decidedSeq", "decidedType", "matchStartedAtMs", "clock"]],
+      ["hockey", hk, ["penaltyMinutes", "clockAsOf"]],
+      ["volleyball", vb, ["serve"]],
+      ["football shoot-out", sh, ["shootout"]],
+    ] as const) {
+      const fell = fellBackSnapshot(wire, ["fold"]);
+      expect(fell.fellBack).toEqual(["fold"]);
+      for (const f of fields) {
+        expect(Object.hasOwn(wire, f), `${what}: premise: the full wire carries ${f}`).toBe(true);
+        expect(Object.hasOwn(fell, f), `${what}: a fold fallback has no ${f}`).toBe(false);
+        checked++;
+      }
+      // what the row owns stays: the status, the summary, the tip
+      expect([fell.status, fell.lastSeq]).toEqual([wire.status, wire.lastSeq]);
+    }
+    expect(checked, "anti-vacuity: fields checked").toBe(12);
+  });
+});
+
 describe("anti-vacuity — every state, point-state and toss row ran on both page paths", () => {
   it("counts", () => {
     expect(STATE_ROWS.length, "state rows listed").toBeGreaterThan(0);
@@ -598,7 +738,7 @@ describe("anti-vacuity — every state, point-state and toss row ran on both pag
         expect(STATE_DRIVEN.get(`${host} | I4 ${key}`), `${host}: I4 ${key}`).toBe(1);
         expect(STATE_DRIVEN.get(`${host} | clock ${key}`), `${host}: clock ${key}`).toBe(1);
       }
-      for (const name of ["on air", "queued unreachable", "first point", "match card", "window fallback", "fold fallback", "fold fallback after", "undo+redo", "positions"]) {
+      for (const name of ["on air", "queued unreachable", "first point", "match card", "window fallback", "fold fallback", "fold fallback after", "reconnecting", "undo+redo", "positions"]) {
         expect(TOSS_DRIVEN.get(`${host} ${name}`), `${host}: toss ${name}`).toBe(1);
       }
     }

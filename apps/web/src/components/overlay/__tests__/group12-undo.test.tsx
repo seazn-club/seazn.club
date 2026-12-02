@@ -7,8 +7,11 @@
 // moments are the MOMENT RULES' own answer over the route's own `recent`, the window length is `OVERLAY_RECENT_WINDOW`, the
 // hold lengths are `moment-timing.ts`'s. An undo is `core.void` appended to the ledger (`rig.voidOf`), a re-record a NEW event.
 //
-// What this file does NOT drive (named in `OWED` at the bottom and in the task report): the DB-backed rows (`sponsor_assignments`
-// deletion, P23; the write path's HTTP envelope), R60 (G5c's), and the break card / MATCH WON (no design draws them yet, G5c).
+// What this file does NOT drive is the exported `OWED` in `undo-rows.ts` (each entry with its reason and owner, asserted below), plus
+// the DB-gated half in `server/overlay/__tests__/undo-*.test.ts` and `correct-never-both.test.ts`.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
@@ -16,7 +19,7 @@ import { MOMENT_RULES } from "@/lib/overlay-moments";
 import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { fellBackSnapshot } from "./_reads";
 import { FOLD_MS, HOSTS, QUIET_MS, TOLERANCE_MS, canon, idsAt, momentsAt, mountPage, neverAnswering, route, type Host, type LiveBag, type Page } from "./undo-path";
-import { rows, type Row } from "./undo-rows";
+import { OWED, RULES_ELSEWHERE, rows, type Row } from "./undo-rows";
 
 const live = vi.hoisted(() => ({ snapshot: null as unknown as OverlayLiveData | null }));
 vi.mock("@/components/public-site/live-score-data", async () => {
@@ -253,33 +256,37 @@ describe.each(HOSTS)("R40 G3u through the real chain — host=%s", (host) => {
       drove(row, host, "T6 out of order");
     });
 
-    if (row.filler !== undefined) {
+    // The window re-entry row is owed for EVERY group 1 producer (the plan: one row per new producer; goal and card ride along): a
+    // group 1 row with no `filler` is a FAILURE here, never a silent skip (G3u review I-2). Group 2's slabs are derived from points
+    // and have no window row in the plan.
+    if (row.group === 1) {
       it("W: window re-entry — the event leaves `recent`, the newest is undone, it is BACK, and it holds 0 more times", async () => {
+        expect(row.filler, `${row.matrix}: a group 1 row declares a window filler (a W row is owed)`).toBeDefined();
         const rig = row.make();
         const page = await mount(rig, host);
         const sub = row.rec(rig);
         const wireA = route(rig);
         const beats = beatsOf(row, wireA, sub.seq);
         await page.read(wireA);
-        await page.idle();
+        await page.until("idle", () => page.onAir() === null, 4 * QUIET_MS);
         expect(page.holdsOfSeq(sub.seq), "premise: it aired").toBe(beats);
         const fill: ReturnType<NonNullable<Row["filler"]>>[] = [];
         for (let i = 0; i < OVERLAY_RECENT_WINDOW; i++) fill.push(row.filler!(rig));
         const wireOut = route(rig);
         expect(wireOut.recent!.map((e) => e.seq), "anti-vacuity: the event LEFT the window").not.toContain(sub.seq);
         await page.read(wireOut);
-        await page.watch(QUIET_MS);
+        await page.watch(2 * QUIET_MS);
         rig.voidOf(fill.at(-1)!);
         const wireBack = route(rig);
         expect(wireBack.recent!.map((e) => e.seq), "anti-vacuity: the event is BACK in the window").toContain(sub.seq);
         await page.read(wireBack);
-        await page.watch(QUIET_MS);
+        await page.watch(2 * QUIET_MS);
         expect(page.holdsOfSeq(sub.seq), "rule 1: its ledger id never left `seen`, so it holds 0 more times").toBe(beats);
         // the pair: a fresh event of the same kind holds once.
         const fresh = (row.after ?? row.neighbour)(rig);
         const wireFresh = route(rig);
         await page.read(wireFresh);
-        await page.watch(QUIET_MS);
+        await page.watch(2 * QUIET_MS);
         expect(page.holdsOfSeq(fresh.seq), "a fresh event of the same kind holds once").toBe(beatsOf(row, wireFresh, fresh.seq));
         expect(beatsOf(row, wireFresh, fresh.seq)).toBeGreaterThan(0);
         drove(row, host, "W window re-entry");
@@ -433,7 +440,7 @@ describe.each(HOSTS)("R40 G3u through the real chain — host=%s", (host) => {
 
 describe("anti-vacuity — every matrix row was driven on both page paths, every generic row ran", () => {
   it("each (host x row x generic test) ran, and no kind is empty", () => {
-    const expected = HOSTS.length * ROWS.length * MOMENT_ROW_NAMES.length - HOSTS.length * ROWS.filter((r) => r.filler === undefined).length * 0;
+    const expected = HOSTS.length * ROWS.length * MOMENT_ROW_NAMES.length;
     // The window row is counted separately (group 1 only), so it is not in MOMENT_ROW_NAMES.
     const generic = [...DRIVEN.entries()].filter(([k]) => !k.includes("| W window re-entry")).length;
     expect(ROWS.length, "rows listed").toBeGreaterThan(0);
@@ -446,8 +453,57 @@ describe("anti-vacuity — every matrix row was driven on both page paths, every
         expect(n, `${host}: ${k} has rows`).toBeGreaterThan(0);
       }
     }
-    // every rule the registry declares for group 1/2 sports is represented by a row of that sport
-    const sportsWithRules = Object.keys(MOMENT_RULES).filter((s) => ["football", "hockey", "icehockey", "tennis", "badminton", "tabletennis", "volleyball"].includes(s));
-    for (const s of sportsWithRules) expect(ROWS.some((r) => r.sport === s), `${s} has rows`).toBe(true);
+  });
+
+  it("the window re-entry row ran for EVERY group 1 row on both paths (a missing filler fails, never skips)", () => {
+    const group1 = ROWS.filter((r) => r.group === 1);
+    expect(group1.length, "group 1 rows").toBeGreaterThan(0);
+    for (const r of group1) expect(r.filler, `${r.matrix}: a filler`).toBeDefined();
+    const w = [...DRIVEN.keys()].filter((k) => k.includes("| W window re-entry"));
+    expect(w.length, "W rows run = hosts x group 1 rows").toBe(HOSTS.length * group1.length);
+  });
+
+  // Required kinds are DERIVED from the registry's own declaration (`MOMENT_RULES`), never from the rows: a rule no row (and no
+  // `RULES_ELSEWHERE` entry) names fails here, and so does a sport the registry gains that this suite has no row for.
+  const GROUP1_SPORTS = ["football", "hockey", "icehockey"];
+  const GROUP2_SPORTS = ["tennis", "volleyball", "badminton", "tabletennis"];
+  it("every moment rule the registry declares for a group 1/2 sport is driven by a row or named elsewhere", () => {
+    let required = 0;
+    for (const sport of [...GROUP1_SPORTS, ...GROUP2_SPORTS]) {
+      const rules = Object.keys(MOMENT_RULES[sport] ?? {});
+      expect(rules.length, `${sport} declares rules`).toBeGreaterThan(0);
+      for (const rule of rules) {
+        required++;
+        const driven = ROWS.some((r) => r.sport === sport && r.rule === rule);
+        expect(driven || Object.hasOwn(RULES_ELSEWHERE, `${sport}|${rule}`), `${sport} | ${rule}: no row drives it and RULES_ELSEWHERE does not name it`).toBe(true);
+      }
+    }
+    expect(required, "rules required (anti-vacuity)").toBeGreaterThanOrEqual(21);
+    // the other direction: no row or elsewhere-entry names a rule the registry does not declare (a typo or a stale row)
+    for (const r of ROWS) expect(Object.hasOwn(MOMENT_RULES[r.sport] ?? {}, r.rule), `${r.matrix}: rule ${r.rule} is in the registry`).toBe(true);
+    for (const k of Object.keys(RULES_ELSEWHERE)) {
+      const [sport, rule] = k.split("|");
+      expect(Object.hasOwn(MOMENT_RULES[sport!] ?? {}, rule!), `${k} is in the registry`).toBe(true);
+    }
+    // a sport with rules that this suite does not list (cricket's are its own task's)
+    const withRules = Object.entries(MOMENT_RULES).filter(([sport, r]) => sport !== "cricket" && Object.keys(r).length > 0).map(([sport]) => sport).sort();
+    expect(withRules, "the registry's rule-bearing sports are exactly the group 1/2 lists").toEqual([...GROUP1_SPORTS, ...GROUP2_SPORTS].sort());
+  });
+
+  it("every OWED entry names its reason and owner, and each 'unreachable' one is proven by a test that exists", () => {
+    expect(OWED.length, "owed entries").toBeGreaterThan(0);
+    const here = dirname(fileURLToPath(import.meta.url));
+    const sources = ["group12-undo.test.tsx", "group12-undo-state.test.tsx", "group12-undo-correct.test.tsx"].map((f) => readFileSync(join(here, f), "utf8"));
+    const ids = new Set<string>();
+    for (const o of OWED) {
+      expect(ids.has(o.id), `${o.id}: unique`).toBe(false);
+      ids.add(o.id);
+      expect(o.why.length, `${o.id}: a reason`).toBeGreaterThan(20);
+      expect(["G5c", "G8 (c)", "unreachable"], `${o.id}: a known owner`).toContain(o.owner);
+      if (o.owner === "unreachable") {
+        expect(o.check, `${o.id}: an unreachable entry names its proof`).toBeDefined();
+        expect(sources.some((src) => src.includes(`"${o.check}`) || src.includes(`${o.check}"`) || src.includes(o.check!)), `${o.id}: the test "${o.check}" exists`).toBe(true);
+      }
+    }
   });
 });
