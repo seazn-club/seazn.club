@@ -60470,11 +60470,6 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  "themeId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 40
-                  },
                   "overlayDelayMs": {
                     "anyOf": [
                       {
@@ -60497,7 +60492,6 @@
               "example": {
                 "mode": "passthrough",
                 "targetId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
-                "themeId": "example",
                 "overlayDelayMs": 0
               }
             }
@@ -73942,7 +73936,7 @@
     },
     "/api/v1/fixtures/{id}/stream-settings": {
       "put": {
-        "summary": "The fixture's stream settings: the destination pre-pick the phone's start uses (`targetId`, null clears it), the automatic-streaming switch (`autoStream`), and the stream's score preferences — `streamMode` (`passthrough` streams the camera only; null or `composed` streams the score whenever the deployment can run it, and every start reads it), `overlayTemplate` (null is the sport's default; an id the fixture's sport is not offered is a 400 and writes nothing) and `overlayDelayMs` (0–30000 whole ms; null is the server's default, 0 a real override). Send any of them; a field left out is left as it is. The answer's `targetId` is the saved choice, and its `revision` orders it against any other answer or read of these settings (higher is newer). 404 when the target is not this org's, is archived, or does not exist; 422 seazn_unavailable when it is the Seazn destination and Seazn hosted video is not available yet or the organisation has switched it off",
+        "summary": "The fixture's stream settings: the destination pre-pick the phone's start uses (`targetId`, null clears it), the automatic-streaming switch (`autoStream`), and the stream's score preferences — `streamMode` (`passthrough` streams the camera only; null or `composed` streams the score whenever the deployment can run it, and every start reads it) and `overlayDelayMs` (0–30000 whole ms; null is the server's default, 0 a real override). Send any of them; a field left out is left as it is. The answer's `targetId` is the saved choice, and its `revision` orders it against any other answer or read of these settings (higher is newer). 404 when the target is not this org's, is archived, or does not exist; 422 seazn_unavailable when it is the Seazn destination and Seazn hosted video is not available yet or the organisation has switched it off",
         "tags": [
           "fixtures"
         ],
@@ -73994,18 +73988,6 @@
                       }
                     ]
                   },
-                  "overlayTemplate": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 40
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "overlayDelayMs": {
                     "anyOf": [
                       {
@@ -74025,7 +74007,7 @@
                 "targetId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                 "autoStream": true,
                 "streamMode": "passthrough",
-                "overlayTemplate": "example"
+                "overlayDelayMs": 0
               }
             }
           }
@@ -74078,16 +74060,6 @@
                             }
                           ]
                         },
-                        "overlayTemplate": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "overlayDelayMs": {
                           "anyOf": [
                             {
@@ -74117,7 +74089,6 @@
                         "targetId",
                         "autoStream",
                         "streamMode",
-                        "overlayTemplate",
                         "overlayDelayMs",
                         "revision"
                       ],
@@ -74135,7 +74106,6 @@
                     "targetId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                     "autoStream": true,
                     "streamMode": "passthrough",
-                    "overlayTemplate": "example",
                     "overlayDelayMs": -9007199254740991,
                     "revision": -9007199254740991
                   },
@@ -103829,7 +103799,7 @@
     },
     "/api/v1/orgs/{id}/stream-defaults": {
       "get": {
-        "summary": "The organisation's default Score style and Score timing for the video of every new stream (Seazn-hosted video): `overlayTemplate` (null: the sport's own style) and `overlayDelayMs` (null: the server's default), as stored, with the row's `revision` (null while nothing has been saved). Org read (a viewer sees it); never key-accessible",
+        "summary": "The organisation's default Score timing for the video of every new stream (Seazn-hosted video): `overlayDelayMs` (null: the server's default), as stored, with the row's `revision` (null while nothing has been saved). Org read (a viewer sees it); never key-accessible",
         "tags": [
           "fixtures"
         ],
@@ -103864,16 +103834,6 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "overlayTemplate": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "overlayDelayMs": {
                           "anyOf": [
                             {
@@ -103900,7 +103860,6 @@
                         }
                       },
                       "required": [
-                        "overlayTemplate",
                         "overlayDelayMs",
                         "revision"
                       ],
@@ -103915,7 +103874,6 @@
                 "example": {
                   "ok": true,
                   "data": {
-                    "overlayTemplate": "example",
                     "overlayDelayMs": -9007199254740991,
                     "revision": -9007199254740991
                   },
@@ -104111,7 +104069,7 @@
         ]
       },
       "put": {
-        "summary": "Set the organisation's default Score style and/or Score timing, each written only when the body names it (null clears it; a timing of 0 is a real value). A stream started afterwards copies the chain: the match's own choice, else this, else the default. A stream already running never moves. A court stream takes the style but never the timing (a court keeps its own default). An unknown or retired template id is 400 and writes nothing. Returns the stored defaults; a second PUT with the same body is the same answer at a higher revision. Editors only (owner / admin); a viewer is 403, and an admin whose seat is over the plan's member quota is read-only, 402. Never key-accessible",
+        "summary": "Set the organisation's default Score timing, written only when the body names it (null clears it; a timing of 0 is a real value). A stream started afterwards copies the chain: the match's own choice, else this, else the default. A stream already running never moves. A court stream never takes the timing (a court keeps its own default). Returns the stored default; a second PUT with the same body is the same answer at a higher revision. Editors only (owner / admin); a viewer is 403, and an admin whose seat is over the plan's member quota is read-only, 402. Never key-accessible",
         "tags": [
           "fixtures"
         ],
@@ -104134,18 +104092,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "overlayTemplate": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 40
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "overlayDelayMs": {
                     "anyOf": [
                       {
@@ -104162,7 +104108,6 @@
                 "additionalProperties": false
               },
               "example": {
-                "overlayTemplate": "example",
                 "overlayDelayMs": 0
               }
             }
@@ -104187,16 +104132,6 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "overlayTemplate": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "overlayDelayMs": {
                           "anyOf": [
                             {
@@ -104223,7 +104158,6 @@
                         }
                       },
                       "required": [
-                        "overlayTemplate",
                         "overlayDelayMs",
                         "revision"
                       ],
@@ -104238,7 +104172,6 @@
                 "example": {
                   "ok": true,
                   "data": {
-                    "overlayTemplate": "example",
                     "overlayDelayMs": -9007199254740991,
                     "revision": -9007199254740991
                   },
