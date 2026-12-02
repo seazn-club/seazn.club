@@ -88,7 +88,7 @@ function completion(real: readonly BracketFixture[], side: "home" | "away"): Bra
     const source = ref === undefined ? undefined : rows.get(ref.fixtureId);
     if (ref === undefined || source === undefined || !SETTLED.has(source.status)) return undefined;
     if (ref.side === "winner") return source.winner;
-    return source.walkedOver === "loser" ? undefined : source.loser; // a withdrawn entrant never takes a loser's seat onward
+    return source.loser;
   };
   let progressed = true;
   while (progressed) {

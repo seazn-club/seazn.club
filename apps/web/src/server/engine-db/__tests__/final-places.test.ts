@@ -11,6 +11,7 @@
 // a withdrawal; a knockout with and without a play-off, with byes; a second call; a bracket the engine cannot rank (withheld, never thrown).
 import { describe, expect, it } from "vitest";
 import { isBracketStageComplete, type BracketFixture } from "@seazn/engine/competition";
+import { vacatedLbRoundRB6 } from "../../../../../../packages/reference/src/index.ts";
 import { finalPlacesOf, withoutExits, type FinalPlacesRead } from "@/server/engine-db/competition/final-places";
 import {
   decisionsToEnd,
@@ -138,6 +139,36 @@ describe("a double elimination, played to its end", () => {
     expect(r.groups.find((g) => g.rank === 2)!.holders).toHaveLength(2);
     expect(r.groups.find((g) => g.rank === 2)!.holders.map((h) => h.exit), "and no staff line under either: neither finalist's earlier loss is where a vacant title ended").toEqual([null, null]);
     expect(placeOf(r)).toEqual(expected);
+  });
+
+  it("a withdrawn WINNERS'-bracket entrant: the staff line names the losers' round of the seat they vacate (RB6-R7), at every winners' round (n = 8, 16)", () => {
+    // `exitOf` reads a winners'-bracket exit through the losers'-bracket line its loser feed names. The EXPECTED round is the rulebook's
+    // `vacatedLbRoundRB6` (WB round 1 -> LB round 1; WB round r >= 2 -> LB round 2(r - 1)), and the last LB round is the losers' final.
+    let checked = 0;
+    for (const n of [8, 16]) {
+      const gen = doubleElim(n, false);
+      const undisturbed = playRows(gen, { choose: STYLES.chalk }).rows; // who sits where, before anyone withdraws
+      const lbRounds = new Set(gen.fixtures.filter((f) => f.bracket === "LB").map((f) => f.round)).size;
+      const wbRounds = [...new Set(gen.fixtures.filter((f) => f.bracket === "WB").map((f) => f.round))].sort((a, b) => a - b);
+      expect(wbRounds.length, `n=${n} premise: several winners' rounds`).toBeGreaterThan(1);
+      for (const round of wbRounds) {
+        const line = undisturbed.find((x) => x.bracket === "WB" && x.round === round)!;
+        const withdrawn = line.away!; // the underdog of the first line of that winners' round
+        const rows = playRows(gen, { choose: STYLES.chalk, withdraw: new Map([[line.id, withdrawn]]) }).rows;
+        expect(rows.find((x) => x.id === line.id)!.walkedOver, `n=${n} round ${round}: premise: the line was a withdrawal walkover`).toBe("loser");
+        const r = read("double_elim", n, rows);
+        const holder = r.groups.flatMap((g) => g.holders).find((h) => h.entrantId === withdrawn);
+        expect(holder, `n=${n} round ${round}: the withdrawn entrant is placed`).toBeDefined();
+        const lbRound = vacatedLbRoundRB6({ lane: "WB", round: round + 1 });
+        expect(holder!.exit, `n=${n} winners' round ${round + 1} -> losers' round ${lbRound}`).toEqual({
+          kind: "out",
+          role: lbRound === lbRounds ? { kind: "losers_final" } : { kind: "losers_round", n: lbRound },
+        });
+        expect(placeOf(r), `n=${n} round ${round}: the places are the rulebook's`).toEqual(placesDoubleElim(rows, idsOf(n)));
+        checked++;
+      }
+    }
+    expect(checked, "winners' rounds checked: 3 for n=8, 4 for n=16").toBe(7);
   });
 
   it("a vacant title in a knockout (the final walked by both sides): nobody is 1st, both finalists are 2nd, with no 'Out in the final' staff line", () => {
