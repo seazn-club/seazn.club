@@ -20,7 +20,7 @@
 // one size, or in which fewer pictures exist than the spec declares.
 import { createHash } from "node:crypto";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { test, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { seedRosteredFixture, withDb, apiJson } from "./helpers";
 import { OVERLAY_BRIDGE_BUILD } from "./realtime-propagation-kit";
 import { signInAs } from "./overlay-kit";
@@ -51,6 +51,7 @@ import { E2E_BRIDGE_PATH } from "../src/components/overlay/live/e2e-bridge-trans
 import { STALE_AFTER_MS } from "../src/components/overlay/live/overlay-health";
 import { KEEPALIVE_MS } from "../src/lib/realtime-events";
 import { SPONSOR_STYLE_BY_TIER } from "../src/lib/sponsor-plan";
+import { sceneFor } from "../src/components/overlay/overlay-scene";
 
 const EMPTY_JAR = { cookies: [], origins: [] };
 /** The canvas sizes of the plan's Step 5. */
@@ -140,19 +141,21 @@ test("V1 host=phone: cricket's steady strip, the wicket slab, the END OF OVER ca
     const sizes = SIZES.map((_, i) => sizeName(i));
     const states = ["steady", "wicket-slab", "over-card", "sponsor-banner", "reconnecting", "starting-soon"] as const;
 
-    // STEADY: the rig's toss opener has left (nothing on air), and the strip holds the match.
+    // STEADY: ONE dot ball (the strip draws no score until an innings has a ball: found on CI, `cricket-score` absent on the
+    // freshly started rig), the rig's toss opener has left (nothing on air), and the strip holds the match.
+    await bowlBall(ownerPage.request, rig.fixtureId, { over: 0, ballInOver: 1, striker: people.striker, nonStriker: people.nonStriker, bowler: people.bowlerA }, { bat: 0 });
     await Promise.all(pages.map((p) => expect(root(p), "the toss opener has left the stage").toHaveAttribute("data-onair", "", { timeout: QUEUE_AHEAD_MS + 30_000 })));
     await shootAll(
       testInfo,
       pages,
       "steady",
-      async (p) => expect(p.getByTestId("cricket-score"), "the strip holds a score").toHaveText(/\d+\/\d+|\d+-\d+/),
+      async (p) => expect(p.getByTestId("cricket-score"), "the strip holds a score").toHaveText(/^\d+-\d+$/, { timeout: PUSH_CEILING_MS + WRITE_MS }),
       async (p) => (await root(p).getAttribute("data-onair")) === "",
     );
 
-    // THE WICKET SLAB, on air at all three sizes.
+    // THE WICKET SLAB, on air at all three sizes (ball 2).
     const wicket = { bat: 0, wicket: { out: people.striker, incoming: people.incoming } };
-    await bowlBall(ownerPage.request, rig.fixtureId, { over: 0, ballInOver: 1, striker: people.striker, nonStriker: people.nonStriker, bowler: people.bowlerA }, wicket);
+    await bowlBall(ownerPage.request, rig.fixtureId, { over: 0, ballInOver: 2, striker: people.striker, nonStriker: people.nonStriker, bowler: people.bowlerA }, wicket);
     let slabId = "";
     await shootAll(
       testInfo,
@@ -166,8 +169,8 @@ test("V1 host=phone: cricket's steady strip, the wicket slab, the END OF OVER ca
       async (p) => (await root(p).getAttribute("data-onair")) === slabId,
     );
 
-    // THE OVER'S END: five more dots (the incoming batter on strike), then the card, then the title sponsor's banner.
-    for (let ball = 2; ball <= 6; ball++) {
+    // THE OVER'S END: four more dots (the incoming batter on strike), then the card, then the title sponsor's banner.
+    for (let ball = 3; ball <= 6; ball++) {
       await bowlBall(ownerPage.request, rig.fixtureId, { over: 0, ballInOver: ball, striker: people.incoming, nonStriker: people.nonStriker, bowler: people.bowlerA }, { bat: 0 });
     }
     let overId = "";
@@ -252,6 +255,10 @@ const { delayMs: D, drainMs: DRAIN } = hostLag("compositor");
 const SCENE_WAIT_MS = D + DRAIN + PUSH_CEILING_MS + 3_000;
 const POOL_HOLD = { file: "cricket-overlay-visual.spec.ts", holdMs: cycleMs(FAKE_CONNECT_MS) + 3 * (SCENE_WAIT_MS + 2_000) + 20_000 } as const;
 const sessions: StandInSessionRef[] = [];
+/** The organiser's context OUTLIVES the test body: a composed session ends through that context's request (its final beat and
+ *  stop), so it is closed in `afterEach`, AFTER the sessions end (CI: "the final beat: apiRequestContext.post: Target page,
+ *  context or browser has been closed"). */
+const owners: BrowserContext[] = [];
 
 test.describe("V2 host=compositor (the dormant path): solid scenes", () => {
   test.afterEach(async () => {
@@ -261,7 +268,11 @@ test.describe("V2 host=compositor (the dormant path): solid scenes", () => {
       try {
         await endStandInSessions(sessions);
       } finally {
-        await releaseStreamSlot();
+        try {
+          for (const o of owners.splice(0)) await o.close().catch(() => {});
+        } finally {
+          await releaseStreamSlot();
+        }
       }
     }
   });
@@ -269,8 +280,9 @@ test.describe("V2 host=compositor (the dormant path): solid scenes", () => {
   test("V2 the compositor's Starting soon, Reconnecting and Stream ended scenes are SOLID, at 1920x1080, 1280x720 and 640x360", async ({ browser }, testInfo) => {
     test.setTimeout(SEED_MS + POOL_SLOT_WAIT_MS + POOL_HOLD.holdMs + 120_000);
     const owner = await browser.newContext({ storageState: EMPTY_JAR, viewport: { width: 1280, height: 900 } });
+    owners.push(owner);
     const ownerPage = await owner.newPage();
-    try {
+    {
       const seed = await seedSeamRig(ownerPage, [], "visc");
       const { rig } = seed;
       const [no] = await withDb((sql) => sql<{ no: number }[]>`select fixture_no as no from fixtures where id = ${rig.fixtureId}`);
@@ -300,27 +312,29 @@ test.describe("V2 host=compositor (the dormant path): solid scenes", () => {
           { state: "reconnecting", phase: "reconnecting" },
           { state: "stream-ended", phase: "final" },
         ] as const;
-        const seen = new Map<string, string>();
-        for (const ph of phases) {
+        // The scene each phase puts on air is the scene table's own answer (`sceneFor`), never typed here. The page presents a
+        // phase D late on a fixed tick, so the shot waits for THAT scene by name: waiting for "a scene" photographs the last one
+        // (found on CI: the Reconnecting shot was the Starting soon scene still on air).
+        const scenes = phases.map((ph) => sceneFor(ph.phase, "live").scene);
+        expect(scenes.every((sc) => sc !== null), "premise: each phase puts a scene on air").toBe(true);
+        expect(new Set(scenes).size, `premise: the three phases are three scenes (${scenes.join(", ")})`).toBe(phases.length);
+        for (const [pi, ph] of phases.entries()) {
+          const want = scenes[pi]!;
           cef.serve(ph.phase);
           for (const [i, sz] of SIZES.entries()) {
+            const at = `${ph.state} @ ${sizeName(i)}`;
             await cef.page.setViewportSize({ width: sz.w, height: sz.h });
-            await expect(cef.page.getByTestId("ovl-scene"), `${ph.state} @ ${sizeName(i)}: the compositor draws its scene`).toHaveCount(1, { timeout: SCENE_WAIT_MS });
-            await expect(cef.page.getByTestId("ovl-scene"), `${ph.state} @ ${sizeName(i)}: the compositor's scene is SOLID (R20)`).toHaveAttribute("data-backdrop", "solid");
-            const scene = (await cef.page.getByTestId("ovl-scene").getAttribute("data-scene")) ?? "";
-            if (i === 0) seen.set(ph.state, scene);
-            else expect(scene, `${ph.state}: the same scene at every size`).toBe(seen.get(ph.state));
+            const scene = cef.page.getByTestId("ovl-scene");
+            await expect(scene, `${at}: the compositor draws the ${want} scene`).toHaveAttribute("data-scene", want, { timeout: SCENE_WAIT_MS });
+            await expect(scene, `${at}: the compositor's scene is SOLID (R20)`).toHaveAttribute("data-backdrop", "solid");
             await keep(testInfo, ph.state, sizeName(i), await cef.page.screenshot({ animations: "disabled" }));
-            expect(await cef.page.getByTestId("ovl-scene").getAttribute("data-scene"), `${ph.state} @ ${sizeName(i)}: still on air after the shot`).toBe(scene);
+            await expect(scene, `${at}: still on air after the shot`).toHaveAttribute("data-scene", want);
           }
         }
-        expect(new Set(seen.values()).size, `the three phases drew three scenes (${[...seen.values()].join(", ")})`).toBe(phases.length);
         settle(testInfo, phases.map((p) => p.state), SIZES.map((_, i) => sizeName(i)));
       } finally {
         await cef.context.close().catch(() => {});
       }
-    } finally {
-      await owner.close().catch(() => {});
     }
   });
 });

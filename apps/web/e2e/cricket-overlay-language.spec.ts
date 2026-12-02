@@ -68,8 +68,20 @@ const CONDITIONS = [
   { org: "es" as const, lang: "nl", expects: "nl" as const },
 ];
 
+/** The page's words: every TEXT NODE of the overlay root, trimmed and joined with a space. `textContent` would run the cells
+ *  together ("FIN DEL OVEROVER 10CARRERAS", found on CI), so a whole-phrase match could never see a word that borders another
+ *  cell's. A dictionary value without a placeholder is ONE text node (`msg()`), so it stays whole. */
 async function textOf(page: Page): Promise<string> {
-  return ((await page.getByTestId("ovl-root").textContent()) ?? "").replace(/\s+/g, " ");
+  const nodes = await page.getByTestId("ovl-root").evaluate((root) => {
+    const out: string[] = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+      const t = (n.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (t !== "") out.push(t);
+    }
+    return out;
+  });
+  return nodes.join(" ");
 }
 
 test("R62 the language sweep: the served overlay page speaks the org's language (es, fr, nl) and ?lang= overrides it - no English dictionary value survives where the locale words it differently", async ({ browser }) => {
