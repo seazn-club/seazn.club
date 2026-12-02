@@ -2,7 +2,6 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, Copy, ExternalLink, Info, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
-import { resolveTemplate } from "@/components/overlay/template-registry";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { ChannelSafetyNotice } from "@/components/v2/stream-channel-safety";
 import { FixtureDestinationPicker } from "../fixture-destination-picker";
@@ -15,8 +14,6 @@ import { targetName, youtubeTargetLabel } from "../youtube-connect-panel";
 import { D3Warning, PhoneStripView, SignalChain } from "../stream-signal-chain";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "../seazn-qr-image";
 import { OpenInAppHint, OpenInAppRow } from "../open-in-app";
-import { ScoreLiveSummary } from "../stream-score-settings";
-import type { MessageKey } from "@/lib/messages";
 import type { Currency } from "@/lib/currency";
 import { chainFor, phoneDot } from "@/lib/stream-chain";
 import { effectiveStreamMode, SCORE_CHOICE_OFFERED, STAGE_A_START_MODE } from "@/lib/stream-settings";
@@ -569,22 +566,17 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const autoLive = state === "live" && autoStopLine(p.phone, state);
   const autoWait = autoStopWait(p.phone, p.autoStopMinutes);
   const autoSeazn = autoStopIsSeazn(p.phone);
-  // R2006 (Option C): Ready's score card — the style picker and Score timing while the score is on; one line once the
-  // organiser chose Camera only; nothing where the score cannot stream (the reason sits above Go live instead).
-  // Stage A: until the choice comes back there is no card at all (the owner dropped the help note, 2026-11-30; the
+  // R2006 (Option C): Ready's score block — one line once the organiser chose Camera only (R31); nothing where the score
+  // cannot stream (the reason sits above Go live instead), and nothing with the score on: per-sport overlay T7 (R26, R27)
+  // took the style picker and Score timing out of the Phone tab, and the Overlay preview card lives on the OBS tab alone.
+  // So the composed branch renders NO card (no empty box either): the grid below already handles a null block.
+  // Stage A: until the choice comes back there is no block at all (the owner dropped the help note, 2026-11-30; the
   // facts live in the sponsors help page).
-  const scoreBlock = !SCORE_CHOICE_OFFERED ? null : !p.score.available ? null : scoreMode === "composed" ? (
-    <div data-testid="stream-score" className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-purple-100">
-      {court ? (p.score.courtEditor ?? p.score.editor) : p.score.editor}
-    </div>
-  ) : (
+  const scoreBlock = !SCORE_CHOICE_OFFERED ? null : !p.score.available ? null : scoreMode === "composed" ? null : (
     <p data-testid="stream-camera-only" className="min-w-0 rounded-lg bg-white px-3 py-2.5 text-sm text-slate-700 ring-1 ring-purple-100">
       <span className="font-medium text-slate-800">{msg("stream.mode.cameraOnlyTitle")}</span> {msg("stream.mode.cameraOnlyBody")}
     </p>
   );
-  // R2006: a running SCORE session's own style and timing (its create copied them) — read-only, and the honest line that
-  // its destination is not watched yet (Owed 26: the chain's destination node is neutral for the same reason).
-  const liveOverlay = p.view?.mode === "composed" ? p.view.overlay : null;
   // §7.4 "behind a tap" (Q-D): the phone's data used and app version, after the runner's chips in Details (Live/Ending).
   const extraChips = phoneDetails(p.phone);
 
@@ -929,18 +921,10 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
             </p>
           )}
           {state === "live" && p.view.mode === "composed" && (
-            <div className="space-y-2">
-              <p data-testid="stream-live-unmonitored" className="flex gap-1.5 text-xs text-slate-600">
-                <Info aria-hidden className="mt-px h-3.5 w-3.5 shrink-0 text-slate-500" strokeWidth={1.8} />
-                <span className="min-w-0">{msg("stream.live.deliveryUnmonitored", { platform: platformName(msg, p.view.target.kind) })}</span>
-              </p>
-              {liveOverlay && (
-                <ScoreLiveSummary
-                  templateLabel={msg(resolveTemplate(liveOverlay.themeId, p.score.sportKey).labelKey as MessageKey)}
-                  delayMs={liveOverlay.delayMs}
-                />
-              )}
-            </div>
+            <p data-testid="stream-live-unmonitored" className="flex gap-1.5 text-xs text-slate-600">
+              <Info aria-hidden className="mt-px h-3.5 w-3.5 shrink-0 text-slate-500" strokeWidth={1.8} />
+              <span className="min-w-0">{msg("stream.live.deliveryUnmonitored", { platform: platformName(msg, p.view.target.kind) })}</span>
+            </p>
           )}
           {/* §3.3 (T9a): the health chips are Details — closed by default; the chain above carries the state. */}
           <details data-testid="stream-details" className="group rounded-lg border border-slate-200 bg-white">

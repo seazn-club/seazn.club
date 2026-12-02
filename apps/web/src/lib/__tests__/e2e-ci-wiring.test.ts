@@ -318,6 +318,14 @@ const WALKTHROUGH_SPECS: string[] = [
   // overlay serves, the rotation it follows, the airings a heartbeat records and the Overview's Times shown - and an OBS (no
   // compositor) check (O1) that the card shows and nothing is recorded. Holds the stream-slot pool (its own PoolHolder).
   "sponsor-stream-matrix.spec.ts",
+  // Per-sport overlay PR 2, T9: the cricket overlay SEAM on the hosts a stream really has. cricket-overlay-seam.spec.ts is the PHONE
+  // first (a paired live session, a sponsor at every tier, Busy: strip = the engine's fold, the over card and the break's card, one
+  // assignment and one phone airing; R40 on a wicket and an over's end, the over's end taken back on the real pad), the browser host
+  // (zero airing rows; the unpaired phone's no_session refusals), the health words with the E0 channel cut, and the partner chip.
+  // Needs no stream slot (a passthrough session is seeded, never started). cricket-overlay-seam-compositor.spec.ts is the dormant
+  // compositor half (the chip's heartbeat airing, R40 on that host, an aired-then-undone card); it holds the stream-slot pool.
+  "cricket-overlay-seam.spec.ts",
+  "cricket-overlay-seam-compositor.spec.ts",
   // Title sponsor poster: an organiser picks and saves a poster (the crop warning, the stored url), a visitor sees it in the hero panel
   // and, at 320, the band, taps it and is counted, a second Title sponsor rotates in on the page's driven clock, Remove falls back to the
   // logo card, and a downgrade takes the placement away. Storage is stood in for at the browser's boundary (helpers/poster-art.ts).
@@ -2836,5 +2844,67 @@ describe("ci-local.sh's e2e_env carries the e2e realtime bridge", () => {
     }
     expect(checked).toBe(2);
     expect(body).not.toMatch(/E2E_REQUIRE_REALTIME/);
+  });
+});
+
+// A specs-only run (the `specs` dispatch input, the e2e-specs job) exists to LOOK at something: the visual gate's
+// `testInfo.attach` pictures are the owner's sign-off. The leg's report upload is failure-or-flake only, so a green specs run
+// uploaded nothing - run 46865471665 held 0 artifacts for 33 pictures and the gate printed a count nobody could open (AGENTS.md
+// class 10). The step that fixes it is the e2e-parallel job's shared step list, which e2e-specs aliases.
+describe("e2e.yml: a specs-only run uploads its pictures, pass or fail, and a full run's uploads are unchanged", () => {
+  const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)#.*$/, ""))
+    .join("\n");
+  const jobBody = (name: string): string => {
+    const starts = [...yml.matchAll(/^ {2}([A-Za-z0-9_-]+):\s*$/gm)];
+    const at = starts.findIndex((m) => m[1] === name);
+    expect(at, `e2e.yml has its ${name} job`).toBeGreaterThanOrEqual(0);
+    return yml.slice(starts[at]!.index!, starts[at + 1]?.index ?? yml.length);
+  };
+  const stepsOf = (job: string): string[] => {
+    const starts = [...job.matchAll(/^ {6}- /gm)];
+    return starts.map((m, i) => job.slice(m.index!, starts[i + 1]?.index ?? job.length));
+  };
+  const nameOf = (step: string) => /^ {6}- name: (.+)$/m.exec(step)?.[1]?.trim() ?? "";
+  const lineOf = (step: string, key: string) => new RegExp(`^ +${key}: *(.+?)\\s*$`, "m").exec(step)?.[1];
+  const isUpload = (step: string) => /uses: actions\/upload-artifact@/.test(step);
+  const failureUploadOf = (steps: string[]) => steps.find((s) => isUpload(s) && /^ +name: playwright-report-\$\{\{ matrix\.slug \}\}\s*$/m.test(s));
+
+  it("the specs-run upload is in the shared step list, not failure-gated, and holds report AND test-results", () => {
+    const steps = stepsOf(jobBody("e2e-parallel"));
+    expect(steps.length, "anti-vacuity: the shared step list was read").toBeGreaterThan(40);
+    const mine = steps.filter((s) => isUpload(s) && nameOf(s).startsWith("Upload Playwright outputs (specs run"));
+    expect(mine, "exactly one specs-run upload").toHaveLength(1);
+    const step = mine[0]!;
+    const cond = lineOf(step, "if") ?? "";
+    expect(cond, "it runs on a green run (a failure()-only gate is the bug)").toContain("!cancelled()");
+    expect(cond, "and ONLY on the specs job").toContain("matrix.slug == 'specs'");
+    expect(cond, "never failure-gated").not.toMatch(/failure\(\)/);
+    expect(step, "the report (attachments land in its data/)").toMatch(/^ +apps\/web\/playwright-report\s*$/m);
+    expect(step, "and test-results (the pictures under the names the spec gave them)").toMatch(/^ +apps\/web\/test-results\s*$/m);
+    expect(lineOf(step, "if-no-files-found"), "an empty upload is the vacuous gate again").toBe("error");
+    expect(lineOf(step, "overwrite"), "a re-run of the failed job writes the same name").toBe("true");
+    const failureUpload = failureUploadOf(steps);
+    expect(failureUpload, "the failure-or-flake upload is still there").toBeDefined();
+    expect(lineOf(step, "name"), "a name the failure upload never uses (a red specs run uploads both, no 409)").not.toBe(lineOf(failureUpload!, "name"));
+    expect(lineOf(step, "name"), "per leg, like the other").toContain("${{ matrix.slug }}");
+  });
+
+  it("a full run keeps the failure-or-flake upload and no step it runs uploads the whole of test-results", () => {
+    const steps = stepsOf(jobBody("e2e-parallel"));
+    const failureUpload = failureUploadOf(steps);
+    expect(failureUpload, "the failure-or-flake upload is still there").toBeDefined();
+    expect(lineOf(failureUpload!, "if"), "full runs and pushes to main stay failure-or-flake only").toBe("failure() || steps.flaky.outputs.flaky == 'true'");
+    const wholeResults = steps.filter((s) => isUpload(s) && /^ +apps\/web\/test-results\s*$/m.test(s));
+    expect(wholeResults.map(nameOf), "only the specs-run upload takes test-results").toEqual(["Upload Playwright outputs (specs run, pass or fail)"]);
+    expect(wholeResults.every((s) => /matrix\.slug == 'specs'/.test(lineOf(s, "if") ?? "")), "and only on the specs leg").toBe(true);
+  });
+
+  it("e2e-specs runs the shared step list (so the upload reaches it) and its leg's slug is `specs`", () => {
+    const job = jobBody("e2e-specs");
+    expect(job, "e2e-specs aliases e2e-parallel's steps").toMatch(/^ {4}steps: \*e2e_steps\s*$/m);
+    expect(job, "its one leg has slug specs, which the upload's condition keys on").toMatch(/^ +slug: specs\s*$/m);
+    expect(jobBody("e2e-parallel"), "e2e-parallel declares the anchor").toMatch(/^ {4}steps: &e2e_steps\s*$/m);
   });
 });

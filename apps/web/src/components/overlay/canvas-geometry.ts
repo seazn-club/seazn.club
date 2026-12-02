@@ -1,7 +1,7 @@
 // The 1920×1080 canvas's geometry: the box type every declared region uses, the card frame's inset and clearance,
-// and the two card-region solvers (the corner badge's box went with the badge, R14 — the watermark declares its own). Moved verbatim out of `template-registry.ts` (per-sport overlay
-// plan T1 Step 3, MODULARIZATION rule 2): the registry keeps the STORED half (ids a settings row or OBS URL names), and
-// the geometry belongs to whatever declares a box — a design, from T1 on. PURE: no React, no server import.
+// and the two card-region solvers (the corner badge's box went with the badge, R14 — the watermark declares its own). Moved verbatim out of the old template registry (per-sport overlay
+// plan T1 Step 3, MODULARIZATION rule 2): the geometry belongs to whatever declares a box — a design, from T1 on. PURE: no
+// React, no server import.
 /** A box on the 1920×1080 canvas, in canvas px. */
 export interface CanvasBox {
   x: number;

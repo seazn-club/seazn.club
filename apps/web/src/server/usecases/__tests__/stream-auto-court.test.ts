@@ -53,13 +53,12 @@ import { markReconnectNeeded } from "@/server/youtube/token-store";
 import { CaptureRefusalError } from "@/server/api-v1/capture-http";
 import { endReplacedCourtSession, postBeat } from "../capture-phone";
 import { postCourtStart } from "../capture-court";
-import { saveOrgStreamDefaults } from "../org-stream-defaults";
 import type { ResolvedCourtCode } from "../court-stream-codes";
 import { linkCourtStream, setCourtStream, withdrawCourtStream } from "../court-streams";
 import { resolveAnyStreamCode } from "../stream-codes";
 import { creditBreakdown, grantCredits, revokeCredits } from "../stream-credits";
 import { claimCourtStart, maybeCourtAutoStart } from "../stream-auto-court";
-import { startBroadcast, stopSession, type SessionDeps } from "../stream-sessions";
+import { createSession, startBroadcast, stopSession, type SessionDeps } from "../stream-sessions";
 import { apply } from "../stream-sessions/apply";
 import { isActive } from "@/server/relay/domain/session";
 import { streamPhone } from "../stream-phone";
@@ -400,77 +399,58 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
     }
   });
 
-  describe("D1 (device check 3): a court session's score timing defaults to 0 s; the organiser's own Score timing still wins", () => {
-    const composedCourtStart = async (stored: number | null): Promise<number> => {
+  // R27 (per-sport overlay T7b): the delay is the server's alone and fixed per kind of session. A COURT session copies
+  // `COURT_PHONE_OVERLAY_DELAY_MS` (device check 3: 0 ms, not the 3.1 s every other composed session serves); no organiser or club
+  // setting exists to move it. Expected values are the config's own constants, never typed here, and they differ (the court's is
+  // not the match's), so a court start that took the match's default dies.
+  describe("D1 (device check 3): a composed court session copies COURT_PHONE_OVERLAY_DELAY_MS, on the court phone's start and on the desk's Go live", () => {
+    const withComposedDeployment = async <T>(run: () => Promise<T>): Promise<T> => {
       const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
       process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-composed-test";
       process.env.AUTH_SECRET = "stream-auto-court-composed-test-secret";
       try {
-        await streamOn(A);
-        if (stored !== null) await sql`update fixture_stream_settings set overlay_delay_ms = ${stored} where fixture_id = ${A}`;
-        await kickoff(A, 0);
-        const sid = await composedCourtGo(A);
-        const [s] = await sql<{ mode: string; court_link_id: string | null; overlay_delay_ms: number }[]>`
-          select mode, court_link_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`;
-        expect(s, "premise: a composed court session").toMatchObject({ mode: "composed", court_link_id: linkId });
-        return s!.overlay_delay_ms;
+        return await run();
       } finally {
         if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
         if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
       }
     };
-    it("no Score timing set: 0 ms, not the 3.1 s every other session serves", async () => {
-      expect(RELAY_OVERLAY_DELAY_DEFAULT_MS, "premise: the other sessions' default is not 0").not.toBe(0);
-      expect(await composedCourtStart(null)).toBe(0);
-    });
-    it("the organiser's Score timing (2.5 s) wins", async () => {
-      expect(await composedCourtStart(2500)).toBe(2500);
-    });
-  });
-
-  // Seazn-hosted video, Task 38 (V558): the club's defaults on a COURT stream. The owner's rule (ledger 504, 2026-11-24): the club's
-  // STYLE applies to courts like any other stream; the club's TIMING applies to MATCH streams only — a court keeps its own default
-  // (0 s) however the club set its timing, and the match's own timing still wins.
-  describe("Task 38: the club's style reaches a court stream, its timing does not", () => {
-    const composedCourtSession = async (opts: { club: { overlayTemplate?: string | null; overlayDelayMs?: number | null } | null; stored?: { overlayTemplate?: string; overlayDelayMs?: number } }) => {
-      const prev = { image: process.env.RELAY_IMAGE, secret: process.env.AUTH_SECRET };
-      process.env.RELAY_IMAGE = "registry.fly.io/seazn-relay:court-club-style-test";
-      process.env.AUTH_SECRET = "stream-auto-court-club-style-test-secret";
-      try {
-        await streamOn(A);
-        if (opts.club !== null) await saveOrgStreamDefaults(day.auth, day.orgId, opts.club);
-        if (opts.stored?.overlayTemplate !== undefined) await sql`update fixture_stream_settings set overlay_template = ${opts.stored.overlayTemplate} where fixture_id = ${A}`;
-        if (opts.stored?.overlayDelayMs !== undefined) await sql`update fixture_stream_settings set overlay_delay_ms = ${opts.stored.overlayDelayMs} where fixture_id = ${A}`;
-        await kickoff(A, 0);
-        const sid = await composedCourtGo(A);
-        const [s] = await sql<{ mode: string; court_link_id: string | null; theme_id: string | null; overlay_delay_ms: number }[]>`
-          select mode, court_link_id, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`;
-        expect(s, "premise: a composed COURT session").toMatchObject({ mode: "composed", court_link_id: linkId });
-        return s!;
-      } finally {
-        if (prev.image === undefined) delete process.env.RELAY_IMAGE; else process.env.RELAY_IMAGE = prev.image;
-        if (prev.secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = prev.secret;
-      }
+    const courtSessionRow = async (sid: string) => {
+      const [s] = await sql<{ mode: string; court_link_id: string | null; overlay_delay_ms: number }[]>`
+        select mode, court_link_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`;
+      return s!;
     };
-    it("the club's style 'bug' + timing 4.5 s: the court gets the STYLE and keeps its own 0 s (the premise: 4.5 s is neither 0 nor the match default)", async () => {
-      expect(COURT_PHONE_OVERLAY_DELAY_MS, "premise").toBe(0);
-      expect(4500).not.toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-      const s = await composedCourtSession({ club: { overlayTemplate: "bug", overlayDelayMs: 4500 } });
-      expect(s.theme_id, "the club's style reaches the court (a club with none stores null — the next test)").toBe("bug");
-      expect(s.overlay_delay_ms, "the club's timing does NOT").toBe(COURT_PHONE_OVERLAY_DELAY_MS);
+    it("premise: the court's value is not the match's, so a swapped branch cannot pass", () => {
+      expect(COURT_PHONE_OVERLAY_DELAY_MS).not.toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
     });
-    it("the club's timing alone, with no style: a court still serves ITS default and no theme", async () => {
-      expect(await composedCourtSession({ club: { overlayDelayMs: 4500 } })).toMatchObject({ theme_id: null, overlay_delay_ms: COURT_PHONE_OVERLAY_DELAY_MS });
-    });
-    it("the match's own timing and style still win on a court, over the club's", async () => {
-      const s = await composedCourtSession({ club: { overlayTemplate: "bug", overlayDelayMs: 4500 }, stored: { overlayTemplate: "bug", overlayDelayMs: 2500 } });
-      // T1: one storable style — the match's own style cannot differ from the club's here; T7 deletes this half. The timing still does.
-      expect(s.theme_id, "the match's own style").toBe("bug");
-      expect(s.overlay_delay_ms, "the match's own timing").toBe(2500);
-    });
-    it("no club row: the court's session carries no theme and 0 s, as before", async () => {
-      expect(await composedCourtSession({ club: null })).toMatchObject({ theme_id: null, overlay_delay_ms: COURT_PHONE_OVERLAY_DELAY_MS });
-    });
+    it("the court phone's start copies the court's value, not the default every other composed session serves", () => withComposedDeployment(async () => {
+      await streamOn(A);
+      await kickoff(A, 0);
+      const sid = await composedCourtGo(A);
+      expect(await courtSessionRow(sid), "a composed COURT session").toMatchObject({ mode: "composed", court_link_id: linkId, overlay_delay_ms: COURT_PHONE_OVERLAY_DELAY_MS });
+    }));
+    it("a second court session on the same link copies it again (a second call, not a first-call accident)", () => withComposedDeployment(async () => {
+      await streamOn(A);
+      await streamOn(B);
+      await kickoff(A, 0);
+      const first = await composedCourtGo(A);
+      await kickoff(B, 30);
+      const second = await composedCourtGo(B);
+      expect(first).not.toBe(second);
+      for (const sid of [first, second]) {
+        expect(await courtSessionRow(sid), sid).toMatchObject({ mode: "composed", court_link_id: linkId, overlay_delay_ms: COURT_PHONE_OVERLAY_DELAY_MS });
+      }
+    }));
+    it("the desk's Go live on a court-streamed match rides the court phone and copies the COURT value too (the organiser's path, not only the phone's)", () => withComposedDeployment(async () => {
+      await streamOn(A);
+      await kickoff(A, 0);
+      const { sessionId } = await createSession(day.auth, A, { mode: "composed", targetId }, deps);
+      expect(await courtSessionRow(sessionId), "a composed COURT session started by the organiser").toMatchObject({
+        mode: "composed", court_link_id: linkId, overlay_delay_ms: COURT_PHONE_OVERLAY_DELAY_MS,
+      });
+      const [row] = await sql<{ start_cause: string }[]>`select start_cause from fixture_stream_sessions where id = ${sessionId}`;
+      expect(row!.start_cause, "premise: the organiser's own start").toBe("organiser");
+    }));
   });
 
   it("O15 panel line: the organiser read for a court match serves the COURT tail (30 s), never the code's 180 s (a per-fixture code's 180 is stream-phone.test.ts's)", async () => {

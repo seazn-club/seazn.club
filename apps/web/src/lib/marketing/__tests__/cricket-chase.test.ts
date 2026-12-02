@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { cricketPadRules } from "@seazn/engine/pad";
 import { BALLS_PER_OVER } from "../cricket-chase-rules";
-import { CHASE, chaseOver, needText, openingChase, oversText, tap, undo, type ChaseKey, type ChaseState, chaseMoment } from "../cricket-chase";
+import { BATTERS, BOWLERS, CHASE, ballsLeft, chaseOver, needText, openingChase, oversText, requiredRate, tap, undo, type ChaseKey, type ChaseState, chaseMoment } from "../cricket-chase";
 
 const KEYS: ChaseKey[] = ["0", "1", "2", "3", "4", "6", "wide", "out"];
 const ENGINE_BPO = cricketPadRules.ballsPerOver({});
@@ -151,5 +151,123 @@ describe("chaseMoment", () => {
 
   it("taking the ball back takes its moment back", () => {
     expect(chaseMoment(undo(play(["6"])), 6)).toEqual({ ball: null, endOfOver: null });
+  });
+});
+
+// The stream strip draws the crease and the bowler beside the score (the redrawn demo), so the model carries them. Every
+// expected value below is worked by hand from the laws of the game, never read back from the model: a run off the bat
+// goes to the facing batter and to the bowler; a wide is one run to the bowler and to nobody on the bat; the batters
+// cross on an odd run and at the end of an over; a wicket brings in the next batter in the order.
+describe("cricket chase: the crease and the bowler", () => {
+  const play = (keys: ChaseKey[], from = openingChase(), bpo = 6) => keys.reduce((s, k) => tap(s, k, bpo), from);
+  const strikerOf = (s: ChaseState) => s.crease[0]!;
+  const orders = (s: ChaseState) => s.crease.map((b) => b.order);
+
+  it("the opening crease and spells add up to the opening score, balls and wickets", () => {
+    const s = openingChase();
+    expect(s.crease).toHaveLength(2);
+    expect(s.spells.reduce((n, sp) => n + sp.runs, 0)).toBe(s.runs);
+    expect(s.spells.reduce((n, sp) => n + sp.balls, 0)).toBe(s.balls);
+    expect(s.spells.reduce((n, sp) => n + sp.wkts, 0)).toBe(s.wkts);
+    expect(s.lastOut).toBeNull();
+    // the over on the strip is the bowler's: one ball so far
+    expect(s.spells[s.bowler]).toMatchObject({ runs: 1, balls: 1 });
+  });
+
+  it("a four goes to the facing batter and his bowler, and nobody crosses", () => {
+    const before = openingChase();
+    const s = play(["4"]);
+    expect(s.crease[0]).toEqual({ ...strikerOf(before), runs: strikerOf(before).runs + 4, balls: strikerOf(before).balls + 1 });
+    expect(s.crease[1]).toEqual(before.crease[1]);
+    expect(s.spells[s.bowler]).toEqual({ runs: 1 + 4, wkts: 0, balls: 2 });
+  });
+
+  it("a single and a three cross the batters; a dot and a two do not", () => {
+    const before = openingChase();
+    const crossed = [before.crease[1]!.order, before.crease[0]!.order];
+    expect(orders(play(["1"]))).toEqual(crossed);
+    expect(orders(play(["3"]))).toEqual(crossed);
+    expect(orders(play(["0"]))).toEqual(orders(before));
+    expect(orders(play(["2"]))).toEqual(orders(before));
+  });
+
+  it("a wide is a run to the bowler and to nobody on the bat, and no ball faced", () => {
+    const before = openingChase();
+    const s = play(["wide"]);
+    expect(s.crease).toEqual(before.crease);
+    expect(s.spells[s.bowler]).toEqual({ runs: 1 + 1, wkts: 0, balls: 1 });
+  });
+
+  it("the end of an over crosses the batters, and an odd run on its last ball crosses them back", () => {
+    const before = openingChase();
+    // five more legal balls finish over 4 (the demo opens one ball in): dots, so only the over's end moves them
+    const dots = play(["0", "0", "0", "0", "0"]);
+    expect(dots.balls % 6).toBe(0);
+    expect(orders(dots)).toEqual([before.crease[1]!.order, before.crease[0]!.order]);
+    expect(orders(play(["0", "0", "0", "0", "1"]))).toEqual(orders(before));
+  });
+
+  it("the next over is a new bowler with clean figures; the old one keeps his", () => {
+    const done = play(["0", "0", "0", "0", "0"]);
+    const next = play(["2"], done);
+    expect(next.bowler).toBe((done.bowler + 1) % BOWLERS.length);
+    expect(next.spells[next.bowler]).toEqual({ runs: 2, wkts: 0, balls: 1 });
+    expect(next.spells[done.bowler]).toEqual(done.spells[done.bowler]);
+    // a wide to open the over is the new bowler's too
+    expect(play(["wide"], done).bowler).toBe(next.bowler);
+  });
+
+  it("a wicket sends in the next batter in the order and names the one who went", () => {
+    const before = openingChase();
+    const s = play(["out"]);
+    expect(s.wkts).toBe(3);
+    expect(s.lastOut).toEqual({ ...strikerOf(before), balls: strikerOf(before).balls + 1 });
+    expect(s.crease[0]).toEqual({ order: 3 + 1, runs: 0, balls: 0 });
+    expect(s.crease[1]).toEqual(before.crease[1]);
+    expect(s.spells[s.bowler]).toEqual({ runs: 1, wkts: 1, balls: 2 });
+    // the next ball is no longer his dismissal
+    expect(play(["out", "1"]).lastOut).toBeNull();
+    expect(BATTERS[s.crease[0]!.order]).toBeTruthy();
+  });
+
+  it("the tenth wicket leaves one batter and nobody is sent in", () => {
+    let s = openingChase();
+    while (!chaseOver(s)) s = tap(s, "out", 6);
+    expect(s.wkts).toBe(10);
+    expect(s.crease).toHaveLength(1);
+    expect(BATTERS.length).toBe(CHASE.wicketsToFall + 1);
+  });
+
+  it("the required rate is the runs needed per over of the balls left, and none with no ball left", () => {
+    expect(requiredRate(openingChase(), 6)).toBeCloseTo((22 * 6) / (20 * 6 - 19), 10);
+    let s = openingChase();
+    for (let i = 0; i < 101; i++) s = tap(s, "0", 6);
+    expect(ballsLeft(s, 6)).toBe(0);
+    expect(requiredRate(s, 6)).toBeNull();
+  });
+
+  it("sweep: from many states, every key keeps the bowlers' figures equal to the score, the balls and the wickets", () => {
+    let visited = 0;
+    const walk = (s: ChaseState, depth: number) => {
+      for (const k of KEYS) {
+        const n = tap(s, k, ENGINE_BPO);
+        visited++;
+        expect(n.spells.reduce((x, sp) => x + sp.runs, 0), "runs").toBe(n.runs);
+        expect(n.spells.reduce((x, sp) => x + sp.balls, 0), "balls").toBe(n.balls);
+        expect(n.spells.reduce((x, sp) => x + sp.wkts, 0), "wkts").toBe(n.wkts);
+        expect(n.crease.length, "crease").toBe(n.wkts < CHASE.wicketsToFall ? 2 : 1);
+        expect(new Set(orders(n)).size, "different batters").toBe(n.crease.length);
+        for (const b of n.crease) expect(BATTERS[b.order], `batter ${b.order} has a name`).toBeTruthy();
+        expect(BOWLERS[n.bowler], "the bowler has a name").toBeTruthy();
+        // taking it back puts the crease and the bowlers back exactly
+        if (n !== s) expect(undo(n)).toBe(s);
+        if (!chaseOver(s) && depth > 1) walk(n, depth - 1);
+      }
+    };
+    walk(openingChase(), 4);
+    let nearEnd = openingChase();
+    while (nearEnd.wkts < CHASE.wicketsToFall - 1) nearEnd = tap(nearEnd, "out", ENGINE_BPO);
+    walk(nearEnd, 3);
+    expect(visited).toBeGreaterThan(1000);
   });
 });

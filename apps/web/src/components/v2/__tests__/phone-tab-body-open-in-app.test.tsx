@@ -5,7 +5,6 @@
 // Sport: not applicable — the row reads no sport.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expandWithHooks, propsOf, walk } from "@/components/__tests__/_hook-harness";
-import { defaultTemplateFor } from "@/components/overlay/template-registry";
 import { PhoneTabBody, type PhoneScore, type PhoneTabBodyProps } from "@/components/v2/fixture-stream-panel";
 import { OpenInAppHint, OpenInAppRow } from "@/components/v2/open-in-app";
 import { streamAppLink } from "@/lib/open-in-app";
@@ -22,7 +21,7 @@ const ORIGIN = "https://stg.seazn.club";
 const CODE_TEXT = '{"v":2,"tok":"t"}';
 
 const SCORE_OFF: PhoneScore = {
-  available: false, stored: null, template: defaultTemplateFor("football"), delayMs: null, sportKey: "football", editor: null,
+  available: false, stored: null, sportKey: "football",
   modeFailed: false, onMode: () => {},
 };
 /** A paired phone, so the code lives in the "Show the code again" fold, which is open here. */

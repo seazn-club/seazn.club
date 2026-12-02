@@ -357,11 +357,11 @@ export async function captureV2Suite(): Promise<void> {
     });
 
     // 12. The organiser's switch (§7.1): on, over the API — the answer names it and leaves the destination unchosen.
-    // R2006: the answer carries the score preferences too, all unset (null = the server's default) — a body naming one
+    // R2006: the answer carries the score preference too, unset (null = the server's default) — a body naming one
     // field writes only that field.
     const autoBefore = await readPhone(autoFx.fixtureId);
     const switched = await v1(owner, `/api/v1/fixtures/${autoFx.fixtureId}/stream-settings`, "PUT", { autoStream: true });
-    const unsetPrefs = { streamMode: null, overlayTemplate: null, overlayDelayMs: null };
+    const unsetPrefs = { streamMode: null };
     // PR #989 confirm N1: every answer also carries the row's revision, a number every write moves. It is compared apart.
     const answerOf = (data: unknown) => {
       const { revision, ...rest } = (data ?? {}) as { revision?: unknown };

@@ -37,7 +37,7 @@ import { END_REASON_KEYS } from "@/lib/stream-session-view";
 import { messages, type MessageKey } from "@/lib/messages";
 import { PHASE_CHANNELS, PROGRAMME_PHASES } from "@/lib/relay-phase";
 import {
-  MAX_DURATION_MINUTES, RELAY_EXIT_REFUSED, RELAY_EXIT_RESTART, RELAY_HEARTBEAT_INTERVAL_MS, RELAY_OVERLAY_DELAY_DEFAULT_MS, RUNNER_CRASH_CAP, RUNNER_INPLACE_RESTARTS, RUNNER_MAX_ATTEMPTS, RUNNER_OBSERVE_SLACK_SECONDS,
+  MAX_DURATION_MINUTES, RELAY_EXIT_REFUSED, RELAY_EXIT_RESTART, RELAY_HEARTBEAT_INTERVAL_MS, overlayDelayDefaultMs, RUNNER_CRASH_CAP, RUNNER_INPLACE_RESTARTS, RUNNER_MAX_ATTEMPTS, RUNNER_OBSERVE_SLACK_SECONDS,
   RUNNER_RESTART_CAP, RUNNER_RESTART_STUCK_SECONDS, RUNNER_STOP_GRACE_SECONDS, STALE_HEARTBEAT_SECONDS, STALE_HEARTBEAT_SECONDS_COMPOSED, WARMING_TIMEOUT_MINUTES,
 } from "@/server/relay/config";
 import { BEAT_EXIT_REASONS, failReasonFromExit, type BeatExitReason, type ExitInfo } from "@/server/relay/domain/runner";
@@ -87,8 +87,8 @@ const ROOMY_STORAGE_MINUTES = 100_000_000;
 type Mode = "composed" | "passthrough";
 
 /** R2004: what a session is created WITH — a sport other than the rig's generic one (a real community division of that
- *  sport), the fixture's stream settings as the organiser left them before the Go live, and the body's own theme. */
-type SessionOpts = { sport?: string; settings?: { overlay_delay_ms?: number | null; overlay_template?: string | null }; themeId?: string };
+ *  sport). */
+type SessionOpts = { sport?: string };
 
 async function session(mode: Mode = "composed", opts: SessionOpts = {}) {
   let auth: Awaited<ReturnType<typeof seedOrg>>["auth"];
@@ -125,12 +125,8 @@ async function session(mode: Mode = "composed", opts: SessionOpts = {}) {
   };
   const runner = new FakeRunner();
   setRelayDriversForTest({ ingest, runner });
-  if (opts.settings) {
-    await sql`insert into fixture_stream_settings (fixture_id, org_id, overlay_delay_ms, overlay_template)
-              values (${fixtureId}, ${auth.orgId}, ${opts.settings.overlay_delay_ms ?? null}, ${opts.settings.overlay_template ?? null})`;
-  }
   await pairPresentPhone(fixtureId);   // A7 (capture QR v2 T6): W5 refuses a Go live with no present phone
-  const { sessionId } = await createSession(auth, fixtureId, { mode, targetId: target.id, ...(opts.themeId ? { themeId: opts.themeId } : {}) }, defaultDeps("http://app.test"));
+  const { sessionId } = await createSession(auth, fixtureId, { mode, targetId: target.id }, defaultDeps("http://app.test"));
   // A passthrough session has no Machine, so no runner ever mints its job token; the 410 case mints one the same way.
   const jobToken = mode === "composed"
     ? runner.created[0]!.jobToken
@@ -2206,7 +2202,7 @@ describe.skipIf(!HAS_DB)("owner 2026-10-18: a ladder step-down on a composed bea
 // camera (Input A) over SRT playback and PUBLISHES to its own programme input (Input B); the destination is a
 // Cloudflare output on B. The facts the Machine GETs say so, through the REAL route. Expected credentials are the
 // provider's own create answers (`session().inputs`), expected profile values the contract's fixtures, expected
-// template ids spec §3's default rule — never the route's own output.
+// delays the contract's own fixtures — never the route's own output.
 // ---------------------------------------------------------------------------------------------------------------
 const contractSession = (name: string) => JSON.parse(readFileSync(resolve(CONTRACT_FIXTURES, `${name}.json`), "utf8")) as Record<string, unknown>;
 type Facts = { overlayDelayMs: number; overlayUrl: string; themeId: string | null; pageToken: string; target: { url: string; streamKey: string };
@@ -2216,9 +2212,8 @@ async function factsOf(s: { sessionId: string; jobToken: string }): Promise<Fact
   expect(res.status).toBe(200);
   return ((await json(res)) as { data: Facts }).data;
 }
-const templateOf = (f: Facts) => new URL(f.overlayUrl).searchParams.get("template");
 async function columnsOf(sid: string) {
-  const [r] = await sql<{ overlay_delay_ms: number; theme_id: string | null }[]>`select overlay_delay_ms, theme_id from fixture_stream_sessions where id = ${sid}`;
+  const [r] = await sql<{ overlay_delay_ms: number }[]>`select overlay_delay_ms from fixture_stream_sessions where id = ${sid}`;
   return r!;
 }
 
@@ -2243,80 +2238,59 @@ describe.skipIf(!HAS_DB)("R2004: a composed session's facts — Input A to read,
     expect(RelayJobSession.parse(data), "a strict contract session").toEqual(data);
   });
 
-  it("test 4: the EFFECTIVE delay is copied at create — no setting → RELAY_OVERLAY_DELAY_DEFAULT_MS; 0 is a real 0, in the body and the URL; 2500 stays 2500 after the setting moves to 4000; a passthrough create stores 0", async () => {
-    expect(RELAY_OVERLAY_DELAY_DEFAULT_MS, "premise: the provisional default the C00 owner session measured (2026-10-15)").toBe(3100);
+  it("test 4: a composed session copies overlayDelayDefaultMs(false) at create — in the facts' body, the URL and the column; a passthrough create stores 0", async () => {
+    // The number itself is pinned once, in config.test.ts (F-002's 3100); this test proves the COPY, so its expected value is the
+    // declaration's own answer for a non-court session, which `session()` makes.
+    const copied = overlayDelayDefaultMs(false);
+    expect(copied, "premise: a composed session's default is a real delay (0 would make every equality below vacuous)").toBeGreaterThan(0);
     const delayIn = (f: Facts) => new URL(f.overlayUrl).searchParams.get("delay");
-    const unset = await session();
-    expect((await factsOf(unset)).overlayDelayMs).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    expect((await columnsOf(unset.sessionId)).overlay_delay_ms).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    const noRow = await session("composed", { settings: { overlay_delay_ms: null } });
-    expect((await factsOf(noRow)).overlayDelayMs, "a settings row with a null delay is the default too").toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    const zero = await session("composed", { settings: { overlay_delay_ms: 0 } });
-    const z = await factsOf(zero);
-    expect(z.overlayDelayMs, "0 is an override, never 'unset'").toBe(0);
-    expect(delayIn(z)).toBe("0");
-    const kept = await session("composed", { settings: { overlay_delay_ms: 2500 } });
-    await sql`update fixture_stream_settings set overlay_delay_ms = 4000 where fixture_id = ${kept.fixtureId}`;
-    const k = await factsOf(kept);
-    expect(k.overlayDelayMs, "a running session never moves").toBe(2500);
-    expect(delayIn(k)).toBe("2500");
-    expect((await columnsOf(kept.sessionId)).overlay_delay_ms).toBe(2500);
-    const pass = await session("passthrough", { settings: { overlay_delay_ms: 2500 } });
+    const composed = await session();
+    const c = await factsOf(composed);
+    expect(c.overlayDelayMs).toBe(copied);
+    expect(delayIn(c), "the URL carries the same number").toBe(String(copied));
+    expect((await columnsOf(composed.sessionId)).overlay_delay_ms).toBe(copied);
+    const pass = await session("passthrough");
     expect((await columnsOf(pass.sessionId)).overlay_delay_ms, "passthrough has no compositor to delay").toBe(0);
     expect((await factsOf(pass)).overlayDelayMs).toBe(0);
   });
 
-  it("test 8: the overlay URL is the app's overlay page with exactly FIVE params — sid, st, host=compositor, delay, template — and `st` verifies as THIS session's relay-page token", async () => {
+  // WBR m1 (AGENTS class 19): every rig here is non-court, so test 4's expected value IS the default - a facts route that served the
+  // constant default for every session (`delay: "3100"`) passed it. A COURT session's stored delay is `overlayDelayDefaultMs(true)`,
+  // which differs; the facts must serve what the SESSION stored, in the body and in the URL the compositor opens. The producer half
+  // (a real court start copying `COURT_PHONE_OVERLAY_DELAY_MS` into the column) is `stream-auto-court.test.ts` D1; the row here is
+  // set to that value, so each half is proven through its own real code and the column is the seam between them.
+  it("test 4b: the facts serve the delay the SESSION stored - a court session's overlayDelayDefaultMs(true), not the composed default - in the body and the URL", async () => {
+    const court = overlayDelayDefaultMs(true);
+    const composedDefault = overlayDelayDefaultMs(false);
+    expect(court, "premise: the court's delay is not the composed default, so a constant default cannot pass").not.toBe(composedDefault);
+    const delayIn = (f: Facts) => new URL(f.overlayUrl).searchParams.get("delay");
+    const s = await session();
+    expect((await factsOf(s)).overlayDelayMs, "premise: a fresh composed session stores the composed default").toBe(composedDefault);
+    await sql`update fixture_stream_sessions set overlay_delay_ms = ${court} where id = ${s.sessionId}`;
+    const f = await factsOf(s);
+    expect(f.overlayDelayMs, "the body: the stored court delay").toBe(court);
+    expect(delayIn(f), "the URL: the same number").toBe(String(court));
+    expect((await columnsOf(s.sessionId)).overlay_delay_ms, "the column is what was read").toBe(court);
+  });
+
+  it("test 8: the overlay URL is the app's overlay page with exactly FOUR params — sid, st, host=compositor, delay — and `st` verifies as THIS session's relay-page token", async () => {
     const s = await session();
     const f = await factsOf(s);
     const u = new URL(f.overlayUrl);
     expect(`${u.origin}${u.pathname}`).toBe(`http://app.test/overlay/fixtures/${s.fixtureId}`);
     const keys = [...u.searchParams.keys()];
-    expect([...keys].sort()).toEqual(["delay", "host", "sid", "st", "template"]);
-    expect(keys, "each exactly once").toHaveLength(5);
+    expect([...keys].sort()).toEqual(["delay", "host", "sid", "st"]);
+    expect(keys, "each exactly once").toHaveLength(4);
     expect(u.searchParams.get("sid")).toBe(s.sessionId);
     expect(u.searchParams.get("host")).toBe("compositor");
     expect(u.searchParams.get("delay")).toBe(String(f.overlayDelayMs));
-    expect(u.searchParams.get("template"), "a generic fixture opens on spec §3's non-cricket default").toBe("bug");
+    // relay-job.v1 keeps `themeId` (the vendored contract is not edited): the session names no theme, so it is always null.
+    expect(f.themeId).toBeNull();
     const st = u.searchParams.get("st")!;
     await expect(verifyRelayToken(st, { sid: s.sessionId, scope: "relay-page" })).resolves.toMatchObject({ sid: s.sessionId });
     await expect(verifyRelayToken(st, { sid: s.sessionId, scope: "relay-job" }), "never a job credential").rejects.toMatchObject({ status: 401 });
     const other = await session();
     await expect(verifyRelayToken(st, { sid: other.sessionId, scope: "relay-page" }), "never another session's").rejects.toMatchObject({ status: 401 });
-  });
-
-  it("test 9 (T1): the overlay URL's template follows the STORED choice, resolved — every sport on the bug: null + cricket, null + badminton, 'bug' + football, a pre-T1 'bar' + football, a retired 'gone' + football (and the create does not throw)", async () => {
-    // The per-sport overlay T1 ruling, typed: every sport opens on the bug, the one storable style. A pre-T1 row's 'bar' (seeded
-    // by SQL, as a row written before T1 holds it) resolves to the bug like any id the registry no longer holds.
-    const cases: [sport: string, stored: string | null, want: string][] = [
-      ["cricket", null, "bug"], ["badminton", null, "bug"], ["football", "bug", "bug"], ["football", "bar", "bug"], ["football", "gone", "bug"],
-    ];
-    let checked = 0;
-    for (const [sport, stored, want] of cases) {
-      const s = await session("composed", { sport, settings: { overlay_template: stored } });
-      expect(templateOf(await factsOf(s)), `${sport} + ${String(stored)}`).toBe(want);
-      checked++;
-    }
-    expect(checked, "anti-vacuity: every case ran").toBe(cases.length);
-  });
-
-  // T1: one storable style — the setting moves 'bug' → null (cleared), so the copy is witnessed by the row and the facts' themeId
-  // (still 'bug', never null); the resolved URL template cannot differ from the default and is checked for the bug only.
-  it("test 10 (T1): the template choice is COPIED at create — 'bug' stays 'bug' after the setting is cleared (facts and theme_id); a passthrough create copies it too; the body's themeId wins over the setting", async () => {
-    const s = await session("composed", { settings: { overlay_template: "bug" } });
-    await sql`update fixture_stream_settings set overlay_template = null where fixture_id = ${s.fixtureId}`;
-    const f = await factsOf(s);
-    expect(templateOf(f), "a running session never moves").toBe("bug");
-    expect(f.themeId, "the session's own copy, not the cleared setting").toBe("bug");
-    expect((await columnsOf(s.sessionId)).theme_id).toBe("bug");
-    const pass = await session("passthrough", { settings: { overlay_template: "bug" } });
-    expect((await columnsOf(pass.sessionId)).theme_id, "passthrough copies the choice too").toBe("bug");
-    // The losing link is a pre-T1 row's 'bar' (seeded by SQL, as such a row holds it): the body's 'bug' visibly wins over it.
-    const body = await session("composed", { settings: { overlay_template: "bar" }, themeId: "bug" });
-    expect((await columnsOf(body.sessionId)).theme_id, "the body's themeId wins").toBe("bug");
-    expect(templateOf(await factsOf(body))).toBe("bug");
-    const none = await session();
-    expect((await columnsOf(none.sessionId)).theme_id, "no choice anywhere: null, resolved at the URL").toBeNull();
   });
 });
 

@@ -65,21 +65,60 @@ describe("/product/streaming", () => {
     expect(html).toContain('data-testid="chase-tile-pad"');
     expect(html).toContain('data-testid="chase-seg-state-recon"');
     expect(html).not.toContain('data-testid="chase-tile-table"');
-    // The stream opens live on its one look.
+    // The stream opens live on the cricket design's strip: both batters, the plate with the score, the bowler.
     expect(html).toContain('data-stream-state="live"');
+    expect(html.match(/data-testid="chase-batter"/g)).toHaveLength(2);
+    for (const id of ["chase-strip", "chase-plate", "chase-bowler", "chase-stream-score"]) expect(html, id).toContain(`data-testid="${id}"`);
   });
 
-  it("the lede and the look step print the dictionary's words, in every locale", async () => {
+  it("the lede, the demo note and the look step print the dictionary's words, in every locale", async () => {
     let checked = 0;
     for (const lang of LOCALES) {
       const d = DICTS[lang]!;
       const text = textOf(await renderPage(Page, { lang }));
-      for (const k of ["product.streaming.lede", "product.streaming.road.2.p"]) {
+      for (const k of ["product.streaming.lede", "product.streaming.demo.note", "product.streaming.road.2.p"]) {
         expect(text, `${lang} ${k}`).toContain(d[k]!);
         checked++;
       }
     }
-    expect(checked).toBe(LOCALES.length * 2);
+    expect(checked).toBe(LOCALES.length * 3);
+  });
+
+  // The cricket design's selling lines: what the design is made of (the overlay's own moment words, the cards, the scenes, the
+  // sponsor looks by tier), said for cricket alone, in every locale. FOUR, SIX and WICKET are the overlay's own words
+  // (`overlay.moment.*`), the same in all four dictionaries.
+  it("the look step names the cricket design's parts, and the lede and note name cricket, in every locale", () => {
+    const SPONSOR = { en: /sponsor looks by tier/, nl: /sponsorlooks per niveau/, fr: /rendus de sponsor selon le niveau/, es: /aspectos de patrocinador según el nivel/ } as const;
+    // R83 (owner, 2026-12-01): an over-total entry opens no over break, so the design follows scoring ball by ball, and the copy says so
+    const BALL_BY_BALL = { en: /ball by ball/, nl: /bal voor bal/, fr: /balle par balle/, es: /bola a bola/ } as const;
+    const CRICKET = /cricket|críquet/i;
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = DICTS[lang]!;
+      const step = d["product.streaming.road.2.p"]!;
+      expect(step, `${lang} says ball by ball`).toMatch(BALL_BY_BALL[lang as keyof typeof BALL_BY_BALL]);
+      for (const word of ["FOUR", "SIX", "WICKET"]) expect(step, `${lang} ${word}`).toContain(word);
+      expect(step, `${lang} sponsor looks`).toMatch(SPONSOR[lang as keyof typeof SPONSOR]);
+      expect(step, `${lang} says cricket`).toMatch(CRICKET);
+      expect(d["product.streaming.lede"]!, `${lang} lede`).toMatch(CRICKET);
+      expect(d["product.streaming.demo.note"]!, `${lang} note`).toMatch(CRICKET);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
+  // T7 retired the score-style picker: the panel now previews the sport's one design. Step 2 says to look, not to pick.
+  it("step 2's heading invites a look at the preview, in every locale", async () => {
+    const LOOK = { en: /^See how the score looks$/, nl: /^Bekijk hoe de score eruitziet$/, fr: /^Voyez l'apparence du score$/, es: /^Mira cómo se ve el marcador$/ } as const;
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const text = textOf(await renderPage(Page, { lang }));
+      const heading = DICTS[lang]!["product.streaming.road.2.h"]!;
+      expect(heading, `${lang} step 2 heading`).toMatch(LOOK[lang as keyof typeof LOOK]);
+      expect(text, `${lang} prints it`).toContain(heading);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
   });
 
   it("metadata: canonical and hreflang for all four locales", async () => {

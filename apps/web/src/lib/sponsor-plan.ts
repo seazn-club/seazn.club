@@ -348,6 +348,17 @@ function freezeCorrected(
   });
 }
 
+/**
+ * Per-sport overlay PR 2: a break that has merely ROLLED OUT of the `recent` window is not an undone one. `breaks` carries no
+ * undone event, so a break still listed there is live; its FROZEN assignment keeps airing after the window moves past it, or
+ * the page would read the card's absence as an undo and fold an on-air card early (`cutShort`) the moment eight more events
+ * landed. Only a frozen row is carried (a new assignment still needs the window, rule 5), and only while its break is no older
+ * than `SPONSOR_STALE_MS`, so a page that first hears of it later never airs an old card.
+ */
+function rolledOffButLive(frozen: boolean, breakAtMs: number, nowMs: number): boolean {
+  return frozen && nowMs - breakAtMs <= SPONSOR_STALE_MS;
+}
+
 export function planSponsors(input: PlanInput): SponsorPlanResult {
   checkInput(input);
   const i: PlanInput = { ...input, breaks: freezeCorrected(input.breaks, input.assigned, input.breakKinds ?? []) };
@@ -439,14 +450,14 @@ export function planSponsors(input: PlanInput): SponsorPlanResult {
     lastCardMs = atMs;
   }
 
-  // The window's breaks that have an assignment whose sponsor still has a card (ticked or assigned). A deleted sponsor
-  // (null) keeps its assignment — the break is never handed to anyone else — but has no card to show.
+  // The window's breaks (and the frozen ones that rolled out of it, `rolledOffButLive`) that have an assignment whose sponsor
+  // still has a card (ticked or assigned). A deleted sponsor (null) keeps its assignment — the break is never handed to anyone else — but has no card to show.
   const airings: SponsorPlanAiring[] = [];
   const cards = [...i.cards];
   const cardIds = new Set(cards.map((c) => c.id));
   for (const b of i.breaks) {
-    if (!inWindow.has(b.seq)) continue;
     const momentId = sponsorMomentId(b.seq, b.kind);
+    if (!inWindow.has(b.seq) && !rolledOffButLive(frozen.has(momentId), timeOf(b.at, `break ${momentId}`), i.now)) continue;
     const a = held.get(momentId);
     const c = a?.sponsorId == null ? undefined : shownOfSponsor.get(a.sponsorId);
     if (a === undefined || c === undefined) continue;

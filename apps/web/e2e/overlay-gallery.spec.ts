@@ -5,7 +5,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { signInStaff } from "./overlay-kit";
 import { sponsorLinkHost } from "../src/lib/sponsor-clicks";
 import { SPONSOR_STYLES } from "../src/lib/sponsor-styles";
-import { GALLERY_SPONSOR_FACE_SPORTS } from "../src/components/overlay/gallery-matrix";
+import { GALLERY_CARD_SAMPLES, GALLERY_SPONSOR_FACE_SPORTS, type GalleryCardKind } from "../src/components/overlay/gallery-matrix";
 import { CLOCK_SPORT_KEYS, MATCH_ELAPSED_CAP_MS } from "../src/components/overlay/use-match-elapsed";
 import { designFor, LEGACY_BUG_DESIGN } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN, PLATE_TOP_PX, SCENE_FLOOR_PX, TAG_BOTTOM_PX } from "../src/components/overlay/designs/cricket/cricket-design";
@@ -53,6 +53,9 @@ import { cardRegionFor } from "../src/components/overlay/canvas-geometry";
 //                           it, on every look (`SPONSOR_STYLES`: since per-sport overlay T4 any tier airs in any
 //                           sport, so every design declares a slot per look); and the scene
 //                           carousel's card sits in the banner slot, clear of the scene's match card
+//  10. cards and lockup     per-sport overlay T8: every card cell draws exactly its own card (the cricket design's over, batter
+//                           and innings cards and the toss, each raised by the stage's own producer over its own state) and
+//                           no other; every lockup cell draws the title sponsor's lockup inside the design's `lockupBox`
 // The cells are `galleryCells(designFor, …)` — the gallery's one cell source — so a design or scene added to its table
 // is swept here with no edit. Every check prints its count, and zero checked fails it. The per-check
 // verdicts are `expect.soft`, so one run reports EVERY check that fails rather than stopping at the first.
@@ -1664,6 +1667,67 @@ test.describe("the staff overlay gallery (R2007)", () => {
         }
       }
     }
+  });
+
+  // 10 — per-sport overlay T8. The gallery's card and lockup cells, read off the rendered page. Every card cell draws EXACTLY
+  // its own card — the cricket design's `cricket-<kind>-card` plate — and none of the other three; the cell COUNTS are the
+  // matrix's own (a sample's cell exists iff its design `draws` the kind), so a card the design draws but the page
+  // fails to render reds here as a missing plate, never as a quiet absence. Every lockup cell draws the title sponsor's
+  // `ovl-lockup-slot` once, inside the design's declared `lockupBox`.
+  test("check 10 (T8): every card cell draws exactly its own card, and every lockup cell draws the title lockup inside the design's lockupBox", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signInStaff(page);
+    await openGallery(page);
+    const PLATE: Record<GalleryCardKind, string> = {
+      "over-card": "cricket-over-card",
+      "batter-card": "cricket-batter-card",
+      "innings-card": "cricket-innings-card",
+      toss: "cricket-toss-card",
+    };
+    const expectedCards = GALLERY_CARD_SAMPLES.filter((s) => designFor(s.sportKey).draws.includes(s.kind));
+    const lockupBoxes = Object.fromEntries(ENGINE_SPORTS.map((k) => [k, designFor(k).lockupBox]));
+    const probe = await page.evaluate(
+      ({ plates, boxes, canvasW }) => {
+        const cardCells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter((c) => (c.dataset.galleryCard ?? "") !== "");
+        const wrong: string[] = [];
+        for (const cell of cardCells) {
+          const kind = cell.dataset.galleryCard ?? "";
+          for (const [k, plate] of Object.entries(plates)) {
+            const n = cell.querySelectorAll(`[data-testid="${plate}"]`).length;
+            if (n !== (k === kind ? 1 : 0)) wrong.push(`${cell.dataset.galleryCell}: ${n} × ${plate} (this cell is the ${kind})`);
+          }
+        }
+        const lockupCells = [...document.querySelectorAll<HTMLElement>('[data-gallery-cell][data-lockup="1"]')];
+        const sports = new Set<string>();
+        for (const cell of lockupCells) {
+          const sport = cell.dataset.sport ?? "";
+          sports.add(sport);
+          const slots = cell.querySelectorAll<HTMLElement>('[data-testid="ovl-lockup-slot"]');
+          if (slots.length !== 1) {
+            wrong.push(`${cell.dataset.galleryCell}: ${slots.length} lockup slots`);
+            continue;
+          }
+          const preview = cell.querySelector('[data-testid="ovl-preview"]')!.getBoundingClientRect();
+          const scale = canvasW / preview.width;
+          const r = slots[0]!.getBoundingClientRect();
+          const box = boxes[sport]!;
+          const x = (r.left - preview.left) * scale;
+          const y = (r.top - preview.top) * scale;
+          const tol = 1.5;
+          if (x < box.x - tol || x + r.width * scale > box.x + box.width + tol || y < box.y - tol || y + r.height * scale > box.y + box.height + tol) {
+            wrong.push(`${cell.dataset.galleryCell}: lockup at ${x.toFixed(0)},${y.toFixed(0)} ${(r.width * scale).toFixed(0)}×${(r.height * scale).toFixed(0)} is outside ${JSON.stringify(box)}`);
+          }
+        }
+        return { cards: cardCells.map((c) => c.dataset.galleryCard ?? ""), lockups: lockupCells.length, sports: [...sports].sort(), wrong };
+      },
+      { plates: PLATE, boxes: lockupBoxes, canvasW: CANVAS_W },
+    );
+    console.log(`[10] card cells: ${probe.cards.length} (${probe.cards.join(", ")}), lockup cells: ${probe.lockups}, wrong: ${probe.wrong.length}`);
+    expect(expectedCards.length, "anti-vacuity: the cricket design draws cards").toBeGreaterThan(0);
+    expect(probe.cards.slice().sort(), "exactly the cards the design draws").toEqual(expectedCards.map((s) => s.kind).sort());
+    expect(probe.lockups, "one lockup cell per sport").toBe(ENGINE_SPORTS.length);
+    expect(probe.sports, "every sport has its lockup cell").toEqual([...ENGINE_SPORTS].sort());
+    expect(probe.wrong).toEqual([]);
   });
 
   test("check 6: no preview fetches or subscribes — nothing leaves the page for 16 s (longer than POLL_MS)", async ({ page }) => {

@@ -22,6 +22,7 @@ import type { BallGlyph } from "@seazn/engine/sports/cricket";
 import type { OverlayFrame } from "../types";
 import { Fit } from "./fit";
 import { drawnName } from "./names";
+import { pillOversOf } from "./overs";
 
 /** Each glyph's look (spec §6.3): a dot ball, a run, FOUR lime, SIX orange, W red, and every extra an outlined chip. */
 export type ChipTone = "dot" | "run" | "four" | "six" | "wicket" | "extra";
@@ -51,12 +52,6 @@ export function filled(template: string, vars: Record<string, number>): ReactNod
     const name = /^\{(\w+)\}$/.exec(part)?.[1];
     return name !== undefined && name in vars ? <b key={i}>{vars[name]}</b> : part;
   });
-}
-
-/** "(16.2)" → "16.2": the engine's overs for a one-innings side. Anything else (a two-innings line "& 80/2", none) draws
- *  no pill rather than a guess. */
-export function oversOf(sub: string | undefined): string | null {
-  return /^\(([^()\s]+)\)$/.exec(sub ?? "")?.[1] ?? null;
 }
 
 function Note({ crease, frame }: { crease: OverlayCricketLive; frame: OverlayFrame }): ReactNode {
@@ -157,7 +152,7 @@ export function CricketStrip({ frame }: { frame: OverlayFrame }): ReactNode {
       : hero === undefined
         ? undefined
         : frame.live.cricket?.innings.at(-1);
-  const overs = side === null ? null : oversOf(side.sub);
+  const overs = side === null ? null : pillOversOf(side.sub);
   // T6b (T6a carry): between overs the engine names no bowler and the over is empty; the panel then keeps the over just
   // bowled's LAST bowler and his figures (the loader's `lastClosedOver`, same innings only) until the next ball names one.
   // The over's chips stay with him (review T6a gap hunt): the over's last ball is never gone before it is seen.

@@ -10,6 +10,18 @@
 
 export type ChaseKey = "0" | "1" | "2" | "3" | "4" | "6" | "wide" | "out";
 
+/**
+ * A batter at the crease, by his place in the order (`BATTERS[order]`), with the runs and balls the stream's strip
+ * draws beside his name.
+ */
+export type Batter = { order: number; runs: number; balls: number };
+/** One bowler's figures. Every run a bowler concedes here is a bat run or a wide, so the spells always sum to the score. */
+export type Spell = { runs: number; wkts: number; balls: number };
+
+/** Made-up names, never a real club's players. The stream strip draws them in capitals, initial first. */
+export const BATTERS = ["A. Marlow", "D. Prentiss", "H. Calloway", "J. Whitlock", "S. Draycott", "T. Penhale", "L. Okonjo", "M. Farrant", "R. Quill", "B. Lowther", "C. Vesey"] as const;
+export const BOWLERS = ["K. Vance", "P. Renshaw", "E. Dunmore", "G. Ashby", "N. Corrin"] as const;
+
 export type ChaseState = {
   runs: number;
   wkts: number;
@@ -18,13 +30,40 @@ export type ChaseState = {
   /** This over's deliveries as the pad's strip shows them ("4", "wd", "W"). */
   over: string[];
   last: string | null;
+  /** The batters at the crease, the one facing the next ball first. Two, or the one left when the tenth wicket falls. */
+  crease: Batter[];
+  /** The batter the last ball got out, with his figures; null after any other ball. */
+  lastOut: Batter | null;
+  /** The bowler of the over `over` belongs to: an index into `BOWLERS`, one fresh bowler per over. */
+  bowler: number;
+  /** Every bowler's figures, by index into `BOWLERS`. */
+  spells: Spell[];
   history: ChaseState[];
 };
 
 export const CHASE = { target: 49, wicketsToFall: 10, overs: 20, opening: { runs: 27, wkts: 2, balls: 19 } } as const;
 
+/** The score, the overs and the crease agree: 27 off the bowlers (9 + 9 + 8 + 1) in 19 balls (6 + 6 + 6 + 1), two wickets (one each to the first two bowlers). */
 export function openingChase(): ChaseState {
-  return { ...CHASE.opening, over: ["1"], last: null, history: [] };
+  return {
+    ...CHASE.opening,
+    over: ["1"],
+    last: null,
+    crease: [
+      { order: 2, runs: 14, balls: 11 },
+      { order: 3, runs: 9, balls: 7 },
+    ],
+    lastOut: null,
+    bowler: 3,
+    spells: [
+      { runs: 9, wkts: 1, balls: 6 },
+      { runs: 9, wkts: 1, balls: 6 },
+      { runs: 8, wkts: 0, balls: 6 },
+      { runs: 1, wkts: 0, balls: 1 },
+      { runs: 0, wkts: 0, balls: 0 },
+    ],
+    history: [],
+  };
 }
 
 export function chaseOver(s: ChaseState): "won" | "allOut" | null {
@@ -40,12 +79,30 @@ export function tap(s: ChaseState, key: ChaseKey, ballsPerOver: number): ChaseSt
   const runs = key === "wide" ? 1 : key === "out" ? 0 : Number(key);
   // The strip belongs to one over: the first delivery after a completed over starts a new one.
   const overDone = s.balls > 0 && s.balls % ballsPerOver === 0 && s.over.some((d) => d !== "wd");
+  const wkts = s.wkts + (key === "out" ? 1 : 0);
+  const balls = s.balls + (legal ? 1 : 0);
+  const bowler = overDone ? (s.bowler + 1) % BOWLERS.length : s.bowler;
+  const spells = s.spells.map((sp, i) => (i === bowler ? { runs: sp.runs + runs, wkts: sp.wkts + (key === "out" ? 1 : 0), balls: sp.balls + (legal ? 1 : 0) } : sp));
+  // The batter facing takes the runs off the bat (not a wide's) and the ball (not a wide's). A wicket sends the next in
+  // to take his place, until there is nobody left to send.
+  const [on, ...rest] = s.crease as [Batter, ...Batter[]];
+  const faced: Batter = { ...on, runs: on.runs + (key === "wide" || key === "out" ? 0 : runs), balls: on.balls + (legal ? 1 : 0) };
+  const incoming: Batter[] = wkts + 1 <= CHASE.wicketsToFall ? [{ order: wkts + 1, runs: 0, balls: 0 }] : [];
+  let crease = key === "out" ? [...incoming, ...rest] : [faced, ...rest];
+  // The batters cross on an odd number of runs off the bat, and again at the end of an over (both: they are back).
+  const odd = key === "1" || key === "3";
+  const endsOver = legal && balls % ballsPerOver === 0;
+  if (crease.length === 2 && odd !== endsOver) crease = [crease[1]!, crease[0]!];
   return {
     runs: s.runs + runs,
-    wkts: s.wkts + (key === "out" ? 1 : 0),
-    balls: s.balls + (legal ? 1 : 0),
+    wkts,
+    balls,
     over: [...(overDone ? [] : s.over), mark],
     last: mark,
+    crease,
+    lastOut: key === "out" ? faced : null,
+    bowler,
+    spells,
     history: [...s.history, s],
   };
 }
@@ -60,6 +117,12 @@ export function oversText(balls: number, ballsPerOver: number): string {
 
 export function needText(s: ChaseState): { runs: number } {
   return { runs: Math.max(0, CHASE.target - s.runs) };
+}
+
+/** The rate the chase now needs, in runs an over (the stream draws it "RRR 2.16"); null with no ball left to score off. */
+export function requiredRate(s: ChaseState, ballsPerOver: number): number | null {
+  const left = ballsLeft(s, ballsPerOver);
+  return left === 0 ? null : (needText(s).runs * ballsPerOver) / left;
 }
 
 /** Legal balls left in the chasing side's innings. */

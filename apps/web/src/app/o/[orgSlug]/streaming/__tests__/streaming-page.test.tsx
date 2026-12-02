@@ -20,7 +20,8 @@ const m = vi.hoisted(() => ({
   expireTargetHolders: vi.fn(async () => undefined),
   defaultDeps: vi.fn((appUrl: string) => ({ appUrl, marker: "deps" })),
   captureError: vi.fn(),
-  orgStreamDefaultsOf: vi.fn(async () => ({ overlayTemplate: "bug", overlayDelayMs: 4500, revision: 2 })),
+  // The sample sponsors the page hands the section, by identity (the stub reads whether it is THIS array).
+  SAMPLE_SPONSORS: [{ id: "sample-1" }],
   clubScorePreview: vi.fn(async () => ({
     sports: [{ key: "football", name: "Football" }, { key: "cricket", name: "Cricket" }], fallback: false,
     snapshots: { football: { status: "in_play" }, cricket: { status: "in_play" } }, sides: [{ id: "home", name: "H" }, { id: "away", name: "A" }],
@@ -38,12 +39,14 @@ vi.mock("@/server/youtube/connections", () => ({ hasLiveConnection: m.hasLiveCon
 vi.mock("@/server/usecases/stream-sessions", () => ({
   expireTargetHolders: m.expireTargetHolders, defaultDeps: m.defaultDeps, relayCredits: async () => ({ total: 0, monthly: 0, pack: 0, monthlyAllowance: 0 }),
 }));
-// Task 38: the club's Score style and timing — the two server reads, and the section itself as a marker that shows what it was handed.
-vi.mock("@/server/usecases/org-stream-defaults", () => ({ orgStreamDefaultsOf: m.orgStreamDefaultsOf }));
-vi.mock("@/server/stream-club-score", () => ({ clubScorePreview: m.clubScorePreview }));
+// Per-sport overlay T7: the club's Overlay preview — the one server read, the sample sponsors, and the section itself as a marker that
+// shows what it was handed.
+// The match panel's sponsor read (stream-panel-context.ts) is never reached by this page: its source is doubled so its import chain is not loaded.
+vi.mock("@/server/sponsors/card-source", () => ({ sponsorsTableCardSource: { cardsFor: async () => [] } }));
+vi.mock("@/server/stream-club-score", () => ({ clubScorePreview: m.clubScorePreview, CLUB_PREVIEW_SPONSORS: m.SAMPLE_SPONSORS }));
 vi.mock("@/components/v2/stream-club-score", () => ({
-  StreamClubScore: (p: { orgId: string; canEdit: boolean; stored: { overlayTemplate: string | null; overlayDelayMs: number | null }; defaultMs: number; courtDefaultMs: number; sports: { key: string }[] }) => (
-    <div data-testid="club-score-stub" data-org={p.orgId} data-can-edit={String(p.canEdit)} data-template={p.stored.overlayTemplate ?? "none"} data-delay={String(p.stored.overlayDelayMs)} data-default-ms={String(p.defaultMs)} data-court-ms={String(p.courtDefaultMs)} data-sports={p.sports.map((x) => x.key).join(",")} />
+  StreamClubScore: (p: Record<string, unknown> & { sports: { key: string }[]; snapshots: Record<string, unknown>; sponsors: unknown }) => (
+    <div data-testid="club-score-stub" data-props={Object.keys(p).sort().join(",")} data-sports={p.sports.map((x) => x.key).join(",")} data-states={Object.keys(p.snapshots).join(",")} data-sample-sponsors={String(p.sponsors === m.SAMPLE_SPONSORS)} />
   ),
 }));
 // Client islands → identifiable markers.
@@ -75,7 +78,6 @@ vi.mock("@/components/v2/youtube-disconnect-only-panel", () => ({
 import StreamingPage from "../page";
 import { HttpError } from "@/lib/errors";
 import { disabledRelayDrivers, setRelayDriversForTest } from "@/server/relay/drivers";
-import { COURT_PHONE_OVERLAY_DELAY_MS, RELAY_OVERLAY_DELAY_DEFAULT_MS } from "@/server/relay/config";
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
 
 const ORG = "org-1";
@@ -99,7 +101,6 @@ beforeEach(() => {
   m.expireTargetHolders.mockReset().mockResolvedValue(undefined);
   m.defaultDeps.mockClear();
   m.captureError.mockClear();
-  m.orgStreamDefaultsOf.mockClear();
   m.clubScorePreview.mockClear();
   setRelayDriversForTest({ ingest: new FakeIngest(), runner: new FakeRunner() });   // a deployment that can start a stream
 });
@@ -121,47 +122,42 @@ describe("Streaming page — offered exactly when the fixture panel offers Go li
       .toBeLessThan(m.listStreamTargets.mock.invocationCallOrder[0]!);
   });
 
-  // Task 38: the page reads the club's stored defaults and the preview for THIS org, once each, and hands them to the section — and the
-  // disconnect-only and not-offered pages read and draw none of it (a page for an org that cannot go live has no score to style).
-  it("Task 38: the OFFERED page hands the club section the org's stored defaults, the server's default delay and the preview's sports — and canEdit as the page's own", async () => {
+  // Per-sport overlay T7 (R26): the page reads the club's preview for THIS org, once, and hands the section exactly its five props — the
+  // sports, their states, the pair, the SAMPLE sponsors and the overlay dictionary. Nothing about a stored default, a delay or an edit
+  // right: the card is the same for every member. The disconnect-only and not-offered pages read and draw none of it.
+  it("the OFFERED page hands the club section the preview's sports and states, the sample sponsors and nothing else — under the destinations", async () => {
     const html = await render();
     expect(html).toContain('data-testid="club-score-stub"');
-    expect(html).toContain(`data-org="${ORG}"`);
-    expect(html).toContain('data-template="bug"');
-    expect(html).toContain('data-delay="4500"');
-    expect(html).toContain(`data-default-ms="${RELAY_OVERLAY_DELAY_DEFAULT_MS}"`);
-    expect(html, "the court's own default, from config").toContain(`data-court-ms="${COURT_PHONE_OVERLAY_DELAY_MS}"`);
+    expect(html, "exactly the section's five props").toContain('data-props="overlayDict,sides,snapshots,sponsors,sports"');
     expect(html).toContain('data-sports="football,cricket"');
-    expect(html, "the section's own stub, not the destinations panel's").toMatch(/data-testid="club-score-stub"[^>]*data-can-edit="true"/);
-    expect(m.orgStreamDefaultsOf.mock.calls).toEqual([[ORG]]);
+    expect(html, "the states of those sports").toContain('data-states="football,cricket"');
+    expect(html, "the sample sponsors, never an org's").toContain('data-sample-sponsors="true"');
     expect(m.clubScorePreview.mock.calls.map((c) => (c as unknown[])[0])).toEqual([ORG]);
     expect(html.indexOf(PANEL), "under the destinations").toBeLessThan(html.indexOf('data-testid="club-score-stub"'));
   });
 
-  it("Task 38: a member who cannot edit still gets the section, with canEdit false (the route's write gate decides what they may change)", async () => {
+  it("a member who cannot edit gets the same section with the same five props — the card has no control to withhold", async () => {
+    const owner = await render();
     m.requirePageAuth.mockResolvedValue({
       auth: { orgId: ORG, userId: "u-2", role: "viewer", via: "session", keyId: null },
       org: { id: ORG, name: "Riverside CC", slug: "riverside", role: "viewer" },
       canEdit: false,
     });
     const html = await render();
-    expect(html).toContain('data-testid="club-score-stub"');
-    // On the section's OWN stub: the destinations panel's stub carries a data-can-edit too, and would satisfy a bare probe.
-    expect(html).toMatch(/data-testid="club-score-stub"[^>]*data-can-edit="false"/);
-    expect(html).toContain('data-template="bug"');
+    const stub = (h: string) => /<div data-testid="club-score-stub"[^>]*>/.exec(h)?.[0];
+    expect(stub(html), "premise: the viewer's page drew the section").toBeDefined();
+    expect(stub(html), "the same section as the owner's").toBe(stub(owner));
   });
 
-  it("Task 38: not offered → a 404 that read none of the club's data; the disconnect-only page draws no club section and reads none", async () => {
+  it("not offered → a 404 that read none of the club's data; the disconnect-only page draws no club section and reads none", async () => {
     m.hasFeature.mockResolvedValue(false);
     await expect(render()).rejects.toMatchObject(NOT_FOUND);
-    expect(m.orgStreamDefaultsOf).not.toHaveBeenCalled();
     expect(m.clubScorePreview).not.toHaveBeenCalled();
     m.hasFeature.mockResolvedValue(false);
     m.hasLiveConnection.mockResolvedValue(true);
     const html = await render();
     expect(html, "premise: the restricted page rendered").toContain(DISCONNECT_ONLY);
     expect(html).not.toContain('data-testid="club-score-stub"');
-    expect(m.orgStreamDefaultsOf).not.toHaveBeenCalled();
     expect(m.clubScorePreview).not.toHaveBeenCalled();
   });
 

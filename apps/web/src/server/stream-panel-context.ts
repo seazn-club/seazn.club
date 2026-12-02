@@ -23,10 +23,12 @@ import { overlayKeyFor } from "@/server/overlay/overlay-key";
 import { relayOverlayPageFacts } from "@/server/overlay/page-facts";
 import type { OverlaySideInput } from "@/lib/overlay-model";
 import { overlayDictOf } from "@/lib/overlay-dict";
-import { NO_CLUB_STREAM_PREFS_READ, NO_STREAM_PREFS_READ, type StreamPrefsRead } from "@/lib/stream-settings";
-import { AUTO_STOP_AFTER_RESULT_SECONDS, PHONE_LOST_LIVE_MINUTES, overlayDelayDefaultMs, streamPasteCodeShown, tunable } from "@/server/relay/config";
+import type { SponsorCard } from "@/lib/sponsor-plan";
+import { NO_STREAM_PREFS_READ, type StreamPrefsRead } from "@/lib/stream-settings";
+import { AUTO_STOP_AFTER_RESULT_SECONDS, PHONE_LOST_LIVE_MINUTES, streamPasteCodeShown, tunable } from "@/server/relay/config";
 import { composedUnavailable, relayUnavailable } from "@/server/relay/drivers";
-import { orgStreamDefaultsOf } from "@/server/usecases/org-stream-defaults";
+import { sponsorsTableCardSource } from "@/server/sponsors/card-source";
+import { previewStatesOf, type ClubPreviewStates } from "@/server/stream-club-score";
 import { streamPrefsOf } from "@/server/usecases/stream-codes";
 import { hasLiveConnection } from "@/server/youtube/connections";
 import { reconcileStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
@@ -123,6 +125,7 @@ async function phoneCaptureOffered(auth: AuthCtx): Promise<boolean> {
 }
 
 const NO_STORED_PREFS: Record<string, StreamPrefsRead> = {};
+const NO_ON_STREAM_SPONSORS: readonly SponsorCard[] = [];
 type PreviewSides = Record<string, [OverlaySideInput, OverlaySideInput]>;
 const NO_PREVIEW_SIDES: PreviewSides = {};
 
@@ -141,6 +144,8 @@ export async function loadStreamPanelContext(args: {
   auth: AuthCtx;
   competitionId: string;
   sportKey: string;
+  /** The org's slug, for the Overlay preview card's link to its Sponsors page (`routes.orgSponsors`). */
+  orgSlug: string;
   /** The fixtures whose OBS URL the panel copies — one per mount point (one on the fixture page). */
   fixtureIds: readonly string[];
   locale: Locale;
@@ -174,16 +179,18 @@ export async function loadStreamPanelContext(args: {
   const relayOn = relayEntitled && !relayDisabled;
   // R2006: the listed fixtures' stored score preferences — one read, only with the panel (`entitled`).
   // I3: the aired sides for the preview — only with the panel.
-  // Task 38: the club's default style and timing — one read, only with the panel; the row "Club style: …" and the picker's effective
-  // style read it, and Go live leaves the style to the server's chain.
-  const [credits, currency, phoneCapture, storedPrefs, previewSides, clubDefaults] = await Promise.all([
+  // Per-sport overlay T7 (R26, I5-6): the Overlay preview card draws THIS match's sport over the gallery's three states (no
+  // read: the engine folds, run once per render) and the org's REAL on-stream sponsors through the stream's own card source —
+  // the one sponsor read, only with the panel. The club's default style and timing are gone: there is nothing left to default.
+  const [credits, currency, phoneCapture, storedPrefs, previewSides, onStreamSponsors] = await Promise.all([
     relayOn ? relayCredits(auth, auth.orgId) : null,
     relayOn ? preferredCurrency(auth.orgId) : ("gbp" as const),
     entitled ? phoneCaptureOffered(auth) : false,
     entitled ? streamPrefsOf(auth.orgId, args.fixtureIds) : NO_STORED_PREFS,
     entitled ? overlayPreviewSides(auth.orgId, args.fixtureIds) : NO_PREVIEW_SIDES,
-    entitled ? orgStreamDefaultsOf(auth.orgId) : NO_CLUB_STREAM_PREFS_READ,
+    entitled ? sponsorsTableCardSource.cardsFor(auth.orgId, { competitionId }) : NO_ON_STREAM_SPONSORS,
   ]);
+  const overlayStates: ClubPreviewStates | null = entitled ? previewStatesOf(args.sportKey, auth.orgId) : null;
   return {
     entitled,
     relayEntitled,
@@ -192,15 +199,13 @@ export async function loadStreamPanelContext(args: {
     // R2006: each listed fixture's stored score preferences; a fixture with no row is at the defaults (the panel opens
     // on the score, the sport's template and the server's delay).
     streamPrefs: entitled ? Object.fromEntries(args.fixtureIds.map((id) => [id, storedPrefs[id] ?? NO_STREAM_PREFS_READ])) : {},
-    // R2006: the delay a composed session serves when the fixture sets none — the number the session create copies
-    // (usecases/stream-sessions/), so the panel's "Default {seconds}s" is the server's, never a typed one. No read.
-    overlayDelayDefaultMs: overlayDelayDefaultMs(false),
-    // Court stream device check 3 (D1): a court session's own default, from the same rule the create reads.
-    courtOverlayDelayDefaultMs: overlayDelayDefaultMs(true),
-    // Task 38: the club's own default (style and timing; null = none set). Never another org's: read for the authorised org.
-    clubStyle: { overlayTemplate: clubDefaults.overlayTemplate, overlayDelayMs: clubDefaults.overlayDelayMs },
     // I3: each listed fixture's sides as the overlay airs them (`overlayPreviewSides`).
     overlaySides: previewSides,
+    // Per-sport overlay T7 (R26): the match's sport in the gallery's three states, and the org's on-stream sponsors, in tier
+    // order — what the Overlay preview card's six chips draw. Null / empty when the panel is not offered to the org.
+    overlayStates,
+    overlaySponsors: [...onStreamSponsors],
+    orgSlug: args.orgSlug,
     // Streaming R1 lane D: the Phone tab's routes address the org, and its idle state needs the balance before any
     // session exists (C1). Read only when the relay is entitled and running — otherwise the tab shows its switched-off
     // or unavailable state (fixture-stream-panel/panel.tsx), which reads no balance.

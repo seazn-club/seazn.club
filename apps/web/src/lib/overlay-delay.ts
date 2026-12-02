@@ -6,13 +6,12 @@
 // `overlay-stage.tsx` threads it into `useOverlayClock`. The one missing piece was a caller — nothing ever set
 // `delayMs` above 0. This file is that caller's parser.
 //
-// Same stance as `resolveTemplate` (`template-registry.ts`): `?delay=` is typed
-// into an OBS Browser Source URL by a human mid-broadcast, under time
-// pressure, so an unparseable or out-of-range value falls back to a safe
-// default and NEVER throws — "A 404 or an exception here would take a club
-// off air over a query string" (`resolveTemplate`'s own doc comment; this
-// route's `page.tsx` follows the identical precedent for `?style=`/`?lang=`
-// rather than inventing a second one for `?delay=`).
+// `?delay=` is typed into an OBS Browser Source URL by a human mid-broadcast,
+// under time pressure, so an unparseable or out-of-range value falls back to a
+// safe default and NEVER throws — a 404 or an exception here would take a club
+// off air over a query string. (This route's `page.tsx` follows the same
+// precedent for `?style=`/`?lang=` rather than inventing a second one for
+// `?delay=`.)
 //
 // Plain function, not zod: `?style=`/`?lang=` (this route's other two query
 // params) are both resolved by hand-written functions with no schema either

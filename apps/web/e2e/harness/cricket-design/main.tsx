@@ -8,6 +8,9 @@
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
+import { SponsorCardView } from "@/components/overlay/sponsor-card";
+import { sponsorSlotVars } from "@/components/overlay/sponsor-slot-vars";
+import type { SponsorCard } from "@/lib/sponsor-plan";
 import type { OverlayFrame } from "@/components/overlay/designs/types";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { t } from "@/lib/i18n-runtime";
@@ -22,6 +25,10 @@ export interface RenderOpts {
   /** The card region the core hands a scene card (`--ovl-card-x/y/w/h`, canvas px — what `overlay-core.tsx` writes on
    *  `.ovl-canvas`). Set or cleared on EVERY render, so a row never inherits the last one's region. */
   region?: { x: number; y: number; width: number; height: number } | null;
+  /** The core's scene carousel, one showing: the card the core draws (`SponsorCardView`, style `banner`, phase `in` — the
+   *  carousel's own call) in the slot the core places from this design's declared banner box, AFTER the design's root, where
+   *  `overlay-core.tsx` mounts it. Each render mounts the card afresh, so its fold-in runs from the start. Absent: no slot. */
+  carousel?: SponsorCard;
 }
 export interface HarnessApi {
   __render: (frame: FrameJson, dict: Record<string, string>, opts?: RenderOpts) => Promise<void>;
@@ -30,6 +37,8 @@ export interface HarnessApi {
 
 const stage = document.getElementById("stage")!;
 let root: Root | null = null;
+/** A new key per render, so the card mounts afresh and its entry plays again. */
+let mounts = 0;
 
 // Both faces the design draws are loaded before the first render, so the first measure is on the real face (the app
 // preloads its next/font faces the same way); `Fit` re-measures on `document.fonts.ready` regardless.
@@ -53,7 +62,16 @@ async function render(frame: FrameJson, dict: Record<string, string>, opts: Rend
   }
   const msg: OverlayMsg = (key, vars) => t(dict, key, vars);
   const Design = CRICKET_DESIGN.Component;
-  const tree = <Design frame={{ ...frame, msg }} />;
+  const tree = (
+    <>
+      <Design frame={{ ...frame, msg }} />
+      {opts.carousel === undefined ? null : (
+        <div data-testid="ovl-sponsor-slot" data-slot="banner" data-carousel="" className="ovl-sponsor-slot" style={sponsorSlotVars(CRICKET_DESIGN.sponsorSlots.banner)}>
+          <SponsorCardView key={mounts++} card={opts.carousel} style="banner" phase="in" />
+        </div>
+      )}
+    </>
+  );
   flushSync(() => root!.render(tree));
   // Two frames let the promise-driven re-measure (`document.fonts.ready`) and any animation start land.
   await raf();

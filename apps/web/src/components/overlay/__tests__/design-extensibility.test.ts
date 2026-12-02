@@ -7,14 +7,10 @@
 // box moves the cards). The page- and stage-level legs mock the designs MODULE so their own `designFor` import carries
 // the probe; the mock's `designFor` is the table lookup itself (an own-key row, else the fallback), so what is proven is
 // that each reader asks `designFor` rather than naming a design.
-//
-// The STORED half of the old registry (a stream's saved template id: the picker and retired-id resolution) is not a
-// design and keeps its own probe below.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as DesignsModule from "../designs";
-import type * as RegistryModule from "../template-registry";
 import type { SportDesign } from "../designs/types";
 
 const H = vi.hoisted(() => ({
@@ -81,7 +77,10 @@ describe("a throwaway design reaches every reader with no other edit", () => {
     const cells = all.filter((c) => c.designId === "probe");
     const firing = OVERLAY_SCENES.filter((s) => s.momentsFire).length;
     const samples = GALLERY_MOMENT_SAMPLES.filter((s) => s.sportKey === H.sport).length;
-    const plain = cells.filter((c) => c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && !c.carousel);
+    const plain = cells.filter((c) => c.momentSampleId === null && c.resultStatus === null && c.sponsorSlot === null && !c.carousel && !c.lockup && c.cardSampleId === null);
+    // T8: the probe's sport gets its lockup cell on the probe design too — one per sport, whatever the design.
+    const lockup = cells.filter((c) => c.lockup);
+    expect(lockup, "T8: one lockup cell, on the probe").toHaveLength(1);
     const moment = cells.filter((c) => c.momentSampleId !== null);
     const variant = cells.filter((c) => c.resultStatus !== null);
     const sponsor = cells.filter((c) => c.sponsorSlot !== null);
@@ -159,29 +158,6 @@ describe("a throwaway design reaches every reader with no other edit", () => {
     expect(canvasStyleOf(H.sport)).toContain(`--ovl-card-x:${r.x}px`);
     expect(canvasStyleOf(H.sport)).toContain(`--ovl-safe-x:${b.x}px`);
     expect(canvasStyleOf("cricket"), "another sport keeps its own box").not.toContain(`--ovl-safe-x:${b.x}px`);
-  });
-});
-
-describe("the stored half: a stream's saved template id (no design involved)", () => {
-  let A: typeof RegistryModule;
-  let REG: RegistryModule.TemplateRegistry;
-  let RETIRED: RegistryModule.TemplateRegistry;
-  beforeAll(async () => {
-    A = await import("../template-registry");
-    const probe: RegistryModule.OverlayTemplateDef<string> = { id: "probe", labelKey: "stream.tab.bug", sports: ["badminton"] };
-    REG = { ...A.OVERLAY_TEMPLATES, probe };
-    RETIRED = { ...REG, gone: { ...probe, id: "gone", retired: { replacedBy: "probe" } } };
-  });
-
-  it("the picker: offered to badminton (last, registry order), never to cricket", () => {
-    const badminton = A.templatesForSportFrom(REG, "badminton").map((t) => t.id);
-    expect(badminton[badminton.length - 1]).toBe("probe");
-    expect(A.templatesForSportFrom(REG, "cricket").map((t) => t.id)).not.toContain("probe");
-  });
-
-  it("a retired id resolves to its replacement (a stored choice), and the picker hides it", () => {
-    expect(A.resolveTemplateFrom(RETIRED, "gone", "badminton", "bug").id).toBe("probe");
-    expect(A.templatesForSportFrom(RETIRED, "badminton").map((t) => t.id)).not.toContain("gone");
   });
 });
 

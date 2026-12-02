@@ -52,15 +52,18 @@ vi.mock("@/server/usecases/stream-codes", () => ({
   streamPrefsOf: (orgId: string, fixtureIds: readonly string[]) => prefs.streamPrefsOf(orgId, fixtureIds),
 }));
 
-// Task 38: the club's default style and timing — ONE read for the org, doubled at the usecase so a test reads which org it asked for.
-const club = vi.hoisted(() => ({
-  orgStreamDefaultsOf: vi.fn<(orgId: string) => Promise<{ overlayTemplate: string | null; overlayDelayMs: number | null; revision: number | null }>>(
-    async () => ({ overlayTemplate: null, overlayDelayMs: null, revision: null }),
-  ),
+// Per-sport overlay T7 (R26, I5-6): the Overlay preview card's Break draws the org's REAL on-stream sponsors — ONE read through the
+// stream's own card source, doubled at that module so a test reads which org and competition it asked for and decides the answer.
+const sponsors = vi.hoisted(() => ({
+  cardsFor: vi.fn<(orgId: string, fixture: { competitionId: string | null }) => Promise<unknown[]>>(async () => []),
 }));
-vi.mock("@/server/usecases/org-stream-defaults", () => ({
-  orgStreamDefaultsOf: (orgId: string) => club.orgStreamDefaultsOf(orgId),
+vi.mock("@/server/sponsors/card-source", () => ({
+  sponsorsTableCardSource: { cardsFor: (orgId: string, fixture: { competitionId: string | null }) => sponsors.cardsFor(orgId, fixture) },
 }));
+
+// A preview that cannot be built is reported, never thrown (`previewStatesOf`): the one external call, doubled to be read.
+const sentry = vi.hoisted(() => ({ captureError: vi.fn() }));
+vi.mock("@/lib/sentry", () => ({ captureError: (...a: unknown[]) => sentry.captureError(...a) }));
 
 // I3 (PR #987 review): the preview's sides come from the overlay page's OWN loader — doubled at that module, so a test
 // reads which fixtures it asked for and decides what the page would air.
@@ -77,13 +80,15 @@ import { hasFeature } from "@/lib/entitlements";
 import { disabledRelayDrivers, relayDrivers, setRelayDriversForTest } from "@/server/relay/drivers";
 import { verifyOverlayKey } from "@/server/overlay/overlay-key";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
-import { AUTO_STOP_AFTER_RESULT_SECONDS, PHONE_LOST_LIVE_MINUTES, RELAY_OVERLAY_DELAY_DEFAULT_MS } from "@/server/relay/config";
+import { AUTO_STOP_AFTER_RESULT_SECONDS, PHONE_LOST_LIVE_MINUTES } from "@/server/relay/config";
+import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import type { AuthCtx } from "@/server/api-v1/auth";
 
 const AUTH = { orgId: "org-1", userId: "user-1", role: "owner", via: "session", keyId: null } as unknown as AuthCtx;
 const args = {
   auth: AUTH,
   competitionId: "comp-1",
+  orgSlug: "acme",
   sportKey: "generic",
   fixtureIds: ["fx-1"] as readonly string[],
   locale: "en" as const,
@@ -101,7 +106,8 @@ beforeEach(() => {
   vi.mocked(getDictionary).mockClear();
   flags.isServerFeatureEnabled.mockReset().mockResolvedValue(false);
   prefs.streamPrefsOf.mockReset().mockResolvedValue({});
-  club.orgStreamDefaultsOf.mockReset().mockResolvedValue({ overlayTemplate: null, overlayDelayMs: null, revision: null });
+  sponsors.cardsFor.mockReset().mockResolvedValue([]);
+  sentry.captureError.mockReset();
   pageFacts.relayOverlayPageFacts.mockReset().mockResolvedValue(null);
   vi.stubEnv("CAPTURE_QR_V2_ALWAYS", undefined);
   vi.stubEnv("RELAY_IMAGE", undefined);
@@ -115,7 +121,7 @@ describe("the gate: offered:false reads NOTHING (review #11 — the scorer's and
   it("offered:false reads NOTHING — no entitlement query, no reconcile, no credits, no currency, no dictionary (a read-only viewer or a frozen page)", async () => {
     const got = await load({ status: "success", sessionId: "cs_1" }, { offered: false });
     expect(got).toBeUndefined();
-    const deps = [hasFeature, relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, club.orgStreamDefaultsOf] as const;
+    const deps = [hasFeature, relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, sponsors.cardsFor] as const;
     let checked = 0;
     for (const dep of deps) {
       expect(dep).not.toHaveBeenCalled();
@@ -135,7 +141,7 @@ describe("the gate: offered:false reads NOTHING (review #11 — the scorer's and
       ["streaming.relay", "comp-1"],
     ]);
     // The overlay page's loader runs once per LISTED fixture (one here, the fixture page's).
-    const once = [relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, club.orgStreamDefaultsOf] as const;
+    const once = [relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, sponsors.cardsFor] as const;
     let checked = 0;
     for (const dep of once) {
       expect(dep).toHaveBeenCalledTimes(1);
@@ -617,38 +623,63 @@ describe("R2006: the score preferences and whether the score can stream", () => 
   });
 
   it("the stored preferences are read ONCE for every listed fixture, for THIS org, and handed over keyed by fixture; a fixture with no row is at the defaults", async () => {
-    prefs.streamPrefsOf.mockResolvedValue({ "fx-1": { streamMode: "passthrough", overlayTemplate: "bar", overlayDelayMs: 0, revision: 1_792_000_000_000_000 } });
+    prefs.streamPrefsOf.mockResolvedValue({ "fx-1": { streamMode: "passthrough", revision: 1_792_000_000_000_000 } });
     const got = await load(undefined, { fixtureIds: ["fx-1", "fx-2"] });
     expect(prefs.streamPrefsOf).toHaveBeenCalledTimes(1);
     expect(prefs.streamPrefsOf.mock.calls[0]).toEqual([AUTH.orgId, ["fx-1", "fx-2"]]);
     expect(got?.streamPrefs).toEqual({
-      "fx-1": { streamMode: "passthrough", overlayTemplate: "bar", overlayDelayMs: 0, revision: 1_792_000_000_000_000 },
+      "fx-1": { streamMode: "passthrough", revision: 1_792_000_000_000_000 },
       // No row: the defaults, at no revision — older than any write (PR #989 confirm N1).
-      "fx-2": { streamMode: null, overlayTemplate: null, overlayDelayMs: null, revision: null },
+      "fx-2": { streamMode: null, revision: null },
     });
   });
 
-  it("the server's delay default is handed over as the server serves it (config.ts), so the panel never types a number", async () => {
-    const got = await load();
-    expect(got?.overlayDelayDefaultMs).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    // Court stream device check 3 (D1): a court session's default (the owner's "Ok", 2026-11-17) is 0 ms.
-    expect(got?.courtOverlayDelayDefaultMs).toBe(0);
+  // Per-sport overlay T7 (R26, I5-6): what the Overlay preview card is drawn from. The states are the engine's own folds of THIS match's
+  // sport (no read); the sponsors are the org's REAL on-stream cards through the stream's own source, read once, for this org and
+  // this competition; the slug is the Sponsors link's. The club's default style and the delay defaults are gone from the context.
+  it("the card's inputs: the match's sport in the gallery's three states, the org's on-stream sponsors (read once, THIS org and competition, in the source's order) and the org's slug", async () => {
+    const cards = [
+      { id: "c-title", sponsorId: "s1", name: "Northfield Motors", logoUrl: null, tier: "title", onStream: true },
+      { id: "c-gold", sponsorId: "s2", name: "Kestrel Tyres", logoUrl: null, tier: "gold", onStream: true },
+    ];
+    sponsors.cardsFor.mockResolvedValue(cards);
+    const got = await load(undefined, { sportKey: "cricket" });
+    expect(sponsors.cardsFor).toHaveBeenCalledTimes(1);
+    expect(sponsors.cardsFor.mock.calls[0]).toEqual([AUTH.orgId, { competitionId: "comp-1" }]);
+    expect(got?.overlaySponsors, "the source's order").toEqual(cards);
+    expect(got?.orgSlug).toBe("acme");
+    expect(Object.keys(got!.overlayStates!).sort()).toEqual(["abandoned", "ended", "live", "warming"]);
+    expect(got!.overlayStates!.live.status).toBe("in_play");
+    // Cricket's live state carries the closed over the Break chip's over card is built from; a football one has none.
+    expect(got!.overlayStates!.live.lastClosedOver, "cricket: an over closed").toBeDefined();
+    expect((await load(undefined, { sportKey: "football" }))?.overlayStates?.live.lastClosedOver, "football: none").toBeUndefined();
   });
 
-  // Task 38: the club's default rides the context for THIS org, once; none set reads as two nulls (the row stays closed away); no panel reads none.
-  it("the club's default style and timing: read once for THIS org and handed over without its revision; none stored is two nulls; an org with no panel reads none", async () => {
-    club.orgStreamDefaultsOf.mockResolvedValue({ overlayTemplate: "bug", overlayDelayMs: 4500, revision: 3 });
-    const got = await load();
-    expect(club.orgStreamDefaultsOf).toHaveBeenCalledTimes(1);
-    expect(club.orgStreamDefaultsOf.mock.calls[0]).toEqual([AUTH.orgId]);
-    expect(got?.clubStyle).toEqual({ overlayTemplate: "bug", overlayDelayMs: 4500 });
-    club.orgStreamDefaultsOf.mockReset().mockResolvedValue({ overlayTemplate: null, overlayDelayMs: null, revision: null });
-    expect((await load())?.clubStyle).toEqual({ overlayTemplate: null, overlayDelayMs: null });
-    club.orgStreamDefaultsOf.mockClear();
+  it("sweep › every overlay sport yields its four states through the loader; a sport the overlay cannot draw yields the scheduled card in all four and is reported, not thrown", async () => {
+    let checked = 0;
+    for (const sportKey of OVERLAY_SPORT_KEYS) {
+      const states = (await load(undefined, { sportKey }))?.overlayStates;
+      expect(states?.live.status, sportKey).toBe("in_play");
+      expect(states?.warming.status, sportKey).toBe("scheduled");
+      expect(states?.ended.status, sportKey).toBe("decided");
+      expect(states?.abandoned.status, sportKey).toBe("abandoned");
+      checked++;
+    }
+    console.log(`sports checked: ${checked}`);
+    expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
+    expect(checked).toBeGreaterThan(0);
+    expect(sentry.captureError, "no real sport is reported").not.toHaveBeenCalled();
+    const unknown = (await load(undefined, { sportKey: "zz_not_an_overlay_sport" }))?.overlayStates;
+    expect(Object.values(unknown!).map((s) => s.status)).toEqual(["scheduled", "scheduled", "scheduled", "scheduled"]);
+    expect(sentry.captureError).toHaveBeenCalledTimes(1);
+  });
+
+  it("no panel (overlay switched off) reads no sponsors and draws no states: null and none, the card never mounts", async () => {
     vi.mocked(hasFeature).mockImplementation(async () => false);
-    const off = await load();
-    expect(club.orgStreamDefaultsOf, "no panel, no read").not.toHaveBeenCalled();
-    expect(off?.clubStyle).toEqual({ overlayTemplate: null, overlayDelayMs: null });
+    const got = await load();
+    expect(sponsors.cardsFor, "no panel, no read").not.toHaveBeenCalled();
+    expect(got?.overlayStates).toBeNull();
+    expect(got?.overlaySponsors).toEqual([]);
   });
 
   it("no panel (overlay switched off) reads no preferences — the switched-off org still costs one entitlement query", async () => {

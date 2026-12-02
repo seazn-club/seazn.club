@@ -15,13 +15,17 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { slateStateOf } from "@/components/overlay/overlay-slate";
-import { GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS } from "@/components/overlay/gallery-matrix";
+import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, type CardSample } from "@/components/overlay/gallery-matrix";
+import { declaresToss } from "@/lib/overlay-openers";
+import { galleryCardMoment } from "@/components/overlay/gallery-cards";
+import { designFor } from "@/components/overlay/designs";
+import { onAirKindOf } from "@/lib/overlay-incoming";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { CORE_EVENT_SCHEMAS, isKernelOwnedEventType, kernelOwnsEvent } from "@seazn/engine/core";
 import { defaultLineupPair } from "@seazn/engine/testkit";
 import { resolvePositions } from "@seazn/engine/sport";
 import { resolveLatestModule } from "@/server/engine-db/registry";
-import { GALLERY_SIDES, galleryResultVariants, gallerySnapshots, walkToDecision } from "../gallery-snapshots";
+import { GALLERY_SIDES, galleryCardSnapshots, galleryPreviewStates, galleryResultVariants, gallerySnapshots, walkToDecision, wholeOverSampleFor } from "../gallery-snapshots";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../dictionaries/en/public.json"), "utf8"));
@@ -296,6 +300,133 @@ describe("walkToDecision — a match-ending sanction is redrawn like the forfeit
   );
 });
 
+// Per-sport overlay T8: the gallery's card cells (over, batter and innings cards, the toss) are drawn from the states their
+// PRODUCERS read, folded from the same seeded walk. Each is raised by the stage's own producer (`galleryCardMoment` calls
+// `endOfOverMoment` / `batterCardMoment` / `inningsCardMoment` / `tossMoment`), so a snapshot that does not hold the state
+// its card needs fails here, not as a blank cell on a staff member's screen.
+describe("galleryCardSnapshots (T8) — every card sample's state, raised by the real producer", () => {
+  const NOW = 1_800_000_000_000;
+  const cards = galleryCardSnapshots(NOW);
+  const sideNames = [GALLERY_SIDES[0].name, GALLERY_SIDES[1].name] as const;
+
+  it("one snapshot per card sample, and the card's own producer raises exactly the on-air kind the sample names", () => {
+    let raised = 0;
+    for (const sample of GALLERY_CARD_SAMPLES) {
+      const snapshot = cards[sample.id];
+      expect(snapshot, `${sample.id}: no snapshot`).toBeDefined();
+      const moment = galleryCardMoment(sample, snapshot!, { msg, sideNames, overCard: designFor(sample.sportKey).overCard });
+      expect(moment, `${sample.id}: its producer raised nothing`).not.toBeNull();
+      expect(onAirKindOf(moment!), sample.id).toBe(sample.kind);
+      raised++;
+    }
+    console.log(`card samples raised: ${raised}`);
+    expect(raised, "anti-vacuity").toBe(GALLERY_CARD_SAMPLES.length);
+    expect(raised).toBeGreaterThan(0);
+    expect(Object.keys(cards).sort(), "no snapshot for a sample that is not declared").toEqual(GALLERY_CARD_SAMPLES.map((s) => s.id).sort());
+  });
+
+  it("each state is the state it names: live is the live sample, toss has a toss and no ball, innings-break is a closed innings and no crease", () => {
+    const live = gallerySnapshots(NOW, ["cricket"]).cricket!.live;
+    let checked = 0;
+    for (const sample of GALLERY_CARD_SAMPLES) {
+      const snapshot = cards[sample.id]!;
+      if (sample.state === "live") {
+        expect(snapshot, sample.id).toEqual(live);
+      } else if (sample.state === "toss") {
+        expect(snapshot.cricketToss, `${sample.id}: the toss is recorded`).toBeTruthy();
+        expect(snapshot.scoringStarted, `${sample.id}: no ball bowled yet`).toBe(false);
+        expect(snapshot.status, sample.id).toBe("in_play");
+      } else {
+        expect(snapshot.cricketInningsBreak, `${sample.id}: the interval between innings`).toBeTruthy();
+        expect(snapshot.cricketLive ?? null, `${sample.id}: nobody at the crease at the break`).toBeNull();
+        expect(snapshot.status, sample.id).toBe("in_play");
+      }
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(GALLERY_CARD_SAMPLES.length);
+    // The states are distinct: no two samples share a snapshot by accident (a toss that is the live frame proves nothing).
+    const states = new Set(GALLERY_CARD_SAMPLES.map((s) => s.state));
+    expect(states.size, "premise: the samples cover three different states").toBe(3);
+    const frames = [...states].map((st) => JSON.stringify(cards[GALLERY_CARD_SAMPLES.find((s) => s.state === st)!.id]));
+    expect(new Set(frames).size).toBe(3);
+  });
+
+  it("the live and ended samples of every sport carry no innings break — the break is its own state, never a leak into them", () => {
+    const all = gallerySnapshots(NOW);
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        expect(all[sport]![kind].cricketInningsBreak ?? null, `${sport}/${kind}`).toBeNull();
+        checked++;
+      }
+    }
+    expect(checked).toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+  });
+
+  it("the empty case: no samples, no snapshots; a sample for a sport the overlay does not render is refused by name", () => {
+    expect(galleryCardSnapshots(NOW, [])).toEqual({});
+    expect(() => galleryCardSnapshots(NOW, [{ id: "x", sportKey: "chess", kind: "toss", state: "toss" }])).toThrow(/chess is not an overlay sport/);
+  });
+
+  it("a walk that never reaches the state a sample names is refused by name, never drawn from the wrong frame", () => {
+    // Tennis has no toss and no innings break: no prefix of its walk shows either, so the scan runs out and must refuse. The
+    // premise is checked, not assumed — tennis IS an overlay sport (a different refusal would otherwise satisfy the throw).
+    expect(OVERLAY_SPORT_KEYS, "premise: tennis is an overlay sport").toContain("tennis");
+    expect(() => galleryCardSnapshots(NOW, [{ id: "t", sportKey: "tennis", kind: "toss", state: "toss" }])).toThrow(/never reaches the toss state for t/);
+    expect(() => galleryCardSnapshots(NOW, [{ id: "i", sportKey: "tennis", kind: "innings-card", state: "innings-break" }])).toThrow(
+      /never reaches the innings-break state for i/,
+    );
+    // The positive pair: the same two states ARE reached by the sport whose walk shows them (cricket, in the samples above).
+    const reached = galleryCardSnapshots(NOW, [
+      { id: "t", sportKey: "cricket", kind: "toss", state: "toss" },
+      { id: "i", sportKey: "cricket", kind: "innings-card", state: "innings-break" },
+    ]);
+    expect(Object.keys(reached).sort()).toEqual(["i", "t"]);
+  });
+
+  it("reverse guard: every card a sport's design DRAWS and the stage can raise for that sport has a sample — a design that draws a card never gets a silently missing cell", () => {
+    // Which (sport, card) pairs the stage can raise is read off the REAL path, not typed here: the sport's own seeded walk
+    // folded to the state the card is drawn from (`galleryCardSnapshots`, which refuses by name when the walk never gets
+    // there) and then the card's own producer over it. `declaresToss` alone cannot say it: tennis and carrom declare a toss
+    // event, but the overlay's bundle carries only cricket's, so no producer raises a toss for them (the refusal above).
+    expect(declaresToss("tennis") && declaresToss("carrom") && declaresToss("cricket"), "premise: the declaration alone over-promises").toBe(true);
+    const cardKinds: readonly string[] = GALLERY_CARD_KINDS;
+    let pairs = 0;
+    let raisable = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of designFor(sport).draws) {
+        if (kind === "moment" || kind === "sponsor") continue;
+        expect(cardKinds, `${sport}: its design draws "${kind}", a card the gallery has no kind for`).toContain(kind);
+        pairs++;
+        const state = GALLERY_CARD_SAMPLES.find((s) => s.kind === kind)?.state;
+        expect(state, `no sample names the state a "${kind}" card is drawn from`).toBeDefined();
+        const probe: CardSample = { id: `probe-${sport}-${kind}`, sportKey: sport, kind, state: state! };
+        let snapshot: OverlayLiveData;
+        try {
+          snapshot = galleryCardSnapshots(NOW, [probe])[probe.id]!;
+        } catch (e) {
+          if (/never reaches the/.test(String(e))) continue; // the walk never shows the state: the stage cannot raise this card here
+          throw e;
+        }
+        const moment = galleryCardMoment(probe, snapshot, { msg, sideNames, overCard: designFor(sport).overCard });
+        if (moment === null) continue;
+        raisable++;
+        expect(
+          GALLERY_CARD_SAMPLES.some((s) => s.sportKey === sport && s.kind === kind),
+          `${sport}: its design draws a ${kind} card and the stage raises one from its walk, but no gallery sample draws it`,
+        ).toBe(true);
+      }
+    }
+    console.log(`design card draws checked: ${pairs} (sport, card) pairs, ${raisable} raisable`);
+    expect(pairs, "anti-vacuity: the designs draw cards").toBeGreaterThan(0);
+    expect(raisable, "anti-vacuity: at least cricket's cards are raisable").toBeGreaterThan(0);
+  });
+
+  it("deterministic: the same instant draws the same states", () => {
+    expect(galleryCardSnapshots(NOW)).toEqual(cards);
+  });
+});
+
 // Task 38: the Streaming page's club preview draws only the sports a club has — `gallerySnapshots(now, sportKeys)` walks just those.
 describe("gallerySnapshots(now, sportKeys): the walk narrows to the named sports", () => {
   it("named sports only, each identical to its entry in the full walk; the default walks every overlay sport; a key the overlay does not render is refused by name", () => {
@@ -308,5 +439,73 @@ describe("gallerySnapshots(now, sportKeys): the walk narrows to the named sports
     expect(some.generic).toEqual(all.generic);
     expect(() => gallerySnapshots(NOW, ["chess"])).toThrow(/chess is not an overlay sport/);
     expect(Object.keys(gallerySnapshots(NOW, [])), "an empty list is an empty walk, not 'all'").toEqual([]);
+  });
+});
+
+// WBR I2 + m5: the Overlay preview card's states. The gallery's three plus ABANDONED (the Stream ended chip draws a state every
+// host can reach: on a phone or a browser source `final` is only ever reached once the match is DECIDED or ABANDONED, mock cms29c01
+// section 5), and cricket's Result sample closes its first innings on a WHOLE over so the N.0 path is on the card.
+describe("galleryPreviewStates — the card's four states, in every overlay sport", () => {
+  const NOW = 1_800_000_000_000;
+  const states = galleryPreviewStates(NOW);
+
+  it("every overlay sport carries warming, live, ended AND abandoned, each the state it names (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      const s = states[sport];
+      expect(Object.keys(s ?? {}).sort(), sport).toEqual(["abandoned", "ended", "live", "warming"]);
+      const abandoned = s!.abandoned;
+      const model = modelOf(sport, abandoned);
+      // The model's own reading (the card layer's authority): an ENDED fixture with NO verdict. It is not "decided" - a decided one
+      // draws the Result card with a ladder, which is the Result chip's picture.
+      expect(slateStateOf(model), `${sport}: abandoned is an ended slate`).toBe("ended");
+      expect(model.voided, `${sport}: abandoned is void`).toBe(true);
+      expect(model.decided, `${sport}: abandoned has no verdict`).toBe(false);
+      expect(abandoned.status, sport).toBe("abandoned");
+      checked++;
+    }
+    console.log(`preview states checked: ${checked}`);
+    expect(checked, "anti-vacuity: every overlay sport").toBe(OVERLAY_SPORT_KEYS.length);
+  });
+
+  it("warming and live are the gallery's own; ended is too, except cricket's (m5, below)", () => {
+    const gallery = gallerySnapshots(NOW);
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      expect(states[sport]!.warming, `${sport}: warming`).toEqual(gallery[sport]!.warming);
+      expect(states[sport]!.live, `${sport}: live`).toEqual(gallery[sport]!.live);
+      if (sport !== "cricket") expect(states[sport]!.ended, `${sport}: ended`).toEqual(gallery[sport]!.ended);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(OVERLAY_SPORT_KEYS.length);
+  });
+
+  it("a named sport walks alone, identical to its entry in the full walk; an unknown key is refused by name; an empty list is an empty walk", () => {
+    expect(galleryPreviewStates(NOW, ["football"]).football).toEqual(states.football);
+    expect(Object.keys(galleryPreviewStates(NOW, ["football"]))).toEqual(["football"]);
+    expect(() => galleryPreviewStates(NOW, ["chess"])).toThrow(/chess is not an overlay sport/);
+    expect(Object.keys(galleryPreviewStates(NOW, []))).toEqual([]);
+  });
+
+  it("m5: cricket's Result sample is decided by play and its first innings closes on a WHOLE over (the engine's own ball count), the chase on a part over", () => {
+    const ended = states.cricket!.ended;
+    expect(ended.status).toBe("decided");
+    expect((ended.outcome as { kind?: string }).kind, "decided by play, never an award").not.toBe("award");
+    expect(modelOf("cricket", ended).decided).toBe(true);
+    // The fold's own ball counts (`live.cricket.innings`), against the format's own balls per over - never read off the line's text.
+    const cricketModule = resolveLatestModule("cricket");
+    const cfg = cricketModule.configSchema.parse(cricketModule.variants["t20"] ?? {}) as { ballsPerOver?: number };
+    const perOver = cfg.ballsPerOver ?? 6;
+    const [first, chase] = ended.cricket!.innings;
+    expect(first!.legalBalls, "premise: the first innings was bowled").toBeGreaterThan(0);
+    expect(first!.legalBalls % perOver, "the first innings ended on an over boundary: its overs are N.0").toBe(0);
+    expect(chase!.legalBalls % perOver, "the chase ended part-way through an over: its overs are N.r").not.toBe(0);
+    // And the module's own line writes the whole over BARE, which is the surface the N.0 rule exists for.
+    expect(modelOf("cricket", ended).sides[0]!.sub, "the model's line is the bare form").toMatch(/^\(\d+\)$/);
+  });
+
+  it("m5 guard: a search allowed no seed is refused by name, never answered with the part-over sample", () => {
+    expect(() => wholeOverSampleFor("cricket", 0)).toThrow(/no seed in 1\.\.0 gives cricket a whole-over first innings and a part-over chase/);
+    expect(wholeOverSampleFor("cricket").played.length, "the default search finds one").toBeGreaterThan(0);
   });
 });

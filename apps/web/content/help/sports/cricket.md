@@ -48,6 +48,8 @@ To undo a ball, press **Take back** on the ribbon. See [fixing a mistake](/help/
 
 You can score a whole over in one entry. At the start of an over the pad offers **End of over 1** (the number follows the over). Press it and the pad asks **Runs this over**, with a **−** and **+** stepper and **Confirm**.
 
+An over entered in one go, whether a whole over or part of one, opens no over break, so no sponsor card shows at the end of that over. Score ball by ball if you want sponsor cards at the end of overs. The innings break shows a sponsor card either way.
+
 Each innings keeps the level it began with. The pad says so under the chips: "This innings: Ball-by-ball — Set when this innings began, by its first ball."
 
 ## More actions

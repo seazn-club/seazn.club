@@ -414,7 +414,14 @@ describe("Result (Option A): the ladder's headline, both totals, the highlights"
     expect(sc.innings, "premise: two innings").toHaveLength(2);
     expect(boxes.map((b) => textOf(oneByTestId(b, "cricket-scene-score")))).toEqual(totals);
     expect(boxes.map((b) => textOf(oneByTestId(b, "cricket-scene-code")))).toEqual(frame.model.sides.map((s) => s.short));
-    expect(boxes.map((b) => textOf(oneByTestId(b, "cricket-scene-overs")))).toEqual(frame.model.sides.map((s) => s.sub));
+    // The overs are the ENGINE's scorecard's for each side's innings, in the line's own "(overs)" form — never the model's `sub`,
+    // which is the code under test's input and writes a whole over BARE ("(4)"). A whole over reads N.0 on every overs surface
+    // (the strip pill, the innings card, the over card, mock v4/v5 and the marketing demo: T9, found by the seam walkthrough).
+    const oversOf = SIDES.map((side) => sc.innings.find((i) => i.side === side.id)!.total.overs);
+    expect(oversOf[0], "premise: the side that batted first closed its whole quota - a whole number of overs, which the engine writes N.0").toMatch(/^\d+\.0$/);
+    expect(frame.model.sides[0]!.sub, "premise: the model's own line writes that whole over bare, so the right answer differs from it").not.toBe(`(${oversOf[0]})`);
+    expect(oversOf[1], "premise: the chase is a PART over, which the engine and the line write alike (the positive pair)").toMatch(/^\d+\.[1-9]$/);
+    expect(boxes.map((b) => textOf(oneByTestId(b, "cricket-scene-overs")))).toEqual(oversOf.map((o) => `(${o})`));
     const outcome = l.state().outcome as { kind: string; winner?: string } | null;
     expect(outcome?.winner, "premise: the engine names the chasing side the winner").toBe(SIDES[1].id);
     expect(boxes.map((b) => attrOf(b, "data-led"))).toEqual(["false", "true"]);
@@ -526,10 +533,13 @@ describe("Stream ended (Option A): the score as it stands, never a winner (compo
     expect(textOf(oneByTestId(plate, "cricket-scene-kicker"))).toBe(EN["overlay.scene.ended.title"]);
     expect(byTestId(plate, "cricket-scene-score-box").map((b) => attrOf(b, "data-led"))).toEqual(["false", "false"]);
     expect(textOf(oneByTestId(plate, "cricket-scene-line"))).toBe(EN["overlay.scene.matchNotFinished"]);
-    // The whole card's words: the title, each side's code and score, the line — no result sentence, no goodbye.
+    // The whole card's words: the title, each side's code and score, the line — no result sentence, no goodbye. The overs are
+    // the engine's scorecard's (N.0 for a whole over), as the Result card's boxes draw them.
+    const scorecard = inPlay().scorecard();
+    const overs = SIDES.map((side) => `(${scorecard.innings.find((i) => i.side === side.id)!.total.overs})`);
     const words = [
       EN["overlay.scene.ended.title"],
-      ...frame.model.sides.flatMap((s) => [s.short, dashed(s.big), s.sub]),
+      ...frame.model.sides.flatMap((s, i) => [s.short, dashed(s.big), overs[i]]),
       EN["overlay.scene.matchNotFinished"],
     ].join(" ");
     expect(textOf(plate)).toBe(words);

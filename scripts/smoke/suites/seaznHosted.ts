@@ -23,10 +23,6 @@ import { BASE, type Session, cookieHeader, newSession, check, signIn, smokeDb, t
  *    off, and a Go live on the Seazn destination is then 422 seazn_unavailable with no session row; PUT on answers on, and the
  *    same Go live is past the switch: told LIVE is on, a LATER door answers it (never seazn_unavailable — no phone is paired here,
  *    so nothing is admitted or written); told LIVE is off, it is still 422 seazn_unavailable (the flag is the master). Both modes.
- * 3c. THE CLUB DEFAULTS (Phase 4, Task 38, V558) — GET /orgs/{id}/stream-defaults reads nothing set; PUT writes field by field (a
- *    body naming only the timing leaves the style) at a rising revision; an empty body, an unknown template (the retired "bar"
- *    included, per-sport overlay T1) and a delay outside 0–30 s are each 400 and write nothing. Both modes. Left at
- *    { bug, 4500 }: step 10's Seazn session copies exactly that.
  * 4. NO-STORE — the public video route answers `private, no-store` with `{ live: null, replay: [], session: null }` (Task 33g: no
  *    Seazn session to follow), for this match (no video) and for an id that names no match.
  * 4b. THE INPUT WORD (R64, owner 2026-11-30) — while this match's Seazn session is live, the anonymous read's `session.input` is the
@@ -65,7 +61,7 @@ import { BASE, type Session, cookieHeader, newSession, check, signIn, smokeDb, t
  *    branch reads it), a phone claims this match's stream code and the organiser's Go live on the Seazn destination is 201:
  *    passthrough (Stage A Task 6, owner decision 22: the camera input becomes the output viewers play), ONE input made (one
  *    `create_live_input` effect in the session's ledger, the camera's) and NO Machine asked for (no `create_machine`), the
- *    camera input signed and no programme input, no output, the club's style copied and no overlay delay (passthrough keeps
+ *    camera input signed and no programme input, no output and no overlay delay (passthrough keeps
  *    0); then its Stop completes it. The low latency the camera input is created with lives in the fake relay's memory, not
  *    in a row, so vitest pins it (ingest-cf.test.ts), not this step. Two steps. Not run anywhere else — LIVE off, or no image on the server, cannot admit a Seazn
  *    start — and EXPECTED_STEPS says so. CI runs it in ci.yml's smoke job (T33g): a fourth server with LIVE on, an image
@@ -125,9 +121,10 @@ export async function seaznHostedSuite(): Promise<void> {
   // LIVE on drops the two refusal steps (3) — the refusal exists only while LIVE is off. Phase 2 (5–7) adds five in both modes:
   // the read path reads no flag. Phase 3 (8–9) adds four in every mode: the two staff-table reads, the sweep's answer and its
   // counters by COST's mode. Phase 4 (3b, the org switch) adds four in both modes, Task 39's step 5 two more in both modes (NOT READY,
-  // and the pass seeing it ready), Task 38's step 3c (the club defaults) three more in both modes, and step 10 two where a start can be admitted.
+  // and the pass seeing it ready), and step 10 two where a start can be admitted. (Task 38's step 3c, the club defaults, went with the
+  // route in per-sport overlay T7b: the Score timing is no longer stored, R27.)
   // R64's step 4b adds one in both modes.
-  const EXPECTED_STEPS = (live ? 6 : 8) + 4 + 5 + 4 + 2 + 3 + 1 + (startsOnFakes ? 2 : 0);
+  const EXPECTED_STEPS = (live ? 6 : 8) + 4 + 5 + 4 + 2 + 1 + (startsOnFakes ? 2 : 0);
   let steps = 0;
   const step = (label: string, cond: boolean) => {
     check(`seazn-hosted smoke: ${label}`, cond);
@@ -251,44 +248,6 @@ export async function seaznHostedSuite(): Promise<void> {
         ? `SWITCH on, LIVE on: the same Go live is past the switch — a later door answers, never seazn_unavailable (got ${reopened.status} ${reopened.code})`
         : `SWITCH on, LIVE off: the same Go live is still 422 seazn_unavailable — the flag is the master (got ${reopened.status} ${reopened.code}, ${reopened.rows} rows)`,
       live ? reopened.code !== "seazn_unavailable" : reopened.status === 422 && reopened.code === "seazn_unavailable" && reopened.rows === 0,
-    );
-
-    // 3c. THE CLUB DEFAULTS (Task 38, V558): the org's Score style and timing, set once on the Streaming page. Both modes: the route reads
-    //     no flag. Read, written field by field, refused when malformed; what stays is what step 10's session copies at its start.
-    const defaultsPath = `/api/v1/orgs/${orgId}/stream-defaults`;
-    type Defaults = { overlayTemplate?: unknown; overlayDelayMs?: unknown; revision?: unknown };
-    const none = await v1(owner, defaultsPath);
-    step(
-      `CLUB DEFAULTS: GET stream-defaults reads nothing set — { overlayTemplate: null, overlayDelayMs: null, revision: null } (got ${none.status} ${JSON.stringify(v1data(none))})`,
-      none.status === 200 && JSON.stringify(v1data<Defaults>(none)) === JSON.stringify({ overlayTemplate: null, overlayDelayMs: null, revision: null }),
-    );
-    const both = await v1(owner, defaultsPath, "PUT", { overlayTemplate: "bug", overlayDelayMs: 4500 });
-    const timingCleared = await v1(owner, defaultsPath, "PUT", { overlayDelayMs: null });
-    const timingBack = await v1(owner, defaultsPath, "PUT", { overlayDelayMs: 4500 });
-    const readBack = await v1(owner, defaultsPath);
-    const d = (r: { status: number; json: { data?: unknown } }) => v1data<Defaults>(r as never);
-    step(
-      `CLUB DEFAULTS: PUT both → 200 at revision 1; PUT only the timing null clears THAT field and leaves the style (revision 2); PUT the timing again, and GET reads { bug, 4500 } at revision 3 (got ${[both, timingCleared, timingBack, readBack].map((r) => JSON.stringify(d(r))).join(" | ")})`,
-      [both, timingCleared, timingBack, readBack].every((r) => r.status === 200) &&
-        d(both)?.overlayTemplate === "bug" && d(both)?.overlayDelayMs === 4500 && d(both)?.revision === 1 &&
-        d(timingCleared)?.overlayTemplate === "bug" && d(timingCleared)?.overlayDelayMs === null && d(timingCleared)?.revision === 2 &&
-        d(readBack)?.overlayTemplate === "bug" && d(readBack)?.overlayDelayMs === 4500 && d(readBack)?.revision === 3,
-    );
-    const refusals = [
-      ["an empty body", {}],
-      ["an unknown template", { overlayTemplate: "no-such-template" }],
-      ["a delay past 30 s", { overlayDelayMs: 30001 }],
-      ["a negative delay", { overlayDelayMs: -1 }],
-    ] as const;
-    const refused3c: string[] = [];
-    for (const [what, body] of refusals) {
-      const r = await v1(owner, defaultsPath, "PUT", body);
-      if (r.status !== 400) refused3c.push(`${what}: ${r.status}`);
-    }
-    const afterRefusals = await v1(owner, defaultsPath);
-    step(
-      `CLUB DEFAULTS: an empty body, an unknown template and a delay past 30 s or below 0 are each 400, and write nothing — the row still reads { bug, 4500 } at revision 3 (bad: ${refused3c.join(", ") || "none"}; got ${JSON.stringify(d(afterRefusals))})`,
-      refused3c.length === 0 && d(afterRefusals)?.overlayTemplate === "bug" && d(afterRefusals)?.overlayDelayMs === 4500 && d(afterRefusals)?.revision === 3,
     );
 
     // 4. NO-STORE: the public video route, anonymous (no cookie), for this match and for an id that names none.
@@ -524,17 +483,17 @@ export async function seaznHostedSuite(): Promise<void> {
       const rows = sid ? await db<{ role: string; made: boolean; signed: boolean }[]>`
         select role, ingest_input_id is not null as made, access is not null as signed
           from fixture_stream_inputs where session_id = ${sid} order by role` : [];
-      const [srow] = sid ? await db<{ mode: string; destination_kind: string | null; output_uid: string | null; theme_id: string | null; overlay_delay_ms: number | null }[]>`
-        select mode, destination_kind, output_uid, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}` : [];
+      const [srow] = sid ? await db<{ mode: string; destination_kind: string | null; output_uid: string | null; overlay_delay_ms: number | null }[]>`
+        select mode, destination_kind, output_uid, overlay_delay_ms from fixture_stream_sessions where id = ${sid}` : [];
       step(
-        `SEAZN START ON THE FAKES: a paired phone, then Go live on Seazn → 201, passthrough, ONE input made (1 create_live_input) and NO Machine asked for (0 create_machine), the camera signed and no programme input, no output, the club's style and no delay (got claim ${claim.status} ${String(claim.state)}, start ${started.status} ${String(started.json.error?.code ?? "")}, ${made("create_live_input")} inputs, ${made("create_machine")} Machine, rows ${rows.map((r) => `${r.role}${r.made ? "" : "-unmade"}${r.signed ? "+signed" : ""}`).join(",")}, ${String(srow?.mode)}/${String(srow?.destination_kind)}, output ${srow?.output_uid == null ? "none" : "set"})`,
+        `SEAZN START ON THE FAKES: a paired phone, then Go live on Seazn → 201, passthrough, ONE input made (1 create_live_input) and NO Machine asked for (0 create_machine), the camera signed and no programme input, no output and no delay (got claim ${claim.status} ${String(claim.state)}, start ${started.status} ${String(started.json.error?.code ?? "")}, ${made("create_live_input")} inputs, ${made("create_machine")} Machine, rows ${rows.map((r) => `${r.role}${r.made ? "" : "-unmade"}${r.signed ? "+signed" : ""}`).join(",")}, ${String(srow?.mode)}/${String(srow?.destination_kind)}, output ${srow?.output_uid == null ? "none" : "set"})`,
         claim.status === 200 && claim.state === "waiting" && started.status === 201 && sid !== null &&
           made("create_live_input") === 1 && made("create_machine") === 0 &&
           rows.length === 1 && rows[0]?.role === "camera" && rows[0].made && rows[0].signed &&
           srow?.mode === "passthrough" && srow.destination_kind === "seazn" && srow.output_uid == null &&
-          // Task 38: the club's style (step 3c: bug) is what this session copied at its start — the body named none. Its delay is
-          // the club's for a composed session only: passthrough has no compositor to delay and keeps 0 (start.ts, R2004 decision 4).
-          srow.theme_id === "bug" && srow.overlay_delay_ms === 0,
+          // Its delay is the server's fixed one for a composed session only: passthrough has no compositor to delay and keeps 0
+          // (start.ts, R27).
+          srow.overlay_delay_ms === 0,
       );
       // Its Stop, and the next reads of the fake Machine complete it, so nothing of this suite is left running.
       const stopped = sid ? await v1(owner, `/api/v1/fixtures/${fx.fixtureId}/stream-sessions/${sid}/stop`, "POST") : null;

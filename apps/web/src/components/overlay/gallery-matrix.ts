@@ -9,17 +9,52 @@
 // expects that design's cells. Type-only, so this file stays free of React.
 import type { RecentEvent } from "@/lib/overlay-recent-types";
 import { SPONSOR_STYLE_BY_TIER, planSponsors, type SponsorCard, type SponsorPlan, type SponsorStyle } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLES } from "@/lib/sponsor-styles";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 import { OVERLAY_SPORT_KEYS } from "./overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef, type SceneId } from "./overlay-scenes";
-import type { SportDesign } from "./designs/types";
+import type { OnAirItem, SportDesign } from "./designs/types";
 
-/** What a cell needs of a sport's design: its id and the sponsor slots it declares. The id is any string here, so the
- *  extensibility test's probe design (a sport's NEXT design) runs through the same cell source. */
-export type GalleryDesign = { id: string; sponsorSlots: SportDesign["sponsorSlots"] };
+/** What a cell needs of a sport's design: its id and the kinds it draws. The id is any string here, so the
+ *  extensibility test's probe design (a sport's NEXT design) runs through the same cell source. The sponsor looks are
+ *  NOT part of it (per-sport overlay T8): every design declares a slot per look (`SportDesign.sponsorSlots` is a
+ *  `Record<SponsorStyle, …>`), and a tier airs in any of them, so the cells follow `SPONSOR_STYLES`, the one list. */
+export type GalleryDesign = { id: string; draws: SportDesign["draws"] };
+
+/** Per-sport overlay T8: the break and opener cards a design can draw — the `OnAirItem` kinds that are neither a slab nor a
+ *  sponsor. A card cell draws one of them through the REAL producer (`endOfOverMoment`, `batterCardMoment`,
+ *  `inningsCardMoment`, `tossMoment`), over the snapshot state that producer reads. */
+export const GALLERY_CARD_KINDS = ["over-card", "batter-card", "innings-card", "toss"] as const satisfies readonly OnAirItem["kind"][];
+export type GalleryCardKind = (typeof GALLERY_CARD_KINDS)[number];
+
+/** The match state a card's producer reads: `live` is the sport's live sample; `toss` is the match with its toss recorded
+ *  and no ball bowled; `innings-break` is the interval between innings (`gallery-snapshots.ts` `galleryCardSnapshots`). */
+export type GalleryCardState = "live" | "toss" | "innings-break";
+
+export interface CardSample {
+  id: string;
+  sportKey: string;
+  kind: GalleryCardKind;
+  state: GalleryCardState;
+}
+
+/** Cricket's four cards, one sample each. A cell exists only where the sport's design DRAWS the kind (`SportDesign.draws`),
+ *  so a sport's next design that leaves one out gets no cell for it, never a blank one. */
+export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
+  { id: "cricket-over-card", sportKey: "cricket", kind: "over-card", state: "live" },
+  { id: "cricket-batter-card", sportKey: "cricket", kind: "batter-card", state: "live" },
+  { id: "cricket-innings-card", sportKey: "cricket", kind: "innings-card", state: "innings-break" },
+  { id: "cricket-toss", sportKey: "cricket", kind: "toss", state: "toss" },
+];
 
 export type GallerySnapshotKind = "warming" | "live" | "ended";
 export const GALLERY_SNAPSHOT_KINDS: readonly GallerySnapshotKind[] = ["warming", "live", "ended"];
+
+/** The states the Overlay preview card draws (WBR I2): the gallery's three plus an ABANDONED fixture. The gallery's own cells stay
+ *  on `GallerySnapshotKind` — a phone or a browser source reaches `final` only for a match that is decided or abandoned, so the
+ *  card's Stream ended chip needs the second of those, and no gallery cell does. */
+export type PreviewStateKind = GallerySnapshotKind | "abandoned";
+export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAPSHOT_KINDS, "abandoned"];
 
 export interface MomentSample {
   id: string;
@@ -193,6 +228,10 @@ export interface GalleryCell {
   sponsorCard: string | null;
   /** R4 S7: the scene carousel's cell (a carousel scene, its cards and no airing). */
   carousel: boolean;
+  /** T8: a break or opener card pinned over the live scene (`GALLERY_CARD_SAMPLES` by id); null otherwise. */
+  cardSampleId: string | null;
+  /** T8: the title sponsor's "presented by" lockup on its own (scene "live", snapshot "live", a plan with no airing). */
+  lockup: boolean;
 }
 
 /** Fix round 2: the gallery card whose name is too long for any slot — the ellipsis's and the clamp's witness. */
@@ -240,17 +279,23 @@ export const GALLERY_SPONSOR_FACE_SPORTS = GALLERY_RESULT_VARIANT_SPORTS;
  *  (default: the title, the first gallery card), the only card ticked, in the slot's look. Since per-sport overlay T4 the
  *  look is the card's TIER (`SPONSOR_STYLE_BY_TIER`), so the cell's card carries the first tier that airs in `style` —
  *  its face (name, logo, link) is the gallery card's own — and the airing is exactly what a broadcast would draw there.
- *  `null` style: the carousel's plan — every card, no airing. Refuses by name when the planner plans otherwise. */
-export function gallerySponsorPlan(style: SponsorStyle | null, cardId: string = GALLERY_SPONSOR_CARDS[0]!.id): SponsorPlan {
+ *  `null` style: the carousel's plan — every card, no airing. Refuses by name when the planner plans otherwise.
+ *  `cards` (per-sport overlay T7, m6-6): the cards the plan is made of and `cardId` is found among — the gallery's own by
+ *  default, or the Overlay preview card's (a club's SAMPLE sponsors, an org's real ones). */
+export function gallerySponsorPlan(
+  style: SponsorStyle | null,
+  cardId: string = GALLERY_SPONSOR_CARDS[0]!.id,
+  cards: readonly SponsorCard[] = GALLERY_SPONSOR_CARDS,
+): SponsorPlan {
   const tier = style === null ? undefined : SPONSOR_TIERS.find((t) => SPONSOR_STYLE_BY_TIER[t] === style);
   if (style !== null && tier === undefined) throw new Error(`overlay gallery: no tier airs in ${style}`);
-  const face = GALLERY_SPONSOR_CARDS.find((c) => c.id === cardId);
+  const face = cards.find((c) => c.id === cardId);
   if (face === undefined) throw new Error(`overlay gallery: no gallery card ${cardId}`);
   const plan = planSponsors({
     breaks: tier === undefined ? [] : [{ seq: 41, at: AT, kind: "over_end", size: "minor" }],
     windowSeqs: tier === undefined ? [] : [41],
     settings: { enabled: true, frequency: "busy" },
-    cards: tier === undefined ? GALLERY_SPONSOR_CARDS : [{ ...face, tier }],
+    cards: tier === undefined ? cards : [{ ...face, tier }],
     assignedCards: [],
     assigned: [],
     operatorLog: [],
@@ -274,9 +319,12 @@ export function gallerySponsorPlan(style: SponsorStyle | null, cardId: string = 
  * Moment cells: the sample's sport × sample × every scene whose `momentsFire` is true (snapshot "live"; decision 8).
  * A scene with `momentsFire: false` gets none.
  * Variant cells: the variant's sport × variant (scene "live", snapshot "ended").
- * Sponsor cells (R4 S7, spec 2026-10-27 §3.5): sport × each slot the sport's design DECLARES (scene "live", snapshot
- * "live"), pinning the title card's full face; for `faceSports`, one more cell per slot per other gallery card: the
- * gold's plain face (no logo, no link; fix round 1, m3) and the witness's cut name (fix round 2).
+ * Sponsor cells (R4 S7, spec 2026-10-27 §3.5; T8): sport × EVERY sponsor look (`SPONSOR_STYLES`, the one list — banner,
+ * lower third and the partner's chip; every design declares a slot per look) (scene "live", snapshot "live"), pinning the
+ * title card's full face; for `faceSports`, one more cell per look per other gallery card: the gold's plain face (no
+ * logo, no link; fix round 1, m3) and the witness's cut name (fix round 2).
+ * Lockup cells (T8): sport × the title sponsor's lockup alone (scene "live", snapshot "live").
+ * Card cells (T8): a card sample's sport × sample, for the cards that sport's design DRAWS (`draws`), scene "live".
  * Carousel cells (R4 S7): a carousel sport × each scene in `scenes` that carries the carousel
  * (`SPONSOR_CAROUSEL_SCENES`); Starting soon reads the warming snapshot, any other the live one.
  */
@@ -288,6 +336,7 @@ export function galleryMatrix(
   variants: readonly ResultVariant[],
   carouselSports: readonly string[],
   faceSports: readonly string[] = [],
+  cardSamples: readonly CardSample[] = [],
 ): GalleryCell[] {
   const cells: GalleryCell[] = [];
   // `scene.id` is a SceneId for every shipped scene; a test may pass its own scene list to prove the momentsFire rule,
@@ -309,10 +358,43 @@ export function galleryMatrix(
             sponsorSlot: null,
             sponsorCard: null,
             carousel: false,
+            cardSampleId: null,
+            lockup: false,
           });
         }
       }
-      for (const slot of Object.keys(def.sponsorSlots) as SponsorStyle[]) {
+      cells.push({
+        key: `${def.id}|${sportKey}|live|lockup`,
+        designId: def.id,
+        sportKey,
+        scene: "live",
+        snapshot: "live",
+        momentSampleId: null,
+        resultStatus: null,
+        sponsorSlot: null,
+        sponsorCard: null,
+        carousel: false,
+        cardSampleId: null,
+        lockup: true,
+      });
+      for (const sample of cardSamples) {
+        if (sample.sportKey !== sportKey || !def.draws.includes(sample.kind)) continue;
+        cells.push({
+          key: `${def.id}|${sportKey}|live|card|${sample.kind}`,
+          designId: def.id,
+          sportKey,
+          scene: "live",
+          snapshot: "live",
+          momentSampleId: null,
+          resultStatus: null,
+          sponsorSlot: null,
+          sponsorCard: null,
+          carousel: false,
+          cardSampleId: sample.id,
+          lockup: false,
+        });
+      }
+      for (const slot of SPONSOR_STYLES) {
         const faces = (faceSports as readonly string[]).includes(sportKey) ? GALLERY_SPONSOR_CARDS : [GALLERY_SPONSOR_CARDS[0]!];
         for (const [i, face] of faces.entries()) {
           cells.push({
@@ -326,6 +408,8 @@ export function galleryMatrix(
             sponsorSlot: slot,
             sponsorCard: face.id,
             carousel: false,
+            cardSampleId: null,
+            lockup: false,
           });
         }
       }
@@ -347,6 +431,8 @@ export function galleryMatrix(
           sponsorSlot: null,
           sponsorCard: null,
           carousel: false,
+          cardSampleId: null,
+          lockup: false,
         });
       }
     }
@@ -365,6 +451,8 @@ export function galleryMatrix(
         sponsorSlot: null,
         sponsorCard: null,
         carousel: false,
+        cardSampleId: null,
+        lockup: false,
       });
     }
   }
@@ -384,6 +472,8 @@ export function galleryMatrix(
           sponsorSlot: null,
           sponsorCard: null,
           carousel: true,
+          cardSampleId: null,
+          lockup: false,
         });
       }
     }
@@ -402,5 +492,6 @@ export function galleryCells(designOf: (sportKey: string) => GalleryDesign, vari
     variants,
     GALLERY_CAROUSEL_SPORTS,
     GALLERY_SPONSOR_FACE_SPORTS,
+    GALLERY_CARD_SAMPLES,
   );
 }

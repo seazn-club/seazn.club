@@ -200,6 +200,7 @@ export default async function FixturePage({
       auth,
       competitionId: competition.id,
       sportKey: division.sport_key,
+      orgSlug,
       fixtureIds: [id],
       locale,
       offered: canEdit && !frozen,

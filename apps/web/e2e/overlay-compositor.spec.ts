@@ -39,7 +39,6 @@ import {
 } from "./overlay-kit";
 import { disposeFakePhones, pairPhoneOnFixture } from "./helpers/fake-capture-phone";
 import { FAKE_CONNECT_MS, POLL_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "./helpers/stream-slot-pool";
-import { STREAM_POLL_MS } from "../src/lib/stream-session-view";
 import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
 import { ALIVE_EVERY_MS, STALE_AFTER_MS } from "../src/components/overlay/live/overlay-health";
 import { E2E_BRIDGE_PATH } from "../src/components/overlay/live/e2e-bridge-transport";
@@ -54,7 +53,7 @@ import {
 } from "../src/lib/overlay-compositor";
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../src/components/overlay/moment-timing";
 import { CAROUSEL_STYLE } from "../src/components/overlay/sponsor-card";
-import { resolveTemplate, templatesForSport } from "../src/components/overlay/template-registry";
+import { RELAY_OVERLAY_DELAY_DEFAULT_MS } from "../src/server/relay/config";
 import { designFor } from "../src/components/overlay/designs";
 import { CRICKET_DESIGN } from "../src/components/overlay/designs/cricket/cricket-design";
 import { END_OF_OVER_HOLD_MS } from "../src/lib/overlay-end-of-over";
@@ -203,7 +202,7 @@ async function fixturePathOf(rig: OverlayRig): Promise<string> {
 /** A composed session on the rig's fixture, through the organiser's own API (W5: a paired phone first), and the facts
  *  the compositor reads with its job token. `delayMs` writes the session's stored overlay delay BEFORE the facts are
  *  read, so the URL that carries it is still the producer's. */
-async function composedSession(page: Page, rig: OverlayRig, opts: { themeId?: string; delayMs?: number } = {}): Promise<Composed> {
+async function composedSession(page: Page, rig: OverlayRig, opts: { delayMs?: number } = {}): Promise<Composed> {
   await grantRigPackCredits(rig.orgId, 5);
   const target = await apiJson<{ id: string }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-targets`, "POST", {
     kind: "youtube",
@@ -220,7 +219,6 @@ async function composedSession(page: Page, rig: OverlayRig, opts: { themeId?: st
   const made = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", {
     mode: "composed",
     targetId: target.data.id,
-    ...(opts.themeId ? { themeId: opts.themeId } : {}),
   });
   if (made.status >= 300 || !made.data?.sessionId) throw new Error(`composed create -> ${made.status} ${JSON.stringify(made.error)}`);
   const sid = made.data.sessionId;
@@ -1107,41 +1105,32 @@ async function openReady(page: Page, path: string): Promise<void> {
 }
 
 const sessionModeOf = async (sid: string) =>
-  (await withDb((sql) => sql<{ mode: string; start_cause: string; theme_id: string | null; overlay_delay_ms: number }[]>`
-    select mode, start_cause, theme_id, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`))[0];
+  (await withDb((sql) => sql<{ mode: string; start_cause: string; overlay_delay_ms: number }[]>`
+    select mode, start_cause, overlay_delay_ms from fixture_stream_sessions where id = ${sid}`))[0];
 
-/** What Stage A took off the Phone tab (049acb5974): the score card and its Score style row, picker and timing, and the Camera only link
- *  with its card and its failure line. Each is asserted absent by test id; Go live is asserted present first. */
-const REMOVED_CHOICE = [
-  "stream-score", "stream-club", "stream-club-change", "stream-template-picker", "stream-timing", "stream-mode-toggle", "stream-camera-only",
-  "stream-score-unavailable", "stream-mode-error", "stream-auto-mode",
-] as const;
-/** The rig's sport, read where the panel reads it: the templates below come from the registry for it, never typed. */
-const sportOf = async (fixtureId: string): Promise<string> =>
-  (await withDb((sql) => sql<{ sport_key: string }[]>`
-    select d.sport_key from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}`))[0]!.sport_key;
-/** The match's stored score preferences, read where the start paths read them (the settings route answers PUT only). */
+/** What Stage A took off the Phone tab (049acb5974) and `SCORE_CHOICE_OFFERED = false` still holds off it: the Camera only link with its
+ *  card and its failure line, the score card's unavailable note, and the automatic start's mode link. Each is asserted absent by test id;
+ *  Go live is asserted present first. (The score card's own Score style row, picker and timing went with per-sport overlay T7: no
+ *  control is left to look for, so no id is listed for them.) */
+const REMOVED_CHOICE = ["stream-score-unavailable", "stream-mode-toggle", "stream-camera-only", "stream-mode-error", "stream-auto-mode"] as const;
+/** The match's stored score preference, read where the start paths read it (the settings route answers PUT only). */
 const storedPrefs = async (fixtureId: string) =>
-  (await withDb((sql) => sql<{ stream_mode: string | null; overlay_template: string | null; overlay_delay_ms: number | null }[]>`
-    select stream_mode, overlay_template, overlay_delay_ms from fixture_stream_settings where fixture_id = ${fixtureId}`))[0];
+  (await withDb((sql) => sql<{ stream_mode: string | null }[]>`
+    select stream_mode from fixture_stream_settings where fixture_id = ${fixtureId}`))[0];
 
 // Stage A (web PR #1328, its commit 049acb5974 "the phone draws the score; setup says so"; owner decision 21, 2026-11-29: the phone
 // overlay is the default and the only choice offered) took the organiser's score choice off the Phone tab behind
-// `SCORE_CHOICE_OFFERED = false`: no score card, no Score style row or picker, no Score timing, no Camera only link; one note says the
-// phone draws the score, and Go live names `passthrough` whatever is stored. Before it, this case walked that choice (Option C). What
-// it still holds: the stored choice persists through the settings PUT (the route is kept), a Go live copies the stored style and keeps
-// no delay (R2004 decisions 4 and 7), and the composed path, which Stage A keeps compiled and reachable through the API's own
-// `mode: "composed"`, still streams the style and timing it is given and shows them read-only while live.
-test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live that streams the camera, whatever is stored; a stored style persists and the camera's session copies it; a composed start streams its style and timing; live, both read-only", async ({ page }) => {
+// `SCORE_CHOICE_OFFERED = false`: no score card, no Camera only link; one note says the phone draws the score, and Go live names
+// `passthrough` whatever is stored. Per-sport overlay T7 (R26, R27) then retired the style picker and Score timing's controls for good:
+// a sport has one design, so there is no style to store, and the OBS tab draws the Overlay preview card instead of a picker. What this
+// case still holds: the stored mode persists through the settings PUT (the route is kept), a Go live keeps no delay (R2004 decisions 4
+// and 7), the composed path, which Stage A keeps compiled and reachable through the API's own `mode: "composed"`, still streams at the
+// sport's default delay (nothing stores an override any more), and the panel shows the running session's delivery read-only while live.
+test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live that streams the camera, whatever is stored; the camera's session keeps no delay; a composed start streams the default delay; live, read-only; the OBS tab draws the Overlay preview card", async ({ page }) => {
   test.setTimeout(SEED_MS + POOL_HOLD.holdMs + 60_000);
   const { rig, path, targetId } = await streamRig(page);
   await pairPhoneOnFixture(page, path);
   await page.setViewportSize({ width: 1280, height: 900 });
-  // The thumbnails' data is one read of the overlay route (`?preview=1`); counted from before the panel exists.
-  const previewReads: string[] = [];
-  page.on("request", (r) => {
-    if (new URL(r.url()).pathname === `/api/v1/public/fixtures/${rig.fixtureId}/overlay`) previewReads.push(r.url());
-  });
   await openReady(page, path);
 
   // 1. Nothing stored: ONE Go live that streams the camera; none of the removed choice.
@@ -1160,30 +1149,18 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
     expect(absent, "anti-vacuity: every removed control was looked for").toBe(REMOVED_CHOICE.length);
   };
   await expectNoChoice("nothing stored");
-  expect(previewReads, "no picker on the Phone tab: the preview's overlay read was never made").toEqual([]);
 
-  // 2. A stored choice — the score, the sport's one style, and 2.5 s — through the settings PUT, which Stage A keeps. It persists (read
-  //    back from the row the start paths read), and after a reload the tab still offers nothing and streams the camera.
-  // Per-sport overlay T1 leaves ONE storable style, the bug (every sport's default too). Storing it over none (null) is a real change:
-  // the stored row and each session's own copy (`theme_id`, null when nothing was chosen) tell it apart from the fallback.
-  const sport = await sportOf(rig.fixtureId);
-  const offered = templatesForSport(sport);
-  expect(offered.map((t) => t.id), `T1: ${sport} offers one style, the bug`).toEqual(["bug"]);
-  const style = offered[0]!.id;
-  await putSettings(page, rig.fixtureId, { streamMode: "composed", overlayTemplate: style, overlayDelayMs: 2500 });
-  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
-  // Reset (the PUT's null clears the field back to the default; R2006's timing Reset), then 2.5 s again, as the panel's Reset did.
-  await putSettings(page, rig.fixtureId, { overlayDelayMs: null });
-  expect(await storedPrefs(rig.fixtureId), "Reset: the timing cleared, the rest kept").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: null });
-  await putSettings(page, rig.fixtureId, { overlayDelayMs: 2500 });
-  expect(await storedPrefs(rig.fixtureId), "2.5 s again").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
+  // 2. A stored choice — the score — through the settings PUT, which Stage A keeps. It persists (read back from the row the start
+  //    paths read), and after a reload the tab still offers nothing and streams the camera.
+  await putSettings(page, rig.fixtureId, { streamMode: "composed" });
+  expect(await storedPrefs(rig.fixtureId), "the stored preference").toEqual({ stream_mode: "composed" });
   await openReady(page, path);
   await expect(goLive, "after a reload: the tab rendered").toBeVisible();
   await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
   await expectNoChoice("the score stored");
 
-  // 3. Go live streams the camera: the POST names passthrough and nothing else; the session copies the stored style and keeps no delay
-  //    (R2004 decision 4: only a composed session has a compositor to delay).
+  // 3. Go live streams the camera: the POST names passthrough and nothing else; the session keeps no delay (R2004 decision 4: only a
+  //    composed session has a compositor to delay).
   const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`);
   const created = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`);
   await goLive.click();
@@ -1194,19 +1171,20 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   if (answer.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: answer.data.sessionId });
   expect(createdRes.status(), `Go live is accepted: ${JSON.stringify(answer)}`).toBeLessThan(300);
   const camSid = answer.data!.sessionId!;
-  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", theme_id: style, overlay_delay_ms: 0 });
-  // A start copies the stored choice and never writes it: the row still holds the score, the style and 2.5 s.
-  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_template: style, overlay_delay_ms: 2500 });
+  expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", overlay_delay_ms: 0 });
+  // A start copies the stored choice and never writes it: the row still holds the score.
+  expect(await storedPrefs(rig.fixtureId), "the start left the stored preference as it was").toEqual({ stream_mode: "composed" });
   await endNow(page, rig.fixtureId, camSid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
 
-  // 4. The composed path, kept (Stage A: "compiled and tested, never started" by the panel): the API's own start names it, with a style
-  //    and a timing, and the Machine's facts carry both.
-  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId, themeId: style, overlayDelayMs: 1500 });
+  // 4. The composed path, kept (Stage A: "compiled and tested, never started" by the panel): the API's own start names it, and the
+  //    Machine's facts carry the default delay — nothing stores an override any more, so the session's copy IS the relay's default
+  //    (`RELAY_OVERLAY_DELAY_DEFAULT_MS`, the one authority the start path reads), on the session row and on the URL alike.
+  const composed = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", { mode: "composed", targetId });
   if (composed.data?.sessionId) sessionsThisTest.push({ request: page.request, fixtureId: rig.fixtureId, sid: composed.data.sessionId });
   expect(composed.status, `the composed start is accepted: ${JSON.stringify(composed.error)}`).toBeLessThan(300);
   const sid = composed.data!.sessionId;
-  expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", theme_id: style, overlay_delay_ms: 1500 });
+  expect(await sessionModeOf(sid)).toMatchObject({ mode: "composed", start_cause: "organiser", overlay_delay_ms: RELAY_OVERLAY_DELAY_DEFAULT_MS });
   const jobToken = await jobTokenFor(sid);
   let overlayUrl: URL | null = null;
   await expect
@@ -1217,13 +1195,9 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
       return overlayUrl !== null;
     }, { message: "the composed session's facts never carried an overlayUrl", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [1_000] })
     .toBe(true);
-  // owed to T7: the URL resolves a null copy to the sport's default too, so with one style this line cannot tell the pick from the
-  // fallback (the session's `theme_id` above does); T7's second design makes it a witness again.
-  expect(overlayUrl!.searchParams.get("template"), "the Machine renders the picked style").toBe(style);
-  expect(overlayUrl!.searchParams.get("delay"), "…at the timing the start named").toBe("1500");
+  expect(overlayUrl!.searchParams.get("delay"), "…at the default timing (nothing stored overrides it)").toBe(String(RELAY_OVERLAY_DELAY_DEFAULT_MS));
 
-  // 5. Live: the Machine plays; the panel says delivery is not monitored, shows the session's OWN style and timing read-only, and offers
-  //    neither an editor nor a mode link. A settings change now never moves the running session.
+  // 5. Live: the Machine plays; the panel says delivery is not monitored and offers no mode link while it runs.
   await expect
     .poll(async () => {
       await page.request.post(`/api/internal/relay/sessions/${sid}/heartbeat`, {
@@ -1233,33 +1207,21 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
       return (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state;
     }, { message: "the composed session never went live on the Machine's beat", timeout: cycleMs(FAKE_CONNECT_MS), intervals: [2_000] })
     .toBe("live");
-  const styleLabel = en(resolveTemplate(style, sport).labelKey);
   await expect(page.getByTestId("stream-live-unmonitored")).toHaveText(en("stream.live.deliveryUnmonitored", { platform: "YouTube" }), { timeout: POLL_WAIT_MS });
-  await expect(page.getByTestId("stream-live-template")).toHaveText(styleLabel);
-  await expect(page.getByTestId("stream-live-timing")).toHaveText(en("stream.timing.value", { seconds: "1.5" }));
-  await expect(page.getByTestId("stream-live-timing-locked")).toHaveText(en("stream.timing.lockedLive"));
-  await expect(page.getByTestId("stream-timing"), "no editable timing while live").toHaveCount(0);
   await expect(page.getByTestId("stream-mode-toggle"), "no mode link while live").toHaveCount(0);
   await expect(page.locator('[data-node="dest"] [data-tone]').first(), "the destination node is neutral for a score stream").toHaveAttribute("data-tone", "slate");
   await expect(page.locator('[data-node="dest"]')).toContainText(en("stream.chain.word.sending"));
-  const moved = await apiJson(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-settings`, "PUT", { overlayDelayMs: 0 });
-  expect(moved.status).toBe(200);
-  await page.waitForTimeout(STREAM_POLL_MS + 1_000);
-  await expect(page.getByTestId("stream-live-timing"), "a running session keeps its own timing").toHaveText(en("stream.timing.value", { seconds: "1.5" }));
-  expect((await sessionModeOf(sid))!.overlay_delay_ms).toBe(1500);
 
-  // 6. The OBS tab keeps its state preview while the score is on air, and the Phone tab keeps the running session's own style. R81: the
-  //    registry offers one template, so the OBS tab previews it instead of offering a pick, and the "Applies to the next stream" line
-  //    (PR #989 review m1, which described a pick) is not shown; fixture-stream-panel.test.tsx covers that line with two templates.
+  // 6. The OBS tab keeps its preview while the score is on air: the Overlay preview card (R26), one card, which is not on the Phone tab.
   await page.getByTestId("stream-tab-obs").click();
-  await expect(page.getByTestId("stream-template-preview"), "on air: the OBS tab previews the one look").toBeVisible();
+  await expect(page.getByTestId("overlay-preview-card"), "on air: the OBS tab draws the Overlay preview card").toBeVisible();
   await page.getByTestId("stream-tab-phone").click();
-  await expect(page.getByTestId("stream-live-template"), "back on the Phone tab: the running session's own style").toHaveText(styleLabel);
-  // Once the session has ended, the OBS tab still previews it.
+  await expect(page.getByTestId("overlay-preview-card"), "back on the Phone tab: no card").toHaveCount(0);
+  // Once the session has ended, the OBS tab still draws it.
   await endNow(page, rig.fixtureId, sid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
   await page.getByTestId("stream-tab-obs").click();
-  await expect(page.getByTestId("stream-template-preview")).toBeVisible();
+  await expect(page.getByTestId("overlay-preview-card")).toBeVisible();
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1274,7 +1236,7 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
 const SCORE_CARD_WIDTHS = [320, 360, 375, 390, 430, 768, 834, 1280] as const;
 
 /** Every overhang inside the score card except the thumbnails' own fit-by-scale canvases (a 1920 px canvas scaled into
- *  its cell — the R2006 grid test in stream-overlay.spec.ts measures that canvas against its cell at every width).
+ *  its frame — the Overlay preview card test in stream-overlay.spec.ts measures that canvas against its frame at every width).
  *  The scan runs on the SETTLED card: opening Score timing rotates its chevron over a 150 ms transition, and a 16 px
  *  box at 45° is 22.6 px wide, so a frame sampled mid-turn reads `summary 240px content in 238px` at 320. CI measured
  *  exactly that frame (run 39289405808); nothing is clipped once the turn ends. So every FINITE animation in the card
@@ -1417,7 +1379,7 @@ test("R2006 under Stage A: the automatic start streams the camera whatever is st
   expect(checked).toBe(cases.length);
 });
 
-// I3 (PR #987 review, routed to R2006): the organiser's style-grid thumbnail names the sides as the overlay AIRS them. A
+// I3 (PR #987 review, routed to R2006): the organiser's preview (now the Overlay preview card's frame) names the sides as the overlay AIRS them. A
 // person pair's aired codes come from its surnames (the overlay page's disambiguation); the panel used to re-code bare
 // names as teams (first three letters). The expected codes are read off the AIRED page — OBS's own URL, anonymous —
 // never off the preview.
@@ -1444,7 +1406,7 @@ test("I3: a person pair's thumbnail codes are the codes the overlay page airs, n
     await expect(control).toHaveCount(1, { timeout: 30_000 });
     await control.click();
     await page.getByTestId("stream-tab-obs").click();
-    const thumb = '[data-testid="stream-template-preview"] [data-testid="ovl-preview"]';
+    const thumb = '[data-testid="overlay-preview-card"] [data-testid="ovl-preview"]';
     await expect(code(page, thumb, "home")).toBeAttached({ timeout: 30_000 });
     const previewed = [(await code(page, thumb, "home").innerText()).trim(), (await code(page, thumb, "away").innerText()).trim()];
     expect(previewed, "the thumbnail's codes are the aired codes").toEqual(aired);
