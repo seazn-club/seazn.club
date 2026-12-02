@@ -14,6 +14,8 @@ import { DEVICE_LINK_MINT_LIMIT, rateLimit } from "@/lib/rate-limit";
 import { hasValidKek, openWith, sealWith } from "@/server/relay/crypto";
 import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
+import { storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
+import { knockoutRefusal } from "./knockout-refusal";
 import type { QuickMatchRow } from "./quick-match-home";
 import type { ResolvedCode } from "./stream-codes";
 
@@ -143,6 +145,10 @@ function assertLinkableStatus(status: string): void {
 
 async function loadLinkableFixture(tx: Tx, fixtureId: string, competitionId?: string): Promise<void> {
   assertLinkableStatus(await linkableStatus(tx, fixtureId, competitionId));
+  // A stored VOID line (`isStoredVoidLine`: a double elimination's reset that is not owed) is no match - nobody scores it, so no link is minted for it, by the
+  // same named refusal every other door that reaches a line by id gives (truth run 2026-12-02: the mint answered 201 and the pad read "ABANDONED").
+  const [line] = await tx<{ void_line: boolean }[]>`select ${storedVoidLineSql(tx, "f")} as void_line from fixtures f where f.id = ${fixtureId}`;
+  if (line?.void_line === true) throw knockoutRefusal("VOID_LINE_NOT_A_MATCH");
 }
 
 /** Owner ruling Q1 (2026-09-23): the key is always set, and a server without

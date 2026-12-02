@@ -2,6 +2,7 @@ import "server-only";
 // The fixture row a device link's scan resolves: the one read `app/score/[token]/page.tsx` renders from and
 // `GET /api/v1/device-link` (device-link-bootstrap.ts) answers from, so the two cannot name a match differently.
 import { withTenant } from "@/lib/db";
+import { storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 
 export type ScanFixtureRow = {
   id: string;
@@ -47,7 +48,7 @@ export type ScanFixtureRow = {
   org_tz: string | null;
   };
 
-/** The scan's fixture row, RLS-bounded to `orgId`; null when the fixture is gone. */
+/** The scan's fixture row, RLS-bounded to `orgId`; null when the fixture is gone - or is a stored void line, which is no match (`isStoredVoidLine`). */
 export async function readScanFixture(orgId: string, fixtureId: string): Promise<ScanFixtureRow | null> {
   return withTenant(orgId, async (tx) => {
     const [row] = await tx<ScanFixtureRow[]>`
@@ -88,7 +89,9 @@ export async function readScanFixture(orgId: string, fixtureId: string): Promise
       join divisions d on d.id = f.division_id
       join competitions c on c.id = d.competition_id
       left join organizations o on o.id = c.org_id
-      where f.id = ${fixtureId}`;
+      where f.id = ${fixtureId}
+        -- A stored VOID line (a double elimination's reset that is not owed) is no match: nobody plays it, so no pad opens on it (truth run 2026-12-02).
+        and not ${storedVoidLineSql(tx, "f")}`;
     return row ?? null;
   });
 }
