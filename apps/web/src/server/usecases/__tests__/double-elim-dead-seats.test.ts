@@ -33,7 +33,6 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -238,7 +237,7 @@ async function expectDeadLinesUnplaced(n: number, sport: string): Promise<{ chec
 describe("W6 dead seats: scheduling", () => {
   // differential: today lb-r0-i0 and lb-r1-i1 take a court (Task 1 observation 1)
   for (const n of [5, 6, 7, 9]) {
-    dbIt(`X-DE-8 W6 dead seats n=${n}: exactly the reference's lines hold no time and no court, and every other unplayed line is placed`, async () => {
+    it.skipIf(!HAS_DB)(`X-DE-8 W6 dead seats n=${n}: exactly the reference's lines hold no time and no court, and every other unplayed line is placed`, async () => {
       const { checked, ref } = await expectDeadLinesUnplaced(n, "badminton");
       expect(checked, "anti-vacuity: lines checked").toBeGreaterThan(0);
       if (n === 5) expect([...ref.values()].sort(), "n=5: three dead lines, two with one dead seat and one void").toEqual([1, 1, 2]);
@@ -246,12 +245,12 @@ describe("W6 dead seats: scheduling", () => {
     }, 240_000);
   }
 
-  dbIt("X-DE-8 W6 dead seats n=5 in a second sport: the same set holds no time and no court", async () => {
+  it.skipIf(!HAS_DB)("X-DE-8 W6 dead seats n=5 in a second sport: the same set holds no time and no court", async () => {
     const { checked } = await expectDeadLinesUnplaced(5, SECOND_SPORT);
     expect(checked).toBeGreaterThan(0);
   }, 240_000);
 
-  dbIt("X-DE-7 W6 dead seats n=8: a power of two marks nothing", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 dead seats n=8: a power of two marks nothing", async () => {
     // pin (named): a field that fills its frame has no bye and no dead seat (RB6-B1).
     const r = await rig(8);
     const assigned = await buildAndApply(r.auth, r.stageId);
@@ -268,7 +267,7 @@ describe("W6 dead seats: scheduling", () => {
 
 describe("W6 dead seats: the stored marks", () => {
   for (const sport of ["badminton", SECOND_SPORT]) {
-    dbIt(`X-DE-7 W6 dead seats: the stored marks at n=5 (${sport})`, async () => {
+    it.skipIf(!HAS_DB)(`X-DE-7 W6 dead seats: the stored marks at n=5 (${sport})`, async () => {
       const r = await rig(5, { sport });
       const lines = await linesOf(r.stageId);
       const ref = referenceDead(5);
@@ -296,7 +295,7 @@ describe("W6 dead seats: the stored marks", () => {
     }, 240_000);
   }
 
-  dbIt("X-DE-7 W6 n=3: LB 1.1 is marked, the LB final is not", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 n=3: LB 1.1 is marked, the LB final is not", async () => {
     // the dead-seat mapping at the smallest frame: marks = 1.
     const r = await rig(3);
     await buildAndApply(r.auth, r.stageId);
@@ -310,7 +309,7 @@ describe("W6 dead seats: the stored marks", () => {
     for (const k of ["lb-r1-i0", "gf"]) expect(placed(lines.find((l) => l.ext_key === k)!), `${k} is placed`).toBe(true);
   }, 240_000);
 
-  dbIt("X-DE-7 W6 Generate twice writes nothing the second time", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 Generate twice writes nothing the second time", async () => {
     const r = await rig(5);
     const before = await linesOf(r.stageId);
     await generateStageFixtures(r.auth, r.stageId);
@@ -321,7 +320,7 @@ describe("W6 dead seats: the stored marks", () => {
     expect(markSet(after).length, "the marks are still there").toBe(4);
   }, 240_000);
 
-  dbIt("X-DE-7 W6 a live entrant reaching a draw bye advances with no win credited", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 a live entrant reaching a draw bye advances with no win credited", async () => {
     // n=7: lb-r0-i0 holds one mark; its live seat is fed by wb-r0-i1's loser. The script plays wb-r0-i1 as a HOME win, so the loser is the
     // AWAY seat read before the play (taken from the script, never from the stored outcome).
     const r = await rig(7);
@@ -341,7 +340,7 @@ describe("W6 dead seats: the stored marks", () => {
     expect([next.home_entrant_id, next.away_entrant_id], "the entrant sits in the next losers' line").toContain(scriptedLoser);
   }, 240_000);
 
-  dbIt("X-DE-7 W6 a winner-edge dead seat at n=5: lb-r1-i1's mark sits on the seat the void line feeds, and the arriving loser is awarded", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 a winner-edge dead seat at n=5: lb-r1-i1's mark sits on the seat the void line feeds, and the arriving loser is awarded", async () => {
     // lb-r1-i1 (LB 2.2) is fed on one seat by the WINNER of the void lb-r0-i1 (a dead seat) and on the other by the LOSER of a WB round 2 game.
     // Which seat is which comes from the stored feed edges (the generator's own declarations). W6 app PR B Task 0 (X-LE-16 family; engine 11,
     // crossed drops): this test used to TYPE the feeder as `wb-r1-i1` (a straight drop, WB 2.i -> LB 2.i). RB6-X2 reverses WB round 2 on a
@@ -382,7 +381,7 @@ describe("W6 dead seats: the stored marks", () => {
     expect(await scoreEventCount(r.stageId, "lb-r1-i1"), "no score event").toBe(0);
   }, 240_000);
 
-  dbIt("X-DE-7 W6 a take-back of the result that fed a one-dead line leaves the draw mark and the line a bye line", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 a take-back of the result that fed a one-dead line leaves the draw mark and the line a bye line", async () => {
     // n=7, the arrival case above, then the feeding result is voided (the take-back): the line goes back to waiting, it is no departure.
     const r = await rig(7);
     await startDivision(r.auth, r.divisionId);
@@ -422,7 +421,7 @@ async function liveFeeder(r: Rig) {
 
 describe("W6 dead seats: sequences", () => {
   for (const sport of ["badminton", SECOND_SPORT]) {
-    dbIt(`W6 the entrant heading for a draw bye withdraws: the line is void, never a double walkover (${sport})`, async () => {
+    it.skipIf(!HAS_DB)(`W6 the entrant heading for a draw bye withdraws: the line is void, never a double walkover (${sport})`, async () => {
       // Product path: n=5, Start, an entrant of wb-r0-i1 withdraws before it is played (the walkover names them as the loser, RB6-B5).
       // The cascade reaches this end state through the loser feed (no departure stamp is written), so the stamped state the next test builds
       // is not reachable here; this one pins the marks surviving the withdrawal and the line ending void. (Killed by the plain-label mutant.)
@@ -442,7 +441,7 @@ describe("W6 dead seats: sequences", () => {
     }, 240_000);
   }
 
-  dbIt("W6 a draw-marked seat beside a departed loser's stamped seat is void, never a double walkover (raw SQL)", async () => {
+  it.skipIf(!HAS_DB)("W6 a draw-marked seat beside a departed loser's stamped seat is void, never a double walkover (raw SQL)", async () => {
     // differential: guards the new reading; with the marks written and seatDeparted unchanged this line is a double walkover.
     // raw SQL: the product's withdrawal settles the line through the loser feed, never writing the departure stamp
     // (`stampDepartedSeat`), so the state the resolver meets (a draw mark on one seat, the stamp on the other) is built directly
@@ -467,7 +466,7 @@ describe("W6 dead seats: sequences", () => {
     expect(after.outcome).toBeNull();
   }, 240_000);
 
-  dbIt("W6 a WB withdrawal after Start, then Reinstate, moves no draw mark", async () => {
+  it.skipIf(!HAS_DB)("W6 a WB withdrawal after Start, then Reinstate, moves no draw mark", async () => {
     const r = await rig(5);
     const before = markSet(await linesOf(r.stageId));
     expect(before.length, "anti-vacuity: four marks to keep").toBe(4);
@@ -487,7 +486,7 @@ describe("W6 dead seats: sequences", () => {
     // (Reinstate does not reverse a bracket walkover today: wb-r0-i1 stays forfeited. Not this task's to change; the marks are the claim.)
   }, 240_000);
 
-  dbIt("W6 the completion read does not throw after Generate, a withdrawal and a reinstatement", async () => {
+  it.skipIf(!HAS_DB)("W6 the completion read does not throw after Generate, a withdrawal and a reinstatement", async () => {
     const r = await rig(5);
     const read = async () => sql.begin((tx) => bracketStageIsDecided(tx as never, r.stageId));
     expect(await read(), "after Generate").toBe(false);

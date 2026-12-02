@@ -43,7 +43,6 @@ import { divisionTitle, titleEntrantIds, type DivisionTitle } from "../champion"
 import { getPublicDivision } from "../data";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -235,7 +234,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
     return { s, wb, lb, deciding, slugs: await publicSlugs(s) };
   }
 
-  dbIt("X-CH-9 a vacant grand final reads { kind: vacant } on the hub AND on the live page's input (3 shapes x 2 doors x 2 surfaces)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a vacant grand final reads { kind: vacant } on the hub AND on the live page's input (3 shapes x 2 doors x 2 surfaces)", async () => {
     // differential: before Task 5b GF1 was left open with both finalists out, so neither surface had a title; before Task 6 the live page's input still read
     // null on the first shape (the stored void reset behind a vacant GF1 was "owed" because a vacant GF1 has no winner).
     let reads = 0;
@@ -250,7 +249,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
     expect(reads, "titles read and asserted: 3 shapes x 2 doors x 2 surfaces").toBe(12);
   }, 1_800_000);
 
-  dbIt("X-CH-9 the live page's input over a vacant GF1 carries the stage and the double walkover, and its title is { kind: vacant } (the read the former pin stood on)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 the live page's input over a vacant GF1 carries the stage and the double walkover, and its title is { kind: vacant } (the read the former pin stood on)", async () => {
     let reads = 0;
     for (const door of ["withdraws", "flip_then_withdraw"] as const satisfies readonly Door[]) {
       const label = `reset on / ${door}`;
@@ -268,7 +267,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
     expect(reads, "doors read").toBe(2);
   }, 900_000);
 
-  dbIt("X-CH-9 the positive pair: one finalist out only is NOT vacant - the finalist still in is the champion on BOTH surfaces", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 the positive pair: one finalist out only is NOT vacant - the finalist still in is the champion on BOTH surfaces", async () => {
     // regression guard: this one crowns on the hub today (the hub strips the void line), but the live page withheld it (the reset behind a walkover GF1 read "owed"
     // from GF1's seats); the weaker form of this test (`kind !== vacant`) passed on a null.
     const { s, wb, lb } = await rig({ reset: true, lbWonGf1: false });
@@ -279,7 +278,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
 
   // ─── the four not-owed shapes the brief names, on both surfaces ─────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 the public title in each not-owed shape (joint, vacant, GF1 with no loser, a walkover over an out WB champion): 2 surfaces x 4 shapes = 8 titles", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 the public title in each not-owed shape (joint, vacant, GF1 with no loser, a walkover over an out WB champion): 2 surfaces x 4 shapes = 8 titles", async () => {
     // differential (first three): today the live page's title is withheld while the reset row is unsettled - the stored void reads "owed" off GF1's seats
     // regression guard (the fourth): the hub crowns it today (the void line is stripped before the title is read); the LIVE page read it as owed because the
     // winner (the LB champion) is not GF1's home seat, so with the reset stored void the old reading withheld it for good.
@@ -339,7 +338,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
     expect(reads, "titles read and asserted: 2 surfaces x 4 shapes").toBe(8);
   }, 1_800_000);
 
-  dbIt("X-CH-9 a vacant title after a Reinstate: the reinstated finalist is champion on both surfaces, and reinstating the second withholds the title again", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a vacant title after a Reinstate: the reinstated finalist is champion on both surfaces, and reinstating the second withholds the title again", async () => {
     // the Reinstate door (ruling 271: the final's seat was never taken, so nothing is placed): Reinstate is the undo of the vacancy (Task 5b)
     const { s, wb, lb } = await rig({ reset: true, lbWonGf1: false });
     await withdrawEntrantCascade(s.auth, wb, {});
@@ -364,7 +363,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
 
   // ─── the seat order the old reading depended on ─────────────────────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 a swapped-seat GF1 (the WB champion AWAY): the title follows the stored reset, whichever seat is home - and the sequence take-back, owed reset, played reset", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a swapped-seat GF1 (the WB champion AWAY): the title follows the stored reset, whichever seat is home - and the sequence take-back, owed reset, played reset", async () => {
     // differential: the old reading was "the reset is owed iff GF1's winner is not its HOME entrant". With the WB champion away it (a) WITHHELD the WB champion's
     // title behind a void reset, and (b) CROWNED the LB champion while the reset it earned was still to be played.
     const { s, wb, lb } = await rig({ reset: true, lbWonGf1: false, swap: true });
@@ -397,7 +396,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
 
   // ─── a reset the organiser abandoned: unreadable, so withheld, and no throw ───────────────────────────────────────────
 
-  dbIt("X-DE-11 an owed reset left abandoned mid-play by an older build (rigged by SQL since Task 7) still withholds the title on both surfaces, in either seat order, and a row the reader cannot read does not throw (2 cases)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 an owed reset left abandoned mid-play by an older build (rigged by SQL since Task 7) still withholds the title on both surfaces, in either seat order, and a row the reader cannot read does not throw (2 cases)", async () => {
     // differential: a reader that took `abandoned` for "not owed" (the status alone) would crown GF1's winner here, over a reset the LB champion earned; and the
     // old seat-order reading CROWNED the LB champion when it sat at HOME (the swapped case), the reset it earned abandoned or not.
     let reads = 0;
@@ -422,7 +421,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
 
   // ─── the hub's Table tab: the flag on a FEEDER's rows (the half of the hub the knockout view cannot witness) ──────────────────────────────
 
-  dbIt("X-CH-9 the hub's Table tab flags the title's entrants on the feeder league's rows, per the rulebook: a swapped-seat WB win and a joint ruling behind the stored void are the differential cases", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 the hub's Table tab flags the title's entrants on the feeder league's rows, per the rulebook: a swapped-seat WB win and a joint ruling behind the stored void are the differential cases", async () => {
     // The hub's knockout view strips the stored void line before it reads the title (`withoutVoidLines`), so it was already right on the old code. The Table tab's
     // flag is the other hub read: `divisionTitle(stages, fixtures, ...)` over the UNSTRIPPED fixtures, whose result `titleEntrantIds` turns into `doc.tables[].rows[].champion`
     // - and `competition-hub.ts` skips bracket stages' tables, so a title can only be witnessed there in a MULTI-STAGE division, on the feeder league's rows.
@@ -494,7 +493,7 @@ describe("X-CH-9: the public title of a double elimination reads the STORED rese
 
   // ─── another sport ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 every sport: a swapped-seat GF1 the WB champion wins crowns the WB champion on both surfaces (one shape x the whole registry, the sport-blind door)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 every sport: a swapped-seat GF1 the WB champion wins crowns the WB champion on both surfaces (one shape x the whole registry, the sport-blind door)", async () => {
     let reads = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
       const variant = Object.keys(sportModule.variants)[0];

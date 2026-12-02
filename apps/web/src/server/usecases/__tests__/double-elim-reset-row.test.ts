@@ -62,7 +62,6 @@ import { createEntrants, patchEntrant } from "../entrants";
 import { resnapshotFixtureConfig } from "../admin-fixture-config";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -317,7 +316,7 @@ async function expectPublicTitle(s: Scene, setting: ResetSetting, state: Gf1Stat
 // ─── X-DE-11: the reset's sequence ─────────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T5: the reset row is written once and seated only when owed", () => {
-  dbIt("X-DE-11 the reset's sequence: six steps, the row, its seats, its slot and the readers after every one", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 the reset's sequence: six steps, the row, its seats, its slot and the readers after every one", async () => {
     // differential: today after step 1 the row stays scheduled and SEATED (the fill has no status guard) and only two read-time derivations hide it
     const s = await scene(4);
     await playToGf1(s);
@@ -433,7 +432,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(offeredChecked, "the joint-winners column read after every one of those 7 states (X-CH-10): GF1 while unsettled (steps 2, 4, 6 reversed), the reset once owed (step 3), nothing else").toBe(7);
   }, 600_000);
 
-  dbIt("X-DE-11 a re-freeze that un-decides GF1 revives the void reset (the refreeze call site): the staff re-snapshot onto best of five", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a re-freeze that un-decides GF1 revives the void reset (the refreeze call site): the staff re-snapshot onto best of five", async () => {
     // differential: without the settle after the release in `refreezeFixture` the reset stays the stored void under an UNSETTLED grand final
     let cases = 0;
     for (const who of ["wb", "lb"] as const) {
@@ -459,7 +458,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases, "cases asserted").toBe(2);
   }, 600_000);
 
-  dbIt("X-DE-11 an 'if needed' reset keeps its slot; an owed one keeps it too (RB6-G8); only a not-owed one releases it", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 an 'if needed' reset keeps its slot; an owed one keeps it too (RB6-G8); only a not-owed one releases it", async () => {
     const owed = await scene(4);
     await playToGf1(owed);
     const given = await giveSlot(owed);
@@ -536,7 +535,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     await playRows(s.auth, s.stageId, notGfOrReset);
   }
 
-  dbIt("X-DE-11 one table of GF1 shapes: 7 states x 2 settings + n=5's void line, every reader and the reset row against the rulebook", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 one table of GF1 shapes: 7 states x 2 settings + n=5's void line, every reader and the reset row against the rulebook", async () => {
     expect(SHAPES.map((x) => x.state).sort(), "the table covers exactly the oracle's GF1 states").toEqual([...GF1_STATES].sort());
     let rows = 0;
     let readersChecked = 0;
@@ -618,7 +617,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(formOf(reset)).toBe("not_owed");
   }
 
-  dbIt("X-DE-11 GF1 settled by the resolver never awards the reset (review focus 3): n=8 WB-final double walkover, then the LB line decides", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 GF1 settled by the resolver never awards the reset (review focus 3): n=8 WB-final double walkover, then the LB line decides", async () => {
     // differential: today the resolver seats GF1's winner in the reset, stamps the other seat a bye and AWARDS the reset: the title is crowned there
     const s = await scene(8);
     await wbFinalDoubleWalkoverThenPlayOut(s);
@@ -632,7 +631,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect((done.events[0] as { finalRanks: string[] }).finalRanks[0], "the champion is GF1's bye winner, not a reset winner").toBe(gf.outcome!.winner);
   }, 600_000);
 
-  dbIt("X-DE-11 GF1 settled by the resolver never awards the reset (review focus 3): the WB champion withdraws, then the LB final decides; and the withdrawal as the last write", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 GF1 settled by the resolver never awards the reset (review focus 3): the WB champion withdraws, then the LB final decides; and the withdrawal as the last write", async () => {
     // differential: same award of the reset as above, via the departed seat's stamp (RB6-C2)
     let routes = 0;
     for (const order of ["withdraw_then_lb_final", "lb_final_then_withdraw"] as const) {
@@ -660,7 +659,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── a settled GF1 whose loser edge is killed (review Critical 1) ───────────────────────────────────────────────────
 
-  dbIt("X-DE-11 a settled GF1 whose loser edge is killed never awards the reset: two doors x two sides", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a settled GF1 whose loser edge is killed never awards the reset: two doors x two sides", async () => {
     // differential: today the resolver stamps the reset's open seat as a bye and awards the reset to GF1's winner
     let cases = 0;
     for (const door of ["disqualified forfeit", "withdrawal"] as const) {
@@ -698,7 +697,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     await sql`update fixtures set status = 'scheduled', outcome = null, home_entrant_id = null, away_entrant_id = null where id = ${reset.id}`;
   }
 
-  dbIt("X-DE-12 a stage whose onDecided settle was lost still completes: Complete repairs it, and the next ask the product makes repairs it too", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 a stage whose onDecided settle was lost still completes: Complete repairs it, and the next ask the product makes repairs it too", async () => {
     // differential: with the settle in beforeBracketComplete the first case answers { completed: false } for ever
     let cases = 0;
     // (1) the WB champion won GF1 and the settle was lost: Complete settles the reset void and completes.
@@ -737,7 +736,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases, "cases asserted").toBe(3);
   }, 600_000);
 
-  dbIt("X-DE-12 an owed reset whose row is void is refused by the engine through the real read", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 an owed reset whose row is void is refused by the engine through the real read", async () => {
     // differential: today it completes and crowns GF1's winner
     const owed = await scene(4);
     await playToGf1(owed);
@@ -776,7 +775,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── the writer's own contract ───────────────────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-DE-11 a second settleReset writes nothing; a legitimate change still writes (both directions)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a second settleReset writes nothing; a legitimate change still writes (both directions)", async () => {
     const s = await scene(4);
     await playToGf1(s);
     const given = await giveSlot(s);
@@ -799,7 +798,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect((await resetNow(s.stageId)).xmin).toBe(revived.xmin);
   }, 600_000);
 
-  dbIt("X-DE-11 a stage with no reset row is left alone: the setting off, a knockout, an unknown stage", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a stage with no reset row is left alone: the setting off, a knockout, an unknown stage", async () => {
     const off = await scene(4, false);
     const knock = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "knockout", entrants: 4 });
     let checked = 0;
@@ -815,7 +814,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(checked).toBe(3);
   }, 300_000);
 
-  dbIt("X-DE-11 a reset row stored with conditional=false still reads conditional (the key is the durable fact)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a reset row stored with conditional=false still reads conditional (the key is the durable fact)", async () => {
     let cases = 0;
     for (const who of ["wb", "lb"] as const) {
       const s = await scene(4);
@@ -830,7 +829,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases).toBe(2);
   }, 300_000);
 
-  dbIt("X-DE-11 the answer does not depend on which seat is home: GF1's two seats swapped by the rig", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 the answer does not depend on which seat is home: GF1's two seats swapped by the rig", async () => {
     let cases = 0;
     for (const who of ["wb", "lb"] as const) {
       const s = await scene(4);
@@ -849,7 +848,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── forfeits in the grand final (X-DE-15) ───────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-DE-15 a forfeit in GF1 is lane-agnostic: the WB champion's is one loss (the reset is owed), the LB champion's is its second; a forfeit in the reset is the second loss", async () => {
+  it.skipIf(!HAS_DB)("X-DE-15 a forfeit in GF1 is lane-agnostic: the WB champion's is one loss (the reset is owed), the LB champion's is its second; a forfeit in the reset is the second loss", async () => {
     let cases = 0;
     const walkover = async (s: Scene, by: "wb" | "lb") => {
       const gf = byKey(await rowsOf(s.stageId), "gf");
@@ -893,7 +892,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases, "cases asserted").toBe(4);
   }, 900_000);
 
-  dbIt("X-CH-9 one finalist out between GF1 and an owed reset: the reset is a walkover (RB6-C3)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 one finalist out between GF1 and an owed reset: the reset is a walkover (RB6-C3)", async () => {
     const s = await scene(4);
     await playToGf1(s);
     await decideGf1(s, "lb");
@@ -908,7 +907,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect((done.events[0] as { finalRanks: string[] }).finalRanks[0]).toBe(ch.lb);
   }, 600_000);
 
-  dbIt("X-DE-11 n = 2: the WB final's loser goes straight to GF1, and a forfeit in that WB final still leaves a GF1 to play", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 n = 2: the WB final's loser goes straight to GF1, and a forfeit in that WB final still leaves a GF1 to play", async () => {
     let cases = 0;
     for (const how of ["played", "walkover"] as const) {
       const s = await scene(2);
@@ -934,7 +933,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases).toBe(2);
   }, 300_000);
 
-  dbIt("X-DE-11 the desk's 'Final decided' row shows on a finished double elimination whose reset was not needed", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 the desk's 'Final decided' row shows on a finished double elimination whose reset was not needed", async () => {
     let cases = 0;
     for (const who of ["wb", "lb"] as const) {
       const s = await scene(4);
@@ -953,7 +952,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── no new auto-advance trigger ─────────────────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-DE-11 settleReset adds no auto-advance trigger: the asks a write makes are the same whether or not the settle wrote", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 settleReset adds no auto-advance trigger: the asks a write makes are the same whether or not the settle wrote", async () => {
     // PR A's pin "a No result recorded as the last open match leaves the stage running" (open-count-void.test.ts) is chess's and stays in that file;
     // the setting flip is Task 9's. Counted here: the asks (`stageOpenCount`, once per auto-advance ask) a take-back, a withdrawal and Complete's own
     // repair make with the reset ON (the settle writes) against the same route with the reset OFF (no row to settle).
@@ -1018,7 +1017,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
 
   // ─── another sport ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-DE-11 every sport: steps 1-3 of the sequence (void, if needed, owed) through the sport-blind door", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 every sport: steps 1-3 of the sequence (void, if needed, owed) through the sport-blind door", async () => {
     let stepsChecked = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
       const variant = Object.keys(sportModule.variants)[0];
@@ -1053,7 +1052,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(stepsChecked, "steps checked: 3 per sport").toBe(builtinModules.length * 3);
   }, 3_600_000);
 
-  dbIt("X-DE-11 a HELD level result in GF1 is unsettled: the reset stays 'if needed' (cricket's abandon, football's level full time)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a HELD level result in GF1 is unsettled: the reset stays 'if needed' (cricket's abandon, football's level full time)", async () => {
     let held = 0;
     for (const sport of ["cricket", "football"] as const) {
       const m = builtinModules.find((x) => x.key === sport);
@@ -1093,7 +1092,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
   // PR A's hand-over line 5 (`takesNoSlot`, scoped to a double elimination): a Rebuild reads a stored-void reset as taking no slot. A void reset exists
   // only once GF1 is settled, and a bracket settled with NO recorded play settles by walkovers - lines that hold an outcome, which Rebuild's own guard
   // (`fixtureHasResultSql`) refuses by name. This is the state PR B can build with no play, and it is the proof of what the test is titled with.
-  dbIt("X-RB-2 a Rebuild over a void reset is REFUSED whole (STAGE_HAS_RESULTS): the walkovers that settle GF1 are results, so the void reset's slotless reading is unreachable through Rebuild", async () => {
+  it.skipIf(!HAS_DB)("X-RB-2 a Rebuild over a void reset is REFUSED whole (STAGE_HAS_RESULTS): the walkovers that settle GF1 are results, so the void reset's slotless reading is unreachable through Rebuild", async () => {
     const s = await scene(3);
     const given = await giveSlot(s);
     expect(slotOf(given), "premise: the reset held a slot to release").not.toEqual(NO_SLOT);
@@ -1134,7 +1133,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     for (const who of [finalWinner, other, finalWinner]) await post(s.auth, gf.id, "badminton.game.summary", game(who));
   }
 
-  dbIt("X-DE-11 a Correct that flips GF1's winner moves the reset owed <-> void in ONE write, with its labels and its slot as the form says", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a Correct that flips GF1's winner moves the reset owed <-> void in ONE write, with its labels and its slot as the form says", async () => {
     const s = await scene(4);
     await playToGf1(s);
     const given = await giveSlot(s);
@@ -1165,7 +1164,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     await expectState(s, "reset_if_needed", "lb_won", "after the flip back to the LB champion");
   }, 600_000);
 
-  dbIt("X-DE-11 an 'if needed' row that a lost write left seated and unlabelled is put back as generated (rig: the state a lost settle leaves)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 an 'if needed' row that a lost write left seated and unlabelled is put back as generated (rig: the state a lost settle leaves)", async () => {
     const s = await scene(4);
     await playToGf1(s);
     const ch = await champions(s.stageId);
@@ -1179,7 +1178,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect((await settle(s)).changed, "and a second call writes nothing").toBe(false);
   }, 300_000);
 
-  dbIt("X-DE-11 a take-back through the engine-db door (no onDecided behind it) revives the reset in the same transaction: the append-event call site", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a take-back through the engine-db door (no onDecided behind it) revives the reset in the same transaction: the append-event call site", async () => {
     let cases = 0;
     for (const who of ["wb", "lb"] as const) {
       const s = await scene(4);
@@ -1200,7 +1199,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases, "cases asserted").toBe(2);
   }, 600_000);
 
-  dbIt("X-DE-11 a write with no stored decision before it asks settleReset nothing; a decision and a take-back ask it (the gates of the append and refreeze sites)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a write with no stored decision before it asks settleReset nothing; a decision and a take-back ask it (the gates of the append and refreeze sites)", async () => {
     const s = await scene(4);
     const spy = vi.spyOn(await import("@/server/engine-db/competition/reset-row"), "settleReset");
     try {
@@ -1223,7 +1222,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     }
   }, 600_000);
 
-  dbIt("X-DE-11 a begun reset is left alone whatever GF1 now says, and so is one an older build left abandoned on the record (rigged by SQL since Task 7; the form reported is the stored one)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 a begun reset is left alone whatever GF1 now says, and so is one an older build left abandoned on the record (rigged by SQL since Task 7; the form reported is the stored one)", async () => {
     let cases = 0;
     for (const how of ["begun", "abandoned"] as const) {
       const s = await scene(4);
@@ -1251,7 +1250,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expect(cases, "cases asserted").toBe(2);
   }, 600_000);
 
-  dbIt("X-DE-11 the resolver's bye award never takes the reset: a bye-stamped seat on it is not a bye line (rig: the stamp a departed seat leaves)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 the resolver's bye award never takes the reset: a bye-stamped seat on it is not a bye line (rig: the stamp a departed seat leaves)", async () => {
     const s = await scene(4);
     await playToGf1(s);
     const ch = await champions(s.stageId);
@@ -1264,7 +1263,7 @@ describe("W6 T5: the reset row is written once and seated only when owed", () =>
     expectGeneratedLabels(s, after, "after the pass");
   }, 300_000);
 
-  dbIt("X-DE-11 both producers of the engine's rows mark the reset conditional (the carry-over's loadBracketFixtures); a stage with the setting off marks nothing", async () => {
+  it.skipIf(!HAS_DB)("X-DE-11 both producers of the engine's rows mark the reset conditional (the carry-over's loadBracketFixtures); a stage with the setting off marks nothing", async () => {
     let checked = 0;
     for (const reset of [true, false]) {
       const s = await scene(4, reset);

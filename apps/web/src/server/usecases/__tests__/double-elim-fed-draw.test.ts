@@ -36,7 +36,6 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -241,7 +240,7 @@ describe("W6 fed draw (pure)", () => {
 
 describe("W6 fed draw: a timing-setup stage", () => {
   for (const sport of [GENERIC, SECOND]) {
-    dbIt(`X-DE-7 W6 fed draw: the marks are written at setup (${sport.sport_key})`, async () => {
+    it.skipIf(!HAS_DB)(`X-DE-7 W6 fed draw: the marks are written at setup (${sport.sport_key})`, async () => {
       const r = await setupRig(sport);
       const lines = await linesOf(r.finalsId);
       const ref = referenceDead(5);
@@ -265,7 +264,7 @@ describe("W6 fed draw: a timing-setup stage", () => {
     }, 240_000);
   }
 
-  dbIt("X-DE-7 W6 fed draw: a second setup Generate changes nothing", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed draw: a second setup Generate changes nothing", async () => {
     const r = await setupRig();
     const before = await linesOf(r.finalsId);
     const again = await generateStageFixtures(r.auth, r.finalsId);
@@ -277,7 +276,7 @@ describe("W6 fed draw: a timing-setup stage", () => {
     expect(after.map((l) => `${l.ext_key}:${l.status}`)).toEqual(before.map((l) => `${l.ext_key}:${l.status}`));
   }, 240_000);
 
-  dbIt("X-DE-8 W6 fed draw: none of the three dead lines holds a slot after auto-schedule, every other unplayed line is placed", async () => {
+  it.skipIf(!HAS_DB)("X-DE-8 W6 fed draw: none of the three dead lines holds a slot after auto-schedule, every other unplayed line is placed", async () => {
     const r = await setupRig();
     const assigned = await buildAndApply(r.auth, r.finalsId);
     const lines = await linesOf(r.finalsId);
@@ -302,7 +301,7 @@ describe("W6 fed draw: a timing-setup stage", () => {
     for (const l of rest) expect(placed(l), `${l.ext_key} is placed`).toBe(true);
   }, 240_000);
 
-  dbIt("X-DE-7 W6 fed draw: before the confirm the stage owes its draw; after it, not, and the marks do not move", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed draw: before the confirm the stage owes its draw; after it, not, and the marks do not move", async () => {
     const r = await setupRig();
     const proposalId = await playLeagueAndComplete(r);
     const owed = await getCompetitionDesk(r.auth, r.competitionId);
@@ -331,7 +330,7 @@ describe("W6 fed draw: a timing-setup stage", () => {
     for (const k of referenceDead(5).keys()) expect(placed(placedLines.find((l) => l.ext_key === k)!), `${k} holds no slot after the confirm`).toBe(false);
   }, 300_000);
 
-  dbIt("X-DE-7 W6 fed draw: a qualifier withdrawn before the confirm moves no draw mark", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed draw: a qualifier withdrawn before the confirm moves no draw mark", async () => {
     const r = await setupRig();
     const proposalId = await playLeagueAndComplete(r);
     const before = await linesOf(r.finalsId);
@@ -354,7 +353,7 @@ describe("W6 fed draw: a timing-setup stage", () => {
 });
 
 describe("W6 fed draw: after the confirm (the un-fill) and the empty case", () => {
-  dbIt("X-DE-7 W6 fed draw: a bye holder withdrawn after the confirm un-fills the draw and the marks and the void line come back, no dead line takes a slot", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed draw: a bye holder withdrawn after the confirm un-fills the draw and the marks and the void line come back, no dead line takes a slot", async () => {
     const r = await setupRig();
     await buildAndApply(r.auth, r.finalsId); // courts given before the draw stand through the un-fill (nothing is regenerated)
     const proposalId = await playLeagueAndComplete(r);
@@ -389,7 +388,7 @@ describe("W6 fed draw: after the confirm (the un-fill) and the empty case", () =
   }, 400_000);
 
   // The empty case (a field that fills its frame): no dead seat, no mark, no void line, on the setup door.
-  dbIt("X-DE-7 W6 fed draw: a setup double elimination of four (a power of two) writes no mark and voids no line", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed draw: a setup double elimination of four (a power of two) writes no mark and voids no line", async () => {
     expect(referenceDead(4).size, "the reference's dead set at n=4 is empty").toBe(0);
     const r = await setupRig(GENERIC, 4);
     const lines = await linesOf(r.finalsId);
@@ -421,7 +420,7 @@ async function qualifiedRig(n: number, sport: SportPick = GENERIC): Promise<Qual
 describe("W6 fed draw: a stage drawn from config.qualified keeps the draw's marks when a bye holder has departed", () => {
   // differential: with the dead-seat read AFTER F14, the departed holder's bye is no bye any more and the marks are not the reference's.
   for (const n of [5, 6, 7]) {
-    dbIt(`X-DE-7 W6 fed Generate n=${n}: every bye holder departing in turn, the marks are the reference's for the drawn field`, async () => {
+    it.skipIf(!HAS_DB)(`X-DE-7 W6 fed Generate n=${n}: every bye holder departing in turn, the marks are the reference's for the drawn field`, async () => {
       const holders = byeHolders(n);
       expect(holders.length, `n=${n}: the draw has byes`).toBeGreaterThan(0);
       let checked = 0;
@@ -441,7 +440,7 @@ describe("W6 fed draw: a stage drawn from config.qualified keeps the draw's mark
     }, 300_000);
   }
 
-  dbIt("X-DE-7 W6 fed Generate n=8: a power of two stores no mark and no void line", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed Generate n=8: a power of two stores no mark and no void line", async () => {
     expect(referenceDead(8).size, "the reference's dead set at n=8 is empty").toBe(0);
     expect(byeHolders(8).length, "the engine draws no bye at n=8").toBe(0);
     const r = await qualifiedRig(8);
@@ -452,7 +451,7 @@ describe("W6 fed draw: a stage drawn from config.qualified keeps the draw's mark
     expect(lines.filter((l) => l.status === "abandoned").length, "zero void lines").toBe(0);
   }, 300_000);
 
-  dbIt("X-DE-7 W6 fed Generate n=5 in a second sport: a departed bye holder, the marks are the reference's", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed Generate n=5 in a second sport: a departed bye holder, the marks are the reference's", async () => {
     const r = await qualifiedRig(5, SECOND);
     const departed = r.entrants.find((e) => e.display_name === byeHolders(5)[0])!;
     await patchEntrant(r.auth, departed.id, { status: "withdrawn" });
@@ -460,7 +459,7 @@ describe("W6 fed draw: a stage drawn from config.qualified keeps the draw's mark
     expect(expectMarksAre(await linesOf(r.stageId), 5, `${SECOND.sport_key}`)).toBeGreaterThan(0);
   }, 300_000);
 
-  dbIt("X-DE-7 W6 fed Generate n=5: a second Generate over the same stage leaves the marks as they were", async () => {
+  it.skipIf(!HAS_DB)("X-DE-7 W6 fed Generate n=5: a second Generate over the same stage leaves the marks as they were", async () => {
     const r = await qualifiedRig(5);
     await patchEntrant(r.auth, r.entrants.find((e) => e.display_name === byeHolders(5)[0])!.id, { status: "withdrawn" });
     await generateStageFixtures(r.auth, r.stageId);

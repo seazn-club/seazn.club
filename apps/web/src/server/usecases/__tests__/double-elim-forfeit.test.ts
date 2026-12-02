@@ -30,7 +30,6 @@ import { completeStage, loadBracketFixtures, resolveBracketSeats } from "../stag
 import { withdrawEntrantCascade } from "../withdrawal";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -113,7 +112,7 @@ const idsOf = (rows: readonly FixtureRow[]): string[] => [...new Set(rows.flatMa
 // ─── X-DE-13: a walkover is one loss, so its loser drops ───────────────────────────────────────────────────────────────
 
 describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
-  dbIt("X-DE-13 a walkover on WB 1.1 seats the absent side in LB 1.1", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a walkover on WB 1.1 seats the absent side in LB 1.1", async () => {
     // differential: today the LB seat is stamped dead and the opponent's LB rival walks over
     const s = await deScene(4);
     const wb11 = byKey(await rowsOf(s.stageId), "wb-r0-i0");
@@ -137,7 +136,7 @@ describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
     expect(loserDropsRB6("double_elim", "WB", "walkover")).toBe("drops");
   }, 120_000);
 
-  dbIt("X-DE-13 the same entrant forfeits LB 1.1 and is out, ranked with that round", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 the same entrant forfeits LB 1.1 and is out, ranked with that round", async () => {
     const s = await deScene(4);
     const rows = await rowsOf(s.stageId);
     const wb11 = byKey(rows, "wb-r0-i0");
@@ -165,7 +164,7 @@ describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
     expect(loserDropsRB6("double_elim", "LB", "walkover")).toBe("out");
   }, 180_000);
 
-  dbIt("X-DE-14 a retirement mid-match drops like a forfeit", async () => {
+  it.skipIf(!HAS_DB)("X-DE-14 a retirement mid-match drops like a forfeit", async () => {
     const s = await deScene(4);
     const wb11 = byKey(await rowsOf(s.stageId), "wb-r0-i0");
     const retiring = wb11.away_entrant_id!;
@@ -176,7 +175,7 @@ describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
     expect(loserDropsRB6("double_elim", "WB", "retired")).toBe("drops");
   }, 120_000);
 
-  dbIt("X-DE-13 a legacy forfeit win drops too", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a legacy forfeit win drops too", async () => {
     // Two outcome shapes a forfeit takes: the W2b `award` (badminton through core.forfeit) and the LEGACY chess
     // `win{method:"forfeit"}` a pre-W2b stream still folds to (design call 8) - compared as one table.
     const observed: { shape: string; seated: string | null; outcomeKind: string | undefined }[] = [];
@@ -208,7 +207,7 @@ describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
     expect(observed).toEqual(expected);
   }, 180_000);
 
-  dbIt("X-DE-1 a withdrew or disqualified award still never drops", async () => {
+  it.skipIf(!HAS_DB)("X-DE-1 a withdrew or disqualified award still never drops", async () => {
     // RB6-F4: either takes the entrant out of the whole stage at once. Three producers, so the READING of the reason is isolated from the
     // entrant's status: a disqualifying forfeit through the scorer door (the seats are filled before the entrant is flipped), a STORED
     // `withdrew` award over an entrant nothing withdrew (the seam), and the real withdrawal (status flipped first).
@@ -244,7 +243,7 @@ describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
     expect(checked).toBe(3);
   }, 300_000);
 
-  dbIt("X-DW-2 a double walkover on WB 1.1 seats nobody in the LB; in the LB both are out", async () => {
+  it.skipIf(!HAS_DB)("X-DW-2 a double walkover on WB 1.1 seats nobody in the LB; in the LB both are out", async () => {
     // (OWNER 301; RB6-F5, F7.) WB 1.1: nobody drops, the arriving loser of WB 1.2 walks over LB 1.1.
     const s = await deScene(4);
     const rows = await rowsOf(s.stageId);
@@ -279,7 +278,7 @@ describe("W6 T4: the forfeit's seating, through the real scorer door", () => {
 // ─── a knockout keeps today's reading ──────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T4: the stage-kind split", () => {
-  dbIt("X-DE-1 a knockout's third-place seat keeps today's reading for every forfeit reason", async () => {
+  it.skipIf(!HAS_DB)("X-DE-1 a knockout's third-place seat keeps today's reading for every forfeit reason", async () => {
     // Ruling 294 names the double elimination only: a knockout's loser edge is the third-place seat, and a forfeit loser is out of the
     // tournament for EVERY reason. The oracle says so for the kind's one lane. The seat is stamped late (when the sibling resolves), so
     // the loser is not seated, and the third-place line is then awarded to the OTHER semi-final's loser.
@@ -309,7 +308,7 @@ describe("W6 T4: the stage-kind split", () => {
 // ─── ranks agree with seats ────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T4: ranks agree with seats (X-FR-3)", () => {
-  dbIt("X-DE-13 ranks agree with seats", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 ranks agree with seats", async () => {
     // The forfeit loser is seated in the LB and PLAYS ON: wins LB 1.1 and LB 2.1, loses the grand final. A row that read "walked over,
     // out at WB round 1" would rank them last; the rulebook ranks the runner-up 2nd.
     const s = await deScene(4);
@@ -334,7 +333,7 @@ describe("W6 T4: ranks agree with seats (X-FR-3)", () => {
     expect(want.exits, "anti-vacuity").toBeGreaterThan(0);
   }, 180_000);
 
-  dbIt("X-DE-13 a forfeit loser who withdraws later is ranked where they vacate, not at their forfeit", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a forfeit loser who withdraws later is ranked where they vacate, not at their forfeit", async () => {
     // n = 8: A forfeits WB 1.1 (reason walkover) and drops to LB 1.1; A then WITHDRAWS before playing it. A's place is the place of
     // LB round 1 (7th, shared with the other LB-1 loser), never "out at WB round 1". differential: with walkedOver keyed on the
     // entrant's current status the row says walkedOver: "loser" and ranks disagree with seats.
@@ -369,7 +368,7 @@ describe("W6 T4: ranks agree with seats (X-FR-3)", () => {
     expect([...stored].sort()).toEqual([...want.places].sort());
   }, 300_000);
 
-  dbIt("X-DE-13 a forfeit loser who plays on and then withdraws is ranked in the round they vacate", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a forfeit loser who plays on and then withdraws is ranked in the round they vacate", async () => {
     // The place that tells right from wrong: A forfeits WB 1.1, WINS LB 1.1, then withdraws with LB round 2 unplayed. The rulebook
     // places A with LB round 2 (5th); an "out at WB round 1" reading would place A with LB round 1 (7th).
     const s = await deScene(8);
@@ -397,7 +396,7 @@ describe("W6 T4: ranks agree with seats (X-FR-3)", () => {
 // ─── the two producers ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T4: one mapping for both producers of an engine row", () => {
-  dbIt("X-DE-13 the two producers agree on every settled row", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 the two producers agree on every settled row", async () => {
     // n = 8: a one-loss walkover, a withdrawal-reason award (out), a double walkover and a played line, so every shape is a row. Each
     // settled row is read through `readBracketStage` (toBracketFixture) and through `loadBracketFixtures` (the carry-over producer).
     const s = await deScene(8);
@@ -439,7 +438,7 @@ describe("W6 T4: one mapping for both producers of an engine row", () => {
 // ─── a taken-back forfeit ──────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T4: take-backs", () => {
-  dbIt("X-DE-13 a taken-back forfeit releases the LB seat it filled", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a taken-back forfeit releases the LB seat it filled", async () => {
     const s = await deScene(4);
     const wb11 = byKey(await rowsOf(s.stageId), "wb-r0-i0");
     const absent = wb11.away_entrant_id!;
@@ -457,7 +456,7 @@ describe("W6 T4: take-backs", () => {
     expect((await lbSeatOf(wb11)).who).toBe(played.away_entrant_id);
   }, 180_000);
 
-  dbIt("X-DE-13 a decision that turns a drop into an exit gives the seat it filled back (releaseFedSeats)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a decision that turns a drop into an exit gives the seat it filled back (releaseFedSeats)", async () => {
     // The take-back function's contract is "who advanced changed". No scorer door writes one outcome over another in a single step (a
     // forfeit cannot be recorded on a decided line, and a Correct re-records only non-core events), so the function is called with the
     // two stored outcomes, as stage-lock-order.test.ts does. A walkover read as a withdrawal turns A's drop into an exit: seat given back.
@@ -474,7 +473,7 @@ describe("W6 T4: take-backs", () => {
     expect((await lbSeatOf(wb11)).who, "A no longer holds the seat").toBeNull();
   }, 180_000);
 
-  dbIt("X-DE-1 a played loss read as a walkover keeps the seat in a double elimination and gives it back in a knockout", async () => {
+  it.skipIf(!HAS_DB)("X-DE-1 a played loss read as a walkover keeps the seat in a double elimination and gives it back in a knockout", async () => {
     // The stage-kind split, in the take-back: the same pair of stored outcomes (a played win, then a walkover over the same loser).
     // A double elimination's loser DROPS either way, so nothing moves; a knockout's walkover loser is out of the tournament, so the
     // third-place seat the played loss had filled is given back.
@@ -502,7 +501,7 @@ describe("W6 T4: take-backs", () => {
 // ─── sequences ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("W6 T4: sequences", () => {
-  dbIt("X-DE-13 the forfeit recorded twice: the second answers as any decided line does today, nothing re-seated", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 the forfeit recorded twice: the second answers as any decided line does today, nothing re-seated", async () => {
     const s = await deScene(4);
     const rows = await rowsOf(s.stageId);
     const wb11 = byKey(rows, "wb-r0-i0");
@@ -531,7 +530,7 @@ describe("W6 T4: sequences", () => {
     expect(again?.code).toBe(onPlayed?.code);
   }, 180_000);
 
-  dbIt("X-DE-13 a two-entrant field: a forfeit of the WB final's loser still leaves a grand final to play", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 a two-entrant field: a forfeit of the WB final's loser still leaves a grand final to play", async () => {
     // Design §4.2's named case: with n = 2 there is no losers' bracket, the WB final's loser edge goes straight to GF1.
     // W6 app B Task 9: a new double elimination stores the reset ON, and the forfeiter (the losers' side) winning GF1 would then OWE the reset, so the stage
     // would not complete here. This case is the single-match setting ("whoever wins GF1 is champion"); the reset-on sequence is double-elim-reset-row.test.ts.
@@ -554,7 +553,7 @@ describe("W6 T4: sequences", () => {
     expect((await storedPlaces(s.stageId)).get(absent)).toBe(1);
   }, 180_000);
 
-  dbIt("X-DE-13 after a withdrawal of the opponent, the forfeit loser keeps the LB seat", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 after a withdrawal of the opponent, the forfeit loser keeps the LB seat", async () => {
     const s = await deScene(4);
     const wb11 = byKey(await rowsOf(s.stageId), "wb-r0-i0");
     const a = wb11.away_entrant_id!;
@@ -566,7 +565,7 @@ describe("W6 T4: sequences", () => {
     expect(row.outcome, "WB 1.1 is as recorded").toMatchObject({ kind: "award", loser: a, reason: "walkover" });
   }, 180_000);
 
-  dbIt("X-DE-13 every sport: a walkover on WB 1.1 seats the absent side in LB 1.1", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 every sport: a walkover on WB 1.1 seats the absent side in LB 1.1", async () => {
     // A boardgame bracket gives the same seats; cricket and the rest of the registry too (the seating never reads the sport).
     let seated = 0;
     const checked = await forEachSportAsync(async ({ key, module: sportModule }) => {
@@ -588,7 +587,7 @@ describe("W6 T4: sequences", () => {
 // ─── the cascade reads the same rule as the fill ───────────────────────────────────────────────────────────────────────
 
 describe("W6 T4: the cascade and the fill read one rule", () => {
-  dbIt("X-DE-13 the cascade reads a one-loss forfeit's open loser seat as live, a leaver's as dead (resolveBracketSeats agrees with the fill)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-13 the cascade reads a one-loss forfeit's open loser seat as live, a leaver's as dead (resolveBracketSeats agrees with the fill)", async () => {
     // The window between a decision and its fill (the seat is open for a moment: onDecided fills, THEN runs the cascade, and the sibling-fill
     // race tests show the cascade can see the seat first). Modelled as the decision stored and the fill not yet run: the cascade must not
     // stamp the seat dead where the loser is on his way (one loss), and must where he is not (a withdrawal or a disqualification). Expected
