@@ -26864,6 +26864,7 @@
                             "additionalProperties": false
                           },
                           "thirdPlace": {
+                            "description": "Knockout only: whether the stage plays a third-place match. Not offered on a double elimination, whatever the value: the write is refused 422 DE_THIRD_PLACE_NOT_OFFERED.",
                             "type": "boolean"
                           },
                           "byes": {
@@ -27352,6 +27353,7 @@
                               "additionalProperties": false
                             },
                             "thirdPlace": {
+                              "description": "Knockout only: whether the stage plays a third-place match. Not offered on a double elimination, whatever the value: the write is refused 422 DE_THIRD_PLACE_NOT_OFFERED.",
                               "type": "boolean"
                             },
                             "byes": {
@@ -28376,6 +28378,7 @@
                             "additionalProperties": false
                           },
                           "thirdPlace": {
+                            "description": "Knockout only: whether the stage plays a third-place match. Not offered on a double elimination, whatever the value: the write is refused 422 DE_THIRD_PLACE_NOT_OFFERED.",
                             "type": "boolean"
                           },
                           "byes": {
@@ -28864,6 +28867,7 @@
                               "additionalProperties": false
                             },
                             "thirdPlace": {
+                              "description": "Knockout only: whether the stage plays a third-place match. Not offered on a double elimination, whatever the value: the write is refused 422 DE_THIRD_PLACE_NOT_OFFERED.",
                               "type": "boolean"
                             },
                             "byes": {

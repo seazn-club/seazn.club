@@ -36,7 +36,6 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { divisionHistory, undoDivision } from "../history";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -262,7 +261,7 @@ async function expectVacant(s: Scene, shape: Shape, ch: { wb: string; lb: string
 
 describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () => {
   for (const shape of SHAPES) {
-    dbIt(shape.title, async () => {
+    it.skipIf(!HAS_DB)(shape.title, async () => {
       // differential: today GF1 is left open with both finalists out - scheduled, no outcome, nothing written - the stage can never complete, and no
       // title is shown (and by two Withdraws in a row: GF1 stays a walkover to a finalist who has since withdrawn).
       let readers = 0;
@@ -277,8 +276,8 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     }, 1_800_000);
   }
 
-  // `dbIt`, never a plain `it`: with no DATABASE_URL (the unit shards) the three shape tests above skip, so their count can never reach 3.
-  dbIt("X-CH-9 shapes asserted = 3 (the whole file ran: reset on, reset off, an owed reset)", () => {
+  // `it.skipIf(!HAS_DB)`, never a plain `it`: with no DATABASE_URL (the unit shards) the three shape tests above skip, so their count can never reach 3.
+  it.skipIf(!HAS_DB)("X-CH-9 shapes asserted = 3 (the whole file ran: reset on, reset off, an owed reset)", () => {
     expect([...shapesAsserted].sort()).toEqual(["owed_reset", "reset_off", "reset_on"]);
   });
 
@@ -286,7 +285,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
 
   const stageStatus = async (stageId: string) => (await sql<{ status: string }[]>`select status from stages where id = ${stageId}`)[0]!.status;
 
-  dbIt("X-CH-9 Reinstate reverses a vacant grand final: a walkover to the first finalist back, the final open again for the second; the stored places follow", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 Reinstate reverses a vacant grand final: a walkover to the first finalist back, the final open again for the second; the stored places follow", async () => {
     // differential: today the revival probe is knockout-only and answers null, so a double elimination's vacant GF1 stays vacant for good (the
     // Reinstate falls through to the knockout late-entry wait and writes nothing to the final).
     let cases = 0;
@@ -343,7 +342,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect(placesChecked, "anti-vacuity: the places were compared in every case").toBe(6);
   }, 3_600_000);
 
-  dbIt("X-CH-9 sequence: vacant, Reinstate both, GF1 replayed for the LB champion (the reset is owed), both out again: the reset is the vacant match", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 sequence: vacant, Reinstate both, GF1 replayed for the LB champion (the reset is owed), both out again: the reset is the vacant match", async () => {
     const { s, ch } = await startOf(SHAPES[0]!);
     await bothOut(s, ch.wb, ch.lb, "withdraws");
     await patchEntrant(s.auth, ch.wb, { status: "confirmed" });
@@ -363,7 +362,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect([...(await ranksOf(s.auth, s.stageId)).entries()].sort()).toEqual([...oracle.places.entries()].sort());
   }, 900_000);
 
-  dbIt("X-CH-9 Reinstate revives the RESET when GF1 was won by a recorded walkover and the reset was left vacant (two final rows, one probe)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 Reinstate revives the RESET when GF1 was won by a recorded walkover and the reset was left vacant (two final rows, one probe)", async () => {
     // differential: a probe that takes either final row at random reads GF1 (forfeited, both seats, but event-backed) and answers null.
     const s = await scene(4);
     await playToGf1(s);
@@ -384,7 +383,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
 
   // ─── Undo ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 Undo (an unlisted write): the withdrawals that leave GF1 vacant are no history step, Undo is refused and writes nothing, and Reinstate is the way back", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 Undo (an unlisted write): the withdrawals that leave GF1 vacant are no history step, Undo is refused and writes nothing, and Reinstate is the way back", async () => {
     // Read of `history/barriers.ts` + `queries.ts`: a bracket withdrawal writes no `division_events` row (only a league / group cascade writes
     // `table_withdrawal`, and a Reinstate's own row is internal), so there is no ledger step for Undo to invert - the one undoable row is the
     // day-one `fixtures_generated`, whose footprint holds results by then. The knockout's vacant title is the same unlisted write; a double
@@ -406,7 +405,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
 
   // ─── Sequence: both directions of every guard ────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 the second finalist's withdrawal sent twice: the second writes nothing", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 the second finalist's withdrawal sent twice: the second writes nothing", async () => {
     const { s, ch } = await startOf(SHAPES[0]!);
     await bothOut(s, ch.wb, ch.lb, "withdraws");
     const before = await snapshotOf(s.stageId);
@@ -416,7 +415,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect((await sql<{ n: number }[]>`select count(*)::int as n from score_events e join fixtures f on f.id = e.fixture_id where f.stage_id = ${s.stageId}`)[0]!.n, "no event written").toBe(eventsBefore);
   }, 600_000);
 
-  dbIt("X-CH-9 one finalist out only: a walkover to the other, never vacant (the guard's other direction)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 one finalist out only: a walkover to the other, never vacant (the guard's other direction)", async () => {
     let cases = 0;
     for (const [out, stays] of [["wb", "lb"], ["lb", "wb"]] as const) {
       const { s, ch } = await startOf(SHAPES[0]!);
@@ -437,7 +436,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect(cases).toBe(3);
   }, 900_000);
 
-  dbIt("X-CH-9 a GF1 with recorded play (or a Start) is left to the organiser when both finalists are out, and a decided GF1 is never vacant", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a GF1 with recorded play (or a Start) is left to the organiser when both finalists are out, and a decided GF1 is never vacant", async () => {
     let cases = 0;
     // (1) a game scored, the line not decided: the engine's reading of "played" - named, nothing written.
     for (const how of ["played", "started"] as const) {
@@ -463,7 +462,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect(cases).toBe(3);
   }, 900_000);
 
-  dbIt("X-CH-9 a stale OWED reset: the deciding match is the reset, never GF1 beside it (the guard reached by a rig)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a stale OWED reset: the deciding match is the reset, never GF1 beside it (the guard reached by a rig)", async () => {
     // The product keeps `settleReset` from ever leaving a seated reset behind an unsettled GF1; this rig writes that state (a lost settle) to reach
     // the predicate's other branch. GF1 is open AND the reset is seated: the match left vacant is the reset.
     const { s, ch } = await startOf(SHAPES[0]!);
@@ -477,7 +476,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect([byKey(rows, "gf").status, byKey(rows, "gf").outcome], "GF1 is not written beside it").toEqual(["scheduled", null]);
   }, 600_000);
 
-  dbIt("X-CH-9 an owed reset an older build left abandoned on the record (rigged by SQL: the funnel refuses the abandon since Task 7; abandoned, no outcome, both seats held: no stored form) never 500s a withdrawal - one finalist's flip and the other's Withdraw complete, and the line is named for the organiser", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 an owed reset an older build left abandoned on the record (rigged by SQL: the funnel refuses the abandon since Task 7; abandoned, no outcome, both seats held: no stored form) never 500s a withdrawal - one finalist's flip and the other's Withdraw complete, and the line is named for the organiser", async () => {
     // differential (fix round 1, I1): `isDecidingMatch` read the reset's form through the THROWING `resetRowForm` before the line was judged, so this
     // sequence was a `ResetRowShapeError` 500 and the entrant stayed registered; on fd4bcd6 the same sequence completes.
     const { s, ch } = await startOf(SHAPES[2]!);
@@ -499,7 +498,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect(out.left_to_organiser, "and it is the reset the organiser abandoned (the line this entrant's withdrawal left unjudged)").toEqual([reset.id]);
   }, 600_000);
 
-  dbIt("X-CH-9 a BEGUN reset (a Start, nothing played) with both finalists out is left to the organiser, nothing written; their walkover on it then completes the stage with the rulebook's places", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a BEGUN reset (a Start, nothing played) with both finalists out is left to the organiser, nothing written; their walkover on it then completes the stage with the rulebook's places", async () => {
     // The same branch as GF1's `left_to_organiser` (a Start the no-event write refuses; a final has no next match, so the console's double walkover is
     // refused too - D19), on the reset row: a live ledger is theirs to settle. Their settle here is the one a final accepts: a walkover to one finalist.
     // The bare status flip is the door that reaches it: a Withdraw of either finalist over a begun line writes the walkover to the other (X-CH-2).
@@ -531,7 +530,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
     expect(cases, "orders asserted").toBe(2);
   }, 900_000);
 
-  dbIt("X-CH-9 n = 2 (no losers' bracket): the WB final's two entrants are the finalists, and both out leaves the title vacant", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 n = 2 (no losers' bracket): the WB final's two entrants are the finalists, and both out leaves the title vacant", async () => {
     const s = await scene(2);
     const rows0 = await rowsOf(s.stageId);
     expect(rows0.some((r) => r.ext_key?.startsWith("lb-")), "premise: n = 2 has no losers' bracket").toBe(false);
@@ -552,7 +551,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
 
   // ─── the knockout answers as before (pins) ──────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 a knockout's final and its third-place match answer as before (pin, 2 cases)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 a knockout's final and its third-place match answer as before (pin, 2 cases)", async () => {
     const final2 = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "knockout", entrants: 2 });
     const fin = (await rowsOf(final2.stageId)).find((r) => r.home_entrant_id !== null && r.away_entrant_id !== null)!;
     await bothOut(final2, fin.home_entrant_id!, fin.away_entrant_id!, "flip_then_withdraw");
@@ -569,7 +568,7 @@ describe("W6 T5b: a vacant title in a double elimination (X-CH-9, X-FR-8)", () =
 
   // ─── another sport ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  dbIt("X-CH-9 every sport: both finalists withdraw, GF1 is the vacant title and the reset is void (the sport-blind door)", async () => {
+  it.skipIf(!HAS_DB)("X-CH-9 every sport: both finalists withdraw, GF1 is the vacant title and the reset is void (the sport-blind door)", async () => {
     let checked = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
       const variant = Object.keys(sportModule.variants)[0];

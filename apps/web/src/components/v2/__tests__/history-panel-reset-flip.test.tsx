@@ -29,7 +29,6 @@ import { patchDoubleElimStage } from "@/server/usecases/stages";
 import { seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -63,7 +62,7 @@ async function panelOver(divisionId: string, history: unknown): Promise<{ signat
 }
 
 describe("X-DE-9 a reset flip leaves the History panel as it was", () => {
-  dbIt("the panel over the history read before and after a real flip (off, then on again) is byte-equal, and Undo says the same", async () => {
+  it.skipIf(!HAS_DB)("the panel over the history read before and after a real flip (off, then on again) is byte-equal, and Undo says the same", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     const before = await divisionHistory(s.auth, s.divisionId);
     expect(before.events.length, "anti-vacuity: the division has recorded edits (its Start and its draw), so an empty panel cannot pass").toBeGreaterThan(0);

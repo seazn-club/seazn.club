@@ -257,7 +257,9 @@ export const StageConfig = z
     pools: z.strictObject({ count: z.number().int().min(1).meta({ description: `One pool per key letter, A to Z: at most ${POOL_COUNT_MAX}. Past it the write is refused 422 RR_TOO_MANY_POOLS.` }) }).optional(),
     // Knockout shape. `byes` are entrant ids; `slotOrder` is a draw order with
     // `null` for an empty slot — the two fields §18.2 was raised about.
-    thirdPlace: z.boolean().optional(),
+    // RB6-M4: a double elimination plays no third-place match (3rd is the losers-bracket final's loser), so a write that names the key on one - either
+    // value - is refused by name in the stage writers' shared gate (DE_THIRD_PLACE_NOT_OFFERED, 422), like the two keys below.
+    thirdPlace: z.boolean().optional().meta({ description: "Knockout only: whether the stage plays a third-place match. Not offered on a double elimination, whatever the value: the write is refused 422 DE_THIRD_PLACE_NOT_OFFERED." }),
     // RB4-D6: API-only, a knockout's override. A double elimination reads neither (its winners' bracket is drawn by the seeds and the stage's own
     // draw seed), so a write that names either on one is refused by name in the stage writers' shared gate (DE_DRAW_OVERRIDE_NOT_OFFERED, 422).
     byes: z.array(z.string()).optional().meta({ description: "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED." }),

@@ -29,7 +29,6 @@ import { seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { listResetLockedStageIds } from "../knockout-desk";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -48,7 +47,7 @@ describe("W6 A1: the reset-lock read tells a stage's own fault from a lost datab
   ];
 
   for (const [name, fault] of driverFaults) {
-    dbIt(`${name} is rethrown, never read as "this stage's rows are unreadable"`, async () => {
+    it.skipIf(!HAS_DB)(`${name} is rethrown, never read as "this stage's rows are unreadable"`, async () => {
       const s = await rig();
       const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
       const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
@@ -73,7 +72,7 @@ describe("W6 A1: the reset-lock read tells a stage's own fault from a lost datab
     ["a plain Error with no code (an outcome kind the engine does not know)", () => { throw new Error('bracketWinnerLoser: outcome kind "not_an_outcome_kind" is not an engine OUTCOME_KINDS member'); }],
   ];
   for (const [name, fault] of ownFaults) {
-    dbIt(`${name} stays a WARNING and the stage is left unlocked`, async () => {
+    it.skipIf(!HAS_DB)(`${name} stays a WARNING and the stage is left unlocked`, async () => {
       const s = await rig();
       const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
       const error = vi.spyOn(log, "error").mockImplementation(() => undefined);

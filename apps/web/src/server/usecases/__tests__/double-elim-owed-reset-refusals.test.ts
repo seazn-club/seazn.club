@@ -58,7 +58,6 @@ import { writeEntrantPatch } from "../entrants";
 import { withdrawEntrantCascade } from "../withdrawal";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -277,7 +276,7 @@ const DOORS: readonly Door[] = [
 ];
 
 describe("W6 X-DE-12 an owed reset cannot be settled without a result", () => {
-  dbIt("X-DE-12 each way of settling an owed reset without a result is refused by name, twice, and nothing is written (every door, counted)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 each way of settling an owed reset without a result is refused by name, twice, and nothing is written (every door, counted)", async () => {
     // differential: today every door succeeds - the reset is `abandoned` with its finalists still seated, and the stage waits on a match nobody can play.
     let cases = 0;
     for (const door of DOORS) {
@@ -297,7 +296,7 @@ describe("W6 X-DE-12 an owed reset cannot be settled without a result", () => {
     expect(cases, "(door, attempt) cases asserted").toBe(DOORS.length * 2);
   }, 900_000);
 
-  dbIt("X-DE-12 the batch import cannot carry a bare abandon to the funnel: the dry run rejects it as not decided, and nothing is written (a non-door, pinned)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 the batch import cannot carry a bare abandon to the funnel: the dry run rejects it as not decided, and nothing is written (a non-door, pinned)", async () => {
     // The import's dry-run fold requires a stream that DECIDES (`import.not_decided`), and an abandon with no result does not - so the import is
     // closed before the funnel for every sport whose abandon decides nobody. Where an abandon does decide (a leader's award), it reaches the funnel and
     // meets the same guard. Pinned so a change to the dry run reopens no door unseen.
@@ -318,7 +317,7 @@ describe("W6 X-DE-12 an owed reset cannot be settled without a result", () => {
     expect(await stageSnapshot(s.stageId), "nothing written").toEqual(before);
   }, 600_000);
 
-  dbIt("X-DE-12 the organiser's online No result on an owed reset is refused too: the funnel guards the one write, whoever sends it", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 the organiser's online No result on an owed reset is refused too: the funnel guards the one write, whoever sends it", async () => {
     // The No-result offer refuses a knockout kind itself (`noResultOffer`), so no screen reaches this write for a double elimination; the funnel
     // answers it all the same, so a later caller cannot reopen the door. Driven through the engine-db door with the writer the offer names.
     const { appendEvent } = await import("@/server/engine-db");
@@ -331,7 +330,7 @@ describe("W6 X-DE-12 an owed reset cannot be settled without a result", () => {
     expect(await stageSnapshot(s.stageId), "nothing was written").toEqual(before);
   }, 600_000);
 
-  dbIt("X-DE-12 the other ledger writes that could close an owed reset have nothing to act on: a finalize and a void are refused by the engine, nothing written (non-doors, pinned)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 the other ledger writes that could close an owed reset have nothing to act on: a finalize and a void are refused by the engine, nothing written (non-doors, pinned)", async () => {
     // Not this guard's: a finalize locks a ledger that decided something (the module refuses an undecided one), and a void needs an event to void
     // (PR A's truth run: `core.void` on a fixture with no events is UNDO_NOOP). Pinned so the census stays true.
     const { s, reset } = await owedScene();
@@ -343,7 +342,7 @@ describe("W6 X-DE-12 an owed reset cannot be settled without a result", () => {
     expect(await stageSnapshot(s.stageId), "nothing written").toEqual(before);
   }, 600_000);
 
-  dbIt("X-DE-12 after a refused abandon the stage still waits on the reset: Complete does not crown GF1's winner", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 after a refused abandon the stage still waits on the reset: Complete does not crown GF1's winner", async () => {
     const { s, reset } = await owedScene();
     expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON))).toEqual(refused(OWED));
     const open = await withTenant(s.auth.orgId, (tx) => stageOpenCount(tx as never, s.stageId, "double_elim"));
@@ -354,7 +353,7 @@ describe("W6 X-DE-12 an owed reset cannot be settled without a result", () => {
 });
 
 describe("W6 X-DE-12 the allowed ways out of an owed reset still work", () => {
-  dbIt("X-DE-12 a walkover on the owed reset settles it, and the stage completes with the rulebook's answer", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 a walkover on the owed reset settles it, and the stage completes with the rulebook's answer", async () => {
     const { s, ch, reset } = await owedScene();
     await post(s.auth, reset.id, "core.forfeit", { by: ch.wb, reason: "walkover" });
     const after = await resetNow(s.stageId);
@@ -363,7 +362,7 @@ describe("W6 X-DE-12 the allowed ways out of an owed reset still work", () => {
     expect((await completeStage(s.auth, s.stageId)).completed).toBe(true);
   }, 600_000);
 
-  dbIt("X-DE-12 after the reset's opponent withdraws the walkover settles it (RB6-C3) - the guard does not stand between a withdrawal and its walkover", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 after the reset's opponent withdraws the walkover settles it (RB6-C3) - the guard does not stand between a withdrawal and its walkover", async () => {
     const { s, ch } = await owedScene();
     const out = await withdrawEntrantCascade(s.auth, ch.wb, {});
     expect(out.walkovers, "the cascade wrote a walkover").toBeGreaterThan(0);
@@ -372,7 +371,7 @@ describe("W6 X-DE-12 the allowed ways out of an owed reset still work", () => {
     expect(await answerOf(() => post(s.auth, after.id, "core.abandon", ABANDON)), "a settled reset is no longer owed: this guard does not answer for it").not.toEqual(refused(OWED));
   }, 600_000);
 
-  dbIt("X-DE-12 both finalists out: the vacant title still settles the reset through Task 5b's door", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 both finalists out: the vacant title still settles the reset through Task 5b's door", async () => {
     const { s, ch } = await owedScene();
     await writeEntrantPatch(s.auth, ch.wb, { status: "withdrawn" });
     await withdrawEntrantCascade(s.auth, ch.lb, {});
@@ -380,7 +379,7 @@ describe("W6 X-DE-12 the allowed ways out of an owed reset still work", () => {
     expect([after.status, after.outcome], "the reset is the vacant match").toEqual(["forfeited", { kind: "double_walkover" }]);
   }, 600_000);
 
-  dbIt("X-DE-12 joint winners declared on the owed reset settle it: no ledger write, the stage completes, the guard stands aside; the Undo owes it again (the door the guard names)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 joint winners declared on the owed reset settle it: no ledger write, the stage completes, the guard stands aside; the Undo owes it again (the door the guard names)", async () => {
     const { s, ch, reset } = await owedScene();
     const eventsBefore = (await sql<{ n: number }[]>`select count(*)::int as n from score_events e join fixtures f on f.id = e.fixture_id where f.stage_id = ${s.stageId}`)[0]!.n;
     // the guard answers first, on the owed reset: the premise that joint winners is the way OUT
@@ -407,7 +406,7 @@ describe("W6 X-DE-12 the allowed ways out of an owed reset still work", () => {
 });
 
 describe("W6 X-DE-12 the guard answers for the owed reset only", () => {
-  dbIt("X-DE-12 a reset that is 'if needed' or not owed is not refused by this guard (the engine's own answer stands), and neither is a settled one", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 a reset that is 'if needed' or not owed is not refused by this guard (the engine's own answer stands), and neither is a settled one", async () => {
     let cases = 0;
     // "if needed": GF1 not decided yet.
     {
@@ -463,7 +462,7 @@ describe("W6 X-DE-12 the guard answers for the owed reset only", () => {
     expect(cases, "states asserted: if needed, not owed, played, no stored form").toBe(4);
   }, 900_000);
 
-  dbIt("X-DE-12 other fixtures of the stage are not swallowed: an ordinary line and GF1 itself can still be abandoned", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 other fixtures of the stage are not swallowed: an ordinary line and GF1 itself can still be abandoned", async () => {
     // the guard reads the reset's ext_key, not the stage: the abandon of any other line is the engine's call
     const s = await scene(4);
     const rows = await rowsOf(s.stageId);
@@ -488,7 +487,7 @@ describe("W6 X-DE-12 the guard answers for the owed reset only", () => {
     }
   }, 900_000);
 
-  dbIt("X-DE-12 the guard reads the stored row every time: GF1 taken back un-owes the reset, re-decided it is owed again and refused again", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 the guard reads the stored row every time: GF1 taken back un-owes the reset, re-decided it is owed again and refused again", async () => {
     const { s, ch, reset } = await owedScene();
     expect(await answerOf(() => post(s.auth, reset.id, "core.abandon", ABANDON)), "owed: refused").toEqual(refused(OWED));
     // Take back GF1's deciding game: GF1 is undecided, the reset is 'if needed' (unseated) - not this guard's.
@@ -529,7 +528,7 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
       scoreEvent(s.auth, g.gfId, { expected_seq: await tip(g.gfId), type: "badminton.game.summary", payload, replaces_event_id: g.thirdGameId } as never),
     );
 
-  dbIt("X-DE-12 a GF1 correction that changes its winner is refused by name once the reset has started - a Correct and a Take back, twice, nothing written", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 a GF1 correction that changes its winner is refused by name once the reset has started - a Correct and a Take back, twice, nothing written", async () => {
     // differential: today the same write is refused as NEXT_MATCH_STARTED (409) by `hasStarted` - the refusal exists, only its name and copy are owed.
     let cases = 0;
     for (const how of STARTS) {
@@ -545,7 +544,7 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
     expect(cases, "(start, attempt) cases asserted").toBe(STARTS.length * 2);
   }, 1_800_000);
 
-  dbIt("X-DE-12 a same-winner score fix on GF1 is allowed once the reset has started: GF1's score changes, nothing on the reset does (RB6-G9)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 a same-winner score fix on GF1 is allowed once the reset has started: GF1's score changes, nothing on the reset does (RB6-G9)", async () => {
     let cases = 0;
     for (const how of STARTS) {
       const { s, gf1, started } = await startedScene(how);
@@ -560,7 +559,7 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
     expect(cases, "starts asserted").toBe(STARTS.length);
   }, 1_800_000);
 
-  dbIt("X-DE-12 through API v1 the locked winner is a 422 GRAND_FINAL_WINNER_LOCKED that names the reset as next_match, twice, and writes nothing (what the OpenAPI summary promises)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 through API v1 the locked winner is a 422 GRAND_FINAL_WINNER_LOCKED that names the reset as next_match, twice, and writes nothing (what the OpenAPI summary promises)", async () => {
     // fix round 1 (M3): the scoreEvent-level cases above never saw the wire; the route's envelope is what an API-key client reads.
     const { s, gf1 } = await startedScene("begun");
     const key = await manageKey(s);
@@ -589,7 +588,7 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
     expect(asked, "attempts asserted").toBe(2);
   }, 900_000);
 
-  dbIt("X-DE-12 a JOINT-ruled reset locks GF1's winner too, and the refusal names the way back - Undo joint winners, in all four locales; voiding the reset is no way back; following the remedy lets the correction through", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 a JOINT-ruled reset locks GF1's winner too, and the refusal names the way back - Undo joint winners, in all four locales; voiding the reset is no way back; following the remedy lets the correction through", async () => {
     // differential: today the refusal says "the reset has started ... Void the reset first", and a void of a ruled reset is refused (it holds no event to void) - the sentence
     // sent the organiser to a door that is shut. The way back is the ruling's own Undo.
     const LOCALES: Record<string, Record<string, string>> = { en, es, fr, nl };
@@ -649,7 +648,7 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
     expect(formOf(await resetNow(s.stageId)), "and the reset follows: not owed").toBe("not_owed");
   }, 900_000);
 
-  dbIt("X-DE-12 before the reset starts, a GF1 correction is allowed in both directions and the reset follows the rulebook", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 before the reset starts, a GF1 correction is allowed in both directions and the reset follows the rulebook", async () => {
     const s = await scene(4);
     await playToGf1(s);
     const gf1 = await playGf1ThreeGames(s, "lb");
@@ -672,7 +671,7 @@ describe("W6 X-DE-12 once the reset has started, GF1's winner is locked (RB6-G9)
 describe("W6 X-DW-3 a double walkover on a grand final or its reset is refused and the match stays open (RB6-F8, ruling 84)", () => {
   const BOTH = { by: "both", reason: "walkover" };
 
-  dbIt("X-DW-3 a double walkover on GF1 is refused and GF1 stays open", async () => {
+  it.skipIf(!HAS_DB)("X-DW-3 a double walkover on GF1 is refused and GF1 stays open", async () => {
     const s = await scene(4);
     await playToGf1(s);
     const gf = byKey(await rowsOf(s.stageId), "gf");
@@ -684,7 +683,7 @@ describe("W6 X-DW-3 a double walkover on a grand final or its reset is refused a
     expect(await open(), "the stage still waits on the same lines").toBe(beforeOpen);
   }, 600_000);
 
-  dbIt("X-DW-3 a double walkover on the owed reset is refused and the reset stays open (the new proof)", async () => {
+  it.skipIf(!HAS_DB)("X-DW-3 a double walkover on the owed reset is refused and the reset stays open (the new proof)", async () => {
     const { s, reset } = await owedScene();
     const open = () => withTenant(s.auth.orgId, (tx) => stageOpenCount(tx as never, s.stageId, "double_elim"));
     const [beforeRows, beforeOpen] = [await stageSnapshot(s.stageId), await open()];
@@ -725,7 +724,7 @@ async function owedSceneForSport(key: string, sportModule: (typeof builtinModule
 }
 
 describe("W6 X-DE-12 every sport: the owed reset's abandon is refused through the sport-blind door", () => {
-  dbIt("X-DE-12 every sport: an abandon of the owed reset is refused by name and nothing is written (registry swept, counted)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 every sport: an abandon of the owed reset is refused by name and nothing is written (registry swept, counted)", async () => {
     let refusals = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
       const { s, reset } = await owedSceneForSport(key, sportModule);
@@ -759,7 +758,7 @@ describe("W6 X-DE-12 an abandon the policy DECIDES is a result, so the owed rese
     abandonPolicy,
   });
 
-  dbIt("X-DE-12 award policy: a leader's abandon of the owed reset decides it for the leader (either side), and the stage completes; the same abandon under the replay policy, and a level one under award, are still refused", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 award policy: a leader's abandon of the owed reset decides it for the leader (either side), and the stage completes; the same abandon under the replay policy, and a level one under award, are still refused", async () => {
     expect(AWARD_SPORTS.length, "the registry's award-policy sports (the module's own abandonOptions) - zero would sweep nothing").toBeGreaterThan(0);
     let decided = 0;
     let level = 0;
@@ -814,7 +813,7 @@ describe("W6 X-DE-12 assertResetNotOwed answers for the stored form `owed` of th
   // direction cannot be driven through a write. It is driven here, at the module's own interface, in one transaction per ask.
   const ask = (fixtureId: string) => sql.begin(async (tx) => assertResetNotOwed(tx as never, fixtureId)).then(() => "passes" as const, (e: unknown) => (e as { code?: string }).code ?? "threw");
 
-  dbIt("X-DE-12 it refuses the owed reset only: every other stored form, every other line of the stage and an unknown id pass (each form positively reached)", async () => {
+  it.skipIf(!HAS_DB)("X-DE-12 it refuses the owed reset only: every other stored form, every other line of the stage and an unknown id pass (each form positively reached)", async () => {
     const seen: string[] = [];
     // owed: refused by name (the positive); the same stage's other lines pass (a mutant reading the stage instead of the line's own ext_key reds here)
     const { s, ch, reset } = await owedScene();

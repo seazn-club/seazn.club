@@ -2988,6 +2988,7 @@
   "doubleElim.refusal.RESET_SETTING_LOCKED": "La première grande finale a déjà un résultat : le réglage de la revanche de la grande finale ne peut plus changer.",
   "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Seule une double élimination a une revanche de la grande finale à activer ou à désactiver.",
   "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED": "Le tirage d'une double élimination ne peut pas être fixé à la main : les exemptions personnalisées et l'ordre des places ne sont pas proposés. Les têtes de série prennent leur place d'abord et les autres sont tirés au sort.",
+  "doubleElim.refusal.DE_THIRD_PLACE_NOT_OFFERED": "Une double élimination n'a pas de match pour la troisième place : le tableau décide lui-même de la troisième place, donc le réglage de la troisième place n'est pas proposé.",
   "grandFinal.label": "Grande finale",
   "grandFinal.reset": "Revanche si nécessaire",
   "grandFinal.single": "Match unique",

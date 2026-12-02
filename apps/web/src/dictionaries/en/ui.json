@@ -2988,6 +2988,7 @@
   "doubleElim.refusal.RESET_SETTING_LOCKED": "The first grand final already has a result, so the grand final reset setting can't change any more.",
   "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Only a double elimination has a grand final reset to turn on or off.",
   "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED": "A double elimination's draw can't be set by hand: custom byes and slot order are not offered. Seeded players take their places first and the rest are drawn.",
+  "doubleElim.refusal.DE_THIRD_PLACE_NOT_OFFERED": "A double elimination has no third-place match: the bracket itself decides 3rd place, so a third-place setting isn't offered.",
   "grandFinal.label": "Grand final",
   "grandFinal.reset": "Reset if needed",
   "grandFinal.single": "Single match",

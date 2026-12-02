@@ -34,7 +34,6 @@ import { createStages, generateStageFixtures } from "../stages";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -143,7 +142,7 @@ const SIZES_ADD = [2, 3, 4, 5, 6, 7, 8, 16];
 const SIZES_WITHDRAW = [3, 4, 5, 6, 7, 8, 16];
 
 describe("W6 Generate over a double elimination that already has its lines (MB-007, MB-010)", () => {
-  dbIt("W6 MB-007: Generate after an entrant is added before Start places them, no 500 (5 -> 6)", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: Generate after an entrant is added before Start places them, no 500 (5 -> 6)", async () => {
     // differential: today "bye-award bulk UPDATE would strand home_slot_label ..." is not the 5 -> 6 outcome (the newcomer is silently left out); the
     // sweep below carries the sizes that 500 today.
     const r = await rig(5);
@@ -164,7 +163,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(await marksPerLine(r.stageId), "the in-place result carries the rulebook's marks").toEqual(referenceMarks(6));
   }, 240_000);
 
-  dbIt("W6 MB-007: an UNSEEDED field takes its newcomer in the draw's order (5 -> 6, nobody has a seed), marks the rulebook's", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: an UNSEEDED field takes its newcomer in the draw's order (5 -> 6, nobody has a seed), marks the rulebook's", async () => {
     // differential: with every seed null the bye line chosen falls to the tie-break (the LATER draw position); the seeded cases never reach it.
     const r = await rig(5, { seeded: false });
     const late = await addLate(r, "E6", null);
@@ -180,7 +179,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(await marksOf(r.stageId), "and the same marks as a fresh draw").toEqual(await marksOf(fresh.stageId));
   }, 240_000);
 
-  dbIt("W6 MB-007: every size, an entrant added before Start then Generate equals a fresh Generate at the new size, no 500", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: every size, an entrant added before Start then Generate equals a fresh Generate at the new size, no 500", async () => {
     // differential: today n=2,4,8,16 throw "bye-award bulk UPDATE would strand home_slot_label", and 3, 5, 6, 7 leave the newcomer unseated
     const kinds = new Set<string>();
     let compared = 0;
@@ -209,7 +208,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect([...kinds].filter((k) => k.endsWith("regenerated")).length, "premise: some sizes are drawn again").toBeGreaterThan(0);
   }, 900_000);
 
-  dbIt("W6 MB-007: two entrants added before one Generate take both byes, in the draw's order, and re-work the losers' bracket twice", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: two entrants added before one Generate take both byes, in the draw's order, and re-work the losers' bracket twice", async () => {
     // 5 -> 7: the frame keeps three byes and gives two up. The second newcomer must take the second bye and the re-work must run again, never
     // land on a line the first already reshaped.
     const r = await rig(5);
@@ -227,7 +226,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(await marksOf(r.stageId)).toEqual(await marksOf(fresh.stageId));
   }, 240_000);
 
-  dbIt("W6 MB-007: a second Generate after the add is a named no-op, and changes nothing", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: a second Generate after the add is a named no-op, and changes nothing", async () => {
     const r = await rig(5);
     await addLate(r, "E6", 6);
     await generateStageFixtures(r.auth, r.stageId);
@@ -239,7 +238,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(once.size, "anti-vacuity: lines compared").toBeGreaterThan(0);
   }, 240_000);
 
-  dbIt("W6 MB-007: a withdrawal before Start, then Generate, draws the field that is left (a fresh Generate), no 500", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: a withdrawal before Start, then Generate, draws the field that is left (a fresh Generate), no 500", async () => {
     // A departure is not placed in place on a double elimination (it would add dead seats): the draw is made again, which is Rebuild's own body.
     const r = await rig(6);
     await patchEntrant(r.auth, r.entrants[5]!, { status: "withdrawn" });
@@ -254,7 +253,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(await marksOf(r.stageId)).toEqual(await marksOf(fresh.stageId));
   }, 240_000);
 
-  dbIt("W6 MB-007: 4 -> 5 draws the bracket again, and the lines keep their slot by lane role", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: 4 -> 5 draws the bracket again, and the lines keep their slot by lane role", async () => {
     // differential: today 500 (n=4+1: "bye-award bulk UPDATE would strand home_slot_label")
     const r = await rig(4);
     const at = new Date("2030-08-01T09:00:00.000Z");
@@ -271,7 +270,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(after.filter((x) => x.ext_key !== "gf" && x.scheduled_at !== null).length, "no other line took it").toBe(0);
   }, 240_000);
 
-  dbIt("W6 MB-007: a second sport: 5 -> 6 equals a fresh Generate", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-007: a second sport: 5 -> 6 equals a fresh Generate", async () => {
     const r = await rig(5, { sport: SECOND_SPORT });
     await addLate(r, "E6", 6);
     const out = await generateStageFixtures(r.auth, r.stageId);
@@ -283,7 +282,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     for (const [key, line] of want) expect(got.get(key), `line ${key}`).toEqual(line);
   }, 240_000);
 
-  dbIt("W6 MB-010: Generate after a withdrawal after Start is a named no-op, never a 500 and never a reshape", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-010: Generate after a withdrawal after Start is a named no-op, never a 500 and never a reshape", async () => {
     // differential: today n=4,6,7,8,16 throw "bye-award bulk UPDATE would strand home_slot_label|away_slot_label"
     let checked = 0;
     for (const n of SIZES_WITHDRAW) {
@@ -302,7 +301,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(checked, "anti-vacuity: every size driven").toBe(SIZES_WITHDRAW.length);
   }, 900_000);
 
-  dbIt("W6 MB-010: a second sport, a withdrawal after Start then Generate is the same no-op", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-010: a second sport, a withdrawal after Start then Generate is the same no-op", async () => {
     const r = await rig(6, { sport: SECOND_SPORT, start: true });
     await patchEntrant(r.auth, r.entrants[5]!, { status: "withdrawn" });
     const before = await shapeOf(r);
@@ -311,7 +310,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect([...(await shapeOf(r))]).toEqual([...before]);
   }, 240_000);
 
-  dbIt("W6 after Start, an entrant no line seats is refused by name, and nothing is written", async () => {
+  it.skipIf(!HAS_DB)("W6 after Start, an entrant no line seats is refused by name, and nothing is written", async () => {
     // The arrival door after Start is the late entry; an entrant that got past it unseated (here inserted directly - a rig, not a door) is the
     // case Generate must not paper over.
     const r = await rig(8, { start: true });
@@ -328,7 +327,7 @@ describe("W6 Generate over a double elimination that already has its lines (MB-0
     expect(before.size).toBeGreaterThan(0);
   }, 240_000);
 
-  dbIt("W6 MB-010 (M6): a started double elimination with one entrant left is refused by name, never answered as up to date", async () => {
+  it.skipIf(!HAS_DB)("W6 MB-010 (M6): a started double elimination with one entrant left is refused by name, never answered as up to date", async () => {
     // Ruling (Task 12b): RB6-E1 says an empty stage "never answers 'up to date'" and RB6-E2 refuses Generate at n=1 with a named reason, neither with an
     // exception for a started bracket; the knockout's own twin (RB4-E1/E2, X-SD-1/2) refuses the same way. So the refusal stands, and the bracket is not touched.
     // The line it must NOT cross: with two left the answer is still the no-op (the sweep above starts at n=3, so 3 -> 2 is the premise here).

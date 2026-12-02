@@ -2988,6 +2988,7 @@
   "doubleElim.refusal.RESET_SETTING_LOCKED": "La primera gran final ya tiene un resultado, así que el ajuste del desempate de la gran final ya no puede cambiar.",
   "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Solo una doble eliminación tiene un desempate de la gran final que se pueda activar o desactivar.",
   "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED": "El sorteo de una doble eliminación no se puede fijar a mano: los byes personalizados y el orden de casillas no están disponibles. Los cabezas de serie ocupan su lugar primero y el resto se sortea.",
+  "doubleElim.refusal.DE_THIRD_PLACE_NOT_OFFERED": "Una doble eliminación no tiene partido por el tercer puesto: el propio cuadro decide el tercer puesto, así que el ajuste del tercer puesto no está disponible.",
   "grandFinal.label": "Gran final",
   "grandFinal.reset": "Desempate si hace falta",
   "grandFinal.single": "Partido único",

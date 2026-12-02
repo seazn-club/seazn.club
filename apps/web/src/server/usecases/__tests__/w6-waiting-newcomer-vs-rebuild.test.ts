@@ -31,7 +31,6 @@ import { createStages, generateStageFixtures, getStageRosterDrift, rebuildStageF
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -87,7 +86,7 @@ async function refusal(p: Promise<unknown>): Promise<HttpError> {
 describe("W6 a newcomer waiting on a started double elimination: the strip's, never the Rebuild banner's", () => {
   // The defect predates W6 for the knockout (W4's strip + the older banner): the same pair shows, so the one fix covers every kind that draws the strip.
   for (const kind of ["double_elim", "knockout"] as const) {
-    dbIt(`W6 ${kind}: both producers name her; the one predicate leaves the banner nothing to say; Rebuild on the frozen board is refused`, async () => {
+    it.skipIf(!HAS_DB)(`W6 ${kind}: both producers name her; the one predicate leaves the banner nothing to say; Rebuild on the frozen board is refused`, async () => {
       const r = await startedFrozenWithNewcomer(3, kind);
       const [e] = await sql<{ id: string }[]>`select id from entrants where id = ${r.newcomerId} and knockout_waiting_stage_id = ${r.stageId}`;
       expect(e?.id, "premise: Start marked her waiting on this stage").toBe(r.newcomerId);
@@ -109,7 +108,7 @@ describe("W6 a newcomer waiting on a started double elimination: the strip's, ne
     }, 240_000);
   }
 
-  dbIt("W6 a started bracket with a result refuses Rebuild by name, and she keeps waiting", async () => {
+  it.skipIf(!HAS_DB)("W6 a started bracket with a result refuses Rebuild by name, and she keeps waiting", async () => {
     const r = await startedFrozenWithNewcomer(3);
     await setDivisionLocks(r.auth, r.divisionId, { schedule_locked: false });
     const played = (await rowsOf(r.stageId)).find((f) => f.round_no === 1 && f.home_entrant_id !== null && f.away_entrant_id !== null)!;
@@ -123,7 +122,7 @@ describe("W6 a newcomer waiting on a started double elimination: the strip's, ne
     expect(e!.w, "she still waits").toBe(r.stageId);
   }, 240_000);
 
-  dbIt("W6 where Rebuild is legal it redraws EVERY line of the started bracket; the strip's tap seats her and keeps every line", async () => {
+  it.skipIf(!HAS_DB)("W6 where Rebuild is legal it redraws EVERY line of the started bracket; the strip's tap seats her and keeps every line", async () => {
     const viaRebuild = await startedFrozenWithNewcomer(3);
     await setDivisionLocks(viaRebuild.auth, viaRebuild.divisionId, { schedule_locked: false });
     const linesBefore = await ids(viaRebuild.stageId);
@@ -143,7 +142,7 @@ describe("W6 a newcomer waiting on a started double elimination: the strip's, ne
 
 describe("W6 Start's refusal names the stage whose Update draw answers it", () => {
   for (const kind of ["double_elim", "knockout"] as const) {
-    dbIt(`W6 ${kind}: KO_START_NEEDS_UPDATE_DRAW carries stageId (the field the Start doors read to offer Update draw), and Update draw is that stage's Generate`, async () => {
+    it.skipIf(!HAS_DB)(`W6 ${kind}: KO_START_NEEDS_UPDATE_DRAW carries stageId (the field the Start doors read to offer Update draw), and Update draw is that stage's Generate`, async () => {
       // 4 drawn + 1 late crosses the frame (no free seat): the redraw is Update draw's, Start refuses by name.
       const r = await startedFrozenWithNewcomer(4, kind, { freeze: false });
       const err = await refusal(startDivision(r.auth, r.divisionId));

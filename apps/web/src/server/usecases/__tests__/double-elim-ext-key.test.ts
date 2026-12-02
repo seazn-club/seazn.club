@@ -33,7 +33,6 @@ import { addFixture, createStages, generateStageFixtures, rebuildStageFixtures }
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -127,7 +126,7 @@ async function undoneGenerationWithALaterEdit(
 }
 
 describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (every writer of a bracket's rows)", () => {
-  dbIt("W6 every generated double-elimination fixture has an ext_key and a lane", async () => {
+  it.skipIf(!HAS_DB)("W6 every generated double-elimination fixture has an ext_key and a lane", async () => {
     let brackets = 0;
     let rowsChecked = 0;
     for (let n = 2; n <= 9; n++) {
@@ -150,7 +149,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     ["an explicit Rebuild (rebuildStageFixtures)", (auth: AuthCtx, stageId: string) => rebuildStageFixtures(auth, stageId)],
   ] as const;
   for (const [door, redraw] of DOORS) {
-    dbIt(`W6 ${door} after the roster grew keeps every double-elimination fixture keyed and laned`, async () => {
+    it.skipIf(!HAS_DB)(`W6 ${door} after the roster grew keeps every double-elimination fixture keyed and laned`, async () => {
       const r = await seedDe(5, { config: { bracketReset: true } });
       const before = await expectEveryRowHasALane(r.stageId, "n=5 before");
       // five -> nine: a frame of 8 becomes a frame of 16, so the redraw visibly drew the new field (six would draw the same 15 lines as five).
@@ -165,7 +164,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     });
   }
 
-  dbIt("W6 a history restore puts back every double-elimination fixture keyed and laned", async () => {
+  it.skipIf(!HAS_DB)("W6 a history restore puts back every double-elimination fixture keyed and laned", async () => {
     const r = await seedDe(8, { config: { bracketReset: true }, later: true });
     const generated = await rowsOfStage(r.stageId);
     expect(generated.length, "premise: the stage was generated").toBeGreaterThan(0);
@@ -183,7 +182,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     ).toEqual(generated.map((x) => x.ext_key).sort());
   }, 240_000);
 
-  dbIt("W6 a late entry into a started double elimination leaves every fixture keyed and laned", async () => {
+  it.skipIf(!HAS_DB)("W6 a late entry into a started double elimination leaves every fixture keyed and laned", async () => {
     const r = await seedDe(5, { config: { bracketReset: true } });
     await startDivision(r.auth, r.divisionId);
     const before = await expectEveryRowHasALane(r.stageId, "n=5 started");
@@ -197,7 +196,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     expect(after, "a late entry places the newcomer on a reopened line and writes no new row").toBe(before);
   }, 240_000);
 
-  dbIt("W6 a setup-timing double elimination drawn through setup-fixtures has every fixture keyed and laned", async () => {
+  it.skipIf(!HAS_DB)("W6 a setup-timing double elimination drawn through setup-fixtures has every fixture keyed and laned", async () => {
     // A league of six feeding a double elimination of the top five, timing "setup": the finals are drawn day-one (setup-fixtures.ts), their
     // seats filled by the confirm - the writer at setup-fixtures.ts:308 writes `ext_key: g.extKey` for each line.
     const { auth } = await seedOrg("pro");
@@ -233,7 +232,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
     console.log(`ext-key sweep (setup-timing fed): ${rows} rows`);
   }, 240_000);
 
-  dbIt("W6 an ad-hoc line cannot be added to a double elimination", async () => {
+  it.skipIf(!HAS_DB)("W6 an ad-hoc line cannot be added to a double elimination", async () => {
     // A pin (not new behaviour): ADHOC_STAGE_KINDS already shuts a bracket, so the loose-line writers (ad-hoc.ts:198 ladder only, :356) can never
     // write a null-key row into a double elimination.
     const r = await seedDe(5);
@@ -246,7 +245,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
   });
 
   describe("W6 a snapshot with no ext_key is refused at restore, by name", () => {
-    dbIt("W6 a snapshot with no ext_key is refused at restore, by name: nothing is inserted, the watermark and the ledger do not move", async () => {
+    it.skipIf(!HAS_DB)("W6 a snapshot with no ext_key is refused at restore, by name: nothing is inserted, the watermark and the ledger do not move", async () => {
       const r = await seedDe(8, { config: { bracketReset: true }, later: true });
       const generated = await rowsOfStage(r.stageId);
       const { snapshotRows } = await undoneGenerationWithALaterEdit(r.auth, r.divisionId, r.laterId!, "strip");
@@ -267,7 +266,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
       expect(await eventCount(r.divisionId), "no ledger row was appended").toBe(events);
     }, 240_000);
 
-    dbIt("W6 a snapshot WITH its ext_key restores as today (the pair of the refusal above)", async () => {
+    it.skipIf(!HAS_DB)("W6 a snapshot WITH its ext_key restores as today (the pair of the refusal above)", async () => {
       const r = await seedDe(8, { config: { bracketReset: true }, later: true });
       const generated = await rowsOfStage(r.stageId);
       await undoneGenerationWithALaterEdit(r.auth, r.divisionId, r.laterId!, "keep");
@@ -276,7 +275,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
       expect(rows, "every row came back").toBe(generated.length);
     }, 240_000);
 
-    dbIt("W6 the refusal is double elimination's only: a knockout snapshot with no ext_key restores as before", async () => {
+    it.skipIf(!HAS_DB)("W6 the refusal is double elimination's only: a knockout snapshot with no ext_key restores as before", async () => {
       // Scope pin: a knockout's own lines carry their key the same way, but nothing reads a lane off a knockout row, so its restore is untouched.
       const r = await seedDe(8, { kind: "knockout", later: true });
       const generated = await rowsOfStage(r.stageId);
@@ -286,7 +285,7 @@ describe.skipIf(!HAS_DB)("W6 no double-elimination fixture can lack a lane (ever
       expect((await rowsOfStage(r.stageId)).length, "every row came back").toBe(generated.length);
     }, 240_000);
 
-    dbIt("W6 a restored double-elimination row that would lose its ext_key to a live row is refused by the same name (the collision arm)", async () => {
+    it.skipIf(!HAS_DB)("W6 a restored double-elimination row that would lose its ext_key to a live row is refused by the same name (the collision arm)", async () => {
       // The restore leaves a key off a row whose key a live row of the stage holds (`restoreFixtures`, the KEPT list: never a 23505 that sticks
       // Undo). For a knockout that is harmless; for a double elimination it is a laneless row, so the whole step refuses instead. Reached
       // here directly: a snapshot of a LIVE line under a fresh id collides on the key with the line that holds it.
