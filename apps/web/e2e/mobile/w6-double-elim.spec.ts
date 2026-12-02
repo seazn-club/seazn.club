@@ -33,9 +33,10 @@ const EN_PUBLIC = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dicti
  *  overflows is collected, and each is exactly one of three kinds:
  *   - a REACHABLE scroller (computed overflow-x auto/scroll): excused, and it must also be keyboard-reachable and named (rule 23: `tabindex` >= 0, a role,
  *     an accessible name - what axe's `scrollable-region-focusable` asks);
- *   - an EDGE BLEED (overflow-x `visible`, its content ending inside the viewport, spilling no more than the page's 16px gutter; `classifyOverflow`): nothing is hidden by it -
- *     `visible` clips nothing - it is the public site's sticky tab band's `-mx-4`, on the PARENT of everything under the tabs (found in a real browser at
- *     768 and 320: the same boxes read the same with the card removed from the page), so it is counted and reported, not a defect of the text under test;
+ *   - the EDGE BLEED of the public site's sticky tab band (`-mx-4 px-4`): a box that CONTAINS that band (it is the band's parent or grandparent, and the
+ *     card is under it), overflow-x `visible`, ending inside the viewport and spilling no more than the band's own measured margin (`classifyOverflow`).
+ *     `visible` clips nothing, and the same boxes read the same with the card removed from the page (found in a real browser at 768 and 320), so it is
+ *     counted and reported. A spill from any box WITHOUT the band - a card-internal 12px, say - is not this and fails;
  *   - everything else is a clip (hidden / clip, or a visible spill that leaves the screen) and fails.
  *  Returns how many boxes were excused as scrollers, so a caller can tell "nothing overflowed" from "everything was excused". */
 async function expectWhole(page: Page, target: Locator, label: string): Promise<number> {
@@ -43,7 +44,19 @@ async function expectWhole(page: Page, target: Locator, label: string): Promise<
   const m = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
-    const overflowing: { desc: string; ox: string; tabIndex: number; role: string; name: string; spill: number; reach: number }[] = [];
+    const overflowing: { desc: string; ox: string; tabIndex: number; role: string; name: string; spill: number; reach: number; bandBleed: number | null }[] = [];
+    // The identity of the one excused edge bleed: a box that CONTAINS the public site's sticky tab band (`role="tablist"` in a `sticky` parent with a
+    // negative side margin, `-mx-4`) - and the most it may spill is that margin, read here from the page.
+    const bandBleedOf = (n: HTMLElement): number | null => {
+      for (const tablist of Array.from(n.querySelectorAll<HTMLElement>('[role="tablist"]'))) {
+        const band = tablist.parentElement;
+        if (band === null) continue;
+        const cs = getComputedStyle(band);
+        const margin = -parseFloat(cs.marginRight);
+        if (cs.position === "sticky" && margin > 0) return margin;
+      }
+      return null;
+    };
     const nameOf = (n: HTMLElement): string => {
       const labelledBy = n.getAttribute("aria-labelledby");
       const fromIds = labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? "").join(" ").trim() : "";
@@ -54,7 +67,7 @@ async function expectWhole(page: Page, target: Locator, label: string): Promise<
         const ox = getComputedStyle(node).overflowX;
         const desc = `${node.tagName.toLowerCase()}[${node.getAttribute("data-testid") ?? ""}] ${node.scrollWidth}>${node.clientWidth} ${ox}`;
         const left = node.getBoundingClientRect().left;
-        overflowing.push({ desc, ox, tabIndex: node.tabIndex, role: node.getAttribute("role") ?? "", name: nameOf(node), spill: node.scrollWidth - node.clientWidth, reach: left + node.scrollWidth });
+        overflowing.push({ desc, ox, tabIndex: node.tabIndex, role: node.getAttribute("role") ?? "", name: nameOf(node), spill: node.scrollWidth - node.clientWidth, reach: left + node.scrollWidth, bandBleed: bandBleedOf(node) });
       }
     }
     return { left: r.left, right: r.right, width: r.width, height: r.height, vw, overflowing };
@@ -398,9 +411,10 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
 
 // Final places (Option A, owner 2026-12-02): the card above a finished bracket, read at every phone and tablet width (AGENTS rules 21-23). The card is the
 // same DOM everywhere (a container query, never a second tree): each place is one row with its chip, the names truncate - a 43-character name must not
-// widen the page - and the console's staff line sits under each name. The desktop proofs (the words, the places, the staff line against the oracle) are in
-// e2e/final-places.spec.ts; here each state must (a) leave the page with no horizontal scroll, (b) keep every chip whole, (c) show each name whole or
-// deliberately ellipsised WITH its full text on `title`, and (d) actually truncate at a phone width (a name that fits proves nothing about the chain).
+// widen the page - and the console's staff line sits under each name and WRAPS (a short sentence: it is never ellipsised, never clipped). The desktop proofs
+// (the words, the places, the staff line against the oracle) are in e2e/final-places.spec.ts; here each state must (a) leave the page with no horizontal
+// scroll, (b) keep every chip whole, (c) show each name whole or deliberately ellipsised WITH its full text on `title`, (d) actually truncate a NAME at a
+// phone width (a name that fits proves nothing about the chain), and (e) read every staff line whole: wrapped, its widest line inside its box.
 // The label names the division AND prefixes every entrant ("<label> P1 <tag>"), so it is three breakable words: the page's own h1 is text-4xl and
 // one unbreakable 35-character word widens a 320px page by itself (not this card's defect), while the entrant names still run well past 43 characters.
 const LONG_LABEL = "Wolfeschlegel Steinhausen Bergerdorff";
@@ -421,10 +435,9 @@ async function cardAfterReload(page: Page, url: string, what: string): Promise<L
   return page.getByTestId("final-places");
 }
 
-/** Every element under the card carrying `testid` is whole, or ellipsised with its full text on `title` (the name rule). `mustTruncate` is for NAMES only:
- *  at a phone width at least one really is cut, so the long-name chain is exercised. A staff line ("Out in losers' round 2") is not a name - it is a short
- *  sentence that wraps and must simply be whole - so it never owes a truncation, only that nothing of it is clipped. */
-async function expectNamesReachable(page: Page, card: Locator, testid: string, label: string, opts: { mustTruncate: boolean }): Promise<void> {
+/** Every NAME under the card is whole, or ellipsised with its full text on `title`; at a phone width at least one really is cut, so the long-name chain
+ *  (min-w-0 on every box from the card to the name) is exercised. */
+async function expectNamesReachable(page: Page, card: Locator, testid: string, label: string): Promise<void> {
   const els = card.getByTestId(testid);
   const count = await els.count();
   expect(count, `${label}: the card has some`).toBeGreaterThan(0);
@@ -436,7 +449,29 @@ async function expectNamesReachable(page: Page, card: Locator, testid: string, l
     if (await el.evaluate((node) => node.scrollWidth > node.clientWidth + 1)) cut++;
   }
   const vw = page.viewportSize()!.width;
-  if (opts.mustTruncate && vw < 600) expect(cut, `${label}: at ${vw}px at least one is really truncated (the chain is exercised)`).toBeGreaterThan(0);
+  if (vw < 600) expect(cut, `${label}: at ${vw}px at least one is really truncated (the chain is exercised)`).toBeGreaterThan(0);
+}
+
+/** A staff line ("Out in losers' round 2") is a short sentence, not a name: it WRAPS, so it is read whole at every width. Whole means the widest line of its
+ *  text fits its box (a 1px overflow still draws an ellipsis, which scrollWidth within 1px would not show), and it is never made to clip by design:
+ *  no `text-overflow: ellipsis`, no `white-space: nowrap`. (Review round 2: "Out in semi-fina..." at 320px, console knockout.) */
+async function expectStaffLinesWhole(card: Locator, label: string): Promise<void> {
+  const els = card.getByTestId("final-places-sub");
+  const count = await els.count();
+  expect(count, `${label}: the card has some`).toBeGreaterThan(0);
+  for (let i = 0; i < count; i++) {
+    const m = await els.nth(i).evaluate((node) => {
+      const cs = getComputedStyle(node);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return { text: (node.textContent ?? "").trim(), boxW: node.clientWidth, textW: range.getBoundingClientRect().width, scrollW: node.scrollWidth, ellipsis: cs.textOverflow === "ellipsis", nowrap: cs.whiteSpace === "nowrap" || cs.whiteSpace === "pre" };
+    });
+    const at = `${label} ${i + 1} ("${m.text}")`;
+    expect(m.ellipsis, `${at}: is not ellipsised`).toBe(false);
+    expect(m.nowrap, `${at}: is allowed to wrap`).toBe(false);
+    expect(m.textW, `${at}: its widest line (${m.textW}px) fits its ${m.boxW}px box`).toBeLessThanOrEqual(m.boxW + 0.5);
+    expect(m.scrollW, `${at}: nothing of it overflows`).toBeLessThanOrEqual(m.boxW + 1);
+  }
 }
 
 test.describe("Final places at this width", () => {
@@ -458,7 +493,7 @@ test.describe("Final places at this width", () => {
     expect(longest.length, "premise: a realistic long name").toBeGreaterThanOrEqual(43);
     await expectWhole(page, card, "the Final places card");
     for (const chip of await page.getByTestId("final-places-chip").all()) await expectWhole(page, chip, "a place chip");
-    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
+    await expectNamesReachable(page, card, "final-places-name", "a name");
     await expectNoHorizontalScroll(page);
   });
 
@@ -476,8 +511,8 @@ test.describe("Final places at this width", () => {
     await expect(card.getByTestId("final-places-sub")).toHaveCount(8);
     await expect(card.getByTestId("final-places-sub").first()).toHaveText(say("finalPlaces.exit.wonGrandFinal"));
     await expectWhole(page, card, "the console card");
-    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
-    await expectNamesReachable(page, card, "final-places-sub", "a staff line", { mustTruncate: false });
+    await expectNamesReachable(page, card, "final-places-name", "a name");
+    await expectStaffLinesWhole(card, "a staff line");
     await expectNoHorizontalScroll(page);
   });
 
@@ -508,8 +543,8 @@ test.describe("Final places at this width", () => {
     await expectWhole(page, card, "the console knockout card");
     for (const chip of await card.getByTestId("final-places-chip").all()) await expectWhole(page, chip, "a place chip");
     for (const sub of await card.getByTestId("final-places-sub").all()) await expectWhole(page, sub, "a staff line");
-    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
-    await expectNamesReachable(page, card, "final-places-sub", "a staff line", { mustTruncate: false });
+    await expectNamesReachable(page, card, "final-places-name", "a name");
+    await expectStaffLinesWhole(card, "a staff line");
     await expectNoHorizontalScroll(page);
   });
 
@@ -528,7 +563,7 @@ test.describe("Final places at this width", () => {
     await expect(card.getByTestId("final-places-note")).toBeVisible();
     await expectWhole(page, card, "the knockout card");
     await expectWhole(page, card.getByTestId("final-places-note"), "the note");
-    await expectNamesReachable(page, card, "final-places-name", "a name", { mustTruncate: true });
+    await expectNamesReachable(page, card, "final-places-name", "a name");
     await expectNoHorizontalScroll(page);
   });
 });

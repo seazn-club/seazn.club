@@ -251,7 +251,7 @@ describe("the words in every locale", () => {
 });
 
 describe("a 43-character name never widens the card", () => {
-  it("every box from the card to the name carries min-w-0 and the name truncates with its full text on title", () => {
+  it("every box from the card to the name carries min-w-0, the name truncates with its full text on title, and the staff line wraps", () => {
     const longName = (id: string): string => `${id.toUpperCase()}-${"Wolfeschlegelsteinhausenbergerdorff".padEnd(40, "x")}`.slice(0, 43);
     const { rows } = playRows(doubleElim(8, true), { choose: CHALK });
     const markup = html(finalPlacesView(readOf("double_elim", 8, rows), longName, consoleFinalPlacesCopy(msg, "en")));
@@ -262,7 +262,15 @@ describe("a 43-character name never widens the card", () => {
       expect(classes.length, `${testid} rendered`).toBeGreaterThan(0);
       for (const c of classes) expect(c, testid).toMatch(/(^|\s)min-w-0(\s|$)/);
     }
-    for (const c of [...classOf("final-places-name"), ...classOf("final-places-sub")]) expect(c).toMatch(/(^|\s)truncate(\s|$)/);
+    for (const c of classOf("final-places-name")) expect(c, "a name truncates").toMatch(/(^|\s)truncate(\s|$)/);
+    // The staff line is a short sentence, not a name: it WRAPS (never ellipsised - "Out in semi-fina..." at 320px, review round 2), and an unbreakable
+    // word in another locale still breaks rather than widening the card.
+    const subClasses = classOf("final-places-sub");
+    expect(subClasses.length, "staff lines rendered").toBeGreaterThan(0);
+    for (const c of subClasses) {
+      expect(c, "a staff line does not truncate").not.toMatch(/(^|\s)(truncate|text-ellipsis|whitespace-nowrap)(\s|$)/);
+      expect(c, "a staff line wraps, breaking a long word").toMatch(/(^|\s)break-words(\s|$)/);
+    }
     // The lists between the group and its holders are the unmarked boxes: every <ul>/<ol> of the card has it too.
     const lists = [...markup.matchAll(/<(ul|ol) class="([^"]*)"/g)].map((m) => m[2]!);
     expect(lists.length).toBeGreaterThanOrEqual(2);

@@ -9,7 +9,8 @@
 // One chip over the names, worded "5th, shared": an entrant never repeats the place word.
 //
 // Names truncate (a 43-character name must not widen a phone page), so `min-w-0` runs the WHOLE chain: card, grid, cell, list, item.
-// The staff line (`sub`) is only ever present in a view built from the console's copy; this component prints what it is given.
+// The staff line (`sub`) is only ever present in a view built from the console's copy; this component prints what it is given. It is a short sentence,
+// not a name, so it WRAPS (`break-words`) and is never ellipsised: "Out in semi-fina..." at 320px read as a different sentence.
 import type { FinalPlacesGroupView, FinalPlacesView } from "@/lib/final-places-view";
 
 /** A place's cell spans as many of the four wide columns as it has names, at most four. Whole class names: Tailwind scans for them. */
@@ -87,7 +88,7 @@ export function FinalPlacesCard({ view }: { view: FinalPlacesView }) {
                       {h.name}
                     </span>
                     {h.sub !== null ? (
-                      <span data-testid="final-places-sub" title={h.sub} className="block min-w-0 truncate text-xs text-ink-muted">
+                      <span data-testid="final-places-sub" className="block min-w-0 break-words text-xs text-ink-muted">
                         {h.sub}
                       </span>
                     ) : null}
