@@ -38,7 +38,6 @@ import { seedOrg } from "./_seed";
 import { attachStageSetup } from "./_stage-setup-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -155,7 +154,7 @@ async function deskOffer(r: Rig, drift: Awaited<ReturnType<typeof getStageRoster
 }
 
 describe("W6 Start over a double elimination whose roster moved since the draw (Task 12 review I1)", () => {
-  dbIt("W6 Start seats an entrant added after the draw (5 -> 6, the frame holds): placed in a real line, marks are the reference's, nobody stranded", async () => {
+  it.skipIf(!HAS_DB)("W6 Start seats an entrant added after the draw (5 -> 6, the frame holds): placed in a real line, marks are the reference's, nobody stranded", async () => {
     // differential: today Start does not reconcile a double elimination, so the division starts with E6 in no seat and Generate then answers
     // KO_GENERATE_AFTER_START.
     const r = await rig(5);
@@ -172,7 +171,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await marksByLine(r.stageId), "RB6-B3: the draw marks are the rulebook's for 6").toEqual(ref);
   }, 240_000);
 
-  dbIt("W6 Start with an unseeded newcomer into a field of unseeded entrants places them (the tie-break by draw position)", async () => {
+  it.skipIf(!HAS_DB)("W6 Start with an unseeded newcomer into a field of unseeded entrants places them (the tie-break by draw position)", async () => {
     const r = await rig(5, { seeded: false });
     const late = await addLate(r, "E6", null);
     const out = await startDivision(r.auth, r.divisionId);
@@ -183,7 +182,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await marksByLine(r.stageId)).toEqual(referenceMarks(6));
   }, 240_000);
 
-  dbIt("W6 Start repeats the placement in a second sport", async () => {
+  it.skipIf(!HAS_DB)("W6 Start repeats the placement in a second sport", async () => {
     const r = await rig(5, { sport: SECOND_SPORT });
     const late = await addLate(r, "E6", 6);
     expect((await startDivision(r.auth, r.divisionId)).started).toBe(true);
@@ -193,7 +192,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await marksByLine(r.stageId)).toEqual(referenceMarks(6));
   }, 240_000);
 
-  dbIt("W6 Start with a frame crossed (4 -> 5) is refused by name and writes nothing; Update draw redraws and Start then goes through", async () => {
+  it.skipIf(!HAS_DB)("W6 Start with a frame crossed (4 -> 5) is refused by name and writes nothing; Update draw redraws and Start then goes through", async () => {
     // differential: today Start passes and the newcomer is left out of a started division.
     const r = await rig(4);
     const late = await addLate(r, "E5", 5);
@@ -212,7 +211,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await marksByLine(r.stageId)).toEqual(referenceMarks(5));
   }, 240_000);
 
-  dbIt("W6 Start after a withdrawal (6 -> 5) is refused by name; Update draw settles the departed line, Start goes through, nobody withdrawn is left on a line", async () => {
+  it.skipIf(!HAS_DB)("W6 Start after a withdrawal (6 -> 5) is refused by name; Update draw settles the departed line, Start goes through, nobody withdrawn is left on a line", async () => {
     // differential: today Start passes with the withdrawn entrant still on a scheduled round-1 line.
     const r = await rig(6);
     const gone = r.entrants[5]!;
@@ -231,7 +230,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await marksByLine(r.stageId)).toEqual(referenceMarks(5));
   }, 240_000);
 
-  dbIt("W6 Start after an add then a withdrawal of the same newcomer finds nothing to reconcile and changes no line (the sequence)", async () => {
+  it.skipIf(!HAS_DB)("W6 Start after an add then a withdrawal of the same newcomer finds nothing to reconcile and changes no line (the sequence)", async () => {
     const r = await rig(5);
     const late = await addLate(r, "E6", 6);
     await patchEntrant(r.auth, late.id, { status: "withdrawn" });
@@ -242,7 +241,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await marksByLine(r.stageId)).toEqual(referenceMarks(5));
   }, 240_000);
 
-  dbIt("W6 Start with the roster unchanged changes no line, and a second Start and a Generate after it are no-ops", async () => {
+  it.skipIf(!HAS_DB)("W6 Start with the roster unchanged changes no line, and a second Start and a Generate after it are no-ops", async () => {
     const r = await rig(6);
     const before = await snapshot(r.stageId);
     expect((await startDivision(r.auth, r.divisionId)).started).toBe(true);
@@ -255,7 +254,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(before.length, "anti-vacuity").toBeGreaterThan(2);
   }, 240_000);
 
-  dbIt("W6 Start on a frozen board marks the newcomer waiting and seats nobody (a double elimination, as for a knockout)", async () => {
+  it.skipIf(!HAS_DB)("W6 Start on a frozen board marks the newcomer waiting and seats nobody (a double elimination, as for a knockout)", async () => {
     const r = await rig(5);
     const late = await addLate(r, "E6", 6);
     await setDivisionLocks(r.auth, r.divisionId, { schedule_locked: true });
@@ -267,7 +266,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
     expect(await snapshot(r.stageId), "the frozen board's lines are untouched").toBe(before);
   }, 240_000);
 
-  dbIt("W6 Start leaves a FED double elimination alone: a roster change does not reconcile it (closed to late entry, RB6-L1)", async () => {
+  it.skipIf(!HAS_DB)("W6 Start leaves a FED double elimination alone: a roster change does not reconcile it (closed to late entry, RB6-L1)", async () => {
     const r = await rig(5, { fed: true });
     const late = await addLate(r, "E6", 6);
     const before = await snapshot(r.stageId);
@@ -281,7 +280,7 @@ describe("W6 Start over a double elimination whose roster moved since the draw (
 });
 
 describe("W6 the desk over a double elimination whose roster moved since the draw", () => {
-  dbIt("W6 Update draw is offered for a double elimination whose roster drifted, and not for one that did not", async () => {
+  it.skipIf(!HAS_DB)("W6 Update draw is offered for a double elimination whose roster drifted, and not for one that did not", async () => {
     // differential: today `knockoutUpdateDrawOffered` answers false for every kind but a knockout.
     const r = await rig(5);
     const clean = await getStageRosterDrift(r.auth, r.stageId);
@@ -296,7 +295,7 @@ describe("W6 the desk over a double elimination whose roster moved since the dra
     expect([rosterDriftShown(settled), await deskOffer(r, settled)], "after Update draw the drift is gone and the offer with it").toEqual([false, false]);
   }, 240_000);
 
-  dbIt("W6 Update draw is not offered after Start, nor for a fed double elimination", async () => {
+  it.skipIf(!HAS_DB)("W6 Update draw is not offered after Start, nor for a fed double elimination", async () => {
     const started = await rig(5);
     await addLate(started, "E6", 6);
     await startDivision(started.auth, started.divisionId);
@@ -306,7 +305,7 @@ describe("W6 the desk over a double elimination whose roster moved since the dra
     expect(await deskOffer(fed, await getStageRosterDrift(fed.auth, fed.stageId)), "a fed bracket").toBe(false);
   }, 240_000);
 
-  dbIt("W6 the banner reads the vacant round-1 line of a double elimination (a deleted entrant), as for a knockout", async () => {
+  it.skipIf(!HAS_DB)("W6 the banner reads the vacant round-1 line of a double elimination (a deleted entrant), as for a knockout", async () => {
     // differential: today `vacantLines` is 0 for a double elimination.
     const r = await rig(6);
     const lines = (await rowsOf(r.stageId)).filter((x) => x.round_no === 1 && x.home_entrant_id !== null && x.away_entrant_id !== null);
@@ -325,7 +324,7 @@ describe("W6 the desk over a double elimination whose roster moved since the dra
   }, 240_000);
 
   for (const n of [5, 9, 17]) {
-    dbIt(`W6 Update draw is offered after a ${n + 1}th entrant is added to a drawn field of ${n}, though the draw holds void lines (RB6-B3)`, async () => {
+    it.skipIf(!HAS_DB)(`W6 Update draw is offered after a ${n + 1}th entrant is added to a drawn field of ${n}, though the draw holds void lines (RB6-B3)`, async () => {
       // differential: today the desk counted a stored void line (abandoned, no outcome) as a begun match, so the offer was hidden here while Start's
       // refusal told the organiser to press it.
       const r = await rig(n);
@@ -343,7 +342,7 @@ describe("W6 the desk over a double elimination whose roster moved since the dra
 
 describe("W6 Start over a double elimination: the inherited refusals reach it", () => {
   for (const [left, why] of [[1, "one"], [0, "no"]] as const) {
-    dbIt(`W6 Start with ${why} active entrant left on a drawn double elimination is refused by name (RB6-E1, E2)`, async () => {
+    it.skipIf(!HAS_DB)(`W6 Start with ${why} active entrant left on a drawn double elimination is refused by name (RB6-E1, E2)`, async () => {
       const r = await rig(3);
       for (const id of r.entrants.slice(left)) await patchEntrant(r.auth, id, { status: "withdrawn" });
       expect((await activeIds(r.divisionId)).length, "premise: the field").toBe(left);
@@ -356,7 +355,7 @@ describe("W6 Start over a double elimination: the inherited refusals reach it", 
     }, 240_000);
   }
 
-  dbIt("W6 Start on a frozen board with a departure that needs the draw made again is refused with the FROZEN code, and nobody is marked waiting", async () => {
+  it.skipIf(!HAS_DB)("W6 Start on a frozen board with a departure that needs the draw made again is refused with the FROZEN code, and nobody is marked waiting", async () => {
     // A newcomer on a frozen board only WAITS (the reconcile is then a no-op for the rest), so the refusal is the departure's: a double elimination
     // takes none in place. A newcomer is marked in the same Start - the mark must roll back with the refusal.
     const r = await rig(6);
@@ -371,7 +370,7 @@ describe("W6 Start over a double elimination: the inherited refusals reach it", 
     expect(waiting.length, "the mark rolled back with the refusal").toBe(0);
   }, 240_000);
 
-  dbIt("W6 a redraw over match setup on a double elimination is refused by name, Start first and Update draw after", async () => {
+  it.skipIf(!HAS_DB)("W6 a redraw over match setup on a double elimination is refused by name, Start first and Update draw after", async () => {
     const r = await rig(4);
     const line = (await rowsOf(r.stageId)).find((f) => f.round_no === 1 && f.home_entrant_id !== null && f.away_entrant_id !== null)!;
     await attachStageSetup(r.auth, "official", line.id);

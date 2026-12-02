@@ -37,7 +37,6 @@ import { createStages, generateStageFixtures, readStageDrawSeed, rebuildStageFix
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -184,7 +183,7 @@ const drawDiffersFromRegistration = (stageId: string, active: Active[]): boolean
 const UNSEEDED_6 = [null, null, null, null, null, null];
 
 describe("RB6-D2 a double elimination draws its unseeded entrants at random with the stage's seed (the reference's draw, the stored seed)", () => {
-  dbIt("RB6-D2 six unseeded in a frame of eight: round 1 and the byes are the reference's draw over the stored seed, not registration order", async () => {
+  it.skipIf(!HAS_DB)("RB6-D2 six unseeded in a frame of eight: round 1 and the byes are the reference's draw over the stored seed, not registration order", async () => {
     const r = await rig({ seeds: UNSEEDED_6, premise: drawDiffersFromRegistration });
     const active = await activeOrder(r.divisionId);
     expect(active.length, "premise: six active entrants").toBe(6);
@@ -209,7 +208,7 @@ describe("RB6-D2 a double elimination draws its unseeded entrants at random with
     expect(await listStageDrawSeeds(r.auth, r.divisionId), "the card's 'Random draw · #...' reads it").toEqual({ [r.stageId]: judged.seed });
   }, 120_000);
 
-  dbIt("RB6-D2 a partly seeded field (top four seeded, the rest drawn): the seeds keep the fold, the rest are drawn", async () => {
+  it.skipIf(!HAS_DB)("RB6-D2 a partly seeded field (top four seeded, the rest drawn): the seeds keep the fold, the rest are drawn", async () => {
     const seeds = [1, 2, 3, 4, null, null, null, null, null, null];
     const r = await rig({ seeds, premise: drawDiffersFromRegistration });
     await generateStageFixtures(r.auth, r.stageId);
@@ -229,7 +228,7 @@ describe("RB6-D2 a double elimination draws its unseeded entrants at random with
     for (let s = 1; s <= 4; s++) expect(judged.byeHolders, `RB4-D2: seed ${s} holds a bye`).toContain(idOfSeed(s));
   }, 120_000);
 
-  dbIt("RB6-D2 a wholly seeded field is not drawn: the fold over the seeds, and no draw seed is recorded", async () => {
+  it.skipIf(!HAS_DB)("RB6-D2 a wholly seeded field is not drawn: the fold over the seeds, and no draw seed is recorded", async () => {
     const r = await rig({ seeds: [1, 2, 3, 4, 5, 6, 7, 8] });
     await generateStageFixtures(r.auth, r.stageId);
     const active = await activeOrder(r.divisionId);
@@ -249,7 +248,7 @@ describe("RB6-D2 a double elimination draws its unseeded entrants at random with
 });
 
 describe("the completion read sees the draw Generate made", () => {
-  dbIt("RB6-D2 the roster the bracket is ranked over is the reference's drawn order, so a rank never rests on a shuffle Generate did not use", async () => {
+  it.skipIf(!HAS_DB)("RB6-D2 the roster the bracket is ranked over is the reference's drawn order, so a rank never rests on a shuffle Generate did not use", async () => {
     const r = await rig({ seeds: [1, 2, null, null, null, null, null, null, null], premise: drawDiffersFromRegistration });
     await generateStageFixtures(r.auth, r.stageId);
     const active = await activeOrder(r.divisionId);
@@ -267,7 +266,7 @@ describe("the completion read sees the draw Generate made", () => {
 });
 
 describe("RB6-P4 Rebuild reuses the stored draw seed (RB4-D5)", () => {
-  dbIt("RB6-P4 a Rebuild and a second Rebuild seat every line as the first draw did, with the same seed on every ledger row", async () => {
+  it.skipIf(!HAS_DB)("RB6-P4 a Rebuild and a second Rebuild seat every line as the first draw did, with the same seed on every ledger row", async () => {
     const r = await rig({ seeds: UNSEEDED_6, premise: drawDiffersFromRegistration });
     await generateStageFixtures(r.auth, r.stageId);
     const first = await allSeats(r.stageId);
@@ -283,7 +282,7 @@ describe("RB6-P4 Rebuild reuses the stored draw seed (RB4-D5)", () => {
     for (const a of audits) expect(a.draw_seed, "every row carries the one seed").toBe(judged.seed);
   }, 240_000);
 
-  dbIt("RB6-P4 a Generate pressed again over an unchanged field changes nothing", async () => {
+  it.skipIf(!HAS_DB)("RB6-P4 a Generate pressed again over an unchanged field changes nothing", async () => {
     const r = await rig({ seeds: UNSEEDED_6, premise: drawDiffersFromRegistration });
     await generateStageFixtures(r.auth, r.stageId);
     const first = await allSeats(r.stageId);
@@ -295,7 +294,7 @@ describe("RB6-P4 Rebuild reuses the stored draw seed (RB4-D5)", () => {
 });
 
 describe("a field that changes before Start is drawn again with the same seed over the NEW field", () => {
-  dbIt("4 -> 5: the frame grows, the stage is drawn again: round 1 is the reference's draw over five, the seed unchanged", async () => {
+  it.skipIf(!HAS_DB)("4 -> 5: the frame grows, the stage is drawn again: round 1 is the reference's draw over five, the seed unchanged", async () => {
     // The premise judges the field the stage is finally drawn over: the four plus the fifth, who registers last (a later created_at).
     const r = await rig({ seeds: [null, null, null, null], premise: (id, active) => drawDiffersFromRegistration(id, [...active, { id: "late-fifth", seed: null }]) });
     await generateStageFixtures(r.auth, r.stageId);
@@ -313,7 +312,7 @@ describe("a field that changes before Start is drawn again with the same seed ov
     expect(judged.byeHolders.length, "three byes: five in a frame of eight").toBe(3);
   }, 240_000);
 
-  dbIt("8 -> 5: three withdraw before Start and the stage is drawn again over the five who remain, the seed unchanged", async () => {
+  it.skipIf(!HAS_DB)("8 -> 5: three withdraw before Start and the stage is drawn again over the five who remain, the seed unchanged", async () => {
     // The premise judges the field the stage is finally drawn over: the eight minus the three who leave (the last three created).
     const r = await rig({
       seeds: [null, null, null, null, null, null, null, null],
@@ -345,7 +344,7 @@ describe("a field that changes before Start is drawn again with the same seed ov
 // (reconcile, no redraw); a Rebuild after it draws again over the NEW field with the same seed. So the promise is "same seed, same draw for the same
 // field" - never "same pairings" once the field moved. The same case as the knockout's, `knockout-draw.test.ts`.
 describe("Rebuild after an in-frame late add draws the new field again with the same seed", () => {
-  dbIt("six drawn, a seventh added inside the frame and placed in place, then Rebuild: the seed is unchanged and round 1 is the reference's draw over seven", async () => {
+  it.skipIf(!HAS_DB)("six drawn, a seventh added inside the frame and placed in place, then Rebuild: the seed is unchanged and round 1 is the reference's draw over seven", async () => {
     // a round-1 line holds two entrant ids joined by "|" (`pairOf`); a bye line holds one
     const realPairs = (seats: Iterable<string>) => new Set([...seats].filter((v) => v.includes("|")));
     // premise (selected here, asserted on the real field below): over the six the reference draws real pairs the draw over seven does not hold, so a
@@ -382,7 +381,7 @@ describe("Rebuild after an in-frame late add draws the new field again with the 
 });
 
 describe("the empty case: a field too small to draw records no draw", () => {
-  dbIt("no entrants, and one entrant: Generate refuses by name, writes no line and records no seed", async () => {
+  it.skipIf(!HAS_DB)("no entrants, and one entrant: Generate refuses by name, writes no line and records no seed", async () => {
     let refused = 0;
     for (const seeds of [[], [null]] as (number | null)[][]) {
       const r = await rig({ seeds });

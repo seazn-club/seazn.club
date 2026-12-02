@@ -47,7 +47,6 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -311,7 +310,7 @@ describe("W6 every refusal on a running double elimination carries a named code 
   let checked = 0;
   for (const sport of SPORTS) {
     for (const arm of ARMS) {
-      dbIt(`W6 refusal arm (${sport}): ${arm.name} is named, never the catch-all`, async () => {
+      it.skipIf(!HAS_DB)(`W6 refusal arm (${sport}): ${arm.name} is named, never the catch-all`, async () => {
         const err = await arm.drive(sport);
         expect(err.status, `${arm.name}: status`).toBe(arm.status);
         expect(err.code, `${arm.name}: carries a code (a 422 with none reaches the wire as ERROR)`).toBeTypeOf("string");
@@ -329,7 +328,7 @@ describe("W6 every refusal on a running double elimination carries a named code 
   }
 
   for (const sport of SPORTS) {
-    dbIt(`W6 the two named answers that are not errors (${sport}): a frozen schedule and a place played on, with their copy in four locales`, async () => {
+    it.skipIf(!HAS_DB)(`W6 the two named answers that are not errors (${sport}): a frozen schedule and a place played on, with their copy in four locales`, async () => {
       // The frozen answer: a full bracket, nothing started, the schedule frozen -> `refused` with a reason (a 201, not a throw).
       const frozenRig = await rig(sport, 8);
       await setDivisionLocks(frozenRig.auth, frozenRig.divisionId, { schedule_locked: true });
@@ -382,7 +381,7 @@ describe("W6 every refusal on a running double elimination carries a named code 
   });
 
   // Last: it reads what the tests above counted, so it is never vacuous (zero checked is a failure).
-  dbIt("W6 the sweep ran every arm and every answer in both sports, and none was vacuous", () => {
+  it.skipIf(!HAS_DB)("W6 the sweep ran every arm and every answer in both sports, and none was vacuous", () => {
     expect(checked, "arms x sports + answers x sports checked").toBe(ARMS.length * SPORTS.length + 2 * SPORTS.length);
     expect(checked).toBeGreaterThan(0);
   });

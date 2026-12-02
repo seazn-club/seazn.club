@@ -61,7 +61,6 @@ import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpe
 import { playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -151,7 +150,7 @@ async function seedBadmintonCatalog(): Promise<void> {
 
 describe("X-DE-9 default on create, never on read", () => {
   // differential: today the template writes `config: {}`, so a stage created from it draws no gf-reset row.
-  dbIt("every create door stores a double elimination with no bracketReset key as `true`, and Generate then draws the reset (5 doors)", async () => {
+  it.skipIf(!HAS_DB)("every create door stores a double elimination with no bracketReset key as `true`, and Generate then draws the reset (5 doors)", async () => {
     await seedBadmintonCatalog();
     const doors: string[] = [];
     // The generator's own line for the reset (the engine's declaration), read once: what a drawn stage of 4 must hold.
@@ -214,7 +213,7 @@ describe("X-DE-9 default on create, never on read", () => {
     expect(kinds.filter((k) => k === "double_elim").length).toBe(0);
   });
 
-  dbIt("a stage stored with config {} draws NO reset: the default is on create, not on read (RB6-G2)", async () => {
+  it.skipIf(!HAS_DB)("a stage stored with config {} draws NO reset: the default is on create, not on read (RB6-G2)", async () => {
     const s = await scene(4);
     const [row] = await sql<{ id: string }[]>`
       insert into stages (division_id, seq, kind, name, config) values (${s.divisionId}, 1, 'double_elim', 'Stored', '{}') returning id`;
@@ -226,7 +225,7 @@ describe("X-DE-9 default on create, never on read", () => {
   });
 
   // Review M2: a PUT that names no setting keeps the stored one (the carry), the body's own value replaces it, a stage stored with no key takes the create default.
-  dbIt("replaceStages over a stored setting: a PUT with no key keeps `false` and `true`; the body's own value wins; a stage stored with no key takes the default; another kind gains none", async () => {
+  it.skipIf(!HAS_DB)("replaceStages over a stored setting: a PUT with no key keeps `false` and `true`; the body's own value wins; a stage stored with no key takes the default; another kind gains none", async () => {
     const cases: { name: string; stored: boolean | undefined; sent: Record<string, unknown>; expected: boolean }[] = [
       { name: "stored false, body names none", stored: false, sent: {}, expected: false },
       { name: "stored true, body names none", stored: true, sent: {}, expected: true },
@@ -252,7 +251,7 @@ describe("X-DE-9 default on create, never on read", () => {
     expect(await configOf(ko!.id), "a knockout over a double elimination slot gains no reset key").not.toHaveProperty("bracketReset");
   });
 
-  dbIt("an explicit `false` on create is kept, at the doors that take a body", async () => {
+  it.skipIf(!HAS_DB)("an explicit `false` on create is kept, at the doors that take a body", async () => {
     const s = await scene(4);
     const [stage] = await createStages(s.auth, s.divisionId, CreateStages.parse([DE_DRAFT({ bracketReset: false })]));
     expect(stage!.config.bracketReset).toBe(false);
@@ -282,7 +281,7 @@ describe("X-DE-9 default on create, never on read", () => {
     expect(withKey, "the double_elim template's stage was seen").toBe(1);
   });
 
-  dbIt("no other kind gains the key through the door either (a knockout, a league and a Swiss created with no key store none)", async () => {
+  it.skipIf(!HAS_DB)("no other kind gains the key through the door either (a knockout, a league and a Swiss created with no key store none)", async () => {
     const s = await scene(4);
     const stages = await createStages(s.auth, s.divisionId, CreateStages.parse([
       { seq: 1, kind: "knockout", name: "K", config: {} },
@@ -378,7 +377,7 @@ async function giveSlot(s: Seeded): Promise<{ resetId: string; courtId: string; 
 }
 
 describe("X-DE-9 the setting's sequence", () => {
-  dbIt("after Generate at n = 4: on -> off -> on -> same value -> Rebuild both ways -> GF1 decided: refused (6 steps)", async () => {
+  it.skipIf(!HAS_DB)("after Generate at n = 4: on -> off -> on -> same value -> Rebuild both ways -> GF1 decided: refused (6 steps)", async () => {
     const s = await deStage(4);
     const steps: string[] = [];
     // differential: today no flip exists, and a stage drawn with the setting on can never lose its reset.
@@ -431,7 +430,7 @@ describe("X-DE-9 the setting's sequence", () => {
     expect(steps.length, "steps asserted").toBe(6);
   });
 
-  dbIt("the row a flip writes is the row Generate writes: a stage flipped on equals a stage drawn on, line for line, at every field size 2..9, 12 and 16 (differential against the generator)", async () => {
+  it.skipIf(!HAS_DB)("the row a flip writes is the row Generate writes: a stage flipped on equals a stage drawn on, line for line, at every field size 2..9, 12 and 16 (differential against the generator)", async () => {
     // An outcome names its entrants by id (a bye's award does), and the two divisions' ids differ: compare them by display name.
     const shapeOf = async (stage: Seeded) => {
       const names = new Map((await sql<{ id: string; display_name: string }[]>`select id, display_name from entrants where division_id = ${stage.divisionId}`).map((e) => [e.id, e.display_name]));
@@ -469,7 +468,7 @@ describe("X-DE-9 the setting's sequence", () => {
     expect(linesCompared, "lines compared over every size").toBeGreaterThan(sizes.length * 3);
   });
 
-  dbIt("on -> off releases the reset's slot (reported once, by name) and off -> on puts the row back unscheduled and unseated", async () => {
+  it.skipIf(!HAS_DB)("on -> off releases the reset's slot (reported once, by name) and off -> on puts the row back unscheduled and unseated", async () => {
     const s = await deStage(4);
     const given = await giveSlot(s);
     const off = await flip(s, false);
@@ -486,7 +485,7 @@ describe("X-DE-9 the setting's sequence", () => {
     expect((await flip(s, true)).released_slot).toBeNull();
   });
 
-  dbIt("before Generate only the config changes (the empty case: no fixtures, so no row is written and no id is named)", async () => {
+  it.skipIf(!HAS_DB)("before Generate only the config changes (the empty case: no fixtures, so no row is written and no id is named)", async () => {
     const s = await deStage(4, { generate: false });
     expect(await rowsOf(s.stageId), "premise: nothing is drawn").toHaveLength(0);
     const ledger = (await stored(s.divisionId, s.stageId)).ledger;
@@ -501,7 +500,7 @@ describe("X-DE-9 the setting's sequence", () => {
     await expectSetting(s.stageId, true, "Generate after a flip before it");
   });
 
-  dbIt("a flip while GF1 is begun but undecided is allowed, both ways (the lock is a RESULT, not a start)", async () => {
+  it.skipIf(!HAS_DB)("a flip while GF1 is begun but undecided is allowed, both ways (the lock is a RESULT, not a start)", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: {} });
     await playToGf1(s);
     const gf = byKey(await rowsOf(s.stageId), "gf");
@@ -514,7 +513,7 @@ describe("X-DE-9 the setting's sequence", () => {
     await expectSetting(s.stageId, true, "on while GF1 is begun");
   });
 
-  dbIt("a flip after a withdrawal that left GF1 open still works, and the reset it adds is wired to GF1 as the generator wires it", async () => {
+  it.skipIf(!HAS_DB)("a flip after a withdrawal that left GF1 open still works, and the reset it adds is wired to GF1 as the generator wires it", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 6, stageConfig: { bracketReset: false } });
     // an early-round entrant leaves: a walkover feeds the bracket, GF1 stays open
     const first = (await rowsOf(s.stageId)).find((r) => r.ext_key?.startsWith("wb-") && r.home_entrant_id !== null && r.away_entrant_id !== null && r.status === "scheduled")!;
@@ -526,7 +525,7 @@ describe("X-DE-9 the setting's sequence", () => {
     await expectSetting(s.stageId, false, "and back");
   });
 
-  dbIt("the flip writes no slot label of its own: every other line's labels are unchanged, on n = 5 where draw marks exist (marks counted)", async () => {
+  it.skipIf(!HAS_DB)("the flip writes no slot label of its own: every other line's labels are unchanged, on n = 5 where draw marks exist (marks counted)", async () => {
     const s = await deStage(5);
     const labelsOf = async () =>
       (await sql<{ ext_key: string; h: unknown; a: unknown }[]>`
@@ -540,7 +539,7 @@ describe("X-DE-9 the setting's sequence", () => {
     expect(await labelsOf(), "on").toEqual(before);
   });
 
-  dbIt("a frozen timetable refuses a flip that would write a line, by the house's code, and nothing is written; before Generate the same flip is allowed", async () => {
+  it.skipIf(!HAS_DB)("a frozen timetable refuses a flip that would write a line, by the house's code, and nothing is written; before Generate the same flip is allowed", async () => {
     const s = await deStage(4);
     await sql`update divisions set schedule_locked = true where id = ${s.divisionId}`;
     const before = await stored(s.divisionId, s.stageId);
@@ -629,7 +628,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
   ];
 
   for (const reset of [true, false] as const) {
-    dbIt(`with the setting ${reset ? "on" : "off"}: every settled shape refuses a flip to the other value and the same value, writing nothing (${SHAPES.length} shapes)`, async () => {
+    it.skipIf(!HAS_DB)(`with the setting ${reset ? "on" : "off"}: every settled shape refuses a flip to the other value and the same value, writing nothing (${SHAPES.length} shapes)`, async () => {
       let refused = 0;
       for (const shape of SHAPES) {
         const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: reset } });
@@ -648,7 +647,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
   // Task 10 (X-DE-9): the stage card's Grand final control is read-only on exactly the stages the PATCH refuses. The page asks `listResetLockedStageIds`, which
   // reads the SAME predicate (`grandFinalHasResult`), so the control and the refusal cannot disagree; a client-side guess from the lines on screen would miss a
   // vacant title or a joint ruling. Every shape the PATCH refuses must be listed, and every shape it allows must not be.
-  dbIt(`the page's lock read agrees with the PATCH: listed once GF1 is settled in all ${SHAPES.length} shapes, not before (the empty case and a begun GF1)`, async () => {
+  it.skipIf(!HAS_DB)(`the page's lock read agrees with the PATCH: listed once GF1 is settled in all ${SHAPES.length} shapes, not before (the empty case and a begun GF1)`, async () => {
     const begun = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     expect(await listResetLockedStageIds(begun.auth, begun.divisionId), "nothing played yet").toEqual([]);
     await playToGf1(begun);
@@ -665,7 +664,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
     expect(listed, "shapes checked").toBe(SHAPES.length);
   });
 
-  dbIt("the lock read is per stage and per kind: another division's stage, and a stage of another kind, are never listed", async () => {
+  it.skipIf(!HAS_DB)("the lock read is per stage and per kind: another division's stage, and a stage of another kind, are never listed", async () => {
     const locked = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     await playToGf1(locked);
     await decideGf1(locked, "wb");
@@ -680,7 +679,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
 
   // Fix round 1 (M2): the page reads this list on the organiser's fixtures tab, so a stage whose stored rows cannot be rebuilt into a bracket must not turn that tab
   // into a 500. It is left UNLOCKED (the PATCH reads the same rows and refuses on its own account), the others are still listed, and the fault is logged once.
-  dbIt("a stage whose rows cannot be read is left out and logged once; the list still returns and the others are present", async () => {
+  it.skipIf(!HAS_DB)("a stage whose rows cannot be read is left out and logged once; the list still returns and the others are present", async () => {
     const good = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     await playToGf1(good);
     await decideGf1(good, "wb");
@@ -710,7 +709,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
     }
   });
 
-  dbIt("the refusal is the table's row: 422, its English and its dictionary key", async () => {
+  it.skipIf(!HAS_DB)("the refusal is the table's row: 422, its English and its dictionary key", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: {} });
     await playToGf1(s);
     await decideGf1(s, "wb");
@@ -737,7 +736,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
   };
 
   for (const who of ["wb", "lb"] as const) {
-    dbIt(`the lock lifts when GF1's result is voided (${who === "wb" ? "no reset was needed" : "the reset had been earned and seated"})`, async () => {
+    it.skipIf(!HAS_DB)(`the lock lifts when GF1's result is voided (${who === "wb" ? "no reset was needed" : "the reset had been earned and seated"})`, async () => {
       const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
       await playToGf1(s);
       await decideGf1(s, who);
@@ -755,7 +754,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
     });
   }
 
-  dbIt("the lock lifts when a joint ruling on GF1 is undone; an undone ruling on the RESET does not lift it while GF1 holds its result", async () => {
+  it.skipIf(!HAS_DB)("the lock lifts when a joint ruling on GF1 is undone; an undone ruling on the RESET does not lift it while GF1 holds its result", async () => {
     const a = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     await playToGf1(a);
     const gf = byKey(await rowsOf(a.stageId), "gf");
@@ -775,7 +774,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
     await expect(flip(b, false), "(b) GF1 still holds its result").rejects.toMatchObject({ status: 422, code: "RESET_SETTING_LOCKED" });
   });
 
-  dbIt("a stage of another kind is refused by name and nothing is written", async () => {
+  it.skipIf(!HAS_DB)("a stage of another kind is refused by name and nothing is written", async () => {
     const s = await scene(4);
     const [ko] = await createStages(s.auth, s.divisionId, CreateStages.parse([{ seq: 1, kind: "knockout", name: "K", config: {} }]));
     await generateStageFixtures(s.auth, ko!.id);
@@ -789,7 +788,7 @@ describe("X-DE-9 locked once GF1 has a result (RB6-G3, owner 305(a)): any settle
 // ─── another sport: the whole registry ────────────────────────────────────────────────────────────────────────────────────
 
 describe("X-DE-9 every sport", () => {
-  dbIt("the sequence on -> off -> on -> locked runs over the whole registry (the flip reads no sport field)", async () => {
+  it.skipIf(!HAS_DB)("the sequence on -> off -> on -> locked runs over the whole registry (the flip reads no sport field)", async () => {
     let steps = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
       const variant = Object.keys(sportModule.variants)[0];
@@ -839,7 +838,7 @@ const undoTarget = async (auth: AuthCtx, divisionId: string) => {
 };
 
 describe("X-DE-9 a flip writes no ledger row, and Undo never claims it", () => {
-  dbIt("after Generate and one ordinary edit E: the flip leaves the history read as it was; Undo reverses E and leaves the flip standing; Redo re-applies E (4 assertions)", async () => {
+  it.skipIf(!HAS_DB)("after Generate and one ordinary edit E: the flip leaves the history read as it was; Undo reverses E and leaves the flip standing; Redo re-applies E (4 assertions)", async () => {
     const s = await deStage(4);
     const target = (await rowsOf(s.stageId)).find((r) => r.ext_key === "wb-r1-i0" || (r.ext_key?.startsWith("wb-") && r.status === "scheduled"))!;
     expect(await scheduledAt(target.id), "premise: E's line starts unscheduled").toBeNull();
@@ -867,7 +866,7 @@ describe("X-DE-9 a flip writes no ledger row, and Undo never claims it", () => {
     await expectSetting(s.stageId, false, "(d) the flip stands after the Redo");
   });
 
-  dbIt("Undo of an edit made to the reset row a flip deleted: offered, a no-op for the missing row, no error, and no reset reappears (R8; accepted)", async () => {
+  it.skipIf(!HAS_DB)("Undo of an edit made to the reset row a flip deleted: offered, a no-op for the missing row, no error, and no reset reappears (R8; accepted)", async () => {
     const s = await deStage(4);
     const reset = (await resetRows(s.stageId))[0]!.id;
     await moveFixture(s.auth, reset, { scheduled_at: "2031-02-03T10:00:00.000Z" });
@@ -888,7 +887,7 @@ describe("X-DE-9 a flip writes no ledger row, and Undo never claims it", () => {
 });
 
 describe("X-DE-9 history steps keep the rows in agreement with the setting", () => {
-  dbIt("Generate with the setting off, flip on, Undo the Generate: no orphan reset; Redo draws the bracket WITH a wired reset", async () => {
+  it.skipIf(!HAS_DB)("Generate with the setting off, flip on, Undo the Generate: no orphan reset; Redo draws the bracket WITH a wired reset", async () => {
     const s = await deStage(4, { config: { bracketReset: false } });
     const generated = await countOf(s.stageId);
     expect(generated, "premise: the bracket is drawn").toBeGreaterThan(0);
@@ -908,7 +907,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
   });
 
   for (const route of ["Generate", "Rebuild then Generate's Undo"] as const) {
-    dbIt(`Clear (${route}), flip off, Undo the Clear: the snapshot's reset does not come back over the setting`, async () => {
+    it.skipIf(!HAS_DB)(`Clear (${route}), flip off, Undo the Clear: the snapshot's reset does not come back over the setting`, async () => {
       const s = await scene(4);
       const [main] = await createStages(s.auth, s.divisionId, CreateStages.parse([DE_DRAFT({ bracketReset: true })]));
       const [later] = await createStages(s.auth, s.divisionId, CreateStages.parse([{ seq: 2, kind: "league", name: "Later", config: {} }]));
@@ -935,7 +934,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
     });
   }
 
-  dbIt("the mirror: Generate with the setting off, Clear, flip on, Undo the Clear: a wired reset exists", async () => {
+  it.skipIf(!HAS_DB)("the mirror: Generate with the setting off, Clear, flip on, Undo the Clear: a wired reset exists", async () => {
     const s = await scene(4);
     const [main] = await createStages(s.auth, s.divisionId, CreateStages.parse([DE_DRAFT({ bracketReset: false })]));
     const [later] = await createStages(s.auth, s.divisionId, CreateStages.parse([{ seq: 2, kind: "league", name: "Later", config: {} }]));
@@ -954,7 +953,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
   // The removal's two guards, each ALONE (a form guard and a result guard that cover for each other are each untested): the row each one spares is the one the
   // OTHER lets through, so each case is rigged to pass one guard and trip only the other. The stored setting is turned off by hand: a flip cannot reach either shape
   // (the lock refuses it), a history step over a stale setting can.
-  dbIt("with the setting off, an OWED reset (seated, no result yet) is never deleted by a step: the form guard, alone", async () => {
+  it.skipIf(!HAS_DB)("with the setting off, an OWED reset (seated, no result yet) is never deleted by a step: the form guard, alone", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     await playToGf1(s);
     await decideGf1(s, "lb");
@@ -967,7 +966,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
     expect(await resetRows(s.stageId), "the owed reset stands").toEqual([owed]);
   });
 
-  dbIt("with the setting off, an 'if needed' reset that already holds EVIDENCE of play is never deleted by a step: the result guard, alone", async () => {
+  it.skipIf(!HAS_DB)("with the setting off, an 'if needed' reset that already holds EVIDENCE of play is never deleted by a step: the result guard, alone", async () => {
     const s = await deStage(4);
     const [reset] = await resetRows(s.stageId);
     await sql`update stages set config = config || ${sql.json({ bracketReset: false } as never)} where id = ${s.stageId}`;
@@ -982,7 +981,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
     expect(await danglingEdges(s.divisionId), "and GF1's edges went with it").toBe(0);
   });
 
-  dbIt("with the setting on, a reset GF1 does not feed is wired when GF1's edges are bare, and a GF1 wired by one edge only is refused by name", async () => {
+  it.skipIf(!HAS_DB)("with the setting on, a reset GF1 does not feed is wired when GF1's edges are bare, and a GF1 wired by one edge only is refused by name", async () => {
     const s = await deStage(4);
     const w = await wiringOf(s.stageId);
     await sql`update fixtures set winner_to_fixture = null, winner_to_slot = null, loser_to_fixture = null, loser_to_slot = null where id = ${w.gf}`;
@@ -995,7 +994,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
     expect([gf!.wf, gf!.lf], "the refusal wrote nothing: the half-wiring is as it was").toEqual([w.reset, null]);
   });
 
-  dbIt("a stage STORED with no bracketReset key stays a single match through Generate, Undo and Redo: a step never applies the setting on read", async () => {
+  it.skipIf(!HAS_DB)("a stage STORED with no bracketReset key stays a single match through Generate, Undo and Redo: a step never applies the setting on read", async () => {
     // the stage a build before this one created: no key. `createStages` now writes `true`, so the legacy shape is made by hand.
     const s = await deStage(4, { generate: false });
     await sql`update stages set config = config - 'bracketReset' where id = ${s.stageId}`;
@@ -1021,7 +1020,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
     expect(await configOf(s.stageId), "still no key").not.toHaveProperty("bracketReset");
   });
 
-  dbIt("an orphan reset that holds a result is never destroyed by a step (a guard, reached): only the unplayed one goes", async () => {
+  it.skipIf(!HAS_DB)("an orphan reset that holds a result is never destroyed by a step (a guard, reached): only the unplayed one goes", async () => {
     const s = await deStage(4);
     const w = await wiringOf(s.stageId);
     // a played reset whose grand final is gone: the shape no product path writes, written by hand to reach the guard
@@ -1033,7 +1032,7 @@ describe("X-DE-9 history steps keep the rows in agreement with the setting", () 
     expect(await resetRows(s.stageId), "the played reset stands").toHaveLength(1);
   });
 
-  dbIt("applyResetSetting is idempotent and writes nothing on a stage in agreement, a stage with no lines or another kind (the empty cases)", async () => {
+  it.skipIf(!HAS_DB)("applyResetSetting is idempotent and writes nothing on a stage in agreement, a stage with no lines or another kind (the empty cases)", async () => {
     const s = await deStage(4);
     const run = (stageId: string) => withTenant(s.auth.orgId, (tx) => applyResetSetting(tx, stageId));
     const before = await stored(s.divisionId, s.stageId);
@@ -1062,7 +1061,7 @@ describe("X-DE-9 the route accepts { bracketReset }", () => {
     return { status: res.status, json: (await res.json()) as { ok: boolean; data?: Record<string, unknown>; error?: { code: string } } };
   };
 
-  dbIt("5 body shapes: 200 on a double elimination (differential: today 400, the body fails both strict arms); STAGE_NOT_DOUBLE_ELIM on a knockout; { thirdPlace } on a double elimination is STAGE_NOT_KNOCKOUT; a mixed body and a string are 400", async () => {
+  it.skipIf(!HAS_DB)("5 body shapes: 200 on a double elimination (differential: today 400, the body fails both strict arms); STAGE_NOT_DOUBLE_ELIM on a knockout; { thirdPlace } on a double elimination is STAGE_NOT_KNOCKOUT; a mixed body and a string are 400", async () => {
     const s = await deStage(4);
     const ok = await call(s.stageId, s.auth, { bracketReset: false });
     expect([ok.status, ok.json.ok], "1. { bracketReset } on a double elimination").toEqual([200, true]);
@@ -1085,7 +1084,7 @@ describe("X-DE-9 the route accepts { bracketReset }", () => {
     await expectSetting(s.stageId, false, "the refused bodies wrote nothing");
   });
 
-  dbIt("a locked flip answers 422 RESET_SETTING_LOCKED through the envelope, with the table's sentence", async () => {
+  it.skipIf(!HAS_DB)("a locked flip answers 422 RESET_SETTING_LOCKED through the envelope, with the table's sentence", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
     await playToGf1(s);
     await decideGf1(s, "wb");

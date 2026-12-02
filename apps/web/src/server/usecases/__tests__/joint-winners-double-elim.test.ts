@@ -39,7 +39,6 @@ import { withdrawEntrantCascade } from "../withdrawal";
 import { writeEntrantPatch } from "../entrants";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-const dbIt = HAS_DB ? it : it.skip;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -203,7 +202,7 @@ const jointOf = (a: string, b: string): DivisionTitle => ({ kind: "joint", winne
 // ─── X-CH-10 ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("X-CH-10: a double elimination's deciding match takes a joint ruling", () => {
-  dbIt("X-CH-10 joint winners on a seated, unplayed grand final: accepted; the reset is not owed and is written void", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 joint winners on a seated, unplayed grand final: accepted; the reset is not owed and is written void", async () => {
     // differential: today JOINT_WINNERS_NOT_A_FINAL (the old pinned test, W4 B5b N-1)
     const s = await scene(4);
     await playToGf1(s);
@@ -231,7 +230,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(await offeredOnRow(gf.id), "no longer offered").toBe(false);
   }, 600_000);
 
-  dbIt("X-CH-10 undone on the grand final: the reset is 'if needed' again; declared and undone twice, and the slot is reported once per placement", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 undone on the grand final: the reset is 'if needed' again; declared and undone twice, and the slot is reported once per placement", async () => {
     // The slot's invariant: `releasedSlot` is non-null exactly when the reset row held a slot at that write, and an undo never gives a slot back.
     let valuesAsserted = 0;
     for (const replaceBeforeSecond of [false, true]) {
@@ -267,7 +266,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(valuesAsserted, "2 runs x (declaration 1, undo, declaration 2) asserted").toBe(6);
   }, 600_000);
 
-  dbIt("X-CH-10 joint winners on an owed reset through the server usecase: accepted, and it settles the stage", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 joint winners on an owed reset through the server usecase: accepted, and it settles the stage", async () => {
     // differential: today the usecase's own `conditional` check refuses (NOT_A_FINAL), before it ever asks the predicate
     const s = await scene(4);
     await playToGf1(s);
@@ -309,7 +308,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect((await completeStage(s.auth, s.stageId)).completed || (await stageStatus(s.stageId)) === "complete", "a played reset completes the stage").toBe(true);
   }, 600_000);
 
-  dbIt("X-CH-10 a LEGACY abandoned owed reset (an older build's abandon, both finalists still seated) takes the ruling: declared it completes with the rulebook's places, undone it is abandoned and seated again, a second declare is clean", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 a LEGACY abandoned owed reset (an older build's abandon, both finalists still seated) takes the ruling: declared it completes with the rulebook's places, undone it is abandoned and seated again, a second declare is clean", async () => {
     // The funnel refuses this abandon now (RESET_OWED_NEEDS_A_RESULT), but rows an older build wrote still exist. `abandoned` is an open status of the predicate, so the ruling is
     // its way out too - and the Undo restores exactly what the ledger row kept.
     const s = await scene(4);
@@ -345,7 +344,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(checked, "declare/undo rounds asserted (the second declare is the clean re-do)").toBe(2);
   }, 600_000);
 
-  dbIt("X-CH-10 an unseated reset is not offered and is refused: 'if needed' and not owed, each by JOINT_WINNERS_NOT_A_FINAL, nothing written", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 an unseated reset is not offered and is refused: 'if needed' and not owed, each by JOINT_WINNERS_NOT_A_FINAL, nothing written", async () => {
     let cases = 0;
     for (const state of ["unsettled", "wb_won"] as const) {
       const s = await scene(4);
@@ -362,7 +361,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(cases, "'if needed' and not owed").toBe(2);
   }, 600_000);
 
-  dbIt("X-CH-10 the predicate and the usecase agree on every reset form: 4 forms x {predicate, usecase} = 4 pairs, offered only when owed", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 the predicate and the usecase agree on every reset form: 4 forms x {predicate, usecase} = 4 pairs, offered only when owed", async () => {
     const drive: Record<ResetRowForm, (s: Scene) => Promise<void>> = {
       if_needed: async () => undefined,
       owed: (s) => decideGf1(s, "lb"),
@@ -389,7 +388,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(pairs, "pairs asserted").toBe(4);
   }, 900_000);
 
-  dbIt("X-CH-10 a decided grand final still answers JOINT_WINNERS_FINAL_DECIDED, whichever finalist won, and writes nothing", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 a decided grand final still answers JOINT_WINNERS_FINAL_DECIDED, whichever finalist won, and writes nothing", async () => {
     let cases = 0;
     for (const who of ["wb", "lb"] as const) {
       const s = await scene(4);
@@ -406,7 +405,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(cases).toBe(2);
   }, 600_000);
 
-  dbIt("X-CH-10 not offered on a match that is not the deciding one: every other line of the bracket answers NOT_A_FINAL, seated or decided", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 not offered on a match that is not the deciding one: every other line of the bracket answers NOT_A_FINAL, seated or decided", async () => {
     const s = await scene(4);
     const rows = await sql<{ id: string; ext_key: string | null; is_final: boolean }[]>`select id, ext_key, is_final from fixtures where stage_id = ${s.stageId}`;
     expect(rows.filter((r) => r.is_final).map((r) => r.ext_key).sort(), "premise: the deciding matches are GF1 and the reset, nothing else").toEqual(["gf", RESET_EXT_KEY].sort());
@@ -426,7 +425,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(refused, "lines refused (anti-vacuity)").toBeGreaterThan(others.length);
   }, 600_000);
 
-  dbIt("X-CH-10 the reset setting OFF: GF1 takes the ruling with no reset row to settle, and undo reopens it", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 the reset setting OFF: GF1 takes the ruling with no reset row to settle, and undo reopens it", async () => {
     const s = await scene(4, false);
     await playToGf1(s);
     const gf = byKey(await rowsOf(s.stageId), "gf");
@@ -441,7 +440,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect([await noReset(), await stageStatus(s.stageId), (await storedOf(gf.id)).status]).toEqual([0, "active", "scheduled"]);
   }, 600_000);
 
-  dbIt("X-CH-10 after a withdrawal: a finalist who leaves AFTER the ruling leaves the joint title and the void reset standing; before it, GF1 is a walkover and refuses the ruling", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 after a withdrawal: a finalist who leaves AFTER the ruling leaves the joint title and the void reset standing; before it, GF1 is a walkover and refuses the ruling", async () => {
     // (a) after the ruling
     const a = await scene(4);
     await playToGf1(a);
@@ -506,7 +505,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(jointWinnersOffered({ ...base, joint_winners_at: "2030-01-01T00:00:00.000Z" }), "already ruled").toBe(false);
   });
 
-  dbIt("X-CH-10 another sport: a HELD grand final (cricket's abandon, football's level full time) takes the ruling, and the undo restores the held line", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 another sport: a HELD grand final (cricket's abandon, football's level full time) takes the ruling, and the undo restores the held line", async () => {
     // single-sport reasons: only cricket (CK-KO-1) and football (X-BR-2) hold a level bracket line; every other sport decides it or cannot be held
     let held = 0;
     for (const sport of ["cricket", "football"] as const) {
@@ -549,7 +548,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(held, "both held sports driven").toBe(2);
   }, 900_000);
 
-  dbIt("X-CH-10 every sport: declare on GF1, undo, then declare on the owed reset, through the sport-blind door", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 every sport: declare on GF1, undo, then declare on the owed reset, through the sport-blind door", async () => {
     let stepsChecked = 0;
     const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
       const variant = Object.keys(sportModule.variants)[0];
@@ -583,7 +582,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(stepsChecked, "steps checked: 3 per sport").toBe(builtinModules.length * 3);
   }, 3_600_000);
 
-  dbIt("X-CH-10 other kinds unchanged: a knockout's seated final is offered and ruled; its third-place match is refused", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 other kinds unchanged: a knockout's seated final is offered and ruled; its third-place match is refused", async () => {
     const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "knockout", entrants: 4, stageConfig: { thirdPlace: true } });
     for (const sf of (await rowsOf(s.stageId)).filter((r) => r.home_entrant_id && r.away_entrant_id)) await playBadminton(s.auth, sf.id, true);
     const lines = await sql<{ id: string; is_final: boolean; third_place: boolean }[]>`select id, is_final, third_place from fixtures where stage_id = ${s.stageId}`;
@@ -596,7 +595,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect((await storedOf(final.id)).jointAt, "stored").not.toBeNull();
   }, 600_000);
 
-  dbIt("X-CH-10 the ruling settles the reset in ITS OWN transaction: with the stage completion that follows it down, the reset is already the stored void and its slot already released", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 the ruling settles the reset in ITS OWN transaction: with the stage completion that follows it down, the reset is already the stored void and its slot already released", async () => {
     // The stage completion after the commit settles the reset too (Complete's own first step), so a ruling that skipped its own settle would still read right whenever the
     // completion runs. This is the test that cannot be rescued: the completion is made to fail, and the reset must still be what the ruling left it - never 'if needed'
     // under a ruled GF1 (a lost completion is logged and answered `stage_completed: false`).
@@ -623,7 +622,7 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     }
   }, 600_000);
 
-  dbIt("X-CH-10 the ruling publishes the reset it moved: GF1's declare and undo name GF1 AND the reset, the ruling on the reset names the reset alone", async () => {
+  it.skipIf(!HAS_DB)("X-CH-10 the ruling publishes the reset it moved: GF1's declare and undo name GF1 AND the reset, the ruling on the reset names the reset alone", async () => {
     // The public cache reads the reset's tile ('if needed' / void / owed) off its row, so a ruling that rewrote the row must name it in the same publication.
     const spy = vi.spyOn(await import("../schedule"), "afterScheduleWrite");
     try {

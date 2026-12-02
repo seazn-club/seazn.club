@@ -58,7 +58,6 @@ import {
 const HAS_DB = !!process.env.DATABASE_URL;
 /** `SWEEP_MEASURE=1` runs the 20-bracket measurement alone (to re-derive `PER_LINE_MS` after a CI red) and skips the sweep. */
 const MEASURE = HAS_DB && process.env.SWEEP_MEASURE === "1";
-const dbIt = HAS_DB && !MEASURE ? it : it.skip;
 const measureIt = MEASURE ? it : it.skip;
 
 // ─── the measurement, and the plan derived from it ───────────────────────────────────────────────────────────────────────
@@ -485,7 +484,7 @@ describe("W6 field sweep: every size, both settings, scripts, fields and sports 
   });
 
   for (const n of SIZES) {
-    dbIt(`T6-c n=${String(n).padStart(2, "0")}: ${runsPerSize(n)} runs, every one judged by the reference`, async () => {
+    it.skipIf(!HAS_DB || MEASURE)(`T6-c n=${String(n).padStart(2, "0")}: ${runsPerSize(n)} runs, every one judged by the reference`, async () => {
       for (const cell of cellsOf(n)) await runCell(cell);
     }, sizeTimeout(n));
   }
@@ -510,7 +509,7 @@ describe("W6 field sweep: every size, both settings, scripts, fields and sports 
     expect(declared, "anti-vacuity: lines measured").toBeGreaterThan(0);
   }, CAP_MS);
 
-  dbIt("T6-c named differential n=8: the loser of WB 2.1 wins LB round 2 and meets a loser of WB 1.3 or 1.4 (RB6-X2); the straight drop would rematch, and a constructed result set rematches first in round E(8)", async () => {
+  it.skipIf(!HAS_DB || MEASURE)("T6-c named differential n=8: the loser of WB 2.1 wins LB round 2 and meets a loser of WB 1.3 or 1.4 (RB6-X2); the straight drop would rematch, and a constructed result set rematches first in round E(8)", async () => {
     const frame = 8;
     // (a) the favourite always wins a fully seeded 8: WB 2.1's loser is the seed that beat the entrant who then wins LB 1.1
     const cell: Cell = { n: 8, reset: true, script: "favourite", draw: "seeded", sport: "boardgame", seed: 8 };
@@ -559,7 +558,7 @@ describe("W6 field sweep: every size, both settings, scripts, fields and sports 
     expect(first, `the product's first rematch for seed ${found!.seed} is in round ${earliest}`).toBe(earliest);
   }, NAMED_TIMEOUT_MS);
 
-  dbIt("T6-c the counters: the sweep ran what the plan derived, and every check looked at something", () => {
+  it.skipIf(!HAS_DB || MEASURE)("T6-c the counters: the sweep ran what the plan derived, and every check looked at something", () => {
     const elapsed = Date.now() - ledger.startedAt;
     // every sum is over the plan and the named differential's own runs, from the reference's expectations: never a typed literal
     const ran: readonly Cell[] = [...PLAN, ...ledger.named];
