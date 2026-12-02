@@ -17,7 +17,7 @@ import { useReducer, useRef, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
 import type { StreamPrefs, StreamPrefsRead } from "@/lib/stream-settings";
 
-export type PrefKey = keyof StreamPrefs;
+type PrefKey = keyof StreamPrefs;
 
 const PREF_KEYS: readonly PrefKey[] = ["streamMode"];
 const NONE_IN_FLIGHT: Readonly<Record<PrefKey, number>> = { streamMode: 0 };

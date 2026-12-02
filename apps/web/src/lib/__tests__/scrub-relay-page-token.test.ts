@@ -22,7 +22,7 @@ let OTHER_ST = "";
 
 /** The composed session's page URL, as `usecases/stream-sessions/` builds it (`new URLSearchParams({ sid, st, host, … })`). */
 const pageUrl = (sid: string, st: string) =>
-  `https://seazn.club/overlay/fixtures/${FIXTURE}?${new URLSearchParams({ sid, st, host: "compositor", delay: "3000", template: "bar" }).toString()}`;
+  `https://seazn.club/overlay/fixtures/${FIXTURE}?${new URLSearchParams({ sid, st, host: "compositor", delay: "3000" }).toString()}`;
 
 beforeEach(async () => {
   vi.stubEnv("AUTH_SECRET", "r2005-scrub-st-test-secret");
@@ -68,7 +68,7 @@ describe("the relay page token never reaches telemetry (R2005 review item 1)", (
     expect(out.breadcrumbs?.[0]?.data?.url, "the session id is not a secret and stays").toBe(
       `https://seazn.club/api/v1/public/fixtures/${FIXTURE}/overlay?sid=${SID}&st=[st]`,
     );
-    expect(out.request?.url).toBe(`https://seazn.club/overlay/fixtures/${FIXTURE}?sid=${SID}&st=[st]&host=compositor&delay=3000&template=bar`);
+    expect(out.request?.url).toBe(`https://seazn.club/overlay/fixtures/${FIXTURE}?sid=${SID}&st=[st]&host=compositor&delay=3000`);
     expect(out.request?.query_string, "Sentry's query string has no `?`, and is still scrubbed").toBe(`sid=${SID}&st=[st]&host=compositor`);
     expect(out.transaction).toBe(`GET /api/v1/public/fixtures/${FIXTURE}/overlay?sid=${SID}&st=[st]`);
     expect(out.spans?.[0]?.data?.["http.url"]).toBe(`https://seazn.club/api/v1/public/fixtures/${FIXTURE}/overlay?sid=${SID}&st=[st]`);
@@ -85,7 +85,7 @@ describe("the relay page token never reaches telemetry (R2005 review item 1)", (
     const out = posthogBeforeSend(event);
     expect(out, "an overlay page is not a staff page: the event is kept").not.toBeNull();
     expectNoToken(out);
-    expect(out!.properties.$current_url).toBe(`https://seazn.club/overlay/fixtures/${FIXTURE}?sid=${SID}&st=[st]&host=compositor&delay=3000&template=bar`);
+    expect(out!.properties.$current_url).toBe(`https://seazn.club/overlay/fixtures/${FIXTURE}?sid=${SID}&st=[st]&host=compositor&delay=3000`);
     expect(out!.properties.$pathname).toBe(`/overlay/fixtures/${FIXTURE}`);
   });
 
