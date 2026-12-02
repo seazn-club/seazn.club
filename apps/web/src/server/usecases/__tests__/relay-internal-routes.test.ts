@@ -37,7 +37,7 @@ import { END_REASON_KEYS } from "@/lib/stream-session-view";
 import { messages, type MessageKey } from "@/lib/messages";
 import { PHASE_CHANNELS, PROGRAMME_PHASES } from "@/lib/relay-phase";
 import {
-  MAX_DURATION_MINUTES, RELAY_EXIT_REFUSED, RELAY_EXIT_RESTART, RELAY_HEARTBEAT_INTERVAL_MS, RELAY_OVERLAY_DELAY_DEFAULT_MS, RUNNER_CRASH_CAP, RUNNER_INPLACE_RESTARTS, RUNNER_MAX_ATTEMPTS, RUNNER_OBSERVE_SLACK_SECONDS,
+  MAX_DURATION_MINUTES, RELAY_EXIT_REFUSED, RELAY_EXIT_RESTART, RELAY_HEARTBEAT_INTERVAL_MS, overlayDelayDefaultMs, RUNNER_CRASH_CAP, RUNNER_INPLACE_RESTARTS, RUNNER_MAX_ATTEMPTS, RUNNER_OBSERVE_SLACK_SECONDS,
   RUNNER_RESTART_CAP, RUNNER_RESTART_STUCK_SECONDS, RUNNER_STOP_GRACE_SECONDS, STALE_HEARTBEAT_SECONDS, STALE_HEARTBEAT_SECONDS_COMPOSED, WARMING_TIMEOUT_MINUTES,
 } from "@/server/relay/config";
 import { BEAT_EXIT_REASONS, failReasonFromExit, type BeatExitReason, type ExitInfo } from "@/server/relay/domain/runner";
@@ -2238,14 +2238,17 @@ describe.skipIf(!HAS_DB)("R2004: a composed session's facts — Input A to read,
     expect(RelayJobSession.parse(data), "a strict contract session").toEqual(data);
   });
 
-  it("test 4: a composed session copies RELAY_OVERLAY_DELAY_DEFAULT_MS at create — in the facts' body, the URL and the column; a passthrough create stores 0", async () => {
-    expect(RELAY_OVERLAY_DELAY_DEFAULT_MS, "premise: the provisional default the C00 owner session measured (2026-10-15)").toBe(3100);
+  it("test 4: a composed session copies overlayDelayDefaultMs(false) at create — in the facts' body, the URL and the column; a passthrough create stores 0", async () => {
+    // The number itself is pinned once, in config.test.ts (F-002's 3100); this test proves the COPY, so its expected value is the
+    // declaration's own answer for a non-court session, which `session()` makes.
+    const copied = overlayDelayDefaultMs(false);
+    expect(copied, "premise: a composed session's default is a real delay (0 would make every equality below vacuous)").toBeGreaterThan(0);
     const delayIn = (f: Facts) => new URL(f.overlayUrl).searchParams.get("delay");
     const composed = await session();
     const c = await factsOf(composed);
-    expect(c.overlayDelayMs).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
-    expect(delayIn(c), "the URL carries the same number").toBe(String(RELAY_OVERLAY_DELAY_DEFAULT_MS));
-    expect((await columnsOf(composed.sessionId)).overlay_delay_ms).toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
+    expect(c.overlayDelayMs).toBe(copied);
+    expect(delayIn(c), "the URL carries the same number").toBe(String(copied));
+    expect((await columnsOf(composed.sessionId)).overlay_delay_ms).toBe(copied);
     const pass = await session("passthrough");
     expect((await columnsOf(pass.sessionId)).overlay_delay_ms, "passthrough has no compositor to delay").toBe(0);
     expect((await factsOf(pass)).overlayDelayMs).toBe(0);
