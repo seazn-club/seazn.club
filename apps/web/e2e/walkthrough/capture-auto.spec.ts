@@ -243,7 +243,7 @@ async function addTargetApi(page: Page, orgId: string, label: string): Promise<{
  *  defaults). A fixture this file STARTS stores Camera only first (helpers/stream-mode.ts): it follows the camera's
  *  lifecycle, and on a server with a compositor image every start is the score by default. */
 // PR #989 confirm N1: every settings answer also carries the row's revision, a number that every write moves.
-const UNSET_PREFS = { streamMode: null, overlayTemplate: null, overlayDelayMs: null, revision: expect.any(Number) as unknown as number } as const;
+const UNSET_PREFS = { streamMode: null, overlayDelayMs: null, revision: expect.any(Number) as unknown as number } as const;
 const CAMERA_ONLY_PREFS = { ...UNSET_PREFS, streamMode: "passthrough" } as const;
 
 /** The organiser's switch, through the real route. Returns the answer, parsed by its schema. */

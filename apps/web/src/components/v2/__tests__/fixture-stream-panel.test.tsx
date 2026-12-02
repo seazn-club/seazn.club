@@ -59,7 +59,6 @@ import {
   STREAM_POLL_MS,
   TAKEOVER_NOTICE_MS,
   TARGET_REMOVED,
-  composedSessionOpen,
   youtubeLinkOf,
   type StreamSessionView,
 } from "@/lib/stream-session-view";

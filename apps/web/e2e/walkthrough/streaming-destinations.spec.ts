@@ -38,7 +38,6 @@ import { setRigPlan, signInAs } from "../overlay-kit";
 import { storeCameraOnly } from "../helpers/stream-mode";
 import { CLUB_STYLE_WIDTHS, clubStyleCaseMs } from "../helpers/seazn-hosted-clock";
 import { expectSelectedTarget, offeredTargetIds, offeredTargetNames, selectTarget, targetPicker } from "../helpers/stream-target-picker";
-import { resolveTemplate, templatesForSport } from "../../src/components/overlay/template-registry";
 import { ADDABLE_STREAM_PLATFORMS, STREAM_PLATFORMS, type AddableStreamPlatform, type StreamPlatform } from "../../src/lib/stream-destinations";
 import { STREAM_KIND_BRAND } from "../../src/components/v2/stream-platform-mark";
 import { STREAM_POLL_MS } from "../../src/lib/stream-session-view";
@@ -1353,93 +1352,75 @@ for (const width of [320, 768, 1280] as const) {
 }
 
 // ===========================================================================
-// 13 — Seazn-hosted video (Task 38): the club's Score style and timing, on the Streaming page; Stage A: the match offers no choice
+// 13 — Seazn-hosted video (Task 38, then per-sport overlay T7): the Streaming page's "Score on stream" section is the Overlay preview card
 // ===========================================================================
-// Runs in EVERY job that runs this file (the club section needs no Seazn switch). The organiser's round trip: the Streaming page's "Score on
-// stream" (the sport's one style, picked from none, and a timing), each read back from the API and kept across a reload. Then the match's
-// Stream panel. Before Stage A it showed "Club style: X · 4.5 s — Change for this match" and a per-match override. Stage A (web PR #1328,
-// its commit 049acb5974 "the phone draws the score; setup says so"; decision 21: no per-match choice, the phone is the only score source)
-// took the choice off the setup screen behind `SCORE_CHOICE_OFFERED = false`: the Phone tab shows no choice (and, since 2026-11-30, no
-// note), no style row, override, picker or timing, whatever the match has stored. So this case asserts the tab rendered (Go live) and the absence, with
-// the score stored on the match to show a stored choice brings nothing back. Nothing starts. Then a member who cannot edit reads the
-// club's facts in words, with no control.
-// The club's Score timing went too (owner, 2026-11-30: "as we are removing this"; the phone draws the score with no delay): the Streaming
-// page offers the style alone, says so in its sub and scope lines, and a timing stored through the org route (which still takes one) brings
-// no control or row back.
-const CLUB_SPORT = "generic"; // the seed's one division (seedRig)
+// Runs in EVERY job that runs this file (the section needs no Seazn switch). Task 38 gave the club a default Score style and timing there,
+// which Stage A (web PR #1328, decision 21: the phone is the only score source) then took off the match, and the owner took the timing off
+// the page (2026-11-30). Per-sport overlay T7 (R26, R27) retired the rest: a sport has ONE design, so the section is the Overlay preview
+// card on a SAMPLE match with SAMPLE sponsors — six chips (Live, Break, Starting soon, Reconnecting, Result, Stream ended), the one footer
+// line that says the match is made up, nothing to save and no request. This case walks it as an owner, at the widths the file runs it at
+// (e2e/overlay-preview-card.spec.ts walks the six pictures, the sponsors and the sport switch at 1280): the card is there, the chips move the
+// frame, no horizontal scroll; then the match's Phone tab carries no card (the match's own is on the OBS tab); then a member who cannot
+// edit sees the same card with the same chips and nothing else to press. Nothing starts.
+const CLUB_SPORT_CHIPS = ["live", "break", "starting", "reconnecting", "result", "ended"] as const; // R26's order
 for (const width of CLUB_STYLE_WIDTHS) {
-  test(`13 @${width}: the club's Score style — set on the Streaming page, read back and kept, no Score timing (Stage A); the match's Phone tab offers no style or timing; a viewer reads the style in words`, async ({ page }) => {
+  test(`13 @${width}: the club's Overlay preview card — six chips on a sample match, no Score style or timing; the match's Phone tab has no card; a viewer sees the same card`, async ({ page }) => {
     // The clock is helpers/seazn-hosted-clock.ts's (the job's timeout in e2e.yml is held to the same sum by e2e-ci-wiring.test.ts).
     test.setTimeout(clubStyleCaseMs());
     await page.setViewportSize({ width, height: 900 });
     const rig = await seedRig(page, { entrants: 2 });
     const f = rig.fixtures[0]!;
-    // The rig stores Camera only on its fixtures (this file follows the camera's lifecycle). The match is given the SCORE instead (the PUT
-    // still works: Stage A keeps the route), so the Phone tab below is shown the stored choice that, before Stage A, drew the style row.
+    // The match is given the SCORE (the settings PUT is kept), so the Phone tab below is shown a stored choice that brings nothing back.
     const scoreBack = await apiJson<{ streamMode: string | null }>(page.request, `/api/v1/fixtures/${f.id}/stream-settings`, "PUT", { streamMode: "composed" });
     expect(scoreBack.status, `PUT stream-settings { streamMode: "composed" }: ${JSON.stringify(scoreBack.error)}`).toBe(200);
     expect(scoreBack.data?.streamMode, "the stored mode is the score").toBe("composed");
-    // The club's style, derived from the registry, never typed. Per-sport overlay T1 leaves ONE storable style, the bug (every sport's
-    // default too), so the club section has two states for it: none (null: each sport uses its own) and the bug. Picking it from none
-    // is a real change, told apart from null by the none line, the radio's aria-checked, the API's readback and the viewer's words.
-    const offered = templatesForSport(CLUB_SPORT);
-    expect(offered.map((t) => t.id), `T1: ${CLUB_SPORT} offers one style, the bug`).toEqual(["bug"]);
-    const clubStyle = offered[0]!.id;
-    const label = (id: string): string => en(resolveTemplate(id, CLUB_SPORT).labelKey);
-    const defaultsApi = async () => (await apiJson<{ overlayTemplate: string | null; overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`)).data;
 
-    // 1. The Streaming page: the section, nothing set, its copy saying only what is true now (no match choice, no timing); the style;
-    //    no Score timing, even with a timing stored through the org route.
+    // 1. The Streaming page: the section, its copy saying only what is true now, and the card — the chips move the frame, nothing else is set.
     await page.goto(`/o/${rig.orgSlug}/streaming`);
     const club = page.getByTestId("club-score");
     await expect(club).toBeVisible({ timeout: NAV_MS });
     await expect(club.locator("h2")).toHaveText(en("streaming.club.heading"));
-    await expect(club.getByText(en("streaming.club.sub"), { exact: true }), "the sub line: the club's style, no match choice").toBeVisible();
-    await expect(club.getByTestId("club-score-style-none"), "nothing set: each sport uses its own").toHaveText(en("streaming.club.style.none"));
-    await expect(club.getByTestId("club-score-scope")).toContainText(en("streaming.club.scope.new"));
-    await expect(club.getByTestId("club-score-scope"), "the scope line names the style alone").toContainText(en("streaming.club.scope.restStyle"));
-    await expect(club.getByTestId("stream-timing"), "Stage A: no Score timing on the club's section").toHaveCount(0);
-    expect(await defaultsApi(), "premise: the club sets nothing").toEqual({ overlayTemplate: null, overlayDelayMs: null, revision: null });
-    // R81: one style is no choice, so the section PREVIEWS it (the scene toggle and its thumbnail) and has no radio to tap. The style is stored
-    // through the org route, as the timing is below — the way a club that chose it before holds one — and told apart from null by the API's
-    // readback, the none line going, the reset link and the viewer's words.
-    await expect(club.getByTestId("stream-template-preview"), "the section previews the one look").toBeVisible();
-    const styleBack = await apiJson<{ overlayTemplate: string | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`, "PUT", { overlayTemplate: clubStyle });
-    expect(styleBack.status, `PUT stream-defaults { overlayTemplate: ${clubStyle} }: ${JSON.stringify(styleBack.error)}`).toBe(200);
-    await expect.poll(async () => (await defaultsApi())?.overlayTemplate, { message: "the style saved", timeout: SAVE_MS }).toBe(clubStyle);
-    // A timing stored the only way left, the org route (kept for the compositor's return), so the absences below are read with one held.
-    const timingBack = await apiJson<{ overlayDelayMs: number | null }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-defaults`, "PUT", { overlayDelayMs: 4500 });
-    expect(timingBack.status, `PUT stream-defaults { overlayDelayMs: 4500 }: ${JSON.stringify(timingBack.error)}`).toBe(200);
-    expect((await defaultsApi())?.overlayDelayMs, "the timing stored").toBe(4500);
+    await expect(club.getByText(en("streaming.club.sub"), { exact: true }), "the sub line: one design per sport").toBeVisible();
+    const card = club.getByTestId("overlay-preview-card");
+    await expect(card, "one card in the section").toHaveCount(1);
+    await expect(card.getByTestId("overlay-preview-frame"), "the club page draws the phone host").toHaveAttribute("data-host", "phone");
+    await expect(card.getByTestId("overlay-preview-chips").getByRole("radio"), "six chips, R26's order, their English labels").toHaveText(
+      CLUB_SPORT_CHIPS.map((id) => en(`stream.scene.${id}`)),
+    );
+    let moved = 0;
+    for (const id of CLUB_SPORT_CHIPS) {
+      await card.getByTestId(`overlay-preview-chip-${id}`).click();
+      await expect(card.getByTestId(`overlay-preview-chip-${id}`)).toHaveAttribute("aria-checked", "true");
+      await expect(card.getByTestId("overlay-preview-frame"), `the frame holds the ${id} chip`).toHaveAttribute("data-chip", id);
+      moved++;
+    }
+    expect(moved, "anti-vacuity: every chip was tapped").toBe(CLUB_SPORT_CHIPS.length);
+    await expect(card.getByTestId("overlay-preview-sample"), "the footer says the match is made up").toHaveText(en("streaming.club.preview.sample"));
+    // One sport (the seed's one division): the sport switch is offered with two, which overlay-preview-card.spec.ts walks.
+    await expect(club.getByTestId("club-score-sports"), "one sport: no switch").toHaveCount(0);
+    const controls = await club.locator("button, input").count();
+    expect(controls, "the owner's section holds the six chips and nothing to save").toBe(CLUB_SPORT_CHIPS.length);
     await expectNoHorizontalScroll(page);
     await shot(club, `13-${width}-club-section.png`);
 
-    // 2. Kept across a reload: the page reads the club's own row back; a stored timing brings no control back.
-    await page.reload();
-    await expect(club.getByTestId("club-score-style-reset"), "after a reload: the page reads the stored style back (the reset link is offered)").toBeVisible({ timeout: NAV_MS });
-    await expect(club.getByTestId("club-score-style-none"), "a stored style: no none line").toHaveCount(0);
-    await expect(club.getByTestId("stream-timing"), "a stored timing brings no Score timing back").toHaveCount(0);
-    await expect(club.getByText(en("stream.timing.title"), { exact: true })).toHaveCount(0);
-
-    // 3. The match (Stage A, decision 21): the Phone tab says the phone draws the score, in the dictionary's words, and offers no style
-    //    row, no Change for this match, no picker, no timing and no Camera only link, though the club has a style and a timing and the
-    //    match has the score stored. The positive first, so the absences are read on a rendered tab.
+    // 2. The match (Stage A, decision 21): the Phone tab says the phone draws the score, offers no Camera only link and has no card — the
+    //    card is the OBS tab's — though the match has the score stored. The positive first, so the absences are read on a rendered tab.
     const body = await openPhoneTab(page, rig, f.no);
     await expect(body.getByTestId("stream-go-live"), "the Phone tab rendered: Go live is on it").toBeVisible({ timeout: NAV_MS });
     await expect(body.getByTestId("stream-phone-note"), "no help note on the tab (owner, 2026-11-30)").toHaveCount(0);
-    const removed = ["stream-club", "stream-club-text", "stream-club-change", "stream-club-override", "stream-template-picker", "stream-timing", "stream-score", "stream-mode-toggle", "stream-camera-only"];
+    const gated = ["stream-mode-toggle", "stream-camera-only"]; // behind SCORE_CHOICE_OFFERED = false (R31 keeps them compiled)
     let absent = 0;
-    for (const id of removed) {
+    for (const id of gated) {
       await expect(body.getByTestId(id), `Stage A: no ${id} on the match's Phone tab`).toHaveCount(0);
       absent++;
     }
-    expect(absent, "anti-vacuity: every removed control was looked for").toBe(removed.length);
-    expect(await defaultsApi(), "the club's own defaults are untouched").toMatchObject({ overlayTemplate: clubStyle, overlayDelayMs: 4500 });
+    expect(absent, "anti-vacuity: every gated control was looked for").toBe(gated.length);
+    await expect(page.getByTestId("overlay-preview-card"), "the Phone tab has no card").toHaveCount(0);
     expect(await sessionsOf(rig.orgId), "nothing started").toEqual([]);
     await expectNoHorizontalScroll(page);
     await shot(body, `13-${width}-match-phone-note.png`);
 
-    // 6. A member who cannot edit: the same facts in words, nothing to press.
+    // 3. A member who cannot edit: the same card, the same chips, nothing else to press or type in.
     const viewerEmail = `delivered+dsd-club-viewer-${rig.tag}@resend.dev`;
     await withDb(async (sql) => {
       const [{ id }] = await sql<{ id: string }[]>`
@@ -1449,10 +1430,10 @@ for (const width of CLUB_STYLE_WIDTHS) {
     await signInAs(page, viewerEmail);
     await page.goto(`/o/${rig.orgSlug}/streaming`);
     await expect(club).toBeVisible({ timeout: NAV_MS });
-    await expect(club.getByTestId("club-score-readonly-style")).toHaveText(label(clubStyle));
-    await expect(club.getByTestId("club-score-readonly-timing"), "Stage A: no timing row, though the club stores one").toHaveCount(0);
-    await expect(club.getByText(en("stream.timing.value", { seconds: "4.5" }))).toHaveCount(0);
-    await expect(club.locator("button, input"), "read-only: nothing to press or type in").toHaveCount(0);
+    await expect(club.getByTestId("overlay-preview-card"), "a viewer sees the card").toHaveCount(1);
+    await expect(club.getByTestId("overlay-preview-chips").getByRole("radio"), "the same six chips").toHaveText(CLUB_SPORT_CHIPS.map((id) => en(`stream.scene.${id}`)));
+    await expect(club.getByTestId("overlay-preview-sample")).toHaveText(en("streaming.club.preview.sample"));
+    expect(await club.locator("button, input").count(), "a viewer holds the same controls as the owner: the chips, nothing to save").toBe(controls);
     await expectNoHorizontalScroll(page);
     await shot(club, `13-${width}-club-viewer.png`);
   });
