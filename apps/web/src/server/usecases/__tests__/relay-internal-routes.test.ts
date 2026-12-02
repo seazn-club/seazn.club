@@ -2254,6 +2254,25 @@ describe.skipIf(!HAS_DB)("R2004: a composed session's facts — Input A to read,
     expect((await factsOf(pass)).overlayDelayMs).toBe(0);
   });
 
+  // WBR m1 (AGENTS class 19): every rig here is non-court, so test 4's expected value IS the default - a facts route that served the
+  // constant default for every session (`delay: "3100"`) passed it. A COURT session's stored delay is `overlayDelayDefaultMs(true)`,
+  // which differs; the facts must serve what the SESSION stored, in the body and in the URL the compositor opens. The producer half
+  // (a real court start copying `COURT_PHONE_OVERLAY_DELAY_MS` into the column) is `stream-auto-court.test.ts` D1; the row here is
+  // set to that value, so each half is proven through its own real code and the column is the seam between them.
+  it("test 4b: the facts serve the delay the SESSION stored - a court session's overlayDelayDefaultMs(true), not the composed default - in the body and the URL", async () => {
+    const court = overlayDelayDefaultMs(true);
+    const composedDefault = overlayDelayDefaultMs(false);
+    expect(court, "premise: the court's delay is not the composed default, so a constant default cannot pass").not.toBe(composedDefault);
+    const delayIn = (f: Facts) => new URL(f.overlayUrl).searchParams.get("delay");
+    const s = await session();
+    expect((await factsOf(s)).overlayDelayMs, "premise: a fresh composed session stores the composed default").toBe(composedDefault);
+    await sql`update fixture_stream_sessions set overlay_delay_ms = ${court} where id = ${s.sessionId}`;
+    const f = await factsOf(s);
+    expect(f.overlayDelayMs, "the body: the stored court delay").toBe(court);
+    expect(delayIn(f), "the URL: the same number").toBe(String(court));
+    expect((await columnsOf(s.sessionId)).overlay_delay_ms, "the column is what was read").toBe(court);
+  });
+
   it("test 8: the overlay URL is the app's overlay page with exactly FOUR params — sid, st, host=compositor, delay — and `st` verifies as THIS session's relay-page token", async () => {
     const s = await session();
     const f = await factsOf(s);
