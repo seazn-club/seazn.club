@@ -31,6 +31,8 @@ import {
   bracketTitleOf,
   decisiveStageOf,
   divisionTitle,
+  feederStageIds,
+  isConsolationStage,
   type DivisionTitle,
   poolWinnersOf,
   stageFeedsOf,
@@ -746,6 +748,46 @@ describe("C16 — the decisive stage comes from the progression graph, not from 
     const a = stage({ id: "a", seq: 1, feeds_from: [{ stageId: "b", side: "winners" }] });
     const b = stage({ id: "b", seq: 2, feeds_from: [{ stageId: "a", side: "winners" }] });
     expect(decisiveStageOf([a, b])?.id).toBe("b");
+  });
+});
+
+describe("a Plate is a stage fed ONLY from the losers' side; feeding a later stage is a WINNERS' feed (owner ruling 2026-12-02, Final places card)", () => {
+  // The edges come from stored progressions through `stageFeedsOf`, never typed in. A source whose takes are all losers' takes is the losers' side; any other
+  // take (a table cut) is the winners' side. A stage seeded from BOTH is a main-line stage that also takes a consolation's players: not a Plate.
+  const rows = [
+    { id: "g", seq: 1, progression: null },
+    { id: "ko", seq: 2, progression: { sources: [{ stage: { stageId: "g" }, take: [{ kind: "rankRange", from: 1, to: 4 }] }] } },
+    { id: "plate", seq: 3, progression: { sources: [{ stage: { stageId: "ko" }, take: [{ kind: "firstLosses" }] }] } },
+    {
+      id: "both",
+      seq: 4,
+      progression: {
+        sources: [
+          { stage: { stageId: "g" }, take: [{ kind: "rankRange", from: 5, to: 6 }] },
+          { stage: { stageId: "ko" }, take: [{ kind: "roundLosers", round: 1, count: 2 }] },
+        ],
+      },
+    },
+  ];
+  const feeds = stageFeedsOf(rows);
+  const stages = rows.map((r) => stage({ id: r.id, seq: r.seq, kind: r.id === "g" ? "group" : "knockout", ...(feeds.has(r.id) ? { feeds_from: feeds.get(r.id)! } : {}) }));
+  const of = (id: string) => stages.find((x) => x.id === id)!;
+
+  it("premise: the stage fed from both sides really holds one edge of each side", () => {
+    expect(feeds.get("both")!.map((f) => f.side).sort()).toEqual(["losers", "winners"]);
+    expect(feeds.get("plate")!.map((f) => f.side)).toEqual(["losers"]);
+  });
+
+  it("a stage fed only from the losers' side is a Plate; one fed from BOTH sides, one fed from the winners' side only, and one fed by nothing are not", () => {
+    expect(isConsolationStage(of("plate"))).toBe(true);
+    expect(isConsolationStage(of("both")), "it is seeded from a table cut too - a main-line stage").toBe(false);
+    expect(isConsolationStage(of("ko"))).toBe(false);
+    expect(isConsolationStage(of("g")), "no feed at all is not a Plate (the empty case)").toBe(false);
+  });
+
+  it("feeding a later stage is a winners' feed: g feeds ko and 'both'; ko feeds only the Plate's and 'both's losers' sides, so it is not a feeder", () => {
+    expect([...feederStageIds(stages)].sort()).toEqual(["g"]);
+    expect(feederStageIds([]).size, "the empty case").toBe(0);
   });
 });
 
