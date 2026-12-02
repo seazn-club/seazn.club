@@ -38,11 +38,13 @@ League and group stages have no tree. The **Standings** tab shows a **Results gr
 
 ## Final places
 
-Above the bracket, on the console and on the public page, a **Final places** card names each place as soon as it is settled. An entrant's place is settled the moment they are knocked out, so the card is not there when the stage starts and fills in as it plays.
+Above the bracket, on the console and on the public page, a **Final places** card names each place as soon as it is settled. An entrant's place is settled the moment they are knocked out, so the card is not there when the stage starts and fills in as it plays. On the console a knockout's card sits in the stage's card, above the bracket, so you read the places without opening the Bracket button.
 
 A double elimination lists every place. Entrants who went out in the same round share a place, worded **5th, shared**, and the next place is skipped. A knockout lists 1st, 2nd and third, and stops there: with a third-place match the card shows **3rd** and **4th**, and without one it shows **3rd, shared** for the two beaten semi-finalists. Below the semi-finals the places follow the elimination round, then the seed, so the card does not print them.
 
 In a double elimination with the grand final reset still to be played, the card holds back 1st and 2nd until the reset is played or ruled not needed. If both finalists withdraw before the final, the card shows **Title vacant**, and both finalists share 2nd.
+
+A place on the card does not change when someone withdraws. The one thing that can change a place already shown is a double walkover, where both sides of a match are marked absent: it takes two more entrants out at once, so the places behind them are worked out again and the card updates to match. For example, a knockout's **3rd, shared** becomes a plain **3rd** when the other semi-final is a double walkover.
 
 On the console, each name also says where the entrant went out, for example **Out in losers' round 2**. That line is for you only: the public page shows the places without it.
 
