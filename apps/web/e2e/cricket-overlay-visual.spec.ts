@@ -40,6 +40,7 @@ import {
   PUSH_CEILING_MS,
   QUEUE_AHEAD_MS,
   SEED_MS,
+  SLAB_FIRST_BEAT_ID,
   WRITE_MS,
   bowlBall,
   hostLag,
@@ -162,7 +163,7 @@ test("V1 host=phone: cricket's steady strip, the wicket slab, the END OF OVER ca
       pages,
       "wicket-slab",
       async (p) => {
-        await expect(root(p), "the wicket slab holds").toHaveAttribute("data-onair", /:wicket$/, { timeout: PUSH_CEILING_MS + 5_000 });
+        await expect(root(p), "the wicket slab holds").toHaveAttribute("data-onair", SLAB_FIRST_BEAT_ID, { timeout: PUSH_CEILING_MS + 5_000 });
         await expect(root(p)).toHaveAttribute("data-onair-phase", "hold", { timeout: 5_000 });
         slabId = (await root(p).getAttribute("data-onair")) ?? "";
       },
