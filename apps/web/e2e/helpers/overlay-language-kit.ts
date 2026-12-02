@@ -7,14 +7,17 @@
 // before this file the sweep dropped every such key silently: a dictionary entry copied from English and never translated left the
 // sweep exactly as green as a deliberate cognate (WBR m3).
 //
-// Now the exemption is an explicit allow-list: `RULED[locale]` names every key the sweep may not judge, each with the one-line reason it
-// is exempt. A key the sweep cannot judge that is NOT named here is a failure (the dictionary holds copied English nobody ruled on), and
-// so is a name here that no longer needs the exemption (the translation has since moved). Too short to carry a word (under four
-// characters: "OV", "CRR", "RRR", "LBW", "OUT") and placeholder values stay excluded by construction, as before.
+// Now the exemption is an explicit allow-list: `RULED[locale]` names every key the sweep may not judge, each filed under one of four
+// rulings (`RULING_REASON` says what each means). A key the sweep cannot judge that is NOT named here is a failure (the dictionary holds
+// copied English nobody ruled on), and so is a name here that no longer needs the exemption (the translation has since moved). Each
+// ruling is also CHECKED against the dictionaries (`rulingMismatches`): a key filed "identical everywhere" that a sibling locale
+// translates is a failure, so a reason cannot overclaim. Values that are not judged at all, by construction and as before: those with
+// a placeholder, and those under four characters ("OV", "CRR", "RRR", "LBW", "OUT" - codes and abbreviations that stay identical).
 //
-// DICTIONARY RULING OWED - owner to confirm. The reasons below are the implementer's reading of the dictionaries, not an owner ruling:
-// in particular the cricket dismissal and moment vocabulary (BOWLED, CAUGHT, WICKET ...) is English in es, fr and nl alike. If the owner
-// rules that any of it is to be translated, its entry leaves this list and the sweep starts judging it.
+// OWNER RULING OWED (`OWNER_RULING_OWED`): two of the four rulings are NOT settled. "sibling-translates": another sweep locale words the
+// key, this one keeps the English. "dismissal-phrase": the multi-word English dismissal phrases ("obstructing the field", "hit the ball
+// twice", "timed out" ...), English in all four dictionaries. They are listed, never translated here; if the owner rules that one is to
+// be translated, its entry leaves this list and the sweep judges it at once. `ownerRulingList()` prints them with the siblings' values.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -25,49 +28,95 @@ export const SWEEP_LOCALES: readonly SweepLocale[] = ["es", "fr", "nl"];
 export const dict = (loc: Locale): Record<string, string> =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../src/dictionaries/${loc}/public.json`, import.meta.url)), "utf8")) as Record<string, string>;
 
-const BRAND = "the product's own name, never translated";
-const LAW = "cricket's own vocabulary (dismissals, moments, scoring terms), kept in English in this locale's dictionary";
-const LOAN = "an English loanword this locale uses as is";
-const PREFIX = "the locale's abbreviation is a prefix of the English one, so the two cannot be told apart in a render";
-const LONGER = "the locale's word contains the English one, so the two cannot be told apart in a render";
+export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-phrase" | "translated-but-overlapping";
 
-/** `reason` for each of `keys`. */
-const because = (reason: string, keys: readonly string[]): Record<string, string> => Object.fromEntries(keys.map((k) => [k, reason]));
+export const RULING_REASON: Record<Ruling, string> = {
+  "identical-everywhere": "the brand name or a one-word cricket term, spelt the same in all four dictionaries (no ruling owed)",
+  "sibling-translates": "OWNER RULING OWED: a sibling locale words this key differently from English, this locale keeps the English",
+  "dismissal-phrase": "OWNER RULING OWED: a multi-word English dismissal phrase, English in all four dictionaries",
+  "translated-but-overlapping": "translated here; the locale's word contains or abbreviates the English one, so a substring judge cannot tell them apart in a render (no ruling owed)",
+};
 
-/** The cricket dismissal and moment words, in English in every sweep locale (the `how` table is `moments.tsx`'s `HOW_KEY`). */
-const CRICKET_LAW = because(LAW, [
-  "overlay.moment.four", "overlay.moment.wicket",
+/** The rulings the owner has not made. The other two are facts the dictionaries themselves show. */
+export const OWNER_RULING_OWED: readonly Ruling[] = ["sibling-translates", "dismissal-phrase"];
+
+/** The multi-word dismissal phrases: the moment table's lower-case ones and the `how` table's upper-case ones (`moments.tsx` `HOW_KEY`). */
+const DISMISSAL_PHRASES = [
   "overlay.moment.wicket.runout", "overlay.moment.wicket.hitwicket", "overlay.moment.wicket.retired",
   "overlay.moment.wicket.obstructed", "overlay.moment.wicket.timedout", "overlay.moment.wicket.hitballtwice",
-  "overlay.cricket.how.bowled", "overlay.cricket.how.caught", "overlay.cricket.how.runout", "overlay.cricket.how.stumped",
-  "overlay.cricket.how.hitwicket", "overlay.cricket.how.retired", "overlay.cricket.how.obstructed",
-  "overlay.cricket.how.timedout", "overlay.cricket.how.hitballtwice",
-]);
+  "overlay.cricket.how.runout", "overlay.cricket.how.hitwicket", "overlay.cricket.how.retired",
+  "overlay.cricket.how.obstructed", "overlay.cricket.how.timedout", "overlay.cricket.how.hitballtwice",
+];
+const IDENTICAL = [
+  "overlay.watermark.alt", "overlay.moment.four", "overlay.moment.wicket",
+  "overlay.cricket.how.bowled", "overlay.cricket.how.caught", "overlay.cricket.how.stumped",
+];
 
-/** Every key the sweep may not judge, per locale, with why. Read it as the owner's to-do list: each line is a word still in English. */
-export const RULED: Record<SweepLocale, Readonly<Record<string, string>>> = {
+/** `ruling` for each of `keys`. */
+const as = (ruling: Ruling, keys: readonly string[]): Record<string, Ruling> => Object.fromEntries(keys.map((k) => [k, ruling]));
+
+/** Every key the sweep may not judge, per locale, with its ruling. Read the owed ones as the owner's to-do list. */
+export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
   es: {
-    ...because(BRAND, ["overlay.watermark.alt"]),
-    ...CRICKET_LAW,
-    ...because(PREFIX, ["overlay.scene.count.minutes"]),
-    ...because(LONGER, ["overlay.slate.pillResult"]),
+    ...as("identical-everywhere", IDENTICAL),
+    ...as("dismissal-phrase", DISMISSAL_PHRASES),
+    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.slate.pillResult"]),
   },
   fr: {
-    ...because(BRAND, ["overlay.watermark.alt"]),
-    ...CRICKET_LAW,
-    ...because(LAW, ["overlay.toss.kicker"]),
-    ...because(LOAN, ["overlay.moment.goalKind.penalty", "overlay.moment.goalKind.stroke", "overlay.moment.goalKind.penaltyCorner", "overlay.cricket.score"]),
-    ...because(PREFIX, ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes"]),
+    ...as("identical-everywhere", IDENTICAL),
+    ...as("dismissal-phrase", DISMISSAL_PHRASES),
+    ...as("sibling-translates", [
+      "overlay.toss.kicker", "overlay.moment.goalKind.penalty", "overlay.moment.goalKind.stroke", "overlay.moment.goalKind.penaltyCorner", "overlay.cricket.score",
+    ]),
+    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes"]),
   },
   nl: {
-    ...because(BRAND, ["overlay.watermark.alt"]),
-    ...CRICKET_LAW,
-    ...because(LAW, ["overlay.toss.kicker", "overlay.cricket.runs.other", "overlay.cricket.bowler", "overlay.cricket.runRate", "overlay.cricket.strikeRate", "overlay.slate.topBowler"]),
-    ...because(LOAN, ["overlay.header.live", "overlay.moment.goal"]),
-    ...because(PREFIX, ["overlay.scene.count.minutes", "overlay.scene.count.seconds"]),
-    ...because(LONGER, ["overlay.card.match", "overlay.toss.bowl"]),
+    ...as("identical-everywhere", IDENTICAL),
+    ...as("dismissal-phrase", DISMISSAL_PHRASES),
+    ...as("sibling-translates", [
+      "overlay.toss.kicker", "overlay.header.live", "overlay.moment.goal", "overlay.cricket.runs.other", "overlay.cricket.bowler",
+      "overlay.cricket.runRate", "overlay.cricket.strikeRate", "overlay.slate.topBowler",
+    ]),
+    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.card.match", "overlay.toss.bowl"]),
   },
 };
+
+type Dictionaries = Readonly<Record<Locale, Readonly<Record<string, string>>>>;
+const isDismissalPhrase = (key: string, en: string): boolean => DISMISSAL_PHRASES.includes(key) && /\s/.test(en);
+
+/** Where a ruling says something the dictionaries do not bear out, one message per key (empty when every ruling is true). */
+export function rulingMismatches(loc: SweepLocale, all: Dictionaries, ruled: Readonly<Record<string, Ruling>> = RULED[loc]): string[] {
+  const out: string[] = [];
+  for (const [key, ruling] of Object.entries(ruled)) {
+    const en = all.en[key];
+    const own = all[loc][key];
+    if (en === undefined || own === undefined) { out.push(`${loc} ${key}: not in both dictionaries`); continue; }
+    const siblings = SWEEP_LOCALES.filter((l) => l !== loc).map((l) => all[l][key]);
+    const keepsEnglish = own === en;
+    const siblingTranslates = siblings.some((s) => s !== undefined && s !== en);
+    const bad =
+      ruling === "identical-everywhere" ? !keepsEnglish || siblingTranslates || isDismissalPhrase(key, en)
+      : ruling === "sibling-translates" ? !keepsEnglish || !siblingTranslates
+      : ruling === "dismissal-phrase" ? !keepsEnglish || siblingTranslates || !isDismissalPhrase(key, en)
+      : keepsEnglish;
+    if (bad) out.push(`${loc} ${key}: filed "${ruling}" but en=${JSON.stringify(en)} ${loc}=${JSON.stringify(own)} siblings=${JSON.stringify(siblings)}`);
+  }
+  return out;
+}
+
+export interface OwedRow { locale: SweepLocale; key: string; ruling: Ruling; en: string; own: string; siblings: Partial<Record<SweepLocale, string>> }
+
+/** The owner's to-do list: every key whose ruling is owed, per locale, with the English value, this locale's and the siblings'. */
+export function ownerRulingList(all: Dictionaries = { en: dict("en"), es: dict("es"), fr: dict("fr"), nl: dict("nl") }): OwedRow[] {
+  return SWEEP_LOCALES.flatMap((locale) =>
+    Object.entries(RULED[locale])
+      .filter(([, ruling]) => OWNER_RULING_OWED.includes(ruling))
+      .map(([key, ruling]) => ({
+        locale, key, ruling, en: all.en[key]!, own: all[locale][key]!,
+        siblings: Object.fromEntries(SWEEP_LOCALES.filter((l) => l !== locale).map((l) => [l, all[l][key]!])),
+      })),
+  );
+}
 
 export interface SweptKey { key: string; en: string; own: string }
 export interface KeyClassification {

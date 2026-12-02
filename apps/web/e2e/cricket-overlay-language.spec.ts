@@ -5,8 +5,9 @@
 // override stays)". The sweep opens the SERVED page, on the phone door first (R53) - a fixture's `host=phone` page reads its org off
 // the base tables, uncached, so flipping `default_locale` between loads is read at once - for an org whose `default_locale` is es,
 // then fr, then nl, and once more with `?lang=nl` overriding an es org. For each condition it reads the DOM text of every state the
-// walkthrough reaches on that page - a cricket fixture's steady strip, its OUT panel on air (a wicket's), its END OF OVER card on
-// air, and an unstarted fixture's Starting soon scene - and checks it against THE DICTIONARIES THEMSELVES (`src/dictionaries/*/public.json`, never a table typed
+// walkthrough reaches on that page - a cricket fixture's steady strip, its END OF OVER card on air, and an unstarted fixture's
+// Starting soon scene (its OUT panel is also put on air, as a render check only: it carries no word the locales spell differently) -
+// and checks it against THE DICTIONARIES THEMSELVES (`src/dictionaries/*/public.json`, never a table typed
 // here): every `overlay.*` value of the English dictionary that the condition's locale words differently must be ABSENT from the
 // DOM once the locale's own strings are taken out of it, and the locale's own words must be PRESENT (the positive pair, and the
 // anti-vacuity gate: a locale for which the page rendered none of its own words, or a sweep that compared no keys, is a failure).
@@ -95,7 +96,7 @@ test("R62 the language sweep: the served overlay page speaks the org's language 
     const liveKey = await phoneKeyOf(rig.fixtureId);
     const sceneKey = await phoneKeyOf(unstarted.fixtureId);
 
-    // The out panel (WBR m3): each condition's over opens with a wicket, so the page draws the out panel. A wicket ends the dismissed
+    // The out panel (WBR m3; a render check, see the assertion below): each condition's over opens with a wicket, so the page draws it. A wicket ends the dismissed
     // batter's innings, so each condition needs its own batter in: the seam's third home batter, then the fourth, fifth, sixth.
     const incomingBatters = [people.incoming];
     for (let n = 4; incomingBatters.length < CONDITIONS.length; n++) {
@@ -142,19 +143,19 @@ test("R62 the language sweep: the served overlay page speaks the org's language 
         const card = await textOf(page);
         const s = judge(steady, c.expects);
         const k = judge(card, c.expects);
-        const o = judge(outPanel, c.expects);
         expect(k.compared, `${label}: anti-vacuity - the sweep compared ${k.compared} overlay keys`).toBeGreaterThan(0);
         expect(k.found.length, `${label}: the END OF OVER card speaks ${c.expects} (none of its words found: ${JSON.stringify(card)})`).toBeGreaterThan(0);
-        // The out panel's dismissal is the dictionary's own word for it (the cricket vocabulary is ruled English in es/fr/nl: the kit's
-        // allow-list), so the positive pair here is that exact value, and no English value is left over beside it.
+        // The OUT panel is a RENDER check, not a language one (WBR M1): every word it draws - OUT, WICKET, the dismissal and the
+        // "{how} · {bowler}" template - is spelt the same in all four dictionaries, so no locale-different word exists on it to find or
+        // to leak, and the sweep claims nothing about it. What this asserts is that the wicket reached the real page and the panel
+        // names the dismissal with the dictionary's own value (derived from the dictionary, equal to the English in every locale).
         const how = dict(c.expects)["overlay.cricket.how.bowled"]!;
-        expect(outPanel, `${label}: the OUT panel names the dismissal with the locale's own word "${how}"`).toContain(how);
-        expect(o.leaks, `${label}: English values left on the OUT panel (${JSON.stringify(outPanel)})`).toEqual([]);
+        expect(outPanel, `${label}: the OUT panel names the dismissal (the dictionary's "${how}")`).toContain(how);
         expect([...s.leaks, ...k.leaks], `${label}: English values left on the live page`).toEqual([]);
-        const foundHere = new Set([...s.found, ...k.found, ...o.found]).size;
+        const foundHere = new Set([...s.found, ...k.found]).size;
         totalFound += foundHere;
         totalCompared += k.compared;
-        lines.push(`${label} live: ${foundHere} own words found of ${k.compared} keys (out panel: ${o.found.length})`);
+        lines.push(`${label} live: ${foundHere} own words found of ${k.compared} keys`);
       } finally {
         await ctx.close();
       }

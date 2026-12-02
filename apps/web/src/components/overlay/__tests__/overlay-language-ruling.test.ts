@@ -6,13 +6,19 @@
 // here from the rule's own definition, never from the kit.
 import { describe, expect, it } from "vitest";
 import { HOW_KEY } from "../designs/cricket/moments";
-import { RULED, SWEEP_LOCALES, classifyOverlayKeys, dict, sweptKeys } from "../../../../e2e/helpers/overlay-language-kit";
+import {
+  OWNER_RULING_OWED, RULED, RULING_REASON, SWEEP_LOCALES, classifyOverlayKeys, dict, ownerRulingList, rulingMismatches, sweptKeys,
+  type Ruling,
+} from "../../../../e2e/helpers/overlay-language-kit";
 
 const EN = dict("en");
+const ALL = { en: EN, es: dict("es"), fr: dict("fr"), nl: dict("nl") };
 const overlayKeys = Object.keys(EN).filter((k) => k.startsWith("overlay."));
 
 describe("the overlay dictionaries against the language sweep's allow-list", () => {
-  it("every overlay word the sweep cannot judge is named in the allow-list with its reason, and every name is still needed - in each sweep locale", () => {
+  // Scope (WBR M4): values with a placeholder, and values of under four characters ("OV", "CRR", "RRR", "LBW", "OUT"), are never judged
+  // and need no ruling; every other overlay value that a locale leaves equal to, or overlapping, the English one is named below.
+  it("every overlay word of four or more characters, with no placeholder, that a locale leaves equal to or overlapping the English one is named in the allow-list, and every name is still needed - in each sweep locale", () => {
     expect(overlayKeys.length, "anti-vacuity: the English overlay namespace is not empty").toBeGreaterThan(0);
     let checked = 0;
     for (const loc of SWEEP_LOCALES) {
@@ -28,17 +34,49 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
   });
 
-  it("every ruling carries a one-line reason", () => {
+  it("every ruling carries a one-line reason, and the two owed rulings say so in it", () => {
     let checked = 0;
     for (const loc of SWEEP_LOCALES) {
-      for (const [key, reason] of Object.entries(RULED[loc])) {
+      for (const [key, ruling] of Object.entries(RULED[loc])) {
+        const reason = RULING_REASON[ruling];
         expect(reason.trim().length, `${loc} ${key}: a reason`).toBeGreaterThan(10);
         expect(reason, `${loc} ${key}: one line`).not.toMatch(/\n/);
         expect(key.startsWith("overlay."), `${loc} ${key}: an overlay key`).toBe(true);
+        expect(reason.includes("OWNER RULING OWED"), `${loc} ${key}: only the owed rulings carry the flag`).toBe(OWNER_RULING_OWED.includes(ruling));
         checked++;
       }
     }
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
+  });
+
+  // WBR M3: a reason that overclaims is worse than none. The first allow-list called every one of these "cricket vocabulary kept in
+  // English", though es words TOSS and nl keeps RUNS/BOWLER/RUN RATE while es and fr translate them. Each ruling is held to the data.
+  it("every ruling is true of the dictionaries: identical means all four agree, sibling-translates means one of the others words it, a dismissal phrase is multi-word English everywhere, overlapping means translated", () => {
+    let checked = 0;
+    for (const loc of SWEEP_LOCALES) {
+      expect(rulingMismatches(loc, ALL), `${loc}: rulings the dictionaries do not bear out`).toEqual([]);
+      checked += Object.keys(RULED[loc]).length;
+    }
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    const rulings = new Set<Ruling>(SWEEP_LOCALES.flatMap((l) => Object.values(RULED[l])));
+    expect([...rulings].sort(), "every ruling is used at least once (an unused one is dead weight)").toEqual(
+      ["dismissal-phrase", "identical-everywhere", "sibling-translates", "translated-but-overlapping"],
+    );
+  });
+
+  it("the owner's list: every owed key, per locale, with the English value and the siblings' words", () => {
+    const list = ownerRulingList(ALL);
+    expect(list.length, "anti-vacuity: the dictionaries do hold words awaiting a ruling").toBeGreaterThan(0);
+    for (const row of list) {
+      expect(OWNER_RULING_OWED.includes(row.ruling), `${row.locale} ${row.key}`).toBe(true);
+      expect(row.own, `${row.locale} ${row.key}: the locale keeps the English`).toBe(row.en);
+      expect(Object.keys(row.siblings).sort(), `${row.locale} ${row.key}: both siblings are shown`).toEqual(SWEEP_LOCALES.filter((l) => l !== row.locale).sort());
+    }
+    // The nl words the reviewer named, which es and fr translate (the positive pair for "sibling-translates").
+    const nl = list.filter((r) => r.locale === "nl" && r.ruling === "sibling-translates").map((r) => r.key);
+    for (const key of ["overlay.cricket.runs.other", "overlay.cricket.bowler", "overlay.cricket.runRate", "overlay.cricket.strikeRate", "overlay.slate.topBowler"]) {
+      expect(nl, `nl ${key}`).toContain(key);
+    }
   });
 
   it("the sweep's compared keys are exactly the sorted-in ones (the spec reads `sweptKeys`)", () => {
@@ -102,7 +140,7 @@ describe("classifyOverlayKeys: the rule, on dictionaries written here", () => {
   });
 
   it("an exempt key named in the allow-list is ruled, not unruled - and a name whose translation has moved on is stale", () => {
-    const ruled = { "overlay.b.same": "kept in English", "overlay.a.swept": "was copied once, translated since" };
+    const ruled = { "overlay.b.same": "identical-everywhere", "overlay.a.swept": "identical-everywhere" };
     const c = classifyOverlayKeys(en, own, ruled);
     expect(c.ruled).toEqual(["overlay.b.same"]);
     expect(c.unruled.sort()).toEqual(["overlay.c.ownLonger", "overlay.d.enLonger"]);
@@ -118,5 +156,41 @@ describe("classifyOverlayKeys: the rule, on dictionaries written here", () => {
     expect(classifyOverlayKeys(en, own, {})).toEqual(first);
     const none = classifyOverlayKeys({}, {}, {});
     expect(none).toEqual({ swept: [], ruled: [], unruled: [], stale: [], missing: [] });
+  });
+});
+
+describe("rulingMismatches: a ruling the data does not bear out is reported, one the data bears out is not", () => {
+  const TOSS = "overlay.toss.kicker";
+  const PHRASE = "overlay.moment.wicket.runout";
+  const ONE = "overlay.cricket.how.bowled";
+  const all = {
+    en: { [TOSS]: "TOSS", [PHRASE]: "run out", [ONE]: "BOWLED" },
+    es: { [TOSS]: "SORTEO", [PHRASE]: "run out", [ONE]: "BOWLED" },
+    fr: { [TOSS]: "TOSS", [PHRASE]: "run out", [ONE]: "BOWLED" },
+    nl: { [TOSS]: "TOSS", [PHRASE]: "run out", [ONE]: "BOWLED" },
+  };
+
+  it("identical-everywhere is refused where a sibling translates, and for a multi-word dismissal phrase; accepted for a one-word term every locale spells alike", () => {
+    expect(rulingMismatches("fr", all, { [TOSS]: "identical-everywhere" }).join("|"), "es words it SORTEO").toContain(TOSS);
+    expect(rulingMismatches("fr", all, { [PHRASE]: "identical-everywhere" }).join("|"), "a dismissal phrase is the owner's to rule").toContain(PHRASE);
+    expect(rulingMismatches("fr", all, { [ONE]: "identical-everywhere" })).toEqual([]);
+  });
+
+  it("sibling-translates is accepted where a sibling translates and this locale keeps English, refused where nobody does or this locale translates", () => {
+    expect(rulingMismatches("fr", all, { [TOSS]: "sibling-translates" })).toEqual([]);
+    expect(rulingMismatches("es", all, { [TOSS]: "sibling-translates" }).join("|"), "es translates it itself").toContain(TOSS);
+    expect(rulingMismatches("fr", all, { [ONE]: "sibling-translates" }).join("|"), "no sibling translates it").toContain(ONE);
+  });
+
+  it("dismissal-phrase is accepted for multi-word English everywhere, refused for a one-word term and for a phrase a sibling translates; translated-but-overlapping is refused where the locale kept English", () => {
+    expect(rulingMismatches("fr", all, { [PHRASE]: "dismissal-phrase" })).toEqual([]);
+    expect(rulingMismatches("fr", all, { [ONE]: "dismissal-phrase" }).join("|")).toContain(ONE);
+    expect(rulingMismatches("fr", { ...all, es: { ...all.es, [PHRASE]: "eliminado" } }, { [PHRASE]: "dismissal-phrase" }).join("|"), "es translates it").toContain(PHRASE);
+    expect(rulingMismatches("fr", all, { [ONE]: "translated-but-overlapping" }).join("|"), "fr keeps the English").toContain(ONE);
+  });
+
+  it("a key missing from a dictionary is reported, and an empty allow-list reports nothing", () => {
+    expect(rulingMismatches("fr", all, { "overlay.zzz.absent": "identical-everywhere" })).toEqual(["fr overlay.zzz.absent: not in both dictionaries"]);
+    expect(rulingMismatches("fr", all, {})).toEqual([]);
   });
 });
