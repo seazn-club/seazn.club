@@ -5,7 +5,7 @@ import { swissDrawSeed, swissRoundOneOrder } from "@/lib/swiss-draw";
 import type { ActiveEntrant } from "@/server/usecases/stages/types";
 
 /**
- * W4 T7 (K5; RB4-D3, RB4-D6, X-SD-6/X-SD-9): whether a knockout's Generate DRAWS its field — the unseeded entrants placed
+ * W4 T7 (K5; RB4-D3, RB4-D6, X-SD-6/X-SD-9): whether a drawn root bracket's (`drawsRootField`) Generate DRAWS its field — the unseeded entrants placed
  * at random (`knockoutDrawOrder`), never in registration order. Not when an API `slotOrder` is set (RB4-D6: the slot map
  * overrides the draw, and it indexes into the field as given), nor when the stage draws from `config.qualified` (a fed
  * stage: that order IS the seeding), nor when nobody is unseeded (a wholly seeded field is the fold alone, X-SW-22's rule).
@@ -15,7 +15,7 @@ export function knockoutDraws(active: readonly ActiveEntrant[], cfg: Record<stri
 }
 
 /**
- * W4 T7 (K5; RB4-D3/D4): a root knockout's field in DRAW order — the seeded first, by seed (the engine folds them,
+ * W4 T7 (K5; RB4-D3/D4): a drawn root bracket's field in DRAW order — the seeded first, by seed (the engine folds them,
  * RB4-D1/D2), then the unseeded shuffled with the stage's own seed (`swissRoundOneOrder(swissDrawSeed(stageId), …)`, the
  * W3 draw: one PRNG, one seed rule, so the same stage and the same field always draw the same bracket — RB4-D4, and a
  * Rebuild reuses it, RB4-D5). `active` itself (a copy, in its order) when the stage does not draw (`knockoutDraws`).
@@ -31,9 +31,19 @@ export function knockoutDrawOrder(stageId: string, active: readonly ActiveEntran
 }
 
 
-/** The order a ROOT bracket stage was laid out in (review M2): Generate draws ONLY a knockout (generate-tx.ts); every other
- *  bracket kind (double_elim, stepladder, page_playoff) is placed in `active` order. The completion read rebuilds its draw
- *  seeds with this, so it can never invent a shuffle Generate did not use. */
+/** The ROOT bracket kinds whose Generate DRAWS the unseeded (RB4-D3). A double elimination's winners' bracket follows the knockout family's draw
+ *  rules unchanged (RB6-D2, ruling 268): seeds on the fold, byes to the top seeds first, the unseeded drawn with the stage's own stored seed, and
+ *  Rebuild reuses it (RB6-P4). A stepladder and a page playoff are placed by their qualification order, never drawn. The ONE list Generate
+ *  (generate-tx.ts) and the completion read (`rootBracketOrder`) both ask, so the read can never invent a shuffle Generate did not use. */
+const DRAWN_ROOT_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim"]);
+
+export function drawsRootField(kind: string): boolean {
+  return DRAWN_ROOT_KINDS.has(kind);
+}
+
+/** The order a ROOT bracket stage was laid out in (review M2): Generate draws a knockout and a double elimination (`drawsRootField`); every other
+ *  bracket kind (stepladder, page_playoff) is placed in `active` order. The completion read rebuilds its draw seeds with this, so it can never
+ *  invent a shuffle Generate did not use. */
 export function rootBracketOrder(kind: string, stageId: string, active: readonly ActiveEntrant[], cfg: Record<string, unknown>): string[] {
-  return kind === "knockout" ? knockoutDrawOrder(stageId, active, cfg).map((e) => e.id) : active.map((e) => e.id);
+  return drawsRootField(kind) ? knockoutDrawOrder(stageId, active, cfg).map((e) => e.id) : active.map((e) => e.id);
 }

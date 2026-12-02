@@ -51,6 +51,7 @@ import {
   EMPTY_ID_SET,
   walkoverDepartedQualifiers,
   generatedAward,
+  drawsRootField,
   knockoutDraws,
   knockoutDrawOrder,
   POOL_KEYS,
@@ -405,11 +406,12 @@ export async function generateStageFixturesTx(
     }
   } else {
     // W4 T7 (K5, X-SD-6): a root knockout draws its unseeded entrants with the stage's own seed — main placed them in the
-    // active select's order (`seed nulls last, created_at, id`), so the byes went to the earliest registrants.
-    entrants = stage.kind === "knockout" ? knockoutDrawOrder(stageId, active, stage.config) : active;
+    // active select's order (`seed nulls last, created_at, id`), so the byes went to the earliest registrants. W6 (RB6-D2, RB6-P4): so does a
+    // root double elimination's winners' bracket, the same draw and the same seed (`drawsRootField`), and Rebuild reuses it.
+    entrants = drawsRootField(stage.kind) ? knockoutDrawOrder(stageId, active, stage.config) : active;
   }
   // RB4-D4: the seed is recorded on this Generate's ledger row only when the draw was used.
-  const knockoutDrawSeed = stage.kind === "knockout" && qualified === null && knockoutDraws(active, stage.config) ? swissDrawSeed(stageId) : null;
+  const knockoutDrawSeed = drawsRootField(stage.kind) && qualified === null && knockoutDraws(active, stage.config) ? swissDrawSeed(stageId) : null;
   // W6 Task 11 (RB6-E1, RB6-E2): a double elimination below 2 is refused by NAME, before any generator call. The engine refuses it too since
   // 11.0.0 (`generateDoubleElim` throws CONFIG_INVALID `double_elim_needs_two`), but that is an engine error with no sentence in the reader's
   // language; this refusal carries the app's own, in all four. The generic check below still refuses every other kind.
