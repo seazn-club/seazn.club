@@ -119,6 +119,11 @@ async function pictures(page: Page): Promise<Map<string, string>> {
       await expect(frame, "the Break has an item to draw").not.toHaveAttribute("data-step", "");
       await expect(frame.locator('[data-testid="ovl-sponsor-card"], [data-testid="cricket-over-card"]').first(), "the Break's item is on the frame").toBeVisible({ timeout: 30_000 });
     }
+    if (chip.id === "ended") {
+      // Stream ended draws the Stream ended CARD, not the Result card again: on a decided match the final scene IS the Result card, and
+      // on these see-through hosts that is the Result chip's picture to the pixel (found on hockey in CI, 5 pictures of 6).
+      await expect(frame.getByText(dict(EN_PUBLIC, "overlay.scene.ended.title"), { exact: false }).first(), "the Stream ended card's title is on the frame").toBeVisible();
+    }
     await expect
       .poll(async () => {
         const f = await frame.boundingBox();
