@@ -7,7 +7,8 @@ import { generate } from "@/server/usecases/stages/generators";
 import { parseExtKey } from "../competition";
 import { attachFeedRefs, engineRoundOf, laneDepthOf, type BracketLane } from "../bracket-rounds";
 import { bracketRosterOf, drawSeedsOf } from "../bracket-roster";
-import { knockoutDrawOrder, rootBracketOrder } from "../knockout-draw";
+import { RECONCILING_BRACKET_KINDS } from "@/lib/reconciling-bracket-kinds";
+import { drawsRootField, knockoutDrawOrder, rootBracketOrder } from "../knockout-draw";
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
 const active = (n: number) => ids(n).map((id, i) => ({ id, seed: i + 1, swiss_first_round: null }));
@@ -112,6 +113,16 @@ describe("attachFeedRefs inverts the forward edges into homeFrom / awayFrom (C6/
 describe("rootBracketOrder: a knockout and a double elimination are rebuilt in DRAW order (RB6-D2); every other bracket kind keeps the order Generate placed it in (review M2)", () => {
   const unseeded = ids(8).map((id) => ({ id, seed: null, swiss_first_round: null }));
   const stageIds = Array.from({ length: 12 }, (_, i) => `00000000-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`);
+  // Review m2: the kinds that draw are the rulebook's (RB4-D3, RB6-D2: a knockout and a double elimination), typed here, and they are the SAME set as the kinds whose
+  // root bracket reconciles (`RECONCILING_BRACKET_KINDS`, "the ONE list") - the two must not drift, or a drawn kind would be laid out one way and read back another.
+  it("drawsRootField: exactly a knockout and a double elimination, the same set as RECONCILING_BRACKET_KINDS, and no other stage kind", () => {
+    const DRAWN = ["knockout", "double_elim"];
+    const OTHERS = ["league", "group", "swiss", "stepladder", "page_playoff", "americano", "mexicano", "ladder", "toString", ""];
+    for (const kind of DRAWN) expect(drawsRootField(kind), kind).toBe(true);
+    for (const kind of OTHERS) expect(drawsRootField(kind), kind).toBe(false);
+    expect([...RECONCILING_BRACKET_KINDS].sort(), "the reconciling list is the drawn list").toEqual([...DRAWN].sort());
+    expect(DRAWN.length + OTHERS.length, "anti-vacuity: kinds checked").toBe(12);
+  });
   it("stepladder and page_playoff: the active order, whatever the stage id", () => {
     let checked = 0;
     for (const kind of ["stepladder", "page_playoff"]) {

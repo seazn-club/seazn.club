@@ -1,6 +1,7 @@
 // The knockout draw: who a root knockout's Generate places where. A leaf of the engine-db layer (it needs only lib/swiss-draw),
 // so the completion read (engine-db/competition.ts) and Generate (usecases/stages/generate-tx.ts) share ONE rule without an
 // import cycle. Re-exported from usecases/stages/generators.ts for the existing importers.
+import { isReconcilingBracketKind } from "@/lib/reconciling-bracket-kinds";
 import { swissDrawSeed, swissRoundOneOrder } from "@/lib/swiss-draw";
 import type { ActiveEntrant } from "@/server/usecases/stages/types";
 
@@ -31,14 +32,14 @@ export function knockoutDrawOrder(stageId: string, active: readonly ActiveEntran
 }
 
 
-/** The ROOT bracket kinds whose Generate DRAWS the unseeded (RB4-D3). A double elimination's winners' bracket follows the knockout family's draw
- *  rules unchanged (RB6-D2, ruling 268): seeds on the fold, byes to the top seeds first, the unseeded drawn with the stage's own stored seed, and
- *  Rebuild reuses it (RB6-P4). A stepladder and a page playoff are placed by their qualification order, never drawn. The ONE list Generate
- *  (generate-tx.ts) and the completion read (`rootBracketOrder`) both ask, so the read can never invent a shuffle Generate did not use. */
-const DRAWN_ROOT_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim"]);
-
+/** The ROOT bracket kinds whose Generate DRAWS the unseeded (RB4-D3): a knockout and a double elimination, which are exactly the kinds whose root
+ *  bracket reconciles (`RECONCILING_BRACKET_KINDS`, "the ONE list" - review m2), so the two cannot drift: a double elimination's winners' bracket
+ *  follows the knockout family's draw rules unchanged (RB6-D2, ruling 268): seeds on the fold, byes to the top seeds first, the unseeded drawn with the
+ *  stage's own stored seed, and Rebuild reuses it (RB6-P4). A stepladder and a page playoff are placed by their qualification order, never drawn. The
+ *  ONE predicate Generate (generate-tx.ts) and the completion read (`rootBracketOrder`) both ask, so the read can never invent a shuffle Generate did
+ *  not use. */
 export function drawsRootField(kind: string): boolean {
-  return DRAWN_ROOT_KINDS.has(kind);
+  return isReconcilingBracketKind(kind);
 }
 
 /** The order a ROOT bracket stage was laid out in (review M2): Generate draws a knockout and a double elimination (`drawsRootField`); every other
