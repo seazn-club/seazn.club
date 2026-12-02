@@ -1113,10 +1113,10 @@ const sessionModeOf = async (sid: string) =>
  *  Go live is asserted present first. (The score card's own Score style row, picker and timing went with per-sport overlay T7: no
  *  control is left to look for, so no id is listed for them.) */
 const REMOVED_CHOICE = ["stream-score-unavailable", "stream-mode-toggle", "stream-camera-only", "stream-mode-error", "stream-auto-mode"] as const;
-/** The match's stored score preferences, read where the start paths read them (the settings route answers PUT only). */
+/** The match's stored score preference, read where the start paths read it (the settings route answers PUT only). */
 const storedPrefs = async (fixtureId: string) =>
-  (await withDb((sql) => sql<{ stream_mode: string | null; overlay_delay_ms: number | null }[]>`
-    select stream_mode, overlay_delay_ms from fixture_stream_settings where fixture_id = ${fixtureId}`))[0];
+  (await withDb((sql) => sql<{ stream_mode: string | null }[]>`
+    select stream_mode from fixture_stream_settings where fixture_id = ${fixtureId}`))[0];
 
 // Stage A (web PR #1328, its commit 049acb5974 "the phone draws the score; setup says so"; owner decision 21, 2026-11-29: the phone
 // overlay is the default and the only choice offered) took the organiser's score choice off the Phone tab behind
@@ -1153,7 +1153,7 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   // 2. A stored choice — the score — through the settings PUT, which Stage A keeps. It persists (read back from the row the start
   //    paths read), and after a reload the tab still offers nothing and streams the camera.
   await putSettings(page, rig.fixtureId, { streamMode: "composed" });
-  expect(await storedPrefs(rig.fixtureId), "the stored preferences").toEqual({ stream_mode: "composed", overlay_delay_ms: null });
+  expect(await storedPrefs(rig.fixtureId), "the stored preference").toEqual({ stream_mode: "composed" });
   await openReady(page, path);
   await expect(goLive, "after a reload: the tab rendered").toBeVisible();
   await expect(goLive, "a stored score does not bring the choice back").toHaveAttribute("data-mode", "passthrough");
@@ -1173,7 +1173,7 @@ test("R2006 under Stage A: the Phone tab offers no score choice — ONE Go live 
   const camSid = answer.data!.sessionId!;
   expect(await sessionModeOf(camSid)).toMatchObject({ mode: "passthrough", start_cause: "organiser", overlay_delay_ms: 0 });
   // A start copies the stored choice and never writes it: the row still holds the score.
-  expect(await storedPrefs(rig.fixtureId), "the start left the stored preferences as they were").toEqual({ stream_mode: "composed", overlay_delay_ms: null });
+  expect(await storedPrefs(rig.fixtureId), "the start left the stored preference as it was").toEqual({ stream_mode: "composed" });
   await endNow(page, rig.fixtureId, camSid);
   await expect.poll(async () => (await apiJson<{ state: string } | null>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data?.state, { timeout: POLL_WAIT_MS }).toMatch(/^(completed|failed)$/);
 

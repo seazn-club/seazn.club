@@ -266,7 +266,7 @@ function open(o: Partial<StreamPanelContext> = {}) {
  *  A PUT past the list throws. Any other call answers {} at once; a test's own `mockRejectedValueOnce` still takes
  *  precedence for the next call. */
 function answerSettingsLikeTheRoute(
-  start: { streamMode: string | null; overlayDelayMs: number | null },
+  start: { streamMode: string | null },
   revisions: readonly number[],
 ) {
   const stored: Record<string, unknown> = { targetId: null, autoStream: false, ...start };
@@ -5685,7 +5685,7 @@ describe("The parked stream-mode prefs (the PUT still works, nothing places the 
     let checked = 0;
     for (const available of [true, false]) {
       for (const stored of [null, "passthrough", "composed"] as const) {
-        const s = scoreOf(openPanel({ relayEntitled: true, composedAvailable: available, streamPrefs: { [FIXTURE.id]: { streamMode: stored, overlayDelayMs: null, revision: 1 } } }));
+        const s = scoreOf(openPanel({ relayEntitled: true, composedAvailable: available, streamPrefs: { [FIXTURE.id]: { streamMode: stored, revision: 1 } } }));
         expect([s.available, s.stored, s.sportKey], `${available} × ${stored}`).toEqual([available, stored, "football"]);
         checked++;
       }
@@ -5696,7 +5696,7 @@ describe("The parked stream-mode prefs (the PUT still works, nothing places the 
   });
 
   it("the sequence (through the prop, no control is rendered): onMode passthrough → PUT { streamMode: passthrough }, shown at once; onMode composed → PUT { streamMode: composed }; a failed save puts the stored mode back and says so", async () => {
-    answerSettingsLikeTheRoute({ streamMode: null, overlayDelayMs: null }, [2, 3]);
+    answerSettingsLikeTheRoute({ streamMode: null }, [2, 3]);
     const island = openPanel({ relayEntitled: true, composedAvailable: true });
     scoreOf(island).onMode("passthrough");
     expect(apiV1).toHaveBeenLastCalledWith(`/api/v1/fixtures/${FIXTURE.id}/stream-settings`, { method: "PUT", json: { streamMode: "passthrough" } });
@@ -5712,11 +5712,13 @@ describe("The parked stream-mode prefs (the PUT still works, nothing places the 
   });
 });
 
-// ─── PR #989 review: the stored preferences under real timing (I2, m3, confirm N1/N2) ──
-// Per-sport overlay T7 (R27): Score timing's controls are gone, so the hook's two fields are no longer both reachable from the panel —
-// the mode is (Camera only, R31), the stored delay is DATA only (until T7b drops it). The hook's rules are one rule PER FIELD and are
-// what these cases pin, so they drive the REAL hook through a probe component (the harness runs its reducer, refs and state exactly as
-// the panel's own render does) and read both fields off it, the mode the way the panel does and the delay the way the old row did.
+// ─── PR #989 review: the stored preference under real timing (I2, m3, confirm N1/N2) ──
+// Per-sport overlay T7b (R27, V569): the stored delay is gone, so the hook has ONE field — the mode (Camera only, R31). The rules
+// these cases pin are the hook's own and are value-agnostic (the newest save lands, a newer read re-seeds, reads and answers are
+// ordered by revision), so they run through the one field that has a producer. The hook is driven through a probe component (the
+// harness runs its reducer, refs and state exactly as the panel's own render does). Three values exist — null (the default),
+// "passthrough" (Camera only) and "composed" — which is all an ordering case needs: each case names its values by what the
+// organiser did, never by a number.
 type PrefsHook = ReturnType<typeof useStreamPrefs>;
 const PrefsSeen = (p: { h: PrefsHook }) => <span hidden data-has-prefs={String(p.h !== undefined)} />;
 const PrefsProbe = (p: { fixtureId: string; initial: StreamPrefsRead }) => <PrefsSeen h={useStreamPrefs(p.fixtureId, p.initial)} />;
@@ -5736,13 +5738,14 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
   };
   /** The route's answer (`StreamSettings`): the whole row as stored at `revision`, with `over` the fields that differ from
    *  the defaults then. An answer IS a read of the row (PR #989 confirm N1), so a test hands it the row state at that
-   *  revision, not just the field the save wrote. */
+   *  revision. */
   const answer = (over: Record<string, unknown>, revision: number) =>
-    ({ targetId: null, autoStream: false, streamMode: null, overlayDelayMs: null, ...over, revision });
+    ({ targetId: null, autoStream: false, streamMode: null, ...over, revision });
   const flush = () => new Promise<void>((r) => setImmediate(r));
-  const row = (over: Partial<StreamPrefsRead>, revision: number): StreamPrefsRead => ({ streamMode: null, overlayDelayMs: null, ...over, revision });
+  const row = (over: Partial<StreamPrefsRead>, revision: number): StreamPrefsRead => ({ streamMode: null, ...over, revision });
+  type Mode = "composed" | "passthrough" | null;
 
-  /** The hook at one page read, re-rendered with later reads: the delay and the mode as it shows them, and a saver for each. */
+  /** The hook at one page read, re-rendered with later reads: the mode as it shows it, and a saver. */
   const readRig = (first: StreamPrefsRead) => {
     const props = (initial: StreamPrefsRead) => ({ fixtureId: FIXTURE.id, initial });
     const island = renderIsland(PrefsProbe, props(first));
@@ -5753,72 +5756,53 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
     };
     return {
       reread: (p: StreamPrefsRead) => island.rerender(props(p)),
-      scoreOf: () => ({ stored: hOf().prefs.streamMode, modeFailed: hOf().failed === "streamMode", onMode: (m: "composed" | "passthrough" | null) => hOf().save("streamMode", m) }),
-      timingOf: () => ({ storedMs: hOf().prefs.overlayDelayMs, saveFailed: hOf().failed === "overlayDelayMs", onSave: (ms: number | null) => hOf().save("overlayDelayMs", ms) }),
+      scoreOf: () => ({ stored: hOf().prefs.streamMode, modeFailed: hOf().failed === "streamMode", onMode: (m: Mode) => hOf().save("streamMode", m) }),
     };
   };
-  const timingRig = () => readRig(NO_STREAM_PREFS_READ);
 
-  it("I2 success: save A then B; B answers first, then A's slower answer lands — the shown timing stays on B; both orders", async () => {
+  it("I2 success: save A then B; B answers first, then A's slower answer lands — the shown mode stays on B; both orders", async () => {
     const held = deferSettings();
-    const { timingOf } = timingRig();
-    timingOf().onSave(1000); // A
-    timingOf().onSave(2000); // B
-    expect(held.map((h) => h.json), "two saves in flight, in order").toEqual([{ overlayDelayMs: 1000 }, { overlayDelayMs: 2000 }]);
-    held[1]!.resolve(answer({ overlayDelayMs: 2000 }, 2));
+    const { scoreOf } = readRig(NO_STREAM_PREFS_READ);
+    scoreOf().onMode("passthrough"); // A
+    scoreOf().onMode("composed"); // B
+    expect(held.map((h) => h.json), "two saves in flight, in order").toEqual([{ streamMode: "passthrough" }, { streamMode: "composed" }]);
+    held[1]!.resolve(answer({ streamMode: "composed" }, 2));
     await flush();
-    expect(timingOf().storedMs).toBe(2000);
-    held[0]!.resolve(answer({ overlayDelayMs: 1000 }, 1)); // A landed first on the server (revision 1), answered last
+    expect(scoreOf().stored).toBe("composed");
+    held[0]!.resolve(answer({ streamMode: "passthrough" }, 1)); // A landed first on the server (revision 1), answered last
     await flush();
-    expect(timingOf().storedMs, "the overtaken answer never lands").toBe(2000);
-    expect(timingOf().saveFailed).toBe(false);
+    expect(scoreOf().stored, "the overtaken answer never lands").toBe("composed");
+    expect(scoreOf().modeFailed).toBe(false);
     // The other order: A's answer arrives FIRST, while B is still out — the newer choice stays on screen until B lands.
-    timingOf().onSave(1000); // C
-    timingOf().onSave(2000); // D
-    held[2]!.resolve(answer({ overlayDelayMs: 1000 }, 3));
+    scoreOf().onMode("passthrough"); // C
+    scoreOf().onMode("composed"); // D
+    held[2]!.resolve(answer({ streamMode: "passthrough" }, 3));
     await flush();
-    expect(timingOf().storedMs, "an overtaken answer while the newest is out never shows").toBe(2000);
-    held[3]!.resolve(answer({ overlayDelayMs: 2000 }, 4));
+    expect(scoreOf().stored, "an overtaken answer while the newest is out never shows").toBe("composed");
+    held[3]!.resolve(answer({ streamMode: "composed" }, 4));
     await flush();
-    expect(timingOf().storedMs).toBe(2000);
+    expect(scoreOf().stored).toBe("composed");
     expect(held, "four saves, each answered").toHaveLength(4);
   });
 
   it("I2 failure: save A then B; B saves, then A fails late — nothing reverts and no line shows; the positive pair: the NEWEST save failing does both", async () => {
     const held = deferSettings();
-    const { timingOf } = timingRig();
-    timingOf().onSave(1000); // A
-    timingOf().onSave(2000); // B
-    held[1]!.resolve(answer({ overlayDelayMs: 2000 }, 2));
+    const { scoreOf } = readRig(NO_STREAM_PREFS_READ);
+    scoreOf().onMode("passthrough"); // A
+    scoreOf().onMode("composed"); // B
+    held[1]!.resolve(answer({ streamMode: "composed" }, 2));
     await flush();
     held[0]!.reject(new Error("offline"));
     await flush();
-    expect(timingOf().storedMs, "the overtaken failure never reverts").toBe(2000);
-    expect(timingOf().saveFailed, "and never says so").toBe(false);
+    expect(scoreOf().stored, "the overtaken failure never reverts").toBe("composed");
+    expect(scoreOf().modeFailed, "and never says so").toBe(false);
     // Positive pair: a newest save that fails puts back what the server holds (B's answer) and says so.
-    timingOf().onSave(1000);
-    expect(timingOf().storedMs, "shown at once").toBe(1000);
+    scoreOf().onMode("passthrough");
+    expect(scoreOf().stored, "shown at once").toBe("passthrough");
     held[2]!.reject(new Error("offline"));
     await flush();
-    expect(timingOf().storedMs).toBe(2000);
-    expect(timingOf().saveFailed).toBe(true);
-  });
-
-  it("I2: the same holds for the timing and the mode (one rule per field, never shared across fields)", async () => {
-    const held = deferSettings();
-    const { timingOf, scoreOf } = timingRig();
-    timingOf().onSave(1000);
-    timingOf().onSave(2000);
-    scoreOf().onMode("passthrough"); // a save of ANOTHER field, in flight beside them
-    held[1]!.resolve(answer({ overlayDelayMs: 2000 }, 2));
-    held[0]!.resolve(answer({ overlayDelayMs: 1000 }, 1));
-    await flush();
-    expect(timingOf().storedMs, "the timing's newest").toBe(2000);
-    held[2]!.reject(new Error("offline"));
-    await flush();
-    expect(scoreOf().stored, "the mode's own failure reverts the mode alone").toBeNull();
+    expect(scoreOf().stored).toBe("composed");
     expect(scoreOf().modeFailed).toBe(true);
-    expect(timingOf().storedMs).toBe(2000);
   });
 
   it("the mode is a live field of its own: Camera only is shown at once, saved alone, and a failed save puts the stored mode back and says so", async () => {
@@ -5833,31 +5817,29 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
     expect(scoreOf().modeFailed).toBe(true);
   });
 
-  it("m3: a newer page read moves a field with no save in flight; a field with a save in flight keeps the organiser's choice; a read that moved nothing changes nothing", async () => {
+  it("m3: a newer page read moves the field when no save is in flight; a save in flight keeps the organiser's choice; a read that moved nothing changes nothing", async () => {
     const held = deferSettings();
-    const { reread, scoreOf, timingOf } = readRig(row({ overlayDelayMs: 1500 }, 10));
+    const { reread, scoreOf } = readRig(row({ streamMode: "composed" }, 10));
     let checked = 0;
     // The empty case first: a read that moved nothing (a new object, the same row) changes nothing and saves nothing.
-    reread(row({ overlayDelayMs: 1500 }, 10));
-    expect([scoreOf().stored, timingOf().storedMs]).toEqual([null, 1500]);
+    reread(row({ streamMode: "composed" }, 10));
+    expect(scoreOf().stored).toBe("composed");
     checked++;
-    // Newer, nothing in flight: taken (another organiser chose Camera only and 2 s).
-    reread(row({ streamMode: "passthrough", overlayDelayMs: 2000 }, 20));
-    expect([scoreOf().stored, timingOf().storedMs], "a newer read is shown").toEqual(["passthrough", 2000]);
+    // Newer, nothing in flight: taken (another organiser chose Camera only).
+    reread(row({ streamMode: "passthrough" }, 20));
+    expect(scoreOf().stored, "a newer read is shown").toBe("passthrough");
     checked++;
-    // A save in flight: the organiser's own newer choice holds against a newer read of that field — the other field,
-    // with nothing in flight, still moves.
-    timingOf().onSave(2500);
-    reread(row({ streamMode: "composed", overlayDelayMs: 3000 }, 30));
-    expect(timingOf().storedMs, "the in-flight choice holds").toBe(2500);
-    expect(scoreOf().stored, "the field with nothing in flight moves").toBe("composed");
+    // A save in flight: the organiser's own newer choice holds against a newer read of that field.
+    scoreOf().onMode(null);
+    reread(row({ streamMode: "composed" }, 30));
+    expect(scoreOf().stored, "the in-flight choice holds").toBeNull();
     checked++;
-    held[0]!.resolve(answer({ streamMode: "composed", overlayDelayMs: 2500 }, 35)); // landed after the other organiser's
+    held[0]!.resolve(answer({ streamMode: null }, 35)); // landed after the other organiser's
     await flush();
-    expect(timingOf().storedMs, "settled: the save's own answer, the newest write").toBe(2500);
+    expect(scoreOf().stored, "settled: the save's own answer, the newest write").toBeNull();
     // A later read that moved it is taken again — the settled field is no longer held.
-    reread(row({ streamMode: "composed", overlayDelayMs: 4000 }, 40));
-    expect(timingOf().storedMs).toBe(4000);
+    reread(row({ streamMode: "passthrough" }, 40));
+    expect(scoreOf().stored).toBe("passthrough");
     checked++;
     expect(held, "no read ever saved anything").toHaveLength(1);
     expect(checked).toBe(4);
@@ -5868,73 +5850,73 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
     // Order 1: both saves settle, then the stale refresh (carrying the first save's value, at its revision) arrives.
     {
       const held = deferSettings();
-      const { reread, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2000);
-      held[0]!.resolve(answer({ overlayDelayMs: 2000 }, 20));
+      const { reread, scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+      scoreOf().onMode("composed");
+      held[0]!.resolve(answer({ streamMode: "composed" }, 20));
       await flush();
-      timingOf().onSave(3000);
-      held[1]!.resolve(answer({ overlayDelayMs: 3000 }, 30));
+      scoreOf().onMode(null);
+      held[1]!.resolve(answer({ streamMode: null }, 30));
       await flush();
-      expect(timingOf().storedMs, "PREMISE: the newest save shows").toBe(3000);
-      reread(row({ overlayDelayMs: 2000 }, 20));
-      expect(timingOf().storedMs, "order 1: the stale refresh never puts 2 s back").toBe(3000);
-      reread(row({ overlayDelayMs: 1500 }, 15));
-      expect(timingOf().storedMs, "nor an even older one").toBe(3000);
-      reread(row({ overlayDelayMs: 2000 }, 20));
-      expect(timingOf().storedMs, "nor the same stale refresh again").toBe(3000);
-      // Positive pairs: a read newer than both saves is shown — even one whose values equal the stale read last seen
-      // (another organiser put 2 s back at revision 40), and then another (5 s).
-      reread(row({ overlayDelayMs: 2000 }, 40));
-      expect(timingOf().storedMs, "a newer read with the stale read's values is still newer").toBe(2000);
-      reread(row({ overlayDelayMs: 5000 }, 50));
-      expect(timingOf().storedMs, "a newer read is shown").toBe(5000);
+      expect(scoreOf().stored, "PREMISE: the newest save shows").toBeNull();
+      reread(row({ streamMode: "composed" }, 20));
+      expect(scoreOf().stored, "order 1: the stale refresh never puts the older save back").toBeNull();
+      reread(row({ streamMode: "passthrough" }, 15));
+      expect(scoreOf().stored, "nor an even older one").toBeNull();
+      reread(row({ streamMode: "composed" }, 20));
+      expect(scoreOf().stored, "nor the same stale refresh again").toBeNull();
+      // Positive pairs: a read newer than both saves is shown — even one whose value equals the stale read last seen
+      // (another organiser put it back at revision 40), and then another.
+      reread(row({ streamMode: "composed" }, 40));
+      expect(scoreOf().stored, "a newer read with the stale read's value is still newer").toBe("composed");
+      reread(row({ streamMode: "passthrough" }, 50));
+      expect(scoreOf().stored, "a newer read is shown").toBe("passthrough");
       checked++;
     }
     // Order 2: the stale refresh arrives while the second save is still in flight, then the save settles.
     {
       const held = deferSettings();
-      const { reread, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2000);
-      held[0]!.resolve(answer({ overlayDelayMs: 2000 }, 20));
+      const { reread, scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+      scoreOf().onMode("composed");
+      held[0]!.resolve(answer({ streamMode: "composed" }, 20));
       await flush();
-      timingOf().onSave(3000);
-      reread(row({ overlayDelayMs: 2000 }, 20));
-      expect(timingOf().storedMs, "order 2: in flight, the organiser's choice").toBe(3000);
-      held[1]!.resolve(answer({ overlayDelayMs: 3000 }, 30));
+      scoreOf().onMode(null);
+      reread(row({ streamMode: "composed" }, 20));
+      expect(scoreOf().stored, "order 2: in flight, the organiser's choice").toBeNull();
+      held[1]!.resolve(answer({ streamMode: null }, 30));
       await flush();
-      expect(timingOf().storedMs, "settled: still 3 s").toBe(3000);
+      expect(scoreOf().stored, "settled: still the newest save").toBeNull();
       checked++;
     }
     expect(checked).toBe(2);
   });
 
   it("PR #989 review R3: the newest save SUCCEEDS with an answer OLDER than a read that arrived while it was out — the newer read is shown, never the save's own value; both orders", async () => {
-    // This organiser saves 2 s, written at r=20; another organiser's 4 s lands at r=40; the page refresh at r=40 reaches
-    // the panel before this save's answer does. The server holds 4 s, and so must the card (Go live sends what it shows).
+    // This organiser saves "composed", written at r=20; another organiser's choice lands at r=40; the page refresh at r=40
+    // reaches the panel before this save's answer does. The server holds that choice, and so must the card.
     let checked = 0;
     // Order 1: the newer read arrives while the save is out, then the save's older answer.
     {
       const held = deferSettings();
-      const { reread, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2000);
-      reread(row({ overlayDelayMs: 4000 }, 40));
-      expect(timingOf().storedMs, "in flight: the organiser's choice").toBe(2000);
-      held[0]!.resolve(answer({ overlayDelayMs: 2000 }, 20));
+      const { reread, scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+      scoreOf().onMode("composed");
+      reread(row({ streamMode: null }, 40));
+      expect(scoreOf().stored, "in flight: the organiser's choice").toBe("composed");
+      held[0]!.resolve(answer({ streamMode: "composed" }, 20));
       await flush();
-      expect(timingOf().storedMs, "order 1: settled on the server's last write, 4 s — not the save's 2 s").toBe(4000);
-      expect(timingOf().saveFailed, "it succeeded: no failure line").toBe(false);
+      expect(scoreOf().stored, "order 1: settled on the server's last write — not the save's own value").toBeNull();
+      expect(scoreOf().modeFailed, "it succeeded: no failure line").toBe(false);
       checked++;
     }
     // Order 2: the save's answer first (shown), then the newer read moves it.
     {
       const held = deferSettings();
-      const { reread, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2000);
-      held[0]!.resolve(answer({ overlayDelayMs: 2000 }, 20));
+      const { reread, scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+      scoreOf().onMode("composed");
+      held[0]!.resolve(answer({ streamMode: "composed" }, 20));
       await flush();
-      expect(timingOf().storedMs, "order 2: the save's answer").toBe(2000);
-      reread(row({ overlayDelayMs: 4000 }, 40));
-      expect(timingOf().storedMs, "then the newer read").toBe(4000);
+      expect(scoreOf().stored, "order 2: the save's answer").toBe("composed");
+      reread(row({ streamMode: null }, 40));
+      expect(scoreOf().stored, "then the newer read").toBeNull();
       checked++;
     }
     expect(checked).toBe(2);
@@ -5942,30 +5924,30 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
 
   it("an answer at the revision the panel already holds is NOT newer — the settled field shows what that revision holds — which is why every server writer must bump the revision (pinned per writer in stream-start-mode.test.ts)", async () => {
     const held = deferSettings();
-    const { timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-    timingOf().onSave(2000);
-    held[0]!.resolve(answer({ overlayDelayMs: 2000 }, 10)); // a write that forgot its bump
+    const { scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+    scoreOf().onMode("composed");
+    held[0]!.resolve(answer({ streamMode: "composed" }, 10)); // a write that forgot its bump
     await flush();
-    expect(timingOf().storedMs, "the un-bumped answer is not taken").toBe(1000);
+    expect(scoreOf().stored, "the un-bumped answer is not taken").toBe("passthrough");
     // The positive pair: the same answer one revision on is taken.
-    timingOf().onSave(2000);
-    held[1]!.resolve(answer({ overlayDelayMs: 2000 }, 11));
+    scoreOf().onMode("composed");
+    held[1]!.resolve(answer({ streamMode: "composed" }, 11));
     await flush();
-    expect(timingOf().storedMs).toBe(2000);
+    expect(scoreOf().stored).toBe("composed");
   });
 
   it("the NEWEST save fails while an older save of the field is still out: the failure shows at once what the server is known to hold, and says so; the older's late answer then lands, the server's newest", async () => {
     const held = deferSettings();
-    const { timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-    timingOf().onSave(2000); // A
-    timingOf().onSave(3000); // B, the newest
+    const { scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+    scoreOf().onMode("composed"); // A
+    scoreOf().onMode(null); // B, the newest
     held[1]!.reject(new Error("offline"));
     await flush();
-    expect(timingOf().storedMs, "B failed with A still out: what is known, 1 s — never B's 3 s").toBe(1000);
-    expect(timingOf().saveFailed, "and it says so").toBe(true);
-    held[0]!.resolve(answer({ overlayDelayMs: 2000 }, 20));
+    expect(scoreOf().stored, "B failed with A still out: what is known — never B's own value").toBe("passthrough");
+    expect(scoreOf().modeFailed, "and it says so").toBe(true);
+    held[0]!.resolve(answer({ streamMode: "composed" }, 20));
     await flush();
-    expect(timingOf().storedMs, "A landed: the server holds 2 s, and the panel shows it").toBe(2000);
+    expect(scoreOf().stored, "A landed: the server holds it, and the panel shows it").toBe("composed");
   });
 
   it("confirm N1 (scenario B): a save that fails after a NEWER read arrived shows that read, not the value from before the save; both orders", async () => {
@@ -5973,57 +5955,25 @@ describe("PR #989 review: useStreamPrefs — the newest save lands (I2), a newer
     // Order 1: the newer read arrives mid-flight, then the save fails.
     {
       const held = deferSettings();
-      const { reread, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2000);
-      reread(row({ overlayDelayMs: 4000 }, 40)); // another organiser chose 4 s while the save was out
-      expect(timingOf().storedMs, "in flight: the organiser's choice").toBe(2000);
+      const { reread, scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+      scoreOf().onMode("composed");
+      reread(row({ streamMode: null }, 40)); // another organiser chose the default while the save was out
+      expect(scoreOf().stored, "in flight: the organiser's choice").toBe("composed");
       held[0]!.reject(new Error("offline"));
       await flush();
-      expect(timingOf().storedMs, "order 1: the failure shows what the server holds now, 4 s — not the 1 s from before").toBe(4000);
+      expect(scoreOf().stored, "order 1: the failure shows what the server holds now — not the value from before").toBeNull();
       checked++;
     }
     // Order 2: the save fails first (back to what was known), then the newer read arrives and is shown.
     {
       const held = deferSettings();
-      const { reread, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2000);
+      const { reread, scoreOf } = readRig(row({ streamMode: "passthrough" }, 10));
+      scoreOf().onMode("composed");
       held[0]!.reject(new Error("offline"));
       await flush();
-      expect(timingOf().storedMs, "order 2: the failure shows what was known, 1 s").toBe(1000);
-      reread(row({ overlayDelayMs: 4000 }, 40));
-      expect(timingOf().storedMs, "then the newer read").toBe(4000);
-      checked++;
-    }
-    expect(checked).toBe(2);
-  });
-
-  it("confirm N2: a stale refresh that moved one field carries another at its pre-save value — the saved one keeps the organiser's value, field by field; both orders", async () => {
-    // Another organiser chose Camera only at revision 20; this organiser's 2.5 s landed at 30, so its answer is the row
-    // at 30: Camera only AND 2.5 s. The stale refresh (revision 20) moved the mode and still carries 1 s.
-    let checked = 0;
-    // Order 1: the timing save settles, then the stale refresh arrives.
-    {
-      const held = deferSettings();
-      const { reread, scoreOf, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2500);
-      held[0]!.resolve(answer({ streamMode: "passthrough", overlayDelayMs: 2500 }, 30));
-      await flush();
-      reread(row({ streamMode: "passthrough", overlayDelayMs: 1000 }, 20));
-      expect(timingOf().storedMs, "order 1: the saved timing holds").toBe(2500);
-      expect(scoreOf().stored, "and the mode reads Camera only").toBe("passthrough");
-      checked++;
-    }
-    // Order 2: the stale refresh arrives while the timing save is in flight (the mode moves), then the save settles.
-    {
-      const held = deferSettings();
-      const { reread, scoreOf, timingOf } = readRig(row({ overlayDelayMs: 1000 }, 10));
-      timingOf().onSave(2500);
-      reread(row({ streamMode: "passthrough", overlayDelayMs: 1000 }, 20));
-      expect(scoreOf().stored, "order 2: the mode, with nothing in flight, moves").toBe("passthrough");
-      expect(timingOf().storedMs, "the timing in flight holds").toBe(2500);
-      held[0]!.resolve(answer({ streamMode: "passthrough", overlayDelayMs: 2500 }, 30));
-      await flush();
-      expect([scoreOf().stored, timingOf().storedMs], "settled").toEqual(["passthrough", 2500]);
+      expect(scoreOf().stored, "order 2: the failure shows what was known").toBe("passthrough");
+      reread(row({ streamMode: null }, 40));
+      expect(scoreOf().stored, "then the newer read").toBeNull();
       checked++;
     }
     expect(checked).toBe(2);
