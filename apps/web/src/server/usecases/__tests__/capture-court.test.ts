@@ -34,7 +34,7 @@ import { tokenTag } from "@/server/relay/domain/capture-record";
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
 import { phoneOverlayKeyFor } from "@/server/overlay/phone-overlay-key";
-import { rigApiTarget, rigUser } from "@/server/relay/__tests__/_session-rig";
+import { rigApiTarget, rigTarget, rigUser, sessionOnTarget } from "@/server/relay/__tests__/_session-rig";
 import { connect } from "@/server/youtube/__tests__/_connect-rig";
 import { FakeYouTube } from "@/server/youtube/fake";
 import { getCode, postBeat, postScoringLink, postStart } from "../capture-phone";
@@ -43,12 +43,14 @@ import { courtFocusOf } from "../court-stream-codes";
 import { postCaptureRecord } from "../capture-record";
 import { captureStageOf } from "../capture-stage";
 import { linkCourtStream, setCourtStream, withdrawCourtStream } from "../court-streams";
+import { archiveDivision } from "../divisions";
+import { patchCompetition } from "../competitions";
 import { endOtherCourtSessions } from "../court-stream-sessions";
 import { clearAutoStartBlocked, reissueStreamCode, resolveAnyStreamCode } from "../stream-codes";
 import { grantCredits } from "../stream-credits";
 import { startBroadcast, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
 import { captureRig, override, phoneId } from "./_capture-rig";
-import { at, labelOf, place, seedDay, setStatus, type Day } from "./_match-day-seed";
+import { at, labelOf, person, place, seedCompetition, seedDay, setStatus, type Day } from "./_match-day-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ENV = ["RELAY_KEK", "YOUTUBE_TOKEN_KEK", "COURT_MIN_APP_VERSION", "STREAM_PLAYBACK_HOST", "OAUTH_BASE_URL", "NEXT_PUBLIC_BASE_URL"] as const;
@@ -1028,21 +1030,222 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     const secretOf = (url: string) => url.slice(url.lastIndexOf("/") + 1);
     const labelFor = (i: number) => labelOf(day.comp, day.comp.fixtures[i]!);
 
-    it("during A's video the tap gets C's link (the next unstarted match on the court), streamed or not, with C's label", async () => {
+    // O10, amended (owner ruling 2026-12-01, via the phone session): the court's match IN PLAY first; else the upcoming match
+    // (the next called, not started — streamed or not); else 409 no_match. Two in play on one court: the oldest started first,
+    // then the lower match id. The expected matches below are read off the rows each case seeds, never off the code.
+    const startedAt = (fixtureId: string, minute: number) => sql`
+      insert into score_events (fixture_id, org_id, seq, type, payload, recorded_at)
+      values (${fixtureId}, ${day.orgId}, 1, 'core.start', '{}', ${at(minute)})`;
+    /** A match in play on Court 2: planned at `planned`, kicked off at `kickoff` (minutes from the seed's T0). */
+    const playing = async (fixtureId: string, planned: number, kickoff: number) => {
+      await place(day, fixtureId, planned, day.courts.c2);
+      await startedAt(fixtureId, kickoff);
+      await setStatus(fixtureId, "in_play");
+    };
+    const linkedIds = async () => (await linkRows()).map((r) => r.fixture_id);
+    const lowerId = (x: string, y: string) => [x, y].sort()[0]!;
+
+    it("during A's video the tap gets A's link (the match in play), not the called C's — A's label, one row, for A only", async () => {
       await streamed(A, AT_14);
       await place(day, B, AT_15 + 60, day.courts.c2);
-      await place(day, C, AT_15, day.courts.c2); // C is before B in queue order, and not streamed
+      await place(day, C, AT_15, day.courts.c2); // C is queued, and not streamed
       await setStatus(A, "in_play");
-      const phone = phoneId("score-c");
+      const phone = phoneId("score-a");
       await claimed(phone);
-      await operatorStart(phone);
+      const sid = await operatorStart(phone);
+      expect((await sessionRow(sid)).fixture_id, "premise: A's video is running").toBe(A);
       const ok = await tap(phone);
       expect(CaptureScoringLinkOk.parse(ok)).toEqual(ok);
-      expect(ok.label).toBe(labelFor(2));
+      expect(ok.label).toBe(labelFor(0));
       const rows = await linkRows();
-      expect(rows.map((r) => r.fixture_id)).toEqual([C]);
+      expect(rows.map((r) => r.fixture_id), "C and B got no link").toEqual([A]);
       expect(rows[0]!.token_hash).toBe(hashDeviceLinkToken(secretOf(ok.url)));
       expect(minted).toHaveLength(1);
+    });
+
+    it("a match in play with no other match is the answer, unstreamed too", async () => {
+      await playing(A, AT_14, AT_14);
+      const phone = phoneId("score-only");
+      await claimed(phone);
+      const ok = await tap(phone);
+      expect(ok.label).toBe(labelFor(0));
+      expect(await linkedIds()).toEqual([A]);
+    });
+
+    it("nothing in play: the next unstarted match in queue order, streamed or not, with its label", async () => {
+      await place(day, A, AT_14, day.courts.c2);
+      await setStatus(A, "decided"); // A's match is over: it is neither in play nor upcoming
+      await streamed(B, AT_15 + 60);
+      await place(day, C, AT_15, day.courts.c2); // before B in queue order, and not streamed
+      const phone = phoneId("score-next");
+      await claimed(phone);
+      const ok = await tap(phone);
+      expect(ok.label).toBe(labelFor(2));
+      expect(await linkedIds()).toEqual([C]);
+    });
+
+    it("sequence: in play -> finished -> the next called -> that one starts (the same link) -> the last -> none", async () => {
+      const [D] = [day.comp.fixtures[3]!.id];
+      await place(day, A, AT_14, day.courts.c2);
+      await place(day, C, AT_15, day.courts.c2);
+      await place(day, B, AT_15 + 60, day.courts.c2);
+      await place(day, D, AT_15 + 120, day.courts.c2);
+      const phone = phoneId("score-seq");
+      await claimed(phone);
+      const answered: string[] = [];
+      const step = async (fixtureId: string, label: string) => {
+        const ok = await tap(phone);
+        expect(ok.label, label).toBe(labelOf(day.comp, day.comp.fixtures.find((f) => f.id === fixtureId)!));
+        answered.push(secretOf(ok.url));
+        return ok;
+      };
+      await startedAt(A, AT_14);
+      await setStatus(A, "in_play");
+      await step(A, "A in play");
+      await setStatus(A, "decided");
+      const c1 = await step(C, "A decided: the next called, C");
+      await startedAt(C, AT_15);
+      await setStatus(C, "in_play");
+      const c2 = await step(C, "C in play: C again");
+      expect(c2.url, "the same link, not a new one").toBe(c1.url);
+      await setStatus(C, "decided");
+      await step(B, "C decided: the next, B");
+      await setStatus(B, "finalized");
+      await step(D, "B finalized: D");
+      await setStatus(D, "abandoned");
+      expect(await refusal(tap(phone)), "nothing in play, nothing upcoming").toBe("409:no_match");
+      expect(answered).toHaveLength(5);
+      expect(await linkedIds(), "one link per match, in the order they were asked").toEqual([A, C, B, D]);
+    });
+
+    it("a decided, finalized, abandoned, forfeited or cancelled match is not in play: it never outranks the upcoming one, kick-off on its ledger or not", async () => {
+      await place(day, C, AT_15, day.courts.c2);
+      const phone = phoneId("score-over");
+      await claimed(phone);
+      let checked = 0;
+      for (const status of ["decided", "finalized", "abandoned", "forfeited", "cancelled"] as const) {
+        await playing(A, AT_14, AT_14 - 20);
+        await setStatus(A, status);
+        const ok = await tap(phone);
+        expect(ok.label, status).toBe(labelFor(2));
+        await sql`delete from score_events where fixture_id = ${A}`;
+        checked++;
+      }
+      expect(checked).toBe(5);
+      expect(await linkedIds(), "C's one link, never A's").toEqual([C]);
+    });
+
+    it("only finished matches on the court: 409 no_match, nothing written, the mint budget untouched", async () => {
+      const phone = phoneId("score-finished");
+      await claimed(phone);
+      let checked = 0;
+      for (const [i, status] of (["decided", "finalized", "abandoned", "forfeited", "cancelled"] as const).entries()) {
+        const f = day.comp.fixtures[i]!.id;
+        await playing(f, AT_14 + i, AT_14 - 20 + i);
+        await setStatus(f, status);
+        checked++;
+      }
+      expect(checked).toBe(5);
+      expect(await refusal(tap(phone))).toBe("409:no_match");
+      expect(await linkRows()).toEqual([]);
+      expect(minted).toEqual([]);
+    });
+
+    it("two in play on one court: the oldest started first, whatever their ids or planned order; then the lower id when they started together", async () => {
+      await playing(A, AT_14, AT_14 - 5);
+      await playing(B, AT_14 + 30, AT_14 - 30); // B started earlier and is planned later
+      const phone = phoneId("score-two");
+      await claimed(phone);
+      expect((await tap(phone)).label, "B started first").toBe(labelFor(1));
+      expect(await linkedIds()).toEqual([B]);
+      // The same instant: the lower match id, whichever is planned first.
+      let checked = 0;
+      for (const [aMin, bMin] of [[AT_14, AT_14 + 30], [AT_14 + 30, AT_14]] as const) {
+        await sql`delete from score_events where fixture_id in ${sql([A, B])}`;
+        await place(day, A, aMin, day.courts.c2);
+        await place(day, B, bMin, day.courts.c2);
+        await startedAt(A, AT_14 - 10);
+        await startedAt(B, AT_14 - 10);
+        const want = lowerId(A, B);
+        const ok = await tap(phone);
+        expect(ok.label, `planned ${aMin}/${bMin}`).toBe(labelOf(day.comp, day.comp.fixtures.find((f) => f.id === want)!));
+        checked++;
+      }
+      expect(checked).toBe(2);
+      // The oldest finishes: the other is the answer.
+      await sql`delete from score_events where fixture_id in ${sql([A, B])}`;
+      await startedAt(A, AT_14 - 10);
+      await startedAt(B, AT_14 - 40);
+      await setStatus(B, "decided");
+      expect((await tap(phone)).label).toBe(labelFor(0));
+      // A match put in play with no kick-off on its ledger never outranks one that has one (stg's two in play), whichever id is lower.
+      await sql`delete from score_events where fixture_id in ${sql([A, B])}`;
+      await setStatus(B, "in_play");
+      await startedAt(B, AT_14 - 10);
+      expect(await sql`select 1 from score_events where fixture_id = ${A}`, "premise: A has no kick-off").toHaveLength(0);
+      expect((await tap(phone)).label, "B has a kick-off, A has none").toBe(labelFor(1));
+    });
+
+    // R6: an archived division or competition holds no court. The facts leave an archived in-play match out — except under an
+    // open session of this court's link (R8), which is no reason to hand a scorer an archived match.
+    it.each(["division archived", "competition archived"] as const)(
+      "an in-play match of an archived competition is skipped (%s), even while this court's video runs on it — the upcoming match, else no_match",
+      async (mode) => {
+        const people: Awaited<ReturnType<typeof person>>[] = [];
+        for (const n of ["Ivo Ince", "Jo Judd", "Kai Kerr", "Lia Lowe", "Max Moss", "Nia Nash", "Oli Orr", "Pia Pratt"]) {
+          people.push(await person(day.orgId, n));
+        }
+        const stale = await seedCompetition(day.auth, "Stuck Cup", [0, 2, 4, 6].map((i) => [people[i]!, people[i + 1]!]), { courts: [day.courts.c2] });
+        const stuck = stale.fixtures[0]!.id;
+        await playing(stuck, AT_14 - 60, AT_14 - 60);
+        const phone = phoneId("score-archived");
+        await claimed(phone);
+        // The positive pair: unarchived, the stuck match is the court's match in play.
+        expect((await tap(phone)).label, "premise: before the archive").toBe(labelOf(stale, stale.fixtures[0]!));
+        expect(await linkedIds()).toEqual([stuck]);
+        if (mode === "division archived") await archiveDivision(day.auth, stale.divisionId);
+        else await patchCompetition(day.auth, stale.id, { status: "archived" });
+        expect(await refusal(tap(phone)), "archived and alone: no match").toBe("409:no_match");
+        await place(day, C, AT_15, day.courts.c2);
+        expect((await tap(phone)).label, "archived, with an upcoming match: that one").toBe(labelFor(2));
+        // R8: a video of this court's link already runs on the archived match: the camera keeps it, scoring does not.
+        const sid = await sessionOnTarget(day.orgId, stuck, await rigTarget(day.orgId), "live");
+        await sql`update fixture_stream_sessions set court_link_id = ${linkId}, code_id = ${codeId}, start_cause = 'automatic' where id = ${sid}`;
+        const resolved = await resolveAnyStreamCode(qr.code, qr.tok, "get", null, clock());
+        if (resolved.kind !== "court") throw new Error("the court's QR did not resolve as a court code");
+        expect((await courtFocusOf(resolved.link)).focus.current, "premise: the camera still holds it").toMatchObject({ fixtureId: stuck, sid });
+        expect((await tap(phone)).label, "under an open session: still not the archived match").toBe(labelFor(2));
+        await place(day, C, null, null);
+        expect(await refusal(tap(phone)), "under an open session and alone: no match").toBe("409:no_match");
+      },
+    );
+
+    it("a planned match kept on the court's facts only by an open session, while it sits on another court, is not the upcoming match — the next one on this court is", async () => {
+      await place(day, A, AT_14, day.courts.c1); // planned earlier than C, on Court 1
+      await place(day, C, AT_15, day.courts.c2);
+      const sid = await sessionOnTarget(day.orgId, A, await rigTarget(day.orgId), "live");
+      await sql`update fixture_stream_sessions set court_link_id = ${linkId}, code_id = ${codeId}, start_cause = 'automatic' where id = ${sid}`;
+      const resolved = await resolveAnyStreamCode(qr.code, qr.tok, "get", null, clock());
+      if (resolved.kind !== "court") throw new Error("the court's QR did not resolve as a court code");
+      const facts = await courtFocusOf(resolved.link);
+      expect(facts.facts.map((f) => [f.fixtureId, f.holdsCourt]).sort(), "premise: A is in the facts, but not on the court").toEqual([[A, false], [C, true]].sort());
+      const phone = phoneId("score-planned-off");
+      await claimed(phone);
+      expect((await tap(phone)).label).toBe(labelFor(2));
+      expect(await linkedIds()).toEqual([C]);
+    });
+
+    it("a match moved off the court mid-video is not the court's scoring match: the camera keeps it (R8), the scorer is sent to the next one", async () => {
+      await streamed(A, AT_14);
+      await place(day, C, AT_15, day.courts.c2);
+      await setStatus(A, "in_play");
+      const phone = phoneId("score-moved");
+      await claimed(phone);
+      await operatorStart(phone);
+      expect((await tap(phone)).label, "premise: on the court, A").toBe(labelFor(0));
+      await place(day, A, AT_14, day.courts.c1);
+      expect((await tap(phone)).label, "A moved to Court 1").toBe(labelFor(2));
+      expect(await linkedIds()).toEqual([A, C]);
     });
 
     it("a held call outranks an earlier planned match", async () => {

@@ -1,4 +1,6 @@
 import { autoStartVerdict, autoStopDeadline, autoStopVerdict, type AutoStartFacts } from "../auto-stream";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   courtCodeView,
@@ -25,6 +27,7 @@ describe("court resolver", () => {
     kickoffAt: null,
     calledAt: null,
     ready: true,
+    holdsCourt: true,
     scheduledAt: null,
     roundNo: 1,
     seqInRound: 1,
@@ -182,6 +185,121 @@ describe("court resolver", () => {
   });
   it("a match moved off the court is absent from the facts, so from every answer", () => {
     expect(courtFocus([]).scoringFixtureId).toBeNull(); // Review Focus 3
+  });
+
+  // O10, amended (owner ruling 2026-12-01, via the phone session): the scoring link is the court's match IN PLAY first; else the
+  // upcoming one (the next called, not started); else none. Two in play on one court (stg has them): the oldest started first,
+  // then the lower match id. The expected ids below are read off the facts typed in each case, never off `courtFocus`.
+  describe("scoringFixtureId: in play first, else the next called, else none (O10, 2026-12-01)", () => {
+    const scoring = (facts: readonly CourtMatchFacts[]) => courtFocus(facts).scoringFixtureId;
+    // The statuses a fixture can hold (V214's own check), read from the schema file so a new status cannot slip past this sweep.
+    const V214 = readFileSync(fileURLToPath(new URL("../../../../../../../db/migration/v2-engine/tables/V214__fixtures.sql", import.meta.url)), "utf8");
+    const STATUSES = /check \(status in\s*\(([^)]*)\)/.exec(V214)![1]!.split(",").map((s) => s.trim().replace(/'/g, ""));
+    const NOT_PLAYING_OR_UPCOMING = STATUSES.filter((s) => s !== "in_play" && s !== "scheduled");
+
+    it("the schema's status list is what the sweeps below enumerate (anti-vacuity)", () => {
+      expect(STATUSES).toEqual(["scheduled", "in_play", "decided", "finalized", "abandoned", "forfeited", "cancelled"]);
+      expect(NOT_PLAYING_OR_UPCOMING).toHaveLength(5);
+    });
+
+    it("a match in play beats a later called match and an earlier planned one on the same court", () => {
+      const facts = [
+        m("planned", { scheduledAt: T("09:00") }),
+        m("called", { scheduledAt: T("12:00"), calledAt: T("10:30") }),
+        m("playing", { status: "in_play", kickoffAt: T("10:00"), scheduledAt: T("11:00") }),
+      ];
+      expect(scoring(facts)).toBe("playing");
+      // The positive pair: with nothing in play the called match is the answer, as before.
+      expect(scoring(facts.filter((f) => f.fixtureId !== "playing"))).toBe("called");
+    });
+
+    it("a match in play with no other match is the answer — streamed or not, latched or not, with or without a session", () => {
+      let checked = 0;
+      for (const o of [{}, { streamed: false }, { latched: true }, { streamed: false, latched: true }, { openSession: open("s", "10:00") }]) {
+        expect(scoring([m("a", { status: "in_play", kickoffAt: T("10:00"), ...o })]), JSON.stringify(o)).toBe("a");
+        checked++;
+      }
+      expect(checked).toBe(5);
+    });
+
+    it("nothing in play: the next called match, then the first planned; a held call outranks an earlier plan", () => {
+      expect(scoring([m("b", { scheduledAt: T("12:00") }), m("a", { scheduledAt: T("11:00") })])).toBe("a");
+      expect(scoring([m("a", { scheduledAt: T("11:00") }), m("c", { scheduledAt: T("13:00"), calledAt: T("10:00") })])).toBe("c");
+    });
+
+    it("the empty case: no match at all, or only matches that are finished, is no match", () => {
+      expect(scoring([])).toBeNull();
+      let checked = 0;
+      for (const status of NOT_PLAYING_OR_UPCOMING) {
+        expect(scoring([m("a", { status, kickoffAt: null })]), status).toBeNull();
+        checked++;
+      }
+      expect(checked).toBe(5);
+    });
+
+    it("a decided, finalized, abandoned, forfeited or cancelled match is not in play: it never outranks the upcoming one", () => {
+      let checked = 0;
+      for (const status of NOT_PLAYING_OR_UPCOMING) {
+        // The finished match has the earliest kick-off, sorts first by id and holds an open session: every tie-break that
+        // could favour it does, and the upcoming match still wins.
+        const facts = [
+          m("a-done", { status, kickoffAt: T("09:00"), openSession: open("s", "09:00") }),
+          m("z-next", { scheduledAt: T("13:00") }),
+        ];
+        expect(scoring(facts), status).toBe("z-next");
+        checked++;
+      }
+      expect(checked).toBe(5);
+    });
+
+    it("two in play on one court: the oldest started first, whatever the match ids or the order they arrive in", () => {
+      const older = m("m-9", { status: "in_play", kickoffAt: T("10:00") });
+      const newer = m("m-1", { status: "in_play", kickoffAt: T("10:20") });
+      expect(scoring([older, newer])).toBe("m-9");
+      expect(scoring([newer, older])).toBe("m-9");
+      // A called match in the queue changes nothing while two are in play.
+      expect(scoring([newer, m("c", { scheduledAt: T("11:00"), calledAt: T("10:30") }), older])).toBe("m-9");
+    });
+
+    it("two in play that kicked off at the same instant: the lower match id, in either arrival order", () => {
+      const a = m("a-1", { status: "in_play", kickoffAt: T("10:00") });
+      const b = m("b-2", { status: "in_play", kickoffAt: T("10:00") });
+      expect(scoring([a, b])).toBe("a-1");
+      expect(scoring([b, a])).toBe("a-1");
+      // And the pair that cannot be told apart by a kick-off at all: neither has one.
+      expect(scoring([m("b-2", { status: "in_play" }), m("a-1", { status: "in_play" })])).toBe("a-1");
+    });
+
+    it("an in-play match with no recorded kick-off never outranks one that has one (Match Day's rule: no recorded kick-off last)", () => {
+      const unknown = m("a-1", { status: "in_play", kickoffAt: null });
+      const known = m("z-9", { status: "in_play", kickoffAt: T("10:40") });
+      expect(scoring([unknown, known])).toBe("z-9");
+      expect(scoring([known, unknown])).toBe("z-9");
+    });
+
+    it("a match that does not hold this court (moved off it, or archived, kept only by an open session) is never the scoring match — in play or upcoming", () => {
+      const stays = m("kept", { status: "in_play", kickoffAt: T("09:00"), holdsCourt: false, openSession: open("s", "09:00") });
+      // Alone: no match. With a match that holds the court: that match, even a later-started or a merely upcoming one.
+      expect(scoring([stays])).toBeNull();
+      expect(scoring([stays, m("here", { status: "in_play", kickoffAt: T("10:00") })])).toBe("here");
+      expect(scoring([stays, m("next", { scheduledAt: T("12:00") })])).toBe("next");
+      expect(scoring([m("off", { scheduledAt: T("09:00"), holdsCourt: false, openSession: open("s", "09:00") }), m("next", { scheduledAt: T("12:00") })])).toBe("next");
+      // The camera's own answers still read it (R8): holding the court is a scoring rule, not a streaming one.
+      expect(courtFocus([stays])).toMatchObject({ current: { fixtureId: "kept", sid: "s" }, focusFixtureId: "kept" });
+    });
+
+    it("sequence: in play, then finished, then the next called — and the empty court after the last", () => {
+      const play = (id: string, k: string) => m(id, { status: "in_play", kickoffAt: T(k) });
+      const next = m("c", { scheduledAt: T("12:00"), calledAt: T("11:00") });
+      const steps: [string, CourtMatchFacts[], string | null][] = [
+        ["a in play, c called", [play("a", "10:00"), next], "a"],
+        ["a decided, c called", [m("a", { status: "decided" }), next], "c"],
+        ["c called onto a free court and started", [m("a", { status: "finalized" }), play("c", "11:30")], "c"],
+        ["c decided, nothing else", [m("a", { status: "finalized" }), m("c", { status: "decided" })], null],
+      ];
+      for (const [name, facts, want] of steps) expect(scoring(facts), name).toBe(want);
+      expect(steps).toHaveLength(4);
+    });
   });
   it("courtPhoneStatus: at a 5 s cadence, 14.9 s silent is waiting, 15 s offline", () => {
     const p = { lastBeatAt: T("10:00"), answeredPoll: 5 };

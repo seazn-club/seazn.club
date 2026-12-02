@@ -340,11 +340,13 @@ export async function postCourtStart(court: ResolvedCourtCode, body: CaptureStar
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * `POST /capture/codes/{code}/scoring-link` on a court code: the link of the court's NEXT unstarted match in queue order,
- * streamed or not (O10), with that match's label. In order: the holder check (409 `replaced`, the court's session or
- * pairing); no match queued → 409 `no_match`; a non-https origin → 503; only then the console's mint budget (so a refusal
- * never spends it); then the fixture code's own `provideDeviceLinkForPhone` on that match, never revoking. The secret is
- * a credential: never logged, never in an error.
+ * `POST /capture/codes/{code}/scoring-link` on a court code: the link of the court's match IN PLAY first, else the upcoming
+ * one (the next unstarted match in queue order), streamed or not, with that match's label — `courtFocus`'s `scoringFixtureId`
+ * (O10, amended by the owner 2026-12-01 via the phone session: "in play first, else next called, else no_match"; it was the
+ * next unstarted match only, so a panel read "No match called to this court yet" while its own match was in play). In order:
+ * the holder check (409 `replaced`, the court's session or pairing); no such match → 409 `no_match`; a non-https origin →
+ * 503; only then the console's mint budget (so a refusal never spends it); then the fixture code's own
+ * `provideDeviceLinkForPhone` on that match, never revoking. The secret is a credential: never logged, never in an error.
  */
 export async function postCourtScoringLink(
   court: ResolvedCourtCode, body: CaptureStartBody, deps: SessionDeps, now: Date, clientIp: string,
