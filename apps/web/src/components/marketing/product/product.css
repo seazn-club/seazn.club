@@ -294,16 +294,20 @@
   /* a phone frame is 4:3, not 16:9: --u floors at .25px here, so the type below keeps a readable size (the floors are listed in
      chase-stream.test.tsx) and the extra height is what makes room for it above the strip */
   .mkp-vid--cx{aspect-ratio:4/3}
-  .mkp-cx{--cx-stack:calc(115.2*var(--u) + 160*var(--u));--cx-floor:calc(var(--cx-stack) + 24*var(--u))}
+  /* A phone line box is set here, not left to the font: `normal` is whatever the platform's metrics say (15px for a 10px name on the CI
+     fonts), which put a row's text 1px over both its edges. 1.2 is the most any line here asks for, and the rows below are 56u (14px)
+     for a 10px name (a 12px line box), so the text has room on each side. */
+  .mkp-cx{--cx-stack:calc(128*var(--u) + 160*var(--u));--cx-floor:calc(var(--cx-stack) + 24*var(--u));line-height:1.2}
   .mkp-vid .mkp-yt,.mkp-cx-badge{top:6px;font-size:9.5px;padding:2px 6px}.mkp-cx-badge{left:6px}.mkp-vid .mkp-yt{right:6px}
-  .mkp-cx-strip{height:calc(115.2*var(--u))}
+  .mkp-cx-strip{height:calc(128*var(--u))}
+  .mkp-cx-bat,.mkp-cx-bowl{height:calc(123.2*var(--u))}
   .mkp-cx-inner{padding-bottom:0}
   .mkp-cx-plate{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);width:calc(640*var(--u));height:calc(160*var(--u))}
   .mkp-cx-note{font-size:calc(36*var(--u))}
-  .mkp-cx-row,.mkp-cx-bowl .mkp-cx-row{height:calc(52*var(--u))}
+  .mkp-cx-row,.mkp-cx-bowl .mkp-cx-row{height:calc(56*var(--u))}
   .mkp-cx-nm{font-size:calc(40*var(--u))}
   .mkp-cx-sc em{font-size:calc(36*var(--u))}
-  .mkp-cx-dots{height:calc(52*var(--u))}
+  .mkp-cx-dots{height:calc(56*var(--u))}
   .mkp-cx-chip{width:calc(52*var(--u));height:calc(52*var(--u));font-size:calc(36*var(--u))}
   .mkp-cx-chip--dot{font-size:calc(45*var(--u))}
   .mkp-cx-chip--extra{width:auto;min-width:calc(52*var(--u))}
