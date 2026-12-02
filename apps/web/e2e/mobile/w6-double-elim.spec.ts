@@ -392,7 +392,9 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
 // widen the page - and the console's staff line sits under each name. The desktop proofs (the words, the places, the staff line against the oracle) are in
 // e2e/final-places.spec.ts; here each state must (a) leave the page with no horizontal scroll, (b) keep every chip whole, (c) show each name whole or
 // deliberately ellipsised WITH its full text on `title`, and (d) actually truncate at a phone width (a name that fits proves nothing about the chain).
-const LONG_LABEL = "Wolfeschlegelsteinhausenbergerdorff"; // 35 characters, so the entrant "<label> P1 <tag>" is well over 43
+// The label names the division AND prefixes every entrant ("<label> P1 <tag>"), so it is three breakable words: the page's own h1 is text-4xl and
+// one unbreakable 35-character word widens a 320px page by itself (not this card's defect), while the entrant names still run well past 43 characters.
+const LONG_LABEL = "Wolfeschlegel Steinhausen Bergerdorff";
 
 async function cardAfterReload(page: Page, url: string, what: string): Promise<Locator> {
   let first = true;
