@@ -216,6 +216,28 @@ describe("what each chip draws", () => {
     expect(checked).toBeGreaterThan(0);
   });
 
+  it("sweep › the checked chip is the one PICKED, never one matched by state: a fresh card opens on Live alone, and each pick checks exactly that chip, in every sport", () => {
+    // Four chips share the gallery state `live` (Live, Break, Reconnecting, Stream ended), so a selection derived from the state
+    // would check several at once — and a card that opens on anything but Live is the club page's sport switch (a NEW card per
+    // sport, `key={previewSport}`) opening the organiser on the wrong chip.
+    expect(R26.filter((r) => r.state === "live").length, "premise: several chips share a state").toBeGreaterThanOrEqual(3);
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      const i = island(sport);
+      const checkedIds = (): unknown[] =>
+        i.tree().filter((e) => propsOf(e).role === "radio" && propsOf(e)["aria-checked"] === true).map((e) => propsOf(e)["data-testid"]);
+      expect(checkedIds(), `${sport}: a fresh card opens on Live, and only Live`).toEqual([`overlay-preview-chip-${R26[0].id}`]);
+      for (const row of R26) {
+        pick(i, row.id);
+        expect(checkedIds(), `${sport}: after picking ${row.id}`).toEqual([`overlay-preview-chip-${row.id}`]);
+        checked++;
+      }
+    }
+    console.log(`sport × pick checked-chip rows: ${checked}`);
+    expect(checked, "anti-vacuity: sports × 6").toBe(OVERLAY_SPORT_KEYS.length * 6);
+    expect(checked).toBeGreaterThan(0);
+  });
+
   it("the Stream ended chip draws the Stream ended CARD (the dictionary's words) in every sport, and the Result chip does not", () => {
     const words = PUBLIC["overlay.scene.ended.title"];
     expect(words, "the overlay dictionary holds the card's title").toBeTruthy();

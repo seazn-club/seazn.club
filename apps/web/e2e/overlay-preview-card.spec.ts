@@ -222,8 +222,18 @@ test.describe("the Overlay preview card", () => {
       expect(count, "the org has two sports, so the switch is offered").toBeGreaterThanOrEqual(2);
       const designs = new Set<string>();
       let walked = 0;
-      for (let i = 0; i < count; i++) {
+      // Every walk step must be a real SWITCH: the card is keyed by the previewed sport, so choosing the sport the page already
+      // previews (the first) is no switch — the same card stays, on the chip the organiser left it on (Break, above). So the walk
+      // starts at the second sport and ends back on the first, and the card is moved off Live before each step: "opens on Live"
+      // then cannot pass on a card that never remounted. (This loop first ran on CI after the panel test stopped failing ahead
+      // of it — serial mode had hidden it — and its first step was that no-op click.)
+      const order = [...Array(count).keys()].slice(1).concat(0);
+      expect(order.length, "every sport is in the walk, once").toBe(count);
+      for (const i of order) {
         const sport = sports.nth(i);
+        await club.getByTestId("overlay-preview-chip-result").click();
+        await expect(club.getByTestId("overlay-preview-chip-live"), "premise: the card is off Live before the switch").toHaveAttribute("aria-checked", "false");
+        await expect(sport, "premise: this sport is not the one previewed, so the click is a switch").toHaveAttribute("aria-checked", "false");
         await sport.click();
         await expect(sport).toHaveAttribute("aria-checked", "true");
         await expect(club.getByTestId("overlay-preview-card"), "a new card per sport").toHaveCount(1);
