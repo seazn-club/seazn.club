@@ -17,7 +17,7 @@ import { unstable_cache } from "next/cache";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { venueTzForDivision } from "@/server/venue-tz";
-import { foldFrom, loadFoldInputs, type FoldedFixture } from "@/server/engine-db/fold";
+import { foldFrom, loadFoldInputs, type FoldedFixture, type FoldInputs } from "@/server/engine-db/fold";
 import { HttpError } from "@/lib/errors";
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentDerived, RecentEvent, RecentPerson } from "@/lib/overlay-recent-types";
@@ -75,7 +75,7 @@ interface PublicRow {
  *  and a Map crosses that boundary as `{}` — silently, and invisibly to every
  *  test in this repo, because they all double `unstable_cache` with a
  *  passthrough that preserves it. */
-interface CachedOverlay {
+export interface CachedOverlay {
   folded: FoldedFixture | null;
   derived: Record<string, RecentDerived>;
   /** Cricket scorecard projections WITHOUT names (person ids stand in). Toss /
@@ -154,49 +154,59 @@ const UNFOLDED: CachedOverlay = {
  *  literal keys at two call sites, so the cache-site ledger (`public-not-found-uncached.test.ts`) classifies each. */
 type FoldNamespace = "public" | "relay";
 
+/**
+ * The fold's pure body — everything `cachedFold` derives from one fixture's loaded inputs, with no I/O (groups 1-2 G2,
+ * review-2 m11): the production fold the non-DB rows run, called by `cachedFold` inside its transaction and by nothing
+ * else on the read path.
+ *
+ * R40 rule 6: the fold is bounded at its key. A ledger past the row's `last_seq` (a lagging public row, or a write
+ * landing between the row read and this one) is not folded, so the answer for one key is one answer.
+ */
+export function foldOverlay(fixtureId: string, loaded: FoldInputs, lastSeq: number): CachedOverlay {
+  const bounded = loaded.envelopes.filter((e) => e.seq <= lastSeq);
+  if (bounded.length === 0) return UNFOLDED;
+  const inputs = { ...loaded, envelopes: bounded };
+  const folded = foldFrom(fixtureId, inputs);
+  const rootOf = correctionRootOf(bounded);
+  const { bySeq, complete, breaks, breaksComplete } = replayDerived({
+    sportKey: inputs.sportKey,
+    module: inputs.module,
+    cfg: inputs.cfg,
+    lineups: inputs.lineups,
+    active: folded.active,
+    rootOf,
+  });
+  // T5: the innings break's seq is a break the replay opened — named only off a COMPLETE break list.
+  const cricket = overlayCricketBundleIds(inputs, folded.active, breaksComplete ? breaks : null);
+  const fellBack: OverlaySource[] = [];
+  if (!complete) fellBack.push("window");
+  if (!breaksComplete) fellBack.push("plan");
+  if (cricket.fellBack === true) fellBack.push("cricket");
+  const roots: Record<string, number> = {};
+  for (const e of bounded) {
+    const root = rootOf(e.seq);
+    if (root !== e.seq) roots[String(e.seq)] = root;
+  }
+  return {
+    folded,
+    derived: Object.fromEntries([...bySeq].map(([seq, d]) => [String(seq), d])),
+    cricket,
+    breaks,
+    breaksComplete,
+    fellBack,
+    roots,
+    breakKinds: (inputs.module.naturalBreaks?.kinds ?? []).map((k) => ({ kind: k.kind, size: k.size })),
+    // T5b: inside the cache, beside `cricket` — the reader replays the ledger, the expensive half.
+    serve: serveIdsOf(inputs.module, folded),
+  };
+}
+
 function cachedFold(fixtureId: string, lastSeq: number, ns: FoldNamespace): () => Promise<CachedOverlay> {
   const fold = async () =>
     sql.begin(async (tx) => {
       const loaded = await loadFoldInputs(tx, fixtureId);
       if (loaded === null) return UNFOLDED;
-      // R40 rule 6: the fold is bounded at its key. A ledger past the row's `last_seq` (a lagging public row, or a write
-      // landing between the row read and this one) is not folded, so the answer for one key is one answer.
-      const bounded = loaded.envelopes.filter((e) => e.seq <= lastSeq);
-      if (bounded.length === 0) return UNFOLDED;
-      const inputs = { ...loaded, envelopes: bounded };
-      const folded = foldFrom(fixtureId, inputs);
-      const rootOf = correctionRootOf(bounded);
-      const { bySeq, complete, breaks, breaksComplete } = replayDerived({
-        sportKey: inputs.sportKey,
-        module: inputs.module,
-        cfg: inputs.cfg,
-        lineups: inputs.lineups,
-        active: folded.active,
-        rootOf,
-      });
-      // T5: the innings break's seq is a break the replay opened — named only off a COMPLETE break list.
-      const cricket = overlayCricketBundleIds(inputs, folded.active, breaksComplete ? breaks : null);
-      const fellBack: OverlaySource[] = [];
-      if (!complete) fellBack.push("window");
-      if (!breaksComplete) fellBack.push("plan");
-      if (cricket.fellBack === true) fellBack.push("cricket");
-      const roots: Record<string, number> = {};
-      for (const e of bounded) {
-        const root = rootOf(e.seq);
-        if (root !== e.seq) roots[String(e.seq)] = root;
-      }
-      return {
-        folded,
-        derived: Object.fromEntries([...bySeq].map(([seq, d]) => [String(seq), d])),
-        cricket,
-        breaks,
-        breaksComplete,
-        fellBack,
-        roots,
-        breakKinds: (inputs.module.naturalBreaks?.kinds ?? []).map((k) => ({ kind: k.kind, size: k.size })),
-        // T5b: inside the cache, beside `cricket` — the reader replays the ledger, the expensive half.
-        serve: serveIdsOf(inputs.module, folded),
-      };
+      return foldOverlay(fixtureId, loaded, lastSeq);
     }) as Promise<CachedOverlay>;
   return ns === "relay"
     ? unstable_cache(fold, ["overlay-fold-relay-v6", fixtureId, String(lastSeq)], { revalidate: 300 })
