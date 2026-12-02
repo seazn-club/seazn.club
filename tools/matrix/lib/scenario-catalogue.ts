@@ -322,6 +322,11 @@ const RegressionSchema = z.strictObject({
   if (trivial !== null) {
     ctx.addIssue({ code: "custom", path: ["match"], message: `${r.id}: match ${JSON.stringify(r.match)} is trivial (${trivial}) — quote the product's own words` });
   }
+  // W6 app PR B, Task 16 A1 fix round 1 (M6): the flag is the double-elimination model's, so it names a double_elim cell; on any other it is a flag
+  // nothing reads (model.ts `doubleElimFor` runs the default set off that row).
+  if (r.doubleElim === true && r.cell.split("|")[0] !== "double_elim") {
+    ctx.addIssue({ code: "custom", path: ["doubleElim"], message: `${r.id}: doubleElim is only for a double_elim cell (found under the double-elimination model), and ${r.cell} is not one` });
+  }
   // F-2: a fence is one the model has, or the case claims a fence nothing applies.
   if (r.fence !== null && !FENCE_IDS.has(r.fence)) {
     ctx.addIssue({ code: "custom", path: ["fence"], message: `${r.id}: fence ${JSON.stringify(r.fence)} is not one of the model's fences (${[...FENCE_IDS].join(", ")})` });

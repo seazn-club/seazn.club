@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as TS from "typescript";
 import { describe, expect, it } from "vitest";
-import { ROW_KEYS, SPORT_KEYS } from "../lib/catalogue.ts";
+import { ROW_KEYS, SPORT_KEYS, cellId } from "../lib/catalogue.ts";
 import { SCENARIO_KEYS } from "../lib/slice.ts";
 import { spellingsOf } from "../lib/harness-path.ts";
 import {
@@ -345,6 +345,31 @@ describe("regression cases (R29)", () => {
     const committed = loadRegressions();
     expect(committed.filter((c) => c.status === "not_reproduced").map((c) => c.id)).toEqual(["MB-009"]);
     expect(committed.find((c) => c.id === "MB-009")!.title, "the title describes the symptom; the state is the status field's").not.toMatch(/CLOSED|NOT REPRODUCED|status/i);
+  });
+  // W6 app PR B, Task 16 A1 fix round 1 (M6): `doubleElim` says the case was FOUND under the double-elimination model, whose commands and weights only a
+  // double_elim cell runs; on any other cell it would be silently ignored by the replay (`doubleElimFor`), a flag nothing reads. Refused by name.
+  it("W6 doubleElim is refused on every cell that is not a double_elim cell, and kept on every one that is", () => {
+    const refused: string[] = [];
+    const kept: string[] = [];
+    for (const row of ROW_KEYS) {
+      for (const sport of SPORT_KEYS) {
+        const cell = cellId(row, sport);
+        const entry = { ...base, cell, variant: "score", doubleElim: true };
+        if (row === "double_elim") {
+          expect(parseRegressions(file(entry))[0]!.doubleElim, cell).toBe(true);
+          kept.push(cell);
+        } else {
+          expect(() => parseRegressions(file(entry)), cell).toThrow(/doubleElim is only for a double_elim cell/);
+          refused.push(cell);
+        }
+      }
+    }
+    expect(kept.length, "anti-vacuity: every sport's double_elim cell was kept").toBe(SPORT_KEYS.length);
+    expect(refused.length, "anti-vacuity: every other cell of the grid was refused").toBe((ROW_KEYS.length - 1) * SPORT_KEYS.length);
+    expect(refused.length + kept.length).toBe(ROW_KEYS.length * SPORT_KEYS.length);
+    // the empty case: no flag on a non-double_elim cell parses as it always did, and only `true` is a value (false is no way to say "default")
+    expect(parseRegressions(file(base))[0]!.doubleElim).toBeUndefined();
+    expect(() => parseRegressions(file({ ...base, cell: "double_elim|generic", doubleElim: false }))).toThrow();
   });
   it("every field is guarded: a missing one, and each wrong value for it, is refused", () => {
     // Keyed by the entry's own fields, so a new field without a refusal case is a type error.

@@ -12,6 +12,7 @@ import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { isByeLine, isStoredVoidLine } from "@/lib/bye-line";
 import { holdsSlot } from "@/lib/rebuild-slots";
+import { storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 import { CreateStage } from "@/server/api-v1/schemas";
 import { doubleElimDeadLines } from "../../../../../../packages/reference/src/index.ts";
 import { createCompetition } from "../competitions";
@@ -127,6 +128,40 @@ dbDescribe("W6 A1 item 2: a quick Start dates no stored void line of a double el
     expect(voids.length, "premise: the field of five owes one void line").toBe(1);
     expect(voids.filter(holdsSlot), "the void line still holds nothing").toEqual([]);
   }, 300_000);
+});
+
+// The sweep's exclusion is `storedVoidLineSql`, the SQL twin of `isStoredVoidLine` (lib/bye-line.ts). Start can only meet a real void line (no seat on either
+// side), so the arms for a SEATED side are reached by no Start; the whole shape is checked here instead, against the TS twin, over every combination of
+// status, outcome and seat: a line holding ONE seat (a bye's shape, or a lone finalist) is never void, whichever side it holds. Expected values are the TS
+// twin's own reading (an independent statement of the same shape), and the one combination that is void is named, not derived.
+dbDescribe("W6 A1 item 2 (fix round 1, M10): storedVoidLineSql agrees with isStoredVoidLine on every combination of status, outcome and seat", () => {
+  const SEAT = "00000000-0000-4000-8000-0000000000aa";
+  const evaluate = async (status: string, outcome: object | null, home: string | null, away: string | null): Promise<boolean> => {
+    const [row] = await sql<{ v: boolean }[]>`
+      select ${storedVoidLineSql(sql, "t")} as v
+        from (select ${status}::text as status, ${outcome === null ? null : sql.json(outcome as never)}::jsonb as outcome, ${home}::uuid as home_entrant_id, ${away}::uuid as away_entrant_id) t`;
+    return row!.v;
+  };
+  it("a line is void only when abandoned, with no outcome and no seat on EITHER side - the home-only and away-only shapes are not", async () => {
+    let checked = 0;
+    const voids: string[] = [];
+    for (const status of ["abandoned", "scheduled", "cancelled", "decided"]) {
+      for (const outcome of [null, { kind: "win", winner: SEAT }]) {
+        for (const home of [null, SEAT]) {
+          for (const away of [null, SEAT]) {
+            const want = isStoredVoidLine({ status, outcome, home_entrant_id: home, away_entrant_id: away });
+            const got = await evaluate(status, outcome, home, away);
+            const label = `${status} / outcome ${outcome === null ? "none" : "win"} / home ${home === null ? "empty" : "seated"} / away ${away === null ? "empty" : "seated"}`;
+            expect(got, label).toBe(want);
+            if (got) voids.push(label);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: every combination was asked").toBe(4 * 2 * 2 * 2);
+    expect(voids, "exactly one combination is void: abandoned, no outcome, nobody seated").toEqual(["abandoned / outcome none / home empty / away empty"]);
+  });
 });
 
 // The sweep writes a round's time across the round, so the one `unplayed` predicate sits in the SELECT (which rounds exist) and again in the UPDATE (which lines
