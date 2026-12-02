@@ -496,3 +496,39 @@ export function ladderText(): LadderText {
   if (field === null) throw new Error("product-text: issueChallenge's ladder_order initialisation is not the seed-ordered field read the fake mirrors — re-read it");
   return { defaultRange: Number(range[1]), codes, fieldStatuses: [...field[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) };
 }
+
+/** W6 app PR B, Task 14 (carry 2): fed-seats.ts startedRefusal's reset branch - the next match that has started is told by its KEY (`ext_key ===
+ *  RESET_EXT_KEY`, lib/reset-row.ts), and the reset answers the grand-final codes, the joint ruling's first. Every read counts its sites: a second
+ *  `ext_key ===` test, a third code, or a code thrown anywhere but here reds, so the model's `nextMatchLockOf` cannot drift from the text it mirrors. */
+export interface ResetLockText {
+  /** The key startedRefusal compares (`RESET_EXT_KEY`'s value, read from lib/reset-row.ts). */
+  extKey: string;
+  /** The code a started RESET answers, and the one it answers when a joint ruling started it. */
+  plain: string;
+  joint: string;
+  /** The joint test's own field (`started.joint_ruled`): the model's `jointAt` must be what the product's Node reads there. */
+  jointField: string;
+  /** How many `ext_key ===` tests and `doubleElimRefusal(` calls startedRefusal holds, and how many other places in fed-seats.ts throw either code. */
+  keyTests: number;
+  refusalCalls: number;
+  codeSitesElsewhere: number;
+}
+export function startedRefusalResetText(): ResetLockText {
+  const fed = read("apps/web/src/server/engine-db/fed-seats.ts");
+  const body = /\nasync function startedRefusal\(tx: Tx, started: Node\): Promise<HttpError> \{([\s\S]*?)\n\}\n/.exec(fed)?.[1];
+  if (body === undefined) throw new Error("product-text: fed-seats.ts startedRefusal not found in the expected shape — re-read it");
+  const branch = /\n\s*if \(started\.ext_key === (\w+)\) \{([\s\S]*?)\n\s*\}\n/.exec(body);
+  if (branch === null) throw new Error("product-text: startedRefusal has no `if (started.ext_key === <KEY>) { ... }` reset branch — re-read it and update nextMatchLockOf");
+  const joint = /if \(started\.(\w+)\) return doubleElimRefusal\("([A-Z_]+)", \{ next_match: ref \}\);\s*return doubleElimRefusal\("([A-Z_]+)", \{ next_match: ref \}\);/.exec(branch[2]);
+  if (joint === null) throw new Error("product-text: startedRefusal's reset branch is not `if (started.<field>) return doubleElimRefusal(JOINT, ...); return doubleElimRefusal(PLAIN, ...)` — re-read it");
+  const key = new RegExp(`\\bexport const ${branch[1]} = "([^"]+)";`).exec(read("apps/web/src/lib/reset-row.ts"))?.[1];
+  if (key === undefined) throw new Error(`product-text: lib/reset-row.ts exports no string constant ${branch[1]}`);
+  const codes = [joint[2], joint[3]];
+  const elsewhere = fed.replace(body, "");
+  return {
+    extKey: key, plain: joint[3], joint: joint[2], jointField: joint[1],
+    keyTests: (body.match(/\bext_key ===/g) ?? []).length,
+    refusalCalls: (body.match(/\bdoubleElimRefusal\(/g) ?? []).length,
+    codeSitesElsewhere: codes.reduce((n, c) => n + (elsewhere.match(new RegExp(`doubleElimRefusal\\(\\s*"${c}"`, "g")) ?? []).length, 0),
+  };
+}

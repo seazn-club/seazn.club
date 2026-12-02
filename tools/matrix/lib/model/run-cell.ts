@@ -42,12 +42,13 @@ import { stagesForRow, type RowKey } from "../catalogue.ts";
 import { RefusedCall, RequestTimedOut, productMessageOf, type OrganiserDriver } from "../driver/types.ts";
 import { STEP_INVARIANTS } from "../invariants.ts";
 import { MATCH_REQUIRED_CHECKS, type RegressionCase } from "../scenario-catalogue.ts";
-import { COMMAND_KINDS, ModelViolation, SWISS_BIAS, modelCommands } from "./commands.ts";
+import { COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands } from "./commands.ts";
+import { DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS, DOUBLE_ELIM_CHECKS } from "./double-elim.ts";
 import { triggersOf, type RosterTrigger } from "./fences.ts";
-import { LINEUPS_CHECK, ORIENTATION_CHECK, ORIENTATION_STAGE_KINDS, UNEXPECTED_REFUSAL, VACUITY_CHECK, informativeSteps, modelRowRefusal, type CommandCounts, type CommandKind, type ModelState, type UnknownLedger } from "./state.ts";
+import { LINEUPS_CHECK, ORIENTATION_CHECK, ORIENTATION_STAGE_KINDS, UNEXPECTED_REFUSAL, VACUITY_CHECK, informativeSteps, modelRowRefusal, type AnyCommandKind, type CommandCounts, type CommandKind, type DoubleElimKind, type ModelState, type OptInKind, type UnknownLedger } from "./state.ts";
 
 /** Generator weights per command kind (modelCommands). */
-export type Bias = Readonly<Partial<Record<CommandKind, number>>>;
+export type Bias = Readonly<Partial<Record<AnyCommandKind, number>>>;
 
 /** Ruling 49: the weights a cell's generator runs under — SWISS_BIAS when the
  *  row's root stage is a swiss, none otherwise. Applied to every run of the
@@ -77,6 +78,10 @@ export interface RunCellInput {
   /** The generator's weights: absent, the row's own (biasFor); null, the
    *  uniform set — a test's way to witness what the bias buys. */
   bias?: Bias | null;
+  /** W6 app PR B, Task 14 (T6-i): a double-elimination cell - modelCommands adds its four kinds, the weights default to DOUBLE_ELIM_BIAS, the model
+   *  `newDriverState` returns was built with `doubleElim: true` (its checks run), and the report carries what the cell reached. Absent: the cell is
+   *  what it always was (every committed seed replays). */
+  doubleElim?: boolean;
 }
 
 export interface CellFailure {
@@ -114,6 +119,9 @@ export interface CellReport {
   /** The time box stopped the cell early: runs not started, or a shrink cut short. */
   interrupted: boolean;
   counts: Record<CommandKind, CommandCounts>;
+  /** Present on a double-elimination cell only (RunCellInput.doubleElim): the counts of the kinds outside the default ten that ran, and what the sequences reached. */
+  optInCounts?: Partial<Record<OptInKind | DoubleElimKind, CommandCounts>>;
+  doubleElim?: DoubleElimReach;
   stepChecks: Record<string, number>;
   foldParity: number;
   fenced: Record<string, number>;
@@ -133,6 +141,10 @@ export interface CellReport {
    *  partial; `failure` is whatever was found before it. */
   timeout: string | null;
 }
+
+/** How many of a double-elimination cell's property runs reached each state (design §11: the weights are owed these, printed, and zero is a failure). */
+export interface DoubleElimReach { runs: number; gf1: number; owedReset: number; completed: number; joint: number; resetOff: number; abstained: number }
+const zeroReach = (): DoubleElimReach => ({ runs: 0, gf1: 0, owedReset: 0, completed: 0, joint: 0, resetOff: 0, abstained: 0 });
 
 /** A failure's identity (T15 fix round 2): its check, and the open case that
  *  names it — null when none does (NEW). */
@@ -222,6 +234,9 @@ export interface VacuityInput {
   stageKind: string | null;
   /** The entrant kind the cell fielded; null when no run started. */
   entrantKind: string | null;
+  /** A double-elimination cell's extra counts (T6-i): every one of its twelve actions ran, each of its checks judged something, and the sequences
+   *  reached the grand final and an owed reset. Absent on every other cell, which owes none of it. */
+  doubleElim?: { optIn: Partial<Record<OptInKind | DoubleElimKind, CommandCounts>>; reach: DoubleElimReach };
 }
 
 /** R25 for one cell, summed across its runs: every line is a zero count the
@@ -243,6 +258,17 @@ export function vacuityOf(v: VacuityInput): string[] {
   if (v.entrantKind === "team" && (v.stepChecks[LINEUPS_CHECK] ?? 0) === 0) out.push(`step check ${LINEUPS_CHECK} checked zero items`);
   if (v.foldParity === 0) out.push("fold parity compared zero fixtures");
   if (v.informative === 0) out.push(`no informative step (${VACUITY_CHECK})`);
+  if (v.doubleElim !== undefined) {
+    // T6-i: the twelve actions the cell is asserted to drive (the default set's from `counts`, the added kinds' from `optIn`), the checks it owes, and
+    // the two states its weights exist to reach. A zero is the cell proving less than it says.
+    for (const a of DOUBLE_ELIM_ACTIONS) {
+      const ran = (v.counts as Partial<Record<string, CommandCounts>>)[a.kind]?.ran ?? (v.doubleElim.optIn as Partial<Record<string, CommandCounts>>)[a.kind]?.ran ?? 0;
+      if (ran === 0) out.push(`double-elimination action '${a.action}' (${a.kind}) never ran`);
+    }
+    for (const id of DOUBLE_ELIM_CHECKS) if ((v.stepChecks[id] ?? 0) === 0) out.push(`step check ${id} checked zero items`);
+    if (v.doubleElim.reach.gf1 === 0) out.push(`no sequence reached the grand final (${v.doubleElim.reach.runs} runs)`);
+    if (v.doubleElim.reach.owedReset === 0) out.push(`no sequence reached an owed reset (${v.doubleElim.reach.runs} runs)`);
+  }
   return out;
 }
 
@@ -251,8 +277,10 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
   // never a model-error failure on every run.
   const refused = modelRowRefusal(input.row);
   if (refused !== null) throw refused;
-  const bias = input.bias === undefined ? (biasFor(input.row) ?? null) : input.bias;
+  const bias: Bias | null = input.bias === undefined ? (input.doubleElim === true ? DOUBLE_ELIM_BIAS : (biasFor(input.row) ?? null)) : input.bias;
   const counts = Object.fromEntries(COMMAND_KINDS.map((k) => [k, zeroCounts()])) as Record<CommandKind, CommandCounts>;
+  const optInCounts: Partial<Record<OptInKind | DoubleElimKind, CommandCounts>> = {};
+  const reach = zeroReach();
   const stepChecks: Record<string, number> = {};
   const fenced: Record<string, number> = {};
   const unknowns = zeroUnknowns();
@@ -270,6 +298,24 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
       const into = counts[k];
       const from = m.counts[k];
       for (const f of Object.keys(into) as (keyof CommandCounts)[]) into[f] += from[f];
+    }
+    if (input.doubleElim === true) {
+      for (const k of [...OPT_IN_KINDS, ...DOUBLE_ELIM_KINDS]) {
+        const from = m.counts[k];
+        if (from === undefined) continue;
+        const into = (optInCounts[k] ??= zeroCounts());
+        for (const f of Object.keys(into) as (keyof CommandCounts)[]) into[f] += from[f];
+      }
+      const de = m.doubleElim;
+      if (de !== undefined) {
+        reach.runs++;
+        reach.gf1 += de.reached.gf1 ? 1 : 0;
+        reach.owedReset += de.reached.owedReset ? 1 : 0;
+        reach.completed += de.reached.completed ? 1 : 0;
+        reach.joint += de.reached.joint ? 1 : 0;
+        reach.resetOff += de.reached.resetOff ? 1 : 0;
+        reach.abstained += de.abstained;
+      }
     }
     for (const [id, c] of m.stepChecks) stepChecks[id] = (stepChecks[id] ?? 0) + c;
     for (const [id, c] of m.fenced) fenced[id] = (fenced[id] ?? 0) + c;
@@ -295,7 +341,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     if (k.known === null && maskedNew[k.check] === undefined) maskedNew[k.check] = commands;
   };
   const constraints = { maxCommands: input.maxCommands, size: "max" as const, ...(input.replayPath === undefined ? {} : { replayPath: input.replayPath }) };
-  const prop = fc.asyncProperty(fc.commands(modelCommands({ fences: input.fences, ...(bias === null ? {} : { bias }) }), constraints), async (cmds) => {
+  const prop = fc.asyncProperty(fc.commands(modelCommands({ fences: input.fences, ...(bias === null ? {} : { bias }), ...(input.doubleElim === true ? { doubleElim: true } : {}) }), constraints), async (cmds) => {
     if (now() >= deadline) {
       seen.timeBoxed = true;
       fc.pre(false);
@@ -366,7 +412,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
   // count. The lock makes the shrunk failure one whenever one was thrown; if
   // it ever is not, this still reports it — with no path, since none replays
   // it — and keeps what it displaced as evidence.
-  const unexpected = COMMAND_KINDS.reduce((s, k) => s + counts[k].unexpected, 0);
+  const unexpected = COMMAND_KINDS.reduce((s, k) => s + counts[k].unexpected, 0) + Object.values(optInCounts).reduce((s, c) => s + (c?.unexpected ?? 0), 0);
   if (unexpected > 0 && failure?.check !== UNEXPECTED_REFUSAL) {
     if (failure !== null) keepNew(failure, failure.commands);
     const evidence = [
@@ -384,11 +430,12 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
   // after a run or two. Only a NEW failure (already failing) and a timeout
   // (no verdict at all) go unjudged.
   const vacuous = (failure === null || failure.known !== null) && seen.timeout === null
-    ? vacuityOf({ counts, stepChecks, foldParity: seen.foldParity, informative: seen.informative, stageKind: seen.stageKind, entrantKind: seen.entrantKind })
+    ? vacuityOf({ counts, stepChecks, foldParity: seen.foldParity, informative: seen.informative, stageKind: seen.stageKind, entrantKind: seen.entrantKind, ...(input.doubleElim === true ? { doubleElim: { optIn: optInCounts, reach } } : {}) })
     : [];
   return {
     cell: input.cell, variant: input.variant, seed: input.seed, runs: input.runs, maxCommands: input.maxCommands, fences: input.fences, bias,
     numRuns: details.numRuns, executions: seen.executions, interrupted: seen.timeBoxed,
-    counts, stepChecks, foldParity: seen.foldParity, fenced, unknowns, findings, informativeSteps: seen.informative, masked, maskedNew, vacuous, failure, timeout: seen.timeout,
+    counts, ...(input.doubleElim === true ? { optInCounts, doubleElim: reach } : {}),
+    stepChecks, foldParity: seen.foldParity, fenced, unknowns, findings, informativeSteps: seen.informative, masked, maskedNew, vacuous, failure, timeout: seen.timeout,
   };
 }

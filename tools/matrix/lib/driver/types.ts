@@ -91,6 +91,8 @@ export interface FixtureRow { id: string; stage_id: string; pool_id: string | nu
   /** W4 T12 (Q4a; X-CH-4): set (an ISO instant) only on a final the organiser declared joint winners on - stored `decided` with no outcome
    *  (usecases/joint-winners.ts; the Fixture wire carries it since B5a). Absent from the fakes' rows, which read as "no declaration". */
   joint_winners_at?: string | null }
+/** PATCH /stages/:id `{bracketReset}`'s answer (reset-setting.ts PatchDoubleElimStageResult, less the stage): `changed` false = the stored value already was the request. */
+export interface SetResetOut { changed: boolean; reset_fixture_id: string | null; released_slot: { fixture_id: string } | null }
 /** POST /fixtures/:id/joint-winners's answer (api-v1/schemas/fixtures.ts JointWinnersResult): whether the declaration also completed the stage. */
 export interface JointWinnersOut { fixture_id: string; stage_completed: boolean }
 /** DELETE /fixtures/:id/joint-winners's answer (JointWinnersUndoResult): the status the final holds again. */
@@ -342,6 +344,10 @@ export interface OrganiserDriver {
    *  as `reinstate`: the HTTP driver has them, a layer that does not drive the path (and the fakes) does not. A 409 / 422 refusal throws RefusedCall. */
   declareJointWinners?(fixtureId: string): Promise<JointWinnersOut>;
   undoJointWinners?(fixtureId: string): Promise<JointWinnersUndoOut>;
+  /** W6 app PR B, Task 14 (T6-i; X-DE-9): a double elimination's reset setting (PATCH /stages/:id `{bracketReset}`, usecases/stages/reset-setting.ts
+   *  patchDoubleElimStage). The product writes the setting and makes the stored rows agree with it - inserting or removing the unplayed reset - and
+   *  answers whether anything changed; it refuses by name once GF1 has a result (RESET_SETTING_LOCKED). Optional, as `reinstate`: the HTTP driver has it. */
+  setBracketReset?(stageId: string, bracketReset: boolean): Promise<SetResetOut>;
   /** W5 T24 (P7, SURF; RB5-P5, RB5-P7): the stage's pools (GET /stages/:id/pools). Optional, as `reinstate`: the HTTP driver has it. */
   stagePools?(stageId: string): Promise<StagePoolsOut>;
   /** W5 T24 (P7; RB5-P5, RB5-P7): pins ranks (POST /stages/:id/standings/override). A refusal (RR_RANK_OVERRIDE_POOL, RR_RANK_OVERRIDE_NOT_TABLE,
