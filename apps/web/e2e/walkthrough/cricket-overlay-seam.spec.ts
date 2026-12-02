@@ -376,7 +376,9 @@ test.describe("the cricket overlay seam, phone first", () => {
       // wrote (a dot against a dot cannot tell a current pad from a stale one: the first CI run's red).
       const lastBall = over1[5]!;
       expect(lastBall.boundary, "premise: the over's last ball is a boundary (its slab queues ahead of the card; its ribbon text is its own)").toBe(lastBall.bat);
-      const lastRibbon = new RegExp(`\\b${lastBall.bat} runs\\b`);
+      // No trailing `\b`: the ribbon is the headline span and the Take back button in one element, and their text runs together
+      // ("Ball recorded — 4 runsTake back" - the second CI run's red). The leading `\b` keeps "14 runs" from standing in for "4 runs".
+      const lastRibbon = new RegExp(`\\b${lastBall.bat} runs`);
       const lastId = await sendBall(lastBall, 6, striker);
       await pad.reload();
       await expect(pad.locator('[data-testid="score-pad"]'), "the cricket pad drew again").toBeVisible({ timeout: LOAD_MS });
