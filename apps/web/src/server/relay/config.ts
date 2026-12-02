@@ -278,19 +278,19 @@ export const RELAY_EXIT_REFUSED = 78;
  *  inside one window; across windows a session's restarts are capped by RUNNER_RESTART_CAP (Owed 67). */
 export const RELAY_EXIT_RESTART = 75;
 /** Compositor ADR 0006 / `_FINDINGS.md` F-002 (C00 owner session, 2026-10-15): the camera→compositor delay measured
- *  IN-CHAIN (the overlay's clock against the camera's, 3083 and 3105 ms). The default `overlayDelayMs` a composed
- *  session serves when its fixture sets no override (R2004 writes `settings ?? this` at create; the override is
- *  nullable, null = this default, 0 a real override). PROVISIONAL: n=2 — C11 owes a ≥10-sample in-chain re-measure
- *  and moves THIS line. */
+ *  IN-CHAIN (the overlay's clock against the camera's, 3083 and 3105 ms). The `overlayDelayMs` every composed MATCH
+ *  session serves: copied at create, the ONLY source since T7b (R27, V569) dropped the organiser's and the club's
+ *  stored overrides. PROVISIONAL: n=2 — C11 owes a ≥10-sample in-chain re-measure and moves THIS line, and nothing else. */
 export const RELAY_OVERLAY_DELAY_DEFAULT_MS = 3_100;
-/** Court stream device check 3 (staging, 2026-11-17; owner "Ok" to the recommendation): the default `overlayDelayMs` of a
+/** Court stream device check 3 (staging, 2026-11-17; owner "Ok" to the recommendation): the `overlayDelayMs` of a
  *  COURT session (`court_link_id` set: a court phone over SRT, composed to YouTube). Two samples at the 3.1 s default put
  *  the score ~4 s and ~4.5 s AFTER the picture it belongs to, so a court session's score is not held back at all. Like
- *  the default above, the fixture's own Score timing still wins, and it is PROVISIONAL: n=2, and C11's ≥10-sample
- *  in-chain re-measure is still owed and may move both lines. */
+ *  the value above it is the only source (T7b), and PROVISIONAL: n=2, and C11's ≥10-sample in-chain re-measure is still
+ *  owed and may move both lines. */
 export const COURT_PHONE_OVERLAY_DELAY_MS = 0;
-/** The delay a session serves when its fixture sets none: a court session's `COURT_PHONE_OVERLAY_DELAY_MS`, every other
- *  session's `RELAY_OVERLAY_DELAY_DEFAULT_MS`. The ONE rule the session create and the panel's Score timing both read. */
+/** The delay a composed session serves: a court session's `COURT_PHONE_OVERLAY_DELAY_MS`, every other session's
+ *  `RELAY_OVERLAY_DELAY_DEFAULT_MS`. The ONE rule the session create reads (usecases/stream-sessions/start.ts) — no panel,
+ *  organiser or club setting reads or overrides it any more (R27). */
 export const overlayDelayDefaultMs = (court: boolean): number => (court ? COURT_PHONE_OVERLAY_DELAY_MS : RELAY_OVERLAY_DELAY_DEFAULT_MS);
 /** R2004 decision 3 (compositor ADR 0005): the composed Machine's output — what the compositor renders and publishes to
  *  the session's programme input. These MUST equal the compositor's `OutputProfile`; the shared contract fixtures

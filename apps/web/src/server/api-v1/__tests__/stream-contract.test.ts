@@ -240,7 +240,6 @@ describe("relay request schemas refuse what they must", () => {
     const ok = { mode: "passthrough", targetId: "3f1c2a9e-8b7d-4c61-9f0a-2d5e6b7c8a91" };
     expect(S.CreateStreamSession.safeParse(ok).success).toBe(true);
     expect(S.CreateStreamSession.safeParse({ ...ok, mode: "composed" }).success, "composed, no theme to name (per-sport overlay T7)").toBe(true);
-    expect(S.CreateStreamSession.safeParse({ ...ok, mode: "composed", overlayDelayMs: 2500 }).success).toBe(true);
     expect(S.CreateStreamSession.safeParse({ ...ok, targetId: "not-a-uuid" }).success).toBe(false);
     expect(S.CreateStreamSession.safeParse({ ...ok, fixtureId: ok.targetId }).success).toBe(false);
     expect(S.CreateStreamSession.safeParse({}).success).toBe(false);

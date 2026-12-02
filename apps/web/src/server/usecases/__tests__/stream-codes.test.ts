@@ -51,7 +51,7 @@ import { startedDivisionWithFixture } from "./_rig";
 const HAS_DB = !!process.env.DATABASE_URL;
 /** R2006: the three score preferences, never chosen — each `null` ("the default"). */
 // PR #989 confirm N1: every answer carries the row's revision; its ORDER is pinned in stream-start-mode.test.ts.
-const NO_PREFS = { streamMode: null, overlayDelayMs: null, revision: expect.any(Number) as number } as const;
+const NO_PREFS = { streamMode: null, revision: expect.any(Number) as number } as const;
 
 // A KEK of this file's own (secret-columns.test.ts precedent): CI supplies no RELAY_KEK. The developer's is put back
 // afterwards, or removed when there was none — never assigned `undefined`, which Node stores as the string. Never printed.
