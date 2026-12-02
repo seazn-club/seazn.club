@@ -519,6 +519,7 @@ export default async function FixturePage({ params }: Props) {
                 liveExpected={seaznPlan.liveExpected}
                 holdUntil={seaznPlan.holdUntil?.toISOString() ?? null}
                 replayParts={seaznPlan.replayParts}
+                cfPlayer
               />
             ) : plan.parts.length > 0 ? (
               <ReplayEmbed parts={plan.parts} />

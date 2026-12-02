@@ -19,6 +19,17 @@ describe("wantsCfPlayer", () => {
   ])("%j -> %s", (search, want) => expect(wantsCfPlayer(search)).toBe(want));
 });
 
+describe("wantsCfPlayer with the page's default", () => {
+  it.each([
+    ["", true, true],
+    ["", false, false],
+    ["?player=hls", true, false],
+    ["?player=cf", false, true],
+    ["?player=nope", true, true],
+    ["?player=nope", false, false],
+  ])("%j, default %s -> %s", (search, preferred, want) => expect(wantsCfPlayer(search, preferred)).toBe(want));
+});
+
 describe("cfIframeSrc", () => {
   it("puts the manifest's own host and token where Cloudflare takes a video id, and drops the manifest tail", () => {
     expect(cfIframeSrc(SRC)).toBe("https://customer-abc123.cloudflarestream.com/TOKEN.part.sig/iframe");
@@ -35,6 +46,12 @@ describe("SeaznCfPlayer", () => {
     expect(html).toContain('title="Live"');
     expect(html).toContain('data-testid="seazn-cf-player"');
     expect(html).not.toContain("<video");
+  });
+  it("a live shows the reconnecting line over the iframe; a recording's none", () => {
+    const live = renderToStaticMarkup(<SeaznCfPlayer src={SRC} title="Live" follow reconnecting="Live stream reconnecting…" />);
+    expect(live).toContain('data-testid="seazn-player-reconnecting"');
+    expect(live).toContain("Live stream reconnecting…");
+    expect(renderToStaticMarkup(<SeaznCfPlayer src={SRC} title="Live" follow />)).not.toContain("seazn-player-reconnecting");
   });
   it("renders nothing for an address it cannot read", () => {
     expect(renderToStaticMarkup(<SeaznCfPlayer src="nope" title="Live" />)).toBe("");
