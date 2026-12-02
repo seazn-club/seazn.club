@@ -39,7 +39,7 @@ Read it in pairs and each first-round match adds up to the same number: the stro
 
 You do not have to seed everyone. In a knockout, the seeded players take their places first, and the rest are placed by a draw. The draw is a shuffle fixed for the stage, so building the same bracket again gives the same result, and signing up early gives no better place. A knockout that takes its players from an earlier stage is not drawn at all: it keeps the order that stage gave it.
 
-The draw belongs to the knockout format. A double elimination, a stepladder and a page playoff do not draw: a player without a seed goes in the order they signed up, after the seeded players.
+The draw belongs to the knockout format and to the double elimination, whose winners bracket is filled the same way: the seeds on their places, the byes to the top seeds, the rest drawn with a number fixed for the stage. A stepladder and a page playoff do not draw: a player without a seed goes in the order they signed up, after the seeded players.
 
 ## In every sport
 
