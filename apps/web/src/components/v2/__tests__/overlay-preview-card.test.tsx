@@ -109,6 +109,23 @@ describe("the six chips", () => {
     expect([...PREVIEW_CHIP_IDS], "the declared table says the same").toEqual(R26.map((c) => c.id));
   });
 
+  it("the card is a named group: aria-labelledby points at the title's own id, and the id follows the idPrefix (two cards on a page keep two ids)", () => {
+    // T7 review M4: the title id was minted and nothing read it. Both ids are compared against each other, not typed.
+    let checked = 0;
+    for (const idPrefix of ["t", "second"]) {
+      const tree = island("cricket", { idPrefix }).tree();
+      const root = byTestId(tree, "overlay-preview-card");
+      const labelledBy = propsOf(root)["aria-labelledby"] as string | undefined;
+      expect(labelledBy, `${idPrefix}: the card names itself`).toEqual(expect.any(String));
+      const title = tree.find((e) => propsOf(e).id === labelledBy);
+      expect(title, `${idPrefix}: an element carries the id the card points at`).toBeDefined();
+      expect(textOf(title!), `${idPrefix}: and it is the title`).toBe(m("stream.overlayPreview.title"));
+      expect(labelledBy, "the id carries the prefix").toContain(idPrefix);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both prefixes ran").toBe(2);
+  });
+
   it("the chip group is ONE tab stop: only the checked chip is tabbable, and it moves with the selection", () => {
     const i = island("cricket");
     const stops = () => i.tree().filter((e) => propsOf(e).role === "radio").map((e) => propsOf(e).tabIndex);

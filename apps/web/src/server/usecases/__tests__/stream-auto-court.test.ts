@@ -423,7 +423,7 @@ describe.skipIf(!HAS_DB)("a court's automatic start and handover", () => {
     it("premise: the court's value is not the match's, so a swapped branch cannot pass", () => {
       expect(COURT_PHONE_OVERLAY_DELAY_MS).not.toBe(RELAY_OVERLAY_DELAY_DEFAULT_MS);
     });
-    it("the court phone's start: 0 ms, not the 3.1 s every other session serves", () => withComposedDeployment(async () => {
+    it("the court phone's start copies the court's value, not the default every other composed session serves", () => withComposedDeployment(async () => {
       await streamOn(A);
       await kickoff(A, 0);
       const sid = await composedCourtGo(A);
