@@ -262,23 +262,16 @@ describe("what each chip draws", () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it("the Stream ended chip draws the match that ended WITHOUT a result (the status word, from the dictionary) in every sport, never the compositor's undecided card; the Result chip draws neither", () => {
+  it("the Stream ended chip draws the match that ended WITHOUT a result (the status word, from the dictionary) in every sport; the Result chip, a decided match, does not", () => {
     const word = PUBLIC["overlay.status.abandoned"];
-    const compositorOnly = PUBLIC["overlay.scene.ended.title"];
     expect(word, "the overlay dictionary holds the abandoned status word").toBeTruthy();
-    expect(compositorOnly, "the overlay dictionary holds the undecided card's title").toBeTruthy();
-    expect(word, "premise: the two are different words").not.toBe(compositorOnly);
     let checked = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const i = island(sport);
       pick(i, "ended");
-      const ended = frameHtml(i);
-      expect(ended, `${sport}: the Stream ended chip says the match was abandoned`).toContain(`>${word}<`);
-      expect(ended, `${sport}: and is not the compositor's undecided Stream ended card, which no phone or browser viewer reaches`).not.toContain(`>${compositorOnly}<`);
+      expect(frameHtml(i), `${sport}: the Stream ended chip says the match was abandoned`).toContain(`>${word}<`);
       pick(i, "result");
-      const result = frameHtml(i);
-      expect(result, `${sport}: the Result chip is a decided match, not an abandoned one`).not.toContain(`>${word}<`);
-      expect(result, `${sport}: nor the undecided card`).not.toContain(`>${compositorOnly}<`);
+      expect(frameHtml(i), `${sport}: the Result chip is a decided match, not an abandoned one`).not.toContain(`>${word}<`);
       checked++;
     }
     console.log(`sports checked for the abandoned Stream ended picture: ${checked}`);

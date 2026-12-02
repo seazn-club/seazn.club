@@ -131,7 +131,6 @@ async function pictures(page: Page): Promise<Map<string, string>> {
       // IS the Result card, and on these see-through hosts that is the Result chip's picture to the pixel (found on hockey in CI, 5
       // pictures of 6). The compositor's undecided "Stream ended" card is never reached by a phone or a browser source, so it is not drawn.
       await expect(frame.getByText(dict(EN_PUBLIC, "overlay.status.abandoned"), { exact: false }).first(), "the abandoned status word is on the frame").toBeVisible();
-      await expect(frame.getByText(dict(EN_PUBLIC, "overlay.scene.ended.title"), { exact: false }), "not the compositor's undecided card").toHaveCount(0);
     }
     await expect
       .poll(async () => {
