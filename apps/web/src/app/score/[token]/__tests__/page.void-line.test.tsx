@@ -14,14 +14,14 @@ import { randomBytes as kekBytes, randomUUID } from "node:crypto";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { sql } from "@/lib/db";
+import { sql, withTenant } from "@/lib/db";
 import { isStoredVoidLine } from "@/lib/bye-line";
 import { KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
 import { resetRowFormOrNull } from "@/lib/reset-row";
 import { builtinModules } from "@seazn/engine/sports";
 import { CreateStage } from "@/server/api-v1/schemas";
 import { getDeviceLinkBootstrap } from "@/server/usecases/device-link-bootstrap";
-import { createDeviceLink, ensureDeviceLink, resolveDeviceLinkToken } from "@/server/usecases/device-links";
+import { createDeviceLink, ensureDeviceLink, ensureDeviceLinks, provideSealedLink, resolveDeviceLinkToken } from "@/server/usecases/device-links";
 import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
@@ -75,7 +75,7 @@ async function voidResetScene() {
     await playBadminton(auth, next.id, true);
   }
   const after = await rowsOf(stage!.id);
-  return { auth, orgId: auth.orgId, resetId: reset.id, gfId: gf.id, earlySecret: early.secret, after };
+  return { auth, orgId: auth.orgId, competitionId: comp.id, resetId: reset.id, gfId: gf.id, earlySecret: early.secret, after };
 }
 
 describe.runIf(HAS_DB)("W6 truth run: a stored void reset is not a match on the pad or at the mint door", () => {
@@ -117,5 +117,27 @@ describe.runIf(HAS_DB)("W6 truth run: a stored void reset is not a match on the 
     await expect(createDeviceLink(s.auth, s.resetId, null)).rejects.toMatchObject(REFUSAL);
     expect(await linksOn(s.resetId), "a refused mint writes nothing").toBe(before);
     await expect(ensureDeviceLink(s.auth, s.gfId), "positive pair: a real line mints").resolves.toMatchObject({ minted: true });
+  }, 300_000);
+
+  // The other mint doors (the guard lives in `linkableStatus`, which every door reads): the print path and the phone/Match Day code door.
+  it("the print door leaves a void line out of the batch (never refuses the batch, never mints for it) and still mints for a real line beside it", async () => {
+    const s = await voidResetScene();
+    const linksOn = async (id: string) => (await sql<{ n: number }[]>`select count(*)::int as n from device_links where fixture_id = ${id}`)[0]!.n;
+    const before = await linksOn(s.resetId);
+    const out = await ensureDeviceLinks(s.auth, s.competitionId, [s.resetId, s.gfId]);
+    expect([...out.keys()], "only the real line is in the map: the void line is left out like a finished one").toEqual([s.gfId]);
+    expect(await linksOn(s.resetId), "nothing was written for the void line").toBe(before);
+    expect(out.get(s.gfId)!.secret, "positive pair: the real line got its link").toBeTruthy();
+  }, 300_000);
+
+  it("the capture-phone / Match Day code door refuses a void line by name and writes nothing; a real line gets its link", async () => {
+    const s = await voidResetScene();
+    const linksOn = async (id: string) => (await sql<{ n: number }[]>`select count(*)::int as n from device_links where fixture_id = ${id}`)[0]!.n;
+    const before = await linksOn(s.resetId);
+    const issuer = s.auth.userId!;
+    await expect(withTenant(s.orgId, (tx) => provideSealedLink(tx, s.resetId, issuer))).rejects.toMatchObject({ status: 422, code: "VOID_LINE_NOT_A_MATCH" });
+    expect(await linksOn(s.resetId), "a refused provide writes nothing").toBe(before);
+    const real = await withTenant(s.orgId, (tx) => provideSealedLink(tx, s.gfId, issuer));
+    expect(real.kind, "positive pair: a real line gets a link").toBe("link");
   }, 300_000);
 });
