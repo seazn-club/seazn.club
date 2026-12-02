@@ -260,6 +260,23 @@ describe.runIf(HAS_DB)("W2b reproduction probes (server)", () => {
     { sport: "boardgame", variant: "classical" },
   ] as const;
   const DE_PER_SHAPE_MS = 6_000;
+  /** Plays every seated line of the stage out, until none is left; `out`'s side loses wherever it holds a seat (a withdrawn entrant holds none). */
+  const playOutDe = async (auth: AuthCtx, stageId: string, sport: string, out: string) => {
+    for (let guard = 0, open = 1; open > 0; guard++) {
+      if (guard > 12) throw new Error(`${sport}: play-out did not converge`);
+      const lines = (await rowsOf(stageId)).filter((r) => r.status === "scheduled" && r.home_entrant_id && r.away_entrant_id);
+      open = lines.length;
+      for (const r of lines) {
+        const homeWins = r.away_entrant_id !== out;
+        await post(auth, r.id, "core.start");
+        if (sport === "boardgame") {
+          await post(auth, r.id, "boardgame.result", { winner: homeWins ? r.home_entrant_id : r.away_entrant_id, method: "checkmate" });
+        } else {
+          for (let g = 0; g < 2; g++) await post(auth, r.id, "badminton.game.summary", homeWins ? { home: 21, away: 10 } : { home: 10, away: 21 });
+        }
+      }
+    }
+  };
   it(
     "DE-RK: a double-elimination forfeit loser drops to the losers' bracket; seating and ranks agree (X-DE-13, ruling 294)",
     async () => {
@@ -285,20 +302,7 @@ describe.runIf(HAS_DB)("W2b reproduction probes (server)", () => {
         }
         expect(seatsExpected.length, `${shape.sport}: premise: the stored loser edge leads into the losers' bracket`).toBeGreaterThan(0);
         // Play every line out. Wherever the forfeit loser IS seated it wins, so a wrong seat shows in the ranks too.
-        for (let guard = 0, open = 1; open > 0; guard++) {
-          if (guard > 12) throw new Error(`${shape.sport}: play-out did not converge`);
-          const lines = (await rowsOf(s.stageId)).filter((r) => r.status === "scheduled" && r.home_entrant_id && r.away_entrant_id);
-          open = lines.length;
-          for (const r of lines) {
-            const homeWins = r.away_entrant_id !== out;
-            await post(s.auth, r.id, "core.start");
-            if (shape.sport === "boardgame") {
-              await post(s.auth, r.id, "boardgame.result", { winner: homeWins ? r.home_entrant_id : r.away_entrant_id, method: "checkmate" });
-            } else {
-              for (let g = 0; g < 2; g++) await post(s.auth, r.id, "badminton.game.summary", homeWins ? { home: 21, away: 10 } : { home: 10, away: 21 });
-            }
-          }
-        }
+        await playOutDe(s.auth, s.stageId, shape.sport, out);
         const after = await rigRowsOf(s.stageId);
         const seatsObserved = after.flatMap((r) =>
           r.ext_key?.startsWith("lb-") ? [r.home_entrant_id === out ? `${r.ext_key}:1` : null, r.away_entrant_id === out ? `${r.ext_key}:2` : null].filter((x): x is string => x !== null) : [],
@@ -315,6 +319,65 @@ describe.runIf(HAS_DB)("W2b reproduction probes (server)", () => {
         expected.push({ sport: shape.sport, seats: seatsExpected.sort(), completed: true, rankOfOut: oracle.places.get(out), order: oracleOrder });
       }
       expect(observed.length, "shapes checked").toBe(DE_SHAPES.length);
+      expectFacts(observed, expected);
+    },
+    Math.max(30_000, DE_SHAPES.length * DE_PER_SHAPE_MS * 5),
+  );
+
+  // X-DE-1 as amended (ruling 294, RB6-F4): the half of the old DE-RK probe that STAYS true. A forfeit by walkover or retirement is one loss and drops
+  // (above); a WITHDRAWN entrant is out of the whole stage - never seated in the losers' bracket - and every later seat walks over. Both shapes again. The
+  // expected values are the STORED rows' own: the losers'-bracket line the withdrawn entrant's loser edge feeds (read off the feed graph), the entrant who
+  // arrives in its other seat (the loser of the other winners' round-1 line, as that line stored it), and the oracle's places over who went out where.
+  it(
+    "DE-RK-WD: a double-elimination WITHDRAWN entrant is out of the whole stage - never seated in the losers' bracket, the seat it left walks over, and seating and ranks agree (X-DE-1, ruling 294)",
+    async () => {
+      const observed: unknown[] = [];
+      const expected: unknown[] = [];
+      for (const shape of DE_SHAPES) {
+        const s = await seedBracket({ sport: shape.sport, variant: declaredVariant(shape.sport, shape.variant), stageKind: "double_elim", entrants: 4 });
+        const before = await rigRowsOf(s.stageId);
+        const wb1 = before.find((r) => r.ext_key?.startsWith("wb-") && r.home_entrant_id && r.away_entrant_id);
+        if (!wb1) throw new Error(`${shape.sport}: no seated winners'-bracket line`);
+        const out = wb1.away_entrant_id!;
+        // The line the withdrawn entrant's loser edge feeds, read off the stored feed graph: a drop WOULD be possible, so "never seated" is a claim about the app.
+        const fed = before.find((r) => r.id === wb1.loser_to_fixture);
+        expect(fed?.ext_key?.startsWith("lb-"), `${shape.sport}: premise: the stored loser edge leads into the losers' bracket`).toBe(true);
+        const otherWb1 = before.find((r) => r.ext_key?.startsWith("wb-r0-") && r.id !== wb1.id && r.loser_to_fixture === wb1.loser_to_fixture);
+        expect(otherWb1, `${shape.sport}: premise: the other winners' round-1 line feeds the same losers'-bracket line`).toBeDefined();
+        await withdrawEntrantCascade(s.auth, out);
+        await playOutDe(s.auth, s.stageId, shape.sport, out);
+        const after = await rigRowsOf(s.stageId);
+        const seatsObserved = after.flatMap((r) =>
+          r.ext_key?.startsWith("lb-") ? [r.home_entrant_id === out ? `${r.ext_key}:1` : null, r.away_entrant_id === out ? `${r.ext_key}:2` : null].filter((x): x is string => x !== null) : [],
+        );
+        const fedAfter = after.find((r) => r.id === fed!.id)!;
+        const otherAfter = after.find((r) => r.id === otherWb1!.id)!;
+        const done = await completeStage(s.auth, s.stageId);
+        const ev = done.events.find((e) => e.type === "stage_completed");
+        const ranks = ev?.type === "stage_completed" ? ev.finalRanks : [];
+        const everyone = [...new Set(after.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((x): x is string => x !== null))];
+        const oracle = rulebookPlaces(after, everyone);
+        expect(new Set(oracle.places.values()).size, `${shape.sport}: premise: four entrants take four distinct places`).toBe(everyone.length);
+        const oracleOrder = [...oracle.places].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+        observed.push({
+          sport: shape.sport,
+          seats: seatsObserved,
+          fedLineWinner: fedAfter.outcome?.winner ?? null,
+          completed: done.completed,
+          rankOfOut: ranks.indexOf(out) + 1,
+          order: ranks,
+        });
+        expected.push({
+          sport: shape.sport,
+          seats: [], // never drops: the withdrawn entrant holds no losers'-bracket seat at any point
+          fedLineWinner: otherAfter.outcome?.loser ?? null, // the seat it left walks over to whoever arrives in the other seat
+          completed: true,
+          rankOfOut: oracle.places.get(out),
+          order: oracleOrder,
+        });
+      }
+      expect(observed.length, "shapes checked").toBe(DE_SHAPES.length);
+      expect((expected as { fedLineWinner: string | null }[]).every((e) => e.fedLineWinner !== null), "every shape has a stored loser to walk over to").toBe(true);
       expectFacts(observed, expected);
     },
     Math.max(30_000, DE_SHAPES.length * DE_PER_SHAPE_MS * 5),
