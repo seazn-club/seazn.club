@@ -36,7 +36,7 @@
 // WHEN to ask again is the schedule's (seazn-video-schedule.ts), the loop's is seazn-video-poll.ts, and how an address reaches the
 // element is seazn-playback.ts; this file is the wiring and the markup. `endpoint` picks the route: the public one (the match page) or
 // the organiser's (Match Day's fixture panel, Task 17).
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { api } from "@/lib/client";
 import { interpolate } from "@/lib/i18n-runtime";
 import type { PublicFixtureVideo } from "@/server/api-v1/schemas";
@@ -180,6 +180,9 @@ function HeldBox({ starting, labels, picker, liveNext }: { starting: boolean; la
     </section>
   );
 }
+
+/** `useSyncExternalStore`'s subscribe for a value that never changes while the page is open (the URL's `?player=`). */
+const noSubscribe = () => () => {};
 
 /** Everything the island draws for one answer. Exported for its test (the wiring of its callbacks). */
 export function SeaznVideoStage({ video, epoch, labels, onFatal, onStale, reserve, held, picker, liveNext = false, reconnecting = false, cfTrial = false }: StageProps & { reserve: boolean; held: boolean; picker: readonly number[]; cfTrial?: boolean }) {
@@ -390,9 +393,6 @@ export function SeaznVideoIsland({
   }, [reporter, fixtureId]);
   const readSoon = useCallback(() => pollRef.current?.readSoon(), []);
   // `?player=cf` (seazn-cf-trial.ts): read after mount, so the server render and hydration are the default player's, never a mismatch.
-  const [cfTrial, setCfTrial] = useState(false);
-  useEffect(() => {
-    if (typeof window !== "undefined") setCfTrial(wantsCfPlayer(window.location.search));
-  }, []);
+  const cfTrial = useSyncExternalStore(noSubscribe, () => wantsCfPlayer(window.location.search), () => false);
   return <SeaznVideoStage video={video} epoch={epoch} labels={labels} onFatal={refresh} onStale={readSoon} reserve={reserve} held={holdUntil !== null} picker={replayParts} liveNext={liveNext} reconnecting={reconnecting} cfTrial={cfTrial} />;
 }
