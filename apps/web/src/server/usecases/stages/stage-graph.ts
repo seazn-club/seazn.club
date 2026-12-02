@@ -255,6 +255,10 @@ export async function assertStageBatchGates(
     if (s.kind !== "double_elim") continue;
     const keys = DRAW_OVERRIDE_KEYS.filter((k) => (s.config as Record<string, unknown> | undefined)?.[k] !== undefined);
     if (keys.length > 0) throw doubleElimRefusal("DE_DRAW_OVERRIDE_NOT_OFFERED", { seq: s.seq, kind: s.kind, keys });
+    // W6 follow-up (RB6-M4, RB6-R2): `thirdPlace` is the knockout's setting and a double elimination plays no third-place match, so the key was stored and
+    // read nowhere. Refused by name the same way, whatever its value (`false` is as unread as `true`); the console never builds it onto one. A stage that
+    // also carries a draw override answers that refusal first: one refusal at a time.
+    if ((s.config as Record<string, unknown> | undefined)?.thirdPlace !== undefined) throw doubleElimRefusal("DE_THIRD_PLACE_NOT_OFFERED", { seq: s.seq, kind: s.kind });
   }
   // W5 stress fix F7: one pool per key letter, A to Z (`POOL_COUNT_MAX`). A stage of more pools is refused by NAME, the whole
   // batch, before any plan gate - at both writers, as above - and Start refuses one stored before this gate the same way

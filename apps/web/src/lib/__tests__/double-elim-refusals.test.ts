@@ -42,6 +42,8 @@ const CODES = [
   "STAGE_NOT_DOUBLE_ELIM",
   // W6 draw follow-up, review m1 (RB4-D6, RB6-D2): a double elimination takes neither `config.slotOrder` nor `config.byes`, the knockout's API-only draw override.
   "DE_DRAW_OVERRIDE_NOT_OFFERED",
+  // W6 follow-up (RB6-M4, RB6-R2): a double elimination plays no third-place match, so `config.thirdPlace` - the knockout's setting - is refused on one, any value.
+  "DE_THIRD_PLACE_NOT_OFFERED",
 ];
 
 describe("W6 the double elimination refusal table", () => {
@@ -93,6 +95,15 @@ describe("W6 the double elimination refusal table", () => {
       key: "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED",
     });
     expect(isDoubleElimRefusalCode("DE_DRAW_OVERRIDE_NOT_OFFERED")).toBe(true);
+  });
+
+  it("W6 DE_THIRD_PLACE_NOT_OFFERED is 422 (a re-send changes nothing) and says why a double elimination has no third-place setting, with no placeholder", () => {
+    expect(DOUBLE_ELIM_REFUSALS.DE_THIRD_PLACE_NOT_OFFERED).toEqual({
+      status: 422,
+      en: "A double elimination has no third-place match: the bracket itself decides 3rd place, so a third-place setting isn't offered.",
+      key: "doubleElim.refusal.DE_THIRD_PLACE_NOT_OFFERED",
+    });
+    expect(isDoubleElimRefusalCode("DE_THIRD_PLACE_NOT_OFFERED")).toBe(true);
   });
 
   it("W6 every code has its key in all four dictionaries, translated, and en says what the server says", () => {

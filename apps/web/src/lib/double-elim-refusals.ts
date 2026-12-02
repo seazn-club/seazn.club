@@ -34,7 +34,11 @@ export type DoubleElimRefusalCode =
   // W6 draw follow-up, review m1 (RB4-D6, RB6-D2): `config.slotOrder` and `config.byes` are the knockout's API-only draw override. A double elimination
   // never reads either (its winners' bracket is drawn by the seeds on the fold and the stage's own draw seed), so a stage write that carries one is
   // refused by name at create and replace, rather than silently laying the field out in sign-up order. Details: `seq`, `kind`, `keys` (the keys it named).
-  | "DE_DRAW_OVERRIDE_NOT_OFFERED";
+  | "DE_DRAW_OVERRIDE_NOT_OFFERED"
+  // W6 follow-up (RB6-M4, RB6-R2): `config.thirdPlace` is the knockout's third-place setting. A double elimination plays no third-place match (3rd is always
+  // the losers-bracket final's loser, unique), so a stage write that carries the key - any value - is refused by name at create and replace, rather than
+  // stored and ignored. Details: `seq`, `kind`.
+  | "DE_THIRD_PLACE_NOT_OFFERED";
 
 export interface DoubleElimRefusalRow {
   status: 422;
@@ -83,6 +87,11 @@ export const DOUBLE_ELIM_REFUSALS: Record<DoubleElimRefusalCode, DoubleElimRefus
     status: 422,
     en: "A double elimination's draw can't be set by hand: custom byes and slot order are not offered. Seeded players take their places first and the rest are drawn.",
     key: "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED",
+  },
+  DE_THIRD_PLACE_NOT_OFFERED: {
+    status: 422,
+    en: "A double elimination has no third-place match: the bracket itself decides 3rd place, so a third-place setting isn't offered.",
+    key: "doubleElim.refusal.DE_THIRD_PLACE_NOT_OFFERED",
   },
 };
 

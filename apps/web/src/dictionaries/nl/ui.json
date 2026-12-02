@@ -2988,6 +2988,7 @@
   "doubleElim.refusal.RESET_SETTING_LOCKED": "De eerste grote finale heeft al een uitslag, dus de instelling voor de beslisser van de grote finale kan niet meer veranderen.",
   "doubleElim.refusal.STAGE_NOT_DOUBLE_ELIM": "Alleen een dubbele eliminatie heeft een beslisser van de grote finale die je aan of uit kunt zetten.",
   "doubleElim.refusal.DE_DRAW_OVERRIDE_NOT_OFFERED": "De loting van een dubbele eliminatie kan niet met de hand worden vastgelegd: eigen byes en een eigen volgorde van plaatsen worden niet aangeboden. Geplaatste spelers krijgen eerst hun plek en de rest wordt geloot.",
+  "doubleElim.refusal.DE_THIRD_PLACE_NOT_OFFERED": "Een dubbele eliminatie heeft geen wedstrijd om de derde plaats: het schema bepaalt zelf de derde plaats, dus een instelling voor de derde plaats wordt niet aangeboden.",
   "grandFinal.label": "Grote finale",
   "grandFinal.reset": "Beslisser indien nodig",
   "grandFinal.single": "Eén wedstrijd",
