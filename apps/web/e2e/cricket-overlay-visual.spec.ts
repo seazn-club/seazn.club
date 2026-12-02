@@ -24,6 +24,7 @@ import { test, expect, type BrowserContext, type Locator, type Page, type TestIn
 import { seedRosteredFixture, withDb, apiJson } from "./helpers";
 import { OVERLAY_BRIDGE_BUILD } from "./realtime-propagation-kit";
 import { signInAs } from "./overlay-kit";
+import { consentedAnonymousState, expectNoCookieBanner } from "./scorepad-a11y-kit";
 import { FAKE_CONNECT_MS, POOL_SLOT_WAIT_MS, cycleMs, holdsStreamSlot, releaseStreamSlot, takeWholePool } from "./helpers/stream-slot-pool";
 import {
   composedSession,
@@ -120,6 +121,8 @@ const root = (p: Page): Locator => p.getByTestId("ovl-root");
 /** Photograph `state` on every page once `on` says it is on air on EVERY one; read `on` again after the shots. */
 async function shootAll(testInfo: TestInfo, pages: Page[], state: string, on: (p: Page) => Promise<void>, still: (p: Page) => Promise<boolean>): Promise<void> {
   await Promise.all(pages.map((p) => on(p)));
+  // An overlay page owes no cookie prompt (it is a broadcast surface); a banner over a frame fails by name, not as a picture.
+  await Promise.all(pages.map((p, i) => expectNoCookieBanner(p, `${state} @ ${sizeName(i)}`)));
   const pngs = await Promise.all(pages.map((p) => p.screenshot({ animations: "disabled" })));
   for (const [i, png] of pngs.entries()) await keep(testInfo, state, sizeName(i), png);
   for (const [i, p] of pages.entries()) expect(await still(p), `${state} @ ${sizeName(i)}: the state was still on air after the shot (a state that left under the shutter is not captured)`).toBe(true);
@@ -328,6 +331,7 @@ test.describe("V2 host=compositor (the dormant path): solid scenes", () => {
             const scene = cef.page.getByTestId("ovl-scene");
             await expect(scene, `${at}: the compositor draws the ${want} scene`).toHaveAttribute("data-scene", want, { timeout: SCENE_WAIT_MS });
             await expect(scene, `${at}: the compositor's scene is SOLID (R20)`).toHaveAttribute("data-backdrop", "solid");
+            await expectNoCookieBanner(cef.page, at);
             await keep(testInfo, ph.state, sizeName(i), await cef.page.screenshot({ animations: "disabled" }));
             await expect(scene, `${at}: still on air after the shot`).toHaveAttribute("data-scene", want);
           }
@@ -345,7 +349,10 @@ test("V3 the Overlay preview card (T7) on the match panel's OBS tab and on the c
   test.setTimeout(SEED_MS + 240_000);
   const owner = await browser.newContext({ storageState: EMPTY_JAR });
   const ownerPage = await owner.newPage();
-  const staff = await browser.newContext({ storageState: EMPTY_JAR });
+  // The staff page is photographed on the app's own surfaces, so its jar owes the cookie prompt: ANSWERED before the first byte
+  // (the consent keys in localStorage, as `auth.setup.ts` bakes them into the authed state), never clicked mid-test. An empty jar
+  // left the banner over the bottom-left of the club card's frame (run 46870926445, club-card @ 768).
+  const staff = await browser.newContext({ storageState: await consentedAnonymousState() });
   try {
     const seed = await seedSeamRig(ownerPage, ["title"], "card");
     const { rig } = seed;
@@ -380,6 +387,7 @@ test("V3 the Overlay preview card (T7) on the match panel's OBS tab and on the c
       await page.setViewportSize({ width: w, height: 900 });
       await panelCard.scrollIntoViewIfNeeded();
       await settled(panelCard, `OBS tab @ ${w}`);
+      await expectNoCookieBanner(page, `OBS tab @ ${w}`);
       await keep(testInfo, "obs-tab-card", String(w), await panelCard.screenshot({ animations: "disabled" }));
     }
 
@@ -393,6 +401,7 @@ test("V3 the Overlay preview card (T7) on the match panel's OBS tab and on the c
       await expect(clubCard, "one card in the section").toHaveCount(1);
       await clubCard.scrollIntoViewIfNeeded();
       await settled(clubCard, `Streaming page @ ${w}`);
+      await expectNoCookieBanner(page, `Streaming page @ ${w}`);
       await keep(testInfo, "club-card", String(w), await clubCard.screenshot({ animations: "disabled" }));
     }
     const mine = ledger.filter((s) => s.path.startsWith(testInfo.outputDir));
