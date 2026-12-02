@@ -36,6 +36,7 @@ const KNOWN = [
   "w5RoundRobinB",
   "w6DoubleElimA",
   "w6DoubleElimB",
+  "finalPlaces",
   "publicQualificationStandings",
   "youtubeConnect",
   "deviceLinkFootball",

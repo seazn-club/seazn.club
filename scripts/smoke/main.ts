@@ -42,6 +42,7 @@ import { w5RoundRobinBSuite } from "./suites/w5RoundRobinB.ts";
 import { w4KnockoutASuite } from "./suites/w4KnockoutA.ts";
 import { w6DoubleElimASuite } from "./suites/w6DoubleElimA.ts";
 import { w6DoubleElimBSuite } from "./suites/w6DoubleElimB.ts";
+import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { w3SwissBSuite } from "./suites/w3SwissB.ts";
 import { w4aTimeModelSuite } from "./suites/w4aTimeModel.ts";
@@ -1351,6 +1352,10 @@ export async function main() {
   // and not needed, T6 the live page's title, T8 joint winners, T9 the reset setting, T11 the public bracket's reset); the suite's own header lists each.
   // After w6DoubleElimA. Own fresh Pro owner; keyless; every read and write a v1 route.
   await suite("w6DoubleElimB", () => w6DoubleElimBSuite());
+  // Final places (Option A, owner 2026-12-02): the card above a finished or half-played bracket - the public page's chips and names, the console's staff
+  // line, a vacant title; the suite's own header lists each check. After w6DoubleElimB. Own fresh Pro owner; keyless; every read and write a v1 route
+  // or a page fetch.
+  await suite("finalPlaces", () => finalPlacesSuite());
 }
 
 async function smokePlanMatrix(): Promise<void> {
