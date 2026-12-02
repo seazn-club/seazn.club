@@ -3040,7 +3040,7 @@
   "knockout.waiting.failed": "Une erreur est survenue. Réessayez.",
   "knockout.waiting.placed": "{name} a été ajouté au tableau.",
   "knockout.drawSeed": "Tirage au sort · n° {seed}",
-  "knockout.drawSeedHint": "Les mêmes participants et ce numéro donnent toujours ce tableau. Reconstruire les matchs le conserve.",
+  "knockout.drawSeedHint": "Les mêmes participants et ce numéro donnent toujours ce tableau. Reconstruire les matchs conserve le numéro : si des participants sont arrivés ou partis, le nouveau groupe est tiré au sort de nouveau avec lui.",
   "knockout.crossPoolDrawSeed": "Tirage entre groupes · n° {seed}",
   "knockout.crossPoolDrawSeedHint": "Aucun match du premier tour n'oppose deux participants du même groupe. Les participants à égalité entre groupes sont départagés par ce numéro. Les mêmes participants et ce numéro donnent toujours ce tirage. Reconstruire les matchs le conserve.",
   "knockout.waiting.withdrawBody": "{name} n'est pas encore dans le tableau : aucun match n'est touché. Le joueur reste dans la liste des participants, comme retiré.",

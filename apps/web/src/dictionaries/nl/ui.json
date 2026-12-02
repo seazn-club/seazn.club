@@ -3040,7 +3040,7 @@
   "knockout.waiting.failed": "Er ging iets mis. Probeer het opnieuw.",
   "knockout.waiting.placed": "{name} is aan het schema toegevoegd.",
   "knockout.drawSeed": "Willekeurige loting · #{seed}",
-  "knockout.drawSeedHint": "Dezelfde deelnemers en dit nummer geven altijd dit schema. Wedstrijden herbouwen behoudt het.",
+  "knockout.drawSeedHint": "Dezelfde deelnemers en dit nummer geven altijd dit schema. Wedstrijden herbouwen behoudt het nummer: als deelnemers erbij of weg zijn gekomen, wordt het nieuwe veld opnieuw geloot met dit nummer.",
   "knockout.crossPoolDrawSeed": "Loting tussen groepen · #{seed}",
   "knockout.crossPoolDrawSeedHint": "Geen wedstrijd in de eerste ronde gaat tussen deelnemers uit dezelfde groep. Deelnemers die tussen groepen gelijk staan, worden door dit nummer gerangschikt. Dezelfde deelnemers en dit nummer geven altijd deze loting. Wedstrijden herbouwen behoudt het.",
   "knockout.waiting.withdrawBody": "{name} zit nog niet in het schema, dus er verandert niets aan wedstrijden. De speler blijft als teruggetrokken op de deelnemerslijst staan.",

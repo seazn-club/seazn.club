@@ -13,7 +13,7 @@ Entrants are who competes: the players, pairs or teams in a division. Open the d
 
 The **Add entrant** form shows the entrant kind at the top, for example **Individual**. Type the **Name**, give a **Seed** if you want one, and press **Add entrant**. The entrant joins the table below with the status **Registered**. Add the next one the same way.
 
-The **Seed** is a number, and it is optional. Each row also has a seed box you can fill in later. In a knockout or a double elimination, seeded players take their places first, and the rest are drawn. The stage card shows the draw's number as **Random draw**, and building the bracket again for the same entrants gives the same draw. Signing up early gives no better place.
+The **Seed** is a number, and it is optional. Each row also has a seed box you can fill in later. In a knockout or a double elimination, seeded players take their places first, and the rest are drawn. The stage card shows the draw's number as **Random draw**, and the same players with the same number always give the same draw. If players join or leave, building the bracket again draws the new field with the same number. Signing up early gives no better place.
 
 There is no field for several names at once: add one name per press. The form does not stop you adding the same name twice. Two rows called **Dev Patel** both register, so check the list before you move on.
 
