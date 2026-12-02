@@ -27,6 +27,10 @@ describe("help: the Final places section says what the card and its notes say", 
     expect(section).toMatch(/does not feed a later stage/);
     expect(section).toMatch(/qualifying knockout[^.]*has no card/);
     expect(section).toMatch(/\*\*Plate\*\* stage[^.]*card titled \*\*Plate places\*\*/);
+    // Both ways the product builds a Plate (the Knockout + Plate template's `firstLosses`, and a named round's `roundLosers`) are named, and neither is
+    // narrowed to the first round alone.
+    expect(section).toMatch(/lost their first match/);
+    expect(section).toMatch(/losers of a round you name/);
     expect(section).toMatch(/main draw of a Knockout \+ Plate keeps its \*\*Final places\*\* card/);
   });
 
