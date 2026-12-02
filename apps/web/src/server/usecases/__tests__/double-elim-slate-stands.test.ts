@@ -13,8 +13,8 @@
 // A DE source that is mid-correction is also refused to the proposal readers (Recompute and Confirm: SEEDING_SOURCE_INCOMPLETE), as a knockout's is
 // (X-QM-4), and a departed finalist proves nobody else for a DE slate: its cut has no lucky loser (`LUCKY_LOSER_SOURCE_KINDS` is the knockout alone).
 //
-// The champion-only take (rankRange 1..1) is a shape `createStages` cannot make yet (stage-seeding.ts refuses a cut of fewer than two qualifiers), so the
-// third test hand-builds that dependent: it guards the reading for the day the shape can be saved, not a path an organiser reaches today.
+// The champion-only take (rankRange 1..1) is a shape `createStages` cannot make yet (the engine's progression validator, `competition/progression`, refuses a cut
+// of fewer than two qualifiers, and `stages/setup-fixtures.ts:109` repeats the refusal when the setup fixtures are generated), so the third test hand-builds that dependent: it guards the reading for the day the shape can be saved, not a path an organiser reaches today.
 //
 // One sport (badminton singles): the slate reads seats and proposals, which no sport field reaches.
 import { afterAll, describe, expect, it } from "vitest";
@@ -343,5 +343,62 @@ dbDescribe("W6 A1 item 1: slateStands on a double elimination whose reset is ON"
     }
     expect(checked, "anti-vacuity: both finalists were departed in turn, both slates asked").toBe(4);
     expect([await standsOf(a), await standsOf(b)], "restored: the same answers as before the departure").toEqual([false, false]);
+  }, 300_000);
+
+  // `provenCut` reads the source's kind from the source the dependent names for THIS stage (`resolveProgressionSource` -> `parseStageKind`), and judges nothing when it
+  // names none (Task 16 A2, folded from the A1 re-review): a dependent drawing from a double elimination AND a knockout is judged per source, each by its own kind.
+
+  /** A knockout stage after the double elimination (seq 3), a SECOND source for a dependent hand-built at seq 4. Nothing is generated: only its row and kind are read. */
+  async function addKnockoutSource(r: Rig): Promise<string> {
+    const [ko] = await createStages(r.auth, r.divisionId, CreateStage.parse({ seq: 3, kind: "knockout", name: "Knockout", config: {}, progression: null }));
+    expect(ko?.kind, "rig: the second source is a knockout").toBe("knockout");
+    return ko!.id;
+  }
+  const twoSources = (r: Rig, order: readonly string[]): BracketDependent => ({
+    id: r.destId,
+    division_id: r.divisionId,
+    seq: 4,
+    kind: "league",
+    progression: {
+      placement: "rank_order",
+      sources: order.map((stageId) => ({ stage: { stageId }, take: [{ kind: "rankRange" as const, from: 1, to: 1 }] })),
+    },
+  });
+
+  it("a dependent drawing from a double elimination AND a knockout judges the double elimination by ITS kind, whichever source is listed first: the reset owed proves nobody", async () => {
+    const r = await rig();
+    const koId = await addKnockoutSource(r);
+    const { wbChampion: a, lbChampion: b } = await playToTheGrandFinal(r);
+    await recordWinner(r, GF, b); // the losers' champion wins GF1: the reset is OWED, so the title is proven for nobody (a knockout's final would prove `b`)
+    expect((await line(r, RESET)).home_entrant_id, "premise: the reset is seated, so owed").not.toBeNull();
+    const standsOf = (dependent: BracketDependent, who: string) =>
+      withTenant(r.auth.orgId, (tx) => slateStands(tx, dependent, { qualifiers: [{ rank: 1, entrantId: who, source: { stageId: r.deId } }] }, r.deId, false));
+    let checked = 0;
+    for (const order of [[r.deId, koId], [koId, r.deId]]) {
+      const dependent = twoSources(r, order);
+      expect(await standsOf(dependent, b), `${order[0] === r.deId ? "DE first" : "knockout first"}: the losers' champion is not proven while the reset is owed`).toBe(false);
+      expect(await standsOf(dependent, a), `${order[0] === r.deId ? "DE first" : "knockout first"}: nor is the winners' champion`).toBe(false);
+      checked += 2;
+    }
+    // the positive pair: the reset played, the winners' champion takes it - the double elimination's own reading proves her, with the knockout listed on either side
+    await recordWinner(r, RESET, a);
+    for (const order of [[r.deId, koId], [koId, r.deId]]) {
+      const dependent = twoSources(r, order);
+      expect(await standsOf(dependent, a), `reset played ${order[0] === r.deId ? "(DE first)" : "(knockout first)"}: the champion stands`).toBe(true);
+      expect(await standsOf(dependent, b), `reset played ${order[0] === r.deId ? "(DE first)" : "(knockout first)"}: the runner-up is not the champion`).toBe(false);
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: two orders x two slates x two states").toBe(8);
+  }, 300_000);
+
+  it("a dependent that names no source for the stage judges nothing and the slate stands (the empty case: nothing to read the kind from)", async () => {
+    const r = await rig();
+    const koId = await addKnockoutSource(r);
+    const { lbChampion: b } = await playToTheGrandFinal(r);
+    await recordWinner(r, GF, b); // the reset is owed: a dependent that DID draw from the double elimination would say the slate does not stand
+    const slate = { qualifiers: [{ rank: 1, entrantId: b, source: { stageId: r.deId } }] };
+    const standsFor = (dependent: BracketDependent) => withTenant(r.auth.orgId, (tx) => slateStands(tx, dependent, slate, r.deId, false));
+    expect(await standsFor(twoSources(r, [r.deId])), "premise: drawing from the double elimination, the slate does not stand").toBe(false);
+    expect(await standsFor(twoSources(r, [koId])), "naming only the knockout, there is no double-elimination source to judge: the slate stands").toBe(true);
   }, 300_000);
 });
