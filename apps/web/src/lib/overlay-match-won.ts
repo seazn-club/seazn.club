@@ -13,8 +13,12 @@
 //   - an abandonment settled into a win: the abandon sets no outcome, so `decidedSeq` is the SETTLE's seq;
 //   - a draw settled into a win: `decidedSeq` is the FT whistle's seq (the draw was already an outcome). A page that mounted
 //     after the whistle and before the settle holds the whistle at or below its tip, so nothing airs for it — recorded as a
-//     known limit. So does a settle redone after an undo (the id is the whistle's, already seen). The wire carries no seq of
-//     the event that made the CURRENT win; a field for it would close both (recommended follow-up, not built here).
+//     known limit: the wire carries no seq of the event that made the CURRENT win, and a field for it would close it
+//     (recommended follow-up, not built here).
+//   - THE WINNER IS PART OF THE ID (review I-4): `slot` is `matchWon:<winner>`, so the queue's id is `<seq>:matchWon:<winner>`.
+//     A settle undone and redone to the OTHER side reuses the whistle's seq but is a different win, so it airs a second MATCH
+//     WON; the SAME winner again is the id the queue has already aired (the undo retracted the card, not the id), so it stays
+//     quiet. A win that names no winner keeps the bare `<seq>:matchWon`.
 //
 // WHAT IT IS NOT: a sport decision. `core.forfeit` (a walkover, a retirement, a disqualification, the withdrawal cascade)
 // decides no match by play, and the engine writes it as an `award`, so the kind already refuses it; the type is refused as
@@ -22,8 +26,8 @@
 // are the organiser's decision, not a forfeit — a settled win airs. A side that has DEPARTED (withdrawn or disqualified,
 // `OverlaySideInput.departed`) airs nothing either.
 //
-// LEDGER-KEYED (guard v3 rule 1, R40): seq = id = the deciding seq (already a correction ROOT's, R56 — G2's `decidedSeq`),
-// which a void never returns and a redo never reuses, so no `retractBy`; read off the window source (`decidedSeq` comes from
+// LEDGER-KEYED (guard v3 rule 1, R40): seq = the deciding seq (already a correction ROOT's, R56 — G2's `decidedSeq`) and the
+// id is that seq plus the winner's slot, which a void never returns and a redo never reuses for the same winner, so no `retractBy`; read off the window source (`decidedSeq` comes from
 // `replayDerived`), so no `source`. Never a mount boolean: mounted on a decided fixture, the deciding rally voided, decided
 // again — a NEW seq, past the tip, so it airs once.
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -56,6 +60,7 @@ export function matchWonMoment(a: { live: DecisionFacts; baselineSeq: number; de
   const seq = sportDecisionSeq(a.live, a.departed);
   if (seq === null || seq <= a.baselineSeq) return null;
   if (a.live.outcome?.kind !== "win") return null;
+  const winner = a.live.outcome.winner;
   return {
     seq,
     kind: "matchWon",
@@ -63,5 +68,6 @@ export function matchWonMoment(a: { live: DecisionFacts; baselineSeq: number; de
     tone: "led",
     headline: a.msg("overlay.moment.matchWon"),
     holdMs: MATCH_WON_HOLD_MS,
+    ...(typeof winner === "string" && winner !== "" ? { slot: `matchWon:${winner}` } : {}),
   };
 }

@@ -52,7 +52,7 @@ describe("the empty cases first", () => {
 
   it("the baseline is EXCLUSIVE: decided after the mount → ONE; mounted at the deciding seq, or past it → none", () => {
     const m = won(facts(), 11);
-    expect(m).toEqual({ seq: 12, kind: "matchWon", graphic: "matchWon", tone: "led", headline: "overlay.moment.matchWon", holdMs: MATCH_WON_HOLD_MS });
+    expect(m).toEqual({ seq: 12, kind: "matchWon", graphic: "matchWon", tone: "led", headline: "overlay.moment.matchWon", holdMs: MATCH_WON_HOLD_MS, slot: "matchWon:H" });
     expect(MATCH_WON_HOLD_MS).toBe(8_000);
     expect(won(facts(), 12), "mounted AT the deciding seq").toBeNull();
     expect(won(facts(), 13), "mounted past it").toBeNull();
@@ -65,7 +65,19 @@ describe("the empty cases first", () => {
     expect(m).not.toHaveProperty("source");
     expect(m).not.toHaveProperty("line");
     expect(m.seq).toBe(12);
-    expect(momentIdOf(m)).toBe("12:matchWon");
+    expect(momentIdOf(m)).toBe("12:matchWon:H");
+  });
+
+  it("the winner is part of the id (review I-4): the same deciding seq with the OTHER winner is a different id; a win that names no winner keeps the bare id", () => {
+    const home = won(facts({ outcome: { kind: "win", winner: "H", loser: "A" } }), 0)!;
+    const away = won(facts({ outcome: { kind: "win", winner: "A", loser: "H" } }), 0)!;
+    expect(home.seq, "premise: the same deciding seq").toBe(away.seq);
+    expect(momentIdOf(home)).toBe("12:matchWon:H");
+    expect(momentIdOf(away)).toBe("12:matchWon:A");
+    expect(momentIdOf(home)).not.toBe(momentIdOf(away));
+    // Empty cases of the winner: absent or empty names nobody, so the id stays the bare `<seq>:matchWon` (no `:undefined`).
+    expect(momentIdOf(won(facts({ outcome: { kind: "win" } }), 0)!), "no winner field").toBe("12:matchWon");
+    expect(momentIdOf(won(facts({ outcome: { kind: "win", winner: "" } }), 0)!), "an empty winner").toBe("12:matchWon");
   });
 
   it("the same wire sent again → the same id (never re-queued)", () => {
@@ -139,7 +151,9 @@ describe("REAL chain — every group 1 and 2 sport: the walked decision through 
         if (isWin) {
           expect(m, `${sportKey} seed ${seed}`).not.toBeNull();
           expect(m!.seq).toBe(seq);
-          expect(m).toEqual({ seq, kind: "matchWon", graphic: "matchWon", tone: "led", headline: "overlay.moment.matchWon", holdMs: MATCH_WON_HOLD_MS });
+          const winner = (rig.fold().outcome as { winner?: string }).winner;
+          expect(typeof winner, `${sportKey} seed ${seed}: premise: the engine's win names its winner`).toBe("string");
+          expect(m).toEqual({ seq, kind: "matchWon", graphic: "matchWon", tone: "led", headline: "overlay.moment.matchWon", holdMs: MATCH_WON_HOLD_MS, slot: `matchWon:${winner}` });
           tally.win++;
         } else {
           expect(m, `${sportKey} seed ${seed}: ${outcomeKindOf(rig)} is no MATCH WON`).toBeNull();
@@ -163,7 +177,8 @@ describe("REAL chain — every group 1 and 2 sport: the walked decision through 
         if (o.method !== "shootout") continue;
         const seq = rig.events.at(-1)!.seq;
         const m = won(wireOf(rig), seq - 1);
-        expect(m, `${sportKey} seed ${seed}`).toEqual({ seq, kind: "matchWon", graphic: "matchWon", tone: "led", headline: "overlay.moment.matchWon", holdMs: MATCH_WON_HOLD_MS });
+        const winner = (rig.fold().outcome as { winner?: string }).winner;
+        expect(m, `${sportKey} seed ${seed}`).toEqual({ seq, kind: "matchWon", graphic: "matchWon", tone: "led", headline: "overlay.moment.matchWon", holdMs: MATCH_WON_HOLD_MS, slot: `matchWon:${winner}` });
         shootouts++;
       }
     }
@@ -298,25 +313,40 @@ describe("REAL chain — a settled draw keys on the OUTCOME KIND, not only decid
     const m = won(settled, start.seq);
     expect(m, "mounted before the whistle: one").not.toBeNull();
     expect(m!.seq).toBe(ft.seq);
-    expect(momentIdOf(m!)).toBe(`${ft.seq}:matchWon`);
+    expect(momentIdOf(m!)).toBe(`${ft.seq}:matchWon:${HOME}`);
   });
 
-  it("KNOWN LIMIT, pinned: a page mounted AFTER the whistle and BEFORE the settle stages nothing for the settle; and a redone settle is the SAME id", () => {
-    const { rig, ft, start } = level();
+  it("KNOWN LIMIT, pinned: a page mounted AFTER the whistle and BEFORE the settle stages nothing for the settle (no wire field names the settle)", () => {
+    const { rig, ft } = level();
     // Mounted between the whistle and the settle: the mount tip is the whistle's seq.
     const mountTip = wireOf(rig).lastSeq!;
     expect(mountTip).toBe(ft.seq);
-    const s = settle(rig);
-    expect(won(wireOf(rig), mountTip), "mounted on the draw: the settled win's id is the whistle's, at the tip").toBeNull();
-    // Undo of the settle: the draw again, nothing airs; the settle redone: the same id as before (the queue never forgets it).
+    settle(rig);
+    expect(won(wireOf(rig), mountTip), "mounted on the draw: the settled win's seq is the whistle's, at the tip").toBeNull();
+  });
+
+  it("a settle undone and redone to the OTHER winner airs a SECOND MATCH WON (review I-4); the SAME winner again is the id already aired", () => {
+    const { rig, ft, start } = level();
+    const s1 = settle(rig, HOME);
     const first = won(wireOf(rig), start.seq)!;
-    rig.voidOf(s);
+    expect(momentIdOf(first)).toBe(`${ft.seq}:matchWon:${HOME}`);
+    // Undo: the draw again, nothing airs (the card is retracted by the wire, not by an id).
+    rig.voidOf(s1);
     const undone = wireOf(rig);
     expect(undone.outcome, "premise: undone, the draw stands").toMatchObject({ kind: "draw" });
     expect(won(undone, start.seq), "the undo of the settle retracts it").toBeNull();
+    // Redone to the OTHER side: same whistle seq, a different winner, a different id.
+    const s2 = settle(rig, AWAY);
+    const other = won(wireOf(rig), start.seq)!;
+    expect(wireOf(rig).outcome, "premise: the engine reads the other side's win").toMatchObject({ kind: "win", winner: AWAY });
+    expect(other.seq, "the same deciding seq (the whistle's)").toBe(first.seq);
+    expect(momentIdOf(other), "a second, distinct id").toBe(`${ft.seq}:matchWon:${AWAY}`);
+    expect(momentIdOf(other)).not.toBe(momentIdOf(first));
+    // Undone and redone to the SAME winner (AWAY again): the id the queue has already aired, so nothing new.
+    rig.voidOf(s2);
     settle(rig, AWAY);
-    const redone = won(wireOf(rig), start.seq)!;
-    expect(redone.seq, "the redone settle keeps the whistle's id (no wire field names the settle)").toBe(first.seq);
+    const same = won(wireOf(rig), start.seq)!;
+    expect(momentIdOf(same), "same winner again: the very id already aired").toBe(momentIdOf(other));
   });
 
   it("abandon, then settle: the abandon decides nothing and airs nothing; the settle is the deciding event and airs ONCE; its undo retracts", () => {

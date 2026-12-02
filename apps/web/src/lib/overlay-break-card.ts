@@ -44,9 +44,6 @@ export const BREAK_CARD_KEYS: Readonly<Record<string, string>> = {
   timeout: "overlay.break.timeout",
 };
 
-/** Every dictionary key a break card can paint — the coverage gate's input. */
-export const BREAK_CARD_DICT_KEYS: readonly string[] = Object.values(BREAK_CARD_KEYS);
-
 /**
  * The break cards a window raises: one per carded break, on each window event whose ROOT seq is past `baselineSeq`, oldest
  * first. `baselineSeq` is EXCLUSIVE and is the stage's mount tip (`StageBaselines.moment`): a page opened at half-time

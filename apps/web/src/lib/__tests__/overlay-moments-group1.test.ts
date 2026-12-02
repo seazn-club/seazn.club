@@ -14,6 +14,10 @@ import { momentIdOf } from "@/components/overlay/moment-queue";
 import { buildOverlayRecent } from "@/server/overlay/recent";
 import { AWAY, HOME, moduleOf, newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { namedPersonOf, wireOf } from "@/server/overlay/__tests__/_wire";
+import enDict from "@/dictionaries/en/public.json";
+import esDict from "@/dictionaries/es/public.json";
+import frDict from "@/dictionaries/fr/public.json";
+import nlDict from "@/dictionaries/nl/public.json";
 
 /** Every key the rules ask for is recorded, so a key a rule emits that `MOMENT_KEYS` lacks is a red test (the dict gate's input). */
 const emitted = new Set<string>();
@@ -329,5 +333,23 @@ describe("the dictionary: every key a new rule emits is in MOMENT_KEYS, and MOME
     ];
     for (const k of NEW) expect(MOMENT_KEYS, `${k} is new and undeclared`).toContain(k);
     expect(NEW.length).toBe(7 + AttemptOutcome.options.length);
+  });
+});
+
+describe("the words, per locale (review m5): a hockey stroke is not a football penalty, and the shoot-out break says it is NEXT", () => {
+  const LOCALES: [string, Record<string, string>][] = [["en", enDict], ["es", esDict], ["fr", frDict], ["nl", nlDict]];
+  it("overlay.moment.setPiece.stroke differs from overlay.moment.penalty in every locale (es once read PENALTI for both); overlay.break.shootout_break is more than the bare shoot-out term", () => {
+    let checked = 0;
+    for (const [locale, dict] of LOCALES) {
+      const stroke = dict["overlay.moment.setPiece.stroke"];
+      const penalty = dict["overlay.moment.penalty"];
+      const bare = dict["term.SHOOTOUT"];
+      const brk = dict["overlay.break.shootout_break"];
+      for (const [name, v] of [["stroke", stroke], ["penalty", penalty], ["term.SHOOTOUT", bare], ["shootout_break", brk]] as const) expect(v, `${locale}: ${name} present`).toBeTruthy();
+      expect(stroke!.toLowerCase(), `${locale}: stroke vs football penalty`).not.toBe(penalty!.toLowerCase());
+      expect(brk!.toLowerCase(), `${locale}: the break headline is not just the bare shoot-out noun (NEXT is lost)`).not.toBe(bare!.toLowerCase());
+      checked++;
+    }
+    expect(checked, "all four locales checked").toBe(4);
   });
 });

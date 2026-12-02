@@ -181,7 +181,7 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       throw new Error("premise: no football walk in 24 seeds decided a win");
     })();
     const matchWon = matchWonMoment({ live: decided, baselineSeq: 0, departed: false, msg })!;
-    const rows: [string, OverlayMoment | null, string][] = [
+    const producerRows: [string, OverlayMoment | null, string][] = [
       ["momentsFor", four, "window"],
       ["breakCardMoment", breakCard ?? null, "window"],
       ["matchWonMoment", matchWon ?? null, "window"],
@@ -190,11 +190,12 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       ["inningsCardMoment", inningsCardMoment({ brk: D.cricketInningsBreak, baselineSeq: 0, atMount: new Set(), msg }), "cricket"],
       ["batterCardMoment", (PRODUCER.batterCard as (d: OverlayLiveData) => OverlayMoment | null)(D), "cricket"],
       ["sponsorMoments", card, "plan"],
-      // G1 (M7): the toss rows beyond cricket's — one per toss sport the registry declares, each stamped `tossSourceOf`.
-      ...TOSS_SPORTS.filter((k) => k !== "cricket").map(
-        (k) => [`tossMoment (${k})`, (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(TOSS_SNAPSHOT[k]!), "fold"] as [string, OverlayMoment | null, string],
-      ),
     ];
+    // G1 (M7): the toss rows beyond cricket's — one per toss sport the registry declares, each stamped `tossSourceOf`.
+    const tossRows: [string, OverlayMoment | null, string][] = TOSS_SPORTS.filter((k) => k !== "cricket").map(
+      (k) => [`tossMoment (${k})`, (PRODUCER.toss as (d: OverlayLiveData) => OverlayMoment | null)(TOSS_SNAPSHOT[k]!), "fold"] as [string, OverlayMoment | null, string],
+    );
+    const rows = [...producerRows, ...tossRows];
     let checked = 0;
     for (const [producer, moment, source] of rows) {
       expect(moment, `premise: ${producer} raised a moment`).not.toBeNull();
@@ -209,9 +210,12 @@ describe("the moment-source sweep (rule 4): each producer stamps its carrier's s
       expect(m, name).not.toHaveProperty("retractBy");
       expect(m, name).not.toHaveProperty("source");
     }
-    // The eight producer rows (G3 added the break card and MATCH WON to T5's six) plus one per toss sport beyond cricket —
-    // derived from the registry, never typed.
-    expect(checked).toBe(8 + (TOSS_SPORTS.length - 1));
+    // Every row was checked (none skipped), the producer rows are the list above (not a typed count), and the toss rows are one
+    // per toss sport beyond cricket — derived from the registry, never typed. An empty sweep is a failure.
+    expect(checked, "every row checked").toBe(rows.length);
+    expect(tossRows.length, "one toss row per registry toss sport beyond cricket").toBe(TOSS_SPORTS.length - 1);
+    expect(producerRows.length, "anti-vacuity: the producer list is not empty").toBeGreaterThan(0);
+    expect(checked).toBe(producerRows.length + (TOSS_SPORTS.length - 1));
     // …and the rows' source IS what the page's source reader says for that sport (the arm and the stamp cannot drift apart).
     for (const k of TOSS_SPORTS) expect(tossSourceOf(k), k).toBe(k === "cricket" ? "cricket" : "fold");
   });

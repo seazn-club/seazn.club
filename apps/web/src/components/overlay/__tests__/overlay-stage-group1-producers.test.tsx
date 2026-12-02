@@ -170,41 +170,73 @@ describe("the break card: design.breakCards → stageIncoming → the queue → 
 
 describe("MATCH WON: design.outcomeMoments + the presented decision + departed → frame.onAir", () => {
   /** A football walk the ENGINE reads as a win, with the snapshot just before its deciding event and the one that carries it. */
-  function decided(): { before: OverlayLiveData; after: OverlayLiveData; seq: number } {
+  function decided(): { before: OverlayLiveData; after: OverlayLiveData; seq: number; winner: string } {
     for (let seed = 1; seed <= 24; seed++) {
       const probe = newLedger("football");
       const rig = newLedger("football");
       for (const ev of walkToDecision("football", probe.module, probe.cfg, probe.lineups, seed)) rig.add(ev.type, ev.payload);
       if ((rig.fold().outcome as { kind?: string } | null)?.kind !== "win") continue;
       const seq = rig.events.at(-1)!.seq;
-      return { before: wireOf(rig, { lastSeq: seq - 1 }), after: wireOf(rig), seq };
+      const winner = (rig.fold().outcome as { winner?: string }).winner;
+      if (typeof winner !== "string") throw new Error("premise: the engine's win names its winner");
+      return { before: wireOf(rig, { lastSeq: seq - 1 }), after: wireOf(rig), seq, winner };
     }
     throw new Error("premise: no football walk in 24 seeds decided a win");
   }
 
   it("a win decided after the mount airs MATCH WON once, on the deciding seq, as a moment on the frame", async () => {
-    const { before, after, seq } = decided();
+    const { before, after, seq, winner } = decided();
     expect(after.outcome, "premise: the wire's outcome is the engine's win").toMatchObject({ kind: "win" });
     const island = await mountThenRead("football", before, after);
     const aired = await airedIds(island, 20_000);
-    expect(aired.filter((id) => id === `${seq}:matchWon`), "MATCH WON aired exactly once").toHaveLength(1);
+    expect(aired.filter((id) => id === `${seq}:matchWon:${winner}`), "MATCH WON aired exactly once").toHaveLength(1);
   });
 
   it("a departed side (the page's own `sides[].departed`) airs no MATCH WON, with the SAME wire", async () => {
-    const { before, after, seq } = decided();
+    const { before, after, seq, winner } = decided();
     const island = await mountThenRead("football", before, after, {
       sides: [
         { id: HOME, name: "Home XI" },
         { id: AWAY, name: "Away XI", departed: "withdrawn" },
       ],
     });
-    expect(await airedIds(island, 20_000)).not.toContain(`${seq}:matchWon`);
+    expect(await airedIds(island, 20_000)).not.toContain(`${seq}:matchWon:${winner}`);
   });
 
   it("a page mounted on the decided fixture airs nothing", async () => {
     const { after } = decided();
     const island = await mountThenRead("football", after, after);
     expect(await airedIds(island, 20_000)).toEqual([]);
+  });
+
+  it("a settle undone and redone through the REAL queue: the OTHER winner airs a second MATCH WON; the same winner again does not (review I-4)", async () => {
+    const rig = started();
+    rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 100 } });
+    rig.add("football.goal", { by: AWAY, scorer: "A-p4", at: { period: "H1", elapsed: 200 } });
+    rig.add("football.period", { phase: "HT" });
+    const mounted = wireOf(rig);
+    const ft = rig.add("football.period", { phase: "FT" });
+    const wonIds = (ids: string[]) => ids.filter((id) => id.includes(":matchWon"));
+    const read = async (island: { tree: () => ReactElement[] }, next: OverlayLiveData) => {
+      live.snapshot = next;
+      channel.changed();
+      await vi.advanceTimersByTimeAsync(0);
+      return wonIds(await airedIds(island, 20_000));
+    };
+    live.snapshot = mounted;
+    const island = renderIsland<OverlayStageProps>(OverlayStage, props(mounted), expandDesigns);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await read(island, wireOf(rig)), "the level whistle: a draw airs no MATCH WON").toEqual([]);
+    const s1 = rig.add("core.settle", { winner: HOME, method: "organiser" });
+    expect(await read(island, wireOf(rig)), "the settle to HOME: one MATCH WON, keyed on the whistle's seq and the winner").toEqual([`${ft.seq}:matchWon:${HOME}`]);
+    rig.voidOf(s1);
+    expect(await read(island, wireOf(rig)), "undone: the draw again, nothing new").toEqual([]);
+    const s2 = rig.add("core.settle", { winner: AWAY, method: "organiser" });
+    expect(await read(island, wireOf(rig)), "redone to AWAY: a SECOND MATCH WON (a different id)").toEqual([`${ft.seq}:matchWon:${AWAY}`]);
+    rig.voidOf(s2);
+    expect(await read(island, wireOf(rig)), "undone again").toEqual([]);
+    rig.add("core.settle", { winner: AWAY, method: "organiser" });
+    expect(await read(island, wireOf(rig)), "AWAY again: the id already aired, so no third MATCH WON").toEqual([]);
   });
 
   it("hockey (the legacy bug: outcomeMoments is empty) airs no MATCH WON for the same kind of decision", async () => {
@@ -216,7 +248,8 @@ describe("MATCH WON: design.outcomeMoments + the presented decision + departed �
       if ((rig.fold().outcome as { kind?: string } | null)?.kind !== "win") continue;
       const seq = rig.events.at(-1)!.seq;
       const island = await mountThenRead("hockey", wireOf(rig, { lastSeq: seq - 1 }), wireOf(rig));
-      expect(await airedIds(island, 20_000)).not.toContain(`${seq}:matchWon`);
+      // The id carries the winner (`<seq>:matchWon:<winner>`), so assert on the KIND's id prefix: no MATCH WON at all.
+      expect((await airedIds(island, 20_000)).filter((id) => id.startsWith(`${seq}:matchWon`)), `hockey seed ${seed}`).toEqual([]);
       checked++;
     }
     expect(checked, "anti-vacuity: a decided hockey win was driven").toBe(1);
