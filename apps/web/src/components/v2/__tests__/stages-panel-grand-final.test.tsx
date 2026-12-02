@@ -39,12 +39,6 @@ const mounts = (over: Record<string, unknown> = {}) => island(over).tree().filte
 /** renderToStaticMarkup escapes the apostrophe. */
 const html = (t: string) => t.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
 const count = (h: string, needle: string) => h.split(needle).length - 1;
-/** Just the control's own fieldset. */
-const controlOf = (h: string) => {
-  const at = h.indexOf(CONTROL);
-  expect(at, "the control is on the page").toBeGreaterThan(-1);
-  return h.slice(at, h.indexOf("</fieldset>", at));
-};
 
 describe("the double elimination stage card's Grand final control: where it is mounted", () => {
   it("the empty case first: a viewer gets no control, and no other kind gets one - while a double elimination for an editor does (positive pair)", () => {

@@ -291,6 +291,8 @@ function seatDeparted(bye: boolean, e: FeederEdge | undefined, stageKind: StageK
 
 interface SeatRow {
   id: string;
+  /** X-DE-13: the stage's kind, read in the same statement as the rows (same value on every row). */
+  stage_kind: string;
   /** W6 (X-DE-11): the reset's key - the resolver never writes that row, `settleReset` does (the stored fact, one writer). */
   ext_key: string | null;
   home_entrant_id: string | null;
@@ -483,11 +485,6 @@ const MAX_CASCADE_PASSES = 32;
  * Returns every fixture id it changed, so the caller can publish them.
  */
 export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<string[]> {
-  // X-DE-13: whether a forfeit's loser dropped down the loser edge is the STAGE KIND's reading (`killsLoserEdge`), so every judgement below
-  // is made in the kind of stage it is about. One small read per call; a stage that is not there has no rows to settle.
-  const [stage] = await tx<{ kind: string }[]>`select kind from stages where id = ${stageId}`;
-  if (stage === undefined) return [];
-  const stageKind = parseStageKind(stage.kind, stageId);
   const touched = new Set<string>();
   for (let pass = 0; pass < MAX_CASCADE_PASSES; pass++) {
     const rows = await tx<SeatRow[]>`
@@ -503,8 +500,15 @@ export async function resolveBracketSeats(tx: Tx, stageId: string): Promise<stri
                               where ev.fixture_id = fixtures.id and ev.type <> 'core.void'
                                 and not exists (select 1 from score_events v
                                                 where v.fixture_id = ev.fixture_id and v.voids_event_id = ev.id)))
-               as departed_walkover
+               as departed_walkover,
+             -- X-DE-13: the stage's kind rides on the rows read this pass (an uncorrelated scalar, evaluated once), NOT a statement of its own:
+             -- this resolver runs inside every Generate, whatever the kind, and generate-roundtrips.test.ts pins that budget.
+             (select kind from stages where id = ${stageId}) as stage_kind
       from fixtures where stage_id = ${stageId}`;
+    // X-DE-13: whether a forfeit's loser dropped down the loser edge is the STAGE KIND's reading (`killsLoserEdge`), so every judgement below
+    // is made in the kind of stage it is about. A stage with no fixtures (or none at all) has nothing to seat, settle or award.
+    if (rows[0] === undefined) return [...touched];
+    const stageKind = parseStageKind(rows[0].stage_kind, stageId);
     const feederOf = new Map<string, FeederEdge>();
     for (const r of rows) {
       if (r.winner_to_fixture !== null && (r.winner_to_slot === 1 || r.winner_to_slot === 2)) {
