@@ -148,3 +148,81 @@ describe.skipIf(!HAS_DB)("`OverlaySide.masked` — the decision, on both doors",
     expect(checked).toBeGreaterThan(20);
   });
 });
+
+// Per-sport overlay groups 1-2 G2b (R49, R51): the side's LABEL (`Side.short` / `OverlaySideInput.short`) on EVERY surface that
+// reads it, from the one function (`disambiguatedShorts`) — the overlay's two doors, the match centre's document and the hub's
+// card. The inputs are the producers' own (`kind`, the division's policy, the consent column), so a producer that forgets
+// `pair` or `masked` reads the wrong ladder and a row below goes red; each producer's flag is exercised on its own.
+describe.skipIf(!HAS_DB)("R49/R51 side labels — the same pair of strings on every surface", () => {
+  let checked = 0;
+
+  /** Both overlay doors', the match centre's and the hub's `short` for both sides of the fixture. */
+  async function surfaces(r: Rig) {
+    const { pub, relay } = await bothDoors(r);
+    const slugs = await publicFixtureSlugs(r.fixtureId);
+    const doc = await getPublicFixture(slugs!.orgSlug, slugs!.compSlug, slugs!.divSlug, r.fixtureId);
+    const hub = await loadCompetitionHub(slugs!.orgSlug, slugs!.compSlug);
+    const cards = hub!.matches.filter((m) => m.fixtureId === r.fixtureId);
+    expect(cards.length, "premise: the fixture is one card on the hub").toBe(1);
+    return {
+      publicDoor: pub.sides.map((x) => x.short),
+      relayDoor: relay.sides.map((x) => x.short),
+      matchCentre: doc!.matchCentre.header.sides.map((x) => x.short),
+      hub: cards[0]!.header.sides.map((x) => x.short),
+    };
+  }
+
+  /** Every surface answers `expected`, and (the point) they agree with each other. */
+  async function expectEverywhere(why: string, r: Rig, expected: [string, string]) {
+    const got = await surfaces(r);
+    for (const [door, shorts] of Object.entries(got)) {
+      expect(shorts, `${why}: ${door}`).toEqual(expected);
+      checked += 2;
+    }
+    expect(got.publicDoor[0], `${why}: never equal`).not.toBe(got.publicDoor[1]);
+    return got;
+  }
+
+  it("a PAIR reads its partners' initials on every surface — O/P, never the second partner's surname PAT (kind -> pair)", async () => {
+    const r = await seedFixture("badminton", {
+      kind: "pair",
+      youth: false,
+      playerNameDisplay: "full",
+      entrantNames: ["Nadira Okonkwo / Priya Patel", "Bela Rao / Dev Shah"],
+      homeNames: ["Nadira Okonkwo", "Priya Patel"],
+      awayNames: ["Bela Rao", "Dev Shah"],
+    });
+    await expectEverywhere("full-mode pairs", r, ["O/P", "R/S"]);
+  }, 120_000);
+
+  it("a MASKED pair reads O/P too: the partners' last words are one-letter initials, and the code is still the initials", async () => {
+    const r = await seedFixture("badminton", {
+      kind: "pair",
+      youth: true,
+      entrantNames: ["Nadira Okonkwo / Priya Patel", "Bela Rao / Dev Shah"],
+      homeNames: ["Nadira Okonkwo", "Priya Patel"],
+      awayNames: ["Bela Rao", "Dev Shah"],
+    });
+    const got = await expectEverywhere("youth pairs", r, ["O/P", "R/S"]);
+    expect((await bothDoors(r)).pub.sides.map((x) => x.name), "premise: the pairs are masked").toEqual(["Nadira O. / Priya P.", "Bela R. / Dev S."]);
+    expect(got.hub.length).toBe(2);
+  }, 120_000);
+
+  it("a MASKED individual's code is the first name on every surface — 'Alexandra K.' -> ALE, 'Bartholomew R.' -> BAR, never K / R", async () => {
+    const r = await seedFixture("badminton", { youth: true, entrantNames: ["Alexandra Kumar", "Bartholomew Rao"], homeNames: ["Alexandra Kumar"], awayNames: ["Bartholomew Rao"] });
+    await expectEverywhere("youth singles", r, ["ALE", "BAR"]);
+    expect((await bothDoors(r)).pub.sides.map((x) => x.name), "premise: both names are masked").toEqual(["Alexandra K.", "Bartholomew R."]);
+  }, 120_000);
+
+  it("a FULL-mode division with a stored 'Alexandra K.' is NOT masked: the decision, never the string — the surname ladder reads K", async () => {
+    const r = await seedFixture("badminton", { youth: false, playerNameDisplay: "full", entrantNames: ["Alexandra K.", "Bartholomew R."], homeNames: ["Alexandra K."], awayNames: ["Bartholomew R."] });
+    const { pub, relay } = await bothDoors(r);
+    expect(pub.sides.map((x) => x.masked), "premise: not masked").toEqual([false, false]);
+    expect(relay.sides.map((x) => x.masked)).toEqual([false, false]);
+    await expectEverywhere("full-mode stored mask-shaped names", r, ["K", "R"]);
+  }, 120_000);
+
+  it("anti-vacuity: the label rows checked something", () => {
+    expect(checked).toBeGreaterThanOrEqual(8 * 4);
+  });
+});

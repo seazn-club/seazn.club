@@ -1,0 +1,101 @@
+// Per-sport overlay groups 1-2 G2b (R49, R51, C15, C16): the ONE side-label function — the overlay's box and bug, the match
+// centre's chips and the hub's `Side.short` all read `disambiguatedShorts`.
+//
+// Expected values come from the RULINGS' forms, never from the function (TEST-STRATEGY 3):
+//   R49  a masked person's code is read from the FIRST name ("Arun K." -> ARU, never the masked last word K); a pair's
+//        code is its partners' initials ("Nadira Okonkwo / Priya Patel" -> O/P, never the second surname PAT).
+//   C15  a pair widens through its partners together (O/P, OK/PA, OKO/PAT); a masked person's ladder is ARU, ARUN, ARK.
+//   R51  the label is the NAME when it is at most BOX_NAME_MAX_CHARS code points (a team's name; an unmasked person's
+//        surname; a masked person's "ARUN K."), else the code. A pair always reads its code.
+//   C16  two equal labels (or a label equal to the other side's code) fall back to the codes, which never tie.
+// Every length is built from the shared constant; no test types an 8. Each row is counted, and 0 checked is a failure.
+import { afterAll, describe, expect, it } from "vitest";
+import { BADGE_MAX_CHARS, BOX_NAME_MAX_CHARS, disambiguatedCodes, type ShortSide } from "@/lib/public-site";
+
+const seated = { seated: true, masked: false, pair: false } as const;
+const team = (name: string): ShortSide => ({ name, isPerson: false, ...seated });
+const person = (name: string): ShortSide => ({ name, isPerson: true, ...seated });
+const maskedPerson = (name: string): ShortSide => ({ name, isPerson: true, ...seated, masked: true });
+const pairOf = (name: string, masked = false): ShortSide => ({ name, isPerson: true, ...seated, pair: true, masked });
+const placeholder = (name: string): ShortSide => ({ name, isPerson: false, seated: false, masked: false, pair: false });
+
+const hasUnpairedSurrogate = (s: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+
+let checked = 0;
+/** "never equal for two seated sides", over the RETURNED strings, counted. */
+function distinct(label: string, result: [string, string]): [string, string] {
+  expect(result[0].toUpperCase(), `${label}: never equal`).not.toBe(result[1].toUpperCase());
+  checked++;
+  return result;
+}
+afterAll(() => {
+  expect(checked, "anti-vacuity: every row counted").toBeGreaterThan(0);
+});
+
+describe("R49 codes — the layer under the label (`disambiguatedCodes`)", () => {
+  it("the EMPTY case first: two placeholder seats and a letterless name read '?' / the team rule, as before", () => {
+    expect(disambiguatedCodes(placeholder("—"), placeholder("—"))).toEqual(["?", "?"]);
+    expect(disambiguatedCodes(team("?"), team("?"))).toEqual(["?", "?"]);
+    // A letterless PERSON and a letterless masked person and a letterless pair: no code to widen.
+    expect(disambiguatedCodes(person("?"), person("—"))).toEqual(["?", "?"]);
+    expect(disambiguatedCodes(maskedPerson("?"), maskedPerson("🙂"))).toEqual(["?", "?"]);
+    expect(disambiguatedCodes(pairOf("?"), pairOf(" / "))).toEqual(["?", "?"]);
+    checked += 5;
+  });
+
+  it("a masked person reads the FIRST name — 'Arun K.' -> ARU, 'Alexandra K.' -> ALE, never K (groups plan P13)", () => {
+    expect(disambiguatedCodes(maskedPerson("Arun K."), maskedPerson("Bela R."))).toEqual(["ARU", "BEL"]);
+    expect(disambiguatedCodes(maskedPerson("Alexandra K."), maskedPerson("Bela R."))).toEqual(["ALE", "BEL"]);
+    // The UNMASKED ladder is unchanged for a person who is not masked: the surname.
+    expect(disambiguatedCodes(person("Arun Kumar"), person("Bela Rao"))).toEqual(["KUM", "RAO"]);
+    // The decision, never the string's shape: "Arun K." stored in a FULL division is not masked and reads the old ladder.
+    expect(disambiguatedCodes(person("Arun K."), person("Bela Rao"))[0]).toBe("K");
+    checked += 4;
+  });
+
+  it("a masked person's ladder widens ARU -> ARUN -> ARK before the tie-break (C15)", () => {
+    // Alexandra K. v Alexandra M.: ALE/ALE, ALEX/ALEX, then the first two letters + the surname initial.
+    expect(distinct("ALK/ALM", disambiguatedCodes(maskedPerson("Alexandra K."), maskedPerson("Alexandra M.")))).toEqual(["ALK", "ALM"]);
+    // Arun K. v Aruna K.: ARU/ARU, ARUN/ARUN and ARK/ARK all tie (the ladder is clamped at BADGE_MAX_CHARS), so the
+    // positional tie-break keeps them apart, honestly: ARU1 / ARU2.
+    expect(distinct("ARU1/ARU2", disambiguatedCodes(maskedPerson("Arun K."), maskedPerson("Aruna K.")))).toEqual(["ARU1", "ARU2"]);
+    // The widest masked code is still within the person ladder's own bound.
+    for (const code of ["ALK", "ARU1"]) expect(Array.from(code).length).toBeLessThanOrEqual(BADGE_MAX_CHARS);
+    checked += 2;
+  });
+
+  it("a pair reads its partners' initials — O/P, never the second partner's surname PAT (R49)", () => {
+    expect(disambiguatedCodes(pairOf("Nadira Okonkwo / Priya Patel"), pairOf("Bela Rao / Dev Shah"))).toEqual(["O/P", "R/S"]);
+    expect(disambiguatedCodes(pairOf("Nadira Okonkwo & Priya Patel"), pairOf("Bela Rao & Dev Shah"))).toEqual(["O/P", "R/S"]);
+    // The masked pair: "Nadira O. / Priya P." — the partners' last words are one-letter initials, and it still reads O/P.
+    expect(disambiguatedCodes(pairOf("Nadira O. / Priya P.", true), pairOf("Bela R. / Dev S.", true))).toEqual(["O/P", "R/S"]);
+    checked += 3;
+  });
+
+  it("a pair widens through its partners TOGETHER: O/P, OK/PA, OKO/PAT, then the positional tie-break (C15)", () => {
+    expect(distinct("rung 2", disambiguatedCodes(pairOf("Nadira Okonkwo / Priya Patel"), pairOf("Olu Okoye / Pat Pearce")))).toEqual(["OK/PA", "OK/PE"]);
+    expect(distinct("rung 3", disambiguatedCodes(pairOf("Nadira Okonkwo / Priya Patel"), pairOf("Olu Okafor / Pat Paterson")))).toEqual(["OKO/PAT", "OKA/PAT"]);
+    expect(distinct("tie-break", disambiguatedCodes(pairOf("Nadira Okonkwo / Priya Patel"), pairOf("Nadira Okonkwo / Priya Patel")))).toEqual(["O/P1", "O/P2"]);
+    // Two masked pairs that read O/P on every rung (a mask keeps one letter of each surname) take the tie-break.
+    expect(distinct("masked tie-break", disambiguatedCodes(pairOf("Nadira O. / Priya P.", true), pairOf("Olu O. / Pat P.", true)))).toEqual(["O/P1", "O/P2"]);
+    // Every rung is at most BOX_NAME_MAX_CHARS, and the code point count is honest for an astral surname.
+    for (const code of ["OKO/PAT", "O/P1"]) expect(Array.from(code).length).toBeLessThanOrEqual(BOX_NAME_MAX_CHARS);
+    const [astral] = disambiguatedCodes(pairOf("Aiko 𠮷田 / Priya Patel"), pairOf("Bela Rao / Dev Shah"));
+    expect(astral, "an astral surname's initial is one code point, never half of one").toBe("𠮷/P");
+    expect(hasUnpairedSurrogate(astral)).toBe(false);
+    checked += 3;
+  });
+
+  it("a pair whose name does not split into two partners reads as the person it then is (a guard, not a comment)", () => {
+    expect(disambiguatedCodes(pairOf("Okonkwo Patel"), pairOf("Rao Shah"))).toEqual(["PAT", "SHA"]);
+    expect(disambiguatedCodes(pairOf("Priya Patel / —"), pairOf("Rao Shah"))).toEqual(["PAT", "SHA"]);
+    checked += 2;
+  });
+
+  it("an unmasked individual and a team read exactly what they read before (BADGE_MAX_CHARS stays the ladder's bound)", () => {
+    expect(BADGE_MAX_CHARS, "premise: the ladder's bound is untouched (public-site.test.ts's Ann/Anna case reds at 3, 5, 6)").toBe(4);
+    expect(disambiguatedCodes(person("John Andersen"), person("John Anderson"))).toEqual(["AND1", "AND2"]);
+    expect(disambiguatedCodes(team("Harlow"), team("Harrow"))).toEqual(["HARL", "HARR"]);
+    checked += 2;
+  });
+});

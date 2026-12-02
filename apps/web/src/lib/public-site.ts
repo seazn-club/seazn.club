@@ -894,6 +894,74 @@ export function personShortCandidates(name: string): string[] {
   return out.length > 0 ? out : ["?"];
 }
 
+/** A name's words, compacted to letters and digits, each upper-cased; the words with none dropped. */
+function compactWords(name: string): string[] {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map(compactWord)
+    .filter((w) => w.length > 0);
+}
+
+/**
+ * Ordered abbreviations for a person shown under a consent-masked name ("Arun K.", `ShortSide.masked`) — R49, C15. The
+ * masked form keeps only the FIRST name whole, so the code is read from it: `ARU`, then `ARUN`, then the first two
+ * letters and the surname initial (`ARK`), clamped at `BADGE_MAX_CHARS`. `personShortCandidates` starts at the LAST word,
+ * which a mask has cut to one letter, and read "Arun K." as `K` (groups plan P13).
+ */
+export function maskedPersonShortCandidates(name: string): string[] {
+  const words = compactWords(name);
+  if (words.length === 0) return ["?"];
+  const first = words[0]!;
+  const last = words[words.length - 1]!;
+  const out: string[] = [];
+  const add = (s: string) => {
+    const clamped = headOf(s, BADGE_MAX_CHARS);
+    if (clamped.length > 0 && !out.includes(clamped)) out.push(clamped);
+  };
+  add(headOf(first, 3));
+  add(headOf(first, 4));
+  if (words.length > 1) add(`${headOf(first, 2)}${headOf(last, 1)}`);
+  add(words.join(""));
+  return out.length > 0 ? out : ["?"];
+}
+
+/**
+ * Ordered abbreviations for a PAIR entrant (`ShortSide.pair`) — R49, C15: its partners' initials, `O/P`, never the second
+ * partner's surname (`PAT`, groups plan P13). Each partner reads the first letters of its LAST word (a masked partner's
+ * last word is its one-letter initial, so a masked pair reads `O/P` all the same), widening together: one letter each
+ * (`O/P`), two (`OK/PA`), three (`OKO/PAT`) — every rung at most `BOX_NAME_MAX_CHARS` code points and none repeated, so a
+ * pair that collides through all of them falls to the positional tie-break. Partners split as `maskDisplayName` splits
+ * them (`&` or `/`, `lib/name-display.ts`).
+ *
+ * `null` when the name does not split into at least two partners with letters (a pair row whose name carries no
+ * separator, or a placeholder): the caller reads it as the person it then is. A guard, not a comment.
+ */
+export function pairShortCandidates(name: string): string[] | null {
+  const partners = name
+    .split(/\s*[&/]\s*/)
+    .map(compactWords)
+    .filter((words) => words.length > 0)
+    .map((words) => words[words.length - 1]!);
+  if (partners.length < 2) return null;
+  const out: string[] = [];
+  for (const width of [1, 2, 3]) {
+    const rung = partners.map((word) => headOf(word, width)).join("/");
+    if (Array.from(rung).length <= BOX_NAME_MAX_CHARS && !out.includes(rung)) out.push(rung);
+  }
+  return out;
+}
+
+/** The ladder a PERSON side reads (R49): a pair its partners' initials, a masked person the first name, anyone else the
+ *  surname. */
+function personLadderOf(side: ShortSide): string[] {
+  if (side.pair) {
+    const pair = pairShortCandidates(side.name);
+    if (pair !== null) return pair;
+  }
+  return side.masked ? maskedPersonShortCandidates(side.name) : personShortCandidates(side.name);
+}
+
 /** One side of a fixture, as `disambiguatedShorts` reads it. */
 export interface ShortSide {
   name: string;
@@ -945,13 +1013,24 @@ export interface ShortSide {
  * doors and the overlay model (`overlaySideCodes`) all read it.
  */
 export function disambiguatedShorts(a: ShortSide, b: ShortSide): [string, string] {
+  return disambiguatedCodes(a, b);
+}
+
+/**
+ * The two sides' CODES (R49), resolved together: the layer under the label (`disambiguatedShorts`), and the answer for a
+ * name too long to stand as one. A team keeps the team rule (widening through `teamShortCandidates` only for two seated
+ * teams that collide), an unmasked individual the surname ladder, a masked individual the first-name ladder
+ * (`maskedPersonShortCandidates`) and a pair its partners' initials (`pairShortCandidates`); then the positional
+ * tie-break. Exported for its own tests only — every surface reads `disambiguatedShorts`.
+ */
+export function disambiguatedCodes(a: ShortSide, b: ShortSide): [string, string] {
   if (!a.isPerson && !b.isPerson) {
     const widens = (side: ShortSide) => side.seated === true && compactWord(side.name).length > 0;
     if (!widens(a) || !widens(b)) return [teamShortOf(a.name), teamShortOf(b.name)];
     return firstThatDiffers(teamShortCandidates(a.name), teamShortCandidates(b.name));
   }
-  const candsA = a.isPerson ? personShortCandidates(a.name) : [teamShortOf(a.name)];
-  const candsB = b.isPerson ? personShortCandidates(b.name) : [teamShortOf(b.name)];
+  const candsA = a.isPerson ? personLadderOf(a) : [teamShortOf(a.name)];
+  const candsB = b.isPerson ? personLadderOf(b) : [teamShortOf(b.name)];
   return firstThatDiffers(candsA, candsB);
 }
 
@@ -976,5 +1055,8 @@ function firstThatDiffers(candsA: readonly string[], candsB: readonly string[]):
   // stops disambiguating.
   const firstA = candsA[0]!;
   const firstB = candsB[0]!;
+  // Two sides with no letters between them ("?" is the no-code glyph, #987 review I2) have no code to number: an ordinal
+  // would invent a fact ("?1" / "?2"), which the team path never did and a letterless PERSON reached.
+  if (firstA === "?" && firstB === "?") return ["?", "?"];
   return [`${firstA}1`, `${firstB}2`];
 }
