@@ -278,7 +278,8 @@ dbDescribe("W6 A1 item 1: slateStands on a double elimination whose reset is ON"
 
     await undecide(r, (await line(r, GF)).id);
     expect((await withTenant(r.auth.orgId, (tx) => tx<{ status: string }[]>`select status from stages where id = ${r.deId}`))[0]!.status, "premise: the stage still reads complete (nothing reopens it)").toBe("complete");
-    await expect(computeSeedProposal(r.auth, r.destId), "recompute").rejects.toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE" });
+    // the 409 says WHY (`extra.reason`): the stage reads complete, so "complete it first" would be the wrong remedy (the copy: `seeding.sourceMidCorrection`)
+    await expect(computeSeedProposal(r.auth, r.destId), "recompute").rejects.toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE", extra: { reason: "mid_correction" } });
     expect((await getSeedProposal(r.auth, r.destId))?.id, "the refusal wrote nothing: the draft is the one that was there").toBe(draft!.id);
 
     // the positive pair: decided again, the same call proposes (a correction that changes the champion names the new order)
@@ -286,6 +287,19 @@ dbDescribe("W6 A1 item 1: slateStands on a double elimination whose reset is ON"
     await recordWinner(r, RESET, lbChampion); // the reset owed: the losers' champion takes it
     const again = await computeSeedProposal(r.auth, r.destId);
     expect([...again.computed.qualifiers].sort((a, b) => a.rank - b.rank).map((q) => q.entrantId), "decided again: the new champion first").toEqual([lbChampion, wbChampion]);
+  }, 300_000);
+
+  it("a source that never completed is refused WITHOUT the correction reason: its remedy is to complete it (the pair of the two tests around it)", async () => {
+    const r = await rig();
+    await playToTheGrandFinal(r); // the stage is played up to the grand final and still active
+    const err = await computeSeedProposal(r.auth, r.destId).then(
+      () => null,
+      (e: unknown) => e as { status?: number; code?: string; extra?: Record<string, unknown> },
+    );
+    expect(err, "premise: the recompute was refused").not.toBeNull();
+    expect(err).toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE" });
+    expect(err!.extra?.sourceStageId, "it names the source").toBe(r.deId);
+    expect(err!.extra?.reason, "and no correction reason: the stage is not complete").toBeUndefined();
   }, 300_000);
 
   it("Confirm is refused the same way: a draft left standing through a void is not confirmed from the stale ranks, and nothing is seated", async () => {
@@ -298,7 +312,7 @@ dbDescribe("W6 A1 item 1: slateStands on a double elimination whose reset is ON"
     await undecide(r, (await line(r, GF)).id);
     expect((await getSeedProposal(r.auth, r.destId))?.id, "premise: the draft stood through the void (same two finalists)").toBe(draft!.id);
 
-    await expect(confirmSeedProposal(r.auth, r.destId, { proposalId: draft!.id }), "confirm").rejects.toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE" });
+    await expect(confirmSeedProposal(r.auth, r.destId, { proposalId: draft!.id }), "confirm").rejects.toMatchObject({ status: 409, code: "SEEDING_SOURCE_INCOMPLETE", extra: { reason: "mid_correction" } });
     expect(await seatsOf(r.destId), "nothing was seated").toEqual([]);
     expect((await proposalsOf(r.destId)).map((p) => p.status), "and the draft is still a draft").toEqual(["draft"]);
 

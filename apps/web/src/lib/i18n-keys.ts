@@ -9324,6 +9324,7 @@ export type DictionaryKey =
   | "seeding.SEEDING_TOP_N_ACROSS_GROUPS"
   | "seeding.proposalRedrawn"
   | "seeding.proposalSuperseded"
+  | "seeding.sourceMidCorrection"
   | "settings.account.accountId"
   | "settings.account.changeEmail"
   | "settings.account.cookiePolicy"

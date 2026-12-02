@@ -37,6 +37,7 @@ import { EngineError } from "@seazn/engine/core";
 import { HttpError } from "@/lib/errors";
 import { isWholeRoundCut } from "@/lib/format-size-gates";
 import { luckyLoserOrder } from "@/lib/lucky-loser";
+import { SOURCE_MID_CORRECTION } from "@/lib/seeding-error";
 import { swissDrawSeed } from "@/lib/swiss-draw";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { CUT_SKIPS_DEPARTED_KINDS } from "@/lib/table-withdrawal";
@@ -497,8 +498,11 @@ export async function sourcesToTables(
     // elimination, whose reset or GF1 correction moves the champion): the gate must follow that list, or Recompute and Confirm read
     // the old champion from the stale snapshot (W6 app PR B Task 16 A1 fix round 1, I-1).
     if (source.status !== "complete" || (PLACEMENT_REFRESH_KINDS.has(source.kind) && !(await bracketStageIsDecided(tx, source.id)))) {
+      // A stage that reads `complete` and still lands here is a bracket whose deciding result was taken back: its remedy is to record it again,
+      // not to complete it (Task 16 A2) - the reason travels in `extra`, which the organiser's copy (`lib/seeding-error.ts`) reads.
       throw new HttpError(409, "the source stage isn't complete yet", "SEEDING_SOURCE_INCOMPLETE", {
         sourceStageId: source.id,
+        ...(source.status === "complete" ? { reason: SOURCE_MID_CORRECTION } : {}),
       });
     }
     resolved.push(source);
