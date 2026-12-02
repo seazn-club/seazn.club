@@ -209,12 +209,14 @@ describe("the strip — the plate", () => {
     const plate = oneByTestId(html, "cricket-plate");
     expect(textOf(oneByTestId(plate, "cricket-team"))).toBe(frame.model.sides[row]!.short);
     expect(textOf(oneByTestId(plate, "cricket-score"))).toBe(`${inn.total.runs}-${inn.total.wickets}`);
-    // The overs are the engine's own line for that side (`OverlaySide.sub`, "(4)" for a closed four-over innings — the
-    // summary's form, where the scorecard writes "4.0"), never the other side's.
+    // The overs are THAT side's, as the engine's scorecard writes them: "4.0" for a closed four-over innings (mock v4's innings
+    // break reads "20.0 ov"). The model's line for the side is the summary's "(4)" - a whole over bare - and the pill writes it
+    // N.0 (`pillOversOf`, T9: found by the seam walkthrough); never the other side's.
     const sub = frame.model.sides[row]!.sub!;
     expect(sub, "premise: the closed innings' line").toMatch(/^\(\d/);
     expect(frame.model.sides[1 - row]!.sub, "premise: the other side's line differs").not.toBe(sub);
-    expect(textOf(oneByTestId(plate, "cricket-overs"))).toBe(`${sub.slice(1, -1)} ${EN["overlay.cricket.ov"]}`);
+    expect(inn.total.overs, "premise: a closed four-over innings is a whole number of overs, written N.0 by the scorecard").toMatch(/^\d+\.0$/);
+    expect(textOf(oneByTestId(plate, "cricket-overs"))).toBe(`${inn.total.overs} ${EN["overlay.cricket.ov"]}`);
     expect(textOf(oneByTestId(plate, "cricket-note"))).toBe(
       `${EN["overlay.cricket.inningsBreak"]} · ${en("overlay.cricket.target", { target })}`,
     );
