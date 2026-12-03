@@ -96,14 +96,17 @@ describe.skipIf(!HAS_DB)("seaznVideoPlan: which player the match page mounts", (
     expect(await playerOf(f), "LIVE OFF, ended and decided (the ruling: a Seazn fixture keeps its player)").toBe("seazn");
   });
 
-  it("a Seazn session wins over a later YouTube session on the same fixture (any Seazn session, not the latest)", async () => {
+  it("the LATEST session decides: a later external session in flight takes the page; once it ends with nothing to play the Seazn recording is back", async () => {
     const r = await rig();
     const f = r.fixtureIds[0];
     const first = await live(r, f, r.seazn);
     await stopAndSettle(r, f, first);
+    expect(await playerOf(f), "PREMISE: the Seazn session alone is seazn").toBe("seazn");
     const second = await live(r, f, r.pasted);
     expect(await kindOf(second), "PREMISE: the later session is external").not.toBe("seazn");
-    expect(await playerOf(f)).toBe("seazn");
+    expect(await playerOf(f), "a later external session in flight: its video is the page's").toBe("external");
+    await stopAndSettle(r, f, second);
+    expect(await playerOf(f), "it ended and left no parts: the earlier recording is not blanked").toBe("seazn");
   });
 
   it("a fixture with one Seazn session stays seazn after the org's default moves (LIVE off) and after a saved YouTube pick", async () => {

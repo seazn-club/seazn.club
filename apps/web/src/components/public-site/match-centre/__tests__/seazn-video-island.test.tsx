@@ -902,6 +902,19 @@ describe("Task 25: the frame's ask reaches the loop as a read, not a rebuild", (
     expect(std).not.toContain("<iframe");
   });
 
+  it("the page's default player (cfPlayer): the live AND the interim recording are Cloudflare's iframe, Bunny's embed part is untouched, ?player is the only other way", () => {
+    const live = renderToStaticMarkup(<SeaznVideoIsland fixtureId="f1" labels={labels} initial={answer({ live: signed("live") })} cfPlayer />);
+    expect(live).toContain('src="https://playback.fake.invalid/tok-live/iframe"');
+    expect(live).not.toContain("<video");
+    const interim = renderToStaticMarkup(<SeaznVideoIsland fixtureId="f1" labels={labels} initial={answer({ replay: [part(1)] })} cfPlayer />);
+    expect(interim).toContain('src="https://playback.fake.invalid/tok-p1/iframe"');
+    expect(interim).not.toContain("<video");
+    const bunny = renderToStaticMarkup(<SeaznVideoIsland fixtureId="f1" labels={labels} initial={answer({ replay: [part(1, "embed")] })} cfPlayer />);
+    expect(bunny, "an embed part keeps the replay host's frame").not.toContain("/iframe\"");
+    const plain = renderToStaticMarkup(<SeaznVideoIsland fixtureId="f1" labels={labels} initial={answer({ live: signed("live") })} />);
+    expect(plain, "no cfPlayer: ours").toContain("<video");
+  });
+
   it("Task 25 report: a player's give-up reaches the stage's onFatal as the island knows it — its address, live or replay, the part, hls, and the player's codes", () => {
     const failure = { reason: "element", hlsType: null, hlsDetails: null, httpStatus: null, mediaCode: 3 } as const;
     // The live: the stage's own player. renderIsland's tree is the component's own output, so the replay's player is read off

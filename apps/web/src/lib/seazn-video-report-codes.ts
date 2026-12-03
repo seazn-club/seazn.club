@@ -4,8 +4,8 @@
 // generator both load it. Every member is a code, never an address or an error's text.
 
 /** Why a player gave up (seazn-playback.ts `PlaybackFailure`): a fatal hls.js error, a browser hls.js cannot run in, an hls.js bundle
- *  that would not load, the element's own error (native HLS), an address with no token to read. */
-export const PLAYER_FAILURE_REASONS = ["hls", "unsupported", "bundle", "element", "unsigned"] as const;
+ *  that would not load, the element's own error (native HLS), an address with no token to read, `cf`: Cloudflare's own Stream Player (an iframe) raised its SDK `error`. */
+export const PLAYER_FAILURE_REASONS = ["hls", "unsupported", "bundle", "element", "unsigned", "cf"] as const;
 export type PlayerFailureReason = (typeof PLAYER_FAILURE_REASONS)[number];
 
 /** Why a read of the video route failed (seazn-video-report.ts `routeFailureOf`): an HTTP status, the network, the loop's give-up timer,
@@ -17,5 +17,5 @@ export type RouteFailureReason = (typeof ROUTE_FAILURE_REASONS)[number];
 export const VIDEO_REPORT_STAGES = ["player", "route"] as const;
 /** What the player was playing: the live or a replay part. */
 export const VIDEO_REPORT_SOURCES = ["live", "replay"] as const;
-/** The player's kind: our HLS `<video>` or the replay host's embed. */
-export const VIDEO_REPORT_PLAYERS = ["hls", "embed"] as const;
+/** The player's kind: our HLS `<video>`, the replay host's embed, or Cloudflare's own Stream Player (`cf`). */
+export const VIDEO_REPORT_PLAYERS = ["hls", "embed", "cf"] as const;

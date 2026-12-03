@@ -31,6 +31,21 @@ describe("CSP for the Seazn player", () => {
     expect(policy().get("connect-src")).toContain(`https://${HOST}`);
   });
 
+  it("Cloudflare's Stream Player: the playback host is in frame-src (the iframe), and the SDK origin in script-src under BOTH policies", () => {
+    vi.stubEnv("STREAM_PLAYBACK_HOST", HOST);
+    expect(policy().get("frame-src")).toContain(`https://${HOST}`);
+    expect(policy().get("script-src")).toContain("https://embed.cloudflarestream.com");
+    const fixed = directives(cspHeader(null).value);
+    expect(fixed.get("script-src"), "the nonce-free policy has no 'strict-dynamic' to trust it through").toContain("https://embed.cloudflarestream.com");
+    expect(fixed.get("frame-src")).toContain(`https://${HOST}`);
+  });
+
+  it("no host configured: frame-src gains no Cloudflare origin (nothing is signed there)", () => {
+    vi.stubEnv("RELAY_DRIVERS", "live");
+    vi.stubEnv("STREAM_PLAYBACK_HOST", "");
+    expect(policy().get("frame-src")!.filter((v) => /cloudflarestream|fake\.invalid/.test(v))).toEqual([]);
+  });
+
   it("the fake driver's host is the fallback where none is configured (local and CI), so the report names what the page will request", () => {
     vi.stubEnv("STREAM_PLAYBACK_HOST", "");
     expect(policy().get("media-src")).toEqual(["'self'", "blob:", `https://${FAKE_PLAYBACK_HOST}`]);
@@ -64,12 +79,12 @@ describe("CSP for the Seazn player", () => {
     expect(policy().get("connect-src")).not.toContain("https://evil.example");
   });
 
-  it("no other directive moves: the host appears in connect-src and media-src only, and script-src/frame-src/img-src carry nothing of it", () => {
+  it("no other directive moves: the host appears in connect-src, media-src and frame-src (the Cloudflare player's iframe) only, and script-src/img-src carry nothing of it", () => {
     vi.stubEnv("STREAM_PLAYBACK_HOST", HOST);
     let checked = 0;
     for (const [name, values] of policy()) {
       checked++;
-      if (name === "connect-src" || name === "media-src") continue;
+      if (name === "connect-src" || name === "media-src" || name === "frame-src") continue;
       expect(values.filter((v) => v.includes(HOST)), `${name} must not carry the playback host`).toEqual([]);
     }
     expect(checked, "anti-vacuity: every directive was inspected").toBeGreaterThanOrEqual(10);

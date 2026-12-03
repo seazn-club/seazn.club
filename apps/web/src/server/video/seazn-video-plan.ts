@@ -6,6 +6,8 @@ import "server-only";
 //   1. any session of the fixture with destination_kind = 'seazn', or any replay row of it the organiser has not removed
 //      (`fixture_video_replays`, Task 25) -> `seazn`, WHATEVER the LIVE and REPLAY flags are (controller ruling 2026-11-20: LIVE stops
 //      new Seazn streams, never playback of one that exists; REPLAY gates the move, never playing what it moved).
+//      EXCEPT where a LATER session went to another destination and that one is still in flight or left YouTube parts (seazn-player-wins.ts:
+//      the latest session decides) -> `external`, so the YouTube video is shown.
 //   2. any other session, or a fixture that is over -> `external`: a fixture that streamed elsewhere, or is decided, can never flip to
 //      Seazn because the org's default changed (the blocker: a past YouTube fixture with no saved choice would have lost its replay).
 //   3. no session and not over -> `seazn` only when LIVE is on and the fixture's resolved target (its saved choice, else the org's
@@ -67,6 +69,7 @@ import { CODE_GRACE_AFTER_FINISH_MINUTES, ENDING_TIMEOUT_SECONDS, MAX_ANCHOR_DRI
 import { ACTIVE_STATES, TERMINAL_STATES, type SessionState, isTerminal } from "@/server/relay/domain/session";
 import { fixtureStreamTarget } from "@/server/usecases/stream-codes";
 import { seaznReplayPartNos } from "./seazn-video";
+import { seaznPlayerWins } from "./seazn-player-wins";
 
 export type SeaznVideoPlan =
   | { player: "external" }
@@ -83,7 +86,7 @@ const NOT_OVER: readonly FixtureStatusValue[] = ["scheduled", "in_play"];
 
 interface FixtureFacts {
   org_id: string; status: string; finished_at: Date | null; scheduled_at: Date | null;
-  has_seazn_session: boolean; has_seazn_replay: boolean; has_session: boolean; has_active_seazn_session: boolean;
+  has_seazn_session: boolean; has_seazn_replay: boolean; has_session: boolean; has_active_seazn_session: boolean; has_youtube_parts: boolean;
   /** The fixture's LATEST session (by creation, the video route's own reading): its kind and state and the three times the wait is counted
    *  from (its creation, the instant it began ending, its end); all null with no session. `latest_started`: when it went live, null if it
    *  never did (T33f fix round 1). */
@@ -152,6 +155,7 @@ export async function seaznVideoPlan(fixtureId: string, now: Date = new Date()):
            exists (select 1 from fixture_video_replays r
                     where r.fixture_id = f.id and r.state <> 'deleted' and r.deleted_at is null) as has_seazn_replay,
            exists (select 1 from fixture_stream_sessions s where s.fixture_id = f.id) as has_session,
+           exists (select 1 from public_fixture_youtube_parts_v p where p.fixture_id = f.id) as has_youtube_parts,
            exists (select 1 from fixture_stream_sessions s
                     where s.fixture_id = f.id and s.destination_kind = 'seazn' and s.state not in ${sql([...TERMINAL_STATES])}) as has_active_seazn_session,
            l.destination_kind as latest_kind, l.state as latest_state, l.created_at as latest_created, l.ending_at as latest_ending, l.ended_at as latest_ended,
@@ -161,7 +165,9 @@ export async function seaznVideoPlan(fixtureId: string, now: Date = new Date()):
                           where s.fixture_id = f.id order by s.created_at desc, s.id desc limit 1) l on true
      where f.id = ${fixtureId}`;
   if (facts === undefined) return EXTERNAL;
-  if (facts.has_seazn_session || facts.has_seazn_replay) {
+  if (seaznPlayerWins({
+    hasSeazn: facts.has_seazn_session || facts.has_seazn_replay, latestKind: facts.latest_kind, latestState: facts.latest_state, hasYoutubeParts: facts.has_youtube_parts,
+  })) {
     const live = facts.latest_kind === "seazn" && facts.latest_state === "live";
     const replayParts = live ? [] : await seaznReplayPartNos(fixtureId, now);
     const holdUntil = holdOf(facts, now);

@@ -102,6 +102,13 @@ export function publicBrandColor(branding: unknown): string | null {
   return typeof primary === "string" ? primary : null;
 }
 
+/** The accent a page ends up with (`--ps-accent`): the brand's when it resolves, else the violet default of globals.css. For a surface
+ *  that cannot read the CSS var (a third-party player's own colour setting). */
+export const DEFAULT_PUBLIC_ACCENT = "#7c3aed";
+export function publicAccent(branding: unknown): string {
+  return resolvePublicTheme(publicBrandColor(branding))?.["--ps-accent"] ?? DEFAULT_PUBLIC_ACCENT;
+}
+
 /** Inline-style form for a page/section wrapper; undefined = defaults. */
 export function publicThemeStyle(branding: unknown): CSSProperties | undefined {
   const vars = resolvePublicTheme(publicBrandColor(branding));

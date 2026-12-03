@@ -154,6 +154,10 @@ class FakeVideo {
   play = vi.fn(async () => {
     this.plays++;
   });
+  /** What the controller calls to hand a failed native element over to hls.js. */
+  removeAttribute = vi.fn();
+  load = vi.fn();
+  error: { code: number } | null = null;
   fire(type: string) {
     for (const fn of [...(this.listeners.get(type) ?? [])]) fn();
   }
@@ -470,6 +474,68 @@ describe("createPlayback: hls.js (a browser that does not play HLS itself)", () 
         expect(c.liveMaxLatencyDurationCount).toBe(8);
         playback.dispose();
       }
+    });
+  });
+
+  describe("a native element that errors is handed to hls.js once (Sentry SEAZN-CLUB-STG-19: Chrome 158, MediaError 4)", () => {
+    it("native error -> hls.js loads the same address, onFatal is NOT called; the viewer's earlier play press resumes it", async () => {
+      const { playback, video, onFatal } = make({ native: true });
+      playback.setSource(A);
+      await flush();
+      expect(hls.instances, "premise: a native element builds no hls.js").toHaveLength(0);
+      video.fire("play");
+      video.error = { code: 4 };
+      video.fire("error");
+      await flush();
+      expect(onFatal).not.toHaveBeenCalled();
+      expect(hls.instances).toHaveLength(1);
+      expect(hls.instances[0]!.calls).toContain(`loadSource:${A}`);
+      expect(video.removeAttribute).toHaveBeenCalledWith("src");
+      expect(video.plays, "the press the viewer made is honoured").toBe(1);
+      playback.dispose();
+    });
+
+    it("no play press: hls.js fetches no media until the viewer presses play", async () => {
+      const { playback, video, onFatal } = make({ native: true });
+      playback.setSource(A);
+      video.error = { code: 4 };
+      video.fire("error");
+      await flush();
+      expect(onFatal).not.toHaveBeenCalled();
+      const h = hls.instances[0]!;
+      parseManifest(h);
+      expect(h.calls.filter((c) => c.startsWith("startLoad"))).toEqual([]);
+      expect(video.plays).toBe(0);
+      video.fire("play");
+      expect(h.calls.filter((c) => c.startsWith("startLoad"))).toHaveLength(1);
+      playback.dispose();
+    });
+
+    it("hls.js that cannot run either, or a fatal hls.js error after the hand-over, is onFatal", async () => {
+      hls.supported = false;
+      const a = make({ native: true });
+      a.playback.setSource(A);
+      a.video.fire("error");
+      await flush();
+      expect(a.onFatal).toHaveBeenCalledTimes(1);
+      a.playback.dispose();
+      hls.supported = true;
+      const b = make({ native: true });
+      b.playback.setSource(A);
+      b.video.fire("error");
+      await flush();
+      expect(b.onFatal).not.toHaveBeenCalled();
+      hls.instances[0]!.handlers.get("hlsError")!("hlsError", { fatal: true, type: "otherError" });
+      expect(b.onFatal).toHaveBeenCalledTimes(1);
+      b.playback.dispose();
+    });
+
+    it("no source yet: a native error is onFatal as before (nothing to hand over)", async () => {
+      const { playback, video, onFatal } = make({ native: true });
+      video.fire("error");
+      expect(onFatal).toHaveBeenCalledTimes(1);
+      expect(hls.instances).toHaveLength(0);
+      playback.dispose();
     });
   });
 
@@ -928,11 +994,18 @@ describe("createPlayback: a browser that plays HLS itself", () => {
     playback.dispose();
   });
 
-  it("an element error reaches onFatal; dispose removes the listeners", async () => {
+  it("an element error is handed to hls.js (not onFatal); dispose, before or after the hand-over, removes every listener", async () => {
+    const before = make({ native: true });
+    before.playback.setSource(A);
+    expect(before.video.listenerCount(), "premise: the native element is listened to").toBeGreaterThan(0);
+    before.playback.dispose();
+    expect(before.video.listenerCount()).toBe(0);
     const { playback, video, onFatal } = make({ native: true });
     playback.setSource(A);
     video.fire("error");
-    expect(onFatal).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(hls.instances).toHaveLength(1);
     playback.dispose();
     expect(video.listenerCount()).toBe(0);
   });
