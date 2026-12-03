@@ -816,15 +816,20 @@ export function OverviewTab({
   // So the second column exists only when the ladder actually put something in
   // it. `mh-status` does not count: it is one line, it is not a section, and it
   // is exactly what was being mistaken for content.
+  //
+  // AND THE SAME RULE THE OTHER WAY ROUND. A main column with sections and a rail with none (a finished knockout-only competition: the Champions
+  // panel and nothing else, no table to put beside it) left a 20rem rail holding nothing and the panel at 648px of a 992px column - measured at
+  // 1280, and not what the owner-approved mock shows (the panel full width). So the 20rem column exists only when BOTH columns hold a section; a
+  // main-only Overview is one column, its sections the full width. `data-split` says which, and the tables' two-up rule below reads it.
   const mainHasSections = shown.some((id) => MAIN_COLUMN.has(id));
+  const railHasSections = shown.some((id) => !MAIN_COLUMN.has(id));
+  const split = mainHasSections && railHasSections;
 
   return (
     <div
       data-testid="mh-overview"
-      data-split={mainHasSections ? "true" : "false"}
-      className={`group/ov grid min-w-0 gap-6 lg:items-start${
-        mainHasSections ? " lg:grid-cols-[minmax(0,1fr)_20rem]" : ""
-      }`}
+      data-split={split ? "true" : "false"}
+      className={`group/ov grid min-w-0 gap-6 lg:items-start${split ? " lg:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}
     >
       <div data-testid="mh-overview-main" className="contents min-w-0 lg:block lg:space-y-6">
         {plan.copy === null ? null : (

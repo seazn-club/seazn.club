@@ -717,6 +717,7 @@ describe("OverviewTab — a waiting side in Next up wraps at every width (review
     );
   const side = (entrantId: string, name: string) => ({ entrantId, name, short: "", colour: null, badgeUrl: null });
   const labels = ["Winner of Quarter-finals, match 2", "Winner of Quarter-finals, match 3"] as const;
+  // A table is in the document ON PURPOSE: the split needs a section in BOTH columns, and the defect was measured in the narrow split main column.
   const doc = hubDoc({
     matches: [
       m("sf1", "upcoming", "2026-09-05T15:00:00.000Z", "premier", {
@@ -726,6 +727,7 @@ describe("OverviewTab — a waiting side in Next up wraps at every width (review
         header: { sides: [side("", labels[1]), side("e2", "Dev")] },
       }),
     ],
+    tables: [tableView("t8-s1-overall", "premier")],
   });
   /** One name span's class tokens, found by its whole title and text inside one card. */
   const nameTokens = (card: string, name: string): string[] => {
@@ -1613,6 +1615,27 @@ describe("OverviewTab — the Champions panel", () => {
     expect(h.indexOf(`data-testid="mh-sec-tables"`), "the tables stay in the side rail").toBeGreaterThan(side);
   });
 
+  it("the 20rem column exists only when BOTH columns hold a section - empty first, then rail-only, main-only (the panel alone is FULL width) and both", () => {
+    const RAIL_CLASS = "lg:grid-cols-[minmax(0,1fr)_20rem]";
+    const cases: [string, CompetitionHubDocT, OverviewSection[], boolean][] = [
+      // [what it is, the document, the sections it shows, whether it splits]
+      ["nothing in either column", { ...docAt("empty", []), info: info({ registrationOpen: false }) }, [], false],
+      // registration is closed in the three below too, so the only rail section is the table
+      ["the rail alone (a finished table, no title)", { ...docAt("finished", plainDivisions), info: info() }, ["tables"], false],
+      ["the Champions panel alone: no table to put beside it", { ...docAt("finished", titledDivisions), tables: [], info: info() }, ["champions"], false],
+      ["the panel and a table", { ...docAt("finished", titledDivisions), info: info() }, ["champions", "tables"], true],
+    ];
+    let checked = 0;
+    for (const [label, doc, shown, splits] of cases) {
+      const h = render(doc); // no register / description slot: they would put a section in a column the case is about to say is empty
+      expect(sections(h), `${label}: premise - the sections it shows`).toEqual(shown);
+      expect(tagOf(h, "mh-overview"), label).toContain(`data-split="${splits}"`);
+      expect(classesOf(h, "mh-overview").includes(RAIL_CLASS), `${label}: the 20rem column class`).toBe(splits);
+      checked++;
+    }
+    expect(checked, "cases checked").toBe(4);
+  });
+
   it("the three row shapes, each pinned WHOLE (a row's text is its division, then the winner line - nothing else)", () => {
     const divisions = [
       division("mens", { name: "Men's singles", title: CHAMPION }),
@@ -1759,7 +1782,7 @@ describe("OverviewTab — the Champions panel", () => {
     expect(decidedDivisions([a, b, c]).map((d) => d.slug)).toEqual(["a", "c"]);
   });
 
-  it("the document still PARSES with the title through the real schema and the section survives a re-render of a second call (a second call answers the same)", () => {
+  it("a second render of the same document is identical, and the Champions panel still leads the finished rung", () => {
     const doc = docAt("finished", titledDivisions);
     expect(render(doc, SLOTS)).toBe(render(doc, SLOTS));
     expect(sections(render(doc, SLOTS))[0]).toBe("champions");
