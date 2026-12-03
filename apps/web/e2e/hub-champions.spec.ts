@@ -1,12 +1,16 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { expectNoHorizontalScroll } from "./helpers";
 import {
-  TAG,
-  apiJson,
-  addEntrantsViaApi,
-  createStageAndGenerate,
-  scoreFixture,
-  expectNoHorizontalScroll,
-} from "./helpers";
+  activeOrgSlug,
+  hubDoc,
+  hubUrl,
+  knockoutDivision,
+  leagueDivision,
+  openOverview,
+  publicCompetition,
+  rowOf,
+  type Seeded,
+} from "./support/hub-champions-kit";
 
 // The competition hub's Champions panel in a real browser (owner ruling 2026-12-02, Option A: one dark panel on the
 // Overview tab, one row per DECIDED division, absent until the first title is decided).
@@ -34,7 +38,6 @@ import {
 const API_CALL_MS = 1_500;
 const STEP_MS = 15_000;
 const FLOOR_MS = 60_000;
-const FILL_POLL_MS = 20_000;
 
 /** API calls a 4-entrant knockout division costs: division create + read, entrants, stage create + generate, start; then per
  *  scored round one fixtures read (a fill poll's first try) and two per score (`scoreFixture` reads the seq before it posts). */
@@ -52,169 +55,6 @@ const SEED_CALLS =
   4 * 2; // entrant-name reads
 const SEED_BUDGET_MS = FLOOR_MS + SEED_CALLS * API_CALL_MS;
 const budget = (steps: number) => Math.max(FLOOR_MS, steps * STEP_MS);
-
-// ---------------------------------------------------------------------------
-// The document's shapes, as far as this file reads them
-// ---------------------------------------------------------------------------
-
-interface FixtureRow {
-  id: string;
-  round_no: number;
-  seq_in_round: number;
-  home_entrant_id: string | null;
-  away_entrant_id: string | null;
-  third_place?: boolean;
-}
-interface HubDoc {
-  tabs: string[];
-  divisions: { slug: string; title?: { kind: string } }[];
-  matches: { fixtureId: string; bucket: string; scheduledAt: string | null }[];
-}
-interface Seeded {
-  compSlug: string;
-  divisionSlugs: string[];
-  doc: HubDoc;
-  /** Who the organiser's own rows say won, and whom they beat, per decided division slug. */
-  champion: Record<string, { name: string; beaten?: string }>;
-}
-
-// ---------------------------------------------------------------------------
-// Seeding, through the real API
-// ---------------------------------------------------------------------------
-
-async function publicCompetition(request: APIRequestContext, label: string) {
-  const res = await apiJson<{ id: string; slug: string; visibility: string }>(request, "/api/v1/competitions", "POST", {
-    ends_on: "2030-12-31",
-    name: `${label} ${TAG}-${Math.random().toString(36).slice(2, 6)}`,
-    visibility: "public",
-  });
-  expect(res.status, JSON.stringify(res.error)).toBe(201);
-  // A create over the public-dashboard cap degrades to private with a 201, and a private competition 404s off /live/*.
-  expect(res.data!.visibility).toBe("public");
-  return res.data!;
-}
-
-async function genericDivision(request: APIRequestContext, competitionId: string, name: string) {
-  const created = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competitionId}/divisions`, "POST", {
-    name,
-    sport_key: "generic",
-    variant_key: "score",
-    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
-  });
-  expect(created.status, JSON.stringify(created.error)).toBe(201);
-  const read = await apiJson<{ id: string; slug: string }>(request, `/api/v1/divisions/${created.data!.id}`);
-  expect(read.status).toBe(200);
-  return read.data!;
-}
-
-async function divisionFixtures(request: APIRequestContext, divisionId: string) {
-  const res = await apiJson<FixtureRow[]>(request, `/api/v1/divisions/${divisionId}/fixtures`);
-  expect(res.status, JSON.stringify(res.error)).toBe(200);
-  return res.data!;
-}
-
-async function entrantNames(request: APIRequestContext, divisionId: string) {
-  const res = await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${divisionId}/entrants`);
-  expect(res.status, JSON.stringify(res.error)).toBe(200);
-  return new Map(res.data!.map((e) => [e.id, e.display_name] as const));
-}
-
-/** A single-elimination stage's rounds in bracket order, each in seq order, third-place match left out. */
-function bracketRounds(rows: readonly FixtureRow[]): FixtureRow[][] {
-  const byRound = new Map<number, FixtureRow[]>();
-  for (const row of rows) {
-    if (row.third_place === true) continue;
-    byRound.set(row.round_no, [...(byRound.get(row.round_no) ?? []), row]);
-  }
-  return [...byRound.entries()].sort(([a], [b]) => a - b).map(([, round]) => round.sort((a, b) => a.seq_in_round - b.seq_in_round));
-}
-
-/** Score the first `scored[r]` fixtures of each round r, the HOME side winning 2-1. Round r+1 fills from round r's winners. */
-async function playRounds(request: APIRequestContext, divisionId: string, scored: readonly number[]) {
-  for (const [r, count] of scored.entries()) {
-    let targets: FixtureRow[] = [];
-    await expect
-      .poll(
-        async () => {
-          targets = (bracketRounds(await divisionFixtures(request, divisionId))[r] ?? []).slice(0, count);
-          return targets.length === count && targets.every((f) => f.home_entrant_id !== null && f.away_entrant_id !== null);
-        },
-        { timeout: FILL_POLL_MS, message: `round ${r} never filled ${count} fixtures` },
-      )
-      .toBe(true);
-    for (const fixture of targets) await scoreFixture(request, fixture.id, 2, 1);
-  }
-}
-
-/** A 4-entrant knockout, played as far as `scored` says; returns who won the final if it was played. */
-async function knockoutDivision(request: APIRequestContext, competitionId: string, name: string, scored: readonly number[]) {
-  const division = await genericDivision(request, competitionId, name);
-  const added = await addEntrantsViaApi(
-    request,
-    division.id,
-    Array.from({ length: 4 }, (_, i) => `${name} ${String(i + 1).padStart(2, "0")}`),
-  );
-  expect(added.ids).toHaveLength(4);
-  const { fixtureIds } = await createStageAndGenerate(request, division.id, { kind: "knockout", name: "Cup" });
-  expect(fixtureIds.length).toBeGreaterThan(0);
-  const started = await apiJson(request, `/api/v1/divisions/${division.id}/start`, "POST");
-  expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
-  await playRounds(request, division.id, scored);
-  if (scored.length < 2) return { division, result: undefined };
-  const rounds = bracketRounds(await divisionFixtures(request, division.id));
-  const final = rounds[rounds.length - 1]![0]!;
-  const names = await entrantNames(request, division.id);
-  return {
-    division,
-    result: { name: names.get(final.home_entrant_id!)!, beaten: names.get(final.away_entrant_id!)! },
-  };
-}
-
-/** A 3-entrant league, every line played so that the SECOND entrant wins both of its matches (the sole rank 1, whatever the draw's seat order). */
-async function leagueDivision(request: APIRequestContext, competitionId: string, name: string) {
-  const division = await genericDivision(request, competitionId, name);
-  const added = await addEntrantsViaApi(request, division.id, [1, 2, 3].map((i) => `${name} ${String(i).padStart(2, "0")}`));
-  expect(added.ids).toHaveLength(3);
-  const { fixtureIds } = await createStageAndGenerate(request, division.id, { kind: "league", name: "League" });
-  expect(fixtureIds).toHaveLength(3);
-  const started = await apiJson(request, `/api/v1/divisions/${division.id}/start`, "POST");
-  expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
-  const winner = added.ids[1]!;
-  for (const fixture of await divisionFixtures(request, division.id)) {
-    // p1 is the home side: the winner takes whichever seat it was drawn into.
-    await scoreFixture(request, fixture.id, fixture.away_entrant_id === winner ? 1 : 2, fixture.away_entrant_id === winner ? 2 : 1);
-  }
-  const names = await entrantNames(request, division.id);
-  return { division, result: { name: names.get(winner)! } };
-}
-
-async function hubDoc(request: APIRequestContext, orgSlug: string, compSlug: string) {
-  const res = await apiJson<HubDoc>(request, `/api/v1/public/orgs/${orgSlug}/competitions/${compSlug}/hub`);
-  expect(res.status, JSON.stringify(res.error)).toBe(200);
-  return res.data!;
-}
-
-async function activeOrgSlug(request: APIRequestContext) {
-  const orgs = await apiJson<{ id: string; slug: string }[]>(request, "/api/orgs");
-  const active = (await request.storageState()).cookies.find((c) => c.name === "seazn_org")?.value;
-  const org = orgs.data?.find((o) => o.id === active) ?? orgs.data?.[0];
-  if (!org) throw new Error("no org for the e2e session");
-  return org.slug;
-}
-
-// ---------------------------------------------------------------------------
-// Page handles
-// ---------------------------------------------------------------------------
-
-const hubUrl = (orgSlug: string, seeded: Seeded, query = "") => `/live/${orgSlug}/${seeded.compSlug}${query}`;
-
-/** The Overview is the first tab, but the panel mounts only after the client has read `?tab=` - the first paint is the document's first tab. */
-async function openOverview(page: Page, url: string) {
-  await page.goto(url);
-  await expect(page.getByTestId("mh-overview")).toBeVisible();
-}
-
-const rowOf = (page: Page, slug: string) => page.getByTestId(`mh-champions-row-${slug}`);
 
 test.describe("competition hub: Champions panel", () => {
   // One seeding for the whole file, so the tests run in order in one worker - but NOT serial: a red must not skip the tests after it (AGENTS.md 21).
