@@ -138,8 +138,15 @@ describe("the sheet's discipline: no !important, tokens not stray colours, reduc
     }
     expect(frozen.length, "the frozen rule").toBe(1);
     expect(declaredValue(frozen[0]!, "animation")).toBe("none");
-    expect(SET_RULES[SET_RULES.length - 1]!.selector, "last in source order, so it wins any tie").toBe(".st.st-frozen *");
-    expect((frozen[0]!.selector.match(/\./g) ?? []).length).toBe(2);
+    // G6: the countdown on a match screen keeps counting under reduced motion (its digits are a number to read), so the rule spares its three animated
+    // classes through `:not(...)` - the same three cricket's own frozen rule spares (`cricket.css` `.cx-frozen .cx-count ...`); the selector outside it is the old one.
+    const spared = /:not\(([^)]*)\)/.exec(frozen[0]!.selector);
+    expect(spared, "the countdown's classes are spared").not.toBeNull();
+    expect(spared![1]!.split(",").map((c) => c.trim()).sort()).toEqual([".cx-count-digits", ".cx-reel-strip", ".cx-shortly"]);
+    const bare = frozen[0]!.selector.replace(/:not\([^)]*\)/, "");
+    expect(SET_RULES[SET_RULES.length - 1]!.selector, "last in source order, so it wins any tie").toBe(frozen[0]!.selector);
+    expect(bare).toBe(".st.st-frozen *");
+    expect((bare.match(/\./g) ?? []).length).toBe(2);
   });
 
   it("the sheet is wired: core/design-sheets.ts imports it (the page gets it)", () => {

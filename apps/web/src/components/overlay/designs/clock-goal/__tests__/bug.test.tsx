@@ -186,8 +186,14 @@ describe("the clock cell", () => {
       bare.add("core.start", {});
       const none = group1Frame(bare);
       expect(none.clock.label, `${sport}: premise — no clock event, no clock`).toBeNull();
-      expect(draw(sport, none), `${sport}: no cell`).not.toContain('data-testid="ovl-clock"');
-      expect(clockCellOf(none)).toBeNull();
+      // R59 b: before play begins (`core.start` alone is no play: the wire says `scoringStarted: false`) the cell is the pre-start one - the scheduled
+      // time over NOT STARTED (no start label on this frame: the period line alone).
+      expect(clockCellOf(none), `${sport}: before play, the pre-start cell`).toEqual({ kind: "reading", reading: "", period: msgOf("en")("overlay.header.notStarted"), source: "scheduled" });
+      expect(draw(sport, none), `${sport}: the pre-start cell is drawn`).toContain('data-cell="scheduled"');
+      // The empty case: play HAS begun on the wire but no clock was ever started -> no cell at all.
+      const begun = { ...none, live: { ...none.live, scoringStarted: true } };
+      expect(draw(sport, begun), `${sport}: no cell`).not.toContain('data-testid="ovl-clock"');
+      expect(clockCellOf(begun)).toBeNull();
       checked++;
     }
     expect(checked).toBe(SPORTS.length);

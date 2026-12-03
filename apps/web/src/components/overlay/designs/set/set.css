@@ -489,7 +489,8 @@
 }
 
 /* ---- reduced motion: the LAST rule, two classes so it outranks every one-class animated selector above ----------------------- */
-.st.st-frozen * {
+/* The countdown on a match screen keeps counting (its digits are a number the viewer reads, not a flourish): three classes stay out. */
+.st.st-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly) {
   animation: none;
   transition: none;
 }

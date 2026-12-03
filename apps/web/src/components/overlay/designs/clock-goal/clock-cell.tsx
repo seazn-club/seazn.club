@@ -2,6 +2,8 @@
 // right end says, decided in ONE place from the frame.
 //
 // PRECEDENCE (the cell never shows two things, and the most specific fact wins):
+//  -1. BEFORE THE START (R59 b): no scoring event yet — the scheduled time over NOT STARTED, or NOT STARTED over an empty time when the page
+//      has no start label. Gated by the wire's own `scoringStarted` (`beforeStart`), so the first scoring event turns it into the live clock;
 //   0. a match that has ENDED under a status word (Abandoned, Cancelled, Forfeited, Awaiting decision): that word, from the model's own
 //      `header.context` — the one place the projection names it. The legacy bug drew it in its header; with no clock and no interval
 //      left to answer, this design drew NOTHING for such a match (found at G4b's switch by the Stream ended preview chip);
@@ -20,10 +22,11 @@
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
 import { finalWordOf, intervalLabel, periodLabel, shootoutTallyOf, shootoutWord } from "./labels";
+import { beforeStart, startLabelOf } from "../shared/scene-view";
 import { creditedTagOf } from "./result-line";
 
 export type ClockCellState =
-  | { kind: "reading"; reading: string; period: string | null; source?: "pens" }
+  | { kind: "reading"; reading: string; period: string | null; source?: "pens" | "scheduled" }
   | { kind: "word"; word: string; source: "interval" | "shootout" | "status" | "forfeit" | "final" };
 
 /** The dictionary words the model's `header.context` can be once a match has ended (`statusLabel`, `lib/overlay-model.ts`) — the status
@@ -33,6 +36,8 @@ export const STATUS_WORD_KEYS = ["overlay.status.cancelled", "overlay.status.aba
 /** What the cell says for `frame`, or null for no cell. Pure — a function of the frame and nothing else. */
 export function clockCellOf(frame: OverlayFrame): ClockCellState | null {
   const { live, msg, model } = frame;
+  // -1. before the start: the scheduled time over NOT STARTED (the reading is the page's own start label, "" when it has none).
+  if (beforeStart(frame)) return { kind: "reading", reading: startLabelOf(frame) ?? "", period: msg("overlay.header.notStarted"), source: "scheduled" };
   // 0. an ended match's status word. A plain decided match has none (`context` is "": the result sits in the period line).
   if ((model.decided || model.voided) && model.header.context !== "") return { kind: "word", word: model.header.context, source: "status" };
   // 0a. a decided match: its result's own word (never a clock, never an interval still open from before the decision).
@@ -76,7 +81,7 @@ export function ClockCell({ cell }: { cell: ClockCellState }): ReactNode {
     );
   }
   return (
-    <div data-testid="ovl-clock" data-cell={cell.source ?? "reading"} className="cg-clock">
+    <div data-testid="ovl-clock" data-cell={cell.source ?? "reading"} className={`cg-clock${cell.source === "scheduled" ? " cg-clock--sched" : ""}`}>
       <b data-testid="cg-clock-reading">{cell.reading}</b>
       {cell.period !== null ? <small data-testid="cg-clock-period">{cell.period}</small> : null}
     </div>

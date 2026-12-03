@@ -18,6 +18,7 @@ import { Fragment, type ReactNode } from "react";
 import { GAME_UNIT_SPORTS, setBreakdown } from "@/lib/public-site";
 import { serveOf } from "@/lib/overlay-serve";
 import { liveSide, scoreLevels, type LevelWords, type ScoreLevels } from "@/lib/score/levels";
+import { beforeStart, startLabelOf } from "../shared/scene-view";
 import type { OverlayFrame } from "../types";
 
 /** The four set sports this design draws. */
@@ -75,6 +76,9 @@ function pointsOf(levels: ScoreLevels | null, words: LevelWords): { value: [stri
  *  whose result lives in `header.period`). Never a placeholder: null when the model has nothing to say. */
 export function headOf(frame: OverlayFrame): string | null {
   const { model, msg } = frame;
+  // Before the start (R59 b): the scheduled time, then NOT STARTED, on the one header line (the 42 px band cannot stack two 30 px lines); with no
+  // start label, NOT STARTED alone. Gated by the wire's own `scoringStarted`, so the first scoring event turns it into the unit and the timer.
+  if (beforeStart(frame)) return [startLabelOf(frame), msg("overlay.header.notStarted")].filter((p): p is string => p !== null).join(" \u00b7 ");
   if (!model.live) {
     const word = model.header.context !== "" ? model.header.context : (model.header.period ?? "");
     return word === "" ? null : word;

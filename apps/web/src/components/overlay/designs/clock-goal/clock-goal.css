@@ -20,7 +20,9 @@
 .cg *::after {
   box-sizing: border-box;
 }
-.cg-frozen *,
+/* The countdown on a match screen is the one thing reduced motion does not freeze (cricket's own rule: its digits are a number the viewer
+   reads, frozen at 00:00:00-from-mount they would be WRONG), so its three animated classes stay out of this rule. */
+.cg-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly),
 .cg-frozen *::before,
 .cg-frozen *::after {
   animation: none !important;
@@ -138,6 +140,10 @@
   font-size: 48px;
   line-height: 48px;
   font-weight: 700;
+}
+/* Before the start: the scheduled time over NOT STARTED. An empty time keeps its line (a flex item with no text has no height). */
+.cg-clock--sched b {
+  min-height: 48px;
 }
 .cg-clock small {
   font-size: 30px;

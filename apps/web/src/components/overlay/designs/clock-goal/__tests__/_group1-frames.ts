@@ -15,6 +15,7 @@ import { forfeitCopyOf } from "@/lib/forfeit-tag";
 import { overlayModel, type OverlayMsg, type OverlaySideInput } from "@/lib/overlay-model";
 import { momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
+import { wireScoringStarted } from "@/lib/overlay-toss";
 import { t } from "@/lib/i18n-runtime";
 import { clockLabelAt, clockReadingAt } from "@/components/overlay/use-overlay-clock";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -87,6 +88,8 @@ export function liveOf(rig: LedgerRig, opts: Group1FrameOpts = {}): OverlayLiveD
     venueTz: "UTC",
     recent,
     group1,
+    // The loader's own line (`load.ts`): has play begun on the void-resolved ledger (R59 b reads it for the pre-start bug).
+    scoringStarted: wireScoringStarted(rig.key, false, folded.active),
   });
 }
 

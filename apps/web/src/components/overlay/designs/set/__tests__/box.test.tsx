@@ -265,7 +265,13 @@ describe("the empty ledger, ended and void matches, the sequence", () => {
       expect(html.match(/data-testid="st-tick"/g) ?? [], `${sport}: no tick`).toHaveLength(0);
       const view = boxOf(frame, sport);
       for (const row of view.rows) for (const cell of row.cells) if (cell.kind !== "won") expect(cell.value, `${sport}: ${cell.kind} is 0`).toBe("0");
-      expect(view.head, `${sport}: the header says which set or game`).toBe(en(sport === "tabletennis" || sport === "badminton" ? "overlay.header.game" : "overlay.header.set", { n: 1 }));
+      // R59 b: with no point played the wire says so (`scoringStarted: false`), and the header is NOT STARTED (no start label on an in-play frame) ...
+      expect(view.head, `${sport}: before the first point`).toBe(en("overlay.header.notStarted"));
+      // ... and the FIRST point turns it into the set or game the match is in (the flag is the wire's, never a guess).
+      point(rig, 0);
+      const begun = setFrame(rig);
+      expect(begun.live.scoringStarted, `${sport}: premise - the wire says play began`).toBe(true);
+      expect(boxOf(begun, sport).head, `${sport}: the header says which set or game`).toBe(en(sport === "tabletennis" || sport === "badminton" ? "overlay.header.game" : "overlay.header.set", { n: 1 }));
     }
   });
 
