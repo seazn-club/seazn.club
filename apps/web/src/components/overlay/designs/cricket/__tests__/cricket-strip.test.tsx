@@ -559,7 +559,7 @@ describe("FIT — every name in a fixed box", () => {
     const scenes = [
       draw(startingFrame(Date.parse("2026-12-01T19:30:00.000Z"), { ...stress })),
       draw(resultFrame({ ...stress })),
-      draw(reconnectingFrame("phone", { ...stress })),
+      draw(reconnectingFrame({ ...stress })),
     ].join("");
     // T6b slice 3: the four sponsor looks' name boxes (the title banner at the major break, the three others at the minor one).
     const looks = (["title", "gold", "silver", "partner"] as const)
@@ -892,7 +892,8 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
     const keys = [...new Set([...src.matchAll(/"(overlay\.[A-Za-z0-9_.]+)"/g)].map((m) => m[1]!))].sort();
     // Pinned: a key that leaves the source (a literal replaced its `msg` call) must not silently leave this list too.
     // A card that adds keys raises it in the same commit.
-    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(57);
+    // 56: G10 F2 dropped `overlay.scene.reconnecting.scoreLine` from the cricket source (a stale score draws the core's marker, not a card).
+    expect(keys.length, "the keys the design reads (raise with a new key; a drop is a literal)").toBe(56);
     const probe: Record<string, string> = { ...EN };
     keys.forEach((k, i) => {
       expect(EN[k], `${k} exists in en`).toBeDefined();
@@ -970,8 +971,7 @@ describe("every dictionary key the design reads is drawn from the dictionary (pr
       draw(voidFrame("needs_decision", null, { msg })),
       draw(sceneFrame(inPlay(), "final", { msg, row: { status: "decided", outcome: null } })),
       draw(endedFrame({ msg })),
-      draw(reconnectingFrame("phone", { msg })),
-      draw(reconnectingFrame("compositor", { msg })),
+      draw(reconnectingFrame({ msg })),
     );
     // T6b slice 3, the sponsor looks: the title banner's kicker (TITLE SPONSOR), drawn at the engine's major break.
     html.push(draw(sponsorOn(sponsorLedger(), fullCard("title"), { msg, breakKind: cricketBreakOf("major") })));

@@ -87,7 +87,6 @@ describe("onAirOf — the one item on air, by the moment's graphic", () => {
 describe("buildFrame — the region check is folded into scene.card, once", () => {
   const inputs = (over: Partial<FrameInputs> = {}): FrameInputs => ({
     sportKey: "football",
-    host: "phone",
     live: { status: "scheduled", summary: null, outcome: null, lastSeq: null, venueTz: "UTC" },
     model: BASE_MODEL,
     tick: [true, false],

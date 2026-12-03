@@ -39,7 +39,6 @@ export function frameOf(over: Partial<OverlayFrame> = {}): OverlayFrame {
     clock: { label: null, reading: null },
     reducedMotion: false,
     msg: keyMsg,
-    reconnectingFeed: "camera",
     ...over,
   };
 }

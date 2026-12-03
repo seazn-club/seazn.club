@@ -18,7 +18,6 @@ const read = (d: OverlayLiveData) => stageRead(d, "cricket");
 const frameFor = (data: OverlayLiveData, faces: StageFaces) =>
   buildFrame({
     sportKey: "cricket",
-    host: "phone",
     live: data,
     model: BASE_MODEL,
     tick: [false, false],

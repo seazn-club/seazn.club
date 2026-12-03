@@ -709,7 +709,6 @@ describe("C — a source that fell back pulls nothing (rules 3–4), counted 6",
     const frameOf = (s: MomentQueueState, faces: StageFaces) =>
       buildFrame({
         sportKey: "cricket",
-        host: "compositor",
         live: snapshot(),
         model: BASE_MODEL,
         tick: [false, false],

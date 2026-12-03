@@ -6,8 +6,8 @@
 // Where each thing comes from: the pairing, tiles and totals are the model's (`frame.model`); the start, for the countdown,
 // is the wire's raw `live.scheduledAtMs` (the model carries only its formatted label); the result sentence is the model's
 // (`result`, and `resultShort` for the ladder); the top batter and bowler are the cricket FACE's (`faces.cricket.highlights`,
-// R40 — the last read on which the cricket source was known); the Reconnecting line is the key `frame.reconnectingFeed`
-// names. No logo and no "SEAZN" text: the core draws the one Seazn mark (R14).
+// R40 — the last read on which the cricket source was known); the Reconnecting card is the CAMERA's (the compositor's: the stream
+// dropped) — a phone or browser whose score is stale draws no card, the core's stale marker rides beside the strip instead (G10 F2). No logo and no "SEAZN" text: the core draws the one Seazn mark (R14).
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
 import { Countdown } from "./countdown";
@@ -94,7 +94,7 @@ function EndedCard({ frame }: { frame: OverlayFrame }): ReactNode {
 
 /** Reconnecting: who is playing, a calm lamp, and the one line naming the feed that dropped. No score — the strip has it. */
 function ReconnectingCard({ frame }: { frame: OverlayFrame }): ReactNode {
-  const { model, msg, reconnectingFeed } = frame;
+  const { model, msg } = frame;
   return (
     <ScenePlate kind="reconnecting">
       <SceneCtx text={metaOf(model)} />
@@ -111,7 +111,7 @@ function ReconnectingCard({ frame }: { frame: OverlayFrame }): ReactNode {
         </Fit>
       </div>
       <p data-testid="cricket-scene-line" className="cx-sn-line">
-        {msg(reconnectingFeed === "score" ? "overlay.scene.reconnecting.scoreLine" : "overlay.scene.reconnecting.line")}
+        {msg("overlay.scene.reconnecting.line")}
       </p>
     </ScenePlate>
   );

@@ -292,8 +292,7 @@ describe("R62 — the cricket design (T6a strip, moments, lockup; T6b cards, sce
       "result, held": sc.voidFrame("needs_decision", null, { locale, slateMeta }),
       "result, no verdict": sc.sceneFrame(sc.inPlay(), "final", { locale, slateMeta, row: { status: "decided", outcome: null } }),
       "stream ended": sc.endedFrame({ locale, slateMeta }),
-      "reconnecting, score feed": sc.reconnectingFrame("phone", { locale, slateMeta }),
-      "reconnecting, camera feed": sc.reconnectingFrame("compositor", { locale, slateMeta }),
+      "reconnecting": sc.reconnectingFrame({ locale, slateMeta }),
     };
     for (const [name, frame] of Object.entries(scenes)) out.set(`scene: ${name}`, draw(frame));
     for (const [name, state] of [["due", cm.countdownOf(-1)], ["counting", cm.countdownOf(65_500)], ["far", cm.countdownOf(400 * 3600_000)]] as const) {

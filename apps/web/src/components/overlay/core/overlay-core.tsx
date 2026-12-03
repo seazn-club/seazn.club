@@ -422,7 +422,6 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
   // Everything above, handed to the design as ONE frame (per-sport overlay T1). The design draws; the core decided.
   const frame = buildFrame({
     sportKey: props.sportKey,
-    host: overlayHostOf(props.host),
     live: data,
     model,
     tick,

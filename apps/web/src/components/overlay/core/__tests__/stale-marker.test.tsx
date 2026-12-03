@@ -26,8 +26,7 @@ import nl from "@/dictionaries/nl/public.json";
 import type { ProgrammePhaseWire } from "@/lib/relay-phase";
 import { DESIGN_BY_SPORT } from "../../designs";
 import type { SportKey } from "../../designs/types";
-import { WATERMARK_BOX } from "../watermark";
-import { CARD_INSET, STALE_MARKER_SIZE, staleMarkerBoxFor, type CanvasBox } from "../../canvas-geometry";
+import type { CanvasBox } from "../../canvas-geometry";
 import { STALE_AFTER_MS } from "../../live/overlay-health";
 import type { ChannelEvents, OverlayHost } from "../../live/overlay-live-transport";
 import type { OverlayLiveDeps } from "../../live/use-overlay-live";
@@ -42,8 +41,6 @@ const LOCALES = { en, es, fr, nl } as Record<string, Record<string, string>>;
 /** R63's words (owner 2026-11-30), typed from the ruling: the marker says what the card said on these hosts. */
 const R63_SCORE_LINE = "Live score reconnecting…";
 const HOSTS: readonly OverlayHost[] = ["phone", "browser", "compositor"];
-const OVERLAP = (a: CanvasBox, b: CanvasBox): boolean =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 describe("the decision: a Reconnecting CARD is dropped on the hosts that keep their video, and nowhere else", () => {
   it("the table, typed from the ruling — across every phase × slate × host (the stale flag and the card)", () => {
@@ -186,6 +183,7 @@ describe("the real stage: a stale score keeps the last panel and says so (phone 
         const staleHtml = html(run.island);
         expect(staleHtml, `${where}: the scene is Reconnecting`).toContain('data-scene="reconnecting"');
         expect(count(staleHtml, 'data-testid="ovl-stale"'), `${where}: exactly one marker`).toBe(1);
+        expect(staleHtml, `${where}: a polite live region (a screen reader hears it once)`).toMatch(/<div data-testid="ovl-stale"[^>]*role="status"/);
         expect(staleHtml, `${where}: the marker's line is the dictionary's`).toContain((en as Record<string, string>)[KEY]!);
         expect(staleHtml, `${where}: R63's words`).toContain(R63_SCORE_LINE);
         expect(staleHtml, `${where}: never the compositor's stream line`).not.toContain((en as Record<string, string>)["overlay.scene.reconnecting.line"]!);

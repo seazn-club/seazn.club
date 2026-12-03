@@ -110,10 +110,11 @@ describe("the core draws the phase from the live module's health and channel", (
     await vi.advanceTimersByTimeAsync(STALE_AFTER_MS + 1_000);
     expect(titles.at(-1)).toBe(STALE_TITLE);
     expect(sceneOf(html(island))).toBe("reconnecting");
-    // Step 8b through the real core: this page is a browser host (`?key=`), which keeps its video and loses the score.
+    // Step 8b through the real core, after G10 F2: this page is a browser host (`?key=`), which keeps its video and loses the score, so
+    // the score line is the stale MARKER's (its own element, `ovl-stale`), not a card's.
     const dict = en as Record<string, string>;
-    expect(html(island), "a browser host says the score line").toContain(dict["overlay.scene.reconnecting.scoreLine"]);
-    expect(html(island), "never the compositor's stream line").not.toContain(dict["overlay.scene.reconnecting.line"]);
+    expect(html(island), "the stale marker is up").toContain('data-testid="ovl-stale"');
+    expect(html(island), "and it says the score line").toContain(dict["overlay.scene.reconnecting.scoreLine"]);
     island.unmount();
   });
 });
