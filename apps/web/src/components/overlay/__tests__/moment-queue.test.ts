@@ -461,3 +461,68 @@ describe("A3 — moments during scenes (the stage's rule: momentsFireIn ? enqueu
     expect(s.seen).toContain("2:goal");
   });
 });
+
+// Groups 1-2, G5c review I-4: MATCH WON airs when the winner it names differs from the LAST one this queue accepted for that decision. The id
+// keeps its ruled shape `<decided seq>:matchWon:<winner>`; accepting a different winner's card forgets the older winners' ids of the SAME
+// decision seq, so a flip BACK (H -> A -> H) is a fresh id and airs, while the same winner again is still the id already held.
+describe("MATCH WON — the winner it names against the last one accepted for that decision (G5c I-4)", () => {
+  const won = (seq: number, winner: string): OverlayMoment => ({ seq, kind: "matchWon", slot: `matchWon:${winner}`, headline: "MATCH WON", tone: "led" });
+  const idOf = (x: OverlayMoment) => `${x.seq}:${x.slot ?? x.kind}`;
+  /** Everything the queue airs, in order, run to idle: enqueue `moments` at `t`, walk the phases, return the ids that took the air. */
+  function air(state: typeof INITIAL, moments: OverlayMoment[], t: number): { state: typeof INITIAL; aired: string[]; at: number } {
+    let s = enqueue(state, moments, t);
+    const aired: string[] = [];
+    let now = t;
+    while (s.current !== null) {
+      if (s.phase === "in") aired.push(idOf(s.current));
+      now = s.deadline!;
+      s = tick(s, now);
+    }
+    return { state: s, aired, at: now };
+  }
+  /** A known read that lists exactly `live` (sync), as the hook dispatches it before an enqueue. */
+  const sync = (state: typeof INITIAL, live: OverlayMoment[], now: number) => reduce(state, { type: "sync", live, read: KNOWN, now, ...T });
+
+  it("a flip BACK airs the first winner's card again; the same winner again does not (both pairs, counted)", () => {
+    let checked = 0;
+    const a1 = air(INITIAL, [won(40, "H")], 0);
+    expect(a1.aired, "H airs").toEqual(["40:matchWon:H"]);
+    const a2 = air(sync(a1.state, [won(40, "A")], a1.at), [won(40, "A")], a1.at);
+    expect(a2.aired, "the flip to A airs A's").toEqual(["40:matchWon:A"]);
+    const a3 = air(sync(a2.state, [won(40, "H")], a2.at), [won(40, "H")], a2.at);
+    expect(a3.aired, "the flip BACK to H airs H's card again").toEqual(["40:matchWon:H"]);
+    const a4 = air(sync(a3.state, [won(40, "H")], a3.at), [won(40, "H")], a3.at);
+    expect(a4.aired, "the same winner again: the id the queue holds, nothing airs").toEqual([]);
+    checked += 4;
+    expect(checked, "anti-vacuity: steps checked").toBe(4);
+  });
+
+  it("the older winner's id is forgotten ONLY for the same decision: another decision's id stays seen", () => {
+    const a1 = air(INITIAL, [won(40, "H")], 0);
+    const a2 = air(a1.state, [won(90, "A")], a1.at);
+    expect(a2.aired, "a different decision airs").toEqual(["90:matchWon:A"]);
+    expect(a2.state.seen, "decision 40's H id is untouched by decision 90's A").toEqual(["40:matchWon:H", "90:matchWon:A"]);
+    const a3 = air(a2.state, [won(40, "H")], a2.at);
+    expect(a3.aired, "decision 40's card is still the one already aired").toEqual([]);
+  });
+
+  it("a flip back while the flip's card is still QUEUED (nothing of either aired): the current winner's airs once", () => {
+    let s = enqueue(INITIAL, [m(1, "goal")], 0); // a slab holds the air
+    s = enqueue(sync(s, [m(1, "goal"), won(40, "H")], 10), [m(1, "goal"), won(40, "H")], 10);
+    expect(s.queue.map(idOf), "H's card waits behind the slab").toEqual(["40:matchWon:H"]);
+    s = sync(s, [m(1, "goal"), won(40, "A")], 20);
+    expect(s.queue, "the flip drops H's queued card").toEqual([]);
+    s = enqueue(s, [m(1, "goal"), won(40, "A")], 20);
+    s = sync(s, [m(1, "goal"), won(40, "H")], 30);
+    expect(s.queue, "the flip back drops A's").toEqual([]);
+    s = enqueue(s, [m(1, "goal"), won(40, "H")], 30);
+    expect(s.queue.map(idOf), "H's card is queued again: it is not the id the queue holds").toEqual(["40:matchWon:H"]);
+  });
+
+  it("a discarded MATCH WON (the Final scene) supersedes the same way: the discard marks seen, never queues", () => {
+    let s = reduce(INITIAL, { type: "discard", moments: [won(40, "H")] });
+    s = reduce(s, { type: "discard", moments: [won(40, "A")] });
+    expect(s.seen, "H's id was forgotten when A's was accepted").toEqual(["40:matchWon:A"]);
+    expect(s.queue, "nothing queued by a discard").toEqual([]);
+  });
+});

@@ -237,6 +237,19 @@ function retractByOf(
   return out;
 }
 
+/**
+ * MATCH WON airs when the winner it names differs from the LAST one this page accepted for that decision (groups 1-2, G5c review I-4).
+ * The winner is part of the id (`<decided seq>:matchWon:<winner>`, `lib/overlay-match-won.ts`), so a Correct that FLIPS the winner is a
+ * new id and airs. Flipping BACK (H -> A -> H) names a winner whose id is already `seen`, which would leave the viewer's last card naming
+ * the wrong side. So accepting a MATCH WON forgets the OTHER winners' ids of the same decision seq: the id shape is unchanged, and the
+ * same winner again (a same-winner Correct, a settle redone to the same side) is still the id the queue already holds.
+ */
+function withoutSupersededWinners(seen: readonly string[], fresh: readonly OverlayMoment[]): readonly string[] {
+  const won = fresh.filter((m) => m.kind === "matchWon");
+  if (won.length === 0) return seen;
+  return seen.filter((id) => !won.some((m) => id === `${m.seq}:matchWon` || id.startsWith(`${m.seq}:matchWon:`)));
+}
+
 /** The waits of the cards still in `queue` — so `queuedAt` never outlives its card. */
 function waitsOf(queue: readonly OverlayMoment[], from: Readonly<Record<string, number>>): Record<string, number> {
   const out: Record<string, number> = {};
@@ -417,7 +430,7 @@ export function momentQueueReducer(
     if (fresh.length === 0) return state;
     return {
       ...state,
-      seen: [...state.seen, ...fresh.map(idOf)],
+      seen: [...withoutSupersededWinners(state.seen, fresh), ...fresh.map(idOf)],
       retractBy: retractByOf(state.retractBy, fresh),
       revision: state.revision + 1,
     };
@@ -442,7 +455,7 @@ export function momentQueueReducer(
       ...state,
       queue: byRank([...state.queue, ...fresh], action.breakOrder),
       queuedAt,
-      seen: [...state.seen, ...fresh.map(idOf)],
+      seen: [...withoutSupersededWinners(state.seen, fresh), ...fresh.map(idOf)],
       retractBy: retractByOf(state.retractBy, fresh),
       revision: state.revision + 1,
     };

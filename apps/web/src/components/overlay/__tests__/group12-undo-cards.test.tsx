@@ -817,6 +817,107 @@ describe.each(HOSTS)("G5c MATCH WON winner flip (owner ruling 2026-12-02) — ho
     drove({ id: "badminton/flip" }, host, "flip queued");
   });
 
+  // FLIP BACK (H -> A -> H, review G5c I-4): the viewer's LAST MATCH WON must name the match's CURRENT winner. A MATCH WON airs when the
+  // winner it names differs from the LAST one aired for that decision; the same winner again (a same-winner Correct, a settle redone to the
+  // same side) is the card already aired. The id stays `<decided seq>:matchWon:<winner>` (the ruled shape): the queue forgets the older
+  // winner's id when a different winner's card is accepted.
+  const flipBack = (rig: LedgerRig, replaced: FoldEnvelope): FoldEnvelope => {
+    const back = amend(rig, replaced, "badminton.rally", { wonBy: HOME });
+    expect(outcomeOf(rig), "premise: the second Correct hands HOME its win back").toMatchObject({ kind: "win", winner: HOME });
+    return back;
+  };
+
+  it("flip back ON AIR: H aired, the flip pulls it and airs A's, the flip BACK pulls A's and airs H's again - the last card on air names HOME", async () => {
+    const rig = flipMake();
+    const page = await mount(rig, host);
+    const { sub, oldId, repl } = flip(rig);
+    const newId = matchWonId(sub.seq, AWAY);
+    await page.read(routeD(rig));
+    await page.until("H's MATCH WON is on hold", () => onHold(page, oldId));
+    const r1 = repl();
+    await page.read(routeD(rig));
+    await page.until("A's MATCH WON is on hold", () => onHold(page, newId));
+    expect(textsOf(markup(page), "overlay-moment-side"), "A's card names AWAY").toEqual([NAMES[AWAY]]);
+    const back = flipBack(rig, r1);
+    const wire = routeD(rig);
+    expect(wire.recent!.find((e) => e.seq === back.seq)!.rootSeq, "the second Correct maps to the deciding event's seq (the root of the chain)").toBe(sub.seq);
+    await page.read(wire);
+    await page.watch(FOLD_MS + TOLERANCE_MS);
+    expect(page.onAir()?.id, "A's card is pulled within a fold").not.toBe(newId);
+    await page.until("H's MATCH WON is on hold AGAIN", () => onHold(page, oldId) && page.holds(oldId) === 2);
+    expect(textsOf(markup(page), "overlay-moment-side"), "the card on air names the CURRENT winner").toEqual([NAMES[HOME]]);
+    await page.idle();
+    expect(matchWonHolds(page), "H, A, H: three cards in all, the last one the current winner's").toEqual([oldId, newId, oldId]);
+    expect(page.holdsOfSeq(back.seq), "the Corrects' own seqs never air").toBe(0);
+    await page.read(wire);
+    await page.watch(QUIET_MS);
+    expect(matchWonHolds(page), "and nothing more on the next read").toEqual([oldId, newId, oldId]);
+    drove({ id: "badminton/flip" }, host, "flip back on air");
+  });
+
+  it("flip back AFTER both cards finished: the viewer's last card named AWAY, so HOME's airs again; the same winner again airs nothing", async () => {
+    const rig = flipMake();
+    const page = await mount(rig, host);
+    const { sub, oldId, repl } = flip(rig);
+    const newId = matchWonId(sub.seq, AWAY);
+    await page.read(routeD(rig));
+    await page.idle();
+    const r1 = repl();
+    await page.read(routeD(rig));
+    await page.idle();
+    expect(matchWonHolds(page), "premise: H, then A, each aired once").toEqual([oldId, newId]);
+    const back = flipBack(rig, r1);
+    const wire = routeD(rig);
+    await page.read(wire);
+    await page.idle();
+    await page.watch(QUIET_MS);
+    expect(matchWonHolds(page), "HOME's card airs a SECOND time: the last one the viewer saw named the wrong winner").toEqual([oldId, newId, oldId]);
+    // Pair (negative): a same-winner Correct of the restored win keeps the id and airs nothing.
+    amend(rig, back, "badminton.rally", { wonBy: HOME });
+    expect(outcomeOf(rig), "premise: still HOME's win").toMatchObject({ kind: "win", winner: HOME });
+    await page.read(routeD(rig));
+    await page.watch(QUIET_MS);
+    expect(matchWonHolds(page), "same winner again: the card already aired, no fourth").toEqual([oldId, newId, oldId]);
+    drove({ id: "badminton/flip" }, host, "flip back after");
+  });
+
+  it("flip back from a page that saw only A: it mounted before the decision, its first read already named AWAY; the flip back airs HOME's once", async () => {
+    const rig = flipMake();
+    const page = await mount(rig, host);
+    const { sub, oldId, repl } = flip(rig);
+    const newId = matchWonId(sub.seq, AWAY);
+    const r1 = repl();
+    await page.read(routeD(rig)); // the page never saw the deciding point's first reading
+    await page.idle();
+    expect(matchWonHolds(page), "premise: the page aired A's card only").toEqual([newId]);
+    flipBack(rig, r1);
+    await page.read(routeD(rig));
+    await page.idle();
+    await page.watch(QUIET_MS);
+    expect(matchWonHolds(page), "A, then H").toEqual([newId, oldId]);
+    drove({ id: "badminton/flip" }, host, "flip back saw only A");
+  });
+
+  it("a flip back when A's card is still QUEUED: A never aired, so H's id is the card on the page; it airs once, never twice", async () => {
+    const rig = flipMake();
+    const page = await mount(rig, host);
+    const { sub, oldId, repl } = flip(rig);
+    const newId = matchWonId(sub.seq, AWAY);
+    await page.read(routeD(rig));
+    await page.until("something other than MATCH WON is on air", () => page.onAir() !== null && page.onAir()!.id !== oldId);
+    expect(page.holds(oldId), "premise: H's card waits").toBe(0);
+    const r1 = repl();
+    await page.read(routeD(rig));
+    expect(page.holds(newId), "premise: A's card waits too (the slab ahead is still on air)").toBe(0);
+    flipBack(rig, r1);
+    await page.read(routeD(rig));
+    await page.idle();
+    await page.watch(QUIET_MS);
+    expect(matchWonHolds(page), "neither flip aired its card; the current winner's airs once").toEqual([oldId]);
+    expect(page.holds(newId), "A's never aired").toBe(0);
+    drove({ id: "badminton/flip" }, host, "flip back queued");
+  });
+
   it("a departed side (withdrawn): the flip airs no MATCH WON at all, old or new", async () => {
     const rig = flipMake();
     const page = await mount(rig, host, routeD(rig), [
@@ -1022,7 +1123,7 @@ describe("anti-vacuity — every row of every group ran on both page paths, and 
     for (const host of HOSTS) {
       for (const c of TIMEOUT_CASES) for (const r of ["called-by undo", "called-by Correct"]) { expect(DRIVEN.get(`${host} | ${c.id} | ${r}`), `${host} ${c.id} ${r}`).toBe(1); n++; }
       for (const d of DECIDED) for (const r of ["mw on air", "mw queued", "mw after", "mw stopped replay", "mw same-winner Correct", "mw undecided Correct", "mw DOM twin"]) { expect(DRIVEN.get(`${host} | ${d.sport}/matchWon | ${r}`), `${host} ${d.sport} ${r}`).toBe(1); n++; }
-      for (const r of ["flip on air", "flip after", "flip queued", "flip departed", "flip unreachable elsewhere"]) { expect(DRIVEN.get(`${host} | badminton/flip | ${r}`), `${host} ${r}`).toBe(1); n++; }
+      for (const r of ["flip on air", "flip after", "flip queued", "flip departed", "flip back on air", "flip back after", "flip back saw only A", "flip back queued", "flip unreachable elsewhere"]) { expect(DRIVEN.get(`${host} | badminton/flip | ${r}`), `${host} ${r}`).toBe(1); n++; }
       for (const o of OPENS) for (const r of ["card once", "second Correct on air", "second Correct after", "mounted between (known limit)"]) { expect(DRIVEN.get(`${host} | ${o.sport}/${o.kind} | ${r}`), `${host} ${o.sport} ${r}`).toBe(1); n++; }
       for (const t of TWINS) { expect(DRIVEN.get(`${host} | ${t.id} | twin extra`), `${host} ${t.id}`).toBe(1); n++; }
       expect(DRIVEN.get(`${host} | badminton/matchWon | mw after-decision refused`)).toBe(1);
