@@ -21,6 +21,7 @@ import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { jointWinnersOffered } from "@/lib/joint-winners";
+import { refreshCompletedBracketPlacementTx } from "@/server/engine-db/competition";
 import { settleReset } from "@/server/engine-db/competition/reset-row";
 import { assertStageNotSeeded, departedOf, lockDivisionConfigShared, lockStageSeats, reopenCompletedStage } from "@/server/engine-db/fed-seats";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -118,6 +119,11 @@ export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Pro
     // X-CH-10: a ruling on GF1 settles it, so the reset it earned no longer exists - written void, its slot given back (a stage with no
     // reset row costs one small read). A ruling on the reset itself leaves the row as it is. Same transaction, after the write.
     const reset = await settleReset(tx, f.stage_id);
+    // A ruling on a stage that ALREADY completed (a final taken back, or a reset it owed again, then ruled) decides the bracket again, and the completion below answers
+    // `already_complete` and writes nothing: the stored places would keep the old title (MB-012). The same refresh a score runs (usecases/scoring.ts), in this transaction
+    // under the division lock held above; it writes only when the bracket is decided and its ranks moved, and only for the kinds that store them (`PLACEMENT_REFRESH_KINDS`).
+    // An Undo needs none: it reopens a completed stage and drops its stored places (`reopenCompletedStage`), and the next completion writes them afresh.
+    if (f.stage_status === "complete") await refreshCompletedBracketPlacementTx(tx, f.stage_id);
     return { f, resetId: reset.changed ? reset.resetFixtureId : null };
   });
   // Complete the stage it settles. The organiser's Complete (progression included) is the one writer; a bracket still owed a
