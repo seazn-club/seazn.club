@@ -260,15 +260,10 @@ const FAILING: readonly Verdict[] = ["vacuous", "new-failure", "not-reproduced"]
  *  committed for, and a quiet replay proves nothing. A normal cell is NOT owed the state: see run-cell.ts vacuityOf (about one run in 1300). */
 export const REPLAY_REACH_OWED: ReadonlyMap<string, { state: string; reached: (r: NonNullable<CellReport["doubleElim"]>) => number }> = new Map([
   ["MB-011", { state: "a completed stage with a line back in play (the signed mid-correction state)", reached: (r) => r.midCorrection }],
-]);
-
-/** What to do when an OPEN case's replay runs clean: for a case that is a PRODUCT finding (not a harness defect), a clean replay means the product was fixed, and the
- *  pins that mirror it must move with it. Printed under NOT REPRODUCED so the fixer is told, not left to guess whether the replay drifted. */
-export const OPEN_CASE_CLOSE_STEPS: ReadonlyMap<string, string> = new Map([
-  ["MB-012", "MB-012 is a PRODUCT finding (a joint ruling on the owed reset of a taken-back final leaves the stored ranks stale). A clean replay means the product now refreshes them: "
-    + "(1) make FakeDoubleElimDriver.declareJointWinners refresh the places by default (its `jointRefreshesPlaces` option becomes the behaviour); "
-    + "(2) flip 'a joint ruling on the owed reset' in model-double-elim-mid-correction.test.ts to quiet; (3) set MB-012 to `fixed` in catalogue/regressions.json and add it to FIXED_CASES "
-    + "in scenario-catalogue.test.ts, and commit the quiet replay's evidence like MB-011's; (4) close the finding in the help/blog copy sweep if any page describes it."],
+  // MB-012 (closed by the product's own fix, joint-winners.ts): the replay owes the whole state - a line back in play under a complete stage, a joint ruling, and the bracket decided
+  // again. The counts are summed over every execution the replay path makes (a path walks its shrink steps, so one replay is several executions), which makes the least of the
+  // three a PROXY: each was met by some execution. A replay that drifted so far that it met them in different executions would pass it; the committed path meets all three together.
+  ["MB-012", { state: "a joint ruling that decided a completed stage's taken-back bracket again (the owed reset ruled joint)", reached: (r) => Math.min(r.midCorrection, r.joint, r.redecided) }],
 ]);
 
 /** The reasons a QUIET replay is vacuous: the case's replay reached none of the state it is owed. A replay that failed has its own verdict, and a cell with no
@@ -329,8 +324,6 @@ function printCell(c: ModelCell): void {
   if (c.verdict === "aborted" && f !== null && f.known === null) say(`  the NEW ${f.check} above was found before the timeout cut its shrink — no stub: re-run the cell to shrink and stub it`);
   if (c.verdict === "not-reproduced" && c.replayOf !== null) {
     say(`  NOT REPRODUCED ${c.replayOf}: the replay ${f === null ? "ran clean" : `failed on ${f.check}${f.known === null ? "" : ` (known ${f.known})`} instead`} — fixed, or the replay no longer walks the committed path`);
-    const close = OPEN_CASE_CLOSE_STEPS.get(c.replayOf);
-    if (close !== undefined) say(`  TO CLOSE ${c.replayOf}: ${close}`);
   }
   // Final batch F-1(c): every judged cell says how far its walk got — a
   // failure, known or NEW, ends fast-check's walk at the run that found it.

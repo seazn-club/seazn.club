@@ -77,9 +77,10 @@ export interface DoubleElimFakeOpts {
   undoJointKeepsComplete?: boolean;
   /** Once the bracket is decided AGAIN and its stored places were rewritten, the standings door serves nothing: the refreshed ranks are never served. */
   redecidedServesNothing?: boolean;
-  /** THE PRODUCT AFTER MB-012 IS FIXED: a joint ruling on a complete stage (the owed reset of a taken-back final) rewrites the stored places like a score does, so the
-   *  finalists are level on 1st. Off by default: the product today answers completeStage's `already_complete` and leaves them (see declareJointWinners). */
-  jointRefreshesPlaces?: boolean;
+  /** THE PRODUCT BEFORE MB-012 WAS FIXED (a fault twin, like the four above): a joint ruling on a complete stage (the owed reset of a taken-back final) leaves the stored
+   *  places standing, because the ruling's own completion answers `already_complete` and writes nothing, so the finalists are not level on 1st. The product now refreshes
+   *  them in the ruling's own transaction (usecases/joint-winners.ts, refreshCompletedBracketPlacementTx), and so does the faithful twin. */
+  jointKeepsPlaces?: boolean;
 }
 
 const NEXT = nextMatchStartedText();
@@ -592,9 +593,10 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       if (gone(f.home_entrant_id) && gone(f.away_entrant_id)) refuse("JOINT_WINNERS_FINALISTS_OUT");
       this.#joint.add(f.id);
       this.#commit(derive(this.#world()));
-      // completeStage over a stage that already reads complete answers `already_complete` and writes nothing (completion.ts): the ruling on a final taken back
-      // does not rewrite the stored places (the refresh is the scoring door's, scoring.ts), so a stage mid-correction keeps its old ranks through a joint ruling.
-      if (this.opts.jointRefreshesPlaces === true) this.#refreshPlaces();
+      // completeStage over a stage that already reads complete answers `already_complete` and writes nothing (completion.ts), so the ruling itself rewrites the stored
+      // places once the bracket is decided again, like a score does (joint-winners.ts calls refreshCompletedBracketPlacementTx in its own transaction; MB-012). A stage that
+      // is not complete yet takes its places from the completion below instead.
+      if (this.opts.jointKeepsPlaces !== true) this.#refreshPlaces();
       return { fixture_id: f.id, stage_completed: this.completed ? false : this.#tryComplete().completed };
     });
   }
