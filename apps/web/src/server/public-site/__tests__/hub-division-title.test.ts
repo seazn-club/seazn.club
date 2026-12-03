@@ -5,7 +5,7 @@
 // Expected values are typed from the PRODUCT'S wire vocabulary (the three shapes, `beat`'s three facts), never produced by calling the builder
 // twice. Every sweep reports how many shapes it checked and a zero is a failure (TEST-STRATEGY 2).
 import { describe, expect, it } from "vitest";
-import { hubDivisionTitle, type DecidingFinal } from "../hub-division-title";
+import { hubDivisionTitle, type DecidingFinal, type DecidingForfeit } from "../hub-division-title";
 import type { DivisionTitleRead } from "../champion";
 
 const NAMES: Record<string, string> = { a: "Asha Rao", b: "Hiro Tanaka", c: "Chloe Martin", d: "Elena Rossi" };
@@ -50,7 +50,7 @@ describe("hubDivisionTitle - the three shapes", () => {
 
 describe("hubDivisionTitle - the walkover claim is finalUnplayed's: only an explicit played: false", () => {
   it("false -> walkover true; true, absent, an empty tag and no tag -> false", () => {
-    const cases: [string, DecidingFinal["forfeit"], boolean][] = [
+    const cases: [string, DecidingForfeit | undefined, boolean][] = [
       ["played: false", { played: false }, true],
       ["played: true", { played: true }, false],
       ["tag without played", {}, false],

@@ -7,6 +7,10 @@ import { finalUnplayed } from "@/lib/matches-hub";
 import type { DivisionTitleRead } from "./champion";
 import type { HubDivisionTitleT } from "./competition-hub-schema";
 
+/** The card's forfeit tag as `finalUnplayed` reads it: only an explicit `played: false` is a walkover. Named so a caller (and a test) never has to
+ *  index into `DecidingFinal` for it (a quoted key inside square brackets is what the X-RS-1 retired-method scan greps for). */
+export type DecidingForfeit = { played?: boolean } | null;
+
 /** The facts of a deciding final the line needs, read by the caller off the fixture row and its hub card. */
 export interface DecidingFinal {
   home: string | null;
@@ -14,7 +18,7 @@ export interface DecidingFinal {
   /** The round's name as its card carries it (`namer.roundLabel`), null when the round has none. */
   roundLabel: string | null;
   /** The card's forfeit tag (`HubMatch.forfeit`): only `played: false` claims the walkover line (`finalUnplayed`). */
-  forfeit?: { played?: boolean } | null;
+  forfeit?: DecidingForfeit;
 }
 
 /** A name that can be printed: known and not blank. */
