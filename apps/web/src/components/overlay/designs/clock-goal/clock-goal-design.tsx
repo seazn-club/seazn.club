@@ -15,7 +15,6 @@
 import type { ReactNode } from "react";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import type { CanvasBox } from "../../canvas-geometry";
-import { OverlayMatchCard } from "../../overlay-slate";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
 import { ClockGoalBreakCard } from "./break-card";
@@ -24,6 +23,7 @@ import { ClockGoalBug } from "./bug";
 import { ClockGoalMatchTag } from "./match-tag";
 import { ClockGoalMoment } from "./moments";
 import { ClockGoalResultLine } from "./result-line";
+import { ClockGoalScene } from "./scenes";
 import { ClockGoalSponsor } from "./sponsor-look";
 import { SPONSOR_SLOTS } from "./sponsor-slots";
 import { ClockGoalTimers } from "./timers";
@@ -47,24 +47,12 @@ const SAFE_AREA: CanvasBox = { x: 0, y: BUG_TOP, width: 1718, height: BUG_RULE_H
 export const LOCKUP_BOX: CanvasBox = { x: 0, y: LOCKUP_TOP, width: LOCKUP_W, height: LOCKUP_H };
 
 function ClockGoalDesign({ frame }: { frame: OverlayFrame }): ReactNode {
-  const { titleSponsor, msg, scene, model } = frame;
+  const { titleSponsor, msg, scene } = frame;
   return (
     <div data-testid="ovl-design-clock-goal" data-sport={frame.sportKey} className={`cg${frame.reducedMotion ? " cg-frozen" : ""}`}>
-      {/* The scene's match card (Starting soon, Result, Reconnecting, Stream ended), the way the legacy bug draws it: INTERIM. Task G6
-          draws the signed scene cards for these sports; until it lands the switch must not take a sport's scenes off air, so the
-          existing card component stays here and G6 replaces it. The core names a card only when it has a region to lay it out in. */}
-      {scene.card !== null ? (
-        <OverlayMatchCard
-          model={model}
-          msg={msg}
-          sportKey={frame.sportKey}
-          cricketToss={frame.live.cricketToss}
-          carromToss={frame.live.carromToss}
-          tennisToss={frame.live.tennisToss}
-          {...(scene.scene !== null ? { card: scene.card } : {})}
-          reconnectingFeed={frame.reconnectingFeed}
-        />
-      ) : null}
+      {/* The scene's match card (Starting soon, Result, Stream ended; Reconnecting on the compositor), G6: the signed cards, alone on their own plate in
+          the core's card region beside the bug's band. The core names a card only when it has a region to lay it out in. */}
+      <ClockGoalScene frame={frame} />
       {/* The top row: the bug, and the match tag beside it (G4b) — in flow, so the tag starts where the bug's own width ends. */}
       <div className="cg-top">
         <ClockGoalBug frame={frame} />

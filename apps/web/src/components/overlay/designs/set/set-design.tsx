@@ -22,7 +22,6 @@ import type { ReactNode } from "react";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
 import { declaresToss } from "@/lib/overlay-toss";
 import type { CanvasBox } from "../../canvas-geometry";
-import { OverlayMatchCard } from "../../overlay-slate";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
 import { SetBox, type SetSport } from "./box";
@@ -30,6 +29,7 @@ import { SetBreakCard } from "./break-card";
 import { SET_BREAK_CARDS } from "./break-cards";
 import { SetMatchTag } from "./match-tag";
 import { SetMoment } from "./moments";
+import { SetScene } from "./scenes";
 import { SetSponsor } from "./sponsor-look";
 import { SetToss } from "./toss";
 
@@ -102,32 +102,23 @@ export function sponsorSlotsOf(corner: SetCorner): SportDesign["sponsorSlots"] {
 }
 
 function drawSet(frame: OverlayFrame, sport: SetSport, drawsToss: boolean): ReactNode {
-  const { titleSponsor, msg, scene, model } = frame;
+  const { titleSponsor, msg, scene } = frame;
   const corner = SET_CORNER[sport];
   const lockup = lockupBoxOf(corner);
   const slots = sponsorSlotsOf(corner);
   return (
     <div data-testid="ovl-design-set" data-sport={frame.sportKey} className={`st st--${corner}${frame.reducedMotion ? " st-frozen" : ""}`}>
-      {/* The scene's match card (Starting soon, Result, Reconnecting, Stream ended), the way the clock-and-goal design draws it: INTERIM.
-          Task G6 draws the signed scene cards for these sports; until it lands the switch must not take a sport's scenes off air. */}
-      {scene.card !== null ? (
-        <OverlayMatchCard
-          model={model}
-          msg={msg}
-          sportKey={frame.sportKey}
-          cricketToss={frame.live.cricketToss}
-          carromToss={frame.live.carromToss}
-          tennisToss={frame.live.tennisToss}
-          {...(scene.scene !== null ? { card: scene.card } : {})}
-          reconnectingFeed={frame.reconnectingFeed}
-        />
-      ) : null}
+      {/* The scene's match card (Starting soon, Result, Stream ended; Reconnecting on the compositor), G6: the signed cards, alone on their own plate in
+          the core's card region beside the box's band. The core names a card only when it has a region to lay it out in. */}
+      <SetScene frame={frame} />
       <div className="st-stack">
         <SetBox frame={frame} sport={sport} />
         {/* G5b: beside a TOP box (in flow, so the tag starts where the box ends); a BOTTOM box leaves the picture's top-left for it. */}
         {corner === "top" ? <SetMatchTag frame={frame} /> : null}
       </div>
-      {corner === "bottom" ? <SetMatchTag frame={frame} /> : null}
+      {/* A BOTTOM box leaves the picture's top-left for the tag, which is where the scene card's region starts (y 72): the tag stands down while
+          a card is up — the card names the same two sides and the stage (G6, the clearance G5b's review owed). */}
+      {corner === "bottom" && scene.card === null ? <SetMatchTag frame={frame} /> : null}
       {/* G5b: the break card (the one item a break airs before its sponsor, R11), where the corner leaves room: `set-cards.css`. */}
       <SetBreakCard frame={frame} />
       <SetMoment frame={frame} />
