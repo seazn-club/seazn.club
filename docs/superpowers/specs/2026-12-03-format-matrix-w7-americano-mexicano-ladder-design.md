@@ -200,7 +200,7 @@ Each rule is stated once. The rulebook carries the rows (`RB7-…`) and the deri
 - **The door (REC applied).** Mexicano is open-ended.
   - After every match of the current round is terminal (§5.7), the stage offers **Draw next round** and **Finish**. While a match is live, Draw next round is disabled with the reason ("court 2 still playing").
   - Add-match's refusal text ("generate another round instead", `ad-hoc.ts:265-266`) names the door that now exists.
-  - The look is shown to the owner as ≥2 options first (R24).
+  - The look is shown to the owner as ≥2 options first (R24). **OWNER 330:** "Draw next round" leads the stage rail and "Finish" sits in the stage menu; while a court plays, the lead is disabled with the reason.
   - Today the round is drawn only inside Generate (`generators.ts:136-164`), with no Generate after Start (`lib/stage-card/summaries.ts:294,301`) and `pairNext` Swiss-only (`desk/stage-rail.tsx:238`). This is **D2**.
 
 ### 5.7 Off-script: treated like a bye (OWNER 314; RB7-O1–O12)
@@ -431,7 +431,7 @@ Each PR's plan re-pins first (§3). These are the pieces and what each owns; the
 - **Leaderboard:** the order points → diff → won → shared, with Diff, Won, Games and Byes columns and the printed tie line. App-side until PR B swaps in the engine comparator behind a parity test.
 - **Session settings:** bye credit (own average / nothing) and match length (game out / timed), locked at round 1.
   - The timed path stays disabled until PR B, because the scorers need "time called".
-  - The panels are shown as ≥2 options (R24).
+  - The panels are shown as ≥2 options (R24). **OWNER 330:** settings are a card above the round grid, read-only once round 1 starts; the leaderboard is two-line rows at every width; a no-show is marked from the court's row menu as a checklist of its four players; Win/Loss and team-sport americano/mexicano cards stay visible, disabled, with the reason and a help link.
 - **Refusals:** the server refusal of the 10 C9 cells on the API and the template path; the chess refusal on the template path; generic `win_loss` refused; re-recorded CI evidence.
 - **Cleanup:** the dead `PAYMENT_REQUIRED` branch is removed.
 - **Denied state:** the `formats.advanced` case for americano.

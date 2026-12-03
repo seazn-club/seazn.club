@@ -2440,6 +2440,15 @@ Elsewhere the text is the controller's record.
      324** (no `icf-single`; the engine adds no variants), **amends 308** (`americano-night` keeps its tennis variant
      and carries one-short-set stage rules; 7 rounds, 25-minute slots as a designer's call).
 
+330. **W7a R24 picks: the recommended option on all five items** (2026-12-03, owner "apply rec in design"; options page
+     built on real stg markup, `~/seazn-artifacts/w7a-app-a/r24/index.html`; design §5.6, §5.8). (1) **Door:** "Draw
+     next round" leads the stage rail, "Finish" sits in the stage menu, and while a court plays the lead is disabled
+     with the reason ("Court 2 still playing"). (2) **Session settings:** a card above the round grid (bye credit,
+     game out / timed), read-only once round 1 starts. (3) **Leaderboard:** two-line rows at every width (name and
+     points on line 1; Diff, Won, Games, Byes on line 2). (4) **No-show:** from the court's row menu, a checklist of
+     its four players marking who is absent. (5) **Win/Loss and team sports:** the americano/mexicano cards stay
+     visible but disabled, with the reason and a help link. Ladder settings and ladder player screens are W7b's R24.
+
 ## Recommendations (mine — not rulings)
 
 - A guard-only W0 before the real fixes — **declined** by ruling 3.
