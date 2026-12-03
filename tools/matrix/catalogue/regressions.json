@@ -190,7 +190,7 @@
     },
     {
       "id": "MB-012",
-      "title": "double elim: Complete, a take-back of GF1 (the reset is owed), then a JOINT ruling on the reset - the stage stays complete and the door keeps serving the OLD ranks, so the finalists are not level on 1st (the ranks refresh only from scoring.ts; the joint path ends in completeStage, which answers already_complete). Product finding, not fixed",
+      "title": "double elim: Complete, a take-back of GF1 (the reset is owed), then a JOINT ruling on the reset - the stage stays complete and the door keeps serving the OLD ranks, so the finalists are not level on 1st (the ranks refreshed only from scoring.ts; the joint path ended in completeStage, which answers already_complete). Product finding, fixed: declareJointWinners refreshes a completed stage's stored places in its own transaction",
       "issue": null,
       "cell": "double_elim|tabletennis",
       "variant": "bo5",
@@ -204,7 +204,7 @@
       "doubleElim": true,
       "match": null,
       "wave": "W6",
-      "status": "open",
+      "status": "fixed",
       "found": "2026-12-03",
       "runId": "w6-followup2-joint-red"
     }

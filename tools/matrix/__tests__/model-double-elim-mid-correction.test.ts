@@ -270,13 +270,12 @@ describe("decided AGAIN: the correction that decides the bracket again refreshes
   }, 60_000);
 });
 
-describe("a joint ruling on the owed reset of a taken-back final: decided again WITHOUT the ranks refreshing - a product gap the model keeps RED (Found, not fixed)", () => {
-  // Driven live (seazn-env w6tb, 2026-12-03, generic, four entrants): Complete -> Correct GF1 to the LB champion -> DeclareJoint on the owed reset. The stage stayed
-  // `complete`, the reset came back decided with joint_winners_at set, and the standings door still served the OLD ranks (1st, 2nd, 3rd, 4th: the finalists NOT
-  // level on 1st). The rank refresh runs from scoring.ts only (refreshCompletedBracketPlacementTx); the joint path ends in completeStage, which answers
-  // `already_complete` for a complete stage. The signed design does not say a joint ruling is exempt, so this is a finding for the owner, not a model rule: no product
-  // change rides in this wave (Option B), and the model reads the stored ranks against the rows' reference, so it names the stale ranks.
-  it("the twin mirrors the product: the stage stays complete, the reset is ruled joint, the stored ranks do not move - and the model goes red on seats-ranks, naming an entrant", async () => {
+describe("a joint ruling on the owed reset of a taken-back final: decided again, the stored ranks refresh (MB-012, FIXED in the product)", () => {
+  // Found driving the mid-correction state live (seazn-env w6tb, 2026-12-03, generic, four entrants): Complete -> Correct GF1 to the LB champion -> DeclareJoint on the owed
+  // reset. The stage stayed `complete`, the reset came back decided with joint_winners_at set, and the standings door still served the OLD ranks (1st, 2nd, 3rd, 4th: the
+  // finalists NOT level on 1st), because the rank refresh ran from scoring.ts only and the joint path ended in completeStage, which answers `already_complete`. Fixed in the
+  // product (usecases/joint-winners.ts calls refreshCompletedBracketPlacementTx in the ruling's own transaction), so the faithful twin refreshes too: the same sequence is quiet.
+  it("the faithful twin mirrors the fixed product: the stage stays complete, the reset is ruled joint, the stored ranks move and both finalists are level on 1st - quiet", async () => {
     const c = await fresh();
     await reachGf1(c, "wb");
     await step(c, "Complete");
@@ -284,25 +283,28 @@ describe("a joint ruling on the owed reset of a taken-back final: decided again 
     await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
     expect(rowOf(c.d, RESET_EXT_KEY).status, "premise: the reset is owed and open").toBe("scheduled");
     expect(c.d.stage!.status, "premise: the take-back left the stage complete").toBe("complete");
-    const v = await violation(step(c, "DeclareJoint"));
+    expect(await served(c), "premise: the old ranks stand while the reset is open").toEqual(before);
+    await step(c, "DeclareJoint");
     expect(rowOf(c.d, RESET_EXT_KEY).joint_winners_at, "the ruling was written").not.toBeNull();
     expect(c.d.stage!.status, "still complete").toBe("complete");
-    expect(await served(c), "the product's stored ranks did not move on a joint ruling (MB-012: when this stops being the product's behaviour, model.ts OPEN_CASE_CLOSE_STEPS says what to move)").toEqual(before);
-    expect(v.check).toBe(DE_SEATS_RANKS_CHECK);
-    expect(v.evidence.join(" | "), "the stale ranks are named, not a generic failure").toMatch(/is ranked \d+(st|nd|rd|th), the exit rounds place them \d+(st|nd|rd|th)/);
-  }, 60_000);
-
-  it("MB-012 PIN: when the product refreshes the ranks on a joint ruling (the twin's jointRefreshesPlaces), the same sequence is quiet and both finalists are level on 1st - this is the state to flip the test above to (model.ts OPEN_CASE_CLOSE_STEPS lists the four moves)", async () => {
-    const c = await fresh({ jointRefreshesPlaces: true });
-    await reachGf1(c, "wb");
-    await step(c, "Complete");
-    await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
-    await step(c, "DeclareJoint");
-    expect(rowOf(c.d, RESET_EXT_KEY).joint_winners_at, "premise: the ruling was written").not.toBeNull();
     expect(de(c).mid.redecided, "the bracket was decided AGAIN and the model read the refreshed ranks").toBe(1);
     const ranks = await served(c);
+    expect(ranks, "the stored ranks moved").not.toEqual(before);
     expect(ranks.filter(([, r]) => r === 1).length, "both finalists are level on 1st").toBe(2);
     expect(failing(viewOf(c))).toEqual([]);
+  }, 60_000);
+
+  it("the model keeps its teeth: a twin that leaves the ranks standing on a joint ruling (the product before the fix, jointKeepsPlaces) goes red on seats-ranks, naming an entrant", async () => {
+    const c = await fresh({ jointKeepsPlaces: true });
+    await reachGf1(c, "wb");
+    await step(c, "Complete");
+    const before = await served(c);
+    await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
+    const v = await violation(step(c, "DeclareJoint"));
+    expect(rowOf(c.d, RESET_EXT_KEY).joint_winners_at, "the ruling was written").not.toBeNull();
+    expect(await served(c), "the fault twin's stored ranks did not move on the ruling").toEqual(before);
+    expect(v.check).toBe(DE_SEATS_RANKS_CHECK);
+    expect(v.evidence.join(" | "), "the stale ranks are named, not a generic failure").toMatch(/is ranked \d+(st|nd|rd|th), the exit rounds place them \d+(st|nd|rd|th)/);
   }, 60_000);
 
   it("the same ruling on a stage that was never complete is quiet: the complete-and-taken-back history is what makes the ranks stale, not the ruling", async () => {
@@ -417,9 +419,9 @@ describe("the history is per completion: a stage that is reopened forgets it was
     await step(c, "Complete");
     expect(de(c).seenDecided, "premise: decided by a result - a take-back could follow").toBe(true);
     await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
-    // The reset is owed: the stage is mid-correction. A joint ruling on it decides the bracket again (the stale ranks the Found-not-fixed test pins) - the model
-    // raises there; the history it holds afterwards must NOT be the old result's.
-    await violation(step(c, "DeclareJoint"));
+    // The reset is owed: the stage is mid-correction. A joint ruling on it decides the bracket again and the product refreshes the stored ranks (MB-012, fixed), so the
+    // ruling is quiet; the history the model holds afterwards must NOT be the old result's.
+    await step(c, "DeclareJoint");
     expect(de(c).seenDecided, "the last decided read was a joint ruling: not a result a take-back can follow").toBe(false);
     const v = await violation(step(c, "UndoJoint"));
     expect([DE_SEATS_RANKS_CHECK, DE_TITLE_CHECK], "red at the undo as well: the stage must reopen, and a twin that does not is a stale-complete").toContain(v.check);
@@ -617,7 +619,7 @@ describe("decided AGAIN with a door that serves nothing: red for a result, count
   }, 60_000);
 
   it("a re-decided JOINT title whose door serves nothing is COUNTED, not red (a level table may be served rank: null): the same fault twin, the ruling instead of a score", async () => {
-    const c = await fresh({ redecidedServesNothing: true, jointRefreshesPlaces: true });
+    const c = await fresh({ redecidedServesNothing: true });
     await reachGf1(c, "wb");
     await step(c, "Complete");
     await step(c, "Correct", at(decidedKeys(c.m), GF), 0);
@@ -659,7 +661,7 @@ describe("the MB-011 replay owes the mid-correction state: a quiet replay that n
   it("the case is on the table and owes exactly the mid-correction reach", () => {
     expect(mb, "MB-011 is committed").toBeDefined();
     expect(mb.status).toBe("fixed");
-    expect([...REPLAY_REACH_OWED.keys()], "only MB-011 owes a reach").toEqual(["MB-011"]);
+    expect([...REPLAY_REACH_OWED.keys()], "MB-011 and MB-012 owe a reach, no other case").toEqual(["MB-011", "MB-012"]);
   });
 
   it("the committed MB-011 replay on the twin reaches the state exactly once, is quiet, and owes nothing - the pin the cell's vacuity cannot give", async () => {
@@ -691,5 +693,47 @@ describe("the MB-011 replay owes the mid-correction state: a quiet replay that n
     expect(drifted.failure, "premise: the drifted replay is quiet on the faithful twin").toBeNull();
     expect(drifted.doubleElim!.midCorrection, "premise: it never got to the state").toBe(0);
     expect(verdictOf(drifted, mb)).toBe("vacuous");
+  }, 120_000);
+});
+
+describe("the MB-012 replay owes a joint ruling over a taken-back bracket: a quiet replay that never reached it is VACUOUS (the case is fixed in the product, so the replay is quiet by design)", () => {
+  const mb = loadRegressions().find((r) => r.id === "MB-012")!;
+  const replay = async () => {
+    const variant = mb.variant;
+    return runCell({
+      cell: mb.cell, row: "double_elim", sport: "tabletennis", variant, doubleElim: true,
+      newDriverState: async (n) => {
+        const real = new FakeDoubleElimDriver();
+        return { real, model: await newModelState({ driver: real, row: "double_elim", sport: "tabletennis", variant, entrants: MODEL_ENTRANTS, tag: `r${n}`, doubleElim: true }) };
+      },
+      runs: 1, maxCommands: mb.maxCommands, seed: mb.seed, ...(mb.path === undefined ? {} : { path: mb.path }), ...(mb.replayPath === null ? {} : { replayPath: mb.replayPath }),
+      fences: replayFences(mb), timeLimitMs: 120_000, regressions: loadRegressions(),
+    });
+  };
+
+  it("the committed MB-012 replay on the faithful twin is quiet, reaches a line back in play, a joint ruling and a bracket decided again, and owes nothing", async () => {
+    expect(mb, "MB-012 is committed").toBeDefined();
+    expect(mb.status).toBe("fixed");
+    const rep = await replay();
+    expect(rep.failure, JSON.stringify(rep.failure?.evidence ?? null)).toBeNull();
+    // the counts are summed over the executions the replay path makes (several, one per shrink step it walks), so they are asserted reached, not counted
+    for (const k of ["midCorrection", "joint", "redecided"] as const) expect(rep.doubleElim![k], `the replay reached ${k}`).toBeGreaterThan(0);
+    expect(replayReachOwed(mb, rep)).toEqual([]);
+    expect(verdictOf(rep, mb)).toBe("ok");
+  }, 120_000);
+
+  it("each of the three reaches binds: a quiet replay that reached two of them is VACUOUS with the case named, and the real one is ok", async () => {
+    const real = await replay();
+    let bound = 0;
+    for (const lacking of ["midCorrection", "joint", "redecided"] as const) {
+      const none = { ...real, doubleElim: { ...real.doubleElim!, [lacking]: 0 } };
+      const lines = replayReachOwed(mb, none);
+      expect(lines, `without ${lacking}`).toHaveLength(1);
+      expect(lines[0], `without ${lacking}`).toMatch(/^MB-012's replay never reached a joint ruling that decided a completed stage's taken-back bracket again/);
+      expect(verdictOf(none, mb), `without ${lacking}: a quiet replay with a reach missing is vacuous`).toBe("vacuous");
+      bound++;
+    }
+    expect(bound, "all three counters were zeroed in turn").toBe(3);
+    expect(verdictOf(real, mb), "the same replay with every reach is ok").toBe("ok");
   }, 120_000);
 });

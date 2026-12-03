@@ -21,12 +21,13 @@ import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { jointWinnersOffered } from "@/lib/joint-winners";
+import { refreshCompletedBracketPlacementTx } from "@/server/engine-db/competition";
 import { settleReset } from "@/server/engine-db/competition/reset-row";
 import { assertStageNotSeeded, departedOf, lockDivisionConfigShared, lockStageSeats, reopenCompletedStage } from "@/server/engine-db/fed-seats";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { knockoutRefusal } from "./knockout-refusal";
 import { afterScheduleWrite } from "./schedule";
-import { completeStage } from "./stages";
+import { completeStage, markDependentSeedProposalsStale } from "./stages";
 import { invalidatePublicCache } from "./scoring";
 
 const LEDGER_DECLARED = "joint_winners_declared";
@@ -85,7 +86,7 @@ export interface DeclareJointWinnersResult {
 }
 
 export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Promise<DeclareJointWinnersResult> {
-  const { f, resetId } = await withTenant(auth.orgId, async (tx) => {
+  const { f, resetId, refreshed } = await withTenant(auth.orgId, async (tx) => {
     const f = await lockedFinal(tx, fixtureId);
     if (f.joint_winners_at !== null) throw knockoutRefusal("JOINT_WINNERS_FINAL_DECIDED");
     // Is it a final that can take one at all? Asked BEFORE the result, so a decided semi-final answers "not a final", not
@@ -118,8 +119,26 @@ export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Pro
     // X-CH-10: a ruling on GF1 settles it, so the reset it earned no longer exists - written void, its slot given back (a stage with no
     // reset row costs one small read). A ruling on the reset itself leaves the row as it is. Same transaction, after the write.
     const reset = await settleReset(tx, f.stage_id);
-    return { f, resetId: reset.changed ? reset.resetFixtureId : null };
+    // A ruling on a stage that ALREADY completed (a final taken back, or a reset it owed again, then ruled) decides the bracket again, and the completion below answers
+    // `already_complete` and writes nothing: the stored places would keep the old title (MB-012). The same refresh a score runs (usecases/scoring.ts), in this transaction
+    // under the division lock held above; it writes only when the bracket is decided and its ranks moved, and only for the kinds that store them (`PLACEMENT_REFRESH_KINDS`).
+    // The stage_status test is a cost skip, not the guard: the helper answers false for a stage that is not complete without it, but a ruling on an active stage (the usual
+    // case) need not load the stage's inputs to hear it. An Undo needs no refresh: it reopens a completed stage and drops its stored places (`reopenCompletedStage`), and the
+    // next completion writes them afresh.
+    const refreshed = f.stage_status === "complete" ? await refreshCompletedBracketPlacementTx(tx, f.stage_id) : false;
+    return { f, resetId: reset.changed ? reset.resetFixtureId : null, refreshed };
   });
+  // The ranks a score moves also move the proposals they seed (scoring.ts runs both): a draft read from the old ranks goes stale and is re-proposed, a confirmed proposal
+  // whose slate no longer stands gives its seats back. After the commit, best-effort like the score's own: the ruling already stands, and the lines whose seats went back ride
+  // the publication below.
+  let unfilled: string[] = [];
+  if (refreshed) {
+    try {
+      unfilled = await markDependentSeedProposalsStale(auth, f.stage_id, { includeConfirmed: true });
+    } catch (err) {
+      log.error({ err, fixtureId: f.id, stageId: f.stage_id }, "declareJointWinners: the proposals the stage seeds did not update (the ruling stands)");
+    }
+  }
   // Complete the stage it settles. The organiser's Complete (progression included) is the one writer; a bracket still owed a
   // result elsewhere (a third-place match) is its named refusal - the declaration stands, the stage waits.
   // The declaration has COMMITTED: whatever the completion answers, the cache is published and the declaration is reported
@@ -132,7 +151,7 @@ export async function declareJointWinners(auth: AuthCtx, fixtureId: string): Pro
       log.error({ err, fixtureId: f.id, stageId: f.stage_id }, "declareJointWinners: the stage completion failed after the declaration committed");
     }
   }
-  await publish(auth, f, resetId);
+  await publish(auth, f, resetId, unfilled);
   return { fixture_id: f.id, stage_completed: stageCompleted };
 }
 
@@ -165,14 +184,15 @@ export async function undoJointWinners(auth: AuthCtx, fixtureId: string): Promis
     const reset = await settleReset(tx, f.stage_id);
     return { f, status: prior.status, resetId: reset.changed ? reset.resetFixtureId : null };
   });
-  await publish(auth, f, resetId);
+  await publish(auth, f, resetId, []);
   return { fixture_id: f.id, status };
 }
 
 /** After the commit: the public cache reads the final (and the reset the ruling moved), the stage and the division again. Best-effort past the commit. */
-async function publish(auth: AuthCtx, f: FinalRow, resetId: string | null): Promise<void> {
-  // A Set, so the ruling's own row is never named twice (a settle that moved the very row ruled on would list it once).
-  const changed = [...new Set(resetId === null ? [f.id] : [f.id, resetId])];
+async function publish(auth: AuthCtx, f: FinalRow, resetId: string | null, unfilled: readonly string[]): Promise<void> {
+  // A Set, so the ruling's own row is never named twice (a settle that moved the very row ruled on would list it once). `unfilled`: the lines of a dependent stage whose
+  // seats went back with the ranks (empty for an Undo and for a ruling that moved none).
+  const changed = [...new Set([f.id, ...(resetId === null ? [] : [resetId]), ...unfilled])];
   await invalidatePublicCache(auth.orgId, f.id, false, undefined, changed).catch(() => undefined);
   afterScheduleWrite(f.division_id, f.competition_id, "schedule", changed);
 }

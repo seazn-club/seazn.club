@@ -550,10 +550,13 @@ describe("regression cases (R29)", () => {
    *  these. W4 app-A Task 8 (FX-G2): a knockout's Generate after a roster change reconciles (MB-004, MB-005). W5 app PR A
    *  Task 2 (X-CU-6): a league's or group's does too, by (pair, leg) (MB-001, #879). W6 app PR A Task 12: a double elimination's does,
    *  by lane role (MB-007, MB-010). W6 follow-up 2 (owner ruling 2026-12-02, Option B): MB-011 is closed by a MODEL fix, no product change - a completed bracket whose
-   *  deciding result is taken back stays complete with its old ranks standing (the signed mid-correction design), and the sequence model now reads that state. */
+   *  deciding result is taken back stays complete with its old ranks standing (the signed mid-correction design), and the sequence model now reads that state.
+   *  W6 joint-ranks refresh: MB-012 is closed by a PRODUCT fix - a joint ruling on a stage that already completed (the owed reset of a taken-back final) rewrites the
+   *  stored places in its own transaction (usecases/joint-winners.ts), where only a score did before. */
   const FIXED_CASES: ReadonlyMap<string, string> = new Map([
     ["MB-001", "W5 app-A T2"], ["MB-004", "W4 app-A T8"], ["MB-005", "W4 app-A T8"],
     ["MB-007", "W6 app-A T12"], ["MB-010", "W6 app-A T12"], ["MB-011", "W6 follow-up 2 (model reads the mid-correction design)"],
+    ["MB-012", "W6 joint-ranks refresh (joint-winners.ts refreshes a completed stage's places)"],
   ]);
   /** Cases closed WITHOUT a fix: the finding was driven again and did not reproduce, and no code was changed for it (W6 app-A T12, Task 12b M1:
    *  MB-009, the double-elimination withdraw on a TBD - W4's withdrawal rework had already closed it). Status `not_reproduced`, never `fixed`. */

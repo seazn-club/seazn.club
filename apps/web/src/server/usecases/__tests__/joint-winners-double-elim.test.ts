@@ -4,6 +4,10 @@
 //
 // Sports: badminton carries the bracket cases (the predicate and the usecase read no sport field); the two sports that HOLD a level bracket line are their own named case (a joint ruling over a held line); and the declare / undo / owed-reset sequence runs over the WHOLE registry through the sport-blind door (`core.forfeit`).
 //
+// MB-012 (the last describe): a joint ruling on a stage that ALREADY completed - a final or an owed reset taken back under a complete stage - refreshes the stored places in the ruling's
+// own transaction, as a score does (usecases/joint-winners.ts calls refreshCompletedBracketPlacementTx). It runs over a double elimination (a corrected GF1, a taken-back GF1, a taken-back reset, and the undo-then-declare sequence), every sport of the registry
+// (walkovers, the sport-blind door) and a knockout (the other `PLACEMENT_REFRESH_KINDS` member).
+//
 // TO RUN (scoped):
 //   cd <worktree>/apps/web && eval "$(~/.claude/skills/seazn-local-env/scripts/seazn-env.sh env --label <label>)" && \
 //   npx vitest run --reporter=json --outputFile=<tmp>.json src/server/usecases/__tests__/joint-winners-double-elim.test.ts
@@ -23,10 +27,12 @@ import { jointWinnersOffered } from "@/lib/joint-winners";
 import { RESET_EXT_KEY, resetRowForm, resetRowFormOrNull, type ResetRowForm } from "@/lib/reset-row";
 import { divisionTitle, type DivisionTitle } from "@/server/public-site/champion";
 import { getPublicDivision } from "@/server/public-site/data";
+import { refreshCompletedBracketPlacement } from "@/server/engine-db/competition";
 import { declaredVariant, legacyAbandon, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, heldFootball, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import {
   GF1_STATES,
+  bracketProgression,
   placesRB6,
   resetOwedRB6,
   stageCompleteRB6,
@@ -665,4 +671,198 @@ describe("X-CH-10: a double elimination's deciding match takes a joint ruling", 
     expect(forms.length, "states read").toBe(GF1_STATES.length);
     expect(new Set(forms), "'if needed', owed and void each occur").toEqual(new Set(["if_needed", "owed", "not_owed"]));
   });
+});
+
+// ─── MB-012 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// A bracket that COMPLETED stores its places once; a correction after completion rewrites them when the bracket is decided again (`refreshCompletedBracketPlacementTx`, W4 T14 /
+// W6 X-FR-6), and until now only a score did (usecases/scoring.ts). A joint ruling decides the line too - and on a stage that is already complete its own completion answers
+// `already_complete` and writes nothing, so a taken-back final ruled joint kept the OLD champion's places (matrix case MB-012). EXPECTED VALUES: the rulebook's `placesRB6` (double
+// elimination) and `bracketProgression.ranks` (knockout), fed the exits read off the stored lines BEFORE the ruling, never the product's own ranks.
+describe("MB-012: a joint ruling on a stage that already completed refreshes its stored places", () => {
+  /** Take a line's decision back: every live event, newest first, as a scorer's Undo does. */
+  async function takeBack(auth: AuthCtx, fixtureId: string): Promise<void> {
+    const live = await sql<{ id: string }[]>`
+      select e.id from score_events e
+       where e.fixture_id = ${fixtureId} and e.type <> 'core.void'
+         and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id)
+       order by e.seq desc`;
+    expect(live.length, "rig: the line holds live events to take back").toBeGreaterThan(0);
+    for (const e of live) await post(auth, fixtureId, "core.void", { event_id: e.id });
+  }
+
+  /** The places the stage's stored placement serves (the standings door). */
+  async function storedPlaces(s: Scene): Promise<Map<string, number>> {
+    const rows = (await getStandings(s.auth, s.stageId)).rows as { entrantId: string; rank: number }[];
+    expect(rows.length, "anti-vacuity: the stored places have rows").toBeGreaterThan(0);
+    return new Map(rows.map((r) => [r.entrantId, r.rank] as const));
+  }
+
+  /** The rulebook's places for a title, over the exits read off the stored lines (a played line or a walkover both send their loser out). */
+  async function rulebookPlaces(s: Scene, title: DoubleElimTitle): Promise<ReadonlyMap<string, number>> {
+    const lbLines = (await rowsOf(s.stageId)).filter((r) => /^lb-r\d+-i\d+$/.test(r.ext_key ?? "") && (r.status === "decided" || r.status === "forfeited"));
+    expect(lbLines.length, "anti-vacuity: the losers' bracket has settled lines to read exits from").toBeGreaterThan(0);
+    const exits = lbLines.map((r) => {
+      if (r.outcome?.loser == null) throw new Error(`rig: ${r.ext_key} is settled with no loser`);
+      return { entrantId: r.outcome.loser, lbRound: Number(/^lb-r(\d+)-/.exec(r.ext_key!)![1]) + 1 };
+    });
+    return placesRB6({ title, exits });
+  }
+
+  /** Both finalists level on 1st, and nobody 2nd (RB6-R8). */
+  const expectLevelOnFirst = (places: ReadonlyMap<string, number>, label: string): void => {
+    const ranks = [...places.values()];
+    expect([ranks.filter((r) => r === 1).length, ranks.includes(2)], `${label}: two 1sts, no 2nd`).toEqual([2, false]);
+  };
+
+  /** The state MB-012 names: WB champion won GF1, the stage Completed; GF1 then CORRECTED to the LB champion (taken back and re-scored), so the reset is owed and open
+   *  while the stage stays complete and its OLD places stand. */
+  async function completedThenCorrected() {
+    const s = await scene(4);
+    await playToGf1(s);
+    await decideGf1(s, "wb");
+    const ch = await champions(s.stageId);
+    expect((await completeStage(s.auth, s.stageId)).completed, "premise: Complete").toBe(true);
+    const old = await storedPlaces(s);
+    expect(old, "premise: the stored places are the WB champion's title").toEqual(await rulebookPlaces(s, { kind: "champion", champion: ch.wb, runnerUp: ch.lb }));
+    const gf = byKey(await rowsOf(s.stageId), "gf");
+    await takeBack(s.auth, gf.id);
+    await playBadminton(s.auth, gf.id, gf.home_entrant_id === ch.lb);
+    const reset = await resetOf(s.stageId);
+    expect(formOf(reset), "premise: the LB champion won the corrected GF1, so the reset is owed").toBe(expectedForm("lb_won"));
+    expect(await stageStatus(s.stageId), "premise: the correction left the stage complete").toBe("complete");
+    expect(await storedPlaces(s), "premise: the old places stand while the reset is open").toEqual(old);
+    return { s, ch, old, reset };
+  }
+
+  it.skipIf(!HAS_DB)("MB-012 Complete, Correct GF1, then a joint ruling on the owed reset: the stored places are the joint title's (rulebook), not the old champion's; a second refresh writes nothing", async () => {
+    const { s, ch, old, reset } = await completedThenCorrected();
+
+    await declareJointWinners(s.auth, reset.id);
+
+    expect((await storedOf(reset.id)).jointAt, "the ruling was written").not.toBeNull();
+    expect(await stageStatus(s.stageId), "the stage is still complete").toBe("complete");
+    const want = await rulebookPlaces(s, { kind: "joint", winners: [ch.wb, ch.lb] });
+    expectLevelOnFirst(want, "oracle");
+    expect(want, "premise: the joint title moves the places (a differential: the old ones are not these)").not.toEqual(old);
+    expect(await storedPlaces(s), "the stored places are the joint title's").toEqual(want);
+    expect(await publicTitle(s), "the public title names both finalists").toEqual(jointOf(ch.wb, ch.lb));
+    // the sequence's second step: the places are the rulebook's now, so a repeat refresh has nothing to write
+    expect(await refreshCompletedBracketPlacement(s.auth.orgId, s.stageId), "nothing left to move").toBe(false);
+  }, 600_000);
+
+  it.skipIf(!HAS_DB)("MB-012 sequence: ruled joint on a completed stage, undone (the stage reopens, its places go), ruled again (it completes afresh) - joint places each time", async () => {
+    const { s, ch, reset } = await completedThenCorrected();
+    const want = await rulebookPlaces(s, { kind: "joint", winners: [ch.wb, ch.lb] });
+    const snapshotRows = async () => (await sql<{ n: number }[]>`select count(*)::int as n from standings_snapshots where stage_id = ${s.stageId} and pool_id is null`)[0]!.n;
+
+    await declareJointWinners(s.auth, reset.id);
+    expect(await storedPlaces(s), "declared on the completed stage").toEqual(want);
+
+    await undoJointWinners(s.auth, reset.id);
+    expect([await stageStatus(s.stageId), await snapshotRows(), formOf(await resetOf(s.stageId))], "undone: the stage is active, no stored places, the reset is owed again").toEqual(["active", 0, "owed"]);
+
+    await declareJointWinners(s.auth, reset.id);
+    expect(await stageStatus(s.stageId), "ruled again: the stage completed afresh").toBe("complete");
+    expect(await storedPlaces(s), "ruled again: the joint places").toEqual(want);
+  }, 600_000);
+
+  it.skipIf(!HAS_DB)("MB-012 the other histories that leave a complete stage with a line open: GF1 taken back and ruled joint; the played reset taken back and ruled joint", async () => {
+    let checked = 0;
+    // (a) WB champion won GF1, Complete, GF1 taken back (the reset is 'if needed' again), the ruling goes on GF1
+    const a = await scene(4);
+    await playToGf1(a);
+    await decideGf1(a, "wb");
+    const chA = await champions(a.stageId);
+    await completeStage(a.auth, a.stageId);
+    const gfA = byKey(await rowsOf(a.stageId), "gf");
+    await takeBack(a.auth, gfA.id);
+    expect([await stageStatus(a.stageId), formOf(await resetOf(a.stageId))], "(a) premise: complete with GF1 open, the reset 'if needed'").toEqual(["complete", "if_needed"]);
+    const oldA = await storedPlaces(a);
+    await declareJointWinners(a.auth, gfA.id);
+    const wantA = await rulebookPlaces(a, { kind: "joint", winners: [chA.wb, chA.lb] });
+    expect(wantA, "(a) differential").not.toEqual(oldA);
+    expect(await storedPlaces(a), "(a) the joint places").toEqual(wantA);
+    expect(formOf(await resetOf(a.stageId)), "(a) the reset is void").toBe(expectedForm("joint"));
+    checked++;
+    // (b) the LB champion won GF1, the reset was PLAYED and the stage Completed; the reset is taken back, the ruling goes on it
+    const b = await scene(4);
+    await playToGf1(b);
+    await decideGf1(b, "lb");
+    const chB = await champions(b.stageId);
+    const resetB = await resetOf(b.stageId);
+    await playBadminton(b.auth, resetB.id, resetB.home === chB.lb);
+    await completeStage(b.auth, b.stageId);
+    const resetWinner = (await fixtureRow(resetB.id)).outcome!.winner!;
+    const oldB = await storedPlaces(b);
+    expect(oldB, "(b) premise: the stored places are the reset winner's title").toEqual(
+      await rulebookPlaces(b, { kind: "champion", champion: resetWinner, runnerUp: resetWinner === chB.wb ? chB.lb : chB.wb }),
+    );
+    await takeBack(b.auth, resetB.id);
+    expect([await stageStatus(b.stageId), formOf(await resetOf(b.stageId))], "(b) premise: complete with the owed reset open again").toEqual(["complete", "owed"]);
+    await declareJointWinners(b.auth, resetB.id);
+    const wantB = await rulebookPlaces(b, { kind: "joint", winners: [chB.wb, chB.lb] });
+    expect(wantB, "(b) differential").not.toEqual(oldB);
+    expect(await storedPlaces(b), "(b) the joint places").toEqual(wantB);
+    checked++;
+    expect(checked, "both histories driven").toBe(2);
+  }, 900_000);
+
+  it.skipIf(!HAS_DB)("MB-012 every sport: Complete, Correct GF1 (a walkover), then the joint ruling on the owed reset, through the sport-blind door", async () => {
+    let checked = 0;
+    const sports = await forEachSportAsync(async ({ key, module: sportModule }) => {
+      const variant = Object.keys(sportModule.variants)[0];
+      if (variant === undefined) throw new Error(`${key} declares no variant`);
+      const s = await seedBracket({ sport: key, variant: declaredVariant(key, variant), stageKind: "double_elim", entrants: 4, stageConfig: { bracketReset: true } });
+      for (let guard = 0; guard < 40; guard++) {
+        const next = (await rowsOf(s.stageId)).find((r) => r.status === "scheduled" && r.home_entrant_id !== null && r.away_entrant_id !== null && notGfOrReset(r));
+        if (next === undefined) break;
+        await post(s.auth, next.id, "core.forfeit", { by: next.away_entrant_id!, reason: "walkover" });
+      }
+      const ch = await champions(s.stageId);
+      const gf = byKey(await rowsOf(s.stageId), "gf");
+      // the LB champion walks GF1 over to the WB champion: the WB champion is the title, the stage Completes
+      await post(s.auth, gf.id, "core.forfeit", { by: ch.lb, reason: "walkover" });
+      expect((await completeStage(s.auth, s.stageId)).completed, `${key}: premise: Complete`).toBe(true);
+      const old = await storedPlaces(s);
+      expect(old, `${key}: premise: the stored places are the WB champion's`).toEqual(await rulebookPlaces(s, { kind: "champion", champion: ch.wb, runnerUp: ch.lb }));
+      // Correct: the walkover taken back, the WB champion walks it over instead - the reset is owed
+      await takeBack(s.auth, gf.id);
+      await post(s.auth, gf.id, "core.forfeit", { by: ch.wb, reason: "walkover" });
+      const reset = await resetOf(s.stageId);
+      expect([formOf(reset), await stageStatus(s.stageId)], `${key}: premise: owed, the stage still complete`).toEqual([expectedForm("lb_won"), "complete"]);
+      await declareJointWinners(s.auth, reset.id);
+      const want = await rulebookPlaces(s, { kind: "joint", winners: [ch.wb, ch.lb] });
+      expect(want, `${key}: differential`).not.toEqual(old);
+      expect(await storedPlaces(s), `${key}: the joint places`).toEqual(want);
+      checked++;
+    });
+    expect(sports, "the registry's whole size").toBe(builtinModules.length);
+    expect(checked, "one full sequence per sport").toBe(builtinModules.length);
+  }, 3_600_000);
+
+  it.skipIf(!HAS_DB)("MB-012 another kind: a completed KNOCKOUT whose final was taken back and ruled joint serves [1, 1, 3, 3] (rulebook), not the old champion's [1, 2, 3, 3]", async () => {
+    // the refresh is the stage kinds' `PLACEMENT_REFRESH_KINDS`; a knockout is the other member
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "knockout", entrants: 4 });
+    const semis = (await rowsOf(s.stageId)).filter((r) => r.home_entrant_id && r.away_entrant_id);
+    expect(semis, "rig: two seated semis").toHaveLength(2);
+    for (const sf of semis) await playBadminton(s.auth, sf.id, true);
+    const semiLosers = (await rowsOf(s.stageId)).filter((r) => semis.some((m) => m.id === r.id)).map((r) => r.outcome!.loser!);
+    const final = (await sql<{ id: string }[]>`select id from fixtures where stage_id = ${s.stageId} and is_final and not third_place`)[0]!;
+    const seated = await fixtureRow(final.id);
+    const [home, away] = [seated.home_entrant_id!, seated.away_entrant_id!];
+    await playBadminton(s.auth, final.id, true);
+    expect((await completeStage(s.auth, s.stageId)).completed, "premise: Complete").toBe(true);
+    const asRanks = (list: readonly { entrant: string; rank: number }[]) => new Map(list.map((p) => [p.entrant, p.rank] as const));
+    const champion = bracketProgression.ranks({ thirdPlace: "shared", title: { kind: "champion", champion: home, runnerUp: away }, semiLosers, others: [] });
+    expect(await storedPlaces(s), "premise: the stored places are the home finalist's title").toEqual(asRanks(champion));
+    await takeBack(s.auth, final.id);
+    expect(await stageStatus(s.stageId), "premise: the final is open under a complete stage").toBe("complete");
+
+    await declareJointWinners(s.auth, final.id);
+
+    const want = asRanks(bracketProgression.ranks({ thirdPlace: "shared", title: { kind: "joint", winners: [home, away] }, semiLosers, others: [] }));
+    expect([...want.values()].sort(), "oracle: two 1sts, two 3rds").toEqual([1, 1, 3, 3]);
+    expect(await storedPlaces(s), "the joint places").toEqual(want);
+  }, 600_000);
 });

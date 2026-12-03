@@ -1278,26 +1278,42 @@ describe("model.ts - a double-elimination cell runs the double-elimination model
       expect(io.out(), "printed, with the reason and ONLY the reason (the cell's own coverage lines are not a replay's)").toMatch(/\n {2}VACUOUS: MB-011's replay never reached [^;\n]*? — /);
     }, 240_000);
 
-    // MB-012 is an OPEN case that is a PRODUCT finding: while the product has it the replay reads known; the day the product refreshes the ranks on a joint ruling
-    // the replay runs clean, the verdict fails the run (NOT REPRODUCED), and the fixer is told what moves with it.
-    it("MB-012 (the real open product finding): known while the product has it; a product that refreshes the ranks reads NOT REPRODUCED, exits 1 and prints how to close it", async () => {
+    // MB-012 was a PRODUCT finding (a joint ruling on the owed reset of a taken-back final left the stored ranks stale) and is `fixed`: the product's joint path refreshes them
+    // (usecases/joint-winners.ts). A quiet replay of a fixed case proves nothing unless it WALKED the state (model.ts REPLAY_REACH_OWED), and a twin that is the product before
+    // the fix must still fail it - read here through the real runModel, never a fixture.
+    it("MB-012 (the real committed case, FIXED): replays quiet on the faithful twin and reaches a joint ruling over a taken-back bracket; a replay that lost the path reads VACUOUS and names why; the pre-fix twin fails the replay", async () => {
       const mb = loadRegressions().find((r) => r.id === "MB-012")!;
-      expect([mb.status, mb.cell, mb.check]).toEqual(["open", "double_elim|tabletennis", "model-de-seats-agree-with-ranks"]);
+      expect([mb.status, mb.cell, mb.check]).toEqual(["fixed", "double_elim|tabletennis", "model-de-seats-agree-with-ranks"]);
       const TT = "double_elim|tabletennis";
       capture();
-      const knownDir = reportDir();
-      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(), regs: [mb] }), ["--run-id", "mb12k", "--report-dir", knownDir, "--cell", TT, "--regressions"])).toBe(0);
-      const [k] = reportOf(knownDir, "mb12k") as unknown as { replayOf: string; verdict: string; failure: { check: string; known: string } }[];
-      expect([k?.replayOf, k?.verdict, k?.failure.check, k?.failure.known], "the twin that mirrors the product reproduces it").toEqual(["MB-012", "known-failure", "model-de-seats-agree-with-ranks", "MB-012"]);
+      const okDir = reportDir();
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(), regs: [mb] }), ["--run-id", "mb12ok", "--report-dir", okDir, "--cell", TT, "--regressions"])).toBe(0);
+      const [ok] = reportOf(okDir, "mb12ok") as unknown as { replayOf: string; verdict: string; failure: unknown; vacuous: string[]; doubleElim: { midCorrection: number; joint: number; redecided: number } }[];
+      expect([ok?.replayOf, ok?.verdict, ok?.failure], "the committed replay is quiet on the product that refreshes the ranks").toEqual(["MB-012", "ok", null]);
+      expect(ok?.vacuous.filter((l) => l.startsWith("MB-012's replay")), "and owes nothing: the report's other vacuity lines are the cell's, which a replay is exempt from").toEqual([]);
+      for (const [name, n] of [["a line back in play", ok?.doubleElim.midCorrection], ["a joint ruling", ok?.doubleElim.joint], ["the bracket decided again", ok?.doubleElim.redecided]] as const) {
+        expect(n ?? 0, `and it reached the state: ${name}`).toBeGreaterThan(0);
+      }
 
       vi.restoreAllMocks();
       const io = capture();
-      const fixedDir = reportDir();
-      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver({ jointRefreshesPlaces: true }), regs: [mb] }), ["--run-id", "mb12f", "--report-dir", fixedDir, "--cell", TT, "--regressions"]), "a product that refreshes the ranks fails the run").toBe(1);
-      const [f] = reportOf(fixedDir, "mb12f") as unknown as { verdict: string; failure: unknown }[];
-      expect([f?.verdict, f?.failure]).toEqual(["not-reproduced", null]);
-      expect(io.out()).toMatch(/NOT REPRODUCED MB-012: the replay ran clean/);
-      expect(io.out(), "and says what moves with the fix").toMatch(/TO CLOSE MB-012: MB-012 is a PRODUCT finding[\s\S]*\(3\) set MB-012 to `fixed`/);
+      const driftDir = reportDir();
+      // the same case, its replay now an ordinary single run (the path lost): it reaches no joint ruling over a taken-back bracket.
+      const drifted = { ...mb, seed: mb.seed + 1, path: undefined, replayPath: null } as unknown as RegressionCase;
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver(), regs: [drifted] }), ["--run-id", "mb12dr", "--report-dir", driftDir, "--cell", TT, "--regressions"]), "vacuous is a failing verdict").toBe(1);
+      const [dr] = reportOf(driftDir, "mb12dr") as unknown as { verdict: string; vacuous: string[] }[];
+      expect(dr?.verdict).toBe("vacuous");
+      expect(dr?.vacuous.join(" ")).toMatch(/MB-012's replay never reached a joint ruling that decided a completed stage's taken-back bracket again/);
+      expect(io.out(), "printed, with the reason and ONLY the reason (the cell's own coverage lines are not a replay's)").toMatch(/\n {2}VACUOUS: MB-012's replay never reached [^;\n]*? — /);
+
+      vi.restoreAllMocks();
+      capture();
+      const staleDir = reportDir();
+      // the product before the fix (a twin that leaves the ranks standing on the ruling): the committed path walks into the stale ranks and the run fails.
+      expect(await runModel(deps({ driverFor: () => new FakeDoubleElimDriver({ jointKeepsPlaces: true }), regs: [mb] }), ["--run-id", "mb12st", "--report-dir", staleDir, "--cell", TT, "--regressions"]), "a product that keeps the stale ranks fails the run").toBe(1);
+      const [st] = reportOf(staleDir, "mb12st") as unknown as { verdict: string; failure: { check: string } | null }[];
+      expect(st?.failure?.check, "on the ranks check, naming the stale ranks").toBe("model-de-seats-agree-with-ranks");
+      expect(st?.verdict, "a fixed case that fails again is a NEW failure (its case is closed, so nothing names it)").toBe("new-failure");
     }, 240_000);
   });
 });
