@@ -409,14 +409,28 @@ describe("a Correct, and a reason the table does not name", () => {
     drawnSlabs++;
   });
 
-  it("a reason the table does not name draws as the scorer recorded it (value, not a key) - and a named one draws its label (review m5)", () => {
+  // Whole-branch review M2 (R37): the scorer's own free text is a person's words, not the overlay's - it went on air as typed. A reason the
+  // table (the engine's declared `PeriodSuspensionReason`s) does not name now draws the generic "Suspension" label, in the locale's words.
+  it("a reason the table does not name (the scorer's free text) never airs: the generic label stands in, in each locale - and a named reason draws its own label", () => {
     const rig = started("icehockey");
     const free = rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: "minor", reason: "tripping the keeper", at: { period: "P1", elapsed: 443 } });
     const named = rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p6", class: "minor", reason: "tripping", at: { period: "P1", elapsed: 500 } });
     expect(Object.hasOwn(REASON_KEYS, "tripping the keeper"), "premise: the table does not name it").toBe(false);
-    expect(slabAt(rig, free.seq).line!.startsWith("tripping the keeper"), "the recorded text, as typed").toBe(true);
-    expect(slabAt(rig, named.seq).line!.startsWith(uiMsgOf("en")("reason.tripping")), "a named reason: its label").toBe(true);
-    drawnSlabs += 2;
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const label = dictOf(locale)["overlay.reason.suspension"];
+      expect(label, `${locale}: the generic label is in the dictionary`).toBeDefined();
+      const line = slabAt(rig, free.seq, { msg: msgOf(locale) }).line!;
+      expect(line.startsWith(label!), `${locale}: "${line}" opens with the generic label`).toBe(true);
+      expect(line, `${locale}: the recorded text never airs`).not.toContain("keeper");
+      // The positive pair: a NAMED reason is still its own label, never the generic one.
+      const namedLine = slabAt(rig, named.seq, { msg: msgOf(locale) }).line!;
+      expect(namedLine.startsWith(dictOf(locale)["overlay.reason.tripping"]!), `${locale}: a named reason: its label`).toBe(true);
+      expect(namedLine.startsWith(label!), `${locale}: and not the generic one`).toBe(false);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every locale read").toBe(LOCALES.length);
+    drawnSlabs += 2 * LOCALES.length;
   });
 });
 

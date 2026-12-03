@@ -1070,6 +1070,7 @@
   "overlay.reason.other": "Other",
   "overlay.reason.roughing": "Roughing",
   "overlay.reason.slashing": "Slashing",
+  "overlay.reason.suspension": "Suspension",
   "overlay.reason.time_wasting": "Time-wasting",
   "overlay.reason.too_many_men": "Too many men",
   "overlay.reason.tripping": "Tripping",

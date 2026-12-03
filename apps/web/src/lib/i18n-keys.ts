@@ -5429,6 +5429,7 @@ export type DictionaryKey =
   | "overlay.reason.other"
   | "overlay.reason.roughing"
   | "overlay.reason.slashing"
+  | "overlay.reason.suspension"
   | "overlay.reason.time_wasting"
   | "overlay.reason.too_many_men"
   | "overlay.reason.tripping"

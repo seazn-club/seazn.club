@@ -88,7 +88,8 @@ const OUTCOME_KEYS: Readonly<Record<string, string>> = {
 };
 
 /** `PeriodSuspensionReason` → its label. The dictionary's own words for the members the period kernel declares; a reason the
- *  table does not name draws as recorded (a scorer's own text stays the scorer's). */
+ *  table does not name (a scorer's free text) is never aired as typed (R37: a person's words are not the overlay's) - it draws the
+ *  generic `REASON_FALLBACK_KEY` label instead. */
 export const REASON_KEYS: Readonly<Record<string, string>> = {
   boarding: "overlay.reason.boarding",
   charging: "overlay.reason.charging",
@@ -114,7 +115,9 @@ export const REASON_KEYS: Readonly<Record<string, string>> = {
   tripping: "overlay.reason.tripping",
   unsportsmanlike_conduct: "overlay.reason.unsportsmanlike_conduct",
 };
-const reasonLabel = (reason: string, msg: OverlayMsg): string => (Object.hasOwn(REASON_KEYS, reason) ? msg(REASON_KEYS[reason]!) : reason);
+/** What a reason outside `REASON_KEYS` draws as: the penalty is still a suspension, whatever its recorded text. */
+const REASON_FALLBACK_KEY = "overlay.reason.suspension";
+const reasonLabel = (reason: string, msg: OverlayMsg): string => msg(Object.hasOwn(REASON_KEYS, reason) ? REASON_KEYS[reason]! : REASON_FALLBACK_KEY);
 
 /** What the slab says under the side's name, or null for nothing. Per moment family:
  *   - goal: the scorer (R22) and how it was scored (the producer's `goalKindLine` composes both, in the locale's order);

@@ -1070,6 +1070,7 @@
   "overlay.reason.other": "Autre",
   "overlay.reason.roughing": "Rudesse",
   "overlay.reason.slashing": "Coup de bâton",
+  "overlay.reason.suspension": "Exclusion",
   "overlay.reason.time_wasting": "Perte de temps volontaire",
   "overlay.reason.too_many_men": "Trop de joueurs sur la glace",
   "overlay.reason.tripping": "Croc-en-jambe",

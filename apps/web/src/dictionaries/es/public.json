@@ -1070,6 +1070,7 @@
   "overlay.reason.other": "Otro",
   "overlay.reason.roughing": "Juego brusco",
   "overlay.reason.slashing": "Golpe con el stick",
+  "overlay.reason.suspension": "Exclusión",
   "overlay.reason.time_wasting": "Pérdida de tiempo",
   "overlay.reason.too_many_men": "Demasiados jugadores en el hielo",
   "overlay.reason.tripping": "Zancadilla",
