@@ -520,7 +520,7 @@ export default async function FixturePage({ params }: Props) {
                 holdUntil={seaznPlan.holdUntil?.toISOString() ?? null}
                 replayParts={seaznPlan.replayParts}
                 cfPlayer
-                accent={publicAccent(competition.branding)}
+                accent={publicAccent(competition.branding, org.branding)}
               />
             ) : plan.parts.length > 0 ? (
               <ReplayEmbed parts={plan.parts} />

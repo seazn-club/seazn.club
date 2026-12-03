@@ -79,4 +79,14 @@ describe("publicAccent", () => {
     expect(publicAccent(null)).toBe(DEFAULT_PUBLIC_ACCENT);
     expect(publicAccent({ colors: { primary: "#ffff00" } }), "yellow on white fails 3:1").toBe(DEFAULT_PUBLIC_ACCENT);
   });
+
+  it("follows the page's own chain: a competition without a colour takes the ORG's (the stg bug: violet beside an orange page), and the competition's own beats the org's", () => {
+    const org = { colors: { primary: "#c2410c" } };
+    const comp = { colors: { primary: "#0f766e" } };
+    expect(publicAccent({}, org), "competition has no colour: the org's").toBe("#c2410c");
+    expect(publicAccent(null, org)).toBe("#c2410c");
+    expect(publicAccent(comp, org), "the competition's override wins").toBe("#0f766e");
+    expect(publicAccent({}, {}), "neither: the default").toBe(DEFAULT_PUBLIC_ACCENT);
+    expect(publicAccent({ colors: { primary: "#ffff00" } }, org), "a winner that fails the guard is the default, not the next blob").toBe(DEFAULT_PUBLIC_ACCENT);
+  });
 });
