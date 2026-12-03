@@ -2082,7 +2082,7 @@ test.describe("the staff overlay gallery (R2007)", () => {
       ({ canvasW, canvasH, sizes, styleOfTier, labels }) => {
         const text = (el: Element | null | undefined) => (el?.textContent ?? "").trim();
         const wrong: string[] = [];
-        const seen = { cells: 0, sponsor: 0, captioned: 0, trackers: 0, labelled: 0 };
+        const seen = { cells: 0, sponsor: 0, captioned: 0, trackers: 0, noTracker: 0, labelled: 0 };
         const cells = [...document.querySelectorAll<HTMLElement>("[data-gallery-cell]")].filter(
           (c) => (c.dataset.state ?? "") !== "" || (c.dataset.sideVariant ?? "") !== "" || (c.dataset.sponsorTier ?? "") !== "" || (c.dataset.galleryCard === "break-card"),
         );
@@ -2128,7 +2128,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
             }
           }
           const state = cell.dataset.state ?? "";
-          if (state.startsWith("shootout") || state === "match-won-shootout") {
+          // The shoot-out tracker is state under the lockup (`.cg-under`), and the clock-goal design skips that stack while a card is on
+          // air (clock-goal-design.tsx, G4b). A running shoot-out has none on air: one tracker owed. A decided one is an ENDED snapshot,
+          // whose scene names its Result card: none owed, and none drawn.
+          if (state === "shootout-running" || state === "shootout-sudden-death") {
             const trackers = cell.querySelectorAll<HTMLElement>('[data-testid="ovl-tracker"]');
             if (trackers.length !== 1) wrong.push(`${where}: ${trackers.length} shoot-out trackers (one owed on ${state})`);
             else {
@@ -2136,6 +2139,10 @@ test.describe("the staff overlay gallery (R2007)", () => {
               if (state === "shootout-sudden-death" && trackers[0]!.dataset.sudden !== "true") wrong.push(`${where}: sudden death is not marked`);
               if (state === "shootout-running" && trackers[0]!.dataset.sudden !== "false") wrong.push(`${where}: a running shoot-out is marked sudden death`);
             }
+          } else if (state === "shootout-decided" || state === "match-won-shootout") {
+            const trackers = cell.querySelectorAll<HTMLElement>('[data-testid="ovl-tracker"]');
+            if (trackers.length !== 0) wrong.push(`${where}: ${trackers.length} shoot-out trackers (none owed on ${state}: its card is on air)`);
+            else seen.noTracker++;
           }
           const variant = cell.dataset.sideVariant ?? "";
           if (variant !== "" && variant !== "long-names") {
@@ -2155,11 +2162,12 @@ test.describe("the staff overlay gallery (R2007)", () => {
       },
       { canvasW: CANVAS_W, canvasH: CANVAS_H, sizes, styleOfTier, labels },
     );
-    console.log(`[11] cells ${probe.seen.cells}, sponsor ${probe.seen.sponsor}, titled captions ${probe.seen.captioned}, trackers ${probe.seen.trackers}, labelled ${probe.seen.labelled}, wrong ${probe.wrong.length}`);
+    console.log(`[11] cells ${probe.seen.cells}, sponsor ${probe.seen.sponsor}, titled captions ${probe.seen.captioned}, trackers ${probe.seen.trackers}, decided without ${probe.seen.noTracker}, labelled ${probe.seen.labelled}, wrong ${probe.wrong.length}`);
     expect(probe.seen.cells, "anti-vacuity").toBe(owedState + owedSides + owedSponsor + owedBreakCards);
     expect(probe.seen.sponsor, "anti-vacuity").toBe(owedSponsor);
     expect(probe.seen.captioned, "anti-vacuity: some title cell is at a major break").toBeGreaterThan(0);
-    expect(probe.seen.trackers, "anti-vacuity: the shoot-out states draw the tracker").toBeGreaterThan(0);
+    expect(probe.seen.trackers, "anti-vacuity: the running shoot-out states draw the tracker").toBeGreaterThan(0);
+    expect(probe.seen.noTracker, "anti-vacuity: the decided shoot-out states were read for their (absent) tracker").toBeGreaterThan(0);
     expect(probe.seen.labelled, "anti-vacuity: the label variants were read").toBeGreaterThan(0);
     expect(probe.wrong.slice(0, 25)).toEqual([]);
   });
