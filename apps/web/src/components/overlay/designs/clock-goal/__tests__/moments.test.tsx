@@ -17,7 +17,9 @@ import { AWAY, HOME, newLedger, type LedgerRig } from "@/server/overlay/__tests_
 import { periodPlanOf } from "@/server/overlay/clock-sport";
 import { clockGoalDesign, type ClockGoalSport } from "../clock-goal-design";
 import { REASON_KEYS, eventOfMoment, slabOf } from "../moments";
-import { SIDES, dictOf, group1Frame, momentsAt, msgOf, uiMsgOf, withMoment, type Group1FrameOpts } from "./_group1-frames";
+import { sponsorFrameFor } from "../../__tests__/_samples";
+import { englishRunsIn, forbiddenIn } from "./_english-runs";
+import { NAMES, SIDES, dictOf, group1Frame, momentsAt, msgOf, uiMsgOf, withMoment, type Group1FrameOpts } from "./_group1-frames";
 import type { OverlayFrame } from "../../types";
 
 const en = msgOf("en");
@@ -341,11 +343,188 @@ describe("the slab as a whole", () => {
     drawnSlabs += 2;
   });
 
-  it("the slot draws nothing with no moment on air, and no slab for a sponsor", () => {
+  it("the slot draws nothing with no moment on air, and no slab for a sponsor that IS on air (the slot stays, empty)", () => {
     const rig = started("football");
-    const html = draw("football", group1Frame(rig));
-    expect(html).toContain('data-testid="ovl-moment-slot"');
-    expect(html).not.toContain('data-testid="overlay-moment"');
+    const idle = draw("football", group1Frame(rig));
+    expect(idle).toContain('data-testid="ovl-moment-slot"');
+    expect(idle).not.toContain('data-testid="overlay-moment"');
+    // A sponsor's card on air: the premise is that an item IS on air, and it is not a moment.
+    const sponsor = sponsorFrameFor("banner");
+    expect(sponsor.onAir?.kind, "premise: a sponsor is on air").toBe("sponsor");
+    const html = draw("football", { ...group1Frame(rig), onAir: sponsor.onAir, faces: sponsor.faces });
+    expect(html, "the card airs in its own slot").toContain('data-testid="ovl-sponsor-slot"');
+    expect(html, "the moment slot stays, empty").toContain('data-testid="ovl-moment-slot"');
+    expect(html, "no slab for a sponsor").not.toContain('data-testid="overlay-moment"');
+  });
+});
+
+describe("a Correct, and a reason the table does not name", () => {
+  it("a corrected goal's slab reads the REPLACEMENT's facts: the moment keys on the ROOT seq, the event it finds is the replacement (review m3)", () => {
+    const rig = started("football");
+    const goal = rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 600 } });
+    // An atomic Correct as the console writes it (R55): the void of the replaced event, then its replacement naming it.
+    rig.voidOf(goal);
+    const fixed = rig.add("football.goal", { by: AWAY, scorer: "A-p4", at: { period: "H1", elapsed: 900 } }, { replaces: goal.id });
+    expect(lineOf(rig), "premise: the engine now counts it for the AWAY side").toEqual(["0", "1"]);
+    const frame = group1Frame(rig);
+    const recent = frame.live.recent!;
+    expect(fixed.seq, "premise: the replacement has its own seq").not.toBe(goal.seq);
+    expect(recent.some((e) => e.seq === goal.seq), "premise: the corrected event is not in the window under its own seq").toBe(false);
+    expect(recent.find((e) => e.seq === fixed.seq)?.rootSeq, "premise: the replacement carries the ROOT").toBe(goal.seq);
+    const s = slabAt(rig, goal.seq);
+    expect(s.moment.seq, "the moment is keyed by the root").toBe(goal.seq);
+    expect(eventOfMoment(s.onAir, s.moment)?.seq, "the event is the replacement").toBe(fixed.seq);
+    expect(slabOf(s.onAir, s.moment).fallback, "not the window-miss fallback").toBe(false);
+    expect(s.side, "the replacement's side").toBe(SIDES[1].name);
+    expect(s.line, "the replacement's scorer (A-p4), not the corrected one's (H-p4: O. Pellow)").toBe("J. Fenn");
+    expect(s.time).toBe("15'");
+    drawnSlabs++;
+  });
+
+  it("a reason the table does not name draws as the scorer recorded it (value, not a key) - and a named one draws its label (review m5)", () => {
+    const rig = started("icehockey");
+    const free = rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: "minor", reason: "tripping the keeper", at: { period: "P1", elapsed: 443 } });
+    const named = rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p6", class: "minor", reason: "tripping", at: { period: "P1", elapsed: 500 } });
+    expect(Object.hasOwn(REASON_KEYS, "tripping the keeper"), "premise: the table does not name it").toBe(false);
+    expect(slabAt(rig, free.seq).line!.startsWith("tripping the keeper"), "the recorded text, as typed").toBe(true);
+    expect(slabAt(rig, named.seq).line!.startsWith(uiMsgOf("en")("reason.tripping")), "a named reason: its label").toBe(true);
+    drawnSlabs += 2;
+  });
+});
+
+describe("every slab, in es / fr / nl (R62, review I3): the locale's own words for the headline, the timer, the outcome, the reason and the time - no English run", () => {
+  const LOCALE_ROWS: {
+    what: string;
+    make: () => { rig: LedgerRig; seq: number };
+    word: string;
+    /** The expected detail line, written from the locale's own dictionary: `equals` the whole line, or pieces it `starts` with / `has`. */
+    line: (msg: ReturnType<typeof msgOf>, ui: ReturnType<typeof msgOf>, rig: LedgerRig) => { equals?: string; starts?: string; has?: string[] };
+    time: (msg: ReturnType<typeof msgOf>) => string;
+  }[] = [
+    {
+      what: "football goal",
+      make: () => { const rig = started("football"); return { rig, seq: rig.add("football.goal", { by: HOME, scorer: "H-p4", at: { period: "H1", elapsed: 37 * 60 } }).seq }; },
+      word: "overlay.moment.goal", line: () => ({ equals: "O. Pellow" }), time: () => "37'",
+    },
+    {
+      what: "football own goal",
+      make: () => { const rig = started("football"); return { rig, seq: rig.add("football.goal", { by: AWAY, scorer: "A-p5", ownGoal: true, at: { period: "H1", elapsed: 600 } }).seq }; },
+      word: "overlay.moment.ownGoal", line: () => ({ has: ["A. Tusk"] }), time: () => "10'",
+    },
+    {
+      what: "football penalty goal",
+      make: () => { const rig = started("football"); return { rig, seq: rig.add("football.goal", { by: HOME, scorer: "H-p4", penalty: true, at: { period: "H1", elapsed: 300 } }).seq }; },
+      word: "overlay.moment.goal", line: (m) => ({ equals: m("overlay.moment.goalKindLine", { name: "O. Pellow", kind: m("overlay.moment.goalKind.penalty") }) }), time: () => "5'",
+    },
+    {
+      what: "hockey stroke goal",
+      make: () => { const rig = started("hockey"); return { rig, seq: rig.add("hockey.goal", { by: HOME, person: "H-p4", kind: "stroke", at: { period: "Q1", elapsed: 300 } }).seq }; },
+      word: "overlay.moment.goal", line: (m) => ({ equals: m("overlay.moment.goalKindLine", { name: "O. Pellow", kind: m("overlay.moment.goalKind.stroke") }) }), time: () => "5'",
+    },
+    {
+      what: "football yellow card",
+      make: () => { const rig = started("football"); return { rig, seq: rig.add("football.card", { by: AWAY, person: "A-p5", color: "yellow", at: { period: "H1", elapsed: 600 } }).seq }; },
+      word: "overlay.moment.card.yellow", line: () => ({ equals: "A. Tusk" }), time: () => "10'",
+    },
+    {
+      what: "football second yellow",
+      make: () => {
+        const rig = started("football");
+        rig.add("football.card", { by: AWAY, person: "A-p5", color: "yellow", at: { period: "H1", elapsed: 300 } });
+        return { rig, seq: rig.add("football.card", { by: AWAY, person: "A-p5", color: "second_yellow", at: { period: "H1", elapsed: 600 } }).seq };
+      },
+      word: "overlay.moment.card.secondYellow", line: () => ({ equals: "A. Tusk" }), time: () => "10'",
+    },
+    {
+      what: "football red card",
+      make: () => { const rig = started("football"); return { rig, seq: rig.add("football.card", { by: AWAY, person: "A-p5", color: "red", at: { period: "H1", elapsed: 600 } }).seq }; },
+      word: "overlay.moment.card.red", line: () => ({ equals: "A. Tusk" }), time: () => "10'",
+    },
+    {
+      what: "football penalty saved",
+      make: () => { const rig = started("football"); return { rig, seq: rig.add("football.penalty", { by: AWAY, taker: "A-p9", goalkeeper: "H-p1", outcome: "saved", at: { period: "H1", elapsed: 120 } }).seq }; },
+      word: "overlay.moment.penalty", line: (m) => ({ equals: m("overlay.moment.outcomeLine", { name: "L. Okoro", outcome: m("overlay.outcome.saved") }) }), time: () => "2'",
+    },
+    {
+      what: "football shoot-out kick scored",
+      make: () => { const rig = shootoutRig(); return { rig, seq: rig.add("football.shootout.kick", { by: HOME, person: "H-p9", scored: true }).seq }; },
+      word: "overlay.moment.shootoutScored", line: () => ({ equals: "F. Tarrant" }), time: () => "",
+    },
+    {
+      what: "football shoot-out kick missed",
+      make: () => { const rig = shootoutRig(); return { rig, seq: rig.add("football.shootout.kick", { by: AWAY, person: "A-p9", scored: false }).seq }; },
+      word: "overlay.moment.noGoal", line: () => ({ equals: "L. Okoro" }), time: () => "",
+    },
+    {
+      what: "hockey green card (timed)",
+      make: () => { const rig = started("hockey"); return { rig, seq: rig.add("hockey.suspension.start", { by: HOME, person: "H-p5", class: "green", at: { period: "Q1", elapsed: 300 } }).seq }; },
+      word: "overlay.moment.card.green",
+      line: (m, _ui, rig) => ({ has: ["D. Ranade", m("overlay.timer.outFor", { time: `${(rig.cfg as { suspensions: { classes: { green: { minutes: number } } } }).suspensions.classes.green.minutes}:00` })] }),
+      time: () => "5'",
+    },
+    {
+      what: "hockey red card (permanent)",
+      make: () => { const rig = started("hockey"); return { rig, seq: rig.add("hockey.suspension.start", { by: HOME, person: "H-p5", class: "red", at: { period: "Q1", elapsed: 300 } }).seq }; },
+      word: "overlay.moment.card.red", line: (m) => ({ has: ["D. Ranade", m("overlay.timer.offForMatch")] }), time: () => "5'",
+    },
+    {
+      what: "hockey penalty corner, saved",
+      make: () => { const rig = started("hockey"); return { rig, seq: rig.add("hockey.set_piece", { by: HOME, kind: "pc", person: "H-p6", outcome: "saved", at: { period: "Q1", elapsed: 180 } }).seq }; },
+      word: "overlay.moment.setPiece.pc", line: (m) => ({ equals: m("overlay.moment.outcomeLine", { name: "S. Quill", outcome: m("overlay.outcome.saved") }) }), time: () => "3'",
+    },
+    {
+      what: "ice hockey minor penalty (tripping)",
+      make: () => { const rig = started("icehockey"); return { rig, seq: rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: "minor", reason: "tripping", at: { period: "P1", elapsed: 443 } }).seq }; },
+      word: "overlay.moment.penaltyHeadline", line: (_m, ui) => ({ starts: ui("reason.tripping"), has: ["A. Tusk"] }),
+      time: (m) => m("overlay.time.periodElapsed", { period: "P1", clock: "07:23" }),
+    },
+    {
+      what: "ice hockey game misconduct (permanent)",
+      make: () => { const rig = started("icehockey"); return { rig, seq: rig.add("icehockey.suspension.start", { by: AWAY, person: "A-p5", class: "game_misconduct", reason: "fighting", at: { period: "P1", elapsed: 443 } }).seq }; },
+      word: "overlay.moment.penaltyHeadline", line: (m, ui) => ({ starts: ui("reason.fighting"), has: [m("overlay.timer.offForMatch")] }),
+      time: (m) => m("overlay.time.periodElapsed", { period: "P1", clock: "07:23" }),
+    },
+  ];
+  function shootoutRig(): LedgerRig {
+    const rig = newLedger("football", { cfg: { ...((SIM_CONFIGS.football ?? {}) as object), shootout: true, extraTime: { enabled: false, halfMinutes: 15 } } });
+    rig.add("core.start", {});
+    rig.add("football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    rig.add("football.period", { phase: "HT" });
+    rig.add("football.period", { phase: "FT" });
+    return rig;
+  }
+  /** The fixture's made-up names, lifted as the sweep lifts its own: the full name and its initial + surname form. */
+  const MADE_UP = [...SIDES.map((x) => x.name), ...Object.values(NAMES), ...Object.values(NAMES).map((n) => `${n[0]}. ${n.split(" ").slice(1).join(" ")}`)];
+
+  it.each(["es", "fr", "nl"] as const)("%s: every slab family draws the locale's own words and no English run (counted per locale)", (locale) => {
+    const msg = msgOf(locale);
+    const ui = uiMsgOf(locale);
+    const en = msgOf("en");
+    const forbidden = forbiddenIn(locale);
+    expect(forbidden.size, `${locale}: anti-vacuity — English runs this locale translates`).toBeGreaterThan(0);
+    const texts: string[] = [];
+    let drawn = 0;
+    let differs = 0;
+    for (const row of LOCALE_ROWS) {
+      const { rig, seq } = row.make();
+      const s = slabAt(rig, seq, { msg });
+      expect(s.word, `${locale} ${row.what}: the headline is the locale's`).toBe(msg(row.word));
+      const want = row.line(msg, ui, rig);
+      if (want.equals !== undefined) expect(s.line, `${locale} ${row.what}`).toBe(want.equals);
+      if (want.starts !== undefined) expect(s.line!.startsWith(want.starts), `${locale} ${row.what}: starts with ${want.starts} (got ${s.line})`).toBe(true);
+      for (const piece of want.has ?? []) expect(s.line, `${locale} ${row.what}`).toContain(piece);
+      const time = row.time(msg);
+      if (time !== "") expect(s.time, `${locale} ${row.what}: the time in the locale's form`).toBe(time);
+      for (const t of [s.word, s.side, s.line, s.time]) if (t !== undefined && t !== "") texts.push(t);
+      if (msg(row.word) !== en(row.word)) differs++;
+      drawn++;
+    }
+    const { hits, scanned } = englishRunsIn(texts, forbidden, MADE_UP);
+    console.log(`[slabs ${locale}] drawn ${drawn}, texts ${scanned}, English runs watched ${forbidden.size}, headlines in the locale's words ${differs}, hits ${hits.length}`);
+    expect(drawn, `${locale}: slabs drawn`).toBe(LOCALE_ROWS.length);
+    expect(scanned, `${locale}: anti-vacuity — texts scanned`).toBeGreaterThan(LOCALE_ROWS.length * 3);
+    expect(differs, `${locale}: anti-vacuity — most headlines are words the locale translates`).toBeGreaterThan(LOCALE_ROWS.length / 2);
+    expect(hits, `${locale}: English runs on the slabs`).toEqual([]);
   });
 });
 
