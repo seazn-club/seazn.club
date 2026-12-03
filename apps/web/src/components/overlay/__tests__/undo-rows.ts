@@ -9,7 +9,8 @@
 // MUST have one: the window re-entry rows are owed for every group 1 producer, and a row without one fails by name).
 //
 // The DB-gated half (the write path's envelope, the never-both Correct, `sponsor_assignments`, the out-of-turn shoot-out) is the
-// `server/overlay/__tests__/undo-*.test.ts` / `correct-never-both.test.ts` files; what no test here or there drives is `OWED` below.
+// `server/overlay/__tests__/undo-*.test.ts` / `correct-never-both.test.ts` files; the break card, MATCH WON, the match tag and R60 (G5c) are
+// `group12-undo-cards.test.tsx` and `undo-sponsor-assignments-r60.test.ts`; what no test here or there drives is `OWED` below.
 import type { FoldEnvelope } from "@/server/engine-db/fold";
 import { newLedger, type LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -68,8 +69,6 @@ export interface Owed {
   check?: string;
 }
 export const OWED: readonly Owed[] = [
-  { id: "R60: a Correct that OPENS a break the original never did", why: "the break card and the break's sponsor assignment are G5c's (no design draws a break card until the switches)", owner: "G5c" },
-  { id: "break card, MATCH WON, the match tag", why: "no design draws `break-card` or lists `matchWon` before G5b/G5c's switches", owner: "G5c" },
   { id: "an AIRED-then-undone break sponsor on the compositor (cut_short)", why: "the compositor is the second host; this suite drives the phone and browser pages", owner: "G8 (c)" },
   { id: "tennis toss voided while QUEUED", why: "nothing airs ahead of a pre-match toss, so it can never queue behind anything", owner: "unreachable", check: "the QUEUED timing is unreachable on tennis" },
   { id: "ACE for volleyball, badminton, table tennis", why: "their rally schemas carry no `meta`, so no payload can be an ace", owner: "unreachable", check: "ACE across the group 2 registry" },

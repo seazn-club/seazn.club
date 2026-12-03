@@ -28,6 +28,7 @@ import { game, point, points, setScript, startedLedger, winSet } from "../design
 import type { SetSport } from "../designs/set/box";
 import { SET_BREAK_CARDS } from "../designs/set/break-cards";
 import { designMarkupOf, frameOf } from "./_design-tree";
+import { OPENS, rallyType } from "./undo-opens";
 import { fellBackSnapshot } from "./_reads";
 import { FOLD_MS, HOSTS, QUIET_MS, TOLERANCE_MS, momentsAt, mountPage, neverAnswering, route, type Host, type LiveBag, type Page } from "./undo-path";
 
@@ -547,12 +548,11 @@ const DECIDED: Decided[] = (["tennis", "badminton", "tabletennis", "volleyball"]
 }));
 const outcomeOf = (rig: LedgerRig): { kind: string; winner?: string } | null => rig.fold().outcome as { kind: string; winner?: string } | null;
 const payloadFor = (rig: LedgerRig, sport: SetSport, winner: string): Record<string, unknown> => (sport === "tennis" ? { by: winner } : { wonBy: winner });
-const rallyType = (sport: SetSport): string => (sport === "tennis" ? "tennis.point" : `${sport}.rally`);
 const MW = ["on air", "queued", "after", "re-decided", "stopped replay", "same-winner Correct", "Correct: no longer decided", "DOM twin"] as const;
 
 describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
   describe.each(DECIDED)("$sport", (d) => {
-    const row = (name: string) => ({ id: `${d.sport}/matchWon` }) as { id: string };
+    const row = () => ({ id: `${d.sport}/matchWon` });
     const decide = (rig: LedgerRig): { sub: FoldEnvelope; id: string } => {
       const sub = d.subject(rig);
       const out = outcomeOf(rig);
@@ -574,7 +574,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
       expect(page.onAir()?.id, "pulled within a fold").not.toBe(id);
       await page.idle();
       expect(matchWonHolds(page), "it held once, nothing else of the decision airs").toEqual([id]);
-      drove(row("on air"), host, "mw on air");
+      drove(row(), host, "mw on air");
     });
 
     it("queued: undone while it waits behind the deciding point's own slab → dropped", async () => {
@@ -590,7 +590,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
       await page.read(routeD(rig));
       await page.watch(QUIET_MS);
       expect(matchWonHolds(page), "dropped: it never airs").toEqual([]);
-      drove(row("queued"), host, "mw queued");
+      drove(row(), host, "mw queued");
     });
 
     it("after: undone once MATCH WON rode out → never re-aired; decided again (a NEW seq) → holds once", async () => {
@@ -613,7 +613,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
       await page.read(wire);
       await page.watch(QUIET_MS);
       expect(matchWonHolds(page), "and not again when the window is re-sent").toEqual([id, id2]);
-      drove(row("re-decided"), host, "mw after");
+      drove(row(), host, "mw after");
     });
 
     it("stopped replay while it is on air (the loader's own fallback answer: window + plan, decidedSeq nulled) → it keeps its hold and its words; recovery does not hold again", async () => {
@@ -632,7 +632,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
       await page.read(known); // recovery
       await page.idle();
       expect(matchWonHolds(page), "it does not hold again").toEqual([id]);
-      drove(row("stopped replay"), host, "mw stopped replay");
+      drove(row(), host, "mw stopped replay");
     });
 
     it("same-winner Correct (R56): the id and the face are kept — one hold on air, never re-aired once finished, once when queued", async () => {
@@ -661,7 +661,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
         if (timing === "after") expect(page.heldIds().length, "after: zero new airings of anything").toBe(total);
         expect(page.holdsOfSeq(repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
       }
-      drove(row("same-winner Correct"), host, "mw same-winner Correct");
+      drove(row(), host, "mw same-winner Correct");
     });
 
     it("Correct that leaves the match undecided (the deciding point handed to the other side): on air it leaves, finished nothing airs, queued it is dropped", async () => {
@@ -685,7 +685,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
         expect(matchWonHolds(page), timing === "on air" ? "held once, then gone" : timing === "after" ? "nothing airs once finished" : "never aired").toEqual(timing === "queued" ? [] : [id]);
         expect(page.holdsOfSeq(repl.seq), `${timing}: the replacement's own seq never airs`).toBe(0);
       }
-      drove(row("Correct: no longer decided"), host, "mw undecided Correct");
+      drove(row(), host, "mw undecided Correct");
     });
 
     it("DOM twin: after the deciding point is undone the page's markup equals a page that never had it", async () => {
@@ -703,7 +703,7 @@ describe.each(HOSTS)("G5c MATCH WON on the set design — host=%s", (host) => {
       await twinPage.watch(MATCH_TAG_ON_LOAD_MS + 1_000);
       expect(markup(page).length, "anti-vacuity: the design drew").toBeGreaterThan(200);
       expect(markup(page)).toBe(markup(twinPage));
-      drove(row("DOM twin"), host, "mw DOM twin");
+      drove(row(), host, "mw DOM twin");
     });
   });
 
@@ -851,51 +851,6 @@ describe.each(HOSTS)("G5c MATCH WON winner flip (owner ruling 2026-12-02) — ho
 // R60: a Correct that OPENS a break the original never did airs its card ONCE (a new fact, not a re-air), with the SET/GAME slab the same
 // Correct raises (C19). Its sponsor and the ONE sponsor_assignments row are the loader's, DB-gated (`load-corrected-root.test.ts`, LC7).
 // ---------------------------------------------------------------------------------------------------------------------------------
-interface Opens {
-  sport: SetSport;
-  kind: string;
-  /** The ledger before the page mounts: the last point still to come. */
-  make: Make;
-  /** The ORIGINAL last point: it raises no break. */
-  original(rig: LedgerRig): FoldEnvelope;
-  /** What the Correct writes instead: the point that closes the game (tennis) or the set. */
-  corrected: { type: string; payload(rig: LedgerRig): Record<string, unknown> };
-  /** What the second Correct writes: the original's side again. */
-  back: { type: string; payload(rig: LedgerRig): Record<string, unknown> };
-}
-const OPENS: Opens[] = [
-  {
-    // Tennis: game 3 is the first changeover (ITF 29(a)). 40-0 to HOME, the fourth point recorded to AWAY (40-15, no game), corrected to HOME.
-    sport: "tennis",
-    kind: "changeover",
-    make: () => {
-      const rig = startedLedger("tennis");
-      game(rig, 0);
-      game(rig, 1);
-      points(rig, "HHH");
-      return rig;
-    },
-    original: (rig) => point(rig, 1),
-    corrected: { type: "tennis.point", payload: () => ({ by: HOME }) },
-    back: { type: "tennis.point", payload: () => ({ by: AWAY }) },
-  },
-  ...(["volleyball", "badminton", "tabletennis"] as const).map((sport): Opens => {
-    const target = (r: LedgerRig): number => (r.cfg as { setTo: number }).setTo;
-    return {
-      // One point short of the set (target-1 to target-2); the last point recorded to the trailing side (a tie: no set), corrected to the leader.
-      sport,
-      kind: moduleOf(sport).naturalBreaks!.kinds.find((k) => k.size === "major")!.kind,
-      make: () => {
-        const rig = startedLedger(sport);
-        points(rig, "HA".repeat(target(rig) - 2) + "H");
-        return rig;
-      },
-      original: (rig) => point(rig, 1),
-      corrected: { type: rallyType(sport), payload: () => ({ wonBy: HOME }) },
-      back: { type: rallyType(sport), payload: () => ({ wonBy: AWAY }) },
-    };
-  }),
-];
 const R60 = ["card once", "second Correct on air", "second Correct after", "mounted between (known limit)"] as const;
 
 describe.each(HOSTS)("G5c R60: a Correct that OPENS a break — host=%s", (host) => {

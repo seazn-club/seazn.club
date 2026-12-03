@@ -10,7 +10,8 @@
 //   - a Correct after which the event raises NO moment there (a game-winning point handed to the other side; an ACE made plain):
 //     on air it leaves, finished nothing airs, queued it is dropped.
 // NOT here (DB-gated, named in the task report): the never-both-events reads between the two server writes (one transaction),
-// the corrected break's one `sponsor_assignments` row, and R60 (G5c's).
+// the corrected break's one `sponsor_assignments` row; R60 (a Correct that OPENS a break) is `group12-undo-cards.test.tsx` (the card) and
+// `server/overlay/__tests__/undo-sponsor-assignments-r60.test.ts` (the assignment), G5c.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { FoldEnvelope } from "@/server/engine-db/fold";
