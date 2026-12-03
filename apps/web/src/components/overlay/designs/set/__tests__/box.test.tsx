@@ -8,6 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HOME, SET_SPORTS, SIDES, engineOf, msgOf, point, points, setFrame, setScript, startedLedger, winMatch, winSet } from "./_set-frames";
 import { boxOf, type BoxCell } from "../box";
+import { valueOf } from "./_set-css";
 import { setDesign } from "../set-design";
 import type { OverlayFrame } from "../../types";
 import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
@@ -379,5 +380,51 @@ describe("privacy (R37 / R49 / R51): the box draws the side's CODE, never a name
       }
     }
     expect(checked).toBe(16);
+  });
+});
+
+describe("volleyball's kit-colour bar: the side's own colour, side by side (the pad's kit colours carry to air)", () => {
+  /** The inline `style` of the element carrying `id`, or null for none (an absent attribute: the stylesheet's lime stands). */
+  const styleOf = (html: string, id: string): string | null => new RegExp(`data-testid="${id}"[^>]*?\\sstyle="([^"]*)"|style="([^"]*)"[^>]*data-testid="${id}"`).exec(html)?.slice(1).find((m) => m !== undefined) ?? null;
+  const RED = "#d7263d";
+  const TEAL = "#1b998b";
+
+  it("each side's bar carries ITS colour (the model's `sides[].colour`), distinct per side so a swap or a shared colour reds", () => {
+    const rig = startedLedger("volleyball");
+    points(rig, "HA");
+    const frame = setFrame(rig, { sides: [{ ...SIDES[0], colour: RED }, { ...SIDES[1], colour: TEAL }] });
+    expect([frame.model.sides[0].colour, frame.model.sides[1].colour], "premise: the model carries the kit colours, home then away").toEqual([RED, TEAL]);
+    expect(boxOf(frame, "volleyball").rows.map((r) => r.colour)).toEqual([RED, TEAL]);
+    const html = draw(frame, "volleyball");
+    expect(styleOf(html, "st-bar-0")).toBe(`background:${RED}`);
+    expect(styleOf(html, "st-bar-1")).toBe(`background:${TEAL}`);
+  });
+
+  it("a side with no colour draws NO inline style (the sheet's house lime stands), and the other keeps its own", () => {
+    const rig = startedLedger("volleyball");
+    points(rig, "HA");
+    const home = setFrame(rig, { sides: [{ ...SIDES[0], colour: RED }, SIDES[1]] });
+    expect(home.model.sides[1].colour, "premise: the model carries none for away").toBeUndefined();
+    const html = draw(home, "volleyball");
+    expect(styleOf(html, "st-bar-0")).toBe(`background:${RED}`);
+    expect(styleOf(html, "st-bar-1"), "no colour -> no style attribute").toBeNull();
+    const away = draw(setFrame(rig, { sides: [SIDES[0], { ...SIDES[1], colour: TEAL }] }), "volleyball");
+    expect(styleOf(away, "st-bar-0")).toBeNull();
+    expect(styleOf(away, "st-bar-1")).toBe(`background:${TEAL}`);
+    // The fallback is the sheet's, not a missing colour: the bar's own rule paints the house lime.
+    expect(valueOf(".st-bar", "background"), "the stylesheet's fallback").toBe("#9ae600");
+  });
+
+  it("only volleyball draws a bar: the other set sports carry no kit-colour element even when their sides have colours", () => {
+    let checked = 0;
+    for (const sport of SET_SPORTS) {
+      const rig = startedLedger(sport);
+      points(rig, "HA");
+      const html = draw(setFrame(rig, { sides: [{ ...SIDES[0], colour: RED }, { ...SIDES[1], colour: TEAL }] }), sport);
+      expect(html.includes('data-testid="st-bar-0"'), `${sport}: bar`).toBe(sport === "volleyball");
+      expect(html.includes(RED), `${sport}: the colour is drawn only as volleyball's bar`).toBe(sport === "volleyball");
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 });

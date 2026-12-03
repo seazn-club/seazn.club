@@ -19,7 +19,7 @@ import { wireOf } from "@/server/overlay/__tests__/_wire";
 import { momentIdOf } from "../moment-queue";
 import { expandDesigns } from "./_design-tree";
 import { manualChannel, type ManualChannel } from "./_live-harness";
-import { SET_SPORTS, engineOf, point, points, setScript, startedLedger, winSet } from "../designs/set/__tests__/_set-frames";
+import { SET_SPORTS, engineOf, point, pointMomentsOf, points, setScript, startedLedger, winSet } from "../designs/set/__tests__/_set-frames";
 import { setDesign } from "../designs/set/set-design";
 import type { OverlayFrame } from "../designs/types";
 
@@ -176,6 +176,65 @@ describe.each(HOSTS)("the set design through the real stage - host=%s", (host) =
     });
   }
 
+  it("tennis: an ACE after the mount airs ONE lime slab through the real queue, naming the SIDE that won the point, never the scorer", async () => {
+    let checked = 0;
+    for (const winner of [0, 1] as const) {
+      const rig = startedLedger("tennis");
+      points(rig, "HA");
+      const before = wireOf(rig);
+      const by = winner === 0 ? HOME : AWAY;
+      const ace = rig.add("tennis.point", { by, scorer: winner === 0 ? "H-p1" : "A-p1", server: winner === 0 ? "H-p1" : "A-p1", meta: { kind: "ace" } });
+      const island = await mount(host, "tennis", before);
+      await readThen(wireOf(rig), 0);
+      const got = await until(island, (f) => f.onAir?.kind === "moment" && f.onAir.moment.kind === "ace");
+      expect(got, `${host}/${winner}: the ace reached frame.onAir`).not.toBeNull();
+      const onAir = got!.frame.onAir as { moment: { seq: number } };
+      expect(momentIdOf(onAir.moment as never), "keyed by the ace's seq").toContain(String(ace.seq));
+      expect(textsOf(got!.html, "overlay-moment-word"), "the dictionary's word").toEqual([dict["overlay.moment.ace"]]);
+      expect(textsOf(got!.html, "overlay-moment-side"), `${host}/${winner}: the side that won the point`).toEqual([winner === 0 ? "Harbour Hawks" : "Riverside Royals"]);
+      expect(got!.html, "lime").toContain("st-slab--lime");
+      expect(got!.html, "R36: the recorded scorer's id is nowhere on the slab").not.toContain("-p1");
+      checked++;
+      seen.drawn++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("every set sport: each BREAK / SET / GAME / MATCH POINT the engine raises airs ONE orange slab through the real queue, the sport's own word, no side", async () => {
+    let checked = 0;
+    const kinds = new Set<string>();
+    for (const sport of SET_SPORTS) {
+      const raised = pointMomentsOf(sport);
+      expect(raised.length, `${sport}: the real rules raise point states on a played match`).toBeGreaterThan(0);
+      for (const pm of raised) {
+        // The page's mount holds the match as it stood BEFORE the event; the next read adds it: the queue airs what arrives after the mount.
+        const island = await mount(host, sport, wireOf(pm.rig, { lastSeq: pm.seq - 1 }));
+        await readThen(wireOf(pm.rig, { lastSeq: pm.seq }), 0);
+        const got = await until(island, (f) => f.onAir?.kind === "moment" && f.onAir.moment.kind === pm.kind);
+        expect(got, `${host}/${sport}: ${pm.kind} at seq ${pm.seq} reached frame.onAir`).not.toBeNull();
+        const word = textsOf(got!.html, "overlay-moment-word");
+        // The word is the dictionary's, for the kind: match -> MATCH POINT, break -> BREAK POINT, set -> the sport's unit (SET or GAME POINT).
+        const allowed =
+          pm.kind === "point.match"
+            ? [dict["overlay.moment.matchPoint"]]
+            : pm.kind === "point.break"
+              ? [dict["overlay.moment.breakPoint"]]
+              : [dict["overlay.moment.setPoint"], dict["overlay.moment.gamePoint"]];
+        expect(allowed, `${host}/${sport}/${pm.kind}: the word`).toContain(word[0]);
+        expect(word, "the design drew the rule's own word").toEqual([pm.moment.headline]);
+        expect(got!.html, `${host}/${sport}/${pm.kind}: orange`).toContain("st-slab--orange");
+        expect(got!.html, `${host}/${sport}/${pm.kind}: alone`).toContain("st-slab--solo");
+        expect(textsOf(got!.html, "overlay-moment-side"), `${host}/${sport}/${pm.kind}: no side`).toEqual([]);
+        kinds.add(`${sport}:${pm.kind}`);
+        checked++;
+        seen.drawn++;
+      }
+    }
+    for (const sport of SET_SPORTS) expect(kinds, `${sport}: match point`).toContain(`${sport}:point.match`);
+    expect(kinds, "tennis: break point").toContain("tennis:point.break");
+    expect(checked, `${host}: point-state rows`).toBeGreaterThanOrEqual(9);
+  });
+
   it("tennis: the toss recorded before the first point airs the toss card, naming the side the engine seated; no other set sport draws one", async () => {
     let checked = 0;
     for (const sport of SET_SPORTS) {
@@ -199,7 +258,7 @@ describe.each(HOSTS)("the set design through the real stage - host=%s", (host) =
 });
 
 describe("the sweep's own count", () => {
-  it("drew a real number of frames through the stage (4 sports x 3 tests + the toss, on both hosts)", () => {
-    expect(seen.drawn).toBeGreaterThanOrEqual(2 * (4 * 3 + 4));
+  it("drew a real number of frames through the stage (4 sports x 3 tests + the toss + the ace + the point states, on both hosts)", () => {
+    expect(seen.drawn).toBeGreaterThanOrEqual(2 * (4 * 3 + 4 + 2 + 9));
   });
 });
