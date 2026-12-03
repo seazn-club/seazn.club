@@ -101,9 +101,10 @@ function designRootOf(sportKey: string): { constant: string; markup: string } {
   return designRootFromSource(src, sportKey);
 }
 
-/** A started cricket or football fixture in an org of its own (the sport's own design is what the page draws; the HTTP checks
- *  read no ledger). Seed events are sent best-effort: a refusal leaves the fixture not started, which draws the same design. */
-async function seedDesignFixture(sport: { key: string; variant: string }): Promise<string> {
+/** A started fixture of `sport` in an org of its own (the sport's own design is what the page draws; the HTTP checks read no ledger). The
+ *  entrants are teams unless the sport is played by individuals (tennis, badminton, table tennis: `kind`). Seed events are sent best-effort:
+ *  a refusal leaves the fixture not started, which draws the same design. */
+async function seedDesignFixture(sport: { key: string; variant: string; kind?: "team" | "individual" }): Promise<string> {
   const owner = newSession();
   await signIn(owner, `delivered+overlay_${sport.key}_${tag}@resend.dev`);
   const comp = v1data<{ id: string }>(
@@ -114,8 +115,8 @@ async function seedDesignFixture(sport: { key: string; variant: string }): Promi
     sport_key: sport.key,
     variant_key: sport.variant,
     entrants: [
-      { kind: "team", display_name: `Design Home ${tag}`, seed: 1 },
-      { kind: "team", display_name: `Design Away ${tag}`, seed: 2 },
+      { kind: sport.kind ?? "team", display_name: `Design Home ${tag}`, seed: 1 },
+      { kind: sport.kind ?? "team", display_name: `Design Away ${tag}`, seed: 2 },
     ],
   });
   const led = ledger(owner, fx.fixtureId);
@@ -259,14 +260,18 @@ export async function streamOverlaySuite(): Promise<void> {
     fr.status === 200 && periodWord("fr") !== periodWord("en") && fr.body.includes(`>${periodWord("fr")}<`) && plain.body.includes(`>${periodWord("en")}<`),
   );
 
-  // Per-sport overlay T9 Step 3: a cricket, a football and a volleyball page over HTTP — 200, `data-design="default"` on the root, and the
-  // design root the sport's DECLARED row draws (cricket its own; football the clock-and-goal design since G4b; volleyball the set design
-  // since groups 1-2 G5b). Three sports whose rows must differ today, or the loop would pass on one design drawn twice.
+  // Per-sport overlay T9 Step 3: a page of each sport that has left the legacy bug, over HTTP — 200, `data-design="default"` on the root, and
+  // the design root the sport's DECLARED row draws (cricket its own; football the clock-and-goal design since G4b; tennis, badminton, table
+  // tennis and volleyball the set design since groups 1-2 G5b). Six sports whose DECLARED rows (constants) must all differ today, or the loop
+  // would pass on one design drawn twice; the four set sports share one root markup, so the row, not the markup, is what tells them apart.
   const drawn = new Set<string>();
   for (const sport of [
     { key: "cricket", variant: "t20" },
     { key: "football", variant: "11-a-side" },
     { key: "volleyball", variant: "indoor" },
+    { key: "tennis", variant: "tour", kind: "individual" as const },
+    { key: "badminton", variant: "bwf", kind: "individual" as const },
+    { key: "tabletennis", variant: "bo5", kind: "individual" as const },
   ]) {
     const fixtureId = await seedDesignFixture(sport);
     const page = await html(anon, `/overlay/fixtures/${fixtureId}`);
@@ -289,5 +294,5 @@ export async function streamOverlaySuite(): Promise<void> {
       others.length > 0 && others.every((o) => !page.body.includes(o.markup)),
     );
   }
-  check(`overlay smoke: cricket, football and volleyball resolve to three different design rows today (${[...drawn].join(", ")})`, drawn.size === 3);
+  check(`overlay smoke: cricket, football, volleyball, tennis, badminton and table tennis resolve to six different design rows today (${[...drawn].join(", ")})`, drawn.size === 6);
 }
