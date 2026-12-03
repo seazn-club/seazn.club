@@ -715,4 +715,26 @@ describe("R22 on the producer's line (the slab's fallback when the event has lef
     }
     expect(checked, "anti-vacuity: every case read both ways").toBe(CASES.length * 2);
   });
+
+  // The boundary branch (`overlay-moments.ts`, the six / four rule) builds its line from the same helper. The wire's cricket projector sets
+  // a `person` only on a wicket today (`server/overlay/recent.ts` `ball`), so a boundary that names its striker is not reachable through a real
+  // ledger yet: the event is written by hand, with the shape the type (`RecentPayload.person`) already allows. If the projector gains a striker,
+  // this is the rule that must hold for it.
+  it("a six and a four that name their striker draw initial + surname, or a masked name as it came (the boundary branch's own line; counted)", () => {
+    let checked = 0;
+    for (const boundary of [6, 4] as const) {
+      const lineFor = (person: RecentPerson): string | undefined => {
+        const ev: RecentEvent = { seq: 20, type: "cricket.ball", at: "", payload: { boundary, runs: boundary, person } };
+        const moments = of("cricket", [ev]);
+        expect(moments.map((m) => m.kind), `boundary ${boundary}: the rule raised its beat`).toContain(boundary === 6 ? "six" : "four");
+        return moments.find((m) => m.kind === (boundary === 6 ? "six" : "four"))!.line;
+      };
+      const open = lineFor({ name: "Ravi Okafor", masked: false });
+      expect(open, `boundary ${boundary}: the unmasked striker is initial + surname`).toBe("R. Okafor");
+      const youth = lineFor({ name: "Kit M.", masked: true });
+      expect(youth, `boundary ${boundary}: a masked name is drawn as it came`).toBe("Kit M.");
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: six and four, both ways").toBe(4);
+  });
 });

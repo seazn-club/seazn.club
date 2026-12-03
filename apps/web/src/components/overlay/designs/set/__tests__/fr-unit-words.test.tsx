@@ -80,6 +80,22 @@ describe("the unit word on every French surface follows the sport's unit (GAME_U
     for (const sport of SET_SPORTS) expect(walks.some((w) => w.sport === sport), `${sport}: a card walk`).toBe(true);
   });
 
+  it("the producer's own headline word for the break that ends a set / game (overlay.break.set_end, overlay.break.game_end), off the real break-card producer", () => {
+    // The card draws `endOfGameN` / `endOfSetN` once a game has finished; the producer's headline word is what the moment carries (and what a
+    // card with no finished game falls back to), so it is read off the moment the real producer raised for each walk, never off the dictionary.
+    let checked = 0;
+    const kinds = new Set<string>();
+    for (const w of setWalks().filter((x) => x.kind === "game_end" || x.kind === "set_end")) {
+      const on = cardFrame(w, { msg: FR }).onAir;
+      if (on?.kind !== "break-card") throw new Error(`premise: ${w.name} puts a break card on air`);
+      expectUnitWord(w.sport, `${w.kind} headline`, on.moment.headline);
+      kinds.add(`${unitOf(w.sport)}:${w.kind}`);
+      checked++;
+    }
+    expect([...kinds].sort(), "a game-unit game_end and a set-unit set_end were both read").toEqual(["game:game_end", "set:set_end"]);
+    expect(checked, "anti-vacuity: badminton + table tennis game_end, tennis + volleyball set_end").toBe(4);
+  });
+
   it("the result's unit line, the box's column head and the break caption (the scene view's own keys), in the real dictionary", () => {
     const fr = dictOf("fr");
     let checked = 0;

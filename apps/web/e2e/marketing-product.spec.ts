@@ -541,7 +541,7 @@ test.describe("product pages: the working demo", () => {
         await page.getByTestId(`chase-seg-state-${state}`).click();
         await expect(page.getByTestId("chase-stream")).toHaveAttribute("data-stream-state", state);
         if (must !== null) await expect(page.locator(must)).toBeVisible();
-        const { shown, clippers, out, fonts, stale } = await page.evaluate(() => {
+        const { shown, clippers, out, fonts, stale, floating, chipCount } = await page.evaluate(() => {
           const pic = document.querySelector('[data-testid="chase-stream"]') as HTMLElement;
           const frame = pic.getBoundingClientRect();
           const out: string[] = [];
@@ -575,9 +575,12 @@ test.describe("product pages: the working demo", () => {
           // the cards that float over the picture keep clear of the two chips at its top, and end above the raised plate
           const chips = [...pic.querySelectorAll(".mkp-yt, .mkp-cx-badge")].map((c) => c.getBoundingClientRect());
           const plate = pic.querySelector(".mkp-cx-plate")!.getBoundingClientRect();
+          // How many floating cards were really held to the chips and the plate (counted below against what the markup draws per state).
+          let floating = 0;
           for (const el of pic.querySelectorAll(".mkp-cx-sn, .mkp-cx-stale, .mkp-cx-out, .mkp-cx-card")) {
             const r = drawn(el);
             if (!r) continue;
+            floating++;
             for (const c of chips) if (r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top) out.push(`${tag(el)} covers a chip at the top of the picture`);
             if (r.bottom > plate.top + 0.5) out.push(`${tag(el)} reaches down into the score plate (${Math.round(r.bottom - plate.top)}px)`);
           }
@@ -593,9 +596,17 @@ test.describe("product pages: the working demo", () => {
           const fonts = { note: sizes(".mkp-cx-note"), chip: sizes(".mkp-cx-chip"), nm: sizes(".mkp-cx-nm") };
           // The Reconnecting pill's own three boxes (the pill, its lamp, its line), counted as DRAWN: three in that state, none in any other
           const stale = [...pic.querySelectorAll(".mkp-cx-stale, .mkp-cx-stale-dot, .mkp-cx-stale-line")].filter((el) => drawn(el)).length;
-          return { shown, clippers, out, fonts, stale };
+          return { shown, clippers, out, fonts, stale, floating, chipCount: chips.length };
         });
         expect(out, `${width}px, ${label}: nothing is cut or covered`).toEqual([]);
+        // The chip / plate clearance above is only as good as what it measured. chase-stream.tsx draws BOTH chips (`.mkp-yt`, `.mkp-cx-badge`) in
+        // every state, and exactly one floating scene in Starting soon (`.mkp-cx-sn`), Reconnecting (`.mkp-cx-stale`) and Final (`.mkp-cx-sn`); in
+        // Live the out panel / over card float only while the case's own `must` box is on screen. A selector list that dropped one of them
+        // would measure nothing and read clean.
+        expect(chipCount, `${width}px, ${label}: both chips were the clearance's yardstick`).toBe(2);
+        const livePanel = must === '[data-testid="chase-out"]' || must === '[data-testid="chase-over-card"]';
+        if (state === "live") expect(floating, `${width}px, ${label}: the floating panel the case shows was measured`).toBeGreaterThanOrEqual(livePanel ? 1 : 0);
+        else expect(floating, `${width}px, ${label}: the state's one floating scene was measured against the chips and the plate`).toBe(1);
         expect(shown, `${width}px, ${label}: boxes measured`).toBeGreaterThanOrEqual(minBoxes);
         if (label === "live") stripBoxes = shown;
         // The pill is drawn in Reconnecting and nowhere else, and it was MEASURED: the count owes the strip's own boxes plus the pill's three.

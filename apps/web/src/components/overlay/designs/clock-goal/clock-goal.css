@@ -31,8 +31,8 @@
 
 /* FIT (R23, G4b review I-G): a long name or tag grows its box, then its text shrinks to 75 %, then an ellipsis cuts. The mechanism is
    cricket's - `cricket/fit.tsx` (`Fit`) writes `--cx-fit` on the element, `.cx-fit` in `cricket.css` is the one-line ellipsis box (both
-   sheets ride the same page, `core/design-sheets.ts`) - and this sheet scales the three fitted texts through that variable: the break
-   card's two names, the title banner's name and the match tag. `clock-goal-css.test.ts` reads each. */
+   sheets ride the same page, `core/design-sheets.ts`) - and this sheet scales its five fitted declarations through that variable: the break
+   card's names (one line and two), the title banner's name, the match tag and the forfeit line. `clock-goal-css.test.ts` reads each. */
 
 /* ---- the bug: flush left, top 36, 6 px lime rule + 90 body ---------------------------------------------------------- */
 /* The top row (G4b): the bug and, beside it, the match tag - in flow, so the tag starts where the bug's own width ends. */

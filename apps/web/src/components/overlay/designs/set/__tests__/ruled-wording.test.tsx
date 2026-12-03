@@ -4,7 +4,9 @@
 //   (M8, es "SOLICITADO POR" for "PEDIDO POR", is NOT applied: at the loaded volleyball pair card it leaves 1 px of the caption row against
 //   the 2 px the fit gate (`cards-fit.test.tsx`) holds - reported to the owner, who rules the Spanish words.)
 //   - ice hockey's shoot-out word on the bug: nl "STRAFSCH." (was "BESLIS.", clipped), fr "BARRAGE" (was "TIRS", which is shots - and
-//     hockey's own fr word, "TAB", is not ice hockey's: its dictionary calls the decider "tirs de barrage").
+//     hockey's own fr word, "TAB", is not ice hockey's). The French dictionary already names ice hockey's decider "TIRS DE BARRAGE" in
+//     `overlay.shootout.title.icehockey`; `overlay.result.inShootout` still reads "aux tirs au but" for ice hockey (the football term) -
+//     review M7, an owner call still pending, NOT held here.
 // The expected words are the review's rulings (the rulebook of this copy), typed here once; the sport lists come from the registry's walks.
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
