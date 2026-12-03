@@ -78,11 +78,11 @@ describe("every sport draws ONE card, alone on its own plate (R20, R53)", () => 
       const { frame } = decided(sport);
       const upcoming = isSet(sport) ? setFrame(startedLedger(sport as (typeof SET_SPORTS)[number]), { status: "scheduled" }) : group1Frame(started(sport as ClockGoalSport), { status: "scheduled" });
       const cases: [string, OverlayFrame][] = [
-        ["upcoming", withScene(upcoming, { scene: "starting", card: "upcoming" } as never, { reconnectingFeed: "camera" })],
+        ["upcoming", withScene(upcoming, { scene: "starting", card: "upcoming" } as never)],
         ["result", withScene(frame, RESULT)],
         ["final (decided)", withScene(frame, FINAL)],
         ["ended (not over)", withScene(upcoming, { scene: "final", card: "ended" } as never)],
-        ["reconnecting (camera)", withScene(frame, { scene: "reconnecting", card: "reconnecting" } as never, { reconnectingFeed: "camera" })],
+        ["reconnecting (compositor)", withScene(frame, { scene: "reconnecting", card: "reconnecting" } as never)],
       ];
       for (const [name, f] of cases) {
         const html = draw(f);
@@ -98,21 +98,16 @@ describe("every sport draws ONE card, alone on its own plate (R20, R53)", () => 
     expect(checked).toBe(ALL.length * 6);
   });
 
-  it("Reconnecting is the COMPOSITOR's (feed camera) card only: on the score feed (phone, browser) none is drawn - the core's stale marker says it (R63)", () => {
-    let camera = 0;
-    let score = 0;
+  it("the Reconnecting card is the compositor's: one plate, the ONE line in the dictionary's words (R63; the phone's stale marker is `stale-marker.test.tsx`)", () => {
+    let checked = 0;
     for (const sport of ALL) {
       const { frame } = decided(sport);
-      const base = withScene(frame, { scene: "reconnecting", card: "reconnecting" } as never);
-      const cam = draw({ ...base, reconnectingFeed: "camera" });
-      expect(countOf(cam, "gs-scene-card"), `${sport}: camera`).toBe(1);
+      const cam = draw(withScene(frame, { scene: "reconnecting", card: "reconnecting" } as never));
+      expect(countOf(cam, "gs-scene-card"), `${sport}: the card`).toBe(1);
       expect(textsOf(cam, "gs-scene-line"), `${sport}: the ONE line, in the dictionary's words`).toEqual([msgOf("en")("overlay.scene.reconnecting.line")]);
-      camera++;
-      const phone = draw({ ...base, reconnectingFeed: "score" });
-      expect(countOf(phone, "gs-scene-card"), `${sport}: score feed draws none`).toBe(0);
-      score++;
+      checked++;
     }
-    expect([camera, score]).toEqual([ALL.length, ALL.length]);
+    expect(checked, "every sport").toBe(ALL.length);
   });
 });
 
@@ -467,7 +462,7 @@ describe("R62 — every word in es / fr / nl, none in English", () => {
           withScene(frame, RESULT),
           withScene(frame, FINAL),
           withScene({ ...frame, live: { ...frame.live, scheduledAtMs: Date.UTC(2026, 11, 5, 15, 30) } }, { scene: "starting", card: "upcoming" } as never),
-          withScene(frame, { scene: "reconnecting", card: "reconnecting" } as never, { reconnectingFeed: "camera" }),
+          withScene(frame, { scene: "reconnecting", card: "reconnecting" } as never),
           // R59 b: the pre-start bug / box (no scene card): the scheduled frame of the same sport in the same locale.
           isSet(sport) ? setFrame(preStartRig(sport), { status: "scheduled", msg, ui: uiMsgOf(locale) }) : group1Frame(preStartRig(sport), { status: "scheduled", msg }),
         ];

@@ -403,8 +403,8 @@ export function GroupScene({ frame }: { frame: OverlayFrame }): ReactNode {
     case "ended":
       return <EndedCard frame={frame} />;
     case "reconnecting":
-      // The phone and a browser source keep their video: the core's stale marker says the score is old. Only a lost camera or stream
-      // (the compositor) has a card (R28 as amended by R63).
-      return frame.reconnectingFeed === "camera" ? <ReconnectingCard frame={frame} /> : null;
+      // The core names this card for the compositor alone (a lost camera or stream, R28 as amended by R63): on the phone and a browser source
+      // the video is live, the score is stale, and the core draws its stale marker instead (G10 F2) without naming a card.
+      return <ReconnectingCard frame={frame} />;
   }
 }
