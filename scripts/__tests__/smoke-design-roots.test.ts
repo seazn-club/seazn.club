@@ -11,17 +11,29 @@ const INDEX = readFileSync(new URL("../../apps/web/src/components/overlay/design
 const ROWS = [...INDEX.matchAll(/^\s*([a-z]+):\s*([A-Z_]+),\s*$/gm)].map((m) => ({ sport: m[1]!, constant: m[2]! }));
 
 describe("smoke design roots: the negative half compares by markup", () => {
-  it("premise: the table has rows, and the three clock-and-goal constants share ONE markup string (the case the old filter got wrong)", () => {
+  it("premise: the table has rows, and the three clock-and-goal constants share ONE markup string (the case the old filter got wrong), as do the four set constants", () => {
     expect(ROWS.length, "rows read off designs/index.ts").toBeGreaterThanOrEqual(10);
     const shared = [DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.CLOCK_GOAL_HOCKEY, DESIGN_ROOT_MARKUP.CLOCK_GOAL_ICEHOCKEY];
     expect(new Set(shared).size).toBe(1);
+    const sets = [DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.SET_BADMINTON, DESIGN_ROOT_MARKUP.SET_TABLETENNIS, DESIGN_ROOT_MARKUP.SET_VOLLEYBALL];
+    expect(sets.every((m) => m !== undefined), "the four set constants are all in the table").toBe(true);
+    expect(new Set(sets).size).toBe(1);
+    expect(sets[0], "the set root is not the clock-and-goal root").not.toBe(shared[0]);
   });
 
-  it("a football page's own root is never in its 'others' set; the others are exactly cricket's and the legacy bug's", () => {
+  it("the four set sports' rows read to the set root, and a tennis page's others are cricket's, the clock-and-goal and the legacy bug's roots", () => {
+    for (const sport of ["tennis", "badminton", "tabletennis", "volleyball"]) {
+      expect(designRootFromSource(INDEX, sport).markup, sport).toBe(DESIGN_ROOT_MARKUP.SET_TENNIS);
+    }
+    const others = otherRootMarkups(DESIGN_ROOT_MARKUP.SET_TENNIS!);
+    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.CLOCK_GOAL_FOOTBALL, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN].sort());
+  });
+
+  it("a football page's own root is never in its 'others' set; the others are exactly cricket's, the set design's and the legacy bug's", () => {
     const want = designRootFromSource(INDEX, "football");
     const others = otherRootMarkups(want.markup);
     expect(others.some((o) => o.markup === want.markup), "the page's own root is not an 'other'").toBe(false);
-    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN].sort());
+    expect(others.map((o) => o.markup).sort()).toEqual([DESIGN_ROOT_MARKUP.CRICKET_DESIGN, DESIGN_ROOT_MARKUP.SET_TENNIS, DESIGN_ROOT_MARKUP.LEGACY_BUG_DESIGN].sort());
   });
 
   it("for EVERY sport row: the root resolves, its own markup is excluded, the rest are all present, and a page drawing only its own root passes (counted)", () => {

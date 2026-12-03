@@ -5,8 +5,8 @@
 //
 // The wire is the REAL one: a ledger built through the engine's own schemas -> the loader's own pure body (`wireOf`) -> the stage's
 // `fetchOverlayFixture` (the network hop, stubbed - the channel is `_live-harness.ts`'s manual one). Expected values are the engine's.
-// G5b maps the designs into `designs/index.ts`; until then `designFor` is routed to them HERE (a test-only seam, mocked below), and the
-// legacy design keeps every other sport.
+// G5b mapped the designs into `designs/index.ts`: `designFor` is the REAL registry's answer (G5a routed it to them through a test-only mock
+// until then), so the stage draws each sport's design exactly as production does.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -34,13 +34,6 @@ vi.mock("@/components/public-site/live-score-data", async () => {
     }),
   };
 });
-vi.mock("../designs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../designs")>();
-  const { setDesign: design } = await vi.importActual<typeof import("../designs/set/set-design")>("../designs/set/set-design");
-  const SET = new Set(["tennis", "badminton", "tabletennis", "volleyball"]);
-  return { ...actual, designFor: (sportKey: string) => (SET.has(sportKey) ? design(sportKey as never) : actual.designFor(sportKey)) };
-});
-
 import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../overlay-stage";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
@@ -123,7 +116,7 @@ describe.each(HOSTS)("the set design through the real stage - host=%s", (host) =
       points(rig, "HAH");
       const island = await mount(host, sport, wireOf(rig));
       const tree = island.tree();
-      expect(designElement(tree), `${host}/${sport}: the stage drew the SET design (the mock's seam, until G5b maps it)`).toBeDefined();
+      expect(designElement(tree), `${host}/${sport}: the stage drew the SET design (the registry's own row)`).toBeDefined();
       const html = markupOf(tree);
       expect(html).toContain('data-testid="ovl-design-set"');
       expect(textsOf(html, "st-label-0")).toEqual(["HAR"]);

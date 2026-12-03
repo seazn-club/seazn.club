@@ -2,7 +2,7 @@
 // tennis or carrom toss reaches the air, not only a cricket one (AGENTS.md failure class 1: the inert seam). The pure
 // builders (`tossMoment`, `stageIncoming`) are proven on their own; the join — `overlay-core.tsx` reading the toss off the
 // live data and the legacy bug drawing it — is only visible through the REAL core, so this drives `OverlayStage` with the
-// real legacy-bug design (the design tennis and carrom still draw on until G5b / group 3) and reads what is DRAWN.
+// real designs (tennis draws the set design since G5b's switch; carrom still draws the legacy bug until group 3) and reads what is DRAWN.
 //
 // Driven through `renderIsland` + the fake clock (the toss joins the queue in an effect, so a frozen SSR instant cannot see
 // it) with `expandDesigns`, then `designMarkupOf`: the toss card's own testid and its headline. Every expected headline is the
@@ -58,13 +58,20 @@ async function markupFor(sportKey: string, initial: OverlayLiveData): Promise<st
 const TOSS_CARD = 'data-testid="ovl-toss-card"';
 
 describe("the core airs a tennis or carrom toss through overlayTossOf", () => {
-  it("tennis: the toss stands, the match is live, no point yet => the card, headlined with the side that serves first (both sides)", async () => {
+  it("tennis: the toss stands, the match is live, no point yet => the set design's card, naming the side that serves first (both sides) with the dictionary's line", async () => {
     let checked = 0;
     for (const side of [0, 1] as const) {
       const html = await markupFor("tennis", live({ tennisToss: { servesFirstSide: side }, scoringStarted: false }));
       expect(html, `side ${side}: the toss card is drawn`).toContain(TOSS_CARD);
-      expect(html, `side ${side}: the headline names the serving side`).toContain(headlineOf("overlay.toss.servesFirst", SIDES[side].name));
-      expect(html, `side ${side}: not the other side's headline`).not.toContain(headlineOf("overlay.toss.servesFirst", SIDES[side === 0 ? 1 : 0].name));
+      // The set design (G5b's switch) draws the toss as a card raised from the box: the coin, the kicker, the serving side's name and the
+      // "SERVES FIRST" line - never the legacy bug's one-sentence headline. The name is the side's own (R37: a person reads initial + surname).
+      const name = /data-testid="st-toss-name"[^>]*>([^<]*)</.exec(html)?.[1];
+      expect(name, `side ${side}: the card names a side`).toBeDefined();
+      expect(name, `side ${side}: the serving side's surname`).toContain(SIDES[side].name.split(" ")[1]);
+      expect(name, `side ${side}: not the other side`).not.toContain(SIDES[side === 0 ? 1 : 0].name.split(" ")[1]);
+      expect(html, `side ${side}: the kicker`).toContain(`>${DICT["overlay.toss.kicker"]}<`);
+      expect(html, `side ${side}: the line`).toContain(`>${DICT["overlay.toss.servesFirstLine"]}<`);
+      expect(html, `side ${side}: no one-sentence headline`).not.toContain(headlineOf("overlay.toss.servesFirst", SIDES[side].name));
       checked++;
     }
     expect(checked).toBe(2);

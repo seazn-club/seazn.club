@@ -5,6 +5,7 @@
 // Real gallery snapshots (the engine folds); only the failure is injected, at the one external call (`captureError`).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { designFor } from "@/components/overlay/designs";
+import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { SPONSOR_TIERS } from "@/lib/sponsor-tiers";
 
@@ -28,8 +29,14 @@ describe("previewStatesOf", () => {
       // The break state: in play, and for a sport whose design cards a break (G4b) the engine's break is open on the wire; for any other
       // sport it is the live state itself (nothing to card).
       expect(states.break.status, sport).toBe("in_play");
-      if (designFor(sport).breakCards.length > 0) expect(states.break.intermission, `${sport}: the carded break is open`).toBeTruthy();
-      else expect(states.break, `${sport}: no carded break: the live state`).toEqual(states.live);
+      if (designFor(sport).breakCards.length > 0) {
+        // The break the card marks is open in the window's own fold (`breaksOpened`, what the card's producer reads), for every carded sport.
+        const opened = (states.break.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
+        expect(opened.some((k) => designFor(sport).breakCards.includes(k)), `${sport}: the window opened a carded break (${opened.join(",")})`).toBe(true);
+        // A timed interval (`intermission`) exists only for the clocked sports; a set sport's break is a rally boundary with no interval to count.
+        if (Object.hasOwn(SET_BREAK_CARDS, sport)) expect(states.break.intermission ?? null, `${sport}: a set sport has no timed interval`).toBeNull();
+        else expect(states.break.intermission, `${sport}: the carded break is open`).toBeTruthy();
+      } else expect(states.break, `${sport}: no carded break: the live state`).toEqual(states.live);
       checked++;
     }
     expect(reported, "no real sport is reported").toHaveLength(0);

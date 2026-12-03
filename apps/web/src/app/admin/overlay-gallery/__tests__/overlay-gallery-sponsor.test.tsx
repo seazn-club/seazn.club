@@ -11,6 +11,7 @@ import type { CanvasBox } from "@/components/overlay/canvas-geometry";
 import { LEGACY_BUG_DESIGN, designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "@/components/overlay/designs/clock-goal/clock-goal-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/components/overlay/designs/set/set-design";
 import type { SportDesign } from "@/components/overlay/designs/types";
 import type { SponsorStyle } from "@/lib/sponsor-plan";
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, type GalleryCell } from "@/components/overlay/gallery-matrix";
@@ -58,6 +59,11 @@ const PLACEMENT = new Map<SportDesign, (slot: SponsorStyle, box: CanvasBox) => s
   [CLOCK_GOAL_FOOTBALL, (_slot, box) => slotStyle(box)],
   [CLOCK_GOAL_HOCKEY, (_slot, box) => slotStyle(box)],
   [CLOCK_GOAL_ICEHOCKEY, (_slot, box) => slotStyle(box)],
+  // Groups 1-2 G5b: the set design draws T4's shared card in its declared slot (`.st-bslot` is the break slot's class; the scene carousel's cell is the core's own).
+  [SET_TENNIS, (_slot, box) => slotStyle(box)],
+  [SET_BADMINTON, (_slot, box) => slotStyle(box)],
+  [SET_TABLETENNIS, (_slot, box) => slotStyle(box)],
+  [SET_VOLLEYBALL, (_slot, box) => slotStyle(box)],
 ]);
 
 async function renderGallery(keep: (c: GalleryCell) => boolean) {

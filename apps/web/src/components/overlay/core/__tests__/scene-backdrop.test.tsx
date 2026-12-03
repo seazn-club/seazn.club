@@ -19,10 +19,13 @@ import { designMarkupOf, expandDesigns } from "../../__tests__/_design-tree";
 import { designFor } from "../../designs";
 import { CRICKET_DESIGN } from "../../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../../designs/clock-goal/clock-goal-design";
+import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../../designs/set/set-design";
 import { manualChannel } from "../../__tests__/_live-harness";
 
 /** The three sports the clock-and-goal design draws (groups 1-2 G4b's switch). */
 const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
+/** The four sports the set design draws (groups 1-2 G5b's switch). */
+const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
 
 /** The scenes that draw a backdrop (`sceneFor` names them; the core renders `OverlaySceneBackdrop` for each). */
 const SCENES: readonly SceneId[] = ["starting", "reconnecting", "final"];
@@ -68,6 +71,7 @@ describe("the scene backdrop is the host's (R20)", () => {
     let checked = 0;
     let cricketRows = 0;
     let clockGoalRows = 0;
+    let setRows = 0;
     let bugRows = 0;
     const sports = forEachSport(({ key }) => {
       for (const scene of SCENES) {
@@ -86,6 +90,10 @@ describe("the scene backdrop is the host's (R20)", () => {
             expect(design, `${key}/${scene}/${host}: the clock-and-goal design's root`).toContain('data-testid="ovl-design-clock-goal"');
             expect(design, `${key}/${scene}/${host}: not the bug`).not.toContain('<div class="ovl-bug"');
             clockGoalRows++;
+          } else if (SET_DESIGNS.includes(designFor(key))) {
+            expect(design, `${key}/${scene}/${host}: the set design's root`).toContain('data-testid="ovl-design-set"');
+            expect(design, `${key}/${scene}/${host}: not the bug`).not.toContain('<div class="ovl-bug"');
+            setRows++;
           } else {
             expect(design, `${key}/${scene}/${host}: the bug`).toContain('<div class="ovl-bug"');
             bugRows++;
@@ -94,12 +102,14 @@ describe("the scene backdrop is the host's (R20)", () => {
         }
       }
     });
-    console.log(`backdrop rows: ${checked} (cricket design ${cricketRows}, clock-and-goal ${clockGoalRows}, legacy bug ${bugRows})`);
+    console.log(`backdrop rows: ${checked} (cricket design ${cricketRows}, clock-and-goal ${clockGoalRows}, set ${setRows}, legacy bug ${bugRows})`);
     expect(sports, "the registry's sports were visited").toBeGreaterThan(0);
     expect(checked, "sports × 3 scenes × 3 hosts").toBe(sports * SCENES.length * HOSTS.length);
     expect(cricketRows, "cricket × 3 scenes × 3 hosts").toBe(SCENES.length * HOSTS.length);
     expect(clockGoalRows, "football, hockey, ice hockey × 3 scenes × 3 hosts").toBe(3 * SCENES.length * HOSTS.length);
-    expect(bugRows).toBe(checked - cricketRows - clockGoalRows);
+    expect(setRows, "tennis, badminton, table tennis, volleyball × 3 scenes × 3 hosts").toBe(4 * SCENES.length * HOSTS.length);
+    expect(bugRows, "boardgame, carrom, generic: the sports left on the bug").toBe(3 * SCENES.length * HOSTS.length);
+    expect(bugRows).toBe(checked - cricketRows - clockGoalRows - setRows);
   });
 
   it("the see-through rule declares no background fill; the solid rule keeps var(--sport-board)", () => {

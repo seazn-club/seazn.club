@@ -76,7 +76,7 @@ describe("the group 1 and 2 tables against the engine (counted)", () => {
     for (const k of Object.keys(SET_BREAK_CARDS)) expect(declaredOf(moduleOf(k)).map((d) => d.kind), k).not.toContain("after_goal");
   });
 
-  it("a design that has switched to the table airs EXACTLY the table's kinds (G4b: the three clock-goal sports; G5b adds the set sports)", () => {
+  it("a design that has switched to the table airs EXACTLY the table's kinds (G4b: the three clock-goal sports; G5b: the four set sports)", () => {
     let switched = 0;
     for (const [key, cards] of Object.entries(TABLES)) {
       const got = designFor(key).breakCards;
@@ -84,10 +84,11 @@ describe("the group 1 and 2 tables against the engine (counted)", () => {
       expect(sorted(got), `${key}: the design's breakCards equal the data file`).toEqual(sorted(cards));
       switched++;
     }
-    // G4b switched the clock-goal design (3 sports) onto its table; G5b flips this to 3 + 7 when the set design switches. Counted, so
-    // the loop above never passes vacuously and a stray early switch of the set sports fails here by name.
+    // G4b switched the clock-goal design (3 sports) onto its table and G5b the set design (4 sports): all seven. Counted, so the loop above
+    // never passes vacuously and a sport left off its switch (or a stray extra) fails here by name.
     const clockGoal = Object.keys(CLOCK_GOAL_BREAK_CARDS);
-    expect(switched, "the three clock-goal sports have switched; the set sports have not (G5b flips this)").toBe(clockGoal.length);
+    expect(switched, "all seven sports have switched onto their tables").toBe(Object.keys(TABLES).length);
+    expect(switched).toBe(7);
     expect(clockGoal.length).toBe(3);
   });
 });

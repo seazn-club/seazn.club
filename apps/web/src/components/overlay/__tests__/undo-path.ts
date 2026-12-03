@@ -16,6 +16,7 @@ import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
+import { breakCardMoment } from "@/lib/overlay-break-card";
 import en from "@/dictionaries/en/public.json";
 import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -23,6 +24,7 @@ import { OverlayStage, PhoneOverlayStage, type OverlayStageProps } from "../over
 import { OVERLAY_MOMENT_FOLD_MS, OVERLAY_MOMENT_HOLD_MS } from "../moment-timing";
 import { momentIdOf } from "../moment-queue";
 import { expandDesigns } from "./_design-tree";
+import { designFor } from "../designs";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 
 /** Both page paths, `host=phone` FIRST (R53): the primary host. */
@@ -186,10 +188,13 @@ const tail = (p: Page, n = 8): string =>
     .map((e) => `${e.at}:${e.id || "-"}/${e.phase}`)
     .join(" ");
 
-/** The moments the moment RULES raise for the event at `seq` over `wire`'s own window (the declared rules, never a typed
- *  count): how many beats the page owes it. */
+/** The moments the page owes the event at `seq` over `wire`'s own window (the declared rules and the design's own break cards, never a typed
+ *  count): how many beats the page owes it. A design that cards the break the event opens (G4b: the clock-and-goal sports; G5b: the set
+ *  sports - a set or game won) airs the card AFTER the event's slab, so the rules' moments come first and the card's last. */
 export function momentsAt(sportKey: string, wire: OverlayLiveData, seq: number): OverlayMoment[] {
-  return momentsFor(sportKey, wire.recent ?? [], 0, MSG, SIDE_SHORTS).filter((m) => m.seq === seq);
+  const rules = momentsFor(sportKey, wire.recent ?? [], 0, MSG, SIDE_SHORTS).filter((m) => m.seq === seq);
+  const cards = breakCardMoment({ recent: wire.recent, baselineSeq: 0, breakCards: designFor(sportKey).breakCards, msg: MSG }).filter((m) => m.seq === seq);
+  return [...rules, ...cards];
 }
 export const idsAt = (sportKey: string, wire: OverlayLiveData, seq: number): string[] => momentsAt(sportKey, wire, seq).map(momentIdOf);
 

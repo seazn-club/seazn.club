@@ -35,6 +35,9 @@ vi.mock("../designs", async (importOriginal) => {
     sports: [H.sport],
     sceneCardSafeArea: H.probeBox,
     sponsorSlots: H.probeSlots,
+    // The gallery owes the sport's break-card cells whatever design draws them (G5b: badminton's set design cards its breaks), and a design
+    // that cards none has no break to walk to: the throwaway declares the sport's own break cards, as the design it replaces does.
+    breakCards: orig.designFor(H.sport).breakCards,
   };
   const table: Readonly<Record<string, SportDesign>> = { ...orig.DESIGN_BY_SPORT, [H.sport]: probe };
   return {

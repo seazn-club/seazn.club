@@ -5,7 +5,7 @@
 
 /** The design root each shipped design draws, as its markup spells it (anchored on `data-testid="`: a bare probe would pass on
  *  React's `$undefined`). A design not named here fails BY NAME in `designRootFromSource`, so a new design owes its row.
- *  Several constants may share ONE markup string: football, hockey and ice hockey draw the same clock-and-goal root. */
+ *  Several constants may share ONE markup string: football, hockey and ice hockey draw the same clock-and-goal root, and the four set sports the same set root. */
 export const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   CRICKET_DESIGN: 'data-testid="cricket-design"',
   LEGACY_BUG_DESIGN: 'data-testid="ovl-template"',
@@ -13,6 +13,11 @@ export const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   CLOCK_GOAL_FOOTBALL: 'data-testid="ovl-design-clock-goal"',
   CLOCK_GOAL_HOCKEY: 'data-testid="ovl-design-clock-goal"',
   CLOCK_GOAL_ICEHOCKEY: 'data-testid="ovl-design-clock-goal"',
+  // Groups 1-2 G5b: tennis, badminton, table tennis and volleyball draw the set design (its root, `ovl-design-set`).
+  SET_TENNIS: 'data-testid="ovl-design-set"',
+  SET_BADMINTON: 'data-testid="ovl-design-set"',
+  SET_TABLETENNIS: 'data-testid="ovl-design-set"',
+  SET_VOLLEYBALL: 'data-testid="ovl-design-set"',
 };
 
 /** The design the sport's page draws, READ THROUGH THE DECLARATION: `designs/index.ts`'s `DESIGN_BY_SPORT` row, parsed as text

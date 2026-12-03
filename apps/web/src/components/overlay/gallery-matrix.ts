@@ -39,7 +39,7 @@ export interface CardSample {
   state: GalleryCardState;
 }
 
-/** Cricket's four cards and the group 1 sports' break card, one sample each. A cell exists only where the sport's design DRAWS the kind (`SportDesign.draws`),
+/** Cricket's four cards and the groups 1-2 sports' break card, one sample each. A cell exists only where the sport's design DRAWS the kind (`SportDesign.draws`),
  *  so a sport's next design that leaves one out gets no cell for it, never a blank one. */
 export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
   { id: "cricket-over-card", sportKey: "cricket", kind: "over-card", state: "live" },
@@ -51,6 +51,12 @@ export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
   { id: "football-break-card", sportKey: "football", kind: "break-card", state: "break" },
   { id: "hockey-break-card", sportKey: "hockey", kind: "break-card", state: "break" },
   { id: "icehockey-break-card", sportKey: "icehockey", kind: "break-card", state: "break" },
+  // Groups 1-2 G5b: the set design's four sports, the same way (the first carded break of the seeded walk). G7 owes the rest of the matrix for
+  // them (every carded kind, every locale, long names, a best-of-five card at its fullest).
+  { id: "tennis-break-card", sportKey: "tennis", kind: "break-card", state: "break" },
+  { id: "badminton-break-card", sportKey: "badminton", kind: "break-card", state: "break" },
+  { id: "tabletennis-break-card", sportKey: "tabletennis", kind: "break-card", state: "break" },
+  { id: "volleyball-break-card", sportKey: "volleyball", kind: "break-card", state: "break" },
 ];
 
 export type GallerySnapshotKind = "warming" | "live" | "ended";

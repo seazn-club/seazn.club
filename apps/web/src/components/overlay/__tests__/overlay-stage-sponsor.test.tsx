@@ -38,7 +38,7 @@ import { GALLERY_CAROUSEL_SPORTS } from "../gallery-matrix";
 import { manualChannel, type ManualChannel } from "./_live-harness";
 
 /** Per-sport overlay T1: the sweeps that ran per TEMPLATE (bar, bug) run per SPORT — the gallery's carousel pair, one
- *  design each through `designFor` (since T6b's switch: cricket's own design, and badminton's legacy bug). */
+ *  design each through `designFor` (since T6b's switch: cricket's own design; G5b: badminton's and volleyball's set design; carrom's legacy bug). */
 const CAROUSEL_SPORTS: readonly string[] = GALLERY_CAROUSEL_SPORTS;
 
 const live = vi.hoisted(() => ({ calls: [] as unknown[][], snapshot: null as unknown }));
@@ -229,14 +229,19 @@ const carousel = (tree: ReactElement[]) => tree.find((el) => el.type === Sponsor
 
 /** `placedBy`: how the design places the card — the legacy bug writes its declared box onto the slot as custom properties;
  *  cricket (since T6b's switch) draws its look's own slot class, the minor break's silver card the lower third. */
-const SPORTS: readonly { sportKey: string; d: BreakDecl; placedBy: "vars" | { look: string } }[] = [
+const SPORTS: readonly { sportKey: string; d: BreakDecl; placedBy: "vars" | { look: string } | { banner: string } }[] = [
   { sportKey: "cricket", d: { kind: "over_end", size: "minor" }, placedBy: { look: "silver" } }, // engine 1.1.0 cricket.ts:4697
-  { sportKey: "badminton", d: { kind: "game_end", size: "major" }, placedBy: "vars" }, // S4's SPORTS table
+  // The legacy bug (a sport still on it) writes its declared box onto the slot: S4's major-break row, carried to carrom at G5b's switch.
+  { sportKey: "carrom", d: { kind: "game_end", size: "major" }, placedBy: "vars" },
+  // Groups 1-2 G5b: the set design draws a title sponsor at its MAJOR break as the title banner (`st-tb`), and any other card in the break slot
+  // with the declared box written on it (`sponsorSlotVars`) - volleyball's timeout is a MINOR break, silver, the lower third.
+  { sportKey: "badminton", d: { kind: "game_end", size: "major" }, placedBy: { banner: "st-tb" } },
+  { sportKey: "volleyball", d: { kind: "timeout", size: "minor" }, placedBy: "vars" },
 ];
 /** The seam rows' own ticked card (T4: the look follows the tier): cricket's minor airs a SILVER card — the lower third —
  *  and badminton's major the TITLE card's claim — the banner — so the two rows still prove two slots. */
 const SEAM_SILVER: SponsorCard = { id: "card-seam-silver", sponsorId: "sponsor-seam-silver", name: "Seam Silver Co", logoUrl: null, tier: "silver", onStream: true };
-const SEAM_CARD: Record<string, SponsorCard> = { cricket: SEAM_SILVER, badminton: TITLE };
+const SEAM_CARD: Record<string, SponsorCard> = { cricket: SEAM_SILVER, carrom: TITLE, badminton: TITLE, volleyball: SEAM_SILVER };
 
 describe("the seam: planner → payload → stage → queue → card + lines (host=compositor)", () => {
   for (const { sportKey, d, placedBy } of SPORTS) {
@@ -279,6 +284,11 @@ describe("the seam: planner → payload → stage → queue → card + lines (ho
       if (placedBy === "vars") {
         const box = designFor(sportKey).sponsorSlots[look.style];
         expect(slot).toContain(`--ovl-sponsor-x:${box.x}px;--ovl-sponsor-y:${box.y}px;--ovl-sponsor-w:${box.width}px;--ovl-sponsor-h:${box.height}px`);
+      } else if ("banner" in placedBy) {
+        // The set design's title banner is content-sized (no declared box): its own class names it, and it is the title look.
+        expect(view!.html).toContain('data-look="title"');
+        expect(slot).toContain(placedBy.banner);
+        expect(slot, "no declared box written on a content-sized banner").not.toContain("--ovl-sponsor-x");
       } else {
         // Cricket's slot is its look's own class; `cricket-sponsor-looks.test.tsx` pins each look's CSS box at the slot
         // the design declares for it.

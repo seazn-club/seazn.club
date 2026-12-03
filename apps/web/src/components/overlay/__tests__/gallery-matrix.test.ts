@@ -430,19 +430,19 @@ describe("T8 — design × sport × scene × state", () => {
     expect(checked, "anti-vacuity").toBe(builtinModules.length);
   });
 
-  it("the clock-and-goal design's three sports each get ONE break-card cell (G4b), and no other sport does", () => {
+  it("the clock-and-goal design's three sports and the set design's four each get ONE break-card cell (G4b, G5b), and no other sport does", () => {
     const cells = galleryCells(designFor, []).filter((c) => c.cardSampleId !== null && c.cardSampleId.endsWith("-break-card"));
     const sports = cells.map((c) => c.sportKey).sort();
     // The expected sports are the designs' own declaration: every sport whose design draws a break card.
     const drawing = builtinModules.map((m) => m.key).filter((key) => designFor(key).draws.includes("break-card")).sort();
-    expect(drawing, "premise: football, hockey and ice hockey draw break cards").toEqual(["football", "hockey", "icehockey"]);
+    expect(drawing, "premise: football, hockey, ice hockey and the four set sports draw break cards").toEqual(["badminton", "football", "hockey", "icehockey", "tabletennis", "tennis", "volleyball"]);
     expect(sports).toEqual(drawing);
     for (const cell of cells) {
       expect(cell.designId, cell.key).toBe(designFor(cell.sportKey).id);
       expect(cell.scene, `${cell.key}: over the live scene`).toBe("live");
     }
     console.log(`break-card cells: ${cells.length}`);
-    expect(cells.length, "anti-vacuity").toBe(3);
+    expect(cells.length, "anti-vacuity").toBe(7);
   });
 
   it("cricket cells include over card, batter card, innings card, toss, each sponsor style and each match-screen case", () => {
