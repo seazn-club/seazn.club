@@ -8,6 +8,7 @@ import { t } from "@/lib/i18n-runtime";
 import { momentsFor, sponsorMoments, type OverlayMoment } from "@/lib/overlay-moments";
 import type { SponsorStyle } from "@/lib/sponsor-plan";
 import { overlaySideCodes, type OverlayMsg, type OverlaySideInput } from "@/lib/overlay-model";
+import { matchWonMoment } from "@/lib/overlay-match-won";
 import { forfeitTag, NO_LEDGER } from "@/lib/forfeit-tag";
 import type { DecidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -16,15 +17,21 @@ import { OVERLAY_SCENES } from "@/components/overlay/overlay-scenes";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { designFor } from "@/components/overlay/designs";
 import {
+  breakCardSampleId,
   GALLERY_CARD_SAMPLES,
   GALLERY_MOMENT_SAMPLES,
+  GALLERY_SIDE_VARIANTS,
   GALLERY_SPONSOR_CARDS,
   GALLERY_SPONSOR_WITNESS_ID,
+  GALLERY_STATE_SAMPLES,
   gallerySponsorPlan,
   type GalleryCardKind,
   type GalleryCell,
+  type GallerySideVariantId,
   type GallerySnapshotKind,
+  type GalleryStateKind,
 } from "@/components/overlay/gallery-matrix";
+import { SPONSOR_STYLE_BY_TIER } from "@/lib/sponsor-plan";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
 
 export type GalleryFrame = "full" | "844" | "390";
@@ -34,6 +41,10 @@ export interface OverlayGalleryProps {
   snapshots: Record<string, Record<GallerySnapshotKind, OverlayLiveData>>;
   /** T8: the state each card sample is drawn from, keyed by sample id (`galleryCardSnapshots`). */
   cardSnapshots: Record<string, OverlayLiveData>;
+  /** G7: the state each state sample is drawn from, keyed by sample id (`galleryStateSnapshots`). */
+  stateSnapshots: Record<string, OverlayLiveData>;
+  /** G7: the engine's declared size of each carded break, keyed `${sportKey}|${breakKind}` (`galleryBreakSizes`) — the sponsor planner's input. */
+  breakSizes: Record<string, "minor" | "major">;
   /** Keyed `${status}:${sportKey}`. */
   variantSnapshots: Record<string, OverlayLiveData>;
   sides: [OverlaySideInput, OverlaySideInput];
@@ -63,6 +74,41 @@ const CARD_LABEL: Readonly<Record<GalleryCardKind, string>> = {
   "break-card": "admin.overlayGallery.card.breakCard",
 };
 
+/** G7: the caption for each state a cell can draw (an `interval` adds its break kind). */
+const STATE_LABEL: Readonly<Record<GalleryStateKind, string>> = {
+  interval: "admin.overlayGallery.state.interval",
+  "shootout-running": "admin.overlayGallery.state.shootoutRunning",
+  "shootout-sudden-death": "admin.overlayGallery.state.shootoutSuddenDeath",
+  "shootout-decided": "admin.overlayGallery.state.shootoutDecided",
+  suspension: "admin.overlayGallery.state.suspension",
+  "power-play": "admin.overlayGallery.state.powerPlay",
+  tiebreak: "admin.overlayGallery.state.tiebreak",
+  deuce: "admin.overlayGallery.state.deuce",
+  advantage: "admin.overlayGallery.state.advantage",
+  "match-won": "admin.overlayGallery.state.matchWon",
+  "match-won-away": "admin.overlayGallery.state.matchWonAway",
+  "match-won-shootout": "admin.overlayGallery.state.matchWonShootout",
+  draw: "admin.overlayGallery.state.draw",
+  credited: "admin.overlayGallery.state.credited",
+};
+
+/** G7: the caption for each side variant. */
+const SIDE_VARIANT_LABEL: Readonly<Record<GallerySideVariantId, string>> = {
+  "long-names": "admin.overlayGallery.sides.longNames",
+  "label-8cp": "admin.overlayGallery.sides.label8cp",
+  "label-code": "admin.overlayGallery.sides.labelCode",
+  "masked-youth": "admin.overlayGallery.sides.maskedYouth",
+  "label-pair": "admin.overlayGallery.sides.labelPair",
+};
+
+/** The sides a cell draws: its side variant's own pair, or the gallery's (stress mode's) pair. Refused by name when a variant id is unknown. */
+function sidesOf(cell: GalleryCell, props: OverlayGalleryProps): OverlayGalleryProps["sides"] {
+  if (cell.sideVariant === null) return props.sides;
+  const variant = GALLERY_SIDE_VARIANTS.find((v) => v.id === cell.sideVariant);
+  if (variant === undefined) throw new Error(`overlay gallery: no side variant ${cell.sideVariant}`);
+  return [{ ...variant.sides[0] }, { ...variant.sides[1] }];
+}
+
 const FRAME_LABEL: Readonly<Record<GalleryFrame, string>> = {
   full: "admin.overlayGallery.frameFull",
   "844": "admin.overlayGallery.framePhoneLandscape",
@@ -76,11 +122,16 @@ function cellData(
   props: OverlayGalleryProps,
   msg: OverlayMsg,
 ): { snapshot: OverlayLiveData; moment: OverlayMoment | undefined } {
+  const sides = sidesOf(cell, props);
   // A card cell reads its own state (`cardSnapshots`): the innings break and the pre-ball toss are in no snapshot kind.
   const snapshot =
     cell.cardSampleId !== null
       ? props.cardSnapshots[cell.cardSampleId]
-      : cell.resultStatus !== null
+      : cell.stateSampleId !== null
+        ? props.stateSnapshots[cell.stateSampleId]
+        : cell.sponsorBreakKind !== null
+          ? props.cardSnapshots[breakCardSampleId(cell.sportKey, cell.sponsorBreakKind)]
+          : cell.resultStatus !== null
         ? props.variantSnapshots[`${cell.resultStatus}:${cell.sportKey}`]
         : props.snapshots[cell.sportKey]?.[cell.snapshot];
   if (snapshot === undefined) throw new Error(`overlay gallery: no snapshot for cell ${cell.key}`);
@@ -90,12 +141,38 @@ function cellData(
     if (sample === undefined) throw new Error(`overlay gallery: no card sample ${cell.cardSampleId}`);
     const moment = galleryCardMoment(sample, snapshot, {
       msg,
-      sideNames: [props.sides[0].name, props.sides[1].name],
+      sideNames: [sides[0].name, sides[1].name],
       overCard: designFor(cell.sportKey).overCard,
       breakCards: designFor(cell.sportKey).breakCards,
     });
     if (moment === null) throw new Error(`overlay gallery: sample ${sample.id} raises no card`);
     return { snapshot, moment };
+  }
+  // G7: a state cell is the sport's own scripted ledger. MATCH WON is staged by the stage's own producer over the decided snapshot (the slab a page
+  // open at the decision airs); every other state is the snapshot alone — its tracker, countdown, clock reading or Result card.
+  if (cell.stateSampleId !== null) {
+    const sample = GALLERY_STATE_SAMPLES.find((x) => x.id === cell.stateSampleId);
+    if (sample === undefined) throw new Error(`overlay gallery: no state sample ${cell.stateSampleId}`);
+    if (sample.kind === "match-won" || sample.kind === "match-won-away" || sample.kind === "match-won-shootout") {
+      const moment = matchWonMoment({ live: snapshot, baselineSeq: 0, departed: false, msg });
+      if (moment === null) throw new Error(`overlay gallery: sample ${sample.id} raises no MATCH WON`);
+      return { snapshot, moment };
+    }
+    return { snapshot, moment: undefined };
+  }
+  // G7: a sponsor-at-break cell is the REAL planner's airing for the tier's look at the break's own kind and engine-declared size, over the match
+  // standing at that break; the title banner's caption (C12) rides that kind.
+  if (cell.sponsorTier !== null && cell.sponsorBreakKind !== null) {
+    const size = props.breakSizes[`${cell.sportKey}|${cell.sponsorBreakKind}`];
+    if (size === undefined) throw new Error(`overlay gallery: no declared size for ${cell.sportKey}|${cell.sponsorBreakKind}`);
+    const plan = gallerySponsorPlan(SPONSOR_STYLE_BY_TIER[cell.sponsorTier], undefined, undefined, {
+      tier: cell.sponsorTier,
+      breakKind: cell.sponsorBreakKind,
+      size,
+    });
+    const moment = sponsorMoments(plan)[0];
+    if (moment === undefined) throw new Error(`overlay gallery: no sponsor moment for cell ${cell.key}`);
+    return { snapshot: { ...snapshot, sponsorPlan: plan }, moment };
   }
   // T8: the lockup cell is the live frame with the title sponsor's plan and no airing — the lockup alone.
   if (cell.lockup) return { snapshot: { ...snapshot, sponsorPlan: gallerySponsorPlan(null) }, moment: undefined };
@@ -153,11 +230,23 @@ function cellState(cell: GalleryCell, ui: Record<string, string>, moment: Overla
     return t(ui, "admin.overlayGallery.sponsorCard", { slot });
   }
   if (cell.carousel) return t(ui, "admin.overlayGallery.sponsorCarousel");
+  if (cell.sponsorTier !== null && cell.sponsorBreakKind !== null) {
+    return t(ui, "admin.overlayGallery.sponsorBreak", { tier: cell.sponsorTier, kind: cell.sponsorBreakKind.replace(/_/g, " ") });
+  }
+  if (cell.stateSampleId !== null) {
+    const sample = GALLERY_STATE_SAMPLES.find((x) => x.id === cell.stateSampleId);
+    if (sample === undefined) throw new Error(`overlay gallery: no state sample ${cell.stateSampleId}`);
+    return t(ui, STATE_LABEL[sample.kind], { kind: (sample.breakKind ?? "").replace(/_/g, " ") });
+  }
+  if (cell.sideVariant !== null) return t(ui, SIDE_VARIANT_LABEL[cell.sideVariant]);
   if (cell.lockup) return t(ui, "admin.overlayGallery.lockup");
   if (cell.cardSampleId !== null) {
-    const kind = GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId)?.kind;
-    if (kind === undefined) throw new Error(`overlay gallery: no card sample ${cell.cardSampleId}`);
-    return t(ui, CARD_LABEL[kind]);
+    const sample = GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId);
+    if (sample === undefined) throw new Error(`overlay gallery: no card sample ${cell.cardSampleId}`);
+    if (sample.kind === "break-card" && sample.breakKind !== undefined) {
+      return t(ui, "admin.overlayGallery.card.breakCardKind", { kind: sample.breakKind.replace(/_/g, " ") });
+    }
+    return t(ui, CARD_LABEL[sample.kind]);
   }
   if (cell.resultStatus !== null) return t(ui, `score.status.${cell.resultStatus}`);
   if (moment !== undefined) return `${t(ui, "admin.overlayGallery.moments")}: ${moment.headline}`;
@@ -226,7 +315,8 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                 if (def.id !== cell.designId) throw new Error(`overlay gallery: ${cell.key} names design ${cell.designId}, ${cell.sportKey} draws ${def.id}`);
                 const { snapshot, moment } = cellData(cell, props, msg);
                 const scene = OVERLAY_SCENES.find((s) => s.id === cell.scene);
-                const winner = decidedWinnerIndex(snapshot, props.sides);
+                const sides = sidesOf(cell, props);
+                const winner = decidedWinnerIndex(snapshot, sides);
                 return (
                   <figure
                     key={cell.key}
@@ -245,6 +335,10 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                     data-sponsor-carousel={cell.carousel ? "1" : ""}
                     data-gallery-card={GALLERY_CARD_SAMPLES.find((s) => s.id === cell.cardSampleId)?.kind ?? ""}
                     data-lockup={cell.lockup ? "1" : ""}
+                    data-state={cell.stateSampleId === null ? "" : (GALLERY_STATE_SAMPLES.find((x) => x.id === cell.stateSampleId)?.kind ?? "")}
+                    data-side-variant={cell.sideVariant ?? ""}
+                    data-sponsor-tier={cell.sponsorTier ?? ""}
+                    data-break-kind={cell.sponsorBreakKind ?? GALLERY_STATE_SAMPLES.find((x) => x.id === cell.stateSampleId)?.breakKind ?? GALLERY_CARD_SAMPLES.find((x) => x.id === cell.cardSampleId)?.breakKind ?? ""}
                     data-sponsor-slots={JSON.stringify(def.sponsorSlots)}
                     className="m-0 space-y-1.5"
                   >
@@ -271,7 +365,7 @@ export function OverlayGallery(props: OverlayGalleryProps) {
                         sportKey={cell.sportKey}
                         scene={cell.scene}
                         snapshot={snapshot}
-                        sides={props.sides}
+                        sides={sides}
                         slateMeta={props.slateMeta}
                         startLabel={props.startLabel}
                         dict={props.publicDict}

@@ -13,7 +13,8 @@ import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-des
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "@/components/overlay/designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/components/overlay/designs/set/set-design";
 import type { SportDesign } from "@/components/overlay/designs/types";
-import type { SponsorStyle } from "@/lib/sponsor-plan";
+import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
+import { builtinModules } from "@seazn/engine/sports";
 import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, type GalleryCell } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
@@ -150,9 +151,93 @@ describe("the gallery's sponsor cells draw the card in the sport's design's decl
 
   it("a plain live cell carries no sponsor slot (the plan rides on sponsor and carousel cells only)", async () => {
     const { cells, html } = await renderGallery(
-      (c) => c.sponsorSlot === null && !c.carousel && c.momentSampleId === null && c.resultStatus === null && c.snapshot === "live",
+      (c) =>
+        c.sponsorSlot === null &&
+        !c.carousel &&
+        c.momentSampleId === null &&
+        c.resultStatus === null &&
+        c.sponsorTier === null &&
+        c.snapshot === "live",
     );
     expect(cells.length, "anti-vacuity").toBeGreaterThan(0);
     expect(html).not.toContain('data-testid="ovl-sponsor-slot"');
+  });
+});
+
+
+// Groups 1-2 G7 — every tier's sponsor at every break its design cards, drawn through the real page and the real client component. The expected
+// look is the tier's (`SPONSOR_STYLE_BY_TIER`); the title banner's caption (C12) is expected exactly where the ENGINE declares the break MAJOR —
+// read off `naturalBreaks`, never off the design's own caption table.
+describe("G7 — the sponsor-at-break cells draw each tier's look, the title's caption at a major break only", () => {
+  it("every cell: the slot of its tier's look; the caption iff the title tier at an engine-major break", async () => {
+    const { cells, html } = await renderGallery((c) => c.sponsorTier !== null);
+    const byKey = figures(html);
+    let checked = 0;
+    let captioned = 0;
+    let bare = 0;
+    for (const cell of cells) {
+      const fig = byKey.get(cell.key);
+      expect(fig, `${cell.key} is drawn`).toBeDefined();
+      const look = SPONSOR_STYLE_BY_TIER[cell.sponsorTier!];
+      expect(fig, `${cell.key}: the ${look} slot`).toMatch(new RegExp(`data-testid="ovl-sponsor-slot"[^>]*data-slot="${look}"|data-slot="${look}"[^>]*data-testid="ovl-sponsor-slot"`));
+      const declared = builtinModules.find((m) => m.key === cell.sportKey)!.naturalBreaks!.kinds.find((k) => k.kind === cell.sponsorBreakKind);
+      expect(declared, `${cell.key}: the engine declares the break`).toBeDefined();
+      const wantCaption = cell.sponsorTier === "title" && declared!.size === "major";
+      if (wantCaption) {
+        expect(fig, `${cell.key}: the title banner's caption`).toContain('data-testid="ovl-sponsor-caption"');
+        expect(fig, cell.key).toContain('data-look="title"');
+        captioned++;
+      } else {
+        expect(fig, `${cell.key}: no caption`).not.toContain('data-testid="ovl-sponsor-caption"');
+        bare++;
+      }
+      checked++;
+    }
+    console.log(`sponsor-at-break cells drawn: ${checked}, captioned: ${captioned}, bare: ${bare}`);
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    expect(captioned, "anti-vacuity: some title cell is at a major break").toBeGreaterThan(0);
+    expect(bare, "anti-vacuity: some cell is not").toBeGreaterThan(0);
+    expect(checked).toBe(captioned + bare);
+  });
+
+  it("state, side-variant and break-card cells all render through the real page (a cell that lost its snapshot would throw by name)", async () => {
+    const { cells, html } = await renderGallery((c) => c.stateSampleId !== null || c.sideVariant !== null || c.cardSampleId?.includes("-break-card-") === true);
+    const byKey = figures(html);
+    expect(cells.length, "anti-vacuity").toBeGreaterThan(0);
+    for (const cell of cells) expect(byKey.has(cell.key), cell.key).toBe(true);
+    // The side variants draw THEIR sides, not the gallery's: the long names reach the markup, the gallery's own away name does not.
+    const longs = cells.filter((c) => c.sideVariant === "long-names");
+    expect(longs.length, "anti-vacuity").toBeGreaterThan(0);
+    for (const cell of longs) {
+      expect(byKey.get(cell.key), cell.key).toMatch(/Royal Winchester|ROYAL WINCHESTER/);
+      expect(byKey.get(cell.key), cell.key).not.toMatch(/Ashgrove|ASHGROVE/);
+    }
+  });
+
+  it("MATCH WON cells air the slab for the winner (with the PENS line after a shoot-out); no other state cell airs a slab", async () => {
+    const { cells, html } = await renderGallery((c) => c.stateSampleId !== null);
+    const byKey = figures(html);
+    let won = 0;
+    let pens = 0;
+    let none = 0;
+    for (const cell of cells) {
+      const fig = byKey.get(cell.key)!;
+      const slabs = fig.match(/data-testid="overlay-moment"[^>]*data-kind="matchWon"|data-kind="matchWon"[^>]*data-testid="overlay-moment"/g) ?? [];
+      if (cell.stateSampleId!.includes("-match-won")) {
+        expect(slabs, `${cell.key}: one MATCH WON slab`).toHaveLength(1);
+        won++;
+        if (cell.stateSampleId!.endsWith("-match-won-shootout")) {
+          expect(fig, `${cell.key}: the shoot-out's PENS line`).toContain('data-testid="overlay-moment-pens"');
+          pens++;
+        }
+      } else {
+        expect(slabs, `${cell.key}: no MATCH WON slab`).toHaveLength(0);
+        none++;
+      }
+    }
+    console.log(`state cells: MATCH WON ${won} (PENS ${pens}), without ${none}`);
+    expect(won, "anti-vacuity").toBeGreaterThan(0);
+    expect(pens, "anti-vacuity: the shoot-out wins").toBeGreaterThan(0);
+    expect(none, "anti-vacuity").toBeGreaterThan(0);
   });
 });
