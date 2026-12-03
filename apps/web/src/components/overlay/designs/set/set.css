@@ -55,10 +55,12 @@
   border-top: 6px solid #9ae600;
   filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
 }
+/* The header has no cap of its own: it fills the box, which is as wide as its widest child up to the band the design reserves (1250). A
+   decided match's sentence ("<code> didn't turn up - walkover", the organiser-decision line in es) can be the widest child, and a cap
+   tighter than the box cut the very words that say how the match ended; `set-css.test.ts` measures every sentence the model words. */
 .st-head {
   display: block;
   height: 42px;
-  max-width: 1000px;
   padding: 0 24px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -90,6 +92,17 @@
 @supports not (grid-template-columns: subgrid) {
   .st-row {
     display: contents;
+  }
+  /* The row has no box of its own there, so its band is painted on the cells that carry no fill of their own (the live, sets-won and
+     points cells keep theirs). `set-css.test.ts` reads every cell the away row draws. */
+  .st-row--away > .st-sv,
+  .st-row--away > .st-bar-cell,
+  .st-row--away > .st-nm,
+  .st-row--away > .st-gap,
+  .st-row--away > .st-c--w,
+  .st-row--away > .st-c--d,
+  .st-row--away > .st-c--open {
+    background: rgba(21, 11, 54, 0.35);
   }
 }
 .st-row--away {
@@ -219,6 +232,10 @@
 }
 
 /* ---- the title lockup (R10), attached under the box ------------------------------------------------------------------- */
+/* LAYOUT NOTE (signed mocks): the mocks draw the lockup under the box and pin NO width for it. The slot is the band's whole width
+   (`LOCKUP_W` = `SAFE_W`, 1250) - the room the sponsor's NAME may take before it ellipsises - and the bar itself is as wide as its content
+   (a flex item, left-aligned), so a short name still reads as a small plate under the box, as signed. At the first build's 720 the name
+   room was 298 px in nl and 364 in es, and "Acme Building Supplies Ltd" came out cut with an ellipsis (`set-css.test.ts` measures it now). */
 .st-lockup-slot {
   z-index: 4;
   justify-content: flex-start;

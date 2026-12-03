@@ -12,7 +12,8 @@
 //
 // The corner is the sport's (mock): tennis and table tennis bottom-left (the picture's floor is the empty part), badminton and
 // volleyball top-left (filmed from behind the baseline / the net and the rally fill the lower frame). Pinned placements, 1920 canvas
-// (mock px × 1.5): flush left, 36 off the edge, lime top rule 6, header 42, two rows of 78, the lockup 42 under the box. Everything
+// (mock px × 1.5): flush left, 36 off the edge, lime top rule 6, header 42, two rows of 78, the lockup 42 under the box (the mocks pin no
+// lockup width: it takes the band's, see `LOCKUP_W`). Everything
 // else the screen draws (the core's watermark top-right, the scene's card) keeps clear of the box through `sceneCardSafeArea`.
 //
 // R14 / R25: the core draws the one Seazn mark; this design draws no logo. The match timer is the box header's (the sports have no
@@ -39,12 +40,17 @@ export const BOX_RULE_H = 6;
 export const BOX_HEAD_H = 42;
 export const BOX_ROW_H = 78;
 export const LOCKUP_H = 42;
-export const LOCKUP_W = 720;
 export const BOX_H = BOX_RULE_H + BOX_HEAD_H + 2 * BOX_ROW_H;
 /** The box and the lockup under it. */
 export const STACK_H = BOX_H + LOCKUP_H;
-/** The widest the box draws (the label cap, five columns, the tab and the lime cell): `set-css.test.ts` measures it against the face. */
+/** The widest the box draws (the label cap, five columns, the tab and the lime cell; a decided match's longest sentence in the header):
+ *  `set-css.test.ts` measures every one against the face. */
 export const SAFE_W = 1250;
+/** The title lockup's slot: the band's whole width. The lockup hangs UNDER the box and nothing else shares that row - the slabs, the toss
+ *  card and the break items sit on the stack's free edge, the scene cards keep clear of the whole band - so the only thing a narrower
+ *  slot bought was a cut sponsor name ("PRESENTED BY ... ACME BUILDING SUP..." in nl and es at 720). The lockup bar itself is as wide as
+ *  its content (a flex item), never the slot; the slot is the room the NAME may take before it ellipsises. */
+export const LOCKUP_W = SAFE_W;
 /** A break item's gap to the box (`CARD_CLEARANCE_PX`) and a slab's (a slab rises from the box's edge: 6). */
 export const ITEM_GAP = 24;
 export const SLAB_GAP = 6;
