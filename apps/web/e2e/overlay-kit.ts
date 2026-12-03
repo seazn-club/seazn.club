@@ -597,7 +597,8 @@ export async function seedHockeyGoalOverlayFixture(page: Page): Promise<OverlayR
  */
 export async function seedUndoOverlayFixture(
   page: Page,
-  spec: { sportKey: string; variantKey: string; entrantKind: "individual" | "team"; prefix: string },
+  /** `start: false` leaves the match unstarted (a tennis toss is written BEFORE `core.start`, as the pad does). Default true. */
+  spec: { sportKey: string; variantKey: string; entrantKind: "individual" | "team"; prefix: string; start?: boolean },
 ): Promise<OverlayRig> {
   const tag = `${TAG}-${randomBytes(4).toString("hex")}`;
   const ownerEmail = `delivered+${spec.prefix}-${tag}@resend.dev`;
@@ -629,7 +630,7 @@ export async function seedUndoOverlayFixture(
     entrantKind: spec.entrantKind,
     skipLineups: true,
   });
-  await sendEvent(request, seeded.fixtureId, "core.start", {});
+  if (spec.start !== false) await sendEvent(request, seeded.fixtureId, "core.start", {});
 
   const comp = await apiJson<{ slug: string }>(request, `/api/v1/competitions/${seeded.competitionId}`);
   const div = await apiJson<{ slug: string }>(request, `/api/v1/divisions/${seeded.divisionId}`);

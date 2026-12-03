@@ -14,7 +14,7 @@ import { z } from "zod";
  *  module) so the manifest unit test needs nothing from `helpers.ts`;
  *  `seeds.ts` imports these and supplies the recipes. A later wave adds its
  *  kind to BOTH tables in this file and its recipe in `seeds.ts`. */
-export const SEED_KINDS = ["none", "public-fixture", "overlay-fixture"] as const;
+export const SEED_KINDS = ["none", "public-fixture", "overlay-fixture", "overlay-set-fixture"] as const;
 export type SeedKind = (typeof SEED_KINDS)[number];
 export const SEED_PARAMS: Record<SeedKind, readonly string[]> = {
   none: [],
@@ -23,6 +23,8 @@ export const SEED_PARAMS: Record<SeedKind, readonly string[]> = {
   // public slugs too and declares them: a later wave photographing the match
   // page beside the broadcast should not have to add a second kind for it.
   "overlay-fixture": ["orgSlug", "compSlug", "divSlug", "divisionId", "fixtureId"],
+  // Groups 1-2 G8: the set design's own fixture (a live badminton match, two rallies in), photographed beside the clock-and-goal design's.
+  "overlay-set-fixture": ["orgSlug", "compSlug", "divSlug", "divisionId", "fixtureId"],
 };
 
 export const VISUAL_CHECKS = [

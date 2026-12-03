@@ -241,6 +241,48 @@
             "inline": [],
             "offscreen": []
           }
+        },
+        {
+          "id": "overlay-bug-1280",
+          "route": "/overlay/fixtures/{fixtureId}",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "backdrop": "dark",
+          "awaitSelector": "[data-testid=ovl-timer]",
+          "controlRoot": null,
+          "checks": [
+            "no-horizontal-scroll",
+            "no-clip",
+            "rails-a11y"
+          ],
+          "exempt": {
+            "bleeds": [],
+            "inline": [],
+            "offscreen": []
+          }
+        },
+        {
+          "id": "overlay-bug-640",
+          "route": "/overlay/fixtures/{fixtureId}",
+          "viewport": {
+            "width": 640,
+            "height": 480
+          },
+          "backdrop": "dark",
+          "awaitSelector": "[data-testid=ovl-timer]",
+          "controlRoot": null,
+          "checks": [
+            "no-horizontal-scroll",
+            "no-clip",
+            "rails-a11y"
+          ],
+          "exempt": {
+            "bleeds": [],
+            "inline": [],
+            "offscreen": []
+          }
         }
       ],
       "mustDiffer": [
@@ -251,6 +293,119 @@
         [
           "overlay-bug-1920",
           "overlay-bug-1920-light"
+        ],
+        [
+          "overlay-bug-1920",
+          "overlay-bug-1280"
+        ],
+        [
+          "overlay-bug-1280",
+          "overlay-bug-640"
+        ]
+      ],
+      "controlSetEqual": []
+    },
+    {
+      "id": "stream-overlay-set",
+      "seed": "overlay-set-fixture",
+      "rows": [
+        {
+          "id": "overlay-set-1920",
+          "route": "/overlay/fixtures/{fixtureId}",
+          "viewport": {
+            "width": 1920,
+            "height": 1080
+          },
+          "backdrop": "dark",
+          "awaitSelector": "[data-testid=st-box]",
+          "controlRoot": null,
+          "checks": [
+            "no-horizontal-scroll",
+            "no-clip",
+            "rails-a11y"
+          ],
+          "exempt": {
+            "bleeds": [],
+            "inline": [],
+            "offscreen": []
+          }
+        },
+        {
+          "id": "overlay-set-1280",
+          "route": "/overlay/fixtures/{fixtureId}",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "backdrop": "dark",
+          "awaitSelector": "[data-testid=st-box]",
+          "controlRoot": null,
+          "checks": [
+            "no-horizontal-scroll",
+            "no-clip",
+            "rails-a11y"
+          ],
+          "exempt": {
+            "bleeds": [],
+            "inline": [],
+            "offscreen": []
+          }
+        },
+        {
+          "id": "overlay-set-640",
+          "route": "/overlay/fixtures/{fixtureId}",
+          "viewport": {
+            "width": 640,
+            "height": 480
+          },
+          "backdrop": "dark",
+          "awaitSelector": "[data-testid=st-box]",
+          "controlRoot": null,
+          "checks": [
+            "no-horizontal-scroll",
+            "no-clip",
+            "rails-a11y"
+          ],
+          "exempt": {
+            "bleeds": [],
+            "inline": [],
+            "offscreen": []
+          }
+        },
+        {
+          "id": "overlay-set-1920-light",
+          "route": "/overlay/fixtures/{fixtureId}",
+          "viewport": {
+            "width": 1920,
+            "height": 1080
+          },
+          "backdrop": "light",
+          "awaitSelector": "[data-testid=st-box]",
+          "controlRoot": null,
+          "checks": [
+            "no-horizontal-scroll",
+            "no-clip",
+            "rails-a11y"
+          ],
+          "exempt": {
+            "bleeds": [],
+            "inline": [],
+            "offscreen": []
+          }
+        }
+      ],
+      "mustDiffer": [
+        [
+          "overlay-set-1920",
+          "overlay-set-1280"
+        ],
+        [
+          "overlay-set-1280",
+          "overlay-set-640"
+        ],
+        [
+          "overlay-set-1920",
+          "overlay-set-1920-light"
         ]
       ],
       "controlSetEqual": []
