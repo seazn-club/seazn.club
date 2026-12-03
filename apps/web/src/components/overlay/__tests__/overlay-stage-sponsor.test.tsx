@@ -442,7 +442,7 @@ describe("the scene carousel's mount", () => {
         checked++;
       }
     }
-    expect(checked, "anti-vacuity").toBe(4);
+    expect(checked, "anti-vacuity: two scenes × every carousel sport").toBe(2 * CAROUSEL_SPORTS.length);
   });
 
   it("the empty case: no plan, or no ticked card, mounts no carousel", () => {
@@ -512,7 +512,8 @@ describe("the scene carousel's mount", () => {
       expect(without["--ovl-card-w"], `${sportKey}: no carousel, the whole region`).toBe(`${region.width}px`);
       checked++;
     }
-    expect(checked).toBe(2);
+    expect(checked, "every carousel sport").toBe(CAROUSEL_SPORTS.length);
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
   });
 });
 
@@ -627,7 +628,7 @@ describe("ruling m4 — break cards WAIT while a match card is up; the carousel 
       expect(n.underCard, `anti-vacuity: ${sportKey}'s match card was up`).toBeGreaterThan(0);
       expect(n.aired, `anti-vacuity: ${sportKey}'s break card aired off it`).toBeGreaterThan(0);
     }
-    expect(combos).toBe(2 * OVERLAY_SCENES.length * 3);
+    expect(combos).toBe(CAROUSEL_SPORTS.length * OVERLAY_SCENES.length * 3);
     expect(underCard, "anti-vacuity: the match card was up").toBeGreaterThan(0);
     expect(aired, "anti-vacuity: off the match card the same break DOES air").toBeGreaterThan(0);
   });

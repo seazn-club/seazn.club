@@ -40,9 +40,14 @@ export function galleryCardMoment(sample: CardSample, snapshot: OverlayLiveData,
       return batterCardMoment({ live: snapshot.cricketLive, baseline: BATTER_CARD_BASELINE_NONE, msg: i.msg });
     case "innings-card":
       return inningsCardMoment({ brk: snapshot.cricketInningsBreak, baselineSeq: 0, atMount: null, msg: i.msg });
-    case "break-card":
-      // The FIRST carded break the window holds: a cell is one card, and the first is the one a page open at that whistle airs.
+    case "break-card": {
+      // A sample that names its break kind (groups 1-2 G7) is the card of THAT kind at the match's LAST whistle — the scenario's own ledger ends
+      // on it; one that names none keeps the first carded break the window holds (a cell is one card).
+      if (sample.breakKind !== undefined) {
+        return breakCardMoment({ recent: snapshot.recent, baselineSeq: 0, breakCards: i.breakCards.filter((k) => k === sample.breakKind), msg: i.msg }).at(-1) ?? null;
+      }
       return breakCardMoment({ recent: snapshot.recent, baselineSeq: 0, breakCards: i.breakCards, msg: i.msg })[0] ?? null;
+    }
     case "toss":
       return tossMoment({ toss: overlayTossOf(snapshot), sideNames: i.sideNames, scoringStarted: snapshot.scoringStarted === true, msg: i.msg });
   }

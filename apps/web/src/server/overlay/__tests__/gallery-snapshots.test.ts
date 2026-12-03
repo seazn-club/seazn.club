@@ -15,8 +15,9 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { slateStateOf } from "@/components/overlay/overlay-slate";
-import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, type CardSample } from "@/components/overlay/gallery-matrix";
+import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, GALLERY_STATE_SAMPLES, GROUP12_SPORTS, type CardSample } from "@/components/overlay/gallery-matrix";
 import { declaresToss } from "@/lib/overlay-openers";
+import { overlayTossOf } from "@/lib/overlay-toss";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
 import { designFor } from "@/components/overlay/designs";
 import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
@@ -26,7 +27,9 @@ import { CORE_EVENT_SCHEMAS, isKernelOwnedEventType, kernelOwnsEvent } from "@se
 import { defaultLineupPair } from "@seazn/engine/testkit";
 import { resolvePositions } from "@seazn/engine/sport";
 import { resolveLatestModule } from "@/server/engine-db/registry";
-import { GALLERY_SIDES, galleryCardSnapshots, galleryPreviewStates, galleryResultVariants, gallerySnapshots, walkToDecision, wholeOverSampleFor } from "../gallery-snapshots";
+import { GALLERY_SIDES, galleryBreakSizes, galleryCardSnapshots, galleryPreviewStates, galleryResultVariants, galleryStateSnapshots, gallerySnapshots, walkToDecision, wholeOverSampleFor } from "../gallery-snapshots";
+import { matchWonMoment } from "@/lib/overlay-match-won";
+import { builtinModules } from "@seazn/engine/sports";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../dictionaries/en/public.json"), "utf8"));
@@ -396,6 +399,8 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
       const moment = galleryCardMoment(sample, snapshot!, { msg, sideNames, overCard: designFor(sample.sportKey).overCard, breakCards: designFor(sample.sportKey).breakCards });
       expect(moment, `${sample.id}: its producer raised nothing`).not.toBeNull();
       expect(onAirKindOf(moment!), sample.id).toBe(sample.kind);
+      // G7: a break sample's card is the card of THAT break kind, at the match's last whistle — never another break of the same walk.
+      if (sample.breakKind !== undefined) expect(moment!.breakCard?.kind, `${sample.id}: the card is the ${sample.breakKind} break's`).toBe(sample.breakKind);
       raised++;
     }
     console.log(`card samples raised: ${raised}`);
@@ -412,7 +417,8 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
       if (sample.state === "live") {
         expect(snapshot, sample.id).toEqual(live);
       } else if (sample.state === "toss") {
-        expect(snapshot.cricketToss, `${sample.id}: the toss is recorded`).toBeTruthy();
+        // Cricket's toss rides `cricketToss`; tennis's (G7, TN-TS-1) is the loader's own `tennisToss` — either way the stage's union reader finds it.
+        expect(overlayTossOf(snapshot), `${sample.id}: the toss is recorded`).not.toBeNull();
         expect(snapshot.scoringStarted, `${sample.id}: no ball bowled yet`).toBe(false);
         expect(snapshot.status, sample.id).toBe("in_play");
       } else if (sample.state === "break") {
@@ -425,8 +431,15 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
         expect(snapshot.status, sample.id).toBe("in_play");
         const opened = (snapshot.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
         expect(opened.some((k) => designFor(sample.sportKey).breakCards.includes(k)), `${sample.id}: the window opened a carded break (${opened.join(",")})`).toBe(true);
-        // The FIRST such break: the walk is cut at the earliest prefix that shows it, so it holds exactly one carded opening.
-        expect(opened.filter((k) => designFor(sample.sportKey).breakCards.includes(k)), `${sample.id}: the first carded break only`).toHaveLength(1);
+        if (sample.breakKind !== undefined) {
+          // G7: a sample that names its break kind stands AT that break — the window's LAST event is the whistle that opened it, whatever
+          // earlier breaks the match has been through (football's shoot-out break follows half time).
+          const lastOpened = (snapshot.recent ?? []).at(-1)?.derived?.breaksOpened?.map((b) => b.kind) ?? [];
+          expect(lastOpened, `${sample.id}: the last whistle opens ${sample.breakKind}`).toContain(sample.breakKind);
+        } else {
+          // The FIRST such break: the walk is cut at the earliest prefix that shows it, so it holds exactly one carded opening.
+          expect(opened.filter((k) => designFor(sample.sportKey).breakCards.includes(k)), `${sample.id}: the first carded break only`).toHaveLength(1);
+        }
       } else {
         expect(snapshot.cricketInningsBreak, `${sample.id}: the interval between innings`).toBeTruthy();
         expect(snapshot.cricketLive ?? null, `${sample.id}: nobody at the crease at the break`).toBeNull();
@@ -460,10 +473,12 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
   });
 
   it("a walk that never reaches the state a sample names is refused by name, never drawn from the wrong frame", () => {
-    // Tennis has no toss and no innings break: no prefix of its walk shows either, so the scan runs out and must refuse. The
-    // premise is checked, not assumed — tennis IS an overlay sport (a different refusal would otherwise satisfy the throw).
-    expect(OVERLAY_SPORT_KEYS, "premise: tennis is an overlay sport").toContain("tennis");
-    expect(() => galleryCardSnapshots(NOW, [{ id: "t", sportKey: "tennis", kind: "toss", state: "toss" }])).toThrow(/never reaches the toss state for t/);
+    // Badminton has no toss and tennis no innings break: no prefix of their walks shows either, so the scan runs out and must refuse. The
+    // premise is checked, not assumed — both ARE overlay sports (a different refusal would otherwise satisfy the throw), and badminton's engine
+    // declares no toss event (tennis's does, which is why G7 scripts its toss rather than scanning for one).
+    expect(OVERLAY_SPORT_KEYS, "premise: tennis and badminton are overlay sports").toEqual(expect.arrayContaining(["tennis", "badminton"]));
+    expect(declaresToss("badminton"), "premise: badminton declares no toss").toBe(false);
+    expect(() => galleryCardSnapshots(NOW, [{ id: "t", sportKey: "badminton", kind: "toss", state: "toss" }])).toThrow(/never reaches the toss state for t/);
     expect(() => galleryCardSnapshots(NOW, [{ id: "i", sportKey: "tennis", kind: "innings-card", state: "innings-break" }])).toThrow(
       /never reaches the innings-break state for i/,
     );
@@ -599,5 +614,145 @@ describe("galleryPreviewStates — the card's five states, in every overlay spor
   it("m5 guard: a search allowed no seed is refused by name, never answered with the part-over sample", () => {
     expect(() => wholeOverSampleFor("cricket", 0)).toThrow(/no seed in 1\.\.0 gives cricket a whole-over first innings and a part-over chase/);
     expect(wholeOverSampleFor("cricket").played.length, "the default search finds one").toBeGreaterThan(0);
+  });
+});
+
+// Groups 1-2 G7 — the scripted states. Each snapshot is the sport's own ledger folded through the loader's projection; every claim below is read
+// off the WIRE (what a viewer's page receives) or the engine's own declarations, never off the script that made it.
+describe("galleryStateSnapshots (G7) — every state sample is the state it names", () => {
+  const NOW = 1_800_000_000_000;
+  const states = galleryStateSnapshots(NOW);
+  const sampleOf = (kind: string, sport: string) => GALLERY_STATE_SAMPLES.filter((x) => x.kind === kind && x.sportKey === sport);
+
+  it("one snapshot per sample, none undeclared, and the sweep counts what it checked", () => {
+    expect(Object.keys(states).sort()).toEqual(GALLERY_STATE_SAMPLES.map((x) => x.id).sort());
+    expect(GALLERY_STATE_SAMPLES.length, "anti-vacuity").toBeGreaterThan(0);
+    console.log(`state samples: ${GALLERY_STATE_SAMPLES.length}`);
+  });
+
+  it("shoot-outs: running has kicks and a next taker, sudden death runs past the declared attempts, decided has a winner by shoot-out and no next", () => {
+    let checked = 0;
+    for (const sport of ["football", "hockey", "icehockey"]) {
+      const running = states[`${sport}-shootout-running`]!.shootout!;
+      expect(running.kicks.length, `${sport} running`).toBeGreaterThan(0);
+      expect(running.next, `${sport} running: someone is up`).not.toBeNull();
+      expect(running.kicks.length, `${sport} running: inside the declared attempts`).toBeLessThan(running.attempts * 2);
+      const sudden = states[`${sport}-shootout-sudden-death`]!.shootout!;
+      expect(sudden.kicks.length, `${sport} sudden death`).toBeGreaterThan(sudden.attempts * 2);
+      expect(sudden.next, `${sport} sudden death: still level, someone is up`).not.toBeNull();
+      for (const id of [`${sport}-shootout-decided`, `${sport}-match-won-shootout`]) {
+        const d = states[id]!;
+        expect(d.shootout!.next, `${id}: nobody is up`).toBeNull();
+        expect(d.outcome, id).toMatchObject({ kind: "win", method: "shootout" });
+      }
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+  });
+
+  it("a break-card sample names ITS break: over a window holding two carded breaks, the producer raises the named kind's card, not the other's", () => {
+    // Football's shoot-out break follows half time, so its break state's window holds BOTH carded openings.
+    const window = states["football-interval-shootout_break"]!;
+    const opened = (window.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
+    expect(opened, "premise: the window holds half time and the shoot-out break").toEqual(expect.arrayContaining(["half_time", "shootout_break"]));
+    const sideNames = [GALLERY_SIDES[0].name, GALLERY_SIDES[1].name] as const;
+    const input = { msg, sideNames, overCard: designFor("football").overCard, breakCards: designFor("football").breakCards };
+    for (const kind of ["half_time", "shootout_break"]) {
+      const sample: CardSample = { id: `p-${kind}`, sportKey: "football", kind: "break-card", state: "break", breakKind: kind };
+      expect(galleryCardMoment(sample, window, input)?.breakCard?.kind, kind).toBe(kind);
+    }
+  });
+
+  it("interval: the last whistle opens exactly the break kind the sample names", () => {
+    let checked = 0;
+    for (const sample of GALLERY_STATE_SAMPLES.filter((x) => x.kind === "interval")) {
+      const last = states[sample.id]!.recent!.at(-1)!;
+      expect(last.derived?.breaksOpened?.map((b) => b.kind), sample.id).toContain(sample.breakKind);
+      expect(states[sample.id]!.status, sample.id).toBe("in_play");
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(GALLERY_STATE_SAMPLES.filter((x) => x.kind === "interval").length);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("MATCH WON: the stage's own producer raises the slab for the right side, over a decided match — and the home and away samples differ", () => {
+    let checked = 0;
+    for (const sample of GALLERY_STATE_SAMPLES.filter((x) => x.kind.startsWith("match-won"))) {
+      const live = states[sample.id]!;
+      expect(live.outcome, sample.id).toMatchObject({ kind: "win" });
+      const moment = matchWonMoment({ live, baselineSeq: 0, departed: false, msg });
+      expect(moment, `${sample.id}: the producer raises MATCH WON`).not.toBeNull();
+      const winner = sample.kind === "match-won-away" ? "away" : "home";
+      expect(moment!.slot, sample.id).toBe(`matchWon:${winner}`);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    for (const sport of GROUP12_SPORTS) {
+      const home = states[`${sport}-match-won`]!;
+      const away = states[`${sport}-match-won-away`]!;
+      expect(home.outcome, sport).not.toEqual(away.outcome);
+    }
+  });
+
+  it("suspension and power play: the ledger holds the suspensions the state names, on the wire's recent window", () => {
+    const count = (id: string) => (states[id]!.recent ?? []).filter((e) => e.type.endsWith(".suspension.start")).length;
+    expect(count("hockey-suspension")).toBe(2);
+    expect(count("icehockey-power-play")).toBe(1);
+  });
+
+  it("tennis's level states differ from each other and from a plain live frame (a state that is the live sample proves nothing)", () => {
+    const frames = ["tiebreak", "deuce", "advantage"].map((k) => JSON.stringify(states[`tennis-${k}`]));
+    expect(new Set(frames).size).toBe(3);
+    expect(frames).not.toContain(JSON.stringify(gallerySnapshots(NOW, ["tennis"]).tennis!.live));
+  });
+
+  it("draw: a league match the engine lets end level is a draw; credited: a forfeit after play, the score on the board", () => {
+    let draws = 0;
+    for (const sport of ["football", "hockey", "icehockey"]) {
+      const mod = builtinModules.find((m) => m.key === sport)!;
+      const cfg = mod.configSchema.parse({});
+      const samples = sampleOf("draw", sport);
+      expect(samples.length > 0, `${sport}: a draw sample iff the engine can end level (${(mod.canEndLevel as (c: unknown) => boolean)(cfg)})`).toBe((mod.canEndLevel as (c: unknown) => boolean)(cfg));
+      for (const x of samples) {
+        expect(states[x.id]!.outcome, x.id).toMatchObject({ kind: "draw" });
+        draws++;
+      }
+    }
+    expect(draws, "anti-vacuity").toBeGreaterThan(0);
+    let credited = 0;
+    for (const sport of GROUP12_SPORTS) {
+      const d = states[`${sport}-credited`]!;
+      expect(d.outcome, sport).toMatchObject({ kind: "award", winner: "home" });
+      expect(d.scoringStarted, `${sport}: credited AFTER play`).toBe(true);
+      expect(d.status, sport).toBe("forfeited");
+      credited++;
+    }
+    expect(credited).toBe(GROUP12_SPORTS.length);
+  });
+
+  it("the empty case, a non-overlay sport and a script the engine cannot reach are refused by name", () => {
+    expect(galleryStateSnapshots(NOW, [])).toEqual({});
+    expect(() => galleryStateSnapshots(NOW, [{ id: "x", sportKey: "chess", kind: "deuce" }])).toThrow(/chess is not an overlay sport/);
+    // Hockey never opens a set_end break, and ice hockey's league play never ends level: each is refused, never drawn from the wrong frame.
+    expect(() => galleryStateSnapshots(NOW, [{ id: "a", sportKey: "hockey", kind: "interval", breakKind: "set_end" }])).toThrow(/never opened a set_end break/);
+    expect(() => galleryStateSnapshots(NOW, [{ id: "b", sportKey: "icehockey", kind: "draw" }])).toThrow(/b: folds to in_play, expected decided/);
+    // Badminton has no suspension events: the script cannot even start.
+    expect(() => galleryStateSnapshots(NOW, [{ id: "c", sportKey: "badminton", kind: "suspension" }])).toThrow();
+  });
+
+  it("break sizes: the engine's own declared size for every carded break kind of the groups 1-2 sports", () => {
+    const sizes = galleryBreakSizes();
+    let checked = 0;
+    for (const sport of GROUP12_SPORTS) {
+      for (const kind of designFor(sport).breakCards) {
+        const declared = builtinModules.find((m) => m.key === sport)!.naturalBreaks!.kinds.find((k) => k.kind === kind)!;
+        expect(sizes[`${sport}|${kind}`], `${sport}|${kind}`).toBe(declared.size);
+        checked++;
+      }
+    }
+    expect(Object.keys(sizes)).toHaveLength(checked);
+    expect(checked, "anti-vacuity").toBeGreaterThan(0);
+    // A size of each kind is exercised: the title caption needs a major break and a minor one to tell them apart.
+    expect(new Set(Object.values(sizes))).toEqual(new Set(["minor", "major"]));
   });
 });
