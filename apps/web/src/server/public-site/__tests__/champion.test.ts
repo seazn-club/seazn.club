@@ -736,7 +736,10 @@ describe("divisionTitleRead — the same title, and the fixture a bracket's titl
     for (const fx of cases) {
       const read = divisionTitleRead([koStage()], fx, [], null);
       const plain = divisionTitle([koStage()], fx, [], null);
-      expect(plain, `case ${checked}`).toEqual(read === null ? null : (({ fixtureId: _drop, ...rest }) => rest)(read));
+      // the read without its deciding-fixture id (fixtureId is optional on the read, so the delete type-checks)
+      const withoutId = read === null ? null : { ...read };
+      if (withoutId !== null) delete withoutId.fixtureId;
+      expect(plain, `case ${checked}`).toEqual(withoutId);
       checked++;
     }
     expect(checked).toBe(cases.length);
