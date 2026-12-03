@@ -136,7 +136,9 @@ describe("the scene layer", () => {
     const EXPECTED_CARD: Record<SceneId, Record<string, string | null>> = {
       live: { warming: "upcoming", live: null, ended: "result" },
       starting: { warming: "upcoming", live: null, ended: "result" },
-      reconnecting: { warming: "reconnecting", live: "reconnecting", ended: "result" },
+      // G10 F2: this page is a browser host (no `host`), whose video is live and whose SCORE is stale — the scene draws no centred
+      // card there (the stale marker is the line); a decided match keeps its Result card. The compositor's card is pinned below.
+      reconnecting: { warming: null, live: null, ended: "result" },
       final: { warming: "ended", live: "ended", ended: "result" },
     };
     let checked = 0;

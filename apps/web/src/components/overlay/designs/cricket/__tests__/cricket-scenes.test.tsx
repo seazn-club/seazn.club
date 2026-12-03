@@ -21,6 +21,7 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { CARD_CLEARANCE_PX, cardRegionBeside, cardRegionFor } from "../../../canvas-geometry";
 import { OverlayStage, type OverlayStageProps } from "../../../overlay-stage";
 import { OverlaySceneBackdrop } from "../../../overlay-scene";
+import { OverlayStaleMarker } from "../../../core/stale-marker";
 import { resultLadderTexts, RESULT_RUNG_NAMES } from "../../../result-ladder";
 import { manualChannel } from "../../../__tests__/_live-harness";
 import type { OverlayFrame } from "../../types";
@@ -696,10 +697,15 @@ describe("through the real core: scene × host (R20, I-1 — counted 9)", () => 
         const design = tree.find((el) => el.type === CRICKET_DESIGN.Component);
         expect(design, `${host}/${scene}: the stage drew the cricket design`).toBeDefined();
         const frame = (design!.props as { frame: OverlayFrame }).frame;
-        expect(frame.scene.card, `${host}/${scene}: the core's card`).toBe(CARD[scene]);
+        // G10 F2: on the hosts that keep their video (phone, browser) a Reconnecting score draws NO centred card — the strip stays and
+        // the core's stale marker is the line; the compositor (camera lost) keeps its card.
+        const noCard = scene === "reconnecting" && host !== "compositor";
+        const markers = tree.filter((el) => el.type === OverlayStaleMarker);
+        expect(markers, `${host}/${scene}: the stale marker, only where the card went`).toHaveLength(noCard ? 1 : 0);
+        expect(frame.scene.card, `${host}/${scene}: the core's card`).toBe(noCard ? null : CARD[scene]);
         const html = renderToStaticMarkup(design!);
-        expect(byTestId(html, "cricket-scene-card"), `${host}/${scene}: one plate`).toHaveLength(1);
-        expect(attrOf(oneByTestId(html, "cricket-scene-card"), "data-cover"), `${host}/${scene}`).toBe("card");
+        expect(byTestId(html, "cricket-scene-card"), `${host}/${scene}: the plate`).toHaveLength(noCard ? 0 : 1);
+        if (!noCard) expect(attrOf(oneByTestId(html, "cricket-scene-card"), "data-cover"), `${host}/${scene}`).toBe("card");
         expect(html, `${host}/${scene}: no panel`).not.toContain("cricket-scene-panel");
         checked++;
       }

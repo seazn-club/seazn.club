@@ -163,7 +163,7 @@ async function runStage(host: "phone" | "browser", sportKey: SportKey, dict: Rec
     dict,
     decidedTemplates: decidedOutcomeTemplates((k) => k),
     overlayKey: "K",
-    host,
+    ...(host === "phone" ? { host: "phone" as const } : {}),
     liveDeps: deps,
   });
   await vi.advanceTimersByTimeAsync(0);

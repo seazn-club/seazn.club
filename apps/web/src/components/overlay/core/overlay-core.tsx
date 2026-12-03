@@ -377,7 +377,9 @@ export function useStageElement(props: OverlayStageProps, source: StageSource) {
     discard: !momentsFireIn(decision.scene),
     sink,
     // Ruling m4: no break card over a match card (a scene's or the slate's); the carousel is the scene's sponsor path.
-    holdSponsors: showMatchCard,
+    // G10 F2: a stale score drew a match card before the marker replaced it, and rule 4 (sponsor cards wait under a match card)
+    // held then — it still holds, so no break card airs over a page whose score is old.
+    holdSponsors: showMatchCard || (stale && cardRegion !== null),
   });
   // A pinned moment (the gallery's moment cells) replaces the queue's, held in the fully-shown phase.
   const moment = props.pinnedMoment ?? queued.current;

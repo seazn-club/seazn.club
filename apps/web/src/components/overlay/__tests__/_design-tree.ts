@@ -15,6 +15,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../designs";
 import { ClockGoalMoment } from "../designs/clock-goal/moments";
 import type { OverlayFrame } from "../designs/types";
+import { OverlaySceneBackdrop } from "../overlay-scene";
 
 const DESIGN_COMPONENTS: ReadonlySet<unknown> = new Set(
   [...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN].map((d) => d.Component),
@@ -61,4 +62,11 @@ export function sceneCardDrawn(tree: readonly ReactElement[]): boolean {
 /** Is `scene` the one the core staged for the design (`frame.scene.scene`) - a scene is a decision, drawn or not by the design. */
 export function sceneIs(tree: readonly ReactElement[], scene: string): boolean {
   return frameOf(tree)?.scene.scene === scene;
+}
+
+/** G10 F2: is the Reconnecting SCENE up — its backdrop mounted with `scene="reconnecting"`? On the phone and a browser source it is
+ *  the one thing the scene draws (the card went; the stale marker is the line), so a test that asks "is Reconnecting on the
+ *  screen" asks this, not `sceneCardDrawn`. */
+export function reconnectingSceneUp(tree: readonly ReactElement[]): boolean {
+  return tree.some((e) => e.type === OverlaySceneBackdrop && (e.props as { scene?: string }).scene === "reconnecting");
 }
