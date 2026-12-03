@@ -22,6 +22,7 @@ import { shootoutTallyOf } from "../clock-goal/labels";
 import {
   isSetSport,
   periodCellsOf,
+  creditedAfterPlayOf,
   pillOf,
   scorerRowsOf,
   scorerText,
@@ -298,6 +299,8 @@ function ResultCard({ frame }: { frame: OverlayFrame }): ReactNode {
   const { model, live, msg } = frame;
   const final = frame.scene.scene === "final";
   const parts = sentenceParts(frame);
+  // I-1: a result credited after play shows ONLY who won and why - no figure, no played periods, scorers or set table.
+  const credited = creditedAfterPlayOf(frame);
   const decided = model.decided;
   const set = isSetSport(frame.sportKey);
   const table = set ? setTableOf(frame) : null;
@@ -324,18 +327,27 @@ function ResultCard({ frame }: { frame: OverlayFrame }): ReactNode {
           </Fit>
         </div>
       )}
-      {decided && set && !final ? (
-        <span data-testid="gs-scene-unit" className="gs-unit">
-          {msg(unitLineKey(frame.sportKey))}
-        </span>
-      ) : null}
-      {set ? (
-        table === null ? null : <SetTableView frame={frame} table={table} />
-      ) : (
+      {credited === null ? null : (
+        <Fit className="gs-reason" testId="gs-scene-reason">
+          {credited.reason}
+        </Fit>
+      )}
+      {credited !== null ? null : (
         <>
-          <SideRows frame={frame} marks={decided} />
-          {decided && !final ? <PeriodCells frame={frame} /> : null}
-          {decided && !final ? <Scorers frame={frame} /> : null}
+          {decided && set && !final ? (
+            <span data-testid="gs-scene-unit" className="gs-unit">
+              {msg(unitLineKey(frame.sportKey))}
+            </span>
+          ) : null}
+          {set ? (
+            table === null ? null : <SetTableView frame={frame} table={table} />
+          ) : (
+            <>
+              <SideRows frame={frame} marks={decided} />
+              {decided && !final ? <PeriodCells frame={frame} /> : null}
+              {decided && !final ? <Scorers frame={frame} /> : null}
+            </>
+          )}
         </>
       )}
     </Plate>

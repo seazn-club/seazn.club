@@ -15,6 +15,10 @@ export interface Face {
   width(text: string, size: number, letterSpacing: number): number;
   /** The code points of `text` the face has no glyph for (a fallback face would set them, and this reader cannot measure that). */
   missing(text: string): string[];
+  /** The height of a line set at `size` px with `line-height: normal` - the face's own ascent + descent + line gap (`hhea`). */
+  lineHeightNormal(size: number): number;
+  /** The face asks for its typographic (`OS/2` typo) metrics (fsSelection bit 7), so every platform's `normal` is the `hhea` one measured here. */
+  useTypoMetrics: boolean;
 }
 
 export function loadFace(file: string): Face {
@@ -28,6 +32,9 @@ export function loadFace(file: string): Face {
   }
   const upm = dv.getUint16(tables.head!.off + 18);
   const numHMetrics = dv.getUint16(tables.hhea!.off + 34);
+  const hhea = tables.hhea!.off;
+  const lineBox = (dv.getInt16(hhea + 4) - dv.getInt16(hhea + 6) + dv.getInt16(hhea + 8)) / upm;
+  const useTypoMetrics = (dv.getUint16(tables["OS/2"]!.off + 62) & 128) !== 0;
   const advance = (glyph: number): number => dv.getUint16(tables.hmtx!.off + 4 * Math.min(glyph, numHMetrics - 1));
   const cmap = tables.cmap!.off;
   const subtables = dv.getUint16(cmap + 2);
@@ -59,6 +66,8 @@ export function loadFace(file: string): Face {
   return {
     width: (text, size, letterSpacing) => Array.from(text).reduce((w, ch) => w + (advance(glyphOf(ch.codePointAt(0)!)) / upm) * size + letterSpacing, 0),
     missing: (text) => Array.from(text).filter((ch) => glyphOf(ch.codePointAt(0)!) === 0),
+    lineHeightNormal: (size) => lineBox * size,
+    useTypoMetrics,
   };
 }
 

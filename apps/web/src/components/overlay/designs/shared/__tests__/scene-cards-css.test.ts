@@ -47,7 +47,7 @@ describe("scene-cards.css", () => {
     const fitClasses = [...TSX.matchAll(/<Fit className="([^"]+)"/g)].map((m) => m[1]!);
     expect(fitClasses.length, "anti-vacuity").toBeGreaterThanOrEqual(10);
     for (const cls of new Set(fitClasses)) expect(ruleFor(`.${cls}`), cls).toMatch(/font-size:\s*calc\([\d.]+px \* var\(--cx-fit, 1\)\)/);
-    const scaled = rules(CSS).filter((r) => r.body.includes("--cx-fit")).flatMap((r) => r.selector.split(",").map((s) => s.trim().replace(/^\./, "")));
+    const scaled = rules(CSS).filter((r) => r.body.includes("--cx-fit")).flatMap((r) => r.selector.split(",").map((s) => s.trim().split(/\s+/).pop()!.replace(/^\./, "")));
     for (const cls of scaled) expect(new Set(fitClasses).has(cls), `${cls} is scaled by --cx-fit but no <Fit> draws it`).toBe(true);
   });
 

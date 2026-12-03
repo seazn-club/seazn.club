@@ -13,6 +13,7 @@
 //   - names: a person or pair by R22 / R37 (`sideName`), a masked name whole, a team in full — never `OverlaySide.name` raw.
 import type { OverlayLiveData, OverlayScorer } from "@/components/public-site/live-score-data";
 import type { OverlayMsg, OverlaySide } from "@/lib/overlay-model";
+import { forfeitTag, forfeitWords, NO_LEDGER } from "@/lib/forfeit-tag";
 import { GAME_UNIT_SPORTS, periodBreakdown, setBreakdown } from "@/lib/public-site";
 import { scoreLevels } from "@/lib/score/levels";
 import { shootoutTallyOf, periodLabel, shootoutWord } from "../clock-goal/labels";
@@ -100,18 +101,41 @@ export const unitLineKey = (sportKey: string): string => (GAME_UNIT_SPORTS.has(s
 /** A column's head in the set table: "SET 1" / "GAME 1". */
 export const columnHeadKey = (sportKey: string): string => (GAME_UNIT_SPORTS.has(sportKey) ? "overlay.header.game" : "overlay.header.set");
 
-/** The Result sentence's parts for `lines()`. Null when the match has no winner to name (a draw, a credited result, no verdict). */
+/** G6 review I-1 - a result CREDITED after play: a retirement, a withdrawal or a disqualification (a forfeit the engine records with events
+ *  already on the ledger: `scoringStarted`). The credited figure the summary carries (a 3 - 0, a "0 - 2" with the retirer ahead) is no score
+ *  anyone played, so a card beside the played periods, scorers or set table contradicts itself: the card says WHO won and WHY and nothing
+ *  else. A walkover recorded before any play (no events) has nothing played to contradict, and keeps its card; a double walkover names no
+ *  winner and an abandon is read off the ledger (no `NO_LEDGER` tag), so neither is here. `reason` is the forfeit sentence every surface
+ *  uses (`forfeitWords`), naming the side that left in this card's own words (R22 / R37). */
+export interface CreditedAfterPlay {
+  winner: 0 | 1;
+  reason: string;
+}
+export function creditedAfterPlayOf(frame: OverlayFrame): CreditedAfterPlay | null {
+  if (!frame.model.decided || frame.live.scoringStarted !== true) return null;
+  const winner = winnerOf(frame);
+  if (winner === null) return null;
+  const tag = forfeitTag(frame.live.outcome, NO_LEDGER);
+  if (tag === null || tag.kind === "double_walkover") return null;
+  const left = frame.model.sides[winner === 0 ? 1 : 0];
+  return { winner, reason: forfeitWords(tag, (key, vars) => frame.msg(key, vars), () => sideLabel(left)).sentence };
+}
+
+/** The Result sentence's parts for `lines()`. Null when the match has no winner to name (a draw, a credited result, no verdict). A result
+ *  credited after play (I-1) names the winner and NO figure: every locale's template ends in `{score}`, so an empty one leaves the bare
+ *  "{winner} win" (a test pins that premise per locale). */
 export function sentenceParts(frame: OverlayFrame): { sentence: (who: string) => string; winner: string; winnerShort: string; method: string | null } | null {
   const w = winnerOf(frame);
   if (w === null) return null;
   const side = frame.model.sides[w];
-  const score = sentenceScore(frame, w);
+  const credited = creditedAfterPlayOf(frame) !== null;
+  const score = credited ? "" : sentenceScore(frame, w);
   const key = winnerIsSingular(side) ? "overlay.result.wins" : "overlay.result.win";
   return {
-    sentence: (who) => frame.msg(key, { winner: who, score }),
+    sentence: (who) => frame.msg(key, { winner: who, score }).trim(),
     winner: sideLabel(side),
     winnerShort: side.short,
-    method: methodLineOf(frame),
+    method: credited ? null : methodLineOf(frame),
   };
 }
 

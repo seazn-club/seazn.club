@@ -39,6 +39,52 @@
 .gs-card > * + * {
   margin-top: 15px;
 }
+/* A child never gives up height to its neighbours: the plate may CLIP at its region (it never does by construction - `scene-geometry.test.ts`
+   sums every child against the region), but a line is never squashed below its own face (G6 review I-2: a pill 55 -> 23 px). */
+.gs-card > * {
+  flex-shrink: 0;
+}
+/* Starting soon shares the picture with the sponsor carousel: the core narrows its region to `cardRegionBeside` (536 px tall on a set design's
+   canvas, 644 on a clock-and-goal one). The card is laid out to fit THE SMALLEST of those, at its natural size - the countdown's digits at the
+   R23 rung (the FIT floor of their 108 px: 81 px), the rows and tiles one step closer - and `scene-geometry.test.ts` sums the children against
+   each design's own `cardRegionBeside`, so a change that grows the card past the region fails there, not on a stream. */
+.gs-card--upcoming {
+  padding: 15px 60px 18px;
+}
+.gs-card--upcoming > * + * {
+  margin-top: 12px;
+}
+.gs-card--upcoming .gs-pill {
+  padding: 3px 21px;
+}
+.gs-card--upcoming .gs-tile {
+  height: 99px;
+}
+.gs-card--upcoming .gs-tile b {
+  font-size: 90px;
+  line-height: 96px;
+}
+.gs-card--upcoming .gs-vs {
+  line-height: 99px;
+}
+.gs-card--upcoming .gs-row {
+  height: 66px;
+}
+.gs-card--upcoming .gs-row-bar {
+  height: 42px;
+}
+.gs-card--upcoming .gs-row-name {
+  font-size: calc(60px * var(--cx-fit, 1));
+  line-height: 63px;
+}
+.gs-card--upcoming .gs-vsr {
+  height: 33px;
+  line-height: 33px;
+}
+.gs-card--upcoming .cx-reel,
+.gs-card--upcoming .cx-count-colon {
+  font-size: 81px;
+}
 
 /* The stage pill: competition · stage (· RESULT). */
 .gs-pill {
@@ -199,6 +245,16 @@
 }
 .gs-method {
   margin-top: 3px;
+}
+/* A result credited after play: the reason line under the winner (the forfeit sentence naming the side that left). */
+.gs-reason {
+  max-width: 100%;
+  font-size: calc(48px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  color: #fb923c;
 }
 .gs-kicker {
   letter-spacing: 13.5px;
