@@ -3,8 +3,8 @@ import {
   FAST_TRIGGER,
   FIVE_MINUTES,
   JOBS,
+  LEGACY_FAST_EVERY_MIN,
   MINUTE_CRON,
-  STREAM_TICK_CRON,
   TRIGGER_CRON,
   dueJobs,
   firstSlotOfHour,
@@ -143,10 +143,11 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
     }
   });
 
-  it("the fast trigger is one per env: stg keeps the spec's */5, prod's is the minute trigger that REPLACES it (owner ruling 2026-10-20)", () => {
-    expect(STREAM_TICK_CRON).toBe(EVERY_5);
+  it("the fast trigger is one per env, and BOTH are the minute trigger: stg's moved off */5 once its work gate existed (owner decision 2026-12-02)", () => {
     expect(MINUTE_CRON).toBe(EVERY_MINUTE);
-    expect(FAST_TRIGGER).toEqual({ stg: EVERY_5, prod: EVERY_MINUTE });
+    expect(FAST_TRIGGER).toEqual({ stg: EVERY_MINUTE, prod: EVERY_MINUTE });
+    // The cadence a gated row keeps when its gate cannot answer is the one the trigger had BEFORE: stg's was */5, prod's the minute.
+    expect(LEGACY_FAST_EVERY_MIN).toEqual({ stg: 5, prod: 1 });
     expect(Object.keys(FAST_TRIGGER).sort()).toEqual([...ENVS].sort());
     expect(FIVE_MINUTES).toBe(5);
   });
@@ -163,6 +164,7 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
         // The session pass's `failed`, the YouTube end step's `failed` (route answer `data.youtube.failed`) and the Seazn
         // pass's `failed` (Seazn-hosted Task 13, `data.seazn.failed`).
         failureCounts: ["data.failed", "data.youtube.failed", "data.seazn.failed"],
+        gate: "stream-tick", // the key of cron_gate()'s answer is the row's own id; the function is held to it in gate-sql.test.ts
       },
     ]);
   });
@@ -179,6 +181,7 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
         retry: false,
         manual: true,
         failureCounts: ["data.failed", "data.skipped"],
+        gate: "external-play",
       },
     ]);
   });
@@ -196,6 +199,7 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
         retry: false,
         manual: true,
         failureCounts: ["data.failed", "data.skipped"],
+        gate: "external-play-premint",
       },
     ]);
   });
@@ -222,6 +226,7 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
         retry: false,
         manual: true,
         failureCounts: ["data.failed"],
+        gate: "email-outbox",
       },
     ]);
   });
@@ -232,9 +237,11 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
     expect(ids(at("2026-09-28T08:17:00Z"), TRIGGER_CRON)).toEqual([...HOURLY, "news-digest"]);
   });
 
-  it("each env answers only to its OWN fast trigger: prod ignores stg's */5 and stg ignores the minute trigger", () => {
+  it("no env answers to the retired */5: both fast triggers are the minute one now, and each env runs the fast rows on it", () => {
     expect(ids(at("2026-09-28T08:05:00Z"), EVERY_5, "prod")).toEqual([]);
-    expect(ids(at("2026-09-28T08:05:00Z"), EVERY_MINUTE, "stg")).toEqual([]);
+    expect(ids(at("2026-09-28T08:05:00Z"), EVERY_5, "stg")).toEqual([]);
+    expect(ids(at("2026-09-28T08:05:00Z"), EVERY_MINUTE, "stg")).toEqual(FAST_ROWS);
+    expect(ids(at("2026-09-28T08:05:00Z"), EVERY_MINUTE, "prod")).toEqual(FAST_ROWS);
   });
 
   it("on prod's minute trigger the stream tick and the outbox run on EVERY minute and the 5-minute job only on minutes divisible by 5", () => {
@@ -248,7 +255,7 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
   });
 
   // YouTube Connect T15 (spec §6.7; owner Q1 = b, 2026-10-27). The four cadence rulings, each at the instants the owner's words name.
-  describe("T15: the stream tick runs on every fast firing; stg keeps */5", () => {
+  describe("T15: the stream tick runs on every fast firing, on both envs (stg's gate decides whether the app is called)", () => {
     it("stream-tick is due on EVERY fast firing on prod: 10:01, 10:02 and 10:03 each include it (it was due only at 10:00 and 10:05 before)", () => {
       let checked = 0;
       for (const minute of [1, 2, 3, 4, 6, 7, 59]) {
@@ -260,29 +267,31 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
       expect(checked).toBe(7);
     });
 
-    it("stg's fast trigger stays '*/5 * * * *' (owner Q1 = b: a minute trigger would keep stg awake all day); stream-tick is due at every stg firing, 10:05 and 10:10", () => {
-      expect(FAST_TRIGGER.stg).toBe("*/5 * * * *");
+    it("stg's fast trigger is the minute trigger (owner 2026-12-02, replacing Q1 = b's */5); stream-tick is due at every stg firing, and external-play only on its fifth minutes", () => {
+      expect(FAST_TRIGGER.stg).toBe("* * * * *");
       let checked = 0;
       for (const minute of [0, 5, 10, 15, 55]) {
         expect(ids(new Date(Date.UTC(2026, 9, 28, 10, minute)), FAST_TRIGGER.stg, "stg"), `stg 10:${String(minute).padStart(2, "0")}`).toEqual(FAST_ROWS);
         checked++;
       }
-      expect(checked).toBe(5);
-      // The pair: stg's trigger is the only one that fires it there — the minute trigger is unknown to stg.
-      expect(ids(new Date(Date.UTC(2026, 9, 28, 10, 1)), MINUTE_CRON, "stg")).toEqual([]);
+      for (const minute of [1, 2, 3, 4, 6, 59]) {
+        expect(ids(new Date(Date.UTC(2026, 9, 28, 10, minute)), FAST_TRIGGER.stg, "stg"), `stg 10:${String(minute).padStart(2, "0")}`).toEqual(EVERY_FIRING_ROWS);
+        checked++;
+      }
+      expect(checked).toBe(11);
     });
 
-    it("the premint pass is due on EVERY fast firing on prod and stg alike (10:01 and 10:06 on prod, every */5 slot on stg), unlike the 5-minute sweep beside it", () => {
+    it("the premint pass is due on EVERY fast firing on prod and stg alike (10:01 and 10:06 on both), unlike the 5-minute sweep beside it", () => {
       let checked = 0;
       for (const minute of [1, 2, 5, 6, 59]) {
         expect(ids(new Date(Date.UTC(2026, 9, 28, 10, minute)), MINUTE_CRON, "prod"), `prod 10:${String(minute).padStart(2, "0")}`).toContain("external-play-premint");
         checked++;
       }
-      for (const minute of [0, 5, 10, 55]) {
+      for (const minute of [0, 1, 5, 6, 55]) {
         expect(ids(new Date(Date.UTC(2026, 9, 28, 10, minute)), FAST_TRIGGER.stg, "stg"), `stg 10:${String(minute).padStart(2, "0")}`).toContain("external-play-premint");
         checked++;
       }
-      expect(checked).toBe(9);
+      expect(checked).toBe(10);
       expect(JOBS.find((j) => j.id === "external-play-premint")!.due).toEqual({ kind: "every" });
     });
 
@@ -292,7 +301,7 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
       expect(JOBS.find((j) => j.id === "external-play")!.due).toEqual({ kind: "minuteMod", every: 5 });
     });
 
-    it("email-outbox cadence is unchanged: every fast firing in both envs (prod every minute, stg every 5 minutes)", () => {
+    it("email-outbox is due on every fast firing in both envs (every minute on each; stg's gate decides whether the app is called)", () => {
       let prod = 0;
       for (let m = 0; m < 60; m++) {
         expect(ids(new Date(Date.UTC(2026, 9, 28, 10, m)), MINUTE_CRON, "prod"), `prod :${m}`).toContain("email-outbox");
@@ -300,11 +309,11 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
       }
       expect(prod).toBe(60);
       let stg = 0;
-      for (let m = 0; m < 60; m += 5) {
+      for (let m = 0; m < 60; m++) {
         expect(ids(new Date(Date.UTC(2026, 9, 28, 10, m)), FAST_TRIGGER.stg, "stg"), `stg :${m}`).toContain("email-outbox");
         stg++;
       }
-      expect(stg).toBe(12);
+      expect(stg).toBe(60);
       expect(JOBS.find((j) => j.id === "email-outbox")!.due).toEqual({ kind: "every" });
     });
   });
@@ -333,14 +342,16 @@ describe("dueJobs is keyed on the firing trigger (R4)", () => {
     expect(refused).toBe(5);
   });
 
-  it("triggersOf lists each distinct trigger once: stg the hourly and */5, prod the hourly and the minute one (2 per env: 4 of the account's 5)", () => {
-    expect(triggersOf("stg")).toEqual([TRIGGER_CRON, EVERY_5]);
+  it("triggersOf lists each distinct trigger once: the hourly and the minute one on BOTH envs (2 per env: 4 of the account's 5)", () => {
+    expect(triggersOf("stg")).toEqual([TRIGGER_CRON, EVERY_MINUTE]);
     expect(triggersOf("prod")).toEqual([TRIGGER_CRON, EVERY_MINUTE]);
   });
 
-  it("prod's triggers are exactly the hourly and the minute one: the */5 entry is gone, not doubled", () => {
-    expect(triggersOf("prod").sort()).toEqual([TRIGGER_CRON, MINUTE_CRON].sort());
-    expect(triggersOf("prod")).not.toContain(STREAM_TICK_CRON);
+  it("each env's triggers are exactly the hourly and the minute one: the */5 entry is gone from both, not doubled", () => {
+    for (const env of ENVS) {
+      expect(triggersOf(env).sort(), env).toEqual([TRIGGER_CRON, MINUTE_CRON].sort());
+      expect(triggersOf(env), env).not.toContain(EVERY_5);
+    }
   });
 
   it("the trigger count is unchanged: 2 per env", () => {
@@ -362,7 +373,7 @@ describe("triggerFor", () => {
 
   it("a per-env row resolves to its env's trigger", () => {
     for (const id of ["stream-tick", "external-play-premint", "external-play", "email-outbox"]) {
-      expect(triggerFor(row(id), "stg"), `${id} stg`).toBe(EVERY_5);
+      expect(triggerFor(row(id), "stg"), `${id} stg`).toBe(EVERY_MINUTE);
       expect(triggerFor(row(id), "prod"), `${id} prod`).toBe(EVERY_MINUTE);
     }
   });
@@ -438,11 +449,11 @@ describe("a simulated hour: how many times each job actually runs (derived from 
     expect(() => firesAt("*/5 9 * * *", 0)).toThrow(/firesAt/);
   });
 
-  it("prod runs the stream tick, the pre-mint pass and the outbox 60 times and the 5-minute job 12; stg runs all four 12 (stg's trigger fires every 5 minutes)", () => {
+  it("both envs run the stream tick, the pre-mint pass and the outbox 60 times and the 5-minute job 12 (stg's trigger is the minute one too; its gate decides what the app sees)", () => {
     const prod = tally("prod");
     const stg = tally("stg");
     const fiveMin = 60 / FIVE_MINUTES; // 12, from the constant
-    const stgTick = firingsPerHour(STREAM_TICK_CRON); // 12, from the constant
+    const stgTick = firingsPerHour(FAST_TRIGGER.stg); // 60, from the constant
     const minute = firingsPerHour(MINUTE_CRON); // 60, from the constant
     for (const id of FIVE_MINUTE_JOBS) {
       expect(prod[id], `prod ${id}`).toBe(fiveMin);
@@ -529,7 +540,7 @@ describe("JOBS table", () => {
 });
 
 describe("firstSlotOfHour (R2 option S: one Sentry event per job per UTC hour)", () => {
-  it("every trigger either env uses is one it can judge (anti-vacuity: the hourly, */5 and the minute trigger)", () => {
+  it("every trigger either env uses is one it can judge (anti-vacuity: the hourly and the minute trigger)", () => {
     let checked = 0;
     for (const env of ENVS) {
       for (const t of triggersOf(env)) {
@@ -537,7 +548,7 @@ describe("firstSlotOfHour (R2 option S: one Sentry event per job per UTC hour)",
         checked++;
       }
     }
-    expect(new Set(ENVS.flatMap((e) => triggersOf(e))).size, "distinct triggers").toBeGreaterThanOrEqual(3);
+    expect(new Set(ENVS.flatMap((e) => triggersOf(e))).size, "distinct triggers").toBeGreaterThanOrEqual(2);
     expect(checked).toBe(ENVS.length * 2);
   });
 

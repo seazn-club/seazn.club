@@ -14,8 +14,9 @@ import { runOutboxTick, type OutboxTickReport } from "@/server/email-outbox/work
  *  (counts only: never an address, a body or a provider message). The cron Worker counts `failed` as a failure (rows whose
  *  attempt threw in our own code, or a tick that could not run because the database role cannot write the outbox);
  *  `deferred` (rows still due when the batch or the budget ran out) is not one: the next firing reaches them.
- *  Schedule: apps/cron-worker/src/schedule.ts, the env's one fast trigger (every minute on prod, every 5 minutes on stg),
- *  never retried (the next firing is the retry).
+ *  Schedule: apps/cron-worker/src/schedule.ts, the env's one fast trigger (every minute on both envs; stg's work gate, `cron_gate()`,
+ *  holds the call back while the outbox has nothing due and adds a second pass half a minute in, and falls back to every 5th minute
+ *  when it cannot answer), never retried (the next firing is the retry).
  *  Cron-shaped like /api/cron/external-play: 503 when CRON_SECRET is unset BEFORE 401 on a mismatch, so an unset secret can
  *  never read as "no auth required". The tick runs with the production defaults ALONE: no scope, no injected clock. */
 export async function POST() {

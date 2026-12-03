@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { JOBS, MINUTE_CRON, STREAM_TICK_CRON, triggersOf } from "../src/schedule";
+import { JOBS, MINUTE_CRON, triggersOf } from "../src/schedule";
 
 const REPO = join(__dirname, "../../..");
 const WEB_API = join(REPO, "apps/web/src/app/api");
@@ -164,14 +164,26 @@ describe("wrangler.json ↔ schedule drift guard", () => {
     expect([...cfg.env[env].triggers.crons].sort()).toEqual(triggersOf(env).sort());
   });
 
-  // Owner ruling 2026-10-20: prod's fast trigger is the minute one and it REPLACES */5 (2 triggers per env, 4 of the Free
-  // plan's 5); stg keeps */5 and adds nothing. wrangler.json is replaced whole on deploy, so no window fires either twice.
-  it("prod registers the minute trigger and no */5; stg registers */5 and no minute trigger", () => {
-    expect(cfg.env.prod.triggers.crons).toContain(MINUTE_CRON);
-    expect(cfg.env.prod.triggers.crons).not.toContain(STREAM_TICK_CRON);
-    expect(cfg.env.stg.triggers.crons).toContain(STREAM_TICK_CRON);
-    expect(cfg.env.stg.triggers.crons).not.toContain(MINUTE_CRON);
-    for (const env of ["stg", "prod"]) expect(cfg.env[env].triggers.crons.length, `${env} trigger count`).toBe(2);
+  // Owner decision 2026-12-02: BOTH envs' fast trigger is the minute one (2 triggers per env, 4 of the Free plan's 5). stg's
+  // moved off */5 when its work gate (src/gate.ts) made a minute trigger safe for min_machines_running = 0. wrangler.json is
+  // replaced whole on deploy, so no window fires either twice.
+  it("both envs register the minute trigger and no */5", () => {
+    for (const env of ["stg", "prod"]) {
+      expect(cfg.env[env].triggers.crons, `${env} crons`).toContain(MINUTE_CRON);
+      expect(cfg.env[env].triggers.crons, `${env} crons`).not.toContain("*/5 * * * *");
+      expect(cfg.env[env].triggers.crons.length, `${env} trigger count`).toBe(2);
+    }
+  });
+
+  // The work gate (gate.ts): ON for stg, whose Fly machine sleeps; OFF for prod, which is always up, so prod's firings, cadence
+  // and request volume are exactly as before. The Supabase URL and key are SECRETS, set out of band: a var here would be
+  // committed, and none may be declared in this file.
+  it("stg's work gate is on and prod's is off; the Supabase URL and key are never vars in wrangler.json", () => {
+    expect(cfg.env.stg.vars.GATE).toBe("true");
+    expect(cfg.env.prod.vars.GATE).toBe("false");
+    for (const env of ["stg", "prod"]) {
+      for (const secret of ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"]) expect(Object.keys(cfg.env[env].vars), `${env} ${secret}`).not.toContain(secret);
+    }
   });
 
   // Owner 2026-10-01: ACTIVE is "true" by default in both envs, and stays the kill switch ("false" runs no job).

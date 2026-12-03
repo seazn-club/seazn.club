@@ -16,8 +16,10 @@ import type { SweepReport } from "@/server/usecases/external-play/sweep";
  *  pass was still running, T13 M8). The cron Worker counts `failed` and
  *  `skipped` as failures (final review I-1); `deferred` (the pass budget ran
  *  out) is not one. Schedule:
- *  apps/cron-worker/src/schedule.ts, the every-5-minutes trigger, never
- *  retried (the next firing is the retry).
+ *  apps/cron-worker/src/schedule.ts, every fifth minute of the env's fast
+ *  trigger (the trigger itself fires every minute; stg's work gate,
+ *  `cron_gate()`, holds the call back while there is nothing for the sweep),
+ *  never retried (the next firing is the retry).
  *  Cron-shaped like /api/cron/registrations: x-cron-secret header (CRON_SECRET).
  *  Lichess pushes nothing to us (spec §3.5; the old webhook route is deleted):
  *  game state is READ by reconcile, and this is the one trigger for it that
