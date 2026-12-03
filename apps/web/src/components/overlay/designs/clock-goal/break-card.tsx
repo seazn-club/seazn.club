@@ -24,6 +24,21 @@ import { statCellsOf } from "./break-rows";
  *  the 1200 px card at its 60 px title; past it a single line would ellipsis a name the second line can still show. */
 export const TWO_LINE_NAMES_CHARS = 32;
 
+/** A card with more cells than this wraps onto TWO rows (`cellRowsOf`): five is the most a 1200 px card holds at the 30 px label floor and
+ *  the widest label the dictionaries carry (190 px of content per 240 px cell); ice hockey's overtime-to-shoot-out break reaches seven
+ *  (four periods, penalty minutes, shots, attempts). */
+export const MAX_CELLS_PER_ROW = 5;
+
+/** The card's cells split into rows of equal width: one row up to `MAX_CELLS_PER_ROW`, else two rows of `ceil(n / 2)` columns (the
+ *  last row short, its cells in the same columns as the row above). Pure; an empty card has no rows. */
+export function cellRowsOf<T>(cells: readonly T[]): { cols: number; cells: T[] }[] {
+  if (cells.length === 0) return [];
+  const cols = cells.length <= MAX_CELLS_PER_ROW ? cells.length : Math.ceil(cells.length / 2);
+  const rows: { cols: number; cells: T[] }[] = [];
+  for (let i = 0; i < cells.length; i += cols) rows.push({ cols, cells: cells.slice(i, i + cols) });
+  return rows;
+}
+
 export function ClockGoalBreakCard({ frame }: { frame: OverlayFrame }): ReactNode {
   const { onAir, phase, model, msg } = frame;
   if (onAir?.kind !== "break-card") return null;
@@ -86,16 +101,16 @@ export function ClockGoalBreakCard({ frame }: { frame: OverlayFrame }): ReactNod
           </h3>
         )}
       </div>
-      {cells.length > 0 ? (
-        <div className="cg-bc-cells" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
-          {cells.map((c) => (
+      {cellRowsOf(cells).map((row, r) => (
+        <div key={r} data-testid="ovl-break-cell-row" className="cg-bc-cells" style={{ gridTemplateColumns: `repeat(${row.cols}, minmax(0, 1fr))` }}>
+          {row.cells.map((c) => (
             <div key={c.id} data-testid="ovl-break-cell" data-cell={c.id} className="cg-bc-cell">
               <span className="cg-bc-cell-label">{c.label}</span>
               <b className="cg-bc-cell-value">{c.value}</b>
             </div>
           ))}
         </div>
-      ) : null}
+      ))}
     </div>
   );
 }

@@ -64,3 +64,6 @@ export function loadFace(file: string): Face {
 
 /** Barlow Condensed Bold: the weight the clock cell (700) and the slab words (800 -> the heaviest the page loads) are set in. */
 export const barlowBold: Face = loadFace("BarlowCondensed-Bold.ttf");
+
+/** Barlow Condensed SemiBold: the weight the break card's cell labels (600) are set in. */
+export const barlowSemiBold: Face = loadFace("BarlowCondensed-SemiBold.ttf");

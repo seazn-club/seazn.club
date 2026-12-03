@@ -448,7 +448,7 @@
 }
 .cg-bc-cell {
   min-width: 0;
-  padding: 12px 24px 15px;
+  padding: 12px 18px 15px;
   border-left: 1.5px solid #3a2a6e;
 }
 .cg-bc-cell:first-child {
@@ -456,6 +456,7 @@
   padding-left: 42px;
 }
 .cg-bc-cell-label {
+  text-rendering: geometricPrecision;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -468,6 +469,7 @@
   text-transform: uppercase;
 }
 .cg-bc-cell-value {
+  text-rendering: geometricPrecision;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -475,6 +477,9 @@
   font-size: 54px;
   line-height: 60px;
   font-weight: 700;
+}
+.cg-bc-cell[data-cell="attempts"] .cg-bc-cell-value {
+  font-size: 42px;
 }
 .cg-bc--in {
   animation: cg-bc-in var(--ovl-slab-fold, 250ms) ease-out both;

@@ -1011,7 +1011,7 @@
   "overlay.stat.kicks": "KICKS",
   "overlay.stat.attempts": "ATTEMPTS",
   "overlay.stat.each": "{n} EACH",
-  "overlay.stat.penaltyMinutes": "PENALTY MINUTES",
+  "overlay.stat.penaltyMinutes": "PEN. MIN.",
   "overlay.shootout.title.football": "PENALTY SHOOTOUT · {n} KICKS EACH, THEN SUDDEN DEATH",
   "overlay.shootout.title.hockey": "SHOOT-OUT · {n} ATTEMPTS EACH",
   "overlay.shootout.title.icehockey": "GAME-WINNING SHOTS · {n} EACH, THEN IN PAIRS",
