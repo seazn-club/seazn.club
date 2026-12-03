@@ -4651,6 +4651,14 @@ Recon for the W7 design. Verdicts are by read unless named; the full table is de
    FX-G12, ST-G19, ST-G30, the broken `americano-night` template, the missing server refusal for the 10 C9 cells,
    and the blog tripwire (`blog-held-posts.test.ts:47, 61, 69`).
 
+### False premises found (W7)
+
+W7a app PR A truth run, 2026-12-03 (Task 1, driven on a prod server at HEAD 4da7d023ab; full record in `.superpowers/sdd/2026-12-03-w7a-americano-mexicano-app-a/task-1-report.md`).
+
+- **Reproduced (the task runs as written):** D2 (a mexicano of 8 with round 1 decided offers only "Complete stage"; a second Generate over the usecase draws round 2), FX-G11 (a forfeited court 1 holds the next Generate at 0), the table/draw mismatch, C9 (football americano via `createStages` and a template, 6 fixtures), template chess refused only at Generate (`CHESS_INDIVIDUAL_ONLY`), denied org 402 `formats.advanced` first, trap 2 (`INVALID_EVENT` "win_loss mode requires winnerId or isDraw"), the round cap (third Generate 0), Add match 422 with no code, a plain abandon holding Complete (`STAGE_NOT_READY`), auto-progress completing a mexicano after round 1, and D1 for non-generic sports (a decided row scores 0 points on the leaderboard).
+- **Differs from the plan:** E1: Generate with 0 or 1 players answers `STAGE_NOT_READY "need at least 2 active entrants to generate"` (2-3 players: "americano needs at least 4 individual players"), never `created: 0`. A `finalized` fixture also holds the mexicano draw (`generators.ts:144` waits on `status !== "decided"`) and the leaderboard counts it while the draw's input does not. A `noResult:true` abandon is already settled (open 0, Complete succeeds); only a PLAIN abandon that decided nobody holds the stage. Generic has no `bestOf` stage rule (`UNKNOWN_RULE_KEY`); carrom, badminton, tabletennis and tennis accept `bestOf:1` and decide the row, but the leaderboard shows 0 points.
+- **Brief false premises:** `pnpm matrix:l3 -- --only americano` is refused (`UnknownFilter`; a cell is `row|sport`); boardgame is not planned (chess refusal). Matrix before: americano works on 10 sports; mexicano LIFECYCLE and R4 work, M1 (`stalled_rounds`) and F1 (everyone-drawn) are red on 10.
+
 ## Findings routed (W1b)
 
 Every live ❌ and every confirmed hypothesis from W1b, with its case or leg,
