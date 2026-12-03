@@ -3,10 +3,12 @@
 // `overlay-readability-css.test.ts` reads only `.ovl-` selectors of `globals.css`, and the design's `.cg-` sheet is a separate file
 // (`core/design-sheets.ts`), so before this the D9 30 px text floor (`overlay-gallery.spec.ts` TEXT_FLOOR_PX, check 2) had no teeth
 // here. Every declaration is READ from the sheet; every box it must agree with is the design's own export.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { declaredValue } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 import { BUG_BODY_H, BUG_RULE_H, BUG_TOP, LOCKUP_BOX, LOCKUP_H, clockGoalDesign } from "../clock-goal-design";
 import { BREAK_CARD_BOX, SLOT_LEFT, SLOT_TOP, SPONSOR_SLOTS, TITLE_BANNER_MAX_W } from "../sponsor-slots";
+import { designSheetPaths } from "../../__tests__/_design-sheets";
 import { CLOCK_GOAL_RULES, pxOf, valueOf } from "./_clock-goal-css";
 
 const TEXT_FLOOR_PX = 30; // spec 2026-10-15 §4.5 (D9): no overlay text below 30 px at 1920x1080 (overlay-gallery.spec.ts:69)
@@ -22,7 +24,8 @@ describe("the 30 px text floor (D9) over the design's own sheet", () => {
       const size = declaredValue(rule, "font-size");
       if (size === undefined) continue;
       checked++;
-      const px = /^(\d+(?:\.\d+)?)px$/.exec(size);
+      // A FIT text (R23): `calc(Npx * var(--cx-fit, 1))` - the UNSHRUNK size is N, the floor the rule reads (the gallery's probe holds `--cx-fit` at 1).
+      const px = /^(\d+(?:\.\d+)?)px$/.exec(size) ?? /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
       if (!px) {
         unparsed.push(`${rule.selector} { font-size: ${size} } - unparsed font-size form`);
         continue;
@@ -133,5 +136,37 @@ describe("the sheet agrees with the design's own boxes (m9)", () => {
     expect(height, "inside the bug's body").toBeLessThanOrEqual(BUG_BODY_H);
     expect(pxOf(".cg-clock b", "line-height") + pxOf(".cg-clock", "gap") + pxOf(".cg-clock small", "line-height"), "the reading over the period").toBeLessThanOrEqual(height);
     expect(pxOf(".cg-clock--word b", "line-height"), "the interval word").toBeLessThanOrEqual(height);
+  });
+});
+
+// G4b review I-G (R23): the three texts that FIT (grow, then 75 %, then ellipsis) scale through cricket's one mechanism.
+describe("the FIT texts (R23): cricket's own mechanism, scaled through --cx-fit", () => {
+  /** [the selector whose size is the FIT form, the selector that declares the one-line ellipsis box]. */
+  const FITTED: readonly (readonly [string, string])[] = [
+    [".cg-bc-name", ".cg-bc-name"],
+    [".cg-bc-teams--two .cg-bc-name", ".cg-bc-name"],
+    [".cg-tb-name", ".cg-tb-name"],
+    [".cg-mt-text", ".cg-mt-text"],
+  ];
+
+  it("each fitted selector declares its size as calc(N px * var(--cx-fit, 1)), N at or above the 30 px floor; the box is one line with an ellipsis", () => {
+    let checked = 0;
+    for (const [selector, box] of FITTED) {
+      const size = valueOf(selector, "font-size");
+      const m = size === undefined ? null : /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(size);
+      expect(m, `${selector}: font-size is the FIT form (got ${String(size)})`).not.toBeNull();
+      expect(Number(m![1]), `${selector}: the unshrunk size`).toBeGreaterThanOrEqual(TEXT_FLOOR_PX);
+      expect(valueOf(box, "white-space"), `${selector}: one line`).toBe("nowrap");
+      expect(valueOf(box, "text-overflow"), `${selector}: the ellipsis past 75 %`).toBe("ellipsis");
+      expect(valueOf(box, "overflow"), `${selector}: clips its own box`).toBe("hidden");
+      checked++;
+    }
+    expect(checked).toBe(FITTED.length);
+  });
+
+  it("the page loads the sheet that defines the fit box and variable (`.cx-fit`, cricket.css) with this one", () => {
+    const sheets = designSheetPaths().map((p) => p.replace(/^.*\/designs\//, ""));
+    expect(sheets).toEqual(expect.arrayContaining(["cricket/cricket.css", "clock-goal/clock-goal.css"]));
+    expect(readFileSync(designSheetPaths().find((p) => p.endsWith("cricket.css"))!, "utf8")).toMatch(/\.cx-fit \{[^}]*text-overflow: ellipsis/);
   });
 });

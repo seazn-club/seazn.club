@@ -27,6 +27,11 @@
   transition: none !important;
 }
 
+/* FIT (R23, G4b review I-G): a long name or tag grows its box, then its text shrinks to 75 %, then an ellipsis cuts. The mechanism is
+   cricket's - `cricket/fit.tsx` (`Fit`) writes `--cx-fit` on the element, `.cx-fit` in `cricket.css` is the one-line ellipsis box (both
+   sheets ride the same page, `core/design-sheets.ts`) - and this sheet scales the three fitted texts through that variable: the break
+   card's two names, the title banner's name and the match tag. `clock-goal-css.test.ts` reads each. */
+
 /* ---- the bug: flush left, top 36, 6 px lime rule + 90 body ---------------------------------------------------------- */
 /* The top row (G4b): the bug and, beside it, the match tag - in flow, so the tag starts where the bug's own width ends. */
 .cg-top {
@@ -360,6 +365,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: calc(33px * var(--cx-fit, 1));
 }
 
 /* ---- the break card (G4b; mock `.bcard.A`): left 48 / top 198 / 1200 wide, a lime top rule ---------------------------------- */
@@ -420,6 +426,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: calc(60px * var(--cx-fit, 1));
+}
+.cg-bc-teams--two .cg-bc-name {
+  font-size: calc(54px * var(--cx-fit, 1));
 }
 /* A long pair of names: one side per line, its score at the line's end (mock `.bcard.lx h3.two`). */
 .cg-bc-teams--two {
@@ -726,7 +736,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 96px;
+  font-size: calc(96px * var(--cx-fit, 1));
   line-height: 102px;
   font-weight: 700;
   letter-spacing: 6px;

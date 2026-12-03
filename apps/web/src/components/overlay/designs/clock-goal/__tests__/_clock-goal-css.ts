@@ -18,10 +18,12 @@ export function valueOf(selector: string, prop: string): string | undefined {
   return found;
 }
 
-/** `valueOf` read as px (`48px` -> 48); a missing or non-px value is a thrown, named premise, never a silent 0. */
+/** `valueOf` read as px (`48px` -> 48); a missing or non-px value is a thrown, named premise, never a silent 0. A FIT size
+ *  (`calc(96px * var(--cx-fit, 1))`, R23) reads as its UNSHRUNK size, 96: the floor and the boxes are laid out against it, and the
+ *  75 % shrink is the rule's own (`fit.test.tsx`). */
 export function pxOf(selector: string, prop: string): number {
   const v = valueOf(selector, prop);
-  const m = v === undefined ? null : /^(-?\d+(?:\.\d+)?)px$/.exec(v);
+  const m = v === undefined ? null : /^(-?\d+(?:\.\d+)?)px$/.exec(v) ?? /^calc\((\d+(?:\.\d+)?)px \* var\(--cx-fit, 1\)\)$/.exec(v);
   if (m === null) throw new Error(`premise: ${selector} { ${prop} } is a px value in clock-goal.css (got ${String(v)})`);
   return Number(m[1]);
 }

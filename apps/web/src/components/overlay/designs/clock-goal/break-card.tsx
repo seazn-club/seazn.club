@@ -11,9 +11,12 @@
 // falls back. A card whose phases the wire did not carry draws the producer's headline word instead. The sides' names and the score are
 // the model's (row fields); the cells are `break-rows.ts`'s.
 //
-// Hookless: the phase arrives as `frame.phase`, reduced motion as the design root's one class.
+// Hookless: the phase arrives as `frame.phase`, reduced motion as the design root's one class. The one stateful piece is the names' FIT
+// (R23: the box grows, then the text shrinks to 75 %, then an ellipsis cuts): cricket's own `Fit` (`../cricket/fit.tsx`), a child the hookless
+// card renders, never a copy of it.
 import type { CSSProperties, ReactNode } from "react";
 import { OVERLAY_MOMENT_FOLD_MS } from "../../moment-timing";
+import { Fit } from "../cricket/fit";
 import { sideName } from "../shared/names";
 import type { OverlayFrame } from "../types";
 import { breakTitleOf } from "./break-title";
@@ -80,24 +83,24 @@ export function ClockGoalBreakCard({ frame }: { frame: OverlayFrame }): ReactNod
           <h3 data-testid="ovl-break-teams" data-lines="2" className="cg-bc-teams cg-bc-teams--two">
             {([0, 1] as const).map((i) => (
               <span key={i} className="cg-bc-row">
-                <span data-testid={`ovl-break-side-${i}`} className="cg-bc-name">
+                <Fit className="cg-bc-name" testId={`ovl-break-side-${i}`}>
                   {names[i]}
-                </span>
+                </Fit>
                 <b data-testid={`ovl-break-score-${i}`}>{model.sides[i].big}</b>
               </span>
             ))}
           </h3>
         ) : (
           <h3 data-testid="ovl-break-teams" data-lines="1" className="cg-bc-teams">
-            <span data-testid="ovl-break-side-0" className="cg-bc-name">
+            <Fit className="cg-bc-name" testId="ovl-break-side-0">
               {names[0]}
-            </span>
+            </Fit>
             <b data-testid="ovl-break-score-0">{home.big}</b>
             <i aria-hidden="true">–</i>
             <b data-testid="ovl-break-score-1">{away.big}</b>
-            <span data-testid="ovl-break-side-1" className="cg-bc-name cg-bc-name--away">
+            <Fit className="cg-bc-name cg-bc-name--away" testId="ovl-break-side-1">
               {names[1]}
-            </span>
+            </Fit>
           </h3>
         )}
       </div>

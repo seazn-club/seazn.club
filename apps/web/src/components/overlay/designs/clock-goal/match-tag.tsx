@@ -4,6 +4,7 @@
 // surname), so the design composes the line from the model's own slate label and `sideName`, in the core's order: the stage's
 // label, else the competition's, upper-cased, then the two sides. Only the VISIBILITY is the frame's; the words are read here.
 import type { ReactNode } from "react";
+import { Fit } from "../cricket/fit";
 import { sideName } from "../shared/names";
 import type { OverlayFrame } from "../types";
 
@@ -19,9 +20,9 @@ export function ClockGoalMatchTag({ frame }: { frame: OverlayFrame }): ReactNode
   if (!frame.matchTag.visible) return null;
   return (
     <div data-testid="ovl-match-tag" className="cg-mt">
-      <span data-testid="ovl-match-tag-text" className="cg-mt-text">
+      <Fit className="cg-mt-text" testId="ovl-match-tag-text">
         {matchTagLineOf(frame)}
-      </span>
+      </Fit>
     </div>
   );
 }

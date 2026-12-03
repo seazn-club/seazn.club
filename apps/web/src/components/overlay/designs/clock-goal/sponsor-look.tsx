@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 import { breakKindOfMomentId } from "@/lib/sponsor-moment-id";
 import { SponsorCardView } from "../../sponsor-card";
+import { Fit } from "../cricket/fit";
 import { sponsorSlotVars } from "../../sponsor-slot-vars";
 import type { OverlayFrame } from "../types";
 import { CLOCK_GOAL_BREAK_CARDS } from "./break-cards";
@@ -70,9 +71,9 @@ export function ClockGoalSponsor({ frame }: { frame: OverlayFrame }): ReactNode 
             <small data-testid="ovl-sponsor-caption" className="cg-tb-caption">
               {caption}
             </small>
-            <b data-testid="ovl-sponsor-name" className="cg-tb-name">
+            <Fit className="cg-tb-name" testId="ovl-sponsor-name">
               {card.name}
-            </b>
+            </Fit>
             {link !== null ? (
               <span data-testid="ovl-sponsor-link" className="cg-tb-link">
                 {link}
