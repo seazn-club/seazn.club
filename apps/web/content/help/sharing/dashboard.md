@@ -11,7 +11,7 @@ The public dashboard is your competition's home for everyone who is not running 
 
 ## What is on it
 
-- **The competition page.** The competition name and dates, **WhatsApp** and **Copy link**, your sponsors, and tabs such as **Overview**, **Matches**, **Table**, **Teams** and **Info**.
+- **The competition page.** The competition name and dates, **WhatsApp** and **Copy link**, your sponsors, and tabs such as **Overview**, **Matches**, **Table**, **Teams** and **Info**. Once a division has a title, the **Overview** shows a **Champions** panel, with one row for each division that has a title: the winner's name and, for a knockout, who they beat in the final. A division with joint winners reads **Joint winners**, and a division shows **Title vacant** when both finalists withdrew. **All brackets** opens the **Knockout** tab, when the competition has one. The panel is not there until a division has a title.
 - **Division pages.** The schedule, the standings and the entrants, as tabs, and a bracket for a knockout. **Add to calendar** gives a calendar feed that you subscribe to once.
 - **Match pages.** The score and its detail, with the sponsors block.
 - **Share and Present.** **Share on WhatsApp** sits under the title on a division page, with **Present ▸**. See [presentation mode](/help/sharing/presentation-mode).
