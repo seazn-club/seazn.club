@@ -30,8 +30,8 @@
     "variantCasesScorable": 948,
     "variantCasesUnscorable": 0,
     "denied": 7,
-    "regressions": 9,
-    "value": 14388
+    "regressions": 10,
+    "value": 14389
   },
   "drops": {
     "total": 5936,

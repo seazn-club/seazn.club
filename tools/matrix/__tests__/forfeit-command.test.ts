@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { ROW_KEYS, stagesForRow, type RowKey } from "../lib/catalogue.ts";
 import { RefusedCall } from "../lib/driver/types.ts";
 import { COMMAND_KINDS, MAX_ENTRANTS, MODEL_ENTRANTS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, checkStep, commandOf, modelCommands, newModelState, undeclaredDivergences, type ModelState } from "../lib/model/commands.ts";
-import { declaredDivergences } from "../lib/model/double-elim.ts";
+import { DOUBLE_ELIM_BIAS, declaredDivergences } from "../lib/model/double-elim.ts";
 import { biasFor } from "../lib/model/run-cell.ts";
 import { DW_ADVANCES_NOBODY_CHECK, FORFEIT_ONE_RESULT_CHECK, FORFEIT_REFUSAL_CHECK, FORFEIT_TABLE_CHECK, NEXT_MATCH_LOCK, lastRoundReadDiverges, modelRowRefusal } from "../lib/model/state.ts";
 import { BRACKET_OF } from "../lib/scenarios/terminal-finals.ts";
@@ -106,8 +106,11 @@ describe("Forfeit in the model — opt-in (D10)", () => {
   it("replay: every committed regression draws the same command path it drew before W2b (run-cell's own arbitrary construction), and the default, swiss and settle sets draw the same sequences", () => {
     let checked = 0;
     for (const r of loadRegressions()) {
-      const bias = biasFor(r.cell.split("|")[0] as RowKey);
-      const arbs = modelCommands({ fences: replayFences(r), ...(bias === undefined ? {} : { bias }) });
+      // A case found under the double-elimination flag (MB-011, W6 follow-up 2: `doubleElim: true`) replays under its flag and its weights - run-cell's own construction
+      // (doubleElimFor): its path indexes THOSE arbitraries. Every case before it carries no flag and draws as it always did.
+      const de = r.doubleElim === true;
+      const bias = de ? DOUBLE_ELIM_BIAS : biasFor(r.cell.split("|")[0] as RowKey);
+      const arbs = modelCommands({ fences: replayFences(r), ...(de ? { doubleElim: true } : {}), ...(bias === undefined ? {} : { bias }) });
       let first: string[] | null = null;
       fc.check(fc.property(fc.commands(arbs as never, { maxCommands: r.maxCommands, size: "max", ...(r.replayPath === null ? {} : { replayPath: r.replayPath }) }), (cmds) => {
         first ??= [...cmds].map(String);

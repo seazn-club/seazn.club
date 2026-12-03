@@ -549,10 +549,11 @@ describe("regression cases (R29)", () => {
   /** Cases a product fix closed: still committed (their evidence still holds the failure), status `fixed` — and only
    *  these. W4 app-A Task 8 (FX-G2): a knockout's Generate after a roster change reconciles (MB-004, MB-005). W5 app PR A
    *  Task 2 (X-CU-6): a league's or group's does too, by (pair, leg) (MB-001, #879). W6 app PR A Task 12: a double elimination's does,
-   *  by lane role (MB-007, MB-010). */
+   *  by lane role (MB-007, MB-010). W6 follow-up 2 (owner ruling 2026-12-02, Option B): MB-011 is closed by a MODEL fix, no product change - a completed bracket whose
+   *  deciding result is taken back stays complete with its old ranks standing (the signed mid-correction design), and the sequence model now reads that state. */
   const FIXED_CASES: ReadonlyMap<string, string> = new Map([
     ["MB-001", "W5 app-A T2"], ["MB-004", "W4 app-A T8"], ["MB-005", "W4 app-A T8"],
-    ["MB-007", "W6 app-A T12"], ["MB-010", "W6 app-A T12"],
+    ["MB-007", "W6 app-A T12"], ["MB-010", "W6 app-A T12"], ["MB-011", "W6 follow-up 2 (model reads the mid-correction design)"],
   ]);
   /** Cases closed WITHOUT a fix: the finding was driven again and did not reproduce, and no code was changed for it (W6 app-A T12, Task 12b M1:
    *  MB-009, the double-elimination withdraw on a TBD - W4's withdrawal rework had already closed it). Status `not_reproduced`, never `fixed`. */
@@ -649,11 +650,15 @@ describe("regression cases (R29)", () => {
     expect(checked, "no replay read across the committed reports").toBeGreaterThan(0);
     console.info(`replay rule: ${checked} replays across ${reps.length} committed --regressions reports`);
   });
-  it("…and some committed --regressions report replays EVERY committed case as known: a case added to regressions.json owes a live replay (T15-R5, Task 16)", () => {
+  it("…and every committed case was replayed as KNOWN by some committed --regressions report: a case added to regressions.json owes a live replay (T15-R5, Task 16)", () => {
+    // W6 follow-up 2: this asked for ONE report in which every case reads known-failure. That held while every case was open at once (the report of the day), and cannot
+    // hold again: a case closed by a PRODUCT fix replays quiet now, and one committed already closed by a MODEL fix (MB-011: found with the old model, closed with the new)
+    // fails only under the old model - no tree is the old product and the old model at once. What the rule is FOR is that every case was seen failing live under its own
+    // name, so each case now owes its own committed --regressions replay that read known-failure, whichever report holds it.
     type Rep = { runId: string; settings: { regressions: boolean }; cells: { replayOf: string | null; verdict: string }[] };
     const ids = loadRegressions().map((r) => r.id).sort();
     expect(ids.length, "no committed case — the check would be vacuous").toBeGreaterThan(0);
-    const full: string[] = [];
+    const knownIn = new Map<string, string[]>(ids.map((id) => [id, []]));
     let reports = 0;
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -662,15 +667,15 @@ describe("regression cases (R29)", () => {
           const rep = JSON.parse(readFileSync(join(dir, e.name), "utf8")) as Rep;
           if (!rep.settings.regressions) continue;
           reports++;
-          const known = rep.cells.filter((c) => c.replayOf !== null && c.verdict === "known-failure").map((c) => c.replayOf!).sort();
-          if (JSON.stringify(known) === JSON.stringify(ids)) full.push(rep.runId);
+          for (const c of rep.cells) if (c.replayOf !== null && c.verdict === "known-failure") knownIn.get(c.replayOf)?.push(rep.runId);
         }
       }
     };
     walk(resolve(REPO, "docs/superpowers/specs/2026-09-27-format-matrix-prompts/truth-runs"));
     expect(reports, "no committed --regressions report").toBeGreaterThan(0);
-    expect(full, `no committed --regressions report replays all ${ids.length} committed cases known (${ids.join(", ")}) across ${reports} report(s)`).not.toEqual([]);
-    console.info(`full replay: ${full.join(", ")} replay(s) all ${ids.length} committed cases known, of ${reports} --regressions report(s)`);
+    const unreplayed = ids.filter((id) => knownIn.get(id)!.length === 0);
+    expect(unreplayed, `no committed --regressions report replays these known (${reports} report(s) read): a case owes one live replay that read known-failure`).toEqual([]);
+    console.info(`full replay: ${ids.length} committed cases, each known in at least one of ${reports} --regressions report(s): ${ids.map((id) => `${id} x${knownIn.get(id)!.length}`).join(", ")}`);
   });
   it("a stray key or another schema version is refused (the file is reviewed, so drift is loud)", () => {
     expect(() => parseRegressions(file({ ...base, extra: 1 }))).toThrow();

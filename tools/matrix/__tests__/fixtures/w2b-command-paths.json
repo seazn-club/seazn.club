@@ -44,6 +44,16 @@
       "Start(0,0)",
       "Withdraw(45,0)",
       "Generate(0,0)"
+    ],
+    "MB-011": [
+      "Start(0,0)",
+      "Score(0,0)",
+      "Score(0,0)",
+      "Score(3,0)",
+      "Withdraw(14,0)",
+      "Score(0,0)",
+      "Complete(0,0)",
+      "Void(2,0)"
     ]
   },
   "draws": {

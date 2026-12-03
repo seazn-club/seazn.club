@@ -167,6 +167,26 @@
       "status": "fixed",
       "found": "2026-10-01",
       "runId": "w1drv-t16fr1-model-de"
+    },
+    {
+      "id": "MB-011",
+      "title": "double elim: Complete, then a take-back of GF1 - the model read the signed mid-correction state (the stage stays complete, its old ranks stand) as a stale complete",
+      "issue": null,
+      "cell": "double_elim|boardgame",
+      "variant": "blitz",
+      "check": "model-de-seats-agree-with-ranks",
+      "seed": -213809260,
+      "path": "19:8:20:17:17:18:19:22:17:19:19:19:19",
+      "replayPath": "ADABCBCABAA/g:qqB",
+      "maxCommands": 30,
+      "fencesOn": true,
+      "fence": null,
+      "doubleElim": true,
+      "match": null,
+      "wave": "W6",
+      "status": "fixed",
+      "found": "2026-12-02",
+      "runId": "w6-followup2-boardgame-red"
     }
   ]
 }
