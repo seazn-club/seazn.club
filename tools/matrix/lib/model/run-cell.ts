@@ -154,12 +154,16 @@ export interface DoubleElimReach {
   states: Record<Gf1State, number>;
   /** Stages a joint ruling completed, how many had places the product served (judged against the reference), and how many served none. */
   rulingCompletions: number; rulingJudged: number; rulingUnserved: number;
+  /** W6 follow-up 2 (the signed mid-correction design): runs that reached a complete stage with a line back in play after it was decided (`midCorrection`), the steps
+   *  spent there, how many of them compared the ranks the door serves against the ranks the stage was decided with (`midJudged`), those with no ranks in hand to
+   *  compare (`midUnread`), and the runs (`redecided`) and times (`redecidedSteps`) a corrected bracket was decided AGAIN and its refreshed ranks judged. */
+  midCorrection: number; midSteps: number; midJudged: number; midUnread: number; redecided: number; redecidedSteps: number; redecidedUnserved: number;
 }
 /** The share of a cell's judged steps the shape check may stand aside for before the cell is vacuous: the roster grows after the draw on a handful of
  *  sequences only (AddEntrant, then Start or Generate), so an abstaining majority means the shape was not judged. */
 export const ABSTAIN_BOUND = 0.5;
 const zeroStates = (): Record<Gf1State, number> => Object.fromEntries(GF1_STATES.map((g) => [g, 0])) as Record<Gf1State, number>;
-const zeroReach = (): DoubleElimReach => ({ runs: 0, gf1: 0, owedReset: 0, completed: 0, joint: 0, resetOff: 0, abstained: 0, steps: 0, datedRowSteps: 0, datedRuns: 0, states: zeroStates(), rulingCompletions: 0, rulingJudged: 0, rulingUnserved: 0 });
+const zeroReach = (): DoubleElimReach => ({ runs: 0, gf1: 0, owedReset: 0, completed: 0, joint: 0, resetOff: 0, abstained: 0, steps: 0, datedRowSteps: 0, datedRuns: 0, states: zeroStates(), rulingCompletions: 0, rulingJudged: 0, rulingUnserved: 0, midCorrection: 0, midSteps: 0, midJudged: 0, midUnread: 0, redecided: 0, redecidedSteps: 0, redecidedUnserved: 0 });
 
 /** A failure's identity (T15 fix round 2): its check, and the open case that
  *  names it — null when none does (NEW). */
@@ -297,6 +301,10 @@ export function vacuityOf(v: VacuityInput): string[] {
     if (r.datedRowSteps === 0) out.push(r.datedRuns === 0 ? "no line was ever dated: the driver has no putScheduleSettings door, so the dead-line check had no slot to find on a dead line" : `no step saw a dated line though ${r.datedRuns} run(s) set the division to date its lines at Start: the dead-line check could not fail`);
     // A stage a joint ruling completed is judged only where the product serves its places; none served over a whole cell is a gap, said so.
     if (r.rulingCompletions > 0 && r.rulingJudged === 0) out.push(`${r.rulingCompletions} stage(s) were completed by a joint ruling and none had places the product served to judge (${r.rulingUnserved} unserved)`);
+    // A stage taken back after it was decided (W6 follow-up 2, the signed mid-correction design) is a RARE state - the generator meets it in about one run in twenty at the
+    // CLI's defaults, and raising its weights would move every committed replay path - so a cell is not owed it (the reach line prints it, model-double-elim-mid-correction.test.ts
+    // owes it over fixed seeds). A cell that DID reach it is owed its judgment: the ranks the door serves compared with the ranks the stage was decided with.
+    if (r.midCorrection > 0 && r.midJudged === 0) out.push(`${r.midCorrection} run(s) reached a completed stage with a line back in play and none compared the ranks the door serves with the ranks it was decided with (${r.midUnread} step(s) had none in hand)`);
   }
   return out;
 }
@@ -351,6 +359,13 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
         reach.rulingCompletions += de.ruling.completions;
         reach.rulingJudged += de.ruling.judged;
         reach.rulingUnserved += de.ruling.unserved;
+        reach.midCorrection += de.reached.midCorrection ? 1 : 0;
+        reach.midSteps += de.mid.steps;
+        reach.midJudged += de.mid.judged;
+        reach.midUnread += de.mid.unread;
+        reach.redecided += de.reached.redecided ? 1 : 0;
+        reach.redecidedSteps += de.mid.redecided;
+        reach.redecidedUnserved += de.mid.redecidedUnserved;
       }
     }
     for (const [id, c] of m.stepChecks) stepChecks[id] = (stepChecks[id] ?? 0) + c;

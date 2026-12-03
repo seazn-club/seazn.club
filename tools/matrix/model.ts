@@ -280,7 +280,7 @@ const redactAll = <T>(v: T): T => mapStrings(v, redact);
  *  shape check stood aside for, and the stages a joint ruling completed (judged where the product served places). */
 export function doubleElimReachLine(r: NonNullable<CellReport["doubleElim"]>): string {
   const states = Object.entries(r.states).map(([g, n]) => `${g} ${n}`).join(", ");
-  return `double elimination over ${r.runs} runs: GF1 ${r.gf1}, owed reset ${r.owedReset}, completed ${r.completed}, joint ${r.joint}, reset off ${r.resetOff}; GF1 states [${states}]; dated line-steps ${r.datedRowSteps} (${r.datedRuns} runs asked the product to date its lines); shape abstained ${r.abstained}/${r.steps} steps; ruling completions ${r.rulingCompletions} (${r.rulingJudged} judged, ${r.rulingUnserved} unserved)`;
+  return `double elimination over ${r.runs} runs: GF1 ${r.gf1}, owed reset ${r.owedReset}, completed ${r.completed}, joint ${r.joint}, reset off ${r.resetOff}; GF1 states [${states}]; dated line-steps ${r.datedRowSteps} (${r.datedRuns} runs asked the product to date its lines); shape abstained ${r.abstained}/${r.steps} steps; ruling completions ${r.rulingCompletions} (${r.rulingJudged} judged, ${r.rulingUnserved} unserved); mid-correction (a completed stage with a line back in play) ${r.midCorrection} runs, ${r.midSteps} steps (${r.midJudged} compared the served ranks with the ranks it was decided with, ${r.midUnread} had none in hand); decided again ${r.redecided} runs, ${r.redecidedSteps} times (${r.redecidedUnserved} unserved)`;
 }
 
 function printCell(c: ModelCell): void {

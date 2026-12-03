@@ -890,7 +890,11 @@ describe("fix round 1 / I-2 - the owed direction of the reset invariant fails, b
     expect(v.evidence.join(" ")).toMatch(/lb_won/);
     expect(v.evidence.join(" ")).toMatch(/is owed and its form must be owed or played/);
     expect(v.evidence.join(" ")).toMatch(/is not_owed/);
-    expect((await foundBy({ owedResetLeft: "void" })).failure?.check, "and the generator finds it by itself").toBe(DE_RESET_FORM_CHECK);
+    // W6 follow-up 2: a completed stage now STAYS complete through a Correct of GF1 (the signed mid-correction design), so the generator's first sequence to leave the
+    // owed reset void is Complete -> Correct GF1 to the LB champion, where the bracket is decided again and its refreshed ranks are read: the places check, which orders
+    // before the reset's form, reads the same owed reset and fails first. Either is the owed reset caught; the exact id for the sequence is pinned in
+    // model-double-elim-mid-correction.test.ts, and the hand-driven pair above still names the reset's form.
+    expect([DE_RESET_FORM_CHECK, DE_SEATS_RANKS_CHECK], "and the generator finds it by itself").toContain((await foundBy({ owedResetLeft: "void" })).failure?.check);
   }, 120_000);
 
   it("an owed reset left unseated (still the not-yet-owed `if_needed` row) is caught", async () => {

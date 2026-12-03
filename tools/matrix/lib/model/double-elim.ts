@@ -251,6 +251,12 @@ export interface DeView {
   completion: DeCompletion | null;
   /** The roster grew since the lines were drawn (a stale pre-Start draw): the stored bracket is not expected to be the reference's yet. */
   stale: boolean;
+  /** W6 follow-up 2 (the signed mid-correction design). The model SAW this completion decided (every line settled and a title) at an earlier or this step: only
+   *  then is a complete stage with a line open the DESIGNED state (a deciding result taken back, or the reset a corrected GF1 now owes). A stage first seen
+   *  complete with a line open has no such history, and stays a stale-complete. Absent reads as false. */
+  decidedBefore?: boolean;
+  /** The ranks the standings door serves NOW, read only while the stage is mid-correction; `null` is a door that served none, absent is "not read". */
+  served?: readonly ObservedPlace[] | null;
 }
 export interface DeCheck { id: string; checked: number; fails: string[] }
 
@@ -352,6 +358,13 @@ export function titleOfRows(rows: readonly DeRow[]): ObservedTitle | null {
   const o = deciding.outcome!;
   if (o.kind === "double_walkover") return { kind: "vacant", finalists: [deciding.home, deciding.away].filter((x): x is string => x !== null) };
   return o.kind === "win" || o.kind === "award" ? { kind: "champion", champion: o.winner } : null;
+}
+
+/** Is the bracket DECIDED as its rows stand: no line open and a title (a champion, a joint ruling, a vacant one)? The model's own reading of what the product
+ *  asks before it completes a bracket and before it seeds from one (`isBracketStageComplete`, `bracketStageIsDecided`): never a line waiting for a result. A stage
+ *  that reads `complete` while this is false is MID-CORRECTION (W4 T14, RB4-Q5, X-FR-6) when it was decided at completion, a stale-complete when it never was. */
+export function bracketDecided(rows: readonly DeRow[]): boolean {
+  return rows.length > 0 && !rows.some((r) => OPEN_STATUSES.includes(r.status)) && titleOfRows(rows) !== null;
 }
 
 /** What a step reached, for the reach counts (design §11): GF1 seated with both finalists, and a reset the rows OWE (seated, or played). */
@@ -469,7 +482,26 @@ export function doubleElimChecks(v: DeView): DeJudged {
         if (row !== undefined && (row.home === entrant || row.away === entrant)) c.fails.push(`${entrant} is out at ${exitKey} and is seated at ${later}`);
       }
     }
-    if (v.completed && v.completion !== null && v.completion.places !== null) {
+    const midCorrection = v.completed && !bracketDecided(v.rows) && v.decidedBefore === true;
+    // W6 follow-up 2: MID-CORRECTION. The stage reads complete, a line is back in play, and the model saw it decided: the design keeps the OLD ranks standing
+    // (refreshCompletedBracketPlacementTx rewrites them only once the bracket is decided again), so the door must still serve exactly the ranks the stage was
+    // last decided with. The reference's places are not asked of rows that are not decided - those ranks are not the rows' to explain until they are.
+    if (midCorrection && v.completion !== null && v.completion.places !== null && v.served !== undefined) {
+      const standing = v.completion.places;
+      if (v.served === null) {
+        c.checked++;
+        c.fails.push("the stage reads complete with a line back in play, and the standings door serves no ranks: the ranks it was decided with must stand until it is decided again");
+      } else {
+        c.checked += standing.length;
+        const now = new Map(v.served.map((p) => [p.entrantId, p.rank] as const));
+        if (v.served.length !== standing.length) c.fails.push(`the stage is mid-correction and the standings door serves ${v.served.length} ranks, the ranks it was decided with are ${standing.length}`);
+        for (const p of standing) {
+          const got = now.get(p.entrantId);
+          if (got !== p.rank) c.fails.push(`${p.entrantId} was ranked ${p.rank} when the stage was decided and the stage is mid-correction (a line is back in play): the standings door serves ${got === undefined ? "no rank" : `rank ${got}`}, the old ranks must stand`);
+        }
+      }
+    }
+    if (v.completed && !midCorrection && v.completion !== null && v.completion.places !== null) {
       const stage: ObservedStage = {
         id: "s", seq: 1, kind: "double_elim", config: { bracketReset: v.resetOn }, field: [...v.entrants], fieldSource: "division",
         fixtures: v.rows.map(toObserved), standings: [], generates: [], pairRounds: [],
@@ -486,12 +518,18 @@ export function doubleElimChecks(v: DeView): DeJudged {
     const c = at(DE_TITLE_CHECK);
     if (v.completed) {
       c.checked++;
+      // MID-CORRECTION (W6 follow-up 2): a complete stage whose line is back in play is the designed state ONLY with a decided history behind it. The open line and
+      // the missing champion are then the take-back itself, so neither is a fault; without the history (first seen complete with a line open) the stage is a
+      // stale-complete and both stay failures. One title only is asked either way.
+      const midCorrection = !bracketDecided(v.rows) && v.decidedBefore === true;
       const open = v.rows.filter((r) => OPEN_STATUSES.includes(r.status));
-      if (open.length > 0) c.fails.push(`the stage is complete and ${open.map((r) => r.extKey ?? r.id).join(", ")} is still ${open[0].status}`);
+      if (open.length > 0 && !midCorrection) c.fails.push(`the stage is complete and ${open.map((r) => r.extKey ?? r.id).join(", ")} is still ${open[0].status}`);
       const jointRows = v.rows.filter((r) => r.jointAt);
       if (jointRows.length > 1) c.fails.push(`${jointRows.length} fixtures hold a joint ruling (${jointRows.map((r) => r.extKey ?? r.id).join(", ")}): one title only`);
       const title = titleOfRows(v.rows);
-      if (title === null) c.fails.push("the stage is complete and its rows crown nobody and declare no title");
+      if (midCorrection) {
+        // nothing more: the title is owed again when the bracket is decided again, and the completion's own is the one it was decided with.
+      } else if (title === null) c.fails.push("the stage is complete and its rows crown nobody and declare no title");
       else if (v.completion !== null && v.completion.title !== undefined) {
         const t = v.completion.title;
         if (t === null) c.fails.push("the completion carried no title: a completed double elimination crowns a champion or declares one");

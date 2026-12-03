@@ -31,7 +31,7 @@ import { entrantName, rosterMembers, rosterSize } from "../scenarios/rosters.ts"
 import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
 import { hasNoNextMatch, wireGraph } from "../scenarios/w2b-checks.ts";
 import { decidersOffRulesFor, entrantKindFor, resolveSportCfg, sportModule, stageCfg } from "../sport-cfg.ts";
-import { RESET_LOCK, doubleElimChecks, gf1StateOfView, reachOf, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
+import { RESET_LOCK, bracketDecided, doubleElimChecks, gf1StateOfView, reachOf, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
 import type { Gf1State } from "@seazn/reference";
 import { foldLedger, ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 
@@ -165,7 +165,17 @@ export interface DoubleElimModel {
   ruling: { completions: number; judged: number; unserved: number };
   /** The standings were read for the current completion already. */
   ruledRead: boolean;
-  reached: { gf1: boolean; owedReset: boolean; completed: boolean; joint: boolean; resetOff: boolean };
+  /** W6 follow-up 2 (the signed mid-correction design). The model saw the stage complete AND decided (every line settled, a title) in this completion: the history that
+   *  makes a complete stage with a line back in play the designed state and not a stale-complete. Cleared when the stage no longer reads complete. */
+  seenDecided: boolean;
+  /** What the rows held when the stage was last seen decided (their results, not their ids): a later decided read with other results is a bracket decided AGAIN
+   *  (a correction moved it), whose stored ranks the product refreshes and the model reads again. Null until the first decided read. */
+  decidedKey: string | null;
+  /** The mid-correction state, counted: steps spent in it (a complete stage with a line back in play, after it was decided), the comparisons of the ranks the door
+   *  serves against the ranks the stage was decided with (`judged`), steps where the door was not read because no ranks were in hand (`unread`), and the times
+   *  the stage was decided AGAIN with other results and its served ranks read (`redecided`; `redecidedUnserved` of them the door served none of). */
+  mid: { steps: number; judged: number; unread: number; redecided: number; redecidedUnserved: number };
+  reached: { gf1: boolean; owedReset: boolean; completed: boolean; joint: boolean; resetOff: boolean; midCorrection: boolean; redecided: boolean };
   /** Entrants the organiser reinstated: the model keeps them out of the bracket (the product places nobody by itself), and reinstates each once. */
   reinstated: Set<string>;
 }
@@ -562,7 +572,7 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
     counts: Object.fromEntries(COMMAND_KINDS.map((k) => [k, zero()])) as ModelState["counts"],
     stepChecks: new Map(), foldParity: 0, fenced: new Map(), history: [], steps: [], unknowns: [], findings: new Map(),
     rosters, lineupSides: new Map(), teamPosts: new Map(), lineupsPut: 0,
-    ...(input.doubleElim === true ? { doubleElim: { completion: null, abstained: 0, judgedSteps: 0, datedRowSteps: 0, datesAtStart, gf1States: new Set<Gf1State>(), ruling: { completions: 0, judged: 0, unserved: 0 }, ruledRead: false, reached: { gf1: false, owedReset: false, completed: false, joint: false, resetOff: false }, reinstated: new Set<string>() } } : {}),
+    ...(input.doubleElim === true ? { doubleElim: { completion: null, abstained: 0, judgedSteps: 0, datedRowSteps: 0, datesAtStart, gf1States: new Set<Gf1State>(), ruling: { completions: 0, judged: 0, unserved: 0 }, ruledRead: false, seenDecided: false, decidedKey: null, mid: { steps: 0, judged: 0, unread: 0, redecided: 0, redecidedUnserved: 0 }, reached: { gf1: false, owedReset: false, completed: false, joint: false, resetOff: false, midCorrection: false, redecided: false }, reinstated: new Set<string>() } } : {}),
   };
 }
 
@@ -847,7 +857,7 @@ async function doubleElimStep(m: ModelState, de: DoubleElimModel, d: OrganiserDr
   const stage = (await d.listStages(m.divisionId)).find((s) => s.id === m.stageId);
   if (stage === undefined) throw new Error(`model: the stage ${m.stageId} is gone from the division's stage list`);
   m.completed = stage.status === "complete";
-  if (!m.completed) { de.completion = null; de.ruledRead = false; }
+  if (!m.completed) { de.completion = null; de.ruledRead = false; de.seenDecided = false; de.decidedKey = null; }
   const resetOn = stage.config.bracketReset === true;
   const rows: DeRow[] = mine.map((r) => ({
     id: r.id, extKey: r.ext_key ?? null, status: r.status, home: r.home_entrant_id, away: r.away_entrant_id, outcome: toObservedOutcome(r.outcome),
@@ -862,7 +872,36 @@ async function doubleElimStep(m: ModelState, de: DoubleElimModel, d: OrganiserDr
     if (places === null) de.ruling.unserved++;
     else { de.completion = { places }; de.ruling.judged++; }
   }
-  const judged = doubleElimChecks({ rows, entrants: m.entrants, resetOn, completed: m.completed, completion: de.completion, stale: !m.started || m.lateEntry });
+  // W6 follow-up 2 - the signed mid-correction design (W4 T14, RB4-Q5, S3, W6 X-FR-6): a completed bracket whose deciding result is taken back STAYS complete (nothing
+  // reopens a stage), keeps its old ranks standing, and is refused as a seeding source until it is decided again. The model reads the state as the product serves it:
+  //  - DECIDED (every line settled, a title) while complete: the history that makes a later open line the designed state. When the rows' results are not the ones it
+  //    was last decided with, a correction decided it AGAIN and the product refreshed its stored ranks (or must have): the served ranks are read again and judged
+  //    against the reference like a Complete's - the completion the model holds is the OLD one.
+  //  - UNDECIDED while complete AND decided before: MID-CORRECTION. The door must still serve the ranks it was decided with. Without the history (first seen complete
+  //    with a line open) the stage is a stale-complete and the checks fail it. The seeding refusal and the organiser's notice are the destination stage's reads and
+  //    are not drivable in a single-stage cell; the stored ranks standing is the part of the design this stage shows.
+  const decided = bracketDecided(rows);
+  let served: readonly { entrantId: string; rank: number }[] | null | undefined;
+  if (m.completed && decided) {
+    const key = rows.map((r) => `${r.id}|${r.status}|${r.home}|${r.away}|${JSON.stringify(r.outcome)}|${r.jointAt}`).join(";");
+    if (de.seenDecided && de.decidedKey !== null && de.decidedKey !== key) {
+      de.mid.redecided++;
+      de.reached.redecided = true;
+      const places = await readServedPlaces(m, d);
+      de.completion = places === null ? null : { places };
+      if (places === null) de.mid.redecidedUnserved++;
+    }
+    de.seenDecided = true;
+    de.decidedKey = key;
+  } else if (m.completed && de.seenDecided) {
+    de.mid.steps++;
+    de.reached.midCorrection = true;
+    if (de.completion !== null && de.completion.places !== null) {
+      served = await readServedPlaces(m, d);
+      de.mid.judged++;
+    } else de.mid.unread++;
+  }
+  const judged = doubleElimChecks({ rows, entrants: m.entrants, resetOn, completed: m.completed, completion: de.completion, stale: !m.started || m.lateEntry, decidedBefore: de.seenDecided, ...(served === undefined ? {} : { served }) });
   const { checks, abstained } = judged;
   if (rows.length > 0) de.judgedSteps++;
   if (abstained) de.abstained++;

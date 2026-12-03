@@ -61,6 +61,17 @@ export interface DoubleElimFakeOpts {
   sameEntrantTwice?: boolean;
   /** I-3 (the shape): every write also leaves a COPY of one row (the same ext_key twice), so the rows outnumber the keys. */
   duplicateRow?: boolean;
+  /** W6 follow-up 2 (the signed mid-correction design: W4 T14, RB4-Q5, X-FR-6). The four faults below break exactly one half of it; the faithful twin keeps a
+   *  completed stage `complete` through a take-back, leaves its stored places standing while a line is open, and rewrites them when the bracket is decided again.
+   *  STALE COMPLETE: a Complete the engine refuses (a line is open) is accepted, so the stage reads complete with an open line and NO decided history behind
+   *  it - the stale-complete the designed state is not (the product answers STAGE_HAS_UNDECIDED_FIXTURES). */
+  completesUndecided?: boolean;
+  /** While the stage is complete and a line is open, the stored places drift (the first two ranks swap), where the design keeps the old ones standing. */
+  midCorrectionDriftsPlaces?: boolean;
+  /** While the stage is complete and a line is open, the standings door serves nothing, where the design keeps the old ranks served. */
+  midCorrectionServesNothing?: boolean;
+  /** The stored places are never rewritten when the bracket is decided again: the correction moved the champion and every reader keeps the old one (X-FR-6 gone). */
+  neverRefreshesPlaces?: boolean;
 }
 
 const NEXT = nextMatchStartedText();
@@ -467,7 +478,9 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       ledger.push(entry);
       f.events = [...f.events, ev];
       this.#commit(next);
-      this.#reopen();
+      // The product's scoring door (scoring.ts): a write in a COMPLETED bracket never reopens the stage - it reads `complete` through the take-back - and
+      // rewrites the stored places only once the bracket is decided again and the ranks moved (refreshCompletedBracketPlacementTx).
+      this.#refreshPlaces();
       out.push({ seq: ledger.length, status: this.#rowOf(id).status, outcome: this.#rowOf(id).outcome, event_id: eid });
     }
     return out;
@@ -513,7 +526,6 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
         }
       }
       entrant.status = "withdrawn";
-      this.#reopen();
       return { entrant_id: entrantId, status: "withdrawn", policy: bracketWithdrawalPolicy("none", inStage, acted), walkovers, voided: 0, skipped_cancelled: 0, walked_over_held: held };
     });
   }
@@ -569,7 +581,9 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       if (gone(f.home_entrant_id) && gone(f.away_entrant_id)) refuse("JOINT_WINNERS_FINALISTS_OUT");
       this.#joint.add(f.id);
       this.#commit(derive(this.#world()));
-      return { fixture_id: f.id, stage_completed: this.#tryComplete().completed };
+      // completeStage over a stage that already reads complete answers `already_complete` and writes nothing (completion.ts): the ruling on a final taken back
+      // does not rewrite the stored places (the refresh is the scoring door's, scoring.ts), so a stage mid-correction keeps its old ranks through a joint ruling.
+      return { fixture_id: f.id, stage_completed: this.completed ? false : this.#tryComplete().completed };
     });
   }
   undoJointWinners(fixtureId: string): Promise<JointWinnersUndoOut> {
@@ -609,21 +623,29 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
       };
     });
   }
-  #tryComplete(): CompleteOut {
-    if (this.#skel === null || this.stage === null) return { completed: false, events: [] };
-    const rows = derive(this.#world());
+  /** completeBracketStage over the rows as they stand: the engine's result, or null while the bracket is not decided (STAGE_NOT_READY: a line is open). */
+  #decided(rows: readonly Derived[]): { places: { entrantId: string; rank: number }[]; title: ReturnType<typeof completeBracketStage>["title"] } | null {
+    if (this.#skel === null) return null;
     let done: ReturnType<typeof completeBracketStage>;
     try {
       done = completeBracketStage({ id: "s1", kind: "double_elim", entrants: this.#drawn }, this.#bracketView(rows));
     } catch (e) {
-      if (EngineError.is(e) && e.code === "STAGE_NOT_READY") return { completed: false, events: [] };
+      if (EngineError.is(e) && e.code === "STAGE_NOT_READY") return null;
       throw e;
     }
-    const places = done.finalRanks.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
+    return { places: done.finalRanks.map((p) => ({ entrantId: p.entrantId, rank: p.rank })), title: done.title };
+  }
+  #tryComplete(): CompleteOut {
+    if (this.#skel === null || this.stage === null) return { completed: false, events: [] };
+    const rows = derive(this.#world());
+    const done = this.#decided(rows);
+    // The stale-complete fault: the engine's refusal is not honoured, so the stage completes over an open line with the drawn order as its places.
+    if (done === null && this.opts.completesUndecided !== true) return { completed: false, events: [] };
+    const places = done === null ? this.#drawn.map((entrantId, i) => ({ entrantId, rank: i + 1 })) : done.places;
     if (this.opts.duplicatePlace === true && places.length > 1) places[places.length - 1] = { ...places[0] };
     const ids = places.map((p) => p.entrantId);
     const gf = rows.find((d) => d.ext === GF)!;
-    const title = this.opts.noTitle === true ? undefined
+    const title = this.opts.noTitle === true || done === null ? undefined
       : done.title.kind === "vacant" ? ({ kind: "vacant" as const, finalists: [gf.home, gf.away].filter((x): x is string => x !== null) })
       : done.title;
     this.completed = true;
@@ -631,6 +653,23 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
     this.#places = places.map((p) => ({ ...p }));
     this.lastCompletion = { completed: true, events: [{ type: "stage_completed", finalRanks: ids, places, ...(title === undefined ? {} : { title }) }] };
     return this.lastCompletion;
+  }
+  /** refreshCompletedBracketPlacementTx (bracket-stage.ts, W4 T14 / W6 X-FR-6): after a write in a COMPLETED stage, the stored places are rewritten ONLY when the
+   *  bracket is decided again and the ranks moved. While a line is open (the take-back, or the reset a corrected GF1 now owes) the old ranks stand and nothing
+   *  is seeded from them; `stage_completed` stays what it was. */
+  #refreshPlaces(): void {
+    if (!this.completed || this.#skel === null || this.#places === null) return;
+    const done = this.#decided(derive(this.#world()));
+    if (done === null) {
+      if (this.opts.midCorrectionDriftsPlaces === true && this.#places.length > 1) {
+        const [a, b, ...rest] = this.#places;
+        this.#places = [{ entrantId: a.entrantId, rank: b.rank }, { entrantId: b.entrantId, rank: a.rank }, ...rest];
+      }
+      return;
+    }
+    if (this.opts.neverRefreshesPlaces === true) return;
+    const ranksOf = (l: readonly { entrantId: string; rank: number }[]): string => JSON.stringify(l.map((p) => [p.entrantId, p.rank]));
+    if (ranksOf(this.#places) !== ranksOf(done.places)) this.#places = done.places.map((p) => ({ ...p }));
   }
   override completeStage(): Promise<CompleteOut> {
     return Promise.resolve().then(() => {
@@ -644,7 +683,9 @@ export class FakeDoubleElimDriver extends FakeLeagueDriver {
    *  and answers to no Complete); an open stage serves the table the base fake folds. */
   override standings(stageId: string, poolId: string | null): ReturnType<FakeLeagueDriver["standings"]> {
     if (this.#places === null) return super.standings(stageId, poolId);
-    const rows = this.#places.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
+    // The serves-nothing fault: a complete stage with a line open serves no ranks (the stored ones are gone), where the design keeps them served.
+    const open = this.completed && this.opts.midCorrectionServesNothing === true && derive(this.#world()).some((d) => ["scheduled", "in_play", "needs_decision"].includes(d.status));
+    const rows = open ? [] : this.#places.map((p) => ({ entrantId: p.entrantId, rank: p.rank }));
     return Promise.resolve().then(() => { this.log("standings"); return { stage_id: stageId, pool_id: poolId, rows }; });
   }
 
