@@ -157,8 +157,9 @@ export function generateAmericano(players: readonly EntrantId[], config: America
 //     "americano_needs_four" { players: n }      n < 4 (n = 0 included: RB7-E1, E2)
 //     "americano_field_cap" { players: n, max: 32 }
 //     "americano_needs_court" { courtCount }     courtCount < 1 or not an integer (RB7-E3)
-//     "round_range_invalid" { fromRound, toRound }   fromRound < 1, toRound < fromRound (RB7-E8: R = 0)
-export function joinerSitOutBaseline(present: ReadonlyMap<EntrantId, number>): number; // min; 0 when empty (RB7-B9)
+//     "round_range_invalid" { fromRound, toRound }   fromRound < 1, toRound < fromRound, or either not an integer (RB7-E8: R = 0; F18)
+//     "sit_outs_invalid" { playerId }   a sitOuts value that is NaN, negative or not an integer (controller ruling, T4 review)
+export function joinerSitOutBaseline(present: ReadonlyMap<EntrantId, number>): number; // min; 0 when empty (RB7-B9); `present` must list EVERY present player (no "absent = 0" here)
 
 // americano-order.ts — ONE authority for the table and the draw (RB7-L1–L5, L4a, B5, B10; rulings 309, 311, 328)
 export type ByeCredit = "average" | "none"; // the key PR A stores (americano-settings.ts), so no mapping
