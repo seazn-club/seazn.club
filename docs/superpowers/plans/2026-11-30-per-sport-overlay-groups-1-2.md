@@ -93,6 +93,8 @@ every task re-pins by SYMBOL before editing and records the new line (AGENTS.md 
   own goal, penalty goal → goal, a card's colour, ACE → fault, a point's winner. On air → the face swaps to the
   corrected kind within the SAME hold; finished → nothing airs, while the score box and tables show the corrected
   total; queued → it airs once, as the new kind. It overrules cricket round 14's "airs the new kind once" (Q12).
+  **Exception, MATCH WON (owner, 2026-12-02): a Correct that flips the winner of a plain win airs a SECOND MATCH WON for
+  the new winner and pulls the old one if still on air (G5c's row).**
 - R59 (owner, spec `c933be7724`): the match-screen mocks are signed off — groups 1–2 `g12m30a1` (78 frames; G0 is
   DONE). With them: (a) the Result card's scorer row comes onto the wire in G2 (`scorers`: consent-resolved
   `{name, masked}` plus the R33/R39 time, the shoot-out taker's masking, no person id, R38); (b) before the start
@@ -2390,10 +2392,19 @@ each is pulled only on a read whose `"window"` source is known (rule 3: both rea
     holds once and its title is unchanged; corrected after it finished → never re-aired; the deciding event corrected
     (possible only with the PR) while MATCH WON is on air → one hold; after it finished → never re-aired; the match tag
     stays with its card throughout. Through G3u's `amend()`, on both page paths;
-  - **kind-changing corrections (R58), each at all three timings:** the deciding point corrected to the other side
-    (badminton). Where the match is still decided, now for the other side, MATCH WON's face swaps to the new winner
-    within its hold; finished → nothing airs; queued → it airs once for the new winner. Where the match is no longer
-    decided, MATCH WON leaves on air, nothing airs once finished, and a queued one is dropped. And a break opener
+  - **kind-changing corrections (R58), each at all three timings:** the deciding point corrected to the other side.
+    **MATCH WON is the one exception to R58 (OWNER RULING 2026-12-02, "apply rec", recorded 2026-12-03):** where the
+    Correct flips the WINNER of a plain win (badminton at 29-29, the 30-point cap: either side's next point wins the
+    match; tennis, volleyball and table tennis are win-by-two with no cap, so unreachable, proven from the engine's own
+    `cfg.cap`), the corrected result airs a SECOND MATCH WON for the new winner, id `<decided seq>:matchWon:<winner>`
+    (`overlay-match-won.ts`), and the old card is pulled if it is still on air: on air → the old one out within a fold,
+    then the new one holds once; finished → the new one airs once and the old one does not re-air; queued → the old one
+    never airs and the new one airs once. A same-winner Correct keeps the id and the face (one hold on air; never
+    re-aired once finished; once when queued). A departed side airs neither card. Where the match is no longer decided,
+    MATCH WON leaves on air, nothing airs once finished, and a queued one is dropped. This REPLACES the earlier row
+    ("face swaps to the new winner within its hold; finished → nothing airs; queued → it airs once"), which the
+    ruling reverses for MATCH WON only. Known limits stay pinned: a page mounted between FT and a settle airs nothing
+    (`overlay-match-won.test.ts`). And a break opener
     corrected so the break's KIND changes at the same size (where the module allows it; otherwise recorded
     unreachable by name): the card's title swaps within its hold; finished → nothing airs; and `sponsor_assignments`
     still holds ONE row for the break. A minor corrected into a MAJOR (a point now ending the set, so a changeover
