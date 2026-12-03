@@ -248,7 +248,7 @@ describe("every group 1 and 2 sport: the real window's cards are the ENGINE's br
     return checks;
   }
 
-  it("each sport's walks and scripted ledgers reach EVERY carded kind, and each card is the engine's (zero reached is a failure)", { timeout: 240_000 }, () => {
+  it("each sport's walks and scripted ledgers reach EVERY carded kind, and each card is the engine's (zero reached is a failure)", () => {
     const reached = new Map<string, number>();
     let checks = 0;
     for (const sportKey of Object.keys(TABLES)) {
